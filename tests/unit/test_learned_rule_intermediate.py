@@ -1092,7 +1092,9 @@ class TestThePlaceboWithAnIntermediate:
         from cleverly.validation._readings import placebo_reading
 
         result = fit_cde(strong_z_frame(2_000, 0), cv_evaluation=False)[z]
-        test = refute(result, estimand=NAME, tests=["placebo"], n_replicates=20, random_state=0).tests[0]
+        test = refute(
+            result, estimand=NAME, tests=["placebo"], n_replicates=20, random_state=0
+        ).tests[0]
         reference = level_reference(result, NAME)
         assert -3.0 <= test.statistic <= 3.0
         against_mean = placebo_reading(

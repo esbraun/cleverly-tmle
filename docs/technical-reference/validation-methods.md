@@ -2029,28 +2029,48 @@ Each cell evaluates $\sum_v V^{-1} n_v^{-1} \sum_{i \in v} \bar Q(d_v(W_i), W_i)
 The weights are the $1/V$ fold weights of the learned-rule record.
 The [learned-rule contract](point-treatment-tmle.md#learned-rules) defines this target.
 
-The summary states the reading on its `learned-rule reading` line.
+The summary states the reading on its `learned-rule reading` line, and `surface.rule_replay`
+reads `"frozen"`.
 A cell reads confounding of the value of these fixed rules, not of the learned-rule procedure.
 `FrozenLearnedRule`, in `src/cleverly/interventions/learned.py`, carries the frozen values.
+Each cell refits with the seeds of the fit's repeats, so an unseeded fit with a seeded learner
+replays its own learner draws.
+
+At a level $z$ of the intermediate the replay freezes the rules learned at that level, and every
+cell holds the intermediate at $z$, so a cell reads the value of those rules at $Z = z$. The
+intermediate axis of `ConfounderStrengthGrid` runs there, and a treatment strength keeps the
+[F15](../roadmap.md#f15-controlled-direct-effect-simulated-confounding-replay) refusal. Beside known
+regimes or a natural course, each cell also freezes the comparators at the densities the fit
+stored; a stored draw that disagrees with the declared comparators refuses with
+`invalid_declaration`. The targeting step fluctuates the rule and comparator columns jointly, so a
+comparator cell is that joint refit, not a fit of the comparator alone. The natural-course value
+beside the rule is $E[Y]$, which no common cause moves, so it refuses with `invalid_declaration`;
+its contrast with the rule runs.
 
 | check | witness in `tests/unit/test_simulated_confounding_learned_rule.py` |
 | --- | --- |
 | zero strength | the cell equals the reported estimate exactly |
-| nonzero cells | each cell equals a manual frozen-rule refit of its perturbed table |
-| frozen rules | a perturbed refit keeps every row's rule and the folds, and a relearning refit changes some rules |
-| fold weights | on folds of 81 and 80 rows, the cell equals the mean of the fold values and not the row-weighted mean |
+| nonzero cells | each cell equals a manual frozen-rule refit of its perturbed table, at each level and for every alias beside comparators |
+| frozen rules | a perturbed refit keeps every row's rule and the folds, and a relearning refit changes some rules; at a level it keeps that level's rules |
+| fold weights | on folds of 81 and 80 rows, the cell equals the mean of the fold values and not the row-weighted mean, at a level and beside comparators |
+| contrasts | each contrast cell is the rule cell minus the comparator cell |
+| repeat seeds | `test_an_unseeded_frozen_level_fit_replays_with_its_own_seeds`: an unseeded fit with a random forest replays its estimate exactly, and the same refit without the repeat seeds moves it |
 
 **The value of the optimal rule.** The value of the optimal rule moves with the rule, so its replay
 relearns the rule in every cell. Each cell refits the stored estimator, which carries the declared
 `LearnedRule`, on the fit's outer folds and with the seeds of its repeats, one relearning refit per
 stored split, so `repeats` above 1 runs. A declared known mechanism is rebuilt for the flipped treatment,
 as on any other fit. Each cell then estimates the optimal value of its perturbed law, and the
-summary's `optimal-rule reading` line says that the rule moves with the confounding. An unseeded
+summary's `optimal-rule reading` line says that the rule moves with the confounding, and
+`surface.rule_replay` reads `"relearned"`. An unseeded
 fit replays with the seeds its repeats drew, and on a seeded fit an explicit `random_state` other
-than the fit's own redraws them. The replay
-refuses known regimes beside the rule, whose regimes and contrasts it would rebuild beside a
-relearned rule, baseline strata, and an intermediate held at a level, each with
-`implementation_gap` and [X11](../roadmap.md#x11-learned-policy-follow-ups) part (f4) or (j4).
+than the fit's own redraws them.
+
+With baseline strata the rule is relearned once per fold and
+shared by the strata, and each stratum cell reads its own rows. Beside known regimes or a natural
+course the comparators are frozen at their stored densities, as in the frozen replay, and the
+rule is relearned beside them. At a level of the intermediate the rules of that level are
+relearned and every cell holds the intermediate there.
 
 | check | witness in `tests/unit/test_optimal_rule_sensitivity.py` |
 | --- | --- |
@@ -2058,6 +2078,9 @@ relearned rule, baseline strata, and an intermediate held at a level, each with
 | relearned rules | a perturbed refit's fold rules differ from the fit's on more than 2% of the entries |
 | nonzero cells | each cell equals a manual relearning refit of its perturbed table with the rebuilt mechanism, at `repeats=1` and `repeats=2`. The same refit with the original mechanism moves a flipped cell by more than 0.0005 |
 | mutation controls | a replay that relearns the rule, or that redraws the folds, fails the nonzero cell check |
+| strata | `TestTheRelearningReplayWithStrata`: every stratum cell is the relearning refit, the marginal cell is the share mixture of the stratum cells, and a replay that freezes the rules or redraws the folds fails |
+| comparators | `TestTheRelearningReplayBesideComparators`: the comparators stay at their stored densities, a changed comparator callback refuses before any draw, and each contrast is the rule cell minus the comparator cell |
+| a level | `TestTheRelearningReplayAtALevel`: every cell is the relearning refit at the level, and a flipped cell relearns that level's rules |
 
 **Nonlinear and continuous MSMs.** The surface preserves built-in identity, log, and logit links.
 It invokes the existing complete projection and targeting solver in each cell.
@@ -2322,8 +2345,8 @@ of the roadmap also has a part that waits on published theory, as the
 | a longitudinal result outside the time-fixed latent | `implementation_gap` | no time-indexed latent law covers censoring on an end-of-study outcome, a survival outcome whose treatment is not held, eliminated causes, a repeated outcome, a time-varying covariate after the first treatment node, a declared later-node mechanism, an `IPSI` tilt, or a time-varying latent. See [F13](../roadmap.md#f13-longitudinal-simulated-confounding-replay). A node with more than two levels, a vector node, and a clustered panel wait on [X66](../roadmap.md#x66-simulated-confounding-beyond-x82-part-f) parts (j) and (k) |
 | a risk-ratio tilt fit | `implementation_gap` | no typed study request reports a tilt, so no tilt fit carries the backdoor identification that the surface reads. See [X85](../roadmap.md#x85-typed-study-requests-for-the-risk-ratio-tilt) |
 | the projection of a conditional contrast | `implementation_gap` | the surface is defined for a mean or a contrast of means, and a working-model coefficient of a conditional contrast has no derivation of it. Run it on `ATE()` or `RiskRatio()` on the same study |
-| the value of the optimal rule beside known regimes, with baseline strata, or with the intermediate held at a level | `implementation_gap` | the replay relearns the rule in every cell, and no witness checks those compositions. See [X11](../roadmap.md#x11-learned-policy-follow-ups) |
-| a learned-rule value with the intermediate held at a level | `implementation_gap` | the replay would freeze the rules learned at that level, and no witness checks a frozen rule there. See [X11](../roadmap.md#x11-learned-policy-follow-ups) |
+| the natural-course value beside a learned or optimal rule | `invalid_declaration` | it is $E[Y]$, with no counterfactual treatment dependence for a simulated common cause to move. The contrast of the rule with the natural course runs |
+| stored comparator densities that disagree with the declared comparators on a stored draw | `invalid_declaration` | the replay freezes the comparators at the stored densities, and a changed declaration would mix two comparators in one surface |
 | a learned-rule fit of several splits (`repeats` above 1) | `different_estimand` | each row has one rule per split, and the reported target is the mean of the split targets, so a replay of one rule per row answers for one split. Refit with `repeats=1` |
 | a cell that moves the treatment of a fit with a missing outcome, and no `observation_reads=` | `implementation_gap` | the observation mechanism may read the treatment, and then the flip breaks missing at random. Outcome-axis cells run. See [F12](../roadmap.md#f12-missing-outcome-simulated-confounding-replay) |
 | a cell that moves a declared missing treatment, and no `observation_reads=` | `implementation_gap` | as the missing-outcome row. See [F12](../roadmap.md#f12-missing-outcome-simulated-confounding-replay) |
@@ -3965,6 +3988,19 @@ Each refit then estimates the value of the fit's own rules, as the [learned-rule
 The placebo refits as the fit did, because the placebo law gives every rule the value `E[Y]`.
 The placebo reads the learned-rule level against the weighted mean of the outcome.
 `tests/unit/test_refute_learned_rule.py` recomputes each refit by hand and relearns the rule as a mutation control.
+
+At a level $z$ of the intermediate the placebo permutes the treatment alone, so every rule's value
+on the placebo law is $\theta_z = E_W E(Y \mid Z = z, W)$, not $E[Y]$. The reference is then a TMLE of
+the arm mean of $Z = z$ on the design $(W, Z, Y)$, under the fit's outcome learner, its intermediate
+learner as the mechanism of $Z$, its folds, seeds, report, weights and strata, fitted once on the
+original rows (`src/cleverly/validation/_level_placebo.py`). An efficient reference is chosen
+because, under the rate conditions of the fit and of the reference, its first-order term cancels
+the draws' first-order term; this is a design argument, not a calibration result. The reading is
+descriptive: it prints the `t` of the draws against the estimated reference, names no reference
+law for it, and reports no p-value. A stratum that holds no positive weight at one level of $Z$
+refuses the reference before any permutation, with the stratum's own label.
+`tests/unit/test_learned_rule_intermediate.py::TestThePlaceboWithAnIntermediate` checks that the
+reference equals the manual fit bit for bit and is consistent at $n = 20{,}000$.
 
 Rules 6, 9 and 10 call the validators that the tests run, so the table copies no check. The argument
 check also requires an outcome array for `negative_control_outcome`. It raises `ValueError` before
