@@ -202,7 +202,8 @@ estimate could move to under left-out common causes of a stated strength, reads 
 holding for every rule. Its range reaches further above the estimate than below it, because hidden
 causes could also make another rule the best one, and it has no confidence limits.
 `simulated_confounding` learns the rule again in each simulated scenario, so the rule moves with
-the confounding. The
+the confounding, also with `strata=`, beside fixed rules and with an intermediate held at a value.
+The
 [refusals of the value of the optimal rule](../technical-reference/scope-and-refusals.md#not-written-yet)
 list the settings where neither runs.
 [The value of the optimal rule](../technical-reference/point-treatment-tmle.md#learned-rules)
@@ -277,9 +278,14 @@ refuse, because a learned rule has no generated truth yet.
 
 The omitted-variable bound runs for this target. It gives a point bound under cross-fitting, and
 in sample it also gives its one-sided limits. `benchmark()`, the E-value and the missingness tilt
-read `unavailable`. The support report and `truncation_curve` run. With an intermediate held at
-a value, the `placebo` test, `simulated_confounding` and the omitted-variable bound refuse, because
-each would need its own check at that value.
+read `unavailable`. The support report and `truncation_curve` run.
+
+With an intermediate held at a value, `simulated_confounding` keeps the rules learned at that value, and the `placebo` test
+compares against the average outcome at that value of the intermediate, adjusted for the
+covariates, because shuffling the treatment leaves the intermediate's link to the outcome intact.
+That comparison value is itself estimated, so the test reports how far the shuffled estimates sit
+from it without a pass or fail. The omitted-variable bound refuses there, because it would need
+its own check at that value.
 [X11](../roadmap.md#x11-learned-policy-follow-ups) and
 [F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions) hold the refused
 requests.
