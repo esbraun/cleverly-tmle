@@ -4,7 +4,7 @@ These rules apply to every reader-facing page of `cleverly`: the root `README.md
 Markdown, RST, or notebook source under `docs/`. Each documentation area has one reader, and a
 rewritten data-scientist page passes a reader review before it merges.
 
-`CLAUDE.md` gives the short form of these rules. [Contributing](contributing.md#write-documentation)
+`.claude/rules/documentation.md` gives the short form of these rules. [Contributing](contributing.md#write-documentation)
 gives the steps that every documentation change follows, including the prose report.
 [Example notebooks](example-notebooks.md) adds the rules that are special to a tutorial notebook.
 
