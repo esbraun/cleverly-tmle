@@ -87,14 +87,20 @@ combines the draws' limits by the median rule of the estimate.  Each draw is ret
 its own nuisances for its influence curve.  :func:`sensitivity_elements` describes one draw,
 named with ``repeat``.
 
-Learned rules (X11 part (n)).  With the fold rules held fixed, the learned-rule value is the
-regime functional of :math:`g^\star(a \mid w) = V^{-1}\sum_v 1\{a = d_v(w)\}`, whose Riesz
-representer :math:`g^\star / g` the bound reads from the fit's stored matrix of every fold's
-rule at every row (:func:`_combined_rule_regimes`).  It is a point bound: its estimate of
-``nu^2`` applies ``V - 1`` of the rules to rows they were learned on, so no limit is derived,
-and ``benchmark`` refuses because its refit would relearn the rules.  A fit of several splits
-refuses as an implementation gap (X11 (n2)), and a frozen-rule replay refuses because it
-holds no fold rule.
+Learned rules (X11 parts (n) and (n2)).  With every fold rule of every split held fixed,
+each report of a learned-rule fit is a linear functional of the outcome regression: the
+regime functional of :math:`g^\star(a \mid w) = \sum_v \omega_v 1\{a = d_v(w)\}`, with the
+report's fold weights :math:`\omega_v` (``1/V`` fold-evaluated, :math:`W_v/W` stacked), over
+every arm and at each level of an intermediate.  Its representer :math:`g^\star / g` is read
+from the fit's stored matrix of every fold's rule at every row
+(:mod:`cleverly.sensitivity._rule_bound`).  A stratum restricts it, a contrast subtracts the
+comparator's representer (``1`` for the natural course), and the mean over ``R`` splits reads
+:math:`\bar g^\star = R^{-1}\sum_r g^\star_r` as one draw.  The bound of the value of the
+optimal rule reads the learned-rule bound of the same setting on its lower side and the
+largest second moment over regimes on its upper side.  A cross-fitted learned-rule bound is a
+point bound: its estimate of ``nu^2`` applies ``V - 1`` of the rules to rows they were learned
+on, so no limit is derived here, and ``benchmark`` refuses because its refit would relearn the
+rules.  A frozen-rule replay refuses because it holds no fold rule.
 
 Scope of the refusals: :data:`_FIT_WIDE_BOUND_RULES` refuses the fits below, for five
 reasons.
@@ -161,7 +167,7 @@ from ..interventions.learned import (
     OPTIMAL_RULE_DOUBLY_ROBUST_NU2,
     OPTIMAL_RULE_LIMITS,
     OPTIMAL_RULE_TARGET,
-    fold_rules,
+    natural_course_of,
     reports_optimal_rule,
 )
 from ..targets import parameter_stem
@@ -176,6 +182,13 @@ from ._mechanism_stack import (
 )
 from ._objects import RobustnessValue, SensitivityContour
 from ._parameters import ArmParameter, reported_arm_parameters, stratum_parameter
+from ._rule_bound import (
+    NATURAL_COURSE_CODE,
+    combined_rule_regimes,
+    fold_weights,
+    split_mean_regimes,
+    vertex_moments,
+)
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
@@ -215,14 +228,19 @@ AXIS_ESTIMANDS: frozenset[str] = frozenset(
         "ey_learned_rule",
         "ey_optimal_rule",
         "ey_known_regime",
+        "ate_learned_rule",
+        "ate_optimal_rule",
         "cate_projection",
     }
 )
 
-#: The stem of a contrast of the learned rule with a known regime (X11 (c)).  Its bound is
-#: refused by name: no witness checks the bias of the difference of the combined
-#: representer and a known regime's representer (X11 (n2)).
+#: The stem of a contrast of the learned rule with a known regime or the natural course
+#: (X11 (c), (d)).  Its representer is the combined representer of the fold rules minus the
+#: comparator's (X11 (n2)).
 LEARNED_RULE_CONTRAST_STEM = "ate_learned_rule"
+
+#: The stem of a contrast of the value of the optimal rule with a comparator (X11 (f3)).
+OPTIMAL_RULE_CONTRAST_STEM = "ate_optimal_rule"
 
 #: The stem of the natural course beside a learned rule.  Its mean reads the observed law
 #: alone, so the bound refuses it as having nothing to bound.
@@ -230,13 +248,23 @@ NATURAL_COURSE_STEM = "ey_natural_course"
 
 #: The stem of the learned-rule value (X11 part (n)).  With the fold rules held fixed it is
 #: the regime functional of the stochastic regime that averages them, so it reuses the
-#: regime fluctuation group and reads its representer from :func:`_combined_rule_regimes`.
+#: regime fluctuation group and reads its representer from
+#: :func:`~cleverly.sensitivity._rule_bound.combined_rule_regimes`.
 LEARNED_RULE_STEM = "ey_learned_rule"
 
-#: The stems whose representer is the combined representer of the fit's fold rules: the
-#: learned-rule value, and the value of the optimal rule, whose lower side is that bound
-#: (X11 (f3)).
-_RULE_VALUE_STEMS = frozenset({LEARNED_RULE_STEM, OPTIMAL_RULE_TARGET})
+#: The stems whose representer reads the combined representer of the fit's fold rules: the
+#: learned-rule value, the value of the optimal rule, whose lower side is that bound
+#: (X11 (f3)), and the contrast of each with a comparator (X11 (n2)).
+_RULE_VALUE_STEMS = frozenset(
+    {LEARNED_RULE_STEM, OPTIMAL_RULE_TARGET, LEARNED_RULE_CONTRAST_STEM, OPTIMAL_RULE_CONTRAST_STEM}
+)
+
+#: The stems of the value of the optimal rule, whose upper side reads the largest second
+#: moment over regimes (X11 (f3), (n2)).
+_OPTIMAL_STEMS = frozenset({OPTIMAL_RULE_TARGET, OPTIMAL_RULE_CONTRAST_STEM})
+
+#: The contrast stems of a learned-rule fit.
+_RULE_CONTRAST_STEMS = frozenset({LEARNED_RULE_CONTRAST_STEM, OPTIMAL_RULE_CONTRAST_STEM})
 
 #: The fluctuation group, and the part G feature, of each covered axis.
 _AXIS_GROUPS: dict[str, tuple[str, str]] = {
@@ -450,143 +478,17 @@ def _refuse_non_arm_axis(result: Any) -> Refusal | None:
 
 
 def _refuse_learned_rule_bound(result: Any) -> Refusal | None:
-    r"""Refuse a learned-rule fit whose fold rules the bound cannot read as one target.
+    r"""Refuse a learned-rule fit whose fold rules the bound cannot read.
 
-    The bound holds the fold rules of one split fixed.  A fit of ``R`` splits reports the
-    mean :math:`R^{-1}\sum_r \theta_r`, which is still linear in :math:`\bar Q`, with
-    representer :math:`\bar g^\star / g` and
-    :math:`\bar g^\star = (RV)^{-1}\sum_{r,v} 1\{a = d_{rv}\}`.  That composition is well
-    posed and not built: it needs a choice of ``g`` and ``sigma^2`` across the splits, so it
-    refuses as an implementation gap (X11 (n2)).  A fit of a :class:`~cleverly.interventions.
-    FrozenLearnedRule` holds one realized rule per row and no fold rule, so the stochastic
-    regime that averages the fold rules has no value off the realized one.  Weights,
-    clusters and fold targeting pass: part G's regime bound admits each of them, and none
-    changes the functional or its representer (``docs/technical-reference/
-    validation-methods.md``, "The point bound of a learned-rule value").  A fit with
-    baseline strata refuses as an implementation gap (X11 (n2)): a stratum value needs the
-    combined representer restricted to the stratum's rows of each fold, and the marginal
-    value is the share mixture of fold-evaluated stratum values, and no witness checks the
-    bias of either against :math:`E[\Delta\bar Q\,\Delta\alpha]`.  The stacked report
-    (``cv_evaluation=False``) refuses as an implementation gap (X11 (n2)) too: its value
-    weights the fold rules by :math:`W_v/W`, and no witness checks the bound of that
-    combined representer.  An in-sample fit (``cross_fit=False``) has one rule :math:`d_n`,
-    whose combined representer is the known-regime representer
-    :math:`1\{a = d_n(w)\}/g`, so it passes unless it has strata.  A treatment with more
-    than two arms (X11 (d)) refuses as an implementation gap (X11 (n2)): the combined
-    representer is :math:`g^\star(a \mid w) = V^{-1}\sum_v 1\{a = d_v(w)\}` over every arm,
-    and no witness checks the bias or :math:`\nu^2` of a learned argmax rule against it.
-    A fit with an intermediate (X11 (j)) refuses first as an implementation gap (X11 (n2)):
-    each level's rules are learned from the outcome regression at that level, and no witness
-    checks the bias of the combined representer
-    :math:`V^{-1}\sum_v 1\{a = d^z_v(w)\}1\{Z = z\}/(g q)`.
-
-    A fit of the value of the optimal rule (X11 (f3)) reads the learned-rule bound on its
-    lower side, so it refuses every setting the learned-rule bound refuses, with that reason
-    after a sentence that names the setting (:func:`_optimal_rule_gap`).  It also refuses
-    known regimes declared beside the rule, whose values and contrast the asymmetric bound
-    does not cover.
+    Every setting of a learned-rule fit has a combined representer once its fold rules are
+    held fixed (:mod:`cleverly.sensitivity._rule_bound`), so only a fit of a
+    :class:`~cleverly.interventions.FrozenLearnedRule` refuses: it holds one realized rule per
+    row and no fold rule, so the stochastic regime that averages the fold rules has no value
+    off the realized one.  The value of the optimal rule (X11 (f3)) reads the learned-rule
+    bound on its lower side, so it shares the refusal.
     """
-    optimal = reports_optimal_rule(result)
-    if optimal:
-        regimes = result.repeats[0].nuisance.regimes
-        if regimes is not None and len(regimes.names) > 1:
-            return _OPTIMAL_RULE_KNOWN_REGIMES_GAP
-    gap = _learned_rule_gap(result)
-    if gap is None:
-        return None
-    setting, refusal = gap
-    if optimal and setting is not None:
-        return _optimal_rule_gap(setting, refusal)
-    return refusal
-
-
-def _learned_rule_gap(result: Any) -> tuple[str | None, Refusal] | None:
-    """The first learned-rule bound refusal of ``result``, with the setting it names.
-
-    The setting is the phrase :func:`_optimal_rule_gap` puts in its sentence, or ``None``
-    for a refusal that names no setting (a frozen rule).
-    """
-    if declares_intermediate(result):
-        level = result.intermediate_value
-        return f"with an intermediate (intermediate=, here at Z = {level:g})", Refusal(
-            RefusalReason.IMPLEMENTATION_GAP,
-            "the omitted-variable bound of a learned-rule value with an intermediate "
-            f"(intermediate=, here at Z = {level:g}) is not built. The rules at each level "
-            "are learned from the outcome regression at that level, so the combined "
-            "representer would average 1{A = d_v(W)} 1{Z = z} / (g(A | W) q(z | A, W)) over "
-            "the fold rules of the level, and no witness checks the bias of a learned rule "
-            "at a level of the intermediate against it (X11 (n2) in docs/roadmap.md).",
-            alternative=(
-                "Bound a fixed rule at each level with "
-                "TMLE(interventions=[Rule(..., rule_kind='known')]).fit(..., intermediate=...), "
-                "whose regime bound covers the controlled direct effect, or bound the "
-                "learned-rule value without intermediate=."
-            ),
-            roadmap="X11",
-        )
-    n_arms = int(getattr(result.data, "n_arms", 2))
-    if n_arms > 2:
-        return f"over {n_arms} arms", Refusal(
-            RefusalReason.IMPLEMENTATION_GAP,
-            f"the omitted-variable bound of a learned-rule value over {n_arms} arms is not "
-            "built. The combined representer would average the fold rules' one-hot "
-            "densities over every arm, and no witness checks the bias of a learned argmax "
-            "rule against it (X11 (n2) in docs/roadmap.md).",
-            alternative=(
-                "Bound a fixed rule on the same treatment with "
-                "TMLE(interventions=[Rule(..., rule_kind='known')]), whose regime bound "
-                "covers every arm, or bound a two-arm learned-rule fit."
-            ),
-            roadmap="X11",
-        )
-    n_splits = int(getattr(result, "n_repeats", 1))
-    if n_splits > 1:
-        return f"over {n_splits} splits (repeats={n_splits})", Refusal(
-            RefusalReason.IMPLEMENTATION_GAP,
-            f"the omitted-variable bound holds the fold rules of one split fixed, and this "
-            f"learned-rule fit reports the mean over {n_splits} splits (repeats={n_splits}). "
-            "The bound of the mean over splits reads the average of every split's fold rules, "
-            "which is not built (X11 (n2) in docs/roadmap.md).",
-            alternative=(
-                "Refit with repeats=1 (CrossFitting(repeats=1) on the method), and run the "
-                "omitted-variable bound on that fit, which holds the rules of its one split "
-                "fixed."
-            ),
-            roadmap="X11",
-        )
-    if result.data.has_strata:
-        return "with baseline strata (strata=)", Refusal(
-            RefusalReason.IMPLEMENTATION_GAP,
-            "the omitted-variable bound of a learned-rule value with baseline strata "
-            "(strata=) is not built. The value inside a stratum needs the combined "
-            "representer of the fit's rules restricted to the stratum's rows, and the "
-            "marginal value is the share mixture of the stratum values, and no witness "
-            "checks the bias of either against the combined representer "
-            "(X11 (n2) in docs/roadmap.md).",
-            alternative=(
-                "Fit the learned-rule value without strata= and run the omitted-variable "
-                "bound on that fit, which bounds the marginal value."
-            ),
-            roadmap="X11",
-        )
-    record = getattr(result, "extra", {}).get("learned_rule")
-    if getattr(record, "scheme", "fold_evaluated") == "stacked":
-        return "under the stacked report (cv_evaluation=False)", Refusal(
-            RefusalReason.IMPLEMENTATION_GAP,
-            "the omitted-variable bound of the stacked learned-rule report "
-            "(cv_evaluation=False) is not built. Its value weights fold v's rule by the fold's "
-            "share W_v / W of the weight mass, so the combined representer would average the "
-            "fold rules with those weights rather than 1/V, and no witness checks the bias "
-            "against it (X11 (n2) in docs/roadmap.md).",
-            alternative=(
-                "Fit the learned-rule value with cv_evaluation=True "
-                "(CrossFitting(fold_evaluation=True) on the method) and run the "
-                "omitted-variable bound on that fit."
-            ),
-            roadmap="X11",
-        )
     if getattr(result.repeats[0].nuisance.regimes, "fold_rules", None) is None:
-        return None, Refusal(
+        return Refusal(
             RefusalReason.INVALID_DECLARATION,
             "the omitted-variable bound of a learned-rule value reads every fold's rule at "
             "every row, and this fit evaluates a FrozenLearnedRule, which holds one realized "
@@ -594,43 +496,6 @@ def _learned_rule_gap(result: Any) -> tuple[str | None, Refusal] | None:
             alternative="Run the bound on the learned-rule fit that the rule was frozen from.",
         )
     return None
-
-
-#: Why the bound of the value of the optimal rule refuses known regimes beside the rule.
-_OPTIMAL_RULE_KNOWN_REGIMES_GAP = Refusal(
-    RefusalReason.IMPLEMENTATION_GAP,
-    "the omitted-variable bound of the value of the optimal rule beside known regimes "
-    "(interventions=) is not built. The fit also reports each known regime's value and the "
-    "contrast of the optimal rule with it, and no witness checks the bound of a contrast whose "
-    "first term carries the asymmetric bound over every rule (X11 (n2) in docs/roadmap.md).",
-    alternative=(
-        "Bound the value of the optimal rule on a fit without interventions=, and each known "
-        "regime on a fit of TMLE(interventions=[...])."
-    ),
-    roadmap="X11",
-)
-
-
-def _optimal_rule_gap(setting: str, refusal: Refusal) -> Refusal:
-    """The refusal of the bound of the optimal value in a setting the learned-rule bound refuses.
-
-    The lower limit of the bound of the value of the optimal rule is the learned-rule bound
-    with the same setting, so the learned-rule reason follows the sentence that names it.
-    """
-    return Refusal(
-        RefusalReason.IMPLEMENTATION_GAP,
-        f"the omitted-variable bound of the value of the optimal rule {setting} is not built. "
-        "Its lower limit is the bound of the learned-rule value with the same setting, which "
-        "is not built for the reason below, and its upper limit adds the bound over every "
-        "rule (X11 (n2) in docs/roadmap.md). "
-        + refusal.condition[0].upper()
-        + refusal.condition[1:],
-        alternative=(
-            "Bound the value of the optimal rule on a fit without that setting: two arms, "
-            "repeats=1, no strata=, cv_evaluation=True, no intermediate= and no interventions=."
-        ),
-        roadmap="X11",
-    )
 
 
 def _axis_gap(what: str, why: str) -> Refusal:
@@ -767,13 +632,28 @@ def axis_parameters(result: TMLEResult) -> dict[str, ArmParameter]:
         # The learned-rule value, or the value of the optimal rule (X11 (f3)), then the value
         # of each known regime declared beside the rule (X11 (c)), which is a regime
         # parameter of its own column.
-        rule_stem = OPTIMAL_RULE_TARGET if reports_optimal_rule(result) else LEARNED_RULE_STEM
+        optimal = reports_optimal_rule(result)
+        rule_stem = OPTIMAL_RULE_TARGET if optimal else LEARNED_RULE_STEM
+        contrast = OPTIMAL_RULE_CONTRAST_STEM if optimal else LEARNED_RULE_CONTRAST_STEM
+        labels = dict(regimes.labels)
+        natural = _natural_course_label(result)
+        if natural is not None:
+            labels[NATURAL_COURSE_CODE] = natural
         learned: dict[str, ArmParameter] = {}
         for code in regimes.codes:
             stem = rule_stem if code == 0.0 else "ey_known_regime"
             name = parameter_name(stem, arm=regimes.labels[code])
             if name in result.estimates:
                 learned[name] = ArmParameter(name, stem, "regime", code)
+        # Each contrast of the rule with a comparator, in either order (X11 (n2)).  The
+        # natural course is no column of the regime set, so it is named by its own code.
+        for code in labels:
+            if code == 0.0:
+                continue
+            for arm, versus in ((0.0, code), (code, 0.0)):
+                name = parameter_name(contrast, arm=labels[arm], versus=labels[versus])
+                if name in result.estimates:
+                    learned[name] = ArmParameter(name, contrast, "regime", arm, versus)
         return learned
     if axis not in _AXIS_GROUPS:
         return {}
@@ -822,6 +702,35 @@ def axis_parameters(result: TMLEResult) -> dict[str, ArmParameter]:
 def _bound_parameters(result: TMLEResult) -> dict[str, ArmParameter]:
     """Every reported parameter the bound applies to: the arm ones and the axis ones."""
     return {**reported_arm_parameters(result), **axis_parameters(result)}
+
+
+def _natural_course_label(result: Any) -> str | None:
+    """The label of the natural course a learned-rule fit declares beside its rule, or ``None``."""
+    estimator = getattr(result, "estimator", None)
+    natural = None if estimator is None else natural_course_of(estimator)
+    return None if natural is None else str(natural.name)
+
+
+def _rule_stratum_parameter(result: TMLEResult, estimand: str) -> ArmParameter | None:
+    """The stratum-conditional learned-rule parameter a reported alias names, or ``None``.
+
+    A stratified learned-rule fit reports each value and contrast inside each baseline
+    stratum under :func:`~cleverly.targets.base.stratum_alias`.  The parameter keeps the
+    marginal one's codes and adds the stratum's, so the bound restricts the combined
+    representer to the stratum's rows and divides by the pooled share.
+    """
+    from ..targets.base import stratum_alias
+
+    data = result.data
+    if not bool(getattr(data, "has_strata", False)) or estimand not in result.estimates:
+        return None
+    if getattr(getattr(result, "config", None), "parameter_axis", None) != "learned_rule":
+        return None
+    for marginal in axis_parameters(result).values():
+        for code in range(int(data.n_strata)):
+            if stratum_alias(marginal.name, data.stratum_label(code)) == estimand:
+                return replace(marginal, name=estimand, stratum=code)
+    return None
 
 
 def _refuse_unbounded_parameters(result: Any) -> Refusal | None:
@@ -1056,9 +965,11 @@ def sensitivity_elements(
     refusal = fit_wide_bound_refusal(result)
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
-    if draw is None:
+    if draw is None and not _split_mean_fit(result):
         raise CapabilityError.from_refusal(repeat_required_refusal(result.n_repeats))
     parameter = resolve_parameter(result, estimand)
+    if draw is None:
+        return _split_mean_elements(result, parameter, nu2_estimator)
     return _elements_for(result, result.repeats[draw], parameter, nu2_estimator)
 
 
@@ -1083,6 +994,75 @@ def repeat_required_refusal(n_repeats: int) -> Refusal:
             f"Name the draw with repeat=0 to repeat={n_repeats - 1}. "
             "omitted_variable_bounds() combines the draws by the median rule."
         ),
+    )
+
+
+def _split_mean_fit(result: Any) -> bool:
+    """Whether ``result`` is a learned-rule fit that reports the mean over several splits.
+
+    Its estimate is one mean over splits, not a median of draws, so the bound reads one draw
+    whose representer averages the fold rules of every split (:func:`_split_mean_elements`).
+    """
+    axis = getattr(getattr(result, "config", None), "parameter_axis", None)
+    return axis == "learned_rule" and int(getattr(result, "n_repeats", 1)) > 1
+
+
+def _split_mean_elements(
+    result: TMLEResult, parameter: ArmParameter, nu2_estimator: str
+) -> SensitivityElements:
+    r"""The elements of the mean over splits of a learned-rule fit, as one draw.
+
+    The reported mean :math:`R^{-1}\sum_r \hat\psi_r` estimates
+    :math:`R^{-1}\sum_r\theta_r`, a linear functional with representer
+    :math:`\bar g^\star / g`, :math:`\bar g^\star = R^{-1}\sum_r g^\star_r`.  Each split reads
+    that one representer through its own cross-fitted mechanism, and the elements are the
+    means over splits: :math:`\hat\sigma^2 = R^{-1}\sum_r \hat\sigma^2_r`,
+    :math:`\hat\nu^2 = R^{-1}\sum_r P_n[2 m(O, \bar\alpha_r) - \bar\alpha_r^2]`, and the curves
+    averaged.  The median of the split bounds would bound the median of the split estimates,
+    which estimates no defined parameter.
+    """
+    nuisances = [repeat.nuisance for repeat in result.repeats]
+    weights = [fold_weights(result, index) for index in range(len(nuisances))]
+    regimes = split_mean_regimes(nuisances, weights)
+    per_split = [
+        _elements_for(result, repeat, parameter, nu2_estimator, rule_regimes=regimes)
+        for repeat in result.repeats
+    ]
+    first = per_split[0]
+    sigma2 = float(np.mean([item.sigma2 for item in per_split]))
+    nu2 = float(np.mean([item.nu2 for item in per_split]))
+    max_bias = float(np.sqrt(sigma2 * nu2))
+    psi_sigma2 = np.mean([item.psi_sigma2 for item in per_split], axis=0)
+    curves = [item.psi_nu2 for item in per_split]
+    psi_nu2 = (
+        None
+        if any(curve is None for curve in curves)
+        else np.mean(cast("list[FloatArray]", curves), axis=0)
+    )
+    limit_refusal = next((item.limit_refusal for item in per_split if item.limit_refusal), None)
+    psi_max_bias = None
+    if psi_nu2 is not None and limit_refusal is None and max_bias > 0.0:
+        psi_max_bias = (sigma2 * psi_nu2 + nu2 * psi_sigma2) / (2.0 * max_bias)
+    uppers = [item.nu2_upper for item in per_split]
+    nu2_upper = None if first.nu2_upper is None else float(np.mean(cast("list[float]", uppers)))
+    corrections = [item.nu2_correction for item in per_split]
+    return replace(
+        first,
+        sigma2=sigma2,
+        nu2=nu2,
+        max_bias=max_bias,
+        psi_sigma2=psi_sigma2,
+        psi_nu2=psi_nu2,
+        psi_max_bias=psi_max_bias,
+        riesz_representer=np.mean([item.riesz_representer for item in per_split], axis=0),
+        limit_refusal=limit_refusal,
+        nu2_correction=(
+            None
+            if any(value is None for value in corrections)
+            else float(np.mean(cast("list[float]", corrections)))
+        ),
+        nu2_upper=nu2_upper,
+        max_bias_upper=None if nu2_upper is None else float(np.sqrt(sigma2 * nu2_upper)),
     )
 
 
@@ -1375,9 +1355,13 @@ def _bound_draws(
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
     parameter = resolve_parameter(result, estimand)
-    if result.n_repeats == 1:
+    if result.n_repeats == 1 or _split_mean_fit(result):
         estimate = result[estimand]
-        elements = _elements_for(result, result.repeats[0], parameter, nu2_estimator)
+        elements = (
+            _split_mean_elements(result, parameter, nu2_estimator)
+            if _split_mean_fit(result)
+            else _elements_for(result, result.repeats[0], parameter, nu2_estimator)
+        )
         return (
             _Draw(float(estimate.psi), estimate.influence_curve, elements, estimate.rule_widened),
         )
@@ -1435,6 +1419,8 @@ def _median_elements(result: TMLEResult, estimand: str, nu2_estimator: str) -> S
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
     parameter = resolve_parameter(result, estimand)
+    if _split_mean_fit(result):
+        return _split_mean_elements(result, parameter, nu2_estimator)
     per_draw = [
         _elements_for(result, repeat, parameter, nu2_estimator) for repeat in result.repeats
     ]
@@ -1549,20 +1535,6 @@ def resolve_parameter(result: TMLEResult, estimand: str) -> ArmParameter:
                 "an omitted confounder can bias."
             ),
         )
-    if stem == LEARNED_RULE_CONTRAST_STEM:
-        raise CapabilityError(
-            f"the omitted-variable bound of {estimand!r}, a contrast of the learned rule "
-            "with a known regime or the natural course, is not built. With the fold rules held "
-            "fixed it is a linear functional whose representer is the combined representer of "
-            "the rules minus the comparator's, and no witness checks its bias against that "
-            "difference (X11 (n2) in docs/roadmap.md).",
-            reason=RefusalReason.IMPLEMENTATION_GAP,
-            alternative=(
-                "Bound each value on its own: ey_learned_rule[...] and ey_known_regime[...] "
-                "of this fit."
-            ),
-            roadmap="X11",
-        )
     if stem in ("att", "atc") and known_score_fit(result):
         raise CapabilityError.from_refusal(known_score_reader_refusal("the omitted-variable bound"))
     if stem not in LINEAR_ESTIMANDS | AXIS_ESTIMANDS:
@@ -1582,7 +1554,7 @@ def resolve_parameter(result: TMLEResult, estimand: str) -> ArmParameter:
         return available[estimand]
     # A stratum-conditional parameter has its own representer: the marginal one restricted
     # to the stratum and divided by the stratum's share (``_StratumScale``).
-    conditional = stratum_parameter(result, estimand)
+    conditional = stratum_parameter(result, estimand) or _rule_stratum_parameter(result, estimand)
     if conditional is not None:
         return conditional
     empty = _refuse_unbounded_parameters(result)
@@ -1610,12 +1582,16 @@ _FEATURE_MECHANISMS: dict[str, str | None] = {
     "intermediate": "intermediate",
     "regime": None,
     "learned_rule": None,
+    "optimal_rule": None,
+    "rule_contrast": None,
+    "stacked_report": None,
     "shift": None,
     "msm": None,
     "projection": None,
     "stratum": None,
     "fold_evaluated_strata": None,
     "repeats": None,
+    "split_mean": None,
 }
 
 
@@ -1640,12 +1616,19 @@ def bound_features(result: TMLEResult, parameter: ArmParameter) -> tuple[str, ..
         The features in :data:`_FEATURE_MECHANISMS` order. Empty for the shipped bound.
     """
     data = result.data
+    learned = parameter.stem in _RULE_VALUE_STEMS
+    record = getattr(result, "extra", {}).get("learned_rule")
     present = {
         "response": bool(data.has_missing_outcome),
         "missing_treatment": bool(getattr(data, "has_missing_treatment", False)),
         "intermediate": declares_intermediate(result),
         "regime": parameter.group == "regime" and parameter.stem not in _RULE_VALUE_STEMS,
-        "learned_rule": parameter.stem in _RULE_VALUE_STEMS,
+        "learned_rule": learned,
+        # The value of the optimal rule reads a second, larger scale on its upper side.
+        "optimal_rule": parameter.stem in _OPTIMAL_STEMS,
+        "rule_contrast": parameter.stem in _RULE_CONTRAST_STEMS,
+        # The stacked report weights each fold rule by its share of the weight mass.
+        "stacked_report": learned and getattr(record, "scheme", None) == "stacked",
         "shift": parameter.group == "mtp",
         "msm": parameter.group == "msm",
         "projection": parameter.group == "effect_modification",
@@ -1653,7 +1636,10 @@ def bound_features(result: TMLEResult, parameter: ArmParameter) -> tuple[str, ..
         # A fold-evaluated stratified fit (X28) reports the share mixture of fold-evaluated
         # stratum estimates, which no registered limit study measured.
         "fold_evaluated_strata": bool(data.has_strata) and result.extra.get("cv_tmle") is not None,
-        "repeats": result.n_repeats > 1,
+        # A learned-rule fit reports the mean over splits, which the bound reads as one draw
+        # (split_mean); every other fit reports the median, which it combines by draws.
+        "repeats": result.n_repeats > 1 and not _split_mean_fit(result),
+        "split_mean": _split_mean_fit(result),
     }
     return tuple(name for name in _FEATURE_MECHANISMS if present[name])
 
@@ -1726,6 +1712,7 @@ def _elements_for(
     repeat: RepeatFit,
     parameter: ArmParameter,
     nu2_estimator: str,
+    rule_regimes: RegimeSet | None = None,
 ) -> SensitivityElements:
     r"""The bound's pieces under one cross-fitting draw.
 
@@ -1745,17 +1732,25 @@ def _elements_for(
     :math:`m(O, \alpha)` are rescaled from the marginal share to the stratum's, which is
     ``P(S = s)`` for a mean or a difference of means and ``P(A = c, S = s)`` for an
     effect that conditions on arm ``c``.
+
+    A learned-rule parameter reads ``rule_regimes``, the stochastic regime of the fold rules
+    held fixed (:mod:`cleverly.sensitivity._rule_bound`); ``None`` builds that of this draw's
+    own split.  The mean over splits passes :math:`\bar g^\star` for every split.
     """
     data, nuisance, bounds = _bound_inputs(result, repeat, parameter.group)
-    optimal = parameter.stem == OPTIMAL_RULE_TARGET
+    optimal = parameter.stem in _OPTIMAL_STEMS
     method = _resolved_nu2_estimator(nu2_estimator)
-    if optimal and nu2_estimator == "doubly_robust":
-        # nu^2_sup reads a maximum over arms, which has no influence function at ties of g.
+    if optimal and nu2_estimator == "doubly_robust" and _estimated_mechanism(result):
+        # The vertex of nu^2_sup is a maximum over arms of an estimated mechanism, whose
+        # choice has no limit at ties of g (F27).
         raise CapabilityError.from_refusal(OPTIMAL_RULE_DOUBLY_ROBUST_NU2)
     if parameter.stem in _RULE_VALUE_STEMS:
         # The fold rules held fixed are one stochastic regime, so the regime representer
         # and m(O, alpha) below read its density in place of the realized one-hot rule.
-        nuisance = replace(nuisance, regimes=_combined_rule_regimes(nuisance))
+        if rule_regimes is None:
+            split = next((index for index, item in enumerate(result.repeats) if item is repeat), 0)
+            rule_regimes = combined_rule_regimes(nuisance, fold_weights(result, split))
+        nuisance = replace(nuisance, regimes=rule_regimes)
     scaler = nuisance.scaler
     group = parameter.group
     fluctuation = repeat.fluctuations[group]
@@ -1826,7 +1821,9 @@ def _elements_for(
         assert m_alpha is not None
         nu2_element = 2.0 * m_alpha - representer**2
         nu2 = float(np.average(nu2_element, weights=weights))
-        if nu2 <= 0:
+        # A representer that is zero at every row has nu^2 = 0 exactly, as a contrast of a
+        # learned rule with a known regime that it equals on every row of a stratum does.
+        if nu2 < 0 or (nu2 == 0 and np.any(representer != 0.0)):
             # A refusal rather than the plug-in value. By the Riesz identity this
             # estimator is nu_0^2 minus the squared error of the fitted representer, so a
             # nonpositive value reports a mechanism fit further from the truth than the
@@ -1913,19 +1910,16 @@ def _elements_for(
     nu2_upper: float | None = None
     max_bias_upper: float | None = None
     if optimal:
-        # The upper side of the bound of the value of the optimal rule (X11 (f3)): the
-        # largest nu^2 over every regime, E[max_a 1/g(a | W)], read under the same bounded
-        # mechanism as the representer.  A point bound only, the in-sample fit included.
-        nu2_upper = _sup_rule_nu2(
-            data,
-            nuisance,
-            group,
-            bounds,
-            result.intermediate_value,
-            reference,
-            weights,
-            result.config.missingness_bound,
+        # The upper side of the bound of the value of the optimal rule (X11 (f3), (n2)): the
+        # largest nu^2 over every regime in the parameter's setting, read under the same
+        # bounded mechanisms as the representer.  A point bound only.
+        nu2_upper, vertex = _sup_rule_nu2(
+            result, data, nuisance, parameter, bounds, reference, weights, stratum
         )
+        if nu2_estimator == "doubly_robust":
+            # Every mechanism is known, so the vertex regime is the known d*_0, and the
+            # Lemma 3 score at it has mean nu^2_sup exactly.
+            nu2_upper = _vertex_rule_nu2(result, repeat, parameter, nuisance, vertex)
         max_bias_upper = float(np.sqrt(sigma2 * nu2_upper))
         psi_nu2 = None
         limit_refusal = _OPTIMAL_RULE_LIMIT_REFUSAL
@@ -1958,40 +1952,98 @@ def _elements_for(
     )
 
 
+def _comparator_code(parameter: ArmParameter) -> float | None:
+    """The comparator of a learned-rule contrast, or ``None`` for a value."""
+    if parameter.versus is None:
+        return None
+    return parameter.versus if parameter.arm == 0.0 else parameter.arm
+
+
 def _sup_rule_nu2(
+    result: TMLEResult,
     data: CausalData,
     nuisance: NuisanceEstimates,
-    group: str,
+    parameter: ArmParameter,
     bounds: tuple[float, float],
-    intermediate_value: float | None,
     reference: Any,
     weights: FloatArray,
-    nuisance_bound: Any,
-) -> float:
-    r"""The plug-in :math:`\hat\nu^2_{\sup} = E_n[\max_a 1/g(a \mid W)]`.
+    stratum: FloatArray | None,
+) -> tuple[float, FloatArray]:
+    r"""The plug-in :math:`\hat\nu^2_{\sup}` of the parameter's setting, and its vertex regime.
 
-    :math:`\nu^2_\pi = E\sum_a \pi(a \mid W)^2 / g(a \mid W)` is convex in the regime
-    :math:`\pi` and largest at a vertex, so its supremum over every regime measurable in
-    :math:`W`, stochastic included, is :math:`E[\max_a 1/g(a \mid W)]` (X11 (f3)).  The
-    regime submodel is rebuilt with a density of one at every arm, so its counterfactual
-    block at arm ``a`` is :math:`1/g(a \mid W)` under the bounded mechanism the fit's own
-    representer reads, and the weighted mean of the row maximum is the plug-in.
+    :math:`\nu^2_\pi = E\sum_a (\pi(a \mid W) - K(a \mid W))^2 c_a(W)` is convex in the
+    regime :math:`\pi`, so its supremum over every regime measurable in :math:`W` is attained
+    at a vertex, row by row (:func:`~cleverly.sensitivity._rule_bound.vertex_moments`).  The
+    regime submodel is rebuilt with a density of one at every arm, so its counterfactual block
+    at arm ``a`` is :math:`c_a`: :math:`1/g(a \mid W)` of a value, and
+    :math:`1/(g(a \mid W) q(z \mid a, W))` at level ``z`` of an intermediate, under the bounded
+    mechanisms the fit's own representer reads.  ``K`` is the comparator of a contrast: a
+    known regime's density, or the natural course, whose contrast subtracts 1.  A stratum
+    takes the mean over its rows divided by the square of its pooled share.
     """
     regimes = nuisance.regimes
     assert regimes is not None
     values = np.ones_like(np.asarray(regimes.values, dtype=float)[:, :, :1])
-    unit = replace(nuisance, regimes=RegimeSet(regimes.names[:1], values, regimes.reference))
+    # One column of unit density; its reference is that column, whatever the fit's is.
+    unit = replace(nuisance, regimes=RegimeSet(regimes.names[:1], values, 0.0))
     submodel = build_submodel(
         data,
         unit,
-        group,
+        parameter.group,
         bounds=bounds,
-        nuisance_bound=nuisance_bound,
-        intermediate_value=intermediate_value,
+        nuisance_bound=result.config.missingness_bound,
+        intermediate_value=result.intermediate_value,
         reference=reference,
     )
     inverse = np.column_stack([submodel.arms[level][:, 0] for level in submodel.levels])
-    return float(np.average(inverse.max(axis=1), weights=weights))
+    code = _comparator_code(parameter)
+    comparator = (
+        None
+        if code is None or code == NATURAL_COURSE_CODE
+        else np.asarray(regimes.values, dtype=float)[:, :, int(code)]
+    )
+    moment, vertex = vertex_moments(inverse, comparator, code == NATURAL_COURSE_CODE)
+    if stratum is None:
+        return float(np.average(moment, weights=weights)), vertex
+    share = float(np.average(stratum, weights=weights))
+    return float(np.average(stratum * moment, weights=weights)) / share**2, vertex
+
+
+def _vertex_rule_nu2(
+    result: TMLEResult,
+    repeat: RepeatFit,
+    parameter: ArmParameter,
+    nuisance: NuisanceEstimates,
+    vertex: FloatArray,
+) -> float:
+    r"""The doubly robust :math:`\nu^2_{\sup}` with every mechanism known.
+
+    The Lemma 3 score of the parameter's setting at the known vertex regime
+    :math:`d^\star_0`, which :func:`_sup_rule_nu2` reads from the known mechanism, has mean
+    :math:`\nu^2_{\sup}` exactly, because no nuisance is estimated.  It runs the learned-rule
+    construction with column 0 of the regime set replaced by the vertex regime.
+    """
+    regimes = nuisance.regimes
+    assert regimes is not None
+    values = np.array(regimes.values, dtype=float)
+    values[:, :, 0] = vertex
+    stem = LEARNED_RULE_CONTRAST_STEM if parameter.versus is not None else LEARNED_RULE_STEM
+    at_vertex = RegimeSet(regimes.names, values, regimes.reference)
+    elements = _elements_for(
+        result, repeat, replace(parameter, stem=stem), "doubly_robust", rule_regimes=at_vertex
+    )
+    return elements.nu2
+
+
+def _estimated_mechanism(result: TMLEResult) -> bool:
+    """Whether a mechanism that the upper side of the optimal bound reads is estimated.
+
+    The treatment mechanism is known when the fit was given ``treatment_probabilities=``.  An
+    intermediate's mechanism cannot be declared known, so a fit with one always estimates it.
+    """
+    if declares_intermediate(result):
+        return True
+    return any(repeat.nuisance.treatment_mechanism != "known" for repeat in result.repeats)
 
 
 def _in_sample_learned_rule(result: Any) -> bool:
@@ -2038,32 +2090,6 @@ _OPTIMAL_RULE_LIMIT_REFUSAL = MechanismRefusal(
 )
 
 
-def _combined_rule_regimes(nuisance: NuisanceEstimates) -> RegimeSet:
-    r"""The stochastic regime that averages the fold rules of one learned-rule split.
-
-    With the rules :math:`d_1, \dots, d_V` held fixed, the learned-rule value is
-    :math:`\theta(\bar Q) = E[V^{-1}\sum_v \bar Q(d_v(W), W)]`, the regime functional of
-    :math:`g^\star(a \mid w) = V^{-1}\sum_v 1\{a = d_v(w)\}`.  Its Riesz representer is
-    :math:`g^\star / g`, and the bias of the fold-evaluated estimate,
-    :math:`V^{-1}\sum_v E[\Delta\bar Q\,\Delta\alpha_v]`, equals
-    :math:`E[\Delta\bar Q\,\Delta\alpha]` for that combined representer.  The density reads
-    every fold's rule at every row (:func:`~cleverly.interventions.learned.fold_rules`),
-    which also checks that each row's entry at its own fold is its realized rule.  It is
-    not the realized one-hot rule, whose representer
-    :math:`1\{A = d_{v(i)}(W_i)\} / g` belongs to no functional of :math:`\bar Q` alone.
-    """
-    regimes = nuisance.regimes
-    rules = fold_rules(nuisance)
-    assert regimes is not None and rules is not None
-    # Known regimes declared beside the rule (X11 (c)) keep their own densities, so their
-    # columns of the clever covariate are the ones the fit was targeted with.  Column 0 is
-    # the share of the fold rules that assign each arm, read from the arm codes.
-    values = np.array(regimes.values, dtype=float)
-    for arm in range(values.shape[1]):
-        values[:, arm, 0] = np.mean(rules == arm, axis=1, dtype=float)
-    return RegimeSet(regimes.names, values, regimes.reference)
-
-
 def _configuration_phrase(features: tuple[str, ...]) -> str:
     """What a part G representer reads beyond the marginal treatment mechanism."""
     nouns = [noun for name in features if (noun := _FEATURE_MECHANISMS[name]) is not None]
@@ -2087,6 +2113,10 @@ def _configuration_phrase(features: tuple[str, ...]) -> str:
         parts.append("is read against the share mixture of fold-evaluated stratum estimates")
     if "repeats" in features:
         parts.append("is combined over draws of the cross-fitting split by the median rule")
+    if "learned_rule" in features:
+        parts.append("averages the fit's fold rules")
+    if "split_mean" in features:
+        parts.append("averages the fold rules of every split")
     return " and ".join(parts)
 
 
@@ -2231,10 +2261,10 @@ def _riesz_representer(
         assert axis is not None
         return np.asarray(submodel.observed @ axis.coefficient_rows(parameter), dtype=float)
     if parameter.group == "regime":
-        column = np.asarray(submodel.observed[:, int(parameter.arm)], dtype=float)
+        column = _regime_column(submodel.observed, parameter.arm)
         if parameter.versus is None:
             return column
-        return np.asarray(column - submodel.observed[:, int(parameter.versus)], dtype=float)
+        return np.asarray(column - _regime_column(submodel.observed, parameter.versus), dtype=float)
     if parameter.group in ("att", "atc"):
         # One column per non-reference arm, and this parameter's is the one carrying the
         # contrast it is named for.
@@ -2244,6 +2274,16 @@ def _riesz_representer(
     return np.asarray(
         submodel.column_for(parameter.arm) - submodel.column_for(parameter.versus), dtype=float
     )
+
+
+def _regime_column(covariate: FloatArray, code: float) -> FloatArray:
+    """Column ``code`` of a regime clever covariate, or ``1`` for the natural course.
+
+    The natural course's functional is :math:`E[\bar Q(A, W)]`, whose representer is 1.
+    """
+    if code == NATURAL_COURSE_CODE:
+        return np.ones(covariate.shape[0], dtype=float)
+    return np.asarray(covariate[:, int(code)], dtype=float)
 
 
 def _m_alpha(
@@ -2337,6 +2377,18 @@ def _axis_m_alpha(parameter: ArmParameter, submodel: Any, axis: _AxisInputs) -> 
             total += weight * (submodel.arms[level] @ b)
         return total
     assert axis.regimes is not None
+    if NATURAL_COURSE_CODE in (parameter.arm, parameter.versus):
+        # A contrast of the rule with the natural course: m(O, f) = sum_a g*(a) f(a, W) -
+        # f(A, W), and the representer at arm a is c_rule(a) - 1.
+        rule = int(
+            cast(float, parameter.versus if parameter.arm == NATURAL_COURSE_CODE else parameter.arm)
+        )
+        for index, level in enumerate(submodel.levels):
+            total += axis.regimes[:, index, rule] * (submodel.arms[level][:, rule] - 1.0)
+        total -= submodel.observed[:, rule] - 1.0
+        # The flipped contrast negates both the functional and the representer, so m(O, alpha)
+        # is the same, as for a contrast of two regimes.
+        return total
     code = int(parameter.arm)
     versus = None if parameter.versus is None else int(parameter.versus)
     for index, level in enumerate(submodel.levels):

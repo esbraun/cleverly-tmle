@@ -1023,35 +1023,15 @@ SENSITIVITY_COMPOSITIONS = (
 )
 
 
-#: What the bound of each composition answers (X11 (f3)): ``None`` runs, and a fragment
-#: names the setting of the (n2) refusal it keeps.
-BOUND_VERDICTS: dict[str, str | None] = {
-    "weights": None,
-    "estimated_weights": None,
-    "strata": "the value of the optimal rule with baseline strata (strata=) is not built",
-    "known_regimes": "the value of the optimal rule beside known regimes (interventions=)",
-    "in_sample": None,
-    "intermediate_0": "the value of the optimal rule with an intermediate (intermediate=",
-    "method_intermediate_1": "the value of the optimal rule with an intermediate (intermediate=",
-}
-
-
 class TestTheSensitivityAnalysesOfEachComposition:
     """The bound and the relearning replay run where the plan admits them (X11 (f3))."""
 
     @pytest.mark.parametrize("name", SENSITIVITY_COMPOSITIONS)
-    def test_the_bound_runs_or_keeps_its_n2_refusal(self, name: str) -> None:
+    def test_the_bound_runs(self, name: str) -> None:
+        """Every composition is bounded (X11 (n2)); ``test_optimal_rule_sensitivity.py``
+        (W15) checks each side against the learned-rule bound of the same setting."""
         _, optimal = _pairs(name)
-        refusal = fit_wide_bound_refusal(optimal)
-        fragment = BOUND_VERDICTS[name]
-        if fragment is None:
-            assert refusal is None, refusal
-        else:
-            assert refusal is not None
-            assert fragment in refusal.condition, refusal.condition
-            assert "X11 (n2) in docs/roadmap.md" in refusal.condition
-            assert refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-            assert refusal.roadmap == "X11"
+        assert fit_wide_bound_refusal(optimal) is None
         assert benchmark_refusal(optimal, ["W2"]) is OPTIMAL_RULE_BENCHMARK_REFUSAL
 
     @pytest.mark.parametrize("name", SENSITIVITY_COMPOSITIONS)

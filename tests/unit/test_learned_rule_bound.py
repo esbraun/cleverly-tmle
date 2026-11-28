@@ -598,7 +598,7 @@ class TestTheCombinedRepresenterOnAnExactLaw:
 
         assert reach(nu2) == pytest.approx(abs(long - short), rel=1e-10)
         # The mutation: with the diagonal representer the bound overshoots the bias.
-        monkeypatch.setattr(ov, "_combined_rule_regimes", lambda nuisance: nuisance.regimes)
+        monkeypatch.setattr(ov, "combined_rule_regimes", lambda nuisance, weights: nuisance.regimes)
         diagonal = ov.sensitivity_elements(exact_fit, ELEMENT).nu2
         assert diagonal == pytest.approx(2.078, abs=5e-4)
         assert reach(diagonal) > abs(long - short) * 1.02
@@ -615,7 +615,7 @@ class TestTheCombinedRepresenterOnAnExactLaw:
         below the population gap of the last test.
         """
         combined = ov.sensitivity_elements(exact_fit, ELEMENT).nu2
-        monkeypatch.setattr(ov, "_combined_rule_regimes", lambda nuisance: nuisance.regimes)
+        monkeypatch.setattr(ov, "combined_rule_regimes", lambda nuisance, weights: nuisance.regimes)
         diagonal = ov.sensitivity_elements(exact_fit, ELEMENT).nu2
         data = exact_fit.data
         w = np.rint(data.covariates[:, 0]).astype(int)
