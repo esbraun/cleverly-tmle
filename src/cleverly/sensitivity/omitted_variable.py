@@ -3511,20 +3511,24 @@ def omitted_variable_bounds(
     )
 
 
-def _bound_std_error(psi_estimate: FloatArray, psi_bias: FloatArray, result: TMLEResult) -> float:
+def _bound_std_error(
+    psi_estimate: FloatArray, psi_bias: FloatArray, result: TMLEResult, learned: bool
+) -> float:
     """Standard error of a bias-adjusted bound, under the estimate's own variance rule.
 
-    A cross-fitted learned-rule estimate does not read the centred rule
+    A cross-fitted learned-rule estimate (``learned``, a parameter with the ``learned_rule``
+    feature) does not read the centred rule
     (:func:`~cleverly.inference.cluster.influence_variance`) that every other bound uses.  One
     fold-evaluated split reads :func:`~cleverly.inference.cluster.cross_validated_variance` of
     the fold curve, which the stored curve scales by ``n / (V n_v)``; several fold-evaluated
     splits read the uncentred second moment of the mean curve.  So at zero strength the limits
-    are the estimate's own interval.
+    are the estimate's own interval.  A known-regime value of the same fit keeps the
+    centred rule, so it reads its regime fit's bound exactly.
     """
     combined = np.asarray(psi_estimate, dtype=float) + np.asarray(psi_bias, dtype=float)
     cluster = result.data.cluster
     record = getattr(result, "extra", {}).get("learned_rule")
-    if getattr(record, "scheme", None) == "fold_evaluated":
+    if learned and getattr(record, "scheme", None) == "fold_evaluated":
         n = combined.size
         if result.n_repeats > 1:
             return float(np.sqrt(np.sum(combined**2) / n**2))
@@ -3609,7 +3613,8 @@ def _limit(
         scale, psi_bias = _limit_scale(draw.elements, side)
         assert psi_bias is not None and draw.curve is not None
         points.append(draw.psi + signed_strength * scale)
-        errors.append(_bound_std_error(draw.curve, signed_strength * psi_bias, result))
+        learned = "learned_rule" in draw.elements.features
+        errors.append(_bound_std_error(draw.curve, signed_strength * psi_bias, result, learned))
         if draw.widened:
             margins.append(abs(float(np.mean(draw.curve))))
     center, error = _median_rule(np.array(points), np.array(errors))
@@ -4330,6 +4335,10 @@ def robustness_value(
             values["sup_scale"] = True
         if elements.natural_course:
             values["natural_course"] = True
+    if "learned_rule" in elements.features:
+        # The summary prints how a rule's bound reads, and how its limits read their scale.
+        values["learned_rule"] = True
+        values["rule_limits"] = elements.limit_scale is not None
     if estimator != "doubly_robust":
         values["nu2_estimator"] = estimator
         values["nu2_correction"] = correction
@@ -4352,7 +4361,7 @@ def robustness_value(
             ),
         }
         return RobustnessValue(values, **context, refusal=refusal)
-    values |= {"rv": rv, spread_name("rva", status): rva, "max_bias": elements.max_bias}
+    values |= {"rv": rv, spread_name("rva", status): rva, "max_bias": scale}
     reading = _limit_reading(result, estimand, elements.features)
     if reading is not None:
         values |= {"limit_licensed": reading.licensed, "limit_sentence": reading.sentence}

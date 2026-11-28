@@ -544,17 +544,16 @@ def robustness_summary(value: RobustnessValue, detail: Detail) -> Summary:
         notes.append(_limit_status_note(status, value.estimand, V.SPREAD_LABELS[limit_key]))
     if not derived:
         notes.append(_limits_withheld(value.refusal))
-        if value.refusal is not None and value.refusal.key == "learned_rule":
-            notes.append(note("learned_rule_bound", TEXTS["learned_rule_bound"]))
-        if value.refusal is not None and value.refusal.key == "optimal_rule":
-            key = (
-                "optimal_rule_bound_natural_course"
-                if value.get("natural_course")
-                else "optimal_rule_bound"
-            )
-            notes.append(note("optimal_rule_bound", TEXTS[key]))
     elif value.get("limit_licensed") is False:
         notes.append(_descriptive("limit robustness value"))
+    learned = _learned_rule_note(
+        ("learned_rule",) if value.get("learned_rule") else (),
+        value.get("side") is not None,
+        bool(value.get("natural_course")),
+        bool(value.get("rule_limits")),
+    )
+    if learned is not None:
+        notes.append(learned)
     sections: list[SummarySection] = []
     if detail == "full":
         settings = [

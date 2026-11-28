@@ -522,7 +522,7 @@ class TestTheUpperScaleReadsTheFitsMechanism:
         result = _missing_outcome_fit()
         nuisance, config = result.repeats[0].nuisance, result.config
         bounds = g_bounds_for("regime", config.g_bounds, config.g_bounds_conditional)
-        value, _ = ov._sup_rule_nu2(
+        value = ov._sup_rule_nu2(
             result,
             result.data,
             nuisance,
@@ -531,7 +531,7 @@ class TestTheUpperScaleReadsTheFitsMechanism:
             config.reference_arm,
             result.data.weights,
             None,
-        )
+        ).value
         g = nuisance.bounded_propensity(bounds)
         recorded = nuisance.bounded_missingness(config.missingness_bound)
         assert recorded is not None
