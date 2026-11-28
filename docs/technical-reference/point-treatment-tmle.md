@@ -2299,7 +2299,7 @@ above.
 | `ey_natural_course` without a declared natural course | refused as a declaration error |
 | fold-evaluated `strata=` | refused with the stratified fold-evaluated refusal, [X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata) |
 | the omitted-variable bound | `ey_natural_course` refuses, since it has no confounding to bound. Its contrast runs as a point bound, with representer $g^\star/g - 1$ |
-| `simulated_confounding` | refused, X11 |
+| `simulated_confounding` | the contrast replays: the frozen rule (or, for the optimal rule, the relearned rule) beside the natural course, whose cell is the perturbed outcome mean. `ey_natural_course` refuses (`invalid_declaration`): it is $E[Y]$, which no simulated common cause moves |
 
 `tests/unit/test_learned_rule_natural_course.py` and `tests/unit/test_learned_rule_contrast_study.py`
 hold the witnesses. The natural course's point is the fold-weighted mean outcome exactly, under
@@ -2433,7 +2433,7 @@ estimator, which is valid there, is a different estimator, and
 | `ey_learned_rule` or `ate_learned_rule` beside it, or `ate_optimal_rule` without it | refused as a declaration, row 2: the names would read one estimate as two targets |
 | strata with `id=`, a rule learner with `intermediate=`, and every other row of the table below | refused as for the learned-rule value with the same setting, with the same text |
 | the omitted-variable bound | an asymmetric point bound in every setting of the learned-rule bound and beside known regimes, with the strengths read uniformly over every regime; for the contrast with the natural course, over every deterministic rule and the fold rules' average regime only. One side is the learned-rule bound, and the side the rule's value pushes (the lower side of comparator minus rule) reads the largest second moment over regimes at each row, $\nu^2_{\sup} = E[\max_a 1/g(a \mid W)]$ for the plain value ([the point bound of the value of the optimal rule](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)). The limits and `benchmark()` refuse |
-| `simulated_confounding` | each cell relearns the rule on the fit's folds and repeat seeds, so it reads the optimal value of its perturbed law ([the simulated common-cause surface](validation-methods.md#simulated-common-cause-stress-surface)). Known regimes, strata and an intermediate refuse. The E-value and the missingness tilt keep their F27 rows. The `refute` tests run as on the learned-rule value |
+| `simulated_confounding` | each cell relearns the rule on the fit's folds and repeat seeds, so it reads the optimal value of its perturbed law ([the simulated common-cause surface](validation-methods.md#simulated-common-cause-stress-surface)). Beside known regimes or a natural course the comparators stay at their stored densities; with strata the rule is relearned once per fold for every stratum; at a level of the intermediate the level's rules are relearned. The E-value and the missingness tilt keep their F27 rows. The `refute` tests run as on the learned-rule value |
 
 Every composition decomposes the error as above, under the setting's law:
 
@@ -2585,6 +2585,18 @@ $q_0(z \mid a, W)$ is bounded away from 0 at every arm $a$. C3 asks for a limiti
 level separately, and C6 admits the intermediate on complete data. Missing outcomes keep row 5 of
 the table below.
 
+The fit at level $z$ needs a positive-weight row, with an observed outcome under `delta=`, in
+every (arm, $Z = z$) cell it reads, and it refuses with a `DataError` before any learner
+otherwise, because $\bar Q_0(a, z, \cdot)$ and so the level's value are not identified on an empty
+cell. Inside each baseline stratum it reads every arm. In the whole sample it reads every arm,
+except that a fit of known-regime values and contrasts reads only the arms its regimes assign,
+and a fit of `ey1` or `ey0` only that arm. The check applies to every controlled-direct-effect
+fit, each bootstrap replicate included (a refused replicate is dropped and counted in
+`n_failed`). The two levels are different parameters: a study estimand at one level fits that
+level only, and `TMLE.fit`, which reports both, refuses when either is not identified and names
+the other level as a fit of its own when it passes. `tests/unit/test_learned_rule_intermediate.py`
+(`TestTheEmptyLevelCell`) holds the witnesses.
+
 | composition | result |
 | --- | --- |
 | the plug-in rule under the fold-evaluated report on rows | admitted, supported at each level (row `T47`) |
@@ -2595,8 +2607,8 @@ the table below.
 | `strata=` under `cv_evaluation=True` | refused, the [X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata) refusal of an intermediate variable beside fold-evaluated strata. The remedy is the stacked report |
 | `LearnedRuleValue(intermediate=z)` beside `PointTreatment(intermediate=...)` | runs: the method layer fits the engine's level-$z$ result, the same numbers bit for bit. A learned-rule estimand without `intermediate=` on such a design, or with it on a design without one, refuses as a declaration error. `OptimalRuleValue(intermediate=z)` runs the same way |
 | the omitted-variable bound of every name of the fit | runs as a point bound. At level $z$ the representer is $1\{Z = z\} g^\star_z(A \mid W) / (g(A \mid W)\, q(z \mid A, W))$. Its limits refuse, X11 (n2) |
-| `simulated_confounding` and the E-value | refused. An engine fit records no identification metadata for `simulated_confounding`. A method-layer fit (`LearnedRuleValue(intermediate=z)`) refuses with X11 (j4): the replay would freeze the rules learned at the level and flip the treatment or the intermediate, and no witness checks that. The E-value keeps its F27 row |
-| `refute`, and a `FrozenLearnedRule` replay | run at the level the rules were frozen from. A replay at another level, or `TMLE.fit` with `intermediate=` and a frozen rule, refuses, because each level learns its own rules. The placebo of a level, a known-regime value beside it or a stratum alias refuses, X11 (j4): the placebo permutes $A$ alone, so every rule's value at $z$ is $E_W E(Y \mid Z = z, W)$, not $E[Y]$, and that value needs its own regression. The placebo of a contrast beside a known regime runs against 0. `random_common_cause` and `subset` run |
+| `simulated_confounding` and the E-value | a method-layer fit (`LearnedRuleValue(intermediate=z)`) replays the rules frozen at the level, and `OptimalRuleValue(intermediate=z)` relearns them, with every cell holding $Z = z$; a treatment strength keeps the F15 refusal. An engine fit records no identification metadata for `simulated_confounding`. The E-value keeps its F27 row |
+| `refute`, and a `FrozenLearnedRule` replay | run at the level the rules were frozen from. A replay at another level, or `TMLE.fit` with `intermediate=` and a frozen rule, refuses, because each level learns its own rules. The placebo permutes $A$ alone, so every rule's value at $z$ is $E_W E(Y \mid Z = z, W)$, not $E[Y]$; the placebo of a level, a known-regime value beside it or a stratum alias reads against a TMLE of that value with $Z$ as the treatment, and the reading is descriptive ([refutation operations](validation-methods.md#refutation-operations)). The placebo of a contrast beside a known regime runs against 0. `random_common_cause` and `subset` run |
 
 Each level's result records its rules under `result.extra["learned_rule"]`, whose
 `intermediate_name` and `intermediate_level` name the level, and whose summary line says that the
@@ -2733,7 +2745,7 @@ Its limits refuse, the in-sample fit's included, and so does `benchmark()`. Besi
 the contrast `ate_optimal_rule` gets the same asymmetric bound. The doubly robust estimate of
 $\nu^2_{\sup}$ runs only with a known treatment mechanism and no intermediate, and refuses
 otherwise ([F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions)). Its `simulated_confounding` relearns the rule in every cell on the fit's folds and repeat seeds, at any
-`repeats`, and refuses known regimes, strata and an intermediate.
+`repeats`, beside known regimes or a natural course, with strata and at a level of the intermediate.
 
 The E-value and the missingness tilt read `unavailable`, because the package does not implement
 them for this target, and
