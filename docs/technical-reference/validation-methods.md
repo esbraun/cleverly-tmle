@@ -1220,14 +1220,19 @@ The limits need three conditions beyond those of the estimate, which
   parameter's population. $W$ is a row's weight, or on a clustered fit a cluster's total over those
   rows, the unit of the cluster-robust variance. Below `FOLD_DISAGREEMENT_MIN` (10) the limits
   refuse with the key `fold_norm`.
-- The second is the t-ratio $\hat\nu_v^2/\widehat{\rm se}_v$ of each fold, with the cluster sums
-  on a clustered fit. At $g = 1/2$ it is about the square root of the count, but heterogeneous
+- The second is the t-ratio $\hat\nu_v^2/\widehat{\rm se}_v$ of each fold. Its standard error
+  carries the $G_v/(G_v - 1)$ factor of `influence_variance`, over rows or, on a clustered fit,
+  cluster sums. At $g = 1/2$ the t-ratio is about the square root of the count, but heterogeneous
   propensities make the score heavy-tailed, so a fold that passes the count can still sit within
-  sampling error of 0 under the true mechanism. Below `FOLD_T_MIN` (2) the limits refuse with
-  `fold_norm_precision`. At 2 the normal approximation puts about 2% of its mass below 0, and the
-  linearisation of $\sqrt{\cdot}$ has a relative error near 25%. A threshold of 3 would refuse the
-  value limits of most of the package's test fits of 203 rows over five folds, whose smallest
-  fold t-ratios lie between 2.3 and 2.8.
+  sampling error of 0 under the true mechanism. At or below `FOLD_T_MIN` (2) the limits refuse
+  with `fold_norm_precision`.
+- The cutoff does not guard the square root. Both limits need an upper limit for $\nu_v$, and the
+  delta-method upper limit $\hat\nu_v + z\,\widehat{\rm se}_v/(2\hat\nu_v)$ is the tangent line of a
+  concave function, so it is at least $\sqrt{\hat\nu_v^2 + z\,\widehat{\rm se}_v}$ and covers whenever
+  the normal limit for $\nu_v^2$ covers. It guards the normal approximation of a heavy-tailed fold
+  mean and keeps the $1/(2\hat\nu_v)$ width finite; at 2 the normal approximation puts about 2% of
+  its mass below 0. A threshold of 3 would refuse the value limits of most of the package's test
+  fits of 203 rows over five folds, whose smallest fold t-ratios lie between 2.3 and 2.8.
 - A fold estimate more than `FOLD_T_MIN` standard errors below 0 refuses with
   `fold_norm_mechanism`. The Lemma 3 score's mean is $\nu_v^2$ minus the squared error of the
   fitted representer, and noise rarely reaches that far, so such a fold points to a mechanism fit

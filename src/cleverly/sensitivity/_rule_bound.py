@@ -81,11 +81,16 @@ FOLD_DISAGREEMENT_MIN = 10.0
 #: norm for the fold-norm scale to be read (condition C6nu), and the depth below 0 in standard
 #: errors past which a negative fold estimate is read as a mechanism fit, not sampling noise.
 #:
-#: The fold curve is the delta method on :math:`\sqrt{\hat\nu_v^2}`, whose linearisation has a
-#: relative error of about half the inverse t-ratio.  At 2 the normal approximation puts about
-#: 2% of its mass below 0, and the linearisation error is about 25%.  A stricter 3 would
-#: refuse the value limits of most fits of a few hundred rows over five folds, whose fold
-#: t-ratios run from about 1 to 4 on the package's fixtures.
+#: Both limits of the bound move outward as :math:`\bar\nu` grows, so each needs an upper
+#: limit for :math:`\nu_v`.  The delta-method upper limit :math:`\hat\nu_v + z\,\widehat{\rm
+#: se}_v / (2\hat\nu_v)` is the tangent line of the concave square root, so it is at least
+#: :math:`\sqrt{\hat\nu_v^2 + z\,\widehat{\rm se}_v}` and covers whenever the normal limit for
+#: :math:`\nu_v^2` covers; a small :math:`\hat\nu_v` widens the limit and does not invalidate
+#: it.  The cutoff therefore guards the normal approximation of a heavy-tailed fold mean and
+#: keeps the :math:`1/(2\hat\nu_v)` width finite.  At 2 the normal approximation puts about 2%
+#: of its mass below 0.  A stricter 3 would refuse the value limits of most fits of a few
+#: hundred rows over five folds: on the package's fixtures the smallest fold t-ratio of a fit
+#: runs from about 1 to 8, and lies between 2.3 and 2.8 on the 203-row value fits.
 FOLD_T_MIN = 2.0
 
 
@@ -308,9 +313,11 @@ def fold_norm_precision(
     -------
     tuple of ndarray
         ``(V,)`` weighted means :math:`\hat\nu_v^2` over each fold's validation rows, and
-        their standard errors :math:`\sqrt{\sum_c (\sum_{i \in c} w_i(\varphi_v -
+        their standard errors :math:`\sqrt{G_v/(G_v - 1) \sum_c (\sum_{i \in c} w_i(\varphi_v -
         \hat\nu_v^2))^2} / \sum_i w_i`, with each row its own cluster when ``clusters`` is
-        ``None``.
+        ``None`` and :math:`G_v` the fold's number of units with a nonzero weight, the
+        small-sample factor of ``influence_variance``.  A fold
+        of one unit has an infinite error.
     """
     w = np.asarray(weights, dtype=float)
     codes = _cluster_codes(clusters, w.size)
@@ -322,7 +329,12 @@ def fold_norm_precision(
         values = np.asarray(phi, dtype=float)[rows]
         means[index] = float(np.dot(w[rows], values) / mass)
         sums = np.bincount(codes[rows], weights=w[rows] * (values - means[index]))
-        errors[index] = float(np.sqrt(np.sum(sums**2)) / mass)
+        units = np.unique(codes[rows][w[rows] != 0.0]).size
+        # The G / (G - 1) factor of influence_variance, with G the fold's rows or clusters.
+        if units < 2:
+            errors[index] = np.inf
+            continue
+        errors[index] = float(np.sqrt(units / (units - 1.0) * np.sum(sums**2)) / mass)
     return means, errors
 
 

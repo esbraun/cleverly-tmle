@@ -2356,7 +2356,7 @@ def _fold_norm_limit(
         informative.append(np.asarray(rows.m_alpha) != 0.0)
     assert rows is not None
     weights = rows.data.weights
-    clusters = getattr(rows.data, "cluster", None)
+    clusters = rows.data.cluster
     tests = [np.asarray(test) for _, test in nuisance.folds]
     counts = disagreement_counts(informative, tests, weights, clusters)
     failure = c6nu_failure(counts, *fold_norm_precision(scores, tests, weights, clusters))
@@ -2486,10 +2486,10 @@ _FOLD_NORM_PRECISION_REFUSAL = MechanismRefusal(
         "a fold norm is not distinguishable from 0 at this sample size: the limits of a "
         "learned-rule bound read each fold rule's norm nu_v^2 as the mean over that fold's "
         "held-out rows of 2 m(alpha_hat) - alpha_hat^2, and take its square root by the "
-        "delta method. In at least one fold that estimate lies less than "
-        f"{FOLD_T_MIN:g} standard errors above 0, so the square root has no usable normal "
-        "limit (condition C6nu). The bound publishes its limits as a pair, so both are "
-        "withheld"
+        "delta method. In at least one fold that estimate lies no more than "
+        f"{FOLD_T_MIN:g} standard errors above 0, too close to 0, given its standard error, "
+        "for a normal limit of the fold mean (condition C6nu). The bound publishes its limits "
+        "as a pair, so both are withheld"
     ),
     alternative=(
         "Read the point bounds and the point robustness value, which stay available. A "
@@ -3068,8 +3068,8 @@ class SensitivityBounds:
         learned-rule bound, and the exact or majorant upper scale of the value of the optimal
         rule.  ``None`` where the limits read the point scale.
     limit_clamped : tuple of bool, default=(False, False)
-        Whether the lower and the upper limit is the end of the point bound, because the
-        limit computed from ``limit_scale`` fell inside the point bound and was clamped there.
+        Whether the lower limit, and whether the upper limit, was moved to its end of the
+        point bound, because the limit read from ``limit_scale`` fell inside the point bound.
     """
 
     estimand: str
@@ -3294,7 +3294,10 @@ class SensitivityBounds:
         ``robustness_value_plugin_interval``.  When the plug-in estimator has no curve for the
         fit's mechanism, the mapping carries ``nu2_estimator`` and ``limit_refusal`` and omits
         those three keys under every name.  Under ``"plugin"`` it always carries
-        ``nu2_correction``, which is ``None`` where the plug-in ``nu^2`` is uncorrected.
+        ``nu2_correction``, which is ``None`` where the plug-in ``nu^2`` is uncorrected.  With
+        limits, it carries ``limit_scale`` where the limits read a scale other than the point
+        scale, and ``limit_clamped`` as ``[lower, upper]`` where the clamp at the point end
+        moved either limit.
 
         Returns
         -------
@@ -3331,6 +3334,10 @@ class SensitivityBounds:
         row["robustness_value"] = self.robustness_value
         if self._limits_derived:
             row[spread_name("robustness_value_ci", status)] = self.robustness_value_plugin_interval
+            if self.limit_scale is not None:
+                row["limit_scale"] = self.limit_scale
+            if any(self.limit_clamped):
+                row["limit_clamped"] = list(self.limit_clamped)
         if self.features:
             row["features"] = "+".join(self.features)
         if self.assumption is not None:

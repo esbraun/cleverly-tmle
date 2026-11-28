@@ -31,6 +31,7 @@ import numpy as np
 import pytest
 
 from cleverly.exceptions import CapabilityError
+from cleverly.inference.cluster import influence_variance
 from cleverly.interventions import Static
 from cleverly.sensitivity import _rule_bound as rule_bound
 from cleverly.sensitivity import _summaries as ov_summaries
@@ -514,7 +515,12 @@ class TestTheFoldDisagreementCount:
         scores = [np.array([1.0, 3.0, 1.0, 3.0])]
         means, errors = fold_norm_precision(scores, tests, np.ones(4))
         assert means[0] == pytest.approx(2.0)
-        assert errors[0] == pytest.approx(np.sqrt(4.0) / 4.0)
+        # m3 of re-review 4: the G / (G - 1) factor of influence_variance, G = 4 rows.
+        assert errors[0] == pytest.approx(np.sqrt(4.0 / 3.0 * 4.0) / 4.0)
+        assert errors[0] ** 2 == pytest.approx(influence_variance(scores[0]))
+        # One unit has no standard error, so it can never pass the t-ratio.
+        _, single = fold_norm_precision(scores, tests, np.ones(4), np.zeros(4))
+        assert single[0] == np.inf
         # Each cluster's deviations cancel, so the cluster-robust error is 0.
         _, clustered = fold_norm_precision(scores, tests, np.ones(4), np.array([0, 0, 1, 1]))
         assert clustered[0] == pytest.approx(0.0)
@@ -611,22 +617,52 @@ class TestTheFoldDisagreementCount:
         assert elements.limit_refusal is ov._FOLD_NORM_PRECISION_REFUSAL
 
     def test_a_clustered_fit_counts_clusters(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """m1 of re-review 3: on a fit with ``id=`` the count is of clusters, not rows."""
+        """m1 of re-review 3, n6 of re-review 4: on a fit with ``id=`` the count is Kish over
+        each fold's cluster totals; for a value at equal weights, over its cluster sizes."""
         result = _fit("clustered")
         name = _name(result)
         seen = _c6nu_spy(monkeypatch)
         ov.sensitivity_elements(result, name)
         counts = seen[-1][0]
-        rows_counted = []
-        nuisance = result.repeats[0].nuisance
-        for _, test in nuisance.folds:
-            rows_counted.append(float(np.asarray(test).size))
         clusters = np.asarray(result.data.cluster)
-        distinct = [float(np.unique(clusters[np.asarray(test)]).size) for _, test in nuisance.folds]
-        # A value: every validation row is informative, so the count is each fold's number
-        # of clusters at equal weights, which is below its number of rows.
-        assert counts == pytest.approx(distinct, rel=0.5)
-        assert np.all(counts < np.array(rows_counted))
+        expected = []
+        for _, test in result.repeats[0].nuisance.folds:
+            sizes = np.unique(clusters[np.asarray(test)], return_counts=True)[1]
+            expected.append(float(sizes.sum() ** 2 / np.sum(sizes**2)))
+            assert expected[-1] < np.asarray(test).size
+        assert counts == pytest.approx(expected, rel=1e-9)
+
+    def test_a_clustered_fit_reads_the_cluster_standard_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """m2 of re-review 4: at a cutoff midway between the smallest fold t-ratio with cluster
+        sums and with rows, the fit passes on its cluster error and refuses on row errors."""
+        result = _fit("clustered")
+        name = _name(result)
+        calls: list[tuple[Any, ...]] = []
+        original = ov.fold_norm_precision
+
+        def spy(scores: Any, tests: Any, weights: Any, clusters: Any = None) -> Any:
+            calls.append((scores, tests, weights, clusters))
+            return original(scores, tests, weights, clusters)
+
+        monkeypatch.setattr(ov, "fold_norm_precision", spy)
+        ov.sensitivity_elements(result, name)
+        scores, tests, weights, clusters = calls[-1]
+        assert clusters is not None
+        by_cluster = np.min(np.divide(*original(scores, tests, weights, clusters)))
+        by_row = np.min(np.divide(*original(scores, tests, weights, None)))
+        # The witness: the two errors give clearly different smallest t-ratios.
+        assert by_cluster - by_row > 0.1
+        monkeypatch.setattr(rule_bound, "FOLD_T_MIN", (by_cluster + by_row) / 2.0)
+        assert ov.sensitivity_elements(result, name).limit_refusal is None
+
+        def rows_only(scores: Any, tests: Any, weights: Any, clusters: Any = None) -> Any:
+            return original(scores, tests, weights, None)
+
+        monkeypatch.setattr(ov, "fold_norm_precision", rows_only)
+        elements = ov.sensitivity_elements(result, name)
+        assert elements.limit_refusal is ov._FOLD_NORM_PRECISION_REFUSAL
 
     @pytest.mark.parametrize(
         ("factor", "refusal", "phrase"),
@@ -791,6 +827,12 @@ class TestTheClampAtThePointEnd:
             optimal, name, cf_y=0.3, cf_d=0.3, null_hypothesis=null
         )
         assert clamped.limit_clamped == ((True, False) if side < 0 else (False, True))
+        # n4 of re-review 4: the export says which limit is the point end, and what it reads.
+        row = clamped.to_dict()
+        assert row["limit_clamped"] == list(clamped.limit_clamped)
+        assert clamped.limit_scale is not None
+        assert row["limit_scale"] == clamped.limit_scale
+        assert "limit_clamped" not in before.to_dict()
         assert clamped.robustness_value_ci == pytest.approx(clamped.robustness_value, abs=1e-9)
         self._unclamped(monkeypatch)
         _, _, raw_lower, raw_upper = self._ends(optimal, name, 0.3)
