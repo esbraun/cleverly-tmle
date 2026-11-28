@@ -47,7 +47,9 @@ __all__ = [
     "FITTED",
     "HELPER_BYTES",
     "LEARNER_ALLOWANCE",
+    "LEARNER_FACTOR",
     "LEARNER_FIXED",
+    "LEARNER_RANGE",
     "LEARNER_RESIDENT_FLOOR",
     "MARGIN",
     "MAX_JOBS",
@@ -83,19 +85,40 @@ FACTOR = 3.5
 MAX_JOBS = 4
 
 #: The default learner library's own memory, as treatment learner on the binned density route,
-#: beyond the estimator's arrays (:func:`learner_bytes`): a fixed part in bytes, and bytes per
-#: training row, density bin and pooled-design column.  The library's forest and boosting
+#: beyond the estimator's arrays (:func:`learner_bytes`), per estimator: a fixed part in bytes
+#: (:data:`LEARNER_FIXED`, mostly one-time native state) and bytes per training row, density bin
+#: and pooled-design column (:data:`LEARNER_ALLOWANCE`).  The library's forest and boosting
 #: candidates copy the pooled hazard design of one node's training rows (about ``n_train * bins``
 #: rows and ``bins + width + 1`` columns) and allocate tree buffers in C that ``tracemalloc``
-#: does not see; the calibration's logistic learner does neither.  Fitted by
-#: ``tests/diagnostics/x106_j2d_memory/generate.py`` on the default-library base cells so every one
-#: reads at least :data:`MARGIN` times its traced peak and :data:`LEARNER_RESIDENT_FLOOR` times
-#: its resident rise (X106 part D follow-up).
-LEARNER_FIXED = 0.0
-LEARNER_ALLOWANCE = 0.0
+#: does not see; the calibration's logistic learner does neither.  Fitted by linear program on the
+#: default-library base and check cells of the X106 part D follow-up so every one reads at least
+#: :data:`MARGIN` times its traced peak and :data:`LEARNER_RESIDENT_FLOOR` times its largest
+#: resident rise; the two estimators' constants also absorb their bare models' different resident
+#: error at large ``n``.  ``tests/unit/test_longitudinal_memory_guard.py`` refits and pins them.
+LEARNER_FIXED: dict[str, float] = {"LTMLE": 0.0, "SDR": 0.0}
+LEARNER_ALLOWANCE: dict[str, float] = {"LTMLE": 0.0, "SDR": 0.0}
 
 #: The least margined prediction over the resident rise of a default-library cell.
 LEARNER_RESIDENT_FLOOR = 1.10
+
+#: How far the margined prediction may exceed the traced peak at one worker with the default
+#: learner library on the binned density route: the largest reading over its in-range cells,
+#: rounded up to a quarter (a repeated fit adds the bare model's ``repeats * draw`` beside the
+#: learner's fixed part).
+LEARNER_FACTOR = 3.5
+
+#: The bounds over which the default-library allowance was measured, by :data:`RANGE_FIELDS`
+#: name; a default-library binned fit outside them is an extrapolation (:func:`outside_range`).
+LEARNER_RANGE: dict[str, tuple[int, int]] = {
+    "n": (500, 10_000),
+    "T": (2, 4),
+    "plans": (2, 4),
+    "folds": (1, 10),
+    "width": (5, 43),
+    "bins": (28, 160),
+    "repeats": (1, 5),
+    "bootstrap": (0, 4),
+}
 
 #: The sentence on what the prediction counts, which the refusal and the preview share.
 LEARNERS = (
@@ -1202,7 +1225,8 @@ def training_rows(counts: FitCounts) -> float:
 def learner_bytes(counts: FitCounts) -> float:
     """The default learner library's own memory in one process, before :data:`MARGIN`.
 
-    ``LEARNER_FIXED + LEARNER_ALLOWANCE * n_train * bins * (bins + width + 1)`` when a binned
+    ``LEARNER_FIXED + LEARNER_ALLOWANCE * n_train * bins * (bins + width + 1)``, with the
+    estimator's constants (:data:`LEARNER_FIXED`, :data:`LEARNER_ALLOWANCE`), when a binned
     density's treatment learner is the default library (``counts.adaptive_density``), else 0.
     The library holds one node's pooled design at a time and releases it after the fit, so the
     term counts no node factor and is not multiplied by repeats or by one-worker bootstrap
@@ -1221,7 +1245,8 @@ def learner_bytes(counts: FitCounts) -> float:
     if not counts.adaptive_density:
         return 0.0
     columns = counts.bins + counts.width + 1
-    return LEARNER_FIXED + LEARNER_ALLOWANCE * training_rows(counts) * counts.bins * columns
+    fixed, slope = LEARNER_FIXED[counts.estimator], LEARNER_ALLOWANCE[counts.estimator]
+    return fixed + slope * training_rows(counts) * counts.bins * columns
 
 
 def predict(counts: FitCounts) -> Prediction:
@@ -1315,7 +1340,8 @@ def outside_range(counts: FitCounts) -> str | None:
     """What puts a fit outside the calibrated range of the memory model, or ``None``.
 
     A fit is in range when it has no Markov order, no mixed treatment node, at most
-    :data:`MAX_JOBS` workers, and every field of :data:`RANGE_FIELDS` within its family's
+    :data:`MAX_JOBS` workers, a default-library binned density within :data:`LEARNER_RANGE`,
+    and every field of :data:`RANGE_FIELDS` within its family's
     fitted bounds (:data:`FITTED`) or within one checked extension's box: from the fitted
     minimum to the largest value over that extension's checked cells (:data:`EXTENSIONS`).
 
@@ -1339,6 +1365,13 @@ def outside_range(counts: FitCounts) -> str | None:
     if counts.jobs > MAX_JOBS:
         reasons.append(f"n_jobs {counts.jobs}")
     values = {name: field(counts) for name, field in RANGE_FIELDS.items()}
+    if counts.adaptive_density:
+        learner = [
+            name for name, (low, high) in LEARNER_RANGE.items() if not low <= values[name] <= high
+        ]
+        if learner:
+            phrase = ", ".join(_FIELD_NAMES[name](values[name]) for name in learner)
+            reasons.append(f"{phrase} with the default learner library")
     bounds = FITTED[counts.family]
     over = [
         name for name, value in values.items() if not bounds[name][0] <= value <= bounds[name][1]
@@ -1429,6 +1462,12 @@ def _range_clause(counts: FitCounts) -> str:
     )
 
 
+def _factor(counts: FitCounts) -> float:
+    """The over-prediction bound the refusal states: :data:`LEARNER_FACTOR` with the default
+    learner library on the binned density route, else :data:`FACTOR`."""
+    return max(FACTOR, LEARNER_FACTOR) if counts.adaptive_density else FACTOR
+
+
 def refusal(prediction: Prediction, budget: int, *, explicit: bool) -> LongitudinalMemoryError:
     """The error of a guarded call whose prediction exceeds its budget.
 
@@ -1454,8 +1493,8 @@ def refusal(prediction: Prediction, budget: int, *, explicit: bool) -> Longitudi
         f"{name}'s fit ({_described(counts)}) is predicted to need about {_size(predicted)} "
         f"({predicted:,} bytes) at its peak, {_whole_call(prediction)}; the budget is "
         f"{_size(budget)} ({budget:,} bytes), {source}. {LEARNERS} At one worker it can exceed "
-        f"the true peak by up to {FACTOR:g} times, more on fits under about 20 MiB with the "
-        "simultaneous band on, and more with n_jobs > 1 or a liblinear treatment learner."
+        f"the true peak by up to {_factor(counts):g} times, more on fits under about 20 MiB "
+        "with the simultaneous band on, and more with n_jobs > 1 or a liblinear treatment learner."
         f"{_range_clause(counts)} No learner was fitted."
     )
     remedies = [
