@@ -11,9 +11,9 @@ the page in the method-evidence index and adds the measured tables.
 
 The study measures the one-sided confidence limits of the omitted-variable bound of a learned-rule
 value, of its strata, levels and contrasts, and of the value of the optimal rule.
-[The bound of a learned-rule value](../validation-methods.md#the-bound-of-a-learned-rule-value)
+[The bound of a learned-rule value](../validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
 gives the fold-norm scale $\hat{\bar\nu} = \sum_v \omega_v \hat\nu_v$ the limits read, and
-[the bound of the value of the optimal rule](../validation-methods.md#the-bound-of-the-value-of-the-optimal-rule)
+[the bound of the value of the optimal rule](../validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
 gives the exact known scale and the majorant $M$ of the optimal value's upper side.
 
 Each row reads
