@@ -655,15 +655,21 @@ def test_w3_a_banded_draw_that_refuses_raises_through_the_preview(
     assert _raised(lambda: planned_refits(result, random_state=seed, **arguments)) is None
 
 
+@pytest.mark.parametrize("learner", ["single", "ensemble"])
 def test_w1_a_level_placebo_counts_its_reference_under_preparation(
-    monkeypatch: pytest.MonkeyPatch,
+    learner: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """At a level of the intermediate the placebo fits its estimated reference once before the
     first draw; the preview counts that fit under preparation, and the realized fits lie in the
-    preview. Mutation: without the count the realized fits exceed ``candidate_fits``."""
-    from tests.unit.test_learned_rule_intermediate import NAME, _strong_z
+    preview. With an ensemble as the reference's treatment learner its candidate fits exceed its
+    top-level fits, and both are counted. Mutation: without the count the realized fits exceed
+    ``candidate_fits``."""
+    from tests.unit.test_learned_rule_intermediate import NAME, _strong_z, fit_cde, strong_z_frame
 
-    result = _strong_z()[1.0]
+    if learner == "single":
+        result = _strong_z()[1.0]
+    else:
+        result = fit_cde(strong_z_frame(), intermediate_learner=support.ensemble("gz"))[1.0]
     arguments: dict[str, Any] = {
         "estimand": NAME,
         "tests": ["placebo"],

@@ -86,9 +86,10 @@ class PlannedRefitTest:
         Top-level learner fits over every refit, plus :attr:`preparation`. For an upper test,
         the most the test can make.
     candidate_fits : int
-        Fits of base estimators inside those fits, plus :attr:`preparation`.
+        Fits of base estimators inside those fits, plus those of :attr:`preparation`.
     min_fits : int
-        The fewest top-level fits the test makes when no draw fails.
+        The fewest top-level fits the test makes when no draw fails, :attr:`preparation`
+        included.
     preparation : int
         Fits made once before the draws, such as the frozen models of a plasmode law.
     stored : int
@@ -249,6 +250,7 @@ class _Test:
         self.per_draw = per_draw
         self.parts: list[tuple[PlannedFits, int]] = []
         self.preparation = 0
+        self.reference: PlannedFits | None = None
         self.stored = 0
         self.upper = False
         self.notes: list[str] = []
@@ -258,19 +260,24 @@ class _Test:
 
     def build(self) -> PlannedRefitTest:
         refits = sum(times for _, times in self.parts)
+        reference = self.reference
         exact = not self.upper and all(plan.exact for plan, _ in self.parts)
+        exact = exact and (reference is None or reference.exact)
+        preparation = self.preparation + (0 if reference is None else reference.total_fits)
         return PlannedRefitTest(
             name=self.name,
             draws=self.draws,
             refits_per_draw=self.per_draw,
             refits=refits,
             unit=self.parts[0][0] if self.parts else None,
-            learner_fits=sum(plan.total_fits * times for plan, times in self.parts)
-            + self.preparation,
+            learner_fits=sum(plan.total_fits * times for plan, times in self.parts) + preparation,
             candidate_fits=sum(plan.total_candidate_fits * times for plan, times in self.parts)
-            + self.preparation,
-            min_fits=sum(plan.min_fits * times for plan, times in self.parts) + self.preparation,
-            preparation=self.preparation,
+            + self.preparation
+            + (0 if reference is None else reference.total_candidate_fits),
+            min_fits=sum(plan.min_fits * times for plan, times in self.parts)
+            + self.preparation
+            + (0 if reference is None else reference.min_fits),
+            preparation=preparation,
             stored=self.stored,
             bound="exact" if exact else "upper",
             notes=tuple(self.notes),
@@ -427,10 +434,11 @@ def _read_checkpoint(
 
 
 def _plan_level_reference(result: Any, estimand: str, test: _Test) -> None:
-    """Count the reference fit of a level placebo under ``preparation``, with its refusal.
+    """Count the reference fit of a level placebo, with its refusal.
 
     ``refute`` decides R3 and fits the reference once before its first draw, so the preview
-    raises the same record and counts the same fits.
+    raises the same record and counts the same fits: its top-level fits under ``preparation``,
+    its base-estimator fits in ``candidate_fits`` and its floor in ``min_fits``.
     """
     from ..exceptions import CapabilityError
     from ._level_placebo import (
@@ -449,7 +457,7 @@ def _plan_level_reference(result: Any, estimand: str, test: _Test) -> None:
     plan = level_reference_estimator(result)._planned_refit(
         level_reference_data(result), **level_reference_options(result)
     )
-    test.preparation += int(plan.total_fits)
+    test.reference = plan
     test.notes.append(_LEVEL_REFERENCE_NOTE)
 
 
