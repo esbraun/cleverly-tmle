@@ -55,18 +55,23 @@ from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_
 
 base = law.base
 
-#: The primary draws per gated cell: the guide's primary floor of 1,000, as a multiple of 400.
-#: The plan's binding sizes are the property phase's (:mod:`.learned_rule_ovb_limits_properties`).
-PRIMARY_REPLICATES = 1_200
+#: The primary draws per gated cell: the property phase's 4,000. The shared driver gates the
+#: primary performance tests, whose bias leg is the calibration family's 99% Student interval
+#: inside 0.25 SD; at 1,200 draws a row with a second-order bias of 0.15 SD, which the
+#: property rule passes with 0.9999 at 4,000, would pass with 0.81 (design review M2). At the
+#: same count the two gates tolerate the same bias, and the design test's family product
+#: counts the primary legs.
+PRIMARY_REPLICATES = 4_000
 PRIMARY_N = law.N
-#: The seed root: the first root of a scan from ``20263600`` (the resampling seed one above it)
+#: The seed root: the first root of a scan from ``20400000`` (the resampling seed one above it)
 #: whose sample seeds, primary, property, the pilot's first three blocks per cell and the smoke
 #: record's, equal no sample seed of another X11 study under the run form
 #: (``learned_rule_run.declared_sample_seeds``), no committed X11 pilot's seed, no other X11
-#: study's smoke seed, nor one another. About 62,000 seeds against 643,000 expect 9.5
-#: coincidences at a random root, so the root was searched for, on seeds alone, before any draw.
-SEED = 20307960
-RESAMPLING_SEED = 20307961
+#: study's smoke seed, nor one another (``test_learned_rule_ovb_limits_design``). About 82,500
+#: seeds against 643,000 expect 13 coincidences at a random root, so the root was searched for,
+#: on seeds alone, before any draw.
+SEED = 20891284
+RESAMPLING_SEED = 20891285
 
 #: Every gated cell's rows, ``<parameter>_<end>``.
 SCENARIOS = {scenario: law.row_labels(scenario) for scenario in law.GATED}
@@ -138,8 +143,10 @@ PROPERTY_CELLS = {
 #: scale (:data:`~tests.studies._learned_rule_ovb_limits_law.FEATURES`). A cell's row is added
 #: if, and only if, every verdict of its rows passes as declared: the primary performance
 #: tests, its ``interval_calibration`` positives (SE-ratio band, coverage band and bias
-#: equivalence) and inflated controls, and the ``rule_bound_necessity`` family. The reporting
-#: cells S8 to S10 add none. A red row is read by :data:`RED_CELL_READINGS`.
+#: equivalence) and inflated controls, the ``rule_bound_necessity`` family, and the failure
+#: accounting of both phases, which reads the recorded limit refusals against the failure
+#: bound. The reporting cells S8 to S10 add none. A red row is read by
+#: :data:`RED_CELL_READINGS`.
 LIMIT_ROWS = {
     scenario: {
         "features": tuple(sorted({f for row in law.FEATURES[scenario].values() for f in row})),
@@ -170,8 +177,29 @@ RED_CELL_READINGS = {
         "a harness defect, with no finite-sample reading: fix and rerun under a fresh "
         "declaration that records the change"
     ),
-    "rule_bound_necessity": (
-        "a defect suspect in the component or the control, with no finite-sample reading"
+    "rule_bound_necessity control": (
+        "a control that is not discriminated, or a least displacement below the threshold: a "
+        "defect suspect in the component or the control, with no finite-sample reading"
+    ),
+    "rule_bound_necessity positive": (
+        "a positive that is not equivalent: a defect suspect (a scale error moves the end by "
+        "S sigma nu_bar times its relative size, 2.6 times as much at the necessity strength as "
+        "at the calibration strength); a finite-sample red only when a paired diagnosis on "
+        "fresh seeds at n = 8,000 shows the positive's standardized bias falling at the rate "
+        "of a second-order remainder (by about half or more), the calibration bias leg of the "
+        "same end passes, and the diagnosis finds no defect"
+    ),
+    "limit refusals": (
+        "a draw whose bound refuses its limits is a recorded failure of every cell it writes; "
+        "the verdicts read the surviving draws and the failure accounting reads them again "
+        "with the lost draws counted, against the failure bound 0.01. A cell over the bound "
+        "is red: its registry row is withheld, and the limits are licensed only where they "
+        "are not refused once the cell is redesigned and rerun under a fresh declaration"
+    ),
+    "clamp": (
+        "no verdict of its own: a clamped limit is read as the package reports it, and the "
+        "clamp rate of every row is published; a gated row whose clamp rate exceeds 0.01 is "
+        "diagnosed before the evidence page narrates it"
     ),
     "scale_ordering": "raises and stops the run: a truth defect, fixed before any rerun",
     "reporting and diagnostics": (
@@ -185,7 +213,14 @@ RED_CELL_READINGS = {
 HARNESS_ARTIFACT = "harness.csv.gz"
 
 #: The harness columns of a primary row.
-HARNESS_COLUMNS = ("rule_rows_checked", "solver_warnings", "fold_norm_gap", "exact_endpoint")
+HARNESS_COLUMNS = (
+    "rule_rows_checked",
+    "solver_warnings",
+    "fold_norm_gap",
+    "exact_endpoint",
+    "one_sided_limit",
+    "clamped",
+)
 
 STUDY = StudyRecord(
     name="Learned-rule omitted-variable bound limits",
@@ -263,8 +298,12 @@ CONFIGURATION = {
     },
     "learners": "each law module's declared outcome and treatment learners",
     "primary_row": "estimate = one end's center, psi +/- S * (the end's bias scale); "
-    "std_error = the SD of the end's curve under the cell's variance rule, which reproduces "
-    "the reported one-sided limit; interval = estimate +/- 1.959964 std_error",
+    "std_error = the SD of the end's curve under the cell's variance rule; interval = both "
+    "one-sided limits about the center at that SE under the estimate's interval rule "
+    "(bound_limits), the end's own side clamped at its point end, which reproduces the "
+    "reported one-sided limit",
+    "refusals": "a draw whose bound refuses its limits is a recorded failure (LimitRefused), "
+    "read against the failure bound",
     "truth": "per replication: refit every fold rule with the package's fit_on_rows, require "
     "the stored fold rule on every row, and integrate theta_n, sigma_0 and each fold rule's "
     "representer norm on the law module's own trapezoid grid; the upper end of the optimal "
@@ -309,6 +348,7 @@ def _primary(
     scenario, replicate, n = key
     fold_seed = stream_seed(record, "fold_partition", "primary", scenario, replicate)
     measured = law.measured(scenario, frame, fold_seed)
+    measured.raise_refusals(scenario)
     check_support(scenario, measured)
     strength = law.strength_of(*law.CALIBRATION_STRENGTH)
     rows = []
@@ -317,8 +357,7 @@ def _primary(
         for end in law.ENDS:
             end_reading = reading.calibration[end]
             truth = reading.truth.target(end, strength)
-            low = end_reading.center - base.CRITICAL * end_reading.std_error
-            high = end_reading.center + base.CRITICAL * end_reading.std_error
+            low, high = end_reading.interval
             rows.append(
                 {
                     "implementation": record.implementation,
@@ -339,6 +378,8 @@ def _primary(
                     "solver_warnings": measured.solver_warnings,
                     "fold_norm_gap": reading.truth.gap,
                     "exact_endpoint": reading.truth.exact(end, strength),
+                    "one_sided_limit": end_reading.limit,
+                    "clamped": int(end_reading.clamped),
                 }
             )
     return rows

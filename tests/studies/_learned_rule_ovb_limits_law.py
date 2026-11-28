@@ -58,6 +58,20 @@ fold-evaluated split, the centred row rule for the stacked and in-sample reports
 uncentred second moment of the mean curve over five splits. The limit read at that standard
 error under the estimate's interval rule must reproduce the reported one-sided limit to
 :data:`LIMIT_TOLERANCE`, or the harness stops (:func:`end_reading`).
+
+**The clamp.** A limit that reads a scale other than the point scale (the fold-norm scale, or
+the exact or majorant scale of the optimal value's upper side) is clamped by the package at its
+point end: the lower limit is at most, and the upper at least, ``psi +/- S * max_bias`` of its
+side. The gate rebuilds the clamp too, so the reported limit it must reproduce is the clamped
+one, and each :class:`EndReading` says whether the clamp moved it (``clamped``). Each row's
+interval is the shipped rule's: both limits about the end's center at its rebuilt standard
+error by :func:`~cleverly.sensitivity._limits.bound_limits`, the end's own side clamped
+(:attr:`EndReading.interval`).
+
+**Refusals.** A bound whose limits refuse on a draw (``SensitivityBounds.limit_refusal``) is a
+recorded outcome, not a harness failure: :func:`measured` returns the refusal key of each such
+parameter in :attr:`Measured.refused`, and the run's workers raise :class:`LimitRefused`, which
+the shared failure accounting records against the declared failure bound.
 """
 
 from __future__ import annotations
@@ -73,7 +87,7 @@ import pandas as pd
 
 from cleverly.estimators import TMLE
 from cleverly.estimators._nuisance import fit_on_rows
-from cleverly.exceptions import InSampleLearnerWarning
+from cleverly.exceptions import DataError, InSampleLearnerWarning
 from cleverly.inference.cluster import cross_validated_variance, influence_variance
 from cleverly.interventions import LearnedRule, NaturalCourse, Static
 from cleverly.interventions.learned import fold_rules
@@ -97,6 +111,7 @@ N = 2_000
 CALIBRATION_STRENGTH = (0.3, 0.2, 1.0)
 #: The strengths of the necessity pairs (plan section 5.2).
 NECESSITY_STRENGTH = (0.5, 0.5, 1.0)
+STRENGTHS = (CALIBRATION_STRENGTH, NECESSITY_STRENGTH)
 
 #: The one-sided level the harness reads each reported limit at: the one-sided half of the
 #: two-sided 95% interval that every calibration row writes. The package's ``level`` is the
@@ -112,6 +127,10 @@ SCALE_TOLERANCE = 1e-9
 
 #: The named floor of the ``scale_ordering`` self-check.
 ORDER_FLOOR = 1e-12
+
+#: The standard-error factor of the ``inflated_se_control`` arm, whose interval is the
+#: shipped rule's at the inflated standard error (:attr:`EndReading.inflated`).
+INFLATED_SE_FACTOR = 1.5
 
 #: The two ends of each bound, with their sign.
 ENDS = {"lower": -1.0, "upper": 1.0}
@@ -144,6 +163,25 @@ VARIANCE_RULES = {
     "S9": "fold_evaluated",
     "S10": "in_sample",
 }
+
+
+class LimitRefused(DataError):
+    """A bound's confidence limits refused on one draw: a recorded outcome of the study.
+
+    A subclass of :class:`~cleverly.exceptions.DataError`, so the shared failure accounting
+    (:func:`cleverly.validation._failures.recordable`) records it as a lost replicate of the
+    cells its draw writes, with its refusal keys in the message, instead of stopping the run.
+    The record's rate is read against the record's declared failure bound.
+    """
+
+    def __init__(self, scenario: str, refused: Mapping[str, str]) -> None:
+        keys = ", ".join(f"{label}: {key}" for label, key in sorted(refused.items()))
+        super().__init__(f"limit refusal in {scenario} ({keys})")
+        self.scenario = scenario
+        self.refused = dict(refused)
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (type(self), (self.scenario, self.refused))
 
 
 class TruthInconsistency(RuntimeError):
@@ -839,12 +877,24 @@ class EndReading:
     std_error : float
         The end's standard error under the scenario's variance rule.
     limit : float
-        The reported one-sided limit at :data:`LIMIT_LEVEL`.
+        The reported one-sided limit at :data:`LIMIT_LEVEL`, clamped where the package
+        clamps it.
+    interval : tuple of float
+        The row's two-sided interval: both one-sided limits about ``center`` at ``std_error``
+        under the estimate's interval rule, the end's own side clamped. Its own side is
+        ``limit``.
+    inflated : tuple of float
+        The same at :data:`INFLATED_SE_FACTOR` times ``std_error``, the end's own side clamped.
+    clamped : bool
+        Whether the clamp at the point end moved the reported limit.
     """
 
     center: float
     std_error: float
     limit: float
+    interval: tuple[float, float] = (float("nan"), float("nan"))
+    inflated: tuple[float, float] = (float("nan"), float("nan"))
+    clamped: bool = False
 
 
 def strength_of(cf_y: float, cf_d: float, rho: float) -> float:
@@ -874,6 +924,37 @@ def end_variance(scenario: str, result: Any, curve: np.ndarray) -> float:
     return float(influence_variance(curve, result.data.cluster))
 
 
+def _end_scales(elements: Any, side: float) -> tuple[float, Any, float, bool]:
+    """The end's limit scale and curve, its point scale, and whether the two differ.
+
+    The package's ``_limit_scale`` and ``_reads_limit_scale``: the optimal value's side
+    ``sup_side`` reads its exact or majorant scale against the point scale ``max_bias_upper``,
+    a cross-fitted learned-rule limit its fold-norm scale against ``max_bias``, and every other
+    limit the point scale.
+    """
+    if elements.max_bias_upper is not None and side * elements.sup_side > 0.0:
+        point = float(elements.max_bias_upper)
+        if elements.max_bias_upper_limit is None:
+            return point, None, point, False
+        return (
+            float(elements.max_bias_upper_limit),
+            elements.psi_max_bias_upper_limit,
+            point,
+            True,
+        )
+    point = float(elements.max_bias)
+    if elements.limit_scale is not None and elements.max_bias_limit is not None:
+        return float(elements.max_bias_limit), elements.psi_max_bias_limit, point, True
+    return point, elements.psi_max_bias, point, False
+
+
+def clamp(side: float, read: float, point_end: float, reads_limit_scale: bool) -> float:
+    """The package's clamp: a limit on a non-point scale reaches at least its point end."""
+    if reads_limit_scale and side * (point_end - read) > 0.0:
+        return point_end
+    return read
+
+
 def end_reading(
     scenario: str,
     result: Any,
@@ -882,45 +963,61 @@ def end_reading(
     bounds: Any,
     end: str,
 ) -> EndReading:
-    """The center, standard error and reported limit of one end, with the reproduction gate.
+    """The center, standard error, interval and reported limit of one end, with the gate.
+
+    The limit read at the rebuilt standard error, clamped at its point end where it reads a
+    non-point scale, must reproduce the reported one-sided limit.
 
     Raises
     ------
     HarnessMismatch
-        When the limit read at the rebuilt standard error does not reproduce the reported one.
+        When the rebuilt (and clamped) limit does not reproduce the reported one.
     """
     side = ENDS[end]
     estimate = result[parameter.name]
-    upper_side = elements.max_bias_upper is not None and side * elements.sup_side > 0.0
-    if upper_side:
-        scale, bias_curve = elements.max_bias_upper_limit, elements.psi_max_bias_upper_limit
-    elif elements.limit_scale is not None and elements.max_bias_limit is not None:
-        scale, bias_curve = elements.max_bias_limit, elements.psi_max_bias_limit
-    else:
-        scale, bias_curve = elements.max_bias, elements.psi_max_bias
+    scale, bias_curve, point_scale, reads_limit_scale = _end_scales(elements, side)
     if bias_curve is None:
         raise HarnessMismatch(f"{scenario} {parameter.label}: the {end} end has no curve")
     signed = side * bounds.confounding_strength
-    center = float(estimate.psi) + signed * float(scale)
+    center = float(estimate.psi) + signed * scale
+    point_end = float(estimate.psi) + signed * point_scale
     curve = np.asarray(estimate.influence_curve, dtype=float) + signed * np.asarray(bias_curve)
     std_error = float(np.sqrt(end_variance(scenario, result, curve)))
-    read = bound_limits(
-        estimate,
-        level=bounds.level,
-        sided="one",
-        psi=center,
-        std_error=std_error,
-        influence_curve=curve,
-        margin=0.0,
-    )
-    limit = float(read.lower if side < 0 else read.upper)
+
+    def interval(error: float) -> tuple[float, float, float]:
+        read = bound_limits(
+            estimate,
+            level=bounds.level,
+            sided="one",
+            psi=center,
+            std_error=error,
+            influence_curve=curve,
+            margin=0.0,
+        )
+        own = float(read.lower if side < 0 else read.upper)
+        moved = clamp(side, own, point_end, reads_limit_scale)
+        if side < 0:
+            return moved, float(read.upper), own
+        return float(read.lower), moved, own
+
+    lower, upper, unclamped = interval(std_error)
+    limit = lower if side < 0 else upper
     reported = float(bounds.ci_lower if side < 0 else bounds.ci_upper)
     if not abs(limit - reported) <= LIMIT_TOLERANCE * max(1.0, abs(reported)):
         raise HarnessMismatch(
             f"{scenario} {parameter.label}: the {end} limit at the rebuilt standard error is "
-            f"{limit!r}, not the reported {reported!r}"
+            f"{limit!r} (read {unclamped!r}, point end {point_end!r}), not the reported "
+            f"{reported!r}"
         )
-    return EndReading(center=center, std_error=std_error, limit=reported)
+    inflated_lower, inflated_upper, _ = interval(INFLATED_SE_FACTOR * std_error)
+    return EndReading(
+        center=center,
+        std_error=std_error,
+        limit=reported,
+        interval=(lower, upper),
+        inflated=(inflated_lower, inflated_upper),
+        clamped=limit != unclamped,
+    )
 
 
 @dataclass(frozen=True)
@@ -956,12 +1053,20 @@ def bounds_at(result: Any, name: str, strength: tuple[float, float, float]) -> A
     )
 
 
+def refusal_key(bounds: Any) -> str | None:
+    """The key of the bound's limit refusal, or ``None`` when its limits are available."""
+    refusal = getattr(bounds, "limit_refusal", None)
+    return None if refusal is None else str(refusal.key)
+
+
 def _check_configuration(scenario: str, parameter: Parameter, bounds: Any) -> None:
     features = FEATURES["S1" if scenario in GAP_LAWS else scenario][parameter.label]
     if tuple(bounds.features) != features:
         raise HarnessMismatch(
             f"{scenario} {parameter.label}: the bound reads {bounds.features}, not {features}"
         )
+    if refusal_key(bounds) is not None:
+        return
     expected = limit_scale("S1" if scenario in GAP_LAWS else scenario, parameter)
     if bounds.limit_scale != expected:
         raise HarnessMismatch(
@@ -1029,8 +1134,10 @@ def control_centers(
     out: dict[tuple[str, str], float] = {}
 
     def scale(value: float | None, name: str) -> float:
+        # A control borrows another parameter's limit scale, which refuses with that
+        # parameter's limits: the draw is then a recorded refusal like the parameter's own.
         if value is None:
-            raise HarnessMismatch(f"{scenario} {parameter.label}: the bound reports no {name}")
+            raise LimitRefused(scenario, {f"{parameter.label} control": f"no {name}"})
         return float(value)
 
     def both(control: str, nu_bar: float) -> None:
@@ -1088,11 +1195,20 @@ class Measured:
         The rows whose refit fold rules equal the stored ones in every fold and split: ``n``.
     solver_warnings : int
         The solver warnings of the fit and its refits.
+    refused : dict
+        Parameter label to the key of its limit refusal, for each parameter whose limits
+        refused; such a parameter has no reading.
     """
 
     readings: dict[str, ParameterReading]
     rows_checked: int
     solver_warnings: int
+    refused: dict[str, str] = field(default_factory=dict)
+
+    def raise_refusals(self, scenario: str) -> None:
+        """Raise :class:`LimitRefused` when any parameter's limits refused on this draw."""
+        if self.refused:
+            raise LimitRefused(scenario, self.refused)
 
 
 def measured(scenario: str, frame: pd.DataFrame, fold_seed: int) -> Measured:
@@ -1101,10 +1217,12 @@ def measured(scenario: str, frame: pd.DataFrame, fold_seed: int) -> Measured:
     A :data:`GAP_LAWS` law is fitted and read as S1. Rule L4 stops the run on a non-finite
     estimate, a refit that differs from a stored fold rule, a configuration the bound does not
     read as declared, and a limit the rebuilt standard error does not reproduce: each raises an
-    error that the property loop does not record.
+    error that the property loop does not record. A parameter whose limits refuse is not
+    read: its refusal key goes to :attr:`Measured.refused`, and its truth is not computed.
     """
     cell = "S1" if scenario in GAP_LAWS else scenario
     readings: dict[str, ParameterReading] = {}
+    refused: dict[str, str] = {}
     with base.solver_warning_count() as count:
         fitted = fit(cell, frame, fold_seed)
         rules: dict[float | None, list[SplitRules]] = {}
@@ -1116,6 +1234,17 @@ def measured(scenario: str, frame: pd.DataFrame, fold_seed: int) -> Measured:
             estimate = result[parameter.name]
             if not (np.isfinite(estimate.psi) and np.isfinite(estimate.std_error)):
                 raise RuntimeError(f"a non-finite estimate or SE (rule L4): {estimate}")
+            at = {s: bounds_at(result, parameter.name, s) for s in STRENGTHS}
+            for bounds in at.values():
+                _check_configuration(scenario, parameter, bounds)
+            keys = {refusal_key(bounds) for bounds in at.values()}
+            if keys != {None}:
+                if len(keys) != 1:
+                    raise HarnessMismatch(
+                        f"{scenario} {parameter.label}: the limits refuse at one strength only"
+                    )
+                refused[parameter.label] = str(keys.pop())
+                continue
             truth = parameter_truth(scenario, parameter, rules[parameter.level])
             elements = ov.sensitivity_elements(result, parameter.name)
             calibration: dict[str, EndReading] = {}
@@ -1124,10 +1253,8 @@ def measured(scenario: str, frame: pd.DataFrame, fold_seed: int) -> Measured:
                 (CALIBRATION_STRENGTH, calibration),
                 (NECESSITY_STRENGTH, necessity),
             ):
-                bounds = bounds_at(result, parameter.name, strength)
-                _check_configuration(scenario, parameter, bounds)
                 for end in ENDS:
-                    out[end] = end_reading(cell, result, parameter, elements, bounds, end)
+                    out[end] = end_reading(cell, result, parameter, elements, at[strength], end)
             readings[parameter.label] = ParameterReading(
                 truth=truth,
                 calibration=calibration,
@@ -1136,7 +1263,12 @@ def measured(scenario: str, frame: pd.DataFrame, fold_seed: int) -> Measured:
                 support_label=str(estimate.support.label),
             )
     first = fitted[intermediate.LEVELS[0]] if cell == "S5" else fitted
-    return Measured(readings=readings, rows_checked=int(first.data.n), solver_warnings=count[0])
+    return Measured(
+        readings=readings,
+        rows_checked=int(first.data.n),
+        solver_warnings=count[0],
+        refused=refused,
+    )
 
 
 # ------------------------------------------------------------------------ the limit laws

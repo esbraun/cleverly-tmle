@@ -11,14 +11,15 @@ majorant `M`. **Status: declared, not run, not registered.** No `ovb_limit` regi
 | cells | S1 fold-evaluated, S2 stacked, S3 split mean (`repeats=5`), S4 strata (V = 5, three strata and the marginal), S5 intermediate (both levels), S6 contrasts (`Static(0)` and the natural course), S7 optimal value with the known `g`: gated, 26 rows. S8 three arms, S9 optimal value with the estimated `g`, S10 the same in sample: reporting, 6 rows, because their estimates read experimental |
 | laws and fits | each cell reuses a shipped X11 law module and its declared learners (`tests/studies/_learned_rule_ovb_limits_law.py`); n = 2,000 everywhere |
 | strengths | calibration `(cf_y, cf_d, rho) = (0.3, 0.2, 1)`, S = 0.274; necessity `(0.5, 0.5, 1)`, S = 0.707; limits read at `level=0.975` |
-| row | one end of one bound: its center `psi +/- S * scale`, the SD of its own curve under the cell's variance rule, the interval center +/- 1.96 SE; the limit read at that SE reproduces the reported one to 1e-10, or the run stops |
+| row | one end of one bound: its center `psi +/- S * scale`, the SD of its own curve under the cell's variance rule, and the reported interval rule about the center at that SE (`bound_limits`), its own side clamped at the point end as the package clamps it; that limit reproduces the reported one to 1e-10, or the run stops. Each row records whether the clamp moved it |
+| refusals | a draw whose bound refuses its limits raises `LimitRefused`, a recorded failure of every cell the draw writes, read against the failure bound 0.01 by the shared failure accounting |
 | truth | per draw: every fold rule refit with `fit_on_rows` and required to equal the stored fold rule on every row (rule L4); `theta_n +/- S sigma_0 nu_bar_n` on the law module's trapezoid grid; the optimal upper end `theta_s + S sigma_0 nu_sup` (S7) or `theta_s + S sigma_0 sqrt(M)` (S9, S10) |
 | `scale_ordering` | `nu_n <= nu_bar_n` and `nu2_sup <= M` with floor 1e-12 on every draw; a violation raises and stops the run |
-| primary | 1,200 draws per gated cell (the guide's floor as a multiple of 400), read by the shared performance tests |
-| `interval_calibration` | 4,000 draws per cell; positive: SE-ratio band, coverage band and bias equivalence; `inflated_se_control` (SE x 1.5) must leave the band above; S8 to S10 rows are diagnostic |
+| primary | 4,000 draws per gated cell, read by the shared performance tests: at the property phase's count its bias leg tolerates the same bias |
+| `interval_calibration` | 4,000 draws per cell; positive: SE-ratio band, coverage band and bias equivalence, with its clamp rate and one-sided coverage published; `inflated_se_control` (SE x 1.5) must leave the band above; S8 to S10 rows are diagnostic |
 | `rule_bound_necessity` | `stratum_share` (S4), `level_mask` (S5), `difference_known` and `difference_natural_course` (S6), `upper_scale` (S7), each against its positive end on the same draw; least displacement at least 0.25 positive-arm SDs |
 | diagnostics | `reporting_necessity` (`upper_scale` at S9), `exact_endpoint_coverage` on all 32 ends, `fold_norm_gap` on `weak_blip` and `exceptional` (1,000 draws each, S1's fit) |
-| seeds | `seed=20307960`, `resampling_seed=20307961`, chosen so that no declared sample seed equals another X11 study's, a committed X11 pilot's or a smoke seed |
+| seeds | `seed=20891284`, `resampling_seed=20891285`, chosen so that no declared sample seed equals another X11 study's, a committed X11 pilot's or a smoke seed |
 | comparator | none: no maintained package computes this bound for a learned-rule value |
 
 The sizing pilot is `tests/studies/learned_rule_ovb_limits_pilot.py` (400 draws per cell on its own

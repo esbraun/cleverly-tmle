@@ -6,12 +6,17 @@ each gap law :data:`GAP_REPLICATES`.
 
 ``interval_calibration``
     Each end of each bound at the calibration strengths, read as the primary rows read it: the
-    end's center with the SD of its curve and the interval center :math:`\pm 1.96` SE, against
-    the per-draw target. A positive (``__declared``) passes the SE-ratio band, the coverage
+    end's center with the SD of its curve, and the shipped interval about that center (both
+    one-sided limits at :data:`~tests.studies._learned_rule_ovb_limits_law.LIMIT_LEVEL` under
+    the estimate's interval rule, the end's own side clamped at its point end), against the
+    per-draw target. A positive (``__declared``) passes the SE-ratio band, the coverage
     band and the standardized-bias equivalence (:func:`summarize_properties` adds the bias
     conjunct to :func:`~tests.studies.evidence.property_verdicts.calibration_verdicts`).
     The ``__inflated_se_control`` arm is the same center with its SE times
-    :data:`INFLATED_SE_FACTOR`; it must rise above the SE-ratio band. The reporting cells'
+    :data:`INFLATED_SE_FACTOR`, and the shipped interval at that SE; it must rise above the
+    SE-ratio band. Each positive also publishes its clamp rate (``clamp_rate``) and the
+    one-sided coverage of its reported limit against the same target
+    (``one_sided_coverage``), which the two-sided band cannot see. The reporting cells'
     rows (S8 to S10) carry the diagnostic role and no verdict.
 ``rule_bound_necessity``
     At the necessity strengths, each gated control's center against its positive end on the
@@ -32,8 +37,16 @@ each gap law :data:`GAP_REPLICATES`.
     :math:`\bar\nu_n/\nu_n - 1`; diagnostic.
 
 Each row carries ``rule_rows_checked`` (``n``: every row's refit fold rule equals the stored
-one in every fold, split and level, rule L4), ``solver_warnings``, ``fold_norm_gap`` and the
-reported ``one_sided_limit``. A property draw's sample seed is
+one in every fold, split and level, rule L4), ``solver_warnings``, ``fold_norm_gap``, the
+reported ``one_sided_limit``, whether the clamp moved it (``clamped``), and whether it covers
+the row's target on its own side (``limit_covers``).
+
+A draw on which any bound of its cell refuses its limits raises
+:class:`~tests.studies._learned_rule_ovb_limits_law.LimitRefused`, which the shared failure
+accounting records as a lost replicate of every cell the draw writes, with the refusal key in
+its message (``property-failures.csv``). The verdicts read the surviving draws, and the
+accounting (:data:`PROPERTY_RULES`) reads them again with the lost draws counted against
+:data:`FAILURE_BOUND`. A property draw's sample seed is
 ``stream_seed(record, "property_sample", family, label, replicate, *suffix)`` and its fold seed
 the same tuple with ``"fold_partition"`` first; rule L3 of the RM30 studies sets each suffix.
 """
@@ -95,7 +108,7 @@ PROPERTY_REPLICATES = 4_000
 GAP_REPLICATES = 1_000
 
 #: The standard-error factor of the ``inflated_se_control`` arm.
-INFLATED_SE_FACTOR = 1.5
+INFLATED_SE_FACTOR = law.INFLATED_SE_FACTOR
 
 #: The declared least displacement of a necessity control, in positive-arm empirical SDs.
 NECESSITY_DISPLACEMENT = 0.25
@@ -114,6 +127,12 @@ REPORTING_DISPLACEMENT = "upper_scale_displacement"
 
 #: The mean gap published on every cell.
 MEAN_GAP = "mean_fold_norm_gap"
+#: The share of a cell's draws whose reported limit the clamp moved (plan review B1).
+CLAMP_RATE = "clamp_rate"
+#: The one-sided coverage of a cell's reported limit against its row's target (review M1).
+ONE_SIDED_COVERAGE = "one_sided_coverage"
+#: Each published per-cell mean and the row column it averages.
+CELL_MEANS = {MEAN_GAP: "fold_norm_gap", CLAMP_RATE: "clamped", ONE_SIDED_COVERAGE: "limit_covers"}
 
 PROPERTY_DRAWS: tuple[base.PropertyDraw, ...] = (
     *(
@@ -128,7 +147,14 @@ PROPERTY_DRAWS: tuple[base.PropertyDraw, ...] = (
 RULE_CHECKS_PER_ROW = 1
 
 #: The columns every property row carries beside the shared schema.
-ROW_COLUMNS = ("rule_rows_checked", "solver_warnings", "fold_norm_gap", "one_sided_limit")
+ROW_COLUMNS = (
+    "rule_rows_checked",
+    "solver_warnings",
+    "fold_norm_gap",
+    "one_sided_limit",
+    "clamped",
+    "limit_covers",
+)
 
 
 def suffixes(record: StudyRecord) -> dict[tuple[str, str], tuple[Any, ...]]:
@@ -171,12 +197,15 @@ def _row(
     where: tuple[int, int, int],
     truth: float,
     reading: law.EndReading,
+    end: str,
     *,
     estimate: float | None = None,
     se_factor: float = 1.0,
+    interval: tuple[float, float] | None = None,
 ) -> dict[str, Any]:
+    """One property row; ``interval`` (the shipped one) sets ``covered`` when given."""
     replicate, n, requested = where
-    return control_row(
+    row = control_row(
         property_name=family,
         cell=cell,
         role=role,
@@ -188,6 +217,12 @@ def _row(
         standard_error=float(se_factor * reading.std_error),
         critical=base.CRITICAL,
     )
+    if interval is not None:
+        row["covered"] = int(interval[0] <= truth <= interval[1])
+    row["one_sided_limit"] = reading.limit
+    row["clamped"] = int(reading.clamped)
+    row["limit_covers"] = _one_sided(end, reading.limit, truth)
+    return row
 
 
 def _scenario_rows(
@@ -214,6 +249,8 @@ def _scenario_rows(
                     where,
                     target,
                     positive,
+                    end,
+                    interval=positive.interval,
                 ),
                 _row(
                     CALIBRATION_FAMILY,
@@ -222,15 +259,17 @@ def _scenario_rows(
                     where,
                     target,
                     positive,
+                    end,
                     se_factor=INFLATED_SE_FACTOR,
+                    interval=positive.inflated,
                 ),
             ]
             exact = reading.truth.exact(end, calibration)
-            exact_row = _row(EXACT_FAMILY, f"{row}__exact", DIAGNOSTIC_ROLE, where, exact, positive)
-            exact_row["covered"] = _one_sided(end, positive.limit, exact)
+            exact_row = _row(
+                EXACT_FAMILY, f"{row}__exact", DIAGNOSTIC_ROLE, where, exact, positive, end
+            )
+            exact_row["covered"] = exact_row["limit_covers"]
             built.append(exact_row)
-            for limit_row in built:
-                limit_row["one_sided_limit"] = positive.limit
             for (control, end_of), center in reading.controls.items():
                 if end_of != end or control not in controls:
                     continue
@@ -249,9 +288,15 @@ def _scenario_rows(
                         where,
                         necessity_target,
                         paired,
+                        end,
                         estimate=estimate,
+                        interval=paired.interval if arm == POSITIVE else None,
                     )
-                    pair_row["one_sided_limit"] = paired.limit if arm == POSITIVE else np.nan
+                    if arm == CONTROL:
+                        # The control is a center, with no limit of its own.
+                        pair_row["one_sided_limit"] = np.nan
+                        pair_row["clamped"] = 0
+                        pair_row["limit_covers"] = 0
                     built.append(pair_row)
             for item in built:
                 item["fold_norm_gap"] = gap
@@ -278,9 +323,9 @@ def _gap_rows(
                 where,
                 truth,
                 positive,
+                end,
             )
-            row["covered"] = _one_sided(end, positive.limit, truth)
-            row["one_sided_limit"] = positive.limit
+            row["covered"] = row["limit_covers"]
             row["fold_norm_gap"] = reading.truth.gap
             rows.append(row)
     return rows
@@ -293,6 +338,7 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
     if label != scenario or n != law.N:
         raise ValueError(f"{family}/{label} draws {label} at n = {law.N}, not {scenario}, {n}")
     measured = law.measured(scenario, frame, fold_seed)
+    measured.raise_refusals(scenario)
     check_support(scenario, measured)
     where = (replicate, n, requested)
     built = (
@@ -356,7 +402,7 @@ def generate_property_rows(
         draw=_draw,
     )
     rows = pd.DataFrame([row for records in outcomes for row in records])
-    for column in ("rule_rows_checked", "solver_warnings"):
+    for column in ("rule_rows_checked", "solver_warnings", "clamped", "limit_covers"):
         rows[column] = rows[column].astype(int)
     for family, declared in PROPERTY_CELLS.items():
         cells = set(rows.loc[rows["property"] == family, "cell"])
@@ -380,15 +426,16 @@ def bias_verdicts(summary: pd.DataFrame) -> None:
 
 
 def report_diagnostics(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
-    """Publish the mean gap of every cell, the reporting pair's displacement, and mark the
-    diagnostic families as computed.
+    """Publish each cell's mean gap, clamp rate and one-sided coverage, the reporting pair's
+    displacement, and mark the diagnostic families as computed.
 
     A diagnostic row's ``passed`` and ``property_passed`` read ``True``, meaning the numbers
     were computed and are published; its role says that no margin was read.
     """
     for (family, cell), group in rows.groupby(["property", "cell"]):
         mask = (summary["property"] == family) & (summary["cell"] == cell)
-        summary.loc[mask, MEAN_GAP] = float(group["fold_norm_gap"].astype(float).mean())
+        for published, column in CELL_MEANS.items():
+            summary.loc[mask, published] = float(group[column].astype(float).mean())
     reporting = summary["property"] == REPORTING_NECESSITY_FAMILY
     if reporting.any():
         summary.loc[reporting, REPORTING_DISPLACEMENT] = min(
@@ -419,7 +466,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
         rows,
         STUDY,
         rate_labels=(),
-        extra_columns=(NECESSITY.column, REPORTING_DISPLACEMENT, MEAN_GAP),
+        extra_columns=(NECESSITY.column, REPORTING_DISPLACEMENT, *CELL_MEANS),
     )
     calibration_verdicts(
         summary, margins=STUDY.margins, efficiency_band=None, positive_suffix=POSITIVE

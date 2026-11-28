@@ -16,8 +16,18 @@ gives the fold-norm scale $\hat{\bar\nu} = \sum_v \omega_v \hat\nu_v$ the limits
 [the bound of the value of the optimal rule](../validation-methods.md#the-bound-of-the-value-of-the-optimal-rule)
 gives the exact known scale and the majorant $M$ of the optimal value's upper side. Each row reads
 one end of one bound as an estimate of its per-draw target, with the standard error of that end's
-own curve, as [omitted-variable bound limit coverage](ovb-limit-coverage.md) does. The limit read
-at that standard error must reproduce the reported one-sided limit to $10^{-10}$, or the run stops.
+own curve, as [omitted-variable bound limit coverage](ovb-limit-coverage.md) does. Its interval is
+the one the package reports: both one-sided limits about the end at that standard error under the
+estimate's interval rule (range logit for a bounded mean, the skew-widened $t$ for S4's
+continuous outcome, identity for the S6 contrasts). A limit read on a scale other than the
+point scale is clamped at its point end $\psi \pm S\,\widehat{\max}$ as the package clamps it,
+which only moves a limit outward. The limit read this way must reproduce the reported one-sided
+limit to $10^{-10}$, or the run stops.
+
+At these laws the study cannot tell the fold-norm scale from the point scale. The gap
+$\bar\nu_n/\nu_n - 1$ is at most about 3%, at most about 0.15 end SDs at the calibration
+strength, so a limit on the point scale would pass every gated row. The scale choice is carried
+by unit witnesses in `tests/unit/test_learned_rule_bound_limits.py`.
 
 **No canonical implementation is compared.** No maintained package computes an omitted-variable
 bound for a learned-rule value. DoubleML's sensitivity analysis covers the interactive regression
@@ -33,6 +43,8 @@ model's ATE and ATTE, not a regime value.
 | outcome and treatment learners | each reused law module's declared learners: logistic regressions on the pairwise products of the covariates and the treatment, correct models of their laws |
 | truth | per draw: refit every fold rule with the package's `fit_on_rows` on the fit's training rows, require the stored fold rule on every row, and integrate $\theta_n$, $\sigma_0$ and each fold rule's representer norm on the law module's own trapezoid grid |
 | policy | `gated` for S1 to S7; S8 to S10 report |
+| primary phase | 4,000 draws per gated cell, so its bias leg, the same 99% Student interval inside $\pm 0.25$ SD, tolerates what the property rule does |
+| refusals | a draw on which a bound refuses its limits is a recorded failure of every cell it writes, read against the failure bound 0.01 |
 
 | cell | role | law and fit | parameters | rows |
 | --- | --- | --- | --- | --- |
@@ -74,8 +86,8 @@ computation and stops the run.
 
 | family | rows | rule |
 | --- | --- | --- |
-| `interval_calibration` | each gated end, and its `inflated_se_control` (the SE times 1.5) | a positive passes when the 99% bootstrap interval of its SE ratio lies in [0.93, 1.07], the 99% Clopper-Pearson interval of its coverage in [0.92, 0.98], and the 99% Student interval of its standardized bias in $\pm 0.25$ empirical SDs; the control passes when its SE-ratio interval lies above the band |
-| `rule_bound_necessity` | each control below against its positive end on the same draw, at the necessity strengths | the positive's bias is equivalent, the control's is discriminated, and the least displacement over the 15 pairs is at least 0.25 positive-arm SDs |
+| `interval_calibration` | each gated end, and its `inflated_se_control` (the SE times 1.5, with the reported interval rule at that SE) | a positive passes when the 99% bootstrap interval of its SE ratio lies in [0.93, 1.07], the 99% Clopper-Pearson interval of its coverage in [0.92, 0.98], and the 99% Student interval of its standardized bias in $\pm 0.25$ empirical SDs; the control passes when its SE-ratio interval lies above the band. Each positive also publishes its clamp rate and the one-sided coverage of its reported limit against the same target |
+| `rule_bound_necessity` | the 5 controls below, paired with their positive ends on 15 (end, parameter) pairs, at the necessity strengths | the positive's bias is equivalent, the control's is discriminated, and the least displacement over the 15 pairs is at least 0.25 positive-arm SDs |
 | `reporting_necessity` | `upper_scale` at S9 | diagnostic, its displacement published |
 | `exact_endpoint_coverage` | all 32 ends | diagnostic: the one-sided coverage of the exact endpoint $\theta_n \pm S\sigma_0\nu_n$ (and $\theta_s + S\sigma_0\nu_{\sup}$ on an optimal upper side) at level 0.975 |
 | `fold_norm_gap` | the `weak_blip` and `exceptional` laws with S1's fit, 1,000 draws each | diagnostic: the gap $\bar\nu_n/\nu_n - 1$ and each end's one-sided coverage of the fold-norm target and of the exact endpoint |
@@ -83,7 +95,7 @@ computation and stops the run.
 The S8 to S10 rows of `interval_calibration` carry the diagnostic role: their intervals are
 published and no verdict is stated.
 
-| control | cell | defect it plants | exact-law displacement at the limit rule |
+| control | cell | defect it plants | exact-law displacement at the limit rule, in estimate SDs |
 | --- | --- | --- | --- |
 | `stratum_share` | S4 | the marginal value's fold-norm scale in a stratum, without $1\{S = s\}/p_s$ | 6.8 to 7.3 stratum SDs |
 | `level_mask` | S5 | the representer without $1\{Z = z\}/q_z$ | 8.0 and 6.3 level SDs |
@@ -91,22 +103,29 @@ published and no verdict is stated.
 | `difference_natural_course` | S6 | the value's fold-norm scale for the natural-course contrast | 14.3 contrast SDs |
 | `upper_scale` | S7 | the learned-rule fold-norm scale on the optimal value's upper side | 2.60 value SDs |
 
+The positive arm's SD, the end's at the necessity strength, is 1.02 to 1.28 times the
+estimate's, so the smallest displacement in the verdict's units is about 2.2.
+
 No study control covers the stacked fold weights, the split mean or fold locality: equal folds
 give the stacked weights no power, and the split-mean convexity gap is below the study's
 resolution. Unit witnesses carry them.
 
 ## Sizing
 
-Every cell draws 4,000 samples, and the primary phase 1,200 per gated cell. A normal model of the
+Every cell draws 4,000 samples, and the primary phase 4,000 per gated cell. At 1,200 primary
+draws a row whose true standardized bias is 0.15 would pass the primary bias leg with
+probability 0.81, while the property rule passes it with 0.9999. A normal model of the
 99% bootstrap interval, with relative SD $c/\sqrt R$ of the SE ratio, gives a perfectly
 calibrated row a pass probability of $2\Phi(0.07\sqrt R/c - 2.576) - 1$. At $R = 4{,}000$ the
 26-row gated family passes with probability 0.989 at $c = 0.726$ and 0.973 at $c = 0.756$, and
 3,600 draws give 0.928 under the second. So 4,000 is the smallest multiple of 400 that reaches
-0.95 under both. A 400-draw pilot per cell reads each row's SE ratio and its own $c$ before the
-declaration. A gated row whose plug-in pass probability at its pilot SE ratio is below 0.90 has
-its pilot extended on fresh seeds. `tests/unit/test_learned_rule_ovb_limits_design.py`
-recomputes the table, the coverage and bias legs, the inflated control's power and each
-necessity displacement.
+0.95 under both. A 400-draw pilot per cell reads each row's SE ratio, its $c$ with a bootstrap upper 90% bound,
+its bias (on the optimal value's upper side, at least its mean regret $\theta_s - \theta_n$),
+its clamp rate and each cell's refusal rate before the declaration. The family product, both
+phases included, must reach 0.95 at each row's upper $c$ and pilot bias. A gated row whose
+plug-in pass probability at its pilot SE ratio is below 0.90 has its pilot extended on fresh
+seeds. `tests/unit/test_learned_rule_ovb_limits_design.py` recomputes the table, the coverage and
+bias legs, the inflated control's power and each necessity displacement and positive's power.
 
 ## Red-cell readings
 
@@ -116,14 +135,16 @@ These readings were declared before the run.
 | --- | --- |
 | SE-ratio or coverage band | a finite-sample red only when the SE ratio's 99% interval contains 1, the coverage's 99% interval contains 0.95, and a diagnosis finds no defect; it then reports with an owner row and its cell's registry row is withheld. Otherwise a defect suspect |
 | bias equivalence | a defect suspect (a scale, share, fold-weight or centring error); a finite-sample red only when a paired diagnosis at n = 8,000 shows the bias falling at a second-order rate and finds no defect |
-| `inflated_se_control`, `rule_bound_necessity` | a harness or component defect, with no finite-sample reading |
+| `inflated_se_control`, a `rule_bound_necessity` control | a harness or component defect, with no finite-sample reading |
+| a `rule_bound_necessity` positive | a defect suspect, since a relative scale error moves the end 2.6 times as far as at the calibration strength; a finite-sample red only when a paired diagnosis at n = 8,000 shows its bias falling at a second-order rate, the same end's calibration bias leg passes, and the diagnosis finds no defect |
+| limit refusals over the failure bound | the cell is red and its registry row withheld; its limits are licensed only where they are not refused, after a redesign and a fresh declaration |
 | reporting and diagnostic rows | no verdict; a reporting row that misses calibration, or an exact-endpoint row whose lower 99% bound is below 0.96, is diagnosed before it is narrated |
 
 ## Reproduction
 
 The study is declared in `tests/studies/learned_rule_ovb_limits.py`,
 `tests/studies/learned_rule_ovb_limits_properties.py` and
-`tests/studies/_learned_rule_ovb_limits_law.py`, with seeds `20307960` and `20307961`. The
+`tests/studies/_learned_rule_ovb_limits_law.py`, with seeds `20891284` and `20891285`. The
 pilot is `tests/studies/learned_rule_ovb_limits_pilot.py`. A declared run is
 `python -m tests.canonical.learned_rule_ovb_limits.regenerate --output <scratch dir> --jobs <cores>`
 with one thread per numerical library.

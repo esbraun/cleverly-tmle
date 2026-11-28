@@ -10,7 +10,9 @@ harness; the declared seeds are only computed, never drawn from.
 
 from __future__ import annotations
 
+import pickle
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -18,6 +20,8 @@ import pandas as pd
 import pytest
 from scipy.stats import beta, binom, norm
 
+from cleverly.sensitivity import omitted_variable as ov
+from cleverly.validation._failures import recordable
 from tests.canonical import learned_rule_run
 from tests.studies import _learned_rule_arms_law as arms
 from tests.studies import _learned_rule_intermediate_law as intermediate
@@ -170,25 +174,34 @@ def test_scale_ordering_stops_a_majorant_below_the_sup(monkeypatch: pytest.Monke
 # -------------------------------------------------------------- one pilot draw per cell
 
 
+def _cell(scenario: str) -> str:
+    return "S1" if scenario in law.GAP_LAWS else scenario
+
+
 @pytest.fixture(scope="module")
 def pilot_draws() -> dict[str, law.Measured]:
-    """Each cell's first pilot draw, fitted and read (about 4 s)."""
+    """Each cell's and each gap law's first pilot draw, fitted and read (about 5 s).
+
+    A gap law is drawn on its own law and fitted as S1 (review m5), from S1's pilot seeds:
+    the pilot has no stream of its own for the gap laws, and these draws only check labels.
+    """
     return {
         scenario: law.measured(
             scenario,
-            law.draw(scenario, law.N, pilot.sample_seed(scenario, 0)),
-            pilot.fold_seed(scenario, 0),
+            law.draw(scenario, law.N, pilot.sample_seed(_cell(scenario), 0)),
+            pilot.fold_seed(_cell(scenario), 0),
         )
-        for scenario in law.SCENARIOS
+        for scenario in (*law.SCENARIOS, *law.GAP_LAWS)
     }
 
 
 def test_each_cells_estimate_reads_the_label_its_role_needs(
     pilot_draws: dict[str, law.Measured],
 ) -> None:
-    """Plan 4.9: S1 to S7 bound supported estimates and S8 to S10 experimental ones."""
+    """Plan 4.9: S1 to S7 and the gap laws bound supported estimates, S8 to S10 experimental
+    ones."""
     for scenario, measured in pilot_draws.items():
-        expected = "supported" if scenario in law.GATED else "experimental"
+        expected = "supported" if _cell(scenario) in law.GATED else "experimental"
         assert set(law.configurations(measured.readings).values()) == {expected}, scenario
         study.check_support(scenario, measured)
 
@@ -213,16 +226,25 @@ def test_every_pilot_draw_checks_every_row_and_orders_its_scales(
     for scenario, measured in pilot_draws.items():
         assert measured.rows_checked == law.N
         assert measured.solver_warnings == 0
-        assert set(measured.readings) == {p.label for p in law.PARAMETERS[scenario]}
+        # Every parameter is read or recorded as refused, never both.
+        labels = {p.label for p in law.PARAMETERS[_cell(scenario)]}
+        assert set(measured.readings) | set(measured.refused) == labels
+        assert not set(measured.readings) & set(measured.refused)
         for reading in measured.readings.values():
             truth = reading.truth
             assert truth.nu <= truth.nu_bar * (1.0 + law.ORDER_FLOOR) + law.ORDER_FLOOR
             assert truth.sigma > 0.0
             for end in law.ENDS:
-                calibration = reading.calibration[end]
-                side = law.ENDS[end]
-                # The one-sided limit lies beyond its center, on its own side.
-                assert side * (calibration.limit - calibration.center) > 0.0
+                for item in (reading.calibration[end], reading.necessity[end]):
+                    side = law.ENDS[end]
+                    # The one-sided limit lies beyond its center, on its own side, and is the
+                    # own side of the row's interval, which straddles the center (review M1).
+                    assert side * (item.limit - item.center) > 0.0
+                    low, high = item.interval
+                    assert (low if side < 0 else high) == item.limit
+                    assert low < item.center < high
+                    inflated_low, inflated_high = item.inflated
+                    assert inflated_low <= low and high <= inflated_high
 
 
 def test_the_controls_are_read_on_exactly_their_declared_ends(
@@ -248,6 +270,93 @@ def test_the_reproduction_gate_stops_a_wrong_end_variance(
     monkeypatch.setattr(law, "end_variance", lambda *a: 1.0201 * honest(*a))
     with pytest.raises(law.HarnessMismatch, match="not the reported"):
         law.measured("S1", frame, pilot.fold_seed("S1", 1))
+
+
+@pytest.fixture(scope="module")
+def s1_fit() -> tuple[Any, law.Parameter, Any]:
+    """One S1 fit, its value parameter, and the value's result (about 0.4 s)."""
+    frame = law.draw("S1", law.N, pilot.sample_seed("S1", 2))
+    fitted = law.fit("S1", frame, pilot.fold_seed("S1", 2))
+    item = law.parameter("S1", "value")
+    return fitted, item, law.result_of(fitted, "S1", item)
+
+
+def test_the_gate_rebuilds_the_clamp_and_records_it(s1_fit: tuple[Any, law.Parameter, Any]) -> None:
+    """Deliberate mutation (review B1): a limit scale far below the point scale.
+
+    The package clamps a limit that reads a non-point scale at its point end. With the
+    fold-norm scale stubbed at a hundredth of the point scale the clamp binds on both ends, so
+    the gate must accept the point end as the reported limit, flag the reading as clamped and
+    put the point end on the interval's own side, and must refuse the unclamped read.
+    """
+    _, item, result = s1_fit
+    elements = ov.sensitivity_elements(result, item.name)
+    bounds = law.bounds_at(result, item.name, law.CALIBRATION_STRENGTH)
+    for end in law.ENDS:
+        honest = law.end_reading("S1", result, item, elements, bounds, end)
+        assert not honest.clamped
+    assert elements.limit_scale is not None and elements.max_bias_limit is not None
+    low_scale = replace(elements, max_bias_limit=0.01 * float(elements.max_bias))
+    psi = float(result[item.name].psi)
+    for end, side in law.ENDS.items():
+        point_end = psi + side * bounds.confounding_strength * float(elements.max_bias)
+        reported = SimpleNamespace(
+            confounding_strength=bounds.confounding_strength,
+            level=bounds.level,
+            ci_lower=point_end,
+            ci_upper=point_end,
+        )
+        reading = law.end_reading("S1", result, item, low_scale, reported, end)
+        assert reading.clamped
+        assert reading.limit == point_end
+        assert reading.interval[0 if side < 0 else 1] == point_end
+        unclamped = SimpleNamespace(
+            **{**vars(reported), "ci_lower": point_end + 1e-3, "ci_upper": point_end - 1e-3}
+        )
+        with pytest.raises(law.HarnessMismatch, match="point end"):
+            law.end_reading("S1", result, item, low_scale, unclamped, end)
+    # The clamp never moves a limit inward, and never moves one read on the point scale.
+    assert law.clamp(1.0, 2.0, 1.0, True) == 2.0
+    assert law.clamp(1.0, 0.5, 1.0, True) == 1.0
+    assert law.clamp(1.0, 0.5, 1.0, False) == 0.5
+    assert law.clamp(-1.0, -0.5, -1.0, True) == -1.0
+
+
+class _Refusing:
+    """A bound whose limits refuse, otherwise the wrapped one."""
+
+    def __init__(self, bounds: Any, key: str) -> None:
+        self._bounds = bounds
+        self.limit_refusal = SimpleNamespace(key=key)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._bounds, name)
+
+
+def test_a_limit_refusal_is_a_recorded_outcome(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Deliberate mutation (review B2): the value's limits refuse on a draw.
+
+    The harness records the refusal key instead of stopping, reads nothing for the refused
+    parameter, and the property worker raises :class:`LimitRefused`, which the shared failure
+    accounting records (``recordable``) with the key in its message.
+    """
+    honest = law.bounds_at
+    monkeypatch.setattr(
+        law,
+        "bounds_at",
+        lambda result, name, strength: _Refusing(honest(result, name, strength), "fold_norm"),
+    )
+    key = properties._payloads(study.STUDY, cap=1)[0]
+    assert key[0][:2] == (study.CALIBRATION_FAMILY, "S1")
+    frame = properties._draw(key)
+    with pytest.raises(law.LimitRefused, match="value: fold_norm") as caught:
+        properties._replication(key, frame)
+    assert recordable(caught.value)
+    assert pickle.loads(pickle.dumps(caught.value)).refused == {"value": "fold_norm"}
+    measured = law.measured("S1", frame, key[0][6])
+    assert measured.refused == {"value": "fold_norm"} and not measured.readings
+    with pytest.raises(law.LimitRefused):
+        study._primary(study.STUDY, ("S1", 0, law.N), frame)
 
 
 def test_a_refit_rule_that_differs_on_one_row_stops_the_run() -> None:
@@ -397,21 +506,46 @@ def _smallest(spreads: list[float]) -> int:
     raise AssertionError("no count reaches the target")
 
 
+def primary_pass(replicates: int, spread: float, bias: float = 0.0) -> float:
+    """The primary performance test of one row (``performance._cell``), by the same models.
+
+    Its bias leg is the property rule's; its coverage leg asks the 99% Clopper-Pearson lower
+    end to clear 0.90 and its SE-ratio leg the bootstrap interval to lie in [0.80, 1.20].
+    """
+    margins = study.STUDY.margins
+    hits = np.arange(replicates + 1)
+    lower = np.where(hits > 0, beta.ppf(0.005, hits, replicates - hits + 1), 0.0)
+    coverage = float(binom.pmf(hits, replicates, 0.95)[lower >= margins.coverage_floor].sum())
+    s = spread / np.sqrt(replicates)
+    low, high = margins.se_ratio_sanity
+    ratio = float(norm.cdf((high - 1.0) / s - Z) - norm.cdf((low - 1.0) / s + Z))
+    return bias_pass(bias, replicates) * coverage * ratio
+
+
 def test_the_declared_draws_are_the_smallest_that_reach_the_target() -> None:
     """Plan 5.3: R = 4,000 is the smallest multiple of 400 at which the 26-row gated family
-    reaches 0.95 under both fits, and every gated family's product does too."""
+    reaches 0.95 under both fits, and every gated family's product does too, the primary
+    phase's 26 performance tests included (review M2)."""
     declared = properties.PROPERTY_REPLICATES
     assert max(_smallest([c] * 26) for c in SPREADS) == declared
     assert family_pass(declared - 400, [SPREADS[1]] * 26) < FAMILY_TARGET
     worst = family_pass(declared, [SPREADS[1]] * 26)
     coverage = coverage_pass(declared) ** 26
     bias = bias_pass(0.0, declared) ** 26
+    primary = primary_pass(study.PRIMARY_REPLICATES, SPREADS[1]) ** 26
     # Per row 1 - 7e-8 by the exact binomial law (the plan's "above 1 - 1e-12" overstates it).
     assert coverage > 1.0 - 1e-5
     assert bias > 1.0 - 1e-9
-    assert worst * coverage * bias * _inflated_family() * _necessity_family() >= FAMILY_TARGET
-    # A true standardized bias of 0.15 SD still passes on all 26 rows with 0.9977.
+    assert primary > 1.0 - 1e-6
+    product = worst * coverage * bias * primary * _inflated_family() * _necessity_family()
+    assert product >= FAMILY_TARGET
+    # A true standardized bias of 0.15 SD still passes on all 26 rows with 0.9977, in both
+    # phases: the primary phase reads the same bias rule at the same count.
     assert bias_pass(0.15, declared) ** 26 == pytest.approx(0.9977, abs=5e-4)
+    assert declared == study.PRIMARY_REPLICATES
+    assert primary_pass(study.PRIMARY_REPLICATES, SPREADS[1], 0.15) ** 26 > 0.997
+    # At the 1,200 draws first declared, that row would pass the primary phase with 0.81.
+    assert bias_pass(0.15, 1_200) == pytest.approx(0.81, abs=0.01)
 
 
 def _inflated_pass(replicates: int, spread: float) -> float:
@@ -437,14 +571,19 @@ def _displacements() -> dict[str, float]:
     }
 
 
-def _necessity_power(displacement: float, replicates: int) -> float:
-    """The positive equivalent (at bias 0), the control discriminated, and the least
-    displacement above the threshold, its SE at most ``2 / sqrt(R)`` positive SDs."""
+def _necessity_power(displacement: float, replicates: int, bias: float = 0.0) -> float:
+    """The positive equivalent at its standardized ``bias``, the control discriminated, and
+    the least displacement above the threshold, its SE at most ``2 / sqrt(R)`` positive SDs.
+
+    The positive arm is the end at the necessity strength, where a relative scale error moves
+    the end 2.6 times as far as at the calibration strength (review M3), so the pilot's bias of
+    that arm sizes it.
+    """
     threshold = properties.NECESSITY_DISPLACEMENT
     root = np.sqrt(replicates)
     discriminated = norm.cdf((displacement - threshold) * root - Z)
     above = norm.cdf((displacement - threshold) / (2.0 / root))
-    return float(bias_pass(0.0, replicates) * discriminated * above)
+    return float(bias_pass(bias, replicates) * discriminated * above)
 
 
 def _necessity_family() -> float:
@@ -454,6 +593,12 @@ def _necessity_family() -> float:
 
 def test_each_necessity_control_is_far_from_its_positive() -> None:
     """Plan 5.2 and 5.3, by the exact law at the limit rule, in each estimate's own SD.
+
+    The verdict reads positive-arm SDs, the SD of the end at the necessity strength, which is
+    1.02 to 1.28 times the estimate's on one draw per cell (review n1): the smallest
+    displacement in those units is about 2.2, still far above the 0.25 threshold. The pilot
+    reads the displacements in positive-arm SDs
+    (``test_the_pilots_necessity_displacements_clear_the_threshold``).
 
     ``difference_known`` sits 2.43 contrast SDs away (2.59 in value SDs, the plan's figure),
     ``upper_scale`` at S7 2.60 value SDs; S9's reporting pair sits 8.48 (the plan gave S9 the
@@ -527,7 +672,12 @@ def test_the_pilot_reads_every_row_and_pair() -> None:
         *study.NECESSITY_LABELS,
         *study.REPORTING_NECESSITY_LABELS,
     }
-    assert (table["draws"] >= pilot.PILOT_DRAWS).all()
+    refusals = table.loc[table["kind"] == "refusal"]
+    assert set(refusals["scenario"]) == set(law.SCENARIOS)
+    assert (refusals["draws"] >= pilot.PILOT_DRAWS).all()
+    # A refused draw is read by no row of its cell, so a row may hold fewer draws.
+    read = table.loc[table["kind"] != "refusal"]
+    assert (read["draws"] >= pilot.PILOT_DRAWS * (1.0 - properties.FAILURE_BOUND)).all()
 
 
 def _gated_pilot() -> pd.DataFrame:
@@ -536,12 +686,36 @@ def _gated_pilot() -> pd.DataFrame:
     return table.loc[gated]
 
 
+def _row_bias(row: pd.Series) -> float:
+    r"""The row's pilot bias; on the optimal value's upper side at least its mean regret.
+
+    The upper target there is :math:`\theta_s + S\sigma_0\nu_{\sup}` while the center
+    estimates around :math:`\theta_n`, so the regret :math:`\theta_s - \theta_n` spends part
+    of the bias margin (review m3); the pilot's bias already carries it, and the bound keeps it
+    from being masked by an opposite error of the pilot.
+    """
+    bias = abs(float(row["standardized_bias"]))
+    if row["row"] == "optimal_upper":
+        bias = max(bias, abs(float(row["regret"])))
+    return bias
+
+
 def test_the_gated_family_reaches_the_target_at_the_pilots_spreads() -> None:
-    """Plan 4.9: each gated row at target (SE ratio 1, nominal coverage), with its own pilot
-    spread constant, and the family product at least 0.95 at the declared draws."""
-    spreads = _gated_pilot()["spread_constant"].astype(float).tolist()
-    assert len(spreads) == 26
-    assert family_pass(properties.PROPERTY_REPLICATES, spreads) >= FAMILY_TARGET
+    """Plan 4.9: each gated row at SE ratio 1 and nominal coverage, with the upper 90% bound
+    of its own pilot spread constant (review m1) and its pilot bias (review m3), in both
+    phases, and the family product at least 0.95 at the declared draws."""
+    gated = _gated_pilot()
+    assert len(gated) == 26
+    replicates = properties.PROPERTY_REPLICATES
+    product = 1.0
+    for _, row in gated.iterrows():
+        spread = float(row["spread_constant_upper"])
+        bias = _row_bias(row)
+        product *= row_pass(1.0, replicates, spread) * coverage_pass(replicates)
+        product *= bias_pass(bias, replicates)
+        product *= primary_pass(study.PRIMARY_REPLICATES, spread, bias)
+        product *= _inflated_pass(replicates, spread)
+    assert product * _pilot_necessity_family() >= FAMILY_TARGET
 
 
 def test_no_gated_row_is_flagged_at_its_pilot_se_ratio() -> None:
@@ -552,7 +726,9 @@ def test_no_gated_row_is_flagged_at_its_pilot_se_ratio() -> None:
         (row["scenario"], row["row"], round(float(row["se_ratio"]), 4))
         for _, row in _gated_pilot().iterrows()
         if row_pass(
-            float(row["se_ratio"]), properties.PROPERTY_REPLICATES, float(row["spread_constant"])
+            float(row["se_ratio"]),
+            properties.PROPERTY_REPLICATES,
+            float(row["spread_constant_upper"]),
         )
         < PLUG_IN_FLOOR
     ]
@@ -562,22 +738,59 @@ def test_no_gated_row_is_flagged_at_its_pilot_se_ratio() -> None:
 def test_no_gated_row_reads_a_bias_the_rule_cannot_pass() -> None:
     gated = _gated_pilot()
     for _, row in gated.iterrows():
-        bias = float(row["standardized_bias"])
+        bias = _row_bias(row)
         draws = int(row["draws"])
         # The pilot's reading is the bias plus noise of SD 1/sqrt(draws).
-        assert abs(bias) < 0.25 - Z / np.sqrt(draws), (row["scenario"], row["row"], bias)
+        assert bias < 0.25 - Z / np.sqrt(draws), (row["scenario"], row["row"], bias)
+
+
+def _gated_pairs() -> pd.DataFrame:
+    table = _pilot()
+    return table.loc[(table["kind"] == "necessity") & table["scenario"].isin(law.GATED)]
+
+
+def _pilot_necessity_family() -> float:
+    replicates = properties.PROPERTY_REPLICATES
+    return float(
+        np.prod(
+            [
+                _necessity_power(
+                    float(row["displacement"]), replicates, abs(float(row["standardized_bias"]))
+                )
+                for _, row in _gated_pairs().iterrows()
+            ]
+        )
+    )
 
 
 def test_the_pilots_necessity_displacements_clear_the_threshold() -> None:
-    table = _pilot()
-    gated = table.loc[(table["kind"] == "necessity") & table["scenario"].isin(law.GATED)]
-    for _, row in gated.iterrows():
+    for _, row in _gated_pairs().iterrows():
         displacement = float(row["displacement"])
         assert _necessity_power(displacement, properties.PROPERTY_REPLICATES) > 0.999, (
             row["scenario"],
             row["row"],
             displacement,
         )
+
+
+def test_each_necessity_positive_is_equivalent_with_power_at_its_pilot_bias() -> None:
+    """Review M3: the positive arm at the necessity strength, at its own pilot bias, passes
+    the equivalence with power at least 0.99 at the declared draws."""
+    for _, row in _gated_pairs().iterrows():
+        bias = abs(float(row["standardized_bias"]))
+        power = bias_pass(bias, properties.PROPERTY_REPLICATES)
+        assert power >= 0.99, (row["scenario"], row["row"], bias, power)
+
+
+def test_no_gated_cell_refuses_its_limits_in_the_pilot_beyond_the_bound() -> None:
+    """Review B2: a gated cell's refusals, recorded failures of the run, stay well inside the
+    failure bound: at most a quarter of it in the pilot (one refusal in 400 draws)."""
+    table = _pilot()
+    refusals = table.loc[(table["kind"] == "refusal") & table["scenario"].isin(law.GATED)]
+    assert set(refusals["scenario"]) == set(law.GATED)
+    bound = properties.FAILURE_BOUND / 4.0
+    over = refusals.loc[refusals["refusal_rate"].astype(float) > bound]
+    assert over.empty, over.loc[:, ["scenario", "draws", "refusal_rate"]].to_string()
 
 
 # ------------------------------------------------------------------------------ the seeds
@@ -606,7 +819,7 @@ def test_the_sample_seeds_are_distinct() -> None:
     total = len(study.STUDY.scenarios) * study.PRIMARY_REPLICATES + sum(
         draw.replicates for draw in properties.PROPERTY_DRAWS
     )
-    assert total == 8_400 + 42_000
+    assert total == 28_000 + 42_000
     assert len(_own()) == total
 
 
@@ -654,6 +867,61 @@ def test_no_pilot_seed_is_a_declared_or_fold_seed(declared: set[int]) -> None:
     }
     assert not drawn & folds
     assert pilot.sample_seed("S1", 0) != pilot.fold_seed("S1", 0)
+
+
+def _other_pilot_and_smoke_seeds() -> set[int]:
+    """The committed pilots' sample seeds and every other X11 study's smoke seeds (review n2).
+
+    The pilots are those the other X11 design tests enumerate; each smoke record reads its
+    first 64 primary replicates per scenario.
+    """
+    from tests.studies import learned_rule_cvtmle_boundary as boundary
+    from tests.unit import test_learned_regimen_ltmle_design as regimen
+    from tests.unit import test_learned_rule_contrast_comparators_design as comparators
+    from tests.unit import test_learned_rule_ep_design as ep
+    from tests.unit import test_learned_rule_intermediate_design as levels
+    from tests.unit import test_learned_rule_optimal_compositions_design as compositions
+    from tests.unit import test_learned_rule_optimal_value_design as optimal_design
+
+    seeds: set[int] = set()
+    for module in (regimen, optimal_design, levels):
+        for label, cells in module.PILOT_LABELS.items():
+            seeds |= {
+                int(np.random.SeedSequence([label, k, i]).generate_state(2)[0])
+                for k, draws in cells
+                for i in range(draws)
+            }
+    composition_pilot = compositions.pilot
+    seeds |= {
+        composition_pilot.sample_seed(setting, r)
+        for setting in compositions.law.SETTINGS
+        for r in range(composition_pilot.PILOT_DRAWS)
+    }
+    seeds |= {comparators.pilot.sample_seed(r) for r in range(comparators.pilot.PILOT_DRAWS)}
+    seeds |= ep._pilot_seeds()
+    others = [m for m, _ in optimal_design._x11_modules() if m.STUDY.slug != study.STUDY.slug]
+    for module in (*others, boundary, optimal_value):
+        smoke = base.smoke_record(module.STUDY)
+        seeds |= {replicate_seed(smoke, s, r) for s in smoke.scenarios for r in range(64)}
+    return seeds
+
+
+def test_no_seed_is_a_committed_pilots_or_another_studys_smoke_seed() -> None:
+    """Review n2: the claim of the ``SEED`` comment. Every sample seed of this study, its
+    primary and property draws, its pilot's first three blocks and its smoke record's, misses
+    the other X11 pilots' seeds and the other X11 studies' smoke seeds."""
+    smoke = base.smoke_record(study.STUDY)
+    mine = _own()
+    mine |= {pilot.sample_seed(s, r) for s in law.SCENARIOS for r in range(3 * pilot.PILOT_DRAWS)}
+    mine |= {replicate_seed(smoke, s, r) for s in smoke.scenarios for r in range(64)}
+    mine |= {
+        stream_seed(smoke, "property_sample", draw.family, draw.label, r)
+        for draw in properties.PROPERTY_DRAWS
+        for r in range(8)
+    }
+    others = _other_pilot_and_smoke_seeds()
+    assert len(others) > 75_000
+    assert not mine & others
 
 
 def test_the_record_seeds_are_unused() -> None:
