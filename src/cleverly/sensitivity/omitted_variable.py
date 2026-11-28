@@ -920,7 +920,10 @@ def sensitivity_elements(
 
     The elements describe one draw of the cross-fitting split.  A fit with ``repeats``
     above one has one set per draw, so the call names the draw with ``repeat``.
-    :func:`omitted_variable_bounds` combines the draws by the median rule.
+    :func:`omitted_variable_bounds` combines the draws by the median rule.  A learned-rule
+    fit with ``repeats`` above one reports the mean over splits, a linear functional with
+    one representer :math:`\bar g^\star / g`, so its bare call returns that one draw: the
+    means over splits of each split's elements, each read at the mean regime.
 
     Parameters
     ----------
@@ -939,7 +942,8 @@ def sensitivity_elements(
         ``LogisticRegression``, in sample or cross-fitted.
     repeat : int or None
         The draw of the cross-fitting split, from 0 to ``result.n_repeats - 1``.
-        ``None`` means the only draw of a fit with one, and a fit with more refuses it.
+        ``None`` means the only draw of a fit with one, and a fit with more refuses it,
+        except the mean over splits of a learned-rule fit.
 
     Returns
     -------

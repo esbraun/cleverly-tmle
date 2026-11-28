@@ -200,11 +200,12 @@ group), the in-sample fit and an intermediate held at a value, each marked exper
 Two checks of hidden confounding run on this fit. The omitted-variable bound, the range the
 estimate could move to under left-out common causes of a stated strength, reads that strength as
 holding for every rule. Its range reaches further above the estimate than below it, because hidden
-causes could also make another rule the best one, and it has no confidence limits.
+causes could also make another rule the best one, and it has no confidence limits. The bound runs
+with every setting the fit takes, including a comparison with a fixed policy.
 `simulated_confounding` learns the rule again in each simulated scenario, so the rule moves with
 the confounding. The
 [refusals of the value of the optimal rule](../technical-reference/scope-and-refusals.md#not-written-yet)
-list the settings where neither runs.
+list the settings where it does not run.
 [The value of the optimal rule](../technical-reference/point-treatment-tmle.md#learned-rules)
 states the conditions.
 
@@ -275,11 +276,13 @@ the fit's own rules. The `placebo` test refits as the fit did: under random trea
 has the value of the mean outcome, which is what it reads against. The generated-outcome tests
 refuse, because a learned rule has no generated truth yet.
 
-The omitted-variable bound runs for this target. It gives a point bound under cross-fitting, and
-in sample it also gives its one-sided limits. `benchmark()`, the E-value and the missingness tilt
-read `unavailable`. The support report and `truncation_curve` run. With an intermediate held at
-a value, the `placebo` test, `simulated_confounding` and the omitted-variable bound refuse, because
-each would need its own check at that value.
+The omitted-variable bound runs for this target in every setting the fit takes: several splits,
+groups, more than two treatments, an intermediate held at a value, and a comparison of the rule with
+a fixed policy or with current practice. It gives a point bound under cross-fitting, and in sample
+it also gives its one-sided limits. `benchmark()`, the E-value and the missingness tilt read
+`unavailable`. The support report and `truncation_curve` run. With an intermediate held at a value,
+the `placebo` test and `simulated_confounding` refuse, because each would need its own check at that
+value.
 [X11](../roadmap.md#x11-learned-policy-follow-ups) and
 [F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions) hold the refused
 requests.

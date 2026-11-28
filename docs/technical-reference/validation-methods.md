@@ -1122,7 +1122,9 @@ omitted confounder the fold-evaluated estimate of fold $v$ misses $\Psi_{d_v}$ b
 $-E[\Delta\bar Q\, \Delta\alpha_v]$, with $\alpha_v = 1\{A = d_v(W)\} / g$. By linearity the
 reported value misses $\theta$ by $-\sum_v \omega_v E[\Delta\bar Q\, \Delta\alpha_v] =
 -E[\Delta\bar Q\, \Delta\alpha]$, so Theorem 2 of the cited paper applies with the combined
-representer. Here $\Delta$ is the long-minus-short difference, and $c_D$ is the share of the
+representer.
+
+Here $\Delta$ is the long-minus-short difference, and $c_D$ is the share of the
 second moment of this combined representer that only the confounder adds. The derivation is this
 package's step.
 

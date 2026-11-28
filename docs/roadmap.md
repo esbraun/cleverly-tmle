@@ -932,7 +932,8 @@ The stacked study's cluster cell passed the rule declared before the run, so the
 keeps the `unequal_clusters` qualifier, because its ratio bias grows as $V/\sqrt{J}$ in SDs. On
 the same draws it sits about 0.11 SD below its target, inside the bias margin. A stacked fit with
 strata, fold targeting, a rule learner, `repeats` above 1, or weights with clusters reads
-experimental. Its omitted-variable bound joins part (n2).
+experimental. Its omitted-variable point bound weights each fold rule by its fold's share of the
+weight mass.
 
 The in-sample fit of part (a) now ships
 ([one rule fitted on all rows](technical-reference/point-treatment-tmle.md#learned-rules)).
@@ -964,7 +965,8 @@ $g$, not a conservative interval. Weights, clusters, strata, fold targeting, a r
 several splits, the in-sample fit and supplied treatment probabilities beside known regimes read
 experimental. The simultaneous band and another parameter
 axis are part (c2): the fit skips its default band and `summary()` says why, and
-`simultaneous_bands()` refuses those estimates. The bound of a contrast joins part (n2).
+`simultaneous_bands()` refuses those estimates. The point bound of a contrast reads the difference
+of the two representers.
 
 The typed spelling of part (c) ships as `LearnedRuleContrast(against=...)` and
 `OptimalRuleContrast(against=...)`, the engine fit bit for bit (X123 (d)). The comparators widen
@@ -991,7 +993,7 @@ arm's outcome regression is misspecified, the cell that claims coverage at or ab
 under the shipped logit interval of a bounded mean (owner `learned-rule-arms-coverage-draws`), so
 every three-arm fit reads experimental. Four or more arms, and three arms with weights, clusters, strata, fold targeting, several splits, the stacked report, the
 in-sample fit or known regimes, read experimental. The rule learners over more than two arms are
-part (d2), and the omitted-variable bound over more than two arms joins part (n2).
+part (d2). The omitted-variable point bound averages the fold rules over every arm.
 
 The learned rule with an intermediate held at each level, part (j), now ships for the plug-in
 rule ([an intermediate held at each level](technical-reference/point-treatment-tmle.md#learned-rules)).
@@ -1010,8 +1012,8 @@ the in-sample fit, fold targeting, several splits, weights, clusters, more than 
 regimes beside the rule and a known $g$ read experimental. Rule learners with an intermediate are
 part (j2). On the method layer `LearnedRuleValue(intermediate=z)` with
 `PointTreatment(intermediate=...)` fits the same engine fit and reports level $z$ (part (j3)). The
-placebo and the simulated confounding of a level are part (j4). The value of the optimal rule at a level runs too, and the
-bound joins part (n2).
+placebo and the simulated confounding of a level are part (j4). The value of the optimal rule at a level runs too, and so
+does the point bound at each level.
 
 The value of the optimal rule, part (f), now ships
 ([the value of the optimal rule](technical-reference/point-treatment-tmle.md#learned-rules)).
@@ -1087,19 +1089,21 @@ Strata with `id=` keep the X28 cluster refusal, and strata with fold targeting k
 The [omitted-variable bound](technical-reference/validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
 of a learned-rule value ships as a point bound. It holds the fold rules fixed, so the value is the
 regime functional of the stochastic regime that averages them, and it reads every fold's rule at
-every row, which the fit stores. Part (n2) is what remains of that part: the limits, the
-benchmark, the bound of the mean over splits, the bound with baseline strata, the bound of
-the stacked report, the bound of a contrast with a known regime, the bound over more than two
-arms and the bound with an intermediate. The in-sample fit of part (a) has one rule, so its bound publishes limits.
-Its benchmark is well posed and not built, and part (n2) holds it too. The bound of the value of
-the optimal rule, whose lower side is the learned-rule bound, refuses in each of these settings
-with the learned-rule reason and beside known regimes, and part (n2) also holds its limits, its
-doubly robust $\nu^2_{\sup}$ and its benchmark.
+every row, which the fit stores.
+
+The point bound runs in every setting the fit admits: the mean
+over splits, baseline strata, the stacked report, contrasts with a known regime or the natural
+course, more than two arms and an intermediate. Part (n2) is what remains of that part: the
+limits and the benchmark. The in-sample fit of part (a) has one rule, so its bound publishes
+limits. Its benchmark is well posed and not built, and part (n2) holds it too. The bound of the
+value of the optimal rule, whose lower side is the learned-rule bound, runs in the same settings
+and beside known regimes, and part (n2) also holds its limits and its benchmark. Its doubly
+robust $\nu^2_{\sup}$ with an estimated mechanism is an [F27](#f27-learned-policy-value-outside-the-published-conditions) row.
 
 | part | the request that the contract refuses | step | readiness |
 | --- | --- | --- | --- |
 | (i2) the mean over splits with clusters | `repeats` above 1 with `id=` | a variance for the mean of cluster curves centred on different partitions, which lose about $2V - V/R - 1$ cluster degrees of freedom. No finite-sample correction is derived | natural extension |
-| (n2) the limits, the benchmark, the mean over splits, the strata, the stacked report, the contrasts, more than two arms and the intermediate of the learned-rule bound | the one-sided limits and the confidence-limit robustness value of the omitted-variable bound on a learned-rule fit, `benchmark()` there, the bound with `repeats` above 1, with `strata=`, under `cv_evaluation=False`, over more than two arms or with `intermediate=`, and the bound of `ate_learned_rule`; on a fit of the value of the optimal rule, the bound in those settings and beside known regimes, its limits, `nu2_estimator="doubly_robust"` and `benchmark()` | the estimate of $\nu^2$ applies $V - 1$ of the $V$ fold rules to rows they were learned on, so its curve needs a Donsker-type condition that C5 excludes, and a limit at the common limiting rule needs a margin rate that C3 does not give. A conservative option is recorded and not built: $\nu^2_{\rm diag} = V^{-1}\sum_v E[1\{A = d_v(W)\} / g(A \mid W)^2]$, estimated for each rule on its own validation rows only, is at least $\nu^2$, because $g^{\star 2} \le g^\star$. The benchmark needs a short-model refit that holds all $V$ rules fixed at every row, which `FrozenLearnedRule` does not hold. On the in-sample fit of part (a) the one rule is the rule of every row, so `FrozenLearnedRule` holds it and a short model that keeps it fixed is well posed. That benchmark is not built either. The bound of the mean over $R$ splits (`repeats` above 1) is well posed, since that mean is linear in $\bar Q$ with representer $\bar g^\star / g$, $\bar g^\star = (RV)^{-1}\sum_{r,v} 1\{a = d_{rv}\}$. It needs a choice of $g$ and $\sigma^2$ across splits, and refuses until then. The bound with `strata=` needs the combined representer restricted to each fold's stratum rows for a stratum value, and a witness that the marginal share mixture's bias is the combined representer's, and refuses until then. The bound of the stacked report averages the fold rules with the weights $W_v/W$ in place of $1/V$, and refuses until a witness checks its bias against that representer. The bound of a contrast with a known regime has the combined representer minus the known regime's, and refuses until a witness checks its bias against that difference. Over more than two arms the combined representer averages the fold rules' one-hot densities over every arm, $g^\star(a \mid w) = V^{-1}\sum_v 1\{a = d_v(w)\}$, and the bound refuses until a witness checks the bias of a learned argmax rule against it. With an intermediate the combined representer at level $z$ averages $1\{a = d^z_v(w)\}1\{Z = z\}/(g\,q)$ over the level's fold rules, and the bound refuses until a witness checks its bias. The upper side of the bound of the optimal value reads $\nu^2_{\sup} = E[\max_a 1/g(a \mid W)]$, a maximum over arms that is not differentiable where two arms' probabilities tie, so its limits and a doubly robust estimate need a curve that no source here gives, and its benchmark needs gains that a witness relates to the uniform strengths | natural extension |
+| (n2) the limits and the benchmark of the learned-rule bound | the one-sided limits and the confidence-limit robustness value of the omitted-variable bound on a learned-rule fit, and `benchmark()` there; on a fit of the value of the optimal rule, its limits and `benchmark()` | the estimate of $\nu^2$ applies $V - 1$ of the $V$ fold rules to rows they were learned on, so its curve needs a Donsker-type condition that C5 excludes, and a limit at the common limiting rule needs a margin rate that C3 does not give. A conservative scale built from each rule's own validation rows is at least $\nu^2$ and needs neither. The benchmark needs a short-model refit that holds all $V$ rules fixed at every row, which `FrozenLearnedRule` does not hold. On the in-sample fit of part (a) the one rule is the rule of every row, so a short model that keeps it fixed is well posed; that benchmark is not built either. The upper side of the bound of the optimal value reads a maximum over arms, which is not differentiable where two arms tie, so its limits need a majorant whose curve exists, and its benchmark needs gains that a witness relates to the uniform strengths | natural extension |
 
 ### X28. Fold-evaluated CV-TMLE with baseline strata
 
@@ -2549,6 +2553,7 @@ compositions that moved.
 | `CTMLE` with `learned_rule=` | adaptive-optimum inference | the selector and outcome-adaptive paths have no interval for any target, as F18 and F19 record |
 | missing outcomes or a missing treatment with `learned_rule=` | asymptotic | van der Laan and Luedtke (2015) treat complete outcomes, and no read source gives a cross-fitted learned-rule fit with missing outcomes or a missing treatment. The missingness tilt is unreachable for the same reason. The missing-treatment refusal (`composite.py`) cites this row |
 | an E-value for a learned-rule contrast, `ate_learned_rule` included | regularity | no E-value of a regime contrast ships (`evalue.py`, the arm-contrast check). A regime contrast is not a contrast of two exposure levels, so the bound needs its own mapping |
+| a doubly robust $\nu^2_{\sup}$ with an estimated mechanism, on a fit of the value of the optimal rule | adaptive-optimum inference | at a tie of the arms at which the setting's second moment is largest (every row of a balanced randomized design) the estimated vertex rule has no limit, as at an exceptional law. Near ties, Lemma 1 of van der Laan and Luedtke (2015) transfers to the blip of $1/g$, but the margin condition on $g$ it needs is an assumption the fit cannot check. With a known mechanism the vertex is known and the estimate is exact. |
 
 The `weak_blip` row has no missing result. That law is within C3, and Theorem 6 of van der Laan and
 Luedtke (2015) covers it. A red cell there is a finite-sample limit at n = 2,000, and F27 holds it
