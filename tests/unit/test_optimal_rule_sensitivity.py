@@ -940,7 +940,7 @@ class TestTheBoundRefusals:
         assert "optimal_rule" in record.features
         summary = record.summary()
         text = summary.note("uniform_benchmark").text
-        assert "so rho is one, the worst case" in text and "'W2'" in text or "W2" in text
+        assert "so rho is one, the worst case" in text and "W2" in text
 
     def test_the_facade_routes_nu_regressor(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The facade binds benchmark's signature, so the keyword reaches uniform_gains."""
