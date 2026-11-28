@@ -222,7 +222,7 @@ FIXTURES = {
         names=NAMES,
         fidelity=read.bounds,
     ),
-    # learned_rule_bound: the point bound of a learned-rule value over its frozen fold rules.
+    # learned_rule_bound: a learned-rule value's bound and limits, over its frozen fold rules.
     "bounds_learned_rule": Case(
         lambda: _learned_rule().sensitivity.omitted_confounding(
             "ey_learned_rule[learned rule]", cf_y=0.05, cf_d=0.05

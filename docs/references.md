@@ -639,7 +639,10 @@ previous reader had is not a citation; a page number is.
   rule, and Corollary 3 gives a conservative interval when each fold's treatment mechanism is an
   MLE under a correct model. Appendix B gives the CV-TMLE with one pooled fluctuation, "the
   fluctuation ε2 does not rely on j", with the loss of Equation (21). Section 8.1.1 treats the
-  single time point as a special case. The manuscript's MathML prints $O_P$ where the context
+  single time point as a special case. The proof of Theorem 6 is in Appendix A (manuscript
+  p. 32), and Appendix B (pp. 33–38) defines the estimator. The fold-term step of that proof,
+  conditional on the training rows, is the step the learned-rule omitted-variable limits use for
+  each fold's held-out mean. The manuscript's MathML prints $O_P$ where the context
   needs $o_P$. This is the governing method of
   [RM30](https://github.com/esbraun/cleverly-tmle/blob/4ce96cda2bda93ba9233026977e3ff63ea3e0003/docs/roadmap.md#rm30-learned-policy-value-evaluation), with a target distinct from the current
   fixed-rule fit and from the value of one rule fitted on all rows. `LearnedRuleValue` implements
@@ -2104,7 +2107,10 @@ sizes only the cluster sum is the delta-method variance of the row mean
   arXiv:2112.13398v6 of 21 September 2026. The publisher's site refused access to the published
   main text, so this package did not read it. The main-text locators follow v6. The published
   appendix cites "C.7. Proof of Theorem 2" and "C.10. Proof of Lemma 3 and Theorem 4", which
-  match v6.
+  match v6. A second read for the learned-rule bound found the published main text unreadable
+  again, and read v6's Sections 3.1, 3.2, 3.5, 4 and 5.2.3 and Appendix E first-hand. Lemma 3 gives
+  the doubly robust $\nu^2$ score that the learned-rule limits average over each fold's held-out
+  rows, and Theorem 4 the curve of each bound and its one-sided limits.
 - Stefanski & Boos (2002), *The calculus of M-estimation*, *The American Statistician* 56(1):29-38.
   Section 1 treats a partial M-estimator as an M-estimator by stacking. Section 3 gives the
   two-stage instrumental-variable example and its lower-triangular Jacobian. This package read the

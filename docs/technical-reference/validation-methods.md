@@ -1104,7 +1104,7 @@ takes the median of the draws' point bounds.
 ordinary TMLE $\nu^2$ with one learner and seed. It checks the same equality for the C-TMLE refit.
 A mutation control that reads the selected mechanism instead of the refit gives another $\nu^2$.
 
-#### The point bound of a learned-rule value
+#### The bound of a learned-rule value
 
 A cross-fitted [learned-rule fit](point-treatment-tmle.md#learned-rules) gets a point bound in
 every setting the fit admits. With the fold rules $d_1, \dots, d_V$ held fixed, the reported value
@@ -1146,7 +1146,8 @@ $1\{A = d_{v(i)}(W_i)\} / g$, which belongs to no functional of $\bar Q$ alone.
 | $\sigma^2$ | the fit's targeted outcome regression |
 | $\nu^2$ | the mean of $2 m(O, \alpha) - \alpha^2$, or of $\alpha^2$ under `nu2_estimator="plugin"`, with $\alpha = g^\star / g$ |
 | feature | `learned_rule`, with `stacked_report` under the stacked report and `split_mean` in place of `repeats` at `repeats` above 1 |
-| limits, the confidence-limit robustness value, `limit_reading` | refused with the key `learned_rule` and the reason `inference_gap`. `limit_reading` is `None` |
+| limits, the confidence-limit robustness value | $\hat\psi \mp S\hat\sigma\hat{\bar\nu} \mp z\,\widehat{\rm se}$, with the fold-norm scale below in place of $\hat\nu$ |
+| `limit_reading` | the registry's reading for the fit's features, capped by the estimate's own label below |
 | `benchmark()` | refused with `implementation_gap`. Its refit would relearn the rules |
 | `weights=`, `id=`, `targeting_scheme="fold"` | admitted. The regime bound admits each of them, and none changes the functional or its representer. $\sigma^2$ and $\nu^2$ take the observation-weighted mean over every row, so the bound is of the fixed rules' value in the weighted population |
 | `repeats` above 1 | the mean over $R$ splits is linear in $\bar Q$, with representer $\bar g^\star / g$, $\bar g^\star = R^{-1}\sum_r g^\star_r$. The bound reads it as one draw: $\hat\sigma^2$, $\hat\nu^2$ and the representer are the means over splits of each split's, each split read at its own nuisances, and the bound is centred at the reported mean, not at a median of split bounds |
@@ -1163,21 +1164,58 @@ Glivenko-Cantelli and $g$ is consistent and truncated, because the empirical mea
 uniformly over the rules, including on the rows each rule was learned on. That is one sufficient
 route, not a requirement.
 
-A standard error for $\hat\nu^2$ would need a Donsker-type condition on the rule learners, which
-condition C5 of the learned-rule contract does not make. A limit at the common limiting rule would
-need a margin rate, which condition C3 does not give.
-[X11](../roadmap.md#x11-learned-policy-follow-ups) part (n2) holds the limits and the benchmark.
+A standard error for the point bound's $\hat\nu^2$ would need a Donsker-type condition on the
+rule learners, which condition C5 of the learned-rule contract does not make. The limits therefore
+read a different scale, scored only on held-out rows. Fold $v$'s score is the Lemma 3 score
+$\varphi_v = 2m(O, \alpha_v) - \alpha_v^2$ of its rule alone, with $\alpha_v$ the setting's
+representer at $d_v$ and the fold's cross-fitted mechanism, and
 
-The summaries print a note that the bound keeps the rules the fit learned fixed. No study
-measures the bound, and the registry has no row for it: the `ovb_limit` rows license limits, and
-a cross-fitted bound has none.
+$$
+\hat\nu_v^2 = \frac{\sum_{i \in T_v} w_i\varphi_v(O_i)}{\sum_{i \in T_v} w_i},\qquad
+\hat{\bar\nu} = \sum_v \omega_v\hat\nu_v,\qquad \bar B = \lvert\rho\rvert C_Y C_D\,\hat\sigma\hat{\bar\nu}.
+$$
+
+Since $\nu$ is a norm of the representer, $\lVert\sum_v\omega_v\alpha_v\rVert \le \sum_v\omega_v\lVert\alpha_v\rVert$,
+so $\bar\nu \ge \nu$ and the limits are a little wider than the bound. They cover the target
+$\theta \pm S\sigma\bar\nu_n$, and so the exact endpoints $\theta \pm S\sigma\nu_n$ at least as
+often. Each fold mean is a mean over rows independent of $(d_v, \hat g_v)$, so no Donsker
+condition and no margin rate enter (the fold-term step of Theorem 6 of
+[van der Laan and Luedtke 2015](../references.md), proof in its Appendix A). The curve of
+$\hat{\bar\nu}$ is $\omega_v n w_i(\varphi_v - \hat\nu_v^2)/(W_v\, 2\hat\nu_v)$ on fold $v$'s rows.
+The stacked report adds $n w_i(\hat\nu_{v(i)} - \hat{\bar\nu})/W$ for its estimated fold weights,
+and a stratum adds the term of its pooled share $p_s$.
+
+The limits need three conditions beyond those of the estimate, which
+[point-treatment-tmle.md](point-treatment-tmle.md#learned-rules) states as C3ν, C4ν and C6ν:
+
+- C3ν: $\max_v P_0\{\varphi(d_{nv}, \hat g_v) - \varphi(d_1, g)\}^2 \to 0$ for some limit rule
+  $d_1$ and mechanism $g$, the form of Theorem 6's condition. It holds when $P(d_{nv} \ne d_1) \to 0$
+  and $\hat g_v \to g$ under positivity.
+- C4ν: $\lVert\hat g_v - g_0\rVert^2 = o_P(n^{-1/2})$, which C4's product rate already implies with
+  a consistent $\bar Q$. It makes the Lemma 3 remainder vanish.
+- C6ν: each fold norm $\nu_v^2$ stays away from 0. A contrast with a known regime $K$ needs the
+  limit rule to differ from $K$ on a set of positive probability. An estimated fold norm at or
+  below 0 withholds the limits through the zero-bias refusal.
+
+The standard error applies the variance rule of the estimate itself to the curve
+$D_\psi \pm {\rm curve}(\bar B)$: `cross_validated_variance` with the folds and clusters for one
+fold-evaluated split, the second moment over $n^2$ across fold-evaluated splits, and
+`influence_variance` otherwise. At zero strength the limits equal the estimate's interval exactly.
+
+The summaries print a note that the bound keeps the rules the fit learned fixed, and that the
+limits score each fold's rule on its held-out rows. A limit's printed reading never exceeds the
+estimate it adjusts: when the bounded estimate's support label is not `supported`, the reading is
+unlicensed with the sentence "a limit cannot read better than the estimate it adjusts"
+(`cap_by_estimate`). No registry row licenses these limits yet, so they read as descriptive.
+[X11](../roadmap.md#x11-learned-policy-follow-ups) part (n2) holds their coverage study and the
+benchmark.
 
 An in-sample fit ([one rule fitted on all rows](point-treatment-tmle.md#learned-rules))
 has one rule $d_n$, so $g^\star(a \mid w) = 1\{a = d_n(w)\}$ and the combined representer is the
-known-regime representer at $d_n$. The limits above are withheld because rules applied to rows
-they were learned on need a Donsker-type condition that C5 excludes. The in-sample fit assumes
-that condition for its interval's curve (C5a). The limits need it for the bound's curves too,
-which the learner families that meet C5a also give, so the limits run under it. No `ovb_limit`
+known-regime representer at $d_n$. It has no held-out rows, so its limits read the point scale.
+Rules applied to rows they were learned on need a Donsker-type condition that C5 excludes. The
+in-sample fit assumes that condition for its interval's curve (C5a). The limits need it for the
+bound's curves too, which the learner families that meet C5a also give, so the limits run under it. No `ovb_limit`
 row covers them, so they read as descriptive. `tests/unit/test_learned_rule_in_sample.py` checks that the bound and its
 limits equal those of the known rule fitted in sample.
 
@@ -1214,7 +1252,25 @@ centred at the mean, which the median of split bounds misses, and replacing one 
 $\nu^2$. The natural-course contrast's $\nu^2$ lies one below the value's under the plug-in
 estimator.
 
-#### The point bound of the value of the optimal rule
+`tests/unit/test_learned_rule_bound_limits.py` checks the limits:
+
+- $\hat\nu_v^2$ equals the Lemma 3 score of fold $v$'s rule, rebuilt by hand and averaged over
+  that fold's rows only, and $\hat{\bar\nu} \ge \hat\nu$ on every fit.
+- The curve of $\bar B$ equals a finite-difference Gateaux derivative in the row weights, and
+  mutations that drop the $1/(2\nu_v)$ factor, the stacked fold-weight term or the stratum share
+  term each miss it.
+- At zero strength the limits equal the estimate's interval exactly on fold-evaluated, stacked,
+  repeated and clustered fits. Reading fold $v$'s rule on every row in place of its held-out
+  rows moves the limits, and the in-sample fit reads the point scale.
+- The majorant is at least the vertex moment on random mechanisms and comparators, equals the
+  declared values 3 and 5.25 at $g = (0.5, 0.5)$ and $(0.2, 0.8)$, and its score's mean misses the
+  target by exactly its remainder. Without the positive part a comparator above one half breaks
+  it. On a fit, $\hat M$ equals the score rebuilt by hand from the bounded mechanism.
+- Each limit lies outside its point bound on a grid of strengths.
+- A limit whose estimate reads experimental prints unlicensed, a supported one keeps the
+  registry's reading, and readings of other features pass through unchanged.
+
+#### The bound of the value of the optimal rule
 
 A fit of the [value of the optimal rule](point-treatment-tmle.md#learned-rules)
 (`estimands=["ey_optimal_rule"]`) gets an asymmetric point bound wherever the learned-rule bound
@@ -1247,7 +1303,8 @@ $\hat\psi$ for $\theta_s$, which the fit's own conditions make negligible.
 | `nu2_estimator` | `"auto"` reads the plug-in $\hat\nu^2_{\sup}$ on the upper side and the doubly robust learned-rule $\hat\nu^2$ on the lower side, and `"plugin"` reads the plug-in on both. `"doubly_robust"` with a known treatment mechanism and no intermediate reads the doubly robust $\nu^2$ of the vertex regime $d_0^\star$ that attains the supremum at each row, which is exact because $d_0^\star$ is a function of the known $g$ alone. With an estimated mechanism, an intermediate included, it refuses with `inference_gap` ([F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions)): at a tie of the arms at which the second moment is largest, the estimated vertex rule has no limit |
 | robustness value | the equal strength at which the side facing the null reaches it: the lower side's scale when the null lies below $\hat\psi$, the upper side's when it lies above. Its `side`, `max_bias` and `nu2_estimator` keys name that side, so it draws on the contour of the same `bound` |
 | contour | `bound="lower"` reads the lower scale and `bound="upper"` the upper one, and the contour's `max_bias` and `nu2` name that side |
-| limits, the confidence-limit robustness value, `limit_reading` | refused with the key `optimal_rule` and the reason `inference_gap`, the in-sample fit included, unlike the learned-rule in-sample bound. $\hat\nu^2_{\sup}$ has no curve, because its maximum is not differentiable at ties of $g$ |
+| limits, the confidence-limit robustness value | the learned-rule side reads the learned-rule limits of the setting, with the fold-norm scale. The side `sup_side` reads a scale with a curve in place of $\hat\nu^2_{\sup}$, whose maximum is not differentiable at ties of $g$. With every mechanism the representer reads known, that is the exact $\nu^2_{\sup} = P_n h$, $h(W)$ the row's vertex moment, with curve $h - P_n h$ and no nuisance remainder (`limit_scale` ends in `exact_known`). With an estimated mechanism, an intermediate included, it is the doubly robust majorant $M_K = E[\sum_a \kappa_a c_a] - E[k_0] \ge \nu^2_{\sup}$, with $\kappa_a = K(a)^2 + (1 - 2K(a))^+$ and $k_0 = \sum_b x_b^+ - \max_b x_b^+$, $x_b = 1 - 2K(b)$, plus 1 for the natural course (`majorant`). Each $E[\kappa_a c_a]$ is the $\nu^2$ of a known regime, so $\hat M_K$ is a sum of Lemma 3 scores with curve the centred score and remainder $-\sum_a E[\kappa_a g_0(1/\hat g(a) - 1/g_0(a))^2] \le 0$. At a balanced binary design $M = 3$ against $\nu^2_{\sup} = 2$. A stratum adds its share's term. The point bound keeps the plug-in $\hat\nu^2_{\sup}$ |
+| `limit_reading` | capped by the estimate's own label, as for the learned-rule value |
 | `benchmark()` | refused with `implementation_gap`: its refit relearns the rule, and no witness relates the short model's gains to the uniform strengths ([X11](../roadmap.md#x11-learned-policy-follow-ups) part (n2)) |
 | strata, the stacked report, more than two arms, `repeats` above 1, an intermediate | one side is the learned-rule bound of that setting, and the side the rule's value pushes (`sup_side`) reads the setting's vertex scale above |
 | known regimes beside the rule | each known value reads its regime bound. The contrast `ate_optimal_rule[rule vs K]` reads the learned-rule contrast's bound on its lower side and the known-regime vertex scale on its upper side. The reversed contrast `ate_optimal_rule[K vs rule]`, which a fit with `reference=` set to the rule reports, is $\Psi_K - \theta$, so the vertex scale bounds its lower side and the learned-rule scale its upper side. `sup_side` records which side reads the vertex scale |

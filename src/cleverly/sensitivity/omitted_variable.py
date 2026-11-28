@@ -96,11 +96,15 @@ from the fit's stored matrix of every fold's rule at every row
 (:mod:`cleverly.sensitivity._rule_bound`).  A stratum restricts it, a contrast subtracts the
 comparator's representer (``1`` for the natural course), and the mean over ``R`` splits reads
 :math:`\bar g^\star = R^{-1}\sum_r g^\star_r` as one draw.  The bound of the value of the
-optimal rule reads the learned-rule bound of the same setting on its lower side and the
-largest second moment over regimes on its upper side.  A cross-fitted learned-rule bound is a
-point bound: its estimate of ``nu^2`` applies ``V - 1`` of the rules to rows they were learned
-on, so no limit is derived here, and ``benchmark`` refuses because its refit would relearn the
-rules.  A frozen-rule replay refuses because it holds no fold rule.
+optimal rule reads the learned-rule bound of the same setting on one side and the largest
+second moment over regimes on the side ``sup_side``.  The point bound's estimate of ``nu^2``
+applies ``V - 1`` of the rules to rows they were learned on.  Its limits read instead the
+fold-norm scale :math:`\bar\nu = \sum_v \omega_v \nu_v`, each :math:`\nu_v^2` scored only on
+fold ``v``'s held-out rows (:func:`~cleverly.sensitivity._rule_bound.fold_norm_scale`), which
+is at least the point scale, and the optimal value's other limit reads the exact known
+:math:`\nu^2_{\sup}` or the doubly robust majorant
+(:func:`~cleverly.sensitivity._rule_bound.majorant_weights`).  ``benchmark`` refuses because its
+refit would relearn the rules.  A frozen-rule replay refuses because it holds no fold rule.
 
 Scope of the refusals: :data:`_FIT_WIDE_BOUND_RULES` refuses the fits below, for five
 reasons.
@@ -889,7 +893,7 @@ class SensitivityElements:
     limit_scale : str or None, default=None
         What the limits read: ``"fold_norm_mean"`` on a learned-rule bound, and on the value
         of the optimal rule that joined by ``+`` with ``"exact_known"`` or ``"majorant"`` for
-        the upper side.  ``None`` where the limits read the point scale.
+        the side ``sup_side``.  ``None`` where the limits read the point scale.
     sup_side : float, default=1.0
         The side that ``max_bias_upper`` bounds: ``1`` (the upper side) for a value and for
         the contrast of the optimal rule with a comparator, and ``-1`` (the lower side) for the
@@ -2098,9 +2102,9 @@ def _elements_for(
     natural_course = False
     upper_estimator = "plugin"
     if optimal:
-        # The upper side of the bound of the value of the optimal rule (X11 (f3), (n2)): the
-        # largest nu^2 over every regime in the parameter's setting, read under the same
-        # bounded mechanisms as the representer.  A point bound only.
+        # The side sup_side of the bound of the value of the optimal rule (X11 (f3), (n2)):
+        # the largest nu^2 over every regime in the parameter's setting, read under the same
+        # bounded mechanisms as the representer.  Its limit reads a scale with a curve.
         upper = _sup_rule_nu2(
             result, data, nuisance, parameter, bounds, reference, weights, stratum
         )
