@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import functools
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from typing import Any, Final
 
 import numpy as np
@@ -459,14 +459,19 @@ def known_counterparts() -> dict[str, floor.Counterpart]:
     return out
 
 
-def route(summary: pd.DataFrame) -> floor.Route:
-    """The family's floor, route and red owners over the default-bounds configurations."""
+def route(summary: pd.DataFrame, lost: Collection[str] = frozenset()) -> floor.Route:
+    """The family's floor, route and red owners over the default-bounds configurations.
+
+    ``lost`` names the cells whose failure accounting failed in the run that wrote ``summary``
+    (:func:`~tests.studies.few_cluster_floor.accounting_failures` of the committed artifacts).
+    """
     return floor.declared_route(
         study.FLOOR_FAMILY,
         floor_cells(summary),
         anchor=study.ANCHOR,
         counterparts=known_counterparts(),
         redeclaration=False,
+        lost=lost,
     )
 
 
@@ -569,15 +574,17 @@ def jackknife_status(summary: pd.DataFrame, rows: pd.DataFrame) -> str:
     return "option" if admissible else f"refused: {reason}"
 
 
-def outcome(summary: pd.DataFrame, rows: pd.DataFrame) -> dict[str, Any]:
+def outcome(
+    summary: pd.DataFrame, rows: pd.DataFrame, lost: Collection[str] = frozenset()
+) -> dict[str, Any]:
     """Plan 5.4's S-j consequence: the shipped floor, the bounds it holds for, the jackknife.
 
     ``floor`` is the family floor :math:`F` (10 unless every count from a lower one passes).
     Below 10, ``bounds`` is ``"auto or known"`` when a fixed-bounds positive is red at a count at
     or above :math:`F` (plan 1.2 item 4), else ``"at least (0.01, 0.99)"``; at 10 it is
-    ``"any"``, the default floor every fit reads.
+    ``"any"``, the default floor every fit reads. ``lost`` is :func:`route`'s.
     """
-    found = route(summary)
+    found = route(summary, lost)
     red, _ = fixed_bounds_reading(summary, found.floor)
     if found.floor >= study.ANCHOR:
         scope = "any"

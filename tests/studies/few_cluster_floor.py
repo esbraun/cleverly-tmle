@@ -49,7 +49,8 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from pathlib import Path
 from typing import Any, Final
 
 import numpy as np
@@ -1265,13 +1266,31 @@ def control_clauses(control: Mapping[str, Any]) -> tuple[bool, bool, bool]:
     return shown, shown and upper < FEW_CLUSTER_IID_CONTROL_CEILING, positive <= CLAUSE_TWO_CEILING
 
 
+def accounting_failures(artifacts: Path) -> frozenset[str]:
+    """The cells whose failure accounting failed in a committed run (``property-failure-accounting.csv``).
+
+    A cell that lost more fits than the accounting allows fails every role, whatever its clauses
+    read, so its control row reads red with every clause holding. Empty when the run lost no fit.
+    """
+    path = artifacts / "property-failure-accounting.csv"
+    if not path.exists():
+        return frozenset()
+    table = pd.read_csv(path)
+    return frozenset(table.loc[~table["gate_passed"].astype(bool), "cell"].astype(str))
+
+
 def control_verdict(
-    control: Mapping[str, Any], law: str, clause_one_laws: Iterable[str] | None
+    control: Mapping[str, Any],
+    law: str,
+    clause_one_laws: Iterable[str] | None,
+    lost: Collection[str] = frozenset(),
 ) -> bool:
     """A control's verdict with clause 1 gated only on ``clause_one_laws`` (review 3 m1).
 
     Clause 2 and the two-shown-draws condition gate on every law. ``None`` gates clause 1 on
     every law, which is the registered rule, so the verdict must then be the row's ``passed``.
+    A control whose cell is in ``lost`` (:func:`accounting_failures`) failed its failure
+    accounting and is red whatever its clauses read.
 
     Raises
     ------
@@ -1281,7 +1300,8 @@ def control_verdict(
     """
     shown, one, two = control_clauses(control)
     gated = clause_one_laws is None or law in set(clause_one_laws)
-    verdict = shown and two and (one or not gated)
+    accounted = str(control["cell"]) not in lost
+    verdict = accounted and shown and two and (one or not gated)
     passed = bool(control["passed"])
     if (gated and verdict != passed) or (passed and not verdict):
         raise ValueError(f"{control['cell']}: its clauses read {verdict}, its row {passed}")
@@ -1875,6 +1895,7 @@ def declared_route(
     counterparts: Mapping[str, Counterpart] | None = None,
     redeclaration: bool = True,
     clause_one_laws: Iterable[str] | None = None,
+    lost: Collection[str] = frozenset(),
 ) -> Route:
     """The route and the red owners of one floor family (plan 5.8, reviews B3 and M3).
 
@@ -1896,12 +1917,13 @@ def declared_route(
     A control's verdict is recomputed from its row (:func:`control_verdict`): clause 1 gates
     only on ``clause_one_laws`` (default every law, the registered rule), clause 2 and the
     two-shown-draws condition on every law. A red control whose only failing condition is
-    clause 1 on another law passes its cell and is held under :data:`UNPOWERED_READING`.
+    clause 1 on another law passes its cell and is held under :data:`UNPOWERED_READING`. A
+    control in ``lost`` failed its failure accounting and is red (:func:`control_verdict`).
     """
     diagnoses = NO_DEFECT_DIAGNOSES if diagnoses is None else diagnoses
     counterparts = anchor_counterparts() if counterparts is None else counterparts
     controls = {
-        key: control_verdict(control, key[1], clause_one_laws)
+        key: control_verdict(control, key[1], clause_one_laws, lost)
         for key, (_, control) in cells.items()
     }
     verdicts = {
@@ -1961,6 +1983,7 @@ def arm_mean_floor(
     owner: str,
     prefix: str,
     clause_one_laws: Iterable[str] | None = None,
+    lost: Collection[str] = frozenset(),
 ) -> Route:
     """The arm-mean floor of one family, its route and its red owners (X54 plan rev 2.4, 3.2).
 
@@ -2001,7 +2024,7 @@ def arm_mean_floor(
     if counts[-1] < contrast_floor:
         raise ValueError(f"{family}: no ladder count reaches the contrast floor {contrast_floor}")
     controls = {
-        key: control_verdict(control, key[1], clause_one_laws)
+        key: control_verdict(control, key[1], clause_one_laws, lost)
         for key, (_, control) in cells.items()
     }
     red = {

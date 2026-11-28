@@ -1132,6 +1132,24 @@ def test_a_control_row_that_contradicts_its_clauses_raises():
     assert floor.control_verdict(control | {"passed": False}, "l", {"other"}) is True
 
 
+def test_a_control_that_failed_its_failure_accounting_reads_red(tmp_path):
+    """A cell that lost more fits than its accounting allows fails every role (S-j's d5 J4
+    control): with every clause holding, its red row is read red, not refused, and only when the
+    committed accounting names it."""
+    control = _summary_row(
+        "c", False, paired_se_ratio_ci_upper=0.73, paired_positive_se_ratio_ci_upper=1.09
+    )
+    with pytest.raises(ValueError, match="its clauses read True"):
+        floor.control_verdict(control, "l", None)
+    assert floor.control_verdict(control, "l", None, lost={"c"}) is False
+    assert floor.control_verdict(control | {"passed": True}, "l", None, lost={"other"}) is True
+    pd.DataFrame({"cell": ["c", "c", "d"], "gate_passed": [True, False, True]}).to_csv(
+        tmp_path / "property-failure-accounting.csv", index=False
+    )
+    assert floor.accounting_failures(tmp_path) == {"c"}
+    assert floor.accounting_failures(tmp_path / "none") == frozenset()
+
+
 @pytest.mark.parametrize(("study", "properties"), STUDIES)
 def test_the_recomputed_control_verdict_is_the_committed_one(study, properties):
     """Every committed control row's verdict, recomputed from its published clauses with clause
