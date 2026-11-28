@@ -27,6 +27,7 @@ of the flipped treatment.  :class:`TestTheRelearningReplay` is W-sc1 and W-sc2.
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import re
 import warnings
@@ -454,7 +455,10 @@ class TestTheLowerSideIsTheLearnedRuleBound:
         learned, optimal = _pair("in_sample")
         assert np.isfinite(ov.omitted_variable_bounds(learned, support.NAME).ci_lower)
         bounds = ov.omitted_variable_bounds(optimal, OPTIMAL)
-        with pytest.raises(CapabilityError, match=re.escape("nu^2_sup = E[max_a 1/g(a | W)]")):
+        with pytest.raises(
+            CapabilityError,
+            match=re.escape("reads nu^2_sup, the largest second moment over regimes"),
+        ):
             _ = bounds.ci_lower
 
 
@@ -666,6 +670,43 @@ class TestTheReversedContrast:
         contour = ov.contour_data(optimal, REVERSED, bound="lower", grid_size=3)
         assert contour.max_bias == pytest.approx(elements.max_bias_upper, rel=1e-12)
 
+    def test_the_robustness_value_and_the_lower_contour_report_the_wide_side(self) -> None:
+        """m5: the reported side, scale and estimator follow the wide side too."""
+        _, optimal = _composition_pairs("reference")
+        elements = ov.sensitivity_elements(optimal, REVERSED)
+        assert elements.max_bias_upper is not None and elements.nu2_upper is not None
+        assert elements.max_bias_upper > 1.5 * elements.max_bias
+        rv = ov.robustness_value(optimal, REVERSED)
+        assert rv["side"] == "lower"
+        assert rv.get("sup_scale") is True
+        assert rv["max_bias"] == pytest.approx(elements.max_bias_upper, rel=1e-12)
+        # The equal-share root of rho c / sqrt(1 - c) = |psi| / max_bias_upper at rho = 1.
+        q = (abs(optimal[REVERSED].psi) / elements.max_bias_upper) ** 2
+        assert rv["rv"] == pytest.approx((-q + np.sqrt(q * q + 4.0 * q)) / 2.0, rel=1e-9)
+        contour = ov.contour_data(optimal, REVERSED, bound="lower", grid_size=3)
+        assert contour.nu2 == pytest.approx(elements.nu2_upper, rel=1e-12)
+        assert contour.nu2_estimator == elements.nu2_upper_estimator
+        upper = ov.contour_data(optimal, REVERSED, bound="upper", grid_size=3)
+        assert upper.nu2 == pytest.approx(elements.nu2, rel=1e-12)
+
+    def test_control_an_upper_sup_side_moves_the_reports(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """With ``sup_side`` forced to +1 the same reports name the other side's scale."""
+        _, optimal = _composition_pairs("reference")
+        elements = ov.sensitivity_elements(optimal, REVERSED)
+        combined = ov._combined_elements
+        monkeypatch.setattr(
+            ov,
+            "_combined_elements",
+            lambda draws, result: dataclasses.replace(combined(draws, result), sup_side=1.0),
+        )
+        rv = ov.robustness_value(optimal, REVERSED)
+        assert "sup_scale" not in rv
+        assert rv["max_bias"] == pytest.approx(elements.max_bias, rel=1e-12)
+        contour = ov.contour_data(optimal, REVERSED, bound="lower", grid_size=3)
+        assert contour.nu2 == pytest.approx(elements.nu2, rel=1e-12)
+
     def test_control_the_upper_side_assignment_misses_it(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -687,8 +728,8 @@ class TestTheReversedContrast:
 
 
 class TestEachSetting:
-    """W15 and W9: in each setting, the lower side is the learned-rule bound of that setting
-    exactly, and the upper side reads the setting's ``nu^2_sup`` of section 2.6."""
+    """W15 and W9: in each setting, one side is the learned-rule bound of that setting
+    exactly, and the side ``sup_side`` reads the setting's ``nu^2_sup`` of section 2.6."""
 
     @pytest.mark.parametrize("setting", list(SETTING_PAIRS))
     def test_the_lower_side_is_the_learned_rule_bound_and_the_upper_reads_the_sup(

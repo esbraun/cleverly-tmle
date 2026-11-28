@@ -171,6 +171,7 @@ from ..interventions.learned import (
     reports_optimal_rule,
 )
 from ..targets import parameter_stem
+from ..targets.builtin import LEARNED_RULE_CODE
 from ..utils.bounds import g_bounds_for
 from ..utils.random import resolve_assessment_seed
 from ._limits import bound_limits
@@ -259,8 +260,8 @@ _RULE_VALUE_STEMS = frozenset(
     {LEARNED_RULE_STEM, OPTIMAL_RULE_TARGET, LEARNED_RULE_CONTRAST_STEM, OPTIMAL_RULE_CONTRAST_STEM}
 )
 
-#: The stems of the value of the optimal rule, whose upper side reads the largest second
-#: moment over regimes (X11 (f3), (n2)).
+#: The stems of the value of the optimal rule, whose side ``sup_side`` reads the largest
+#: second moment over regimes (X11 (f3), (n2)).
 _OPTIMAL_STEMS = frozenset({OPTIMAL_RULE_TARGET, OPTIMAL_RULE_CONTRAST_STEM})
 
 #: The contrast stems of a learned-rule fit.
@@ -1950,7 +1951,7 @@ def _elements_for(
         # The sup scale bounds the side on which the rule's value enters with a plus sign:
         # the upper side of the value and of rule minus comparator, the lower side of
         # comparator minus rule.
-        sup_side = -1.0 if parameter.versus == 0.0 else 1.0
+        sup_side = -1.0 if parameter.versus == LEARNED_RULE_CODE else 1.0
         natural_course = NATURAL_COURSE_CODE in (parameter.arm, parameter.versus)
         psi_nu2 = None
         limit_refusal = _OPTIMAL_RULE_LIMIT_REFUSAL
@@ -2842,7 +2843,7 @@ class SensitivityBounds:
     def bias(self) -> float:
         """Magnitude of the bias the assumed confounder could produce.
 
-        On a bound of the value of the optimal rule, the larger bias of its upper side.
+        On a bound of the value of the optimal rule, the larger bias of its side ``sup_side``.
         """
         scale = self.max_bias if self.max_bias_upper is None else self.max_bias_upper
         return self.confounding_strength * scale
