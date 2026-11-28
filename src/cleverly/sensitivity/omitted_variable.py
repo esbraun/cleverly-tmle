@@ -104,8 +104,11 @@ fold ``v``'s held-out rows (:func:`~cleverly.sensitivity._rule_bound.fold_norm_s
 is at least the point scale in the population (each limit is clamped at its point end), and
 the optimal value's other limit reads the exact known :math:`\nu^2_{\sup}` or the doubly
 robust majorant
-(:func:`~cleverly.sensitivity._rule_bound.majorant_weights`).  ``benchmark`` refuses because its
-refit would relearn the rules.  A frozen-rule replay refuses because it holds no fold rule.
+(:func:`~cleverly.sensitivity._rule_bound.majorant_weights`).  ``benchmark`` refits the short
+model with every fold rule frozen and refuses a covariate that a rule reads; on the value of the
+optimal rule it reads gains uniform over the regimes of the remaining covariates
+(:func:`~cleverly.sensitivity._rule_bound.uniform_gains`).  A frozen-rule replay refuses
+because it holds no fold rule.
 
 Scope of the refusals: :data:`_FIT_WIDE_BOUND_RULES` refuses the fits below, for five
 reasons.
@@ -3921,6 +3924,10 @@ class BenchmarkResult:
     the Riesz representer.  ``delta_psi`` is how much the estimate actually moved when
     they were dropped, and ``rho`` is the implied degree of adversity -- a value well
     below 1 says the worst-case ``rho = 1`` is pessimistic for confounders like these.
+    On the value of the optimal rule the record is the uniform benchmark: ``nu2_long`` and
+    ``nu2_short`` are read at the regime of the remaining covariates that maximizes their
+    ratio, ``rho`` is 1, and ``psi_short`` is the optimal value learned without the
+    covariates (X11 (n2)).
 
     Parameters
     ----------
@@ -3941,7 +3948,7 @@ class BenchmarkResult:
         :func:`omitted_variable_bounds` takes, so they enter it unchanged.  Pass the
         whole record as ``benchmark=``.
     rho : float
-        The implied alignment of the two.
+        The implied alignment of the two, or 1 on the uniform benchmark.
     delta_psi : float
         How far the estimate moved when they were dropped.
     psi_long : float

@@ -2438,7 +2438,7 @@ estimator, which is valid there, is a different estimator, and
 | `intermediate=` with the plug-in rule, and `OptimalRuleValue(intermediate=z)` | with known $g$ under the fold-evaluated report, supported, row `T57.intermediate`; otherwise experimental. Each level targets $\Psi^z_{d_0^z}$ |
 | `ey_learned_rule` or `ate_learned_rule` beside it, or `ate_optimal_rule` without it | refused as a declaration, row 2: the names would read one estimate as two targets |
 | strata with `id=`, a rule learner with `intermediate=`, and every other row of the table below | refused as for the learned-rule value with the same setting, with the same text |
-| the omitted-variable bound | an asymmetric bound in every setting of the learned-rule bound and beside known regimes, with the strengths read uniformly over every regime; for the contrast with the natural course, over every deterministic rule and the fold rules' average regime only. One side is the learned-rule bound, and the side the rule's value pushes (the lower side of comparator minus rule) reads the largest second moment over regimes at each row, $\nu^2_{\sup} = E[\max_a 1/g(a \mid W)]$ for the plain value ([the bound of the value of the optimal rule](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)). Its limits run: the learned-rule side reads the learned-rule limits, and the other side the exact known $\nu^2_{\sup}$ or, with an estimated mechanism, a doubly robust majorant of it. `benchmark()` refuses |
+| the omitted-variable bound | an asymmetric bound in every setting of the learned-rule bound and beside known regimes, with the strengths read uniformly over every regime; for the contrast with the natural course, over every deterministic rule and the fold rules' average regime only. One side is the learned-rule bound, and the side the rule's value pushes (the lower side of comparator minus rule) reads the largest second moment over regimes at each row, $\nu^2_{\sup} = E[\max_a 1/g(a \mid W)]$ for the plain value ([the bound of the value of the optimal rule](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)). Its limits run: the learned-rule side reads the learned-rule limits, and the other side the exact known $\nu^2_{\sup}$ or, with an estimated mechanism, a doubly robust majorant of it. `benchmark()` runs with an estimated mechanism, with gains uniform over every regime of the remaining covariates and `rho = 1`, and keeps the known-treatment refusal with a known one ([benchmarks of learned-rule values](validation-methods.md#benchmarks-of-learned-rule-values)) |
 | `simulated_confounding` | each cell relearns the rule on the fit's folds and repeat seeds, so it reads the optimal value of its perturbed law ([the simulated common-cause surface](validation-methods.md#simulated-common-cause-stress-surface)). Beside known regimes or a natural course the comparators stay at their stored densities; with strata the rule is relearned once per fold for every stratum; at a level of the intermediate the level's rules are relearned. The E-value and the missingness tilt keep their F27 rows. The `refute` tests run as on the learned-rule value |
 
 Every composition decomposes the error as above, under the setting's law:
@@ -2735,9 +2735,11 @@ norm estimate is not more than two standard errors above 0. The units are the ro
 differs from a contrast's comparator, or a value's rows in its population, and they are clusters
 on a clustered fit
 ([the fold-norm scale](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)). The in-sample fit's limits read
-the point scale ([one rule fitted on all rows](#learned-rules)). `benchmark()` refuses on both.
-The in-sample fit's one rule is every row's rule, so a short model that holds it fixed is well
-posed, and that benchmark is not built.
+the point scale ([one rule fitted on all rows](#learned-rules)). `benchmark()` refits the short
+model with every fold rule held fixed, or with the in-sample fit's one rule, so both models value
+the same rules. It runs when no rule reads a dropped covariate, and otherwise refuses with
+`invalid_declaration`: an EP rule reads its modifiers, and every other rule reads every covariate
+([benchmarks of learned-rule values](validation-methods.md#benchmarks-of-learned-rule-values)).
 
 The bound and its limits run in every setting the fit admits. The bound of a fit of several splits reads
 the mean of every split's regime as one draw and is centred at the reported mean. The stacked
@@ -2747,16 +2749,16 @@ every arm, and at a level of an intermediate the representer divides by the leve
 A contrast with a known regime or the natural course reads the difference of the two
 representers.
 
-[X11](../roadmap.md#x11-learned-policy-follow-ups) part (n2) holds the benchmark and the
-limits' coverage study. A `FrozenLearnedRule` replay refuses, because it holds no fold rule.
+[X11](../roadmap.md#x11-learned-policy-follow-ups) part (n2) holds the limits' coverage study. A `FrozenLearnedRule` replay refuses, because it holds no fold rule.
 
 A fit of the value of the optimal rule gets an asymmetric bound in the same settings: one side is
 the learned-rule bound above, and the side the rule's value pushes adds the bound over every rule,
 with $\nu^2_{\sup} = E[\max_a 1/g(a \mid W)]$ for the plain value
 ([the bound of the value of the optimal rule](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)).
 Its limits read the learned-rule limits on one side, and on the other the exact $\nu^2_{\sup}$ when
-the mechanism is known or a doubly robust majorant of it when it is estimated. `benchmark()`
-refuses. Beside known regimes
+the mechanism is known or a doubly robust majorant of it when it is estimated. With an estimated
+mechanism `benchmark()` reads the largest treatment gain over every regime of the remaining
+covariates, with `rho = 1`, and with a known one it refuses. Beside known regimes
 the contrast `ate_optimal_rule` gets the same asymmetric bound. The doubly robust estimate of
 $\nu^2_{\sup}$ runs only with a known treatment mechanism and no intermediate, and refuses
 otherwise ([F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions)). Its `simulated_confounding` relearns the rule in every cell on the fit's folds and repeat seeds, at any

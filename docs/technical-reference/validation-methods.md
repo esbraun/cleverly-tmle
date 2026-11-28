@@ -1148,7 +1148,7 @@ $1\{A = d_{v(i)}(W_i)\} / g$, which belongs to no functional of $\bar Q$ alone.
 | feature | `learned_rule`, with `stacked_report` under the stacked report and `split_mean` in place of `repeats` at `repeats` above 1 |
 | limits, the confidence-limit robustness value | $\hat\psi \mp S\hat\sigma\hat{\bar\nu} \mp z\,\widehat{\rm se}$, with the fold-norm scale below in place of $\hat\nu$. `SensitivityElements.nu_limit` and `max_bias_limit` hold $\hat{\bar\nu}$ and $\hat\sigma\hat{\bar\nu}$, `psi_nu_limit` and `psi_max_bias_limit` their curves, and `limit_scale` reads `fold_norm_mean`. The in-sample fit reads the point scale, and its `limit_scale` is `None` |
 | `limit_reading` | the registry's reading for the fit's features, capped by the estimate's own label below |
-| `benchmark()` | refused with `implementation_gap`. Its refit would relearn the rules |
+| `benchmark()` | refits without the named covariates with every fold rule held fixed, and refuses with `invalid_declaration` when a rule reads one of them ([benchmarks of learned-rule values](#benchmarks-of-learned-rule-values)) |
 | `weights=`, `id=`, `targeting_scheme="fold"` | admitted. The regime bound admits each of them, and none changes the functional or its representer. $\sigma^2$ and $\nu^2$ take the observation-weighted mean over every row, so the bound is of the fixed rules' value in the weighted population |
 | `repeats` above 1 | the mean over $R$ splits is linear in $\bar Q$, with representer $\bar g^\star / g$, $\bar g^\star = R^{-1}\sum_r g^\star_r$. The bound reads it as one draw: $\hat\sigma^2$, $\hat\nu^2$ and the representer are the means over splits of each split's, each split read at its own nuisances, and the bound is centred at the reported mean, not at a median of split bounds |
 | the stacked report, `cv_evaluation=False` | the representer is $\sum_v (W_v/W) 1\{a = d_v\} / g$, with the fold weights the report stores |
@@ -1373,7 +1373,7 @@ $\hat\psi$ for $\theta_s$, which the fit's own conditions make negligible.
 | contour | `bound="lower"` reads the lower scale and `bound="upper"` the upper one, and the contour's `max_bias` and `nu2` name that side |
 | limits, the confidence-limit robustness value | the learned-rule side reads the learned-rule limits of the setting, with the fold-norm scale. The side `sup_side` reads a scale with a curve in place of $\hat\nu^2_{\sup}$, whose maximum is not differentiable at ties of $g$. With every mechanism the representer reads known, that is the exact $\nu^2_{\sup} = P_n h$, $h(W)$ the row's vertex moment, with curve $h - P_n h$ and no nuisance remainder (`limit_scale` ends in `exact_known`). With an estimated mechanism, an intermediate included, it is the doubly robust majorant $M_K = E[\sum_a \kappa_a c_a] - E[k_0] \ge \nu^2_{\sup}$, with $\kappa_a = K(a)^2 + (1 - 2K(a))^+$ and $k_0 = \sum_b x_b^+ - \max_b x_b^+$, $x_b = 1 - 2K(b)$, plus 1 for the natural course (`majorant`). Each $E[\kappa_a c_a]$ is the $\nu^2$ of a known regime, so $\hat M_K$ is a sum of Lemma 3 scores with curve the centred score and remainder $-\sum_a E[\kappa_a g_0(1/\hat g(a) - 1/g_0(a))^2] \le 0$. At a balanced binary design $M = 3$ against $\nu^2_{\sup} = 2$. A stratum adds its share's term. `nu2_upper_limit` and `max_bias_upper_limit` hold the scale, `psi_nu2_upper_limit` and `psi_max_bias_upper_limit` its curves. $M_K \ge \nu^2_{\sup}$ holds in the population, and an estimate of $M_K$ can fall below the plug-in, so the limit on that side is clamped at the end of the point bound, which reads $\hat\sigma\hat\nu_{\sup}$. The point bound keeps the plug-in $\hat\nu^2_{\sup}$ |
 | `limit_reading` | capped by the estimate's own label, as for the learned-rule value |
-| `benchmark()` | refused with `implementation_gap`: its refit relearns the rule, and no witness relates the short model's gains to the uniform strengths ([X11](../roadmap.md#x11-learned-policy-follow-ups) part (n2)) |
+| `benchmark()` | uniform gains over every regime of the remaining covariates, with `rho = 1`, under an estimated mechanism; a known mechanism keeps the known-treatment refusal ([benchmarks of learned-rule values](#benchmarks-of-learned-rule-values)) |
 | strata, the stacked report, more than two arms, `repeats` above 1, an intermediate | one side is the learned-rule bound of that setting, and the side the rule's value pushes (`sup_side`) reads the setting's vertex scale above |
 | known regimes beside the rule | each known value reads its regime bound. The contrast `ate_optimal_rule[rule vs K]` reads the learned-rule contrast's bound on its lower side and the known-regime vertex scale on its upper side. The reversed contrast `ate_optimal_rule[K vs rule]`, which a fit with `reference=` set to the rule reports, is $\Psi_K - \theta$, so the vertex scale bounds its lower side and the learned-rule scale its upper side. `sup_side` records which side reads the vertex scale |
 
@@ -1404,6 +1404,98 @@ names deterministic rules and the fold rules' average regime. `tests/unit/test_o
   vertex scale on the upper side misses the lower side by more than 0.01.
 - With a known treatment mechanism, `nu2_estimator="doubly_robust"` equals the doubly robust
   $\nu^2$ of the vertex regime rebuilt by hand, and with an estimated one it refuses.
+
+#### Benchmarks of learned-rule values
+
+On a learned-rule fit `benchmark()` refits the short model without the named covariates and holds
+every fold rule of every split fixed at every row. `freeze_learned_rule(result, fold_rules=True)`
+carries the fit's $n \times V$ rule matrices and folds, and the refit reuses those folds. Its
+matrices must equal the stored ones, or the call raises `RuntimeError`, a defect. When no rule
+reads a dropped covariate $W_j$, $g^\star$ is a function of $W_{-j}$, so the value of the fixed rules
+is also a regime functional of the short model. That is what Assumption 2 of Chernozhukov et al.
+(arXiv:2112.13398v6, Sec 3.1, p. 14) asks of a short parameter. Theorem 2 then covers the pair,
+and the shipped gains of Appendix E.1 (p. 25) and Remark 8 (p. 28) are read at the combined
+representer of [the bound of a learned-rule value](#the-bound-of-a-learned-rule-value).
+
+A rule reads its inputs: the EP loss reads its modifiers, and every other loss and the plug-in
+rule read every covariate. When a rule reads a dropped covariate, the short model would estimate
+the value of the rules averaged over that covariate given the rest, which is another target. The
+call and the capability row then refuse with `invalid_declaration` and name the covariates. The
+in-sample fit has one rule and the same condition.
+
+The value of the optimal rule is benchmarked uniformly. Its upper side holds for every regime, so
+its treatment gain is taken over every regime $\pi$ measurable in $W_{-j}$, the regimes for which
+the short model is defined. With $r_a(W_{-j}) = E[1/g(a \mid W) \mid W_{-j}]$,
+
+$$
+\lambda^\star = \sup_\pi \frac{\nu^2_{L,\pi}}{\nu^2_{s,\pi}},\qquad
+\nu^2_{L,\pi} = E\sum_a \pi(a)^2 r_a,\qquad
+\nu^2_{s,\pi} = E\sum_a \frac{\pi(a)^2}{g_s(a \mid W_{-j})},
+$$
+
+and `gain_d` $= \lambda^\star - 1$. This is Remark 8's $G_{D,j}$ taken at the worst regime of the
+class. The paper defines it for one functional, and the supremum over regimes is this package's
+step. Dinkelbach's method gives $\lambda^\star$ as the root of
+$F(\lambda) = E[\max_\pi \sum_a \pi(a)^2 c_a(\lambda)]$, with $c_a = r_a - \lambda / g_s(a)$. $F$ is
+continuous and nonincreasing, so the code bisects on the predicate $F(\lambda) > \epsilon$, with
+$\epsilon = 10^{-12} P_n\sum_a \hat r_a$ (`UNIFORM_FLOOR`), over $[0, \max_{i,a}\hat r_a\hat g_s(a)]$, at
+whose top every $c_a \le 0$.
+
+| target | inner maximum per row | class and bracket |
+| --- | --- | --- |
+| the value | $\max_a c_a$ at that arm's vertex when $\max_a c_a \ge 0$; otherwise the interior point $\pi_a \propto 1/c_a$, with value $1/\sum_a (1/c_a)$ | every regime of $W_{-j}$ |
+| a contrast with a known regime $K$ | $\max_\pi \sum_a c_a(\pi(a) - K(a))^2$, by the closed-form stationary point on each of the $2^{K_{\rm arms}} - 1$ faces of the simplex, plus the vertices. $F \ge 0$ everywhere, because $\pi = K$ gives 0, so a root finder that needs a sign change fails and the predicate form is required | every regime of $W_{-j}$ other than $K$ |
+| the contrast with the natural course | $\max_a c_a$, plus the constant $\lambda - 1$ in $F$ | the deterministic rules of $W_{-j}$: over stochastic regimes $\lambda^\star = \infty$, because $\pi = g_s$ has a short representer of 0. The bracket is $(\bar\lambda m - 1)/(m - 1)$, with $\bar\lambda = \max(\hat\lambda_{\rm hi}, 1)$ and $m = P_n[1/\max_a \hat g_s(a \mid W_{-j})]$ |
+
+The natural-course ratio is $(\nu^2_{L,d} - 1)/(\nu^2_{s,d} - 1)$, and its bracket holds for every
+deterministic $d$ because $(\bar\lambda x - 1)/(x - 1)$ is nonincreasing in $x \ge m$ when
+$\bar\lambda \ge 1$. When the short mechanism gives some arm probability 0 at some rows, which needs
+`g_bounds` with lower bound 0, that ratio is undefined and the call refuses with
+`invalid_declaration`. In each setting $1/g(a)$ becomes the setting's per-arm second moment, in the
+long and the short model alike: $1/(g(a)\, q(z \mid a, W))$ at a level of an intermediate, and
+$1\{S = s\}/(g(a)\, p_s^2)$ in a stratum.
+
+$\hat r_a$ is a cross-fitted regression of the long fit's per-arm second moment on $W_{-j}$, on
+the folds of the fit's first split, with the learner `nu_regressor=` (the default learner library
+when it is `None`). Reading $1/g(a \mid W)$ with $W$-measurable $\pi$ would overstate the gain,
+because those regimes are not defined in the short model. The short model refits the value of the
+optimal rule without $W_j$, which relearns the rule. That is well posed here, because the target is
+defined on any covariate set.
+
+| `BenchmarkResult` field | uniform benchmark |
+| --- | --- |
+| `nu2_long`, `nu2_short` | $\nu^2_{L,\pi^\star}$ and $\nu^2_{s,\pi^\star}$ at the maximizing regime, so that `gain_d` $= \lambda^\star - 1$ by the shipped formula |
+| `sigma2_long`, `sigma2_short`, `gain_y` | as shipped; `gain_y` does not depend on the regime |
+| `psi_long`, `psi_short` | the fit's estimate, and the short refit's estimate of the optimal value over rules of $W_{-j}$ |
+| `delta_psi` | reported and not read |
+| `rho` | 1, the worst case, because no single regime defines Remark 8's $\rho_j$. Sec 5.2.3 (v6 pp. 32-33) also sets $\lvert\rho\rvert = 1$ for its main contours |
+
+The summary states the uniform reading in a note, and `plotting.confounding` marks the record on
+either side's contour without comparing its $\nu^2$ with that side's scale. The gains are proxies,
+as for every shipped benchmark (Remark 8). A known mechanism keeps the known-treatment refusal.
+
+`tests/unit/test_learned_rule_bound.py` checks the learned-rule benchmark. On an EP rule of `W1`,
+with one split, with two and in sample, the refit's fold rules and folds equal the fit's, and the gains equal
+the shipped formulas computed by hand from the long and short elements. A refit that relearns the
+rules raises the `RuntimeError`. Dropping `W1` refuses with the pinned sentence on the cross-fitted
+EP rule, the in-sample EP rule and the plug-in rule, and through the facade with a positional
+argument. `tests/unit/test_optimal_rule_sensitivity.py` checks the uniform gains against a
+brute-force search over the simplex:
+
+- On a two-cell law the maximum is the mixed regime $(1/2, 1/2)$ in one cell, with gain $2/3$; the
+  inner maximum over the vertices alone gives $1/2$. Three arms, a tied law with an interior
+  maximizer in one row and two positive coefficients in the other, and contrasts with a static and
+  a stochastic regime match the search, and the ratio of the returned moments is $\lambda^\star$.
+  Brent's method in place of the predicate stops at the bracket on a three-arm contrast.
+- The natural-course gain matches enumeration over the deterministic rules and the known roots
+  1.2 and 0.88, and its bracket holds on every law. The value's bracket in place of it, the bracket
+  at $\hat\lambda_{\rm hi} = 0.9$ in place of $\max(\hat\lambda_{\rm hi}, 1)$ (which stops at 0.72), and
+  stochastic regimes each miss. Over stochastic regimes the ratio passes 100 as $\pi$
+  approaches $g_s$. A zero short
+  probability refuses at $m = 1$ and $m > 1$.
+- On fits, the benchmark runs with an estimated mechanism and prints the note, the facade passes
+  `nu_regressor`, a `nu_regressor` off the optimal value raises `ValueError`, and a known
+  mechanism refuses.
 
 #### Omitted-variable limits and their coverage evidence
 
@@ -1496,7 +1588,8 @@ before every refusal.
 | 3 | a `nu2_estimator` outside the three accepted values | `ValueError` |
 | 4 | a fit that the table above refuses | `CapabilityError` with that table's sentence |
 | 5 | an estimand that the bound does not cover, or that the fit did not report | `CapabilityError` from `resolve_parameter` |
-| 6 | every covariate of the fit | `CapabilityError` from `benchmark_refusal`. The short model would adjust for nothing, and no estimator here fits without a covariate |
+| 6 | every covariate of the fit, or on a learned-rule fit a covariate that a rule reads | `CapabilityError` from `benchmark_refusal`. The short model would adjust for nothing, and no estimator here fits without a covariate. A rule that reads a dropped covariate would leave the short model another target ([benchmarks of learned-rule values](#benchmarks-of-learned-rule-values)) |
+| 7 | `nu_regressor=` on an estimand other than the value of the optimal rule or its contrast | `ValueError` |
 
 Name an encoded categorical covariate by its column. The refit then drops the whole block of
 indicator columns, because one indicator alone does not define a covariate. The class

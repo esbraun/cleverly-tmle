@@ -707,10 +707,15 @@ class TestTheBenchmarkHoldsTheRulesFixed:
 
     An EP rule on the modifier ``W1`` reads ``W1`` only, so dropping ``W2`` leaves its value a
     functional of the short model, and the shipped gain formulas apply at the combined
-    representer.  Dropping ``W1`` is refusal 2, on every scheme and loss.
+    representer.  The in-sample fit holds its one rule the same way.  Dropping ``W1`` is
+    refusal 2, on every scheme and loss.
     """
 
-    @pytest.fixture(scope="class", params=[{}, {"repeats": 2}], ids=["one_split", "repeats"])
+    @pytest.fixture(
+        scope="class",
+        params=[{}, {"repeats": 2}, {"cross_fit": False, "cv_evaluation": False}],
+        ids=["one_split", "repeats", "in_sample"],
+    )
     def result(self, request: pytest.FixtureRequest) -> Any:
         return support.fit(learned_rule=_ep_on_w1(), **request.param)
 

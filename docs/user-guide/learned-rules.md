@@ -205,6 +205,10 @@ end of the range the sampling uncertainty of the estimate and of that shift. No 
 covers them yet, so the output labels them descriptive. The bound runs
 with every setting the fit takes, including a comparison with a fixed policy.
 
+When the treatment probabilities are estimated, `benchmark()` runs on this fit too: it reports the largest strength that leaving
+out the named covariates shows over every rule of the remaining covariates, and it assumes the
+worst alignment of the two strengths (`rho` of 1), since no single rule defines one.
+
 `simulated_confounding` learns the rule again in each simulated scenario, so the rule moves with
 the confounding, also with `strata=`, beside fixed rules and with an intermediate held at a value.
 The
@@ -287,8 +291,15 @@ sampling uncertainty of the estimate and of the shift to each end of the range. 
 cross-fitting the shift they read scores each fold's rule only on the rows it was not learned
 from. No simulation study covers them yet, so they print as descriptive.
 
-`benchmark()`, the E-value and the missingness tilt read
-`unavailable`. The support report and `truncation_curve` run.
+A benchmark refits without a covariate you did measure and reports how much its absence moves
+the fit, as a yardstick for how strong a left-out cause would have to be. `benchmark()` keeps each
+row's rule fixed in that refit, so it needs a covariate the rules do not use. A rule learned with
+`loss="ep"` uses only its `modifiers`, and every other rule uses every covariate. Leaving out a
+covariate the rules use would estimate something other than the value of these rules, so that
+request refuses
+([benchmarks of learned-rule values](../technical-reference/validation-methods.md#benchmarks-of-learned-rule-values)).
+The E-value and the missingness tilt read `unavailable`. The support report and
+`truncation_curve` run.
 
 With an intermediate held at a value, `simulated_confounding` keeps the rules learned at that value, and the `placebo` test
 compares against the average outcome at that value of the intermediate, adjusted for the
