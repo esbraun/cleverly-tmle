@@ -860,6 +860,8 @@ SE_RATIO_DIAGNOSES: dict[tuple[str, str], SeRatioDiagnosis] = {
     ("S6", "value_lower"): SeRatioDiagnosis(1600, 0.9652, 0.9657),
     ("S6", "value_upper"): SeRatioDiagnosis(1600, 0.9682, 0.9657),
     ("S7", "optimal_upper"): SeRatioDiagnosis(1600, 0.9648, 0.9737),
+    # Its draws are the 1,515 of 1,600 that report limits; the point ratio reads them too.
+    ("S5", "z0_lower"): SeRatioDiagnosis(1515, 0.9697, 0.9708),
 }
 
 
