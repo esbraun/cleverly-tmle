@@ -7291,12 +7291,14 @@ class SensitivityFacade(_CapabilityFacade):
             # The omitted-variable rows read the request, which can lift their refusal, and the
             # benchmark row reads its covariates, which a projection fit refuses or runs by
             # whether the declared basis reads them.
-            self._require(
-                operation,
-                kwargs
-                if operation in self._CONSISTENT_MECHANISM_OPERATIONS or operation == "benchmark"
-                else None,
-            )
+            request: Mapping[str, Any] | None = None
+            if operation in self._CONSISTENT_MECHANISM_OPERATIONS:
+                request = kwargs
+            elif operation == "benchmark":
+                # The row reads the covariates however they are passed: a positional one is
+                # benchmark's first argument after the result.
+                request = {"covariates": args[0], **kwargs} if args else kwargs
+            self._require(operation, request)
 
     def _with_default_parameter(
         self, operation: str, args: tuple[Any, ...], kwargs: dict[str, Any]

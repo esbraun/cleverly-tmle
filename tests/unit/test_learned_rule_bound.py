@@ -796,3 +796,9 @@ class TestTheBenchmarkRefusesACovariateTheRulesRead:
         assert ov.benchmark_refusal(result, ["W2"]) is None
         assert rule_inputs(_ep_on_w1(), ("W1", "W2")) == ("W1",)
         assert rule_inputs(LearnedRule(), ("W1", "W2")) == ("W1", "W2")
+        # The facade's row reads the covariates passed by position too: the default
+        # covariate W1 is one the rule reads, and the request names W2.
+        record = result.sensitivity.benchmark(["W2"], estimand=support.NAME, random_state=7)
+        assert record.covariates == ("W2",)
+        with pytest.raises(CapabilityError, match="this fit's learned rules read it"):
+            result.sensitivity.benchmark(["W1"], estimand=support.NAME)

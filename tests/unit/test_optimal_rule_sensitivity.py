@@ -938,6 +938,47 @@ class TestTheBoundRefusals:
         assert record.delta_psi == pytest.approx(record.psi_short - record.psi_long)
         assert record.psi_long == result[OPTIMAL].psi
         assert "optimal_rule" in record.features
+        summary = record.summary()
+        text = summary.note("uniform_benchmark").text
+        assert "so rho is one, the worst case" in text and "'W2'" in text or "W2" in text
+
+    def test_the_facade_routes_nu_regressor(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The facade binds benchmark's signature, so the keyword reaches uniform_gains."""
+        from sklearn.linear_model import LinearRegression
+
+        fitted: list[int] = []
+
+        class Recording(LinearRegression):
+            def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Any:
+                fitted.append(len(y))
+                return super().fit(X, y, sample_weight=sample_weight)
+
+        calls: list[Any] = []
+        honest = ov.uniform_gains
+
+        def spy(*args: Any, **kwargs: Any) -> Any:
+            calls.append(args)
+            return honest(*args, **kwargs)
+
+        monkeypatch.setattr(ov, "uniform_gains", spy)
+        _, result = _pair("rows")
+        record = result.sensitivity.benchmark(["W2"], estimand=OPTIMAL, nu_regressor=Recording())
+        assert len(calls) == 1 and fitted
+        assert record.rho == 1.0
+
+    def test_nu_regressor_is_refused_off_the_optimal_value(self) -> None:
+        from sklearn.linear_model import LinearRegression
+
+        from cleverly.bases import Modifiers
+
+        rule = LearnedRule(loss="ep", modifiers=Modifiers(["W1"], domains={"W1": (-1.0, 1.0)}))
+        result = support.fit(learned_rule=rule)
+        with pytest.raises(ValueError, match="nu_regressor= is the regressor of the uniform"):
+            ov.benchmark(result, ["W2"], estimand=support.NAME, nu_regressor=LinearRegression())
+        with pytest.raises(ValueError, match="nu_regressor="):
+            result.sensitivity.benchmark(
+                ["W2"], estimand=support.NAME, nu_regressor=LinearRegression()
+            )
 
     def test_benchmark_keeps_the_known_treatment_refusal(self) -> None:
         _, result = _pair("known_g")

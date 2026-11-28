@@ -4158,6 +4158,7 @@ T4_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "learned_rule_reading": "note",
         "learned_rule_bound": "note",
         "optimal_rule_reading": "note",
+        "uniform_benchmark": "note",
         "optimal_rule_bound": "note",
         "observation_reads": "note",
         "bounded_rows": "note",
@@ -4500,6 +4501,13 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "limits_descriptive": (
             "No validation study licenses the {what} for this kind of fit, so read it as "
             "descriptive."
+        ),
+        "uniform_benchmark": (
+            "The value of the best rule has a bound that holds for every rule, so this "
+            "treatment-side strength is the largest gain that leaving out {covariates} gives "
+            "over every rule of the remaining variables. No single rule defines the alignment, "
+            "so rho is one, the worst case. The estimate without them is the value of the best "
+            "rule learned without them."
         ),
         "joint_strength": (
             "Here the treatment-side strength measures how much the left-out variables add "
