@@ -42,7 +42,7 @@ model's ATE and ATTE, not a regime value.
 | --- | --- |
 | n | 2,000 in every cell |
 | strengths | calibration: $c_Y = 0.3$, $c_D = 0.2$, $\rho = 1$, so $S = \lvert\rho\rvert\sqrt{c_Y c_D/(1 - c_D)} = 0.274$; necessity: $c_Y = c_D = 0.5$, $\rho = 1$, $S = 0.707$ |
-| level | `omitted_variable_bounds(..., level=0.975)`: each one-sided limit is one end of the two-sided 95% interval a row writes |
+| level | `omitted_variable_bounds(..., level=0.975)`: each one-sided limit is one end of the two-sided 95% interval a row writes. Every verdict was read at this level; a licence at the default `level=0.95` rests on the same center, standard error and interval rule |
 | outcome and treatment learners | each reused law module's declared learners: logistic regressions on the pairwise products of the covariates and the treatment, correct models of their laws |
 | truth | per draw: refit every fold rule with the package's `fit_on_rows` on the fit's training rows, require the stored fold rule on every row, and integrate $\theta_n$, $\sigma_0$ and each fold rule's representer norm on the law module's own trapezoid grid |
 | policy | `gated` for S1 to S7; S8 to S10 report |
@@ -62,19 +62,25 @@ model's ATE and ATTE, not a regime value.
 | S9 | reporting | the S1 law, `ey_optimal_rule` with the estimated $g$ | lower end on the fold-norm scale, upper end on the majorant | 2 |
 | S10 | reporting | the S9 fit with `cross_fit=False` | lower end in sample ($\bar\nu = \nu$), upper end on the majorant | 2 |
 
-S5's level $z = 0$ refuses its limits as `fold_norm_precision` on about 6% of fits (18 of 300
-probe draws on the frozen limits code). Its density $g\,q$ falls to 0.045, and the smallest
-fold $t$-ratio lies between 2 and 4 on about two thirds of fits, against the refusal cutoff of
-2. Making refusals rare would take about three times the fold size, so S5 keeps its law and
-declares the refusals instead. Its bands read the limits the package reports, and the 99%
-upper bound of its refusal rate must lie below 0.10. Every other gated cell refused none, and
-its bound is 0.01. S5 has no primary phase, because a primary row has no withheld form. Its
-gate is the property phase, which reads the same bias rule at the same count.
+S5's level $z = 0$ refuses its limits as `fold_norm_precision` on about 5% of fits (16 of 300
+probe draws on the frozen limits code), and its level $z = 1$ on 2 of 300. At $z = 0$ the density
+$g\,q$ falls to 0.045, and the smallest fold $t$-ratio lies between 2 and 4 on about two thirds
+of fits, against the refusal cutoff of 2. Making refusals rare would take about three times the
+fold size, so S5 keeps its law and declares the refusals instead. Its bands read the limits the
+package reports, so its coverage is coverage among the fits that report limits, published beside
+the refused share. The 99% upper bound of its refusal rate must lie below 0.12.
 
 A cell gates only when the estimate it bounds reads `supported`, because a limit's label is never
 better than its estimate's. S8 bounds a three-arm value and S9 and S10 an optimal value with an
 estimated $g$, which read `experimental`, so those cells report and add no registry row. The run
 stops if a cell's estimate reads another label than its role needs.
+
+Every other gated cell refused none in the probe, and its bound is 0.015, which a 400-draw
+pilot with no refusal clears with probability above 0.999. S5 has no primary phase, because a
+primary row has no withheld form. Its gate is the property phase, which reads the same bias rule
+at the same count, and its registry sentence will name the property phase, its refusal rate and
+its conditional coverage. A refusal is not a failure: the failure accounting counts recorded
+failures only, so a refused draw lowers its cell's requested count instead.
 
 ## The targets
 
@@ -103,7 +109,7 @@ computation and stops the run.
 | `reporting_necessity` | `upper_scale` at S9 | diagnostic, its displacement published |
 | `exact_endpoint_coverage` | all 32 ends | diagnostic: the one-sided coverage of the exact endpoint $\theta_n \pm S\sigma_0\nu_n$ (and $\theta_s + S\sigma_0\nu_{\sup}$ on an optimal upper side) at level 0.975 |
 | `fold_norm_gap` | the `weak_blip` and `exceptional` laws with S1's fit, 1,000 draws each | diagnostic: the gap $\bar\nu_n/\nu_n - 1$ and each end's one-sided coverage of the fold-norm target and of the exact endpoint |
-| conditional coverage | every `interval_calibration` positive | diagnostic: the coverage of the draws whose smallest fold $t$-ratio lies in $(2, 3]$, $(3, 4]$ and above 4, with their counts. S5's $z = 0$ supplies the draws near the cutoff |
+| conditional coverage | every `interval_calibration` positive | diagnostic: for the draws whose smallest fold $t$-ratio lies in $(2, 3]$, $(3, 4]$ and above 4, their count, two-sided coverage with its 99% Clopper-Pearson interval, and the reported limit's one-sided coverage with its 99% upper bound. S5's $z = 0$ supplies the draws near the cutoff |
 
 The S8 to S10 rows of `interval_calibration` carry the diagnostic role: their intervals are
 published and no verdict is stated.
@@ -154,7 +160,8 @@ These readings were declared before the run.
 | bias equivalence | a defect suspect (a scale, share, fold-weight or centring error); a finite-sample red only when a paired diagnosis at n = 8,000 shows the bias falling at a second-order rate and finds no defect |
 | `inflated_se_control`, a `rule_bound_necessity` control | a harness or component defect, with no finite-sample reading |
 | a `rule_bound_necessity` positive | a defect suspect, since a relative scale error moves the end 2.6 times as far as at the calibration strength; a finite-sample red only when a paired diagnosis at n = 8,000 shows its bias falling at a second-order rate, the same end's calibration bias leg passes, and the diagnosis finds no defect |
-| a refusal rate over its cell's bound | the cell is red, with no finite-sample reading, and its registry row is withheld until a redesign under a fresh declaration. A registered row licenses the limits where the package reports them, and S5's names its refusal rate |
+| a refusal rate over its cell's bound (0.12 at S5, 0.015 elsewhere) | the cell is red, with no finite-sample reading, and its registry row is withheld until a redesign under a fresh declaration. A registered row licenses the limits where the package reports them, and S5's names its refusal rate |
+| coverage just past the refusal cutoff | a gated positive whose $(2, 3]$ bin holds at least 300 draws is a defect suspect when the bin's two-sided 99% upper bound is below 0.92, or its one-sided upper bound below 0.955 (published as `near_cutoff_suspect`). Its cell's registry row is withheld until a diagnosis |
 | reporting and diagnostic rows | no verdict; a reporting row that misses calibration, or an exact-endpoint row whose lower 99% bound is below 0.96, is diagnosed before it is narrated |
 
 ## Reproduction

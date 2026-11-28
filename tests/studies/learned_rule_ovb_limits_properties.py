@@ -53,6 +53,7 @@ the same tuple with ``"fold_partition"`` first; rule L3 of the RM30 studies sets
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from typing import Any
 
@@ -136,12 +137,37 @@ ONE_SIDED_COVERAGE = "one_sided_coverage"
 REFUSAL_RATE = "refusal_rate"
 REFUSAL_UPPER = "refusal_rate_ci_upper"
 REFUSAL_BOUND = "refusal_bound"
+#: The draws the refusal rate is read over: every surviving draw, reported or withheld.
+REFUSAL_DRAWS = "refusal_draws"
 
 
-def t_columns(low: float, high: float) -> tuple[str, str]:
-    """The published draws and coverage of the fold t-ratio bin ``(low, high]``."""
+def t_columns(low: float, high: float) -> tuple[str, ...]:
+    """The published columns of the fold t-ratio bin ``(low, high]``.
+
+    In order: its draws, two-sided coverage with its 99% Clopper-Pearson interval, and
+    one-sided coverage of the reported limit with its 99% upper bound.
+    """
     name = f"t{low:g}_{'inf' if np.isinf(high) else f'{high:g}'}"
-    return f"draws_{name}", f"coverage_{name}"
+    return (
+        f"draws_{name}",
+        f"coverage_{name}",
+        f"coverage_{name}_ci_lower",
+        f"coverage_{name}_ci_upper",
+        f"one_sided_coverage_{name}",
+        f"one_sided_coverage_{name}_ci_upper",
+    )
+
+
+#: The reading of the bin just past the refusal cutoff (r2 review M1): a gated positive whose
+#: ``(2, 3]`` bin holds at least :data:`NEAR_CUTOFF_DRAWS` draws is a defect suspect when the
+#: bin's two-sided 99% upper bound lies below :data:`NEAR_CUTOFF_COVERAGE`, or its one-sided
+#: upper bound below :data:`NEAR_CUTOFF_ONE_SIDED`. A suspect withholds the registry row; no
+#: property verdict reads it, since the bin's draws are random.
+NEAR_CUTOFF_BIN = (2.0, 3.0)
+NEAR_CUTOFF_DRAWS = 300
+NEAR_CUTOFF_COVERAGE = 0.92
+NEAR_CUTOFF_ONE_SIDED = 0.955
+NEAR_CUTOFF_SUSPECT = "near_cutoff_suspect"
 
 
 #: Each published per-cell mean and the row column it averages.
@@ -294,7 +320,9 @@ def _scenario_rows(
             for control, (owner, labels, ends) in controls.items():
                 if owner != scenario or parameter.label not in labels or end not in ends:
                     continue
-                # A withheld reading has no control center; its rows are withheld too.
+                # A control whose own scale refused has no center: both arms of its pair are
+                # withheld, under the control's refusal, and the parameter's rows are kept.
+                missing = (control, end) not in reading.controls
                 center = reading.controls.get((control, end), paired_center(reading, end))
                 label = f"{row}_{control}"
                 paired = reading.necessity[end]
@@ -320,6 +348,8 @@ def _scenario_rows(
                         pair_row["one_sided_limit"] = np.nan
                         pair_row["clamped"] = 0
                         pair_row["limit_covers"] = 0
+                    if missing and reading.refusal is None:
+                        pair_row["refusal"] = f"{control}_scale"
                     built.append(pair_row)
             for item in built:
                 item["fold_norm_gap"] = gap
@@ -341,9 +371,9 @@ def _mark(row: dict[str, Any], reading: law.ParameterReading) -> None:
     only the rows whose limits were reported (:func:`reported_rows`).
     """
     row["min_fold_t"] = reading.min_fold_t
-    row["refusal"] = reading.refusal or ""
-    row["withheld"] = int(reading.refusal is not None)
-    if reading.refusal is not None:
+    row["refusal"] = reading.refusal or row.get("refusal", "")
+    row["withheld"] = int(row["refusal"] != "")
+    if row["withheld"]:
         row["std_error"] = np.nan
         row["covered"] = 0
         row["rejected"] = 0
@@ -351,21 +381,45 @@ def _mark(row: dict[str, Any], reading: law.ParameterReading) -> None:
         row["clamped"] = 0
 
 
-def reported_rows(rows: pd.DataFrame) -> pd.DataFrame:
-    """The rows whose limits were reported: every row but the withheld ones.
+def withheld(rows: pd.DataFrame) -> pd.Series:
+    """Whether each row's limit refused: keyed on the ``refusal`` text, never on a number.
 
-    Each cell's ``failed_replicates`` grows by its withheld rows, so the shared accounting
-    (``require_accounted``) reads the cell as ``requested`` draws of which the refused ones
-    report no limit, and its summary publishes that count beside any recorded failure.
+    A text key survives the property differential's numeric perturbations, which scale and
+    shift every numeric column outside the shared schema.
     """
-    withheld = rows["withheld"].astype(int) == 1
-    counts = rows.loc[withheld].groupby(["property", "cell"]).size()
-    kept = rows.loc[~withheld].copy()
-    if not counts.empty:
-        keys = pd.MultiIndex.from_frame(kept[["property", "cell"]])
-        extra = counts.reindex(keys, fill_value=0).to_numpy()
-        kept["failed_replicates"] = kept["failed_replicates"].astype(int) + extra
-    return kept
+    return rows["refusal"].fillna("").astype(str) != ""
+
+
+def reported_rows(rows: pd.DataFrame) -> pd.DataFrame:
+    """The rows whose limits were reported, as the cells of a smaller requested count.
+
+    A refusal is not a lost replicate: the draw ran and the package withheld its limit. So
+    each cell's withheld rows leave it, its ``requested_replicates`` falls by their number,
+    and its kept replicate ids are renumbered ``0..`` in order, which keeps every pair aligned
+    because both arms of a pair, and every row of a parameter, are withheld together.
+    ``failed_replicates`` keeps counting recorded failures only, which the failure accounting
+    reads against the failure bound. Declared as :data:`SUMMARY_ROWS`, so the accounting's
+    candidates read these rows too.
+    """
+    if "refusal" not in rows.columns:
+        return rows
+    out = rows.loc[~withheld(rows)].copy()
+    if len(out) == len(rows):
+        return out
+    refused = rows.loc[withheld(rows)].groupby(["property", "cell"]).size()
+    keys = pd.MultiIndex.from_frame(out[["property", "cell"]])
+    out["requested_replicates"] = (
+        out["requested_replicates"].astype(int) - refused.reindex(keys, fill_value=0).to_numpy()
+    )
+    # The kept ids of a cell are ranked, so a recorded loss in the cell becomes one of its top
+    # ids. Both arms of a pair keep and lose the same draws, so they stay aligned by id.
+    out["replicate"] = out.groupby(["property", "cell"])["replicate"].rank(method="first")
+    out["replicate"] = out["replicate"].astype(int) - 1
+    return out
+
+
+#: The failure accounting reads the rows on the scale :func:`summarize_properties` reads.
+SUMMARY_ROWS = reported_rows
 
 
 def _gap_rows(
@@ -533,8 +587,9 @@ def refusal_verdicts(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
     selected = rows["property"] == CALIBRATION_FAMILY
     for cell, group in rows.loc[selected].groupby("cell"):
         mask = (summary["property"] == CALIBRATION_FAMILY) & (summary["cell"] == cell)
-        refused = int(group["withheld"].astype(int).sum())
+        refused = int(withheld(group).sum())
         upper = clopper_pearson(refused, len(group), confidence_level=level).high
+        summary.loc[mask, REFUSAL_DRAWS] = len(group)
         summary.loc[mask, REFUSAL_RATE] = refused / len(group)
         summary.loc[mask, REFUSAL_UPPER] = upper
         scenario = str(cell).split("_", 1)[0]
@@ -550,20 +605,44 @@ def refusal_verdicts(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
 def conditional_coverage(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
     """Publish each calibration positive's coverage by its draw's smallest fold t-ratio.
 
-    A diagnostic of the fourth code review: whether the reported limits cover as well just
-    past the refusal cutoff ``FOLD_T_MIN = 2`` as far from it. No verdict reads it.
+    Each bin publishes two-sided coverage with its 99% Clopper-Pearson interval and one-sided
+    coverage of the reported limit (``limit_covers``) with its 99% upper bound: whether the
+    reported limits cover as well just past the refusal cutoff ``FOLD_T_MIN = 2`` as far from
+    it. A gated positive's :data:`NEAR_CUTOFF_SUSPECT` flag gives the declared reading of the
+    ``(2, 3]`` bin; no verdict reads it.
     """
+    level = STUDY.margins.confidence_level
     selected = (rows["property"] == CALIBRATION_FAMILY) & rows["cell"].str.endswith(POSITIVE)
     for cell, group in rows.loc[selected].groupby("cell"):
         mask = (summary["property"] == CALIBRATION_FAMILY) & (summary["cell"] == cell)
         ratio = group["min_fold_t"].astype(float)
         for low, high in T_BINS:
-            draws, coverage = t_columns(low, high)
+            draws, coverage, lower, upper, one_sided, one_upper = t_columns(low, high)
             inside = group.loc[(ratio > low) & (ratio <= high)]
-            summary.loc[mask, draws] = len(inside)
-            summary.loc[mask, coverage] = (
-                float(inside["covered"].astype(float).mean()) if len(inside) else np.nan
-            )
+            count = len(inside)
+            summary.loc[mask, draws] = count
+            if not count:
+                for column in (coverage, lower, upper, one_sided, one_upper):
+                    summary.loc[mask, column] = np.nan
+                continue
+            covered = int(inside["covered"].astype(int).sum())
+            limit = int(inside["limit_covers"].astype(int).sum())
+            two = clopper_pearson(covered, count, confidence_level=level)
+            summary.loc[mask, coverage] = covered / count
+            summary.loc[mask, lower] = two.low
+            summary.loc[mask, upper] = two.high
+            summary.loc[mask, one_sided] = limit / count
+            summary.loc[mask, one_upper] = clopper_pearson(
+                limit, count, confidence_level=level
+            ).high
+        draws, _, _, upper, _, one_upper = t_columns(*NEAR_CUTOFF_BIN)
+        gated = mask & (summary["role"] == "positive")
+        near = summary.loc[gated]
+        suspect = (near[draws] >= NEAR_CUTOFF_DRAWS) & (
+            (near[upper] < NEAR_CUTOFF_COVERAGE) | (near[one_upper] < NEAR_CUTOFF_ONE_SIDED)
+        )
+        # Published as 1.0 or 0.0, in the float column every extra column starts as.
+        summary.loc[gated, NEAR_CUTOFF_SUSPECT] = suspect.astype(float)
 
 
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
@@ -583,10 +662,12 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
             NECESSITY.column,
             REPORTING_DISPLACEMENT,
             *CELL_MEANS,
+            REFUSAL_DRAWS,
             REFUSAL_RATE,
             REFUSAL_UPPER,
             REFUSAL_BOUND,
             *bins,
+            NEAR_CUTOFF_SUSPECT,
         ),
     )
     calibration_verdicts(
@@ -600,11 +681,54 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     return finish(summary, rates)
 
 
+def refusal_clause() -> pf.Clause:
+    """The refusal gate of :func:`refusal_verdicts`, as a declared S3-type proportion clause.
+
+    The complete case reads the published 99% Clopper-Pearson upper bound against the cell's
+    bound. A lost replicate may have refused or not, so the candidates add ``j`` of the ``k``
+    lost draws to the refusals, for every ``j`` in ``0..k``, over ``refusal_draws + k``
+    draws. An indicator's support is ``{0, 1}`` and the upper endpoint is monotone in the
+    count, so the set needs no range assumption.
+    """
+
+    def applies(ctx: pf.Context, row: pd.Series) -> bool:
+        return (
+            str(row["property"]) == CALIBRATION_FAMILY
+            and str(row["role"]) == "positive"
+            and math.isfinite(float(row.get(REFUSAL_BOUND, math.nan)))
+        )
+
+    def judge(row: pd.Series, upper: float) -> pf.Judged:
+        bound = float(row[REFUSAL_BOUND])
+        return pf.Judged(bound - upper, bool(upper < bound))
+
+    def read(ctx: pf.Context, row: pd.Series) -> pf.Judged:
+        return judge(row, float(row[REFUSAL_UPPER]))
+
+    def candidates(ctx: pf.Context, row: pd.Series) -> list[tuple[str, pf.Judged]]:
+        draws = int(row[REFUSAL_DRAWS])
+        refused = round(float(row[REFUSAL_RATE]) * draws)
+        k = ctx.k(row)
+        level = ctx.margins.confidence_level
+        return [
+            (
+                f"j={j} refused",
+                judge(row, clopper_pearson(refused + j, draws + k, confidence_level=level).high),
+            )
+            for j in range(k + 1)
+        ]
+
+    return pf.Clause(
+        "refusal rate below bound", "S3", applies, read, candidates, imputation=pf.SUPPORT
+    )
+
+
 def _calibration_rule() -> pf.FamilyRule:
-    """The shared calibration rule with the bias-equivalence clause of :func:`bias_verdicts`."""
+    """The shared calibration rule with the clauses of :func:`bias_verdicts` and
+    :func:`refusal_verdicts`."""
     shared = property_verdicts.calibration_rule(efficiency_band=None)
     clause = pf.bias_clause("bias equivalent", kind="equivalent", applies=pf.roles("positive"))
-    return replace(shared, clauses=(*shared.clauses, clause))
+    return replace(shared, clauses=(*shared.clauses, clause, refusal_clause()))
 
 
 #: The failure accounting's declared rules. The diagnostic families write their verdict

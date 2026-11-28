@@ -31,10 +31,10 @@ is :math:`\theta_n \pm S\sigma_0\bar\nu_n` at the fit's own fold rules, refit an
 every row, and on the optimal value's upper side :math:`\theta_s + S\sigma_0\nu_{\sup}` (S7) or
 :math:`\theta_s + S\sigma_0\sqrt M` (S9, S10).
 
-The primary phase reads the 26 gated rows at the calibration strengths on
-:data:`PRIMARY_REPLICATES` draws per gated cell. The plan sizes only the property phase; the
-primary phase is the shared driver's, sized at the guide's floor of 1,000 as a multiple of 400,
-and its rows read the shared performance tests (bias leg, coverage floor, SE sanity band). The
+The primary phase reads the 22 gated rows outside S5 at the calibration strengths on
+:data:`PRIMARY_REPLICATES` = 4,000 draws per cell, the property phase's count, and its rows read
+the shared performance tests (bias leg, coverage floor, SE sanity band). S5 has none, since a
+primary row has no withheld form for its refusals; its gate is the property phase. The
 property families, their sizes and their verdicts are in
 :mod:`tests.studies.learned_rule_ovb_limits_properties`.
 """
@@ -151,8 +151,9 @@ PROPERTY_CELLS = {
 #: tests (S5 has none), its ``interval_calibration`` positives (SE-ratio band, coverage band
 #: and bias equivalence on the reported limits, and the refusal rate below the cell's bound)
 #: and inflated controls, the ``rule_bound_necessity`` family, and the failure accounting of
-#: both phases. A registered row licenses the limits where the package reports them; S5's
-#: names its refusal rate. The reporting cells S8 to S10 add none. A red row is read by
+#: both phases. A registered row licenses the limits where the package reports them. S5's
+#: sentence names the property phase (it has no primary phase), its refusal rate, and its
+#: coverage conditional on a reported limit, by fold t-ratio bin. The reporting cells S8 to S10 add none. A red row is read by
 #: :data:`RED_CELL_READINGS`.
 LIMIT_ROWS = {
     scenario: {
@@ -199,9 +200,17 @@ RED_CELL_READINGS = {
     "limit refusals": (
         "a refused limit is a withheld row of the property phase, and the bands read the "
         "reported limits only; a gated positive whose refusal rate's 99% upper bound reaches "
-        "its cell's bound (0.10 for S5, 0.01 elsewhere) is red with no finite-sample reading: "
+        "its cell's bound (0.12 for S5, 0.015 elsewhere) is red with no finite-sample reading: "
         "its registry row is withheld and the cell is redesigned under a fresh declaration. "
-        "In the primary phase a refusal is a recorded failure, read against the failure bound"
+        "A refusal lowers its cell's requested count and is never a recorded failure. In the "
+        "primary phase, which S5 does not have, a refusal is a recorded failure, read against "
+        "the failure bound"
+    ),
+    "coverage just past the refusal cutoff": (
+        "a gated positive whose (2, 3] fold t-ratio bin holds at least 300 draws is a defect "
+        "suspect when the bin's two-sided 99% Clopper-Pearson upper bound is below 0.92, or "
+        "its one-sided upper bound below 0.955 (near_cutoff_suspect); its cell's registry row "
+        "is withheld until a diagnosis on fresh seeds finds no defect"
     ),
     "clamp": (
         "no verdict of its own: a clamped limit is read as the package reports it, and the "

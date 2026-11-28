@@ -410,7 +410,7 @@ def _calibration_rows(withheld: int, total: int, cell: str) -> pd.DataFrame:
         {
             "property": study.CALIBRATION_FAMILY,
             "cell": cell,
-            "withheld": [1] * withheld + [0] * (total - withheld),
+            "refusal": ["fold_norm_precision"] * withheld + [""] * (total - withheld),
         }
     )
 
@@ -418,15 +418,15 @@ def _calibration_rows(withheld: int, total: int, cell: str) -> pd.DataFrame:
 @pytest.mark.parametrize(
     ("cell", "withheld", "passes"),
     [
-        ("S5_z0_upper__declared", 300, True),
-        ("S5_z0_upper__declared", 380, False),
-        ("S1_value_upper__declared", 10, True),
-        ("S1_value_upper__declared", 40, False),
+        ("S5_z0_upper__declared", 400, True),
+        ("S5_z0_upper__declared", 440, False),
+        ("S1_value_upper__declared", 40, True),
+        ("S1_value_upper__declared", 50, False),
     ],
 )
 def test_the_refusal_gate_reads_each_cells_bound(cell: str, withheld: int, passes: bool) -> None:
     """A positive passes the refusal gate when its rate's 99% upper bound is below its
-    cell's bound: 0.10 at S5, 0.01 elsewhere."""
+    cell's bound: 0.12 at S5, 0.015 elsewhere. The gate reads the ``refusal`` text."""
     summary = pd.DataFrame(
         {
             "property": [study.CALIBRATION_FAMILY],
@@ -524,12 +524,16 @@ def test_a_biased_calibration_positive_fails() -> None:
         assert bool(summary.loc[1, "passed"])
 
 
-def test_the_failure_accounting_reads_the_bias_clause() -> None:
+def test_the_failure_accounting_reads_the_bias_and_refusal_clauses() -> None:
     rule = properties.PROPERTY_RULES[0]
     assert rule.families == frozenset({study.CALIBRATION_FAMILY})
     names = [clause.name for clause in rule.clauses]
     shared = property_verdicts.calibration_rule(efficiency_band=None)
-    assert names == [*(clause.name for clause in shared.clauses), "bias equivalent"]
+    assert names == [
+        *(clause.name for clause in shared.clauses),
+        "bias equivalent",
+        "refusal rate below bound",
+    ]
 
 
 # ------------------------------------------------------------------------------ the sizing
@@ -608,7 +612,7 @@ def primary_pass(replicates: int, spread: float, bias: float = 0.0) -> float:
 def test_the_declared_draws_are_the_smallest_that_reach_the_target() -> None:
     """Plan 5.3: R = 4,000 is the smallest multiple of 400 at which the 26-row gated family
     reaches 0.95 under both fits, and every gated family's product does too, the primary
-    phase's 26 performance tests included (review M2)."""
+    phase's 22 performance tests included (review M2; S5 has no primary cell)."""
     declared = properties.PROPERTY_REPLICATES
     assert max(_smallest([c] * 26) for c in SPREADS) == declared
     assert family_pass(declared - 400, [SPREADS[1]] * 26) < FAMILY_TARGET
@@ -781,17 +785,37 @@ def _row_bias(row: pd.Series) -> float:
     return bias
 
 
+def _reported_draws(row: pd.Series) -> int:
+    """The draws a row's bands read: ``R (1 - rate)`` at its pooled upper refusal rate (r2
+    n4), and ``R`` on a row that refused nothing in the pilot or the probe."""
+    scenario = str(row["scenario"])
+    refused, draws = _pilot_refusals(row)
+    if not refused and scenario not in law.REFUSAL_PROBE:
+        return properties.PROPERTY_REPLICATES
+    rate = refusal_rate(scenario, str(row["row"]), refused, draws)
+    return int(properties.PROPERTY_REPLICATES * (1.0 - rate))
+
+
+def _pilot_bias(row: pd.Series) -> float:
+    """A pilot bias at its upper 90% bound: the reading plus 1.28 of its SD ``1/sqrt(draws)``
+    (r2 review m2)."""
+    return abs(float(row["standardized_bias"])) + float(norm.ppf(0.90)) / np.sqrt(
+        float(row["draws"])
+    )
+
+
 def test_the_gated_family_reaches_the_target_at_the_pilots_spreads() -> None:
     """Plan 4.9: each gated row at SE ratio 1 and nominal coverage, with the upper 90% bound
     of its own pilot spread constant (review m1) and its pilot bias (review m3), in both
     phases, and the family product at least 0.95 at the declared draws."""
     gated = _gated_pilot()
     assert len(gated) == 26
-    replicates = properties.PROPERTY_REPLICATES
     product = 1.0
     for _, row in gated.iterrows():
         spread = float(row["spread_constant_upper"])
         bias = _row_bias(row)
+        # A row's bands read its reported draws: R (1 - rate) at the pooled upper rate (n4).
+        replicates = _reported_draws(row)
         product *= row_pass(1.0, replicates, spread) * coverage_pass(replicates)
         product *= bias_pass(bias, replicates)
         if row["scenario"] in study.PRIMARY_CELLS:
@@ -837,9 +861,7 @@ def _pilot_necessity_family() -> float:
     return float(
         np.prod(
             [
-                _necessity_power(
-                    float(row["displacement"]), replicates, abs(float(row["standardized_bias"]))
-                )
+                _necessity_power(float(row["displacement"]), replicates, _pilot_bias(row))
                 for _, row in _gated_pairs().iterrows()
             ]
         )
@@ -857,34 +879,74 @@ def test_the_pilots_necessity_displacements_clear_the_threshold() -> None:
 
 
 def test_each_necessity_positive_is_equivalent_with_power_at_its_pilot_bias() -> None:
-    """Review M3: the positive arm at the necessity strength, at its own pilot bias, passes
-    the equivalence with power at least 0.99 at the declared draws."""
+    """Review M3: the positive arm at the necessity strength, at the upper 90% bound of its
+    own pilot bias (r2 m2), passes the equivalence with power at least 0.99 at the declared
+    draws."""
     for _, row in _gated_pairs().iterrows():
-        bias = abs(float(row["standardized_bias"]))
+        bias = _pilot_bias(row)
         power = bias_pass(bias, properties.PROPERTY_REPLICATES)
         assert power >= 0.99, (row["scenario"], row["row"], bias, power)
 
 
-def refusal_pass(row: pd.Series) -> float:
-    """The probability that the row's refusal gate passes at the declared draws.
+def refusal_rate(scenario: str, row: str, refused: int, draws: int) -> float:
+    """The upper 90% Clopper-Pearson bound of a row's refusal rate, the design probe pooled.
 
-    The refusal count is binomial at the upper 90% Clopper-Pearson bound of the pilot's rate,
-    and the gate asks its 99% upper bound to lie below the cell's declared bound.
+    At S5 the pilot's count is pooled with the probe's at the row's level
+    (:data:`~tests.studies._learned_rule_ovb_limits_law.REFUSAL_PROBE`), which holds the
+    rate's bound near the measured 5 to 6% whatever the pilot's own draws read.
     """
-    total = round(float(row["draws"]) / (1.0 - float(row["refusal_rate"])))
-    refused = round(float(row["refusal_rate"]) * total)
-    rate = float(beta.ppf(0.90, refused + 1, total - refused)) if refused < total else 1.0
+    probe = law.REFUSAL_PROBE.get(scenario, {}).get(row.split("_", 1)[0], (0, 0))
+    refused, draws = refused + probe[0], draws + probe[1]
+    return float(beta.ppf(0.90, refused + 1, draws - refused)) if refused < draws else 1.0
+
+
+def refusal_gate_pass(scenario: str, rate: float) -> float:
+    """The probability that the refusal gate passes at the declared draws and a true ``rate``:
+    the gate asks the 99% upper bound of the count over all draws to lie below the bound."""
     replicates = properties.PROPERTY_REPLICATES
     hits = np.arange(replicates + 1)
     upper = np.where(hits < replicates, beta.ppf(0.995, hits + 1, replicates - hits), 1.0)
-    bound = law.REFUSAL_BOUNDS[str(row["scenario"])]
+    bound = law.REFUSAL_BOUNDS[scenario]
     return float(binom.pmf(hits, replicates, rate)[upper < bound].sum())
+
+
+def _pilot_refusals(row: pd.Series) -> tuple[int, int]:
+    total = round(float(row["draws"]) / (1.0 - float(row["refusal_rate"])))
+    return round(float(row["refusal_rate"]) * total), total
+
+
+def refusal_pass(row: pd.Series) -> float:
+    """The probability that the row's refusal gate passes, at the upper 90% bound of its rate."""
+    scenario = str(row["scenario"])
+    return refusal_gate_pass(
+        scenario, refusal_rate(scenario, str(row["row"]), *_pilot_refusals(row))
+    )
+
+
+def test_the_refusal_check_passes_at_no_refusal_by_construction() -> None:
+    """r2 review B1: a gated row off S5 whose pilot refused none passes its gate with
+    probability above 0.999, so the check cannot fail on a pilot with no refusal."""
+    for scenario in law.GATED:
+        if scenario == "S5":
+            continue
+        rate = refusal_rate(scenario, "value_upper", 0, pilot.PILOT_DRAWS)
+        assert refusal_gate_pass(scenario, rate) > 0.999, scenario
+
+
+@pytest.mark.parametrize("refused", [0, 20, 24, 30])
+def test_the_s5_refusal_check_is_robust_at_its_measured_rate(refused: int) -> None:
+    """r2 review B1: at S5's measured 5 to 6% (and up to 7.5% on the pilot's 400 draws), the
+    pooled bound passes the gate with probability above 0.999 at both levels."""
+    for level in ("z0", "z1"):
+        rate = refusal_rate("S5", f"{level}_upper", refused, pilot.PILOT_DRAWS)
+        assert rate < 0.08
+        assert refusal_gate_pass("S5", rate) > 0.999, (level, refused, rate)
 
 
 def test_no_gated_row_refuses_its_limits_beyond_its_bound() -> None:
     """Review B2: each gated row's refusal gate passes with probability at least 0.99 at the
-    pilot's upper 90% refusal rate: about 6% at S5 against its bound 0.10, and none elsewhere
-    against 0.01."""
+    upper 90% refusal rate, the probe pooled at S5: about 6% there against its bound 0.12, and
+    none elsewhere against 0.015."""
     low = [
         (row["scenario"], row["row"], float(row["refusal_rate"]), refusal_pass(row))
         for _, row in _gated_pilot().iterrows()
@@ -1033,24 +1095,177 @@ def test_the_record_seeds_are_unused() -> None:
     assert study.SEED not in roots and study.RESAMPLING_SEED not in roots
 
 
-def test_a_withheld_row_is_accounted_as_not_reported() -> None:
-    """The bands read the reported rows; the shared accounting sees each withheld row as a
-    draw that reported no limit, so a cell short by its refusals is summarised."""
+#: The cells of the synthetic run: one gated calibration pair at S1 and at S5, and every
+#: declared necessity pair, S5's ``level_mask`` pairs among them.
+_SYNTHETIC = (
+    (study.CALIBRATION_FAMILY, "S1_value_upper__declared", "positive", 0.0),
+    (study.CALIBRATION_FAMILY, f"S1_value_upper__{study.INFLATED}", "control", 0.0),
+    (study.CALIBRATION_FAMILY, "S5_z0_upper__declared", "positive", 0.0),
+    (study.CALIBRATION_FAMILY, f"S5_z0_upper__{study.INFLATED}", "control", 0.0),
+    *(
+        (study.NECESSITY_FAMILY, f"{label}__{arm}", role, shift)
+        for label in study.NECESSITY_LABELS
+        for arm, role, shift in (
+            (study.POSITIVE, "positive", 0.0),
+            (study.CONTROL, "control", 3.0),
+        )
+    ),
+)
+
+
+def _synthetic_rows(replicates: int, refused: int) -> pd.DataFrame:
+    """Calibrated rows of :data:`_SYNTHETIC`, with S5's first ``refused`` draws withheld as
+    ``_mark`` withholds them."""
+    from tests.studies.evidence.properties import control_row
+
+    rng = np.random.default_rng(20261128)
+    errors = rng.normal(0.0, 1.0, replicates)
+    rows = []
+    for family, cell, role, shift in _SYNTHETIC:
+        inflated = cell.endswith(study.INFLATED)
+        for replicate in range(replicates):
+            truth = 0.01 * replicate
+            error = errors[replicate] if shift == 0.0 else rng.normal(0.0, 1.0)
+            row = control_row(
+                property_name=family,
+                cell=cell,
+                role=role,
+                replicate=replicate,
+                n=law.N,
+                requested=replicates,
+                truth=truth,
+                estimate=truth + shift + error,
+                standard_error=properties.INFLATED_SE_FACTOR if inflated else 1.0,
+                critical=base.CRITICAL,
+            )
+            row.update(
+                rule_rows_checked=law.N,
+                solver_warnings=0,
+                fold_norm_gap=0.0,
+                one_sided_limit=truth + error + 1.96,
+                clamped=0,
+                limit_covers=int(error + 1.96 >= 0.0),
+                min_fold_t=2.5 + 3.0 * (replicate % 3),
+                refusal="",
+            )
+            reading = SimpleNamespace(
+                min_fold_t=row["min_fold_t"],
+                refusal="fold_norm_precision"
+                if cell.startswith("S5") and replicate < refused
+                else None,
+            )
+            properties._mark(row, reading)  # type: ignore[arg-type]
+            rows.append(row)
+    return pd.DataFrame(rows).loc[:, [*properties.REPLICATE_COLUMNS, *properties.ROW_COLUMNS]]
+
+
+def _record(cells: list[str], replicate: int) -> pd.DataFrame:
+    """One recorded ``DataError`` that cost ``replicate`` of each of ``cells``."""
+    from tests.studies.evidence.failures import FAILURE_COLUMNS
+
+    record = pd.DataFrame([dict.fromkeys(FAILURE_COLUMNS, "")])
+    values = {
+        "implementation": study.STUDY.implementation,
+        "group_id": "g0",
+        "scenarios": ";".join(cells),
+        "replicates": str(replicate),
+        "attempt": "1",
+        "class": "DataError",
+        "stage": "fit",
+        "call": "synthetic",
+        "message": "synthetic",
+        "seed": "1",
+    }
+    for column, value in values.items():
+        record.loc[0, column] = value
+    return record
+
+
+def _run(rows: pd.DataFrame, records: pd.DataFrame | None) -> tuple[pd.DataFrame, ...]:
+    """The driver's order: stamp, drop the lost replicates, reconcile, summarize, account."""
+    from tests.studies.evidence import property_failures as pf
+
+    stamped = pf.stamp(rows, records)
+    if records is not None:
+        lost = pf.expand(records)
+        drop = stamped.set_index(["property", "cell", "replicate"]).index.isin(
+            pd.MultiIndex.from_frame(lost[["property", "cell", "replicate"]])
+        )
+        stamped = stamped.loc[~drop].reset_index(drop=True)
+        pf.reconcile(stamped, records)
+    summary = properties.summarize_properties(stamped)
+    accounting = pf.property_accounting(
+        stamped, records, summary, record=study.STUDY, module=properties
+    )
+    corrected = pf.correct_properties(summary, accounting, module=properties)
+    return stamped, summary, accounting, corrected
+
+
+def _cells(prefix: str) -> list[str]:
+    return [f"{family}/{cell}" for family, cell, _, _ in _SYNTHETIC if cell.startswith(prefix)]
+
+
+def test_a_withheld_row_lowers_its_cells_requested_draws() -> None:
+    """r2 review B2: a cell's withheld rows leave it and lower ``requested_replicates``;
+    ``failed_replicates`` keeps the recorded failures, and the cell stays accounted."""
     from tests.studies.evidence.properties import require_accounted
 
-    rows = pd.DataFrame(
-        {
-            "property": study.CALIBRATION_FAMILY,
-            "cell": "S5_z0_upper__declared",
-            "replicate": [0, 1, 2],
-            "requested_replicates": 3,
-            "failed_replicates": 0,
-            "withheld": [0, 1, 0],
-        }
-    )
-    reported = properties.reported_rows(rows)
-    assert list(reported["replicate"]) == [0, 2]
-    assert (reported["failed_replicates"] == 1).all()
+    rows = _synthetic_rows(20, 3)
+    reported = properties.SUMMARY_ROWS(rows)
+    assert properties.SUMMARY_ROWS is properties.reported_rows
+    s5 = reported.loc[reported["cell"].str.startswith("S5")]
+    assert (s5["requested_replicates"] == 17).all() and (s5["failed_replicates"] == 0).all()
+    assert sorted(set(s5["replicate"])) == list(range(17))
     require_accounted(reported)
-    with pytest.raises(ValueError, match="gap"):
-        require_accounted(rows.loc[rows["withheld"] == 0])
+    # Keyed on the text: a perturbed ``withheld`` column moves nothing.
+    perturbed = rows.assign(withheld=rows["withheld"] * 4 + 4)
+    assert properties.withheld(perturbed).sum() == properties.withheld(rows).sum()
+
+
+@pytest.mark.parametrize("s5_lost", [False, True])
+def test_one_recorded_failure_beside_s5s_refusals_is_accounted_as_itself(s5_lost: bool) -> None:
+    """r2 review B2, end to end: S5 withholds 12 of 200 draws and one ``DataError`` costs
+    replicate 150 of S1 (and of S5 too, when ``s5_lost``). S5's bound leg reads only the
+    recorded loss, never its refusals, and no ``rule_bound_necessity`` row turns red."""
+    rows = _synthetic_rows(200, 12)
+    _, base_summary, base_accounting, _ = _run(rows, None)
+    assert base_accounting.empty
+    cells = _cells("S1") + (_cells("S5") if s5_lost else [])
+    _, summary, accounting, corrected = _run(rows, _record(cells, 150))
+    s5 = accounting.loc[accounting["cell"].str.startswith("S5")]
+    if s5_lost:
+        bound = s5.loc[s5["leg"] == "failure bound"]
+        assert not bound.empty
+        assert (bound["failed"] == 1).all()
+        assert (bound["reason"] != "bound exceeded").all()
+        # The refusal clause reads the lost draw both ways; refused is its worst case.
+        refusal = s5.loc[s5["leg"] == "refusal rate below bound"].iloc[0]
+        assert refusal["worst_case"] < refusal["complete_case"]
+    else:
+        assert s5.empty
+    assert (
+        summary["failed_replicates"].loc[summary["cell"].str.startswith("S5")] == int(s5_lost)
+    ).all()
+    necessity = corrected["property"] == study.NECESSITY_FAMILY
+    before = base_summary.set_index("cell").loc[corrected.loc[necessity, "cell"], "property_passed"]
+    assert before.astype(bool).all()
+    assert corrected.loc[necessity, "property_passed"].astype(bool).all()
+
+
+@pytest.mark.parametrize("refused", [12, 60])
+def test_the_declared_refusal_clause_agrees_with_the_summary(refused: int) -> None:
+    """r2 review M2: the calibration rule's refusal clause gives the summary's verdict, under
+    a rate inside S5's bound (12 of 200) and above it (60 of 200)."""
+    from tests.studies.evidence import property_failures as pf
+
+    rows = _synthetic_rows(200, refused)
+    summary = properties.summarize_properties(rows)
+    ctx = pf.module_context(study.STUDY, rows, summary, {}, properties)
+    wrong = pf.differential(summary, ctx, module=properties)
+    assert wrong.empty, wrong.to_string()
+    s5 = summary.loc[summary["cell"] == "S5_z0_upper__declared"].iloc[0]
+    assert float(s5[properties.REFUSAL_DRAWS]) == 200
+    clause = properties.refusal_clause()
+    assert clause.read(ctx, s5).passed is (refused == 12)
+    if refused == 60:
+        assert not bool(s5["passed"])

@@ -136,19 +136,27 @@ SCALE_TOLERANCE = 1e-9
 ORDER_FLOOR = 1e-12
 
 #: The largest refusal rate each gated cell's limits may show: the 99% Clopper-Pearson upper
-#: bound of a cell's property refusal rate must lie below it. S5's level ``z = 0`` refuses as
-#: ``fold_norm_precision`` on about 6% of fits at n = 2,000 (18 of 300 probe draws on the
-#: frozen limits code), because its density ``g q`` falls to 0.045 and the smallest fold
-#: t-ratio sits between 2 and 4 on two thirds of fits; every other gated cell refused none.
+#: bound of a gated positive's property refusal rate must lie below it. S5's level ``z = 0``
+#: refuses as ``fold_norm_precision`` on about 5% of fits at n = 2,000 (16 of 300 probe draws
+#: on the frozen limits code, and ``z = 1`` on 2), because its density ``g q`` falls to 0.045
+#: and the smallest fold t-ratio sits between 2 and 4 on two thirds of fits; every other gated
+#: cell refused none. A 400-draw pilot cannot certify a rate below about 0.006 at 90%, so the
+#: bound off S5 is 0.015, which a pilot with no refusal clears by construction; S5's is 0.12,
+#: which its measured rate clears with room (:data:`REFUSAL_PROBE`).
 REFUSAL_BOUNDS = {
-    "S1": 0.01,
-    "S2": 0.01,
-    "S3": 0.01,
-    "S4": 0.01,
-    "S5": 0.10,
-    "S6": 0.01,
-    "S7": 0.01,
+    "S1": 0.015,
+    "S2": 0.015,
+    "S3": 0.015,
+    "S4": 0.015,
+    "S5": 0.12,
+    "S6": 0.015,
+    "S7": 0.015,
 }
+
+#: The refusals of the design probe on the frozen limits code, per S5 level: ``(refused,
+#: draws)`` on 300 draws from seeds outside every declared stream (``777_004_000`` onwards).
+#: The pilot's refusal check pools them with the pilot's own count.
+REFUSAL_PROBE = {"S5": {"z0": (16, 300), "z1": (2, 300)}}
 
 #: The standard-error factor of the ``inflated_se_control`` arm, whose interval is the
 #: shipped rule's at the inflated standard error (:attr:`EndReading.inflated`).
@@ -188,7 +196,7 @@ VARIANCE_RULES = {
 
 
 class LimitRefused(DataError):
-    """A bound's confidence limits refused on one primary draw, or a control lost its scale.
+    """A bound's confidence limits refused on one primary draw.
 
     A subclass of :class:`~cleverly.exceptions.DataError`, so the shared failure accounting
     (:func:`cleverly.validation._failures.recordable`) records it as a lost replicate of the
@@ -1211,14 +1219,15 @@ def control_centers(
     sigma = float(np.sqrt(own.sigma2))
     out: dict[tuple[str, str], float] = {}
 
-    def scale(value: float | None, name: str) -> float:
+    def scale(value: float | None, name: str) -> float | None:
         # A control borrows another parameter's limit scale, which refuses with that
-        # parameter's limits: the draw is then a recorded refusal like the parameter's own.
-        if value is None:
-            raise LimitRefused(scenario, {f"{parameter.label} control": f"no {name}"})
-        return float(value)
+        # parameter's limits: the control then has no center on this draw, and its pairs
+        # are withheld (``refusal = "<control>_scale"``) while the parameter's own rows stay.
+        return None if value is None else float(value)
 
-    def both(control: str, nu_bar: float) -> None:
+    def both(control: str, nu_bar: float | None) -> None:
+        if nu_bar is None:
+            return
         for end, side in ENDS.items():
             out[control, end] = psi + side * strength * sigma * nu_bar
 
@@ -1229,6 +1238,8 @@ def control_centers(
         assert parameter.level is not None
         rebuilt = level_fold_norm(result, parameter.level, masked=True)
         reported = scale(own.nu_limit, "nu_limit")
+        if reported is None:
+            raise HarnessMismatch(f"S5 z = {parameter.level}: a read bound has no nu_limit")
         if not abs(rebuilt - reported) <= SCALE_TOLERANCE * reported:
             raise HarnessMismatch(
                 f"S5 z = {parameter.level}: the hand-built fold-norm scale {rebuilt!r} is not "
@@ -1242,7 +1253,9 @@ def control_centers(
         )
         both(control, scale(value.nu_limit, "value's nu_limit"))
     elif scenario in ("S7", "S9") and parameter.optimal is not None:
-        out["upper_scale", "upper"] = psi + strength * scale(own.max_bias_limit, "max_bias_limit")
+        limit = scale(own.max_bias_limit, "max_bias_limit")
+        if limit is not None:
+            out["upper_scale", "upper"] = psi + strength * limit
     return out
 
 
