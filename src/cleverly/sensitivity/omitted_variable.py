@@ -852,13 +852,28 @@ class SensitivityElements:
         The X82 part G configurations the bound reads (:func:`bound_features`).  Empty
         for the shipped bound.
     nu2_upper : float or None, default=None
-        On a fit of the value of the optimal rule (X11 (f3)), the plug-in
-        :math:`\hat\nu^2_{\sup} = E_n[\max_a 1/g(a \mid W)]`, the largest :math:`\nu^2` of
-        any regime, which the upper side of the bound reads.  ``nu2`` is then the
-        learned-rule :math:`\nu^2` of the lower side.  ``None`` on every other fit.
+        On a fit of the value of the optimal rule (X11 (f3), (n2)), :math:`\hat\nu^2_{\sup}`,
+        the largest second moment over regimes in the parameter's setting
+        (:math:`E[\max_a 1/g(a \mid W)]` for the plain value), which the side ``sup_side``
+        of the bound reads: the plug-in estimate, or under ``nu2_estimator="doubly_robust"``
+        with a known mechanism the doubly robust one at the known vertex regime.  ``nu2`` is
+        then the learned-rule :math:`\nu^2` of the other side.  ``None`` on every other fit.
     max_bias_upper : float or None, default=None
-        :math:`\sqrt{\sigma^2 \nu^2_{\sup}}`, the bias scale of the upper side, with
+        :math:`\sqrt{\sigma^2 \nu^2_{\sup}}`, the bias scale of the side ``sup_side``, with
         ``nu2_upper``.  ``None`` on every other fit.
+    sup_side : float, default=1.0
+        The side that ``max_bias_upper`` bounds: ``1`` (the upper side) for a value and for
+        the contrast of the optimal rule with a comparator, and ``-1`` (the lower side) for the
+        reversed contrast, comparator minus rule, which a fit with ``reference=`` set to the
+        rule reports.
+    nu2_upper_estimator : str, default="plugin"
+        How ``nu2_upper`` was estimated: ``"plugin"``, or ``"doubly_robust"`` at the known
+        vertex regime.
+    natural_course : bool, default=False
+        Whether the parameter contrasts the optimal rule with the natural course.  Its
+        strengths are read over every deterministic rule and the fold rules' average regime
+        only: over every random regime the short model's own natural course gives a zero
+        short representer, so no treatment share below 1 could hold.
     """
 
     estimand: str
@@ -876,6 +891,9 @@ class SensitivityElements:
     features: tuple[str, ...] = ()
     nu2_upper: float | None = None
     max_bias_upper: float | None = None
+    sup_side: float = 1.0
+    nu2_upper_estimator: str = "plugin"
+    natural_course: bool = False
 
     def summary(self, *, detail: Detail = "short") -> Summary:
         """Return the printed summary.
@@ -1913,6 +1931,9 @@ def _elements_for(
         limit_refusal = _LEARNED_RULE_LIMIT_REFUSAL
     nu2_upper: float | None = None
     max_bias_upper: float | None = None
+    sup_side = 1.0
+    natural_course = False
+    upper_estimator = "plugin"
     if optimal:
         # The upper side of the bound of the value of the optimal rule (X11 (f3), (n2)): the
         # largest nu^2 over every regime in the parameter's setting, read under the same
@@ -1924,7 +1945,13 @@ def _elements_for(
             # Every mechanism is known, so the vertex regime is the known d*_0, and the
             # Lemma 3 score at it has mean nu^2_sup exactly.
             nu2_upper = _vertex_rule_nu2(result, repeat, parameter, nuisance, vertex)
+            upper_estimator = "doubly_robust"
         max_bias_upper = float(np.sqrt(sigma2 * nu2_upper))
+        # The sup scale bounds the side on which the rule's value enters with a plus sign:
+        # the upper side of the value and of rule minus comparator, the lower side of
+        # comparator minus rule.
+        sup_side = -1.0 if parameter.versus == 0.0 else 1.0
+        natural_course = NATURAL_COURSE_CODE in (parameter.arm, parameter.versus)
         psi_nu2 = None
         limit_refusal = _OPTIMAL_RULE_LIMIT_REFUSAL
     if limit_refusal is None and jackknife_fit(result):
@@ -1953,6 +1980,9 @@ def _elements_for(
         features=features,
         nu2_upper=nu2_upper,
         max_bias_upper=max_bias_upper,
+        sup_side=sup_side,
+        nu2_upper_estimator=upper_estimator,
+        natural_course=natural_course,
     )
 
 
@@ -2592,13 +2622,23 @@ class SensitivityBounds:
         The fingerprint of the learner declared with ``mechanism_learner=``.  ``None`` when
         none was declared.
     max_bias_upper : float or None, default=None
-        On a bound of the value of the optimal rule (X11 (f3)), the bias scale
-        ``sqrt(sigma^2 nu^2_sup)`` of the upper side, with ``nu^2_sup = E[max_a 1/g(a | W)]``
-        the largest ``nu^2`` of any regime.  ``upper`` is then ``psi`` plus
-        ``confounding_strength * max_bias_upper``, ``lower`` reads ``max_bias``, the
-        learned-rule scale, and the strengths are read as limits that hold for every regime
-        measurable in ``W``, stochastic included.  ``None`` on every other bound, whose two
-        sides read ``max_bias``.
+        On a bound of the value of the optimal rule (X11 (f3), (n2)), the bias scale
+        ``sqrt(sigma^2 nu^2_sup)`` of the side ``sup_side``, with ``nu^2_sup`` the largest
+        second moment over regimes in the parameter's setting (``E[max_a 1/g(a | W)]`` for the
+        plain value).  That side is ``psi`` moved by ``confounding_strength * max_bias_upper``,
+        and the other side reads ``max_bias``, the learned-rule scale.  The strengths are read
+        as limits that hold for every regime measurable in ``W``, stochastic included, except
+        for a contrast with the natural course, where they hold for every deterministic rule
+        and the fold rules' average regime.  ``None`` on every other bound, whose two sides
+        read ``max_bias``.
+    sup_side : float, default=1.0
+        The side ``max_bias_upper`` bounds: ``1`` for the upper side, and ``-1`` for the lower
+        side of the reversed contrast, comparator minus rule.
+    nu2_upper_estimator : str, default="plugin"
+        How the sup scale was estimated (:attr:`SensitivityElements.nu2_upper_estimator`).
+    natural_course : bool, default=False
+        Whether the bound is of a contrast of the optimal rule with the natural course, whose
+        strengths hold over deterministic rules and the fold rules' average regime only.
     """
 
     estimand: str
@@ -2629,6 +2669,9 @@ class SensitivityBounds:
     assumption: str | None = None
     mechanism_learner: str | None = None
     max_bias_upper: float | None = None
+    sup_side: float = 1.0
+    nu2_upper_estimator: str = "plugin"
+    natural_course: bool = False
 
     @_accepts_stored_limit_names
     def __init__(
@@ -2658,6 +2701,9 @@ class SensitivityBounds:
         assumption: str | None = None,
         mechanism_learner: str | None = None,
         max_bias_upper: float | None = None,
+        sup_side: float = 1.0,
+        nu2_upper_estimator: str = "plugin",
+        natural_course: bool = False,
     ) -> None:
         # Preserve the public constructor while guarding its inferential values.
         for name, value in (
@@ -2686,6 +2732,9 @@ class SensitivityBounds:
             ("assumption", assumption),
             ("mechanism_learner", mechanism_learner),
             ("max_bias_upper", max_bias_upper),
+            ("sup_side", sup_side),
+            ("nu2_upper_estimator", nu2_upper_estimator),
+            ("natural_course", natural_course),
         ):
             object.__setattr__(self, name, value)
 
@@ -2832,6 +2881,7 @@ class SensitivityBounds:
             "rho": self.rho,
             "max_bias": self.max_bias,
             **({} if self.max_bias_upper is None else {"max_bias_upper": self.max_bias_upper}),
+            **({} if self.sup_side > 0.0 else {"sup_side": self.sup_side}),
             "bias": self.bias,
             "lower": self.lower,
             "upper": self.upper,
@@ -3069,10 +3119,10 @@ def omitted_variable_bounds(
     estimate = result[estimand]
     strength = _confounding_strength(cf_y, cf_d, rho)
     psis = np.array([draw.psi for draw in draws])
-    scales = np.array([draw.elements.max_bias for draw in draws])
+    scales = np.array([_side_scale(draw.elements, -1.0) for draw in draws])
 
     # Each draw's bound, then the median over draws. One draw is the shipped bound. The
-    # bound of the value of the optimal rule reads a larger scale on its upper side.
+    # bound of the value of the optimal rule reads a larger scale on its sup side.
     lower, _ = _median_rule(psis - strength * scales, np.zeros(len(draws)))
     upper_scales = np.array([_side_scale(draw.elements, 1.0) for draw in draws])
     upper, _ = _median_rule(psis + strength * upper_scales, np.zeros(len(draws)))
@@ -3099,6 +3149,9 @@ def omitted_variable_bounds(
         confounding_strength=strength,
         max_bias=elements.max_bias,
         max_bias_upper=elements.max_bias_upper,
+        sup_side=elements.sup_side,
+        nu2_upper_estimator=elements.nu2_upper_estimator,
+        natural_course=elements.natural_course,
         lower=lower,
         upper=upper,
         ci_lower=ci_lower,
@@ -3130,12 +3183,13 @@ def _bound_std_error(psi_estimate: FloatArray, psi_bias: FloatArray, result: TML
 
 
 def _side_scale(elements: SensitivityElements, side: float) -> float:
-    """The bias scale of one side: ``max_bias_upper`` on the upper side when it is set.
+    """The bias scale of one side: ``max_bias_upper`` on the side ``sup_side`` when it is set.
 
     Only the bound of the value of the optimal rule (X11 (f3)) sets it, so every other bound
-    reads ``max_bias`` on both sides.
+    reads ``max_bias`` on both sides.  It bounds the upper side of the value and of the
+    contrast rule minus comparator, and the lower side of the reversed contrast.
     """
-    if side > 0.0 and elements.max_bias_upper is not None:
+    if elements.max_bias_upper is not None and side * elements.sup_side > 0.0:
         return elements.max_bias_upper
     return elements.max_bias
 
@@ -3895,8 +3949,12 @@ def robustness_value(
     )
     if elements.max_bias_upper is not None:
         side = "upper" if null_hypothesis > float(estimate.psi) else "lower"
-        if side == "upper":
-            scale, estimator, correction = elements.max_bias_upper, "plugin", None
+        if (side == "upper") == (elements.sup_side > 0.0):
+            scale, correction = elements.max_bias_upper, None
+            estimator = elements.nu2_upper_estimator
+            values["sup_scale"] = True
+        if elements.natural_course:
+            values["natural_course"] = True
     if estimator != "doubly_robust":
         values["nu2_estimator"] = estimator
         values["nu2_correction"] = correction
@@ -3998,7 +4056,8 @@ def contour_data(
     )
     sign = -1.0 if bound == "lower" else 1.0
     elements = _combined_elements(draws, result)
-    upper_side = bound == "upper" and elements.max_bias_upper is not None
+    # The side that reads the sup scale of the value of the optimal rule (X11 (f3), (n2)).
+    upper_side = elements.max_bias_upper is not None and sign * elements.sup_side > 0.0
 
     cf_d_grid = np.linspace(0.0, grid_bounds[0], grid_size)
     cf_y_grid = np.linspace(0.0, grid_bounds[1], grid_size)
@@ -4020,7 +4079,7 @@ def contour_data(
         # The upper side of the bound of the value of the optimal rule reads its own scale.
         max_bias=_side_scale(elements, sign),
         nu2=elements.nu2_upper if upper_side and elements.nu2_upper is not None else elements.nu2,
-        nu2_estimator="plugin" if upper_side else elements.nu2_estimator,
+        nu2_estimator=elements.nu2_upper_estimator if upper_side else elements.nu2_estimator,
         n_repeats=len(draws),
         assumption=(
             _consistent_mechanism_assumption(result, mechanism_learner)

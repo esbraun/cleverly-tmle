@@ -261,6 +261,31 @@ class TestTheStrata:
             # The mutation: the marginal representer inside a stratum.
             assert abs(elements.nu2 - marginal.nu2) > 0.05
 
+    def test_a_stratum_contrast_reads_the_restricted_difference(self) -> None:
+        """m2: inside each stratum the rule differs from ``Static(0)``, so the restricted
+        representer ``1{S = s} (g* - K) / (g p_s)`` is nonzero."""
+        result = (
+            support.learned_tmle(n_folds=5, interventions=[Static(0)])
+            .fit(_strata_frame(), **STRATA_FIT, strata="S", weights="w")
+            .single()
+        )
+        data = result.data
+        regimes = result.repeats[0].nuisance.regimes
+        known = np.asarray(regimes.values, dtype=float)[:, :, 1]
+        c = exact.rule_density(result)
+        g = exact.bounded_mechanism(result)
+        weights = np.asarray(data.weights, dtype=float)
+        stem = "ate_learned_rule[learned rule vs always 0]["
+        names = [name for name in result.estimates if name.startswith(stem)]
+        assert len(names) == data.n_strata >= 2
+        for code, name in enumerate(names):
+            inside = np.asarray(data.strata == code, dtype=float)
+            share = float(np.average(inside, weights=weights))
+            difference = (c - known) * inside[:, None] / share
+            assert np.mean(np.abs(difference).sum(axis=1) > 0) > 0.05
+            elements = _assert_reads(result, name, difference, g)
+            assert elements.nu2 > 0.05
+
 
 # ------------------------------------------------------------------------ W4, three arms
 
@@ -412,3 +437,25 @@ class TestTheContrasts:
             b = ov.sensitivity_elements(forward, name)
             np.testing.assert_allclose(a.riesz_representer, -b.riesz_representer, rtol=EXACT)
             assert a.nu2 == pytest.approx(b.nu2, rel=1e-10)
+
+
+# ------------------------------------------------------------------- the zero nu^2 guard
+
+
+def test_a_zero_estimate_on_a_nonzero_representer_still_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """m3: only an identically zero representer admits nu^2 = 0; a doubly robust mean of
+    exactly 0 on a nonzero representer still refuses."""
+    from cleverly.exceptions import CapabilityError
+
+    result = support.fit()
+    original = ov._riesz_representer
+
+    def half_square(parameter: Any, submodel: Any, *args: Any, **kwargs: Any) -> np.ndarray:
+        axis = args[-1] if args else None
+        return 0.5 * original(parameter, submodel, axis) ** 2
+
+    monkeypatch.setattr(ov, "_m_alpha", half_square)
+    with pytest.raises(CapabilityError, match="returned 0"):
+        ov.sensitivity_elements(result, NAME)
