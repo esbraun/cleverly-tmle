@@ -110,14 +110,42 @@ MECHANISM_BOUNDS: Final[dict[str, Any]] = {"known": source.G_BOUNDS, "estimated"
 FIXED_G_BOUNDS: Final[tuple[float, float]] = (0.01, 0.99)
 #: The per-draw tail column a ``t_reference`` row carries.
 BOUND_COLUMN: Final[str] = "bound_reached"
-#: Replications per cell before the pilot (plan 5): 4,000, raised by the family-wise rule (M5)
-#: off the committed pilot; ``tests/unit/test_few_cluster_floor_stacked_design.py`` recomputes it.
+#: Replications per cell (plan 5): 4,000, raised by the family-wise rule (M5) off the committed
+#: pilot, which meets the 0.95 target at 4,000 from the expected floor 10 (plug-in 0.965,
+#: predictive 0.265), so R stays 4,000; ``tests/unit/test_few_cluster_floor_stacked_design.py``
+#: recomputes it.
 PROPERTY_REPLICATES: Final[dict[str, int]] = {FLOOR_FAMILY: 4_000}
-#: The pilot's predicted reds and their readings (``pilot-sizing.csv``); empty until the pilot.
-PILOT_PREDICTED_REDS: Final[dict[str, str]] = {}
-#: Whether the family's plug-in pass probability stays under the target at the cap (M5).
+#: The pilot's predicted reds, grouped by the reading the declared route gives each
+#: (``pilot-sizing.csv``): a positive whose plug-in G1 and G2 figure at R is below 0.90, a
+#: control whose power under both clauses is below 0.90. Every one lies below 10 and is held by
+#: :data:`~tests.studies.few_cluster_floor.RED_OWNER`.
+_PILOT_REDS: Final[dict[str, tuple[str, ...]]] = {
+    floor.AVAILABILITY_READING: ("stacked_d5_estimated__unequal_informative__j4__t_reference",),
+    floor.FINITE_SAMPLE_READING: (
+        "stacked_d5_estimated_fixed_bounds__unequal_informative__j4__t_reference",
+        "stacked_d5_estimated_fixed_bounds__unequal_informative__j6__t_reference",
+        "stacked_d5_known__unequal_informative__j4__t_reference",
+        "stacked_estimated__equal10__j5__t_reference",
+        "stacked_estimated__equal10__j8__t_reference",
+        "stacked_estimated__unequal_informative__j4__t_reference",
+        "stacked_estimated_fixed_bounds__equal10__j8__t_reference",
+        "stacked_estimated_fixed_bounds__unequal_informative__j4__t_reference",
+        "stacked_estimated_fixed_bounds__unequal_informative__j6__t_reference",
+        "stacked_estimated_fixed_bounds__unequal_informative__j8__t_reference",
+        "stacked_known__equal10__j5__t_reference",
+        "stacked_known__equal10__j7__t_reference",
+        "stacked_known__equal10__j8__t_reference",
+        "stacked_known__unequal_informative__j4__t_reference",
+    ),
+    floor.CONTROL_READING: ("stacked_estimated__equal10__j4__iid_t_control",),
+}
+PILOT_PREDICTED_REDS: Final[dict[str, str]] = {
+    f"{FAMILY}/{cell}": reading for reading, cells in _PILOT_REDS.items() for cell in cells
+}
+#: Whether the family's plug-in pass probability stays under the target at the cap (M5): no.
 PILOT_SHORTFALLS: Final[frozenset[str]] = frozenset()
-#: Whether the pilot measures (C) short of admissibility (``pilot-candidates.csv``).
+#: Whether the pilot measures (C) short of admissibility (``pilot-candidates.csv``): no
+#: (discordance 0.7% over 30 cells, clause (i) probability 1.000).
 JACKKNIFE_SHORTFALLS: Final[frozenset[str]] = frozenset()
 #: The declared budget of the property phase (plan 5.1), in CPU hours.
 DECLARED_CPU_HOURS: Final[float] = 25.0

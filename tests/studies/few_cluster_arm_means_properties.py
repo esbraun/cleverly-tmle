@@ -59,7 +59,7 @@ FAMILY: Final[str] = study.FAMILY
 #: One key per fit of a draw: ``(law, J, replicate, fit, budget, stream)``.
 Key = tuple[str, int, int, str, "int | None", str]
 #: The reading of a predicted red that no declared reading holds.
-DEFECT_SUSPECT: Final[str] = "defect suspect"
+DEFECT_SUSPECT: Final[str] = study.DEFECT_SUSPECT
 #: The contrast floor ``arm_mean_floor`` reads for in-sample ``LTMLE`` when the known hard cell
 #: does not pass or does not agree with S-a's primary (plan 5.5, last item).
 HARD_CELL_CONTRAST_FLOOR: Final[int] = 15

@@ -9,6 +9,7 @@ constructed summaries, both laws gating clause 1.
 from __future__ import annotations
 
 import pandas as pd
+import pytest
 
 from cleverly._inference_status import CLUSTER_INTERVAL_FLOORS
 from tests.canonical import property_differential as differential
@@ -90,22 +91,24 @@ def test_the_differential_reads_a_declared_subset_of_whole_groups():
 
 
 def test_the_declaration_reads_the_committed_pilot():
-    """Once the pilot is committed: R, the predicted floor and reds, the shortfall, the
-    primary's G1 pass probability and the budget are those the sizing code reads off
-    ``pilot-summary.csv``. Before it, R = 4,000 and no prediction."""
-    path = study.STUDY.artifacts / "pilot-summary.csv"
-    if not path.exists():
-        assert study.PROPERTY_REPLICATES == 4_000
-        assert not study.PILOT_PREDICTED_REDS and not study.PILOT_SHORTFALLS
-        assert study.PILOT_PREDICTED_FLOOR is None and study.PILOT_PRIMARY_PASS is None
-        return
-    summary = pd.read_csv(path, keep_default_na=False, na_values=[""])
+    """R, the expected and predicted floors, the predicted reds, the shortfall, the primary's
+    G1 pass probability and the budget are those the sizing code reads off the committed
+    ``pilot-summary.csv``, and the committed ``pilot-sizing.csv`` is that reading."""
+    summary = pd.read_csv(
+        study.STUDY.artifacts / "pilot-summary.csv", keep_default_na=False, na_values=[""]
+    )
     result = properties.family_sizing(summary)
     assert result["replicates"] == study.PROPERTY_REPLICATES
+    assert result["expected_floor"] == study.PILOT_EXPECTED_FLOOR
     assert result["predicted_floor"] == study.PILOT_PREDICTED_FLOOR
     assert result["reds"] == study.PILOT_PREDICTED_REDS
     assert (set() if result["target_met"] else {study.FLOOR_FAMILY}) == study.PILOT_SHORTFALLS
-    assert properties.primary_pass(summary) == study.PILOT_PRIMARY_PASS
+    table = pd.read_csv(study.STUDY.artifacts / "pilot-sizing.csv", keep_default_na=False)
+    listed = table.loc[table["kind"] == "predicted red"]
+    assert dict(zip(listed["cell"], listed["reading"], strict=True)) == result["reds"]
+    for name in study.PILOT_PREDICTED_REDS:
+        assert study.parse(name.split("/", 1)[1])[2] < study.PILOT_PREDICTED_FLOOR, name
+    assert pytest.approx(properties.primary_pass(summary)) == study.PILOT_PRIMARY_PASS
     assert study.PILOT_PRIMARY_PASS >= 0.90
     timing = pd.read_csv(study.STUDY.artifacts / "pilot-timing.csv")
     total = timing.loc[timing["fit"] == "total at the sized R", "projected_cpu_hours"]

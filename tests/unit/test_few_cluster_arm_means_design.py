@@ -142,33 +142,59 @@ def _committed(name: str):
 
 
 def test_the_declaration_reads_the_committed_pilot():
-    """Once the pilot is committed: R per family, the predicted floors and reds, the
-    shortfalls, the hard cell's prediction, the primary and the budget are those the sizing
-    code reads off ``pilot-summary.csv``. Before it, R = 4,000, no prediction, and the primary
-    is the first declared candidate."""
-    path = _committed("pilot-summary.csv")
-    if path is None:
-        assert set(study.PROPERTY_REPLICATES.values()) == {4_000}
-        assert not study.PILOT_PREDICTED_REDS and not study.PILOT_SHORTFALLS
-        assert not study.PILOT_PREDICTED_FLOORS and study.PILOT_HARD_CELL is None
-        assert study.PRIMARY_CANDIDATES[0] == (study.PRIMARY_ESTIMAND, study.PRIMARY_CLUSTERS)
-        return
-    summary = pd.read_csv(path, keep_default_na=False, na_values=[""])
+    """R per family, the expected and predicted floors, the predicted reds, the shortfalls, the
+    hard cell's prediction and the contrast floor it implies, the primary and the budget are
+    those the sizing code reads off the committed ``pilot-summary.csv``, and the committed
+    ``pilot-sizing.csv`` is that reading."""
+    summary = pd.read_csv(
+        study.STUDY.artifacts / "pilot-summary.csv", keep_default_na=False, na_values=[""]
+    )
     sized = {family: properties.family_sizing(summary, family) for family in study.LADDERS}
     assert {f: int(r["replicates"]) for f, r in sized.items()} == study.PROPERTY_REPLICATES
+    assert {f: r["expected_floor"] for f, r in sized.items()} == study.PILOT_EXPECTED_FLOORS
     assert {f: r["predicted_floor"] for f, r in sized.items()} == study.PILOT_PREDICTED_FLOORS
     assert {f for f, r in sized.items() if not r["target_met"]} == study.PILOT_SHORTFALLS
+    assert all(sized[f]["replicates"] == floor.R_CAP for f in study.PILOT_SHORTFALLS)
     reds = {cell: reading for result in sized.values() for cell, reading in result["reds"].items()}
     assert reds == study.PILOT_PREDICTED_REDS
     table = pd.read_csv(study.STUDY.artifacts / "pilot-sizing.csv", keep_default_na=False)
     listed = table.loc[table["kind"] == "predicted red"]
     assert dict(zip(listed["cell"], listed["reading"], strict=True)) == reds
+    families = table.loc[table["kind"] == "family"].set_index("family")
+    for family, result in sized.items():
+        assert int(float(families.loc[family, "replicates"])) == result["replicates"]
+        assert int(float(families.loc[family, "predicted_floor"])) == result["predicted_floor"]
     hard = properties.hard_cell_prediction(summary, sized[study.HARD_CELL[0]]["replicates"])
     assert pytest.approx(hard) == study.PILOT_HARD_CELL
+    implied = properties.contrast_floor(study.HARD_CELL[0], summary)
+    assert implied == study.PILOT_LTMLE_CONTRAST_FLOOR
     assert properties.primary_pick(summary) == (study.PRIMARY_ESTIMAND, study.PRIMARY_CLUSTERS)
+    assert f"arm_means_{study.PRIMARY_LAW}_j{study.PRIMARY_CLUSTERS}" == study.SCENARIO
     timing = pd.read_csv(study.STUDY.artifacts / "pilot-timing.csv")
     total = timing.loc[timing["fit"] == "total at the sized R", "projected_cpu_hours"]
     assert float(total.iloc[0]) <= pilot.BUDGET_TOLERANCE * study.DECLARED_CPU_HOURS
+
+
+def test_every_predicted_red_reads_its_position():
+    """A predicted arm-mean red lies below its family's predicted floor; a transfer-check red at
+    or above its shipped contrast floor is a defect suspect and one below it is held."""
+    for name, reading in study.PILOT_PREDICTED_REDS.items():
+        fit, estimand, law, clusters, arm = study.parse(name.split("/", 1)[1])
+        family = study.FITS[fit]
+        if estimand in study.CONTRASTS:
+            assert study.transfer_check(fit, law, estimand), name
+            shipped = properties.shipped_floor(family)
+            assert (reading == study.DEFECT_SUSPECT) == (clusters >= shipped), name
+        elif reading == floor.UNPOWERED_READING:
+            assert law in study.ATE_LAWS and arm == "iid_t_control", name
+        else:
+            assert clusters < study.PILOT_PREDICTED_FLOORS[family], name
+            expected = (
+                {floor.CONTROL_READING}
+                if arm == "iid_t_control"
+                else {floor.AVAILABILITY_READING, floor.FINITE_SAMPLE_READING}
+            )
+            assert reading in expected, name
 
 
 def test_the_primary_rule():

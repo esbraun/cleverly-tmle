@@ -66,17 +66,36 @@ ARM_MEANS: Final[tuple[str, ...]] = ("ey_regimen[never]", "ey_regimen[always]")
 ESTIMANDS: Final[tuple[str, ...]] = (*ARM_MEANS, CONTRAST)
 TAGS: Final[dict[str, str]] = {name: point.TAGS[name] for name in ESTIMANDS}
 ESTIMAND_OF_TAG: Final[dict[str, str]] = {tag: name for name, tag in TAGS.items()}
-#: Replications per cell before the pilot: 4,000, raised off the committed pilot.
-PROPERTY_REPLICATES: Final[int] = 4_000
-#: The pilot's predicted reds and their readings; empty until the pilot.
-PILOT_PREDICTED_REDS: Final[dict[str, str]] = {}
-#: Whether the plug-in family figure stays under the target at the cap (M5); empty until the pilot.
-PILOT_SHORTFALLS: Final[frozenset[str]] = frozenset()
-#: The pilot's predicted arm-mean floor; ``None`` until the pilot.
-PILOT_PREDICTED_FLOOR: Final[int | None] = None
-#: The pilot's G1 pass probability of the primary cell at 1,000 replications; ``None`` until
-#: the pilot.
-PILOT_PRIMARY_PASS: Final[float | None] = None
+#: Replications per cell: the M5 rule off the committed pilot. No count qualifies for the
+#: expected floor (``ey_regimen[never]`` on ``unequal40`` reads 0.915 at 30), so the top count is
+#: sized, and its plug-in figure (0.920) stays under 0.95 at the cap.
+PROPERTY_REPLICATES: Final[int] = 6_000
+#: The pilot's predicted reds and their readings (``pilot-sizing.csv``), all below the
+#: predicted floor and held by :data:`RED_OWNER`.
+_PILOT_REDS: Final[dict[str, tuple[str, ...]]] = {
+    floor.FINITE_SAMPLE_READING: (
+        "ltmle_cross_fitted-always__unequal40__j11__t_reference",
+        "ltmle_cross_fitted-always__unequal40__j6__t_reference",
+        "ltmle_cross_fitted-always__unequal40__j7__t_reference",
+        "ltmle_cross_fitted-never__equal40__j7__t_reference",
+        "ltmle_cross_fitted-never__unequal40__j10__t_reference",
+        "ltmle_cross_fitted-never__unequal40__j13__t_reference",
+        "ltmle_cross_fitted-never__unequal40__j5__t_reference",
+        "ltmle_cross_fitted-never__unequal40__j6__t_reference",
+        "ltmle_cross_fitted-never__unequal40__j7__t_reference",
+    ),
+    floor.CONTROL_READING: ("ltmle_cross_fitted-always__unequal40__j4__iid_t_control",),
+}
+PILOT_PREDICTED_REDS: Final[dict[str, str]] = {
+    f"{FAMILY}/{cell}": reading for reading, cells in _PILOT_REDS.items() for cell in cells
+}
+#: The family's plug-in figure stays under the target at the cap (M5).
+PILOT_SHORTFALLS: Final[frozenset[str]] = frozenset({FLOOR_FAMILY})
+#: The pilot's expected (:math:`\hat F_m`, 40: no count qualifies) and predicted floors.
+PILOT_EXPECTED_FLOOR: Final[int | None] = 40
+PILOT_PREDICTED_FLOOR: Final[int | None] = 14
+#: The pilot's G1 pass probability of the primary cell at 1,000 replications.
+PILOT_PRIMARY_PASS: Final[float | None] = 0.9521537516793566
 #: The declared budget of the property phase (plan 5.3), in CPU hours.
 DECLARED_CPU_HOURS: Final[float] = 10.0
 

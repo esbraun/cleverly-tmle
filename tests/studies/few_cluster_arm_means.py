@@ -143,23 +143,307 @@ TRUTH_KEYS: Final[dict[str, str]] = {
 #: The propensity bounds of each mechanism kind (plan 5.2): ``"auto"`` for an estimated
 #: mechanism, the exact bounds for a known one. DR-TMLE and ``LTMLE`` keep their own.
 MECHANISM_BOUNDS: Final[dict[str, Any]] = {"known": source.G_BOUNDS, "estimated": "auto"}
-#: Replications per cell before the pilot: 4,000 per family, raised off the committed pilot.
-PROPERTY_REPLICATES: Final[dict[str, int]] = dict.fromkeys(LADDERS, 4_000)
-#: The pilot's predicted reds and their readings (``pilot-sizing.csv``); empty until the pilot.
-PILOT_PREDICTED_REDS: Final[dict[str, str]] = {}
-#: Families whose plug-in pass probability stays under the target at the cap (M5).
-PILOT_SHORTFALLS: Final[frozenset[str]] = frozenset()
-#: The pilot's predicted arm-mean floor of each family; empty until the pilot.
-PILOT_PREDICTED_FLOORS: Final[dict[str, int]] = {}
-#: S-a's known hard cell (review F3) and its pilot G1 and G2 pass probabilities at the declared
-#: R; ``None`` until the pilot.
+#: The reading of a predicted red transfer-check row at or above its shipped contrast floor.
+DEFECT_SUSPECT: Final[str] = "defect suspect"
+#: Replications per cell of each family: 4,000, raised in steps of 400 by the family-wise rule
+#: (M5) off the committed pilot, over each family's gated cells from its expected arm-mean floor
+#: and its transfer checks from the shipped contrast floor (``pilot-sizing.csv``).
+PROPERTY_REPLICATES: Final[dict[str, int]] = {
+    "tmle_in_sample": 6_000,
+    "tmle_stacked": 5_600,
+    "tmle_fold_evaluated": 6_000,
+    "drtmle_known": 4_800,
+    "ltmle_in_sample": 4_400,
+}
+#: The pilot's predicted reds, grouped by the reading each takes (``pilot-sizing.csv``): an arm
+#: mean below its predicted floor reads the below-floor reading or the control reading; an
+#: ATE-law control failing clause 1 alone reads ``control unpowered by law``; a transfer-check
+#: contrast at or above its shipped floor is a defect suspect of that floor.
+_PILOT_REDS: Final[dict[str, tuple[str, ...]]] = {
+    floor.AVAILABILITY_READING: (
+        "tmle_stacked_d5_estimated-ate__unequal_informative__j4__t_reference",
+        "tmle_stacked_d5_estimated-ey0__unequal_arms__j4__t_reference",
+        "tmle_stacked_d5_estimated-ey0__unequal_informative__j4__t_reference",
+        "tmle_stacked_d5_estimated-ey1__unequal_arms__j4__t_reference",
+        "tmle_stacked_d5_estimated-ey1__unequal_informative__j4__t_reference",
+        "tmle_stacked_estimated-ate__equal10__j4__t_reference",
+        "tmle_stacked_estimated-ey1__equal10__j4__t_reference",
+        "tmle_stacked_known-ey1__equal10__j4__t_reference",
+    ),
+    floor.FINITE_SAMPLE_READING: (
+        "drtmle_known-ey1__equal10__j20__t_reference",
+        "drtmle_known-ey1__equal10_arms__j9__t_reference",
+        "drtmle_known-ey1__unequal_informative__j8__t_reference",
+        "ltmle_in_sample-always__equal10__j20__t_reference",
+        "ltmle_in_sample-always__equal10__j7__t_reference",
+        "ltmle_in_sample-always__equal10_arms__j12__t_reference",
+        "ltmle_in_sample-always__equal10_arms__j14__t_reference",
+        "ltmle_in_sample-always__equal10_arms__j16__t_reference",
+        "ltmle_in_sample-always__equal10_arms__j6__t_reference",
+        "ltmle_in_sample-always__equal10_arms__j9__t_reference",
+        "ltmle_in_sample-always__unequal_arms__j12__t_reference",
+        "ltmle_in_sample-always__unequal_arms__j6__t_reference",
+        "ltmle_in_sample-always__unequal_arms__j7__t_reference",
+        "ltmle_in_sample-always__unequal_arms__j8__t_reference",
+        "ltmle_in_sample-always__unequal_arms__j9__t_reference",
+        "ltmle_in_sample-always__unequal_informative__j12__t_reference",
+        "ltmle_in_sample-always__unequal_informative__j7__t_reference",
+        "ltmle_in_sample-always__unequal_informative__j8__t_reference",
+        "ltmle_in_sample-never__equal10__j8__t_reference",
+        "ltmle_in_sample-never__equal10_arms__j11__t_reference",
+        "ltmle_in_sample-never__equal10_arms__j16__t_reference",
+        "ltmle_in_sample-never__equal10_arms__j20__t_reference",
+        "ltmle_in_sample-never__equal10_arms__j7__t_reference",
+        "ltmle_in_sample-never__equal10_arms__j9__t_reference",
+        "ltmle_in_sample-never__unequal_arms__j11__t_reference",
+        "ltmle_in_sample-never__unequal_arms__j12__t_reference",
+        "ltmle_in_sample-never__unequal_arms__j14__t_reference",
+        "ltmle_in_sample-never__unequal_arms__j16__t_reference",
+        "ltmle_in_sample-never__unequal_arms__j7__t_reference",
+        "ltmle_in_sample-never__unequal_arms__j9__t_reference",
+        "ltmle_in_sample-never__unequal_informative__j10__t_reference",
+        "ltmle_in_sample-never__unequal_informative__j12__t_reference",
+        "ltmle_in_sample-never__unequal_informative__j6__t_reference",
+        "ltmle_in_sample-never__unequal_informative__j7__t_reference",
+        "ltmle_in_sample-never__unequal_informative__j8__t_reference",
+        "tmle_fold_evaluated_known-ey0__equal10_arms__j20__t_reference",
+        "tmle_fold_evaluated_known-ey0__equal10_arms__j9__t_reference",
+        "tmle_fold_evaluated_known-ey1__equal10_arms__j9__t_reference",
+        "tmle_in_sample_estimated-ey0__equal10_arms__j7__t_reference",
+        "tmle_in_sample_estimated-ey0__equal10_arms__j9__t_reference",
+        "tmle_in_sample_estimated-ey0__unequal_arms__j7__t_reference",
+        "tmle_in_sample_estimated-ey0__unequal_arms__j9__t_reference",
+        "tmle_in_sample_estimated-ey0__unequal_informative__j7__t_reference",
+        "tmle_in_sample_estimated-ey0__unequal_informative__j8__t_reference",
+        "tmle_in_sample_estimated-ey1__equal10__j7__t_reference",
+        "tmle_in_sample_estimated-ey1__equal10_arms__j6__t_reference",
+        "tmle_in_sample_estimated-ey1__unequal_arms__j6__t_reference",
+        "tmle_in_sample_estimated-ey1__unequal_arms__j7__t_reference",
+        "tmle_in_sample_estimated-ey1__unequal_informative__j8__t_reference",
+        "tmle_in_sample_known-ey0__equal10_arms__j7__t_reference",
+        "tmle_in_sample_known-ey0__equal10_arms__j9__t_reference",
+        "tmle_in_sample_known-ey0__unequal_arms__j7__t_reference",
+        "tmle_in_sample_known-ey0__unequal_arms__j9__t_reference",
+        "tmle_in_sample_known-ey0__unequal_informative__j10__t_reference",
+        "tmle_in_sample_known-ey0__unequal_informative__j8__t_reference",
+        "tmle_in_sample_known-ey1__equal10__j20__t_reference",
+        "tmle_in_sample_known-ey1__equal10__j7__t_reference",
+        "tmle_in_sample_known-ey1__unequal_arms__j6__t_reference",
+        "tmle_in_sample_known-ey1__unequal_arms__j7__t_reference",
+        "tmle_in_sample_known-ey1__unequal_informative__j7__t_reference",
+        "tmle_in_sample_known-ey1__unequal_informative__j8__t_reference",
+        "tmle_stacked_d5_estimated-ate__unequal_informative__j7__t_reference",
+        "tmle_stacked_d5_estimated-ey0__unequal_arms__j5__t_reference",
+        "tmle_stacked_d5_estimated-ey0__unequal_informative__j7__t_reference",
+        "tmle_stacked_d5_estimated-ey1__unequal_arms__j10__t_reference",
+        "tmle_stacked_d5_estimated-ey1__unequal_arms__j5__t_reference",
+        "tmle_stacked_d5_estimated-ey1__unequal_informative__j5__t_reference",
+        "tmle_stacked_d5_known-ey0__unequal_arms__j4__t_reference",
+        "tmle_stacked_d5_known-ey0__unequal_arms__j5__t_reference",
+        "tmle_stacked_d5_known-ey0__unequal_arms__j7__t_reference",
+        "tmle_stacked_d5_known-ey0__unequal_arms__j9__t_reference",
+        "tmle_stacked_d5_known-ey0__unequal_informative__j10__t_reference",
+        "tmle_stacked_d5_known-ey0__unequal_informative__j7__t_reference",
+        "tmle_stacked_d5_known-ey0__unequal_informative__j8__t_reference",
+        "tmle_stacked_d5_known-ey1__unequal_arms__j4__t_reference",
+        "tmle_stacked_d5_known-ey1__unequal_arms__j5__t_reference",
+        "tmle_stacked_d5_known-ey1__unequal_arms__j6__t_reference",
+        "tmle_stacked_d5_known-ey1__unequal_arms__j9__t_reference",
+        "tmle_stacked_d5_known-ey1__unequal_informative__j4__t_reference",
+        "tmle_stacked_d5_known-ey1__unequal_informative__j5__t_reference",
+        "tmle_stacked_d5_known-ey1__unequal_informative__j7__t_reference",
+        "tmle_stacked_estimated-ate__equal10__j7__t_reference",
+        "tmle_stacked_estimated-ate__unequal_informative__j4__t_reference",
+        "tmle_stacked_estimated-ate__unequal_informative__j7__t_reference",
+        "tmle_stacked_estimated-ey0__unequal_arms__j4__t_reference",
+        "tmle_stacked_estimated-ey0__unequal_arms__j5__t_reference",
+        "tmle_stacked_estimated-ey0__unequal_arms__j7__t_reference",
+        "tmle_stacked_estimated-ey0__unequal_arms__j9__t_reference",
+        "tmle_stacked_estimated-ey0__unequal_informative__j7__t_reference",
+        "tmle_stacked_estimated-ey1__equal10__j7__t_reference",
+        "tmle_stacked_estimated-ey1__equal10_arms__j4__t_reference",
+        "tmle_stacked_estimated-ey1__equal10_arms__j6__t_reference",
+        "tmle_stacked_estimated-ey1__unequal_arms__j4__t_reference",
+        "tmle_stacked_estimated-ey1__unequal_arms__j5__t_reference",
+        "tmle_stacked_estimated-ey1__unequal_arms__j6__t_reference",
+        "tmle_stacked_estimated-ey1__unequal_arms__j7__t_reference",
+        "tmle_stacked_estimated-ey1__unequal_informative__j4__t_reference",
+        "tmle_stacked_known-ey0__equal10_arms__j20__t_reference",
+        "tmle_stacked_known-ey0__equal10_arms__j5__t_reference",
+        "tmle_stacked_known-ey0__equal10_arms__j6__t_reference",
+        "tmle_stacked_known-ey0__equal10_arms__j7__t_reference",
+        "tmle_stacked_known-ey0__unequal_arms__j4__t_reference",
+        "tmle_stacked_known-ey0__unequal_arms__j5__t_reference",
+        "tmle_stacked_known-ey0__unequal_arms__j7__t_reference",
+        "tmle_stacked_known-ey0__unequal_arms__j9__t_reference",
+        "tmle_stacked_known-ey0__unequal_informative__j10__t_reference",
+        "tmle_stacked_known-ey0__unequal_informative__j7__t_reference",
+        "tmle_stacked_known-ey0__unequal_informative__j8__t_reference",
+        "tmle_stacked_known-ey1__equal10__j20__t_reference",
+        "tmle_stacked_known-ey1__equal10__j5__t_reference",
+        "tmle_stacked_known-ey1__equal10__j7__t_reference",
+        "tmle_stacked_known-ey1__equal10_arms__j4__t_reference",
+        "tmle_stacked_known-ey1__equal10_arms__j6__t_reference",
+        "tmle_stacked_known-ey1__unequal_arms__j4__t_reference",
+        "tmle_stacked_known-ey1__unequal_arms__j5__t_reference",
+        "tmle_stacked_known-ey1__unequal_arms__j6__t_reference",
+        "tmle_stacked_known-ey1__unequal_arms__j7__t_reference",
+        "tmle_stacked_known-ey1__unequal_arms__j9__t_reference",
+        "tmle_stacked_known-ey1__unequal_informative__j4__t_reference",
+        "tmle_stacked_known-ey1__unequal_informative__j5__t_reference",
+        "tmle_stacked_known-ey1__unequal_informative__j7__t_reference",
+        "tmle_stacked_known-ey1__unequal_informative__j8__t_reference",
+    ),
+    floor.CONTROL_READING: (
+        "tmle_stacked_d5_estimated-ate__unequal_informative__j6__iid_t_control",
+        "tmle_stacked_estimated-ate__equal10__j4__iid_t_control",
+    ),
+    floor.UNPOWERED_READING: (
+        "drtmle_known-ey0__equal10__j10__iid_t_control",
+        "drtmle_known-ey0__equal10__j15__iid_t_control",
+        "drtmle_known-ey0__equal10__j20__iid_t_control",
+        "drtmle_known-ey0__equal10__j30__iid_t_control",
+        "drtmle_known-ey0__equal10__j39__iid_t_control",
+        "drtmle_known-ey0__equal10__j8__iid_t_control",
+        "drtmle_known-ey0__equal10__j9__iid_t_control",
+        "drtmle_known-ey0__unequal_informative__j10__iid_t_control",
+        "drtmle_known-ey0__unequal_informative__j15__iid_t_control",
+        "drtmle_known-ey0__unequal_informative__j8__iid_t_control",
+        "drtmle_known-ey0__unequal_informative__j9__iid_t_control",
+        "ltmle_in_sample-never__equal10__j10__iid_t_control",
+        "ltmle_in_sample-never__equal10__j11__iid_t_control",
+        "ltmle_in_sample-never__equal10__j12__iid_t_control",
+        "ltmle_in_sample-never__equal10__j13__iid_t_control",
+        "ltmle_in_sample-never__equal10__j14__iid_t_control",
+        "ltmle_in_sample-never__equal10__j15__iid_t_control",
+        "ltmle_in_sample-never__equal10__j16__iid_t_control",
+        "ltmle_in_sample-never__equal10__j17__iid_t_control",
+        "ltmle_in_sample-never__equal10__j18__iid_t_control",
+        "ltmle_in_sample-never__equal10__j19__iid_t_control",
+        "ltmle_in_sample-never__equal10__j20__iid_t_control",
+        "ltmle_in_sample-never__equal10__j30__iid_t_control",
+        "ltmle_in_sample-never__equal10__j39__iid_t_control",
+        "ltmle_in_sample-never__equal10__j6__iid_t_control",
+        "ltmle_in_sample-never__equal10__j7__iid_t_control",
+        "ltmle_in_sample-never__equal10__j8__iid_t_control",
+        "ltmle_in_sample-never__equal10__j9__iid_t_control",
+        "ltmle_in_sample-never__unequal_informative__j6__iid_t_control",
+        "ltmle_in_sample-never__unequal_informative__j7__iid_t_control",
+        "ltmle_in_sample-never__unequal_informative__j8__iid_t_control",
+        "tmle_fold_evaluated_estimated-ey0__equal10__j10__iid_t_control",
+        "tmle_fold_evaluated_estimated-ey0__equal10__j15__iid_t_control",
+        "tmle_fold_evaluated_estimated-ey0__equal10__j20__iid_t_control",
+        "tmle_fold_evaluated_estimated-ey0__equal10__j30__iid_t_control",
+        "tmle_fold_evaluated_estimated-ey0__equal10__j39__iid_t_control",
+        "tmle_fold_evaluated_estimated-ey0__equal10__j8__iid_t_control",
+        "tmle_fold_evaluated_estimated-ey0__equal10__j9__iid_t_control",
+        "tmle_fold_evaluated_known-ey0__equal10__j10__iid_t_control",
+        "tmle_fold_evaluated_known-ey0__equal10__j15__iid_t_control",
+        "tmle_fold_evaluated_known-ey0__equal10__j20__iid_t_control",
+        "tmle_fold_evaluated_known-ey0__equal10__j30__iid_t_control",
+        "tmle_fold_evaluated_known-ey0__equal10__j39__iid_t_control",
+        "tmle_fold_evaluated_known-ey0__equal10__j8__iid_t_control",
+        "tmle_fold_evaluated_known-ey0__equal10__j9__iid_t_control",
+        "tmle_in_sample_estimated-ey0__equal10__j10__iid_t_control",
+        "tmle_in_sample_estimated-ey0__equal10__j15__iid_t_control",
+        "tmle_in_sample_estimated-ey0__equal10__j20__iid_t_control",
+        "tmle_in_sample_estimated-ey0__equal10__j30__iid_t_control",
+        "tmle_in_sample_estimated-ey0__equal10__j39__iid_t_control",
+        "tmle_in_sample_estimated-ey0__equal10__j6__iid_t_control",
+        "tmle_in_sample_estimated-ey0__equal10__j7__iid_t_control",
+        "tmle_in_sample_estimated-ey0__equal10__j8__iid_t_control",
+        "tmle_in_sample_estimated-ey0__equal10__j9__iid_t_control",
+        "tmle_in_sample_estimated-ey0__unequal_informative__j6__iid_t_control",
+        "tmle_in_sample_estimated-ey0__unequal_informative__j7__iid_t_control",
+        "tmle_in_sample_estimated-ey0__unequal_informative__j8__iid_t_control",
+        "tmle_in_sample_known-ey0__equal10__j10__iid_t_control",
+        "tmle_in_sample_known-ey0__equal10__j15__iid_t_control",
+        "tmle_in_sample_known-ey0__equal10__j20__iid_t_control",
+        "tmle_in_sample_known-ey0__equal10__j30__iid_t_control",
+        "tmle_in_sample_known-ey0__equal10__j39__iid_t_control",
+        "tmle_in_sample_known-ey0__equal10__j6__iid_t_control",
+        "tmle_in_sample_known-ey0__equal10__j7__iid_t_control",
+        "tmle_in_sample_known-ey0__equal10__j8__iid_t_control",
+        "tmle_in_sample_known-ey0__equal10__j9__iid_t_control",
+        "tmle_in_sample_known-ey0__unequal_informative__j6__iid_t_control",
+        "tmle_in_sample_known-ey0__unequal_informative__j7__iid_t_control",
+        "tmle_in_sample_known-ey0__unequal_informative__j8__iid_t_control",
+        "tmle_stacked_d5_estimated-ey0__unequal_informative__j15__iid_t_control",
+        "tmle_stacked_d5_estimated-ey0__unequal_informative__j4__iid_t_control",
+        "tmle_stacked_d5_estimated-ey0__unequal_informative__j5__iid_t_control",
+        "tmle_stacked_d5_estimated-ey0__unequal_informative__j6__iid_t_control",
+        "tmle_stacked_d5_estimated-ey0__unequal_informative__j7__iid_t_control",
+        "tmle_stacked_d5_estimated-ey0__unequal_informative__j8__iid_t_control",
+        "tmle_stacked_d5_estimated-ey0__unequal_informative__j9__iid_t_control",
+        "tmle_stacked_d5_known-ey0__unequal_informative__j4__iid_t_control",
+        "tmle_stacked_d5_known-ey0__unequal_informative__j5__iid_t_control",
+        "tmle_stacked_d5_known-ey0__unequal_informative__j6__iid_t_control",
+        "tmle_stacked_d5_known-ey0__unequal_informative__j7__iid_t_control",
+        "tmle_stacked_d5_known-ey0__unequal_informative__j8__iid_t_control",
+        "tmle_stacked_estimated-ey0__equal10__j10__iid_t_control",
+        "tmle_stacked_estimated-ey0__equal10__j15__iid_t_control",
+        "tmle_stacked_estimated-ey0__equal10__j20__iid_t_control",
+        "tmle_stacked_estimated-ey0__equal10__j30__iid_t_control",
+        "tmle_stacked_estimated-ey0__equal10__j39__iid_t_control",
+        "tmle_stacked_estimated-ey0__equal10__j4__iid_t_control",
+        "tmle_stacked_estimated-ey0__equal10__j5__iid_t_control",
+        "tmle_stacked_estimated-ey0__equal10__j6__iid_t_control",
+        "tmle_stacked_estimated-ey0__equal10__j7__iid_t_control",
+        "tmle_stacked_estimated-ey0__equal10__j8__iid_t_control",
+        "tmle_stacked_estimated-ey0__equal10__j9__iid_t_control",
+        "tmle_stacked_estimated-ey0__unequal_informative__j4__iid_t_control",
+        "tmle_stacked_estimated-ey0__unequal_informative__j5__iid_t_control",
+        "tmle_stacked_estimated-ey0__unequal_informative__j6__iid_t_control",
+        "tmle_stacked_estimated-ey0__unequal_informative__j7__iid_t_control",
+        "tmle_stacked_estimated-ey0__unequal_informative__j8__iid_t_control",
+        "tmle_stacked_estimated-ey0__unequal_informative__j9__iid_t_control",
+        "tmle_stacked_known-ey0__equal10__j10__iid_t_control",
+        "tmle_stacked_known-ey0__equal10__j15__iid_t_control",
+        "tmle_stacked_known-ey0__equal10__j20__iid_t_control",
+        "tmle_stacked_known-ey0__equal10__j30__iid_t_control",
+        "tmle_stacked_known-ey0__equal10__j39__iid_t_control",
+        "tmle_stacked_known-ey0__equal10__j4__iid_t_control",
+        "tmle_stacked_known-ey0__equal10__j5__iid_t_control",
+        "tmle_stacked_known-ey0__equal10__j6__iid_t_control",
+        "tmle_stacked_known-ey0__equal10__j7__iid_t_control",
+        "tmle_stacked_known-ey0__equal10__j8__iid_t_control",
+        "tmle_stacked_known-ey0__equal10__j9__iid_t_control",
+        "tmle_stacked_known-ey0__unequal_informative__j4__iid_t_control",
+        "tmle_stacked_known-ey0__unequal_informative__j5__iid_t_control",
+        "tmle_stacked_known-ey0__unequal_informative__j6__iid_t_control",
+        "tmle_stacked_known-ey0__unequal_informative__j7__iid_t_control",
+        "tmle_stacked_known-ey0__unequal_informative__j8__iid_t_control",
+    ),
+    DEFECT_SUSPECT: (
+        "tmle_fold_evaluated_estimated-ate__equal10__j9__iid_t_control",
+        "tmle_in_sample_estimated-ate__equal10__j7__t_reference",
+        "tmle_in_sample_estimated-ate__unequal_informative__j7__t_reference",
+        "tmle_in_sample_estimated-ate__unequal_informative__j8__t_reference",
+    ),
+}
+PILOT_PREDICTED_REDS: Final[dict[str, str]] = {
+    f"{FAMILY}/{cell}": reading for reading, cells in _PILOT_REDS.items() for cell in cells
+}
+#: Families whose plug-in pass probability stays under the target at the cap (M5): in-sample
+#: TMLE (0.004; its transfer-check ATE at 7 and 8 clusters at ``"auto"``) and fold-evaluated
+#: TMLE (0.857; its transfer-check control at 9 clusters).
+PILOT_SHORTFALLS: Final[frozenset[str]] = frozenset({"tmle_in_sample", "tmle_fold_evaluated"})
+#: The pilot's expected (:math:`\hat F_m`) and predicted arm-mean floor of each family.
+PILOT_EXPECTED_FLOORS: Final[dict[str, int]] = dict.fromkeys(LADDERS, 30)
+PILOT_PREDICTED_FLOORS: Final[dict[str, int]] = dict.fromkeys(LADDERS, 30)
+#: S-a's known hard cell (review F3) and its pilot G1 and G2 pass probabilities at in-sample
+#: ``LTMLE``'s R (4,400): the pilot read 0.915 over 400 draws.
 HARD_CELL: Final[tuple[str, str, str, int]] = (
     "ltmle_in_sample",
     "ey_regimen[never]",
     "unequal_informative",
     10,
 )
-PILOT_HARD_CELL: Final[tuple[float, float] | None] = None
+PILOT_HARD_CELL: Final[tuple[float, float] | None] = (0.7995869756529033, 1.0)
+#: The in-sample ``LTMLE`` contrast floor the pilot implies: its hard cell cannot pass G1 at 400
+#: draws, so 15. The registered value is read off the property rows
+#: (:func:`tests.studies.few_cluster_arm_means_properties.contrast_floor`).
+PILOT_LTMLE_CONTRAST_FLOOR: Final[int] = 15
 #: The declared budget of the property phase (plan 5.2), in CPU hours.
 DECLARED_CPU_HOURS: Final[float] = 80.0
 
@@ -171,10 +455,10 @@ PRIMARY_CANDIDATES: Final[tuple[tuple[str, int], ...]] = (("ey1", 10), ("ey1", 2
 PRIMARY_FALLBACK: Final[tuple[str, int]] = ("ate", 10)
 #: The primary's G1 pass probability at 1,000 replications that a candidate must reach.
 PRIMARY_PASS: Final[float] = 0.90
-#: The declared primary cell. Before the pilot it is the first candidate; the declaration after
-#: the pilot sets it to :func:`primary_choice` of the committed pilot.
-PRIMARY_ESTIMAND: Final[str] = PRIMARY_CANDIDATES[0][0]
-PRIMARY_CLUSTERS: Final[int] = PRIMARY_CANDIDATES[0][1]
+#: The declared primary cell, :func:`primary_choice` of the committed pilot: ``ey1`` at 39
+#: clusters (pilot coverage 0.915 at 10, 0.925 at 20, 0.9375 at 39).
+PRIMARY_ESTIMAND: Final[str] = PRIMARY_CANDIDATES[2][0]
+PRIMARY_CLUSTERS: Final[int] = PRIMARY_CANDIDATES[2][1]
 PRIMARY_N: Final[int] = 10 * PRIMARY_CLUSTERS
 SCENARIO: Final[str] = f"arm_means_{PRIMARY_LAW}_j{PRIMARY_CLUSTERS}"
 

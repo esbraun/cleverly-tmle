@@ -122,21 +122,11 @@ def test_the_differential_reads_a_declared_subset_of_whole_groups():
 # ------------------------------------------------------------------------------------ pilot
 
 
-def _committed(name: str):
-    path = study.STUDY.artifacts / name
-    return path if path.exists() else None
-
-
 def test_the_declaration_reads_the_committed_pilot():
     """Once the pilot is committed, R, the predicted reds and the shortfalls are those the
     sizing code reads off ``pilot-summary.csv``, and ``pilot-sizing.csv`` is that reading.
-    Before it, the declaration holds R = 4,000 and no prediction."""
-    path = _committed("pilot-summary.csv")
-    if path is None:
-        assert study.PROPERTY_REPLICATES == {study.FLOOR_FAMILY: 4_000}
-        assert not study.PILOT_PREDICTED_REDS and not study.PILOT_SHORTFALLS
-        assert not study.JACKKNIFE_SHORTFALLS
-        return
+    Every predicted red lies below 10 and takes the reading its row gives."""
+    path = study.STUDY.artifacts / "pilot-summary.csv"
     summary = pd.read_csv(path, keep_default_na=False, na_values=[""])
     sized = properties.sizing(summary)[study.FLOOR_FAMILY]
     assert {study.FLOOR_FAMILY: sized.replicates} == study.PROPERTY_REPLICATES
@@ -156,6 +146,14 @@ def test_the_declaration_reads_the_committed_pilot():
         timing.loc[timing["fit"] == "total at the sized R", "projected_cpu_hours"].iloc[0]
     )
     assert projected <= pilot.BUDGET_TOLERANCE * study.DECLARED_CPU_HOURS
+    assert sized.expected_floor == study.ANCHOR
+    for name, reading in study.PILOT_PREDICTED_REDS.items():
+        _, _, clusters, arm = floor.parse(name.split("/", 1)[1])
+        assert clusters < study.ANCHOR, name
+        if arm == "iid_t_control":
+            assert reading == floor.CONTROL_READING, name
+        else:
+            assert reading in (floor.AVAILABILITY_READING, floor.FINITE_SAMPLE_READING), name
 
 
 # ------------------------------------------------------------------ constructed summaries
