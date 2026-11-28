@@ -18,8 +18,8 @@ a fixed ``R``, the estimate is the mean of the split estimates, and its curve is
   X11 (i2). Its remedy, ``repeats=1``, fits as written.
 * The surfaces that read one rule per row refuse a fit of several splits, and each remedy,
   a refit with ``repeats=1``, runs as written.
-* The omitted-variable bound of the mean over splits is well posed and refuses as an
-  implementation gap (X11 (n2)). Its remedy, ``repeats=1``, runs.
+* The omitted-variable bound of the mean over splits runs as one draw at the mean regime
+  (X11 (n2)); W1 and W14 in ``tests/unit/test_learned_rule_bound_settings.py`` check it.
 """
 
 from __future__ import annotations

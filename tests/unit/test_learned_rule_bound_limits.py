@@ -115,7 +115,12 @@ class TestTheFoldNormScale:
         elements = ov.sensitivity_elements(result, NAME)
         scores, tests = _fold_scores(result)
         weights = np.asarray(result.data.weights, dtype=float)
-        nu2_v = np.array([np.average(score[test], weights=weights[test]) for score, test in zip(scores, tests, strict=True)])
+        nu2_v = np.array(
+            [
+                np.average(score[test], weights=weights[test])
+                for score, test in zip(scores, tests, strict=True)
+            ]
+        )
         omega = np.asarray(fold_weights(result, 0))
         nu_bar = float(omega @ np.sqrt(nu2_v))
         nu_diag = float(np.sqrt(omega @ nu2_v))
@@ -160,12 +165,17 @@ def _nu_bar(case: SimpleNamespace, weights: np.ndarray, stacked: bool, level: in
     else:
         omega = np.full(len(case.tests), 1.0 / len(case.tests))
     nu2 = np.array(
-        [np.dot(weights[t], s[t]) / weights[t].sum() for s, t in zip(scores, case.tests, strict=True)]
+        [
+            np.dot(weights[t], s[t]) / weights[t].sum()
+            for s, t in zip(scores, case.tests, strict=True)
+        ]
     )
     return float(omega @ np.sqrt(nu2))
 
 
-def _curve(case: SimpleNamespace, stacked: bool, level: int | None, mutation: str = "") -> np.ndarray:
+def _curve(
+    case: SimpleNamespace, stacked: bool, level: int | None, mutation: str = ""
+) -> np.ndarray:
     rows = np.ones(case.n) if level is None else (case.stratum == level).astype(float)
     share = float(np.average(rows, weights=case.weights))
     scores = [rows * raw / share**2 for raw in case.raw]
@@ -187,7 +197,9 @@ def _curve(case: SimpleNamespace, stacked: bool, level: int | None, mutation: st
     return curve
 
 
-def _gateaux(case: SimpleNamespace, stacked: bool, level: int | None, step: float = 1e-6) -> np.ndarray:
+def _gateaux(
+    case: SimpleNamespace, stacked: bool, level: int | None, step: float = 1e-6
+) -> np.ndarray:
     base = _nu_bar(case, case.weights, stacked, level)
     out = np.empty(case.n)
     for i in range(case.n):
@@ -200,7 +212,10 @@ def _gateaux(case: SimpleNamespace, stacked: bool, level: int | None, step: floa
 class TestTheCurveIsTheGateauxDerivative:
     """W8: the curve of the fold-norm scale, with a mutation control for each term."""
 
-    @pytest.mark.parametrize(("stacked", "level"), [(False, None), (True, None), (False, 0), (False, 1), (False, 2), (True, 2)])
+    @pytest.mark.parametrize(
+        ("stacked", "level"),
+        [(False, None), (True, None), (False, 0), (False, 1), (False, 2), (True, 2)],
+    )
     def test_the_curve_matches_a_finite_difference(self, stacked: bool, level: int | None) -> None:
         case = _synthetic()
         assert np.max(np.abs(_curve(case, stacked, level) - _gateaux(case, stacked, level))) < 1e-6
@@ -211,7 +226,9 @@ class TestTheCurveIsTheGateauxDerivative:
     )
     def test_each_mutation_misses_it(self, mutation: str, stacked: bool, level: int | None) -> None:
         case = _synthetic()
-        error = np.max(np.abs(_curve(case, stacked, level, mutation) - _gateaux(case, stacked, level)))
+        error = np.max(
+            np.abs(_curve(case, stacked, level, mutation) - _gateaux(case, stacked, level))
+        )
         assert error > 1e-3
 
 
@@ -227,14 +244,18 @@ class TestTheLimitsAtZeroStrength:
         assert bounds.ci_lower == pytest.approx(low, abs=1e-12)
         assert bounds.ci_upper == pytest.approx(high, abs=1e-12)
 
-    def test_the_row_rule_misses_the_clustered_interval(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_the_row_rule_misses_the_clustered_interval(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         result = _fit("clustered")
         name = _name(result)
         monkeypatch.setattr(
             ov,
             "_bound_std_error",
             lambda curve, bias, fit: float(
-                np.sqrt(ov.influence_variance(np.asarray(curve) + np.asarray(bias), fit.data.cluster))
+                np.sqrt(
+                    ov.influence_variance(np.asarray(curve) + np.asarray(bias), fit.data.cluster)
+                )
             ),
         )
         bounds = ov.omitted_variable_bounds(result, name, cf_y=0.0, cf_d=0.0, level=0.975)
@@ -253,7 +274,9 @@ class TestTheMajorant:
     GRID = (0.2, 1.0 / 3.0, 0.5, 0.8)
 
     @staticmethod
-    def _moments(g: np.ndarray, comparator: np.ndarray | None, natural: bool) -> tuple[np.ndarray, np.ndarray]:
+    def _moments(
+        g: np.ndarray, comparator: np.ndarray | None, natural: bool
+    ) -> tuple[np.ndarray, np.ndarray]:
         c = 1.0 / g
         kappa, offset = majorant_weights(g.shape[0], g.shape[1], comparator, natural)
         moment, _ = vertex_moments(c, comparator, natural)
@@ -278,7 +301,9 @@ class TestTheMajorant:
             k = np.zeros_like(g)
             k[:, 0] = 1.0
         elif comparator == "stochastic":
-            k = np.tile(np.linspace(0.7, 0.3, arms) / np.linspace(0.7, 0.3, arms).sum(), (g.shape[0], 1))
+            k = np.tile(
+                np.linspace(0.7, 0.3, arms) / np.linspace(0.7, 0.3, arms).sum(), (g.shape[0], 1)
+            )
         moment, majorant = self._moments(g, k, comparator == "natural")
         assert np.all(majorant >= moment - 1e-12)
 
@@ -350,7 +375,10 @@ class TestTheEstimateCap:
     EXPERIMENTAL = SimpleNamespace(label="experimental")
     SUPPORTED = SimpleNamespace(label="supported")
 
-    @pytest.mark.parametrize("features", [("learned_rule",), ("learned_rule", "optimal_rule"), ("learned_rule", "stacked_report")])
+    @pytest.mark.parametrize(
+        "features",
+        [("learned_rule",), ("learned_rule", "optimal_rule"), ("learned_rule", "stacked_report")],
+    )
     def test_an_experimental_estimate_caps_the_limit(self, features: tuple[str, ...]) -> None:
         reading = cap_by_estimate(_reading(), self.EXPERIMENTAL, features)
         assert not reading.licensed and reading.rung == "L0"
@@ -369,7 +397,9 @@ class TestTheEstimateCap:
         reading = _reading(licensed=False)
         assert cap_by_estimate(reading, self.EXPERIMENTAL, ("learned_rule",)) is reading
 
-    def test_a_patched_row_does_not_license_an_experimental_fit(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_a_patched_row_does_not_license_an_experimental_fit(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """S9-like: an optimal value with an estimated g reads experimental, so a row that
         covers it still prints unlicensed."""
         result = _fit("optimal")
@@ -395,4 +425,6 @@ def test_the_combined_rule_regime_of_one_fold_is_its_rule() -> None:
     rules = np.asarray(ov.fold_rules(nuisance))
     unit = combined_rule_regimes(nuisance, (0.0, 1.0, 0.0, 0.0, 0.0))
     density = np.asarray(unit.values)[:, :, 0]
-    assert np.array_equal(density[np.arange(rules.shape[0]), rules[:, 1].astype(int)], np.ones(rules.shape[0]))
+    assert np.array_equal(
+        density[np.arange(rules.shape[0]), rules[:, 1].astype(int)], np.ones(rules.shape[0])
+    )

@@ -641,6 +641,51 @@ def _learned_name(name: str) -> str:
     )
 
 
+def _reversed(name: str) -> bool:
+    """Whether ``name`` is the contrast of a comparator minus the rule."""
+    return name.startswith("ate_optimal_rule[") and " vs learned rule]" in name
+
+
+REVERSED = "ate_optimal_rule[always 1 vs learned rule]"
+
+
+class TestTheReversedContrast:
+    """B1: comparator minus rule reads the sup scale on its lower side."""
+
+    def test_the_wide_side_is_the_lower_side(self) -> None:
+        _, optimal = _composition_pairs("reference")
+        assert REVERSED in optimal.estimates
+        elements = ov.sensitivity_elements(optimal, REVERSED)
+        assert elements.nu2_upper is not None and elements.nu2_upper > 2.0 * elements.nu2
+        bounds = ov.omitted_variable_bounds(optimal, REVERSED, cf_y=0.05, cf_d=0.04, rho=0.9)
+        strength = bounds.confounding_strength
+        assert bounds.psi - bounds.lower == pytest.approx(
+            strength * np.sqrt(elements.sigma2 * elements.nu2_upper), rel=1e-12
+        )
+        assert bounds.upper - bounds.psi == pytest.approx(strength * elements.max_bias, rel=1e-12)
+        contour = ov.contour_data(optimal, REVERSED, bound="lower", grid_size=3)
+        assert contour.max_bias == pytest.approx(elements.max_bias_upper, rel=1e-12)
+
+    def test_control_the_upper_side_assignment_misses_it(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The mutation that always puts the sup scale on the upper side fails the witness."""
+        _, optimal = _composition_pairs("reference")
+        elements = ov.sensitivity_elements(optimal, REVERSED)
+        monkeypatch.setattr(
+            ov,
+            "_side_scale",
+            lambda item, side: (
+                item.max_bias_upper
+                if side > 0.0 and item.max_bias_upper is not None
+                else item.max_bias
+            ),
+        )
+        bounds = ov.omitted_variable_bounds(optimal, REVERSED, cf_y=0.05, cf_d=0.04, rho=0.9)
+        wide = bounds.confounding_strength * np.sqrt(elements.sigma2 * elements.nu2_upper)
+        assert abs((bounds.psi - bounds.lower) - wide) > 0.01
+
+
 class TestEachSetting:
     """W15 and W9: in each setting, the lower side is the learned-rule bound of that setting
     exactly, and the upper side reads the setting's ``nu^2_sup`` of section 2.6."""
@@ -668,10 +713,16 @@ class TestEachSetting:
             assert b.nu2_upper == pytest.approx(_hand_sup(optimal, name), rel=1e-10), name
             x = ov.omitted_variable_bounds(learned, _learned_name(name), **kwargs)
             y = ov.omitted_variable_bounds(optimal, name, **kwargs)
-            assert x.lower == y.lower, name
-            assert y.upper - y.psi == pytest.approx(
-                y.confounding_strength * np.sqrt(b.sigma2 * b.nu2_upper), rel=1e-12
-            )
+            wide = y.confounding_strength * np.sqrt(b.sigma2 * b.nu2_upper)
+            if _reversed(name):
+                # Comparator minus rule: the sup scale bounds the lower side (B1).
+                assert b.sup_side == -1.0, name
+                assert x.upper == y.upper, name
+                assert y.psi - y.lower == pytest.approx(wide, rel=1e-12), name
+            else:
+                assert b.sup_side == 1.0, name
+                assert x.lower == y.lower, name
+                assert y.upper - y.psi == pytest.approx(wide, rel=1e-12), name
 
     def test_the_contrast_s_vertex_differs_from_the_value_s(self) -> None:
         """W9's nonzero witness and its mutation, on the contrast with ``Static(1)``."""
@@ -699,6 +750,28 @@ class TestEachSetting:
         )
         assert value.nu2_upper is not None and contrast.nu2_upper is not None
         assert contrast.nu2_upper == pytest.approx(value.nu2_upper - 1.0, rel=1e-12)
+
+    def test_the_natural_course_contrast_prints_its_narrower_class(self) -> None:
+        """M1: the natural-course contrast's strengths hold over fixed rules and the fold
+        rules' average regime only, and its note says so; the value keeps every regime."""
+        from cleverly._summary.vocabulary import NOTE_TEXTS as TEXTS
+
+        learned = support.fit(
+            interventions=[NaturalCourse()], estimands=[OPTIMAL_RULE_TARGET, "ate_optimal_rule"]
+        )
+        name = "ate_optimal_rule[learned rule vs natural course]"
+        contrast = ov.omitted_variable_bounds(learned, name, cf_y=0.05, cf_d=0.05)
+        value = ov.omitted_variable_bounds(learned, OPTIMAL, cf_y=0.05, cf_d=0.05)
+        assert contrast.natural_course and not value.natural_course
+        narrow = TEXTS["optimal_rule_bound_natural_course"]
+
+        def text(item: Any) -> str:
+            return " ".join(str(item.summary()).split())
+
+        assert narrow in text(contrast)
+        assert narrow not in text(value)
+        assert TEXTS["optimal_rule_bound"] in text(value)
+        assert narrow in text(ov.sensitivity_elements(learned, name))
 
 
 def _known_law_fit(name: str) -> Any:
@@ -824,7 +897,11 @@ class TestTheBoundReports:
         withheld = next(n for n in bounds.summary().notes if n.code == "limits_withheld")
         assert "best rule is a point bound" in withheld.text
         settings = bounds.summary(detail="full").section("Settings").lines
-        assert any("nu^2_sup = E[max_a 1/g(a | W)]" in line for line in settings)
+        assert any(
+            "nu^2_sup the largest second moment over regimes in the parameter's setting" in line
+            and "by plug-in" in line
+            for line in settings
+        )
         value = ov.robustness_value(result, OPTIMAL)
         assert "optimal_rule_bound" in [n.code for n in value.summary().notes]
         # The default null lies below the estimate, so the value is solved on the lower side.
