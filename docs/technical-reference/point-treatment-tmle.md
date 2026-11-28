@@ -2715,11 +2715,13 @@ the stochastic regime that averages the $V$ rules with the report's fold weights
 reads its representer from `fold_rules`
 ([omitted-variable bounds](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)).
 
-The limits of a cross-fitted fit's bound read a fold-norm scale, each fold's rule scored only on
-the rows it was not learned from, so they are a little wider than the bound. The in-sample fit's
-limits read the point scale ([one rule fitted on all rows](#learned-rules)). `benchmark()`
-refuses on both. Its one rule is every row's rule, so a short model that holds
-it fixed is well posed, and that benchmark is not built.
+Each limit adds to its end of the bound the sampling uncertainty of the estimate and of the bias.
+Under cross-fitting the bias it reads is a fold-norm scale, each fold's rule scored only on the
+rows it was not learned from, floored at the point scale. A fold rule that matches a contrast's
+comparator on nearly every held-out row refuses the limits (C6ν). The in-sample fit's limits read
+the point scale ([one rule fitted on all rows](#learned-rules)). `benchmark()` refuses on both.
+The in-sample fit's one rule is every row's rule, so a short model that holds it fixed is well
+posed, and that benchmark is not built.
 
 The bound and its limits run in every setting the fit admits. The bound of a fit of several splits reads
 the mean of every split's regime as one draw and is centred at the reported mean. The stacked

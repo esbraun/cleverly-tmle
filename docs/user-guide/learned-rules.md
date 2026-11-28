@@ -200,9 +200,9 @@ group), the in-sample fit and an intermediate held at a value, each marked exper
 Two checks of hidden confounding run on this fit. The omitted-variable bound, the range the
 estimate could move to under left-out common causes of a stated strength, reads that strength as
 holding for every rule. Its range reaches further above the estimate than below it, because hidden
-causes could also make another rule the best one. Its one-sided confidence limits are a little
-wider than the range, because they score each fold's rule only on the rows it was not learned
-from. No simulation study covers them yet, so the output labels them descriptive. The bound runs
+causes could also make another rule the best one. Its one-sided confidence limits add to each
+end of the range the sampling uncertainty of the estimate and of that shift. No simulation study
+covers them yet, so the output labels them descriptive. The bound runs
 with every setting the fit takes, including a comparison with a fixed policy.
 
 `simulated_confounding` learns the rule again in each simulated scenario, so the rule moves with
@@ -281,9 +281,12 @@ refuse, because a learned rule has no generated truth yet.
 
 The omitted-variable bound runs for this target in every setting the fit takes: several splits,
 groups, more than two treatments, an intermediate held at a value, and a comparison of the rule with
-a fixed policy or with current practice. It gives its one-sided limits too. Under cross-fitting
-they score each fold's rule on the rows it was not learned from, so they are a little wider than
-the bound, and no simulation study covers them yet, so they print as descriptive. `benchmark()`, the E-value and the missingness tilt read
+a fixed policy or with current practice. It gives its one-sided limits too, which add the
+sampling uncertainty of the estimate and of the shift to each end of the range. Under
+cross-fitting the shift they read scores each fold's rule only on the rows it was not learned
+from. No simulation study covers them yet, so they print as descriptive.
+
+`benchmark()`, the E-value and the missingness tilt read
 `unavailable`. The support report and `truncation_curve` run. With an intermediate held at a value,
 the `placebo` test and `simulated_confounding` refuse, because each would need its own check at that
 value.

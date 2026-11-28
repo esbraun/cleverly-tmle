@@ -101,8 +101,9 @@ second moment over regimes on the side ``sup_side``.  The point bound's estimate
 applies ``V - 1`` of the rules to rows they were learned on.  Its limits read instead the
 fold-norm scale :math:`\bar\nu = \sum_v \omega_v \nu_v`, each :math:`\nu_v^2` scored only on
 fold ``v``'s held-out rows (:func:`~cleverly.sensitivity._rule_bound.fold_norm_scale`), which
-is at least the point scale, and the optimal value's other limit reads the exact known
-:math:`\nu^2_{\sup}` or the doubly robust majorant
+is at least the point scale in the population (the limits floor it at the point scale), and
+the optimal value's other limit reads the exact known :math:`\nu^2_{\sup}` or the doubly
+robust majorant
 (:func:`~cleverly.sensitivity._rule_bound.majorant_weights`).  ``benchmark`` refuses because its
 refit would relearn the rules.  A frozen-rule replay refuses because it holds no fold rule.
 
@@ -872,8 +873,9 @@ class SensitivityElements:
         On a cross-fitted learned-rule bound (X11 (n2)), the fold-norm scale
         :math:`\bar\nu = \sum_v \omega_v \hat\nu_v`
         (:func:`~cleverly.sensitivity._rule_bound.fold_norm_scale`) that the limits read in
-        place of :math:`\hat\nu`.  It is at least :math:`\nu` by Minkowski.  ``None`` where
-        the limits read the point scale.
+        place of :math:`\hat\nu`.  Its target is at least :math:`\nu` by Minkowski; an
+        estimate below :math:`\hat\nu` is floored at the point scale when a limit reads it.
+        ``None`` where the limits read the point scale or a fold norm refuses them.
     psi_nu_limit : ndarray or None, default=None
         The curve of ``nu_limit``.
     max_bias_limit : float or None, default=None
@@ -3568,7 +3570,7 @@ def _bound_std_error(
 
 
 def _limit_scale(elements: SensitivityElements, side: float) -> tuple[float, FloatArray | None]:
-    """The bias scale one limit reads, and its curve, or ``None`` when it has none.
+    r"""The bias scale one limit reads, and its curve, or ``None`` when it has none.
 
     The limits of a cross-fitted learned-rule bound read the fold-norm scale, and the limit
     of side ``sup_side`` of the value of the optimal rule its exact or majorant scale
