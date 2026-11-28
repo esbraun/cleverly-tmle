@@ -1515,6 +1515,7 @@ class TestARowItsRequestRefusesCarriesTheRequest:
             "covariates": every,
             "estimand": "ate",
             "nu2_estimator": "auto",
+            "nu_regressor": None,
             "random_state": 0,
         }
 

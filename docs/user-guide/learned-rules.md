@@ -297,7 +297,7 @@ row's rule fixed in that refit, so it needs a covariate the rules do not use. A 
 `loss="ep"` uses only its `modifiers`, and every other rule uses every covariate. Leaving out a
 covariate the rules use would estimate something other than the value of these rules, so that
 request refuses
-([benchmarks of learned-rule values](../technical-reference/validation-methods.md#benchmarks-of-learned-rule-values)).
+([benchmarks of learned-rule values](../technical-reference/validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)).
 The E-value and the missingness tilt read `unavailable`. The support report and
 `truncation_curve` run.
 
