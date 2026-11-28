@@ -46,7 +46,8 @@ every one of its rows as a withheld row: its center the point bound's end, its t
 standard error, ``withheld = 1`` and the refusal key in ``refusal``. The verdicts read the
 reported rows (:func:`reported_rows`), and :func:`refusal_verdicts` gates each gated positive's
 refusal rate against its cell's bound. Each row also carries its draw's smallest fold t-ratio
-(``min_fold_t``), by which :func:`conditional_coverage` publishes each positive's coverage. A property draw's sample seed is
+(``min_fold_t``), by which :func:`conditional_coverage` publishes each positive's coverage.
+A property draw's sample seed is
 ``stream_seed(record, "property_sample", family, label, replicate, *suffix)`` and its fold seed
 the same tuple with ``"fold_partition"`` first; rule L3 of the RM30 studies sets each suffix.
 """
@@ -59,6 +60,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from scipy.stats import norm
 
 from tests.parallel import STUDY_JOBS
 from tests.studies import _learned_rule_ovb_limits_law as law
@@ -158,16 +160,70 @@ def t_columns(low: float, high: float) -> tuple[str, ...]:
     )
 
 
-#: The reading of the bin just past the refusal cutoff (r2 review M1): a gated positive whose
-#: ``(2, 3]`` bin holds at least :data:`NEAR_CUTOFF_DRAWS` draws is a defect suspect when the
-#: bin's two-sided 99% upper bound lies below :data:`NEAR_CUTOFF_COVERAGE`, or its one-sided
-#: upper bound below :data:`NEAR_CUTOFF_ONE_SIDED`. A suspect withholds the registry row; no
-#: property verdict reads it, since the bin's draws are random.
+#: The reading of the bin just past the refusal cutoff (r2 review M1, r3 m1). A gated
+#: positive whose ``(2, 3]`` bin holds at least :data:`NEAR_CUTOFF_DRAWS` draws is a suspect
+#: when the upper end of the bin's 95% Clopper-Pearson interval lies below
+#: :data:`NEAR_CUTOFF_COVERAGE` (two-sided coverage) or :data:`NEAR_CUTOFF_ONE_SIDED`
+#: (one-sided coverage of the reported limit). At about 800 bin draws, S5 ``z0``'s expected
+#: count, a two-sided coverage of 0.90 fires with probability 0.95 (0.60 at 300 draws), and a
+#: nominal row with probability below 0.001. A suspect is specific to the cutoff when the 95%
+#: Newcombe interval of the bin's coverage minus that of the cell's draws above 3, on the
+#: statistic that fired, lies below 0 (:data:`NEAR_CUTOFF_SPECIFIC`); otherwise its shortfall
+#: is cell-wide. No property verdict reads either flag; ``RED_CELL_READINGS`` declares both
+#: outcomes.
 NEAR_CUTOFF_BIN = (2.0, 3.0)
 NEAR_CUTOFF_DRAWS = 300
-NEAR_CUTOFF_COVERAGE = 0.92
-NEAR_CUTOFF_ONE_SIDED = 0.955
+NEAR_CUTOFF_LEVEL = 0.95
+NEAR_CUTOFF_COVERAGE = 0.935
+NEAR_CUTOFF_ONE_SIDED = 0.96
 NEAR_CUTOFF_SUSPECT = "near_cutoff_suspect"
+NEAR_CUTOFF_SPECIFIC = "near_cutoff_specific"
+#: The bin's two-sided and one-sided coverage minus the draws' above 3, with 95% intervals.
+NEAR_CUTOFF_DIFFERENCES = tuple(
+    f"near_cutoff_{statistic}_difference{suffix}"
+    for statistic in ("coverage", "one_sided")
+    for suffix in ("", "_ci_lower", "_ci_upper")
+)
+
+
+def _wilson(successes: int, trials: int, z: float) -> tuple[float, float]:
+    share = successes / trials
+    centre = (share + z * z / (2 * trials)) / (1 + z * z / trials)
+    half = z * math.sqrt(share * (1 - share) / trials + z * z / (4 * trials * trials))
+    return centre - half / (1 + z * z / trials), centre + half / (1 + z * z / trials)
+
+
+def newcombe(
+    first: tuple[int, int], second: tuple[int, int], *, confidence_level: float
+) -> tuple[float, float, float]:
+    """The difference of two shares and its Newcombe hybrid-score interval (method 10).
+
+    Parameters
+    ----------
+    first : tuple of int
+        Successes and trials of the first share.
+    second : tuple of int
+        Successes and trials of the second.
+    confidence_level : float
+        The two-sided level.
+
+    Returns
+    -------
+    tuple of float
+        The difference, and its lower and upper ends; NaN when either share has no trial.
+    """
+    # A perturbed indicator can leave {0, 1}, so a count can leave 0..trials: no interval.
+    if not all(0 <= hits <= trials and trials for hits, trials in (first, second)):
+        return math.nan, math.nan, math.nan
+    z = float(norm.ppf(0.5 + confidence_level / 2))
+    p1, p2 = first[0] / first[1], second[0] / second[1]
+    (l1, u1), (l2, u2) = _wilson(*first, z), _wilson(*second, z)
+    difference = p1 - p2
+    return (
+        difference,
+        difference - math.sqrt((p1 - l1) ** 2 + (u2 - p2) ** 2),
+        difference + math.sqrt((u1 - p1) ** 2 + (p2 - l2) ** 2),
+    )
 
 
 #: Each published per-cell mean and the row column it averages.
@@ -400,6 +456,12 @@ def reported_rows(rows: pd.DataFrame) -> pd.DataFrame:
     ``failed_replicates`` keeps counting recorded failures only, which the failure accounting
     reads against the failure bound. Declared as :data:`SUMMARY_ROWS`, so the accounting's
     candidates read these rows too.
+
+    Two shared readers still see the raw rows (r3 review n1, n2, left as they are). The
+    accounting's allowance of a cell it reads but does not own is ``allowed(bound, R)`` at the
+    raw count, about two lost draws more than the reported count allows on S5's ``level_mask``
+    cells. And ``exhausted`` counts raw rows, so a cell with nearly every draw withheld would
+    raise in ``require_accounted`` instead of reading ``bound exceeded``; no cell comes close.
     """
     if "refusal" not in rows.columns:
         return rows
@@ -608,8 +670,9 @@ def conditional_coverage(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
     Each bin publishes two-sided coverage with its 99% Clopper-Pearson interval and one-sided
     coverage of the reported limit (``limit_covers``) with its 99% upper bound: whether the
     reported limits cover as well just past the refusal cutoff ``FOLD_T_MIN = 2`` as far from
-    it. A gated positive's :data:`NEAR_CUTOFF_SUSPECT` flag gives the declared reading of the
-    ``(2, 3]`` bin; no verdict reads it.
+    it. A gated positive's :data:`NEAR_CUTOFF_SUSPECT` and :data:`NEAR_CUTOFF_SPECIFIC` flags,
+    and the bin's differences from the draws above 3, give the declared reading of the
+    ``(2, 3]`` bin; no verdict reads them.
     """
     level = STUDY.margins.confidence_level
     selected = (rows["property"] == CALIBRATION_FAMILY) & rows["cell"].str.endswith(POSITIVE)
@@ -635,14 +698,40 @@ def conditional_coverage(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
             summary.loc[mask, one_upper] = clopper_pearson(
                 limit, count, confidence_level=level
             ).high
-        draws, _, _, upper, _, one_upper = t_columns(*NEAR_CUTOFF_BIN)
+        if not (mask & (summary["role"] == "positive")).any():
+            continue
+        low, high = NEAR_CUTOFF_BIN
+        near = group.loc[(ratio > low) & (ratio <= high)]
+        above = group.loc[ratio > high]
+        suspect = specific = False
+        for statistic, column, threshold in (
+            ("coverage", "covered", NEAR_CUTOFF_COVERAGE),
+            ("one_sided", "limit_covers", NEAR_CUTOFF_ONE_SIDED),
+        ):
+            hits = int(near[column].astype(int).sum())
+            difference = newcombe(
+                (hits, len(near)),
+                (int(above[column].astype(int).sum()), len(above)),
+                confidence_level=NEAR_CUTOFF_LEVEL,
+            )
+            names = (
+                NEAR_CUTOFF_DIFFERENCES[:3]
+                if statistic == "coverage"
+                else NEAR_CUTOFF_DIFFERENCES[3:]
+            )
+            for name, value in zip(names, difference, strict=True):
+                summary.loc[mask, name] = value
+            if len(near) < NEAR_CUTOFF_DRAWS:
+                continue
+            top = clopper_pearson(hits, len(near), confidence_level=NEAR_CUTOFF_LEVEL).high
+            # A NaN bound (a perturbed count) compares false, so it raises no flag.
+            if top < threshold:
+                suspect = True
+                specific |= bool(difference[2] < 0.0)
         gated = mask & (summary["role"] == "positive")
-        near = summary.loc[gated]
-        suspect = (near[draws] >= NEAR_CUTOFF_DRAWS) & (
-            (near[upper] < NEAR_CUTOFF_COVERAGE) | (near[one_upper] < NEAR_CUTOFF_ONE_SIDED)
-        )
         # Published as 1.0 or 0.0, in the float column every extra column starts as.
-        summary.loc[gated, NEAR_CUTOFF_SUSPECT] = suspect.astype(float)
+        summary.loc[gated, NEAR_CUTOFF_SUSPECT] = float(suspect)
+        summary.loc[gated, NEAR_CUTOFF_SPECIFIC] = float(specific)
 
 
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
@@ -668,6 +757,8 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
             REFUSAL_BOUND,
             *bins,
             NEAR_CUTOFF_SUSPECT,
+            NEAR_CUTOFF_SPECIFIC,
+            *NEAR_CUTOFF_DIFFERENCES,
         ),
     )
     calibration_verdicts(

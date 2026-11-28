@@ -715,9 +715,10 @@ def test_the_normal_model_matches_the_bootstrap_rule() -> None:
 
     On a normal error with a constant SE the spread constant is ``1/sqrt(2)``. The shared
     ``ratio_intervals``, at the record's 10,000 resamples and R = 4,000, gives a log half-width
-    within 5% of ``Z c / sqrt(R)`` at the sample's own spread constant, so the model's band arithmetic is the declared rule's. A Monte Carlo of
-    the rule at a per-row pass near 0.999 is out of reach of the fast tier; the model, with
-    each row's pilot spread constant, is the binding computation.
+    within 5% of ``Z c / sqrt(R)`` at the sample's own spread constant, so the model's band
+    arithmetic is the declared rule's. A Monte Carlo of the rule at a per-row pass near 0.999
+    is out of reach of the fast tier; the model, with each row's pilot spread constant, is the
+    binding computation.
     """
     rng = np.random.default_rng(20261283)
     replicates = properties.PROPERTY_REPLICATES
@@ -943,10 +944,26 @@ def test_the_s5_refusal_check_is_robust_at_its_measured_rate(refused: int) -> No
         assert refusal_gate_pass("S5", rate) > 0.999, (level, refused, rate)
 
 
+def test_an_extended_pilot_clears_two_refusals() -> None:
+    """r3 review m2: one refusal of 400 off S5 fails the check, and 2 of the extended 1,600
+    pass it, so the declared extension resolves a stray refusal without a new bound."""
+    one = refusal_rate("S6", "natural_lower", 1, pilot.PILOT_DRAWS)
+    assert refusal_gate_pass("S6", one) < 0.99
+    extended = refusal_rate("S6", "natural_lower", 2, 4 * pilot.PILOT_DRAWS)
+    assert refusal_gate_pass("S6", extended) > 0.999
+
+
 def test_no_gated_row_refuses_its_limits_beyond_its_bound() -> None:
     """Review B2: each gated row's refusal gate passes with probability at least 0.99 at the
-    upper 90% refusal rate, the probe pooled at S5: about 6% there against its bound 0.12, and
-    none elsewhere against 0.015."""
+    upper 90% refusal rate, the probe pooled at S5: about 5% there against its bound 0.12, and
+    none elsewhere against 0.015.
+
+    Declared response (r3 review m2): a cell off S5 whose row fails here with at most 2
+    refusals in the pilot is extended by ``--scenarios <cell> --start 400 --replicates 1200``,
+    to 1,600 draws; the summary pools them through its ``draws``, and 2 of 1,600 pass
+    (:func:`test_an_extended_pilot_clears_two_refusals`). The bounds are not changed. A row that
+    fails with more refusals, or after its extension, is a design finding for the X11 thread.
+    """
     low = [
         (row["scenario"], row["row"], float(row["refusal_rate"]), refusal_pass(row))
         for _, row in _gated_pilot().iterrows()
@@ -1016,9 +1033,10 @@ def test_the_smoke_record_draws_no_declared_seed(declared: set[int]) -> None:
 
 
 def test_no_pilot_seed_is_a_declared_or_fold_seed(declared: set[int]) -> None:
-    """The pilot's first three blocks per cell miss every declared sample seed and the run's
-    own fold seeds, so the pilot never reads a run's draw."""
-    blocks = 3 * pilot.PILOT_DRAWS
+    """The pilot's first four blocks per cell, its 400 draws and the 1,200 of a declared
+    extension, miss every declared sample seed and the run's own fold seeds, so the pilot never
+    reads a run's draw."""
+    blocks = 4 * pilot.PILOT_DRAWS
     drawn = {pilot.sample_seed(s, r) for s in law.SCENARIOS for r in range(blocks)}
     assert len(drawn) == len(law.SCENARIOS) * blocks
     assert not drawn & declared
@@ -1113,9 +1131,12 @@ _SYNTHETIC = (
 )
 
 
-def _synthetic_rows(replicates: int, refused: int) -> pd.DataFrame:
+def _synthetic_rows(
+    replicates: int, refused: int, necessity_replicates: int | None = None
+) -> pd.DataFrame:
     """Calibrated rows of :data:`_SYNTHETIC`, with S5's first ``refused`` draws withheld as
-    ``_mark`` withholds them."""
+    ``_mark`` withholds them; the necessity pairs draw ``necessity_replicates``, by default
+    ``replicates``, and withhold the same share of theirs."""
     from tests.studies.evidence.properties import control_row
 
     rng = np.random.default_rng(20261128)
@@ -1123,7 +1144,10 @@ def _synthetic_rows(replicates: int, refused: int) -> pd.DataFrame:
     rows = []
     for family, cell, role, shift in _SYNTHETIC:
         inflated = cell.endswith(study.INFLATED)
-        for replicate in range(replicates):
+        size = replicates
+        if family == study.NECESSITY_FAMILY and necessity_replicates is not None:
+            size = necessity_replicates
+        for replicate in range(size):
             truth = 0.01 * replicate
             error = errors[replicate] if shift == 0.0 else rng.normal(0.0, 1.0)
             row = control_row(
@@ -1132,7 +1156,7 @@ def _synthetic_rows(replicates: int, refused: int) -> pd.DataFrame:
                 role=role,
                 replicate=replicate,
                 n=law.N,
-                requested=replicates,
+                requested=size,
                 truth=truth,
                 estimate=truth + shift + error,
                 standard_error=properties.INFLATED_SE_FACTOR if inflated else 1.0,
@@ -1151,7 +1175,7 @@ def _synthetic_rows(replicates: int, refused: int) -> pd.DataFrame:
             reading = SimpleNamespace(
                 min_fold_t=row["min_fold_t"],
                 refusal="fold_norm_precision"
-                if cell.startswith("S5") and replicate < refused
+                if cell.startswith("S5") and replicate < refused * size // replicates
                 else None,
             )
             properties._mark(row, reading)  # type: ignore[arg-type]
@@ -1269,3 +1293,117 @@ def test_the_declared_refusal_clause_agrees_with_the_summary(refused: int) -> No
     assert clause.read(ctx, s5).passed is (refused == 12)
     if refused == 60:
         assert not bool(s5["passed"])
+
+
+#: The draws of the refusal clause's witness frames, and the refusals of its failing frame:
+#: a quarter of the declared draws, far over S5's bound, with every band of the remaining
+#: draws still passing.
+REFUSAL_WITNESS_DRAWS = 4_000
+REFUSAL_WITNESS_REFUSED = 1_000
+
+
+def refusal_witness_rows() -> list[pd.DataFrame]:
+    """The rows that bind the refusal clause (r3 review M1): S5 refusing none, then a quarter.
+
+    ``clause-binding-reasons.csv`` names this function in the clause's ``unperturbed input``
+    reason when the study registers: no kind of the differential changes the ``refusal`` text
+    or a cell's row count, so only rows built for it can make the clause decide.
+    """
+    return [
+        _synthetic_rows(REFUSAL_WITNESS_DRAWS, refused, necessity_replicates=200)
+        for refused in (0, REFUSAL_WITNESS_REFUSED)
+    ]
+
+
+def test_the_refusal_clause_is_bound_by_its_witness_rows() -> None:
+    """r3 review M1: on the witness frames the clause passes, then alone decides a failure,
+    and the rule agrees with the study on both, as the ``unperturbed input`` reason checks."""
+    from tests.canonical import property_differential as job
+
+    frames = refusal_witness_rows()
+    family, name = study.CALIBRATION_FAMILY, properties.refusal_clause().name
+    assert job.decides_both_ways(properties, study.STUDY, frames, family, name) == []
+    # Mutation control: the passing frame alone binds nothing.
+    alone = job.decides_both_ways(properties, study.STUDY, frames[:1], family, name)
+    assert any("not both" in problem for problem in alone), alone
+    assert any("decides no verdict" in problem for problem in alone), alone
+    assert "unperturbed input" in job.REASON_CHECKS
+    assert job.witness_frames(f"{__name__}:refusal_witness_rows")
+
+
+def test_no_perturbation_moves_the_refusal_clause() -> None:
+    """r3 review M1: the shared kinds, and the scale, shift and floor of every numeric extra
+    column of S5's positive, leave the clause's reading where it was (the first condition of
+    the ``unperturbed input`` reason, here on synthetic rows)."""
+    from tests.canonical import property_differential as job
+    from tests.studies.evidence import property_failures as pf
+
+    rows = _synthetic_rows(400, 24, necessity_replicates=60)
+    family, name = study.CALIBRATION_FAMILY, properties.refusal_clause().name
+    extra = [
+        kind
+        for kind in pf.extra_perturbations(rows)
+        if kind.split("|")[3] == "S5_z0_upper__declared"
+    ]
+
+    def reading(kind: str) -> set[tuple[str, str, str, str, bool]]:
+        with job.reduced(study.STUDY) as cheap:
+            moved = pf.perturbed(rows, kind, alpha=cheap.margins.alpha)
+            summary = properties.summarize_properties(moved)
+            ctx = pf.module_context(cheap, moved, summary, {}, properties)
+            assert pf.differential(summary, ctx, module=properties).empty, kind
+            return job.clause_readings(properties, family, name, summary, ctx)
+
+    committed = reading("none")
+    assert committed
+    moved = [kind for kind in (*pf.PERTURBATIONS, *extra) if reading(kind) != committed]
+    assert moved == []
+
+
+@pytest.mark.parametrize(
+    ("shortfall", "suspect", "specific"),
+    [("none", 0.0, 0.0), ("bin", 1.0, 1.0), ("cell", 1.0, 0.0)],
+)
+def test_the_near_cutoff_reading_separates_a_bin_shortfall(
+    shortfall: str, suspect: float, specific: float
+) -> None:
+    """r3 review m1: a shortfall in the (2, 3] bin alone is specific to the cutoff, and the
+    same shortfall in every bin is cell-wide."""
+    cell = "S5_z0_upper__declared"
+    draws = 2_700
+    ratio = np.tile([2.5, 3.5, 5.0], draws // 3)
+    rng = np.random.default_rng(20261129)
+    rate = np.full(draws, 0.95)
+    if shortfall == "bin":
+        rate[ratio <= 3.0] = 0.85
+    elif shortfall == "cell":
+        rate[:] = 0.85
+    covered = (rng.random(draws) < rate).astype(int)
+    rows = pd.DataFrame(
+        {
+            "property": study.CALIBRATION_FAMILY,
+            "cell": cell,
+            "min_fold_t": ratio,
+            "covered": covered,
+            "limit_covers": 1,
+        }
+    )
+    summary = pd.DataFrame(
+        {"property": [study.CALIBRATION_FAMILY], "cell": [cell], "role": ["positive"]}
+    )
+    properties.conditional_coverage(summary, rows)
+    row = summary.iloc[0]
+    assert row[properties.NEAR_CUTOFF_SUSPECT] == suspect
+    assert row[properties.NEAR_CUTOFF_SPECIFIC] == specific
+    low, high = (row[f"near_cutoff_coverage_difference{s}"] for s in ("_ci_lower", "_ci_upper"))
+    assert bool(high < 0.0) is (shortfall == "bin")
+    assert low < row["near_cutoff_coverage_difference"] < high
+
+
+def test_the_newcombe_interval_matches_its_published_example() -> None:
+    """Newcombe (1998), table II, example (a): 56/70 against 48/80 gives 0.2 in
+    [0.0524, 0.3339] at 95%."""
+    difference, low, high = properties.newcombe((56, 70), (48, 80), confidence_level=0.95)
+    assert difference == pytest.approx(0.2)
+    assert low == pytest.approx(0.0524, abs=5e-4)
+    assert high == pytest.approx(0.3339, abs=5e-4)

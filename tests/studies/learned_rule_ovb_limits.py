@@ -74,9 +74,10 @@ SEED = 20891284
 RESAMPLING_SEED = 20891285
 
 #: The gated cells the primary phase draws. S5 is not one: its level ``z = 0`` refuses its
-#: limits on about 6% of fits, a primary row has no withheld form, and a refusal there would
+#: limits on about 5% of fits, a primary row has no withheld form, and a refusal there would
 #: be a recorded failure above the failure bound. Its gate is the property phase, which reads
-#: refusals as withheld rows against :data:`~tests.studies._learned_rule_ovb_limits_law.REFUSAL_BOUNDS`.
+#: refusals as withheld rows against
+#: :data:`~tests.studies._learned_rule_ovb_limits_law.REFUSAL_BOUNDS`.
 PRIMARY_CELLS = tuple(cell for cell in law.GATED if cell != "S5")
 
 #: Every primary cell's rows, ``<parameter>_<end>``.
@@ -153,8 +154,8 @@ PROPERTY_CELLS = {
 #: and inflated controls, the ``rule_bound_necessity`` family, and the failure accounting of
 #: both phases. A registered row licenses the limits where the package reports them. S5's
 #: sentence names the property phase (it has no primary phase), its refusal rate, and its
-#: coverage conditional on a reported limit, by fold t-ratio bin. The reporting cells S8 to S10 add none. A red row is read by
-#: :data:`RED_CELL_READINGS`.
+#: coverage conditional on a reported limit, by fold t-ratio bin. The reporting cells S8 to
+#: S10 add none. A red row is read by :data:`RED_CELL_READINGS`.
 LIMIT_ROWS = {
     scenario: {
         "features": tuple(sorted({f for row in law.FEATURES[scenario].values() for f in row})),
@@ -207,10 +208,19 @@ RED_CELL_READINGS = {
         "the failure bound"
     ),
     "coverage just past the refusal cutoff": (
-        "a gated positive whose (2, 3] fold t-ratio bin holds at least 300 draws is a defect "
-        "suspect when the bin's two-sided 99% Clopper-Pearson upper bound is below 0.92, or "
-        "its one-sided upper bound below 0.955 (near_cutoff_suspect); its cell's registry row "
-        "is withheld until a diagnosis on fresh seeds finds no defect"
+        "a gated positive whose (2, 3] fold t-ratio bin holds at least 300 draws is a suspect "
+        "when the upper end of the bin's 95% Clopper-Pearson interval is below 0.935 for its "
+        "two-sided coverage or below 0.96 for its one-sided coverage (near_cutoff_suspect). "
+        "A suspect is specific to the cutoff when the 95% Newcombe interval of the bin's "
+        "coverage minus the coverage of the cell's draws above 3, on the statistic that fired, "
+        "lies below 0 (near_cutoff_specific). A suspect that is not specific has a cell-wide "
+        "shortfall: it is read as the interval_calibration bias reading reads a red row (a "
+        "defect suspect in the centre or scale, diagnosed by paired arms on fresh seeds), and "
+        "its registry row is withheld until that diagnosis finds no defect. A specific suspect "
+        "is a cutoff defect suspect: its registry row is withheld and the bin is diagnosed on "
+        "fresh seeds. A diagnosis that does not reproduce the bin's shortfall restores the row; "
+        "one that reproduces it, with or without a code defect, keeps the row withheld pending "
+        "a redesign under a fresh declaration, as for a refusal rate over its bound"
     ),
     "clamp": (
         "no verdict of its own: a clamped limit is read as the package reports it, and the "

@@ -73,7 +73,7 @@ import os
 import sys
 import time
 import zlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -581,6 +581,10 @@ class Judgement:
         ``problem`` is empty when the row agrees with the reason, ``"refuted"`` when the
         clause fails and the other passes, and ``"other does not apply"`` when only the clause
         applies.  :func:`implied_by` reads it.
+    inputs : frozenset of tuple
+        For each ``unperturbed input`` reason of the subject, the clause's complete-case
+        reading on each row it applies to, as ``(property, clause, cell, slack, passed)``,
+        the slack as its ``repr``.  :func:`unperturbed_input` reads it.
     """
 
     wrong: pd.DataFrame
@@ -588,6 +592,7 @@ class Judgement:
     decisive: frozenset[tuple[str, str]]
     moved: bool
     implied: frozenset[tuple[str, str, str, str, str, str]] = frozenset()
+    inputs: frozenset[tuple[str, str, str, str, bool]] = frozenset()
 
 
 @functools.cache
@@ -618,8 +623,60 @@ def judge(subject: str, kind: str) -> Judgement:
         wrong = property_failures.differential(summary, ctx, module=module)
         used, decisive = property_failures.clause_binding(summary, ctx, module=module)
         implied = _implied_rows(subject, module, summary, ctx)
+        inputs = frozenset(
+            reading
+            for family, clause_name, _ in _reasons_of(subject, "unperturbed input")
+            for reading in clause_readings(module, family, clause_name, summary, ctx)
+        )
     red = ~(summary["passed"].astype(bool) & summary["property_passed"].astype(bool))
-    return Judgement(wrong, frozenset(used), frozenset(decisive), bool(red.any()), implied)
+    return Judgement(wrong, frozenset(used), frozenset(decisive), bool(red.any()), implied, inputs)
+
+
+@functools.cache
+def _reasons_of(subject: str, reason: str) -> tuple[tuple[str, str, str], ...]:
+    """The ``(property, clause, argument)`` of each reason of one code that a subject states."""
+    if not REASONS.exists():
+        return ()
+    return tuple(
+        (family, clause, argument)
+        for name, family, clause, why in read_reasons().itertuples(index=False, name=None)
+        for code, _, argument in [why.partition(": ")]
+        if name == subject and code == reason
+    )
+
+
+def clause_readings(
+    module: Any, family: str, clause_name: str, summary: pd.DataFrame, ctx: Any
+) -> set[tuple[str, str, str, str, bool]]:
+    """A clause's complete-case reading on each summary row it applies to.
+
+    Parameters
+    ----------
+    module : module
+        The property module, whose rule declares the clause.
+    family : str
+        The property.
+    clause_name : str
+        The clause.
+    summary : pandas.DataFrame
+        A summary the module computed.
+    ctx : property_failures.Context
+        The context the clause reads.
+
+    Returns
+    -------
+    set of tuple
+        ``(property, clause, cell, repr(slack), passed)`` per applying row.
+    """
+    rule = property_failures.rule_for(family, module)
+    assert rule is not None, (module.__name__, family)
+    clause = rule.clause(clause_name)
+    out: set[tuple[str, str, str, str, bool]] = set()
+    for _, row in summary.loc[summary["property"] == family].iterrows():
+        if clause.applies(ctx, row):
+            value = clause.read(ctx, row)
+            out.add((family, clause_name, str(row["cell"]), repr(value.slack), value.passed))
+    return out
 
 
 @functools.cache
@@ -989,14 +1046,145 @@ def implied_by(
     return problems
 
 
+def witness_frames(argument: str) -> list[pd.DataFrame]:
+    """The rows an ``unperturbed input`` reason names, from its ``module:function`` argument.
+
+    Parameters
+    ----------
+    argument : str
+        ``package.module:function``; the function takes no argument and returns a sequence of
+        replication-row frames of the subject's property module.
+
+    Returns
+    -------
+    list of pandas.DataFrame
+        The frames.
+    """
+    name, _, function = argument.partition(":")
+    if not function:
+        raise ValueError(f"{argument!r} is not module:function")
+    return list(getattr(importlib.import_module(name), function)())
+
+
+def decides_both_ways(
+    module: Any, record: StudyRecord, frames: list[pd.DataFrame], family: str, clause_name: str
+) -> list[str]:
+    """Check that a clause, on rows built for it, passes on one, decides a failure on another,
+    and that the rule agrees with the study on every one.
+
+    Parameters
+    ----------
+    module : module
+        The property module.
+    record : StudyRecord
+        Its study record.
+    frames : list of pandas.DataFrame
+        Replication rows of the module, as :func:`witness_frames` returns them.
+    family : str
+        The property.
+    clause_name : str
+        The clause.
+
+    Returns
+    -------
+    list of str
+        The failed conditions.  Empty when the clause decides both ways.
+    """
+    problems: list[str] = []
+    verdicts: set[bool] = set()
+    decided = False
+    with reduced(record) as cheap:
+        for index, rows in enumerate(frames):
+            summary = module.summarize_properties(rows)
+            ctx = property_failures.module_context(cheap, rows, summary, {}, module)
+            wrong = property_failures.differential(summary, ctx, module=module)
+            if not wrong.empty:
+                problems.append(f"frame {index}: the rule disagrees with the study")
+            verdicts.update(
+                passed for *_, passed in clause_readings(module, family, clause_name, summary, ctx)
+            )
+            _, decisive = property_failures.clause_binding(summary, ctx, module=module)
+            decided |= (family, clause_name) in decisive
+    if verdicts != {True, False}:
+        problems.append(f"{clause_name} reads {sorted(verdicts)} on the frames, not both")
+    if not decided:
+        problems.append(f"{clause_name} decides no verdict on any frame")
+    return problems
+
+
+def unperturbed_input(
+    subject: str, family: str, clause_name: str, argument: str, *, shard: int | None = None
+) -> list[str]:
+    """Check that no kind moves a clause's reading, and that rows built for it bind it.
+
+    A clause can read an input that no kind perturbs, such as a share of rows keyed on a text
+    column (the withheld limits of ``learned-rule-ovb-limits``) over a row count that no kind
+    changes.  It then never decides a verdict under a perturbation, although its threshold is
+    live.  The check reads the clause's complete-case reading on every row it applies to under
+    every kind of :func:`kinds`, which must equal the reading on the committed rows.  The
+    binding search reads the targeted and composed kinds besides, and writes a witness for a
+    pair that any of them decides, which :data:`REASONS` then may not hold.  The threshold is
+    bound by ``argument``, a ``module:function`` whose frames make the clause pass on one and
+    alone decide a failure on another, with the rule agreeing with the study on each
+    (:func:`decides_both_ways`).
+
+    Parameters
+    ----------
+    subject : str
+        A :data:`SUBJECTS` entry.
+    family : str
+        The property.
+    clause_name : str
+        The clause.
+    argument : str
+        The ``module:function`` of the frames (:func:`witness_frames`).
+    shard : int or None
+        Read only the kinds that :func:`shard_of` gives this shard, and the frames on shard 0.
+        None reads every kind and the frames.
+
+    Returns
+    -------
+    list of str
+        The failed conditions.  Empty when the reason holds.
+    """
+    if (family, clause_name, argument) not in _reasons_of(subject, "unperturbed input"):
+        raise ValueError(
+            f"{subject}: ({family}, {clause_name}, unperturbed input: {argument}) is not a "
+            f"reason of {REASONS.name}; judge() reads only the stated reasons"
+        )
+    problems: list[str] = []
+
+    def readings(kind: str) -> set[tuple[str, str, str, str, bool]]:
+        return {item for item in judge(subject, kind).inputs if item[:2] == (family, clause_name)}
+
+    committed = readings("none")
+    if not committed:
+        problems.append(f"{clause_name} applies to no row")
+    for kind in kinds(subject):
+        if shard is not None and shard_of(subject, kind) != shard:
+            continue
+        if readings(kind) != committed:
+            problems.append(f"{kind} moves {clause_name}")
+    if shard in (None, 0):
+        module, record = subject_of(subject)
+        problems.extend(
+            decides_both_ways(module, record, witness_frames(argument), family, clause_name)
+        )
+    return problems
+
+
 #: Each reason a pair can carry in :data:`REASONS`, as ``code`` or ``code: argument``, and the
 #: function that verifies it.
-REASON_CHECKS = {
+REASON_CHECKS: dict[str, Callable[..., list[str]]] = {
     "fixed at size": fixed_at_size,
     "same module as": same_module,
     "implied by": implied_by,
     "unmoved and bound by": unmoved,
+    "unperturbed input": unperturbed_input,
 }
+
+#: The reasons that read every kind of their subject, so they run once per shard of it.
+SHARDED_REASONS = frozenset({"implied by", "unperturbed input"})
 
 
 def candidates_at_no_loss(subject: str) -> tuple[int, int, list[tuple[Any, ...]]]:
@@ -1178,15 +1366,16 @@ def _witness_group(row: tuple[str, ...]) -> str:
 
 
 def _reasons() -> list[Any]:
-    # A reason judges ``none`` on the group that judges ``none``.  An ``implied by`` reason
-    # reads a sweep of kinds besides, and each shard of its subject reads the kinds it judges.
+    # A reason judges ``none`` on the group that judges ``none``.  An ``implied by`` or an
+    # ``unperturbed input`` reason reads more kinds, and each shard of its subject reads the
+    # kinds it judges.
     rows = _table(REASONS, REASON_COLUMNS)
     if rows is None:
         return [pytest.param(None, None)]
     cases: list[Any] = []
     for row in rows:
         subject = row[0]
-        if row[3].partition(": ")[0] == "implied by":
+        if row[3].partition(": ")[0] in SHARDED_REASONS:
             for shard in range(shards(subject)):
                 cases.extend(_param(row, shard, group=group_name(subject, shard)))
         else:
@@ -1222,8 +1411,8 @@ def test_each_binding_witness_decides_its_clause(witness: tuple[str, ...] | None
 def test_each_stated_reason_holds(reason: tuple[str, ...] | None, shard: int | None) -> None:
     """A pair without a witness of its subject carries a reason, and the reason is checked.
 
-    An ``implied by`` reason runs once per shard of its subject, each case reading the sweep
-    kinds of its shard, so that the shards read every kind between them.
+    An ``implied by`` or ``unperturbed input`` reason runs once per shard of its subject, each
+    case reading the kinds of its shard, so that the shards read every kind between them.
     """
     assert reason is not None, f"{REASONS} does not exist"
     subject, family, clause, why = reason
@@ -1231,6 +1420,8 @@ def test_each_stated_reason_holds(reason: tuple[str, ...] | None, shard: int | N
     assert (family, clause) not in judge(subject, "none").decisive
     if code == "implied by":
         assert implied_by(subject, family, clause, argument, shard=shard) == []
+    elif code == "unperturbed input":
+        assert unperturbed_input(subject, family, clause, argument, shard=shard) == []
     else:
         assert REASON_CHECKS[code](subject, family, clause, argument) == []
 
