@@ -20,6 +20,10 @@ This module builds the pieces that differ from a known regime's bound.
 * :func:`majorant_weights`: the arm weights :math:`\kappa_a` and the offset :math:`k_0` of the
   doubly robust majorant :math:`M_K \ge \nu^2_{\sup}`, which the upper limit of the optimal
   value reads under an estimated mechanism.
+* :func:`uniform_gains`: the treatment gain of the benchmark of the value of the optimal
+  rule, :math:`\lambda^\star - 1` with :math:`\lambda^\star` the largest ratio of the long
+  and short second moments over the regimes of the remaining covariates, by Dinkelbach's
+  method.
 
 The natural course beside a learned rule sits outside the regime set, so a contrast with it
 is named by :data:`NATURAL_COURSE_CODE` in place of a regime code.  Its functional is
@@ -30,12 +34,15 @@ is named by :data:`NATURAL_COURSE_CODE` in place of a regime code.  Its function
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from numpy.typing import NDArray
 
+from .._refusal import Refusal, RefusalReason
 from .._typing import FloatArray
+from ..exceptions import CapabilityError
 from ..interventions.base import RegimeSet
 from ..interventions.learned import fold_rules
 
@@ -45,7 +52,10 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 __all__ = [
     "FOLD_DISAGREEMENT_MIN",
     "FOLD_T_MIN",
+    "NATURAL_COURSE_BENCHMARK_REFUSAL",
     "NATURAL_COURSE_CODE",
+    "UNIFORM_FLOOR",
+    "UniformGains",
     "c6nu_failure",
     "combined_rule_regimes",
     "disagreement_counts",
@@ -54,6 +64,7 @@ __all__ = [
     "fold_weights",
     "majorant_weights",
     "split_mean_regimes",
+    "uniform_gains",
     "vertex_moments",
 ]
 
@@ -473,3 +484,285 @@ def majorant_weights(
     kappa = k**2 + positive
     offset = positive.sum(axis=1) - positive.max(axis=1) + (1.0 if natural else 0.0)
     return kappa, offset
+
+
+#: The floor :math:`\epsilon` of the predicate :math:`F(\lambda) > \epsilon` that
+#: :func:`uniform_gains` bisects on, per unit of :math:`P_n\sum_a r_a`.  It absorbs the
+#: rounding of :math:`F` near its root, which is exactly 0 on :math:`[\lambda^\star, \infty)`
+#: for a contrast.
+UNIFORM_FLOOR = 1e-12
+
+#: How many halvings :func:`uniform_gains` runs at most.  The bracket shrinks to a relative
+#: width of :math:`10^{-13}` long before.
+_BISECTION_STEPS = 200
+
+#: Why the uniform benchmark of a contrast with the natural course refuses.
+NATURAL_COURSE_BENCHMARK_REFUSAL = Refusal(
+    RefusalReason.INVALID_DECLARATION,
+    "benchmark of the natural-course contrast has no defined treatment gain here: without "
+    "the named covariates the short mechanism gives some arm probability 0 at some rows, so "
+    "the short contrast of a rule with the natural course is undefined.",
+    alternative=(
+        "Benchmark the value of the optimal rule (ey_optimal_rule) or its contrast with a "
+        "known regime."
+    ),
+)
+
+
+@dataclass(frozen=True)
+class UniformGains:
+    r"""The uniform treatment gain of the value of the optimal rule, and where it is attained.
+
+    Parameters
+    ----------
+    lambda_star : float
+        :math:`\lambda^\star = \sup_\pi \nu^2_{L,\pi} / \nu^2_{s,\pi}`, so the gain is
+        :math:`\lambda^\star - 1`.
+    regime : FloatArray
+        ``(n, K)`` the maximizing regime :math:`\pi^\star`, a density over the arms at each
+        row: one-hot at a vertex, interior where every coefficient is negative.
+    nu2_long : float
+        :math:`\nu^2_{L,\pi^\star}`.
+    nu2_short : float
+        :math:`\nu^2_{s,\pi^\star}`.
+    """
+
+    lambda_star: float
+    regime: FloatArray
+    nu2_long: float
+    nu2_short: float
+
+
+def _value_maximum(c: FloatArray) -> tuple[FloatArray, FloatArray]:
+    r""":math:`\max_{\pi \in \Delta} \sum_a \pi(a)^2 c_a` at each row, and the maximizer.
+
+    The quadratic is convex along every direction with a positive coefficient.  If
+    :math:`\max_a c_a \ge 0` the maximum is :math:`\max_a c_a`, at its vertex.  If every
+    :math:`c_a < 0` it is concave and its maximizer is interior, :math:`\pi_a \propto 1/c_a`,
+    with value :math:`1 / \sum_a (1/c_a)`.
+    """
+    rows = np.arange(c.shape[0])
+    top = np.argmax(c, axis=1)
+    value = c[rows, top].copy()
+    regime = np.zeros_like(c)
+    regime[rows, top] = 1.0
+    negative = value < 0.0
+    if np.any(negative):
+        inverse = 1.0 / c[negative]
+        total = inverse.sum(axis=1)
+        value[negative] = 1.0 / total
+        regime[negative] = inverse / total[:, None]
+    return value, regime
+
+
+def _faces(n_arms: int) -> list[NDArray[np.bool_]]:
+    """Every face of the simplex over ``n_arms`` arms with two or more arms, as masks."""
+    return [
+        np.array([(bits >> arm) & 1 == 1 for arm in range(n_arms)])
+        for bits in range(1, 2**n_arms)
+        if bin(bits).count("1") >= 2
+    ]
+
+
+def _contrast_maximum(c: FloatArray, comparator: FloatArray) -> tuple[FloatArray, FloatArray]:
+    r""":math:`\max_{\pi \in \Delta} \sum_a c_a (\pi(a) - K(a))^2` at each row, and the maximizer.
+
+    The quadratic is indefinite in general, so every face of the simplex is searched.  On the
+    face of the arms :math:`S` the stationary point under :math:`\sum_S \pi(a) = 1` is
+    :math:`\pi(a) = K(a) + \mu / (2 c_a)` with
+    :math:`\mu / 2 = (1 - \sum_S K(a)) / \sum_S (1 / c_a)`, kept where it is feasible.  A face
+    with a zero coefficient or a zero sum has no isolated stationary point and is skipped.  The
+    vertices and :math:`\pi = K`, whose value is 0, are candidates too, so the maximum is at
+    least 0.
+    """
+    k = np.asarray(comparator, dtype=float)
+    n, n_arms = c.shape
+    value = np.zeros(n)
+    regime = k.copy()
+    base = np.sum(c * k**2, axis=1)
+    for arm in range(n_arms):
+        candidate = base + c[:, arm] * (1.0 - 2.0 * k[:, arm])
+        better = candidate > value
+        value[better] = candidate[better]
+        regime[better] = 0.0
+        regime[better, arm] = 1.0
+    for face in _faces(n_arms):
+        inside = c[:, face]
+        usable = np.all(inside != 0.0, axis=1)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            inverse = np.where(usable[:, None], 1.0 / np.where(usable[:, None], inside, 1.0), 0.0)
+            total = inverse.sum(axis=1)
+            usable &= total != 0.0
+            half = np.where(
+                usable, (1.0 - k[:, face].sum(axis=1)) / np.where(usable, total, 1.0), 0.0
+            )
+        point = k[:, face] + half[:, None] * inverse
+        usable &= np.all(point >= 0.0, axis=1)
+        candidate = half**2 * total + np.sum((c * k**2)[:, ~face], axis=1)
+        better = usable & (candidate > value)
+        value[better] = candidate[better]
+        regime[better] = 0.0
+        rows = np.flatnonzero(better)
+        regime[np.ix_(rows, np.flatnonzero(face))] = point[better]
+    return value, regime
+
+
+def _natural_maximum(c: FloatArray) -> tuple[FloatArray, FloatArray]:
+    r""":math:`\max_a c_a` at each row, over the deterministic rules only, and the rule."""
+    rows = np.arange(c.shape[0])
+    top = np.argmax(c, axis=1)
+    regime = np.zeros_like(c)
+    regime[rows, top] = 1.0
+    return c[rows, top], regime
+
+
+def _value_bracket(long: FloatArray, short: FloatArray) -> float:
+    r"""The value's bracket :math:`\hat\lambda_{\rm hi} = \max_{i,a} \hat r_a / \hat h^s_a`.
+
+    At it every :math:`c_a \le 0`.  Off the parameter's rows both are 0, and those entries are
+    skipped.
+    """
+    rows = short > 0.0
+    if not np.any(rows):
+        return 0.0
+    return float(np.max(long[rows] / short[rows]))
+
+
+def _natural_bracket(
+    long: FloatArray, short: FloatArray, offset: FloatArray, weights: FloatArray
+) -> float:
+    r"""The upper bracket of the natural-course contrast, :math:`(\bar\lambda m - T)/(m - T)`.
+
+    :math:`\bar\lambda = \max(\hat\lambda_{\rm hi}, 1)`, :math:`m = P_n \min_a \hat h^s_a`, which
+    is :math:`P_n[1 / \max_a \hat g_s(a)]` off strata, and :math:`T = P_n t` the natural course's
+    term, 1 off strata.  Every deterministic rule ``d`` has
+    :math:`P_n \hat r_d \le \bar\lambda x` with :math:`x = P_n \hat h^s_d \ge m`, and
+    :math:`(\bar\lambda x - T)/(x - T)` is nonincreasing in :math:`x` because
+    :math:`\bar\lambda \ge 1`.  The value's :math:`\hat\lambda_{\rm hi}` is no bracket here,
+    because the constant :math:`(\lambda - 1)T` keeps :math:`F` positive at it on most laws.
+    """
+    top = max(_value_bracket(long, short), 1.0)
+    floor = float(np.average(np.min(short, axis=1), weights=weights))
+    total = float(np.average(offset, weights=weights))
+    return (top * floor - total) / (floor - total)
+
+
+def _bisect(objective: Any, high: float, floor: float) -> tuple[float, float]:
+    r"""Bisect :math:`[0, \text{high}]` on the predicate :math:`F(\lambda) > \text{floor}`.
+
+    :math:`F` is continuous and nonincreasing, and for a contrast it is 0 on
+    :math:`[\lambda^\star, \infty)`, so no sign change brackets the root and a root finder that
+    needs one would fail.  Returns ``(low, high)``: :math:`F(\text{low}) > \text{floor}` unless
+    ``low`` is 0, and :math:`F(\text{high}) \le \text{floor}`, with
+    :math:`\lambda^\star = \text{high}`.
+    """
+    low = 0.0
+    if objective(0.0) <= floor:
+        return 0.0, 0.0
+    for _ in range(_BISECTION_STEPS):
+        if high - low <= 1e-13 * max(high, 1.0):
+            break
+        middle = 0.5 * (low + high)
+        if objective(middle) > floor:
+            low = middle
+        else:
+            high = middle
+    return low, high
+
+
+def uniform_gains(
+    long: FloatArray,
+    short: FloatArray,
+    weights: FloatArray,
+    *,
+    comparator: FloatArray | None = None,
+    natural: FloatArray | None = None,
+) -> UniformGains:
+    r"""The treatment gain of the benchmark of the value of the optimal rule, uniform over regimes.
+
+    With :math:`\hat r_a` the long per-arm second moment regressed on the remaining
+    covariates and :math:`\hat h^s_a` the short model's, a regime :math:`\pi` of the remaining
+    covariates has :math:`\nu^2_{L,\pi} = P_n\sum_a (\pi(a) - K(a))^2 \hat r_a` and
+    :math:`\nu^2_{s,\pi} = P_n\sum_a (\pi(a) - K(a))^2 \hat h^s_a`, with :math:`K = 0` for a
+    value.  :math:`\lambda^\star = \sup_\pi \nu^2_{L,\pi} / \nu^2_{s,\pi}` solves Dinkelbach's
+    :math:`F(\lambda) = P_n[\max_\pi \sum_a (\pi(a) - K(a))^2 c_a(\lambda)] = 0` with
+    :math:`c_a = \hat r_a - \lambda \hat h^s_a`.  :math:`F` is continuous and nonincreasing, and
+    :math:`\lambda^\star = \inf\{\lambda \ge 0 : F(\lambda) \le 0\}`, found by bisection on
+    :math:`F(\lambda) > \epsilon` with :math:`\epsilon` :data:`UNIFORM_FLOOR` times
+    :math:`P_n\sum_a \hat r_a`, over :math:`[0, \hat\lambda_{\rm hi}]` with
+    :math:`\hat\lambda_{\rm hi} = \max_{i,a} \hat r_a / \hat h^s_a`, at which every
+    :math:`c_a \le 0`.
+
+    The contrast with the natural course is uniform over the deterministic rules of the
+    remaining covariates only: over stochastic regimes :math:`\pi = g_s` has a short
+    representer of 0, so the ratio is unbounded.  Its ratio is
+    :math:`(P_n \hat r_d - T) / (P_n \hat h^s_d - T)` with :math:`T = P_n t`, so
+    :math:`F(\lambda) = P_n[\max_a c_a] + (\lambda - 1) T`, bisected over its own bracket
+    (:func:`_natural_bracket`).
+
+    Parameters
+    ----------
+    long : FloatArray
+        ``(n, K)`` :math:`\hat r_a`.
+    short : FloatArray
+        ``(n, K)`` :math:`\hat h^s_a`.
+    weights : FloatArray
+        ``(n,)`` the observation weights of :math:`P_n`.
+    comparator : FloatArray or None
+        ``(n, K)`` the density :math:`K` of a known comparator, or ``None``.
+    natural : FloatArray or None
+        ``(n,)`` the weight :math:`t` of the natural course's :math:`-1` at each row (ones off
+        strata, the stratum's rows over its squared share in a stratum), or ``None`` when the
+        comparator is not the natural course.
+
+    Returns
+    -------
+    UniformGains
+        :math:`\lambda^\star`, the regime :math:`\pi^\star` at the last :math:`\lambda` with
+        :math:`F(\lambda) > \epsilon`, and the two second moments at it, whose ratio is
+        :math:`\lambda^\star` to the bisection's width.
+
+    Raises
+    ------
+    CapabilityError
+        For the natural course, when some :math:`\hat h^s_a` is not finite, which a short
+        mechanism with some arm probability 0 gives, or when :math:`m \le T`
+        (:data:`NATURAL_COURSE_BENCHMARK_REFUSAL`).
+    """
+    r = np.asarray(long, dtype=float)
+    h = np.asarray(short, dtype=float)
+    w = np.asarray(weights, dtype=float)
+    k = None if comparator is None else np.asarray(comparator, dtype=float)
+    floor = UNIFORM_FLOOR * float(np.average(r.sum(axis=1), weights=w))
+    if natural is not None:
+        t = np.asarray(natural, dtype=float)
+        total = float(np.average(t, weights=w))
+        if not np.all(np.isfinite(h)) or float(np.average(h.min(axis=1), weights=w)) <= total:
+            raise CapabilityError.from_refusal(NATURAL_COURSE_BENCHMARK_REFUSAL)
+
+        def inner(lam: float) -> tuple[FloatArray, FloatArray]:
+            return _natural_maximum(r - lam * h)
+
+        def objective(lam: float) -> float:
+            return float(np.average(inner(lam)[0], weights=w)) + (lam - 1.0) * total
+
+        high = _natural_bracket(r, h, t, w)
+    else:
+
+        def inner(lam: float) -> tuple[FloatArray, FloatArray]:
+            c = r - lam * h
+            return _value_maximum(c) if k is None else _contrast_maximum(c, k)
+
+        def objective(lam: float) -> float:
+            return float(np.average(inner(lam)[0], weights=w))
+
+        high = _value_bracket(r, h)
+    low, lambda_star = _bisect(objective, high, floor)
+    regime = inner(low)[1]
+    gap = regime if k is None else regime - k
+    nu2_long = float(np.average(np.sum(gap**2 * r, axis=1), weights=w))
+    nu2_short = float(np.average(np.sum(gap**2 * h, axis=1), weights=w))
+    if natural is not None:
+        nu2_long -= total
+        nu2_short -= total
+    return UniformGains(lambda_star, regime, nu2_long, nu2_short)
