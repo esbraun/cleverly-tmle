@@ -44,14 +44,19 @@ reported and its red reads ``control unpowered by law``. The contrast of each fi
 except on the ATE laws for the estimated configurations at ``"auto"``, where it is gated as the
 transfer check of the shipped contrast floors (plan 1.4 and 5.4). A transfer red at or above its
 shipped floor is chance at the registered margin when it agrees with the committed cell that
-registered the floor, by the two-sample 99% interval of the difference holding 0 (review B1),
-and only a disagreeing red sends plan 5.4's transfer row. The stacked family's committed cells
+registered the floor, by the two-sample 99% interval of the difference holding 0 (review B1), on
+every condition it fails: coverage for G1, standardized bias for G2, the paired ratio for
+clause 1, the positive's SE ratio for clause 2, and never for fewer than two shown draws (review
+B2). Only a disagreeing red sends plan 5.4's transfer row. The stacked family's committed cells
 are ``few-cluster-floor-stacked``'s, so S-j registers before S-k's transfer rows are read, and
 the stacked threshold is the floor S-j ships (review S3).
 
 **Primary.** In-sample known TMLE on ``equal10_arms`` (:func:`primary_choice`): the first of
 ``ey1`` at 10, 20 and 39 clusters whose pilot G1 pass probability at 3,000 replications reaches
-0.90, else the ATE at 10. No comparator. The policy is ``reporting``, declared before any run.
+0.90, else the ATE at 10 (``ey1`` at 20; predictive G1 0.765). A primary red below its
+estimand's floor (:math:`F_m` for an arm mean) is held under ``X54-estimand-floor`` as the primary
+below the floor; one at or above it is unowned (review S5). No comparator. The policy is
+``reporting``, declared before any run.
 """
 
 from __future__ import annotations
@@ -454,10 +459,16 @@ PRIMARY_FALLBACK: Final[tuple[str, int]] = ("ate", 10)
 PRIMARY_PASS: Final[float] = 0.90
 #: The declared primary cell, :func:`primary_choice` of the committed pilot at 3,000
 #: replications: ``ey1`` at 20 clusters (pilot coverage 0.915 at 10, G1 pass 0.57; 0.925 at 20,
-#: G1 pass 0.987).
+#: G1 pass 0.987). J20 lies below in-sample TMLE's expected arm-mean floor (30), so a primary
+#: red there is consistent with :math:`F_m`: it is held under :data:`RED_OWNER` as the primary
+#: below the arm-mean floor, and a red at or above :math:`F_m` stays unowned (review S5,
+#: :func:`tests.studies.few_cluster_arm_means_properties.primary_owners`).
 PRIMARY_ESTIMAND: Final[str] = PRIMARY_CANDIDATES[1][0]
 PRIMARY_CLUSTERS: Final[int] = PRIMARY_CANDIDATES[1][1]
 PRIMARY_N: Final[int] = 10 * PRIMARY_CLUSTERS
+#: The primary's predictive G1 pass probability at :data:`PRIMARY_REPLICATES`, the pilot's
+#: Jeffreys posterior of its 370/400 integrated out (review S5), recorded beside the pick.
+PILOT_PRIMARY_PREDICTIVE: Final[float] = 0.7648433667916594
 SCENARIO: Final[str] = f"arm_means_{PRIMARY_LAW}_j{PRIMARY_CLUSTERS}"
 
 

@@ -12,7 +12,7 @@ committed.
 (:mod:`tests.studies.few_cluster_floor_pilot`, on the ``"pilot"`` stream) wrote its tables here,
 and the study module holds the declaration: the gates, the floor rule, the R per family, the
 predicted reds, the shortfalls, the budget and the red-cell readings, owned by
-``X54-cluster-floor`` in ``docs/roadmap.md``.
+``X54-estimand-floor``, an item the registration adds to ``docs/roadmap.md``.
 """
 
 from pathlib import Path

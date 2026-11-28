@@ -31,12 +31,14 @@ hard cell's G1 and G2 pass probabilities (:func:`hard_cell_prediction`).
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Final
 
 import pandas as pd
+from scipy import stats
 
 from cleverly._inference_status import CLUSTER_INTERVAL_FLOORS, FEW_CLUSTER_THRESHOLD
 from tests.parallel import STUDY_JOBS
@@ -273,25 +275,70 @@ def committed_name(cell: str) -> tuple[Any, str]:
     return source.STUDY, f"{fit}__{law}__j{clusters}__{arm}"
 
 
-def _counterpart(record: Any, row: Mapping[str, Any]) -> floor.Counterpart:
+@dataclasses.dataclass(frozen=True)
+class Committed:
+    """A transfer-check cell's committed counterpart, one figure per gated condition (review B2).
+
+    Parameters
+    ----------
+    cell : tests.studies.few_cluster_floor.Counterpart
+        The committed cell's coverage (a positive) or paired IID/cluster ratio (a control), as
+        :func:`~tests.studies.few_cluster_floor.agrees_with_committed` reads it.
+    standardized_bias : float
+        A positive's committed standardized bias (G2); NaN for a control.
+    draws : int
+        The committed cell's requested draws.
+    se_ratio : float
+        The shown-only SE ratio of the committed positive: the cell's own for a positive, its
+        paired positive's for a control (clause 2).
+    se_ratio_low : float
+        That ratio's 99% interval's lower end.
+    se_ratio_high : float
+        Its upper end.
+    """
+
+    cell: floor.Counterpart
+    standardized_bias: float = math.nan
+    draws: int = 0
+    se_ratio: float = math.nan
+    se_ratio_low: float = math.nan
+    se_ratio_high: float = math.nan
+
+
+#: The conditions a transfer-check red can fail (review B2): G1 (``coverage``) and G2
+#: (``bias``) of a positive; clause 1 (``ratio``), clause 2 (``se_ratio``) and the two shown
+#: draws (``shown``) of a control.
+POSITIVE_CONDITIONS: Final[tuple[str, ...]] = ("coverage", "bias")
+CONTROL_CONDITIONS: Final[tuple[str, ...]] = ("ratio", "se_ratio", "shown")
+
+
+def _counterpart(record: Any, row: Mapping[str, Any], positive: Mapping[str, Any]) -> Committed:
     draws = float(row["requested_draws"])
-    return floor.Counterpart(
-        record.slug,
-        hits=round(float(row["all_draw_coverage"]) * draws),
+    return Committed(
+        floor.Counterpart(
+            record.slug,
+            hits=round(float(row["all_draw_coverage"]) * draws),
+            draws=int(draws),
+            ratio=float(row.get("paired_se_ratio", math.nan)),
+            ratio_low=float(row.get("paired_se_ratio_ci_lower", math.nan)),
+            ratio_high=float(row.get("paired_se_ratio_ci_upper", math.nan)),
+        ),
+        standardized_bias=float(row["standardized_bias"]) if row is positive else math.nan,
         draws=int(draws),
-        ratio=float(row.get("paired_se_ratio", math.nan)),
-        ratio_low=float(row.get("paired_se_ratio_ci_lower", math.nan)),
-        ratio_high=float(row.get("paired_se_ratio_ci_upper", math.nan)),
+        se_ratio=float(positive.get("shown_se_ratio", math.nan)),
+        se_ratio_low=float(positive.get("se_ratio_ci_lower", math.nan)),
+        se_ratio_high=float(positive.get("se_ratio_ci_upper", math.nan)),
     )
 
 
-def transfer_counterparts(*, require_stacked: bool = True) -> dict[str, floor.Counterpart]:
-    """Each transfer-check cell's committed counterpart (B1), keyed by the S-k cell name.
+def transfer_counterparts(*, require_stacked: bool = True) -> dict[str, Committed]:
+    """Each transfer-check cell's committed counterpart (B1, B2), keyed by the S-k cell name.
 
     The stacked cells read ``few-cluster-floor-stacked``'s committed ``properties.csv``, which
     must exist before S-k's transfer rows are read (S3): ``require_stacked`` raises
     ``RuntimeError`` without it, and the pilot's forecast (``False``) leaves those cells with no
-    counterpart, so a forecast red there stays a defect suspect.
+    counterpart, so a forecast red there stays a defect suspect. A control's counterpart carries
+    its committed positive's SE ratio, which clause 2 reads.
     """
     tables: dict[str, pd.DataFrame] = {}
     for record in (source.STUDY, stacked.STUDY):
@@ -306,28 +353,111 @@ def transfer_counterparts(*, require_stacked: bool = True) -> dict[str, floor.Co
             )
     out = {}
     for name in study.PUBLISHED_CELLS:
-        fit, estimand, law, _, arm = study.parse(name)
+        fit, estimand, law, clusters, arm = study.parse(name)
         if arm not in (floor.REFERENCE_ARM, "iid_t_control"):
             continue
         if not study.transfer_check(fit, law, estimand):
             continue
         record, committed = committed_name(name)
+        _, positive = committed_name(
+            study.cell_name(fit, estimand, law, clusters, floor.REFERENCE_ARM)
+        )
         table = tables.get(record.slug)
-        if table is not None and committed in table.index:
-            out[name] = _counterpart(record, table.loc[committed])
+        if table is not None and committed in table.index and positive in table.index:
+            row = table.loc[committed]
+            pair = row if positive == committed else table.loc[positive]
+            out[name] = _counterpart(record, row, pair)
     return out
 
 
+def _flag(value: Any) -> bool:
+    """A published boolean, read as the verdict reads it."""
+    return value == "True" if isinstance(value, str) else bool(value)
+
+
+def failing_conditions(row: Mapping[str, Any], *, control: bool) -> tuple[str, ...]:
+    """The gated conditions a transfer-check row fails (review B2), read off its columns.
+
+    A positive fails G1 when its exact 99% coverage lower end is below the coverage floor and
+    G2 when its bias is not equivalent. A control with fewer than two shown draws fails
+    ``shown`` alone (no clause can be read); otherwise clause 1 and clause 2 by
+    :func:`~tests.studies.few_cluster_floor.control_clauses`.
+    """
+    if control:
+        shown, one, two = floor.control_clauses(row)
+        if not shown:
+            return ("shown",)
+        return tuple(name for name, held in (("ratio", one), ("se_ratio", two)) if not held)
+    out = []
+    if not float(row["coverage_ci_lower"]) >= STUDY.margins.coverage_floor:
+        out.append("coverage")
+    if not _flag(row["bias_equivalent"]):
+        out.append("bias")
+    return tuple(out)
+
+
+def condition_agrees(
+    condition: str,
+    row: Mapping[str, Any],
+    committed: Committed,
+    positive: Mapping[str, Any] | None = None,
+) -> bool:
+    r"""Whether a red row agrees with its committed cell on one failing condition (review B2).
+
+    Each comparison is the two-sample 99% interval of the difference holding 0. Coverage and
+    the paired ratio read :func:`~tests.studies.few_cluster_floor.agrees_with_committed`. The
+    standardized bias reads the SE :math:`\sqrt{1/R + 1/R_c}` in SD units. Clause 2 reads the
+    positive's shown-only SE ratio (``positive``, the row's paired positive) against the
+    committed positive's, each SE off its own 99% interval. ``shown`` never agrees.
+    """
+    if condition == "coverage":
+        return floor.agrees_with_committed(row, committed.cell, control=False)
+    if condition == "ratio":
+        return floor.agrees_with_committed(row, committed.cell, control=True)
+    z = float(stats.norm.ppf(0.5 + floor.LEVEL / 2.0))
+    if condition == "bias":
+        difference = float(row["standardized_bias"]) - committed.standardized_bias
+        spread = math.sqrt(1.0 / float(row["requested_draws"]) + 1.0 / committed.draws)
+    elif condition == "se_ratio":
+        if positive is None:
+            raise ValueError(f"{row['cell']}: clause 2 needs the paired positive row")
+        mine = (float(positive["se_ratio_ci_upper"]) - float(positive["se_ratio_ci_lower"])) / (
+            2.0 * z
+        )
+        theirs = (committed.se_ratio_high - committed.se_ratio_low) / (2.0 * z)
+        difference = float(positive["shown_se_ratio"]) - committed.se_ratio
+        spread = math.hypot(mine, theirs)
+    elif condition == "shown":
+        return False
+    else:
+        raise ValueError(f"unknown transfer-check condition {condition!r}")
+    return bool(math.isfinite(difference) and abs(difference) <= z * spread)
+
+
 def transfer_reading(
-    row: Mapping[str, Any], counterparts: Mapping[str, floor.Counterpart], *, control: bool
+    row: Mapping[str, Any],
+    counterparts: Mapping[str, Committed],
+    *,
+    control: bool,
+    positive: Mapping[str, Any] | None = None,
+    conditions: Sequence[str] | None = None,
 ) -> tuple[str, str] | None:
-    """The owner of a red transfer-check row at or above its shipped floor (B1): chance at the
-    registered margin (:data:`~tests.studies.few_cluster_floor.CHANCE_READING` under
-    :data:`~tests.studies.few_cluster_arm_means.RED_OWNER`) when it agrees with its committed
-    counterpart by :func:`~tests.studies.few_cluster_floor.agrees_with_committed`, else
-    ``None``: a defect suspect, the red that sends plan 5.4's transfer row."""
-    counterpart = counterparts.get(str(row["cell"]))
-    if floor.agrees_with_committed(row, counterpart, control=control):
+    """The owner of a red transfer-check row at or above its shipped floor (B1, B2).
+
+    Chance at the registered margin (:data:`~tests.studies.few_cluster_floor.CHANCE_READING`
+    under :data:`~tests.studies.few_cluster_arm_means.RED_OWNER`) when the row agrees with its
+    committed counterpart on every condition it fails (:func:`failing_conditions`, or
+    ``conditions`` for a forecast), each by :func:`condition_agrees`; else ``None``: a defect
+    suspect, the red that sends plan 5.4's transfer row. ``positive`` is a control's paired
+    positive row, which clause 2 reads.
+    """
+    committed = counterparts.get(str(row["cell"]))
+    if committed is None:
+        return None
+    failing = failing_conditions(row, control=control) if conditions is None else conditions
+    if not failing:
+        raise ValueError(f"{row['cell']} is red but fails no gated condition")
+    if all(condition_agrees(name, row, committed, positive) for name in failing):
         return study.RED_OWNER, floor.CHANCE_READING
     return None
 
@@ -394,7 +524,7 @@ def routes(summary: pd.DataFrame) -> dict[str, floor.Route]:
 
 
 def transfer_owners(
-    summary: pd.DataFrame, counterparts: Mapping[str, floor.Counterpart] | None = None
+    summary: pd.DataFrame, counterparts: Mapping[str, Committed] | None = None
 ) -> dict[str, tuple[str, str] | None]:
     """Each red transfer-check row and its owner (plan 5.4, the S-k transfer row; review B1).
 
@@ -403,7 +533,8 @@ def transfer_owners(
     with :func:`~tests.studies.few_cluster_floor.red_reading` (positive) or the control reading.
     A red at or above it reads :func:`transfer_reading` against ``counterparts`` (default
     :func:`transfer_counterparts`, which needs S-j registered): chance when it agrees with the
-    committed cell that registered the floor, a defect suspect (``None``) otherwise.
+    committed cell that registered the floor on every condition it fails (B2), a defect suspect
+    (``None``) otherwise.
     """
     counterparts = transfer_counterparts() if counterparts is None else counterparts
     out: dict[str, tuple[str, str] | None] = {}
@@ -415,7 +546,9 @@ def transfer_owners(
                     continue
                 name = f"{FAMILY}/{row['cell']}"
                 if key[3] >= threshold:
-                    out[name] = transfer_reading(row, counterparts, control=is_control)
+                    out[name] = transfer_reading(
+                        row, counterparts, control=is_control, positive=positive
+                    )
                 elif is_control:
                     out[name] = (study.RED_OWNER, floor.CONTROL_READING)
                 else:
@@ -474,7 +607,9 @@ def family_sizing(summary: pd.DataFrame, family: str) -> dict[str, Any]:
     every count from the default floor up is sized (review S1: those counts decide whether
     :math:`F_m` lands at the default or above it), and over its transfer checks from the
     shipped contrast floor. A forecast transfer red at or above that floor reads
-    :func:`transfer_reading` of its pilot row against :func:`transfer_counterparts`.
+    :func:`transfer_reading` of its pilot row against :func:`transfer_counterparts`. The forecast
+    cannot know which condition the run fails, so it asks for agreement on every condition of
+    the row's role (review B2), which can only read more reds as defect suspects.
     """
     contrast = contrast_floor(family, summary)
     ladder = study.LADDERS[family]
@@ -534,7 +669,13 @@ def family_sizing(summary: pd.DataFrame, family: str) -> dict[str, Any]:
             if below:
                 reading = floor.CONTROL_READING if is_control else floor.red_reading(row)
             else:
-                held = transfer_reading(row, counterparts, control=is_control)
+                held = transfer_reading(
+                    row,
+                    counterparts,
+                    control=is_control,
+                    positive=positive,
+                    conditions=CONTROL_CONDITIONS[:2] if is_control else POSITIVE_CONDITIONS,
+                )
                 reading = DEFECT_SUSPECT if held is None else held[1]
             reds[f"{FAMILY}/{row['cell']}"] = reading
     return {
@@ -566,6 +707,52 @@ def primary_coverage(summary: pd.DataFrame) -> dict[tuple[str, int], float]:
 def primary_pick(summary: pd.DataFrame) -> tuple[str, int]:
     """The declared primary rule applied to the pilot (:func:`~tests.studies.few_cluster_arm_means.primary_choice`)."""
     return study.primary_choice(primary_coverage(summary))
+
+
+def primary_predictive(summary: pd.DataFrame) -> float:
+    """The declared primary's predictive G1 pass probability at its replications (review S5):
+    the pilot's Jeffreys posterior of its coverage integrated out."""
+    row = _rows_by_cell(summary)[
+        study.cell_name(
+            study.PRIMARY_FIT,
+            study.PRIMARY_ESTIMAND,
+            study.PRIMARY_LAW,
+            study.PRIMARY_CLUSTERS,
+            floor.REFERENCE_ARM,
+        )
+    ]
+    draws = int(float(row["requested_draws"]))
+    hits = round(float(row["all_draw_coverage"]) * draws)
+    return floor.predictive_g1(hits, draws, study.PRIMARY_REPLICATES)
+
+
+def primary_owners(
+    performance: pd.DataFrame, *, arm_floor: int
+) -> dict[str, tuple[str, str] | None]:
+    """Every red truth row of the primary and its ``(owner, reading)`` (review S5).
+
+    The primary fits :data:`~tests.studies.few_cluster_arm_means.PRIMARY_FIT` at
+    :data:`~tests.studies.few_cluster_arm_means.PRIMARY_CLUSTERS`. An arm-mean row reads
+    ``arm_floor``, the registered :math:`F_m` of that family (:func:`route`); the contrast reads
+    its shipped floor. A red row below its floor is consistent with that floor: it is held under
+    :data:`~tests.studies.few_cluster_arm_means.RED_OWNER` with
+    :data:`~tests.studies.few_cluster_floor.FINITE_SAMPLE_READING`, as S-a's committed primary
+    red is. A red row at or above its floor has no owner (``None``): a defect suspect.
+    """
+    family = study.FITS[study.PRIMARY_FIT]
+    contrast = shipped_floor(family)
+    held = floor.primary_owners(
+        performance,
+        family=family,
+        clusters=study.PRIMARY_CLUSTERS,
+        measured="ate",
+        read_floor=lambda _family, estimand, _measured: (
+            contrast if estimand in study.CONTRASTS else arm_floor
+        ),
+    )
+    return {
+        key: None if owner is None else (study.RED_OWNER, owner[1]) for key, owner in held.items()
+    }
 
 
 def hard_cell_prediction(summary: pd.DataFrame, replicates: int) -> tuple[float, float]:
