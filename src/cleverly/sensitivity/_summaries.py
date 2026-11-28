@@ -185,18 +185,23 @@ def _joint_note(features: Sequence[str]) -> Note | None:
     return note("joint_strength", TEXTS["joint_strength"].format(mechanisms=named))
 
 
-def _learned_rule_note(features: Sequence[str], optimal: bool = False) -> Note | None:
+def _learned_rule_note(
+    features: Sequence[str], optimal: bool = False, limits: bool = False
+) -> Note | None:
     """How a bound of a rule's value reads, or ``None`` on any other bound.
 
     A bound of a learned-rule value holds the fold rules fixed.  A bound of the value of
     the optimal rule (``optimal``, X11 (f3)) reads the strengths uniformly over every rule
-    and is asymmetric.
+    and is asymmetric.  With ``limits`` the note adds how the limits of a cross-fitted fit
+    read their scale (X11 (n2)).
     """
     if "learned_rule" not in features:
         return None
-    if optimal:
-        return note("optimal_rule_bound", TEXTS["optimal_rule_bound"])
-    return note("learned_rule_bound", TEXTS["learned_rule_bound"])
+    key = "optimal_rule_bound" if optimal else "learned_rule_bound"
+    text = TEXTS[key]
+    if limits:
+        text = f"{text} {TEXTS['optimal_rule_limits' if optimal else 'learned_rule_limits']}"
+    return note(key, text)
 
 
 def _status_note(status: str, names: str, label: str) -> Note:
@@ -225,10 +230,6 @@ def _limits_withheld(refusal: MechanismRefusal | None) -> Note:
         return note("limits_withheld", TEXTS["limits_withheld_zero"])
     if refusal.key == "consistent_mechanism":
         key = "limits_withheld_consistent"
-    elif refusal.key == "learned_rule":
-        key = "limits_withheld_learned_rule"
-    elif refusal.key == "optimal_rule":
-        key = "limits_withheld_optimal_rule"
     elif refusal.key == "jackknife":
         key = "limits_withheld_jackknife"
     elif refusal.key == "configuration":
@@ -401,7 +402,11 @@ def bounds_summary(bounds: SensitivityBounds, detail: Detail) -> Summary:
     joint = _joint_note(bounds.features)
     if joint is not None:
         notes.append(joint)
-    learned = _learned_rule_note(bounds.features, bounds.max_bias_upper is not None)
+    learned = _learned_rule_note(
+        bounds.features,
+        bounds.max_bias_upper is not None,
+        bounds.limit_scale is not None,
+    )
     if learned is not None:
         notes.append(learned)
     if bounds.assumption is not None:
@@ -612,7 +617,9 @@ def elements_summary(elements: SensitivityElements, detail: Detail) -> Summary:
     joint = _joint_note(elements.features)
     if joint is not None:
         notes.append(joint)
-    learned = _learned_rule_note(elements.features, elements.max_bias_upper is not None)
+    learned = _learned_rule_note(
+        elements.features, elements.max_bias_upper is not None, elements.limit_scale is not None
+    )
     if learned is not None:
         notes.append(learned)
     sections: list[SummarySection] = []

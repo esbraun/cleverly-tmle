@@ -154,7 +154,7 @@ from ..estimators.direct_effect import declares_intermediate, targeted_rows
 from ..estimators.iptw import OPERATION_REFUSALS
 from ..estimators.targeting import build_submodel
 from ..exceptions import CapabilityError, DataError, refuse_inference
-from ..inference.cluster import influence_variance
+from ..inference.cluster import cross_validated_variance, influence_variance
 from ..inference.cluster_jackknife import jackknife_fit
 from ..inference.delta import one_sided_quantile
 from ..inference.influence import ParameterEstimate, spread_name
@@ -162,11 +162,10 @@ from ..interventions.base import RegimeSet
 from ..interventions.learned import (
     LEARNED_RULE_BENCHMARK_REFUSAL,
     LEARNED_RULE_IN_SAMPLE_BENCHMARK_REFUSAL,
-    LEARNED_RULE_LIMITS,
     OPTIMAL_RULE_BENCHMARK_REFUSAL,
     OPTIMAL_RULE_DOUBLY_ROBUST_NU2,
-    OPTIMAL_RULE_LIMITS,
     OPTIMAL_RULE_TARGET,
+    fold_rules,
     natural_course_of,
     reports_optimal_rule,
 )
@@ -185,7 +184,9 @@ from ._parameters import ArmParameter, reported_arm_parameters, stratum_paramete
 from ._rule_bound import (
     NATURAL_COURSE_CODE,
     combined_rule_regimes,
+    fold_norm_scale,
     fold_weights,
+    majorant_weights,
     split_mean_regimes,
     vertex_moments,
 )
@@ -859,6 +860,32 @@ class SensitivityElements:
     max_bias_upper : float or None, default=None
         :math:`\sqrt{\sigma^2 \nu^2_{\sup}}`, the bias scale of the upper side, with
         ``nu2_upper``.  ``None`` on every other fit.
+    nu_limit : float or None, default=None
+        On a cross-fitted learned-rule bound (X11 (n2)), the fold-norm scale
+        :math:`\bar\nu = \sum_v \omega_v \hat\nu_v`
+        (:func:`~cleverly.sensitivity._rule_bound.fold_norm_scale`) that the limits read in
+        place of :math:`\hat\nu`.  It is at least :math:`\nu` by Minkowski.  ``None`` where
+        the limits read the point scale.
+    psi_nu_limit : ndarray or None, default=None
+        The curve of ``nu_limit``.
+    max_bias_limit : float or None, default=None
+        :math:`\hat\sigma\bar\nu`, the bias scale of the limits, with ``nu_limit``.
+    psi_max_bias_limit : ndarray or None, default=None
+        The curve of ``max_bias_limit``.
+    nu2_upper_limit : float or None, default=None
+        On a fit of the value of the optimal rule, the scale the upper limit reads: the exact
+        :math:`\nu^2_{\sup}` when every mechanism is known, and the doubly robust majorant
+        :math:`M_K \ge \nu^2_{\sup}` otherwise.
+    psi_nu2_upper_limit : ndarray or None, default=None
+        The curve of ``nu2_upper_limit``.
+    max_bias_upper_limit : float or None, default=None
+        :math:`\hat\sigma \sqrt{\text{nu2\_upper\_limit}}`.
+    psi_max_bias_upper_limit : ndarray or None, default=None
+        The curve of ``max_bias_upper_limit``.
+    limit_scale : str or None, default=None
+        What the limits read: ``"fold_norm_mean"`` on a learned-rule bound, and on the value
+        of the optimal rule that joined by ``+`` with ``"exact_known"`` or ``"majorant"`` for
+        the upper side.  ``None`` where the limits read the point scale.
     """
 
     estimand: str
@@ -876,6 +903,15 @@ class SensitivityElements:
     features: tuple[str, ...] = ()
     nu2_upper: float | None = None
     max_bias_upper: float | None = None
+    nu_limit: float | None = None
+    psi_nu_limit: FloatArray | None = None
+    max_bias_limit: float | None = None
+    psi_max_bias_limit: FloatArray | None = None
+    nu2_upper_limit: float | None = None
+    psi_nu2_upper_limit: FloatArray | None = None
+    max_bias_upper_limit: float | None = None
+    psi_max_bias_upper_limit: FloatArray | None = None
+    limit_scale: str | None = None
 
     def summary(self, *, detail: Detail = "short") -> Summary:
         """Return the printed summary.
@@ -1050,8 +1086,20 @@ def _split_mean_elements(
     uppers = [item.nu2_upper for item in per_split]
     nu2_upper = None if first.nu2_upper is None else float(np.mean(cast("list[float]", uppers)))
     corrections = [item.nu2_correction for item in per_split]
+    # The limits read the mean of the splits' fold-norm scales, (RV)^{-1} sum_{r,v} nu_rv
+    # under the fold-evaluated report, and the mean of their upper scales, with the curves
+    # averaged (X11 (n2)).
+    limits = _limit_scales(
+        sigma2,
+        psi_sigma2,
+        _mean_or_none([item.nu_limit for item in per_split]),
+        _mean_or_none([item.psi_nu_limit for item in per_split]),
+        _mean_or_none([item.nu2_upper_limit for item in per_split]),
+        _mean_or_none([item.psi_nu2_upper_limit for item in per_split]),
+    )
     return replace(
         first,
+        **limits,
         sigma2=sigma2,
         nu2=nu2,
         max_bias=max_bias,
@@ -1485,6 +1533,14 @@ def _combined_elements(draws: tuple[_Draw, ...], result: TMLEResult) -> Sensitiv
     )
 
 
+def _mean_or_none(values: list[Any]) -> Any:
+    """The mean over splits of a scale or a curve, or ``None`` when any split has none."""
+    if any(value is None for value in values):
+        return None
+    mean = np.mean(np.asarray(values, dtype=float), axis=0)
+    return float(mean) if np.ndim(mean) == 0 else mean
+
+
 def _median_or_none(values: list[float | None]) -> float | None:
     """The median of the draws' values, or ``None`` when any draw has none."""
     if any(value is None for value in values):
@@ -1657,21 +1713,22 @@ def _limit_reading(
     keeps its output.  The import is local because :mod:`cleverly.validation` imports
     this package.
     """
-    if not features or (
-        "learned_rule" in features
-        and (not _in_sample_learned_rule(result) or reports_optimal_rule(result))
-    ):
-        # A cross-fitted learned-rule bound, and every bound of the value of the optimal
-        # rule, publishes no limit, so there is nothing to license.
+    if not features:
         return None
-    from ..validation._interpretation import fit_configuration, resolve
+    from ..validation._interpretation import cap_by_estimate, fit_configuration, resolve
 
     try:
         fit = fit_configuration(result, estimand)
     except (AttributeError, KeyError, TypeError, ValueError):
         # An unreadable configuration licenses only through an unrestricted, exact row.
         fit = None
-    return resolve(OVB_LIMIT_INSTRUMENT, "+".join(features), fit)
+    reading = resolve(OVB_LIMIT_INSTRUMENT, "+".join(features), fit)
+    # A learned-rule limit never reads better than the estimate it adjusts (X11 (n2)).
+    try:
+        support = result[estimand].support
+    except (AttributeError, KeyError, TypeError):
+        support = None
+    return cap_by_estimate(reading, support, features)
 
 
 def _bound_inputs(
@@ -1711,43 +1768,71 @@ def _stratum_rows(result: TMLEResult, parameter: ArmParameter) -> FloatArray | N
     return np.asarray(result.data.strata == parameter.stratum, dtype=float)
 
 
-def _elements_for(
+@dataclass(frozen=True)
+class _BoundRows:
+    """The rows one bound reads under one draw: its inputs, representer and ``m(O, alpha)``.
+
+    Parameters
+    ----------
+    data : CausalData
+        The bound's data view.
+    nuisance : NuisanceEstimates
+        The draw's nuisances, with a learned rule's regime set replaced by its combined one.
+    bounds : tuple of float
+        The bounded mechanism's limits.
+    submodel : Any
+        The rebuilt submodel.
+    reference : Any
+        The fit's reference arm.
+    features : tuple of str
+        :func:`bound_features` of the parameter.
+    support : FloatArray
+        The rows the representer reads.
+    stratum : FloatArray or None
+        The stratum's rows, or ``None``.
+    axis : _AxisInputs or None
+        The axis inputs of a projection or a policy parameter.
+    representer : FloatArray
+        The Riesz representer, restricted to the stratum.
+    m_alpha : FloatArray or None
+        ``m(O, alpha)`` when the doubly robust estimator reads it.
+    share_indicator : FloatArray or None
+        The indicator of the rows whose share the estimate divides by.
+    share : float or None
+        That share.
+    conditioning_share : float or None
+        The share of the arm an ATT or an ATC conditions on.
+    """
+
+    data: Any
+    nuisance: Any
+    bounds: Any
+    submodel: Any
+    reference: Any
+    features: tuple[str, ...]
+    support: FloatArray
+    stratum: FloatArray | None
+    axis: Any
+    representer: FloatArray
+    m_alpha: FloatArray | None
+    share_indicator: FloatArray | None
+    share: float | None
+    conditioning_share: float | None
+
+
+def _bound_rows(
     result: TMLEResult,
     repeat: RepeatFit,
     parameter: ArmParameter,
-    nu2_estimator: str,
+    doubly_robust: bool,
     rule_regimes: RegimeSet | None = None,
-) -> SensitivityElements:
-    r"""The bound's pieces under one cross-fitting draw.
+) -> _BoundRows:
+    """The representer of ``parameter`` under ``repeat``, and what reads it.
 
-    Takes the targeted ``Qbar`` and the mechanism from the same
-    :class:`~cleverly.estimators._nuisance.RepeatFit`, which is what makes ``sigma2`` the
-    residual variance of the regression whose propensity ``nu2`` was computed from.
-
-    The representer is the fit's own clever covariate times the indicator of the rows it
-    reads: :math:`\Delta` for a response mechanism, :math:`\Delta 1\{Z = z\}` for an
-    intermediate at ``z``, and :math:`\Delta_A \Delta` on the composite view.  The submodel
-    applies :math:`\Delta` through the fluctuation's mask rather than in the covariate, so
-    the product is taken here.  ``sigma2`` averages the residual masked to the same rows
-    over every row.  On complete data the indicator is one everywhere and both are the
-    shipped quantities.
-
-    A stratum-conditional parameter restricts both to the stratum.  The representer and
-    :math:`m(O, \alpha)` are rescaled from the marginal share to the stratum's, which is
-    ``P(S = s)`` for a mean or a difference of means and ``P(A = c, S = s)`` for an
-    effect that conditions on arm ``c``.
-
-    A learned-rule parameter reads ``rule_regimes``, the stochastic regime of the fold rules
-    held fixed (:mod:`cleverly.sensitivity._rule_bound`); ``None`` builds that of this draw's
-    own split.  The mean over splits passes :math:`\bar g^\star` for every split.
+    A learned-rule parameter reads ``rule_regimes`` (see :func:`_elements_for`); the fold
+    scale of the limits passes the one-hot regime of a single fold rule.
     """
     data, nuisance, bounds = _bound_inputs(result, repeat, parameter.group)
-    optimal = parameter.stem in _OPTIMAL_STEMS
-    method = _resolved_nu2_estimator(nu2_estimator)
-    if optimal and nu2_estimator == "doubly_robust" and _estimated_mechanism(result):
-        # The vertex of nu^2_sup is a maximum over arms of an estimated mechanism, whose
-        # choice has no limit at ties of g (F27).
-        raise CapabilityError.from_refusal(OPTIMAL_RULE_DOUBLY_ROBUST_NU2)
     if parameter.stem in _RULE_VALUE_STEMS:
         # The fold rules held fixed are one stochastic regime, so the regime representer
         # and m(O, alpha) below read its density in place of the realized one-hot rule.
@@ -1755,9 +1840,7 @@ def _elements_for(
             split = next((index for index, item in enumerate(result.repeats) if item is repeat), 0)
             rule_regimes = combined_rule_regimes(nuisance, fold_weights(result, split))
         nuisance = replace(nuisance, regimes=rule_regimes)
-    scaler = nuisance.scaler
     group = parameter.group
-    fluctuation = repeat.fluctuations[group]
     reference = result.config.reference_arm
     submodel = build_submodel(
         data,
@@ -1798,6 +1881,89 @@ def _elements_for(
         # Relative to the largest value, because np.linalg.inv leaves +-2.2e-16 on strata an
         # intercept does not read, which an exact comparison would count as read.
         support = support * _read_rows(axis.basis @ axis.coefficient_rows(parameter))
+    representer = _riesz_representer(parameter, submodel, axis) * _representer_rows(data)
+
+    m_alpha: FloatArray | None = None
+    if doubly_robust:
+        m_alpha = _m_alpha(parameter, submodel, conditioning_indicator, conditioning_share, axis)
+    # The share the estimate divides by, and the indicator of the rows it counts: the
+    # conditioning arm's for an ATT or an ATC, and the stratum's when there is one.
+    share_indicator, share = conditioning_indicator, conditioning_share
+    if stratum is not None:
+        representer, m_alpha, share_indicator, share = _restrict_to_stratum(
+            representer, m_alpha, stratum, conditioning_indicator, conditioning_share, weights
+        )
+    return _BoundRows(
+        data,
+        nuisance,
+        bounds,
+        submodel,
+        reference,
+        features,
+        support,
+        stratum,
+        axis,
+        representer,
+        m_alpha,
+        share_indicator,
+        share,
+        conditioning_share,
+    )
+
+
+def _elements_for(
+    result: TMLEResult,
+    repeat: RepeatFit,
+    parameter: ArmParameter,
+    nu2_estimator: str,
+    rule_regimes: RegimeSet | None = None,
+) -> SensitivityElements:
+    r"""The bound's pieces under one cross-fitting draw.
+
+    Takes the targeted ``Qbar`` and the mechanism from the same
+    :class:`~cleverly.estimators._nuisance.RepeatFit`, which is what makes ``sigma2`` the
+    residual variance of the regression whose propensity ``nu2`` was computed from.
+
+    The representer is the fit's own clever covariate times the indicator of the rows it
+    reads: :math:`\Delta` for a response mechanism, :math:`\Delta 1\{Z = z\}` for an
+    intermediate at ``z``, and :math:`\Delta_A \Delta` on the composite view.  The submodel
+    applies :math:`\Delta` through the fluctuation's mask rather than in the covariate, so
+    the product is taken here.  ``sigma2`` averages the residual masked to the same rows
+    over every row.  On complete data the indicator is one everywhere and both are the
+    shipped quantities.
+
+    A stratum-conditional parameter restricts both to the stratum.  The representer and
+    :math:`m(O, \alpha)` are rescaled from the marginal share to the stratum's, which is
+    ``P(S = s)`` for a mean or a difference of means and ``P(A = c, S = s)`` for an
+    effect that conditions on arm ``c``.
+
+    A learned-rule parameter reads ``rule_regimes``, the stochastic regime of the fold rules
+    held fixed (:mod:`cleverly.sensitivity._rule_bound`); ``None`` builds that of this draw's
+    own split.  The mean over splits passes :math:`\bar g^\star` for every split.
+    """
+    optimal = parameter.stem in _OPTIMAL_STEMS
+    method = _resolved_nu2_estimator(nu2_estimator)
+    if optimal and nu2_estimator == "doubly_robust" and _estimated_mechanism(result):
+        # The vertex of nu^2_sup is a maximum over arms of an estimated mechanism, whose
+        # choice has no limit at ties of g (F27).
+        raise CapabilityError.from_refusal(OPTIMAL_RULE_DOUBLY_ROBUST_NU2)
+    rows = _bound_rows(result, repeat, parameter, method == "doubly_robust", rule_regimes)
+    data, nuisance, bounds, submodel = rows.data, rows.nuisance, rows.bounds, rows.submodel
+    reference, features, support, stratum = (
+        rows.reference,
+        rows.features,
+        rows.support,
+        rows.stratum,
+    )
+    axis, representer, m_alpha = rows.axis, rows.representer, rows.m_alpha
+    share_indicator, share, conditioning_share = (
+        rows.share_indicator,
+        rows.share,
+        rows.conditioning_share,
+    )
+    weights = data.weights
+    scaler = nuisance.scaler
+    fluctuation = repeat.fluctuations[parameter.group]
     # sigma^2: residual variance of the targeted outcome regression, on the original
     # outcome scale so the bound is reported in the units the estimate uses.
     scaled = scaler.scale(data.outcome)
@@ -1807,19 +1973,6 @@ def _elements_for(
     sigma2_element = residual**2
     sigma2 = float(np.average(sigma2_element, weights=weights))
     psi_sigma2 = (sigma2_element - sigma2) * weights
-
-    representer = _riesz_representer(parameter, submodel, axis) * _representer_rows(data)
-
-    m_alpha: FloatArray | None = None
-    if method == "doubly_robust":
-        m_alpha = _m_alpha(parameter, submodel, conditioning_indicator, conditioning_share, axis)
-    # The share the estimate divides by, and the indicator of the rows it counts: the
-    # conditioning arm's for an ATT or an ATC, and the stratum's when there is one.
-    share_indicator, share = conditioning_indicator, conditioning_share
-    if stratum is not None:
-        representer, m_alpha, share_indicator, share = _restrict_to_stratum(
-            representer, m_alpha, stratum, conditioning_indicator, conditioning_share, weights
-        )
 
     if method == "doubly_robust":
         assert m_alpha is not None
@@ -1903,30 +2056,42 @@ def _elements_for(
                 nu2_correction = correction
                 plugin_mechanism = nuisance.treatment_mechanism
                 plugin_mechanism = "known" if plugin_mechanism == "known" else "logistic"
+    nu_limit: float | None = None
+    psi_nu_limit: FloatArray | None = None
+    limit_scale: str | None = None
     if "learned_rule" in features and not _in_sample_learned_rule(result):
-        # The point bound only (X11 part (n)): no curve of nu^2 is derived, because V - 1
-        # of the V fold rules read rows they were learned on.  An in-sample fit
+        # No curve of the point nu^2 is derived, because V - 1 of the V fold rules read rows
+        # they were learned on.  The limits read the fold-norm scale, each fold's norm
+        # estimated on that fold's own rows only (X11 (n2)).  An in-sample fit
         # (cross_fit=False, X11 (a)) has one rule, learned on every row, so its representer
-        # is the known-regime representer at that rule and its limits run, under the
-        # Donsker condition C5a that its interval already needs.
+        # is the known-regime representer at that rule and its limits read the point scale,
+        # under the Donsker condition C5a that its interval already needs.
         psi_nu2 = None
-        limit_refusal = _LEARNED_RULE_LIMIT_REFUSAL
+        if limit_refusal is None and method == "doubly_robust":
+            nu_limit, psi_nu_limit = _fold_norm_limit(result, repeat, parameter)
+            limit_scale = "fold_norm_mean"
     nu2_upper: float | None = None
     max_bias_upper: float | None = None
+    nu2_upper_limit: float | None = None
+    psi_nu2_upper_limit: FloatArray | None = None
     if optimal:
         # The upper side of the bound of the value of the optimal rule (X11 (f3), (n2)): the
         # largest nu^2 over every regime in the parameter's setting, read under the same
         # bounded mechanisms as the representer.  A point bound only.
-        nu2_upper, vertex = _sup_rule_nu2(
+        upper = _sup_rule_nu2(
             result, data, nuisance, parameter, bounds, reference, weights, stratum
         )
+        nu2_upper = upper.value
         if nu2_estimator == "doubly_robust":
             # Every mechanism is known, so the vertex regime is the known d*_0, and the
             # Lemma 3 score at it has mean nu^2_sup exactly.
-            nu2_upper = _vertex_rule_nu2(result, repeat, parameter, nuisance, vertex)
+            nu2_upper = _vertex_rule_nu2(result, repeat, parameter, nuisance, upper.vertex)
         max_bias_upper = float(np.sqrt(sigma2 * nu2_upper))
-        psi_nu2 = None
-        limit_refusal = _OPTIMAL_RULE_LIMIT_REFUSAL
+        if limit_refusal is None:
+            nu2_upper_limit, psi_nu2_upper_limit, upper_scale = _upper_limit_scale(
+                result, upper, weights, stratum
+            )
+            limit_scale = "+".join(item for item in (limit_scale, upper_scale) if item)
     if limit_refusal is None and jackknife_fit(result):
         # The limits carry the influence curves of the estimate and the bias, and this fit
         # reports the delete-one-cluster jackknife variance instead (X54 (c)).
@@ -1937,6 +2102,16 @@ def _elements_for(
     # point bound is still defined, but its ordinary influence curve is not.
     if psi_nu2 is not None and limit_refusal is None and max_bias > 0.0:
         psi_max_bias = (sigma2 * psi_nu2 + nu2 * psi_sigma2) / (2.0 * max_bias)
+    if limit_refusal is not None:
+        nu_limit = psi_nu_limit = None
+    limits = _limit_scales(
+        sigma2,
+        psi_sigma2,
+        nu_limit,
+        psi_nu_limit,
+        nu2_upper_limit if optimal and limit_refusal is None else None,
+        psi_nu2_upper_limit if optimal and limit_refusal is None else None,
+    )
     return SensitivityElements(
         estimand=parameter.name,
         sigma2=sigma2,
@@ -1953,6 +2128,8 @@ def _elements_for(
         features=features,
         nu2_upper=nu2_upper,
         max_bias_upper=max_bias_upper,
+        limit_scale=limit_scale if limit_refusal is None else None,
+        **limits,
     )
 
 
@@ -1972,7 +2149,7 @@ def _sup_rule_nu2(
     reference: Any,
     weights: FloatArray,
     stratum: FloatArray | None,
-) -> tuple[float, FloatArray]:
+) -> _SupScale:
     r"""The plug-in :math:`\hat\nu^2_{\sup}` of the parameter's setting, and its vertex regime.
 
     :math:`\nu^2_\pi = E\sum_a (\pi(a \mid W) - K(a \mid W))^2 c_a(W)` is convex in the
@@ -2006,11 +2183,175 @@ def _sup_rule_nu2(
         if code is None or code == NATURAL_COURSE_CODE
         else np.asarray(regimes.values, dtype=float)[:, :, int(code)]
     )
-    moment, vertex = vertex_moments(inverse, comparator, code == NATURAL_COURSE_CODE)
-    if stratum is None:
-        return float(np.average(moment, weights=weights)), vertex
-    share = float(np.average(stratum, weights=weights))
-    return float(np.average(stratum * moment, weights=weights)) / share**2, vertex
+    natural = code == NATURAL_COURSE_CODE
+    moment, vertex = vertex_moments(inverse, comparator, natural)
+    # The unit regime's representer at the observed arm, 1/g(A | W) of a value and
+    # 1{Z = z}/(g q) at a level, on the rows the fit's own representer reads.
+    observed = np.asarray(submodel.observed[:, 0], dtype=float) * _representer_rows(data)
+    arms = list(nuisance.arms)
+    arm = np.array([arms.index(float(value)) for value in np.asarray(data.treatment)])
+    rows = np.ones(len(moment)) if stratum is None else np.asarray(stratum, dtype=float)
+    share = 1.0 if stratum is None else float(np.average(stratum, weights=weights))
+    value = float(np.average(rows * moment, weights=weights)) / share**2
+    return _SupScale(
+        value, vertex, moment, inverse, comparator, natural, observed, arm, rows, share
+    )
+
+
+@dataclass(frozen=True)
+class _SupScale:
+    r"""The upper scale of the value of the optimal rule at one draw, and the rows it reads.
+
+    Parameters
+    ----------
+    value : float
+        The plug-in :math:`\hat\nu^2_{\sup}`.
+    vertex : FloatArray
+        ``(n, K)`` the one-hot vertex regime.
+    moment : FloatArray
+        ``(n,)`` the row's largest second moment over regimes.
+    inverse : FloatArray
+        ``(n, K)`` the per-arm second moments :math:`c_a`.
+    comparator : FloatArray or None
+        ``(n, K)`` a known comparator's density.
+    natural : bool
+        Whether the comparator is the natural course.
+    observed : FloatArray
+        ``(n,)`` the unit regime's representer at the observed arm.
+    arm : IntArray
+        ``(n,)`` the observed arm's position.
+    rows : FloatArray
+        ``(n,)`` the stratum's rows, or ones.
+    share : float
+        The stratum's pooled weight share, or 1.
+    """
+
+    value: float
+    vertex: FloatArray
+    moment: FloatArray
+    inverse: FloatArray
+    comparator: FloatArray | None
+    natural: bool
+    observed: FloatArray
+    arm: Any
+    rows: FloatArray
+    share: float
+
+
+def _share_term(value: float, rows: FloatArray, share: float, weights: FloatArray) -> FloatArray:
+    """The curve term of a stratum share that ``value`` divides by twice, or 0 off strata."""
+    if share == 1.0 and np.all(rows == 1.0):
+        return np.zeros(rows.shape[0])
+    return _conditioning_share_influence(value, rows, share, weights)
+
+
+def _upper_limit_scale(
+    result: TMLEResult, upper: _SupScale, weights: FloatArray, stratum: FloatArray | None
+) -> tuple[float, FloatArray, str]:
+    r"""The scale the upper limit of the value of the optimal rule reads, with its curve.
+
+    With every mechanism known the row's largest second moment :math:`h(W)` is a known
+    function, so :math:`\nu^2_{\sup} = P_n h` has the curve :math:`h - P_n h` and no nuisance
+    remainder (``"exact_known"``).  With an estimated mechanism the maximum over arms has no
+    limit at ties, and the limit reads the majorant
+    :math:`M_K = E[\sum_a \kappa_a c_a] - E[k_0] \ge \nu^2_{\sup}`
+    (:func:`~cleverly.sensitivity._rule_bound.majorant_weights`), whose doubly robust estimate
+    is the mean of :math:`\sum_a \kappa_a (2 c_a - 1\{A = a\}\alpha_1^2) - k_0`, a sum of
+    known-regime Lemma 3 scores with :math:`\alpha_1` the unit regime's representer
+    (``"majorant"``).  A stratum divides by the square of its pooled share, whose term the
+    curve carries.
+    """
+    if not _estimated_mechanism(result):
+        rows = upper.rows * upper.moment / upper.share**2
+        value, name = upper.value, "exact_known"
+    else:
+        n, k = upper.inverse.shape
+        kappa, offset = majorant_weights(n, k, upper.comparator, upper.natural)
+        observed = kappa[np.arange(n), upper.arm] * upper.observed**2
+        score = np.sum(2.0 * kappa * upper.inverse, axis=1) - observed - offset
+        rows = upper.rows * score / upper.share**2
+        value, name = float(np.average(rows, weights=weights)), "majorant"
+    curve = (rows - value) * weights + _share_term(value, upper.rows, upper.share, weights)
+    return value, curve, name
+
+
+def _fold_norm_limit(
+    result: TMLEResult, repeat: RepeatFit, parameter: ArmParameter
+) -> tuple[float | None, FloatArray | None]:
+    r"""The fold-norm scale :math:`\bar\nu` of one split, and its curve (X11 (n2)).
+
+    Each fold's representer :math:`\alpha_v` is the setting's representer of the fold's rule
+    alone, read through the split's cross-fitted mechanism, and its Lemma 3 score is averaged
+    over that fold's rows only (:func:`~cleverly.sensitivity._rule_bound.fold_norm_scale`).  A
+    stratum's score already divides by the square of the pooled share, so the curve adds that
+    share's term once for :math:`\bar\nu`.  ``None`` when a fold norm is not positive, which
+    leaves the limits to the zero-bias refusal.
+    """
+    nuisance = repeat.nuisance
+    rules = fold_rules(nuisance)
+    assert rules is not None
+    n_folds = rules.shape[1]
+    split = next((index for index, item in enumerate(result.repeats) if item is repeat), 0)
+    scores, rows = [], None
+    for fold in range(n_folds):
+        unit = tuple(1.0 if other == fold else 0.0 for other in range(n_folds))
+        rows = _bound_rows(result, repeat, parameter, True, combined_rule_regimes(nuisance, unit))
+        assert rows.m_alpha is not None
+        scores.append(2.0 * rows.m_alpha - rows.representer**2)
+    assert rows is not None
+    weights = rows.data.weights
+    tests = [np.asarray(test) for _, test in nuisance.folds]
+    record = getattr(result, "extra", {}).get("learned_rule")
+    stacked = getattr(record, "scheme", None) == "stacked"
+    nu_bar, curve, _ = fold_norm_scale(scores, tests, weights, fold_weights(result, split), stacked)
+    if nu_bar <= 0.0:
+        return None, None
+    if rows.share_indicator is not None and rows.share is not None:
+        curve = curve + _conditioning_share_influence(
+            nu_bar / 2.0, rows.share_indicator, rows.share, weights
+        )
+    return nu_bar, curve
+
+
+def _limit_scales(
+    sigma2: float,
+    psi_sigma2: FloatArray,
+    nu_limit: float | None,
+    psi_nu_limit: FloatArray | None,
+    nu2_upper_limit: float | None,
+    psi_nu2_upper_limit: FloatArray | None,
+) -> dict[str, Any]:
+    r"""The bias scales of the limits and their curves, by the delta method.
+
+    :math:`\bar B = \sigma\bar\nu` has the curve
+    :math:`\bar\nu\,\psi_{\sigma^2} / (2\sigma) + \sigma c_{\bar\nu}`, and the upper scale
+    :math:`\sigma\sqrt{N}` of a squared scale :math:`N` has
+    :math:`(N\psi_{\sigma^2} + \sigma^2\psi_N) / (2\sigma\sqrt N)`.  A zero
+    :math:`\sigma` leaves the curves ``None``, as the zero-bias refusal reads.
+    """
+    sigma = float(np.sqrt(sigma2))
+    out: dict[str, Any] = {
+        "nu_limit": nu_limit,
+        "psi_nu_limit": psi_nu_limit,
+        "max_bias_limit": None,
+        "psi_max_bias_limit": None,
+        "nu2_upper_limit": nu2_upper_limit,
+        "psi_nu2_upper_limit": psi_nu2_upper_limit,
+        "max_bias_upper_limit": None,
+        "psi_max_bias_upper_limit": None,
+    }
+    if nu_limit is not None and psi_nu_limit is not None:
+        out["max_bias_limit"] = sigma * nu_limit
+        if sigma > 0.0:
+            out["psi_max_bias_limit"] = nu_limit * psi_sigma2 / (2.0 * sigma) + sigma * psi_nu_limit
+    if nu2_upper_limit is not None and psi_nu2_upper_limit is not None:
+        scale = float(np.sqrt(sigma2 * nu2_upper_limit))
+        out["max_bias_upper_limit"] = scale
+        if scale > 0.0:
+            out["psi_max_bias_upper_limit"] = (
+                nu2_upper_limit * psi_sigma2 + sigma2 * psi_nu2_upper_limit
+            ) / (2.0 * scale)
+    return out
 
 
 def _vertex_rule_nu2(
@@ -2056,17 +2397,6 @@ def _in_sample_learned_rule(result: Any) -> bool:
     return getattr(record, "scheme", None) == "in_sample"
 
 
-#: Why a cross-fitted learned-rule bound has no confidence limit, in the form the limit
-#: accessors raise.
-_LEARNED_RULE_LIMIT_REFUSAL = MechanismRefusal(
-    key="learned_rule",
-    text=LEARNED_RULE_LIMITS,
-    alternative="Read the point bounds and the point robustness value, which stay available.",
-    reason=RefusalReason.INFERENCE_GAP,
-    roadmap="X11",
-)
-
-
 #: Why the bound of a ``cluster_variance="jackknife"`` fit has no confidence limit (X54 (c)).
 _JACKKNIFE_LIMIT_REFUSAL = MechanismRefusal(
     key="jackknife",
@@ -2081,16 +2411,6 @@ _JACKKNIFE_LIMIT_REFUSAL = MechanismRefusal(
     ),
     reason=RefusalReason.INFERENCE_GAP,
     roadmap="F28",
-)
-
-
-#: Why every bound of the value of the optimal rule has no confidence limit (X11 (f3)).
-_OPTIMAL_RULE_LIMIT_REFUSAL = MechanismRefusal(
-    key="optimal_rule",
-    text=OPTIMAL_RULE_LIMITS,
-    alternative="Read the point bounds and the point robustness value, which stay available.",
-    reason=RefusalReason.INFERENCE_GAP,
-    roadmap="X11",
 )
 
 
@@ -2599,6 +2919,11 @@ class SensitivityBounds:
         learned-rule scale, and the strengths are read as limits that hold for every regime
         measurable in ``W``, stochastic included.  ``None`` on every other bound, whose two
         sides read ``max_bias``.
+    limit_scale : str or None, default=None
+        What the one-sided limits read in place of the point scale
+        (:attr:`SensitivityElements.limit_scale`): the fold-norm scale of a cross-fitted
+        learned-rule bound, and the exact or majorant upper scale of the value of the optimal
+        rule.  ``None`` where the limits read the point scale.
     """
 
     estimand: str
@@ -2629,6 +2954,7 @@ class SensitivityBounds:
     assumption: str | None = None
     mechanism_learner: str | None = None
     max_bias_upper: float | None = None
+    limit_scale: str | None = None
 
     @_accepts_stored_limit_names
     def __init__(
@@ -2658,6 +2984,7 @@ class SensitivityBounds:
         assumption: str | None = None,
         mechanism_learner: str | None = None,
         max_bias_upper: float | None = None,
+        limit_scale: str | None = None,
     ) -> None:
         # Preserve the public constructor while guarding its inferential values.
         for name, value in (
@@ -2686,6 +3013,7 @@ class SensitivityBounds:
             ("assumption", assumption),
             ("mechanism_learner", mechanism_learner),
             ("max_bias_upper", max_bias_upper),
+            ("limit_scale", limit_scale),
         ):
             object.__setattr__(self, name, value)
 
@@ -3083,7 +3411,7 @@ def omitted_variable_bounds(
     # combine each draw's limit by the median rule of the estimate.
     ci_lower: float | None = None
     ci_upper: float | None = None
-    if elements.psi_max_bias is not None:
+    if _has_limits(elements):
         ci_lower = _limit(draws, result, strength, -1.0, estimate, level)
         ci_upper = _limit(draws, result, strength, 1.0, estimate, level)
 
@@ -3099,6 +3427,7 @@ def omitted_variable_bounds(
         confounding_strength=strength,
         max_bias=elements.max_bias,
         max_bias_upper=elements.max_bias_upper,
+        limit_scale=elements.limit_scale if ci_lower is not None else None,
         lower=lower,
         upper=upper,
         ci_lower=ci_lower,
@@ -3124,9 +3453,49 @@ def omitted_variable_bounds(
 
 
 def _bound_std_error(psi_estimate: FloatArray, psi_bias: FloatArray, result: TMLEResult) -> float:
-    """Standard error of a bias-adjusted bound."""
+    """Standard error of a bias-adjusted bound, under the estimate's own variance rule.
+
+    A cross-fitted learned-rule estimate does not read the centred rule
+    (:func:`~cleverly.inference.cluster.influence_variance`) that every other bound uses.  One
+    fold-evaluated split reads :func:`~cleverly.inference.cluster.cross_validated_variance` of
+    the fold curve, which the stored curve scales by ``n / (V n_v)``; several fold-evaluated
+    splits read the uncentred second moment of the mean curve.  So at zero strength the limits
+    are the estimate's own interval.
+    """
     combined = np.asarray(psi_estimate, dtype=float) + np.asarray(psi_bias, dtype=float)
-    return float(np.sqrt(influence_variance(combined, result.data.cluster)))
+    cluster = result.data.cluster
+    record = getattr(result, "extra", {}).get("learned_rule")
+    if getattr(record, "scheme", None) == "fold_evaluated":
+        n = combined.size
+        if result.n_repeats > 1:
+            return float(np.sqrt(np.sum(combined**2) / n**2))
+        tests = [np.asarray(test) for _, test in result.repeats[0].nuisance.folds]
+        fold_curve = np.empty(n)
+        for test in tests:
+            fold_curve[test] = combined[test] * len(tests) * test.size / n
+        return float(np.sqrt(cross_validated_variance(fold_curve, tests, cluster)))
+    return float(np.sqrt(influence_variance(combined, cluster)))
+
+
+def _limit_scale(elements: SensitivityElements, side: float) -> tuple[float, FloatArray | None]:
+    """The bias scale one limit reads, and its curve, or ``None`` when it has none.
+
+    The limits of a cross-fitted learned-rule bound read the fold-norm scale, and the upper
+    limit of the value of the optimal rule its exact or majorant scale (X11 (n2)); every other
+    limit reads the point scale.
+    """
+    if side > 0.0 and elements.max_bias_upper is not None:
+        return elements.max_bias_upper_limit or 0.0, elements.psi_max_bias_upper_limit
+    if elements.limit_scale is not None and elements.max_bias_limit is not None:
+        return elements.max_bias_limit, elements.psi_max_bias_limit
+    return elements.max_bias, elements.psi_max_bias
+
+
+def _has_limits(elements: SensitivityElements) -> bool:
+    """Whether both limits of the bound have a curve."""
+    return (
+        _limit_scale(elements, -1.0)[1] is not None and _limit_scale(elements, 1.0)[1] is not None
+    )
 
 
 def _side_scale(elements: SensitivityElements, side: float) -> float:
@@ -3177,16 +3546,16 @@ def _limit(
     signed_strength = side * strength
     points, errors, margins = [], [], [0.0]
     for draw in draws:
-        psi_bias = draw.elements.psi_max_bias
+        scale, psi_bias = _limit_scale(draw.elements, side)
         assert psi_bias is not None and draw.curve is not None
-        points.append(draw.psi + signed_strength * draw.elements.max_bias)
+        points.append(draw.psi + signed_strength * scale)
         errors.append(_bound_std_error(draw.curve, signed_strength * psi_bias, result))
         if draw.widened:
             margins.append(abs(float(np.mean(draw.curve))))
     center, error = _median_rule(np.array(points), np.array(errors))
     curve = None
     if len(draws) == 1:
-        psi_bias = draws[0].elements.psi_max_bias
+        psi_bias = _limit_scale(draws[0].elements, side)[1]
         assert psi_bias is not None and draws[0].curve is not None
         curve = np.asarray(draws[0].curve, dtype=float) + signed_strength * np.asarray(
             psi_bias, dtype=float
@@ -3225,7 +3594,7 @@ def _robustness_values(
     """
     side = 1.0 if null_hypothesis > psi else -1.0
     elements = _combined_elements(draws, result)
-    psi_bias = elements.psi_max_bias
+    psi_bias = _limit_scale(elements, side)[1]
     alignment = abs(rho)
     if not 0.0 <= alignment <= 1.0:
         raise ValueError(f"|rho| must lie in [0, 1]; got {rho}")
@@ -3274,7 +3643,7 @@ def _robustness_values(
         return rv, 0.0
     if alignment == 0.0:
         return rv, None
-    high = max(1.0, distance / elements.max_bias)
+    high = max(1.0, distance / _limit_scale(elements, side)[0])
     if not np.isfinite(high):
         raise CapabilityError(
             "the confidence-limit robustness root exceeds finite precision",
@@ -3909,7 +4278,7 @@ def robustness_value(
         "level": level,
         "null_hypothesis": null_hypothesis,
     }
-    if elements.psi_max_bias is None:
+    if not _has_limits(elements):
         refusal = elements.limit_refusal
         values |= {
             "rv": rv,

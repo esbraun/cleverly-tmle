@@ -1934,6 +1934,59 @@ def resolve(
     return Resolution(rung="L0", licensed=False, sentence=DESCRIPTIVE_SENTENCE, plain=PLAIN_NONE)
 
 
+#: What a learned-rule or optimal-value limit prints when the estimate it adjusts is not
+#: supported (X11 (n2)).
+ESTIMATE_CAP_SENTENCE = (
+    "The estimate these limits adjust reads experimental, and a limit cannot read better "
+    "than the estimate it adjusts, so these limits are descriptive."
+)
+#: The same, in plain words for a printed summary.
+PLAIN_ESTIMATE_CAP = (
+    "The estimate these limits adjust is experimental, so the limits are descriptive too."
+)
+
+#: The readings :func:`cap_by_estimate` acts on: the limits of a learned-rule bound and of the
+#: bound of the value of the optimal rule.
+_CAPPED_FEATURES = frozenset({"learned_rule", "optimal_rule"})
+
+
+def cap_by_estimate(reading: Resolution, support: Any, features: tuple[str, ...]) -> Resolution:
+    """Withdraw a learned-rule limit's license when the estimate it adjusts is not supported.
+
+    At zero strength the limits are the estimate's own interval, so a licensed limit on an
+    experimental estimate would print a supported interval that the estimate's label denies.
+    A limit row here licenses only the bias adjustment, given an estimate whose interval
+    already reads supported.  Only readings whose features include ``learned_rule`` or
+    ``optimal_rule`` are capped; every other reading is returned unchanged, because the shipped
+    ``ovb_limit`` rows measured the coverage of their own limits.
+
+    Parameters
+    ----------
+    reading : Resolution
+        What :func:`resolve` returned.
+    support : Support
+        The bounded estimate's support label.
+    features : tuple of str
+        The bound's features.
+
+    Returns
+    -------
+    Resolution
+        ``reading``, or an unlicensed ``L0`` reading that keeps its evidence row.
+    """
+    if not _CAPPED_FEATURES.intersection(features) or not reading.licensed:
+        return reading
+    if getattr(support, "label", None) == "supported":
+        return reading
+    return Resolution(
+        rung="L0",
+        licensed=False,
+        sentence=ESTIMATE_CAP_SENTENCE,
+        evidence=reading.evidence,
+        plain=PLAIN_ESTIMATE_CAP,
+    )
+
+
 #: What sets a licensed reading's pass or fail, in plain words.
 PLAIN_LICENSED = (
     "An exact reference or a simulation study of this kind of fit sets its pass or fail."

@@ -1,0 +1,398 @@
+r"""The limits of the learned-rule omitted-variable bound (X11 part (n2), PR 2).
+
+The limits of a cross-fitted learned-rule bound read the fold-norm scale
+:math:`\bar\nu = \sum_v \omega_v \hat\nu_v`, each fold's norm a cross-fitted Lemma 3 estimate on
+that fold's own rows, and the upper limit of the value of the optimal rule reads the exact
+:math:`\nu^2_{\sup}` with a known mechanism and the doubly robust majorant
+:math:`M_K \ge \nu^2_{\sup}` otherwise.
+
+* W7: :math:`\nu < \bar\nu < \nu_{\rm diag}` on a fit whose fold rules differ, each fold norm is
+  the fold's own mean, and the mean over every row moves it.
+* W8: the curve of :math:`\bar\nu` is the Gateaux derivative in the row weights, with mutation
+  controls for the fold factor, the stacked fold-weight term and the stratum share term; at zero
+  strength the limits are the estimate's interval, under the estimate's own variance rule.
+* W10: the majorant bounds the vertex moment, its score has mean :math:`M_K` at the truth and
+  falls short by the Lemma 3 remainder otherwise.
+* W16: each limit lies outside its point bound on a grid of strengths.
+* W17: a learned-rule limit never reads better than the estimate it adjusts.
+"""
+
+from __future__ import annotations
+
+import functools
+import itertools
+import warnings
+from types import SimpleNamespace
+from typing import Any
+
+import numpy as np
+import pytest
+
+from cleverly.sensitivity import omitted_variable as ov
+from cleverly.sensitivity._rule_bound import (
+    combined_rule_regimes,
+    fold_norm_scale,
+    fold_weights,
+    majorant_weights,
+    vertex_moments,
+)
+from cleverly.validation._interpretation import (
+    ESTIMATE_CAP_SENTENCE,
+    Resolution,
+    cap_by_estimate,
+)
+from tests.unit import _learned_rule_support as support
+from tests.unit import _rule_bound_support as exact
+
+pytestmark = pytest.mark.filterwarnings("ignore")
+
+NAME = support.NAME
+OPTIMAL = "ey_optimal_rule[optimal rule]"
+
+
+@functools.cache
+def _fit(kind: str) -> Any:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        if kind == "fold":
+            return support.fit()
+        if kind == "stacked":
+            frame = support.law_frame()
+            rng = np.random.default_rng(3)
+            frame = frame.assign(w=rng.lognormal(0.0, 0.8, len(frame)))
+            return (
+                support.learned_tmle(cv_evaluation=False)
+                .fit(frame, outcome="Y", treatment="A", covariates=support.COVARIATES, weights="w")
+                .single()
+            )
+        if kind == "repeats":
+            return support.fit(repeats=3)
+        if kind == "clustered":
+            frame = support.law_frame()
+            rng = np.random.default_rng(5)
+            sizes = rng.integers(1, 7, len(frame))
+            cluster = np.repeat(np.arange(len(sizes)), sizes)[: len(frame)]
+            frame = frame.assign(cluster=cluster)
+            return (
+                support.learned_tmle()
+                .fit(frame, outcome="Y", treatment="A", covariates=support.COVARIATES, id="cluster")
+                .single()
+            )
+        if kind == "in_sample":
+            return support.fit(cross_fit=False)
+        if kind == "optimal":
+            return support.fit(estimands=["ey_optimal_rule"])
+        if kind == "optimal_stacked":
+            return support.fit(estimands=["ey_optimal_rule"], cv_evaluation=False)
+    raise AssertionError(kind)
+
+
+def _name(result: Any) -> str:
+    return next(name for name in result.estimates if name.startswith(("ey_learned", "ey_optimal")))
+
+
+def _fold_scores(result: Any, split: int = 0) -> tuple[list[np.ndarray], list[np.ndarray]]:
+    """Each fold rule's Lemma 3 score at every row, rebuilt by hand, and the folds."""
+    g = exact.bounded_mechanism(result, split)
+    nuisance = result.repeats[split].nuisance
+    rules = np.asarray(ov.fold_rules(nuisance))
+    rows = np.arange(g.shape[0])
+    observed = exact.at_observed(np.arange(g.shape[1])[None].repeat(g.shape[0], 0), result)
+    scores = []
+    for v in range(rules.shape[1]):
+        rule = rules[:, v].astype(int)
+        at_rule = g[rows, rule]
+        scores.append(2.0 / at_rule - (observed == rule) / at_rule**2)
+    tests = [np.asarray(test) for _, test in nuisance.folds]
+    return scores, tests
+
+
+class TestTheFoldNormScale:
+    """W7: the fold-norm scale lies between the point and the diagonal scales."""
+
+    def test_the_scale_lies_between_nu_and_nu_diag(self) -> None:
+        result = _fit("fold")
+        elements = ov.sensitivity_elements(result, NAME)
+        scores, tests = _fold_scores(result)
+        weights = np.asarray(result.data.weights, dtype=float)
+        nu2_v = np.array([np.average(score[test], weights=weights[test]) for score, test in zip(scores, tests, strict=True)])
+        omega = np.asarray(fold_weights(result, 0))
+        nu_bar = float(omega @ np.sqrt(nu2_v))
+        nu_diag = float(np.sqrt(omega @ nu2_v))
+        assert elements.nu_limit == pytest.approx(nu_bar, rel=1e-12)
+        assert elements.limit_scale == "fold_norm_mean"
+        nu = float(np.sqrt(elements.nu2))
+        assert nu_bar - nu > 1e-3
+        assert nu_diag - nu_bar > 1e-3
+
+    def test_each_fold_norm_reads_its_own_rows(self) -> None:
+        """The mutation that averages each fold's score over every row moves its norm."""
+        result = _fit("fold")
+        scores, tests = _fold_scores(result)
+        weights = np.asarray(result.data.weights, dtype=float)
+        _, _, nu2_v = fold_norm_scale(scores, tests, weights, fold_weights(result, 0), False)
+        for score, test, value in zip(scores, tests, nu2_v, strict=True):
+            assert value == pytest.approx(np.average(score[test], weights=weights[test]), rel=1e-12)
+            assert abs(np.average(score, weights=weights) - value) > 1e-3
+
+
+def _synthetic(n: int = 300, n_folds: int = 4, seed: int = 0) -> SimpleNamespace:
+    """Positive fold scores, unequal folds, lognormal weights and three strata."""
+    rng = np.random.default_rng(seed)
+    fold = rng.permutation(np.arange(n) % n_folds)
+    fold[: n // 5] = 0  # unequal fold sizes
+    tests = [np.flatnonzero(fold == v) for v in range(n_folds)]
+    raw = [rng.uniform(0.5, 3.0, n) + v * 0.4 for v in range(n_folds)]
+    weights = rng.lognormal(0.0, 0.6, n)
+    weights = weights / weights.mean()
+    stratum = rng.choice(3, n, p=(0.25, 0.35, 0.40))
+    return SimpleNamespace(n=n, tests=tests, raw=raw, weights=weights, stratum=stratum)
+
+
+def _nu_bar(case: SimpleNamespace, weights: np.ndarray, stacked: bool, level: int | None) -> float:
+    """The fold-norm scale as a function of the row weights, the scores' rules held."""
+    rows = np.ones(case.n) if level is None else (case.stratum == level).astype(float)
+    share = float(np.average(rows, weights=weights))
+    scores = [rows * raw / share**2 for raw in case.raw]
+    if stacked:
+        masses = np.array([weights[test].sum() for test in case.tests])
+        omega = masses / masses.sum()
+    else:
+        omega = np.full(len(case.tests), 1.0 / len(case.tests))
+    nu2 = np.array(
+        [np.dot(weights[t], s[t]) / weights[t].sum() for s, t in zip(scores, case.tests, strict=True)]
+    )
+    return float(omega @ np.sqrt(nu2))
+
+
+def _curve(case: SimpleNamespace, stacked: bool, level: int | None, mutation: str = "") -> np.ndarray:
+    rows = np.ones(case.n) if level is None else (case.stratum == level).astype(float)
+    share = float(np.average(rows, weights=case.weights))
+    scores = [rows * raw / share**2 for raw in case.raw]
+    if stacked:
+        masses = np.array([case.weights[test].sum() for test in case.tests])
+        omega = masses / masses.sum()
+    else:
+        omega = np.full(len(case.tests), 1.0 / len(case.tests))
+    nu_bar, curve, nu2 = fold_norm_scale(
+        scores, case.tests, case.weights, omega, stacked and mutation != "stacked"
+    )
+    if mutation == "factor":
+        # Drop the omega_v n w_i / W_v factor of each fold.
+        for v, test in enumerate(case.tests):
+            factor = omega[v] * case.n * case.weights[test] / case.weights[test].sum()
+            curve[test] = curve[test] / factor * case.weights[test]
+    if level is not None and mutation != "share":
+        curve = curve + ov._conditioning_share_influence(nu_bar / 2.0, rows, share, case.weights)
+    return curve
+
+
+def _gateaux(case: SimpleNamespace, stacked: bool, level: int | None, step: float = 1e-6) -> np.ndarray:
+    base = _nu_bar(case, case.weights, stacked, level)
+    out = np.empty(case.n)
+    for i in range(case.n):
+        moved = case.weights.copy()
+        moved[i] += step
+        out[i] = case.n * case.weights[i] * (_nu_bar(case, moved, stacked, level) - base) / step
+    return out
+
+
+class TestTheCurveIsTheGateauxDerivative:
+    """W8: the curve of the fold-norm scale, with a mutation control for each term."""
+
+    @pytest.mark.parametrize(("stacked", "level"), [(False, None), (True, None), (False, 0), (False, 1), (False, 2), (True, 2)])
+    def test_the_curve_matches_a_finite_difference(self, stacked: bool, level: int | None) -> None:
+        case = _synthetic()
+        assert np.max(np.abs(_curve(case, stacked, level) - _gateaux(case, stacked, level))) < 1e-6
+
+    @pytest.mark.parametrize(
+        ("mutation", "stacked", "level"),
+        [("factor", False, None), ("stacked", True, None), ("share", False, 0)],
+    )
+    def test_each_mutation_misses_it(self, mutation: str, stacked: bool, level: int | None) -> None:
+        case = _synthetic()
+        error = np.max(np.abs(_curve(case, stacked, level, mutation) - _gateaux(case, stacked, level)))
+        assert error > 1e-3
+
+
+class TestTheLimitsAtZeroStrength:
+    """W8: at zero strength the limits are the estimate's interval, under its own rule."""
+
+    @pytest.mark.parametrize("kind", ["fold", "stacked", "repeats", "clustered"])
+    def test_the_limits_are_the_interval(self, kind: str) -> None:
+        result = _fit(kind)
+        name = _name(result)
+        bounds = ov.omitted_variable_bounds(result, name, cf_y=0.0, cf_d=0.0, level=0.975)
+        low, high = result[name].ci
+        assert bounds.ci_lower == pytest.approx(low, abs=1e-12)
+        assert bounds.ci_upper == pytest.approx(high, abs=1e-12)
+
+    def test_the_row_rule_misses_the_clustered_interval(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        result = _fit("clustered")
+        name = _name(result)
+        monkeypatch.setattr(
+            ov,
+            "_bound_std_error",
+            lambda curve, bias, fit: float(
+                np.sqrt(ov.influence_variance(np.asarray(curve) + np.asarray(bias), fit.data.cluster))
+            ),
+        )
+        bounds = ov.omitted_variable_bounds(result, name, cf_y=0.0, cf_d=0.0, level=0.975)
+        assert abs(bounds.ci_lower - result[name].ci[0]) > 1e-6
+
+    def test_the_in_sample_limits_read_the_point_scale(self) -> None:
+        result = _fit("in_sample")
+        elements = ov.sensitivity_elements(result, _name(result))
+        assert elements.nu_limit is None and elements.limit_scale is None
+        assert elements.psi_max_bias is not None
+
+
+class TestTheMajorant:
+    """W10: :math:`M_K \\ge \\nu^2_{\\sup}`, and its score's mean."""
+
+    GRID = (0.2, 1.0 / 3.0, 0.5, 0.8)
+
+    @staticmethod
+    def _moments(g: np.ndarray, comparator: np.ndarray | None, natural: bool) -> tuple[np.ndarray, np.ndarray]:
+        c = 1.0 / g
+        kappa, offset = majorant_weights(g.shape[0], g.shape[1], comparator, natural)
+        moment, _ = vertex_moments(c, comparator, natural)
+        return moment, np.sum(kappa * c, axis=1) - offset
+
+    @staticmethod
+    def _rows(arms: int) -> np.ndarray:
+        rows = []
+        for first in TestTheMajorant.GRID:
+            rest = (1.0 - first) / (arms - 1)
+            rows.append([first, *([rest] * (arms - 1))])
+            rows.append([rest] * (arms - 1) + [first])
+        rows.append([1.0 / arms] * arms)
+        return np.array(rows)
+
+    @pytest.mark.parametrize("arms", [2, 3])
+    @pytest.mark.parametrize("comparator", ["value", "static", "stochastic", "natural"])
+    def test_it_bounds_the_vertex_moment(self, arms: int, comparator: str) -> None:
+        g = self._rows(arms)
+        k = None
+        if comparator == "static":
+            k = np.zeros_like(g)
+            k[:, 0] = 1.0
+        elif comparator == "stochastic":
+            k = np.tile(np.linspace(0.7, 0.3, arms) / np.linspace(0.7, 0.3, arms).sum(), (g.shape[0], 1))
+        moment, majorant = self._moments(g, k, comparator == "natural")
+        assert np.all(majorant >= moment - 1e-12)
+
+    def test_the_declared_values(self) -> None:
+        moment, majorant = self._moments(np.array([[0.5, 0.5], [0.2, 0.8]]), None, False)
+        assert majorant == pytest.approx([3.0, 5.25])
+        assert moment == pytest.approx([2.0, 5.0])
+
+    def test_the_positive_part_is_needed(self) -> None:
+        """Without the positive part a comparator above 1/2 breaks the bound."""
+        g = np.array([[0.5, 0.5]])
+        k = np.array([[0.9, 0.1]])
+        moment, _ = self._moments(g, k, False)
+        x = 1.0 - 2.0 * k
+        wrong = np.sum((k**2 + x) / g, axis=1) - (x.sum(axis=1) - x.max(axis=1))
+        assert np.all(wrong < moment - 0.1)
+
+    @pytest.mark.parametrize("fitted", [(0.5, 0.5), (0.35, 0.65)])
+    def test_the_score_mean_and_its_remainder(self, fitted: tuple[float, float]) -> None:
+        truth = np.array([0.4, 0.6])
+        g_hat = np.array(fitted)
+        kappa, offset = majorant_weights(1, 2, None, False)
+        mean = sum(
+            truth[a] * (np.sum(2.0 * kappa[0] / g_hat) - kappa[0, a] / g_hat[a] ** 2 - offset[0])
+            for a in range(2)
+        )
+        target = float(np.sum(kappa[0] / truth) - offset[0])
+        remainder = float(np.sum(kappa[0] * truth * (1.0 / g_hat - 1.0 / truth) ** 2))
+        assert mean == pytest.approx(target - remainder, abs=1e-12)
+        if fitted != (0.5, 0.5) or not np.allclose(truth, g_hat):
+            assert remainder > 0.0
+
+    def test_the_fit_reads_the_majorant_with_an_estimated_mechanism(self) -> None:
+        result = _fit("optimal")
+        elements = ov.sensitivity_elements(result, _name(result))
+        assert elements.limit_scale == "fold_norm_mean+majorant"
+        g = exact.bounded_mechanism(result)
+        assert elements.nu2_upper is not None and elements.nu2_upper_limit is not None
+        assert elements.nu2_upper_limit > elements.nu2_upper
+        # At this two-arm law the excess is E[sum_a 1/g - 1 - max_a 1/g], up to the score's
+        # observed-arm term, whose mean is the fitted mechanism's.
+        excess = float(np.mean(np.sum(1.0 / g, axis=1) - 1.0 - np.max(1.0 / g, axis=1)))
+        assert elements.nu2_upper_limit - elements.nu2_upper == pytest.approx(excess, abs=0.1)
+
+
+class TestCoherence:
+    """W16: each limit lies outside its point bound."""
+
+    STRENGTHS = (0.0, 0.05, 0.1, 0.2, 0.3)
+
+    @pytest.mark.parametrize("kind", ["fold", "stacked", "repeats", "optimal", "optimal_stacked"])
+    def test_on_the_grid(self, kind: str) -> None:
+        result = _fit(kind)
+        name = _name(result)
+        for cf_y, cf_d, rho in itertools.product(self.STRENGTHS, self.STRENGTHS, (-1.0, 1.0)):
+            bounds = ov.omitted_variable_bounds(result, name, cf_y=cf_y, cf_d=cf_d, rho=rho)
+            assert bounds.ci_lower is not None and bounds.ci_upper is not None
+            assert bounds.ci_lower <= bounds.lower + 1e-12
+            assert bounds.ci_upper >= bounds.upper - 1e-12
+
+
+def _reading(licensed: bool = True) -> Resolution:
+    return Resolution(rung="L2" if licensed else "L0", licensed=licensed, sentence="covered")
+
+
+class TestTheEstimateCap:
+    """W17: a learned-rule limit never reads better than its estimate."""
+
+    EXPERIMENTAL = SimpleNamespace(label="experimental")
+    SUPPORTED = SimpleNamespace(label="supported")
+
+    @pytest.mark.parametrize("features", [("learned_rule",), ("learned_rule", "optimal_rule"), ("learned_rule", "stacked_report")])
+    def test_an_experimental_estimate_caps_the_limit(self, features: tuple[str, ...]) -> None:
+        reading = cap_by_estimate(_reading(), self.EXPERIMENTAL, features)
+        assert not reading.licensed and reading.rung == "L0"
+        assert reading.sentence == ESTIMATE_CAP_SENTENCE
+
+    def test_a_supported_estimate_keeps_the_license(self) -> None:
+        reading = _reading()
+        assert cap_by_estimate(reading, self.SUPPORTED, ("learned_rule",)) is reading
+
+    @pytest.mark.parametrize("features", [("intermediate",), ("msm",), ("response", "stratum")])
+    def test_other_readings_are_unchanged(self, features: tuple[str, ...]) -> None:
+        reading = _reading()
+        assert cap_by_estimate(reading, self.EXPERIMENTAL, features) is reading
+
+    def test_an_unlicensed_reading_is_unchanged(self) -> None:
+        reading = _reading(licensed=False)
+        assert cap_by_estimate(reading, self.EXPERIMENTAL, ("learned_rule",)) is reading
+
+    def test_a_patched_row_does_not_license_an_experimental_fit(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """S9-like: an optimal value with an estimated g reads experimental, so a row that
+        covers it still prints unlicensed."""
+        result = _fit("optimal")
+        name = _name(result)
+        from cleverly.validation import _interpretation as interpretation
+
+        monkeypatch.setattr(
+            interpretation, "resolve", lambda *args, **kwargs: _reading(licensed=True)
+        )
+        bounds = ov.omitted_variable_bounds(result, name, cf_y=0.1, cf_d=0.1)
+        if result[name].support.label != "supported":
+            assert bounds.limit_descriptive
+            assert bounds.limit_reading is not None
+            assert bounds.limit_reading.sentence == ESTIMATE_CAP_SENTENCE
+        else:
+            assert not bounds.limit_descriptive
+
+
+def test_the_combined_rule_regime_of_one_fold_is_its_rule() -> None:
+    """The fold scale reads each fold's rule alone through the combined construction."""
+    result = _fit("fold")
+    nuisance = result.repeats[0].nuisance
+    rules = np.asarray(ov.fold_rules(nuisance))
+    unit = combined_rule_regimes(nuisance, (0.0, 1.0, 0.0, 0.0, 0.0))
+    density = np.asarray(unit.values)[:, :, 0]
+    assert np.array_equal(density[np.arange(rules.shape[0]), rules[:, 1].astype(int)], np.ones(rules.shape[0]))

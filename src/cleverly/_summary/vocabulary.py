@@ -4393,6 +4393,15 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "The bound keeps the rules the fit learned fixed, so it reads confounding of the "
             "value of those fixed rules, not of the procedure that learned them."
         ),
+        "learned_rule_limits": (
+            "Its one-sided limits score each fold's rule only on the rows that rule was not "
+            "learned from, so they are a little wider than the bound."
+        ),
+        "optimal_rule_limits": (
+            "Its lower limit scores each fold's rule only on the rows that rule was not "
+            "learned from, and its upper limit reads a larger bias any rule can carry that "
+            "has a standard error, so both are a little wider than the bound."
+        ),
         "optimal_rule_reading": (
             "Each cell learns the rule again from its altered data, so it reads confounding "
             "of the value of the best rule, and the rule itself moves with the confounding."
@@ -4441,19 +4450,6 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "No one-sided limits or limit robustness value: with "
             "assume_consistent_mechanism=True the bound is a point bound, and no cited "
             "source gives its standard error. {alternative}"
-        ),
-        "limits_withheld_learned_rule": (
-            "No one-sided limits or limit robustness value: the bound of a learned rule's "
-            "value is a point bound, because the estimate of the average squared weight "
-            "applies each fold's rule to rows that rule was learned on, and no standard "
-            "error is derived for that. {alternative}"
-        ),
-        "limits_withheld_optimal_rule": (
-            "No one-sided limits or limit robustness value: the bound of the value of the "
-            "best rule is a point bound. Its upper side reads the average of the largest "
-            "inverse treatment probability over arms, a maximum with no derived standard "
-            "error, and its lower side is the point bound of the learned rules' value. "
-            "{alternative}"
         ),
         "limits_withheld_jackknife": (
             "No one-sided limits or limit robustness value: the fit reports the "

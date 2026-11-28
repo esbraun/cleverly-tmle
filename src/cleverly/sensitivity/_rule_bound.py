@@ -15,6 +15,11 @@ This module builds the pieces that differ from a known regime's bound.
   side of the bound of the value of the optimal rule, in each setting of
   ``docs/technical-reference/validation-methods.md`` ("The bound of the value of the optimal
   rule"), with the regime at which it is attained.
+* :func:`fold_norm_scale`: the scale :math:`\bar\nu = \sum_v \omega_v \hat\nu_v` of the
+  limits of a cross-fitted learned-rule bound, with its curve.
+* :func:`majorant_weights`: the arm weights :math:`\kappa_a` and the offset :math:`k_0` of the
+  doubly robust majorant :math:`M_K \ge \nu^2_{\sup}`, which the upper limit of the optimal
+  value reads under an estimated mechanism.
 
 The natural course beside a learned rule sits outside the regime set, so a contrast with it
 is named by :data:`NATURAL_COURSE_CODE` in place of a regime code.  Its functional is
@@ -39,7 +44,9 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 __all__ = [
     "NATURAL_COURSE_CODE",
     "combined_rule_regimes",
+    "fold_norm_scale",
     "fold_weights",
+    "majorant_weights",
     "split_mean_regimes",
     "vertex_moments",
 ]
@@ -193,3 +200,110 @@ def vertex_moments(
     density = np.zeros_like(c)
     density[rows, vertex] = 1.0
     return base + score[rows, vertex], density
+
+
+def fold_norm_scale(
+    scores: Sequence[FloatArray],
+    tests: Sequence[Any],
+    weights: FloatArray,
+    omega: Sequence[float],
+    stacked: bool,
+) -> tuple[float, FloatArray, FloatArray]:
+    r"""The fold-norm scale :math:`\bar\nu = \sum_v \omega_v \hat\nu_v` and its curve.
+
+    Fold ``v``'s rule :math:`d_v` and its mechanism :math:`\hat g_v` were both fitted on the
+    other folds, so the weighted mean of the Lemma 3 score
+    :math:`\varphi_v = 2 m(O, \alpha_v) - \alpha_v^2` over fold ``v``'s rows is a cross-fitted
+    estimate of :math:`\lVert\alpha_v\rVert^2` with no empirical-process term.  By Minkowski
+    :math:`\nu \le \bar\nu`, with equality when the fold representers are collinear, so the
+    limits that read :math:`\bar\nu` cover the bound at the fit's own :math:`\nu`.
+
+    The curve is the delta method on the stack of fold means,
+
+    .. math::
+
+        c_i = \omega_{v(i)} \frac{n w_i}{W_{v(i)}}
+              \frac{\varphi_{v(i)}(O_i) - \hat\nu^2_{v(i)}}{2 \hat\nu_{v(i)}},
+
+    on the scale of a full-sample mean.  Under the stacked report the weights
+    :math:`\omega_v = W_v / W` are means of the row weights too, which adds
+    :math:`n w_i (\hat\nu_{v(i)} - \bar\nu) / W`.
+
+    Parameters
+    ----------
+    scores : sequence of ndarray
+        ``(n,)`` :math:`\varphi_v` at every row, one per fold; only fold ``v``'s rows are read.
+    tests : sequence of array_like
+        The validation rows of each fold, in the order of ``scores``.
+    weights : ndarray
+        ``(n,)`` observation weights.
+    omega : sequence of float
+        :math:`\omega_v`, the report's fold weights.
+    stacked : bool
+        Whether the fold weights are the stacked report's :math:`W_v / W`.
+
+    Returns
+    -------
+    tuple
+        :math:`\bar\nu`, its ``(n,)`` curve, and the ``(V,)`` fold estimates
+        :math:`\hat\nu^2_v`.  A fold estimate at or below 0 gives :math:`\bar\nu = 0` and a
+        zero curve, which the caller reads as a scale with no limit.
+    """
+    w = np.asarray(weights, dtype=float)
+    n = w.size
+    total = float(w.sum())
+    nu2 = np.empty(len(scores))
+    curve = np.zeros(n)
+    rows = [np.asarray(test) for test in tests]
+    for index, (phi, test) in enumerate(zip(scores, rows, strict=True)):
+        mass = float(w[test].sum())
+        nu2[index] = float(np.dot(w[test], np.asarray(phi, dtype=float)[test]) / mass)
+    if np.any(nu2 <= 0.0):
+        return 0.0, curve, nu2
+    nu = np.sqrt(nu2)
+    weight = np.asarray(omega, dtype=float)
+    nu_bar = float(weight @ nu)
+    for index, (phi, test) in enumerate(zip(scores, rows, strict=True)):
+        mass = float(w[test].sum())
+        centred = np.asarray(phi, dtype=float)[test] - nu2[index]
+        curve[test] = weight[index] * n * w[test] / mass * centred / (2.0 * nu[index])
+        if stacked:
+            curve[test] += n * w[test] * (nu[index] - nu_bar) / total
+    return nu_bar, curve, nu2
+
+
+def majorant_weights(
+    n_rows: int, n_arms: int, comparator: FloatArray | None, natural: bool
+) -> tuple[FloatArray, FloatArray]:
+    r"""The arm weights :math:`\kappa_a` and the offset :math:`k_0` of the majorant :math:`M_K`.
+
+    With :math:`x_b = 1 - 2K(b)` and :math:`c_b \ge 1`,
+    :math:`\max_b x_b c_b \le \sum_b x_b^+ c_b - (\sum_b x_b^+ - \max_b x_b^+)`, so the row's
+    largest second moment over regimes, :math:`\sum_a K(a)^2 c_a + \max_b x_b c_b`, is at
+    most :math:`\sum_a \kappa_a c_a - k_0` with :math:`\kappa_a = K(a)^2 + x_a^+` and
+    :math:`k_0 = \sum_b x_b^+ - \max_b x_b^+`.  A value has :math:`K = 0`, so
+    :math:`\kappa = 1` and :math:`k_0 = K_{\rm arms} - 1`, and the contrast with the natural
+    course subtracts one more.  The majorant is linear in the :math:`c_a`, so its doubly robust
+    estimate is a finite sum of known-regime Lemma 3 scores, with a curve.
+
+    Parameters
+    ----------
+    n_rows : int
+        ``n``.
+    n_arms : int
+        ``K``, the arms.
+    comparator : ndarray or None
+        ``(n, K)`` density of a known comparator, or ``None``.
+    natural : bool
+        Whether the comparator is the natural course.
+
+    Returns
+    -------
+    tuple of ndarray
+        ``(n, K)`` :math:`\kappa`, and ``(n,)`` :math:`k_0`, with the natural course's 1 added.
+    """
+    k = np.zeros((n_rows, n_arms)) if comparator is None else np.asarray(comparator, dtype=float)
+    positive = np.maximum(1.0 - 2.0 * k, 0.0)
+    kappa = k**2 + positive
+    offset = positive.sum(axis=1) - positive.max(axis=1) + (1.0 if natural else 0.0)
+    return kappa, offset
