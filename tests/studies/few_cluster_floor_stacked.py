@@ -478,7 +478,12 @@ def cleverly_rows(
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         result = fit_result(PRIMARY_FIT, frame, PRIMARY_CLUSTERS)
-    return rows_from_result(STUDY, result, truth, scenario, replicate)
+    # The informative law draws each cluster's size, so a draw's row count varies; the record
+    # states the declared nominal size, as the few-cluster-floor-tmle primary does.
+    return [
+        {**row, "n": PRIMARY_N}
+        for row in rows_from_result(STUDY, result, truth, scenario, replicate)
+    ]
 
 
 def draw_and_fit(*, replicates: int, n: int, n_jobs: int = STUDY_JOBS) -> replication.PhaseResult:
