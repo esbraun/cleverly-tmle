@@ -70,6 +70,15 @@ fold size, so S5 keeps its law and declares the refusals instead. Its bands read
 package reports, so its coverage is coverage among the fits that report limits, published beside
 the refused share. The 99% upper bound of its refusal rate must lie below 0.12.
 
+At S5's $z = 0$ the fold-norm scale $\hat{\bar\nu}$ runs low by about 0.6% at n = 2,000. That
+was measured on 1,880 fresh fits that reported limits, before the declaration. Two effects cause
+it, both $O(1/n)$: the curvature of each fold norm's square root, and each fold's doubly robust
+remainder $-\lVert\hat\alpha_v - \alpha_v\rVert^2$. They move the necessity end about 0.05 SD
+toward the estimate and the calibration end about 0.02 SD, against a bias margin of 0.25 SD, and
+at n = 8,000 the necessity end's shift halves. The method keeps the uncorrected root, because a
+plug-in correction leaves the remainder in place and overshoots on the low-$t$ folds that the
+refusal screen keeps.
+
 A cell gates only when the estimate it bounds reads `supported`, because a limit's label is never
 better than its estimate's. S8 bounds a three-arm value and S9 and S10 an optimal value with an
 estimated $g$, which read `experimental`, so those cells report and add no registry row. The run
