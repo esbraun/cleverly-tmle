@@ -80,9 +80,10 @@ Each test refits the model, so a full run costs several times a single fit.
 from __future__ import annotations
 
 import copy
+import enum
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 import numpy as np
 
@@ -1508,10 +1509,9 @@ def _learned_rule_reference(result: Any, estimand: str) -> float:
 
     A fit that holds an intermediate at a level ``z`` (X11 (j)) has no such reference. The
     placebo permutes the treatment alone, so the intermediate keeps its law given the
-    covariates, and every rule's value at ``z`` is ``E_W E(Y | Z = z, W)``. That value needs
-    its own outcome regression, so it is no exact null, and
-    :func:`_refuse_learned_rule_intermediate_placebo` refuses the placebo there before this
-    function is reached.
+    covariates, and every rule's value at ``z`` is ``E_W E(Y | Z = z, W)``. That value is
+    estimated by a TMLE with the intermediate as the treatment
+    (:func:`~cleverly.validation._level_placebo.level_reference`), not read from the outcomes.
     """
     data = result.data
     rows = np.asarray(data.observed, dtype=bool)
@@ -1665,20 +1665,35 @@ def _working_model_reference(result: Any, estimand: str) -> _MSMReference | None
     return _msm_reference(result, estimand)
 
 
-def _placebo_null(result: TMLEResult, estimand: str) -> float | None:
+class _Estimated(enum.Enum):
+    """A placebo reference that the call estimates before any permutation."""
+
+    LEVEL_REFERENCE = "level_reference"
+
+
+#: The placebo reference of a learned-rule level at a level of the intermediate: the call
+#: estimates it once (:func:`~cleverly.validation._level_placebo.level_reference`), so the
+#: request rules admit the test without fitting.  ``None`` would read as refused
+#: (:func:`_refuse_no_effect_null`), and NaN already means a computed projection's missing value.
+_ESTIMATED_LEVEL_REFERENCE: Final = _Estimated.LEVEL_REFERENCE
+
+
+def _placebo_null(result: TMLEResult, estimand: str) -> float | _Estimated | None:
     """Return the value the placebo reads the refit against, or ``None`` when it has none.
 
     A contrast has its fixed no-effect value. A learned-rule level, the learned-rule value or
     a known-regime value beside it, reads against the outcome mean, because the placebo law
     gives every rule that value, and a stratum value against its stratum's outcome mean. A
-    learned-rule level that holds an intermediate at a level has none
-    (:func:`_learned_rule_reference`). A contrast of the learned rule with a known regime
-    (X11 (c)) is a contrast, so it reads 0, with or without an intermediate. An MSM
-    coefficient reads against its placebo projection (:func:`_msm_reference`).
+    learned-rule level that holds an intermediate at a level reads against the value of every
+    rule at that level under the placebo law, ``E_W E(Y | Z = z, W)``, which the call
+    estimates, so this returns :data:`_ESTIMATED_LEVEL_REFERENCE`. A contrast of the learned
+    rule with a known regime (X11 (c)) is a contrast, so it reads 0, with or without an
+    intermediate. An MSM coefficient reads against its placebo projection
+    (:func:`_msm_reference`).
     """
     if _is_learned_rule_level(result, estimand):
         if declares_intermediate(result):
-            return None
+            return _ESTIMATED_LEVEL_REFERENCE
         return _learned_rule_reference(result, estimand)
     reference = _working_model_reference(result, estimand)
     if reference is not None:
@@ -1693,37 +1708,22 @@ def _no_effect_difference(value: float, null: float) -> float:
     return value - null
 
 
-def _refuse_learned_rule_intermediate_placebo(
-    result: TMLEResult, request: _RefuteRequest
-) -> Refusal | None:
-    """Refuse the placebo on a learned-rule level that holds an intermediate at a level.
+def _refuse_level_reference(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
+    """R3: refuse the placebo of a learned-rule level whose estimated reference cannot be fitted.
 
-    The placebo permutes the treatment alone, so the intermediate ``Z`` and the outcome keep
-    their joint law with the covariates. Under that law the value of every rule at level
-    ``z`` is ``E_W E(Y | Z = z, W)``, which is ``E[Y]`` only when ``Z`` carries no
-    information on ``Y`` given ``W``. Reading the refit against ``E[Y]`` would print a false
-    statistic, and the true value needs its own regression, so no exact null exists. A
-    contrast beside the rule keeps its null 0 and runs.
+    The placebo of a level at a level of the intermediate reads against a TMLE with the
+    intermediate as the treatment (:mod:`cleverly.validation._level_placebo`). This rule reads
+    its configuration only, the build of the derived design and its refit preflight, as the
+    ``refute`` capability row does for every request rule. The data check runs in the call,
+    before any permutation.
     """
     if "placebo" not in request.tests or not _is_learned_rule_level(result, request.estimand):
         return None
     if not declares_intermediate(result):
         return None
-    return Refusal(
-        RefusalReason.IMPLEMENTATION_GAP,
-        f"the placebo has no exact null for {request.estimand!r}. The fit holds the "
-        "intermediate at a level z, and the placebo permutes the treatment alone, so the "
-        "intermediate keeps its law given the covariates and every rule's value at z is "
-        "E_W E(Y | Z = z, W), not the outcome mean. That value needs its own outcome "
-        "regression, so it is no fixed reference the refits can be read against (X11 (j4) in "
-        "docs/roadmap.md).",
-        alternative=(
-            f"The stability tests run on this fit: refute(result, estimand="
-            f"{request.estimand!r}, tests=('random_common_cause', 'subset')). The placebo "
-            "runs on a contrast of the learned rule with a known regime, whose null is 0."
-        ),
-        roadmap="X11",
-    )
+    from ._level_placebo import level_reference_refusal
+
+    return level_reference_refusal(result, request.estimand, data_check=False)
 
 
 def _refuse_no_effect_null(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
@@ -1940,7 +1940,7 @@ _REQUEST_RULES: tuple[tuple[str, Callable[[TMLEResult, _RefuteRequest], Refusal 
     ("noise_nodes", _refuse_noise_nodes),
     ("negative_control_design", _refuse_negative_control_design),
     ("future_treatment", _refuse_future_treatment),
-    ("learned_rule_placebo", _refuse_learned_rule_intermediate_placebo),
+    ("level_reference", _refuse_level_reference),
     ("no_effect_null", _refuse_no_effect_null),
     ("row_set_under_plan", _refuse_row_set_under_plan),
     ("learned_rule_splits", _refuse_learned_rule_splits),
@@ -4636,11 +4636,15 @@ def _placebo_record(
     plain_length: int,
     withheld: str,
     status: InferenceStatus,
+    level_reference: float | None = None,
 ) -> RefutationTest:
     """The placebo record every family's loop builds from its refits and reading.
 
     ``detail[plain_length:]`` holds the design clauses, which become the reading's
-    conditions. The verdict prints only where ``resolution`` licenses it.
+    conditions. The verdict prints only where ``resolution`` licenses it. A learned-rule level
+    at a level of the intermediate passes its estimated ``level_reference``: the expectation
+    names it as estimated, and the record prints no p-value, because the reading states no
+    reference law for its ``t``.
     """
     passed: bool | None = None
     if reading is not None and resolution.licensed:
@@ -4650,7 +4654,13 @@ def _placebo_record(
         estimand=estimand,
         original=original,
         values=tuple(psi for psi, _ in fits),
-        expectation="no exact value" if np.isnan(null) else f"~ {null:g}",
+        expectation=(
+            f"~ {level_reference:g} (estimated)"
+            if level_reference is not None
+            else "no exact value"
+            if np.isnan(null)
+            else f"~ {null:g}"
+        ),
         passed=passed,
         detail=detail,
         standard_errors=tuple(se for _, se in fits),
@@ -4662,7 +4672,7 @@ def _placebo_record(
         withheld=withheld if resolution.licensed else "",
         statistic=None if reading is None else reading.t,
         statistic_name="t",
-        statistic_pvalue=None if reading is None else reading.pvalue,
+        statistic_pvalue=None if reading is None or level_reference is not None else reading.pvalue,
         extras=()
         if reading is None or reading.scale_ratio is None
         else ((f"mean {_reported_spread(status)} over SD of the draws", reading.scale_ratio),),
@@ -6122,7 +6132,23 @@ def _refute_fit(
 
     original = result[estimand].psi
     no_effect_null = _no_effect_null(result, estimand)
-    placebo_null = _placebo_null(result, estimand)
+    null_or_marker = _placebo_null(result, estimand)
+    level_reference: float | None = None
+    placebo_null: float | None
+    if null_or_marker is _ESTIMATED_LEVEL_REFERENCE:
+        if "placebo" in requested:
+            # Estimated once, before any permutation, on the original rows (R3 first).
+            from ._level_placebo import level_reference as estimate_level_reference
+            from ._level_placebo import level_reference_refusal
+
+            refusal = level_reference_refusal(result, estimand)
+            if refusal is not None:
+                raise CapabilityError.from_refusal(refusal)
+            level_reference = estimate_level_reference(result, estimand)
+        placebo_null = level_reference
+    else:
+        assert not isinstance(null_or_marker, _Estimated)
+        placebo_null = null_or_marker
     msm_reference = _working_model_reference(result, estimand)
     estimate_scale = getattr(result[estimand], "scale", None)
     declaration = _target_declaration(result, estimand)
@@ -6305,10 +6331,26 @@ def _refute_fit(
                     "coefficient has no exact placebo value under this design and weight, so "
                     "the report states no verdict"
                 )
+            elif level_reference is not None and reading is not None:
+                detail = (
+                    f"{mean_kind} mean placebo estimate {mean:+.5g} beside the estimated "
+                    f"reference {level_reference:.5g}"
+                ) + (
+                    ": the estimate does not move with the treatment"
+                    if reading.kind == "constant_zero"
+                    else f"; the t statistic of the {replicate_count} draws is {reading.t:+.4g}"
+                )
             else:
                 detail = _placebo_detail(mean_kind, mean, placebo_null, reading, replicate_count)
             plain_length = len(detail)
-            if learned:
+            if learned and level_reference is not None:
+                detail += (
+                    ". The reference is the TMLE of E_W E(Y | Z = z, W) with the intermediate "
+                    "as the treatment, the value of every rule at Z = "
+                    f"{float(result.intermediate_value):g} under the placebo law, estimated on "
+                    "these rows. The reading is descriptive"
+                )
+            elif learned:
                 detail += (
                     f". The reference is the outcome mean {placebo_null:.5g}, the value of "
                     "every rule under the placebo law"
@@ -6361,6 +6403,7 @@ def _refute_fit(
                     plain_length=plain_length,
                     withheld=placebo_withheld,
                     status=status,
+                    level_reference=level_reference,
                 )
             )
 

@@ -45,6 +45,11 @@ _CONTROL_CHECK_NOTE = (
     "least-squares regressions before any refit. The preview runs that check too, so it "
     "makes those two fits itself; they are counted under preparation."
 )
+_LEVEL_REFERENCE_NOTE = (
+    "At a level of the intermediate the placebo reads against a TMLE with the intermediate as "
+    "the treatment, which refute() fits once before the first draw; its fits are counted under "
+    "preparation."
+)
 _SAMPLE_NOTE = (
     "sample_limit= refits the fit once on the sampled units (sampled_baseline) and runs every "
     "test on that refit. Its folds and repeat seeds are not known before it is fitted, so each "
@@ -81,9 +86,10 @@ class PlannedRefitTest:
         Top-level learner fits over every refit, plus :attr:`preparation`. For an upper test,
         the most the test can make.
     candidate_fits : int
-        Fits of base estimators inside those fits, plus :attr:`preparation`.
+        Fits of base estimators inside those fits, plus those of :attr:`preparation`.
     min_fits : int
-        The fewest top-level fits the test makes when no draw fails.
+        The fewest top-level fits the test makes when no draw fails, :attr:`preparation`
+        included.
     preparation : int
         Fits made once before the draws, such as the frozen models of a plasmode law.
     stored : int
@@ -244,6 +250,7 @@ class _Test:
         self.per_draw = per_draw
         self.parts: list[tuple[PlannedFits, int]] = []
         self.preparation = 0
+        self.reference: PlannedFits | None = None
         self.stored = 0
         self.upper = False
         self.notes: list[str] = []
@@ -253,19 +260,24 @@ class _Test:
 
     def build(self) -> PlannedRefitTest:
         refits = sum(times for _, times in self.parts)
+        reference = self.reference
         exact = not self.upper and all(plan.exact for plan, _ in self.parts)
+        exact = exact and (reference is None or reference.exact)
+        preparation = self.preparation + (0 if reference is None else reference.total_fits)
         return PlannedRefitTest(
             name=self.name,
             draws=self.draws,
             refits_per_draw=self.per_draw,
             refits=refits,
             unit=self.parts[0][0] if self.parts else None,
-            learner_fits=sum(plan.total_fits * times for plan, times in self.parts)
-            + self.preparation,
+            learner_fits=sum(plan.total_fits * times for plan, times in self.parts) + preparation,
             candidate_fits=sum(plan.total_candidate_fits * times for plan, times in self.parts)
-            + self.preparation,
-            min_fits=sum(plan.min_fits * times for plan, times in self.parts) + self.preparation,
-            preparation=self.preparation,
+            + self.preparation
+            + (0 if reference is None else reference.total_candidate_fits),
+            min_fits=sum(plan.min_fits * times for plan, times in self.parts)
+            + self.preparation
+            + (0 if reference is None else reference.min_fits),
+            preparation=preparation,
             stored=self.stored,
             bound="exact" if exact else "upper",
             notes=tuple(self.notes),
@@ -419,6 +431,34 @@ def _read_checkpoint(
         drawn=seed is None,
         sampling=sampling,
     )
+
+
+def _plan_level_reference(result: Any, estimand: str, test: _Test) -> None:
+    """Count the reference fit of a level placebo, with its refusal.
+
+    ``refute`` decides R3 and fits the reference once before its first draw, so the preview
+    raises the same record and counts the same fits: its top-level fits under ``preparation``,
+    its base-estimator fits in ``candidate_fits`` and its floor in ``min_fits``.
+    """
+    from ..exceptions import CapabilityError
+    from ._level_placebo import (
+        is_level_placebo,
+        level_reference_data,
+        level_reference_estimator,
+        level_reference_options,
+        level_reference_refusal,
+    )
+
+    if not is_level_placebo(result, estimand):
+        return
+    refusal = level_reference_refusal(result, estimand)
+    if refusal is not None:
+        raise CapabilityError.from_refusal(refusal)
+    plan = level_reference_estimator(result)._planned_refit(
+        level_reference_data(result), **level_reference_options(result)
+    )
+    test.reference = plan
+    test.notes.append(_LEVEL_REFERENCE_NOTE)
 
 
 def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
@@ -596,6 +636,7 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
                     _preview(estimator, data, random_state=root, nominal=True, **intermediate),
                     draws,
                 )
+                _plan_level_reference(result, request.estimand, test)
         elif name == "random_common_cause":
             test = _Test(name, draws, 2 if seed_spread else 1)
             repeats = getattr(result, "repeats", None)
