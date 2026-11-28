@@ -688,21 +688,21 @@ class TestTheRefusals:
         with pytest.raises(CapabilityError, match="full-refit bootstrap"):
             fit_cde(n_bootstrap=10)
 
-    def test_the_omitted_variable_bound_refuses_by_name_and_the_remedy_runs(self) -> None:
-        result = _planted()[1.0]
-        with pytest.raises(CapabilityError, match=r"X11 \(n2\)") as caught:
-            omitted_variable_bounds(result, NAME, cf_y=0.05, cf_d=0.05)
-        assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-        assert "with an intermediate" in str(caught.value)
-        known = _known_fit(0.0)[1.0]
-        bound = omitted_variable_bounds(known, "ey_regime[w1>0]", cf_y=0.05, cf_d=0.05)
-        assert bound.max_bias > 0.0
+    def test_the_omitted_variable_bound_runs_at_each_level(self) -> None:
+        """X11 (n2): level ``z`` reads ``1{Z = z} g*_z / (g q)``.
 
-    def test_the_bound_refuses_beside_known_regimes_for_every_name(self) -> None:
+        ``tests/unit/test_learned_rule_bound_settings.py`` (W5) checks the representer.
+        """
+        for z in LEVELS:
+            bound = omitted_variable_bounds(_planted()[z], NAME, cf_y=0.05, cf_d=0.05)
+            assert bound.lower < bound.psi < bound.upper
+            assert bound.features == ("intermediate", "learned_rule")
+
+    def test_the_bound_runs_beside_known_regimes_for_every_name(self) -> None:
         result = fit_cde(interventions=[Static(1)])[0.0]
         for name in result.estimates:
-            with pytest.raises(CapabilityError, match=r"X11 \(n2\)"):
-                omitted_variable_bounds(result, name, cf_y=0.05, cf_d=0.05)
+            bound = omitted_variable_bounds(result, name, cf_y=0.05, cf_d=0.05)
+            assert bound.max_bias > 0.0, name
 
     def test_the_e_value_refuses(self) -> None:
         from cleverly.sensitivity.evalue import evalue

@@ -312,24 +312,32 @@ OPTIMAL_RULE_BENCHMARK_REFUSAL = Refusal(
 #: limit (X11 (f3)).  The in-sample fit refuses them too, unlike the learned-rule value.
 OPTIMAL_RULE_LIMITS = (
     "a fit of the value of the optimal rule: its omitted-variable bound is a point bound. The "
-    "upper side reads nu^2_sup = E[max_a 1/g(a | W)], a maximum over arms that is not "
-    "differentiable where two arms' probabilities tie, so it has no influence curve, and the "
-    "lower side is the learned-rule point bound, whose fold rules read rows they were learned "
-    f"on ({_X11_N2})."
+    "side the rule's value pushes reads nu^2_sup, the largest second moment over regimes in "
+    "the parameter's setting, a maximum over arms that is not differentiable where two arms' "
+    "probabilities tie, so it has no influence curve, and the other side is the learned-rule "
+    f"point bound, whose fold rules read rows they were learned on ({_X11_N2})."
 )
 
-#: Why ``nu2_estimator="doubly_robust"`` refuses the bound of the optimal value (X11 (f3)).
+#: Why ``nu2_estimator="doubly_robust"`` refuses the bound of the optimal value with an
+#: estimated mechanism (X11 (n2)).  With every mechanism known the estimate is exact and runs.
 OPTIMAL_RULE_DOUBLY_ROBUST_NU2 = Refusal(
     RefusalReason.INFERENCE_GAP,
-    "the omitted-variable bound of the value of the optimal rule reads nu^2_sup = "
-    "E[max_a 1/g(a | W)] on its upper side, and a doubly robust estimate of it needs the "
-    "influence function of a maximum over arms, which is not differentiable where two arms' "
-    f"probabilities tie ({_X11_N2}).",
+    "nu2_estimator='doubly_robust' on the bound of the value of the optimal rule with an "
+    "estimated mechanism: the side the rule's value pushes reads the setting's nu^2_sup, the "
+    "mean over W of the largest second moment over arms. A doubly robust estimate scores the "
+    "arm at which the setting's second moment is largest under the estimated mechanism. Where "
+    "two arms tie at that maximum, as at every row of a balanced randomized design, the "
+    "estimated choice has no limit, so the estimate has no limiting influence curve. Near a "
+    "tie it falls short of nu^2_sup by the regret of that choice, which is negligible only "
+    "under a margin condition on the mechanism, an assumption the fit cannot check (F27 in "
+    "docs/roadmap.md).",
     alternative=(
-        "Pass nu2_estimator='auto', which reads the plug-in nu^2_sup on the upper side and the "
-        "doubly robust learned-rule nu^2 on the lower side, or nu2_estimator='plugin' for both."
+        "Pass nu2_estimator='auto', which reads the plug-in nu^2_sup for the point bound. "
+        "Without an intermediate, supplying the known treatment mechanism "
+        "(treatment_probabilities=) makes the doubly robust estimate exact. With an "
+        "intermediate its mechanism is always estimated, so 'auto' is the only route."
     ),
-    roadmap="X11",
+    roadmap="F27",
 )
 
 

@@ -1022,7 +1022,8 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "term +0.02% to +0.03% of that second moment, which moves the SE by under 0.1%, far "
         "below the study's resolution, so no calibration reading is attributed to them. Both "
         "terms scale as V/n and are unmeasured at a smaller n or a larger V.",
-        "The omitted-variable bound of a stacked fit refuses (X11 part (n2)).",
+        "The omitted-variable bound of a stacked fit weights each fold rule by its fold's "
+        "share of the weight mass; this study does not measure it.",
         "No comparator: R polle's Algorithm 4 is the construction's source, not a pinned "
         "comparator.",
     ]
@@ -1401,8 +1402,8 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "Positivity: the smallest g0 q0 on the support is 0.045, and along the learned rules it "
         "is 0.11 (z = 0) and 0.19 (z = 1). A law with q0(z | a, W) nearer 0 is not measured.",
         "A rule learner with intermediate= refuses (X11 (j2)), and so do a non-binary "
-        "intermediate (X63), strata under cv_evaluation=True (X28), the omitted-variable bound "
-        "(X11 (n2)) and the placebo of a level in refute. Weights, clusters, fold targeting, "
+        "intermediate (X63), strata under cv_evaluation=True (X28) and the placebo of a level "
+        "in refute. Weights, clusters, fold targeting, "
         "repeats, the stacked and in-sample reports, three or more arms and a known g stay "
         "experimental. No comparator: no maintained package fits a learned rule with an "
         "intermediate held fixed. No draw failed or raised a solver warning.",

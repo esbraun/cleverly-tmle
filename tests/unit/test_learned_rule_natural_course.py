@@ -380,10 +380,9 @@ def test_the_omitted_bound_of_the_natural_course_has_nothing_to_bound() -> None:
         omitted_variable_bounds(result, estimand=NATURAL, cf_y=0.05, cf_d=0.05)
     assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
     assert "nothing to bound" in str(caught.value)
-    with pytest.raises(CapabilityError) as contrast:
-        omitted_variable_bounds(result, estimand=CONTRAST, cf_y=0.05, cf_d=0.05)
-    assert contrast.value.refusal.roadmap == "X11"
-    assert "natural course" in str(contrast.value)
+    # Its contrast with the rule is bounded (X11 (n2)): the representer is g* / g - 1.
+    bound = omitted_variable_bounds(result, estimand=CONTRAST, cf_y=0.05, cf_d=0.05)
+    assert bound.lower < bound.psi < bound.upper
 
 
 # ------------------------------------------------------------------------------- labels
