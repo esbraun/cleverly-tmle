@@ -204,6 +204,7 @@ causes could also make another rule the best one. Its one-sided confidence limit
 wider than the range, because they score each fold's rule only on the rows it was not learned
 from. No simulation study covers them yet, so the output labels them descriptive. The bound runs
 with every setting the fit takes, including a comparison with a fixed policy.
+
 `simulated_confounding` learns the rule again in each simulated scenario, so the rule moves with
 the confounding. The
 [refusals of the value of the optimal rule](../technical-reference/scope-and-refusals.md#not-written-yet)

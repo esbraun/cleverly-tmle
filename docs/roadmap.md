@@ -1095,8 +1095,9 @@ The bound runs in every setting the fit admits: the mean
 over splits, baseline strata, the stacked report, contrasts with a known regime or the natural
 course, more than two arms and an intermediate. Its limits read a fold-norm scale, each fold's
 rule scored on its own held-out rows, which is at least the point scale. Part (n2) is what
-remains of that part: the benchmark, and the coverage study that would license the limits. The
-in-sample fit of part (a) has one rule, and its limits read the point scale. Its benchmark is well
+remains of that part: the benchmark, and the coverage study that would license the limits.
+
+The in-sample fit of part (a) has one rule, and its limits read the point scale. Its benchmark is well
 posed and not built, and part (n2) holds it too. The bound of the value of the optimal rule, one
 of whose sides is the learned-rule bound, runs with its limits in the same settings and beside
 known regimes, and part (n2) also holds its benchmark. Its doubly

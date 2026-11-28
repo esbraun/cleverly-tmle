@@ -3539,9 +3539,9 @@ def _bound_std_error(psi_estimate: FloatArray, psi_bias: FloatArray, result: TML
 def _limit_scale(elements: SensitivityElements, side: float) -> tuple[float, FloatArray | None]:
     """The bias scale one limit reads, and its curve, or ``None`` when it has none.
 
-    The limits of a cross-fitted learned-rule bound read the fold-norm scale, and the upper
-    limit of the value of the optimal rule its exact or majorant scale (X11 (n2)); every other
-    limit reads the point scale.
+    The limits of a cross-fitted learned-rule bound read the fold-norm scale, and the limit
+    of side ``sup_side`` of the value of the optimal rule its exact or majorant scale
+    (X11 (n2)); every other limit reads the point scale.
     """
     if elements.max_bias_upper is not None and side * elements.sup_side > 0.0:
         return elements.max_bias_upper_limit or 0.0, elements.psi_max_bias_upper_limit
