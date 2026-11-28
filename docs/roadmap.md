@@ -111,7 +111,7 @@ different pages and run in parallel.
 
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
-| [X11](#x11-learned-policy-follow-ups) Learned-policy follow-ups | 3 | natural extension for parts (f4), (i2), (j2), (j4), (n2) and part (b2) beyond two nodes; published support for part (f2b); source audit for parts (c2), (d2) and the other compositions of part (b2) | the shipped learned-rule value |
+| [X11](#x11-learned-policy-follow-ups) Learned-policy follow-ups | 3 | natural extension for parts (i2), (j2), (n2) and part (b2) beyond two nodes; published support for part (f2b); source audit for parts (c2), (d2) and the other compositions of part (b2) | the shipped learned-rule value |
 | [X28](#x28-fold-evaluated-cv-tmle-with-baseline-strata) Fold-evaluated CV-TMLE with baseline strata | 6 | [published support; finite-partition extension](technical-reference/natural-extension-verdicts.md); the regime means are implemented and read experimental | the shipped fold-evaluated estimate and the shipped stratified fluctuation |
 | [X64](#x64-intervention-and-policy-declarations) Intervention and policy declarations | 6 | natural extension for parts (a) to (d); no new theory for part (e) | the shipped intervention declarations |
 | [X57](#x57-joint-intervention-axes-and-tilt-compositions) Joint intervention axes and tilt compositions | 6 | [natural extension](technical-reference/hard-stop-review.md) | the shipped single-axis fits and the MNAR tilt |
@@ -874,7 +874,7 @@ stays in [F21](#f21-other-missing-outcome-cv-tmle-variants).
 
 The [learned-rule contract](technical-reference/point-treatment-tmle.md#learned-rules) estimates one target by one
 construction. Each part below is a published follow-up outside that contract. For parts (b2),
-(c2), (c3), (c4), (d2), (f4), (j2) and (j4), the refusal of the request cites the part. No request reaches part (f2b). Each part needs its
+(c2), (c3), (c4), (d2) and (j2), the refusal of the request cites the part. No request reaches part (f2b). Each part needs its
 own contract, witnesses and registered study before it ships, as the learned-rule value did.
 
 | part | the request that the contract refuses | published source | readiness |
@@ -885,9 +885,7 @@ own contract, witnesses and registered study before it ships, as the learned-rul
 | (c4) a known regime against the natural course | `NaturalCourse()` beside known regimes without `learned_rule=`, in `RegimeMean`, `RegimeContrast` or a longitudinal regimen | the regime fit has no natural-course column. The contrast $\Psi_K - E[Y]$ would carry the regime curve minus $Y - \bar Y$, as the learned-rule fit does, and needs that column outside the regime fluctuation, an exact witness and a registered study. For a static arm, `PopulationAttributableRisk(reference=a)` already reports $E[Y] - E[Y^a]$ | natural extension |
 | (d2) rule learners over more than two arms | `LearnedRule(loss="blip")` or `LearnedRule(loss="weighted_classification")` on a treatment with more than two arms | Luedtke and van der Laan (2016), Sections 4.1 to 4.3, state both losses for a binary treatment. A multi-arm pseudo-outcome loss needs a source that this project has not read | source audit |
 | (f2b) the online estimator of the value of the optimal rule | no request reaches it | Luedtke and van der Laan (2016), *Annals of Statistics*, Section 5.1 and Theorem 2: an online one-step estimator whose Wald interval holds at an exceptional law. It is another estimator of the target of part (f). The 2021 correction (DOI 10.1214/20-AOS2031) repairs the proof of Lemma 6 and strengthens the step from (C6) to (C7), Theorem 7 and the sufficient conditions for (C4) and (C5) to almost-sure versions, so this part reads the paper with it | published support |
-| (f4) the relearning replay of the value of the optimal rule beside known regimes or with strata | `simulated_confounding` of a fit of `estimands=["ey_optimal_rule"]` with `interventions=` or `strata=` | each cell relearns the rule. Beside known regimes the replay would also rebuild every known regime and its contrast with the relearned rule on the perturbed table, and with strata it would report each stratum's fold-evaluated optimal value of the perturbed table. Each needs a witness that a cell equals a manual relearning refit of those values | natural extension |
 | (j2) rule learners with an intermediate | `LearnedRule(loss="blip")` or `LearnedRule(loss="weighted_classification")` with `intermediate=` | the shipped pseudo-outcome does not read $Z$. The rule at $Z = z$ needs $1\{Z = z\}(2A - 1)/(g\,q)\,(Y - \bar Q(A, z, W)) + \bar Q(1, z, W) - \bar Q(0, z, W)$, the first-node loss of Luedtke and van der Laan (2016), *International Journal of Biostatistics*, Section 4, under the static later rule, and its own exact witness | natural extension |
-| (j4) the placebo and the simulated confounding of a level of a learned-rule fit with an intermediate | `refute(..., tests=("placebo",))` on the learned-rule value, a known-regime value beside it or a stratum alias, with `intermediate=`; `simulated_confounding` of `LearnedRuleValue(intermediate=z)` or of `OptimalRuleValue(intermediate=z)` | the placebo permutes $A$ alone, so every rule's value at level $z$ is $E_W E(Y \mid Z = z, W)$, not $E[Y]$. That reference needs its own outcome regression of $Y$ on $(Z, W)$, which no refit reads, and a witness on a law where $Z$ moves $Y$ given $W$. The replay would freeze the rules learned at the level and flip the treatment or the intermediate, which needs a witness that a frozen rule at a level reproduces the fit and moves with the latent. The replay of the value of the optimal rule at a level would relearn the rules there and needs the same witness for the relearned rules | natural extension |
 
 A rule learned on separate training data and frozen before evaluation is a known rule.
 `Rule(..., rule_kind="known")` and `DynamicRegimen(..., rule_kind="known")` evaluate it, and the
@@ -1012,8 +1010,9 @@ the in-sample fit, fold targeting, several splits, weights, clusters, more than 
 regimes beside the rule and a known $g$ read experimental. Rule learners with an intermediate are
 part (j2). On the method layer `LearnedRuleValue(intermediate=z)` with
 `PointTreatment(intermediate=...)` fits the same engine fit and reports level $z$ (part (j3)). The
-placebo and the simulated confounding of a level are part (j4). The value of the optimal rule at a level runs too, and so
-does the point bound at each level.
+placebo of a level reads against a TMLE of $E_W E(Y \mid Z = z, W)$ with the intermediate as the
+treatment, descriptively, and `simulated_confounding` replays the rules frozen at the level. The
+value of the optimal rule at a level runs too, and so does the point bound at each level.
 
 The value of the optimal rule, part (f), now ships
 ([the value of the optimal rule](technical-reference/point-treatment-tmle.md#learned-rules)).
@@ -1045,7 +1044,8 @@ weighted row needs the weighted population's own mechanism supplied. The
 [omitted-variable bound](technical-reference/validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
 of the optimal value is an asymmetric point bound, whose lower side is the learned-rule bound and
 whose upper side adds the bound over every rule, and its `simulated_confounding` relearns the rule
-in each cell. The online estimator that holds at an exceptional law is part (f2b).
+in each cell, beside known regimes or a natural course, with strata and at a level of an
+intermediate. The online estimator that holds at an exceptional law is part (f2b).
 
 With `repeats` above 1 on rows the fit reports
 the mean over the splits ([the mean over splits](technical-reference/point-treatment-tmle.md#learned-rules)).
@@ -1094,7 +1094,7 @@ every row, which the fit stores.
 The bound runs in every setting the fit admits: the mean
 over splits, baseline strata, the stacked report, contrasts with a known regime or the natural
 course, more than two arms and an intermediate. Its limits read a fold-norm scale, each fold's
-rule scored on its own held-out rows, which is at least the point scale. Part (n2) is what
+rule scored on its own held-out rows, which is at least the point scale in the population. Part (n2) is what
 remains of that part: the benchmark, and the coverage study that would license the limits.
 
 The in-sample fit of part (a) has one rule, and its limits read the point scale. Its benchmark is well
@@ -2544,7 +2544,7 @@ The [learned-rule contract](technical-reference/point-treatment-tmle.md#learned-
 request below before any learner, except the exceptional-law row. The
 [boundary study](technical-reference/method-evidence/learned-rule-cvtmle-boundary.md) measures the
 exceptional-law row and the `weak_blip` row. F27 owns every red cell of the boundary study.
-[X11](#x11-learned-policy-follow-ups) parts (c), (c2) and (i2) to (n2), and [X82](#x82-refutation-and-sensitivity-checks-for-every-estimator) part F, hold the
+[X11](#x11-learned-policy-follow-ups) parts (c), (c2), (i2), (j2) and (n2), and [X82](#x82-refutation-and-sensitivity-checks-for-every-estimator) part F, hold the
 compositions that moved.
 
 | kept claim | kind | missing argument |

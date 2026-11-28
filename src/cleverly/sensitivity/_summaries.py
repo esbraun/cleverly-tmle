@@ -189,7 +189,7 @@ def _learned_rule_note(
     features: Sequence[str],
     optimal: bool = False,
     natural: bool = False,
-    limits: bool = False,
+    limit_scale: str | None = None,
 ) -> Note | None:
     """How a bound of a rule's value reads, or ``None`` on any other bound.
 
@@ -197,15 +197,23 @@ def _learned_rule_note(
     the optimal rule (``optimal``, X11 (f3)) reads the strengths uniformly over every rule
     and is asymmetric.  Its contrast with the natural course reads them over fixed rules and
     the fold rules' average regime only, because over every random regime the short model's
-    own natural course would make the treatment share 1 (X11 (n2)).  With ``limits`` the note
-    adds how the limits of a cross-fitted fit read their scale.
+    own natural course would make the treatment share 1 (X11 (n2)).  With a ``limit_scale``
+    the note adds what the limits read: the fold-norm scale of a cross-fitted fit, and on the
+    value of the optimal rule the exact or majorant scale of its wide side.
     """
     if "learned_rule" not in features:
         return None
     key = "optimal_rule_bound" if optimal else "learned_rule_bound"
     text = TEXTS["optimal_rule_bound_natural_course" if optimal and natural else key]
-    if limits:
-        text = f"{text} {TEXTS['optimal_rule_limits' if optimal else 'learned_rule_limits']}"
+    if limit_scale is not None:
+        parts = limit_scale.split("+")
+        text = f"{text} {TEXTS['rule_limits']}"
+        if "fold_norm_mean" in parts:
+            text = f"{text} {TEXTS['rule_limits_fold']}"
+        if "exact_known" in parts:
+            text = f"{text} {TEXTS['optimal_rule_limits_exact']}"
+        if "majorant" in parts:
+            text = f"{text} {TEXTS['optimal_rule_limits_majorant']}"
     return note(key, text)
 
 
@@ -249,6 +257,12 @@ def _limits_withheld(refusal: MechanismRefusal | None) -> Note:
         key = "limits_withheld_consistent"
     elif refusal.key == "jackknife":
         key = "limits_withheld_jackknife"
+    elif refusal.key == "fold_norm":
+        key = "limits_withheld_fold_norm"
+    elif refusal.key == "fold_norm_mechanism":
+        key = "limits_withheld_fold_mechanism"
+    elif refusal.key == "fold_norm_precision":
+        key = "limits_withheld_fold_precision"
     elif refusal.key == "configuration":
         key = "limits_withheld_configuration"
     elif refusal.key in _CORRECTION_KEYS:
@@ -423,7 +437,7 @@ def bounds_summary(bounds: SensitivityBounds, detail: Detail) -> Summary:
         bounds.features,
         bounds.max_bias_upper is not None,
         bounds.natural_course,
-        bounds.limit_scale is not None,
+        bounds.limit_scale,
     )
     if learned is not None:
         notes.append(learned)
@@ -550,7 +564,7 @@ def robustness_summary(value: RobustnessValue, detail: Detail) -> Summary:
         ("learned_rule",) if value.get("learned_rule") else (),
         value.get("side") is not None,
         bool(value.get("natural_course")),
-        bool(value.get("rule_limits")),
+        value.get("rule_limits"),
     )
     if learned is not None:
         notes.append(learned)
@@ -649,7 +663,7 @@ def elements_summary(elements: SensitivityElements, detail: Detail) -> Summary:
         elements.features,
         elements.max_bias_upper is not None,
         elements.natural_course,
-        elements.limit_scale is not None,
+        elements.limit_scale,
     )
     if learned is not None:
         notes.append(learned)
@@ -1404,9 +1418,9 @@ def _surface_caveats(result: SimulatedConfoundingResult) -> list[Note]:
     notes = []
     if result.estimand.startswith(("ey_ipsi[", "ate_ipsi[")):
         notes.append(note("incremental_reading", TEXTS["incremental_reading"]))
-    if result.estimand.startswith("ey_learned_rule["):
+    if result.rule_replay == "frozen":
         notes.append(note("learned_rule_reading", TEXTS["learned_rule_reading"]))
-    if result.estimand.startswith("ey_optimal_rule["):
+    if result.rule_replay == "relearned":
         notes.append(note("optimal_rule_reading", TEXTS["optimal_rule_reading"]))
     if result.observation_reads is not None:
         reads = _names(result.observation_reads) or "nothing"

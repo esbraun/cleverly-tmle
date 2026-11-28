@@ -659,7 +659,8 @@ class TestTheBoundAndItsLimits:
             ov.robustness_value(result, support.NAME).summary(),
         ):
             assert summary.note("learned_rule_bound").text == (
-                f"{NOTE_TEXTS['learned_rule_bound']} {NOTE_TEXTS['learned_rule_limits']}"
+                f"{NOTE_TEXTS['learned_rule_bound']} {NOTE_TEXTS['rule_limits']} "
+                f"{NOTE_TEXTS['rule_limits_fold']}"
             )
 
     def test_the_contour_and_the_facade_run(self, result: Any) -> None:
