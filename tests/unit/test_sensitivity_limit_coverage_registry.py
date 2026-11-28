@@ -189,3 +189,30 @@ def test_the_page_keys_resolve_to_declared_cells() -> None:
         assert scenarios == set(study.SCENARIOS)
         for cell in declared:
             assert cell.split("_", 1)[0] in scenarios, cell
+
+
+def test_the_estimate_cap_leaves_the_shipped_intermediate_row_licensed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """W17 (c): the cap of a learned-rule limit by its estimate's label is scoped.
+
+    The shipped O2 row (``intermediate``) licenses the limits at its study's configuration,
+    and an experimental estimate there does not withdraw it, because the cap reads only the
+    ``learned_rule`` and ``optimal_rule`` features.  The control widens the cap to every
+    reading, and the same row is then withdrawn, so a scope change fails here.
+    """
+    from cleverly.validation import _interpretation as interpretation
+
+    (row,) = [
+        item for item in _rows() if item.instrument == "ovb_limit" and item.rule == "intermediate"
+    ]
+    _, configuration = _named(row)[0]
+    reading = interpretation.resolve("ovb_limit", "intermediate", configuration)
+    assert reading.licensed
+    experimental = type("Support", (), {"label": "experimental"})()
+    capped = interpretation.cap_by_estimate(reading, experimental, ("intermediate",))
+    assert capped is reading
+    monkeypatch.setattr(interpretation, "_CAPPED_FEATURES", frozenset({"intermediate"}))
+    widened = interpretation.cap_by_estimate(reading, experimental, ("intermediate",))
+    assert not widened.licensed
+    assert interpretation.ESTIMATE_CAP_SENTENCE in widened.sentence

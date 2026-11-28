@@ -19,6 +19,8 @@ that fold's own rows, and the upper limit of the value of the optimal rule reads
 
 from __future__ import annotations
 
+import copy
+import dataclasses
 import functools
 import itertools
 import warnings
@@ -70,6 +72,10 @@ def _fit(kind: str) -> Any:
             )
         if kind == "repeats":
             return support.fit(repeats=3)
+        if kind == "unequal_folds":
+            # 403 rows over five folds give folds of 81 and 80 rows, so the fold curve's
+            # rescale V n_v / n is not 1 on every fold.
+            return support.fit(support.law_frame(403, 2))
         if kind == "clustered":
             frame = support.law_frame()
             rng = np.random.default_rng(5)
@@ -238,7 +244,7 @@ class TestTheCurveIsTheGateauxDerivative:
 class TestTheLimitsAtZeroStrength:
     """W8: at zero strength the limits are the estimate's interval, under its own rule."""
 
-    @pytest.mark.parametrize("kind", ["fold", "stacked", "repeats", "clustered"])
+    @pytest.mark.parametrize("kind", ["fold", "unequal_folds", "stacked", "repeats", "clustered"])
     def test_the_limits_are_the_interval(self, kind: str) -> None:
         result = _fit(kind)
         name = _name(result)
@@ -505,3 +511,130 @@ class TestTheFloorAtThePointScale:
                 assert upper >= elements.max_bias_upper
         # The witness: the estimated fold-norm scale falls below the point scale somewhere.
         assert bound > 0
+
+
+def _reweighted(result: Any, row: int, eps: float) -> Any:
+    """``result`` with row ``row``'s observation weight scaled by ``1 + eps``, nothing refitted.
+
+    The stored rules, mechanisms and targeted regressions stay fixed, so the elements
+    recomputed from it move only through the weighted means the bound takes.
+    """
+    weights = np.asarray(result.data.weights, dtype=float).copy()
+    weights[row] *= 1.0 + eps
+    out = copy.copy(result)
+    # The result is a frozen dataclass; the copy alone takes the reweighted data.
+    object.__setattr__(out, "data", dataclasses.replace(result.data, weights=weights))
+    return out
+
+
+def _fitted_gateaux_cases() -> list[tuple[str, Any]]:
+    from tests.unit.test_optimal_rule_sensitivity import SETTING_PAIRS, _pair
+
+    return [
+        ("stacked_weighted", lambda: _fit("stacked")),
+        ("repeats", lambda: _fit("repeats")),
+        ("majorant", lambda: _fit("optimal")),
+        ("known_g", lambda: _pair("known_g")[1]),
+        ("strata", lambda: SETTING_PAIRS["strata"]()[1]),
+        ("three_arms", lambda: SETTING_PAIRS["three_arms"]()[1]),
+        ("intermediate", lambda: SETTING_PAIRS["intermediate_0"]()[1]),
+    ]
+
+
+class TestTheFittedCurves:
+    """M1 of the PR 2 review (plan 4.2 W8 on fits): each limit scale's curve is its Gateaux
+    derivative in the row weights, on the fitted path.
+
+    The stored nuisances are held fixed and one row's weight moves by a factor ``1 + eps``,
+    so the derivative of a weighted mean is ``curve[i] / n``.  This sees the sigma^2 term of
+    the delta method, the fold-norm and upper-scale curves, the stacked fold weights, and the
+    stratum share terms, none of which the zero-strength checks read.
+    """
+
+    ROWS = (3, 41, 177)
+    FIELDS = (
+        ("max_bias_limit", "psi_max_bias_limit"),
+        ("max_bias_upper_limit", "psi_max_bias_upper_limit"),
+    )
+
+    @pytest.mark.parametrize("case", [name for name, _ in _fitted_gateaux_cases()])
+    def test_each_curve_is_the_derivative(self, case: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        build = dict(_fitted_gateaux_cases())[case]
+        result = build()
+        stored = ov.fold_weights
+
+        def masses(fit: Any, split: int) -> tuple[float, ...]:
+            # The stacked report's fold weights W_v / W are means of the row weights, which
+            # the fit stores; read them from the reweighted data, as the curve's term does.
+            record = fit.extra.get("learned_rule")
+            if getattr(record, "scheme", None) != "stacked":
+                return stored(fit, split)
+            w = np.asarray(fit.data.weights, dtype=float)
+            folds = fit.repeats[split].nuisance.folds
+            return tuple(float(w[np.asarray(test)].sum() / w.sum()) for _, test in folds)
+
+        monkeypatch.setattr(ov, "fold_weights", masses)
+        names = [
+            name
+            for name in result.estimates
+            if name.startswith(("ey_learned", "ey_optimal", "ate_learned", "ate_optimal"))
+        ]
+        checked = 0
+        eps = 1e-5
+        for name in names:
+            elements = ov.sensitivity_elements(result, name)
+            if elements.limit_refusal is not None:
+                continue
+            n = elements.psi_sigma2.size
+            up = [ov.sensitivity_elements(_reweighted(result, i, eps), name) for i in self.ROWS]
+            down = [ov.sensitivity_elements(_reweighted(result, i, -eps), name) for i in self.ROWS]
+            for field, curve_field in self.FIELDS:
+                curve = getattr(elements, curve_field)
+                if curve is None:
+                    continue
+                for k, row in enumerate(self.ROWS):
+                    derivative = (getattr(up[k], field) - getattr(down[k], field)) / (2.0 * eps)
+                    assert derivative * n == pytest.approx(curve[row], rel=1e-5, abs=1e-7), (
+                        name,
+                        field,
+                        row,
+                    )
+                checked += 1
+        assert checked > 0
+
+    @pytest.mark.parametrize("mutation", ["drop_sigma2", "drop_upper_share"])
+    def test_control_a_dropped_term_misses_the_derivative(
+        self, mutation: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Plan W8's controls: without the sigma^2 term of the delta method, or without the
+        stratum share term of the upper curve, the curve misses its derivative."""
+        from tests.unit.test_optimal_rule_sensitivity import SETTING_PAIRS
+
+        result = SETTING_PAIRS["strata"]()[1]
+        names = [item for item in result.estimates if item.startswith("ey_optimal")]
+        if mutation == "drop_sigma2":
+            stored = ov._limit_scales
+            monkeypatch.setattr(
+                ov,
+                "_limit_scales",
+                lambda sigma2, psi_sigma2, *rest: stored(sigma2, np.zeros_like(psi_sigma2), *rest),
+            )
+            field, curve_field = "max_bias_limit", "psi_max_bias_limit"
+        else:
+            monkeypatch.setattr(
+                ov, "_share_term", lambda value, rows, share, weights: np.zeros(rows.shape[0])
+            )
+            field, curve_field = "max_bias_upper_limit", "psi_max_bias_upper_limit"
+        eps, worst = 1e-5, 0.0
+        for name in names:
+            elements = ov.sensitivity_elements(result, name)
+            curve = getattr(elements, curve_field)
+            if curve is None:
+                continue
+            n = curve.size
+            for row in self.ROWS:
+                up = ov.sensitivity_elements(_reweighted(result, row, eps), name)
+                down = ov.sensitivity_elements(_reweighted(result, row, -eps), name)
+                derivative = (getattr(up, field) - getattr(down, field)) / (2.0 * eps)
+                worst = max(worst, abs(derivative * n - curve[row]))
+        assert worst > 1e-3
