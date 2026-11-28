@@ -2730,8 +2730,8 @@ reads its representer from `fold_rules`
 Each limit adds to its end of the bound the sampling uncertainty of the estimate and of the bias.
 Under cross-fitting the bias it reads is a fold-norm scale, each fold's rule scored only on the
 rows it was not learned from, and a limit is clamped at the end of its point bound. A fold rule
-that differs from a contrast's comparator on fewer than 10 effective held-out rows refuses the
-limits (C6ν). The in-sample fit's limits read
+that differs from a contrast's comparator on fewer than 10 effective held-out rows, or a fold norm
+estimate less than two standard errors above 0, refuses the limits (C6ν). The in-sample fit's limits read
 the point scale ([one rule fitted on all rows](#learned-rules)). `benchmark()` refuses on both.
 The in-sample fit's one rule is every row's rule, so a short model that holds it fixed is well
 posed, and that benchmark is not built.

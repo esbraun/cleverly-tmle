@@ -4469,16 +4469,23 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "source gives its standard error. {alternative}"
         ),
         "limits_withheld_fold_norm": (
+            "No one-sided limits or limit robustness value: in at least one fold too few "
+            "held-out rows carry the bias scale the learned-rule limits read (the rows where "
+            "the rule differs from the comparator, or for a value the fold's rows in its "
+            "population), so that scale has no usable standard error. Both limits are "
+            "withheld as a pair. {alternative}"
+        ),
+        "limits_withheld_fold_precision": (
             "No one-sided limits or limit robustness value: in at least one fold the "
-            "learned rule differs from the comparator on too few of the rows held out from "
-            "that fold, so the bias scale the limits read has no usable standard error. "
-            "{alternative}"
+            "estimate of the bias scale the learned-rule limits read is too close to zero, "
+            "given its sampling error, for the square root the limits take. Both limits are "
+            "withheld as a pair. {alternative}"
         ),
         "limits_withheld_fold_mechanism": (
             "No one-sided limits or limit robustness value: in at least one fold the "
-            "estimate of the bias scale the limits read is not positive, although the "
-            "learned rule differs from the comparator on enough held-out rows. That points "
-            "to a treatment model too far from the truth for the limits' standard error. "
+            "estimate of the bias scale the learned-rule limits read lies well below zero, "
+            "further than sampling error usually reaches. That points to a treatment model "
+            "the limits' derivation does not cover. Both limits are withheld as a pair. "
             "{alternative}"
         ),
         "limits_withheld_jackknife": (

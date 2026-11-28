@@ -32,12 +32,16 @@ import pytest
 
 from cleverly.exceptions import CapabilityError
 from cleverly.interventions import Static
+from cleverly.sensitivity import _rule_bound as rule_bound
 from cleverly.sensitivity import _summaries as ov_summaries
 from cleverly.sensitivity import omitted_variable as ov
 from cleverly.sensitivity._rule_bound import (
     FOLD_DISAGREEMENT_MIN,
+    FOLD_T_MIN,
+    c6nu_failure,
     combined_rule_regimes,
     disagreement_counts,
+    fold_norm_precision,
     fold_norm_scale,
     fold_weights,
     majorant_weights,
@@ -446,8 +450,37 @@ def test_the_combined_rule_regime_of_one_fold_is_its_rule() -> None:
     )
 
 
+def _true_g_fold(seed: int, rows: int, informative: int) -> tuple[np.ndarray, np.ndarray]:
+    """One fold's Lemma 3 scores of a contrast under the true mechanism, g_1 ~ U(0.05, 0.95).
+
+    The rule treats everyone and the comparator no one on the first ``informative`` rows, so
+    the score there is ``2(1/g_1 + 1/g_0) - 1/g_A^2`` and 0 elsewhere.  No remainder enters.
+    """
+    rng = np.random.default_rng(seed)
+    g1 = rng.uniform(0.05, 0.95, rows)
+    treated = rng.uniform(size=rows) < g1
+    g_received = np.where(treated, g1, 1.0 - g1)
+    score = 2.0 * (1.0 / g1 + 1.0 / (1.0 - g1)) - 1.0 / g_received**2
+    mask = np.arange(rows) < informative
+    return np.where(mask, score, 0.0), mask
+
+
+def _c6nu_spy(monkeypatch: pytest.MonkeyPatch) -> list[tuple[np.ndarray, ...]]:
+    """Record the counts, fold means and standard errors each C6nu check reads."""
+    seen: list[tuple[np.ndarray, ...]] = []
+    original = ov.c6nu_failure
+
+    def spy(counts: np.ndarray, means: np.ndarray, errors: np.ndarray) -> str | None:
+        seen.append((counts, means, errors))
+        return original(counts, means, errors)
+
+    monkeypatch.setattr(ov, "c6nu_failure", spy)
+    return seen
+
+
 class TestTheFoldDisagreementCount:
-    """M1 of the PR 2 re-review: C6nu reads each fold's count of informative held-out rows."""
+    """M1 of the PR 2 re-reviews: C6nu reads each fold's count of informative held-out units,
+    then each fold's t-ratio."""
 
     def test_the_count_is_the_kish_count_of_each_fold(self) -> None:
         tests = [np.arange(0, 50), np.arange(50, 100)]
@@ -461,13 +494,58 @@ class TestTheFoldDisagreementCount:
         assert counts == pytest.approx([30.0**2 / 60.0, 4.0])
         assert disagreement_counts([np.zeros(100, bool)] * 2, tests, weights).tolist() == [0, 0]
 
-    def test_a_noisy_negative_score_with_many_rows_is_not_agreement(self) -> None:
-        """A fold estimate at or below 0 still zeroes the scale, which the caller refuses."""
-        tests = [np.arange(0, 50), np.arange(50, 100)]
-        scores = [np.full(100, 1.0), np.full(100, -0.5)]
-        nu_bar, curve, nu2 = fold_norm_scale(scores, tests, np.ones(100), (0.5, 0.5), False)
-        assert nu2 == pytest.approx([1.0, -0.5])
-        assert nu_bar == 0.0 and np.all(curve == 0.0)
+    def test_a_clustered_count_reads_cluster_totals(self) -> None:
+        """m1 of re-review 3: twenty informative rows in two clusters count as two units."""
+        tests = [np.arange(0, 50)]
+        informative = np.zeros(50, dtype=bool)
+        informative[:20] = True
+        clusters = np.repeat(np.arange(25), 2)
+        clusters[:20] = np.repeat([100, 101], 10)
+        weights = np.ones(50)
+        assert disagreement_counts([informative], tests, weights)[0] == pytest.approx(20.0)
+        assert disagreement_counts([informative], tests, weights, clusters)[0] == pytest.approx(2.0)
+        weights[:10] = 3.0
+        # Cluster totals 30 and 10: (40)^2 / (900 + 100).
+        counts = disagreement_counts([informative], tests, weights, clusters)
+        assert counts[0] == pytest.approx(1.6)
+
+    def test_the_fold_standard_error_reads_cluster_sums(self) -> None:
+        tests = [np.arange(0, 4)]
+        scores = [np.array([1.0, 3.0, 1.0, 3.0])]
+        means, errors = fold_norm_precision(scores, tests, np.ones(4))
+        assert means[0] == pytest.approx(2.0)
+        assert errors[0] == pytest.approx(np.sqrt(4.0) / 4.0)
+        # Each cluster's deviations cancel, so the cluster-robust error is 0.
+        _, clustered = fold_norm_precision(scores, tests, np.ones(4), np.array([0, 0, 1, 1]))
+        assert clustered[0] == pytest.approx(0.0)
+
+    @pytest.mark.parametrize(
+        ("counts", "means", "errors", "key"),
+        [
+            ([9.99, 40.0], [1.0, 1.0], [0.1, 0.1], "fold_norm"),
+            ([10.0, 40.0], [1.0, -0.21], [0.1, 0.1], "fold_norm_mechanism"),
+            ([10.0, 40.0], [1.0, -0.19], [0.1, 0.1], "fold_norm_precision"),
+            ([10.0, 40.0], [1.0, 0.2], [0.1, 0.1], "fold_norm_precision"),
+            ([10.0, 40.0], [1.0, 0.21], [0.1, 0.1], None),
+        ],
+    )
+    def test_each_branch_of_the_check(
+        self, counts: list[float], means: list[float], errors: list[float], key: str | None
+    ) -> None:
+        """The count floor is inclusive at 10, and the t-ratio of 2 splits the other three."""
+        assert c6nu_failure(np.array(counts), np.array(means), np.array(errors)) == key
+
+    def test_noise_under_the_true_mechanism_reads_as_precision(self) -> None:
+        """M1 of re-review 3: a fold with fifteen informative rows and the true g can sum below
+        0 by noise alone, and the check then names precision, not the mechanism."""
+        seed = next(seed for seed in range(10_000) if _true_g_fold(seed, 80, 15)[0].sum() < 0.0)
+        score, mask = _true_g_fold(seed, 80, 15)
+        tests = [np.arange(80)]
+        counts = disagreement_counts([mask], tests, np.ones(80))
+        means, errors = fold_norm_precision([score], tests, np.ones(80))
+        assert counts[0] == pytest.approx(15.0) and means[0] < 0.0
+        assert means[0] >= -FOLD_T_MIN * errors[0]
+        assert c6nu_failure(counts, means, errors) == "fold_norm_precision"
 
     @pytest.mark.parametrize(
         ("fixture", "name"),
@@ -493,62 +571,116 @@ class TestTheFoldDisagreementCount:
         for accessor in ("ci_lower", "ci_upper", "robustness_value_ci"):
             with pytest.raises(CapabilityError) as caught:
                 getattr(bounds, accessor)
-            assert "a fold rule agrees with the comparator" in str(caught.value)
-        text = str(bounds.summary())
+            assert "a fold norm rests on too few held-out rows" in str(caught.value)
+        text = " ".join(str(bounds.summary()).split())
         assert "none below 1" not in text
-        assert "differs from the comparator on too few" in text
+        assert "too few held-out rows carry the bias scale" in text
+        assert "withheld as a pair" in text
         value = ov.robustness_value(optimal, name)
-        assert "a fold rule agrees with the comparator" in value["limit_refusal"]
+        assert "a fold norm rests on too few held-out rows" in value["limit_refusal"]
         assert "rule_limits" not in value
 
     def test_the_minimum_reads_the_count(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Control: raising the minimum above a passing fit's smallest count refuses it."""
+        """Control: the minimum at a passing fit's smallest count passes, one above refuses."""
         result = _fit("fold")
         name = _name(result)
-        counts: list[np.ndarray] = []
-
-        def spy(*args: Any) -> np.ndarray:
-            out = disagreement_counts(*args)
-            counts.append(out)
-            return out
-
-        monkeypatch.setattr(ov, "disagreement_counts", spy)
+        seen = _c6nu_spy(monkeypatch)
         assert ov.sensitivity_elements(result, name).limit_scale == "fold_norm_mean"
-        smallest = float(np.min(counts[-1]))
+        smallest = float(np.min(seen[-1][0]))
         assert smallest >= FOLD_DISAGREEMENT_MIN
-        monkeypatch.setattr(ov, "FOLD_DISAGREEMENT_MIN", smallest + 1.0)
+        monkeypatch.setattr(rule_bound, "FOLD_DISAGREEMENT_MIN", smallest)
+        assert ov.sensitivity_elements(result, name).limit_refusal is None
+        monkeypatch.setattr(rule_bound, "FOLD_DISAGREEMENT_MIN", smallest + 1.0)
         elements = ov.sensitivity_elements(result, name)
         assert elements.limit_refusal is not None and elements.limit_refusal.key == "fold_norm"
 
-    def test_a_negative_fold_estimate_with_many_rows_gives_the_mechanism_text(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A fold whose rule differs from the comparator on many rows but whose doubly robust
-        estimate is negative reports the mechanism fit, not agreement.
+    def test_the_minimum_t_ratio_reads_each_fold(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Control: the t-ratio at a passing fit's smallest fold t-ratio refuses (the check is
+        inclusive), and just below it passes."""
+        result = _fit("fold")
+        name = _name(result)
+        seen = _c6nu_spy(monkeypatch)
+        ov.sensitivity_elements(result, name)
+        _, means, errors = seen[-1]
+        smallest = float(np.min(means / errors))
+        assert smallest > FOLD_T_MIN
+        monkeypatch.setattr(rule_bound, "FOLD_T_MIN", smallest * (1.0 - 1e-9))
+        assert ov.sensitivity_elements(result, name).limit_refusal is None
+        monkeypatch.setattr(rule_bound, "FOLD_T_MIN", smallest)
+        elements = ov.sensitivity_elements(result, name)
+        assert elements.limit_refusal is ov._FOLD_NORM_PRECISION_REFUSAL
 
-        Tripling each fold's representer, with ``m(O, alpha_v)`` kept, makes the fold mean of
-        ``2 m - alpha^2`` about ``2 nu_v^2 - 9 nu_v^2 < 0`` while every count is unchanged.
-        """
+    def test_a_clustered_fit_counts_clusters(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """m1 of re-review 3: on a fit with ``id=`` the count is of clusters, not rows."""
+        result = _fit("clustered")
+        name = _name(result)
+        seen = _c6nu_spy(monkeypatch)
+        ov.sensitivity_elements(result, name)
+        counts = seen[-1][0]
+        rows_counted = []
+        nuisance = result.repeats[0].nuisance
+        for _, test in nuisance.folds:
+            rows_counted.append(float(np.asarray(test).size))
+        clusters = np.asarray(result.data.cluster)
+        distinct = [float(np.unique(clusters[np.asarray(test)]).size) for _, test in nuisance.folds]
+        # A value: every validation row is informative, so the count is each fold's number
+        # of clusters at equal weights, which is below its number of rows.
+        assert counts == pytest.approx(distinct, rel=0.5)
+        assert np.all(counts < np.array(rows_counted))
+
+    @pytest.mark.parametrize(
+        ("factor", "refusal", "phrase"),
+        [
+            (np.sqrt(2.0), "_FOLD_NORM_PRECISION_REFUSAL", "not distinguishable from 0"),
+            (3.0, "_FOLD_NORM_MECHANISM_REFUSAL", "well below 0"),
+        ],
+    )
+    def test_a_rescaled_representer_reads_its_branch(
+        self, factor: float, refusal: str, phrase: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A fold representer scaled by ``c`` with ``m(O, alpha_v)`` kept moves the fold mean
+        of ``2 m - alpha^2`` to about ``(2 - c^2) nu_v^2`` at unchanged counts: near 0 at
+        ``sqrt(2)``, which reads as precision, and about ``-7 nu_v^2`` at 3, which reads as a
+        mechanism fit."""
         _, optimal = _composition_pairs("known_regimes")
         name = "ate_optimal_rule[learned rule vs always 0]"
         repeat = optimal.repeats[0]
         parameter = ov.resolve_parameter(optimal, name)
-        nu_bar, curve, refusal = ov._fold_norm_limit(optimal, repeat, parameter)
-        assert refusal is None and nu_bar is not None and curve is not None
+        nu_bar, curve, found = ov._fold_norm_limit(optimal, repeat, parameter)
+        assert found is None and nu_bar is not None and curve is not None
         original = ov._bound_rows
 
-        def tripled(*args: Any, **kwargs: Any) -> Any:
+        def rescaled(*args: Any, **kwargs: Any) -> Any:
             rows = original(*args, **kwargs)
-            return dataclasses.replace(rows, representer=3.0 * rows.representer)
+            return dataclasses.replace(rows, representer=factor * rows.representer)
 
-        monkeypatch.setattr(ov, "_bound_rows", tripled)
-        nu_bar, curve, refusal = ov._fold_norm_limit(optimal, repeat, parameter)
+        monkeypatch.setattr(ov, "_bound_rows", rescaled)
+        nu_bar, curve, found = ov._fold_norm_limit(optimal, repeat, parameter)
         assert nu_bar is None and curve is None
-        assert refusal is ov._FOLD_NORM_MECHANISM_REFUSAL
-        assert "a fold norm estimate is not positive" in refusal.text
-        assert "agrees" not in refusal.text
-        note = ov_summaries._limits_withheld(refusal)
-        assert "although the learned rule differs from the comparator" in note.text
+        assert found is getattr(ov, refusal)
+        assert phrase in found.text
+        assert "comparator" not in found.text
+        note = ov_summaries._limits_withheld(found)
+        assert "withheld as a pair" in note.text
+
+    def test_a_small_stratum_value_reads_no_comparator(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """m2 of re-review 3: a value refused by the count is told about its population's
+        rows, and the note does not claim a comparator."""
+        from tests.unit.test_optimal_rule_sensitivity import SETTING_PAIRS
+
+        learned, _ = SETTING_PAIRS["strata"]()
+        name = "ey_learned_rule[learned rule][W2=1.0]"
+        monkeypatch.setattr(rule_bound, "FOLD_DISAGREEMENT_MIN", 1e6)
+        elements = ov.sensitivity_elements(learned, name)
+        assert elements.limit_refusal is ov._FOLD_NORM_LIMIT_REFUSAL
+        assert "for a value, the fold's rows in the parameter's population" in (
+            elements.limit_refusal.text
+        )
+        assert "agrees" not in elements.limit_refusal.text
+        note = ov_summaries._limits_withheld(elements.limit_refusal)
+        assert "or for a value the fold's rows in its population" in note.text
 
 
 class TestTheSplitMeanLimitScale:
@@ -646,12 +778,26 @@ class TestTheClampAtThePointEnd:
             scale, curve = original(elements, at)
             return (0.1 * scale, curve) if at == side else (scale, curve)
 
+        # n2 of re-review 3: the limit robustness value solves through the clamp, so on the
+        # side facing a null 0.3 away it equals the point robustness value.
+        null = float(optimal[name].psi) + 0.3 * side
+        before = ov.omitted_variable_bounds(optimal, name, cf_y=0.3, cf_d=0.3, null_hypothesis=null)
+        assert before.limit_clamped == (False, False)
+        assert before.robustness_value_ci < before.robustness_value
         monkeypatch.setattr(ov, "_limit_scale", shrunk)
         lower, upper, ci_lower, ci_upper = self._ends(optimal, name, 0.3)
         assert (ci_lower if side < 0 else ci_upper) == (lower if side < 0 else upper)
+        clamped = ov.omitted_variable_bounds(
+            optimal, name, cf_y=0.3, cf_d=0.3, null_hypothesis=null
+        )
+        assert clamped.limit_clamped == ((True, False) if side < 0 else (False, True))
+        assert clamped.robustness_value_ci == pytest.approx(clamped.robustness_value, abs=1e-9)
         self._unclamped(monkeypatch)
         _, _, raw_lower, raw_upper = self._ends(optimal, name, 0.3)
         assert (raw_lower > lower) if side < 0 else (raw_upper < upper)
+        raw = ov.omitted_variable_bounds(optimal, name, cf_y=0.3, cf_d=0.3, null_hypothesis=null)
+        assert raw.limit_clamped == (False, False)
+        assert raw.robustness_value_ci > raw.robustness_value
 
 
 def _reweighted(result: Any, row: int, eps: float) -> Any:

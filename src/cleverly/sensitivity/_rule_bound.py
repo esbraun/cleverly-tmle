@@ -33,6 +33,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from numpy.typing import NDArray
 
 from .._typing import FloatArray
 from ..interventions.base import RegimeSet
@@ -43,9 +44,12 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 __all__ = [
     "FOLD_DISAGREEMENT_MIN",
+    "FOLD_T_MIN",
     "NATURAL_COURSE_CODE",
+    "c6nu_failure",
     "combined_rule_regimes",
     "disagreement_counts",
+    "fold_norm_precision",
     "fold_norm_scale",
     "fold_weights",
     "majorant_weights",
@@ -57,19 +61,32 @@ __all__ = [
 #: course is not a column of the regime set, and every regime code is at least 0.
 NATURAL_COURSE_CODE = -1.0
 
-#: The smallest effective number of fold ``v``'s validation rows on which the fold's rule
-#: differs from the parameter's comparator, for the fold norm to be read (condition C6nu).
+#: The smallest effective number of units of fold ``v``'s validation rows that carry the fold
+#: norm, for the fold norm to be read (condition C6nu, a necessary floor).
 #:
-#: A contrast's fold norm :math:`\nu_v^2` lives on the rows where :math:`d_v` and the
-#: comparator differ, and its Lemma 3 score is zero elsewhere.  The delta method on
-#: :math:`\sqrt{\hat\nu_v^2}` keeps a bounded standard error as that share shrinks; what fails
-#: is the normal approximation of a mean carried by few rows.  That depends on the count of
-#: disagreeing held-out rows, not on their share, so C6nu is read from the Kish effective
-#: count :math:`(\sum w)^2 / \sum w^2` over those rows.  At :math:`g = 1/2` the t-ratio
-#: :math:`\hat\nu_v^2 / \widehat{\rm se}` is about the square root of the count, so 10 rows
-#: give a t-ratio near 3, the point below which a one-sided normal limit of a nonnegative
-#: mean is unreliable.  A value differs from no comparator, so every row counts.
+#: A contrast's fold norm :math:`\nu_v^2` is carried by the rows where :math:`m(O, \alpha_v)
+#: \ne 0`: for a known comparator the rows where :math:`d_v` and the comparator differ, for the
+#: natural course the rows whose received arm differs from the rule (the score is not zero on
+#: the others, but its mean is driven by these), and for a value every row of the parameter's
+#: population.  The delta method on :math:`\sqrt{\hat\nu_v^2}` keeps a bounded standard error
+#: as that share shrinks; what fails is the normal approximation of a mean carried by few
+#: units.  So C6nu first reads the Kish effective count :math:`(\sum W)^2 / \sum W^2` of those
+#: units, rows or, on a clustered fit, cluster totals of the rows' weights.  Below 10 no
+#: normal limit of the fold mean is credible whatever the propensities.  Above it the
+#: operative check is :data:`FOLD_T_MIN`, because heterogeneous propensities make the scores
+#: heavy-tailed and 10 units give a t-ratio near 3 only at :math:`g = 1/2`.
 FOLD_DISAGREEMENT_MIN = 10.0
+
+#: The smallest t-ratio :math:`\hat\nu_v^2 / \widehat{\rm se}_v` of each fold's doubly robust
+#: norm for the fold-norm scale to be read (condition C6nu), and the depth below 0 in standard
+#: errors past which a negative fold estimate is read as a mechanism fit, not sampling noise.
+#:
+#: The fold curve is the delta method on :math:`\sqrt{\hat\nu_v^2}`, whose linearisation has a
+#: relative error of about half the inverse t-ratio.  At 2 the normal approximation puts about
+#: 2% of its mass below 0, and the linearisation error is about 25%.  A stricter 3 would
+#: refuse the value limits of most fits of a few hundred rows over five folds, whose fold
+#: t-ratios run from about 1 to 4 on the package's fixtures.
+FOLD_T_MIN = 2.0
 
 
 def fold_weights(result: Any, split: int) -> tuple[float, ...]:
@@ -218,35 +235,125 @@ def vertex_moments(
     return base + score[rows, vertex], density
 
 
+def _cluster_codes(clusters: Any, n: int) -> NDArray[np.intp]:
+    """Integer codes of each row's cluster, or of each row alone when ``clusters`` is ``None``."""
+    if clusters is None:
+        return np.arange(n, dtype=np.intp)
+    codes = np.unique(np.asarray(clusters), return_inverse=True)[1]
+    return np.asarray(codes, dtype=np.intp).reshape(-1)
+
+
 def disagreement_counts(
-    informative: Sequence[FloatArray], tests: Sequence[Any], weights: FloatArray
+    informative: Sequence[FloatArray],
+    tests: Sequence[Any],
+    weights: FloatArray,
+    clusters: Any = None,
 ) -> FloatArray:
-    r"""The Kish effective count of each fold's validation rows where its rule is informative.
+    r"""The Kish effective count of the units of each fold's validation rows that carry its norm.
 
     Parameters
     ----------
     informative : sequence of ndarray
-        ``(n,)`` booleans, one per fold: the rows where the fold rule's density differs from
-        the comparator's, which are the rows where :math:`m(O, \alpha_v) \ne 0`.
+        ``(n,)`` booleans, one per fold: the rows where :math:`m(O, \alpha_v) \ne 0`.  For a
+        known comparator these are the rows where the fold rule's density differs from the
+        comparator's; for the natural course, the rows whose received arm differs from the
+        rule; for a value, every row of the parameter's population.
     tests : sequence of array_like
         The validation rows of each fold, in the order of ``informative``.
     weights : ndarray
         ``(n,)`` observation weights.
+    clusters : array_like or None, default=None
+        ``(n,)`` cluster labels of a clustered fit.  The count then reads each cluster's total
+        weight over its informative rows, the unit of the cluster-robust variance.
 
     Returns
     -------
     ndarray
-        ``(V,)`` counts :math:`(\sum w)^2 / \sum w^2` over each fold's informative validation
-        rows, 0 for a fold with none.
+        ``(V,)`` counts :math:`(\sum W)^2 / \sum W^2` over each fold's informative units, with
+        :math:`W` a row's weight or a cluster's total, 0 for a fold with none.
     """
     w = np.asarray(weights, dtype=float)
+    codes = _cluster_codes(clusters, w.size)
     counts = np.zeros(len(informative))
     for index, (mask, test) in enumerate(zip(informative, tests, strict=True)):
         rows = np.asarray(test)
-        chosen = w[rows][np.asarray(mask, dtype=bool)[rows]]
+        chosen = rows[np.asarray(mask, dtype=bool)[rows]]
         if chosen.size:
-            counts[index] = float(chosen.sum() ** 2 / np.sum(chosen**2))
+            totals = np.bincount(codes[chosen], weights=w[chosen])
+            totals = totals[totals != 0.0]
+            counts[index] = float(totals.sum() ** 2 / np.sum(totals**2))
     return counts
+
+
+def fold_norm_precision(
+    scores: Sequence[FloatArray],
+    tests: Sequence[Any],
+    weights: FloatArray,
+    clusters: Any = None,
+) -> tuple[FloatArray, FloatArray]:
+    r"""Each fold's doubly robust norm :math:`\hat\nu_v^2` and its standard error.
+
+    Parameters
+    ----------
+    scores : sequence of ndarray
+        ``(n,)`` Lemma 3 scores :math:`\varphi_v`, one per fold.
+    tests : sequence of array_like
+        The validation rows of each fold, in the order of ``scores``.
+    weights : ndarray
+        ``(n,)`` observation weights.
+    clusters : array_like or None, default=None
+        ``(n,)`` cluster labels of a clustered fit, whose cluster sums the standard error reads.
+
+    Returns
+    -------
+    tuple of ndarray
+        ``(V,)`` weighted means :math:`\hat\nu_v^2` over each fold's validation rows, and
+        their standard errors :math:`\sqrt{\sum_c (\sum_{i \in c} w_i(\varphi_v -
+        \hat\nu_v^2))^2} / \sum_i w_i`, with each row its own cluster when ``clusters`` is
+        ``None``.
+    """
+    w = np.asarray(weights, dtype=float)
+    codes = _cluster_codes(clusters, w.size)
+    means = np.zeros(len(scores))
+    errors = np.zeros(len(scores))
+    for index, (phi, test) in enumerate(zip(scores, tests, strict=True)):
+        rows = np.asarray(test)
+        mass = float(w[rows].sum())
+        values = np.asarray(phi, dtype=float)[rows]
+        means[index] = float(np.dot(w[rows], values) / mass)
+        sums = np.bincount(codes[rows], weights=w[rows] * (values - means[index]))
+        errors[index] = float(np.sqrt(np.sum(sums**2)) / mass)
+    return means, errors
+
+
+def c6nu_failure(counts: FloatArray, means: FloatArray, errors: FloatArray) -> str | None:
+    r"""Which part of condition C6nu the folds fail, as a refusal key, or ``None``.
+
+    Parameters
+    ----------
+    counts : ndarray
+        ``(V,)`` effective counts from :func:`disagreement_counts`.
+    means : ndarray
+        ``(V,)`` fold estimates :math:`\hat\nu_v^2` from :func:`fold_norm_precision`.
+    errors : ndarray
+        ``(V,)`` their standard errors.
+
+    Returns
+    -------
+    str or None
+        ``"fold_norm"`` when a count is below :data:`FOLD_DISAGREEMENT_MIN`,
+        ``"fold_norm_mechanism"`` when an estimate lies more than :data:`FOLD_T_MIN` standard
+        errors below 0, ``"fold_norm_precision"`` when one lies within that many of 0 or
+        below it, and ``None`` when every fold passes.
+    """
+    if np.any(np.asarray(counts) < FOLD_DISAGREEMENT_MIN):
+        return "fold_norm"
+    means, errors = np.asarray(means, dtype=float), np.asarray(errors, dtype=float)
+    if np.any(means < -FOLD_T_MIN * errors):
+        return "fold_norm_mechanism"
+    if np.any(means <= FOLD_T_MIN * errors):
+        return "fold_norm_precision"
+    return None
 
 
 def fold_norm_scale(

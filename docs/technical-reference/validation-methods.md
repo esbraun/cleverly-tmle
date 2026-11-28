@@ -1187,9 +1187,10 @@ An estimate $\hat{\bar\nu}$ can still fall below $\hat\nu$ in a sample, which co
 inside its point bound. Each limit is therefore clamped at its point end: the lower limit is at most,
 and the upper limit at least, the end of the point bound on its side. The clamp only moves a limit
 outward, so each limit stays at least as conservative for its target. It binds only when the point
-scale exceeds the limit scale by more than $z\,\widehat{\rm se}$, so it is conservative rather than
-exact only where the two population scales are equal. `max_bias_limit` and its curve stay the pair
-the unclamped limit reads.
+scale's lead over the limit scale exceeds the limit's sampling margin ($z\,\widehat{\rm se}$ on the
+identity scale, its transformed counterpart under the range-logit and MOVER readings). So it is
+conservative rather than exact only where the two population scales are equal. `max_bias_limit` and
+its curve stay the pair the unclamped limit reads, and `limit_clamped` records which limit was moved.
 
 The limits cover the target
 $\theta \pm S\sigma\bar\nu_n$, and so the exact endpoints $\theta \pm S\sigma\nu_n$ at least as
@@ -1211,16 +1212,27 @@ The limits need three conditions beyond those of the estimate, which
 - C6ν: each fold norm $\nu_v^2$ stays away from 0, because the curve divides by $2\hat\nu_v$. A
   contrast with a known regime $K$ needs the limit rule to differ from $K$ on a set of positive
   probability. As that set shrinks the curve's standard error stays bounded, and what fails is the
-  normal approximation of a fold mean carried by few rows. So the limits read C6ν from the Kish
-  effective count $(\sum w)^2/\sum w^2$ of fold $v$'s validation rows where $d_v \ne K$, the rows
-  where $m(O, \alpha_v) \ne 0$, and refuse below `FOLD_DISAGREEMENT_MIN` (10) with the key
-  `fold_norm`. At $g = 1/2$ the t-ratio of $\hat\nu_v^2$ is about the square root of that count,
-  so 10 rows give a t-ratio near 3.
-- A fold whose count passes but whose $\hat\nu_v^2 \le 0$ refuses with the key
+  normal approximation of a fold mean carried by few units. The limits read C6ν in two steps.
+- The first is a floor on the Kish effective count $(\sum W)^2/\sum W^2$ of the units of fold
+  $v$'s validation rows where $m(O, \alpha_v) \ne 0$. For a known comparator these are the rows
+  where $d_v \ne K$; for the natural course, the rows whose received arm differs from the rule (the
+  score is not zero on the others, but these drive its mean); for a value, the fold's rows in the
+  parameter's population. $W$ is a row's weight, or on a clustered fit a cluster's total over those
+  rows, the unit of the cluster-robust variance. Below `FOLD_DISAGREEMENT_MIN` (10) the limits
+  refuse with the key `fold_norm`.
+- The second is the t-ratio $\hat\nu_v^2/\widehat{\rm se}_v$ of each fold, with the cluster sums
+  on a clustered fit. At $g = 1/2$ it is about the square root of the count, but heterogeneous
+  propensities make the score heavy-tailed, so a fold that passes the count can still sit within
+  sampling error of 0 under the true mechanism. Below `FOLD_T_MIN` (2) the limits refuse with
+  `fold_norm_precision`. At 2 the normal approximation puts about 2% of its mass below 0, and the
+  linearisation of $\sqrt{\cdot}$ has a relative error near 25%. A threshold of 3 would refuse the
+  value limits of most of the package's test fits of 203 rows over five folds, whose smallest
+  fold t-ratios lie between 2.3 and 2.8.
+- A fold estimate more than `FOLD_T_MIN` standard errors below 0 refuses with
   `fold_norm_mechanism`. The Lemma 3 score's mean is $\nu_v^2$ minus the squared error of the
-  fitted representer, so such a fold reports a mechanism fit the derivation does not cover. Both
-  refusals carry the reason `inference_gap` and withhold both limits, because the bound publishes
-  them as a pair; the point bound stays.
+  fitted representer, and noise rarely reaches that far, so such a fold points to a mechanism fit
+  the derivation does not cover. All three refusals carry the reason `inference_gap` and withhold
+  both limits, because the bound publishes them as a pair; the point bound stays.
 
 The standard error applies the variance rule of the estimate itself to the curve
 $D_\psi \pm {\rm curve}(\bar B)$: `cross_validated_variance` with the folds and clusters for one
@@ -1298,13 +1310,20 @@ estimator.
   the cluster rule misses the clustered interval. The in-sample fit reads the point scale.
 - A fold rule that treats every row, beside the comparator that treats everyone, refuses the
   limits with `fold_norm` on every limit accessor and over two splits, and the summary claims no
-  robustness value. Raising the minimum above a passing fit's smallest count refuses it. A fold
-  representer tripled with its `m` kept makes $\hat\nu_v^2 < 0$ at an unchanged count, and gives
-  the `fold_norm_mechanism` text.
+  robustness value. The count is Kish's by hand, and on a clustered fit it reads cluster totals.
+  The minimum at a passing fit's smallest count passes and one above it refuses; the same holds
+  for the t-ratio, whose check is inclusive. A stratum value refused by the count reads its
+  population's rows, with no comparator in the text.
+- A synthetic fold of fifteen informative rows under the true mechanism, whose scores sum below
+  0 by noise, reads `fold_norm_precision`. A fold representer scaled by $\sqrt 2$ with its `m`
+  kept puts $\hat\nu_v^2$ near 0 at unchanged counts and reads the same; scaled by 3 it lies far
+  below 0 and reads `fold_norm_mechanism`.
 - Each limit reads its stored scale with that scale's curve; on the strata fixture the fold-norm
   estimate falls below the point scale, and on `known_regimes` the majorant does. No shipped
-  fixture binds the clamp, so a limit scale shrunk tenfold binds it on each side, and the
-  unclamped limit then lies inside the point bound.
+  fixture binds the clamp, so a limit scale shrunk tenfold binds it on each side. The clamped limit
+  is then the point end, `limit_clamped` names its side, and the limit robustness value equals
+  the point one; unclamped, the limit lies inside the point bound and its robustness value
+  exceeds the point one.
 - The majorant is at least the vertex moment on a grid of mechanisms with two and three arms,
   for the value and for static, stochastic and natural-course comparators, equals the
   declared values 3 and 5.25 at $g = (0.5, 0.5)$ and $(0.2, 0.8)$, and its score's mean misses the
