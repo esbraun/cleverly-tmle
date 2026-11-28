@@ -25,6 +25,7 @@ from cleverly.interventions import NaturalCourse, Static, Stochastic
 from cleverly.interventions.learned import FrozenLearnedRule, fold_rules, freeze_learned_rule
 from cleverly.sensitivity import ConfounderStrengthGrid, simulated_confounding
 from cleverly.sensitivity import _simulated_confounding_request as request_module
+from cleverly.sensitivity._simulated_confounding_fixed import _FrozenRegime
 from tests.unit import _learned_rule_support as support
 from tests.unit._confounding_support import replacement as _replacement
 
@@ -279,6 +280,14 @@ class TestTheFrozenReplayAtALevel:
         assert surface.cells[0].estimate == result[support.NAME].psi
         assert _level_refit(result, result.data)[support.NAME].psi == result[support.NAME].psi
 
+    def test_the_surface_draws(self, z: float) -> None:
+        from cleverly.plotting import confounding, sensitivity
+
+        surface = _level_surface(z)
+        assert confounding(surface).axes
+        with pytest.raises(TypeError):
+            sensitivity(surface)
+
     def test_every_cell_is_the_frozen_refit_of_its_table(self, z: float) -> None:
         """W-j4f2: Z flipped by the published flip, Y moved, A identical."""
         result, surface = _level_fit(z), _level_surface(z)
@@ -483,6 +492,14 @@ class TestTheFrozenReplayBesideComparators:
                     manual[alias].psi, abs=1e-12
                 ), alias
 
+    def test_the_surfaces_draw(self, name: str) -> None:
+        from cleverly.plotting import confounding, sensitivity
+
+        for surface in _contrast_surfaces(name).values():
+            assert confounding(surface).axes
+            with pytest.raises(TypeError):
+                sensitivity(surface)
+
     def test_each_contrast_is_the_rule_cell_minus_the_comparator_cell(self, name: str) -> None:
         result, surfaces = _contrast_fit(name), _contrast_surfaces(name)
         rule = surfaces[support.NAME]
@@ -593,6 +610,7 @@ def test_the_comparators_are_frozen_and_a_changed_callback_is_refused(
         result, alias, result.parameter_keys[alias]
     )
     assert kind == "frozen" and isinstance(replay.learned_rule, FrozenLearnedRule)
+    assert all(type(item) is _FrozenRegime for item in replay.interventions)
     stored = np.asarray(result.nuisance.regimes.values)
     for index, frozen in enumerate(replay.interventions, start=1):
         assert np.array_equal(frozen.density(result.data), stored[:, :, index])

@@ -653,3 +653,59 @@ def test_w3_a_banded_draw_that_refuses_raises_through_the_preview(
     assert _raised(lambda: planned_refits(result, random_state=seed, **arguments)) == expected
     monkeypatch.setattr(refute_module, "_band_placebo_states", lambda *args, **kwargs: [])
     assert _raised(lambda: planned_refits(result, random_state=seed, **arguments)) is None
+
+
+def test_w1_a_level_placebo_counts_its_reference_under_preparation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """At a level of the intermediate the placebo fits its estimated reference once before the
+    first draw; the preview counts that fit under preparation, and the realized fits lie in the
+    preview. Mutation: without the count the realized fits exceed ``candidate_fits``."""
+    from tests.unit.test_learned_rule_intermediate import NAME, _strong_z
+
+    result = _strong_z()[1.0]
+    arguments: dict[str, Any] = {
+        "estimand": NAME,
+        "tests": ["placebo"],
+        "n_replicates": 2,
+        "random_state": 0,
+    }
+    support.reset()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with support.class_wide():
+            plan = planned_refits(result, **arguments)
+    assert sum(support.CLASS_WIDE.values()) == 0, dict(support.CLASS_WIDE)
+    (test,) = plan.tests
+    assert test.preparation > 0
+    realized = _realized(lambda: refute(result, **arguments))
+    _within(plan, realized)
+    from cleverly.validation import _planned_refits
+
+    monkeypatch.setattr(_planned_refits, "_plan_level_reference", lambda *_args: None)
+    (mutated,) = planned_refits(result, **arguments).tests
+    assert realized > mutated.candidate_fits
+
+
+def test_w3_a_level_placebo_raises_the_data_refusal_of_refute() -> None:
+    """W-p6's data source: an empty level cell in a stratum refuses the placebo with R3, and
+    the preview raises the same record before it plans a refit."""
+    from cleverly import LearnedRuleValue
+    from tests.unit.test_learned_rule_intermediate import (
+        NAME,
+        _design,
+        _options,
+        stratum_cut_frame,
+    )
+
+    study = CausalStudy(stratum_cut_frame(), design=_design(strata=True))
+    result = _quiet(
+        lambda: study.identify(LearnedRuleValue(intermediate=0.0)).estimate(**_options())
+    )
+    arguments: dict[str, Any] = {"estimand": NAME, "tests": ["placebo"], "n_replicates": 2}
+    with pytest.raises(CapabilityError) as refuted:
+        refute(result, **arguments)
+    with pytest.raises(CapabilityError) as previewed:
+        planned_refits(result, **arguments)
+    assert previewed.value.refusal == refuted.value.refusal
+    assert "contains no positive-weight observations" in previewed.value.refusal.condition

@@ -40,11 +40,58 @@ from ..exceptions import CapabilityError, DataError
 from ..targets.base import parameter_name, stratum_alias
 
 __all__ = [
+    "is_level_placebo",
     "level_reference",
     "level_reference_data",
     "level_reference_estimator",
+    "level_reference_options",
     "level_reference_refusal",
 ]
+
+
+def is_level_placebo(result: Any, estimand: str) -> bool:
+    """Whether the placebo of ``estimand`` reads against the estimated level reference.
+
+    Parameters
+    ----------
+    result : TMLEResult
+        A fitted result.
+    estimand : str
+        The name the placebo reads.
+
+    Returns
+    -------
+    bool
+        ``True`` for a learned-rule level (the rule's value, a known-regime value beside it or
+        a stratum alias) of a fit that holds an intermediate at a level.
+    """
+    from ..estimators.direct_effect import declares_intermediate
+    from .refute import _is_learned_rule_level
+
+    return bool(_is_learned_rule_level(result, estimand) and declares_intermediate(result))
+
+
+def level_reference_options(result: Any) -> dict[str, Any]:
+    """The refit options of the reference: the fit's seed, folds and repeat seeds.
+
+    Parameters
+    ----------
+    result : TMLEResult
+        A learned-rule fit at a level of the intermediate.
+
+    Returns
+    -------
+    dict
+        ``random_state``, ``frozen_folds`` and ``frozen_seeds`` for
+        :meth:`~cleverly.estimators.tmle.TMLE.refit` and its preview.
+    """
+    repeats = tuple(result.repeats)
+    seeds = [repeat.seed for repeat in repeats]
+    return {
+        "random_state": result.estimator.random_state,
+        "frozen_folds": [repeat.nuisance.folds for repeat in repeats],
+        "frozen_seeds": None if any(seed is None for seed in seeds) else [int(s) for s in seeds],
+    }
 
 
 def level_reference_estimator(result: Any) -> Any:
@@ -248,14 +295,7 @@ def level_reference(result: Any, estimand: str) -> float:
     """
     derived = level_reference_data(result)
     estimator = level_reference_estimator(result)
-    repeats = tuple(result.repeats)
-    seeds = [repeat.seed for repeat in repeats]
-    refitted = estimator.refit(
-        derived,
-        random_state=result.estimator.random_state,
-        frozen_folds=[repeat.nuisance.folds for repeat in repeats],
-        frozen_seeds=None if any(seed is None for seed in seeds) else [int(s) for s in seeds],
-    )
+    refitted = estimator.refit(derived, **level_reference_options(result))
     alias = parameter_name("ey", arm=derived.arm_label(float(result.intermediate_value)))
     code = _stratum_code(result, estimand)
     if code is not None:

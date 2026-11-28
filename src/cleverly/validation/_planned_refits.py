@@ -45,6 +45,11 @@ _CONTROL_CHECK_NOTE = (
     "least-squares regressions before any refit. The preview runs that check too, so it "
     "makes those two fits itself; they are counted under preparation."
 )
+_LEVEL_REFERENCE_NOTE = (
+    "At a level of the intermediate the placebo reads against a TMLE with the intermediate as "
+    "the treatment, which refute() fits once before the first draw; its fits are counted under "
+    "preparation."
+)
 _SAMPLE_NOTE = (
     "sample_limit= refits the fit once on the sampled units (sampled_baseline) and runs every "
     "test on that refit. Its folds and repeat seeds are not known before it is fitted, so each "
@@ -421,6 +426,33 @@ def _read_checkpoint(
     )
 
 
+def _plan_level_reference(result: Any, estimand: str, test: _Test) -> None:
+    """Count the reference fit of a level placebo under ``preparation``, with its refusal.
+
+    ``refute`` decides R3 and fits the reference once before its first draw, so the preview
+    raises the same record and counts the same fits.
+    """
+    from ..exceptions import CapabilityError
+    from ._level_placebo import (
+        is_level_placebo,
+        level_reference_data,
+        level_reference_estimator,
+        level_reference_options,
+        level_reference_refusal,
+    )
+
+    if not is_level_placebo(result, estimand):
+        return
+    refusal = level_reference_refusal(result, estimand)
+    if refusal is not None:
+        raise CapabilityError.from_refusal(refusal)
+    plan = level_reference_estimator(result)._planned_refit(
+        level_reference_data(result), **level_reference_options(result)
+    )
+    test.preparation += int(plan.total_fits)
+    test.notes.append(_LEVEL_REFERENCE_NOTE)
+
+
 def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
     import importlib
 
@@ -596,6 +628,7 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
                     _preview(estimator, data, random_state=root, nominal=True, **intermediate),
                     draws,
                 )
+                _plan_level_reference(result, request.estimand, test)
         elif name == "random_common_cause":
             test = _Test(name, draws, 2 if seed_spread else 1)
             repeats = getattr(result, "repeats", None)

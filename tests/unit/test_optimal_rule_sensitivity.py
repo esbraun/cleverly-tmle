@@ -64,6 +64,7 @@ from cleverly.interventions.learned import (
 from cleverly.plotting import confounding, sensitivity
 from cleverly.sensitivity import ConfounderStrengthGrid, simulated_confounding
 from cleverly.sensitivity import _simulated_confounding_request as request_module
+from cleverly.sensitivity._simulated_confounding_fixed import _FrozenRegime
 from cleverly.sensitivity._simulated_confounding_request import simulated_confounding_refusal
 from cleverly.sensitivity.simulated_confounding import flipped_mechanism
 from cleverly.utils.bounds import g_bounds_for
@@ -1091,6 +1092,7 @@ class TestTheRelearningReplayBesideComparators:
         assert replay.natural_course is result.estimator.natural_course
         assert replay.learned_rule is result.estimator.learned_rule
         (frozen,) = replay.interventions
+        assert type(frozen) is _FrozenRegime
         stored = np.asarray(result.nuisance.regimes.values)[:, :, 1]
         assert np.array_equal(frozen.density(result.data), stored)
 
@@ -1359,6 +1361,12 @@ class TestTheRelearningReplayAtALevel:
             assert surface.cells[0].estimate == result[alias].psi
             assert manual[alias].psi == result[alias].psi
             _check_relearning_reading(surface)
+
+    def test_the_surfaces_draw(self, name: str) -> None:
+        for surface in _optimal_level_surfaces(name).values():
+            assert confounding(surface).axes
+            with pytest.raises(TypeError):
+                sensitivity(surface)
 
     def test_every_cell_is_the_relearning_refit_at_the_level(self, name: str) -> None:
         """W-j4o2."""

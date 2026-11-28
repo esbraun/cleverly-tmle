@@ -3230,7 +3230,10 @@ bootstrap. A draw that a check refuses part way through, such as a subset that l
 band-rank placebo draw on a fit whose seed is drawn at the call, can still stop `refute()` after a
 preview that accepted the request. The check that a pre-treatment control is not nearly a function
 of the adjustment set fits two least-squares regressions in the shared preflight, so the preview
-makes those two fits too and counts them as the test's preparation. A seeded fit of an engine
+makes those two fits too and counts them as the test's preparation. The placebo of a learned-rule
+level at a level of an intermediate fits its estimated reference once before the first draw; the
+preview counts that fit, at the reference's own refit preview, as preparation and raises the
+reference's refusal as `refute()` does. A seeded fit of an engine
 whose own preview is an upper bound, such as a DR-TMLE or an LTMLE fit, gives upper rows
 throughout. `tests/unit/test_planned_refits.py` runs each test
 on each adapter and checks the realized fits against the record.
