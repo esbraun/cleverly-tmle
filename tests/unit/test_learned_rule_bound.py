@@ -17,7 +17,7 @@ stores every fold's rule at every row, and the bound reads that matrix.
   :math:`E[\Delta\bar Q\,\Delta\alpha]` for the combined representer; a one-fold representer
   misses it; :math:`\sum_a g^{\star 2}/g < V^{-1}\sum_v 1/g(d_v)` holds strictly; and the
   diagonal representer, each row's own fold rule only, gives a strictly larger :math:`\nu^2`.
-* :class:`TestThePointBoundOnly` checks the withheld limits, the summary notes, the refusals
+* :class:`TestTheBoundAndItsLimits` checks the limits, the summary notes, the refusals
   and serialization.
 """
 
