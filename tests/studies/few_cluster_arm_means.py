@@ -42,10 +42,15 @@ The arm means are gated on all four laws: ``t_reference`` (positive) and ``iid_t
 on the arm-mean laws only (:data:`ARM_MEAN_LAWS`, ``clause_one_laws``); on the ATE laws it is
 reported and its red reads ``control unpowered by law``. The contrast of each fit is reported,
 except on the ATE laws for the estimated configurations at ``"auto"``, where it is gated as the
-transfer check of the shipped contrast floors (plan 1.4 and 5.4).
+transfer check of the shipped contrast floors (plan 1.4 and 5.4). A transfer red at or above its
+shipped floor is chance at the registered margin when it agrees with the committed cell that
+registered the floor, by the two-sample 99% interval of the difference holding 0 (review B1),
+and only a disagreeing red sends plan 5.4's transfer row. The stacked family's committed cells
+are ``few-cluster-floor-stacked``'s, so S-j registers before S-k's transfer rows are read, and
+the stacked threshold is the floor S-j ships (review S3).
 
 **Primary.** In-sample known TMLE on ``equal10_arms`` (:func:`primary_choice`): the first of
-``ey1`` at 10, 20 and 39 clusters whose pilot G1 pass probability at 1,000 replications reaches
+``ey1`` at 10, 20 and 39 clusters whose pilot G1 pass probability at 3,000 replications reaches
 0.90, else the ATE at 10. No comparator. The policy is ``reporting``, declared before any run.
 """
 
@@ -77,6 +82,9 @@ RESAMPLING_SEED: Final[int] = 20265442
 FAMILY: Final[str] = floor.FAMILY
 #: The owner of the study's reds (X54 plan rev 2.4, 5.5), in the roadmap's owner table.
 RED_OWNER: Final[str] = "X54-estimand-floor"
+#: The study that registers before this one reads its stacked transfer cells (review S3): its
+#: committed cells are the stacked counterparts, and its shipped floor the stacked threshold.
+REGISTERS_AFTER: Final[str] = "few-cluster-floor-stacked"
 
 #: The ATE laws of ``few-cluster-floor-tmle`` and the two arm-mean laws.
 ATE_LAWS: Final[tuple[str, ...]] = ("equal10", "unequal_informative")
@@ -143,22 +151,20 @@ TRUTH_KEYS: Final[dict[str, str]] = {
 #: The propensity bounds of each mechanism kind (plan 5.2): ``"auto"`` for an estimated
 #: mechanism, the exact bounds for a known one. DR-TMLE and ``LTMLE`` keep their own.
 MECHANISM_BOUNDS: Final[dict[str, Any]] = {"known": source.G_BOUNDS, "estimated": "auto"}
-#: The reading of a predicted red transfer-check row at or above its shipped contrast floor.
+#: The reading of a transfer-check red at or above its shipped contrast floor that disagrees
+#: with its committed cell (review B1).
 DEFECT_SUSPECT: Final[str] = "defect suspect"
 #: Replications per cell of each family: 4,000, raised in steps of 400 by the family-wise rule
-#: (M5) off the committed pilot, over each family's gated cells from its expected arm-mean floor
-#: and its transfer checks from the shipped contrast floor (``pilot-sizing.csv``).
-PROPERTY_REPLICATES: Final[dict[str, int]] = {
-    "tmle_in_sample": 6_000,
-    "tmle_stacked": 5_600,
-    "tmle_fold_evaluated": 6_000,
-    "drtmle_known": 4_800,
-    "ltmle_in_sample": 4_400,
-}
+#: (M5) off the committed pilot, over each family's arm-mean cells from the default floor up
+#: (review S1) and its transfer checks from the shipped contrast floor (``pilot-sizing.csv``).
+#: Every family reaches the cap.
+PROPERTY_REPLICATES: Final[dict[str, int]] = dict.fromkeys(LADDERS, 6_000)
 #: The pilot's predicted reds, grouped by the reading each takes (``pilot-sizing.csv``): an arm
 #: mean below its predicted floor reads the below-floor reading or the control reading; an
 #: ATE-law control failing clause 1 alone reads ``control unpowered by law``; a transfer-check
-#: contrast at or above its shipped floor is a defect suspect of that floor.
+#: contrast at or above its shipped floor reads chance at the registered margin when its pilot
+#: row agrees with the committed cell that registered the floor (review B1), and is a defect
+#: suspect otherwise. Every pilot transfer red agrees with its ``few-cluster-floor-tmle`` cell.
 _PILOT_REDS: Final[dict[str, tuple[str, ...]]] = {
     floor.AVAILABILITY_READING: (
         "tmle_stacked_d5_estimated-ate__unequal_informative__j4__t_reference",
@@ -180,28 +186,23 @@ _PILOT_REDS: Final[dict[str, tuple[str, ...]]] = {
         "ltmle_in_sample-always__equal10_arms__j14__t_reference",
         "ltmle_in_sample-always__equal10_arms__j16__t_reference",
         "ltmle_in_sample-always__equal10_arms__j6__t_reference",
-        "ltmle_in_sample-always__equal10_arms__j9__t_reference",
         "ltmle_in_sample-always__unequal_arms__j12__t_reference",
         "ltmle_in_sample-always__unequal_arms__j6__t_reference",
         "ltmle_in_sample-always__unequal_arms__j7__t_reference",
-        "ltmle_in_sample-always__unequal_arms__j8__t_reference",
         "ltmle_in_sample-always__unequal_arms__j9__t_reference",
         "ltmle_in_sample-always__unequal_informative__j12__t_reference",
         "ltmle_in_sample-always__unequal_informative__j7__t_reference",
         "ltmle_in_sample-always__unequal_informative__j8__t_reference",
         "ltmle_in_sample-never__equal10__j8__t_reference",
         "ltmle_in_sample-never__equal10_arms__j11__t_reference",
-        "ltmle_in_sample-never__equal10_arms__j16__t_reference",
         "ltmle_in_sample-never__equal10_arms__j20__t_reference",
         "ltmle_in_sample-never__equal10_arms__j7__t_reference",
         "ltmle_in_sample-never__equal10_arms__j9__t_reference",
         "ltmle_in_sample-never__unequal_arms__j11__t_reference",
-        "ltmle_in_sample-never__unequal_arms__j12__t_reference",
         "ltmle_in_sample-never__unequal_arms__j14__t_reference",
         "ltmle_in_sample-never__unequal_arms__j16__t_reference",
         "ltmle_in_sample-never__unequal_arms__j7__t_reference",
         "ltmle_in_sample-never__unequal_arms__j9__t_reference",
-        "ltmle_in_sample-never__unequal_informative__j10__t_reference",
         "ltmle_in_sample-never__unequal_informative__j12__t_reference",
         "ltmle_in_sample-never__unequal_informative__j6__t_reference",
         "ltmle_in_sample-never__unequal_informative__j7__t_reference",
@@ -247,11 +248,9 @@ _PILOT_REDS: Final[dict[str, tuple[str, ...]]] = {
         "tmle_stacked_d5_known-ey0__unequal_informative__j8__t_reference",
         "tmle_stacked_d5_known-ey1__unequal_arms__j4__t_reference",
         "tmle_stacked_d5_known-ey1__unequal_arms__j5__t_reference",
-        "tmle_stacked_d5_known-ey1__unequal_arms__j6__t_reference",
         "tmle_stacked_d5_known-ey1__unequal_arms__j9__t_reference",
         "tmle_stacked_d5_known-ey1__unequal_informative__j4__t_reference",
         "tmle_stacked_d5_known-ey1__unequal_informative__j5__t_reference",
-        "tmle_stacked_d5_known-ey1__unequal_informative__j7__t_reference",
         "tmle_stacked_estimated-ate__equal10__j7__t_reference",
         "tmle_stacked_estimated-ate__unequal_informative__j4__t_reference",
         "tmle_stacked_estimated-ate__unequal_informative__j7__t_reference",
@@ -260,16 +259,12 @@ _PILOT_REDS: Final[dict[str, tuple[str, ...]]] = {
         "tmle_stacked_estimated-ey0__unequal_arms__j7__t_reference",
         "tmle_stacked_estimated-ey0__unequal_arms__j9__t_reference",
         "tmle_stacked_estimated-ey0__unequal_informative__j7__t_reference",
-        "tmle_stacked_estimated-ey1__equal10__j7__t_reference",
         "tmle_stacked_estimated-ey1__equal10_arms__j4__t_reference",
         "tmle_stacked_estimated-ey1__equal10_arms__j6__t_reference",
         "tmle_stacked_estimated-ey1__unequal_arms__j4__t_reference",
         "tmle_stacked_estimated-ey1__unequal_arms__j5__t_reference",
         "tmle_stacked_estimated-ey1__unequal_arms__j6__t_reference",
-        "tmle_stacked_estimated-ey1__unequal_arms__j7__t_reference",
         "tmle_stacked_estimated-ey1__unequal_informative__j4__t_reference",
-        "tmle_stacked_known-ey0__equal10_arms__j20__t_reference",
-        "tmle_stacked_known-ey0__equal10_arms__j5__t_reference",
         "tmle_stacked_known-ey0__equal10_arms__j6__t_reference",
         "tmle_stacked_known-ey0__equal10_arms__j7__t_reference",
         "tmle_stacked_known-ey0__unequal_arms__j4__t_reference",
@@ -292,7 +287,6 @@ _PILOT_REDS: Final[dict[str, tuple[str, ...]]] = {
         "tmle_stacked_known-ey1__unequal_informative__j4__t_reference",
         "tmle_stacked_known-ey1__unequal_informative__j5__t_reference",
         "tmle_stacked_known-ey1__unequal_informative__j7__t_reference",
-        "tmle_stacked_known-ey1__unequal_informative__j8__t_reference",
     ),
     floor.CONTROL_READING: (
         "tmle_stacked_d5_estimated-ate__unequal_informative__j6__iid_t_control",
@@ -414,7 +408,7 @@ _PILOT_REDS: Final[dict[str, tuple[str, ...]]] = {
         "tmle_stacked_known-ey0__unequal_informative__j7__iid_t_control",
         "tmle_stacked_known-ey0__unequal_informative__j8__iid_t_control",
     ),
-    DEFECT_SUSPECT: (
+    floor.CHANCE_READING: (
         "tmle_fold_evaluated_estimated-ate__equal10__j9__iid_t_control",
         "tmle_in_sample_estimated-ate__equal10__j7__t_reference",
         "tmle_in_sample_estimated-ate__unequal_informative__j7__t_reference",
@@ -424,22 +418,24 @@ _PILOT_REDS: Final[dict[str, tuple[str, ...]]] = {
 PILOT_PREDICTED_REDS: Final[dict[str, str]] = {
     f"{FAMILY}/{cell}": reading for reading, cells in _PILOT_REDS.items() for cell in cells
 }
-#: Families whose plug-in pass probability stays under the target at the cap (M5): in-sample
-#: TMLE (0.004; its transfer-check ATE at 7 and 8 clusters at ``"auto"``) and fold-evaluated
-#: TMLE (0.857; its transfer-check control at 9 clusters).
-PILOT_SHORTFALLS: Final[frozenset[str]] = frozenset({"tmle_in_sample", "tmle_fold_evaluated"})
+#: Families whose plug-in pass probability stays under the target at the cap (M5): all five,
+#: once every count from the default floor is sized. The pilot shares one draw across every fit
+#: of a ``(law, J, replicate)`` (review N3), so its low cells move together: these figures and
+#: the expected floors are forecasts off correlated cells, and several of the low pilot cells
+#: have committed ``few-cluster-floor-tmle`` counterparts that pass.
+PILOT_SHORTFALLS: Final[frozenset[str]] = frozenset(LADDERS)
 #: The pilot's expected (:math:`\hat F_m`) and predicted arm-mean floor of each family.
 PILOT_EXPECTED_FLOORS: Final[dict[str, int]] = dict.fromkeys(LADDERS, 30)
 PILOT_PREDICTED_FLOORS: Final[dict[str, int]] = dict.fromkeys(LADDERS, 30)
 #: S-a's known hard cell (review F3) and its pilot G1 and G2 pass probabilities at in-sample
-#: ``LTMLE``'s R (4,400): the pilot read 0.915 over 400 draws.
+#: ``LTMLE``'s R (6,000): the pilot read 0.915 over 400 draws.
 HARD_CELL: Final[tuple[str, str, str, int]] = (
     "ltmle_in_sample",
     "ey_regimen[never]",
     "unequal_informative",
     10,
 )
-PILOT_HARD_CELL: Final[tuple[float, float] | None] = (0.7995869756529033, 1.0)
+PILOT_HARD_CELL: Final[tuple[float, float] | None] = (0.9201055736277721, 1.0)
 #: The in-sample ``LTMLE`` contrast floor the pilot implies: its hard cell cannot pass G1 at 400
 #: draws, so 15. The registered value is read off the property rows
 #: (:func:`tests.studies.few_cluster_arm_means_properties.contrast_floor`).
@@ -447,18 +443,20 @@ PILOT_LTMLE_CONTRAST_FLOOR: Final[int] = 15
 #: The declared budget of the property phase (plan 5.2), in CPU hours.
 DECLARED_CPU_HOURS: Final[float] = 80.0
 
-PRIMARY_REPLICATES: Final[int] = 1_000
+#: The primary's replications (review S2): 3,000, so G1 can certify a cell near the floors.
+PRIMARY_REPLICATES: Final[int] = 3_000
 PRIMARY_FIT: Final[str] = "tmle_in_sample_known"
 PRIMARY_LAW: Final[str] = "equal10_arms"
 #: The primary's candidates in the declared order, then its fallback (plan 5.2).
 PRIMARY_CANDIDATES: Final[tuple[tuple[str, int], ...]] = (("ey1", 10), ("ey1", 20), ("ey1", 39))
 PRIMARY_FALLBACK: Final[tuple[str, int]] = ("ate", 10)
-#: The primary's G1 pass probability at 1,000 replications that a candidate must reach.
+#: The primary's G1 pass probability at :data:`PRIMARY_REPLICATES` that a candidate must reach.
 PRIMARY_PASS: Final[float] = 0.90
-#: The declared primary cell, :func:`primary_choice` of the committed pilot: ``ey1`` at 39
-#: clusters (pilot coverage 0.915 at 10, 0.925 at 20, 0.9375 at 39).
-PRIMARY_ESTIMAND: Final[str] = PRIMARY_CANDIDATES[2][0]
-PRIMARY_CLUSTERS: Final[int] = PRIMARY_CANDIDATES[2][1]
+#: The declared primary cell, :func:`primary_choice` of the committed pilot at 3,000
+#: replications: ``ey1`` at 20 clusters (pilot coverage 0.915 at 10, G1 pass 0.57; 0.925 at 20,
+#: G1 pass 0.987).
+PRIMARY_ESTIMAND: Final[str] = PRIMARY_CANDIDATES[1][0]
+PRIMARY_CLUSTERS: Final[int] = PRIMARY_CANDIDATES[1][1]
 PRIMARY_N: Final[int] = 10 * PRIMARY_CLUSTERS
 SCENARIO: Final[str] = f"arm_means_{PRIMARY_LAW}_j{PRIMARY_CLUSTERS}"
 
@@ -597,6 +595,7 @@ STUDY = StudyRecord(
         "tests/studies/few_cluster_arm_means.py",
         "tests/studies/few_cluster_arm_means_properties.py",
         "tests/studies/few_cluster_floor_tmle.py",
+        "tests/studies/few_cluster_floor_stacked.py",
         "tests/studies/few_cluster_floor.py",
         "tests/studies/few_cluster_floor_pilot.py",
         "tests/studies/clustered_unequal_laws.py",

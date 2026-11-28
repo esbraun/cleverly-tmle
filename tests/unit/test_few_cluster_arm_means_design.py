@@ -177,14 +177,16 @@ def test_the_declaration_reads_the_committed_pilot():
 
 def test_every_predicted_red_reads_its_position():
     """A predicted arm-mean red lies below its family's predicted floor; a transfer-check red at
-    or above its shipped contrast floor is a defect suspect and one below it is held."""
+    or above its shipped contrast floor reads chance or a defect suspect (B1), and one below it
+    takes a below-floor reading."""
     for name, reading in study.PILOT_PREDICTED_REDS.items():
         fit, estimand, law, clusters, arm = study.parse(name.split("/", 1)[1])
         family = study.FITS[fit]
         if estimand in study.CONTRASTS:
             assert study.transfer_check(fit, law, estimand), name
             shipped = properties.shipped_floor(family)
-            assert (reading == study.DEFECT_SUSPECT) == (clusters >= shipped), name
+            above = {study.DEFECT_SUSPECT, floor.CHANCE_READING}
+            assert (reading in above) == (clusters >= shipped), name
         elif reading == floor.UNPOWERED_READING:
             assert law in study.ATE_LAWS and arm == "iid_t_control", name
         else:
@@ -198,9 +200,14 @@ def test_every_predicted_red_reads_its_position():
 
 
 def test_the_primary_rule():
-    """The first candidate whose G1 pass probability at 1,000 draws reaches 0.90, else the ATE."""
+    """The first candidate whose G1 pass probability at the primary's 3,000 draws (S2) reaches
+    0.90, else the ATE."""
+    assert study.PRIMARY_REPLICATES == study.STUDY.replicates == 3_000
+    assert study.PRIMARY_N == 10 * study.PRIMARY_CLUSTERS == study.STUDY.n
     good, poor = 0.955, 0.915
-    assert floor.g1_pass_probability(good, 1_000) >= 0.90 > floor.g1_pass_probability(poor, 1_000)
+    replicates = study.PRIMARY_REPLICATES
+    assert floor.g1_pass_probability(good, replicates) >= 0.90
+    assert floor.g1_pass_probability(poor, replicates) < 0.90
     cases = {
         (good, good, good): ("ey1", 10),
         (poor, good, good): ("ey1", 20),
@@ -325,19 +332,91 @@ def test_the_hard_cell_condition_feeds_the_contrast_floor():
     assert properties.contrast_floor("tmle_in_sample", disagrees) == 6
 
 
-def test_the_transfer_check_owners():
-    """A red transfer-check contrast below its family's shipped floor is held; at or above it
-    is a defect suspect; a contrast that is only reported is never read."""
+def _counterpart(coverage: float, ratio: float = math.nan) -> floor.Counterpart:
+    return floor.Counterpart(
+        "few-cluster-floor-tmle",
+        hits=round(coverage * 6_000),
+        draws=6_000,
+        ratio=ratio,
+        ratio_low=ratio - 0.01,
+        ratio_high=ratio + 0.01,
+    )
+
+
+def test_the_transfer_check_owners(monkeypatch):
+    """B1: a red transfer-check contrast below its family's shipped floor is held; at or above
+    it, a red that agrees with its committed cell is chance at the registered margin and one
+    that disagrees is a defect suspect; a contrast that is only reported is never read.
+    Mutation: reading every red at or above the floor as a defect suspect loses the agreeing
+    reds."""
     shipped = CLUSTER_INTERVAL_FLOORS["tmle_stacked"]
     below = _name("tmle_stacked_estimated", "ate", "equal10", 4)
-    above = _name("tmle_stacked_estimated", "ate", "equal10", shipped)
+    agrees = _name("tmle_stacked_estimated", "ate", "equal10", shipped)
+    differs = _name("tmle_stacked_estimated", "ate", "equal10", 15)
+    control = _name("tmle_in_sample_estimated", "ate", "equal10", 8, "iid_t_control")
     reported = _name("tmle_stacked_known", "ate", "equal10", 4)
-    summary = _summary(frozenset({below, above}))
+    summary = _summary(frozenset({below, agrees, differs}), weak=frozenset({control}))
     summary.loc[summary["cell"] == reported, "passed"] = False
-    assert properties.transfer_owners(summary) == {
-        f"{floor.FAMILY}/{below}": (study.RED_OWNER, floor.FINITE_SAMPLE_READING),
-        f"{floor.FAMILY}/{above}": None,
+    counterparts = {
+        agrees: _counterpart(0.95),
+        differs: _counterpart(0.99),
+        control: _counterpart(0.95, ratio=0.85),
     }
+    held = (study.RED_OWNER, floor.CHANCE_READING)
+    expected = {
+        f"{floor.FAMILY}/{below}": (study.RED_OWNER, floor.FINITE_SAMPLE_READING),
+        f"{floor.FAMILY}/{agrees}": held,
+        f"{floor.FAMILY}/{differs}": None,
+        f"{floor.FAMILY}/{control}": held,
+    }
+    assert properties.transfer_owners(summary, counterparts) == expected
+    # A red with no committed counterpart is never read as chance.
+    assert properties.transfer_owners(summary, {})[f"{floor.FAMILY}/{agrees}"] is None
+    monkeypatch.setattr(floor, "agrees_with_committed", lambda *args, **kwargs: False)
+    mutated = properties.transfer_owners(summary, counterparts)
+    assert mutated != expected
+    assert mutated[f"{floor.FAMILY}/{agrees}"] is None
+    assert mutated[f"{floor.FAMILY}/{control}"] is None
+
+
+def test_the_transfer_counterparts_are_the_committed_cells():
+    """B1 and S3: an in-sample or fold-evaluated transfer cell is compared with
+    ``few-cluster-floor-tmle``'s cell of the same fit, law, count and arm; a stacked one with
+    ``few-cluster-floor-stacked``'s, which registers first, and the stacked threshold is the
+    floor the package ships when S-k reads it."""
+    assert study_j.STUDY.slug == study.REGISTERS_AFTER
+    name = _name("tmle_fold_evaluated_estimated", "ate", "equal10", 8, "iid_t_control")
+    record, committed = properties.committed_name(name)
+    assert (record.slug, committed) == (
+        source.STUDY.slug,
+        "tmle_fold_evaluated_estimated__equal10__j8__iid_t_control",
+    )
+    stacked_name = _name("tmle_stacked_d5_estimated", "ate", "unequal_informative", 10)
+    assert properties.committed_name(stacked_name) == (
+        study_j.STUDY,
+        "stacked_d5_estimated__unequal_informative__j10__t_reference",
+    )
+    found = properties.transfer_counterparts(require_stacked=False)
+    assert found[name].ratio == pytest.approx(0.7894, abs=1e-4)
+    assert {counterpart.slug for counterpart in found.values()} <= {
+        source.STUDY.slug,
+        study_j.STUDY.slug,
+    }
+    if not study_j.STUDY.artifact("properties.csv").exists():
+        assert not any(study.FITS[study.parse(cell)[0]] == "tmle_stacked" for cell in found)
+        with pytest.raises(RuntimeError, match="must register before"):
+            properties.transfer_counterparts()
+    assert properties.shipped_floor("tmle_stacked") == CLUSTER_INTERVAL_FLOORS["tmle_stacked"]
+
+
+def test_every_family_is_sized_from_the_default_floor():
+    """S1: the M5 product reads every arm-mean count from the default floor up, so a low cell
+    at the default raises R even when the expected floor lies above it."""
+    low = _name("drtmle_known", "ey1", "equal10_arms", 10)
+    summary = _summary(coverage={low: 0.915})
+    result = properties.family_sizing(summary, "drtmle_known")
+    assert result["expected_floor"] == 15 and result["replicates"] == floor.R_CAP
+    assert properties.family_sizing(_summary(), "drtmle_known")["replicates"] == 4_000
 
 
 def test_the_expected_and_predicted_floors_are_not_capped_at_the_anchor():

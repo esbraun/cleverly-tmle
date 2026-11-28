@@ -32,6 +32,7 @@ hard cell's G1 and G2 pass probabilities (:func:`hard_cell_prediction`).
 from __future__ import annotations
 
 import functools
+import math
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Final
 
@@ -42,6 +43,8 @@ from tests.parallel import STUDY_JOBS
 from tests.studies import few_cluster_arm_means as study
 from tests.studies import few_cluster_floor as floor
 from tests.studies import few_cluster_floor_pilot as pilot
+from tests.studies import few_cluster_floor_stacked as stacked
+from tests.studies import few_cluster_floor_tmle as source
 from tests.studies.evidence import property_verdicts
 from tests.studies.evidence.properties import REPLICATE_COLUMNS, PropertyCell
 from tests.studies.evidence.property_verdicts import (
@@ -251,6 +254,84 @@ def shipped_floor(family: str) -> int:
     return int(CLUSTER_INTERVAL_FLOORS[floor.PACKAGE_FAMILIES[family]])
 
 
+#: Each S-k stacked transfer configuration and the ``few-cluster-floor-stacked`` configuration
+#: that measures the same fit at the declared bounds (S3): S-j registers before S-k reads it.
+STACKED_COUNTERPARTS: Final[dict[str, str]] = {
+    source_fit: fit
+    for fit, source_fit in stacked.SOURCES.items()
+    if fit in stacked.CONFIGURATIONS and stacked.mechanism(fit) == "estimated"
+}
+
+
+def committed_name(cell: str) -> tuple[Any, str]:
+    """The study and the committed cell a transfer-check cell is compared with (B1, S3): the
+    stacked family's in ``few-cluster-floor-stacked``, every other family's in
+    ``few-cluster-floor-tmle``, of the same fit, law, count and arm."""
+    fit, _, law, clusters, arm = study.parse(cell)
+    if study.FITS[fit] == "tmle_stacked":
+        return stacked.STUDY, stacked.cell_name(STACKED_COUNTERPARTS[fit], law, clusters, arm)
+    return source.STUDY, f"{fit}__{law}__j{clusters}__{arm}"
+
+
+def _counterpart(record: Any, row: Mapping[str, Any]) -> floor.Counterpart:
+    draws = float(row["requested_draws"])
+    return floor.Counterpart(
+        record.slug,
+        hits=round(float(row["all_draw_coverage"]) * draws),
+        draws=int(draws),
+        ratio=float(row.get("paired_se_ratio", math.nan)),
+        ratio_low=float(row.get("paired_se_ratio_ci_lower", math.nan)),
+        ratio_high=float(row.get("paired_se_ratio_ci_upper", math.nan)),
+    )
+
+
+def transfer_counterparts(*, require_stacked: bool = True) -> dict[str, floor.Counterpart]:
+    """Each transfer-check cell's committed counterpart (B1), keyed by the S-k cell name.
+
+    The stacked cells read ``few-cluster-floor-stacked``'s committed ``properties.csv``, which
+    must exist before S-k's transfer rows are read (S3): ``require_stacked`` raises
+    ``RuntimeError`` without it, and the pilot's forecast (``False``) leaves those cells with no
+    counterpart, so a forecast red there stays a defect suspect.
+    """
+    tables: dict[str, pd.DataFrame] = {}
+    for record in (source.STUDY, stacked.STUDY):
+        path = record.artifact("properties.csv")
+        if path.exists():
+            table = pd.read_csv(path, keep_default_na=False, na_values=[""])
+            tables[record.slug] = table.loc[table["property"] == FAMILY].set_index("cell")
+        elif record is stacked.STUDY and require_stacked:
+            raise RuntimeError(
+                f"{stacked.STUDY.slug} must register before {STUDY.slug} reads its stacked "
+                "transfer cells (S3)"
+            )
+    out = {}
+    for name in study.PUBLISHED_CELLS:
+        fit, estimand, law, _, arm = study.parse(name)
+        if arm not in (floor.REFERENCE_ARM, "iid_t_control"):
+            continue
+        if not study.transfer_check(fit, law, estimand):
+            continue
+        record, committed = committed_name(name)
+        table = tables.get(record.slug)
+        if table is not None and committed in table.index:
+            out[name] = _counterpart(record, table.loc[committed])
+    return out
+
+
+def transfer_reading(
+    row: Mapping[str, Any], counterparts: Mapping[str, floor.Counterpart], *, control: bool
+) -> tuple[str, str] | None:
+    """The owner of a red transfer-check row at or above its shipped floor (B1): chance at the
+    registered margin (:data:`~tests.studies.few_cluster_floor.CHANCE_READING` under
+    :data:`~tests.studies.few_cluster_arm_means.RED_OWNER`) when it agrees with its committed
+    counterpart by :func:`~tests.studies.few_cluster_floor.agrees_with_committed`, else
+    ``None``: a defect suspect, the red that sends plan 5.4's transfer row."""
+    counterpart = counterparts.get(str(row["cell"]))
+    if floor.agrees_with_committed(row, counterpart, control=control):
+        return study.RED_OWNER, floor.CHANCE_READING
+    return None
+
+
 def source_hard_cell() -> floor.Counterpart:
     """S-a's committed primary row at the hard cell: its hits over its draws."""
     table = pd.read_csv(SOURCE_PERFORMANCE)
@@ -312,14 +393,19 @@ def routes(summary: pd.DataFrame) -> dict[str, floor.Route]:
     return {family: route(summary, family) for family in study.LADDERS}
 
 
-def transfer_owners(summary: pd.DataFrame) -> dict[str, tuple[str, str] | None]:
-    """Each red transfer-check row and its owner (plan 5.4, the S-k transfer row).
+def transfer_owners(
+    summary: pd.DataFrame, counterparts: Mapping[str, floor.Counterpart] | None = None
+) -> dict[str, tuple[str, str] | None]:
+    """Each red transfer-check row and its owner (plan 5.4, the S-k transfer row; review B1).
 
     The contrast reads the registered rule on every law, clause 1 included. A red below the
     family's shipped contrast floor is held under :data:`~tests.studies.few_cluster_arm_means.RED_OWNER`
-    with :func:`~tests.studies.few_cluster_floor.red_reading` (positive) or the control reading;
-    a red at or above it is a defect suspect of that shipped floor (``None``).
+    with :func:`~tests.studies.few_cluster_floor.red_reading` (positive) or the control reading.
+    A red at or above it reads :func:`transfer_reading` against ``counterparts`` (default
+    :func:`transfer_counterparts`, which needs S-j registered): chance when it agrees with the
+    committed cell that registered the floor, a defect suspect (``None``) otherwise.
     """
+    counterparts = transfer_counterparts() if counterparts is None else counterparts
     out: dict[str, tuple[str, str] | None] = {}
     for family in study.LADDERS:
         threshold = shipped_floor(family)
@@ -329,7 +415,7 @@ def transfer_owners(summary: pd.DataFrame) -> dict[str, tuple[str, str] | None]:
                     continue
                 name = f"{FAMILY}/{row['cell']}"
                 if key[3] >= threshold:
-                    out[name] = None
+                    out[name] = transfer_reading(row, counterparts, control=is_control)
                 elif is_control:
                     out[name] = (study.RED_OWNER, floor.CONTROL_READING)
                 else:
@@ -382,8 +468,14 @@ def predicted_floor(red: Iterable[int], *, ladder: Sequence[int], contrast: int)
 
 
 def family_sizing(summary: pd.DataFrame, family: str) -> dict[str, Any]:
-    """One family's pilot sizing (M5 over its gated cells at or above :math:`\\hat F_m`, or at the top count),
-    predicted floor and predicted reds."""
+    """One family's pilot sizing, predicted floor and predicted reds.
+
+    M5 runs over the family's arm-mean cells from :math:`\\min(\\hat F_m, \\text{anchor})`, so
+    every count from the default floor up is sized (review S1: those counts decide whether
+    :math:`F_m` lands at the default or above it), and over its transfer checks from the
+    shipped contrast floor. A forecast transfer red at or above that floor reads
+    :func:`transfer_reading` of its pilot row against :func:`transfer_counterparts`.
+    """
     contrast = contrast_floor(family, summary)
     ladder = study.LADDERS[family]
     arms = floor_cells(summary, family)
@@ -397,8 +489,8 @@ def family_sizing(summary: pd.DataFrame, family: str) -> dict[str, Any]:
         coverage.setdefault(key[3], []).append(inputs[key]["coverage"])
     start = expected_floor(coverage, ladder=ladder, contrast=contrast)
     shipped = shipped_floor(family)
-    # With no count expected to pass, the top count still decides between it and 40.
-    sized = min(start, max(ladder))
+    sized = min(start, study.ANCHORS[family])
+    counterparts = transfer_counterparts(require_stacked=False)
     above = [
         values
         for key, values in inputs.items()
@@ -433,11 +525,18 @@ def family_sizing(summary: pd.DataFrame, family: str) -> dict[str, Any]:
     for key, (positive, control) in sorted(transfer.items()):
         values = inputs[key]
         below = key[3] < shipped
-        if positive_pass(values, replicates) < pilot.RED_PROBABILITY:
-            reading = floor.red_reading(positive) if below else DEFECT_SUSPECT
-            reds[f"{FAMILY}/{positive['cell']}"] = reading
-        if pilot.control_power(values, replicates) < pilot.CONTROL_POWER:
-            reds[f"{FAMILY}/{control['cell']}"] = floor.CONTROL_READING if below else DEFECT_SUSPECT
+        for row, is_control, red in (
+            (positive, False, positive_pass(values, replicates) < pilot.RED_PROBABILITY),
+            (control, True, pilot.control_power(values, replicates) < pilot.CONTROL_POWER),
+        ):
+            if not red:
+                continue
+            if below:
+                reading = floor.CONTROL_READING if is_control else floor.red_reading(row)
+            else:
+                held = transfer_reading(row, counterparts, control=is_control)
+                reading = DEFECT_SUSPECT if held is None else held[1]
+            reds[f"{FAMILY}/{row['cell']}"] = reading
     return {
         "expected_floor": start,
         "predicted_floor": predicted,
