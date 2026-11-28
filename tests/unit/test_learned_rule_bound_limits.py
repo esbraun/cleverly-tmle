@@ -79,7 +79,7 @@ def _fit(kind: str) -> Any:
                 .single()
             )
         if kind == "in_sample":
-            return support.fit(cross_fit=False)
+            return support.fit(cross_fit=False, cv_evaluation=False)
         if kind == "optimal":
             return support.fit(estimands=["ey_optimal_rule"])
         if kind == "optimal_stacked":
@@ -184,7 +184,7 @@ def _curve(
         omega = masses / masses.sum()
     else:
         omega = np.full(len(case.tests), 1.0 / len(case.tests))
-    nu_bar, curve, nu2 = fold_norm_scale(
+    nu_bar, curve, _ = fold_norm_scale(
         scores, case.tests, case.weights, omega, stacked and mutation != "stacked"
     )
     if mutation == "factor":
@@ -343,10 +343,13 @@ class TestTheMajorant:
         g = exact.bounded_mechanism(result)
         assert elements.nu2_upper is not None and elements.nu2_upper_limit is not None
         assert elements.nu2_upper_limit > elements.nu2_upper
-        # At this two-arm law the excess is E[sum_a 1/g - 1 - max_a 1/g], up to the score's
-        # observed-arm term, whose mean is the fitted mechanism's.
-        excess = float(np.mean(np.sum(1.0 / g, axis=1) - 1.0 - np.max(1.0 / g, axis=1)))
-        assert elements.nu2_upper_limit - elements.nu2_upper == pytest.approx(excess, abs=0.1)
+        # Rebuild the doubly robust majorant score by hand.  With two arms and no comparator,
+        # kappa_a = 1 and k_0 = 1, so the score is sum_a 2 / g_a - 1 / g_A^2 - 1.
+        arms = list(result.repeats[0].nuisance.arms)
+        index = np.array([arms.index(float(a)) for a in np.asarray(result.data.treatment)])
+        observed = 1.0 / g[np.arange(len(g)), index]
+        score = np.sum(2.0 / g, axis=1) - observed**2 - 1.0
+        assert elements.nu2_upper_limit == pytest.approx(float(np.mean(score)), rel=1e-8)
 
 
 class TestCoherence:
