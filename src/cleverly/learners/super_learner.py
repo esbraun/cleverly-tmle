@@ -363,7 +363,9 @@ class SuperLearner(BaseEstimator):
             seed = int(seed.integers(2**32))
         library = [(name, seed_unset(estimator, seed)) for name, estimator in library]
 
-        cv_predictions = self._cross_validate(x, target, weights, library, folds, resolved_task)
+        cv_predictions = self._cross_validate(
+            x, target, weights, library, folds, resolved_task, groups=groups
+        )
 
         usable: BoolArray = np.asarray(~np.isnan(cv_predictions).any(axis=0), dtype=bool)
         failed = tuple(name for name, ok in zip(names, usable, strict=True) if not ok)
@@ -401,6 +403,7 @@ class SuperLearner(BaseEstimator):
                 x,
                 as_target(target, resolved_task),
                 weights,
+                groups=groups,
                 warn_unweighted=sample_weight is not None,
             )
             for name, estimator in library
@@ -493,8 +496,13 @@ class SuperLearner(BaseEstimator):
         library: list[tuple[str, Learner]],
         folds: Folds,
         task: Task,
+        groups: IntArray | None = None,
     ) -> FloatArray:
-        """Out-of-fold predictions, one column per candidate."""
+        """Out-of-fold predictions, one column per candidate.
+
+        A candidate whose ``fit`` names ``groups`` receives its training rows' cluster codes,
+        so its own inner folds can keep a cluster together.
+        """
         jobs = [
             (index, train, test, estimator)
             for index, (_, estimator) in enumerate(library)
@@ -510,6 +518,7 @@ class SuperLearner(BaseEstimator):
                     x[train],
                     as_target(y[train], task),
                     weights[train],
+                    groups=None if groups is None else np.asarray(groups)[train],
                     warn_unweighted=False,
                 )
                 return index, test, self._clip(predict_mean(model, x[test], task))
