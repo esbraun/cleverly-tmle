@@ -944,12 +944,14 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             ),
             reason=(
                 "A clustered fit of a measured fit family that reads at least its family's "
-                "interval floor in positive-mass clusters, but fewer than the default floor of "
-                f"its kind ({DEFAULT_POINT_INTERVAL_CLUSTERS} for a point-treatment fit, "
-                f"{DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS} for a longitudinal fit), shows the "
-                "interval of every estimate other than its measured contrast under the "
-                "experimental label, on the same Student t reference with J - 2 degrees of "
-                "freedom. An LTMLE fit whose panel is not its family's measured design "
+                "interval floor in positive-mass clusters shows, under the experimental label, "
+                "the interval of every estimate other than its measured contrast that reads "
+                "fewer clusters than its own floor: the default floor of its kind "
+                f"({DEFAULT_POINT_INTERVAL_CLUSTERS} for a point-treatment fit, "
+                f"{DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS} for a longitudinal fit), or for one "
+                "of the family's two arm means its arm-mean floor (ARM_MEAN_INTERVAL_FLOORS), "
+                "which can lie above the default, on the same Student t reference with J - 2 "
+                "degrees of freedom. An LTMLE fit whose panel is not its family's measured design "
                 "(MEASURED_LONGITUDINAL_DESIGNS) has no measured contrast, so every estimate, "
                 "the always-versus-never contrast included, takes this status. The registered "
                 "few-cluster-floor-tmle and "
@@ -964,7 +966,8 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             ),
             assessment_note=(
                 "the reported interval is experimental: no registered study supports this "
-                "estimate of the fit below the default floor of its kind, since the fit's "
+                "estimate of the fit below its own floor (the default of its kind, or an arm "
+                "mean's arm-mean floor), since the fit's "
                 "family floor holds only for its measured contrast on its measured design, and "
                 "X54 in the roadmap holds the cells that would measure it"
             ),
@@ -1317,7 +1320,8 @@ BOUNDARY_NODE_OUT_OF_REACH: Final[Mapping[str, tuple[str, str]]] = MappingProxyT
 )
 
 #: The status of an estimate of a measured fit family other than its measured contrast, when the
-#: fit reads at least the family's floor but fewer than the default floor of its kind. A
+#: fit reads at least the family's floor but fewer than the estimate's own floor: the default
+#: floor of its kind, or an arm mean's arm-mean floor (:data:`ARM_MEAN_INTERVAL_FLOORS`). A
 #: parameter status, the one that shows its interval
 #: (:func:`~cleverly.inference.cluster.unmeasured_estimand_status`).
 FEW_CLUSTER_ESTIMAND_STATUS: Final[InferenceStatus] = "few_cluster_estimand_plugin"

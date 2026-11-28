@@ -215,18 +215,18 @@ def _pairs(
         if study.FITS[fit] != family:
             continue
         for estimand in estimands(fit, law):
-            positive = rows.get(study.cell_name(fit, estimand, law, clusters, floor.REFERENCE_ARM))
-            control = rows.get(study.cell_name(fit, estimand, law, clusters, "iid_t_control"))
-            if positive is not None and control is not None:
-                out[(fit, law, estimand, clusters)] = (positive, control)
+            # A declared cell absent from the summary is a lost cell, never a pass.
+            positive = rows[study.cell_name(fit, estimand, law, clusters, floor.REFERENCE_ARM)]
+            control = rows[study.cell_name(fit, estimand, law, clusters, "iid_t_control")]
+            out[(fit, law, estimand, clusters)] = (positive, control)
     return out
 
 
 def floor_cells(
     summary: pd.DataFrame, family: str
 ) -> dict[tuple[str, str, str, int], tuple[pd.Series, pd.Series]]:
-    """``(configuration, law, estimand, J)`` of each gated arm mean of ``family`` the summary
-    holds, to its positive and control summary rows: the input of
+    """``(configuration, law, estimand, J)`` of each declared gated arm mean of ``family``, to
+    its positive and control summary rows (``KeyError`` when one is missing): the input of
     :func:`~tests.studies.few_cluster_floor.arm_mean_floor`."""
     return _pairs(summary, family, lambda fit, law: study.arm_means_of(fit))
 

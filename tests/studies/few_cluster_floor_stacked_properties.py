@@ -421,30 +421,30 @@ def _rows_by_cell(summary: pd.DataFrame, family: str = FAMILY) -> dict[str, pd.S
 
 
 def floor_cells(summary: pd.DataFrame) -> dict[tuple[str, str, int], tuple[pd.Series, pd.Series]]:
-    """``(configuration, law, J)`` of each default-bounds cell the summary holds, to its positive
-    and control summary rows."""
+    """``(configuration, law, J)`` of each declared default-bounds cell, to its positive and
+    control summary rows. A declared cell missing from the summary raises ``KeyError``."""
     rows = _rows_by_cell(summary)
     out = {}
     for fit in study.CONFIGURATIONS:
         for law in study.laws_of(fit):
             for clusters in study.LADDER:
-                positive = rows.get(study.cell_name(fit, law, clusters, floor.REFERENCE_ARM))
-                control = rows.get(study.cell_name(fit, law, clusters, "iid_t_control"))
-                if positive is not None and control is not None:
-                    out[(fit, law, clusters)] = (positive, control)
+                # A declared cell absent from the summary is a lost cell, never a pass.
+                positive = rows[study.cell_name(fit, law, clusters, floor.REFERENCE_ARM)]
+                control = rows[study.cell_name(fit, law, clusters, "iid_t_control")]
+                out[(fit, law, clusters)] = (positive, control)
     return out
 
 
 def fixed_bounds_cells(summary: pd.DataFrame) -> dict[tuple[str, str, int], pd.Series]:
-    """``(fit, law, J)`` of each fixed-bounds cell the summary holds, to its positive row."""
+    """``(fit, law, J)`` of each declared fixed-bounds cell, to its positive row (``KeyError`` when missing)."""
     rows = _rows_by_cell(summary)
     out = {}
     for fit in study.FIXED_BOUNDS_FITS:
         for law in study.laws_of(fit):
             for clusters in study.LADDER:
-                positive = rows.get(study.cell_name(fit, law, clusters, floor.REFERENCE_ARM))
-                if positive is not None:
-                    out[(fit, law, clusters)] = positive
+                out[(fit, law, clusters)] = rows[
+                    study.cell_name(fit, law, clusters, floor.REFERENCE_ARM)
+                ]
     return out
 
 

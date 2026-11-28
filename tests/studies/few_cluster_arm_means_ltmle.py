@@ -15,7 +15,9 @@ latent at ``equal40`` and ``unequal40``, :math:`V = \min(5, J)` whole-cluster fo
 own mechanisms, the study quasibinomial GLM. No arm-mean variant of the law is declared: the
 150-draw probe of plan 5.3 (``diag/k2probe``) reads each regimen mean's paired IID-to-cluster
 ratio at 0.64 to 0.81, close to the contrast's 0.66 to 0.77, so both means carry the cluster
-dependence the contrast does and clause 1 is gated on both laws.
+dependence the contrast does and clause 1 is gated on both laws. One probe cell, ``always`` at
+4 clusters of ``unequal40``, reads 0.808, above clause 1's 0.80 ceiling: a clause-1 red there
+is expected, and it raises the floor, the conservative direction.
 
 **Cells.** One fit per ``(law, J, replicate)`` writes the ``few-cluster-floor-cross-fitted-ltmle``
 arms of each of three estimands (:func:`cell_name` puts the estimand's tag after the fit): the

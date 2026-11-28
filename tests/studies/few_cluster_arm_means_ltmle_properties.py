@@ -171,17 +171,17 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
 def floor_cells(
     summary: pd.DataFrame,
 ) -> dict[tuple[str, str, str, int], tuple[pd.Series, pd.Series]]:
-    """``(configuration, law, estimand, J)`` of each gated regimen mean the summary holds, to its
-    positive and control summary rows."""
+    """``(configuration, law, estimand, J)`` of each declared regimen mean, to its positive and control
+    summary rows. A declared cell missing from the summary raises ``KeyError``."""
     table = summary.loc[summary["property"] == FAMILY]
     rows = {str(row["cell"]): row for _, row in table.iterrows()}
     out = {}
     for sizes, clusters in study.grid():
         for estimand in study.ARM_MEANS:
-            positive = rows.get(study.cell_name(estimand, sizes, clusters, floor.REFERENCE_ARM))
-            control = rows.get(study.cell_name(estimand, sizes, clusters, "iid_t_control"))
-            if positive is not None and control is not None:
-                out[(study.FIT, sizes, estimand, clusters)] = (positive, control)
+            # A declared cell absent from the summary is a lost cell, never a pass.
+            positive = rows[study.cell_name(estimand, sizes, clusters, floor.REFERENCE_ARM)]
+            control = rows[study.cell_name(estimand, sizes, clusters, "iid_t_control")]
+            out[(study.FIT, sizes, estimand, clusters)] = (positive, control)
     return out
 
 
