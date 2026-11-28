@@ -187,6 +187,7 @@ from ._mechanism_stack import (
 from ._objects import RobustnessValue, SensitivityContour
 from ._parameters import ArmParameter, reported_arm_parameters, stratum_parameter
 from ._rule_bound import (
+    FOLD_NORM_FLOOR,
     NATURAL_COURSE_CODE,
     combined_rule_regimes,
     fold_norm_scale,
@@ -1132,6 +1133,7 @@ def _split_mean_elements(
         psi_max_bias=psi_max_bias,
         riesz_representer=np.mean([item.riesz_representer for item in per_split], axis=0),
         limit_refusal=limit_refusal,
+        limit_scale=first.limit_scale if limit_refusal is None else None,
         nu2_correction=(
             None
             if any(value is None for value in corrections)
@@ -2093,7 +2095,11 @@ def _elements_for(
         psi_nu2 = None
         if limit_refusal is None and method == "doubly_robust":
             nu_limit, psi_nu_limit = _fold_norm_limit(result, repeat, parameter)
-            limit_scale = "fold_norm_mean"
+            if nu_limit is not None:
+                limit_scale = "fold_norm_mean"
+            elif nu2 > 0.0:
+                # A fold norm fails C6nu; a zero point nu^2 keeps the zero-bias refusal.
+                limit_refusal = _FOLD_NORM_LIMIT_REFUSAL
     nu2_upper: float | None = None
     max_bias_upper: float | None = None
     nu2_upper_limit: float | None = None
@@ -2320,8 +2326,9 @@ def _fold_norm_limit(
     alone, read through the split's cross-fitted mechanism, and its Lemma 3 score is averaged
     over that fold's rows only (:func:`~cleverly.sensitivity._rule_bound.fold_norm_scale`).  A
     stratum's score already divides by the square of the pooled share, so the curve adds that
-    share's term once for :math:`\bar\nu`.  ``None`` when a fold norm is not positive, which
-    leaves the limits to the zero-bias refusal.
+    share's term once for :math:`\bar\nu`.  ``None`` when a fold norm lies below
+    :data:`~cleverly.sensitivity._rule_bound.FOLD_NORM_FLOOR` (C6nu failing), which the caller
+    refuses with ``_FOLD_NORM_LIMIT_REFUSAL``.
     """
     nuisance = repeat.nuisance
     rules = fold_rules(nuisance)
@@ -2432,6 +2439,26 @@ def _in_sample_learned_rule(result: Any) -> bool:
     record = getattr(result, "extra", {}).get("learned_rule")
     return getattr(record, "scheme", None) == "in_sample"
 
+
+#: Why a learned-rule bound has no limits when a fold norm fails C6nu (X11 (n2)).
+_FOLD_NORM_LIMIT_REFUSAL = MechanismRefusal(
+    key="fold_norm",
+    text=(
+        "a fold norm is too small: the limits of a learned-rule bound read the fold-norm "
+        "scale, the mean over folds of each fold rule's norm nu_v estimated on that fold's "
+        "held-out rows, and at least one fold's rule agrees with the parameter's comparator "
+        "on nearly every held-out row, so its nu_v^2 lies below "
+        f"{FOLD_NORM_FLOOR}. The delta method on the square root then divides that fold's "
+        "curve by a number near 0, so the limits have no usable standard error (condition "
+        "C6nu)."
+    ),
+    alternative=(
+        "Read the point bounds and the point robustness value, which stay available, or "
+        "report the contrast with a comparator the learned rule differs from on more rows."
+    ),
+    reason=RefusalReason.INFERENCE_GAP,
+    roadmap=None,
+)
 
 #: Why the bound of a ``cluster_variance="jackknife"`` fit has no confidence limit (X54 (c)).
 _JACKKNIFE_LIMIT_REFUSAL = MechanismRefusal(
@@ -3546,11 +3573,22 @@ def _limit_scale(elements: SensitivityElements, side: float) -> tuple[float, Flo
     The limits of a cross-fitted learned-rule bound read the fold-norm scale, and the limit
     of side ``sup_side`` of the value of the optimal rule its exact or majorant scale
     (X11 (n2)); every other limit reads the point scale.
+
+    Each of those scales is at least its point scale in the population (Minkowski for
+    :math:`\bar\nu \ge \nu`, and :math:`M_K \ge \nu^2_{\sup}` row by row), but an estimate can
+    fall below the point estimate, which would put a limit inside its point bound.  The scale
+    is therefore floored at the point scale, with the limit scale's curve.  The floor only
+    moves a limit outward, so each one-sided limit stays at least as conservative for its
+    target :math:`\theta \pm S\sigma\bar\nu`, and where the population scales are equal both
+    estimates converge to the same value, so the floor adds nothing asymptotically there.
     """
     if elements.max_bias_upper is not None and side * elements.sup_side > 0.0:
-        return elements.max_bias_upper_limit or 0.0, elements.psi_max_bias_upper_limit
+        if elements.max_bias_upper_limit is None:
+            return elements.max_bias_upper, None
+        scale = max(elements.max_bias_upper_limit, elements.max_bias_upper)
+        return scale, elements.psi_max_bias_upper_limit
     if elements.limit_scale is not None and elements.max_bias_limit is not None:
-        return elements.max_bias_limit, elements.psi_max_bias_limit
+        return max(elements.max_bias_limit, elements.max_bias), elements.psi_max_bias_limit
     return elements.max_bias, elements.psi_max_bias
 
 
@@ -4338,7 +4376,8 @@ def robustness_value(
     if "learned_rule" in elements.features:
         # The summary prints how a rule's bound reads, and how its limits read their scale.
         values["learned_rule"] = True
-        values["rule_limits"] = elements.limit_scale is not None
+        if _has_limits(elements) and elements.limit_scale is not None:
+            values["rule_limits"] = elements.limit_scale
     if estimator != "doubly_robust":
         values["nu2_estimator"] = estimator
         values["nu2_correction"] = correction

@@ -448,6 +448,17 @@ class TestTheLowerSideIsTheLearnedRuleBound:
             )["rv"]
         )
 
+    def test_the_in_sample_note_names_one_rule_and_the_majorant(self) -> None:
+        """M2: the in-sample fit has one rule, so its note names no held-out fold rows."""
+        from cleverly._summary.vocabulary import NOTE_TEXTS
+
+        _, optimal = _pair("in_sample")
+        bounds = ov.omitted_variable_bounds(optimal, OPTIMAL)
+        assert bounds.limit_scale == "majorant"
+        note = bounds.summary().note("optimal_rule_bound").text
+        assert NOTE_TEXTS["optimal_rule_limits_majorant"] in note
+        assert NOTE_TEXTS["rule_limits_fold"] not in note
+
     def test_the_in_sample_lower_limit_is_the_learned_rule_limit(self) -> None:
         learned, optimal = _pair("in_sample")
         kwargs = {"cf_y": 0.05, "cf_d": 0.04, "rho": 0.9}
@@ -934,7 +945,10 @@ class TestTheBoundReports:
         from cleverly._summary.vocabulary import NOTE_TEXTS
 
         note = bounds.summary().note("optimal_rule_bound").text
-        assert NOTE_TEXTS["optimal_rule_limits"] in note
+        # The known mechanism makes the wide side's limit scale the point scale itself.
+        assert NOTE_TEXTS["optimal_rule_limits_exact"] in note
+        assert NOTE_TEXTS["rule_limits_fold"] in note
+        assert NOTE_TEXTS["optimal_rule_limits_majorant"] not in note
         settings = bounds.summary(detail="full").section("Settings").lines
         assert any(
             "nu^2_sup the largest second moment over regimes in the parameter's setting" in line

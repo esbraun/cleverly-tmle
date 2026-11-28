@@ -28,8 +28,10 @@ from typing import Any
 import numpy as np
 import pytest
 
+from cleverly.exceptions import CapabilityError
 from cleverly.sensitivity import omitted_variable as ov
 from cleverly.sensitivity._rule_bound import (
+    FOLD_NORM_FLOOR,
     combined_rule_regimes,
     fold_norm_scale,
     fold_weights,
@@ -43,6 +45,7 @@ from cleverly.validation._interpretation import (
 )
 from tests.unit import _learned_rule_support as support
 from tests.unit import _rule_bound_support as exact
+from tests.unit.test_learned_rule_optimal_compositions import _pairs as _composition_pairs
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
@@ -431,3 +434,74 @@ def test_the_combined_rule_regime_of_one_fold_is_its_rule() -> None:
     assert np.array_equal(
         density[np.arange(rules.shape[0]), rules[:, 1].astype(int)], np.ones(rules.shape[0])
     )
+
+
+class TestTheFoldNormFloor:
+    """B1 and m5 of the PR 2 review: a fold norm below the floor (C6nu) refuses the limits."""
+
+    def test_the_floor_reads_each_fold(self) -> None:
+        tests = [np.arange(0, 50), np.arange(50, 100)]
+        weights = np.ones(100)
+        for small, refused in ((0.5 * FOLD_NORM_FLOOR, True), (2.0 * FOLD_NORM_FLOOR, False)):
+            scores = [np.full(100, 1.0), np.full(100, small)]
+            nu_bar, curve, nu2 = fold_norm_scale(scores, tests, weights, (0.5, 0.5), False)
+            assert nu2 == pytest.approx([1.0, small])
+            assert (nu_bar == 0.0) is refused
+            assert np.all(np.isfinite(curve))
+
+    @pytest.mark.parametrize(
+        ("fixture", "name"),
+        [
+            ("reference", "ate_optimal_rule[always 1 vs learned rule]"),
+            ("known_regimes", "ate_optimal_rule[learned rule vs always 1]"),
+        ],
+    )
+    def test_a_rule_equal_to_the_comparator_in_a_fold_refuses(
+        self, fixture: str, name: str
+    ) -> None:
+        _, optimal = _composition_pairs(fixture)
+        assert name in optimal.estimates
+        rules = np.asarray(ov.fold_rules(optimal.repeats[0].nuisance))
+        # The witness: some fold rule treats every row, as the comparator always 1 does.
+        assert np.any(rules.all(axis=0))
+        elements = ov.sensitivity_elements(optimal, name)
+        assert elements.max_bias > 0.0
+        assert elements.limit_refusal is not None
+        assert elements.limit_refusal.key == "fold_norm"
+        assert elements.limit_scale is None
+        bounds = ov.omitted_variable_bounds(optimal, name)
+        for accessor in ("ci_lower", "ci_upper", "robustness_value_ci"):
+            with pytest.raises(CapabilityError) as caught:
+                getattr(bounds, accessor)
+            assert "a fold norm is too small" in str(caught.value)
+        text = str(bounds.summary())
+        assert "none below 1" not in text
+        assert "matches the comparator on nearly every row" in text
+        value = ov.robustness_value(optimal, name)
+        assert "a fold norm is too small" in value["limit_refusal"]
+        assert "rule_limits" not in value
+
+
+class TestTheFloorAtThePointScale:
+    """m3 of the PR 2 review: an estimated limit scale below its point scale is floored."""
+
+    def test_the_floor_binds_on_the_strata_fixture(self) -> None:
+        from tests.unit.test_optimal_rule_sensitivity import SETTING_PAIRS, _optimal_names
+
+        _, optimal = SETTING_PAIRS["strata"]()
+        bound = 0
+        for name in _optimal_names(optimal):
+            elements = ov.sensitivity_elements(optimal, name)
+            if elements.max_bias_limit is None:
+                continue
+            lower_side = -elements.sup_side
+            scale, curve = ov._limit_scale(elements, lower_side)
+            assert curve is elements.psi_max_bias_limit
+            assert scale == max(elements.max_bias_limit, elements.max_bias)
+            bound += elements.max_bias_limit < elements.max_bias
+            if elements.max_bias_upper_limit is not None:
+                upper, _ = ov._limit_scale(elements, elements.sup_side)
+                assert elements.max_bias_upper is not None
+                assert upper >= elements.max_bias_upper
+        # The witness: the estimated fold-norm scale falls below the point scale somewhere.
+        assert bound > 0

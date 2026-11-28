@@ -42,6 +42,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..estimators._nuisance import NuisanceEstimates
 
 __all__ = [
+    "FOLD_NORM_FLOOR",
     "NATURAL_COURSE_CODE",
     "combined_rule_regimes",
     "fold_norm_scale",
@@ -54,6 +55,16 @@ __all__ = [
 #: The code a bound parameter uses for the natural course beside a learned rule.  The natural
 #: course is not a column of the regime set, and every regime code is at least 0.
 NATURAL_COURSE_CODE = -1.0
+
+#: The smallest fold estimate :math:`\hat\nu_v^2` the fold-norm scale reads.  Condition C6nu
+#: asks that each fold norm stay away from 0, because the delta method on
+#: :math:`\sqrt{\cdot}` divides fold ``v``'s curve by :math:`2\hat\nu_v`.  A fold rule that
+#: agrees with a contrast's comparator on all but a small share of fold ``v``'s rows has
+#: :math:`\nu_v^2` of the order of that share times :math:`E[1/g]`, so below this floor the rule
+#: differs from the comparator on under about 1% of the fold's mass, the factor
+#: :math:`1/(2\hat\nu_v)` exceeds 5, and the limits are refused rather than read off a curve
+#: that blows up.  A value's fold norms are at least 1, so the floor only reaches contrasts.
+FOLD_NORM_FLOOR = 0.01
 
 
 def fold_weights(result: Any, split: int) -> tuple[float, ...]:
@@ -246,8 +257,8 @@ def fold_norm_scale(
     -------
     tuple
         :math:`\bar\nu`, its ``(n,)`` curve, and the ``(V,)`` fold estimates
-        :math:`\hat\nu^2_v`.  A fold estimate at or below 0 gives :math:`\bar\nu = 0` and a
-        zero curve, which the caller reads as a scale with no limit.
+        :math:`\hat\nu^2_v`.  A fold estimate below :data:`FOLD_NORM_FLOOR` (C6nu failing)
+        gives :math:`\bar\nu = 0` and a zero curve, which the caller refuses.
     """
     w = np.asarray(weights, dtype=float)
     n = w.size
@@ -258,7 +269,7 @@ def fold_norm_scale(
     for index, (phi, test) in enumerate(zip(scores, rows, strict=True)):
         mass = float(w[test].sum())
         nu2[index] = float(np.dot(w[test], np.asarray(phi, dtype=float)[test]) / mass)
-    if np.any(nu2 <= 0.0):
+    if np.any(nu2 < FOLD_NORM_FLOOR):
         return 0.0, curve, nu2
     nu = np.sqrt(nu2)
     weight = np.asarray(omega, dtype=float)
