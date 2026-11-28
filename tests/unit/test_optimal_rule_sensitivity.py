@@ -54,7 +54,6 @@ from cleverly.exceptions import (
 )
 from cleverly.interventions import LearnedRule, NaturalCourse, Rule, Static, Stochastic
 from cleverly.interventions.learned import (
-    OPTIMAL_RULE_BENCHMARK_REFUSAL,
     OPTIMAL_RULE_DOUBLY_ROBUST_NU2,
     OPTIMAL_RULE_TARGET,
     fold_rules,
@@ -925,12 +924,26 @@ class TestTheBoundRefusals:
         assert bounds.limit_scale == "+".join(item for item in (lower, upper) if item)
         assert "rva" in ov.robustness_value(result, OPTIMAL)
 
-    def test_benchmark_refuses(self) -> None:
+    def test_benchmark_runs_with_an_estimated_mechanism(self) -> None:
+        """W13 on a fit: the uniform benchmark's fields obey the shipped gain formula."""
+        from sklearn.linear_model import LinearRegression
+
         _, result = _pair("rows")
-        assert ov.benchmark_refusal(result, ["W2"]) is OPTIMAL_RULE_BENCHMARK_REFUSAL
-        row = result.sensitivity.capability("benchmark")
-        assert not row.available
-        assert "benchmark of the value of the optimal rule is not built" in (row.reason or "")
+        assert ov.benchmark_refusal(result, ["W2"]) is None
+        assert result.sensitivity.capability("benchmark").available
+        record = ov.benchmark(result, ["W2"], estimand=OPTIMAL, nu_regressor=LinearRegression())
+        assert record.rho == 1.0
+        assert record.gain_d == pytest.approx(record.nu2_long / record.nu2_short - 1.0)
+        assert record.cf_d == pytest.approx(min(max(record.gain_d, 0.0), 1.0))
+        assert record.delta_psi == pytest.approx(record.psi_short - record.psi_long)
+        assert record.psi_long == result[OPTIMAL].psi
+        assert "optimal_rule" in record.features
+
+    def test_benchmark_keeps_the_known_treatment_refusal(self) -> None:
+        _, result = _pair("known_g")
+        refusal = ov.benchmark_refusal(result, ["W2"])
+        assert refusal is not None
+        assert "declares the mechanism known" in refusal.condition
 
 
 class TestTheBoundReports:
@@ -1722,3 +1735,330 @@ class TestTheRelearningReplayAtALevel:
         with pytest.raises(CapabilityError) as caught:
             simulated_confounding(result, estimand="ey_optimal_rule[learned rule]", grid=_GRID)
         assert caught.value.refusal.roadmap == "F15"
+
+
+# ----------------------------------------------------------------- the uniform benchmark
+
+
+def _cells(g_long: np.ndarray, p_j: np.ndarray, p_cell: np.ndarray) -> dict[str, np.ndarray]:
+    r"""An exact law with binary ``W_j``: per cell of ``W_{-j}``, the long and short moments.
+
+    ``g_long[c, j, a]`` is :math:`g(a \mid W_{-j} = c, W_j = j)` and ``p_j[c, j]`` the law of
+    :math:`W_j` given the cell, so :math:`r_a = E[1/g(a \mid W) \mid W_{-j}]` and the short
+    mechanism :math:`g_s(a) = E[g(a \mid W) \mid W_{-j}]`.
+    """
+    r = np.einsum("cj,cja->ca", p_j, 1.0 / g_long)
+    g_short = np.einsum("cj,cja->ca", p_j, g_long)
+    return {"r": r, "h": 1.0 / g_short, "g_short": g_short, "w": p_cell / p_cell.sum()}
+
+
+#: W13's two-cell law (``rows/X11/plan.md`` review finding 4): in cell 0 ``g`` ignores
+#: ``W_j``, so ``r = h = 2``; in cell 1 ``g(1 | W) = p`` or ``1 - p`` with ``p(1 - p) = 1/8``,
+#: so ``r = 4`` and ``h = 2``.  Every deterministic rule gives the ratio ``(2 + 4)/(2 + 2) =
+#: 1.5``, and the uniform regime in cell 0 gives ``(1 + 4)/(1 + 2) = 5/3``.
+_P = (1.0 - np.sqrt(0.5)) / 2.0
+TWO_CELL = _cells(
+    np.array([[[0.5, 0.5], [0.5, 0.5]], [[1.0 - _P, _P], [_P, 1.0 - _P]]]),
+    np.full((2, 2), 0.5),
+    np.ones(2),
+)
+
+#: A three-arm law with no tie: ``W_j`` moves every arm's mechanism a little.
+THREE_ARM = _cells(
+    np.array(
+        [
+            [[0.2, 0.3, 0.5], [0.4, 0.3, 0.3]],
+            [[0.1, 0.6, 0.3], [0.5, 0.2, 0.3]],
+        ]
+    ),
+    np.array([[0.5, 0.5], [0.3, 0.7]]),
+    np.array([0.6, 0.4]),
+)
+
+#: A three-arm law whose second cell has two positive coefficients at the root, tied: ``W_j``
+#: swaps the mechanisms of arms 0 and 1.  Rev 1's "the vertex of any positive coefficient"
+#: rule took the largest without asking whether the rest were negative.
+TIED = _cells(
+    np.array(
+        [
+            [[1 / 3, 1 / 3, 1 / 3], [1 / 3, 1 / 3, 1 / 3]],
+            [[0.05, 0.6, 0.35], [0.6, 0.05, 0.35]],
+        ]
+    ),
+    np.full((2, 2), 0.5),
+    np.ones(2),
+)
+
+
+def _simplex(arms: int, step: float) -> np.ndarray:
+    """Every point of the simplex over ``arms`` arms on a grid of ``step``."""
+    ticks = round(1.0 / step)
+    points = [
+        np.array(combo) / ticks
+        for combo in itertools.product(range(ticks + 1), repeat=arms - 1)
+        if sum(combo) <= ticks
+    ]
+    return np.array([np.append(point, 1.0 - point.sum()) for point in points])
+
+
+def _brute_ratio(law: dict[str, np.ndarray], comparator: np.ndarray | None, step: float) -> float:
+    r"""The largest :math:`\nu^2_L/\nu^2_s` over regimes on a grid per cell, polished.
+
+    Every pair of grid regimes of the two cells is scored, then the best pair is refined by a
+    bounded local search on the two cells' simplex coordinates.  The regime equal to the
+    comparator in both cells (ratio 0/0) is excluded.
+    """
+    from scipy.optimize import minimize
+
+    arms = law["r"].shape[1]
+    grid = _simplex(arms, step)
+    k = np.zeros((2, arms)) if comparator is None else comparator
+
+    def moments(cell: int, pi: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        gap = (pi - k[cell]) ** 2
+        return gap @ law["r"][cell], gap @ law["h"][cell]
+
+    (l0, s0), (l1, s1) = moments(0, grid), moments(1, grid)
+    w = law["w"]
+    long = w[0] * l0[:, None] + w[1] * l1[None, :]
+    short = w[0] * s0[:, None] + w[1] * s1[None, :]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ratio = np.where(short > 1e-12, long / short, -np.inf)
+    i, j = np.unravel_index(np.argmax(ratio), ratio.shape)
+
+    def project(x: np.ndarray) -> np.ndarray:
+        x = np.clip(x, 0.0, None)
+        return x / x.sum() if x.sum() > 0 else np.full(arms, 1.0 / arms)
+
+    def negative(x: np.ndarray) -> float:
+        a, b = project(x[:arms]), project(x[arms:])
+        la, sa = moments(0, a[None, :])
+        lb, sb = moments(1, b[None, :])
+        total = w[0] * sa[0] + w[1] * sb[0]
+        return -(w[0] * la[0] + w[1] * lb[0]) / total if total > 1e-12 else 0.0
+
+    start = np.concatenate([grid[i], grid[j]])
+    polished = minimize(
+        negative,
+        start,
+        method="Nelder-Mead",
+        options={"xatol": 1e-12, "fatol": 1e-14, "maxiter": 20_000},
+    )
+    return max(float(ratio[i, j]), -float(polished.fun))
+
+
+def _uniform(law: dict[str, np.ndarray], **kwargs: Any) -> Any:
+    from cleverly.sensitivity._rule_bound import uniform_gains
+
+    return uniform_gains(law["r"], law["h"], law["w"], **kwargs)
+
+
+class TestTheUniformGains:
+    """W13: Dinkelbach's uniform treatment gain against a brute-force search over regimes."""
+
+    def test_the_two_cell_law_takes_the_mixed_regime(self) -> None:
+        gains = _uniform(TWO_CELL)
+        assert gains.lambda_star - 1.0 == pytest.approx(2.0 / 3.0, abs=1e-9)
+        assert gains.lambda_star == pytest.approx(_brute_ratio(TWO_CELL, None, 0.01), abs=1e-6)
+        np.testing.assert_allclose(gains.regime, [[0.5, 0.5], [1.0, 0.0]], atol=1e-6)
+        assert gains.nu2_long / gains.nu2_short == pytest.approx(gains.lambda_star, rel=1e-9)
+
+    def test_vertices_only_miss_the_mixed_regime(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Mutation control: the inner maximum over the vertices alone returns 0.5."""
+        from cleverly.sensitivity import _rule_bound
+
+        monkeypatch.setattr(_rule_bound, "_value_maximum", _rule_bound._natural_maximum)
+        gains = _uniform(TWO_CELL)
+        assert gains.lambda_star - 1.0 == pytest.approx(0.5, abs=1e-9)
+        assert abs(gains.lambda_star - _brute_ratio(TWO_CELL, None, 0.01)) > 0.1
+
+    @pytest.mark.parametrize("law", [THREE_ARM, TIED], ids=["three", "tied"])
+    def test_three_arms(self, law: dict[str, np.ndarray]) -> None:
+        gains = _uniform(law)
+        assert gains.lambda_star == pytest.approx(_brute_ratio(law, None, 0.02), abs=1e-6)
+        assert gains.nu2_long / gains.nu2_short == pytest.approx(gains.lambda_star, rel=1e-9)
+
+    def test_two_positive_coefficients_at_the_root(self) -> None:
+        """The tied law has a row with two positive coefficients at lambda*, and every
+        coefficient of the other row negative, whose maximizer is interior."""
+        gains = _uniform(TIED)
+        c = TIED["r"] - gains.lambda_star * TIED["h"]
+        assert np.sum(c[1] > 0.0) == 2
+        assert np.all(c[0] < 0.0)
+        np.testing.assert_allclose(gains.regime[0], np.full(3, 1.0 / 3.0), atol=1e-9)
+
+    @pytest.mark.parametrize(
+        "comparator",
+        [
+            np.array([[1.0, 0.0], [1.0, 0.0]]),
+            np.array([[0.3, 0.7], [0.6, 0.4]]),
+        ],
+        ids=["static0", "stochastic"],
+    )
+    def test_a_contrast(self, comparator: np.ndarray) -> None:
+        gains = _uniform(TWO_CELL, comparator=comparator)
+        assert gains.lambda_star == pytest.approx(
+            _brute_ratio(TWO_CELL, comparator, 0.01), abs=1e-6
+        )
+        assert gains.nu2_long / gains.nu2_short == pytest.approx(gains.lambda_star, rel=1e-9)
+
+    def test_a_three_arm_contrast(self) -> None:
+        comparator = np.array([[0.2, 0.5, 0.3], [0.6, 0.1, 0.3]])
+        gains = _uniform(THREE_ARM, comparator=comparator)
+        assert gains.lambda_star == pytest.approx(
+            _brute_ratio(THREE_ARM, comparator, 0.02), abs=1e-6
+        )
+
+    def test_a_sign_change_root_finder_fails_on_a_contrast(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Mutation control: F >= 0 everywhere on a contrast, so Brent's method stops at the
+        bracket, which is not the root."""
+        from scipy.optimize import brentq
+
+        from cleverly.sensitivity import _rule_bound
+
+        def brent(objective: Any, high: float, floor: float) -> tuple[float, float]:
+            root = brentq(objective, 0.0, high)
+            return root, root
+
+        # On THREE_ARM the root of the contrast with Static(0) lies below the bracket.
+        comparator = np.array([[1.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
+        right = _uniform(THREE_ARM, comparator=comparator).lambda_star
+        assert right < _rule_bound._value_bracket(THREE_ARM["r"], THREE_ARM["h"]) - 0.1
+        monkeypatch.setattr(_rule_bound, "_bisect", brent)
+        wrong = _uniform(THREE_ARM, comparator=comparator).lambda_star
+        assert abs(wrong - right) > 0.1
+
+
+def _enumerated_natural(law: dict[str, np.ndarray]) -> float:
+    """The largest natural-course ratio over the deterministic rules, by enumeration."""
+    arms = law["r"].shape[1]
+    w = law["w"]
+    best = -np.inf
+    for rule in itertools.product(range(arms), repeat=law["r"].shape[0]):
+        rows = np.arange(len(rule))
+        long = float(w @ law["r"][rows, list(rule)]) - 1.0
+        short = float(w @ law["h"][rows, list(rule)]) - 1.0
+        best = max(best, long / short)
+    return best
+
+
+#: The law where the value's bracket is not one: one cell with ``g_s = (0.5, 0.5)`` and
+#: ``r = (2.2, 2.2)``, so lambda* = 1.2 > lambda_hi = 1.1.
+ABOVE_HI = {"r": np.array([[2.2, 2.2]]), "h": np.array([[2.0, 2.0]]), "w": np.ones(1)}
+
+#: The review's ``lowhi.py`` law: r_hat g_s = 0.9 at every row, so lambda_hi = 0.9 < 1, and the
+#: rule that takes the rarer arm of the second cell gives (0.9 * 6 - 1)/(6 - 1) = 0.88.
+LOW_HI = {
+    "r": 0.9 / np.array([[0.5, 0.5], [0.1, 0.9]]),
+    "h": 1.0 / np.array([[0.5, 0.5], [0.1, 0.9]]),
+    "w": np.ones(2) / 2.0,
+}
+
+
+class TestTheNaturalCourseGains:
+    """W13: the contrast with the natural course, over the deterministic rules only."""
+
+    @pytest.mark.parametrize(
+        "law",
+        [TWO_CELL, THREE_ARM, TIED, ABOVE_HI, LOW_HI],
+        ids=["two", "three", "tied", "above_hi", "low_hi"],
+    )
+    def test_the_rules_match_enumeration(self, law: dict[str, np.ndarray]) -> None:
+        gains = _uniform(law, natural=np.ones(law["w"].size))
+        assert gains.lambda_star == pytest.approx(_enumerated_natural(law), abs=1e-6)
+        assert np.all((gains.regime == 0.0) | (gains.regime == 1.0))
+
+    def test_the_known_roots(self) -> None:
+        assert _uniform(ABOVE_HI, natural=np.ones(1)).lambda_star == pytest.approx(1.2, abs=1e-9)
+        assert _uniform(LOW_HI, natural=np.ones(2)).lambda_star == pytest.approx(0.88, abs=1e-9)
+
+    @pytest.mark.parametrize(
+        "law",
+        [TWO_CELL, THREE_ARM, TIED, ABOVE_HI, LOW_HI],
+        ids=["two", "three", "tied", "above_hi", "low_hi"],
+    )
+    def test_the_bracket_holds(self, law: dict[str, np.ndarray]) -> None:
+        from cleverly.sensitivity import _rule_bound
+
+        ones = np.ones(law["w"].size)
+        high = _rule_bound._natural_bracket(law["r"], law["h"], ones, law["w"])
+        c = law["r"] - high * law["h"]
+        value = float(law["w"] @ _rule_bound._natural_maximum(c)[0]) + high - 1.0
+        assert value <= 1e-12
+
+    def test_the_value_bracket_is_not_one(self) -> None:
+        from cleverly.sensitivity import _rule_bound
+
+        high = _rule_bound._value_bracket(ABOVE_HI["r"], ABOVE_HI["h"])
+        assert high == pytest.approx(1.1)
+        c = ABOVE_HI["r"] - high * ABOVE_HI["h"]
+        assert float(_rule_bound._natural_maximum(c)[0][0]) + high - 1.0 > 0.05
+
+    def test_the_value_bracket_mismatches(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Mutation control (i): the value's bracket in place of the natural course's."""
+        from cleverly.sensitivity import _rule_bound
+
+        monkeypatch.setattr(
+            _rule_bound, "_natural_bracket", lambda r, h, t, w: _rule_bound._value_bracket(r, h)
+        )
+        gains = _uniform(ABOVE_HI, natural=np.ones(1))
+        assert abs(gains.lambda_star - _enumerated_natural(ABOVE_HI)) > 0.05
+
+    def test_a_bracket_below_one_mismatches(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Mutation control (i): the bracket at lambda_hi = 0.9 in place of max(lambda_hi, 1)
+        stops at (0.9 m - 1)/(m - 1) = 0.72, below the root 0.88."""
+        from cleverly.sensitivity import _rule_bound
+
+        def unclamped(r: Any, h: Any, t: Any, w: Any) -> float:
+            top = _rule_bound._value_bracket(r, h)
+            floor = float(np.average(np.min(h, axis=1), weights=w))
+            return (top * floor - 1.0) / (floor - 1.0)
+
+        monkeypatch.setattr(_rule_bound, "_natural_bracket", unclamped)
+        gains = _uniform(LOW_HI, natural=np.ones(2))
+        assert gains.lambda_star == pytest.approx(0.72, abs=1e-9)
+        assert abs(gains.lambda_star - _enumerated_natural(LOW_HI)) > 0.1
+
+    def test_stochastic_regimes_mismatch(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Mutation control (i): admitting stochastic regimes moves the result off the rules."""
+        from cleverly.sensitivity import _rule_bound
+
+        monkeypatch.setattr(_rule_bound, "_natural_maximum", _rule_bound._value_maximum)
+        gains = _uniform(TWO_CELL, natural=np.ones(2))
+        assert abs(gains.lambda_star - _enumerated_natural(TWO_CELL)) > 0.05
+
+    def test_stochastic_regimes_diverge(self) -> None:
+        """Over stochastic regimes the ratio has no supremum: pi -> g_s sends the short
+        moment to 0 while the long one stays positive, where g depends on W_j."""
+        law = TWO_CELL
+        w = law["w"]
+        start = np.array([[1.0, 0.0], [1.0, 0.0]])
+        ratios = []
+        for t in (0.9, 0.99, 0.999):
+            pi = (1.0 - t) * start + t * law["g_short"]
+            long = float(w @ np.sum(pi**2 * law["r"], axis=1)) - 1.0
+            short = float(w @ np.sum(pi**2 * law["h"], axis=1)) - 1.0
+            ratios.append(long / short)
+        assert ratios[0] < ratios[1] < ratios[2]
+        assert ratios[2] > 100.0
+
+    @pytest.mark.parametrize(
+        "g_short",
+        [np.array([[1.0, 0.0], [1.0, 0.0]]), np.array([[0.5, 0.5, 0.0], [0.2, 0.3, 0.5]])],
+        ids=["m_is_1", "m_above_1"],
+    )
+    def test_a_zero_short_probability_refuses(self, g_short: np.ndarray) -> None:
+        from cleverly.sensitivity._rule_bound import (
+            NATURAL_COURSE_BENCHMARK_REFUSAL,
+            uniform_gains,
+        )
+
+        with np.errstate(divide="ignore"):
+            h = 1.0 / g_short
+        r = np.where(np.isfinite(h), h * 1.2, 5.0)
+        with pytest.raises(CapabilityError) as caught:
+            uniform_gains(r, h, np.ones(2), natural=np.ones(2))
+        assert caught.value.refusal.condition == NATURAL_COURSE_BENCHMARK_REFUSAL.condition
+        assert "short mechanism gives some arm probability 0" in str(caught.value)

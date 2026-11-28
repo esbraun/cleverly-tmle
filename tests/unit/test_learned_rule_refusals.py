@@ -52,12 +52,11 @@ from cleverly.exceptions import (
 from cleverly.interventions import Incremental, LearnedRule, Rule, Shift, Static
 from cleverly.interventions.learned import (
     LEARNED_RULE_ARM_REMEDY,
-    LEARNED_RULE_BENCHMARK_REFUSAL,
     LEARNED_RULE_CONFIGURATION,
     LEARNED_RULE_EVALUE_REFUSAL,
-    LEARNED_RULE_IN_SAMPLE_BENCHMARK_REFUSAL,
     LEARNED_RULE_REMEDY,
     LEARNED_RULE_TILT_REFUSAL,
+    learned_rule_benchmark_refusal,
 )
 from cleverly.learners.crossfit import (
     _LEARNED_RULE_METHOD_CLAUSE,
@@ -863,26 +862,27 @@ class TestTheAssessmentRows:
 
     def test_each_call_refuses_with_its_row_sentence(self, result: Any) -> None:
         assert fit_wide_bound_refusal(result) is None
-        assert benchmark_refusal(result, ["W2"]) is LEARNED_RULE_BENCHMARK_REFUSAL
+        expected = learned_rule_benchmark_refusal(("W2",))
+        assert benchmark_refusal(result, ["W2"]) == expected
         with pytest.raises(CapabilityError) as caught:
             benchmark(result, ["W2"], estimand=support.NAME)
-        assert LEARNED_RULE_BENCHMARK_REFUSAL.condition in str(caught.value)
+        assert expected.condition in str(caught.value)
         reason = fit_wide_tilt_refusal(result)
         assert reason is not None and LEARNED_RULE_TILT_REFUSAL in reason.message()
         with pytest.raises(CapabilityError) as caught:
             evalue(result, support.NAME)
         assert LEARNED_RULE_EVALUE_REFUSAL in str(caught.value)
 
-    def test_the_in_sample_benchmark_names_its_one_rule(self) -> None:
-        """An in-sample fit has one rule, so the stated reason is the missing build."""
+    def test_the_in_sample_benchmark_refuses_a_covariate_its_rule_reads(self) -> None:
+        """An in-sample fit has one rule, which reads every covariate: refusal 2 again."""
         result = support.fit(cross_fit=False, cv_evaluation=False)
-        assert benchmark_refusal(result, ["W2"]) is LEARNED_RULE_IN_SAMPLE_BENCHMARK_REFUSAL
+        expected = learned_rule_benchmark_refusal(("W2",))
+        assert benchmark_refusal(result, ["W2"]) == expected
         with pytest.raises(CapabilityError) as caught:
             benchmark(result, ["W2"], estimand=support.NAME)
         message = str(caught.value)
-        assert LEARNED_RULE_IN_SAMPLE_BENCHMARK_REFUSAL.condition in message
+        assert expected.condition in message
         assert "training fold" not in message
-        assert "X11 (n2)" in message
         row = result.sensitivity.capability("benchmark")
         assert not row.available
         assert "training fold" not in (row.reason or "")

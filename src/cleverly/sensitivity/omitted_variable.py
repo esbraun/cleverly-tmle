@@ -132,6 +132,7 @@ matching capability rows, so a fit the bound refuses is never advertised as avai
 
 from __future__ import annotations
 
+import copy
 import functools
 from collections.abc import Callable
 from dataclasses import dataclass, replace
