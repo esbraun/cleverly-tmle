@@ -75,82 +75,15 @@ objects, or `CausalStudy` objects, and not for the public API.
 - Follow `docs/development/pull-requests.md` when you prepare a handoff. The `docs` CI job builds
   the site with `-W` on every pull request, so run `nox -s docs` before you hand off.
 
-## Documentation writing
+## Documentation and docstrings
 
-`docs/development/writing-for-readers.md` holds the rules and names the reader of each area.
-
-| area | reader |
-| --- | --- |
-| `README.md`, `docs/examples/`, `docs/getting-started/`, `docs/user-guide/`, `docs/index.md`, `docs/workflow.md` | a data scientist who knows Python and regression but not causal inference or `cleverly`, and who wants to run the analysis and explain the result |
-| `docs/technical-reference/` | a statistician who wants the exact estimand, conditions, and evidence. Terms of art and formulas stay; the table stays the main device where rows are compared |
-| `docs/development/` and other pages under `docs/` (`docs/README.md`, `architecture-invariants.md`, `roadmap.md`, `references.md`) | contributors |
+The rules for writing documentation are in `.claude/rules/documentation.md`, and the rules for
+docstrings are in `.claude/rules/docstrings.md`. Claude Code loads each one when a session reads a
+file it covers (`README.md` and `docs/`, or `src/`). Any other agent reads the file before it
+edits those paths.
 
 Before you open a pull request, bring the docs it affects up to date: run
 `python -m tests.docs_impact --worktree --body-file <draft body>`, fix every page it lists, and
 waive in the body, with a true reason, only what needs no change.
 [Bring the docs up to date](docs/development/pull-requests.md#bring-the-docs-up-to-date) is the
 procedure. A new module must join an area of `tests/docs_map.py`.
-
-The points agents miss most:
-
-- On the data-scientist pages, lead with the answer. Put the main path first and theory after it,
-  or in a Details dropdown.
-- For the data-scientist pages, define each technical term in plain words where it first
-  appears, and do not lean on `cleverly`'s own vocabulary (protocol, identify, nuisance,
-  targeting, rung, registry, review probe). Say what the code does, then give the API name.
-  The user guide may name the stages of an analysis with their standard terms (identification,
-  estimand, estimation, inference, diagnostics, refutation, sensitivity analysis), each defined
-  at first use; the tutorials keep plain phrases, except the "Refutation" heading.
-- Keep every statistical claim accurate. Simplify by choosing what to say, not by saying
-  something false. A condition a claim needs stays, in plain words.
-- Write paragraphs of at most six sentences. Use a table only when the reader compares items
-  across the same columns.
-- Remove machine-writing tells: boilerplate openers, narration of the page ("the table below
-  shows"), restated output, repeated caveats, stacked qualifiers, runs of one-idea sentences,
-  em dashes, empty transitions. The guide lists them with examples.
-- Headings are landmarks a newcomer recognizes, not numbered method steps. Link to another
-  page's file, or to a heading that is meant to stay; the link test resolves anchors only
-  against headings.
-- Give evidence for each material claim: a source, a test or artifact, or the condition it
-  needs. Check scientific claims against code, tests, artifacts, and sources.
-- A reader page borrows facts about refusals, intervals, support labels and study status from
-  pages that tests tie to the code. Read them there, link the owning page, and do not copy a full
-  list of cases. [Facts a reader page borrows](docs/development/writing-for-readers.md#facts-a-reader-page-borrows)
-  names the owners.
-
-When you rewrite a whole data-scientist page, or write a new one, run the reader review in the
-guide before you hand off. For any doc change, follow the
-[documentation procedure](docs/development/contributing.md#write-documentation): run
-`python -m tests.prose`, judge every finding, refresh the ledger with
-`python -m tests.prose --update`, and record `accepted: <reason>` for each retained finding in
-`tests/prose-report.md`, keeping existing reasons if they still apply. The fast tier rejects
-unjudged findings and stale ledger rows. No tool here certifies plain language or verifies a
-scientific claim.
-
-Scope is `README.md` and every reader-facing Markdown, RST, or notebook source under `docs/`.
-Generated API pages and `docs/_build/` are not source. Rewrite the text a change touches. Do not
-sweep unrelated pages unless the user asks.
-
-## Docstrings
-
-Docstrings are numpydoc, and `sphinx.ext.napoleon` is not installed, so the loose `name:` form is a
-build error (`docs/conf.py` lists the enabled checks). Write `name : type` always, one entry per
-parameter. Two names on one line become one parameter with a comma in its name.
-
-- Document a frozen dataclass's fields under `Parameters`. numpydoc reads the generated signature,
-  so a field described only under `Attributes` reads as undocumented. Reserve `Attributes` for
-  derived properties.
-- Give a property-backed attribute its name and type and no description. numpydoc renders the
-  property's own docstring over anything written there.
-- Where a synthetic signature produces a finding nobody can fix, use the inline
-  `# numpydoc ignore=PR01` form on the definition line. Do not use `numpydoc_validation_exclude`,
-  which drops the object from every check rather than one.
-- `Examples` and `See Also` are required on the task spine only, which
-  `tests/unit/test_documentation_api.py:EXAMPLE_TARGETS` declares. Every See Also entry carries a
-  description.
-- Show the smallest normal use of the documented object or method. Start with the common case.
-  Include every import, use compact data, and check deterministic output. Do not use an example
-  to assert a statistical guarantee from one sample.
-- An example must run in the fast tier without `doctest.SKIP`. Pass explicit learners to fits;
-  the default learner library costs 30 to 120 seconds per fit. Put expensive studies and extended
-  comparisons in narrative documentation and test them separately.
