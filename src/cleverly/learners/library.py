@@ -237,15 +237,15 @@ class UnitGroupedLogisticCV(ClassifierMixin, BaseEstimator):
 
     Parameters
     ----------
-    estimator : Pipeline
-        The default library's lasso pipeline (a scaler, then ``LogisticRegressionCV``).
-    n_folds : int
-        Inner folds.
+    lasso : estimator
+        The default library's lasso pipeline (a scaler, then ``LogisticRegressionCV``).  Any
+        other classifier is fitted as given; only a final step with a ``cv`` parameter is
+        handed the grouped folds, as many as its own ``cv`` names (5 when it names none) and
+        at most the number of units.
     """
 
-    def __init__(self, estimator: Any = None, n_folds: int = 5) -> None:
-        self.estimator = estimator
-        self.n_folds = n_folds
+    def __init__(self, lasso: Any = None) -> None:
+        self.lasso = lasso
 
     def fit(
         self, X: Any, y: Any, sample_weight: Any = None, groups: Any = None
@@ -268,12 +268,19 @@ class UnitGroupedLogisticCV(ClassifierMixin, BaseEstimator):
         UnitGroupedLogisticCV
             The fitted classifier.
         """
-        model = clone(self.estimator)
-        if groups is not None:
+        model = clone(self.lasso)
+        prefix = f"{model.steps[-1][0]}__" if isinstance(model, Pipeline) else ""
+        final = model.steps[-1][1] if isinstance(model, Pipeline) else model
+        own = final.get_params(deep=False)
+        if groups is not None and "cv" in own:
             units = np.asarray(groups)
-            folds = min(self.n_folds, np.unique(units).size)
-            model.set_params(model__cv=list(GroupKFold(n_splits=folds).split(X, y, groups=units)))
-        params = {} if sample_weight is None else {"model__sample_weight": sample_weight}
+            cv = own["cv"]
+            wanted = int(cv) if isinstance(cv, (int, np.integer)) else 5
+            folds = min(wanted, np.unique(units).size)
+            if folds >= 2:
+                splits = list(GroupKFold(n_splits=folds).split(X, y, groups=units))
+                model.set_params(**{f"{prefix}cv": splits})
+        params = {} if sample_weight is None else {f"{prefix}sample_weight": sample_weight}
         self.model_ = model.fit(X, y, **params)
         self.classes_ = self.model_.classes_
         return self
@@ -339,7 +346,7 @@ def ratio_library(
     library = []
     for name, estimator in default_library("classification", random_state=learner.random_state):
         if name == "lasso":
-            estimator = UnitGroupedLogisticCV(estimator, n_folds=5)
+            estimator = UnitGroupedLogisticCV(estimator)
         library.append((name, estimator))
     for level in DOSE_SECOND_ORDER_C:
         library.append(

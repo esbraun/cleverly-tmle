@@ -186,7 +186,10 @@ class SuperLearner(BaseEstimator):
     library : sequence of estimators or None
         A sequence of scikit-learn estimators or ``(name, estimator)`` pairs. When
         omitted, the concrete default library is histogram gradient boosting, a
-        random forest, and a task-appropriate lasso model.
+        random forest, and a task-appropriate lasso model.  On the classifier density-ratio
+        route of a continuous dose, an omitted library also gains two dose second-order
+        logistic candidates and groups the lasso's inner folds by unit
+        (``cleverly.learners.library.ratio_library``).
     task : {"classification", "regression"} or None
         ``"classification"`` for a 0/1 target, ``"regression"`` otherwise;
         ``None`` infers it from ``y`` at fit time.
@@ -842,6 +845,10 @@ def resolve_learner(
     draws its inner folds from it, so repeated cross-fitting redraws them; the ensemble in
     turn seeds its candidates. An explicit seed is kept, and ``random_state=None`` leaves the
     learner as it is.
+
+    The classifier density-ratio route of a continuous dose then augments a resolved default
+    :class:`SuperLearner` (one whose ``library`` is ``None``) with its dose second-order
+    candidates (``cleverly.learners.library.ratio_library``); any other learner is fitted as given.
 
     A free function rather than a method so that the C-TMLE candidate search -- and
     anything else that needs the same learner the estimator would have built -- does
