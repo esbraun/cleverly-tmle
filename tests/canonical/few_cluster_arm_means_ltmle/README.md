@@ -15,7 +15,8 @@ This study measures the two static regimen means of cross-fitted `LTMLE`, `ey_re
 Declared after the pilot, not yet run. The pilot's tables are committed here (`pilot.csv.gz`,
 the raw rows and the six `pilot-*.csv` tables), and the study module holds the R, predicted reds
 and shortfalls they give. No run artifact is committed, so the record is not in `registered()`.
-The declaration is owned by `X54-cluster-floor` in `docs/roadmap.md`.
+Its red cells are owned by `X54-estimand-floor`, an item the registration adds to
+`docs/roadmap.md`.
 
 ## Run
 

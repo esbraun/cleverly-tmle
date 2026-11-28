@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 import warnings
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -241,7 +242,9 @@ def _row(cell: str, role: str, *, coverage: float, clause_one: bool, red: bool) 
         "replicates": 4000.0,
         "withheld_draws": 0.0,
         "all_draw_coverage": coverage,
+        "coverage_ci_lower": 0.89 if red else coverage - 0.01,
         "standardized_bias": 0.0,
+        "bias_equivalent": True,
         "shown_ci_lower": coverage - 0.01,
         "shown_ci_upper": coverage + 0.01,
         "se_ratio": 1.0,
@@ -255,7 +258,7 @@ def _row(cell: str, role: str, *, coverage: float, clause_one: bool, red: bool) 
             paired_se_ratio=high - 0.05,
             paired_se_ratio_ci_lower=high - 0.1,
             paired_se_ratio_ci_upper=high,
-            paired_positive_se_ratio_ci_upper=1.03,
+            paired_positive_se_ratio_ci_upper=1.25 if red and clause_one else 1.03,
         )
     return row
 
@@ -332,14 +335,27 @@ def test_the_hard_cell_condition_feeds_the_contrast_floor():
     assert properties.contrast_floor("tmle_in_sample", disagrees) == 6
 
 
-def _counterpart(coverage: float, ratio: float = math.nan) -> floor.Counterpart:
-    return floor.Counterpart(
-        "few-cluster-floor-tmle",
-        hits=round(coverage * 6_000),
+def _counterpart(
+    coverage: float,
+    ratio: float = math.nan,
+    *,
+    bias: float = 0.0,
+    se_ratio: float = 1.0,
+) -> properties.Committed:
+    return properties.Committed(
+        floor.Counterpart(
+            "few-cluster-floor-tmle",
+            hits=round(coverage * 6_000),
+            draws=6_000,
+            ratio=ratio,
+            ratio_low=ratio - 0.01,
+            ratio_high=ratio + 0.01,
+        ),
+        standardized_bias=bias,
         draws=6_000,
-        ratio=ratio,
-        ratio_low=ratio - 0.01,
-        ratio_high=ratio + 0.01,
+        se_ratio=se_ratio,
+        se_ratio_low=se_ratio - 0.03,
+        se_ratio_high=se_ratio + 0.03,
     )
 
 
@@ -379,6 +395,126 @@ def test_the_transfer_check_owners(monkeypatch):
     assert mutated[f"{floor.FAMILY}/{control}"] is None
 
 
+def _transfer_rows(**changes: Any) -> tuple[dict, dict]:
+    """A transfer-check positive and control at 6,000 draws, each passing until ``changes``
+    (``positive_*`` or ``control_*`` keys) set a column."""
+    positive = _row(
+        _name("tmle_in_sample_estimated", "ate", "equal10", 8),
+        floor.POSITIVE,
+        coverage=0.95,
+        clause_one=True,
+        red=False,
+    )
+    control = _row(
+        _name("tmle_in_sample_estimated", "ate", "equal10", 8, "iid_t_control"),
+        floor.CONTROL,
+        coverage=0.95,
+        clause_one=True,
+        red=False,
+    )
+    for row in (positive, control):
+        row.update(requested_draws=6000.0, replicates=6000.0, passed=False)
+    for key, value in changes.items():
+        role, column = key.split("_", 1)
+        (positive if role == "positive" else control)[column] = value
+    return positive, control
+
+
+def test_each_failing_condition_is_compared(monkeypatch):
+    """B2: a transfer red is chance only when it agrees with its committed cell on every
+    condition it fails: coverage (G1), standardized bias (G2), the paired ratio (clause 1), the
+    positive's SE ratio (clause 2); fewer than two shown draws never agrees. Mutation: comparing
+    coverage (and the paired ratio) only holds a G2 or clause-2 red whose coverage agrees."""
+    held = (study.RED_OWNER, floor.CHANCE_READING)
+    positive, _ = _transfer_rows()
+
+    def read(row, committed, *, control=False, pair=None):
+        return properties.transfer_reading(
+            row, {row["cell"]: committed}, control=control, positive=pair
+        )
+
+    # G2 red whose coverage agrees: bias 0.30 against a committed 0.13 differs.
+    bias_red, _ = _transfer_rows(positive_bias_equivalent=False, positive_standardized_bias=0.30)
+    assert properties.failing_conditions(bias_red, control=False) == ("bias",)
+    assert read(bias_red, _counterpart(0.95, bias=0.13)) is None
+    assert read(bias_red, _counterpart(0.95, bias=0.27)) == held
+    # G1 and G2 red: agreement on coverage alone does not hold it.
+    both, _ = _transfer_rows(
+        positive_coverage_ci_lower=0.89,
+        positive_bias_equivalent=False,
+        positive_standardized_bias=0.30,
+    )
+    assert properties.failing_conditions(both, control=False) == ("coverage", "bias")
+    assert read(both, _counterpart(0.95, bias=0.13)) is None
+    assert read(both, _counterpart(0.95, bias=0.29)) == held
+    assert read(both, _counterpart(0.99, bias=0.29)) is None
+    # Clause-2 red: the positive's SE ratio 1.15 against a committed 0.95 differs.
+    pair, clause_two = _transfer_rows(
+        positive_shown_se_ratio=1.15,
+        positive_se_ratio_ci_lower=1.08,
+        positive_se_ratio_ci_upper=1.25,
+        control_paired_positive_se_ratio_ci_upper=1.25,
+    )
+    assert properties.failing_conditions(clause_two, control=True) == ("se_ratio",)
+    assert read(clause_two, _counterpart(0.95, 0.5, se_ratio=0.95), control=True, pair=pair) is None
+    assert read(clause_two, _counterpart(0.95, 0.5, se_ratio=1.12), control=True, pair=pair) == held
+    # Clause-1 red: the paired ratio, as B1 compares it.
+    _, clause_one = _transfer_rows(control_paired_se_ratio_ci_upper=0.9)
+    assert properties.failing_conditions(clause_one, control=True) == ("ratio",)
+    assert read(clause_one, _counterpart(0.95, 0.5), control=True, pair=positive) == held
+    assert read(clause_one, _counterpart(0.95, 0.85), control=True, pair=positive) is None
+    # Fewer than two shown draws never agrees, whatever the committed cell reads.
+    _, unshown = _transfer_rows(
+        control_paired_se_ratio=math.nan,
+        control_paired_se_ratio_ci_lower=math.nan,
+        control_paired_se_ratio_ci_upper=math.nan,
+    )
+    assert properties.failing_conditions(unshown, control=True) == ("shown",)
+    assert read(unshown, _counterpart(0.95, math.nan), control=True, pair=positive) is None
+    # A red row that fails no gated condition is a broken summary.
+    with pytest.raises(ValueError, match="fails no gated condition"):
+        read(positive, _counterpart(0.95))
+    # Mutation: compare coverage and the paired ratio only, whatever condition failed.
+    monkeypatch.setattr(
+        properties,
+        "failing_conditions",
+        lambda row, *, control: ("ratio",) if control else ("coverage",),
+    )
+    assert read(bias_red, _counterpart(0.95, bias=0.13)) == held
+    assert read(clause_two, _counterpart(0.95, 0.5, se_ratio=0.95), control=True, pair=pair) == held
+
+
+def test_a_primary_red_below_the_arm_mean_floor_is_held():
+    """S5: the primary (in-sample TMLE, ``ey1``, J20) red below the registered arm-mean floor is
+    consistent with it and held under the study's owner, as S-a's committed primary red is; at
+    or above it, and for the contrast at or above its shipped floor, it stays unowned. Mutation:
+    reading the arm mean against the contrast floor leaves the held red unowned."""
+    estimand = study.PRIMARY_ESTIMAND
+    red = pd.DataFrame(
+        {
+            "implementation": ["cleverly", "cleverly"],
+            "scenario": [study.SCENARIO, study.SCENARIO],
+            "estimand": [estimand, "ate"],
+            "passed": [False, False],
+        }
+    )
+    key = f"cleverly/{study.SCENARIO}/{estimand}"
+    contrast = f"cleverly/{study.SCENARIO}/ate"
+    assert properties.primary_owners(red, arm_floor=30) == {
+        key: (study.RED_OWNER, floor.FINITE_SAMPLE_READING),
+        contrast: None,
+    }
+    assert properties.primary_owners(red, arm_floor=study.PRIMARY_CLUSTERS)[key] is None
+    shipped = properties.shipped_floor(study.FITS[study.PRIMARY_FIT])
+    assert properties.primary_owners(red, arm_floor=shipped)[key] is None
+    summary = pd.read_csv(
+        study.STUDY.artifacts / "pilot-summary.csv", keep_default_na=False, na_values=[""]
+    )
+    assert properties.primary_predictive(summary) == pytest.approx(
+        study.PILOT_PRIMARY_PREDICTIVE, abs=1e-9
+    )
+
+
 def test_the_transfer_counterparts_are_the_committed_cells():
     """B1 and S3: an in-sample or fold-evaluated transfer cell is compared with
     ``few-cluster-floor-tmle``'s cell of the same fit, law, count and arm; a stacked one with
@@ -397,8 +533,8 @@ def test_the_transfer_counterparts_are_the_committed_cells():
         "stacked_d5_estimated__unequal_informative__j10__t_reference",
     )
     found = properties.transfer_counterparts(require_stacked=False)
-    assert found[name].ratio == pytest.approx(0.7894, abs=1e-4)
-    assert {counterpart.slug for counterpart in found.values()} <= {
+    assert found[name].cell.ratio == pytest.approx(0.7894, abs=1e-4)
+    assert {counterpart.cell.slug for counterpart in found.values()} <= {
         source.STUDY.slug,
         study_j.STUDY.slug,
     }
