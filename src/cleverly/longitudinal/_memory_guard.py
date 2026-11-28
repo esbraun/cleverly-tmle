@@ -1216,7 +1216,18 @@ def band_bytes(counts: FitCounts) -> float:
 
 
 def training_rows(counts: FitCounts) -> float:
-    """The rows one nuisance fit trains on: ``n (F - 1) / F`` with ``F >= 2`` folds, else ``n``."""
+    """The rows one nuisance fit trains on: ``n (F - 1) / F`` with ``F >= 2`` folds, else ``n``.
+
+    Parameters
+    ----------
+    counts : FitCounts
+        The fit's counts.
+
+    Returns
+    -------
+    float
+        Rows.
+    """
     if counts.folds > 1:
         return counts.n * (counts.folds - 1) / counts.folds
     return float(counts.n)

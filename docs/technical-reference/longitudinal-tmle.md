@@ -3596,15 +3596,16 @@ nodes, one to ten folds, 28 to 160 bins, 5 to 43 design columns, two to four reg
 repeats, up to four bootstrap replicates and up to four workers; `part_d/allowance.jsonl`,
 `part_d/gap*.jsonl`), the prediction reads 2.17 to 3.52 times the traced peak and 1.10 to 2.13 times the resident rise, and
 at one worker, without the allowance, the resident readings are 0.23 to 1.18. Read once against the frozen constants,
-the 5 traced and 5 resident cells of the sealed final set read 2.16 to 3.14 and 1.27 to 1.92 (1,500 to 8,000 units, three nodes, two, five and ten folds, up to 30
-design columns, two repeats).
+the 5 traced and 5 resident cells of the sealed final set read 2.16 to 3.14 and 1.27 to 1.92 (1,500 to 8,000 units, two or three nodes, two, three, five and ten
+folds, up to 33 design columns, up to two repeats).
 
 A default-library fit can exceed its traced peak by up to 3.75 times
 at one worker (`LEARNER_FACTOR`; a repeated fit counts the bare draw per repeat beside the
 learner's fixed part), and the refusal says so. The cells ran the default library for every
-learner. With the default library as treatment learner alone, the all-default reading bounds
-(`LTMLE`) or matches (`SDR`) the split one. A default-library binned fit outside the measured
-box gets the extrapolation clause.
+learner. With the default library as treatment learner alone, the readings match the all-default
+ones within 0.1% traced and 1.1% resident. A default-library binned fit with any count outside
+its measured range gets the extrapolation clause; the counts were not measured jointly at
+every corner.
 
 Other learners' own memory is not counted. With the default learner library the other families'
 six small `gap` cells read 1.00 to 1.40 times the traced peak (5,000 units, two nodes, four for the
