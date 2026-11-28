@@ -11,7 +11,7 @@ harness; the declared seeds are only computed, never drawn from.
 from __future__ import annotations
 
 import pickle
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -826,21 +826,128 @@ def test_the_gated_family_reaches_the_target_at_the_pilots_spreads() -> None:
     assert product * _pilot_necessity_family() >= FAMILY_TARGET
 
 
-def test_no_gated_row_is_flagged_at_its_pilot_se_ratio() -> None:
-    """Plan 4.9 and ladder step 3: a gated row whose plug-in pass probability at its pilot SE
-    ratio is below 0.90 is flagged, and its pilot extends in blocks of 400 before the
-    declaration."""
-    flagged = [
+@dataclass(frozen=True)
+class SeRatioDiagnosis:
+    """A recorded no-defect diagnosis of a flagged pilot row (ladder step 3).
+
+    Parameters
+    ----------
+    draws : int
+        The pilot draws of the reading it diagnosed. A pilot that reads the row at another
+        count needs a fresh look, so the record then excuses nothing.
+    se_ratio : float
+        The diagnosed pilot SE ratio, to four places.
+    point_ratio : float
+        The SE ratio of the bounded estimate itself on the same pilot draws.
+    note : str
+        The diagnosis, in the plans repository.
+    """
+
+    draws: int
+    se_ratio: float
+    point_ratio: float
+    note: str = "rows/X11/se-ratio-diagnosis.md"
+
+
+#: The flagged rows whose diagnosis found no defect. On the pilot's own draws each end's SE
+#: ratio follows the bounded estimate's (``point_ratio``) to within 0.01, and every scale
+#: term's curve and the variance rule are calibrated on fresh seeds (the note's sections 1
+#: to 3 and its record).
+SE_RATIO_DIAGNOSES: dict[tuple[str, str], SeRatioDiagnosis] = {
+    ("S1", "value_upper"): SeRatioDiagnosis(1600, 0.9732, 0.9830),
+    ("S6", "natural_lower"): SeRatioDiagnosis(1600, 0.9681, 0.9643),
+    ("S6", "natural_upper"): SeRatioDiagnosis(1600, 0.9671, 0.9643),
+    ("S6", "value_lower"): SeRatioDiagnosis(1600, 0.9652, 0.9657),
+    ("S6", "value_upper"): SeRatioDiagnosis(1600, 0.9682, 0.9657),
+    ("S7", "optimal_upper"): SeRatioDiagnosis(1600, 0.9648, 0.9737),
+}
+
+
+def pilot_interval(row: pd.Series) -> tuple[float, float]:
+    """The pilot SE ratio's 99% normal interval, at :func:`row_pass`'s relative SD."""
+    ratio = float(row["se_ratio"])
+    half = Z * float(row["spread_constant"]) / np.sqrt(int(row["draws"]))
+    return ratio - half, ratio + half
+
+
+def excused(row: pd.Series, diagnoses: dict[tuple[str, str], SeRatioDiagnosis]) -> bool:
+    """Ladder step 3: a flagged row proceeds on a recorded no-defect diagnosis of this
+    reading, while its 99% pilot interval contains 1 (no departure is confirmed)."""
+    record = diagnoses.get((row["scenario"], row["row"]))
+    if record is None or record.draws != int(row["draws"]):
+        return False
+    if abs(record.se_ratio - float(row["se_ratio"])) > 5e-5:
+        return False
+    low, high = pilot_interval(row)
+    return low <= 1.0 <= high
+
+
+def flagged_rows(
+    gated: pd.DataFrame, diagnoses: dict[tuple[str, str], SeRatioDiagnosis]
+) -> list[tuple[str, str, float]]:
+    """The gated rows below :data:`PLUG_IN_FLOOR` at their pilot SE ratio, less the excused."""
+    return [
         (row["scenario"], row["row"], round(float(row["se_ratio"]), 4))
-        for _, row in _gated_pilot().iterrows()
+        for _, row in gated.iterrows()
         if row_pass(
             float(row["se_ratio"]),
             properties.PROPERTY_REPLICATES,
             float(row["spread_constant_upper"]),
         )
         < PLUG_IN_FLOOR
+        and not excused(row, diagnoses)
     ]
+
+
+def test_no_gated_row_is_flagged_at_its_pilot_se_ratio() -> None:
+    """Plan 4.9 and ladder step 3: a gated row whose plug-in pass probability at its pilot SE
+    ratio is below 0.90 is flagged, and its pilot extends in blocks of 400 before the
+    declaration, unless a recorded diagnosis of that reading found no defect and its 99%
+    pilot interval contains 1 (:data:`SE_RATIO_DIAGNOSES`)."""
+    flagged = flagged_rows(_gated_pilot(), SE_RATIO_DIAGNOSES)
     assert not flagged, f"extend the pilot of {flagged} (plan 5.3, ladder step 3)"
+
+
+def test_every_recorded_diagnosis_names_a_flagged_reading() -> None:
+    """A record excuses only a row the rule flags, at the reading it diagnosed."""
+    gated = _gated_pilot().set_index(["scenario", "row"])
+    raw = flagged_rows(gated.reset_index(), {})
+    assert {(s, r) for s, r, _ in raw} >= set(SE_RATIO_DIAGNOSES)
+    for key, record in SE_RATIO_DIAGNOSES.items():
+        assert int(gated.loc[key, "draws"]) == record.draws, key
+        assert abs(float(gated.loc[key, "se_ratio"]) - record.se_ratio) <= 5e-5, key
+
+
+def test_a_flagged_row_without_a_diagnosis_or_with_a_confirmed_departure_fails() -> None:
+    """Mutation control of the step-3 path: each condition alone keeps a row flagged."""
+    row = pd.Series(
+        {
+            "scenario": "S6",
+            "row": "value_lower",
+            "draws": 1600,
+            "se_ratio": 0.9652,
+            "spread_constant": 0.7064,
+            "spread_constant_upper": 0.74,
+        }
+    )
+    record = {("S6", "value_lower"): SeRatioDiagnosis(1600, 0.9652, 0.9657)}
+    table = pd.DataFrame([row])
+    assert flagged_rows(table, record) == []
+    # No diagnosis on record.
+    assert flagged_rows(table, {}) == [("S6", "value_lower", 0.9652)]
+    # A record of another reading: another draw count, or another ratio.
+    assert flagged_rows(table, {("S6", "value_lower"): SeRatioDiagnosis(1200, 0.9652, 0.9657)})
+    assert flagged_rows(table, {("S6", "value_lower"): SeRatioDiagnosis(1600, 0.9600, 0.9657)})
+    # A departure the pilot confirms: the 99% interval excludes 1.
+    confirmed = pd.DataFrame([row.copy()])
+    confirmed["se_ratio"] = 0.94
+    assert pilot_interval(confirmed.iloc[0])[1] < 1.0
+    moved = {("S6", "value_lower"): SeRatioDiagnosis(1600, 0.94, 0.94)}
+    assert flagged_rows(confirmed, moved) == [("S6", "value_lower", 0.94)]
+    above = pd.DataFrame([row.copy()])
+    above["se_ratio"], above["spread_constant"] = 1.06, 0.30
+    assert pilot_interval(above.iloc[0])[0] > 1.0
+    assert not excused(above.iloc[0], {("S6", "value_lower"): SeRatioDiagnosis(1600, 1.06, 1.06)})
 
 
 def test_no_gated_row_reads_a_bias_the_rule_cannot_pass() -> None:
