@@ -170,6 +170,7 @@ from ..interventions.learned import (
     reports_optimal_rule,
 )
 from ..targets import parameter_stem
+from ..targets.builtin import LEARNED_RULE_CODE
 from ..utils.bounds import g_bounds_for
 from ..utils.random import resolve_assessment_seed
 from ._limits import bound_limits
@@ -260,8 +261,8 @@ _RULE_VALUE_STEMS = frozenset(
     {LEARNED_RULE_STEM, OPTIMAL_RULE_TARGET, LEARNED_RULE_CONTRAST_STEM, OPTIMAL_RULE_CONTRAST_STEM}
 )
 
-#: The stems of the value of the optimal rule, whose upper side reads the largest second
-#: moment over regimes (X11 (f3), (n2)).
+#: The stems of the value of the optimal rule, whose side ``sup_side`` reads the largest
+#: second moment over regimes (X11 (f3), (n2)).
 _OPTIMAL_STEMS = frozenset({OPTIMAL_RULE_TARGET, OPTIMAL_RULE_CONTRAST_STEM})
 
 #: The contrast stems of a learned-rule fit.
@@ -875,8 +876,9 @@ class SensitivityElements:
     psi_max_bias_limit : ndarray or None, default=None
         The curve of ``max_bias_limit``.
     nu2_upper_limit : float or None, default=None
-        On a fit of the value of the optimal rule, the scale the upper limit reads: the exact
-        :math:`\nu^2_{\sup}` when every mechanism is known, and the doubly robust majorant
+        On a fit of the value of the optimal rule, the scale the limit of side ``sup_side``
+        reads: the exact :math:`\nu^2_{\sup}` when every mechanism is known, and the doubly
+        robust majorant
         :math:`M_K \ge \nu^2_{\sup}` otherwise.
     psi_nu2_upper_limit : ndarray or None, default=None
         The curve of ``nu2_upper_limit``.
@@ -2112,7 +2114,7 @@ def _elements_for(
         # The sup scale bounds the side on which the rule's value enters with a plus sign:
         # the upper side of the value and of rule minus comparator, the lower side of
         # comparator minus rule.
-        sup_side = -1.0 if parameter.versus == 0.0 else 1.0
+        sup_side = -1.0 if parameter.versus == LEARNED_RULE_CODE else 1.0
         natural_course = NATURAL_COURSE_CODE in (parameter.arm, parameter.versus)
         if limit_refusal is None:
             nu2_upper_limit, psi_nu2_upper_limit, upper_scale = _upper_limit_scale(
@@ -3170,7 +3172,7 @@ class SensitivityBounds:
     def bias(self) -> float:
         """Magnitude of the bias the assumed confounder could produce.
 
-        On a bound of the value of the optimal rule, the larger bias of its upper side.
+        On a bound of the value of the optimal rule, the larger bias of its side ``sup_side``.
         """
         scale = self.max_bias if self.max_bias_upper is None else self.max_bias_upper
         return self.confounding_strength * scale
@@ -3638,9 +3640,9 @@ def _robustness_values(
     """Solve for ``cf_y = cf_d = v`` at which a bound reaches the null.
 
     The side of the bound that faces the null is the one solved, with its own bias scale:
-    on the bound of the value of the optimal rule the lower side reads ``max_bias`` and the
-    upper side ``max_bias_upper``.  The point value is ``None`` when no equal strength in
-    ``[0, 1)`` reaches the null.
+    on the bound of the value of the optimal rule the side ``sup_side`` reads
+    ``max_bias_upper`` and the other side ``max_bias``.  The point value is ``None`` when no
+    equal strength in ``[0, 1)`` reaches the null.
     The limit value is also ``None`` when its influence curve is unavailable; callers
     omit and refuse that accessor rather than interpreting it as an unreachable limit.
     On several draws both solve for the median bound and its median-rule limit.  The

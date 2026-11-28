@@ -4398,9 +4398,10 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "learned from, so they are a little wider than the bound."
         ),
         "optimal_rule_limits": (
-            "Its lower limit scores each fold's rule only on the rows that rule was not "
-            "learned from, and its upper limit reads a larger bias any rule can carry that "
-            "has a standard error, so both are a little wider than the bound."
+            "The limit on the learned rules' side scores each fold's rule only on the rows "
+            "that rule was not learned from, and the other limit reads a larger bias any "
+            "rule can carry that has a standard error, so both are a little wider than the "
+            "bound."
         ),
         "optimal_rule_reading": (
             "Each cell learns the rule again from its altered data, so it reads confounding "
@@ -4415,7 +4416,8 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "optimal_rule_bound_natural_course": (
             "The bound reads the strengths as limits that hold for every fixed rule and for "
             "the average of the rules the fit learned, not for every random rule: compared "
-            "with current practice, a random rule could copy it, and then no limit short of "
+            "with current practice, a random rule could copy current practice, and then no limit "
+            "short of "
             "the largest strength would hold. One side is the bound of the learned rules' "
             "gap, and the side the best rule's value pushes adds the largest bias any fixed "
             "rule can carry, so the interval is not symmetric."

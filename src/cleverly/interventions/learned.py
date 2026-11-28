@@ -303,16 +303,17 @@ OPTIMAL_RULE_BENCHMARK_REFUSAL = Refusal(
 OPTIMAL_RULE_DOUBLY_ROBUST_NU2 = Refusal(
     RefusalReason.INFERENCE_GAP,
     "nu2_estimator='doubly_robust' on the bound of the value of the optimal rule with an "
-    "estimated mechanism: the upper side reads the setting's nu^2_sup, the mean over W of the "
-    "largest second moment over arms. A doubly robust estimate scores the arm at which the "
-    "setting's second moment is largest under the estimated mechanism. Where two arms tie at "
-    "that maximum, as at every row of a balanced randomized design, the estimated choice has "
-    "no limit, so the estimate has no limiting influence curve. Near a tie it falls short of "
-    "nu^2_sup by the regret of that choice, which is negligible only under a margin condition "
-    "on the mechanism, an assumption the fit cannot check (F27 in docs/roadmap.md).",
+    "estimated mechanism: the side the rule's value pushes reads the setting's nu^2_sup, the "
+    "mean over W of the largest second moment over arms. A doubly robust estimate scores the "
+    "arm at which the setting's second moment is largest under the estimated mechanism. Where "
+    "two arms tie at that maximum, as at every row of a balanced randomized design, the "
+    "estimated choice has no limit, so the estimate has no limiting influence curve. Near a "
+    "tie it falls short of nu^2_sup by the regret of that choice, which is negligible only "
+    "under a margin condition on the mechanism, an assumption the fit cannot check (F27 in "
+    "docs/roadmap.md).",
     alternative=(
         "Pass nu2_estimator='auto', which reads the plug-in nu^2_sup for the point bound "
-        "and the doubly robust majorant M_K >= nu^2_sup, which has a curve, for the upper "
+        "and the doubly robust majorant M_K >= nu^2_sup, which has a curve, for that side's "
         "limit. Without an intermediate, supplying the known treatment mechanism "
         "(treatment_probabilities=) makes the doubly robust estimate exact. With an "
         "intermediate its mechanism is always estimated, so 'auto' is the only route."

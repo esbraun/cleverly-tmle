@@ -1249,11 +1249,12 @@ $\hat\psi$ for $\theta_s$, which the fit's own conditions make negligible.
 | contour | `bound="lower"` reads the lower scale and `bound="upper"` the upper one, and the contour's `max_bias` and `nu2` name that side |
 | limits, the confidence-limit robustness value, `limit_reading` | refused with the key `optimal_rule` and the reason `inference_gap`, the in-sample fit included, unlike the learned-rule in-sample bound. $\hat\nu^2_{\sup}$ has no curve, because its maximum is not differentiable at ties of $g$ |
 | `benchmark()` | refused with `implementation_gap`: its refit relearns the rule, and no witness relates the short model's gains to the uniform strengths ([X11](../roadmap.md#x11-learned-policy-follow-ups) part (n2)) |
-| strata, the stacked report, more than two arms, `repeats` above 1, an intermediate | the lower side is the learned-rule bound of that setting, and the upper side reads the setting's vertex scale above |
+| strata, the stacked report, more than two arms, `repeats` above 1, an intermediate | one side is the learned-rule bound of that setting, and the side the rule's value pushes (`sup_side`) reads the setting's vertex scale above |
 | known regimes beside the rule | each known value reads its regime bound. The contrast `ate_optimal_rule[rule vs K]` reads the learned-rule contrast's bound on its lower side and the known-regime vertex scale on its upper side. The reversed contrast `ate_optimal_rule[K vs rule]`, which a fit with `reference=` set to the rule reports, is $\Psi_K - \theta$, so the vertex scale bounds its lower side and the learned-rule scale its upper side. `sup_side` records which side reads the vertex scale |
 
 The summaries print a note that the strengths hold for every rule, random rules included, and that
-the interval is not symmetric. `tests/unit/test_optimal_rule_sensitivity.py` checks these claims:
+the interval is not symmetric. The contrast with the natural course is the exception: its note
+names deterministic rules and the fold rules' average regime. `tests/unit/test_optimal_rule_sensitivity.py` checks these claims:
 
 - On two exact laws with an omitted binary $U$, the fold rules agree with the short-optimal rule at
   two levels of $W$ and differ from it at the third. The uniform strengths are the maxima over the
