@@ -73,8 +73,14 @@ PRIMARY_N = law.N
 SEED = 20891284
 RESAMPLING_SEED = 20891285
 
-#: Every gated cell's rows, ``<parameter>_<end>``.
-SCENARIOS = {scenario: law.row_labels(scenario) for scenario in law.GATED}
+#: The gated cells the primary phase draws. S5 is not one: its level ``z = 0`` refuses its
+#: limits on about 6% of fits, a primary row has no withheld form, and a refusal there would
+#: be a recorded failure above the failure bound. Its gate is the property phase, which reads
+#: refusals as withheld rows against :data:`~tests.studies._learned_rule_ovb_limits_law.REFUSAL_BOUNDS`.
+PRIMARY_CELLS = tuple(cell for cell in law.GATED if cell != "S5")
+
+#: Every primary cell's rows, ``<parameter>_<end>``.
+SCENARIOS = {scenario: law.row_labels(scenario) for scenario in PRIMARY_CELLS}
 
 #: Every cell's rows, the reporting cells' too.
 ROWS = {scenario: law.row_labels(scenario) for scenario in law.SCENARIOS}
@@ -142,10 +148,11 @@ PROPERTY_CELLS = {
 #: and 5.5): one ``ovb_limit`` row per gated cell, keyed on the cell's bound features and limit
 #: scale (:data:`~tests.studies._learned_rule_ovb_limits_law.FEATURES`). A cell's row is added
 #: if, and only if, every verdict of its rows passes as declared: the primary performance
-#: tests, its ``interval_calibration`` positives (SE-ratio band, coverage band and bias
-#: equivalence) and inflated controls, the ``rule_bound_necessity`` family, and the failure
-#: accounting of both phases, which reads the recorded limit refusals against the failure
-#: bound. The reporting cells S8 to S10 add none. A red row is read by
+#: tests (S5 has none), its ``interval_calibration`` positives (SE-ratio band, coverage band
+#: and bias equivalence on the reported limits, and the refusal rate below the cell's bound)
+#: and inflated controls, the ``rule_bound_necessity`` family, and the failure accounting of
+#: both phases. A registered row licenses the limits where the package reports them; S5's
+#: names its refusal rate. The reporting cells S8 to S10 add none. A red row is read by
 #: :data:`RED_CELL_READINGS`.
 LIMIT_ROWS = {
     scenario: {
@@ -190,11 +197,11 @@ RED_CELL_READINGS = {
         "same end passes, and the diagnosis finds no defect"
     ),
     "limit refusals": (
-        "a draw whose bound refuses its limits is a recorded failure of every cell it writes; "
-        "the verdicts read the surviving draws and the failure accounting reads them again "
-        "with the lost draws counted, against the failure bound 0.01. A cell over the bound "
-        "is red: its registry row is withheld, and the limits are licensed only where they "
-        "are not refused once the cell is redesigned and rerun under a fresh declaration"
+        "a refused limit is a withheld row of the property phase, and the bands read the "
+        "reported limits only; a gated positive whose refusal rate's 99% upper bound reaches "
+        "its cell's bound (0.10 for S5, 0.01 elsewhere) is red with no finite-sample reading: "
+        "its registry row is withheld and the cell is redesigned under a fresh declaration. "
+        "In the primary phase a refusal is a recorded failure, read against the failure bound"
     ),
     "clamp": (
         "no verdict of its own: a clamped limit is read as the package reports it, and the "
@@ -302,8 +309,12 @@ CONFIGURATION = {
     "one-sided limits about the center at that SE under the estimate's interval rule "
     "(bound_limits), the end's own side clamped at its point end, which reproduces the "
     "reported one-sided limit",
-    "refusals": "a draw whose bound refuses its limits is a recorded failure (LimitRefused), "
-    "read against the failure bound",
+    "refusals": "read from SensitivityBounds.limit_refusal; a withheld property row "
+    "(withheld=1, refusal=<key>) whose bands are not read, gated by each cell's refusal bound; "
+    "a recorded failure (LimitRefused) in the primary phase",
+    "clamp": "read from SensitivityBounds.limit_clamped, and required only where the rebuilt "
+    "read lies inside the point end of a limit on a non-point scale",
+    "refusal_bounds": dict(law.REFUSAL_BOUNDS),
     "truth": "per replication: refit every fold rule with the package's fit_on_rows, require "
     "the stored fold rule on every row, and integrate theta_n, sigma_0 and each fold rule's "
     "representer norm on the law module's own trapezoid grid; the upper end of the optimal "

@@ -41,12 +41,12 @@ one in every fold, split and level, rule L4), ``solver_warnings``, ``fold_norm_g
 reported ``one_sided_limit``, whether the clamp moved it (``clamped``), and whether it covers
 the row's target on its own side (``limit_covers``).
 
-A draw on which any bound of its cell refuses its limits raises
-:class:`~tests.studies._learned_rule_ovb_limits_law.LimitRefused`, which the shared failure
-accounting records as a lost replicate of every cell the draw writes, with the refusal key in
-its message (``property-failures.csv``). The verdicts read the surviving draws, and the
-accounting (:data:`PROPERTY_RULES`) reads them again with the lost draws counted against
-:data:`FAILURE_BOUND`. A property draw's sample seed is
+An end whose bound refuses its limits on a draw (``SensitivityBounds.limit_refusal``) writes
+every one of its rows as a withheld row: its center the point bound's end, its truth, a NaN
+standard error, ``withheld = 1`` and the refusal key in ``refusal``. The verdicts read the
+reported rows (:func:`reported_rows`), and :func:`refusal_verdicts` gates each gated positive's
+refusal rate against its cell's bound. Each row also carries its draw's smallest fold t-ratio
+(``min_fold_t``), by which :func:`conditional_coverage` publishes each positive's coverage. A property draw's sample seed is
 ``stream_seed(record, "property_sample", family, label, replicate, *suffix)`` and its fold seed
 the same tuple with ``"fold_partition"`` first; rule L3 of the RM30 studies sets each suffix.
 """
@@ -63,6 +63,7 @@ from tests.parallel import STUDY_JOBS
 from tests.studies import _learned_rule_ovb_limits_law as law
 from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence import property_verdicts
+from tests.studies.evidence.inference import clopper_pearson
 from tests.studies.evidence.properties import (
     REPLICATE_COLUMNS,
     control_row,
@@ -131,6 +132,18 @@ MEAN_GAP = "mean_fold_norm_gap"
 CLAMP_RATE = "clamp_rate"
 #: The one-sided coverage of a cell's reported limit against its row's target (review M1).
 ONE_SIDED_COVERAGE = "one_sided_coverage"
+#: The published refusal rate of each calibration positive and its 99% upper bound.
+REFUSAL_RATE = "refusal_rate"
+REFUSAL_UPPER = "refusal_rate_ci_upper"
+REFUSAL_BOUND = "refusal_bound"
+
+
+def t_columns(low: float, high: float) -> tuple[str, str]:
+    """The published draws and coverage of the fold t-ratio bin ``(low, high]``."""
+    name = f"t{low:g}_{'inf' if np.isinf(high) else f'{high:g}'}"
+    return f"draws_{name}", f"coverage_{name}"
+
+
 #: Each published per-cell mean and the row column it averages.
 CELL_MEANS = {MEAN_GAP: "fold_norm_gap", CLAMP_RATE: "clamped", ONE_SIDED_COVERAGE: "limit_covers"}
 
@@ -154,7 +167,15 @@ ROW_COLUMNS = (
     "one_sided_limit",
     "clamped",
     "limit_covers",
+    "min_fold_t",
+    "refusal",
+    "withheld",
 )
+
+#: The bins of the smallest fold t-ratio that the conditional coverage is published in
+#: (fourth code review): just past the refusal cutoff ``FOLD_T_MIN = 2``, the next unit, and
+#: the rest.
+T_BINS = ((2.0, 3.0), (3.0, 4.0), (4.0, np.inf))
 
 
 def suffixes(record: StudyRecord) -> dict[tuple[str, str], tuple[Any, ...]]:
@@ -270,9 +291,11 @@ def _scenario_rows(
             )
             exact_row["covered"] = exact_row["limit_covers"]
             built.append(exact_row)
-            for (control, end_of), center in reading.controls.items():
-                if end_of != end or control not in controls:
+            for control, (owner, labels, ends) in controls.items():
+                if owner != scenario or parameter.label not in labels or end not in ends:
                     continue
+                # A withheld reading has no control center; its rows are withheld too.
+                center = reading.controls.get((control, end), paired_center(reading, end))
                 label = f"{row}_{control}"
                 paired = reading.necessity[end]
                 necessity_target = reading.truth.target(end, necessity)
@@ -300,8 +323,49 @@ def _scenario_rows(
                     built.append(pair_row)
             for item in built:
                 item["fold_norm_gap"] = gap
+                _mark(item, reading)
             rows.extend(built)
     return rows
+
+
+def paired_center(reading: law.ParameterReading, end: str) -> float:
+    """The positive arm's center at the necessity strength."""
+    return reading.necessity[end].center
+
+
+def _mark(row: dict[str, Any], reading: law.ParameterReading) -> None:
+    """Stamp a row with its refusal and its smallest fold t-ratio; withhold a refused one.
+
+    A withheld row keeps its finite center (the point bound's end) and its truth, with a NaN
+    standard error and nothing covered, the form ``invalid_rows`` admits; the verdicts read
+    only the rows whose limits were reported (:func:`reported_rows`).
+    """
+    row["min_fold_t"] = reading.min_fold_t
+    row["refusal"] = reading.refusal or ""
+    row["withheld"] = int(reading.refusal is not None)
+    if reading.refusal is not None:
+        row["std_error"] = np.nan
+        row["covered"] = 0
+        row["rejected"] = 0
+        row["limit_covers"] = 0
+        row["clamped"] = 0
+
+
+def reported_rows(rows: pd.DataFrame) -> pd.DataFrame:
+    """The rows whose limits were reported: every row but the withheld ones.
+
+    Each cell's ``failed_replicates`` grows by its withheld rows, so the shared accounting
+    (``require_accounted``) reads the cell as ``requested`` draws of which the refused ones
+    report no limit, and its summary publishes that count beside any recorded failure.
+    """
+    withheld = rows["withheld"].astype(int) == 1
+    counts = rows.loc[withheld].groupby(["property", "cell"]).size()
+    kept = rows.loc[~withheld].copy()
+    if not counts.empty:
+        keys = pd.MultiIndex.from_frame(kept[["property", "cell"]])
+        extra = counts.reindex(keys, fill_value=0).to_numpy()
+        kept["failed_replicates"] = kept["failed_replicates"].astype(int) + extra
+    return kept
 
 
 def _gap_rows(
@@ -327,6 +391,7 @@ def _gap_rows(
             )
             row["covered"] = row["limit_covers"]
             row["fold_norm_gap"] = reading.truth.gap
+            _mark(row, reading)
             rows.append(row)
     return rows
 
@@ -338,7 +403,6 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
     if label != scenario or n != law.N:
         raise ValueError(f"{family}/{label} draws {label} at n = {law.N}, not {scenario}, {n}")
     measured = law.measured(scenario, frame, fold_seed)
-    measured.raise_refusals(scenario)
     check_support(scenario, measured)
     where = (replicate, n, requested)
     built = (
@@ -402,7 +466,7 @@ def generate_property_rows(
         draw=_draw,
     )
     rows = pd.DataFrame([row for records in outcomes for row in records])
-    for column in ("rule_rows_checked", "solver_warnings", "clamped", "limit_covers"):
+    for column in ("rule_rows_checked", "solver_warnings", "clamped", "limit_covers", "withheld"):
         rows[column] = rows[column].astype(int)
     for family, declared in PROPERTY_CELLS.items():
         cells = set(rows.loc[rows["property"] == family, "cell"])
@@ -457,23 +521,82 @@ def report_diagnostics(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
         summary.loc[selected, "property_passed"] = True
 
 
+def refusal_verdicts(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
+    """Publish each calibration positive's refusal rate, and gate a gated cell's on its bound.
+
+    A gated positive passes only when the 99% Clopper-Pearson upper bound of the share of its
+    draws whose limit refused lies below its cell's declared bound
+    (:data:`~tests.studies._learned_rule_ovb_limits_law.REFUSAL_BOUNDS`). The bands read the
+    reported limits only, so their coverage is coverage where the package reports a limit.
+    """
+    level = STUDY.margins.confidence_level
+    selected = rows["property"] == CALIBRATION_FAMILY
+    for cell, group in rows.loc[selected].groupby("cell"):
+        mask = (summary["property"] == CALIBRATION_FAMILY) & (summary["cell"] == cell)
+        refused = int(group["withheld"].astype(int).sum())
+        upper = clopper_pearson(refused, len(group), confidence_level=level).high
+        summary.loc[mask, REFUSAL_RATE] = refused / len(group)
+        summary.loc[mask, REFUSAL_UPPER] = upper
+        scenario = str(cell).split("_", 1)[0]
+        if scenario in law.REFUSAL_BOUNDS:
+            bound = law.REFUSAL_BOUNDS[scenario]
+            summary.loc[mask, REFUSAL_BOUND] = bound
+            gated = mask & (summary["role"] == "positive")
+            summary.loc[gated, "passed"] = summary.loc[gated, "passed"].astype(bool) & (
+                upper < bound
+            )
+
+
+def conditional_coverage(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
+    """Publish each calibration positive's coverage by its draw's smallest fold t-ratio.
+
+    A diagnostic of the fourth code review: whether the reported limits cover as well just
+    past the refusal cutoff ``FOLD_T_MIN = 2`` as far from it. No verdict reads it.
+    """
+    selected = (rows["property"] == CALIBRATION_FAMILY) & rows["cell"].str.endswith(POSITIVE)
+    for cell, group in rows.loc[selected].groupby("cell"):
+        mask = (summary["property"] == CALIBRATION_FAMILY) & (summary["cell"] == cell)
+        ratio = group["min_fold_t"].astype(float)
+        for low, high in T_BINS:
+            draws, coverage = t_columns(low, high)
+            inside = group.loc[(ratio > low) & (ratio <= high)]
+            summary.loc[mask, draws] = len(inside)
+            summary.loc[mask, coverage] = (
+                float(inside["covered"].astype(float).mean()) if len(inside) else np.nan
+            )
+
+
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     """The verdict of each cell, and the report of the diagnostic families.
 
-    The study publishes no rate rows (``rate_labels=()``).
+    The verdicts read the reported rows (:func:`reported_rows`); the refusal gate and the
+    published refusal rates read every row. The study publishes no rate rows
+    (``rate_labels=()``).
     """
+    reported = reported_rows(rows)
+    bins = [column for low, high in T_BINS for column in t_columns(low, high)]
     summary, rates = apply_shared_verdicts(
-        rows,
+        reported,
         STUDY,
         rate_labels=(),
-        extra_columns=(NECESSITY.column, REPORTING_DISPLACEMENT, *CELL_MEANS),
+        extra_columns=(
+            NECESSITY.column,
+            REPORTING_DISPLACEMENT,
+            *CELL_MEANS,
+            REFUSAL_RATE,
+            REFUSAL_UPPER,
+            REFUSAL_BOUND,
+            *bins,
+        ),
     )
     calibration_verdicts(
         summary, margins=STUDY.margins, efficiency_band=None, positive_suffix=POSITIVE
     )
     bias_verdicts(summary)
-    necessity_verdicts(summary, rows, NECESSITY)
-    report_diagnostics(summary, rows)
+    refusal_verdicts(summary, rows)
+    necessity_verdicts(summary, reported, NECESSITY)
+    report_diagnostics(summary, reported)
+    conditional_coverage(summary, reported)
     return finish(summary, rates)
 
 

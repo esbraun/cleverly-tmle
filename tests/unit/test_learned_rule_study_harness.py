@@ -132,7 +132,7 @@ class TestTheSeedRules:
         # T58's learned-rule-contrast-comparators adds 1,600 primary and 15,200 property seeds,
         # none of which equals another X11 study's seed
         # (``test_learned_rule_contrast_comparators_design``).
-        # X11's learned-rule-ovb-limits (X11 (n2)) adds 28,000 primary and 42,000 property
+        # X11's learned-rule-ovb-limits (X11 (n2)) adds 24,000 primary and 42,000 property
         # seeds, none of which equals another X11 study's seed
         # (``test_learned_rule_ovb_limits_design``).
         assert len(declared) == (
@@ -154,7 +154,7 @@ class TestTheSeedRules:
             + 32_500
             + 73_200
             + 16_800
-            + 70_000
+            + 66_000
         )
         for study in (
             gated,

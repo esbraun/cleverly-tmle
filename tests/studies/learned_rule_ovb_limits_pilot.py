@@ -14,9 +14,10 @@ a bootstrap upper 90% bound (:func:`spread_upper`), the standardized bias, the t
 coverage of the row's shipped interval, the clamp rate and the one-sided coverage of the
 reported limit; on the optimal value's upper side the mean regret
 :math:`(\theta_s - \theta_n)` in error SDs, which its target carries; and for each necessity
-pair the positive's standardized bias and the paired displacement in positive-arm SDs. A draw
-on which a bound of its cell refuses its limits is recorded by its refusal keys and read by no
-other row, as the run reads it; each cell publishes its refusal rate (``kind="refusal"``). ``test_learned_rule_ovb_limits_design`` reads the
+pair the positive's standardized bias and the paired displacement in positive-arm SDs. A row
+whose bound refuses its limits on a draw is recorded as refused and read by no statistic but
+its refusal rate, as the run reads it; each row also publishes the quantiles of its smallest
+fold t-ratio. ``test_learned_rule_ovb_limits_design`` reads the
 committed summary, :data:`PILOT_CSV`, and skips those checks while it is missing.
 
 Run it as::
@@ -70,6 +71,8 @@ COLUMNS = (
     "regret",
     "displacement",
     "refusal_rate",
+    "min_fold_t_q05",
+    "min_fold_t_median",
 )
 
 #: The bootstrap resamples and the one-sided level of :func:`spread_upper`.
@@ -90,14 +93,7 @@ def fold_seed(scenario: str, replicate: int) -> int:
 def _one(key: tuple[str, int]) -> list[dict[str, Any]]:
     scenario, replicate = key
     frame = law.draw(scenario, law.N, sample_seed(scenario, replicate))
-    try:
-        measured = law.measured(scenario, frame, fold_seed(scenario, replicate))
-        refused = measured.refused
-    except law.LimitRefused as error:
-        refused = error.refused
-    status = {"scenario": scenario, "replicate": replicate, "kind": "draw"}
-    if refused:
-        return [{**status, "row": "", "refused": ";".join(sorted(set(refused.values())))}]
+    measured = law.measured(scenario, frame, fold_seed(scenario, replicate))
     study.check_support(scenario, measured)
     calibration = law.strength_of(*law.CALIBRATION_STRENGTH)
     necessity = law.strength_of(*law.NECESSITY_STRENGTH)
@@ -107,12 +103,24 @@ def _one(key: tuple[str, int]) -> list[dict[str, Any]]:
         for control, (owner, _, _) in table.items()
         if owner == scenario
     }
-    out: list[dict[str, Any]] = [{**status, "row": "", "refused": ""}]
+    out: list[dict[str, Any]] = []
     for parameter in law.PARAMETERS[scenario]:
         reading = measured.readings[parameter.label]
         truth = reading.truth
         for end in law.ENDS:
             row = f"{parameter.label}_{end}"
+            if reading.refusal is not None:
+                out.append(
+                    {
+                        "scenario": scenario,
+                        "replicate": replicate,
+                        "row": row,
+                        "kind": "calibration",
+                        "refused": reading.refusal,
+                        "min_fold_t": reading.min_fold_t,
+                    }
+                )
+                continue
             positive = reading.calibration[end]
             target = truth.target(end, calibration)
             low, high = positive.interval
@@ -131,6 +139,8 @@ def _one(key: tuple[str, int]) -> list[dict[str, Any]]:
                     "limit_covers": int(side_covers(end, positive.limit, target)),
                     "clamped": int(positive.clamped),
                     "regret": regret,
+                    "refused": "",
+                    "min_fold_t": reading.min_fold_t,
                 }
             )
             for (control, end_of), center in reading.controls.items():
@@ -200,22 +210,16 @@ def spread_upper(
 
 
 def summarize(records: pd.DataFrame) -> pd.DataFrame:
-    """One summary row per scenario row and necessity pair, and one refusal row per cell."""
+    """One summary row per scenario row and necessity pair.
+
+    ``draws`` counts the reported draws a row's statistics read; a calibration row's
+    ``refusal_rate`` is the share of all its draws whose limit refused.
+    """
     rows = []
-    draws = records.loc[records["kind"] == "draw"]
-    for scenario, group in draws.groupby("scenario", sort=True):
-        refused = group["refused"].fillna("").astype(str)
-        rows.append(
-            {
-                "scenario": scenario,
-                "row": "any",
-                "kind": "refusal",
-                "draws": len(group),
-                "refusal_rate": float((refused != "").mean()),
-            }
-        )
-    read = records.loc[records["kind"].isin(["calibration", "necessity"])]
-    for (scenario, row, kind), group in read.groupby(["scenario", "row", "kind"], sort=True):
+    records = records.assign(refused=records["refused"].fillna("").astype(str))
+    for (scenario, row, kind), every in records.groupby(["scenario", "row", "kind"], sort=True):
+        group = every.loc[every["refused"] == ""]
+        ratio = every["min_fold_t"].astype(float)
         error = group["error"].to_numpy(dtype=float)
         se = group["std_error"].to_numpy(dtype=float)
         spread = float(np.std(error, ddof=1))
@@ -229,8 +233,11 @@ def summarize(records: pd.DataFrame) -> pd.DataFrame:
             "spread_constant_upper": spread_upper(se, error),
             "standardized_bias": float(error.mean()) / spread,
             "clamp_rate": float(group["clamped"].astype(float).mean()),
+            "min_fold_t_q05": float(ratio.quantile(0.05)) if ratio.notna().any() else np.nan,
+            "min_fold_t_median": float(ratio.median()) if ratio.notna().any() else np.nan,
         }
         if kind == "calibration":
+            summary["refusal_rate"] = float((every["refused"] != "").mean())
             summary["coverage"] = float(group["covered"].astype(float).mean())
             summary["one_sided_coverage"] = float(group["limit_covers"].astype(float).mean())
             summary["regret"] = float(group["regret"].astype(float).mean()) / spread
