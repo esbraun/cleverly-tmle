@@ -4416,9 +4416,9 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "The bound reads the strengths as limits that hold for every fixed rule and for "
             "the average of the rules the fit learned, not for every random rule: compared "
             "with current practice, a random rule could copy it, and then no limit short of "
-            "the largest strength would hold. One side is the bound of the learned rules' gap, and the side the best "
-            "rule's value pushes adds the largest bias any fixed rule can carry, so the "
-            "interval is not symmetric."
+            "the largest strength would hold. One side is the bound of the learned rules' "
+            "gap, and the side the best rule's value pushes adds the largest bias any fixed "
+            "rule can carry, so the interval is not symmetric."
         ),
         "observation_reads": (
             "The cells that move the treatment are valid only if whether a value is recorded "
