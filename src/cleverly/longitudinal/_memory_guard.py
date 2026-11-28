@@ -95,17 +95,17 @@ MAX_JOBS = 4
 #: :data:`MARGIN` times its traced peak and :data:`LEARNER_RESIDENT_FLOOR` times its largest
 #: resident rise; the two estimators' constants also absorb their bare models' different resident
 #: error at large ``n``.  ``tests/unit/test_longitudinal_memory_guard.py`` refits and pins them.
-LEARNER_FIXED: dict[str, float] = {"LTMLE": 0.0, "SDR": 0.0}
-LEARNER_ALLOWANCE: dict[str, float] = {"LTMLE": 0.0, "SDR": 0.0}
+LEARNER_FIXED: dict[str, float] = {"LTMLE": 4_170_000.0, "SDR": 7_160_000.0}
+LEARNER_ALLOWANCE: dict[str, float] = {"LTMLE": 23.85, "SDR": 23.20}
 
 #: The least margined prediction over the resident rise of a default-library cell.
 LEARNER_RESIDENT_FLOOR = 1.10
 
 #: How far the margined prediction may exceed the traced peak at one worker with the default
-#: learner library on the binned density route: the largest reading over its in-range cells,
+#: learner library on the binned density route: the largest reading over its measured cells,
 #: rounded up to a quarter (a repeated fit adds the bare model's ``repeats * draw`` beside the
 #: learner's fixed part).
-LEARNER_FACTOR = 3.5
+LEARNER_FACTOR = 3.75
 
 #: The bounds over which the default-library allowance was measured, by :data:`RANGE_FIELDS`
 #: name; a default-library binned fit outside them is an extrapolation (:func:`outside_range`).

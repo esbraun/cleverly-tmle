@@ -3579,13 +3579,32 @@ times the measured resident footprint of the parent and every worker. The lowest
 `SDR` and `IPSI` at 5,000 units and 7 to 10 folds (`rev9/coldterm.out`).
 
 The prediction counts the arrays the estimator holds, calibrated with GLM, logistic and linear
-learners. On the binned density route a data-adaptive treatment learner, the default library among
-them, adds 3.8 bytes per unit, node and squared bin (`LEARNER_ALLOWANCE`). The default library's
-random forest and boosting candidates keep their own copies of the pooled hazard design, which
-grows with the units times the squared bins, and the calibration's logistic learner keeps none. On
-the eight default-library cells it was fitted to (1,000 to 5,000 units, two nodes, two regimens,
-three folds, 28 to 80 bins; `part_d/gap.jsonl`) the prediction reads 1.35 to 1.51 times the traced
-peak, against 0.60 to 0.89 without the allowance.
+learners. On the binned density route the default learner library as treatment learner adds its
+own memory once per process that fits (the parent, and each worker that fits folds or bootstrap
+replicates): `LEARNER_FIXED` plus `LEARNER_ALLOWANCE` bytes per training row, density bin and
+pooled-design column, $K + a\,n_{\mathrm{train}}\,B\,(B + p + 1)$, where
+$n_{\mathrm{train}} = n(F-1)/F$ with $F \ge 2$ folds and $n$ with one, $B$ counts the bins and
+$p$ the design columns. The library's forest and boosting candidates copy one node's pooled hazard
+design, and they allocate tree buffers in C that `tracemalloc` does not see, so the resident set
+of a default-library fit ran 1.3 to 2.5 times its traced peak, past what `MARGIN` covers.
+
+The constants were fitted by linear program, per estimator, so that every base and check cell reads
+at least 1.35 times its traced peak and 1.10 times its largest resident rise
+(`LEARNER_RESIDENT_FLOOR`); the two estimators' constants also absorb their bare models'
+different resident error at large $n$. Over the 27 traced and 30 resident default-library cells the constants were fitted to (500 to 10,000 units, two to four
+nodes, one to ten folds, 28 to 160 bins, 5 to 43 design columns, two to four regimens, up to five
+repeats, up to four bootstrap replicates and up to four workers; `part_d/allowance.jsonl`,
+`part_d/gap*.jsonl`), the prediction reads 2.17 to 3.52 times the traced peak and 1.10 to 2.13 times the resident rise, and
+at one worker, without the allowance, the resident readings are 0.23 to 1.18. Read once against the frozen constants,
+the 5 traced and 5 resident cells of the sealed final set read 2.16 to 3.14 and 1.27 to 1.92 (1,500 to 8,000 units, three nodes, two, five and ten folds, up to 30
+design columns, two repeats).
+
+A default-library fit can exceed its traced peak by up to 3.75 times
+at one worker (`LEARNER_FACTOR`; a repeated fit counts the bare draw per repeat beside the
+learner's fixed part), and the refusal says so. The cells ran the default library for every
+learner. With the default library as treatment learner alone, the all-default reading bounds
+(`LTMLE`) or matches (`SDR`) the split one. A default-library binned fit outside the measured
+box gets the extrapolation clause.
 
 Other learners' own memory is not counted. With the default learner library the other families'
 six small `gap` cells read 1.00 to 1.40 times the traced peak (5,000 units, two nodes, four for the
