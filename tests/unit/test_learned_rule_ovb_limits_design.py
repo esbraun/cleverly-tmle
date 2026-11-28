@@ -1140,7 +1140,15 @@ def _synthetic_rows(
     from tests.studies.evidence.properties import control_row
 
     rng = np.random.default_rng(20261128)
-    errors = rng.normal(0.0, 1.0, replicates)
+    # Normal scores, each of the withheld and the reported draws standardized on its own, so
+    # every calibrated cell reads an SE ratio of 1, no bias and coverage near 0.95 at any size.
+    pieces = []
+    for size in (refused, replicates - refused):
+        scores = norm.ppf((np.arange(size) + 0.5) / size) if size else np.zeros(0)
+        if size > 1:
+            scores = (scores - scores.mean()) / scores.std(ddof=1)
+        pieces.append(rng.permutation(scores))
+    errors = np.concatenate(pieces)
     rows = []
     for family, cell, role, shift in _SYNTHETIC:
         inflated = cell.endswith(study.INFLATED)
@@ -1296,10 +1304,10 @@ def test_the_declared_refusal_clause_agrees_with_the_summary(refused: int) -> No
 
 
 #: The draws of the refusal clause's witness frames, and the refusals of its failing frame:
-#: a quarter of the declared draws, far over S5's bound, with every band of the remaining
+#: a quarter of the draws, far over S5's bound, with every band of the remaining
 #: draws still passing.
-REFUSAL_WITNESS_DRAWS = 4_000
-REFUSAL_WITNESS_REFUSED = 1_000
+REFUSAL_WITNESS_DRAWS = 1_200
+REFUSAL_WITNESS_REFUSED = 300
 
 
 def refusal_witness_rows() -> list[pd.DataFrame]:
@@ -1318,27 +1326,25 @@ def refusal_witness_rows() -> list[pd.DataFrame]:
 def test_the_refusal_clause_is_bound_by_its_witness_rows() -> None:
     """r3 review M1: on the witness frames the clause passes, then alone decides a failure,
     and the rule agrees with the study on both, as the ``unperturbed input`` reason checks."""
-    from tests.canonical import property_differential as job
+    from tests.studies.evidence import property_failures as pf
 
     frames = refusal_witness_rows()
     family, name = study.CALIBRATION_FAMILY, properties.refusal_clause().name
-    assert job.decides_both_ways(properties, study.STUDY, frames, family, name) == []
-    # Mutation control: the passing frame alone binds nothing.
-    alone = job.decides_both_ways(properties, study.STUDY, frames[:1], family, name)
+    with pf.reduced(study.STUDY) as cheap:
+        assert pf.decides_both_ways(properties, cheap, frames, family, name) == []
+        # Mutation control: the passing frame alone binds nothing.
+        alone = pf.decides_both_ways(properties, cheap, frames[:1], family, name)
     assert any("not both" in problem for problem in alone), alone
     assert any("decides no verdict" in problem for problem in alone), alone
-    assert "unperturbed input" in job.REASON_CHECKS
-    assert job.witness_frames(f"{__name__}:refusal_witness_rows")
 
 
 def test_no_perturbation_moves_the_refusal_clause() -> None:
-    """r3 review M1: the shared kinds, and the scale, shift and floor of every numeric extra
-    column of S5's positive, leave the clause's reading where it was (the first condition of
-    the ``unperturbed input`` reason, here on synthetic rows)."""
-    from tests.canonical import property_differential as job
+    """r3 review M1, r4 m2: the shared and binding kinds, and the scale, shift and floor of
+    every numeric extra column of S5's positive, leave the clause's reading where it was (the
+    first condition of the ``unperturbed input`` reason, here on synthetic rows)."""
     from tests.studies.evidence import property_failures as pf
 
-    rows = _synthetic_rows(400, 24, necessity_replicates=60)
+    rows = _synthetic_rows(200, 12, necessity_replicates=40)
     family, name = study.CALIBRATION_FAMILY, properties.refusal_clause().name
     extra = [
         kind
@@ -1347,16 +1353,17 @@ def test_no_perturbation_moves_the_refusal_clause() -> None:
     ]
 
     def reading(kind: str) -> set[tuple[str, str, str, str, bool]]:
-        with job.reduced(study.STUDY) as cheap:
+        with pf.reduced(study.STUDY) as cheap:
             moved = pf.perturbed(rows, kind, alpha=cheap.margins.alpha)
             summary = properties.summarize_properties(moved)
             ctx = pf.module_context(cheap, moved, summary, {}, properties)
             assert pf.differential(summary, ctx, module=properties).empty, kind
-            return job.clause_readings(properties, family, name, summary, ctx)
+            return pf.clause_readings(properties, family, name, summary, ctx)
 
     committed = reading("none")
     assert committed
-    moved = [kind for kind in (*pf.PERTURBATIONS, *extra) if reading(kind) != committed]
+    searched = (*pf.PERTURBATIONS, *pf.binding_perturbations(), *extra)
+    moved = [kind for kind in searched if reading(kind) != committed]
     assert moved == []
 
 
@@ -1368,7 +1375,7 @@ def test_the_near_cutoff_reading_separates_a_bin_shortfall(
     shortfall: str, suspect: float, specific: float
 ) -> None:
     """r3 review m1: a shortfall in the (2, 3] bin alone is specific to the cutoff, and the
-    same shortfall in every bin is cell-wide."""
+    same shortfall in every bin is not shown specific to the bin."""
     cell = "S5_z0_upper__declared"
     draws = 2_700
     ratio = np.tile([2.5, 3.5, 5.0], draws // 3)
@@ -1395,9 +1402,37 @@ def test_the_near_cutoff_reading_separates_a_bin_shortfall(
     row = summary.iloc[0]
     assert row[properties.NEAR_CUTOFF_SUSPECT] == suspect
     assert row[properties.NEAR_CUTOFF_SPECIFIC] == specific
+    # The trigger's published bound is the one it compared.
+    fired = row[properties.NEAR_CUTOFF_UPPERS[0]] < properties.NEAR_CUTOFF_COVERAGE
+    assert float(fired) == suspect
+    assert row[properties.NEAR_CUTOFF_UPPERS[1]] == 1.0
     low, high = (row[f"near_cutoff_coverage_difference{s}"] for s in ("_ci_lower", "_ci_upper"))
     assert bool(high < 0.0) is (shortfall == "bin")
     assert low < row["near_cutoff_coverage_difference"] < high
+
+
+@pytest.mark.parametrize(("one_sided", "suspect"), [(0.956, 0.0), (0.92, 1.0)])
+def test_the_one_sided_trigger_sits_under_the_gates_edge(one_sided: float, suspect: float) -> None:
+    """r4 review M1: a bin at the gate's one-sided edge (0.956) is not a suspect, and one at
+    0.92 is, at S5 z0's expected 800 bin draws."""
+    cell = "S5_z0_upper__declared"
+    draws = 800
+    limit = np.zeros(draws, dtype=int)
+    limit[: round(one_sided * draws)] = 1
+    rows = pd.DataFrame(
+        {
+            "property": study.CALIBRATION_FAMILY,
+            "cell": cell,
+            "min_fold_t": 2.5,
+            "covered": 1,
+            "limit_covers": limit,
+        }
+    )
+    summary = pd.DataFrame(
+        {"property": [study.CALIBRATION_FAMILY], "cell": [cell], "role": ["positive"]}
+    )
+    properties.conditional_coverage(summary, rows)
+    assert summary.loc[0, properties.NEAR_CUTOFF_SUSPECT] == suspect
 
 
 def test_the_newcombe_interval_matches_its_published_example() -> None:

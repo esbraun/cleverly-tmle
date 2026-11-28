@@ -160,24 +160,33 @@ def t_columns(low: float, high: float) -> tuple[str, ...]:
     )
 
 
-#: The reading of the bin just past the refusal cutoff (r2 review M1, r3 m1). A gated
+#: The reading of the bin just past the refusal cutoff (r2 review M1, r3 m1, r4 M1). A gated
 #: positive whose ``(2, 3]`` bin holds at least :data:`NEAR_CUTOFF_DRAWS` draws is a suspect
-#: when the upper end of the bin's 95% Clopper-Pearson interval lies below
-#: :data:`NEAR_CUTOFF_COVERAGE` (two-sided coverage) or :data:`NEAR_CUTOFF_ONE_SIDED`
-#: (one-sided coverage of the reported limit). At about 800 bin draws, S5 ``z0``'s expected
-#: count, a two-sided coverage of 0.90 fires with probability 0.95 (0.60 at 300 draws), and a
-#: nominal row with probability below 0.001. A suspect is specific to the cutoff when the 95%
-#: Newcombe interval of the bin's coverage minus that of the cell's draws above 3, on the
-#: statistic that fired, lies below 0 (:data:`NEAR_CUTOFF_SPECIFIC`); otherwise its shortfall
-#: is cell-wide. No property verdict reads either flag; ``RED_CELL_READINGS`` declares both
-#: outcomes.
+#: when the upper end of the bin's 95% Clopper-Pearson interval (published in
+#: :data:`NEAR_CUTOFF_UPPERS`) lies below :data:`NEAR_CUTOFF_COVERAGE` (two-sided coverage) or
+#: :data:`NEAR_CUTOFF_ONE_SIDED` (one-sided coverage of the reported limit).
+#:
+#: Each threshold sits under the main gate's edge. Through the bias margin of 0.25 SD the gate
+#: accepts an end with two-sided coverage about 0.943 and one-sided about 0.956. At those edges
+#: a bin of 300 draws fires with probability 0.004 on either criterion, and of 800 (S5
+#: ``z0``'s expected count) with 0.001 two-sided and 0.003 one-sided. At 800 draws a bin with
+#: two-sided coverage 0.90 fires with probability 0.95, and one with one-sided coverage 0.92
+#: with 0.94.
+#:
+#: A suspect is specific to the bin when the 95% Newcombe interval of the bin's coverage minus
+#: that of the cell's draws above 3, on the statistic that fired, lies below 0
+#: (:data:`NEAR_CUTOFF_SPECIFIC`); otherwise it is not shown specific to the bin, which a small
+#: bin defect can also be through low power. No property verdict reads either flag;
+#: ``RED_CELL_READINGS`` declares both outcomes.
 NEAR_CUTOFF_BIN = (2.0, 3.0)
 NEAR_CUTOFF_DRAWS = 300
 NEAR_CUTOFF_LEVEL = 0.95
 NEAR_CUTOFF_COVERAGE = 0.935
-NEAR_CUTOFF_ONE_SIDED = 0.96
+NEAR_CUTOFF_ONE_SIDED = 0.95
 NEAR_CUTOFF_SUSPECT = "near_cutoff_suspect"
 NEAR_CUTOFF_SPECIFIC = "near_cutoff_specific"
+#: The two 95% upper bounds of the bin that the trigger reads: two-sided, then one-sided.
+NEAR_CUTOFF_UPPERS = ("near_cutoff_coverage_upper95", "near_cutoff_one_sided_upper95")
 #: The bin's two-sided and one-sided coverage minus the draws' above 3, with 95% intervals.
 NEAR_CUTOFF_DIFFERENCES = tuple(
     f"near_cutoff_{statistic}_difference{suffix}"
@@ -704,9 +713,9 @@ def conditional_coverage(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
         near = group.loc[(ratio > low) & (ratio <= high)]
         above = group.loc[ratio > high]
         suspect = specific = False
-        for statistic, column, threshold in (
-            ("coverage", "covered", NEAR_CUTOFF_COVERAGE),
-            ("one_sided", "limit_covers", NEAR_CUTOFF_ONE_SIDED),
+        for statistic, column, threshold, published in (
+            ("coverage", "covered", NEAR_CUTOFF_COVERAGE, NEAR_CUTOFF_UPPERS[0]),
+            ("one_sided", "limit_covers", NEAR_CUTOFF_ONE_SIDED, NEAR_CUTOFF_UPPERS[1]),
         ):
             hits = int(near[column].astype(int).sum())
             difference = newcombe(
@@ -721,11 +730,14 @@ def conditional_coverage(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
             )
             for name, value in zip(names, difference, strict=True):
                 summary.loc[mask, name] = value
-            if len(near) < NEAR_CUTOFF_DRAWS:
-                continue
-            top = clopper_pearson(hits, len(near), confidence_level=NEAR_CUTOFF_LEVEL).high
+            top = (
+                clopper_pearson(hits, len(near), confidence_level=NEAR_CUTOFF_LEVEL).high
+                if len(near)
+                else math.nan
+            )
+            summary.loc[mask, published] = top
             # A NaN bound (a perturbed count) compares false, so it raises no flag.
-            if top < threshold:
+            if len(near) >= NEAR_CUTOFF_DRAWS and top < threshold:
                 suspect = True
                 specific |= bool(difference[2] < 0.0)
         gated = mask & (summary["role"] == "positive")
@@ -758,6 +770,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
             *bins,
             NEAR_CUTOFF_SUSPECT,
             NEAR_CUTOFF_SPECIFIC,
+            *NEAR_CUTOFF_UPPERS,
             *NEAR_CUTOFF_DIFFERENCES,
         ),
     )

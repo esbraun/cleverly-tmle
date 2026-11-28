@@ -63,7 +63,6 @@ Usage::
 from __future__ import annotations
 
 import argparse
-import contextlib
 import dataclasses
 import functools
 import importlib
@@ -73,7 +72,7 @@ import os
 import sys
 import time
 import zlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -89,9 +88,8 @@ from tests.studies.evidence import property_failures
 from tests.studies.evidence.manifest import read_rows
 from tests.studies.evidence.registry import StudyRecord, registered
 
-#: The bootstrap count of every differential summary (rev 3 R3-2).  At most the fast tier's
-#: ``CONTROL_BOOTSTRAP`` of 2,000.
-DIFFERENTIAL_BOOTSTRAP = 200
+#: The bootstrap count of every differential summary (rev 3 R3-2).
+DIFFERENTIAL_BOOTSTRAP = property_failures.DIFFERENTIAL_BOOTSTRAP
 
 #: The property modules that run on :func:`synthetic_rows`: each module with no committed rows
 #: (``mtp_density_tails_properties``), and ``longitudinal_sdr_properties``, whose committed rows
@@ -336,40 +334,9 @@ def subject_of(subject: str) -> tuple[ModuleType, StudyRecord]:
     return record.properties(), record
 
 
-@contextlib.contextmanager
-def reduced(record: StudyRecord) -> Iterator[StudyRecord]:
-    """Replace the record by a copy with :data:`DIFFERENTIAL_BOOTSTRAP` bootstrap replicates.
-
-    Every attribute of a loaded ``tests.studies`` module that *is* the record is replaced, so a
-    shared helper that imported the record reads the copy too.  The seeds do not read the
-    margins (:func:`~tests.studies.evidence.seeds.stream_seed`), so every draw keeps its seed.
-
-    Parameters
-    ----------
-    record : StudyRecord
-        The study record.
-
-    Yields
-    ------
-    StudyRecord
-        The reduced copy.
-    """
-    margins = dataclasses.replace(record.margins, bootstrap_replicates=DIFFERENTIAL_BOOTSTRAP)
-    cheap = dataclasses.replace(record, margins=margins)
-    patched = [
-        (module, name)
-        for key, module in list(sys.modules.items())
-        if key.startswith("tests.studies") and module is not None
-        for name, value in list(vars(module).items())
-        if value is record
-    ]
-    for module, name in patched:
-        setattr(module, name, cheap)
-    try:
-        yield cheap
-    finally:
-        for module, name in patched:
-            setattr(module, name, record)
+#: A copy of the record with :data:`DIFFERENTIAL_BOOTSTRAP` bootstrap replicates, patched into
+#: every loaded study module (:func:`~tests.studies.evidence.property_failures.reduced`).
+reduced = property_failures.reduced
 
 
 @functools.cache
@@ -626,7 +593,9 @@ def judge(subject: str, kind: str) -> Judgement:
         inputs = frozenset(
             reading
             for family, clause_name, _ in _reasons_of(subject, "unperturbed input")
-            for reading in clause_readings(module, family, clause_name, summary, ctx)
+            for reading in property_failures.clause_readings(
+                module, family, clause_name, summary, ctx
+            )
         )
     red = ~(summary["passed"].astype(bool) & summary["property_passed"].astype(bool))
     return Judgement(wrong, frozenset(used), frozenset(decisive), bool(red.any()), implied, inputs)
@@ -639,44 +608,10 @@ def _reasons_of(subject: str, reason: str) -> tuple[tuple[str, str, str], ...]:
         return ()
     return tuple(
         (family, clause, argument)
-        for name, family, clause, why in read_reasons().itertuples(index=False, name=None)
+        for name, family, clause, why in read_reasons(REASONS).itertuples(index=False, name=None)
         for code, _, argument in [why.partition(": ")]
         if name == subject and code == reason
     )
-
-
-def clause_readings(
-    module: Any, family: str, clause_name: str, summary: pd.DataFrame, ctx: Any
-) -> set[tuple[str, str, str, str, bool]]:
-    """A clause's complete-case reading on each summary row it applies to.
-
-    Parameters
-    ----------
-    module : module
-        The property module, whose rule declares the clause.
-    family : str
-        The property.
-    clause_name : str
-        The clause.
-    summary : pandas.DataFrame
-        A summary the module computed.
-    ctx : property_failures.Context
-        The context the clause reads.
-
-    Returns
-    -------
-    set of tuple
-        ``(property, clause, cell, repr(slack), passed)`` per applying row.
-    """
-    rule = property_failures.rule_for(family, module)
-    assert rule is not None, (module.__name__, family)
-    clause = rule.clause(clause_name)
-    out: set[tuple[str, str, str, str, bool]] = set()
-    for _, row in summary.loc[summary["property"] == family].iterrows():
-        if clause.applies(ctx, row):
-            value = clause.read(ctx, row)
-            out.add((family, clause_name, str(row["cell"]), repr(value.slack), value.passed))
-    return out
 
 
 @functools.cache
@@ -1066,52 +1001,6 @@ def witness_frames(argument: str) -> list[pd.DataFrame]:
     return list(getattr(importlib.import_module(name), function)())
 
 
-def decides_both_ways(
-    module: Any, record: StudyRecord, frames: list[pd.DataFrame], family: str, clause_name: str
-) -> list[str]:
-    """Check that a clause, on rows built for it, passes on one, decides a failure on another,
-    and that the rule agrees with the study on every one.
-
-    Parameters
-    ----------
-    module : module
-        The property module.
-    record : StudyRecord
-        Its study record.
-    frames : list of pandas.DataFrame
-        Replication rows of the module, as :func:`witness_frames` returns them.
-    family : str
-        The property.
-    clause_name : str
-        The clause.
-
-    Returns
-    -------
-    list of str
-        The failed conditions.  Empty when the clause decides both ways.
-    """
-    problems: list[str] = []
-    verdicts: set[bool] = set()
-    decided = False
-    with reduced(record) as cheap:
-        for index, rows in enumerate(frames):
-            summary = module.summarize_properties(rows)
-            ctx = property_failures.module_context(cheap, rows, summary, {}, module)
-            wrong = property_failures.differential(summary, ctx, module=module)
-            if not wrong.empty:
-                problems.append(f"frame {index}: the rule disagrees with the study")
-            verdicts.update(
-                passed for *_, passed in clause_readings(module, family, clause_name, summary, ctx)
-            )
-            _, decisive = property_failures.clause_binding(summary, ctx, module=module)
-            decided |= (family, clause_name) in decisive
-    if verdicts != {True, False}:
-        problems.append(f"{clause_name} reads {sorted(verdicts)} on the frames, not both")
-    if not decided:
-        problems.append(f"{clause_name} decides no verdict on any frame")
-    return problems
-
-
 def unperturbed_input(
     subject: str, family: str, clause_name: str, argument: str, *, shard: int | None = None
 ) -> list[str]:
@@ -1126,7 +1015,7 @@ def unperturbed_input(
     pair that any of them decides, which :data:`REASONS` then may not hold.  The threshold is
     bound by ``argument``, a ``module:function`` whose frames make the clause pass on one and
     alone decide a failure on another, with the rule agreeing with the study on each
-    (:func:`decides_both_ways`).
+    (:func:`~tests.studies.evidence.property_failures.decides_both_ways`).
 
     Parameters
     ----------
@@ -1167,9 +1056,12 @@ def unperturbed_input(
             problems.append(f"{kind} moves {clause_name}")
     if shard in (None, 0):
         module, record = subject_of(subject)
-        problems.extend(
-            decides_both_ways(module, record, witness_frames(argument), family, clause_name)
-        )
+        with reduced(record) as cheap:
+            problems.extend(
+                property_failures.decides_both_ways(
+                    module, cheap, witness_frames(argument), family, clause_name
+                )
+            )
     return problems
 
 
@@ -1439,6 +1331,41 @@ def test_an_unmoved_reason_fails_where_a_kind_moves_the_cell() -> None:
         "gap-disabled helper misses the C clause",
     )
     assert any(problem.endswith("moves C__n_20000") for problem in problems), problems
+
+
+def test_an_unperturbed_reason_fails_where_a_kind_moves_the_clause(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Mutation control of :func:`unperturbed_input`'s committed-rows half (r4 review m2).
+
+    On the synthetic ``longitudinal_sdr_properties`` rows, ``coverage/0.5`` moves the
+    coverage clause of ``interval_calibration`` and leaves the bias clause of
+    ``root_n_and_efficiency`` where it was. The kinds are cut to that one and the frames'
+    check is stubbed, so the case reads only the readings ``judge`` stores.
+    """
+    subject = "tests.studies.longitudinal_sdr_properties"
+    witness = "tests.example:frames"
+    moved = ("interval_calibration", "coverage in calibration band")
+    kept = ("root_n_and_efficiency", "bias equivalent")
+    table = tmp_path / REASONS.name
+    pd.DataFrame(
+        [[subject, *pair, f"unperturbed input: {witness}"] for pair in (moved, kept)],
+        columns=list(REASON_COLUMNS),
+    ).to_csv(table, index=False)
+    monkeypatch.setattr(sys.modules[__name__], "REASONS", table)
+    monkeypatch.setattr(sys.modules[__name__], "kinds", lambda name: ("coverage/0.5",))
+    monkeypatch.setattr(sys.modules[__name__], "witness_frames", lambda argument: [])
+    monkeypatch.setattr(property_failures, "decides_both_ways", lambda *arguments: [])
+    for cached in (judge, _reasons_of, _implied_reasons):
+        cached.cache_clear()
+    try:
+        assert unperturbed_input(subject, *moved, witness) == [f"coverage/0.5 moves {moved[1]}"]
+        assert unperturbed_input(subject, *kept, witness) == []
+        with pytest.raises(ValueError, match="is not a reason"):
+            unperturbed_input(subject, "power", "rejection floor", witness)
+    finally:
+        for cached in (judge, _reasons_of, _implied_reasons):
+            cached.cache_clear()
 
 
 # ---- the binding search ------------------------------------------------------------------------
