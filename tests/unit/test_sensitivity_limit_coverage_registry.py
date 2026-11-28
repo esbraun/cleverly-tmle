@@ -201,18 +201,23 @@ def test_the_estimate_cap_leaves_the_shipped_intermediate_row_licensed(
     ``learned_rule`` and ``optimal_rule`` features.  The control widens the cap to every
     reading, and the same row is then withdrawn, so a scope change fails here.
     """
+    from cleverly.sensitivity import omitted_variable as ov
     from cleverly.validation import _interpretation as interpretation
 
     (row,) = [
         item for item in _rows() if item.instrument == "ovb_limit" and item.rule == "intermediate"
     ]
     _, configuration = _named(row)[0]
-    reading = interpretation.resolve("ovb_limit", "intermediate", configuration)
-    assert reading.licensed
-    experimental = type("Support", (), {"label": "experimental"})()
-    capped = interpretation.cap_by_estimate(reading, experimental, ("intermediate",))
-    assert capped is reading
+    assert interpretation.resolve("ovb_limit", "intermediate", configuration).licensed
+    # The shipped path: ``_limit_reading`` reads the fit's configuration and its estimate's
+    # support label, and forwards the fit's features to the cap.
+    estimate = type("Estimate", (), {"support": type("Support", (), {"label": "experimental"})()})
+    result = type("Result", (), {"__getitem__": lambda self, name: estimate()})()
+    monkeypatch.setattr(interpretation, "fit_configuration", lambda *args: configuration)
+    reading = ov._limit_reading(result, "ate_cde", ("intermediate",))
+    assert reading is not None and reading.licensed
+    assert interpretation.ESTIMATE_CAP_SENTENCE not in reading.sentence
     monkeypatch.setattr(interpretation, "_CAPPED_FEATURES", frozenset({"intermediate"}))
-    widened = interpretation.cap_by_estimate(reading, experimental, ("intermediate",))
-    assert not widened.licensed
+    widened = ov._limit_reading(result, "ate_cde", ("intermediate",))
+    assert widened is not None and not widened.licensed
     assert interpretation.ESTIMATE_CAP_SENTENCE in widened.sentence

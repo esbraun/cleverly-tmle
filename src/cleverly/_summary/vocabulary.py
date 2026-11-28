@@ -4403,7 +4403,7 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         ),
         "optimal_rule_limits_exact": (
             "The limit on the side the best rule's value pushes reads the same largest bias "
-            "as the range, which the known treatment probabilities make exact."
+            "as the range, read exactly from the known treatment probabilities."
         ),
         "optimal_rule_limits_majorant": (
             "The limit on the side the best rule's value pushes reads a doubly robust upper "
@@ -4470,8 +4470,15 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         ),
         "limits_withheld_fold_norm": (
             "No one-sided limits or limit robustness value: in at least one fold the "
-            "learned rule matches the comparator on nearly every row held out from that "
-            "fold, so the bias scale the limits read has no usable standard error. "
+            "learned rule differs from the comparator on too few of the rows held out from "
+            "that fold, so the bias scale the limits read has no usable standard error. "
+            "{alternative}"
+        ),
+        "limits_withheld_fold_mechanism": (
+            "No one-sided limits or limit robustness value: in at least one fold the "
+            "estimate of the bias scale the limits read is not positive, although the "
+            "learned rule differs from the comparator on enough held-out rows. That points "
+            "to a treatment model too far from the truth for the limits' standard error. "
             "{alternative}"
         ),
         "limits_withheld_jackknife": (

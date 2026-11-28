@@ -1177,11 +1177,19 @@ $$
 $$
 
 Since $\nu$ is a norm of the representer, $\lVert\sum_v\omega_v\alpha_v\rVert \le \sum_v\omega_v\lVert\alpha_v\rVert$,
-so $\bar\nu \ge \nu$ in the population. An estimate $\hat{\bar\nu}$ can still fall below
-$\hat\nu$ in a sample, so the limits floor their scale at the point scale. The floor only moves a
-limit outward, so each limit stays at least as conservative for its target. Each limit adds to its
-end of the range the sampling uncertainty of the estimate and of the bias, $z\,\widehat{\rm se}$,
-which is most of its distance from the range.
+so $\bar\nu \ge \nu$ in the population. Each limit adds to its end of the range the sampling
+uncertainty of the estimate and of the bias, $z\,\widehat{\rm se}$. On moderate samples and
+strengths that term is most of the limit's distance from the range. When $\bar\nu > \nu$ strictly,
+the scale term $S\sigma(\bar\nu - \nu)$ stays fixed while $z\,\widehat{\rm se}$ shrinks, so the
+scale term dominates at large $n$ or large strengths.
+
+An estimate $\hat{\bar\nu}$ can still fall below $\hat\nu$ in a sample, which could put a limit
+inside its point bound. Each limit is therefore clamped at its point end: the lower limit is at most,
+and the upper limit at least, the end of the point bound on its side. The clamp only moves a limit
+outward, so each limit stays at least as conservative for its target. It binds only when the point
+scale exceeds the limit scale by more than $z\,\widehat{\rm se}$, so it is conservative rather than
+exact only where the two population scales are equal. `max_bias_limit` and its curve stay the pair
+the unclamped limit reads.
 
 The limits cover the target
 $\theta \pm S\sigma\bar\nu_n$, and so the exact endpoints $\theta \pm S\sigma\nu_n$ at least as
@@ -1202,9 +1210,17 @@ The limits need three conditions beyond those of the estimate, which
   a consistent $\bar Q$. It makes the Lemma 3 remainder vanish.
 - C6ν: each fold norm $\nu_v^2$ stays away from 0, because the curve divides by $2\hat\nu_v$. A
   contrast with a known regime $K$ needs the limit rule to differ from $K$ on a set of positive
-  probability. An estimated fold norm below `FOLD_NORM_FLOOR` (0.01, a rule that differs from
-  the comparator on under about 1% of a fold's mass) refuses the limits with the key `fold_norm`
-  and the reason `inference_gap`; the point bound stays.
+  probability. As that set shrinks the curve's standard error stays bounded, and what fails is the
+  normal approximation of a fold mean carried by few rows. So the limits read C6ν from the Kish
+  effective count $(\sum w)^2/\sum w^2$ of fold $v$'s validation rows where $d_v \ne K$, the rows
+  where $m(O, \alpha_v) \ne 0$, and refuse below `FOLD_DISAGREEMENT_MIN` (10) with the key
+  `fold_norm`. At $g = 1/2$ the t-ratio of $\hat\nu_v^2$ is about the square root of that count,
+  so 10 rows give a t-ratio near 3.
+- A fold whose count passes but whose $\hat\nu_v^2 \le 0$ refuses with the key
+  `fold_norm_mechanism`. The Lemma 3 score's mean is $\nu_v^2$ minus the squared error of the
+  fitted representer, so such a fold reports a mechanism fit the derivation does not cover. Both
+  refusals carry the reason `inference_gap` and withhold both limits, because the bound publishes
+  them as a pair; the point bound stays.
 
 The standard error applies the variance rule of the estimate itself to the curve
 $D_\psi \pm {\rm curve}(\bar B)$: `cross_validated_variance` with the folds and clusters for one
@@ -1281,9 +1297,14 @@ estimator.
   equal and unequal folds, and on stacked, repeated and clustered fits; the row rule in place of
   the cluster rule misses the clustered interval. The in-sample fit reads the point scale.
 - A fold rule that treats every row, beside the comparator that treats everyone, refuses the
-  limits with `fold_norm` on every limit accessor, and the summary claims no robustness value.
-  On the strata fixture the estimated fold-norm scale falls below the point scale, and the
-  limit reads the point scale there.
+  limits with `fold_norm` on every limit accessor and over two splits, and the summary claims no
+  robustness value. Raising the minimum above a passing fit's smallest count refuses it. A fold
+  representer tripled with its `m` kept makes $\hat\nu_v^2 < 0$ at an unchanged count, and gives
+  the `fold_norm_mechanism` text.
+- Each limit reads its stored scale with that scale's curve; on the strata fixture the fold-norm
+  estimate falls below the point scale, and on `known_regimes` the majorant does. No shipped
+  fixture binds the clamp, so a limit scale shrunk tenfold binds it on each side, and the
+  unclamped limit then lies inside the point bound.
 - The majorant is at least the vertex moment on a grid of mechanisms with two and three arms,
   for the value and for static, stochastic and natural-course comparators, equals the
   declared values 3 and 5.25 at $g = (0.5, 0.5)$ and $(0.2, 0.8)$, and its score's mean misses the
@@ -1326,7 +1347,7 @@ $\hat\psi$ for $\theta_s$, which the fit's own conditions make negligible.
 | `nu2_estimator` | `"auto"` reads the plug-in $\hat\nu^2_{\sup}$ on the upper side and the doubly robust learned-rule $\hat\nu^2$ on the lower side, and `"plugin"` reads the plug-in on both. `"doubly_robust"` with a known treatment mechanism and no intermediate reads, with `nu2_upper_estimator` set to `"doubly_robust"`, the doubly robust $\nu^2$ of the vertex regime $d_0^\star$ that attains the supremum at each row, which is exact because $d_0^\star$ is a function of the known $g$ alone. With an estimated mechanism, an intermediate included, it refuses with `inference_gap` ([F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions)): at a tie of the arms at which the second moment is largest, the estimated vertex rule has no limit |
 | robustness value | the equal strength at which the side facing the null reaches it: the lower side's scale when the null lies below $\hat\psi$, the upper side's when it lies above. Its `side`, `max_bias` and `nu2_estimator` keys name that side, so it draws on the contour of the same `bound` |
 | contour | `bound="lower"` reads the lower scale and `bound="upper"` the upper one, and the contour's `max_bias` and `nu2` name that side |
-| limits, the confidence-limit robustness value | the learned-rule side reads the learned-rule limits of the setting, with the fold-norm scale. The side `sup_side` reads a scale with a curve in place of $\hat\nu^2_{\sup}$, whose maximum is not differentiable at ties of $g$. With every mechanism the representer reads known, that is the exact $\nu^2_{\sup} = P_n h$, $h(W)$ the row's vertex moment, with curve $h - P_n h$ and no nuisance remainder (`limit_scale` ends in `exact_known`). With an estimated mechanism, an intermediate included, it is the doubly robust majorant $M_K = E[\sum_a \kappa_a c_a] - E[k_0] \ge \nu^2_{\sup}$, with $\kappa_a = K(a)^2 + (1 - 2K(a))^+$ and $k_0 = \sum_b x_b^+ - \max_b x_b^+$, $x_b = 1 - 2K(b)$, plus 1 for the natural course (`majorant`). Each $E[\kappa_a c_a]$ is the $\nu^2$ of a known regime, so $\hat M_K$ is a sum of Lemma 3 scores with curve the centred score and remainder $-\sum_a E[\kappa_a g_0(1/\hat g(a) - 1/g_0(a))^2] \le 0$. At a balanced binary design $M = 3$ against $\nu^2_{\sup} = 2$. A stratum adds its share's term. `nu2_upper_limit` and `max_bias_upper_limit` hold the scale, `psi_nu2_upper_limit` and `psi_max_bias_upper_limit` its curves. $M_K \ge \nu^2_{\sup}$ holds in the population, and an estimate of $M_K$ can fall below the plug-in, so the limit floors its scale at the point $\hat\sigma\hat\nu_{\sup}$. The point bound keeps the plug-in $\hat\nu^2_{\sup}$ |
+| limits, the confidence-limit robustness value | the learned-rule side reads the learned-rule limits of the setting, with the fold-norm scale. The side `sup_side` reads a scale with a curve in place of $\hat\nu^2_{\sup}$, whose maximum is not differentiable at ties of $g$. With every mechanism the representer reads known, that is the exact $\nu^2_{\sup} = P_n h$, $h(W)$ the row's vertex moment, with curve $h - P_n h$ and no nuisance remainder (`limit_scale` ends in `exact_known`). With an estimated mechanism, an intermediate included, it is the doubly robust majorant $M_K = E[\sum_a \kappa_a c_a] - E[k_0] \ge \nu^2_{\sup}$, with $\kappa_a = K(a)^2 + (1 - 2K(a))^+$ and $k_0 = \sum_b x_b^+ - \max_b x_b^+$, $x_b = 1 - 2K(b)$, plus 1 for the natural course (`majorant`). Each $E[\kappa_a c_a]$ is the $\nu^2$ of a known regime, so $\hat M_K$ is a sum of Lemma 3 scores with curve the centred score and remainder $-\sum_a E[\kappa_a g_0(1/\hat g(a) - 1/g_0(a))^2] \le 0$. At a balanced binary design $M = 3$ against $\nu^2_{\sup} = 2$. A stratum adds its share's term. `nu2_upper_limit` and `max_bias_upper_limit` hold the scale, `psi_nu2_upper_limit` and `psi_max_bias_upper_limit` its curves. $M_K \ge \nu^2_{\sup}$ holds in the population, and an estimate of $M_K$ can fall below the plug-in, so the limit on that side is clamped at the end of the point bound, which reads $\hat\sigma\hat\nu_{\sup}$. The point bound keeps the plug-in $\hat\nu^2_{\sup}$ |
 | `limit_reading` | capped by the estimate's own label, as for the learned-rule value |
 | `benchmark()` | refused with `implementation_gap`: its refit relearns the rule, and no witness relates the short model's gains to the uniform strengths ([X11](../roadmap.md#x11-learned-policy-follow-ups) part (n2)) |
 | strata, the stacked report, more than two arms, `repeats` above 1, an intermediate | one side is the learned-rule bound of that setting, and the side the rule's value pushes (`sup_side`) reads the setting's vertex scale above |

@@ -31,10 +31,13 @@ import numpy as np
 import pytest
 
 from cleverly.exceptions import CapabilityError
+from cleverly.interventions import Static
+from cleverly.sensitivity import _summaries as ov_summaries
 from cleverly.sensitivity import omitted_variable as ov
 from cleverly.sensitivity._rule_bound import (
-    FOLD_NORM_FLOOR,
+    FOLD_DISAGREEMENT_MIN,
     combined_rule_regimes,
+    disagreement_counts,
     fold_norm_scale,
     fold_weights,
     majorant_weights,
@@ -47,6 +50,7 @@ from cleverly.validation._interpretation import (
 )
 from tests.unit import _learned_rule_support as support
 from tests.unit import _rule_bound_support as exact
+from tests.unit.test_learned_rule_optimal_compositions import _engine_pair
 from tests.unit.test_learned_rule_optimal_compositions import _pairs as _composition_pairs
 
 pytestmark = pytest.mark.filterwarnings("ignore")
@@ -442,18 +446,28 @@ def test_the_combined_rule_regime_of_one_fold_is_its_rule() -> None:
     )
 
 
-class TestTheFoldNormFloor:
-    """B1 and m5 of the PR 2 review: a fold norm below the floor (C6nu) refuses the limits."""
+class TestTheFoldDisagreementCount:
+    """M1 of the PR 2 re-review: C6nu reads each fold's count of informative held-out rows."""
 
-    def test_the_floor_reads_each_fold(self) -> None:
+    def test_the_count_is_the_kish_count_of_each_fold(self) -> None:
         tests = [np.arange(0, 50), np.arange(50, 100)]
         weights = np.ones(100)
-        for small, refused in ((0.5 * FOLD_NORM_FLOOR, True), (2.0 * FOLD_NORM_FLOOR, False)):
-            scores = [np.full(100, 1.0), np.full(100, small)]
-            nu_bar, curve, nu2 = fold_norm_scale(scores, tests, weights, (0.5, 0.5), False)
-            assert nu2 == pytest.approx([1.0, small])
-            assert (nu_bar == 0.0) is refused
-            assert np.all(np.isfinite(curve))
+        weights[:5] = 3.0
+        informative = np.zeros(100, dtype=bool)
+        informative[:20] = True
+        informative[60:64] = True
+        counts = disagreement_counts([informative, informative], tests, weights)
+        # Fold 0: five rows of weight 3 and fifteen of weight 1, so (30)^2 / 60.
+        assert counts == pytest.approx([30.0**2 / 60.0, 4.0])
+        assert disagreement_counts([np.zeros(100, bool)] * 2, tests, weights).tolist() == [0, 0]
+
+    def test_a_noisy_negative_score_with_many_rows_is_not_agreement(self) -> None:
+        """A fold estimate at or below 0 still zeroes the scale, which the caller refuses."""
+        tests = [np.arange(0, 50), np.arange(50, 100)]
+        scores = [np.full(100, 1.0), np.full(100, -0.5)]
+        nu_bar, curve, nu2 = fold_norm_scale(scores, tests, np.ones(100), (0.5, 0.5), False)
+        assert nu2 == pytest.approx([1.0, -0.5])
+        assert nu_bar == 0.0 and np.all(curve == 0.0)
 
     @pytest.mark.parametrize(
         ("fixture", "name"),
@@ -479,23 +493,117 @@ class TestTheFoldNormFloor:
         for accessor in ("ci_lower", "ci_upper", "robustness_value_ci"):
             with pytest.raises(CapabilityError) as caught:
                 getattr(bounds, accessor)
-            assert "a fold norm is too small" in str(caught.value)
+            assert "a fold rule agrees with the comparator" in str(caught.value)
         text = str(bounds.summary())
         assert "none below 1" not in text
-        assert "matches the comparator on nearly every row" in text
+        assert "differs from the comparator on too few" in text
         value = ov.robustness_value(optimal, name)
-        assert "a fold norm is too small" in value["limit_refusal"]
+        assert "a fold rule agrees with the comparator" in value["limit_refusal"]
         assert "rule_limits" not in value
 
+    def test_the_minimum_reads_the_count(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Control: raising the minimum above a passing fit's smallest count refuses it."""
+        result = _fit("fold")
+        name = _name(result)
+        counts: list[np.ndarray] = []
 
-class TestTheFloorAtThePointScale:
-    """m3 of the PR 2 review: an estimated limit scale below its point scale is floored."""
+        def spy(*args: Any) -> np.ndarray:
+            out = disagreement_counts(*args)
+            counts.append(out)
+            return out
 
-    def test_the_floor_binds_on_the_strata_fixture(self) -> None:
+        monkeypatch.setattr(ov, "disagreement_counts", spy)
+        assert ov.sensitivity_elements(result, name).limit_scale == "fold_norm_mean"
+        smallest = float(np.min(counts[-1]))
+        assert smallest >= FOLD_DISAGREEMENT_MIN
+        monkeypatch.setattr(ov, "FOLD_DISAGREEMENT_MIN", smallest + 1.0)
+        elements = ov.sensitivity_elements(result, name)
+        assert elements.limit_refusal is not None and elements.limit_refusal.key == "fold_norm"
+
+    def test_a_negative_fold_estimate_with_many_rows_gives_the_mechanism_text(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A fold whose rule differs from the comparator on many rows but whose doubly robust
+        estimate is negative reports the mechanism fit, not agreement.
+
+        Tripling each fold's representer, with ``m(O, alpha_v)`` kept, makes the fold mean of
+        ``2 m - alpha^2`` about ``2 nu_v^2 - 9 nu_v^2 < 0`` while every count is unchanged.
+        """
+        _, optimal = _composition_pairs("known_regimes")
+        name = "ate_optimal_rule[learned rule vs always 0]"
+        repeat = optimal.repeats[0]
+        parameter = ov.resolve_parameter(optimal, name)
+        nu_bar, curve, refusal = ov._fold_norm_limit(optimal, repeat, parameter)
+        assert refusal is None and nu_bar is not None and curve is not None
+        original = ov._bound_rows
+
+        def tripled(*args: Any, **kwargs: Any) -> Any:
+            rows = original(*args, **kwargs)
+            return dataclasses.replace(rows, representer=3.0 * rows.representer)
+
+        monkeypatch.setattr(ov, "_bound_rows", tripled)
+        nu_bar, curve, refusal = ov._fold_norm_limit(optimal, repeat, parameter)
+        assert nu_bar is None and curve is None
+        assert refusal is ov._FOLD_NORM_MECHANISM_REFUSAL
+        assert "a fold norm estimate is not positive" in refusal.text
+        assert "agrees" not in refusal.text
+        note = ov_summaries._limits_withheld(refusal)
+        assert "although the learned rule differs from the comparator" in note.text
+
+
+class TestTheSplitMeanLimitScale:
+    """n1 of the PR 2 re-review: the mean over splits drops ``limit_scale`` under a refusal."""
+
+    def test_a_refused_split_mean_has_no_limit_scale(self) -> None:
+        _, optimal = _engine_pair(interventions=[Static(1)], reference="learned rule", repeats=2)
+        name = "ate_optimal_rule[always 1 vs learned rule]"
+        rules = [np.asarray(ov.fold_rules(item.nuisance)) for item in optimal.repeats]
+        assert any(np.any(item.all(axis=0)) for item in rules)
+        elements = ov.sensitivity_elements(optimal, name)
+        assert elements.limit_refusal is not None
+        assert elements.limit_refusal.key == "fold_norm"
+        assert elements.limit_scale is None
+        assert "rule_limits" not in ov.robustness_value(optimal, name)
+
+    def test_a_later_refused_split_drops_the_first_splits_scale(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The first split passes C6nu and a later one fails it, so ``first.limit_scale`` is
+        set and only the refusal can clear it."""
+        result = _fit("repeats")
+        name = _name(result)
+        assert ov.sensitivity_elements(result, name).limit_scale == "fold_norm_mean"
+        original = ov._fold_norm_limit
+
+        def refuse_later(result: Any, repeat: Any, parameter: Any) -> Any:
+            if repeat is not result.repeats[0]:
+                return None, None, ov._FOLD_NORM_LIMIT_REFUSAL
+            return original(result, repeat, parameter)
+
+        monkeypatch.setattr(ov, "_fold_norm_limit", refuse_later)
+        elements = ov.sensitivity_elements(result, name)
+        assert elements.limit_refusal is ov._FOLD_NORM_LIMIT_REFUSAL
+        assert elements.limit_scale is None
+
+
+class TestTheClampAtThePointEnd:
+    """m1 and m2 of the PR 2 re-review: a limit that would lie inside its point bound is
+    clamped at the point end, and the scale it reads stays paired with its curve."""
+
+    @staticmethod
+    def _unclamped(monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(ov, "_reads_limit_scale", lambda elements, side: False)
+
+    def _ends(self, result: Any, name: str, cf: float) -> tuple[float, float, float, float]:
+        bounds = ov.omitted_variable_bounds(result, name, cf_y=cf, cf_d=cf)
+        assert bounds.ci_lower is not None and bounds.ci_upper is not None
+        return bounds.lower, bounds.upper, bounds.ci_lower, bounds.ci_upper
+
+    def test_the_scale_is_the_stored_estimate(self) -> None:
         from tests.unit.test_optimal_rule_sensitivity import SETTING_PAIRS, _optimal_names
 
         _, optimal = SETTING_PAIRS["strata"]()
-        bound = 0
+        below = 0
         for name in _optimal_names(optimal):
             elements = ov.sensitivity_elements(optimal, name)
             if elements.max_bias_limit is None:
@@ -503,14 +611,47 @@ class TestTheFloorAtThePointScale:
             lower_side = -elements.sup_side
             scale, curve = ov._limit_scale(elements, lower_side)
             assert curve is elements.psi_max_bias_limit
-            assert scale == max(elements.max_bias_limit, elements.max_bias)
-            bound += elements.max_bias_limit < elements.max_bias
+            assert scale == elements.max_bias_limit
+            below += elements.max_bias_limit < elements.max_bias
             if elements.max_bias_upper_limit is not None:
-                upper, _ = ov._limit_scale(elements, elements.sup_side)
-                assert elements.max_bias_upper is not None
-                assert upper >= elements.max_bias_upper
+                upper, upper_curve = ov._limit_scale(elements, elements.sup_side)
+                assert upper == elements.max_bias_upper_limit
+                assert upper_curve is elements.psi_max_bias_upper_limit
         # The witness: the estimated fold-norm scale falls below the point scale somewhere.
-        assert bound > 0
+        assert below > 0
+
+    @pytest.mark.parametrize("side", [-1.0, 1.0])
+    def test_the_clamp_holds_a_limit_at_its_point_end(
+        self, side: float, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """On ``known_regimes`` the majorant estimate lies below the plug-in on the upper side
+        (m2), but by less than the limit's z se, so no shipped fixture binds the clamp.  A
+        limit scale shrunk tenfold, its curve kept, binds it on either side, and the limit
+        unclamped then lies inside the point bound."""
+        from tests.unit.test_optimal_rule_sensitivity import SETTING_PAIRS
+
+        _, optimal = SETTING_PAIRS["known_regimes"]()
+        name = "ate_optimal_rule[learned rule vs always 0]"
+        elements = ov.sensitivity_elements(optimal, name)
+        assert elements.sup_side > 0.0
+        assert elements.max_bias_upper is not None and elements.max_bias_upper_limit is not None
+        # The witness: the upper limit reads an estimate below the upper point scale.
+        assert elements.max_bias_upper_limit < elements.max_bias_upper
+        assert ov._limit_scale(elements, 1.0)[0] == elements.max_bias_upper_limit
+        lower, upper, ci_lower, ci_upper = self._ends(optimal, name, 0.3)
+        assert ci_lower < lower and ci_upper > upper
+        original = ov._limit_scale
+
+        def shrunk(elements: Any, at: float) -> Any:
+            scale, curve = original(elements, at)
+            return (0.1 * scale, curve) if at == side else (scale, curve)
+
+        monkeypatch.setattr(ov, "_limit_scale", shrunk)
+        lower, upper, ci_lower, ci_upper = self._ends(optimal, name, 0.3)
+        assert (ci_lower if side < 0 else ci_upper) == (lower if side < 0 else upper)
+        self._unclamped(monkeypatch)
+        _, _, raw_lower, raw_upper = self._ends(optimal, name, 0.3)
+        assert (raw_lower > lower) if side < 0 else (raw_upper < upper)
 
 
 def _reweighted(result: Any, row: int, eps: float) -> Any:

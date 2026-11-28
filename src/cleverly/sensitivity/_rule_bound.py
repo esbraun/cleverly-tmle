@@ -42,9 +42,10 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..estimators._nuisance import NuisanceEstimates
 
 __all__ = [
-    "FOLD_NORM_FLOOR",
+    "FOLD_DISAGREEMENT_MIN",
     "NATURAL_COURSE_CODE",
     "combined_rule_regimes",
+    "disagreement_counts",
     "fold_norm_scale",
     "fold_weights",
     "majorant_weights",
@@ -56,15 +57,19 @@ __all__ = [
 #: course is not a column of the regime set, and every regime code is at least 0.
 NATURAL_COURSE_CODE = -1.0
 
-#: The smallest fold estimate :math:`\hat\nu_v^2` the fold-norm scale reads.  Condition C6nu
-#: asks that each fold norm stay away from 0, because the delta method on
-#: :math:`\sqrt{\cdot}` divides fold ``v``'s curve by :math:`2\hat\nu_v`.  A fold rule that
-#: agrees with a contrast's comparator on all but a small share of fold ``v``'s rows has
-#: :math:`\nu_v^2` of the order of that share times :math:`E[1/g]`, so below this floor the rule
-#: differs from the comparator on under about 1% of the fold's mass, the factor
-#: :math:`1/(2\hat\nu_v)` exceeds 5, and the limits are refused rather than read off a curve
-#: that blows up.  A value's fold norms are at least 1, so the floor only reaches contrasts.
-FOLD_NORM_FLOOR = 0.01
+#: The smallest effective number of fold ``v``'s validation rows on which the fold's rule
+#: differs from the parameter's comparator, for the fold norm to be read (condition C6nu).
+#:
+#: A contrast's fold norm :math:`\nu_v^2` lives on the rows where :math:`d_v` and the
+#: comparator differ, and its Lemma 3 score is zero elsewhere.  The delta method on
+#: :math:`\sqrt{\hat\nu_v^2}` keeps a bounded standard error as that share shrinks; what fails
+#: is the normal approximation of a mean carried by few rows.  That depends on the count of
+#: disagreeing held-out rows, not on their share, so C6nu is read from the Kish effective
+#: count :math:`(\sum w)^2 / \sum w^2` over those rows.  At :math:`g = 1/2` the t-ratio
+#: :math:`\hat\nu_v^2 / \widehat{\rm se}` is about the square root of the count, so 10 rows
+#: give a t-ratio near 3, the point below which a one-sided normal limit of a nonnegative
+#: mean is unreliable.  A value differs from no comparator, so every row counts.
+FOLD_DISAGREEMENT_MIN = 10.0
 
 
 def fold_weights(result: Any, split: int) -> tuple[float, ...]:
@@ -213,6 +218,37 @@ def vertex_moments(
     return base + score[rows, vertex], density
 
 
+def disagreement_counts(
+    informative: Sequence[FloatArray], tests: Sequence[Any], weights: FloatArray
+) -> FloatArray:
+    r"""The Kish effective count of each fold's validation rows where its rule is informative.
+
+    Parameters
+    ----------
+    informative : sequence of ndarray
+        ``(n,)`` booleans, one per fold: the rows where the fold rule's density differs from
+        the comparator's, which are the rows where :math:`m(O, \alpha_v) \ne 0`.
+    tests : sequence of array_like
+        The validation rows of each fold, in the order of ``informative``.
+    weights : ndarray
+        ``(n,)`` observation weights.
+
+    Returns
+    -------
+    ndarray
+        ``(V,)`` counts :math:`(\sum w)^2 / \sum w^2` over each fold's informative validation
+        rows, 0 for a fold with none.
+    """
+    w = np.asarray(weights, dtype=float)
+    counts = np.zeros(len(informative))
+    for index, (mask, test) in enumerate(zip(informative, tests, strict=True)):
+        rows = np.asarray(test)
+        chosen = w[rows][np.asarray(mask, dtype=bool)[rows]]
+        if chosen.size:
+            counts[index] = float(chosen.sum() ** 2 / np.sum(chosen**2))
+    return counts
+
+
 def fold_norm_scale(
     scores: Sequence[FloatArray],
     tests: Sequence[Any],
@@ -257,8 +293,8 @@ def fold_norm_scale(
     -------
     tuple
         :math:`\bar\nu`, its ``(n,)`` curve, and the ``(V,)`` fold estimates
-        :math:`\hat\nu^2_v`.  A fold estimate below :data:`FOLD_NORM_FLOOR` (C6nu failing)
-        gives :math:`\bar\nu = 0` and a zero curve, which the caller refuses.
+        :math:`\hat\nu^2_v`.  A fold estimate at or below 0 gives :math:`\bar\nu = 0` and a
+        zero curve, which the caller refuses.
     """
     w = np.asarray(weights, dtype=float)
     n = w.size
@@ -269,7 +305,7 @@ def fold_norm_scale(
     for index, (phi, test) in enumerate(zip(scores, rows, strict=True)):
         mass = float(w[test].sum())
         nu2[index] = float(np.dot(w[test], np.asarray(phi, dtype=float)[test]) / mass)
-    if np.any(nu2 < FOLD_NORM_FLOOR):
+    if np.any(nu2 <= 0.0):
         return 0.0, curve, nu2
     nu = np.sqrt(nu2)
     weight = np.asarray(omega, dtype=float)
