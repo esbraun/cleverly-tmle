@@ -4182,11 +4182,11 @@ def benchmark_refusal(result: TMLEResult, covariates: Any = None) -> Refusal | N
         # remaining covariates, so it passes.
         fitted = _benchmark_covariates(result.data)
         try:
-            dropped = fitted[:1] if covariates is None else _benchmark_names(result, covariates)
+            named = fitted[:1] if covariates is None else _benchmark_names(result, covariates)
         except DataError:
             return None
         rule = getattr(result.estimator, "learned_rule", None)
-        read = () if rule is None else rule_inputs(rule, [n for n in fitted if n in dropped])
+        read = () if rule is None else rule_inputs(rule, [n for n in fitted if n in named])
         if read:
             return learned_rule_benchmark_refusal(read)
     if result.data.known_treatment is not None:
@@ -4467,7 +4467,9 @@ def _learned_rule_refit(
     estimator = result.estimator
     known = tuple(getattr(estimator, "interventions", None) or ())
     if known:
-        stored = np.asarray(result.repeats[0].nuisance.regimes.values, dtype=float)[:, :, 1:]
+        regimes = result.repeats[0].nuisance.regimes
+        assert regimes is not None  # a fit with known regimes stores their densities
+        stored = np.asarray(regimes.values, dtype=float)[:, :, 1:]
         try:
             short_known = RegimeSet.evaluate(known, short_data)
         except (KeyError, DataError) as error:
@@ -4486,9 +4488,10 @@ def _learned_rule_refit(
         frozen_folds=tuple(repeat.nuisance.folds for repeat in result.repeats),
     )
     pairs = zip(result.repeats, short.repeats, strict=True)
+    matrices = [(fold_rules(long.nuisance), fold_rules(other.nuisance)) for long, other in pairs]
     if any(
-        not np.array_equal(fold_rules(long.nuisance), fold_rules(other.nuisance))
-        for long, other in pairs
+        stored is None or refitted is None or not np.array_equal(stored, refitted)
+        for stored, refitted in matrices
     ):
         raise RuntimeError(
             "the benchmark refit of a learned-rule fit evaluated other fold rules than the "

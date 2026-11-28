@@ -7,6 +7,7 @@ the assertion would fail if the plot were wrong.
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from typing import Any
 
@@ -1039,3 +1040,86 @@ def test_calibration_labels_of_close_marks_go_to_opposite_sides() -> None:
     far = module._label_sides([0.0, 2.0, None])
     assert far == [0, 0, 0]
     plt.close(fig)
+
+
+# ------------------------------------------------------------ X11 (n2) benchmarks
+
+LEARNED = "ey_learned_rule[learned rule]"
+OPTIMAL = "ey_optimal_rule[learned rule]"
+
+
+@pytest.fixture(scope="module")
+def learned_fit() -> Any:
+    """The fold-evaluated EP rule on the modifier ``W1``, which reads ``W1`` alone."""
+    from tests.unit import _learned_rule_support as support
+    from tests.unit.test_learned_rule_bound import _ep_on_w1
+
+    return support.fit(learned_rule=_ep_on_w1())
+
+
+@pytest.fixture(scope="module")
+def optimal_fit() -> Any:
+    """The weighted value of the optimal rule with an estimated mechanism."""
+    import warnings
+
+    from tests.unit._capability_sweep_support import fit_optimal_rule_weights
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return fit_optimal_rule_weights()
+
+
+@pytest.fixture(scope="module")
+def uniform(optimal_fit: Any) -> Any:
+    return benchmark(
+        optimal_fit, ["W1"], estimand=OPTIMAL, nu_regressor=LinearRegression(), random_state=0
+    )
+
+
+class TestLearnedRuleContours:
+    """4.7: the learned-rule and optimal-value contours carry their benchmarks (X11 (n2))."""
+
+    def test_a_learned_rule_benchmark_is_marked_at_its_gains(self, learned_fit: Any) -> None:
+        record = benchmark(learned_fit, ["W2"], estimand=LEARNED, random_state=0)
+        data = contour_data(learned_fit, LEARNED, grid_size=11, grid_bounds=(0.6, 0.6))
+        # The frozen rules make the benchmark's long second moment the contour's own.
+        assert record.nu2_long == pytest.approx(data.nu2, rel=1e-12)
+        fig = data.plot(benchmarks=record, null=data.psi - 0.2)
+        (point,) = [line.get_xydata()[0] for line in _by_gid(fig.axes[0], "cleverly-benchmark")]
+        assert np.allclose(point, (record.cf_d, record.cf_y))
+        assert "benchmarked uniformly" not in note_text(fig)
+        # mutation control: a second moment of another regime is refused on this contour
+        with pytest.raises(Exception, match="Riesz second moment"):
+            data.plot(benchmarks=replace(record, nu2_long=record.nu2_long * 1.2), null=0.3)
+
+    @pytest.mark.parametrize(("side", "null"), [("lower", 0.5), ("upper", 0.8)])
+    def test_the_uniform_benchmark_is_marked_on_either_side(
+        self, optimal_fit: Any, uniform: Any, side: str, null: float
+    ) -> None:
+        data = contour_data(optimal_fit, OPTIMAL, bound=side, grid_size=11, grid_bounds=(0.6, 0.6))
+        assert data.bound == side
+        assert uniform.rho == 1.0 and uniform.cf_d > 0.0  # a nonzero treatment gain
+        # Its second moments sit at the worst regime of W2, which neither side's scale is.
+        assert not math.isclose(uniform.nu2_long, data.nu2, rel_tol=1e-3)
+        fig = data.plot(benchmarks=uniform, null=null)
+        (point,) = [line.get_xydata()[0] for line in _by_gid(fig.axes[0], "cleverly-benchmark")]
+        assert np.allclose(point, (uniform.cf_d, uniform.cf_y))
+        assert f"Each cell is the bias-adjusted {side} bound" in note_text(fig)
+        assert "benchmarked uniformly" in note_text(fig)
+        # mutation control: read as a single-regime record, the scale check refuses it
+        with pytest.raises(Exception, match="Riesz second moment"):
+            data.plot(benchmarks=replace(uniform, features=()), null=null)
+
+    def test_the_asymmetric_sides_have_their_own_scales(self, optimal_fit: Any) -> None:
+        lower, upper = (
+            contour_data(optimal_fit, OPTIMAL, bound=side, grid_size=11, grid_bounds=(0.6, 0.6))
+            for side in ("lower", "upper")
+        )
+        # The upper side reads the scale uniform over regimes, which exceeds the rule's own.
+        assert upper.nu2 > lower.nu2
+        rv = robustness_value(optimal_fit, OPTIMAL, null_hypothesis=0.8)
+        assert rv["side"] == "upper"
+        assert upper.plot(robustness=rv)
+        # mutation control: the lower side cannot reach a null above the estimate
+        with pytest.raises(Exception, match="only the upper bound can reach"):
+            lower.plot(robustness=rv)

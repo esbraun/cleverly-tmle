@@ -811,8 +811,9 @@ class TestTheAssessmentRows:
     """The rows of the sensitivity analyses that a learned-rule fit reads.
 
     The omitted-variable bound with its limits, and its robustness value, elements and contour,
-    run on the fit's frozen fold rules (X11 parts (n) and (n2)). The benchmark, the E-value and the missingness
-    analyses read unavailable, and each call refuses with the same sentence. Simulated
+    run on the fit's frozen fold rules (X11 parts (n) and (n2)). The E-value and the missingness
+    analyses read unavailable, and each call refuses with the same sentence. The benchmark
+    reads unavailable too, because this fit's rules read every covariate (refusal 2, X11 (n2)). Simulated
     confounding and the other refutations run, because their replay holds the realized fold
     rules (X82 part F4).  The summarize rows and ``truncation_curve`` run; the capability sweep
     (``tests/unit/test_capability_row_sweep.py``, kind ``learned_rule``) pins that.
@@ -830,7 +831,6 @@ class TestTheAssessmentRows:
     @pytest.mark.parametrize(
         ("operation", "item"),
         [
-            ("benchmark", "X11 (n2)"),
             ("evalue", "F27"),
             ("missingness", "F27"),
             ("tipping_gamma", "F27"),
@@ -842,6 +842,14 @@ class TestTheAssessmentRows:
         row = result.sensitivity.capability(operation)
         assert not row.available
         assert f"{item} in docs/roadmap.md" in (row.reason or "")
+
+    def test_the_benchmark_row_reads_the_rule_input_refusal(self, result: Any) -> None:
+        """Refusal 2 is a declaration error with no roadmap row: the rules read ``W1``."""
+        row = result.sensitivity.capability("benchmark")
+        assert not row.available
+        assert row.reason is not None
+        assert learned_rule_benchmark_refusal(("W1",)).condition in row.reason
+        assert "docs/roadmap.md" not in row.reason
 
     @pytest.mark.parametrize(
         "operation", ["omitted_confounding", "robustness_value", "elements", "contour"]
