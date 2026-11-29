@@ -21,6 +21,7 @@ from cleverly.longitudinal import LongitudinalData, Repeated
 from cleverly.longitudinal.data import (
     _FROM_NODE_FIELDS,
     _FROM_NODE_HISTORY,
+    _FROM_NODE_KEPT,
     _ROW_FIELDS,
     _SHARED_FIELDS,
 )
@@ -41,18 +42,45 @@ def _panel(**options: Any) -> LongitudinalData:
 
 
 def test_every_field_has_a_sub_panel_rule() -> None:
+    """The sliced, rebuilt and kept fields partition the container, so a new field fails."""
     names = {field.name for field in dataclasses.fields(LongitudinalData)}
-    assert set(_FROM_NODE_FIELDS) <= names
-    assert set(_FROM_NODE_HISTORY) <= names
+    rules = [set(_FROM_NODE_FIELDS), set(_FROM_NODE_HISTORY), set(_FROM_NODE_KEPT)]
+    assert set.union(*rules) == names
+    assert sum(len(rule) for rule in rules) == len(names), "a field has two rules"
     assert set(_ROW_FIELDS) | set(_SHARED_FIELDS) == names
-    assert not set(_FROM_NODE_FIELDS) & set(_FROM_NODE_HISTORY)
 
 
-def test_every_per_node_field_is_sliced() -> None:
+def _survival_panel() -> LongitudinalData:
+    """A censored survival panel: ``event``, ``retained`` and ``censoring_names`` are filled."""
+    frame, _ = make_longitudinal_survival(n=200, seed=0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return LongitudinalData.from_frame(
+            frame,
+            outcome=["Y1", "Y2"],
+            treatment=["A1", "A2"],
+            baseline=["W1", "W2"],
+            time_varying=[[], ["L2"]],
+            censoring=["C1", "C2"],
+        )
+
+
+def _repeated_panel() -> LongitudinalData:
+    """A repeated outcome: ``repeated`` and ``repeated_names`` are filled."""
+    frame, _ = make_longitudinal(n=120, seed=1, censoring=False)
+    frame = frame.assign(Y1=frame["L2"], Y2=frame["Y"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return LongitudinalData.from_frame(frame, **{**COLUMNS, "outcome": Repeated(["Y1", "Y2"])})
+
+
+@pytest.mark.parametrize(
+    "panel", [_panel, _survival_panel, _repeated_panel], ids=["end", "survival", "repeated"]
+)
+def test_every_per_node_field_is_sliced(panel: Any) -> None:
     """A field whose value runs over the nodes, and has no rule here, would be stale."""
-    data = _panel()
+    data = panel()
     sub, rows = data.from_node(2)
-    assert rows.all()
     for field in dataclasses.fields(LongitudinalData):
         value = getattr(data, field.name)
         per_node = (isinstance(value, tuple) and len(value) == data.n_times) or (

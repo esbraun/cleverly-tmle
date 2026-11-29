@@ -199,9 +199,10 @@ _SHARED_FIELDS: tuple[str, ...] = (
 )
 
 #: The fields :meth:`LongitudinalData.from_node` slices from its node on: per-node arrays and
-#: per-node tuples.  The history fields of :data:`_FROM_NODE_HISTORY` are rebuilt, and every
-#: other field keeps the rule :meth:`LongitudinalData.subset` gives it.  A test checks that
-#: every per-node field of a container is listed here, so a new one without a rule fails.
+#: per-node tuples.  The history fields of :data:`_FROM_NODE_HISTORY` are rebuilt, and the
+#: fields of :data:`_FROM_NODE_KEPT` keep the rule :meth:`LongitudinalData.subset` gives
+#: them.  A test checks that the three tuples partition the fields, so a new field fails
+#: until it is placed in one.
 _FROM_NODE_FIELDS: tuple[str, ...] = (
     "treatment",
     "uncensored",
@@ -230,6 +231,30 @@ _FROM_NODE_HISTORY: tuple[str, ...] = (
     "baseline_names",
     "time_varying",
     "time_varying_names",
+)
+#: The fields :meth:`LongitudinalData.from_node` leaves to :meth:`LongitudinalData.subset`:
+#: none runs over the nodes, so restricting the rows is the whole rule.
+_FROM_NODE_KEPT: tuple[str, ...] = (
+    "outcome",
+    "family",
+    "weights",
+    "outcome_name",
+    "cause_labels",
+    "eliminated",
+    "cluster",
+    "cluster_name",
+    "weights_name",
+    "weight_spec",
+    "dropped_covariates",
+    "backend",
+    "treatment_held",
+    "time_name",
+    "event_name",
+    "event_codes",
+    "panel",
+    "unit_ids",
+    "markov_order",
+    "validation_warnings",
 )
 
 
