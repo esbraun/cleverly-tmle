@@ -1174,6 +1174,12 @@ SE_CONTROL_SIDES: dict[str, Literal["below", "above"]] = {
     # population target.  Both report an SE below the spread they claim to describe.
     "term_dropped_control": "below",
     "population_truth_control": "below",
+    # X75 S1 (mtp-tuning-extensions): a tuned cap at a dose with atoms read with node 2's term
+    # over the off-atom weight or without its atom term (both below), and a quantile on an atom
+    # read with the continuity form of its influence (above).
+    "atom_normalisation_control": "below",
+    "atom_term_dropped_control": "below",
+    "continuity_form_control": "above",
     # X11 PR A: a clustered learned-rule fit read with the row-level SE that ignores the clusters.
     "row_variance_control": "below",
     # X11 PR B: a learned-rule fit of R splits read with the mean single-split SE over
