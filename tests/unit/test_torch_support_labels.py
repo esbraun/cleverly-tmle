@@ -15,7 +15,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.ensemble import StackingClassifier, VotingClassifier
 from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.model_selection import GridSearchCV
 
 from cleverly._support import (
     IN_SAMPLE_NETWORK,
@@ -93,11 +96,19 @@ class TestDetection:
             SuperLearner(library=[LogisticRegression(), TorchMLPClassifier()])
         )
         assert is_network_learner(make_pipeline(StandardScaler(), TorchMLPRegressor()))
+        assert is_network_learner(GridSearchCV(TorchMLPClassifier(), {"lr": [1e-3, 1e-2]}))
+        assert is_network_learner(CalibratedClassifierCV(TorchMLPClassifier()))
+        assert is_network_learner(
+            StackingClassifier([("mlp", TorchMLPClassifier()), ("logit", LogisticRegression())])
+        )
+        assert is_network_learner(VotingClassifier([("mlp", TorchMLPClassifier())]))
         # Witnesses: no network anywhere.
         assert not is_network_learner(None)
         assert not is_network_learner(LogisticRegression())
         assert not is_network_learner(SuperLearner(library=[("logit", LogisticRegression())]))
         assert not is_network_learner(SuperLearner())
+        assert not is_network_learner(GridSearchCV(LogisticRegression(), {"C": [1.0, 2.0]}))
+        assert not is_network_learner(StackingClassifier([("logit", LogisticRegression())]))
 
 
 class TestPointLabels:
@@ -130,10 +141,15 @@ class TestPointLabels:
 
 
 class TestLongitudinalLabels:
-    def test_an_in_sample_network_censoring_learner_matches_no_row(self) -> None:
-        fit = _longitudinal(_ltmle(1, censoring_learner=TorchMLPClassifier()))
+    def test_an_in_sample_network_censoring_learner_leaves_the_plain_fit_s_row(self) -> None:
+        # Two nodes, where the plain in-sample fit lands on a row, so the network fit's missing
+        # row is the qualifier's doing.
+        plain = _longitudinal(_ltmle(1), nodes=2)
+        fit = _longitudinal(_ltmle(1, censoring_learner=TorchMLPClassifier()), nodes=2)
+        assert plain.row is not None
         assert IN_SAMPLE_NETWORK in fit.key.qualifiers
         assert fit.row is None
+        assert fit.nearest is not None and fit.nearest[0] == plain.row.id
 
     def test_the_witnesses_keep_their_keys(self) -> None:
         plain = _longitudinal(_ltmle(1))

@@ -20,6 +20,7 @@ inside the function, so the estimate classes can import this module without a cy
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
@@ -873,8 +874,9 @@ def _adaptive_qualifiers(key: SupportKey, learners: Sequence[Any], data: Any) ->
 def is_network_learner(learner: Any) -> bool:
     """Whether ``learner`` is, holds or stacks a learner of :mod:`cleverly.learners.torch`.
 
-    A Super Learner's candidates and a pipeline's steps are read, so a network inside either
-    counts. The check reads the class's module name and imports no torch.
+    The check walks the learner's parameters (``get_params(deep=False)``) and any ``library`` or
+    ``steps`` list, so a network inside a Super Learner, a pipeline, a search, a calibration or a
+    stacking or voting ensemble counts. It reads the class's module name and imports no torch.
 
     Parameters
     ----------
@@ -886,20 +888,29 @@ def is_network_learner(learner: Any) -> bool:
     bool
         ``True`` when a network is among the learners the slot fits.
     """
-    if learner is None:
-        return False
-    if type(learner).__module__.startswith("cleverly.learners.torch"):
-        return True
-    members: list[Any] = []
-    for attribute in ("library", "steps"):
-        value = getattr(learner, attribute, None)
+    seen: set[int] = set()
+
+    def walk(value: Any) -> bool:
+        if value is None or isinstance(value, (str, bytes, int, float, bool)) or id(value) in seen:
+            return False
+        seen.add(id(value))
         if isinstance(value, (list, tuple)):
-            members.extend(value)
-    for member in members:
-        candidate = member[-1] if isinstance(member, tuple) and member else member
-        if candidate is not learner and is_network_learner(candidate):
+            return any(walk(item) for item in value)
+        if isinstance(value, dict):
+            return any(walk(item) for item in value.values())
+        if type(value).__module__.startswith("cleverly.learners.torch"):
             return True
-    return False
+        members: list[Any] = []
+        for attribute in ("library", "steps"):
+            members.append(getattr(value, attribute, None))
+        get_params = getattr(value, "get_params", None)
+        if callable(get_params) and not isinstance(value, type):
+            # A learner whose parameters cannot be read shows nothing more to walk.
+            with contextlib.suppress(Exception):
+                members.extend(get_params(deep=False).values())
+        return any(walk(member) for member in members)
+
+    return walk(learner)
 
 
 def _network_qualifiers(key: SupportKey, learners: Sequence[Any]) -> frozenset[str]:
@@ -1609,7 +1620,10 @@ def longitudinal_key(
     # The learners are chosen by column name; the key holds node positions.
     used = _longitudinal_nuisance_learners(estimator, data, known_factors)
     adaptive = _adaptive_qualifiers(key, used, data)
-    network = _network_qualifiers(key, [*used, getattr(estimator, "competing_learner", None)])
+    competing = (
+        [getattr(estimator, "competing_learner", None)] if getattr(data, "eliminated", ()) else []
+    )
+    network = _network_qualifiers(key, [*used, *competing])
     key = replace(key, qualifiers=key.qualifiers | adaptive | network)
     learners = {
         "outcome": _learner_type(estimator.outcome_learner),
