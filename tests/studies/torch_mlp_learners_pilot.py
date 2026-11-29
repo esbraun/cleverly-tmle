@@ -12,20 +12,28 @@ network seeds.
 The committed summary :data:`SUMMARY` holds one row per law and arm: the draws, the bias
 against the exact truth 0.5, the SD of the estimates, the bias over the SD, the mean reported
 SE, the SE ratio, its delta-method SE, the Wald coverage, the mean untargeted plug-in bias of
-the ``mlp`` fits, and the mean CPU seconds per fit. Draws 400 and later of the ``mlp`` arm
-also carry the influence-curve diagnosis of :func:`ic_diagnostics`, summarized over those
-draws (``diagnosed``) by :func:`_diagnosis`. The design test reads it
+the ``mlp`` fits, and the mean CPU seconds per fit. Every ``mlp`` draw also carries the
+influence-curve diagnosis of :func:`ic_diagnostics`, summarized over those draws
+(``diagnosed``) by :func:`_diagnosis`. The design test reads it
 (``tests/unit/test_torch_mlp_learners_design.py``).
+
+**The defaults it ran at.** The ``mlp`` rows ran at the perceptrons' current defaults: SiLU,
+``lr=3e-3`` and ``patience=40`` (commit d3582cc4f; ``src/`` changed after it only in its
+docstrings and in the one-class classifier's parameter check, which no pilot fit reaches). They
+replace a pilot at the earlier defaults (ReLU, ``lr=1e-3``, ``patience=20``) on the same
+draws, seeds and streams, which read SE ratios of 0.995 (complete) and 1.038 (missing), each
++- 0.019, and an outcome-network RMSE against ``Q0`` of 0.241 and 0.260. At the new defaults
+they read 1.001 and 1.032, each +- 0.020, and 0.193 and 0.214. The ``oracle`` rows fit no
+network, so they are the earlier run's, kept unchanged.
 
 The per-draw rows are committed as :data:`DRAWS_FILE`, compact: only the columns
 :func:`summarize` reads for the figures the design test checks (:data:`DRAW_COLUMNS`). The
 design test recomputes the summary from them, so a reviewer can redo every pilot check.
 
 Run ``python -m tests.studies.torch_mlp_learners_pilot run --arm ARM --start S --draws D --out
-FILE --jobs J`` per block (one thread per process; the ``mlp`` extension ran draws 400 to 1,599
-in blocks of 200 with two processes), and ``python -m
-tests.studies.torch_mlp_learners_pilot summarize FILE...`` to write the summary and the
-compact per-draw rows.
+FILE --jobs J`` per block (one thread per process; the ``mlp`` arm ran draws 0 to 1,599 in
+blocks of 100 with two processes), and ``python -m tests.studies.torch_mlp_learners_pilot
+summarize FILE...`` to write the summary and the compact per-draw rows.
 """
 
 from __future__ import annotations

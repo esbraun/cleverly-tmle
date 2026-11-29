@@ -60,12 +60,13 @@ precondition and the first two clauses to a summary, so the reading is code, not
 primary of :mod:`tests.studies.torch_mlp_learners` is read the same way after the oracle, and a
 red primary is a defect suspect (:func:`primary_reading`).
 
-**Status of the sizing.** The extended pilot leaves ``missing__mlp`` below the plug-in floor
+**Status of the sizing.** The pilot, re-run at the perceptrons' current defaults (SiLU,
+``lr=3e-3``, ``patience=40``), leaves ``missing__mlp`` below the plug-in floor
 (:data:`PLUG_IN_DEPARTURES`) with its departure diagnosed: a conservative SE carried by the
-outcome network's error, with no defect found. The guide gives a red row whose SE-ratio
+error of the fitted nuisances, with no defect found. The guide gives a red row whose SE-ratio
 interval lies wholly above 1 no finite-sample reading. Such a row stays a defect suspect,
 whatever the pilot diagnosis says. This declaration keeps that reading unchanged and states
-its designed chance (0.56 at the pilot's dispersion) for the design review.
+its designed chance (0.38 at the pilot's dispersion) for the design review.
 """
 
 from __future__ import annotations
@@ -113,17 +114,17 @@ CALIBRATION_N = law.N
 #: The replications of each ``learners`` stream (``test_the_property_replicates_follow_the_rule``).
 #: The gated family is the two ``mlp`` cells, their derived controls and the two main-terms
 #: gates; the oracle is not in it. On the pilot (:mod:`tests.studies.torch_mlp_learners_pilot`,
-#: 1,600 draws per law) the arm-pooled predictive rule of ``guide/studies.md`` "Sizing" still
-#: cannot size the family at any count up to 50,000: the two ``mlp`` ratios (0.995 and 1.038,
-#: each +- 0.019) put the 80% bound of their spread at 0.12, so the predictive SD is wider
-#: than the band's half-width of 0.07. The guide's fallback sizes at target, at an SE ratio
-#: of 1. The house approximation (``repeated_sizing.calibration_pass``) gives each ratio a
-#: relative SD of ``1 / sqrt(2 (R - 1))``, but the pilot's delta-method SEs measure the
-#: ``mlp`` ratios' spread 1.072 and 1.042 times wider (the estimates' kurtosis and the SE's
-#: own spread, which the harness's joint bootstrap carries). At that spread 2,800 is the
-#: smallest multiple of 400 at which the family passes with probability 0.95: the designed
-#: family pass probability is 0.965 (0.912 at 2,400, which the house approximation would
-#: have taken at 0.954).
+#: 1,600 draws per law at the current defaults) the arm-pooled predictive rule of
+#: ``guide/studies.md`` "Sizing" still cannot size the family at any count up to 50,000: the
+#: two ``mlp`` ratios (1.001 and 1.032, each +- 0.020) put the 80% bound of their spread at
+#: 0.085, so the predictive SD (0.086) is wider than the band's half-width of 0.07. The
+#: guide's fallback sizes at target, at an SE ratio of 1. The house approximation
+#: (``repeated_sizing.calibration_pass``) gives each ratio a relative SD of
+#: ``1 / sqrt(2 (R - 1))``, but the pilot's delta-method SEs measure the ``mlp`` ratios'
+#: spread 1.091 and 1.074 times wider (the estimates' kurtosis and the SE's own spread, which
+#: the harness's joint bootstrap carries). At that spread 2,800 is the smallest multiple of
+#: 400 at which the family passes with probability 0.95: the designed family pass probability
+#: is 0.953 (0.889 at 2,400, which the house approximation would have taken at 0.954).
 PROPERTY_REPLICATES = 2_800
 
 #: The replications of each ``oracle`` stream (``test_the_oracle_replicates_follow_the_rule``):
@@ -133,28 +134,28 @@ PROPERTY_REPLICATES = 2_800
 #: 3,200. A red oracle makes every ``mlp`` row unreadable with no finite-sample exit, so the
 #: count holds that state's designed chance to 0.003 rather than adding a branch. The oracle
 #: rows are diagnostic and outside the gated family, so this count buys only the readability
-#: of the ``mlp`` rows; an oracle fit costs about 0.06 CPU-s, so it adds 0.15 CPU-h.
+#: of the ``mlp`` rows; an oracle fit costs about 0.05 CPU-s, so it adds 0.13 CPU-h.
 ORACLE_REPLICATES = 4_800
 
 #: The gated cells whose plug-in pass probability at :data:`PROPERTY_REPLICATES`, at their pilot
 #: SE ratio, is below the guide's 0.90 (``test_the_plug_in_departures_are_declared``):
-#: ``missing__mlp`` at 0.39 (ratio 1.038 +- 0.019; ``complete__mlp`` reads 0.99 at 0.995). The
-#: guide's two steps are done before this declaration. The pilot was extended from 400 to
-#: 1,600 draws per law: the first 400 read 1.094 +- 0.042 and the 1,200 new ones 1.021 +-
-#: 0.021, so the 400-draw departure was mostly noise. The ratio sits 2.0 of its SEs above 1,
-#: inside the band, and its 99% pilot interval (0.989 to 1.088) contains 1, so no departure
-#: outside the band is confirmed. The diagnosis on the same draws
-#: (:func:`~tests.studies.torch_mlp_learners_pilot.ic_diagnostics`, 1,200 draws per law)
-#: finds no defect. The influence curve rebuilt from the fit's own nuisances reproduces the
-#: reported SE (ratio 1.044), and the fitted mechanisms do not inflate the weights (mean
-#: inverse weight 5.94, against 6.03 at the truth). Replacing the outcome network by ``Q0``
-#: removes 84% of the gap to the all-truth curve (0.959, against 0.942), the treatment network
-#: 16% and the missingness network 2%. The reported SE is the curve's SD at an outcome fit
-#: whose RMSE against ``Q0`` is 0.26: a finite-sample property of the default network at
+#: ``missing__mlp`` at 0.56 (ratio 1.032 +- 0.020; ``complete__mlp`` reads 0.99 at 1.001). The
+#: guide's two steps are done before this declaration. The pilot has 1,600 draws per law, the
+#: size to which the pilot at the earlier defaults was extended when its first 400 draws read
+#: below 0.90. The ratio sits 1.6 of its SEs above 1, inside the band, and its 99% pilot
+#: interval (0.982 to 1.083) contains 1, so no departure outside the band is confirmed. The
+#: diagnosis on the same draws (:func:`~tests.studies.torch_mlp_learners_pilot.ic_diagnostics`,
+#: all 1,600 per law) finds no defect. The influence curve rebuilt from the fit's own nuisances
+#: reproduces the reported SE (ratio 1.039; per draw 0.6% above it, the targeting step), and
+#: the fitted mechanisms raise the mean inverse weight by 1.5% (6.12, against 6.03 at the
+#: truth). Against the all-truth curve (0.931), replacing the outcome network by ``Q0`` closes
+#: 61% of the gap (0.973), the treatment network 44% (0.992) and the missingness network 7%
+#: (1.031); the swaps do not add. The reported SE is the curve's SD at nuisance fits whose
+#: outcome RMSE against ``Q0`` is 0.21: a finite-sample property of the default networks at
 #: n = 2,000, not of the variance formula, its weights or its truncation. The designed reading
 #: at this ratio and the pilot's dispersion (``test_the_designed_readings_at_the_pilot_ratio``)
-#: is ``green`` with probability 0.35, ``finite-sample candidate`` 0.09 and ``defect suspect``
-#: 0.56. A larger count does not lower the last (0.59 at 3,200).
+#: is ``green`` with probability 0.49, ``finite-sample candidate`` 0.14 and ``defect suspect``
+#: 0.38. A larger count does not lower the last (0.41 at 3,200).
 PLUG_IN_DEPARTURES = ("missing__mlp",)
 
 #: The shrunken-SE control's factor.
@@ -203,15 +204,16 @@ PROPERTY_WITNESS = property_verdicts.SAMPLE_WITNESS
 #: ``test_the_smoke_ran_on_seeds_outside_every_declared_stream``), CPU seconds by
 #: ``time.process_time``, in one process while one other single-threaded job held a core. A
 #: ``learners`` replicate fits both the ``mlp`` and the ``main_terms`` arm, each timed alone.
-#: The smoke ran on the ``src/`` of commit 142443ccc, the last to change ``src/``; the commit
-#: that pins these numbers changes ``tests/`` only. The largest ``mlp`` fit took 9.2 s on the
-#: complete law and 10.9 s on the missing law. :func:`smoke_gate` passed. The pilot's 1,600
-#: ``mlp`` fits per law, on the same code, averaged 6.77 s and 8.68 s.
+#: The smoke ran at the current defaults on the ``src/`` of commit 230e07b67, the last to
+#: change ``src/``; the commit that pins these numbers changes ``tests/`` only. The largest
+#: ``mlp`` fit took 10.6 s on the complete law and 14.8 s on the missing law. :func:`smoke_gate`
+#: passed. The pilot's 1,600 ``mlp`` fits per law at the same defaults averaged 9.12 s and
+#: 12.08 s.
 SMOKE_REPLICATES = 3
 SMOKE_START = 4_800
 SMOKE_SECONDS: Mapping[str, Mapping[str, float]] = {
-    "complete": {"mlp": 7.85, "main_terms": 0.05, "oracle": 0.04},
-    "missing": {"mlp": 9.33, "main_terms": 0.05, "oracle": 0.07},
+    "complete": {"mlp": 9.79, "main_terms": 0.04, "oracle": 0.04},
+    "missing": {"mlp": 12.84, "main_terms": 0.05, "oracle": 0.06},
 }
 
 _Key = tuple[tuple[str, str, int, int, int, int, int, Any, str]]
@@ -421,8 +423,8 @@ def primary_reading(passed: bool, precondition: Mapping[str, bool]) -> str:
     one, on any of its clauses (bias equivalence, coverage floor, SE sanity), reads
     ``"defect suspect"`` and goes to diagnosis under ``guide/studies.md`` "Red cells": the
     plan's finite-sample reading covers calibration rows only, and the design test puts the
-    primary's designed chance of a red at 1e-4 at the pilot's bias of -0.06 SD and 5e-4 at
-    that bias's 80% bound.
+    primary's designed chance of a red below 1e-4 at the pilot's bias of 0.003 SD and at that
+    bias's 80% bound of 0.024 SD.
     """
     if not all(precondition.values()):
         return UNREADABLE
