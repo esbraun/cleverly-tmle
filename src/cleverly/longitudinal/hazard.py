@@ -2076,12 +2076,26 @@ PATH_STATE_BYTES = 150.0
 #: a time; one float per value is kept as the floor.
 PATH_DESIGN_BYTES = 8.0
 
+#: The added bytes per ``(n, T, U)`` value of a fit with ``ratio_trim=``.  Its walks hold the
+#: trimmed weight, the implied cumulative, its bound (three float arrays), the moved cells (one
+#: bool array) and the regimen's summed weight in the score (one float array) of
+#: :class:`~cleverly.longitudinal.ratio_trim.TrimmedWeights`.  A binding trim targets each
+#: regimen by its own walk over its own slots, so these arrays hold one regimen's planes, at
+#: most ``U`` slots.  Counted from the array sizes, not calibrated.
+PATH_TRIM_BYTES = 33.0
+
+#: The added bytes per ``(n, T, U, J)`` value of a fit with ``ratio_trim=``: each regimen's
+#: walk starts from its own copy of its slots' initial hazards.  Counted, not calibrated.
+PATH_TRIM_STATE_BYTES = 8.0
+
 #: The traced-peak limit of a multi-node hazard fit, 2 GiB, above which H17 refuses a fit
 #: whose regimens draw from a known policy.
 PATH_PEAK_LIMIT = 2.0 * 1024.0**3
 
 
-def path_peak(n: int, n_times: int, n_paths: int, n_causes: int, n_columns: int) -> float:
+def path_peak(
+    n: int, n_times: int, n_paths: int, n_causes: int, n_columns: int, *, trimmed: bool = False
+) -> float:
     """The predicted traced peak, in bytes, of a multi-node hazard fit (plan 2.4.3).
 
     Parameters
@@ -2096,16 +2110,23 @@ def path_peak(n: int, n_times: int, n_paths: int, n_causes: int, n_columns: int)
         Causes.
     n_columns : int
         Columns of the widest node's hazard design.
+    trimmed : bool, default False
+        Whether the fit has ``ratio_trim=``.
 
     Returns
     -------
     float
         :data:`PATH_SLOT_BYTES` times :math:`nTU`, plus :data:`PATH_STATE_BYTES` times
-        :math:`nTUJ`, plus :data:`PATH_DESIGN_BYTES` times :math:`nUp`.
+        :math:`nTUJ`, plus :data:`PATH_DESIGN_BYTES` times :math:`nUp`; with ``trimmed``,
+        plus :data:`PATH_TRIM_BYTES` times :math:`nTU` and :data:`PATH_TRIM_STATE_BYTES`
+        times :math:`nTUJ`.
     """
     slots = float(n) * n_times * n_paths
     design = float(n) * n_paths * n_columns
-    return (PATH_SLOT_BYTES + PATH_STATE_BYTES * n_causes) * slots + PATH_DESIGN_BYTES * design
+    per_slot = PATH_SLOT_BYTES + PATH_STATE_BYTES * n_causes
+    if trimmed:
+        per_slot += PATH_TRIM_BYTES + PATH_TRIM_STATE_BYTES * n_causes
+    return per_slot * slots + PATH_DESIGN_BYTES * design
 
 
 def hazard_path_cap_refusal(
@@ -2258,6 +2279,7 @@ def path_slots(
     max_memory_bytes: int | None = None,
     *,
     capped: bool = True,
+    trimmed: bool = False,
 ) -> PathSlots:
     """The slots of every regimen on a design with a treatment decision at several nodes.
 
@@ -2284,6 +2306,9 @@ def path_slots(
         whose cap was checked before its learners, on the same panel and plans, and pass
         ``False``, so a fit admitted under a ``max_memory_bytes=`` above the fixed limit
         replays under it.
+    trimmed : bool, default False
+        Whether the fit has ``ratio_trim=``, whose walks hold the trimmed arrays the
+        predicted peak counts (:func:`path_peak`).
 
     Returns
     -------
@@ -2302,7 +2327,7 @@ def path_slots(
     else:
         limit = float(max_memory_bytes)
     paths, masses, owners, draws = _enumerate_paths(
-        data, plans, limit=limit, max_memory_bytes=max_memory_bytes
+        data, plans, limit=limit, max_memory_bytes=max_memory_bytes, trimmed=trimmed
     )
     return _path_structure(data, len(plans), paths, masses, owners, draws)
 
@@ -2313,6 +2338,7 @@ def _enumerate_paths(
     *,
     limit: float,
     max_memory_bytes: int | None,
+    trimmed: bool = False,
 ) -> tuple[list[FloatArray], list[FloatArray], list[int], tuple[int, ...]]:
     """Every regimen's ``(n, T)`` treatment paths, their ``(n,)`` masses and owners.
 
@@ -2336,7 +2362,7 @@ def _enumerate_paths(
     fixed = [not _draws_from_policy(plan.regimen, n_times) for plan in plans]
 
     def check(label: str, drawn: int, own: int, total: int) -> None:
-        peak = path_peak(n, n_times, total, n_causes, n_columns)
+        peak = path_peak(n, n_times, total, n_causes, n_columns, trimmed=trimmed)
         if peak > limit:
             raise CapabilityError.from_refusal(
                 hazard_path_cap_refusal(

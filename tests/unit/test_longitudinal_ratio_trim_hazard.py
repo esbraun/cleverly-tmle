@@ -41,6 +41,7 @@ from cleverly.exceptions import CapabilityError, RefusalReason
 from cleverly.fluctuation._score import relative_score
 from cleverly.interventions import ModifiedPolicy
 from cleverly.longitudinal import LTMLE, Separable
+from cleverly.longitudinal._memory_guard import LongitudinalMemoryError
 from cleverly.longitudinal.ratio_trim import RatioTrim, path_densities
 from cleverly.longitudinal.regimen import DynamicRegimen
 from cleverly.longitudinal.separable import SEPARABLE_RATIO_TRIM_REFUSAL
@@ -867,6 +868,25 @@ class TestTheOperations:
                 np.testing.assert_allclose(estimate.influence_curve, curves[0], atol=1e-13)
                 moved = max(moved, float(np.max(np.abs(curves[1] - curves[0]))))
         assert moved > 0.1
+
+
+def test_the_path_cap_counts_the_trimmed_arrays(paths: pd.DataFrame) -> None:
+    """H17's predicted peak adds the trimmed arrays and each regimen's copy of its hazards.
+
+    Under a limit between the untrimmed and the trimmed prediction the trimmed fit is refused
+    by the cap, and the untrimmed fit passes it (the memory guard of the whole call, whose
+    prediction is larger, refuses it next).
+    """
+    n, n_times, slots, causes, columns = 400, 2, 2, 1, 3
+    base = hazard_module.path_peak(n, n_times, slots, causes, columns)
+    trimmed = hazard_module.path_peak(n, n_times, slots, causes, columns, trimmed=True)
+    per_value = hazard_module.PATH_TRIM_BYTES + hazard_module.PATH_TRIM_STATE_BYTES * causes
+    assert trimmed - base == pytest.approx(per_value * n * n_times * slots, rel=1e-15)
+    limit = int((base + trimmed) / 2)
+    with pytest.raises(CapabilityError, match="draws its treatment from a known policy"):
+        law.fit_path(paths, max_memory_bytes=limit)
+    with pytest.raises(LongitudinalMemoryError):
+        law.fit_path(paths, ratio_trim=None, max_memory_bytes=limit)
 
 
 def test_a_trimmed_hazard_fit_reads_experimental(frame: pd.DataFrame) -> None:

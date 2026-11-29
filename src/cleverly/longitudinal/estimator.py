@@ -7223,7 +7223,12 @@ class _SequentialEstimator:
                 # check are raised here (X70 part (a)).  With covariates after baseline the
                 # backward pass evaluates every node at the observed history and builds no path
                 # (part (b2)).
-                slots = path_slots(prepared, plans, max_memory_bytes=self.max_memory_bytes)
+                slots = path_slots(
+                    prepared,
+                    plans,
+                    max_memory_bytes=self.max_memory_bytes,
+                    trimmed=self.ratio_trim is not None,
+                )
                 if any(slots.draws):
                     policy_paths = slots.n_slots
             checked = branch_plans(plans[0]) if learned is not None else plans
@@ -7707,7 +7712,12 @@ class _SequentialEstimator:
             and not later_covariates(prepared)
             and state.plans is not None
         ):
-            levels = path_slots(prepared, state.plans, max_memory_bytes=self.max_memory_bytes).plans
+            levels = path_slots(
+                prepared,
+                state.plans,
+                max_memory_bytes=self.max_memory_bytes,
+                trimmed=self.ratio_trim is not None,
+            ).plans
         elif hazard and prepared.node_kind(1) == "categorical" and not is_multinode(prepared):
             levels = level_plans(prepared)
         if hazard:
@@ -8282,7 +8292,12 @@ class _SequentialEstimator:
             # A design with a treatment at several nodes: one internal static plan per
             # treatment path of every regimen (X70 part (a)), at which the mechanism and the
             # hazards are evaluated.
-            levels = path_slots(prepared, plans, max_memory_bytes=self.max_memory_bytes).plans
+            levels = path_slots(
+                prepared,
+                plans,
+                max_memory_bytes=self.max_memory_bytes,
+                trimmed=self.ratio_trim is not None,
+            ).plans
         elif hazard and prepared.node_kind(1) == "categorical" and not is_multinode(prepared):
             levels = level_plans(prepared)
         # A multi-node design with covariates after baseline keeps no level plan: its backward
