@@ -1,0 +1,432 @@
+r"""Declared evidence for the augmented two-phase TMLE (X7 study S1).
+
+The question is whether the augmented two-phase TMLE's interval is calibrated when phase two is
+an outcome-dependent subsample of the cohort, with the sampling probability declared, fitted by
+the correct parametric model, or fitted by a shallow regularized booster, and whether the
+controls beside it show the failures they target. The laws, the arms and the exact-law
+constants are those of :mod:`tests.studies._two_phase_tmle_law`: a shift family (Hejazi et al.
+2021's covariates, dose and outcome, cases oversampled to a phase-two share of 0.30) and a
+case-cohort family (every case certain, controls sampled on ``W_1`` at a mean rate of 0.25).
+
+**Primary.** :data:`PRIMARY_REPLICATES` draws per family at n = 4,000. Each draw fits the four
+gated arms (:data:`PRIMARY_ARMS`): the augmented TMLE in the three sampling routes and the
+reweighted TMLE at the declared :math:`\pi`. Each family's target (the mean under the +0.5
+shift; the ATE) is held to the shared bias leg, coverage floor and SE sanity band. The harness
+records the smallest sampling probability each fit read (``pi_min``).
+
+**``interval_calibration``.** On its own draws (:data:`~tests.studies.two_phase_tmle_properties.
+CALIBRATION_REPLICATES` per family), each draw fits all seven arms. The eight gated cells
+(:data:`CALIBRATION_LABELS`, the primary arms of both families) each carry the shared
+shrunken-SE control (factor 0.70) and noise control (one efficient-influence-curve SD,
+:data:`EFFICIENT_SD`). No efficiency band is read: the phase-one regression is a degree-2 least
+squares fit, which need not be :math:`E[D^F \mid V]`, so the augmented arms need not attain the
+bound. Beside them:
+
+- the reweighted arm under the parametric fit is a gated ``inflated_se_control`` where its exact
+  SE ratio (:data:`PARAMETRIC_SE_RATIO`, the omitted projection on the sampling scores) lies above
+  the band's upper edge :data:`PARAMETRIC_GATE`, so on the shift family (1.528), and a reported
+  diagnostic on the case-cohort family (1.018);
+- the reweighted arm under the booster is a reported diagnostic, unless the pilot moves it into
+  the bias family (:data:`BOOSTER_BIAS_GATED`, below).
+
+**``design_bias``** (a bias family, :attr:`~tests.studies.evidence.registry.StudyRecord.
+bias_row_families`). The complete-case arm of each family, read against the full-data truth: a
+control whose standardized-bias interval must lie wholly outside the margin. Its bias is exact
+(:data:`COMPLETE_CASE_BIAS`: the phase-two functional minus the truth, 0.145 and 0.092), and so
+is its SD (:data:`COMPLETE_CASE_SD`); its standardized bias at n = 4,000 is 9.8 and 3.5, so its
+power is 1 at any declared count (``test_two_phase_tmle_design``). The reweighted booster arm of
+a family joins this family as a control only if the pilot measures its :math:`|\text{bias}|/SD`
+at 0.5 or more and the control's power at the declared count at 0.90 or more; the booster's
+settings are those of the augmented booster route and are not tuned on the pilot.
+
+**Sizing, declared before the pilot.** A pilot of
+:data:`~tests.studies.two_phase_tmle_pilot.PILOT_DRAWS` draws per family
+(:mod:`tests.studies.two_phase_tmle_pilot`) fits every arm and records each cell's SE ratio,
+its bootstrap SD and the spread constant it implies. With eight cells and a 400-draw pilot the
+predictive SD of a cell's ratio (0.038) is about half the band's half-width, so neither
+predictive rule can size the family (``guide/studies.md``, "Calibration budgets across arms").
+Each cell is then sized at target: the count is the smallest multiple of 400 whose pass
+probability at SE ratio 1 has a family product of at least 0.95 with every cell at 0.90, at the
+larger of the shared spread constant and the pilot's (3,600 at the shared constant), never above
+the ceiling of 6,000 fixed now. A cell whose plug-in pass probability at its pilot ratio and
+that count is below 0.90 has its pilot extended on new pilot draws, and a departure the extension
+confirms is diagnosed before the declaration
+(:func:`~tests.studies.two_phase_tmle_properties.calibration_count`).
+
+**Reading, declared before any run.**
+
+- If every primary verdict and every ``interval_calibration`` and ``design_bias`` verdict passes,
+  the registering change adds :func:`support_rows`.
+- A red primary or calibration cell of a gated arm is diagnosed for a code defect first (T-A2 on
+  the failing draws). A defect keeps the rows out and is fixed before any re-run. A red with no
+  defect keeps the rows out too, whatever its direction; the record is then published under
+  ``publication_policy="reporting"`` with owner :data:`RED_CELL_OWNER`, the page states the
+  direction, and a two-phase fit keeps reading ``experimental``. No band, law or count changes,
+  and no red cell is re-run on new seeds.
+- A control that does not fail is a design defect.
+- The reweighted-declared arm's empirical SD over the augmented-declared arm's is reported
+  against the exact efficiency ratio (:data:`EFFICIENCY_RATIO`, 1.663 and 1.019); it gates
+  nothing.
+
+The comparator is ``txshift`` on the shift family (study S3), pending: an R study that runs
+locally and blocks nothing.
+"""
+
+from __future__ import annotations
+
+import math
+from functools import partial
+from typing import Any
+
+import pandas as pd
+
+from tests.parallel import STUDY_JOBS
+from tests.studies import _two_phase_tmle_law as law
+from tests.studies.evidence import replication
+from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
+from tests.studies.evidence.schema import REPLICATE_COLUMNS, reported_inference
+from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_seed
+
+SLUG = "two-phase-tmle"
+#: The record's seeds, checked against every registered study's seeds by
+#: ``test_two_phase_tmle_design``.
+SEED = 20271701
+RESAMPLING_SEED = 20271702
+#: The roadmap ask that owns a red cell of this study, named before the run.
+RED_CELL_OWNER = "X7-two-phase-finite-sample"
+
+#: The primary draws per family: the study's floor of 1,000, as a multiple of 400.
+PRIMARY_REPLICATES = 1_200
+PRIMARY_N = law.N
+#: The gated arms, which the primary fits and the calibration family gates.
+PRIMARY_ARMS = (*(f"augmented_{route}" for route in law.ROUTES), "reweighted_declared")
+
+
+def label(arm: str, family: str) -> str:
+    """The primary estimand label of one arm on one family."""
+    return f"{arm}: {law.ESTIMAND[family]}"
+
+
+SCENARIOS = {family: tuple(label(arm, family) for arm in PRIMARY_ARMS) for family in law.FAMILIES}
+
+
+def cell_label(arm: str, family: str) -> str:
+    """The property label of one arm on one family."""
+    return f"{arm}_{family}"
+
+
+#: The suffix of a gated calibration cell.
+POSITIVE = "gated"
+CALIBRATION_LABELS = tuple(
+    cell_label(arm, family) for family in law.FAMILIES for arm in PRIMARY_ARMS
+)
+
+#: The exact-law readings (:func:`~tests.studies._two_phase_tmle_law.exact_readings`), per
+#: cohort row; ``test_two_phase_tmle_design`` recomputes them and checks them by Monte Carlo.
+EFFICIENT_SD = {"shift": 0.564788, "case_cohort": 0.813882}
+REWEIGHTED_SD = {"shift": 0.939372, "case_cohort": 0.829408}
+PARAMETRIC_SD = {"shift": 0.614596, "case_cohort": 0.815002}
+EFFICIENCY_RATIO = {"shift": 1.663229, "case_cohort": 1.019077}
+PARAMETRIC_SE_RATIO = {"shift": 1.528436, "case_cohort": 1.017677}
+#: The noise control's scale of each gated cell: the family's efficient SD.
+EFFICIENCY_BOUNDS = {
+    cell_label(arm, family): EFFICIENT_SD[family] for family in law.FAMILIES for arm in PRIMARY_ARMS
+}
+
+#: The parametric control is gated where its exact ratio lies above the band's upper edge.
+PARAMETRIC_GATE = Margins().calibration_se_ratio[1]
+PARAMETRIC_GATED = {
+    family: PARAMETRIC_SE_RATIO[family] > PARAMETRIC_GATE for family in law.FAMILIES
+}
+
+#: The complete-case arm: its limit (the phase-two functional), its bias against the full-data
+#: truth and its influence-curve SD per phase-two row
+#: (:func:`~tests.studies._two_phase_tmle_law.complete_case_limit`, ``complete_case_sd``).
+COMPLETE_CASE_LIMIT = {"shift": 0.477986, "case_cohort": 0.179929}
+COMPLETE_CASE_BIAS = {"shift": 0.145142, "case_cohort": 0.092222}
+COMPLETE_CASE_SD = {"shift": 0.514602, "case_cohort": 1.013705}
+PHASE_TWO_SHARE = {"shift": 0.30, "case_cohort": 0.3625}
+
+#: Whether the booster's reweighted arm of each family is a gated bias control. Declared
+#: ``False``; set before the declared run from the pilot by
+#: :func:`~tests.studies.two_phase_tmle_properties.booster_bias_gated`, which
+#: ``test_two_phase_tmle_design`` applies to the pilot table.
+BOOSTER_BIAS_GATED = {"shift": False, "case_cohort": False}
+
+CALIBRATION = "interval_calibration"
+BIAS = "design_bias"
+
+
+def parametric_cell(family: str) -> str:
+    """The cell of the reweighted arm under the parametric fit."""
+    suffix = "inflated_se_control" if PARAMETRIC_GATED[family] else "reported"
+    return f"{cell_label('reweighted_parametric', family)}__{suffix}"
+
+
+def booster_cell(family: str) -> tuple[str, str]:
+    """The family and cell of the reweighted arm under the booster."""
+    if BOOSTER_BIAS_GATED[family]:
+        return BIAS, f"{cell_label('reweighted_booster', family)}__control"
+    return CALIBRATION, f"{cell_label('reweighted_booster', family)}__reported"
+
+
+def complete_case_cell(family: str) -> str:
+    """The bias cell of the complete-case arm."""
+    return f"{cell_label('complete_case', family)}__control"
+
+
+def _property_cells() -> dict[str, tuple[str, ...]]:
+    cells: dict[str, list[str]] = {CALIBRATION: [], BIAS: []}
+    for cell in CALIBRATION_LABELS:
+        cells[CALIBRATION] += [
+            f"{cell}__{kind}" for kind in (POSITIVE, "shrunken_se_control", "noise_control")
+        ]
+    for family in law.FAMILIES:
+        cells[CALIBRATION].append(parametric_cell(family))
+        where, cell = booster_cell(family)
+        cells[where].append(cell)
+        cells[BIAS].append(complete_case_cell(family))
+    return {name: tuple(values) for name, values in cells.items()}
+
+
+PROPERTY_CELLS = _property_cells()
+
+#: What each row added by a passing reading states beyond its key.
+ROW_LIMITS = {
+    "shift": (
+        "Measured at a cohort of n = 4,000 on one law (Hejazi et al. 2021's covariates, normal "
+        "dose and logistic outcome; cases oversampled, phase-two share 0.30, smallest sampling "
+        "probability about 0.04) for the mean under an additive shift of +0.5, with a logistic "
+        "outcome model correct for the law, the known dose density on 320 bins, a degree-2 "
+        "least-squares phase-one regression, and the sampling probability declared, fitted by "
+        "a logistic regression on (W, Y), or fitted by a regularized "
+        "HistGradientBoostingClassifier (max_depth 2, learning rate 0.05, 200 iterations, l2 "
+        "1.0). A learned dose density is not covered."
+    ),
+    "case_cohort": (
+        "Measured at a cohort of n = 4,000 on one case-cohort law (prevalence 0.15, every case "
+        "sampled, controls sampled at a mean rate of 0.25 on a phase-one covariate, a "
+        "confounder recorded on phase two only) for the ATE, with logistic outcome and "
+        "treatment models correct for the law, a degree-2 least-squares phase-one regression, "
+        "and the controls' sampling probability declared, fitted by a logistic regression, or "
+        "fitted by a regularized HistGradientBoostingClassifier (max_depth 2, learning rate "
+        "0.05, 200 iterations, l2 1.0)."
+    ),
+}
+ROW_ID = {"shift": "T-two-phase-tmle.shift", "case_cohort": "T-two-phase-tmle.case-cohort"}
+
+
+def support_rows() -> tuple[Any, ...]:
+    """The support rows a passing reading adds, declared before any run.
+
+    Each is built from its family's augmented key: the two-phase weighting, a binary outcome
+    and in-sample fitting; on the shift family the density route with the known density
+    (``density_learner_family="known"``), on the case-cohort family a binary treatment. The
+    rows name no learner, so a fit with any sampling or phase-one learner on a matching key
+    reads supported; :data:`ROW_LIMITS` states what was measured
+    (``test_two_phase_tmle_design`` checks that the augmented arms match and the reweighted
+    and complete-case arms do not).
+    """
+    from cleverly._support_rows import point_row
+
+    shift = point_row(
+        ROW_ID["shift"],
+        [SLUG],
+        families=("P7",),
+        outcome=("binomial",),
+        treatment=("continuous",),
+        weighting="two_phase",
+        options={"ratio": "density", "density_learner_family": "known"},
+        cells=[cell for cell in CALIBRATION_LABELS if cell.endswith("_shift")],
+        limits=[ROW_LIMITS["shift"]],
+    )
+    case = point_row(
+        ROW_ID["case_cohort"],
+        [SLUG],
+        families=("P1",),
+        outcome=("binomial",),
+        treatment=("binary",),
+        weighting="two_phase",
+        cells=[cell for cell in CALIBRATION_LABELS if cell.endswith("_case_cohort")],
+        limits=[ROW_LIMITS["case_cohort"]],
+    )
+    return shift, case
+
+
+#: The per-draw columns beside the shared schema.
+HARNESS_COLUMNS = ("pi_min",)
+HARNESS_ARTIFACT = "harness.csv.gz"
+
+FAILURE_BOUND = 0.01
+
+STUDY = StudyRecord(
+    name="The augmented two-phase TMLE",
+    slug=SLUG,
+    artifacts=ROOT / "tests" / "canonical" / "two_phase_tmle",
+    document="docs/technical-reference/method-evidence/two-phase-tmle.md",
+    anchor="the-augmented-two-phase-tmle",
+    scenarios=SCENARIOS,
+    replicates=PRIMARY_REPLICATES,
+    n=PRIMARY_N,
+    seed=SEED,
+    resampling_seed=RESAMPLING_SEED,
+    margins=Margins(),
+    implementation="cleverly-two-phase-tmle",
+    reference=None,
+    pending_reference="txshift",
+    pending_reason=(
+        "txshift 0.3.8 on the shift family is an R study (X7 study S3) that runs on the local "
+        "queue and blocks nothing; it lands in a later change."
+    ),
+    comparison="matching implementation",
+    failure_bound={"cleverly-two-phase-tmle": FAILURE_BOUND},
+    modules=(
+        "tests/studies/two_phase_tmle.py",
+        "tests/studies/two_phase_tmle_properties.py",
+        "tests/studies/two_phase_tmle_pilot.py",
+        "tests/studies/_two_phase_tmle_law.py",
+        "tests/studies/mtp_study_tools.py",
+        "src/cleverly/estimators/two_phase.py",
+        "src/cleverly/estimators/tmle.py",
+        "src/cleverly/learners/density.py",
+        "src/cleverly/interventions/policy.py",
+        "src/cleverly/_support.py",
+        "tests/studies/evidence/performance.py",
+        "tests/studies/evidence/properties.py",
+        "tests/studies/evidence/property_verdicts.py",
+        "tests/studies/evidence/schema.py",
+        "tests/studies/evidence/seeds.py",
+    ),
+    runner_module="tests.studies.two_phase_tmle",
+    properties_module="tests.studies.two_phase_tmle_properties",
+    property_cells=PROPERTY_CELLS,
+    efficiency_bounds=EFFICIENCY_BOUNDS,
+    calibration_efficiency_ratio=False,
+    bias_row_families=frozenset({BIAS}),
+    publication_policy="gated",
+    extra_artifacts=(HARNESS_ARTIFACT,),
+)
+
+CONFIGURATION = {
+    "laws": {
+        "shift": (
+            "W1 ~ N(3, 1), W2 ~ Bern(0.6), W3 ~ Bern(0.3), A | W ~ N(2 (W2 + W3), 1), "
+            "Y | A, W ~ Bern(expit(s - A)), s = (W1 + W2 + W3) / 3; "
+            f"C | W, Y ~ Bern(expit({law.SHIFT_ALPHA} + s + Y)); V = (W, Y)"
+        ),
+        "case_cohort": (
+            "W1 ~ N(0, 1), W2 ~ Bern(0.5) (phase two), A | W ~ Bern(expit(-0.2 + 0.5 W1 + "
+            f"0.6 W2)), Y | A, W ~ Bern(expit({law.CASE_GAMMA} + 0.8 A + 0.7 W1 + 0.8 W2)); "
+            f"cases certain, controls C ~ Bern(expit({law.CASE_ALPHA} + {law.CASE_BETA} W1)); "
+            "V = (W1, Y)"
+        ),
+    },
+    "n": law.N,
+    "targets": dict(law.ESTIMAND),
+    "truths": dict(law.TRUTH),
+    "outcome_learner": "LogisticRegression(C=inf) on [A, W]",
+    "treatment_learner": {
+        "shift": f"OracleDoseDensity(bin_edges(A on phase two, {law.DENSITY_BINS}))",
+        "case_cohort": "LogisticRegression(C=inf) on W",
+    },
+    "phase_one_learner": "make_pipeline(PolynomialFeatures(2), LinearRegression())",
+    "sampling_routes": {
+        "declared": "sampling_probability='pi' (the true pi)",
+        "parametric": "LogisticRegression(C=inf) (on V; controls on W1 on the case-cohort family)",
+        "booster": f"HistGradientBoostingClassifier({law.BOOSTER}, random_state=<fit seed>)",
+    },
+    "arms": list(law.ARMS),
+    "fit_seed": "stream_seed(record, 'fit_seed', 'primary', family, replicate)",
+    "exact": {
+        "efficient_sd": dict(EFFICIENT_SD),
+        "reweighted_sd": dict(REWEIGHTED_SD),
+        "parametric_sd": dict(PARAMETRIC_SD),
+        "parametric_se_ratio": dict(PARAMETRIC_SE_RATIO),
+        "complete_case_limit": dict(COMPLETE_CASE_LIMIT),
+        "complete_case_bias": dict(COMPLETE_CASE_BIAS),
+    },
+}
+
+
+def draw_from_seed(scenario: str, n: int, seed: int) -> tuple[pd.DataFrame, dict[str, float]]:
+    """One primary cohort from an explicit seed, and every label's truth."""
+    if scenario not in SCENARIOS:
+        raise KeyError(f"{SLUG} has no scenario {scenario!r}")
+    truths = dict.fromkeys(SCENARIOS[scenario], law.TRUTH[scenario])
+    return law.draw(scenario, n, seed), truths
+
+
+def draw_scenario(scenario: str, n: int, replicate: int) -> tuple[pd.DataFrame, dict[str, float]]:
+    """Replication ``replicate`` of ``scenario``, from this study's declared seed."""
+    return draw_replicate(STUDY, draw_from_seed, scenario, n, replicate)
+
+
+def arm_row(
+    result: Any, pi_min: float, arm: str, where: tuple[str, int, int], record: StudyRecord
+) -> dict[str, Any]:
+    """The primary row of one arm's fit."""
+    family, replicate, n = where
+    estimate = result.estimates[law.ESTIMAND[family]]
+    std_error, low, high = reported_inference(estimate)
+    truth = law.TRUTH[family]
+    return {
+        "implementation": record.implementation,
+        "scenario": family,
+        "replicate": replicate,
+        "n": n,
+        "estimand": label(arm, family),
+        "truth": truth,
+        "estimate": float(estimate.psi),
+        "inference_estimate": float(estimate.psi),
+        "std_error": std_error,
+        "ci_lower": low,
+        "ci_upper": high,
+        "inference_scale": "identity",
+        "covered": int(low <= truth <= high),
+        "initial_estimate": math.nan,
+        "pi_min": pi_min,
+    }
+
+
+def _primary(
+    record: StudyRecord, key: tuple[str, int, int], frame: pd.DataFrame
+) -> list[dict[str, Any]]:
+    family, replicate, _ = key
+    seed = stream_seed(record, "fit_seed", "primary", family, replicate)
+    return [arm_row(*law.fit(arm, family, frame, seed), arm, key, record) for arm in PRIMARY_ARMS]
+
+
+def _sample(record: StudyRecord, key: tuple[str, int, int]) -> pd.DataFrame:
+    family, replicate, size = key
+    return law.draw(family, size, replicate_seed(record, family, replicate))
+
+
+def draw_and_fit(
+    *, replicates: int, n: int, n_jobs: int = STUDY_JOBS, record: StudyRecord = STUDY
+) -> replication.PhaseResult:
+    """Draw and fit every primary replication of ``record``, with its harness column."""
+    outcomes = replication.fit_primary(
+        [
+            (scenario, replicate, n)
+            for scenario in record.scenarios
+            for replicate in range(replicates)
+        ],
+        partial(_primary, record),
+        draw=partial(_sample, record),
+        rows_at=None,
+        n_jobs=n_jobs,
+        implementation=record.implementation,
+        seed_of=lambda key: replicate_seed(record, key[0], key[1]),
+    )
+    rows = pd.DataFrame([row for fitted in outcomes.kept for row in fitted])
+    return replication.result(outcomes, rows.loc[:, [*REPLICATE_COLUMNS, *HARNESS_COLUMNS]])
+
+
+def extra_artifacts(rows: pd.DataFrame) -> dict[str, Any]:
+    """The harness column of every primary replication and arm."""
+    columns = ["scenario", "replicate", "estimand", *HARNESS_COLUMNS]
+    return {
+        HARNESS_ARTIFACT: rows.loc[:, columns].sort_values(
+            ["scenario", "replicate", "estimand"], ignore_index=True
+        )
+    }
