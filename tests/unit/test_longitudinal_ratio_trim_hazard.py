@@ -599,6 +599,15 @@ RULE_MUTATIONS = {
         "            capped = np.cumprod(np.column_stack([first, np.minimum(factor[:, 1:],"
         " trim.threshold)]), axis=1)",
     ),
+    # The held law's threshold lies below one, so the trim caps every later factor 1 / c; a
+    # rule that caps node 1 alone fails the hand check.  ``option-ratio-trim-hazard`` binds at
+    # node 1 only, so this control is where the later-node cap is evidenced.
+    "node_one_only": (
+        "capped = np.cumprod(np.minimum(factor, trim.threshold), axis=1)",
+        "kept = factor.copy()\n"
+        "            kept[:, 0] = np.minimum(factor[:, 0], trim.threshold)\n"
+        "            capped = np.cumprod(kept, axis=1)",
+    ),
     "full_bound_on_a_policy": ("has_policy=plan.has_policy", "has_policy=False"),
     "policy_flag_of_the_slot": ("has_policy=plan.has_policy", "has_policy=slot.has_policy"),
 }
