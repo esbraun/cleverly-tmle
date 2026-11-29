@@ -518,7 +518,9 @@ from the committed results and checked at the precision printed.
 
 ## Reproduction
 
-The [manifest](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/variable_importance/manifest.json)
+The study keeps the id `variable-importance`, and its modules and artifacts keep the
+`variable_importance` file names, from the function's name when the study ran; renaming them
+would rewrite the recorded artifacts. The [manifest](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/variable_importance/manifest.json)
 records the seeds, the margins, the estimator configuration, the source hashes and the result
 hashes. The [run log](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/variable_importance/run.log)
 records the commit `6ea56fa9`, the clean tree and the runtime. The command

@@ -1629,7 +1629,7 @@ class AssessmentItem:
         if self._report is _AbsentReport.TOKEN:
             return None
         payload = _unpack_cached(self._report)
-        # The row keeps the frame, which the cache packs; the caller gets the curve. A
+        # The row keeps the frame, which the cache packs; the caller gets the curve. An
         # exposure-ranking row keeps each candidate's curve as it was returned.
         if self.name == "truncation_curve" and not isinstance(payload, CandidateReports):
             return TruncationCurve(payload)
@@ -2304,7 +2304,7 @@ def replayability(result: Any) -> Replayability:
         # predictions, so nothing refits, retargets or reruns.
         return Replayability(True, False, False, False, False, ("estimator configuration",))
     if _family(result) == "exposure_ranking":
-        return _importance_replayability(result)
+        return _exposure_ranking_replayability(result)
     if _family(result) == "structural":
         # A structural fit keeps its settings and its split. It reruns on a changed panel;
         # it stores no targeting state or representer to retarget or evaluate.
@@ -2395,7 +2395,7 @@ def _curve_replayability(curve: Any) -> Replayability:
     return Replayability(True, False, False, True, False, rerun_configuration=True)
 
 
-def _importance_replayability(result: Any) -> Replayability:
+def _exposure_ranking_replayability(result: Any) -> Replayability:
     """What an exposure-ranking run can redo: what every candidate's fit can redo.
 
     A ``keep_fits=False`` run keeps no fit, so it redoes nothing.  The composed facades do
@@ -4248,7 +4248,7 @@ class DiagnosticsFacade(_CapabilityFacade):
         **kwargs
             Options forwarded to :func:`cleverly.validation.refute`. The answer is cached
             without ``checkpoint`` and ``progress``, so a repeated request returns the cached
-            answer without reading the checkpoint's draws or calling ``progress``. A
+            answer without reading the checkpoint's draws or calling ``progress``. An
             exposure-ranking run still records its candidates' names in the directory.
 
         Returns
@@ -5612,7 +5612,7 @@ def _interpreted(
 ) -> AssessmentItem:
     """The combined-report row of one operation's report.
 
-    A exposure-ranking report holds one report per candidate.  Each is read by the
+    An exposure-ranking report holds one report per candidate.  Each is read by the
     operation's interpreter against its own candidate's fit, and the rows are combined.
     """
     interpret = INTERPRETERS[operation]

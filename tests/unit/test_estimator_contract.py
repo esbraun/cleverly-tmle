@@ -131,6 +131,9 @@ def test_the_beginner_facing_root_is_pinned() -> None:
         "Estimand",
         "EstimationMethod",
         "ExplicitAdjustmentProvider",
+        "ExposureRankingEntry",
+        "ExposureRankingFacts",
+        "ExposureRankingResult",
         "GComputationMethod",
         "IPSIMethod",
         "IPWMethod",
@@ -182,9 +185,6 @@ def test_the_beginner_facing_root_is_pinned() -> None:
         "Targeting",
         "TimeToEvent",
         "TruncationCurve",
-        "ExposureRankingFacts",
-        "ExposureRankingEntry",
-        "ExposureRankingResult",
         "ValidationReport",
         "VersionMismatchWarning",
         "WeightingWarning",
@@ -550,7 +550,7 @@ BACKEND_ROUTES: dict[str, str] = {
     "ScoreAssessment": "field",
     # The EP learner's debiasing-score report (P1 part b).
     "DebiasingScores": "field",
-    # X104: the dose-response assessment reports carry the fit's backend name, and a
+    # X104: the dose-response assessment reports carry the fit's backend name, and an
     # exposure-ranking run's per-candidate reports carry the run's.
     "DoseResponseSupportReport": "field",
     "DoseResponseScoreReport": "field",

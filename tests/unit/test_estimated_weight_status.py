@@ -175,7 +175,7 @@ class TestTheWeightTextAgreesWithTheStatus:
 
 class TestRankExposuresNamesTheStatus:
     def test_the_frame_names_the_shown_status(self, frame: Any) -> None:
-        """A shown status does not refuse: the importance table carries the status column."""
+        """A shown status does not refuse: the ranking table carries the status column."""
         entries = rank_exposures(
             frame,
             outcome="Y",

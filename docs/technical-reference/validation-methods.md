@@ -851,7 +851,7 @@ resolves the deferral for each request, so a supplied `estimand` makes the row a
 `ASSESSMENT_CAPABILITIES` in
 [`assessment.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/assessment.py)
 declares, for each operation and each result family, the answer, the required artifacts, the cost,
-and the execution class. The two costly classes are disjoint and are named separately. A
+and the execution class. The two costly classes are disjoint and are named separately. An
 exposure-ranking run declares no rows of its own: its facades compose each candidate's rows,
 as [exposure ranking](#exposure-ranking) states.
 
@@ -3316,7 +3316,7 @@ recorded as a failed draw. Loading a stored draw marks the call as having fitted
 facade keeps the answer as it keeps a refitted one.
 
 The facade's cache keys, `run_all`'s included, leave out `checkpoint` and `progress`, so a
-repeated request returns the cached answer without reading the stored draws. A
+repeated request returns the cached answer without reading the stored draws. An
 exposure-ranking run gives each candidate a subdirectory named by a digest of its name.
 `planned_refits(..., checkpoint=...)` reads the directory without writing, refuses as `refute()`
 would, and reports `stored` draws per test, counting only the rest; it ignores `progress`.
@@ -4377,7 +4377,7 @@ of the engine, the estimand, the adjustment set, clustering, weights, missingnes
 `logistic_learners` (both learners `LogisticRegression`) and `binary_outcome`. `ADJUSTMENTS`
 lists the accepted `adjustment=` values, and `result.error_rate` is `"fwer"` under `"max_t"` and
 `"fdr"` under `"bh"`. It reads `experimental` under `"bh"`. Under `"max_t"` it reads
-`supported`, citing the `variable-importance` study, only when the run is a `TMLE` of the ATE on a
+`supported`, citing the `variable-importance` study (its registered id, from the function's earlier name), only when the run is a `TMLE` of the ATE on a
 binary outcome with `adjust_for_other_candidates=True`, no clusters, weights or missingness
 indicator, `LogisticRegression` for both learners, in sample or cross-fitted with 5 folds,
 $n \ge$ `MEASURED_N = 4,000`, at most `MEASURED_ROWS = 12` rows, and every row's own estimate

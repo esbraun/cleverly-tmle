@@ -46,7 +46,7 @@ from cleverly import (
     TimeToEvent,
     assessment,
 )
-from cleverly import _exposure_ranking_assessment as importance_assessment
+from cleverly import _exposure_ranking_assessment as ranking_assessment
 from cleverly.assessment import (
     CURVE_OPERATIONS,
     AssessmentStatus,
@@ -1600,7 +1600,7 @@ def fit_dose_response_study() -> Any:
         )
 
 
-def _importance_frame() -> Any:
+def _exposure_ranking_frame() -> Any:
     """Two binary candidate exposures and one covariate; the outcome is binary."""
     rng = np.random.default_rng(0)
     n = 300
@@ -1611,14 +1611,14 @@ def _importance_frame() -> Any:
     return pd.DataFrame({"Y": y, "X1": x1, "X2": x2, "W": w})
 
 
-def _importance(estimator: Any, **settings: Any) -> Any:
+def _exposure_ranking(estimator: Any, **settings: Any) -> Any:
     from cleverly import rank_exposures
 
     options: dict[str, Any] = {"covariates": ("W",), **settings}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return rank_exposures(
-            _importance_frame(),
+            _exposure_ranking_frame(),
             outcome="Y",
             candidates=("X1", "X2"),
             estimator=estimator,
@@ -1628,29 +1628,29 @@ def _importance(estimator: Any, **settings: Any) -> Any:
 
 def fit_exposure_ranking() -> Any:
     """Two candidates, each adjusting for ``W`` and the other candidate, by TMLE in sample."""
-    return _importance(TMLE(**linear_in_sample()))
+    return _exposure_ranking(TMLE(**linear_in_sample()))
 
 
 def fit_exposure_ranking_drtmle() -> Any:
     """:func:`fit_exposure_ranking` by a three-fold DR-TMLE."""
-    return _importance(DRTMLE(**linear_drtmle(n_folds=3)))
+    return _exposure_ranking(DRTMLE(**linear_drtmle(n_folds=3)))
 
 
 def fit_exposure_ranking_ctmle() -> Any:
     """:func:`fit_exposure_ranking` by C-TMLE0, the derivative strategy, which has inference."""
-    return _importance(linear_ctmle("derivative", lambdas=(0.01, 0.03)))
+    return _exposure_ranking(linear_ctmle("derivative", lambdas=(0.01, 0.03)))
 
 
 def fit_exposure_ranking_mixed() -> Any:
     """``X2`` adjusts for ``W`` alone, so its benchmark refuses while ``X1``'s runs (M2)."""
-    return _importance(
+    return _exposure_ranking(
         TMLE(**linear_in_sample()), covariates=("W", "X2"), adjust_for_other_candidates=False
     )
 
 
 def fit_exposure_ranking_no_fits() -> Any:
     """:func:`fit_exposure_ranking` with ``keep_fits=False``: every row refuses (K7)."""
-    return _importance(TMLE(**linear_in_sample()), keep_fits=False)
+    return _exposure_ranking(TMLE(**linear_in_sample()), keep_fits=False)
 
 
 def fit_four_arm() -> Any:
@@ -3884,8 +3884,8 @@ SEAMS: tuple[tuple[Any, str], ...] = (
     # rows, and the exposure-ranking composition and its keep_fits=False rows.
     (assessment, "_curve_replayability"),
     (assessment, "_curve_fit_wide_rules"),
-    (importance_assessment, "compose_rows"),
-    (importance_assessment._CandidateFacade, "_without_fits"),
+    (ranking_assessment, "compose_rows"),
+    (ranking_assessment._CandidateFacade, "_without_fits"),
 )
 
 
@@ -3933,7 +3933,7 @@ def _rules_unapplied(result: Any, rows: Any) -> Any:
     return rows
 
 
-_COMPOSE_ROWS = importance_assessment.compose_rows
+_COMPOSE_ROWS = ranking_assessment.compose_rows
 
 
 def _first_candidate_row(operation: str, rows: Any) -> Any:
@@ -4253,14 +4253,14 @@ MUTATIONS: dict[str, Mutation] = {
     ),
     "M-vi-compose": Mutation(
         "the exposure-ranking rows read only the first candidate's row",
-        lambda patch: patch.setattr(importance_assessment, "compose_rows", _first_candidate_row),
+        lambda patch: patch.setattr(ranking_assessment, "compose_rows", _first_candidate_row),
         frozenset({"exposure_ranking_mixed"}),
         r"benchmark declined: .*candidate X2: ",
     ),
     "M-vi-keep-fits": Mutation(
         "the exposure-ranking rows ignore keep_fits=False",
         lambda patch: patch.setattr(
-            importance_assessment._CandidateFacade, "_without_fits", _fits_assumed_kept
+            ranking_assessment._CandidateFacade, "_without_fits", _fits_assumed_kept
         ),
         frozenset({"exposure_ranking_no_fits"}),
         # The validation battery invokes the rows it reads as available, so assess() raises.

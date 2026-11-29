@@ -1225,10 +1225,10 @@ class TestTheAdmittedFitOnOtherSurfaces:
         """One exposure whose adjustment set is the declared candidate is admitted."""
         frame, _ = make_linear_ate(n=300, seed=21)
         estimator = CTMLE(**{**CTMLE_KWARGS, "strategy": "discrete", "candidates": [_W4]})
-        importance = rank_exposures(
+        ranking = rank_exposures(
             frame, outcome="Y", candidates=["A"], covariates=list(_W4), estimator=estimator
         )
-        (entry,) = importance.entries
+        (entry,) = ranking.entries
         assert np.isfinite(entry.estimate.pvalue)
 
     def test_rank_exposures_refuses_an_exposure_whose_set_differs(self) -> None:

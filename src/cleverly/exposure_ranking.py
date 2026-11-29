@@ -1,4 +1,4 @@
-"""Rank candidate exposures by their causal effects, from explicitly repeated target parameters.
+"""Rank candidate exposures by the evidence for a causal effect of each.
 
 This is orchestration, not a new influence function: candidate ``X_j`` is assigned the
 treatment role in its own fit and the requested causal parameter is estimated while the
@@ -612,7 +612,7 @@ class ExposureRankingResult:
         """
         from ._summary import check_detail
 
-        return _importance_summary(self, check_detail(detail))
+        return _exposure_ranking_summary(self, check_detail(detail))
 
     def __repr__(self) -> str:
         from ._summary import pvalue_text, short_repr
@@ -645,7 +645,7 @@ def _row_labels(entries: Sequence[ExposureRankingEntry]) -> list[str]:
     ]
 
 
-def _importance_summary(result: ExposureRankingResult, detail: Detail) -> Summary:
+def _exposure_ranking_summary(result: ExposureRankingResult, detail: Detail) -> Summary:
     from ._summary import (
         Cell,
         Summary,
@@ -1047,7 +1047,7 @@ def rank_exposures(
     keep_fits: bool = True,
     protocol: StudyProtocol | None = None,
 ) -> ExposureRankingResult:
-    """Estimate one causal effect per candidate exposure, and rank the candidates.
+    """Estimate one causal effect per candidate exposure, and rank them by adjusted p-value.
 
     Each candidate is fitted as the treatment.  With
     ``adjust_for_other_candidates=True`` (the default), the other candidates join the
@@ -1151,7 +1151,8 @@ def rank_exposures(
     Returns
     -------
     ExposureRankingResult
-        One entry per candidate, with its estimate and adjusted p-value.
+        One entry per candidate and contrast, with its estimate and adjusted p-value, sorted by
+        adjusted p-value: the clearest evidence of an effect comes first, not the largest effect.
     """
     _check_protocol(protocol)
     prepared: dict[str, tuple[tuple[str, ...], CausalData | None]] = {}

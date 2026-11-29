@@ -100,7 +100,7 @@ class TestEValue:
 
 class TestRankExposures:
     @staticmethod
-    def importance() -> Any:
+    def ranking() -> Any:
         frame = make_clustered(n=160, cluster_size=4, seed=5, family="binomial")[0]
         frame["B"] = (frame["W1"] > 0).astype(int) if "W1" in frame else frame["A"]
         covariates = [c for c in frame.columns if c.startswith("W")][:2]
@@ -116,7 +116,7 @@ class TestRankExposures:
             )
 
     def test_the_frame_carries_a_support_column(self) -> None:
-        frame = self.importance().to_frame()
+        frame = self.ranking().to_frame()
         assert set(frame["support"]) == {"experimental"}
 
     def test_a_supported_label_leaves_no_column(self, always_supported: None) -> None:

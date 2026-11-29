@@ -81,9 +81,10 @@ the table.
 
 This is not a predictive feature-importance score, such as a random forest's, permutation
 importance or SHAP values. Those describe how much a fitted prediction model relies on a column. A
-candidate can predict the outcome well and still have no effect on it. The TMLE literature and R
-packages such as `tmle3` and `varimpact` call the causal target here *variable importance*;
-`cleverly` names the function `rank_exposures` so that it is not read as a predictive measure. The
+candidate can predict the outcome well and still have no effect on it. Some causal-inference
+tools, such as R's `tmle3_vim` and `varimpact`, use the name *variable importance* for related
+causal targets; `cleverly` calls this function `rank_exposures` so that it is not read as a
+predictive measure. The
 [method reference](../technical-reference/validation-methods.md#exposure-ranking) says what the
 procedure computes.
 
