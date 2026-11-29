@@ -39,6 +39,9 @@ representer is learned without a treatment model (`DirectRiesz`, the default), b
 fitted mechanisms (`AnalyticRepresenter`), or supplied (`ProvidedRepresenter`). A custom linear
 functional is a `NestedFunctional` of `FunctionalStage` objects, stored innermost first.
 `effect.available_methods()` says which questions the method fits and why it refuses the rest.
+A fit returns a `RieszResult`, the point-treatment result with one `RieszStageFit` per member and
+stage: the representer at the observed and the intervention state, the regression before and
+after the fluctuation, and the solver's record.
 
 ```{eval-rst}
 .. autosummary::
@@ -51,6 +54,8 @@ functional is a `NestedFunctional` of `FunctionalStage` objects, stored innermos
    cleverly.riesz.FunctionalStage
    cleverly.riesz.Evaluation
    cleverly.riesz.StageRows
+   cleverly.riesz.RieszResult
+   cleverly.riesz.RieszStageFit
 ```
 
 ## Longitudinal estimator classes

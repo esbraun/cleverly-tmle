@@ -68,6 +68,7 @@ from ._refusals import (
     R_X4,
     R_X5,
     no_adapter_refusal,
+    strategy_pending_refusal,
 )
 
 if TYPE_CHECKING:
@@ -76,6 +77,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "BUILT",
+    "BUILT_STRATEGIES",
     "CATALOG",
     "DEFAULT_DENY",
     "CatalogRow",
@@ -89,7 +91,12 @@ DEFAULT_DENY: Final[str] = "R-G0"
 
 #: The ids of the shipping rows whose adapter is built. A shipping row outside it refuses with
 #: :data:`~cleverly.riesz._refusals.ENGINE_PENDING` until its commit adds it here.
-BUILT: frozenset[str] = frozenset()
+BUILT: frozenset[str] = frozenset({"point-arm", "point-mtp"})
+
+#: The representer strategies the built rows fit. A built row refuses another strategy before
+#: any learner (:func:`~cleverly.riesz._refusals.strategy_pending_refusal`) until its commit
+#: adds it here.
+BUILT_STRATEGIES: frozenset[str] = frozenset({"analytic"})
 
 
 @dataclass(frozen=True)
@@ -444,8 +451,9 @@ def configuration_refusal(method: RieszTMLEMethod, effect: IdentifiedEffect) -> 
     """Why an available effect refuses this configuration before any learner, or ``None``.
 
     The method object refuses what it can decide alone at construction. This reads the
-    design: a longitudinal fit without cross-fitting (R-L1), and a weighted submodel beside
-    several policies, whose clever-covariate columns overlap on every row (R-O4).
+    design: a longitudinal fit without cross-fitting (R-L1), a weighted submodel beside
+    several policies, whose clever-covariate columns overlap on every row (R-O4), and a
+    representer strategy the effect's built row does not fit yet.
 
     Parameters
     ----------
@@ -463,4 +471,6 @@ def configuration_refusal(method: RieszTMLEMethod, effect: IdentifiedEffect) -> 
         return R_L1
     if method.targeting.submodel == "weighted" and _is_mtp(effect) and len(_policies(effect)) > 1:
         return R_O4
+    if method.representer.kind not in BUILT_STRATEGIES:
+        return strategy_pending_refusal(method.representer.kind)
     return None

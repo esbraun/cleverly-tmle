@@ -507,6 +507,8 @@ BACKEND_ROUTES: dict[str, str] = {
     "SupportReport": "field",
     "TMLEResult": "container",
     "TMLEResultSet": "container",
+    # The Riesz engine's result is a TMLEResult subclass and inherits its to_frame.
+    "RieszResult": "container",
     "ExposureRankingResult": "field",
     "LongitudinalResult": "container",
     "StructuralNestedMeanResult": "container",

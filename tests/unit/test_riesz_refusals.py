@@ -98,7 +98,8 @@ from tests.discrete_law_point_survival import survival_law
 INF = float("inf")
 
 #: Each catalog id's record as the plan states it: reason code, roadmap item, and a phrase of
-#: its condition. The shipping rows refuse with the R1 record until their adapter is built.
+#: its condition. The shipping rows refuse with the R1 record until their adapter is built, and
+#: a built row refuses a representer strategy it does not fit yet with the "strategy" record.
 EXPECTED: dict[str, tuple[RefusalReason, str | None, str]] = {
     "trial": (RefusalReason.DIFFERENT_ESTIMAND, None, "a trial pooled with external data"),
     "R-X5": (RefusalReason.IMPLEMENTATION_GAP, "R2", "kernel-smoothed dose-response curve"),
@@ -121,6 +122,7 @@ EXPECTED: dict[str, tuple[RefusalReason, str | None, str]] = {
     "R-G8": (RefusalReason.IMPLEMENTATION_GAP, "R2", "a treatment recorded on some rows"),
     "R-G0": (RefusalReason.IMPLEMENTATION_GAP, "R2", "the Riesz engine has no adapter for"),
     "pending": (RefusalReason.IMPLEMENTATION_GAP, "R1", "direct-Riesz engine"),
+    "strategy": (RefusalReason.IMPLEMENTATION_GAP, "R1", "representer of the Riesz engine"),
 }
 
 #: The shipping rows of plan section 1.2.
@@ -572,9 +574,60 @@ def test_each_case_lands_on_its_catalog_row(label: str, expected: str) -> None:
     row = adapters.catalog_row(effect)
     assert (None if row is None else row.id) == (None if expected == "R-G0" else expected)
     record = _riesz_record(effect)
+    assert record == adapters.availability(effect)
+    if expected in adapters.BUILT:
+        assert record.available and record.refusal is None
+        return
     assert not record.available
     _assert_record(record.refusal, "pending" if expected in SHIPPING else expected)
-    assert record == adapters.availability(effect)
+
+
+def test_the_built_rows_are_shipping_rows() -> None:
+    assert adapters.BUILT <= SHIPPING
+    assert {"point-arm", "point-mtp"} == adapters.BUILT
+    assert {"analytic"} == adapters.BUILT_STRATEGIES
+
+
+@pytest.mark.parametrize(
+    ("label", "representer"),
+    [("bin ate", DirectRiesz()), ("dose effect", DirectRiesz()), ("bin ate", None)],
+)
+def test_a_built_row_refuses_a_strategy_it_does_not_fit_before_any_engine(
+    label: str, representer: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class MustNotConstruct:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            raise AssertionError("an engine was constructed")
+
+    monkeypatch.setattr("cleverly.riesz.engine.RieszTMLE", MustNotConstruct)
+    overrides = {} if representer is None else {"representer": representer}
+    with pytest.raises(MethodConfigurationError) as raised:
+        _effect(label).estimate(method="riesz_tmle", **overrides)
+    _assert_record(raised.value.refusal, "strategy")
+    assert "direct representer" in raised.value.refusal.condition
+    analytic = RieszTMLEMethod(representer=AnalyticRepresenter())
+    assert adapters.configuration_refusal(analytic, _effect(label)) is None
+
+
+@pytest.mark.parametrize("kind", ["direct", "provided"])
+def test_the_engine_refuses_a_representer_it_does_not_build(kind: str) -> None:
+    """The engine's own record, for a caller that reaches it without the catalog."""
+    from cleverly.riesz.engine import RieszTMLE
+
+    if kind == "direct":
+        representer: Any = DirectRiesz()
+    else:
+        representer = ProvidedRepresenter(
+            alpha=[[2.0, 0.0, 2.0, 0.0]],
+            alpha_star=[[2.0, 2.0, 2.0, 2.0]],
+            folds=SplitPlan.from_folds([random_partition(4, 2, seed=0)]),
+            row_index=[0, 1, 2, 3],
+            provenance="out of fold",
+        )
+    with pytest.raises(CapabilityError) as raised:
+        RieszTMLE(representer=representer)
+    assert raised.value.refusal == records.strategy_pending_refusal(kind)
+    assert RieszTMLE(representer=AnalyticRepresenter()).representer.kind == "analytic"
 
 
 @pytest.mark.parametrize(("label", "expected"), [(case[0], case[3]) for case in CASES])
@@ -636,7 +689,7 @@ def test_dropping_a_refused_row_never_makes_its_cases_available(
 
 @pytest.mark.parametrize(
     ("label", "expected"),
-    [("bin att", "R-G1"), ("long horizons", "R-X4"), ("bin ate", "pending")],
+    [("bin att", "R-G1"), ("long horizons", "R-X4"), ("missing outcome ate", "pending")],
 )
 def test_estimate_refuses_before_any_engine(
     label: str, expected: str, monkeypatch: pytest.MonkeyPatch
@@ -668,7 +721,8 @@ def test_a_single_fold_longitudinal_fit_is_refused(monkeypatch: pytest.MonkeyPat
     with pytest.raises(MethodConfigurationError) as raised:
         effect.estimate(method="riesz_tmle", representer=AnalyticRepresenter(), cross_fit=False)
     assert raised.value.refusal == records.R_L1
-    assert adapters.configuration_refusal(RieszTMLEMethod(), effect) is None
+    analytic = RieszTMLEMethod(representer=AnalyticRepresenter())
+    assert adapters.configuration_refusal(analytic, effect) is None
 
 
 def test_a_weighted_submodel_beside_several_policies_is_refused(
@@ -680,7 +734,9 @@ def test_a_weighted_submodel_beside_several_policies_is_refused(
         effect.estimate(method="riesz_tmle", submodel="weighted")
     assert raised.value.refusal == records.R_O4
     assert raised.value.refusal.reason is RefusalReason.INVALID_DECLARATION
-    weighted = RieszTMLEMethod(targeting=RieszTargeting(submodel="weighted"))
+    weighted = RieszTMLEMethod(
+        targeting=RieszTargeting(submodel="weighted"), representer=AnalyticRepresenter()
+    )
     assert adapters.configuration_refusal(weighted, _effect("dose shift uncapped")) is None
     assert adapters.configuration_refusal(weighted, _effect("bin ate")) is None
 

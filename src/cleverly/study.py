@@ -7941,6 +7941,10 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             kwargs["effect_modification"] = functional.effect_modification
             kwargs["reference"] = None
 
+        if isinstance(method, RieszTMLEMethod):
+            from .riesz.engine import RieszTMLE
+
+            return RieszTMLE(**kwargs)
         if isinstance(method, CollaborativeTMLEMethod):
             return CTMLE(**kwargs)
         if isinstance(method, DRTMLEMethod):

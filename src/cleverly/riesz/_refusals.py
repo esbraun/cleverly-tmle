@@ -40,6 +40,7 @@ __all__ = [
     "dictionary_size_refusal",
     "mechanism_learner_refusal",
     "no_adapter_refusal",
+    "strategy_pending_refusal",
 ]
 
 _TMLE: Final[str] = "Fit method='tmle'."
@@ -52,6 +53,28 @@ ENGINE_PENDING: Final[Refusal] = Refusal(
     alternative=_TMLE,
     roadmap="R1",
 )
+
+
+def strategy_pending_refusal(strategy: str) -> Refusal:
+    """The record of a catalog cell whose adapter is built for another representer only.
+
+    Parameters
+    ----------
+    strategy : str
+        The representer's kind: ``"direct"`` or ``"provided"``.
+
+    Returns
+    -------
+    Refusal
+        An :attr:`~cleverly._refusal.RefusalReason.IMPLEMENTATION_GAP` record naming R1.
+    """
+    return Refusal(
+        RefusalReason.IMPLEMENTATION_GAP,
+        f"the {strategy} representer of the Riesz engine is not implemented for this effect; "
+        "its analytic representer is.",
+        alternative="Pass representer=AnalyticRepresenter(), or fit method='tmle'.",
+        roadmap="R1",
+    )
 
 
 def no_adapter_refusal(estimand: str) -> Refusal:

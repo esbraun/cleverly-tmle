@@ -219,6 +219,7 @@ METHOD_SHORT_NAMES: Final[Mapping[str, str]] = MappingProxyType(
         "drtmle": "DR-TMLE",
         "adaptive_iptw": "adaptive IPTW",
         "atmle": "adaptive TMLE",
+        "riesz_tmle": "Riesz TMLE",
     }
 )
 

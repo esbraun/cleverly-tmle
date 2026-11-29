@@ -3459,6 +3459,10 @@ class RieszTargeting:
         The most Newton steps of each stage group's solve.
     tol : float, default=1e-10
         The solver's tolerance on the score.
+    q_bounds : tuple of float or None, default=None
+        The known support of the outcome, which the fluctuation's ``[0, 1]`` scale is mapped
+        from. ``None`` takes the observed range, which a cross-fitted fit of an unbounded
+        outcome refuses, as the shipped engines do.
 
     See Also
     --------
@@ -3477,6 +3481,7 @@ class RieszTargeting:
     alpha: float = 0.9995
     max_iter: int = 20
     tol: float = 1e-10
+    q_bounds: tuple[float, float] | None = None
 
     def __post_init__(self) -> None:
         if self.submodel not in ("covariate", "weighted"):
@@ -3512,6 +3517,7 @@ RIESZ_TARGETING_SHORTCUTS: Mapping[str, str] = MappingProxyType(
         "submodel_alpha": "alpha",
         "max_iter": "max_iter",
         "tol": "tol",
+        "q_bounds": "q_bounds",
     }
 )
 
@@ -3525,7 +3531,7 @@ def _shipped_fluctuation_refusal(name: str) -> Refusal:
         "ignored.",
         alternative=(
             "Remove it. RieszTargeting holds the Riesz fluctuation: submodel=, fluctuation=, "
-            "submodel_alpha=, max_iter= and tol=."
+            "submodel_alpha=, max_iter=, tol= and q_bounds=."
         ),
     )
 
@@ -3766,6 +3772,7 @@ class RieszTMLEMethod:
             "alpha": self.targeting.alpha,
             "max_iter": self.targeting.max_iter,
             "tol": self.targeting.tol,
+            "q_bounds": self.targeting.q_bounds,
             "outcome_learner": models.outcome_learner,
             "treatment_learner": models.treatment_learner,
             "ratio": models.ratio,

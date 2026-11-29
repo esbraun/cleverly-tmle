@@ -244,6 +244,9 @@ AREAS: tuple[Area, ...] = (
         guards=(
             "tests/unit/test_riesz_refusals.py",
             "tests/unit/test_riesz_support.py",
+            "tests/unit/test_riesz_parity.py",
+            "tests/unit/test_riesz_exact.py",
+            "tests/unit/test_riesz_targeting.py",
             "tests/unit/test_inference_status_registry.py",
         ),
     ),

@@ -535,6 +535,10 @@ NOT_FITS = {
         "result keeps no fit to plot"
     ),
     "TMLEResultSet": "one TMLEResult per level, each covered as a point fit",
+    "RieszResult": (
+        "a riesz_tmle point fit whose numbers equal method='tmle' (test_riesz_parity); its "
+        "own plot family lands with R1's assessment family"
+    ),
 }
 
 #: Each modified-treatment-policy shape's cells, the same on every density-ratio route.

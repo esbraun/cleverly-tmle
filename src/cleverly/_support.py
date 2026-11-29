@@ -1329,6 +1329,11 @@ def point_key(
             # never covers it.
             options["tuned_cap"] = True
 
+    if method == "riesz_tmle":
+        options |= riesz_options(
+            representer=estimator.representer.kind, submodel=estimator.submodel
+        )
+
     key = SupportKey(
         kind="point",
         engine=engine,
@@ -2224,7 +2229,29 @@ def classify(
         The row or the nearest row, with the key and the conditions.
     """
     key, learners = point_key(estimator, data, estimands)
+    shipped = _analytic_riesz_twin(key)
+    if shipped is not None:
+        # The analytic Riesz fit computes the shipped TMLE's arrays (T-PAR-P, T-PAR-PW), so it
+        # takes the row of that TMLE fit's key and keeps its own key.
+        return replace(classify_key(shipped, learners, conditions), key=key)
     return classify_key(key, learners, conditions)
+
+
+def _analytic_riesz_twin(key: SupportKey) -> SupportKey | None:
+    """The shipped TMLE key an analytic point Riesz key reproduces, or ``None``.
+
+    The covariate submodel is the shipped default fluctuation and the weighted submodel is
+    ``target_weights=True``, which the key already carries, so the twin drops the Riesz
+    options and names the ``tmle`` engine.
+    """
+    options = dict(key.options)
+    if key.engine != ("riesz_tmle",) or options.get("representer") != "analytic":
+        return None
+    return replace(
+        key,
+        engine=("tmle",),
+        options=tuple(item for item in key.options if item[0] not in RIESZ_OPTION_VALUES),
+    )
 
 
 def band_shape(

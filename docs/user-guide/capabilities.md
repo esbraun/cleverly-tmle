@@ -144,7 +144,11 @@ Do not switch to a similarly named estimand to get around a refusal unless it is
 Natural and interventional mediation effects, the part of an effect that runs through a later
 variable, are roadmap item [X5](../roadmap.md); controlled direct and separable effects ship.
 Learning an estimate's weights directly, without a treatment model (the Riesz representer), is
-roadmap items R1 and R2; `effect.available_methods()` lists `riesz_tmle` as unavailable. Effects
+roadmap items R1 and R2. `method="riesz_tmle"` fits a point arm mean, an ATE, a risk or odds
+ratio, and a modified treatment policy effect with
+`representer=AnalyticRepresenter()`, which builds the weights from the fitted treatment model and
+gives the numbers of `method="tmle"`. Its learned representer is not built yet, and
+`effect.available_methods()` gives the reason `riesz_tmle` refuses every other effect. Effects
 found from a causal graph alone, front-door adjustment, instrumental variables (a variable that
 moves the treatment and nothing else), and carrying an effect over to another population have no
 roadmap item and are outside the current scope. The EP learner fits no target other than a
