@@ -26,9 +26,11 @@ term-dropped control reads its expected ratio points to an under-counted term (t
 alone points to the stratum normalisation (M75-b2), read against its pilot ratio.  A failing
 fitted cell points to the per-fold policy or the fold-average aggregate.  A red positive whose
 SE-ratio 99% interval contains 1, whose coverage is consistent with 0.95, and in which the
-diagnosis finds no defect is read as a finite-sample red and stated as a limit of its support
-row.  The owner is row X75: its thread diagnoses on the committed replicates and fixes code,
-never the band, under a fresh declaration.  Publication policy is ``reporting``.
+diagnosis finds no defect is a finite-sample red: it is published red under ``reporting`` with
+the owner ``point-mtp-tuning-calibration``, which registration adds to the roadmap's red-cell
+owners.  Any other red is a defect suspect: it is diagnosed on the committed replicates and
+fixed in code, never by moving the band, under a fresh declaration.  Publication policy is
+``reporting``.
 """
 
 from __future__ import annotations

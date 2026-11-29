@@ -44,11 +44,13 @@ repeat aggregate.  P6 is a no-harm check: the per-fold rule acts on some folds b
 estimate by at most 0.09 SE in three probe fits, so the fast tier carries the rule's
 correctness.  A red calibration row is a finite-sample red only when the 99% interval of its SE
 ratio contains 1, its coverage is consistent with 0.95 and the diagnosis finds no defect; it
-then goes to ``reporting`` with an owner.  At R = 3,600 that interval's half-width (0.0325) is
-under half the band, so an SE-ratio red always excludes 1.  Any other red row is a defect
-suspect, diagnosed on the committed replicates and fixed in code under a fresh declaration,
-never by moving a band.  A control that does not leave the band is a defect of the control's
-law or of the code, diagnosed the same way.  Publication policy is ``reporting``.
+then is published red under ``reporting`` with the owner ``mtp-tuning-extensions-calibration``,
+which registration adds to the roadmap's red-cell owners.  At R = 3,600 that interval's
+half-width (0.0325) is under half the band, so an SE-ratio red always excludes 1.  Any other
+red row is a defect suspect, diagnosed on the committed replicates and fixed in code under a
+fresh declaration, never by moving a band.  A control that does not leave the band is a defect
+of the control's law or of the code, diagnosed the same way.  Publication policy is
+``reporting``.
 
 **P3's known drift.**  P3's fitted atom term runs about 4% above the law's value at n = 2,000
 (3.7% and 4.4% over a 240-fit probe), so its reported SE runs about 1.3% high (0.4963 against
@@ -68,7 +70,7 @@ diagnosis that finds a defect fixes the code and repeats that arm's pilot.  A co
 departure whose diagnosis finds no defect is recorded in the declaration commit as the arm's
 expected reading, as P3's drift is: a red of that arm whose SE-ratio interval contains the
 extended pilot's ratio, with coverage consistent with 0.95, is that reading, recorded for the
-owner (row X75) under ``reporting`` with no code change and no rerun.  Like P3's exception, this
+owner under ``reporting`` with no code change and no rerun.  Like P3's exception, this
 departs from the letter of the guide's red-cell rule, which reads a red as finite-sample only
 when its interval contains 1; the row owner records the waiver in the plans repo.
 """

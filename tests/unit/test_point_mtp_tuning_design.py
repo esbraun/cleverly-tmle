@@ -356,7 +356,12 @@ def test_the_atom_cap_sits_far_from_the_atom_image() -> None:
 def test_a_small_property_run_summarizes() -> None:
     """Every declared control kind has a verdict rule: two replicates of every fit set run
     through the rows, the derived controls and the summary (design review B1)."""
-    rows = _quiet(lambda: properties.generate_property_rows(n_jobs=1, budget=2))
+    rows = _quiet(lambda: properties.generate_property_rows(n_jobs=1, budget=3))
     assert set(rows["cell"]) == set(study.PROPERTY_CELLS["interval_calibration"])
     summary = _quiet(lambda: properties.summarize_properties(rows))
     assert set(summary["cell"]) >= set(study.PROPERTY_CELLS["interval_calibration"])
+    truth_controls = summary[
+        summary["cell"].str.endswith(("pooled_tuner_truth_control", "respondent_truth_control"))
+    ]
+    assert len(truth_controls) == 3
+    assert truth_controls["passed"].astype(bool).all()
