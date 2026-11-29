@@ -1853,7 +1853,7 @@ weighted-ltmle,root_n_and_efficiency,bias equivalent,bias
 weighted-ltmle,root_n_and_efficiency,coverage floor,shift/0.15
 weighted-ltmle,root_n_and_efficiency,se ratio sanity,se_high
 weighted-ltmle,root_n_rate,slope in root-n band,contract
-weighted-ltmle,targeting_necessity,bias discriminated,none
+weighted-ltmle,targeting_necessity,bias discriminated,pair_collapse
 weighted-ltmle,targeting_necessity,bias equivalent,bias
 weighted-ltmle,targeting_necessity,least displacement over labels,control_concentrated
 weighted-ltmle,type_i_error,coverage floor,coverage/0.5
