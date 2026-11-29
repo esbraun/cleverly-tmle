@@ -1492,7 +1492,7 @@ one cause only, because with two causes `survtmle` uses a different scale.
 
 `outcome_learner=HazardNetwork()` (`cleverly.learners.torch`, roadmap X94 part (b), the extra
 `cleverly[torch]`) replaces the per-node, per-cause regressions of the initial fit with one network
-per outer fold. A ReLU perceptron of the baseline design $(W, a)$ gives $T (J + 1)$ logits, and the
+per outer fold. A perceptron of the baseline design $(W, a)$ gives $T (J + 1)$ logits, and the
 softmax of the node-$k$ block over no event and the $J$ causes gives
 $\lambda_0(k \mid a, W), \ldots, \lambda_J(k \mid a, W)$. Its loss on a training fold is the
 discrete-time competing-risks negative log-likelihood over the at-risk cells,
@@ -1508,6 +1508,29 @@ fluctuates, so the network and the walk share one loss. The training is that of 
 [neural-network learners](nuisance-learners.md#neural-network-learners): AdamW, early stopping on a
 validation share of the fold's training units, and a seed that gives bitwise-equal fits on one
 machine and one PyTorch build.
+
+The defaults differ from those of the perceptrons. They were chosen by the hazard RMSE against the
+truth, over both arms, every node and both causes, and by the held-out competing-risks negative
+log-likelihood. Three development laws with two causes, none used by a registered study, were fit
+at n = 500, 2,000 and 10,000. One puts its strongest treatment-by-covariate interaction where
+about 4% of units are treated, one has normal and binary covariates with node-varying effects, and
+one has eight nodes, rare events and three noise covariates.
+
+| setting | default | why |
+| --- | --- | --- |
+| `hidden` | `(64, 64, 64, 64)` | against the earlier two-layer ReLU network, the RMSE ratio fell from 0.94 at two SiLU layers to 0.90 at three and 0.86 at four. Five layers did no better at about 1.8 times the cost |
+| `activation` | `"silu"` | at four layers, SiLU gave an RMSE ratio of 0.86 and ReLU 0.93 |
+| `lr`, `weight_decay` | `1e-3`, `1e-4` | a higher rate did worse, unlike the perceptrons: `3e-3` gave 1.01 at two SiLU layers against 0.96 at `1e-3`. Rates of `5e-4` and `3e-4` did no better at 2 to 3 times the cost. A decay of `1e-1` moved the ratio by less than its noise |
+| `batch_size`, `max_epochs` | `128`, `500` | 256 units a batch did no better |
+| `validation_fraction`, `patience` | `0.2`, `20` | a patience of 40 moved the ratio by less than 1% at about 1.6 times the cost |
+
+On seeds the choice did not read, the four-layer SiLU network lowered the geometric mean of the
+paired RMSE ratios over the nine law and size cells to 0.85 (0.90, 0.88 and 0.77 by law), and that
+of the excess held-out negative log-likelihood to 0.66. It was no worse in any cell. A fit costs
+about 1.5 times as much on average, and up to about 2 times in two of the nine cells. Adding the
+products of the treatment and each covariate to the design lowered the treated-arm error where
+treated units are scarce at n = 2,000, but raised the error on the eight-node law at n = 500. It
+would also need the caller to name the treatment columns, so the design stays as passed.
 
 | item | what the fit does |
 | --- | --- |
@@ -1531,7 +1554,8 @@ The interval rests on the [conditions the interval inherits](#conditions-the-int
 remainder needs the product of the hazard error and the mechanism error to be $o_P(n^{-1/2})$. No
 theorem shows that this network, trained as the package trains it, converges fast enough; the
 rates of Farrell, Liang and Misra (2021) cover the exact empirical-risk minimizer over a growing
-ReLU class, not Adam with early stopping, and not a softmax hazard network. A cross-fitted fit needs
+ReLU class, not Adam with early stopping, not the default SiLU activation, and not a softmax hazard
+network. A cross-fitted fit needs
 no Donsker condition, and the support rows that cover a hazard fit name no learner, so it reads the
 row of the same fit with another learner. An in-sample fit carries the `in_sample_network`
 qualifier, which no row declares, so its interval is experimental. No registered study measures the

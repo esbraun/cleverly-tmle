@@ -255,16 +255,16 @@ class TestTheLookupTableLaw:
         return float(np.max(error)), float(np.mean(error))
 
     def test_the_fit_approaches_the_table(self) -> None:
-        # Realised: largest 0.041, mean 0.014. The smallest cells (node 3 at hazard 0.30) hold
-        # about 1,125 units, one standard error 0.014, so 0.065 is under five of them; across
-        # seeds the largest error ran 0.022 to 0.041. Both bounds stay under half the blind
-        # control's errors (0.152 and 0.067).
+        # Realised at the default SiLU activation: largest 0.046, mean 0.012 (ReLU: 0.041 and
+        # 0.014). The smallest cells (node 3 at hazard 0.30) hold about 1,125 units, one
+        # standard error 0.014, so 0.065 is under five of them. Both bounds stay under half the
+        # blind control's errors (0.154 and 0.067).
         largest, mean = self._errors(blind=False)
         assert largest < 0.065
         assert mean < 0.025
 
     def test_a_network_without_the_treatment_misses_the_interaction(self) -> None:
-        # The mutation control of the bounds above. Realised: largest 0.152, mean 0.067, so a
+        # The mutation control of the bounds above. Realised: largest 0.154, mean 0.067, so a
         # blind network fails the fit's bounds (0.065, 0.025) by more than twice, and these
         # floors sit between the two.
         largest, mean = self._errors(blind=True)
@@ -350,6 +350,46 @@ class TestFolds:
 
 
 class TestTheLearner:
+    def test_the_defaults_are_the_tuned_configuration(self) -> None:
+        # The configuration chosen on the development laws and stated in the docstrings and in
+        # docs/technical-reference/longitudinal-tmle.md; the torch-hazard-network study
+        # measures it.
+        params = HazardNetwork().get_params()
+        assert {key: params[key] for key in params if key != "random_state"} == {
+            "hidden": (64, 64, 64, 64),
+            "activation": "silu",
+            "lr": 1e-3,
+            "weight_decay": 1e-4,
+            "batch_size": 128,
+            "max_epochs": 500,
+            "patience": 20,
+            "validation_fraction": 0.2,
+        }
+
+    def test_predictions_use_the_fitted_activation(self) -> None:
+        design, at_risk, events, _ = _table_panel(300, 1)
+        net = HazardNetwork(**SMALL, activation="silu").fit_hazards(
+            design, at_risk, events, None, None
+        )
+        before = net.predict_hazards(design)
+        # Changing the parameter after a fit must not change the fitted forward pass.
+        net.set_params(activation="relu")
+        assert net.activation_ == "silu"
+        np.testing.assert_array_equal(net.predict_hazards(design), before)
+        # The witness: a ReLU network from the same seed predicts other hazards.
+        relu = HazardNetwork(**SMALL, activation="relu").fit_hazards(
+            design, at_risk, events, None, None
+        )
+        assert relu.activation_ == "relu"
+        assert not np.allclose(relu.predict_hazards(design), before)
+
+    def test_an_unknown_activation_is_refused(self) -> None:
+        design, at_risk, events, _ = _table_panel(100, 1)
+        with pytest.raises(ValueError, match="activation must be one of"):
+            HazardNetwork(**SMALL, activation="tanh").fit_hazards(
+                design, at_risk, events, None, None
+            )
+
     def test_one_seed_is_bitwise_and_a_fitted_network_pickles(self) -> None:
         design, at_risk, events, _ = _table_panel(500, 1)
         first = HazardNetwork(**SMALL).fit_hazards(design, at_risk, events, None, None)

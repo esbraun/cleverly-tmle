@@ -209,7 +209,9 @@ a Super Learner's candidates, carries the `in_sample_network` support qualifier,
 declares, so its interval is experimental.
 
 `HazardNetwork` (roadmap X94 part (b)) is a hazard learner only. It takes the same training
-settings and gives every node's cause-specific hazards from one network of the baseline design,
+settings, with defaults tuned on hazard laws of their own (four SiLU layers of 64, a rate of
+`1e-3` and a patience of 20; [the hazard network](longitudinal-tmle.md#the-hazard-network) gives
+the reasons), and gives every node's cause-specific hazards from one network of the baseline design,
 one fit per outer fold, as `outcome_learner=` of `survival_model="hazard"` in `LTMLE`,
 `SurvivalDRTMLE` and `SurvivalCTMLE`
 ([the hazard network](longitudinal-tmle.md#the-hazard-network)). It splits validation units, not
@@ -229,7 +231,7 @@ keep whole clusters, so no held-out unit reaches its fold's network.
 | --- | --- | --- |
 | the covariate screen (`src/cleverly/learners/screeners.py`) | a lasso of the outcome on the treatment-model covariates with the treatment held fixed, which keeps the covariates the treatment mechanism then reads. R `tmle`'s `prescreenW.g` screens marginally instead | [covariate screening](point-treatment-tmle.md#covariate-screening) |
 | the L1 logistic path (`src/cleverly/learners/_l1_logistic.py`) | the propensity candidates of `strategy="lasso"` on a penalty path: the R `glmnet` binomial objective, and the ungrouped multinomial one, with standardized columns and an unpenalized intercept. A proximal Newton solver accepts a solution at a Karush-Kuhn-Tucker residual of at most $10^{-10}$ and otherwise raises `L1ConvergenceError`. No estimator stacks its score | [candidate sequences](collaborative-tmle.md#candidate-sequences) |
-| the hazard network (`cleverly.learners.torch.HazardNetwork`) | every node's discrete-time cause-specific hazards from one ReLU network of the baseline design and treatment, trained on the competing-risks likelihood over the at-risk cells | [the hazard network](longitudinal-tmle.md#the-hazard-network) |
+| the hazard network (`cleverly.learners.torch.HazardNetwork`) | every node's discrete-time cause-specific hazards from one network (four SiLU layers by default) of the baseline design and treatment, trained on the competing-risks likelihood over the at-risk cells | [the hazard network](longitudinal-tmle.md#the-hazard-network) |
 | hazard learners (`cleverly.survival`) | Cox models, selected by cross-validated partial likelihood, and stratified Nelson-Aalen estimators as a one-member library | [hazard learners](continuous-time-survival.md#hazard-learners) |
 | rule learners | each fold's treatment rule, fitted to a doubly robust pseudo-outcome by any learner the caller passes | [learned rules](point-treatment-tmle.md#learned-rules), "Rule learners" |
 | the EP learner | the efficient plug-in curve of a conditional effect | [the EP learner](conditional-effects.md#the-ep-learner), and [learned rules](point-treatment-tmle.md#learned-rules), "The EP rule learner" |
