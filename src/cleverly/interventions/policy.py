@@ -129,6 +129,7 @@ from ..exceptions import (
 )
 from ..learners.crossfit import Folds
 from ..learners.density import UNMOVED_WARNING, ConditionalDensity, MixedDensity, warn_if_flat
+from .fitted import FittedPolicy, fitted_target_refusal
 from .support import _intervention_loads, _InterventionLoadRow
 from .tuning import (
     DoseQuantile,
@@ -162,6 +163,7 @@ __all__ = [
     "TunedSlot",
     "check_policy_support",
     "component_source",
+    "declares_fitted",
     "refuse_policy_declarations",
     "resolve_tuned_policy",
     "tuned_components",
@@ -226,15 +228,14 @@ _POLICY_DECLARATION = FunctionDeclaration(
         ),
     ),
     estimated=Refusal(
-        RefusalReason.IMPLEMENTATION_GAP,
-        "A policy fitted to the analysis sample makes the estimand data-dependent. Díaz et "
-        "al. (2023) Theorem 2 assumes d does not depend on P.",
+        RefusalReason.API_REDIRECTION,
+        "A policy fitted to the whole analysis sample makes the estimand data-dependent, and "
+        "Díaz et al. (2023) Theorem 2 assumes d does not depend on P.",
         alternative=(
-            "For an odds tilt of the fitted mechanism, put Incremental nodes in "
-            "IPSI(regimens=...) from cleverly.longitudinal."
+            "Pass the fitting step itself as FittedPolicy(name, fit=..., "
+            "target='fold_average'), so that each fold's policy is fitted on that fold's "
+            "training rows."
         ),
-        # X75 holds a data-tuned modification built on training rows.
-        roadmap="X75",
     ),
 )
 
@@ -990,6 +991,7 @@ POLICY_TYPES: tuple[type, ...] = (
     ModifiedPolicy,
     RiskRatioTilt,
     JointPolicy,
+    FittedPolicy,
 )
 
 
@@ -998,7 +1000,8 @@ def refuse_policy_declarations(policies: Iterable[object]) -> None:
 
     :class:`Shift`, :class:`Scale`, :class:`Piecewise` and :class:`RiskRatioTilt` are known
     by their exact type.  A :class:`ModifiedPolicy` carries ``policy_kind``, and so does a
-    :class:`JointPolicy`, whose component policies are checked as well.
+    :class:`JointPolicy`, whose component policies are checked as well.  A
+    :class:`~cleverly.interventions.FittedPolicy` declares its ``target``.
 
     Parameters
     ----------
@@ -1011,11 +1014,17 @@ def refuse_policy_declarations(policies: Iterable[object]) -> None:
         If a declaration is not one of the three states.
     CapabilityError
         If a :class:`ModifiedPolicy` or :class:`JointPolicy` declares ``policy_kind``
-        ``None`` or ``"estimated"``.
+        ``None`` or ``"estimated"`` (R75-2 for the latter), or a fitted policy declares no
+        target.
     """
     for policy in policies:
         if isinstance(policy, (Shift, Scale)):
             refuse_tuned_declarations(policy)
+            continue
+        if isinstance(policy, FittedPolicy):
+            # R-e1's pattern: the fitted policy's target is a declaration (X75 part (e)).
+            if policy.target is None:
+                raise fitted_target_refusal(policy.name)
             continue
         if isinstance(policy, JointPolicy):
             # A tuned component meets R-e1 and R-e2 as a tuned map of one dose does; the
@@ -1071,6 +1080,22 @@ def refuse_tuned_declarations(policy: Shift | Scale) -> None:
         and not cap.finite_dimensional
     ):
         raise CapabilityError.from_refusal(population_refusal(policy.name, cap))
+
+
+def declares_fitted(policies: Iterable[object]) -> bool:
+    """Whether any declared policy is a :class:`~cleverly.interventions.FittedPolicy`.
+
+    Parameters
+    ----------
+    policies : iterable of object
+        The declared policies, or a regimen's plan nodes.
+
+    Returns
+    -------
+    bool
+        ``True`` when some policy is fitted on each fold's training rows.
+    """
+    return any(isinstance(policy, FittedPolicy) for policy in policies)
 
 
 def tuned_policy(policy: object) -> bool:
@@ -1380,6 +1405,8 @@ def describe_policy(policy: object) -> str:
         return f"ModifiedPolicy({policy.name!r})"
     if isinstance(policy, JointPolicy):
         return f"JointPolicy({policy.name!r})"
+    if isinstance(policy, FittedPolicy):
+        return f"FittedPolicy({policy.name!r}, target={policy.target!r})"
     return repr(policy)
 
 
@@ -4218,11 +4245,12 @@ def discrete_ratio(induced: FloatArray, probabilities: FloatArray, at: IntArray)
 class PolicySet:
     """Every declared policy, evaluated on the data and on the estimated mechanism.
 
-    Holds arrays and no callables, for the reason
-    :class:`~cleverly.interventions.RegimeSet` does: a fit reached through
-    :meth:`~cleverly.estimators.TMLE.retarget` -- a truncation sweep, the bootstrap, a
-    result loaded from disk -- targets the same declared policies without the mechanism
-    being refit or the caller's objects being reachable.
+    Holds the evaluated arrays, for the reason :class:`~cleverly.interventions.RegimeSet`
+    does: a fit reached through :meth:`~cleverly.estimators.TMLE.retarget` -- a truncation
+    sweep, the bootstrap, a result loaded from disk -- targets the same declared policies
+    without the mechanism being refit or the caller's objects being reachable.  Beside them
+    it keeps the maps each data-dependent policy resolved to (``fold_policies``), which may
+    carry a declared callable, so that a post-fit check reads the maps the fit evaluated.
 
     The arrays are indexed by **component**: one deterministic branch of a declared policy.
     A deterministic policy is one component, ``mixing`` is then ``None`` and the component
@@ -4286,6 +4314,11 @@ class PolicySet:
     tuning : tuple of TuningRecord
         The record of each tuned map, read by ``result.diagnostics.tuning()``
         (:class:`~cleverly.interventions.tuning.TuningRecord`).
+    fold_policies : tuple
+        Empty when no policy depends on the sample; otherwise one entry per declared policy:
+        ``None`` for a fixed policy, the in-sample map of a population-target tuned policy,
+        and the tuple of fold maps, in fold order, of a fold-average tuned policy or a
+        :class:`~cleverly.interventions.FittedPolicy`.
 
     Attributes
     ----------
@@ -4316,6 +4349,7 @@ class PolicySet:
     component_rows: BoolArray | None = None
     curve_terms: FloatArray | None = None
     tuning: tuple[Any, ...] = ()
+    fold_policies: tuple[Any, ...] = ()
 
     def __post_init__(self) -> None:
         s = len(self.names)

@@ -50,11 +50,13 @@ import numpy as np
 from .._planned_fits import sample_weight_attempts
 from .._typing import BoolArray, FloatArray
 from ..exceptions import CapabilityError, DataError, RefusalReason
+from ..interventions.fitted import FITTED_ONE_FOLD, FittedPolicy, fit_policy
 from ..interventions.policy import (
     ForbiddenRead,
     JointComponent,
     JointPolicy,
     component_source,
+    declares_fitted,
     describe_policy,
     joint_assignments,
     lazy_frame,
@@ -90,8 +92,10 @@ __all__ = [
     "FOLD_AVERAGE_SUFFIX",
     "PointTunedPolicies",
     "PointTuning",
+    "declares_data_dependent",
     "declares_tuned",
     "in_sample_policies",
+    "plan_fitted_policies",
     "refuse_tuned_compositions",
     "resolve_point_policies",
 ]
@@ -118,6 +122,23 @@ def declares_tuned(policies: Sequence[object]) -> bool:
     return any(tuned_maps(policy) for policy in policies)
 
 
+def declares_data_dependent(policies: Sequence[object]) -> bool:
+    """Whether any declared policy depends on the sample: a tuned cap or a fitted policy.
+
+    Parameters
+    ----------
+    policies : sequence of object
+        The declared policies.
+
+    Returns
+    -------
+    bool
+        ``True`` when :func:`declares_tuned` holds or some policy is a
+        :class:`~cleverly.interventions.FittedPolicy` (X75 part (e)).
+    """
+    return declares_tuned(policies) or declares_fitted(policies)
+
+
 def _composition(
     what: str,
     why: str,
@@ -125,8 +146,9 @@ def _composition(
     code: RefusalReason,
     alternative: str,
     roadmap: str | None = None,
+    subject: str = "a point-treatment policy with a data-tuned cap",
 ) -> CapabilityError:
-    condition = f"a point-treatment policy with a data-tuned cap is not combined with {what}."
+    condition = f"{subject} is not combined with {what}."
     return CapabilityError(
         f"{condition} {why}".strip(), reason=code, alternative=alternative, roadmap=roadmap
     )
@@ -146,11 +168,23 @@ def refuse_tuned_compositions(estimator: Any, data: CausalData) -> None:
     ------
     CapabilityError
         R-e3 for a tuner that reads the outcome.  For ``cv_evaluation=True``,
-        ``targeting_scheme="fold"``, a treatment that is not one continuous dose or a
-        vector with the tuned component continuous, two targets in one joint policy, and,
-        on the fold-average target, the bootstrap and repeated splits.  Baseline strata, a
-        missing outcome and an intermediate compose (X75 parts (b) to (d)).
+        ``targeting_scheme="fold"``, a tuned cap at a treatment that is not one continuous
+        dose or a vector with the tuned component continuous, two targets in one joint
+        policy, and, on the fold-average target, the bootstrap and repeated splits.  Baseline
+        strata, a missing outcome and an intermediate compose (X75 parts (b) to (d)).  A
+        :class:`~cleverly.interventions.FittedPolicy` meets every refusal of the fold-average
+        target (R75-5), with "a fitted policy" in the text.
     """
+    has_tuned = declares_tuned(estimator.policies)
+    subject = (
+        "a point-treatment policy with a data-tuned cap"
+        if has_tuned
+        else "a point-treatment fitted policy"
+    )
+
+    def refusal(what: str, why: str, **kwargs: Any) -> CapabilityError:
+        return _composition(what, why, subject=subject, **kwargs)
+
     refuse_outcome_tuners(
         [
             (str(tuned.name), cast(DoseQuantile | SupportBoundary, tuned.cap))
@@ -162,10 +196,11 @@ def refuse_tuned_compositions(estimator: Any, data: CausalData) -> None:
     for policy in estimator.policies:
         _policy_target(policy)
     if estimator.cv_evaluation:
-        raise _composition(
+        raise refusal(
             "cv_evaluation=True",
-            "The fold-evaluated estimate averages fold estimates of one map, and a tuned "
-            "map differs by fold.",
+            "The fold-evaluated estimate averages fold estimates of one map, and a "
+            + ("tuned map" if has_tuned else "fitted policy")
+            + " differs by fold.",
             code=RefusalReason.API_REDIRECTION,
             alternative=(
                 "Use cv_evaluation=False; target='fold_average' already targets each fold's "
@@ -173,7 +208,7 @@ def refuse_tuned_compositions(estimator: Any, data: CausalData) -> None:
             ),
         )
     if estimator.targeting_scheme == "fold":
-        raise _composition(
+        raise refusal(
             "targeting_scheme='fold'",
             "",
             code=RefusalReason.API_REDIRECTION,
@@ -181,7 +216,9 @@ def refuse_tuned_compositions(estimator: Any, data: CausalData) -> None:
                 "Use the pooled scheme; target='fold_average' fits one fluctuation per fold."
             ),
         )
-    if data.treatment_kind == "vector":
+    if not has_tuned:
+        pass
+    elif data.treatment_kind == "vector":
         _refuse_vector_tunings(estimator.policies, data)
     elif not data.is_continuous_treatment or data.is_vector_treatment:
         raise _composition(
@@ -193,7 +230,7 @@ def refuse_tuned_compositions(estimator: Any, data: CausalData) -> None:
         )
     fold_average = any(_policy_target(policy) == "fold_average" for policy in estimator.policies)
     if fold_average and estimator.n_bootstrap:
-        raise _composition(
+        raise refusal(
             "the bootstrap on the fold-average target",
             "The fold-average parameter depends on the split, so a resample redefines it.",
             code=RefusalReason.INFERENCE_GAP,
@@ -202,7 +239,7 @@ def refuse_tuned_compositions(estimator: Any, data: CausalData) -> None:
             ),
         )
     if fold_average and estimator.repeats > 1:
-        raise _composition(
+        raise refusal(
             "repeated splits on the fold-average target",
             "Each split defines its own fold-average parameter, so a median over splits "
             "estimates none of them.",
@@ -238,7 +275,12 @@ def _refuse_vector_tunings(policies: Sequence[object], data: CausalData) -> None
 
 
 def _policy_target(policy: object) -> str | None:
-    """The target of a policy's tuned maps, ``None`` without one."""
+    """The target of a policy's tuned maps, ``None`` without one.
+
+    A :class:`~cleverly.interventions.FittedPolicy` has the fold-average target.
+    """
+    if isinstance(policy, FittedPolicy):
+        return "fold_average"
     targets = {str(tuned.target) for _, tuned, _ in tuned_maps(policy)}
     if len(targets) > 1:
         raise CapabilityError(
@@ -525,7 +567,21 @@ class PointTunedPolicies:
             component_rows=None if bool(rows.all()) else np.asarray(rows, dtype=bool),
             curve_terms=terms if self.tunings else None,
             tuning=self.records,
+            fold_policies=self.fold_policies,
         )
+
+    @property
+    def fold_policies(self) -> tuple[Any, ...]:
+        """Per declared policy, the maps it resolved to (:attr:`PolicySet.fold_policies`)."""
+        out: list[Any] = []
+        for policy, group in zip(self.declared, self.groups, strict=True):
+            if _policy_target(policy) == "fold_average":
+                out.append(tuple(self.expanded[position] for position in group))
+            elif tuned_maps(policy):
+                out.append(self.expanded[group[0]])
+            else:
+                out.append(None)
+        return tuple(out)
 
 
 def _frame(data: CausalData) -> Any:
@@ -592,8 +648,9 @@ def _source(policy: object, component: str | None, data: CausalData) -> _Source:
     return _Source(natural[:, column], frame, column)
 
 
-def unpreviewed_point_checks() -> tuple[str, ...]:
-    """The checks a point preview of a learner-backed tuned cap leaves to the fit.
+def unpreviewed_point_checks(*, fitted: bool = False, tuned: bool = True) -> tuple[str, ...]:
+    """The checks a point preview of a learner-backed tuned cap or a fitted policy leaves
+    to the fit.
 
     :meth:`cleverly.estimators.TMLE._planned_fits` lists them in
     :attr:`~cleverly.PlannedFits.unpreviewed`.  The fit runs each one after the tuner's
@@ -601,7 +658,18 @@ def unpreviewed_point_checks() -> tuple[str, ...]:
     :func:`~cleverly.interventions.tuning.fit_tuner`, whose weight refusal needs a fit), and
     every refusal of the policies built from the tuned values, which the preview does not
     build.  The list is the one the profiler witness of
-    ``tests/unit/test_planned_fits_parity.py`` finds.
+    ``tests/unit/test_planned_fits_parity.py`` finds.  A
+    :class:`~cleverly.interventions.FittedPolicy` adds the per-fold call of its ``fit``
+    (:func:`~cleverly.interventions.fitted.fit_policy`, with R75-6), which the preview never
+    makes.  The declaration and support checks of each returned policy are the ones the
+    preview runs on the fixed policies declared beside it.
+
+    Parameters
+    ----------
+    fitted : bool
+        Whether a fitted policy is declared.
+    tuned : bool
+        Whether a learner-backed tuned cap is declared.
 
     Returns
     -------
@@ -621,7 +689,11 @@ def unpreviewed_point_checks() -> tuple[str, ...]:
         check_continuous_policy,
     )
 
+    if not tuned:
+        return qualified_names(fit_policy)
+    extra = (fit_policy,) if fitted else ()
     return qualified_names(
+        *extra,
         _fitted,
         fit_tuner,
         Piece.__post_init__,
@@ -792,7 +864,8 @@ def check_point_tunings(policies: Sequence[object], data: CausalData, folds: Fol
         (str(data.outcome_name),),
     )
     if any(_policy_target(policy) == "fold_average" for policy in declared) and folds.is_single:
-        raise CapabilityError(FOLD_AVERAGE_ONE_FOLD, reason=RefusalReason.INVALID_DECLARATION)
+        one_fold = FOLD_AVERAGE_ONE_FOLD if declares_tuned(declared) else FITTED_ONE_FOLD
+        raise CapabilityError(one_fold, reason=RefusalReason.INVALID_DECLARATION)
 
 
 def expanded_branches(policies: Sequence[object], folds: Folds) -> int:
@@ -817,6 +890,11 @@ def expanded_branches(policies: Sequence[object], folds: Folds) -> int:
 
     total = 0
     for policy in policies:
+        if isinstance(policy, FittedPolicy):
+            # Each fold's returned policy has its own branches, which only its fit gives:
+            # one per fold is the fewest (X75 part (e)).
+            total += folds.n_folds
+            continue
         # A tuned shift or scale is one deterministic branch; its branches refuse until fitted.
         tuned_one = isinstance(policy, (Shift, Scale)) and bool(tuned_maps(policy))
         per = 1 if tuned_one else len(policy_branches(policy))
@@ -856,7 +934,7 @@ def resolve_point_policies(
         one fold.
     """
     declared = tuple(policies)
-    if not declares_tuned(declared):
+    if not declares_data_dependent(declared):
         return None
     check_point_tunings(declared, data, folds)
     n = data.n
@@ -879,6 +957,19 @@ def resolve_point_policies(
     stratified = data.has_strata
     for index, policy in enumerate(declared):
         name = str(getattr(policy, "name", ""))
+        if isinstance(policy, FittedPolicy):
+            # X75 part (e): fold k's policy is fitted on fold k's training rows and read on
+            # its held-out rows, as a fold-average tuned map is.
+            start = len(expanded)
+            for k, train in enumerate(trains):
+                component = fit_policy(policy, data.to_frame(train), k + 1)
+                expanded.append(component)
+                masks.append(owner == k)
+                for fold in by_fold:
+                    fold.append(component)
+            groups.append(tuple(range(start, len(expanded))))
+            labels.append(f"{name}{FOLD_AVERAGE_SUFFIX}")
+            continue
         maps = tuned_maps(policy)
         if not maps:
             groups.append((len(expanded),))
@@ -1033,6 +1124,27 @@ def learner_backed_tuners(policies: Sequence[object]) -> bool:
         for policy in policies
         for _, tuned, _ in tuned_maps(policy)
     )
+
+
+def plan_fitted_policies(policy: FittedPolicy, folds: Folds) -> Any:
+    """The calls of a fitted policy's ``fit``, one per outer fold, counted without a call.
+
+    Parameters
+    ----------
+    policy : FittedPolicy
+        The declared fitted policy.
+    folds : Folds
+        The outer split.
+
+    Returns
+    -------
+    Count
+        ``V`` fits, one per outer fold.
+    """
+    from .._planned_fits import Count
+
+    del policy
+    return Count(fits=0 if folds.is_single else folds.n_folds)
 
 
 def plan_tuner_fits(

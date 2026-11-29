@@ -380,15 +380,16 @@ class SupportKey:
         the ``step_bound`` (``"none"``, ``"search"`` or ``"fixed"``) and the reported
         ``iterate``; under ``stopping="relative"`` those two read ``"none"`` and ``"last"``,
         because the walk then stops only at a solved score equation. A point key on the policy
-        axis holds the policy density ``ratio``, and ``tuned_cap`` when a policy has a cap tuned
-        on the data. A longitudinal key holds the inverse-probability ``normalization``, the
-        policy density ``ratio``, the ``survival_model``, the hazard ``targeting`` algorithm,
-        the ``isotonic`` projection, whether the fit declares ``node_bounds``, the
+        axis holds the policy density ``ratio``, ``tuned_cap`` when a policy has a cap tuned
+        on the data, and ``fitted_policy`` when a policy is fitted on each fold. A
+        longitudinal key holds the inverse-probability ``normalization``, the policy density
+        ``ratio``, the ``survival_model``, the hazard ``targeting`` algorithm, the
+        ``isotonic`` projection, whether the fit declares ``node_bounds``, the
         ``hazard_pooling``, whether it declares a ``ratio_trim``, whether the data declare a
-        ``markov_order``, whether a regimen has a ``tuned_cap``, the ``stopping``,
-        ``step_bound`` and ``iterate`` of a point key, and ``later_covariates``: whether a
-        hazard fit (``survival_model="hazard"``) has a covariate block at a node after the
-        first. No key holds the band's
+        ``markov_order``, whether a regimen has a ``tuned_cap`` or a ``fitted_policy``, the
+        ``stopping``, ``step_bound`` and ``iterate`` of a point key, and
+        ``later_covariates``: whether a hazard fit (``survival_model="hazard"``) has a
+        covariate block at a node after the first. No key holds the band's
         ``multiplier_kind`` or ``band_scale``: pointwise inference never reads them, so they
         are checked against the row's ``band_options`` by :func:`band_support` alone.
     """
@@ -1315,12 +1316,18 @@ def point_key(
             options["density_learner"] = density_learner_signature(estimator.treatment_learner)
             options["density_bins"] = getattr(estimator, "density_bins", None)
         from .estimators._tuned_policies import declares_tuned
+        from .interventions.policy import declares_fitted
 
-        if declares_tuned(tuple(getattr(estimator, "policies", None) or ())):
+        declared = tuple(getattr(estimator, "policies", None) or ())
+        if declares_tuned(declared):
             # A cap tuned on the data adds a derivative term to the curve. No point study fits
             # one (the tuned-cap study, mtp-tuning, is longitudinal), so a row of declared caps
             # never covers it.
             options["tuned_cap"] = True
+        if declares_fitted(declared):
+            # A fitted policy is a fold-average parameter (X75 part (e)), so a row of
+            # declared policies never covers it.
+            options["fitted_policy"] = True
 
     key = SupportKey(
         kind="point",
@@ -1430,6 +1437,7 @@ def longitudinal_key(
     has_msm: bool,
     regimen_kinds: Iterable[str],
     tuned_cap: bool = False,
+    fitted_policy: bool = False,
     separable_first: int | None = None,
 ) -> tuple[SupportKey, dict[str, type | None]]:
     """The key and the learner classes of a longitudinal fit.
@@ -1458,6 +1466,9 @@ def longitudinal_key(
     tuned_cap : bool, default False
         Whether a regimen has a policy cap tuned on the data. The cap adds a derivative term to
         the curve, so only a row of a tuned-cap study covers it.
+    fitted_policy : bool, default False
+        Whether a regimen has a :class:`~cleverly.interventions.FittedPolicy` node, a
+        fold-average parameter that only a row of a fitted-policy study covers.
     separable_first : int or None, default None
         The cause a ``Separable`` regimen counts first, as its 1-based position among the
         data's causes, or ``None`` without one. Swapping the order changes which hazard the
@@ -1529,6 +1540,7 @@ def longitudinal_key(
             ("ratio_trim", getattr(estimator, "ratio_trim", None) is not None),
             ("markov_order", getattr(data, "markov_order", None) is not None),
             ("tuned_cap", tuned_cap),
+            ("fitted_policy", fitted_policy),
             *_stopping_options(estimator).items(),
             # A hazard fit with a covariate block at a node after the first runs the backward
             # pass (X70 parts (b1) and (b2)), a different estimator from the baseline hazard
@@ -2414,6 +2426,7 @@ def classify_longitudinal_fit(
     has_msm: bool,
     regimen_kinds: Iterable[str],
     tuned_cap: bool = False,
+    fitted_policy: bool = False,
     separable_first: int | None = None,
 ) -> Classification | None:
     """Classify a longitudinal fit before any mechanism is fitted.
@@ -2442,6 +2455,8 @@ def classify_longitudinal_fit(
         The kinds of regimen the fit reports: members of :data:`REGIMEN_KINDS`.
     tuned_cap : bool, default False
         Whether a regimen has a policy cap tuned on the data.
+    fitted_policy : bool, default False
+        Whether a regimen has a fitted-policy node.
     separable_first : int or None, default None
         The 1-based position of the cause a ``Separable`` regimen counts first, or ``None``.
 
@@ -2461,6 +2476,7 @@ def classify_longitudinal_fit(
             has_msm=has_msm,
             regimen_kinds=regimen_kinds,
             tuned_cap=tuned_cap,
+            fitted_policy=fitted_policy,
             separable_first=separable_first,
         )
         classification = classify_key(key, learners)

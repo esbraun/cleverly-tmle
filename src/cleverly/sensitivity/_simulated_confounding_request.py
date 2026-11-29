@@ -824,6 +824,22 @@ def _validate_binary_parameter_state(
             )
 
 
+def _reported_label(policy: Any, entry: Any, stratified: bool) -> str:
+    """The label a fit reports a declared policy under: its name, with the stratum-caps
+    suffix of a tuned map fitted per stratum and the fold-average suffix of a fold target."""
+    from ..estimators._tuned_policies import FOLD_AVERAGE_SUFFIX, STRATUM_SUFFIX
+    from ..interventions.policy import tuned_maps
+
+    label = str(policy.name)
+    if entry is None:
+        return label
+    if stratified and tuned_maps(policy):
+        label = f"{label}{STRATUM_SUFFIX}"
+    if isinstance(entry, tuple):
+        label = f"{label}{FOLD_AVERAGE_SUFFIX}"
+    return label
+
+
 def _validate_continuous_policy_state(
     result: Any,
     estimand: str,
@@ -871,10 +887,38 @@ def _validate_continuous_policy_state(
             "continuous simulated_confounding found inconsistent structured policy metadata",
             reason=RefusalReason.INVALID_DECLARATION,
         )
-    declared_names = tuple(policy.name for policy in declared_policies)
-    declared_descriptions = tuple(describe_policy(policy) for policy in declared_policies)
-    declared_reference = declared_names[0] if functional.reference is None else functional.reference
     fitted_shifts = result.nuisance.policies
+    # A tuned or fitted policy is reported under the fit's label and evaluated at the maps
+    # the fit resolved (``PolicySet.fold_policies``, X75), never refitted here.
+    stored = () if fitted_shifts is None else tuple(fitted_shifts.fold_policies)
+    if stored and len(stored) != len(declared_policies):
+        raise CapabilityError(
+            "continuous simulated_confounding found inconsistent structured policy metadata",
+            reason=RefusalReason.INVALID_DECLARATION,
+        )
+    resolved = stored or (None,) * len(declared_policies)
+    stratified = bool(getattr(result.data, "has_strata", False))
+    declared_names = tuple(
+        _reported_label(policy, entry, stratified)
+        for policy, entry in zip(declared_policies, resolved, strict=True)
+    )
+    evaluated_policies = tuple(
+        item
+        for policy, entry in zip(declared_policies, resolved, strict=True)
+        for item in (
+            (policy,) if entry is None else entry if isinstance(entry, tuple) else (entry,)
+        )
+    )
+    declared_descriptions = tuple(describe_policy(policy) for policy in declared_policies)
+    label_of = {
+        str(policy.name): label
+        for policy, label in zip(declared_policies, declared_names, strict=True)
+    }
+    declared_reference = (
+        declared_names[0]
+        if functional.reference is None
+        else label_of.get(str(functional.reference), functional.reference)
+    )
     fitted_names = () if fitted_shifts is None else tuple(fitted_shifts.names)
     fitted_descriptions = () if fitted_shifts is None else tuple(fitted_shifts.descriptions)
     fitted_reference = None if fitted_shifts is None else fitted_names[int(fitted_shifts.reference)]
@@ -888,7 +932,7 @@ def _validate_continuous_policy_state(
     data = result.data
     if data.treatment_kind == "vector":
         # Each joint policy, branch by branch, as the fit applied it to the components.
-        setup = _vector_setup(declared_policies, data)
+        setup = _vector_setup(evaluated_policies, data)
         expected_shifted = np.stack(setup.assigned, axis=1)
         expected_moved = np.any(expected_shifted != setup.natural[:, None, :], axis=2)
     else:
@@ -901,7 +945,7 @@ def _validate_continuous_policy_state(
         expected_shifted = np.column_stack(
             [
                 branch.assign(observed_dose, frame)
-                for policy in declared_policies
+                for policy in evaluated_policies
                 for _, branch in policy_branches(policy)
             ]
         )

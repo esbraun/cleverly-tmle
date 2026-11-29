@@ -113,13 +113,14 @@ from ..fluctuation._score import (
     rule_ratio_at,
 )
 from ..fluctuation.iterative import TargetingFailure, _line_step, _Visited
+from ..interventions.policy import declares_fitted
 from ..learners.crossfit import Folds
 from ..msm import ProjectionFit, solve_projection
 from ._fit_cache import frozen
 from .data import LongitudinalData
 from .msm import MSMRegimenFit, RegimenMSM
 from .pooled_hazards import refuse_pooled_designs, stacked_design
-from .regimen import Plan, RegimenSpec, declares_tuned
+from .regimen import Plan, RegimenSpec, declares_data_dependent
 from .sequential import BoundaryCell, NodeBound, RegimenFit
 
 __all__ = [
@@ -210,19 +211,28 @@ HAZARD_MSM_PER_HORIZON_REFUSAL = Refusal(
 )
 
 
-def hazard_tuned_cap_refusal(label: str) -> Refusal:
-    """The refusal of a tuned cap on a hazard fit (H16).
+def hazard_tuned_cap_refusal(label: str, *, fitted: bool = False) -> Refusal:
+    """The refusal of a tuned cap or a fitted policy on a hazard fit (H16).
 
     Parameters
     ----------
     label : str
         The regimen's label.
+    fitted : bool
+        Whether the regimen holds a :class:`~cleverly.interventions.FittedPolicy` node.
 
     Returns
     -------
     Refusal
         An ``api_redirection``.
     """
+    if fitted:
+        return Refusal(
+            RefusalReason.API_REDIRECTION,
+            f"regimen {label!r} holds a fitted policy, and survival_model='hazard' does not "
+            "build the fold-average parameter of a policy fitted on each fold.",
+            "Use survival_model='iterated_mean', which builds it.",
+        )
     return Refusal(
         RefusalReason.API_REDIRECTION,
         f"regimen {label!r} tunes its cap from the treatment law, and survival_model='hazard' "
@@ -4850,7 +4860,11 @@ def refuse_hazard_design(
         refuse_multinode_design(data, regimens)
     for regimen in regimens:
         label = getattr(regimen, "label", "")
-        if declares_tuned([regimen]):
-            raise CapabilityError.from_refusal(hazard_tuned_cap_refusal(label))
+        if declares_data_dependent([regimen]):
+            raise CapabilityError.from_refusal(
+                hazard_tuned_cap_refusal(
+                    label, fitted=declares_fitted(getattr(regimen, "plan", ()))
+                )
+            )
         if msm and bool(getattr(regimen, "has_mtp", False)):
             raise CapabilityError.from_refusal(hazard_msm_mtp_refusal(label))
