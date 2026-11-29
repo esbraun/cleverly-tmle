@@ -57,7 +57,7 @@ refuses a callable written inline in `regimens=`, such as `{"adaptive": (1, rule
 callable carries no declaration. A plan of labels alone, such as `{"never": 0}`, needs no
 declaration. Code cannot inspect a closure, so the fit accepts a false `"known"` declaration.
 
-To learn a two-node rule from the data instead, fit `LTMLE(regimens=LearnedRegimen())`. The fit
+To learn the rules from the data instead, at two or more decision nodes with a binary treatment at each, fit `LTMLE(regimens=LearnedRegimen())`. The fit
 splits the rows into folds. Each fold learns a rule for each node from the other folds' rows, and
 each row is scored under the rules its own fold learned. The result
 `ey_regimen[learned regimen]` estimates the average outcome had every unit followed those learned
@@ -102,9 +102,13 @@ and one yes-or-no outcome at the end, every option at its default, is marked sup
 fits are marked experimental. Where the best rule is close to indifferent for many units, the
 interval can cover less often, and no study measures that case.
 
-The fit learns only two time points with a yes-or-no treatment at each. It refuses the default
-library, or any learner that picks among models by an internal cross-validation, for the model of
-the first time point (`pseudo_learner`, or `outcome_learner` when `pseudo_learner` is not passed),
+The fit needs a yes-or-no treatment at each time point. With three or more time points it learns
+one rule for each combination of earlier treatments, so each fold needs rows that took every
+combination; it refuses before fitting, naming the empty combination, when one has none. Such a
+fit is marked experimental until a study measures it.
+
+The fit refuses the default library, or any learner that picks among models by an internal cross-validation, for the models below the last
+time point (`pseudo_learner`, or `outcome_learner` when `pseudo_learner` is not passed),
 because that cross-validation would score rules learned from its own rows. Pass a single learner
 there, as here. It also refuses `n_folds=1`, `n_bootstrap=` and `repeats=` above 1, and a study
 cannot declare a learned plan, so call `LTMLE` directly.

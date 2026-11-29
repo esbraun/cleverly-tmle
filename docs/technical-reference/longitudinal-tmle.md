@@ -15,7 +15,7 @@ treatment plan followed at every node, by iterating a regression backward throug
 | --- | --- | --- |
 | repeated treatment with time-varying confounders | the mean outcome under a plan, identified by the g-formula and estimated as a plug-in | one regression per node per regimen, and positivity is now a statement about a *cumulative* product |
 | units drop out over time | censoring enters the same cumulative product as treatment, and each node's regression uses only its uncensored followers | a censoring model per node |
-| the plan depends on the history | fixed, rowwise dynamic rules receive the history available at their node, and no static plan can express them | the fixed rule is part of the estimand. A rule learned from the same sample needs additional inference; [learned regimens](#learned-regimens) give it for a two-node binary rule |
+| the plan depends on the history | fixed, rowwise dynamic rules receive the history available at their node, and no static plan can express them | the fixed rule is part of the estimand. A rule learned from the same sample needs additional inference; [learned regimens](#learned-regimens) give it for binary rules at two or more nodes |
 | the plan draws the arm at random | a known policy $q_t(a \mid H_t)$ at a node, with the integrated influence curve | the policy is part of the estimand and must be fixed before the fit |
 | you want a survival curve | the same recursion, seeded at the horizon, reports cumulative risk at each horizon you name | each horizon is its own backward pass. The cost is quadratic in the node count |
 | you want a survival curve that never decreases | `survival_model="hazard", targeting="one_step"` reads every horizon from one set of targeted hazards. `isotonic=True` projects any curve onto a non-decreasing one | the hazard model takes one baseline treatment held over the nodes or [a categorical treatment at several nodes](#a-treatment-at-several-nodes-on-the-hazard-path), and needs `targeting="one_step"` when a covariate is measured after baseline. A projected level has a valid pointwise interval only where the true curve strictly increases |
@@ -1956,67 +1956,84 @@ three nodes beside an estimated consent model.
 
 ### Learned regimens
 
-`LTMLE(regimens=LearnedRegimen())` estimates the value of a two-node treatment rule learned from
-the data. It needs two decision nodes, a binary treatment at each, an end-of-study outcome and at
-least two folds. The target is the stacked value of
+`LTMLE(regimens=LearnedRegimen())` estimates the value of a sequence of treatment rules learned
+from the data, one rule at each of $K \ge 2$ decision nodes. It needs a binary treatment at each
+node, an end-of-study outcome and at least two folds. The target is the stacked value of
 [part (e) of the learned-rule contract](point-treatment-tmle.md#learned-rules),
 
 $$
 \psi_n^{\mathrm{target}} = \sum_{v=1}^{V} \frac{n_v}{n}\, \Psi_{d_{nv}}(P_0),
 $$
 
-where $d_{nv} = (d_{nv,1}, d_{nv,2})$ is the rule pair learned on the training rows of fold $v$ and
+where $d_{nv} = (d_{nv,1}, \dots, d_{nv,K})$ is the rule sequence learned on the training rows of
+fold $v$ and
 $\Psi_d$ is the mean outcome had every unit followed $d$ and stayed uncensored. Nodes are counted
 from 1 here, so node $t$ is the intervention node $A(t-1)$ of van der Laan and Luedtke (2015). The
 target depends on the sample through the rules (Section 7 of that paper).
 
-The interval covers the target under the conditions of that paper's Theorem 6: a fixed limit rule
-pair, a bounded efficient influence function and the usual second-order remainder. An optimal
+The interval covers the target under the conditions of that paper's Theorem 6, read node by node:
+a fixed limit rule sequence, a bounded efficient influence function and the usual second-order remainder. An optimal
 rule can be nonregular at a tie, which this limit condition excludes. With an estimated
 mechanism, the reported curve omits the $D_g$ term of Corollary 3. It is then the influence curve
 when the outcome regressions are consistent, and conservative when each fold's mechanism is a
 maximum-likelihood fit in a correct model.
 
-Each fold learns its pair by backward plug-in Q-learning inside its own untargeted recursion on
-its training rows (van der Laan and Luedtke 2015, Theorem 1). Node 2 is fitted once per node-1 arm
-$a_1$, on the training rows that took $a_1$ and are at risk, and
-$d_{nv,2}(a_1, \bar L(2)) = 1\{\bar Q_{2}(a_1, \bar L(2), 1) - \bar Q_{2}(a_1, \bar L(2), 0) > 0\}$,
-with a tie to arm 0. The node-1 regression is then fitted under the static branch $a_1$ on every
-training row, with the node-2 value carried at $d_{nv,2}(a_1, \cdot)$, and $d_{nv,1}$ takes the
-arm whose regression is larger, with a tie to arm 0. Each validation row is evaluated under its
-own fold's pair. The mechanism is fitted after the rules, at the stitched plan of each row's own
-pair, so the clever covariate $H_t$ reads each row's own rule.
+The source treats two time points. At $K$ nodes the step is the package's own extension: within a
+fold the rules are fixed, so each fold's target is the value of a fixed dynamic regime, whose
+sequential g-formula and influence function are the ones `LTMLE` uses at any number of nodes.
+The remainder is the double-robust product summed over the $K$ nodes, and the limit-rule condition
+must hold at every node, so the count enters only as a finite sum. The positivity product has
+$K$ factors, so the mechanism bounds bind sooner.
 
-Targeting fits one pooled logistic fluctuation per node, node 2 and then node 1, over every
+Each fold learns its sequence by backward plug-in Q-learning on its training rows (van der Laan
+and Luedtke 2015, Theorem 1), from node $K$ down. Node $k$ is fitted once per arm prefix
+$\bar a_{k-1} = (a_1, \dots, a_{k-1})$ and arm $a_k$, on the training rows uncensored through
+node $k$ that took $\bar a_{k-1}$ and $a_k$. At node $K$ the regression is of the outcome; below
+it, of the node-$(k+1)$ value carried at that node's rule under the prefix $(\bar a_{k-1}, a_k)$.
+Then
+$d_{nv,k}(\bar a_{k-1}, \bar L(k)) = 1\{\bar Q_{k}(\bar a_{k-1}, \bar L(k), 1) - \bar Q_{k}(\bar a_{k-1}, \bar L(k), 0) > 0\}$,
+with a tie to arm 0, so each earlier rule reads the learned later ones. A fold fits
+$2^{K+1} - 2$ regressions, 6 at two nodes and 14 at three.
+
+Each row's rule sequence is read forward: node $k$'s rule is the one of the prefix the earlier rules assigned. Each validation row
+is evaluated under its own fold's sequence. The mechanism is fitted after the rules, at the
+stitched plan of each row's own sequence, so the clever covariate $H_t$ reads each row's own
+rule. Before any learner, a fold whose training rows hold no at-risk row of a prefix and arm
+refuses, and the message names that branch, such as `learned regimen branch (1, 1, 1)`.
+
+Targeting fits one pooled logistic fluctuation per node, from node $K$ down to node 1, over every
 validation row (van der Laan and Luedtke 2015, Appendix B). The curve of row $i$ is
 $Z_i - \hat\psi$, with $Z_i = \bar Q^*_{1}(d_{n v(i)}) + \sum_t H_{t,i}(\bar Q^*_{t+1,i} - \bar Q^*_{t,i})$
-and $\bar Q^*_{3} = Y$. The variance is $\frac{1}{n(n-1)}\sum_i (Z_i - \hat\psi)^2$. It is the
+and $\bar Q^*_{K+1} = Y$. The variance is $\frac{1}{n(n-1)}\sum_i (Z_i - \hat\psi)^2$. It is the
 fold-centred form of Appendix B plus the spread of the fold means around $\hat\psi$, so it is
 never smaller. Under Theorem 6's fixed limit the spread is $O_P(1/n)$, and both forms estimate the
 same variance. The fit uses the pooled-centred form for its stacked target, as the point-treatment
 report does.
 
-`result.learned_regimen` is a `LearnedRegimenRecord`. It holds each fold's stored rule pairs,
-`fold_rules` with shape (folds, rows, 2), each fold's blips, the fold weights $n_v/n$ and a
-`LearnedRegimenNode` per node. A node record gives each fold's treated share among the rows at
-risk, quantiles of the absolute blip and the share of rows on which two folds' rules disagree.
-At node 2 the rows at risk are the uncensored rows whose node-1 arm is the one their fold's rule
-assigns. Node 2's disagreement reads every row uncensored after node 1, and it also counts a row
-whose folds chose different node-1 arms, because each fold's node-2 rule is the one of its chosen
-arm. The summary prints the target and these shares.
+`result.learned_regimen` is a `LearnedRegimenRecord`. It holds each fold's stored rule
+sequences, `fold_rules` with shape (folds, rows, $K$), each fold's blips, the fold weights
+$n_v/n$ and a `LearnedRegimenNode` per node. A node record gives each fold's treated share among
+its held-out rows at risk, quantiles of the absolute blip and the share of rows on which two
+folds' rules disagree. At node $k$ the rows at risk are the rows uncensored through node $k-1$
+whose arms at every earlier node are the ones their fold's rules assign. Node $k$'s disagreement
+reads every row uncensored through node $k-1$, and it also counts a row whose folds chose
+different earlier arms, because each fold's node-$k$ rule is the one of its chosen prefix. The
+summary prints the target and these shares.
 
 | request | result |
 | --- | --- |
-| the pair above, with censoring after each node and every option at its default | supported, row `G47` of the [learned-regimen study](method-evidence/learned-regimen-ltmle.md), under the support kind `learned`. Censoring is part of the intervention node, as in the source. The study measures one law at n = 2,000 with ten folds and correct treatment and censoring models, on which coverage rests |
-| the pair above on an uncensored panel | experimental. The key reads no censoring, and no cell measures it |
+| two nodes, with censoring after each node and every option at its default | supported, row `G47` of the [learned-regimen study](method-evidence/learned-regimen-ltmle.md), under the support kind `learned`. Censoring is part of the intervention node, as in the source. The study measures one law at n = 2,000 with ten folds and correct treatment and censoring models, on which coverage rests |
+| two nodes on an uncensored panel | experimental. The key reads no censoring, and no cell measures it |
 | `node_bounds=`, `ratio_trim=`, a stopping rule, `treatment_probabilities=`, a continuous outcome with `q_bounds=` | experimental. Bounds and trimming change the estimator and leave the target unchanged. A node bound also bounds the Q-learning regression of its node, so it can change the rules. A trimmed ratio reads the node-2 code on every uncensored row, so the rule is evaluated there. On a continuous outcome the regressions run on the outcome rescaled to $[0, 1]$ by the declared support. The rule is the sign of a blip, so a wider support leaves it unchanged under a learner whose predictions follow an affine change of the outcome, such as least squares |
-| more than two nodes; a survival, competing or repeated outcome; a node that is not one binary treatment; `msm=`; `SDR`, `IPSI` or another estimator; another regimen beside it | refused (X11 (b2)). No source beyond two nodes was read, and no construction of these compositions is checked |
+| more than two nodes, with every option at its default | experimental. The node count is part of the support key, so G47 does not cover it, and no study cell measures it yet. The construction at three and four nodes is checked below |
+| one node | refused. One node is a point treatment; use the [learned rules](point-treatment-tmle.md#learned-rules) of a point treatment |
+| a survival, competing or repeated outcome; a node that is not one binary treatment; `msm=`; `SDR`, `IPSI` or another estimator; another regimen beside it | refused (X11 (b2)). No source for these compositions was read, and no construction of them is checked |
 | `repeats` above 1 | refused (X11 (b2)). The median over draws estimates no defined parameter. Use `repeats=1` |
-| `n_folds=1` | refused (X11 (b2)). Theorem 5 of the source covers the in-sample rule pair, which is not built |
+| `n_folds=1` | refused (X11 (b2)). Theorem 5 of the source covers the in-sample rule sequence, which is not built |
 | `weights=`, `id=`, a Markov order | refused (X11 (b2)). No construction is checked on the longitudinal path |
 | the one-step targeting option | refused (X11 (b2)). Appendix B states the logistic fluctuation |
-| a `pseudo_learner` (the node-1 regression) that selects by an internal cross-validated risk: a `SuperLearner`, a class whose name ends in `CV`, or a learner with a `cv` setting, alone or inside any wrapper; with `pseudo_learner=None`, an `outcome_learner` of that kind, or the default library | refused (X11 (b2)). Its internal risk would read a node-2 rule trained on its own validation rows. Luedtke and van der Laan (2016) nest the rule inside each inner fold, which is not built. Pass one learner |
-| `n_bootstrap=`, `refit()`, the truncation curve and the refit surfaces, a subset refutation | refused (F27). Each refit relearns the rules, so it targets other rule pairs |
+| a `pseudo_learner` (the regressions below the last node) that selects by an internal cross-validated risk: a `SuperLearner`, a class whose name ends in `CV`, or a learner with a `cv` setting, alone or inside any wrapper; with `pseudo_learner=None`, an `outcome_learner` of that kind, or the default library | refused (X11 (b2)). Its internal risk would read a later rule trained on its own validation rows. Luedtke and van der Laan (2016) nest the rule inside each inner fold, which is not built. Pass one learner |
+| `n_bootstrap=`, `refit()`, the truncation curve and the refit surfaces, a subset refutation | refused (F27). Each refit relearns the rules, so it targets other rule sequences |
 | `DynamicRegimen(..., rule_kind="estimated")` | refused. The message names `LearnedRegimen` |
 
 A learned regimen is fitted alone, so no simultaneous band is formed. The
@@ -2038,6 +2055,17 @@ The node-1 rule under treat-all at node 2 differs from the learned one on more t
 rows in each fold. The variance matches the pooled-centred identity. At the test's seed the
 observed values are 0.21 and 0.15 for the moved folds, 0.10 for the mutation, 0.28 to 0.49 for
 the treat-all share, and a 0.4% gap to the fold-centred variance.
+
+`tests/unit/test_longitudinal_learned_regimen_k.py` checks the construction at three and four
+nodes on a censored panel whose node-3 effect reads both earlier arms. Each fold's stored
+sequence and every branch blip equal a scikit-learn-only longhand Q-learning
+(`tests/studies/_learned_regimen_k.py`) on its training rows, and at two nodes the rules equal
+the two-node code they replace, array for array. Stubbed known rules give the known
+`DynamicRegimen` fit bit for bit, and fold-specific rules give a longhand of the $K$ pooled
+fluctuations to $10^{-8}$. Each node's pooled score is solved at each row's own rule and not at
+another fold's, the node-3 rule changes when either earlier arm changes, and each earlier rule
+changes when a later rule is replaced. Mutations of the prefix index, the node-$K$ strata, the
+carried value, the record's at-risk rows and the targeting horizon each fail a check.
 
 ## Functionals of a fitted result
 
@@ -2241,7 +2269,7 @@ prefix. A control at `g_bounds=(0.05, 1)` checks that the bound leaves each unit
 
 | option | what it does |
 | --- | --- |
-| `regimens=` | static plans, fixed rowwise dynamic rules, categorical arms, or [known stochastic policies](#known-stochastic-policies). A plan is a sequence of arms, or one arm meaning that arm at every node. A plan with a callable node must be a `DynamicRegimen` declared `rule_kind="known"`. `LTMLE.fit` refuses an undeclared or `"estimated"` rule, and a callable written inline in a mapping, before any learner. Sample-adaptive thresholds and learned rules need additional inference and are outside this contract, except `LearnedRegimen`, the two-node binary rule of [learned regimens](#learned-regimens). The [scope page](scope-and-refusals.md#wrong-by-construction) gives the threshold witness |
+| `regimens=` | static plans, fixed rowwise dynamic rules, categorical arms, or [known stochastic policies](#known-stochastic-policies). A plan is a sequence of arms, or one arm meaning that arm at every node. A plan with a callable node must be a `DynamicRegimen` declared `rule_kind="known"`. `LTMLE.fit` refuses an undeclared or `"estimated"` rule, and a callable written inline in a mapping, before any learner. Sample-adaptive thresholds and learned rules need additional inference and are outside this contract, except `LearnedRegimen`, the binary rules at two or more nodes of [learned regimens](#learned-regimens). The [scope page](scope-and-refusals.md#wrong-by-construction) gives the threshold witness |
 | `reference=` | which regimen the contrasts are taken against. It is part of the estimand rather than a display setting |
 | `horizons=` | which time points a survival fit reports cumulative risk at. `None` reports the whole curve. Name the horizons you will report: the cost is $T(T+1)/2$ regressions per regimen rather than $T$ |
 | `survival_model=` | `"iterated_mean"` (default) runs one backward recursion per horizon. `"hazard"` fits and targets the cause-specific hazards, as [hazard-based survival targeting](#hazard-based-survival-targeting) states. The outcome learner is then the hazard learner |
@@ -3513,7 +3541,7 @@ parallel processes owns their sum.
 | --- | --- |
 | $n$ | units |
 | $T$ | nodes |
-| $R$ | the plans the recursion fits: the declared regimens and separable arms, and the four branch plans of a learned regimen. On a path fit a regimen that draws from a policy counts once, and its treatment paths are $U$ |
+| $R$ | the plans the recursion fits: the declared regimens and separable arms, and the $2^K$ branch plans of a learned regimen at $K$ nodes, an upper bound. On a path fit a regimen that draws from a policy counts once, and its treatment paths are $U$ |
 | $H$, $S$ | the number of reported horizons, and their sum (the horizon-node pairs the recursion fits); $H = 1$ and $S = T$ at the end of the study |
 | $J$ | causes, 1 without competing events |
 | $F$ | outer folds |
@@ -3713,6 +3741,18 @@ on, and more with n_jobs > 1 or a liblinear treatment learner." Over the 92 para
 two and four workers, 2 to 20 folds, and parallel bootstraps) the prediction reads 1.29 to 1.94
 times the measured resident footprint of the parent and every worker. The lowest, 1.29 to 1.30, are
 `SDR` and `IPSI` at 5,000 units and 7 to 10 folds (`rev9/coldterm.out`).
+
+A learned regimen at $K$ nodes counts each of its $2^K$ branch plans as a full recursion, with no
+simultaneous band, which it never builds. The count is an upper bound that over-predicts by more
+as $K$ grows: at one worker the prediction read 3.54 to 3.86 times the traced peak of a two-node
+fit at 20,000 to 100,000 units, and 2.88 to 10.80 at three and four nodes and 2,000 to 20,000 units
+(`tests/unit/test_longitudinal_learned_regimen_k.py`, which checks at least 1.35 and that the guard
+receives the $2^K$ plans). From three nodes the plan count is outside the calibrated range, and
+the `outside_range` note names it. Because 3.5 does not bound these fits, their refusal states no
+factor: "For a learned regimen at $K$ nodes the prediction counts each of its $2^K$ branch plans as
+a full recursion, an upper bound that over-predicts by more as the node count grows; no factor is
+stated." A large $K$ can therefore refuse well before memory runs out. Raise `max_memory_bytes=`,
+which the guard honours above the memory available.
 
 The prediction counts the arrays the estimator holds, calibrated with GLM, logistic and linear
 learners. On the binned density route the default learner library as treatment learner adds its
