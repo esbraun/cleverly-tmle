@@ -17,6 +17,9 @@ implied cumulative and weight is written out by hand there.
 * The no-op: a trim that caps no factor returns the untrimmed fit bit for bit, and a trim that
   caps only a counterfactual factor keeps the interval.
 * Mutation controls, one per step of the rule, each failing a hand check.
+* Each regimen by its own walk: a joint trimmed fit's regimen equals that regimen fitted
+  alone, on both algorithms, on the shared walk and the path engine, and a contrast is the
+  difference of the two regimens' fits.
 * The engines, the refusals, and what each operation does on a trimmed fit.
 """
 
@@ -39,6 +42,7 @@ from cleverly.fluctuation._score import relative_score
 from cleverly.interventions import ModifiedPolicy
 from cleverly.longitudinal import LTMLE, Separable
 from cleverly.longitudinal.ratio_trim import RatioTrim, path_densities
+from cleverly.longitudinal.regimen import DynamicRegimen
 from cleverly.longitudinal.separable import SEPARABLE_RATIO_TRIM_REFUSAL
 from cleverly.msm import MSM
 from tests.unit import _hazard_ratio_trim_support as law
@@ -93,7 +97,22 @@ def check_held(frame: pd.DataFrame, bounds: tuple[float, float], targeting: str)
     """
     with law.captured("_target") as calls:
         result = law.fit_held(frame, g_bounds=bounds, targeting=targeting)
-    _, labels, start, inputs, horizons = calls[0][:5]
+    # A binding trim targets each regimen by its own walk.
+    assert [tuple(call[1]) for call in calls] == [(label,) for label in law.HELD_REGIMENS]
+    for call in calls:
+        _check_held_walk(frame, bounds, result, *call[1:5])
+
+
+def _check_held_walk(
+    frame: pd.DataFrame,
+    bounds: tuple[float, float],
+    result: Any,
+    labels: Any,
+    start: Any,
+    inputs: Any,
+    horizons: Any,
+) -> None:
+    """One walk's weight, records and clever covariates against the hand construction."""
     assert inputs.weight is not None
     risk = law.at_risk(frame, law.TIMES)
     arms = _arms(frame)
@@ -383,6 +402,77 @@ class TestTheRecords:
         untrimmed = plain.fits[f"always @ t={law.TIMES}"]
         assert trimmed.max_weight < untrimmed.max_weight
         assert trimmed.max_weight == pytest.approx(float(np.max(trimmed.hazard_clever[:, -1])))
+
+
+# -------------------------------------------------------- each regimen by its own walk
+#: Two regimens of the path law: the policy at node 2, and always-treat at both nodes.
+PATH_REGIMENS: dict[str, Any] = {"mix": law.MIX, "always": DynamicRegimen("always", (1, 1))}
+
+
+def _fit_regimens(
+    engine: str,
+    frame: pd.DataFrame,
+    paths: pd.DataFrame,
+    regimens: dict[str, Any],
+    targeting: str,
+) -> Any:
+    if engine == "shared":
+        return law.fit_held(frame, regimens=regimens, targeting=targeting)
+    return law.estimator(regimens, ratio_trim=0.8, targeting=targeting).fit(
+        paths, **law.PATH_COLUMNS
+    )
+
+
+def check_apart(engine: str, frame: pd.DataFrame, paths: pd.DataFrame, targeting: str) -> None:
+    """Each regimen of a joint trimmed fit is that regimen's fit alone, bit for bit."""
+    regimens = law.HELD_REGIMENS if engine == "shared" else PATH_REGIMENS
+    joint = _fit_regimens(engine, frame, paths, regimens, targeting)
+    assert joint.inference_status == TRIMMED_RATIO_STATUS
+    for label, regimen in regimens.items():
+        alone = _fit_regimens(engine, frame, paths, {label: regimen}, targeting)
+        for name, estimate in alone.estimates.items():
+            assert joint[name].psi == estimate.psi, name
+            assert np.array_equal(joint[name].influence_curve, estimate.influence_curve), name
+    first, second = regimens
+    for t in range(1, (law.TIMES if engine == "shared" else 2) + 1):
+        contrast = joint[f"ate_regimen[{second} vs {first} @ t={t}]"]
+        own = joint[f"risk_regimen[{second} @ t={t}]"]
+        other = joint[f"risk_regimen[{first} @ t={t}]"]
+        assert contrast.psi == pytest.approx(own.psi - other.psi, abs=1e-15)
+        np.testing.assert_allclose(
+            contrast.influence_curve, own.influence_curve - other.influence_curve, atol=1e-15
+        )
+
+
+def _shared_walk() -> Any:
+    """Mutation: a binding trim targets every regimen with one walk again."""
+    return mutated(
+        estimator_module,
+        "_run_hazard",
+        "        len(plans) > 1\n        and mechanism.ratio_trims\n",
+        "        False\n        and mechanism.ratio_trims\n",
+    )
+
+
+@pytest.mark.parametrize("targeting", ALGORITHMS)
+@pytest.mark.parametrize("engine", ["shared", "path"])
+class TestTheRegimensApart:
+    def test_a_joint_regimen_is_that_regimen_fitted_alone(
+        self, frame: pd.DataFrame, paths: pd.DataFrame, engine: str, targeting: str
+    ) -> None:
+        check_apart(engine, frame, paths, targeting)
+
+    def test_restoring_the_shared_walk_fails(
+        self,
+        frame: pd.DataFrame,
+        paths: pd.DataFrame,
+        monkeypatch: pytest.MonkeyPatch,
+        engine: str,
+        targeting: str,
+    ) -> None:
+        monkeypatch.setattr(estimator_module, "_run_hazard", _shared_walk())
+        with pytest.raises(AssertionError):
+            check_apart(engine, frame, paths, targeting)
 
 
 # ---------------------------------------------------------------------------- the no-op
@@ -710,7 +800,8 @@ class TestTheOperations:
         assert result.bootstrap is not None
         assert result.bootstrap.n_requested == 20 and result.bootstrap.n_failed == 0
         assert set(result.bootstrap.draws) == set(result.estimates)
-        assert len(built) == 21 and all(built)
+        # Per fit: the check that the trim moves a weight, then one call per regimen's walk.
+        assert len(built) == 21 * (1 + len(law.HELD_REGIMENS)) and all(built)
         assert result.inference_status == TRIMMED_RATIO_STATUS
         assert result.bootstrap_band is None and result.simultaneous is None
         plain = law.fit_held(
@@ -728,18 +819,35 @@ class TestTheOperations:
 
     def test_the_influence_curves_are_the_hand_curves(self, frame: pd.DataFrame) -> None:
         """``D`` at the targeted hazards, with the hand trimmed weight at each unit's arm."""
-        with law.captured("influence") as calls:
+        last: dict[str, Any] = {}
+        walking: list[str] = []
+        target, influence = hazard_module._target, hazard_module.influence
+
+        def walk(data: Any, labels: Any, *args: Any, **kwargs: Any) -> Any:
+            walking[:] = list(labels)
+            return target(data, labels, *args, **kwargs)
+
+        def recording(state: Any, *args: Any, **kwargs: Any) -> Any:
+            (label,) = walking
+            last[label] = state
+            return influence(state, *args, **kwargs)
+
+        hazard_module._target, hazard_module.influence = walk, recording
+        try:
             result = law.fit_held(frame, targeting="one_step")
-        state = calls[-1][0]
+        finally:
+            hazard_module._target, hazard_module.influence = target, influence
+        # Each regimen is targeted by its own walk, which reports from its last call.
+        assert list(last) == list(law.HELD_REGIMENS)
         arm = frame["A"].to_numpy(dtype=np.int64)
         rows = np.arange(len(frame))
         risk = law.at_risk(frame, law.TIMES)
-        hazard = np.asarray(state.hazards)[rows, :, arm, 0]
-        incidence = np.asarray(state.incidence)
-        survival = np.asarray(state.survival)[rows, :, arm]
-        own = incidence[rows, :, arm, 0]
         moved = 0.0
-        for label in law.HELD_REGIMENS:
+        for label, state in last.items():
+            hazard = np.asarray(state.hazards)[rows, :, arm, 0]
+            incidence = np.asarray(state.incidence)
+            survival = np.asarray(state.survival)[rows, :, arm]
+            own = incidence[rows, :, arm, 0]
             threshold = result.fits[f"{label} @ t={law.TIMES}"].trim_threshold
             hand = law.held_weights(frame, label, threshold, (0.01, 0.9))
             untrimmed = law.held_weights(frame, label, np.inf, (0.01, 0.9))

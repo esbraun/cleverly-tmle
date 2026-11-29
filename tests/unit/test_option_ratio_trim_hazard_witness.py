@@ -13,10 +13,14 @@ thresholds, so every fit returns its population limit:
   computed from the law's weights at ``1e-8``, and by the declared limit at ``1e-8``;
 * untrimmed, the W-blind fit returns the truth to ``1e-8`` (double robustness).
 
-Both algorithms, always-treat and the known policy, one cause and two.  Each gated regimen is
-fitted on its own: a one-step walk that targets always-treat, the policy and never-treat at once
-crawls under the trim, because the untrimmed policy's covariate is the mixture of the two static
-ones and the trim breaks that collinearity only on a thin band of ``W``.
+Both algorithms, always-treat and the known policy, one cause and two.  Under a binding trim
+each regimen is targeted by its own walk, so a regimen's limit does not depend on the regimens
+fitted with it: always-treat, the policy and never-treat fitted together reach the limits each
+reaches alone, and never-treat's limit is declared too.  One walk over the three would not:
+each extra target moves the limit at the arms the regimens share, and the trimmed static and
+policy targets are nearly collinear, which stalled the one-step walk.  The joint one-step fit
+converges without a warning on the law and on a sample of 2,000 with the correct hazards, and
+so does a trimmed working model (``msm=``), which keeps one joint walk.
 
 The mutation controls replace one step of the rule in
 :func:`cleverly.longitudinal.ratio_trim.trimmed_level_weights`, or drop the trimmed weight, and
@@ -29,12 +33,15 @@ import functools
 import importlib
 import inspect
 import textwrap
+import warnings
 from typing import Any
 
 import numpy as np
 import pytest
 
 from cleverly._inference_status import TRIMMED_RATIO_STATUS
+from cleverly.exceptions import ConvergenceWarning
+from cleverly.msm import MSM
 from tests.studies import _option_trim_hazard_law as law
 
 estimator_module = importlib.import_module("cleverly.longitudinal.estimator")
@@ -149,6 +156,89 @@ class TestTheLimit:
             assert abs(miss(fitted, setting, regimen, index)) < EXACT
             assert law.hazard_remainder(fitted, regimen, cause=index) == 0.0
         assert fitted.result.inference_status == "influence_curve"
+
+
+@pytest.mark.parametrize("causes", [1, 2])
+@pytest.mark.parametrize("targeting", ALGORITHMS)
+class TestTheRegimensTogether:
+    """Always-treat, the policy and never-treat in one fit, each targeted by its own walk."""
+
+    def test_each_regimen_reaches_its_declared_limit(self, targeting: str, causes: int) -> None:
+        setting = law.Setting(targeting, "wrong", law.TRIM, causes)
+        fitted = cached(setting)
+        assert fitted.result.inference_status == TRIMMED_RATIO_STATUS
+        assert all(fit.hazard.converged for fit in fitted.result.fits.values())
+        for regimen in law.MASS:
+            alone_setting = law.Setting(targeting, "wrong", law.TRIM, causes, (regimen,))
+            alone = cached(alone_setting)
+            for index in range(causes):
+                value = miss(fitted, setting, regimen, index)
+                key = (targeting, regimen, causes, index)
+                assert value == pytest.approx(law.DECLARED_LIMIT[key], abs=EXACT)
+                assert value == pytest.approx(miss(alone, alone_setting, regimen, index), abs=EXACT)
+                remainder = law.hazard_remainder(fitted, regimen, cause=index)
+                assert value == pytest.approx(remainder, abs=EXACT)
+
+    def test_correct_hazards_return_every_truth(self, targeting: str, causes: int) -> None:
+        setting = law.Setting(targeting, "right", law.TRIM, causes)
+        fitted = cached(setting)
+        for regimen in law.MASS:
+            for index in range(causes):
+                assert abs(miss(fitted, setting, regimen, index)) < EXACT
+
+
+def _converges(fit: Any) -> Any:
+    """The fit's result, with no ``ConvergenceWarning`` and every walk converged."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = fit()
+    assert not [w for w in caught if issubclass(w.category, ConvergenceWarning)]
+    records = [fit.hazard for fit in result.fits.values()]
+    assert records and all(record.converged for record in records)
+    return result
+
+
+def _doses() -> MSM:
+    """A working model in the regimen's probability of treatment and the horizon."""
+
+    def design(label: object, horizon: int, frame: Any) -> np.ndarray:
+        dose = law.MASS[str(label)][1]
+        return np.column_stack(
+            [np.ones(len(frame)), np.full(len(frame), dose), np.full(len(frame), float(horizon))]
+        )
+
+    return MSM(design=design, terms=("intercept", "dose", "time"), design_kind="known")
+
+
+@pytest.mark.parametrize("hazard", ["right", "wrong"])
+def test_the_joint_one_step_fit_converges_on_the_law(hazard: str) -> None:
+    """The three regimens' one-step trimmed fit, which stalled as one walk, converges."""
+    setting = law.Setting("one_step", hazard, law.TRIM, 1)
+    result = _converges(lambda: law.limit_fit(setting, quiet=False).result)
+    assert result.inference_status == TRIMMED_RATIO_STATUS
+
+
+@pytest.mark.parametrize("msm", [False, True], ids=["regimens", "msm"])
+def test_the_joint_one_step_fit_converges_on_a_sample(msm: bool) -> None:
+    """At n = 2,000 with the correct hazards and the default tolerance, as one walk stalled."""
+    frame = law.sample(2000, 7)
+    setting = law.Setting("one_step", "right", law.TRIM, 1)
+    overrides = {"msm": _doses()} if msm else {}
+    result = _converges(lambda: law.fit(frame, setting, quiet=False, **overrides))
+    assert result.inference_status == TRIMMED_RATIO_STATUS
+
+
+def test_a_trimmed_working_model_converges_on_the_law() -> None:
+    """``msm=`` keeps one walk over its coefficients; trimmed, it converges on the law."""
+    thresholds = {label: law.population_threshold(label, law.TRIM) for label in law.MASS}
+    frame = law.quadrature_frame(cuts=law.cut_points(thresholds))
+    setting = law.Setting("one_step", "wrong", law.TRIM, 1)
+
+    def fit() -> Any:
+        with law.fixed_thresholds(thresholds):
+            return law.fit(frame, setting, weights="weight", quiet=False, msm=_doses())
+
+    assert _converges(fit).inference_status == TRIMMED_RATIO_STATUS
 
 
 def test_the_trim_moves_a_counterfactual_arm_s_weight() -> None:

@@ -57,7 +57,11 @@ iterated-mean trim.  On a path slot the weight also carries the policy mass
 weights of the slots that carry one observed prefix sum to the iterated-mean trimmed weight.
 A cell no cap touched keeps the untrimmed weight.  The score, the influence curve and the
 direction read the trimmed weight, so the fit solves the trimmed score, as the iterated-mean
-trim does.
+trim does.  With a binding trim the remainder does not vanish, so a regimen's limit would
+depend on which other scores one set of hazards solves; each regimen is then targeted by its
+own walk on its own copy of the initial hazards, and its fit is its fit alone, as the
+iterated-mean trim's recursions are per regimen.  A working model (``msm=``) targets its
+coefficients jointly and keeps one walk.
 
 The hazards are held as softmax logits :math:`\eta_l = \log(\lambda_l / \lambda_0)`, with
 :math:`\lambda_0` the probability of no event.  The fluctuation is the multinomial

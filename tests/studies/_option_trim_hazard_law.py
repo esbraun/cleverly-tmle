@@ -73,21 +73,30 @@ POLICY_P = 0.7
 #: ``q_r(a | W)`` of each regimen, indexed by arm.
 MASS = {"always": (0.0, 1.0), "policy": (1.0 - POLICY_P, POLICY_P), "never": (1.0, 0.0)}
 #: The exact limit of the W-blind fit trimmed at ``TRIM`` minus the truth, by
-#: ``(targeting, regimen, causes, cause index)``, each regimen in its own fit.  Recomputed by
-#: ``tests/unit/test_option_ratio_trim_hazard_witness.py`` at ``1e-8``.
+#: ``(targeting, regimen, causes, cause index)``.  A trimmed fit targets each regimen by its own
+#: walk, so the limit is the same whether the regimen is fitted alone or with the others.
+#: Recomputed by ``tests/unit/test_option_ratio_trim_hazard_witness.py`` at ``1e-8`` on the
+#: quadrature frame of :func:`limit_fit`; a one-step value is fixed to its walk's tolerance,
+#: about ``5e-8``, so another frame of the same law can move it by that much.
 DECLARED_LIMIT = {
-    ("iterative", "always", 1, 0): -0.042843707524240535,
-    ("iterative", "policy", 1, 0): -0.032970002530487,
-    ("one_step", "always", 1, 0): -0.042844217251858135,
-    ("one_step", "policy", 1, 0): -0.03296826037135449,
-    ("iterative", "always", 2, 0): -0.042054759558124294,
-    ("iterative", "always", 2, 1): 0.02267462629511366,
-    ("iterative", "policy", 2, 0): -0.03231331674749291,
-    ("iterative", "policy", 2, 1): 0.019257960124477586,
-    ("one_step", "always", 2, 0): -0.042054808569437094,
-    ("one_step", "always", 2, 1): 0.02267437718195328,
-    ("one_step", "policy", 2, 0): -0.032311072714311606,
-    ("one_step", "policy", 2, 1): 0.019253860328059647,
+    ("iterative", "always", 1, 0): -0.042843707524240465,
+    ("iterative", "policy", 1, 0): -0.032970002530486944,
+    ("one_step", "always", 1, 0): -0.042844255560717304,
+    ("one_step", "policy", 1, 0): -0.032968287196967636,
+    ("iterative", "always", 2, 0): -0.04205475955812431,
+    ("iterative", "always", 2, 1): 0.022674626295113604,
+    ("iterative", "policy", 2, 0): -0.03231331674749248,
+    ("iterative", "policy", 2, 1): 0.01925796012447789,
+    ("one_step", "always", 2, 0): -0.0420548126095438,
+    ("one_step", "always", 2, 1): 0.022674371349010375,
+    ("one_step", "policy", 2, 0): -0.03231110164486517,
+    ("one_step", "policy", 2, 1): 0.01925380943295027,
+    ("iterative", "never", 1, 0): 0.006296849318172967,
+    ("one_step", "never", 1, 0): 0.0062958357871012866,
+    ("iterative", "never", 2, 0): 0.0060600609263207345,
+    ("iterative", "never", 2, 1): -0.008770522272705528,
+    ("one_step", "never", 2, 0): 0.006059185625590088,
+    ("one_step", "never", 2, 1): -0.008769976829572257,
 }
 
 
@@ -264,6 +273,37 @@ def quadrature_frame(
     return pd.DataFrame(rows)[[*columns, "weight"]]
 
 
+def sample(n: int, seed: int, causes: int = 1) -> pd.DataFrame:
+    """One draw of ``n`` units of ``LH``, in the columns of :func:`quadrature_frame`.
+
+    Each unit is censored or fails at a node before the next one, and its later columns are
+    missing.  With two causes a unit fails of cause one with its hazard, and of cause two with
+    the second hazard among the units free of cause one.
+    """
+    rng = np.random.default_rng(seed)
+    w = rng.uniform(size=n)
+    a = rng.binomial(1, p_treatment(w))
+    labels = ["Y"] if causes == 1 else ["R", "D"]
+    frame = pd.DataFrame({"W": w, "A": a.astype(float)})
+    rates = np.where(
+        a[:, None] == 1,
+        np.column_stack(hazards(w, 1, causes)),
+        np.column_stack(hazards(w, 0, causes)),
+    )
+    alive = np.ones(n, dtype=bool)
+    for k in range(1, T + 1):
+        kept = rng.uniform(size=n) < p_retention(w)
+        frame[f"C{k}"] = np.where(alive, kept.astype(float), np.nan)
+        alive = alive & kept
+        draw = rng.uniform(size=n)
+        edges = np.cumsum(rates, axis=1)
+        cause = np.sum(draw[:, None] >= edges, axis=1)
+        for index, label in enumerate(labels):
+            frame[f"{label}{k}"] = np.where(alive, (cause == index).astype(float), np.nan)
+        alive = alive & (cause == len(labels))
+    return frame
+
+
 def outcome(causes: int) -> Any:
     """The ``outcome=`` keyword of a fit."""
     if causes == 1:
@@ -352,9 +392,17 @@ def estimator(setting: Setting, **overrides: Any) -> Any:
 
 
 def fit(
-    frame: pd.DataFrame, setting: Setting, *, weights: str | None = None, **overrides: Any
+    frame: pd.DataFrame,
+    setting: Setting,
+    *,
+    weights: str | None = None,
+    quiet: bool = True,
+    **overrides: Any,
 ) -> Any:
-    """Fit a setting on one sample, or on the weighted law with ``weights=``."""
+    """Fit a setting on one sample, or on the weighted law with ``weights=``.
+
+    With ``quiet`` every warning of the fit is silenced; without it the caller sees them.
+    """
     keywords: dict[str, Any] = {
         "treatment": "A",
         "baseline": ["W"],
@@ -363,6 +411,8 @@ def fit(
     }
     if weights is not None:
         keywords["weights"] = weights
+    if not quiet:
+        return estimator(setting, **overrides).fit(frame, **keywords)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return estimator(setting, **overrides).fit(frame, **keywords)
@@ -407,11 +457,13 @@ class LimitFit:
         The quadrature law.
     result : LongitudinalResult
         The fit.
-    states : list
-        The state of every call of the influence curve, in call order: a per-horizon fit
-        reports each horizon from its own call, and a one-step walk from its last.
+    states : list of tuple
+        ``(labels, state)`` of every call of the influence curve, in call order, with the
+        labels of the regimens the walk targets: a per-horizon fit reports each horizon from
+        its own call, and a one-step walk from its last.  A trimmed fit targets each regimen
+        by its own walk, so each label has its own calls.
     thresholds : dict of str to float
-        The population thresholds of a trimmed setting, empty otherwise.
+        The population thresholds of every regimen of a trimmed setting, empty otherwise.
     targeting : str
         The setting's algorithm.
     """
@@ -422,37 +474,48 @@ class LimitFit:
     thresholds: dict[str, float]
     targeting: str
 
-    def state(self, horizon: int) -> Any:
-        """The targeted state the reported value at ``horizon`` reads."""
+    def state(self, horizon: int, regimen: str) -> Any:
+        """The targeted state the reported value of ``regimen`` at ``horizon`` reads."""
+        own = [state for labels, state in self.states if regimen in labels]
         if self.targeting == "one_step":
-            return self.states[-1]
-        assert len(self.states) == T
-        return self.states[horizon - 1]
+            return own[-1]
+        assert len(own) == T
+        return own[horizon - 1]
 
 
-def limit_fit(setting: Setting, nodes: int = QUADRATURE_NODES) -> LimitFit:
-    """The setting's weighted fit on the quadrature law, trimmed at the law's quantile."""
+def limit_fit(setting: Setting, nodes: int = QUADRATURE_NODES, *, quiet: bool = True) -> LimitFit:
+    """The setting's weighted fit on the quadrature law, trimmed at the law's quantile.
+
+    ``quiet`` is passed to :func:`fit`.
+    """
     hazard_module = importlib.import_module("cleverly.longitudinal.hazard")
     thresholds: dict[str, float] = {}
     if setting.trim is not None:
+        # Every regimen's threshold, whichever regimens the setting fits: one frame per
+        # quantile and cause count, so a regimen fitted alone and fitted with the others reads
+        # the same rows and the two fits agree exactly.
         thresholds = {
-            label: population_threshold(label, setting.trim, setting.causes)
-            for label in setting.regimens
+            label: population_threshold(label, setting.trim, setting.causes) for label in MASS
         }
     frame = quadrature_frame(setting.causes, nodes, cut_points(thresholds))
     states: list[Any] = []
-    original = hazard_module.influence
+    targeting: list[tuple[str, ...]] = []
+    original, target = hazard_module.influence, hazard_module._target
 
     def recording(state: Any, inputs: Any, horizons: Any) -> Any:
-        states.append(state)
+        states.append((targeting[-1], state))
         return original(state, inputs, horizons)
 
-    hazard_module.influence = recording
+    def labelled(data: Any, labels: Any, *args: Any, **kwargs: Any) -> Any:
+        targeting.append(tuple(labels))
+        return target(data, labels, *args, **kwargs)
+
+    hazard_module.influence, hazard_module._target = recording, labelled
     try:
         with fixed_thresholds(thresholds) if thresholds else contextlib.nullcontext():
-            result = fit(frame, setting, weights="weight")
+            result = fit(frame, setting, weights="weight", quiet=quiet)
     finally:
-        hazard_module.influence = original
+        hazard_module.influence, hazard_module._target = original, target
     return LimitFit(frame, result, states, thresholds, setting.targeting)
 
 
@@ -501,7 +564,7 @@ def hazard_remainder(fitted: LimitFit, regimen: str, horizon: int = T, cause: in
     incidences and survivals are the targeted state's at each row's arm.
     """
     frame = fitted.frame
-    state = fitted.state(horizon)
+    state = fitted.state(horizon, regimen)
     w = frame["W"].to_numpy(dtype=float)
     arm = frame["A"].to_numpy(dtype=np.int64)
     rows = np.arange(len(frame))

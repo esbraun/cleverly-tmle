@@ -116,6 +116,7 @@ from .._typing import (
     BoolArray,
     CumulativeGBounds,
     FloatArray,
+    IntArray,
     IterateChoice,
     Learner,
     StoppingRule,
@@ -4161,8 +4162,52 @@ def _run_hazard(
     tuple
         The fits keyed by :func:`_fit_key`, and one projection per cause of a working-model
         fit, empty without one.  On a fit with ``ratio_trim=`` every fit carries its plan's
-        trim, whichever engine targeted it.
+        trim, whichever engine targeted it.  When the trim moves a weight, each regimen of a
+        fit without ``msm=`` is targeted by its own walk, so its fit equals the fit of that
+        regimen alone.
     """
+    if (
+        len(plans) > 1
+        and mechanism.ratio_trims
+        and not separable
+        and msm is None
+        and not any(plan.has_mtp for plan in plans)
+    ):
+        # Under a binding trim the remainder does not vanish, so a regimen's limit would
+        # depend on which other scores one set of hazards solves, and the trimmed static and
+        # policy targets are nearly collinear, which stalls a joint one-step walk.  Each
+        # regimen is then targeted by its own walk on its own copy of the initial hazards, as
+        # each modified treatment policy is below, so its fit is its fit alone.  A trim that
+        # moves no weight keeps the shared walk, bit for bit.
+        owner = path_slots(data, plans, capped=False).owner if is_multinode(data) else None
+        own = [_own_slots(levels, owner, r) for r in range(len(plans))]
+        if any(
+            trimmed_weights(data, [plan], slots, mechanism, g_bounds) is not None
+            for plan, slots in zip(plans, own, strict=True)
+        ):
+            apart: dict[str, RegimenFit] = {}
+            for r, (plan, slots) in enumerate(zip(plans, own, strict=True)):
+                alone, _ = _run_hazard(
+                    data,
+                    [plan],
+                    slots,
+                    mechanism,
+                    _own_hazards(initial, owner, r),
+                    horizons=horizons,
+                    g_bounds=g_bounds,
+                    alpha=alpha,
+                    algorithm=algorithm,
+                    max_iter=max_iter,
+                    tol=tol,
+                    step_size=step_size,
+                    node_bounds=node_bounds,
+                    stopping=stopping,
+                    step_bound=step_bound,
+                    step_search=step_search,
+                    iterate=iterate,
+                )
+                apart.update(alone)
+            return apart, ()
     pairs = [mechanism.cumulative_with_unbounded(data, level, g_bounds) for level in levels]
     node_scale = hazard_bounds(node_bounds, data.n_times, data.cause_labels or (None,))
     stop = None if stopping == "relative" else StopContext(data.cluster, 1.0)
@@ -4308,6 +4353,29 @@ def _run_hazard(
         _fit_key(label, cause, horizon, True): fit for (label, cause, horizon), fit in fits.items()
     }
     return _with_trims(keyed, mechanism), ()
+
+
+def _own_slots(levels: Sequence[Plan], owner: IntArray | None, regimen: int) -> list[Plan]:
+    """The level plans, or on a design with several treatment nodes the regimen's own path slots.
+
+    ``owner`` is :attr:`~cleverly.longitudinal.hazard.PathSlots.owner`, ``None`` on a held
+    design, whose regimens all read every level.
+    """
+    if owner is None:
+        return list(levels)
+    return [levels[int(u)] for u in np.flatnonzero(owner == regimen)]
+
+
+def _own_hazards(initial: InitialHazards, owner: IntArray | None, regimen: int) -> InitialHazards:
+    """The initial hazards at the regimen's own path slots, or all of them on a held design.
+
+    A regimen's slots come from regressions fitted on the observed rows, so they hold the
+    values a fit of that regimen alone predicts.
+    """
+    if owner is None:
+        return initial
+    slots = np.flatnonzero(owner == regimen)
+    return replace(initial, hazards=np.asarray(initial.hazards[:, :, slots, :], dtype=float))
 
 
 def _with_trims(fits: dict[str, RegimenFit], mechanism: Mechanism) -> dict[str, RegimenFit]:
