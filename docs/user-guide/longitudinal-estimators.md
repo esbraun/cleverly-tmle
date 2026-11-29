@@ -251,6 +251,59 @@ each refusal and its alternative. The
 [three offers after discharge tutorial](../examples/model-based-over-time.ipynb) fits blip models
 to ask how much each single offer adds.
 
+## Summarize the effect of a node by its history
+
+`BlipProjection` answers the question `StructuralNestedMean` answers without assuming its model.
+At each declared node $t$ it takes the effect of setting the node's treatment to a level instead
+of its reference, with earlier treatments as observed and later treatments at their reference.
+That effect can depend on the whole history. The estimator reports the best weighted linear
+summary of it in the features you declare, a weighted least-squares fit of the effect on the
+features. The intervals cover that summary whatever the true effect is.
+
+```python
+from cleverly.datasets import make_longitudinal
+from cleverly.learners import GLM
+from cleverly.longitudinal import BlipProjection
+
+frame, _ = make_longitudinal(n=300, seed=0, censoring=False)
+result = BlipProjection(
+    features={1: ["W1"], 2: ["L2", "A1"]},
+    outcome_learner=GLM(family="binomial"),
+    treatment_learner=GLM(family="binomial"),
+    n_folds=2,
+    random_state=0,
+).fit(
+    frame,
+    outcome="Y",
+    treatment=["A1", "A2"],
+    baseline=["W1", "W2"],
+    time_varying=[[], ["L2"]],
+)
+print(result.summary())
+print(result.blip(2))
+```
+
+`features` reads as `blip_features` does: a feature may read the baseline columns, the covariates
+through its node and the earlier treatments, and the intercept is always one. `weights=` takes a
+known function `weights(node, history)` of the history at the node, declared with
+`weights_kind="known"`; without it every unit weighs the same. The coefficients of every node
+share one covariance, so `result.contrast` and the simultaneous bands read them together.
+`result.node_fit(t)` is the working-model fit of node $t$, on which the overlap, weight and
+learner views draw.
+
+| | `StructuralNestedMean` | `BlipProjection` |
+| --- | --- | --- |
+| what a coefficient is | a parameter of the linear blip model | the weighted least-squares summary of the blip |
+| when the blip is linear in the features | the blip | the blip, for every weight |
+| when it is not | biased for any summary | the summary, which depends on the weight and on the treatment before the node |
+| plan means and contrasts | read from the blips | not reported; fit `LTMLE` |
+
+This version fits an end-of-study outcome. It refuses censoring before a declared node, and
+survival, competing-risk and repeated outcomes, until the parts of the estimator that need them
+are built. No validation study covers it yet, so every row reads `experimental`.
+[Blip projections](../technical-reference/blip-projections.md) gives the estimand, the curve and
+each refusal.
+
 ## Simulate the parametric g-formula
 
 `ParametricGFormula` estimates the same regimen levels and contrasts as `LTMLE`. It fits a model for

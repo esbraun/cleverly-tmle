@@ -892,6 +892,25 @@ refusal raise before any learner.
 | no static arm in `regimens=` | `DataError` | the static arm is the reference of the separable contrasts |
 | a node where every unit at risk at the `Y`-component level had `D` | `invalid_declaration` | the hazard of `Y` among the `D`-free is not identified there, positivity (7); raised after the initial fit |
 
+### Blip projections
+
+[Blip projections](blip-projections.md) states the estimand. `BlipProjection` raises
+`CapabilityError` with the reason shown. `tests/unit/test_blip_projection_refusals.py` pins
+these refusals and shows that every one but the last fires before any learner.
+
+| request | reason | why |
+| --- | --- | --- |
+| `link="logit"` or `"log"` | `different_estimand` | the arm-mean contrast of a nonlinear link is a contrast of two projections, each on its own scale |
+| `msm=` or `regimens=` | `api_redirection` | the estimator builds its own two-cell model at each node |
+| a continuous or mixed node at or after the first declared node | `different_estimand` | a static dose on a continuous treatment is not pathwise differentiable (Díaz et al. 2023, Section 4) |
+| a treatment held over the nodes | `api_redirection` | a held design has one decision; fit `LTMLE` with an MSM over the two arms |
+| a feature that reads the node's treatment or later, or a later covariate | `invalid_declaration` | the parser's texts, shared with `StructuralNestedMean` |
+| `weights=` without `weights_kind="known"`, or a negative or non-finite weight | `invalid_declaration` | the projection weight must be a known function of the history |
+| $M_t$ singular on the rows at $t$ | `invalid_declaration` | the shipped rank check, naming the node |
+| censoring before a declared node | `implementation_gap` (X99) | the pre-node stage is not built yet |
+| a survival, competing-risk or repeated outcome, `horizons=`, `eliminate=` | `implementation_gap` (X99) | the horizon blocks and the at-risk projection are not built yet |
+| a cell whose followers all hold one outcome value | `invalid_declaration` | the shipped pooled-fluctuation refusal, raised inside the node's pass and naming the node |
+
 ### Data-tuned caps
 
 A `Shift` or `Scale` may take its cap from the data through a tuner, `DoseQuantile` or

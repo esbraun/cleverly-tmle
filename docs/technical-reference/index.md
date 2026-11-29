@@ -99,6 +99,7 @@ continuous-time-survival
 continuous-time-longitudinal
 sequential-baselines
 structural-dynamic-effects
+blip-projections
 parametric-gformula
 msm-projections
 dose-response

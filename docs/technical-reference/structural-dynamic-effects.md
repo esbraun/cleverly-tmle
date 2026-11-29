@@ -15,6 +15,7 @@ the one `LTMLE` reports only when that model holds.
 | question | estimator | what it assumes |
 | --- | --- | --- |
 | What is the effect of a dose or an arm at node $t$, with later treatment at the reference? | `StructuralNestedMean` | the linear blip model of this page |
+| What is the best weighted linear summary of that effect at a categorical node, whatever its form? | `BlipProjection` ([blip projections](blip-projections.md)) | no model for the effect |
 | What is the mean outcome under a static regimen, with no model for the effect? | `LTMLE`, `SDR` | no structural model |
 | What is the value of a rule or a policy? | `LTMLE`, `SDR`, `IPSI` | no structural model |
 
