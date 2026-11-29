@@ -1050,6 +1050,18 @@ or seed changed.
 
 The module edit is recorded in "Study module edits after a run".
 
+## Main merged into `continuous-survival-bootstrap` after its run
+
+The declared run of `continuous-survival-bootstrap` ran at `f43bf6af`. Main was merged into its
+registration branch afterwards (`0b8a6d05`), and among other changes it edited the continuous-time
+engine (`src/cleverly/survival/`), which the manifest does not record. The edits add the
+continuous-time longitudinal TMLE beside the engine and leave the point-treatment fit's path in
+place. The evidence: replicates 0 and 27 of `b1_in_sample`, refitted on Linux through the study's
+own draw, engine and `registered.fit_with` at `f43bf6af` and at the merge, give identical bootstrap
+draws (one SHA-256 over every refit's estimates), identical refit failure records, and
+bit-identical published rows. Replicate 0's rows also equal the committed Windows rows to within
+3e-16. Replicate 27 withholds its bootstrap at both commits, with the same 9 failed refits of 500.
+
 ## Shared seed roots recorded in study docstrings
 
 `tests/unit/test_study_seed_roots.py` lists every seed root that two studies, pilots or helpers

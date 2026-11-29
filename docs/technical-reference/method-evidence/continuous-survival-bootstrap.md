@@ -65,7 +65,7 @@ cause 1 at $t = 2.32$. Each interval below is a 99% interval.
 
 | reading | result |
 | --- | --- |
-| calibration rule, percentile | all 12 rows meet it: SE-ratio intervals from 0.944 to 1.040, coverage intervals from 0.930 to 0.961 |
+| calibration rule, percentile | all 12 rows meet it: SE-ratio intervals from 0.943 to 1.040, coverage intervals from 0.930 to 0.961 |
 | calibration rule, BCa | all 12 rows meet it, on the same SE as the percentile interval; coverage 0.943 to 0.951 |
 | calibration rule, Wald | 11 of 12 rows meet it; the control arm's risk of cause 1 at $t = 2.32$ reads an SE ratio of 0.957 (0.927 to 0.990) |
 | shrunk-SE control | below the band on all 12 rows: SE ratios 0.829 to 0.855, upper ends 0.857 to 0.885 |
@@ -109,6 +109,14 @@ study records a withheld bootstrap as a lost fit (`failures.csv`). A loss of 2 i
 declared bound of 1%, 32 fits, and every row passes with the lost fits imputed at their worst case
 (`failure-accounting.csv`).
 
+Both refusals are the engine's own, on data the resample drew. Refitted on Linux, replicate 27's
+nine failed refits each drew no treated cause-2 event by the first quartile, $t = 0.46$, so that
+risk's influence curve is zero and the engine refuses the refit. Replicate 2,894's 34 each
+refused because the initial survival of some unit and arm fell below $10^{-250}$ before the last
+target time, the underflow refusal of an extrapolated hazard
+([the jump bound](../continuous-time-survival.md#the-jump-bound)). Both refits reproduce the
+committed failure counts.
+
 The run's driver exited on a red accounting row, which named no reading. Its gate on the
 calibration rule was removed before the run (#744), and the study's failure-accounting hook went
 with it. Without that hook, a study that publishes extra tables reads any lost fit as "failures
@@ -129,7 +137,7 @@ label to that reading. The cross-fitted fit is measured by the reported record
 ## Red-cell route
 
 The study is gated, and no gated row is red. The declared readings are in
-`tests/canonical/continuous_survival_bootstrap/regenerate.py`: a red primary or calibration row is
+`tests/canonical/continuous_survival_bootstrap/regenerate.py`: a red primary row, or a calibration row that misses the rule, is
 read against `paired-wald.csv`, where a bootstrap interval that tracks the Wald interval of the
 same fits points at the fit and not at the bootstrap.
 
