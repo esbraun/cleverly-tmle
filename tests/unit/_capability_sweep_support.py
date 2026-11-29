@@ -1611,6 +1611,29 @@ def fit_snmm() -> Any:
         )
 
 
+def fit_blip_projection() -> Any:
+    """A two-node blip projection of ``make_longitudinal(300, 0)``, two folds."""
+    from cleverly.learners import GLM
+    from cleverly.longitudinal import BlipProjection
+
+    frame, _ = make_longitudinal(n=300, seed=0, censoring=False)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return BlipProjection(
+            features={2: ["L2"]},
+            outcome_learner=GLM(family="binomial"),
+            treatment_learner=GLM(family="binomial"),
+            n_folds=2,
+            random_state=0,
+        ).fit(
+            frame,
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=["W1", "W2"],
+            time_varying=[[], ["L2"]],
+        )
+
+
 def fit_dose_response() -> Any:
     """A two-fold kernel-smoothed dose-response curve of a binary outcome, three doses."""
     from cleverly.estimators.dose_response import DoseResponse, DoseResponseTMLE
@@ -3788,6 +3811,14 @@ KINDS: dict[str, Kind] = {
     "curve_without_fit": _kind(fit_curve_without_fit, arguments=_CURVE_ARGUMENTS),
     # The structural rows redirect to the fit-time record; refute reruns the estimator.
     "snmm": _kind(fit_snmm, "refute"),
+    # Each node's working-model fit answers the read rows; the curve refits every node at a
+    # bound. Refutation and sensitivity are refused (X82 part L).
+    "blip_projection": _kind(
+        fit_blip_projection,
+        *_READ,
+        "truncation_curve",
+        arguments={"truncation_curve": {"bounds": (0.02,)}},
+    ),
     # No refutation or sensitivity analysis is implemented for a dose-response curve.
     "dose_response": _kind(fit_dose_response, *_READ),
     "dose_response_study": _kind(fit_dose_response_study, *_READ),

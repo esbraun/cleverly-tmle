@@ -38,6 +38,7 @@ SUMMARY_CLASSES = (
     "ExposureRankingResult",
     "LongitudinalResult",
     "StructuralNestedMeanResult",
+    "BlipProjectionResult",
     "AdaptiveTMLEResult",
     "DoseResponseResult",
     "StructuralModelCheck",
