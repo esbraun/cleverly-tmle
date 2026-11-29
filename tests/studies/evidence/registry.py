@@ -811,6 +811,7 @@ def registered() -> tuple[StudyRecord, ...]:
         STUDY as LEARNED_RULE_OPTIMAL_COMPOSITIONS,
     )
     from tests.studies.learned_rule_optimal_value import STUDY as LEARNED_RULE_OPTIMAL_VALUE
+    from tests.studies.learned_rule_ovb_limits import STUDY as LEARNED_RULE_OVB_LIMITS
     from tests.studies.learned_rule_split_mean import STUDY as LEARNED_RULE_SPLIT_MEAN
     from tests.studies.learned_rule_stacked import STUDY as LEARNED_RULE_STACKED
     from tests.studies.learned_rule_strata import STUDY as LEARNED_RULE_STRATA
@@ -1019,6 +1020,7 @@ def registered() -> tuple[StudyRecord, ...]:
         OVB_LIMIT_COVERAGE,
         EVALUE_LIMIT_COVERAGE,
         MARGINAL_BOUND_LIMIT_COVERAGE,
+        LEARNED_RULE_OVB_LIMITS,
         CALIBRATION_SLOPE_WARNING,
         REFUTER_CALIBRATION_LONGITUDINAL,
         REFUTER_CALIBRATION_POINT,

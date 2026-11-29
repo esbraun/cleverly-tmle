@@ -71,7 +71,6 @@ __all__ = [
     "LEARNED_RULE_CONFIGURATION",
     "LEARNED_RULE_EVALUE_REFUSAL",
     "LEARNED_RULE_IN_SAMPLE_BENCHMARK_REFUSAL",
-    "LEARNED_RULE_LIMITS",
     "LEARNED_RULE_REMEDY",
     "LEARNED_RULE_TILT_REFUSAL",
     "LOSSES",
@@ -80,7 +79,6 @@ __all__ = [
     "OPTIMAL_REPLAY_TARGET_KIND",
     "OPTIMAL_RULE_BENCHMARK_REFUSAL",
     "OPTIMAL_RULE_DOUBLY_ROBUST_NU2",
-    "OPTIMAL_RULE_LIMITS",
     "OPTIMAL_RULE_TARGET",
     "OPTIMAL_TARGET_KIND",
     "RULE_CLASS",
@@ -267,16 +265,6 @@ LEARNED_RULE_IN_SAMPLE_BENCHMARK_REFUSAL = Refusal(
     roadmap="X11",
 )
 
-#: Why the omitted-variable bound of a learned-rule fit publishes no confidence limit.
-LEARNED_RULE_LIMITS = (
-    "a learned-rule fit: the omitted-variable bound of its value is a point bound. Its estimate of "
-    "nu^2 evaluates every fold's rule at every row, so V - 1 of the V rules read rows they "
-    "were learned on, and a standard error would need a Donsker-type condition on the rule "
-    "learners, which condition C5 of the learned-rule contract does not make. Replacing the "
-    "fold rules by their common limit would instead need a margin rate, which condition C3 "
-    f"does not give ({_X11_N2})."
-)
-
 #: Why the E-value refuses a learned-rule fit.  No E-value of a regime contrast ships.
 LEARNED_RULE_EVALUE_REFUSAL = (
     f"{_LEARNED_RULE_TARGET}. An E-value reads an arm contrast, and no bound maps a "
@@ -308,16 +296,6 @@ OPTIMAL_RULE_BENCHMARK_REFUSAL = Refusal(
     roadmap="X11",
 )
 
-#: Why the omitted-variable bound of the value of the optimal rule publishes no confidence
-#: limit (X11 (f3)).  The in-sample fit refuses them too, unlike the learned-rule value.
-OPTIMAL_RULE_LIMITS = (
-    "a fit of the value of the optimal rule: its omitted-variable bound is a point bound. The "
-    "side the rule's value pushes reads nu^2_sup, the largest second moment over regimes in "
-    "the parameter's setting, a maximum over arms that is not differentiable where two arms' "
-    "probabilities tie, so it has no influence curve, and the other side is the learned-rule "
-    f"point bound, whose fold rules read rows they were learned on ({_X11_N2})."
-)
-
 #: Why ``nu2_estimator="doubly_robust"`` refuses the bound of the optimal value with an
 #: estimated mechanism (X11 (n2)).  With every mechanism known the estimate is exact and runs.
 OPTIMAL_RULE_DOUBLY_ROBUST_NU2 = Refusal(
@@ -332,8 +310,9 @@ OPTIMAL_RULE_DOUBLY_ROBUST_NU2 = Refusal(
     "under a margin condition on the mechanism, an assumption the fit cannot check (F27 in "
     "docs/roadmap.md).",
     alternative=(
-        "Pass nu2_estimator='auto', which reads the plug-in nu^2_sup for the point bound. "
-        "Without an intermediate, supplying the known treatment mechanism "
+        "Pass nu2_estimator='auto', which reads the plug-in nu^2_sup for the point bound "
+        "and the doubly robust majorant M_K >= nu^2_sup, which has a curve, for that side's "
+        "limit. Without an intermediate, supplying the known treatment mechanism "
         "(treatment_probabilities=) makes the doubly robust estimate exact. With an "
         "intermediate its mechanism is always estimated, so 'auto' is the only route."
     ),
