@@ -25,6 +25,7 @@ from tests.studies import case_control_known_prevalence_pilot as pilot
 from tests.studies import case_control_known_prevalence_properties as properties
 from tests.studies import case_control_known_prevalence_small as small
 from tests.studies import mtp_study_tools as tools
+from tests.studies.evidence.manifest import RECORD_CONFIGURATION_KEYS
 from tests.studies.evidence.registry import registered
 from tests.studies.evidence.seeds import replicate_seed, stream_seed
 
@@ -467,3 +468,9 @@ def test_the_named_streams_are_distinct_from_every_registered_study() -> None:
 def test_the_small_record_is_reporting_only() -> None:
     assert small.STUDY.n == law.N1_SMALL and small.STUDY.publication_policy == "reporting"
     assert not small.STUDY.property_cells and small.STUDY.scenarios == study.STUDY.scenarios
+
+
+def test_no_configuration_key_is_one_the_record_owns() -> None:
+    """The manifest refuses a configuration key the record owns (the smoke found ``n``)."""
+    for module in (study, small):
+        assert not RECORD_CONFIGURATION_KEYS & set(module.CONFIGURATION), module.SLUG

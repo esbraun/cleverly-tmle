@@ -28,6 +28,7 @@ from tests.studies import two_phase_tmle as study
 from tests.studies import two_phase_tmle_pilot as pilot
 from tests.studies import two_phase_tmle_properties as properties
 from tests.studies import two_phase_tmle_small as small
+from tests.studies.evidence.manifest import RECORD_CONFIGURATION_KEYS
 from tests.studies.evidence.registry import registered
 from tests.studies.evidence.seeds import replicate_seed, stream_seed
 
@@ -577,3 +578,9 @@ def test_the_gated_record_declares_the_txshift_sources() -> None:
     for path in (reference.runner_root / reference.runner, reference.build_context / "Dockerfile"):
         assert path.exists(), path
     assert "txshift" in study.STUDY.pending_reason and "S3" in study.STUDY.pending_reason
+
+
+def test_no_configuration_key_is_one_the_record_owns() -> None:
+    """The manifest refuses a configuration key the record owns (the smoke found ``n``)."""
+    for module in (study, small):
+        assert not RECORD_CONFIGURATION_KEYS & set(module.CONFIGURATION), module.SLUG

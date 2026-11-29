@@ -379,7 +379,6 @@ CONFIGURATION = {
             "V = (W1, Y)"
         ),
     },
-    "n": law.N,
     "targets": dict(law.ESTIMAND),
     "truths": dict(law.TRUTH),
     "outcome_learner": "LogisticRegression(C=inf) on [A, W]",

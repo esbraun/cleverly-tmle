@@ -58,7 +58,7 @@ STUDY = replace(
     comparison=None,
 )
 
-CONFIGURATION = {**gated.CONFIGURATION, "n": PRIMARY_N}
+CONFIGURATION = dict(gated.CONFIGURATION)
 
 
 def draw_scenario(scenario: str, n: int, replicate: int) -> tuple[pd.DataFrame, dict[str, float]]:
