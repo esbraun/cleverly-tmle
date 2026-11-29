@@ -258,13 +258,10 @@ def test_the_axis_inventory_holds_the_axes_the_fallthrough_caught() -> None:
     assert {"effect_modification", "trial", "dose_response", "regimen"} <= set(_AXES)
 
 
-def test_an_axis_without_a_record_is_not_a_redirection(study: CausalStudy) -> None:
+def test_an_axis_without_a_record_raises(study: CausalStudy) -> None:
     """Control: the parametrized test below fails for an axis that no branch names."""
-    from cleverly._refusal import RefusalReason
-
-    refusal = _axis_refusal(study, "unnamed")
-    assert refusal is not None
-    assert refusal.reason is not RefusalReason.API_REDIRECTION
+    with pytest.raises(RuntimeError, match="no record for the 'unnamed' axis"):
+        _axis_refusal(study, "unnamed")
 
 
 @pytest.mark.parametrize("axis", _AXES)
