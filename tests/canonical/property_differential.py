@@ -84,6 +84,7 @@ import pyarrow.parquet as pq
 import pytest
 from scipy.stats import norm
 
+from tests import ci_timings
 from tests.studies.evidence import property_failures
 from tests.studies.evidence.manifest import read_rows
 from tests.studies.evidence.registry import StudyRecord, registered
@@ -255,12 +256,38 @@ def group_name(subject: str, shard: int) -> str:
     return f"{subject}#{shard}"
 
 
+def group_costs() -> dict[str, float]:
+    """The cost of each worker group, in CI seconds where they were measured.
+
+    A group :data:`tests.ci_timings.TABLE` lists costs its measured seconds. Any other group,
+    such as a new subject's, costs its estimated work (:func:`estimated_cost` over
+    :func:`shards`) times the seconds per unit of estimated work of the measured groups. With no
+    group measured, each costs its estimated work.
+
+    Returns
+    -------
+    dict
+        Each :func:`group_name` and its cost.
+    """
+    estimated = {
+        group_name(subject, shard): estimated_cost(subject) / shards(subject)
+        for subject in SUBJECTS
+        for shard in range(shards(subject))
+    }
+    table = ci_timings.load_table()
+    measured = {} if table is None else {g: table[0][g] for g in estimated if g in table[0]}
+    if not measured:
+        return estimated
+    rate = sum(measured.values()) / sum(estimated[group] for group in measured)
+    return {group: measured.get(group, cost * rate) for group, cost in estimated.items()}
+
+
 @functools.cache
 def parts(count: int) -> dict[str, int]:
-    """Assign every worker group to one of ``count`` parts of about equal estimated work.
+    """Assign every worker group to one of ``count`` parts of about equal work.
 
-    The groups are placed largest first, each on the part with the least work so far, and
-    ties go by name, so every process computes the same assignment.
+    The groups are placed longest first (:func:`group_costs`), each on the part with the least
+    work so far, and ties go by name, so every process computes the same assignment.
 
     Parameters
     ----------
@@ -274,19 +301,17 @@ def parts(count: int) -> dict[str, int]:
     """
     if count < 1:
         raise ValueError(f"{PART_ENV} needs at least one part, not {count}")
-    groups = sorted(
-        (
-            (-estimated_cost(subject) / shards(subject), group_name(subject, shard))
-            for subject in SUBJECTS
-            for shard in range(shards(subject))
-        ),
-    )
-    load = [0.0] * count
-    out: dict[str, int] = {}
-    for negative, group in groups:
-        part = min(range(count), key=lambda index: (load[index], index))
-        load[part] -= negative
-        out[group] = part + 1
+    costs = group_costs()
+    out = ci_timings.balance(costs, count, costs, 0.0)
+    timings = os.environ.get(ci_timings.TIMINGS_ENV, "").strip()
+    part = os.environ.get(PART_ENV, "").strip()
+    if timings and part:
+        ci_timings.write_assignment(
+            Path(timings),
+            "property-differential",
+            part,
+            (f"{group}={index}" for group, index in out.items()),
+        )
     return out
 
 
