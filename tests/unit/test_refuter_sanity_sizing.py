@@ -17,14 +17,17 @@ Declared before the run, the SE-ratio reading of every truth row, by its 99% boo
 
 * entirely below 1: an anti-conservative SE, a defect suspect diagnosed with paired fresh-seed
   arms before the owner closes, whatever the truth gate reads;
-* entirely above 1: a conservative SE, read against the row's independent evidence and published
-  as conservative; with a coverage above 0.99 it is a defect suspect;
+* entirely above 1, on a row with independent evidence: consistent when it overlaps that
+  evidence's 99% SE-ratio interval, a defect suspect when the two are disjoint;
+* entirely above 1, on a row without: conservative when its lower end is at or below 1.07, a
+  defect suspect when the whole interval lies above 1.07;
 * containing 1 and inside [0.93, 1.07]: calibrated within the band;
 * containing 1 and leaving the band: under-resolved, with no consequence for the owner.
 
 Two rows carry a signal at 200 draws. The longitudinal ``end_of_study/ate`` (SDR) row read 0.9271.
 The sampled ``gaussian/ate`` row read 1.197 (1.066 to 1.373); its independent evidence is the same
-study's 1,000 I2-F trials of the configuration on other seeds (SE ratio 1.015, coverage 0.950).
+study's 1,000 I2-F trials of the configuration on other seeds (SE ratio 1.015, coverage 0.950), and
+it is read against their 99% SE-ratio interval, above 1 or not.  The other five rows have none.
 The registered draws are read again inside the 1,000; at the floor a two-look test at most about
 doubles the per-look false-pass rate of 0.005.
 """
