@@ -8,7 +8,7 @@ r"""The law, the fits and the exact-law constants of ``case-control-known-preval
     M = \mathbb{1}[W_1 \ge -0.5] + \mathbb{1}[W_1 \ge 0.5],\
     A \mid W \sim \mathrm{Bern}(\operatorname{expit}(-0.3 + 0.5 W_1 + 0.5 W_2)),
 
-    Y \mid A, W \sim \mathrm{Bern}(\operatorname{expit}(\gamma + 0.8 A + 0.7 W_1 + 0.6 W_2)).
+    Y \mid A, W \sim \mathrm{Bern}(\operatorname{expit}(\gamma + 1.2 A + 1.2 W_1 + 0.6 W_2)).
 
 :data:`GAMMA` sets the prevalence :math:`q_0` to :data:`PREVALENCE` = 0.10. ``M`` is a
 three-level band of ``W_1``, so it adds no confounding, and every arm adjusts for
@@ -26,10 +26,13 @@ gives :math:`q_0(1 \mid m) = P(Y = 1 \mid M = m)`.
 variance, design II with :math:`q_0(1 \mid m)` and the set variance. ``iid_rows`` (design I) is
 the same fit at the same weights held as fixed probability weights, whose i.i.d.-row variance is
 too large by :math:`q_0^2 m_1^2 / n_1 + (1 - q_0)^2 m_0^2 / n_0`, :math:`m_y = E[D^F \mid Y = y]`.
+``own_weights_iid`` (design II) is the primary's fit at the primary's own weights held as fixed
+probability weights, whose i.i.d.-row variance drops the within-set covariances.
 ``unweighted`` (design I) ignores the design. ``design_i_weights`` (design II) weights the
 matched sample as if it were a design-I sample.
 
-Every constant is exact: the integrals over ``W_1`` are Gauss-Legendre quadrature at
+Every constant is exact but the ``design_i_weights`` arm's SD, which is approximate
+(:func:`design_i_weights_sd`): the integrals over ``W_1`` are Gauss-Legendre quadrature at
 :data:`NODES` nodes on each band of ``M`` (the normal tails beyond 12 SDs are dropped, below
 1e-30), and the binary coordinates are summed. ``test_case_control_known_prevalence_design``
 recomputes each constant and checks it against a Monte Carlo.
@@ -57,7 +60,7 @@ from cleverly.exceptions import PositivityWarning
 P_W2 = 0.4
 CUTS = (-0.5, 0.5)
 TREATMENT = (-0.3, 0.5, 0.5)
-OUTCOME = (0.8, 0.7, 0.6)
+OUTCOME = (1.2, 1.2, 0.6)
 PREVALENCE = 0.10
 #: The cases per sample of the gated record, and of the reporting-only one.
 N1 = 2_000
@@ -66,7 +69,10 @@ N1_SMALL = 500
 DESIGNS = {"design_i_j1": ("I", 1), "design_i_j3": ("I", 3), "design_ii_j2": ("II", 2)}
 TARGETS: tuple[Literal["ey1", "ey0", "ate", "rr"], ...] = ("ey1", "ey0", "ate", "rr")
 #: The arms each design fits, primary first.
-ARMS = {"I": ("case_control", "iid_rows", "unweighted"), "II": ("case_control", "design_i_weights")}
+ARMS = {
+    "I": ("case_control", "iid_rows", "unweighted"),
+    "II": ("case_control", "own_weights_iid", "design_i_weights"),
+}
 COVARIATES = ["W1", "W2", "M1", "M2"]
 NODES = 200
 _X, _XW = leggauss(NODES)
@@ -162,9 +168,9 @@ def prevalence_given_match_exact(gamma: float) -> dict[int, float]:
 
 
 #: The constants, fixed here and recomputed by ``test_case_control_known_prevalence_design``.
-GAMMA = -3.1524196373
-TRUTH = {"ey1": 0.1289010720, "ey0": 0.0647855380, "ate": 0.0641155340, "rr": 1.9896581247}
-PREVALENCE_GIVEN_MATCH = {0: 0.0374352307, 1: 0.0833145688, 2: 0.1832730030}
+GAMMA = -3.7774692177
+TRUTH = {"ey1": 0.1350138744, "ey0": 0.0518183493, "ate": 0.0831955251, "rr": 2.6055224871}
+PREVALENCE_GIVEN_MATCH = {0: 0.0165408964, 1: 0.0629902844, 2: 0.2293917397}
 
 
 def prevalence_given_match() -> dict[int, float]:
@@ -235,6 +241,10 @@ def draw(design: str, n1: int, seed: int) -> pd.DataFrame:
     frame = pd.concat([cases, *controls], ignore_index=True)
     n0 = len(frame) - n1
     frame["w"] = np.where(frame["Y"] == 1.0, PREVALENCE / n1, (1.0 - PREVALENCE) / n0)
+    if kind == "II":
+        q = frame["M"].map(PREVALENCE_GIVEN_MATCH).to_numpy(dtype=float)
+        control = PREVALENCE * (1.0 - q) / (q * j * n1)
+        frame["w_own"] = np.where(frame["Y"] == 1.0, PREVALENCE / n1, control)
     return frame
 
 
@@ -270,16 +280,28 @@ def arguments(arm: str, design: str) -> dict[str, Any]:
         return {**roles, "case_control": declaration}
     if arm in ("iid_rows", "design_i_weights"):
         return {**roles, "weights": "w"}
+    if arm == "own_weights_iid":
+        return {**roles, "weights": "w_own"}
     if arm == "unweighted":
         return roles
     raise KeyError(f"case-control-known-prevalence has no arm {arm!r}")
 
 
 def fit(arm: str, design: str, frame: pd.DataFrame, seed: int) -> Any:
-    """Fit one arm on one sample and return its single result."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", PositivityWarning)
-        return estimator(seed).fit(frame, **arguments(arm, design)).single()
+    """Fit one arm on one sample and return its single result.
+
+    A failure is re-raised unchanged, with a note naming the arm: the replication loop judges it
+    by its class and innermost frame (``tests/studies/evidence/replication.py``), so a
+    recordable failure costs the sample one replicate of its design under the study's failure
+    bound, and the pilot counts it against the arm.
+    """
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", PositivityWarning)
+            return estimator(seed).fit(frame, **arguments(arm, design)).single()
+    except Exception as error:
+        error.add_note(f"case-control-known-prevalence: arm {arm!r} on {design!r}")
+        raise
 
 
 # ----------------------------------------------------------------- exact readings
@@ -294,16 +316,15 @@ def _curve(target: str, c: dict[str, Any], y: float, means: tuple[float, float])
     return {"ey1": d1, "ey0": d0, "ate": d1 - d0, "rr": d1 / ey1 - d0 / ey0}[target]
 
 
-def curve_moments(target: str, gamma: float = GAMMA) -> dict[tuple[int, int], tuple[float, ...]]:
-    """``(P(Y = y, M = m), E[D | y, m], E[D^2 | y, m])`` by outcome and band."""
-    means = _arm_means(gamma)
+def _moments(curve: Any, gamma: float) -> dict[tuple[int, int], tuple[float, float, float]]:
+    """``(P(Y = y, M = m), E[D | y, m], E[D^2 | y, m])`` of ``curve(cell, y)`` under the population."""
     sums: dict[tuple[int, int], list[float]] = {
         (y, m): [0.0, 0.0, 0.0] for y in (0, 1) for m in range(3)
     }
     for c in _cells(gamma):
         for y in (0, 1):
             mass = c["mass"] * (c["qa"] if y else 1.0 - c["qa"])
-            d = _curve(target, c, float(y), means)
+            d = curve(c, float(y))
             total = sums[y, c["m"]]
             total[0] += float(np.sum(mass))
             total[1] += float(np.sum(mass * d))
@@ -311,7 +332,63 @@ def curve_moments(target: str, gamma: float = GAMMA) -> dict[tuple[int, int], tu
     return {key: (p, first / p, second / p) for key, (p, first, second) in sums.items()}
 
 
-def _by_outcome(moments: dict[tuple[int, int], tuple[float, ...]], y: int) -> tuple[float, ...]:
+def curve_moments(
+    target: str, gamma: float = GAMMA
+) -> dict[tuple[int, int], tuple[float, float, float]]:
+    """``(P(Y = y, M = m), E[D | y, m], E[D^2 | y, m])`` of the full-data EIF, by outcome and band."""
+    means = _arm_means(gamma)
+    return _moments(lambda c, y: _curve(target, c, y, means), gamma)
+
+
+def _case_shares(moments: dict[tuple[int, int], tuple[float, float, float]]) -> dict[int, float]:
+    """``P(M = m | Y = 1)``."""
+    p1 = sum(moments[1, m][0] for m in range(3))
+    return {m: moments[1, m][0] / p1 for m in range(3)}
+
+
+def matched_control_weight(m: int, gamma: float = GAMMA) -> float:
+    """:math:`\\bar q(m) = (1 - q_0) P(m \\mid 0) / P(m \\mid 1)`, the control weight of a set at ``m``.
+
+    It equals :math:`q_0 (1 - q_0(1 \\mid m)) / q_0(1 \\mid m)`: the library's design-II weights
+    (a case 1, a control :math:`(1 - q(m)) / (q(m) J)`) times the common factor :math:`q_0`.
+    """
+    moments = curve_moments("ey1", gamma)
+    p0 = sum(moments[0, m_][0] for m_ in range(3))
+    return (1.0 - PREVALENCE) * (moments[0, m][0] / p0) / _case_shares(moments)[m]
+
+
+def _set_variance(
+    moments: dict[tuple[int, int], tuple[float, float, float]],
+    control_weight: dict[int, float],
+    j: int,
+    *,
+    iid_rows: bool = False,
+) -> float:
+    """``n_1`` times the variance of a design-II estimate whose curve has ``moments``.
+
+    A set holds a case at weight :math:`q_0` and ``J`` controls at ``control_weight[m] / J``
+    each. The set is the unit: :math:`E_{m \\mid 1}[q_0^2 E[D^2 \\mid 1, m] + 2 q_0 \\bar q
+    m_1(m) m_0(m) + \\bar q^2 (\\operatorname{Var}(D \\mid 0, m) / J + m_0(m)^2)]`. With
+    ``iid_rows`` the rows are read as independent, which drops the within-set covariances:
+    :math:`E_{m \\mid 1}[q_0^2 E[D^2 \\mid 1, m] + \\bar q^2 E[D^2 \\mid 0, m] / J]`.
+    """
+    variance = 0.0
+    for m, case_share in _case_shares(moments).items():
+        q_bar = control_weight[m]
+        _, m1, s1 = moments[1, m]
+        _, m0, s0 = moments[0, m]
+        if iid_rows:
+            within = PREVALENCE**2 * s1 + q_bar**2 * s0 / j
+        else:
+            within = PREVALENCE**2 * s1 + 2.0 * PREVALENCE * q_bar * m1 * m0
+            within += q_bar**2 * ((s0 - m0**2) / j + m0**2)
+        variance += case_share * within
+    return variance
+
+
+def _by_outcome(
+    moments: dict[tuple[int, int], tuple[float, float, float]], y: int
+) -> tuple[float, float, float]:
     p = sum(moments[y, m][0] for m in range(3))
     first = sum(moments[y, m][0] * moments[y, m][1] for m in range(3)) / p
     second = sum(moments[y, m][0] * moments[y, m][2] for m in range(3)) / p
@@ -334,18 +411,8 @@ def set_sd(target: str, design: str, gamma: float = GAMMA) -> float:
         _, m0, s0 = _by_outcome(moments, 0)
         variance = PREVALENCE**2 * (s1 - m1**2) + (1.0 - PREVALENCE) ** 2 * (s0 - m0**2) / j
         return float(np.sqrt(variance))
-    p1 = sum(moments[1, m][0] for m in range(3))
-    p0 = sum(moments[0, m][0] for m in range(3))
-    variance = 0.0
-    for m in range(3):
-        case_share = moments[1, m][0] / p1
-        control_share = moments[0, m][0] / p0
-        q_bar = (1.0 - PREVALENCE) * control_share / case_share
-        _, m1, s1 = moments[1, m]
-        _, m0, s0 = moments[0, m]
-        within = PREVALENCE**2 * s1 + 2.0 * PREVALENCE * q_bar * m1 * m0
-        within += q_bar**2 * ((s0 - m0**2) / j + m0**2)
-        variance += case_share * within
+    weights = {m: matched_control_weight(m, gamma) for m in range(3)}
+    variance = _set_variance(moments, weights, j)
     return float(np.sqrt(variance))
 
 
@@ -365,6 +432,25 @@ def iid_row_se_ratio(target: str, design: str, gamma: float = GAMMA) -> float:
     excess = PREVALENCE**2 * m1**2 + (1.0 - PREVALENCE) ** 2 * m0**2 / j
     variance = set_sd(target, design, gamma) ** 2
     return float(np.sqrt((variance + excess) / variance))
+
+
+def own_weights_iid_se_ratio(
+    target: str, design: str = "design_ii_j2", gamma: float = GAMMA
+) -> float:
+    """The design-II i.i.d.-row witness's predicted SE ratio: :math:`\\sqrt{V_{\\mathrm{rows}} / V}`.
+
+    The witness fits design II at its own weights (:math:`q_0` on a case,
+    :math:`\\bar q(m) / J` on a control) held as fixed probability weights, so its estimate is
+    the primary's and only its variance differs: it reads the rows as independent and drops the
+    within-set covariances that :func:`set_sd` keeps. The ratio does not depend on :math:`n_1`.
+    """
+    kind, j = DESIGNS[design]
+    if kind != "II":
+        raise ValueError("the own-weights i.i.d.-row witness is declared on design II only")
+    moments = curve_moments(target, gamma)
+    weights = {m: matched_control_weight(m, gamma) for m in range(3)}
+    rows = _set_variance(moments, weights, j, iid_rows=True)
+    return float(np.sqrt(rows / _set_variance(moments, weights, j)))
 
 
 def _reweighted_limit(target: str, factor: Any, gamma: float) -> float:
@@ -402,14 +488,52 @@ def unweighted_limit(target: str, design: str, gamma: float = GAMMA) -> float:
 
 def design_i_weights_limit(target: str, gamma: float = GAMMA) -> float:
     """The limit of design II weighted as design I: controls follow ``P(x | 0) P(m|1)/P(m|0)``."""
+    return _reweighted_limit(target, _design_i_weights_factor(gamma), gamma)
+
+
+def _design_i_weights_factor(gamma: float) -> Any:
+    """``f(y, m)``: the density of design II weighted as design I, over the population's."""
     given = prevalence_given_match_exact(gamma)
     moments = curve_moments("ey1", gamma)
     p_m = {m: moments[0, m][0] + moments[1, m][0] for m in range(3)}
     case_share = {m: given[m] * p_m[m] / PREVALENCE for m in range(3)}
     control_share = {m: (1.0 - given[m]) * p_m[m] / (1.0 - PREVALENCE) for m in range(3)}
-    return _reweighted_limit(
-        target, lambda y, m: 1.0 if y else case_share[m] / control_share[m], gamma
-    )
+    return lambda y, m: 1.0 if y else case_share[m] / control_share[m]
+
+
+def design_i_weights_sd(target: str, design: str = "design_ii_j2", gamma: float = GAMMA) -> float:
+    """The approximate SD of the ``design_i_weights`` arm, times :math:`\\sqrt{n_1}`.
+
+    The arm's estimate is a weighted mean of :math:`D_f`, the full-data EIF under the
+    misweighted law :math:`p f` of :func:`design_i_weights_limit` (``rr`` on the log scale), at a
+    case weight :math:`q_0` and a control weight :math:`(1 - q_0) / J`. The matched set is the
+    unit, as in :func:`set_sd`. It is approximate: :math:`D_f` carries the law's own
+    :math:`P_f(A \\mid W)`, which the arm's logistic treatment model fits only to
+    :math:`O(q_0)`, and the term a misspecified treatment model adds is left out. It feeds only
+    the control's power, which the pilot re-reads at its measured SD.
+    """
+    kind, j = DESIGNS[design]
+    if kind != "II":
+        raise ValueError("the design_i_weights arm is declared on design II only")
+    factor = _design_i_weights_factor(gamma)
+    ey1 = design_i_weights_limit("ey1", gamma)
+    ey0 = design_i_weights_limit("ey0", gamma)
+
+    def curve(c: dict[str, Any], y: float) -> Any:
+        f1, f0 = factor(1, c["m"]), factor(0, c["m"])
+        g, q1, q0 = c["g"], c["q1"], c["q0"]
+        q1f = q1 * f1 / (q1 * f1 + (1.0 - q1) * f0)
+        q0f = q0 * f1 / (q0 * f1 + (1.0 - q0) * f0)
+        treated = g * (q1 * f1 + (1.0 - q1) * f0)
+        gf = treated / (treated + (1.0 - g) * (q0 * f1 + (1.0 - q0) * f0))
+        a = c["a"]
+        d1 = a / gf * (y - q1f) + q1f - ey1
+        d0 = (1.0 - a) / (1.0 - gf) * (y - q0f) + q0f - ey0
+        return {"ey1": d1, "ey0": d0, "ate": d1 - d0, "rr": d1 / ey1 - d0 / ey0}[target]
+
+    moments = _moments(curve, gamma)
+    weights = dict.fromkeys(range(3), 1.0 - PREVALENCE)
+    return float(np.sqrt(_set_variance(moments, weights, j)))
 
 
 def log_scale(target: str, value: float) -> float:

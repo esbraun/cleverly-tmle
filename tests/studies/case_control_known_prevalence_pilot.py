@@ -2,19 +2,28 @@
 
 A pilot, not a result. Each sample of a design at n1 = 2,000 cases fits every arm of the design
 once and records each target's estimate (``rr`` on the log scale), reported SE, coverage and
-the arm's CPU seconds. :func:`summarize` writes ``case_control_known_prevalence_pilot.csv``: per
-design, arm and target, the draws, the SE ratio, its bootstrap SD and the spread constant it
-implies, the SD of the estimate in set-curve units (``k``), the coverage, the standardized bias
-and the mean CPU seconds. ``test_case_control_known_prevalence_design`` reads the CSV and applies
-:func:`~tests.studies.case_control_known_prevalence_properties.calibration_count` and
+the arm's CPU seconds. An arm whose fit raises is recorded as failed, with its error class and
+message, and the sample's other arms go on. :func:`summarize` writes
+``case_control_known_prevalence_pilot.csv``: per design, arm and target, the draws, the SE
+ratio, its bootstrap SD and the spread constant it implies, the SE ratio on the first
+:data:`PILOT_DRAWS` draws (the plug-in reading, reported), the SD of the estimate in set-curve
+units (``k``), the coverage, the standardized bias, the arm's failure rate beside
+:data:`~tests.studies.case_control_known_prevalence.FAILURE_BOUND` and the mean CPU seconds.
+``test_case_control_known_prevalence_design`` reads the CSV and applies
+:func:`~tests.studies.case_control_known_prevalence_properties.calibration_count`,
+:func:`~tests.studies.mtp_study_tools.confirmed_departures`,
+:func:`~tests.studies.mtp_study_tools.bias_departures` and
 :func:`~tests.studies.case_control_known_prevalence_properties.design_ii_bias_gated`, whose
 results are set before the declared run.
 
-Every sample comes from ``stream_seed(PILOT_RECORD, "se_ratio_pilot", design, r)`` and its fit
-seed from the same tuple under ``"se_ratio_pilot_fit"``; an extension runs draws from
-:data:`PILOT_DRAWS` on. The run appends one JSON line per draw and resumes::
+The pilot runs :data:`~tests.studies.mtp_study_tools.EXTENDED_PILOT_DRAWS` draws per design,
+unconditionally: the first :data:`PILOT_DRAWS` are the declared pilot and the rest its one
+extension, on the same stream. Every sample comes from ``stream_seed(PILOT_RECORD,
+"se_ratio_pilot", design, r)`` and its fit seed from the same tuple under
+``"se_ratio_pilot_fit"``. The run appends one JSON line per draw and resumes::
 
     OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \\
+    VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1 \\
     python -m tests.studies.case_control_known_prevalence_pilot --raw <scratch dir> \\
         --design <design> --jobs <cores> [--first R --last R] [--summarize | --count]
 """
@@ -37,6 +46,7 @@ from tests.studies import _case_control_known_prevalence_law as law
 from tests.studies import case_control_known_prevalence as study
 from tests.studies.evidence.schema import reported_inference
 from tests.studies.evidence.seeds import stream_seed
+from tests.studies.mtp_study_tools import EXTENDED_PILOT_DRAWS
 
 #: The pilot's seed, distinct from the record's own seeds.
 PILOT_SEED = 20271723
@@ -44,13 +54,20 @@ PILOT_RECORD = replace(study.STUDY, seed=PILOT_SEED, resampling_seed=PILOT_SEED 
 STREAM = "se_ratio_pilot"
 FIT_STREAM = "se_ratio_pilot_fit"
 
-#: The pilot's draws per design (plan Section 5, S2).
+#: The declared pilot's draws per design (plan Section 5, S2); the pilot runs on to
+#: :data:`~tests.studies.mtp_study_tools.EXTENDED_PILOT_DRAWS` unconditionally.
 PILOT_DRAWS = 400
 
 PILOT_CSV = Path(__file__).with_name("case_control_known_prevalence_pilot.csv")
 #: The bootstrap of each pilot SE ratio.
 BOOTSTRAP_REPLICATES = 2_000
-THREAD_VARIABLES = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
+THREAD_VARIABLES = (
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "VECLIB_MAXIMUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+)
 
 
 def sample_seed(design: str, replicate: int) -> int:
@@ -64,19 +81,30 @@ def fit_seed(design: str, replicate: int) -> int:
 
 
 def one(job: tuple[str, int]) -> dict[str, Any]:
-    """Fit every arm on one pilot sample and return each arm's readings per target."""
+    """Fit every arm on one pilot sample and return each arm's readings per target, or its failure."""
     design, replicate = job
     frame = law.draw(design, law.N1, sample_seed(design, replicate))
     kind, _ = law.DESIGNS[design]
     readings: dict[str, Any] = {}
     for arm in law.ARMS[kind]:
         start = time.process_time()
-        result = law.fit(arm, design, frame, fit_seed(design, replicate))
+        try:
+            result = law.fit(arm, design, frame, fit_seed(design, replicate))
+        except Exception as error:
+            failed = {
+                "failed": True,
+                "error": type(error).__name__,
+                "message": str(error),
+                "seconds": time.process_time() - start,
+            }
+            readings.update({f"{arm}:{target}": failed for target in law.TARGETS})
+            continue
         seconds = time.process_time() - start
         for target in law.TARGETS:
             estimate = result.estimates[target]
             std_error, low, high = reported_inference(estimate)
             readings[f"{arm}:{target}"] = {
+                "failed": False,
                 "estimate": study.inference_value(target, estimate),
                 "std_error": std_error,
                 "covered": int(low <= law.TRUTH[target] <= high),
@@ -126,11 +154,15 @@ def summarize(raw: Path) -> pd.DataFrame:
             continue
         for arm in law.ARMS[kind]:
             for target in law.TARGETS:
-                read = [r["readings"][f"{arm}:{target}"] for r in drawn]
-                estimates = np.array([x["estimate"] for x in read])
-                errors = np.array([x["std_error"] for x in read])
+                read = [
+                    {**r["readings"][f"{arm}:{target}"], "replicate": r["replicate"]} for r in drawn
+                ]
+                kept = [x for x in read if not x["failed"]]
+                first = [x for x in kept if x["replicate"] < PILOT_DRAWS]
+                estimates = np.array([x["estimate"] for x in kept])
+                errors = np.array([x["std_error"] for x in kept])
                 spread = float(np.std(estimates, ddof=1))
-                draws = len(read)
+                draws = len(kept)
                 cell = study.cell_label(arm, design, target)
                 rng = np.random.default_rng(stream_seed(PILOT_RECORD, "pilot_bootstrap", cell))
                 boot = np.empty(BOOTSTRAP_REPLICATES)
@@ -151,8 +183,15 @@ def summarize(raw: Path) -> pd.DataFrame:
                         "implied_c": ratio_sd * float(np.sqrt(2.0 * draws)),
                         "estimate_sd": spread,
                         "efficiency_k": spread * np.sqrt(law.N1) / study.SET_SD[design, target],
-                        "coverage": float(np.mean([x["covered"] for x in read])),
+                        "se_ratio_first": float(np.mean([x["std_error"] for x in first]))
+                        / float(np.std([x["estimate"] for x in first], ddof=1)),
+                        "coverage": float(np.mean([x["covered"] for x in kept])),
                         "standardized_bias": (float(np.mean(estimates)) - truth) / spread,
+                        "failures": len(read) - len(kept),
+                        "failure_rate": (len(read) - len(kept)) / len(read),
+                        "failure_errors": ";".join(
+                            sorted({x["error"] for x in read if x["failed"]})
+                        ),
                         "mean_seconds": float(np.mean([x["seconds"] for x in read])),
                     }
                 )
@@ -167,7 +206,7 @@ def main() -> None:
     parser.add_argument("--design", choices=tuple(law.DESIGNS), default=None)
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     parser.add_argument("--first", type=int, default=0)
-    parser.add_argument("--last", type=int, default=PILOT_DRAWS - 1)
+    parser.add_argument("--last", type=int, default=EXTENDED_PILOT_DRAWS - 1)
     parser.add_argument("--summarize", action="store_true")
     parser.add_argument("--count", action="store_true")
     arguments = parser.parse_args()

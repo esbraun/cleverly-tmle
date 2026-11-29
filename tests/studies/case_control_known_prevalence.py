@@ -21,26 +21,50 @@ targets on the three designs) each carry the shared shrunken-SE control (0.70) a
 control (one SD of the set curve, :data:`SET_SD`, exact). No efficiency band is read. Beside them,
 on design I, the same fit at the same weights held as fixed probability weights (``iid_rows``):
 its i.i.d.-row variance is too large by :math:`q_0^2 m_1^2 / n_1 + (1 - q_0)^2 m_0^2 / n_0`, so its
-SE ratio is predicted exactly (:data:`IID_SE_RATIO`: 1.53 and 1.62 for ``ey1``, 1.19 for ``ey0``).
-``ey1`` and ``ey0`` are gated ``inflated_se_control`` cells; ``ate`` (1.04) and ``rr`` (1.00) sit
-inside the band and are reported diagnostics.
+SE ratio is predicted exactly (:data:`IID_SE_RATIO`: 1.56 and 1.73 for ``ey1``, 1.14 for ``ey0``).
+``ey1`` and ``ey0`` are gated ``inflated_se_control`` cells; ``ate`` (1.056 and 1.067) and ``rr``
+(1.00) are reported diagnostics, the ``ate`` ratio at the band's edge, so a reported ``ate``
+ratio outside the band is no finding. On design II, the primary's fit at its own weights held
+as fixed probability weights (``own_weights_iid``) reads the rows of a matched set as
+independent, so its SE ratio drops the within-set covariances (:data:`OWN_WEIGHTS_SE_RATIO`,
+exact): ``ey1`` (1.126) is a gated ``inflated_se_control`` cell that tests the support row's
+claim that the set is the unit, and ``ey0`` (1.060), ``ate`` (1.037) and ``rr`` (1.005) are
+reported diagnostics. Each gated inflated-SE control has power at least 0.90 at 3,600 at the
+shared spread constant, the power a gated control needs here: the weakest are the witness on
+``ey1`` (0.92) and design I's ``ey0`` at :math:`J = 1` (1.135, 0.98).
 
 **``design_bias``** (a bias family). On design I, the unweighted fit (``unweighted``), whose case
 share is not :math:`q_0`: its limit is the case-control law's functional, exact
 (:data:`UNWEIGHTED_BIAS`), and every target is a gated bias control. On design II, the matched
 sample weighted as a design-I sample (``design_i_weights``): its limit is exact too
-(:data:`DESIGN_I_WEIGHTS_BIAS`), but small on this law, 0.2 to 0.5 of an SD at :math:`n_1 = 2{,}000`,
-because the outcome model adjusts for ``M``, the matching variable. A target is a gated control
-only where its exact bias over the pilot's SD of that arm has power at least 0.90 at the declared
-count (:func:`~tests.studies.case_control_known_prevalence_properties.design_ii_bias_gated`), and
-a reported diagnostic otherwise; :data:`DESIGN_II_BIAS_GATED` declares ``ey1`` diagnostic and
-the other three gated, and ``test_case_control_known_prevalence_design`` checks it against the
-pilot.
+(:data:`DESIGN_I_WEIGHTS_BIAS`). The bias is second order in the risk, of size
+:math:`Q_1 (\bar Q - Q_1)` times a bounded factor, because the misweighting of the controls is a
+function of ``M``, which both nuisance models adjust for; the law's outcome coefficients on ``A``
+and ``W_1`` (1.2 and 1.2) are set so that it is still 1.47 to 1.56 of the arm's SD
+(:data:`DESIGN_I_WEIGHTS_SD`, approximate) at :math:`n_1 = 2{,}000`. Every target is a gated
+control (:data:`DESIGN_II_BIAS_GATED`). Before the declared run the pilot checks both the exact
+bias over the pilot's SD of the arm
+(:func:`~tests.studies.case_control_known_prevalence_properties.design_ii_bias_gated`) and the
+measured standardized bias on the 2,000 pilot draws, which must be at least
+:data:`~tests.studies.case_control_known_prevalence_properties.DESIGN_II_MEASURED_FLOOR` (0.45:
+the 0.31 that power 0.90 at 3,600 needs, plus 2.6 MC SEs of a 400-draw pilot, so the arm's own
+finite-sample bias cannot leave the control unpowered).
 
-**Sizing, declared before the pilot.** As in ``two-phase-tmle``: a 400-draw pilot per design
-cannot size twelve cells by either predictive rule, so each cell is sized at target (3,600 at
-the shared spread constant), at the larger of the shared constant and the pilot's, never above
-6,000; a cell whose plug-in pass probability is below 0.90 has its pilot extended.
+**Sizing and the pilot's exit, declared before the pilot.** As in ``two-phase-tmle``
+(:mod:`tests.studies.mtp_study_tools`, "Sizing at target, and the pilot's exit"): a 400-draw
+pilot per design cannot size twelve cells by either predictive rule, so each cell is sized at
+target (3,600 at the shared spread constant), at the larger of the shared constant and the
+pilot's, never above 6,000. The pilot runs unconditionally to 2,000 draws per design on its own
+stream, with no second extension; each cell's plug-in pass probability is reported. A
+departure is confirmed on the 2,000 draws with a Bonferroni bound over the 24 legs (an SE-ratio
+leg and a coverage leg per cell, each at level :math:`1 - 0.01/24`, :math:`z = 3.53`): an
+SE-ratio leg when ``se_ratio +/- z SD`` excludes 1, a coverage leg when its exact interval
+excludes 0.95. Unconfirmed cells run at the declared count; a confirmed one is diagnosed before
+the declaration. A primary cell whose pilot :math:`|b|` exceeds 0.128 (the bias leg's power
+below 0.95 at 1,200) is read on the 2,000 draws, and diagnosed only if :math:`|b| - z_B /
+\sqrt{2000}` still exceeds 0.128 (:math:`z_B` one-sided at :math:`1 - 0.01/12`); otherwise it
+runs as declared and a red bias leg is routed as a red with no defect is. The pilot records each
+arm's fit failures, and every arm's failure rate must lie below :data:`FAILURE_BOUND`.
 
 **Reading, declared before any run.**
 
@@ -105,18 +129,18 @@ CALIBRATION_LABELS = tuple(
 #: The SD of the primary's set curve (:func:`~tests.studies._case_control_known_prevalence_law.
 #: set_sd`; ``rr`` on the log scale), which sizes the noise control at ``n = n1``.
 SET_SD = {
-    ("design_i_j1", "ey1"): 0.135706,
-    ("design_i_j1", "ey0"): 0.137579,
-    ("design_i_j1", "ate"): 0.261310,
-    ("design_i_j1", "rr"): 3.053350,
-    ("design_i_j3", "ey1"): 0.100979,
-    ("design_i_j3", "ey0"): 0.111750,
-    ("design_i_j3", "ate"): 0.203312,
-    ("design_i_j3", "rr"): 2.412970,
-    ("design_ii_j2", "ey1"): 0.135266,
-    ("design_ii_j2", "ey0"): 0.118185,
-    ("design_ii_j2", "ate"): 0.213452,
-    ("design_ii_j2", "rr"): 2.453850,
+    ("design_i_j1", "ey1"): 0.135096,
+    ("design_i_j1", "ey0"): 0.138036,
+    ("design_i_j1", "ate"): 0.258791,
+    ("design_i_j1", "rr"): 3.512528,
+    ("design_i_j3", "ey1"): 0.093477,
+    ("design_i_j3", "ey0"): 0.108838,
+    ("design_i_j3", "ate"): 0.191407,
+    ("design_i_j3", "rr"): 2.680575,
+    ("design_ii_j2", "ey1"): 0.187230,
+    ("design_ii_j2", "ey0"): 0.122064,
+    ("design_ii_j2", "ate"): 0.209664,
+    ("design_ii_j2", "rr"): 2.571961,
 }
 EFFICIENCY_BOUNDS = {
     cell_label(PRIMARY_ARM, design, t): SET_SD[design, t]
@@ -126,32 +150,41 @@ EFFICIENCY_BOUNDS = {
 #: The i.i.d.-row arm's exact SE ratio on design I (:func:`~tests.studies.
 #: _case_control_known_prevalence_law.iid_row_se_ratio`).
 IID_SE_RATIO = {
-    ("design_i_j1", "ey1"): 1.534095,
-    ("design_i_j1", "ey0"): 1.185764,
-    ("design_i_j1", "ate"): 1.035467,
-    ("design_i_j1", "rr"): 1.000884,
-    ("design_i_j3", "ey1"): 1.621608,
-    ("design_i_j3", "ey0"): 1.187554,
-    ("design_i_j3", "ate"): 1.038991,
-    ("design_i_j3", "rr"): 1.000943,
+    ("design_i_j1", "ey1"): 1.559009,
+    ("design_i_j1", "ey0"): 1.135051,
+    ("design_i_j1", "ate"): 1.055562,
+    ("design_i_j1", "rr"): 1.002210,
+    ("design_i_j3", "ey1"): 1.729719,
+    ("design_i_j3", "ey0"): 1.144200,
+    ("design_i_j3", "ate"): 1.067328,
+    ("design_i_j3", "rr"): 1.002529,
 }
 IID_GATE = Margins().calibration_se_ratio[1]
 IID_GATED = {key: ratio > IID_GATE for key, ratio in IID_SE_RATIO.items()}
 #: The exact bias of each bias arm on the inference scale (``rr`` as a log ratio).
 UNWEIGHTED_BIAS = {
-    ("design_i_j1", "ey1"): 0.442402,
-    ("design_i_j1", "ey0"): 0.332815,
-    ("design_i_j1", "ate"): 0.109588,
-    ("design_i_j1", "rr"): -0.325490,
-    ("design_i_j3", "ey1"): 0.177471,
-    ("design_i_j3", "ey0"): 0.111655,
-    ("design_i_j3", "ate"): 0.065816,
-    ("design_i_j3", "rr"): -0.136147,
+    ("design_i_j1", "ey1"): 0.444175,
+    ("design_i_j1", "ey0"): 0.307972,
+    ("design_i_j1", "ate"): 0.136203,
+    ("design_i_j1", "rr"): -0.481527,
+    ("design_i_j3", "ey1"): 0.179412,
+    ("design_i_j3", "ey0"): 0.098789,
+    ("design_i_j3", "ate"): 0.080623,
+    ("design_i_j3", "rr"): -0.221560,
 }
-DESIGN_I_WEIGHTS_BIAS = {"ey1": 0.000674, "ey0": -0.001238, "ate": 0.001911, "rr": 0.024499}
+DESIGN_I_WEIGHTS_BIAS = {"ey1": 0.003463, "ey0": -0.003436, "ate": 0.006899, "rr": 0.093931}
+#: The design-I-weights arm's approximate SD per matched set (:func:`~tests.studies.
+#: _case_control_known_prevalence_law.design_i_weights_sd`), which sizes its control's power.
+DESIGN_I_WEIGHTS_SD = {"ey1": 0.104384, "ey0": 0.104257, "ate": 0.197871, "rr": 2.794055}
 #: Whether each design-II bias target is a gated control: declared from the exact bias over
-#: the large-sample SD of the arm, checked against the pilot before the declared run.
-DESIGN_II_BIAS_GATED = {"ey1": False, "ey0": True, "ate": True, "rr": True}
+#: the arm's SD, at 1.48, 1.47, 1.56 and 1.50 SDs, and checked against the pilot's measured
+#: bias and SD before the declared run.
+DESIGN_II_BIAS_GATED = {"ey1": True, "ey0": True, "ate": True, "rr": True}
+#: The design-II i.i.d.-row witness's exact SE ratio (:func:`~tests.studies.
+#: _case_control_known_prevalence_law.own_weights_iid_se_ratio`): design II at its own
+#: weights, read as independent rows. Gated where it lies above the band, so on ``ey1`` alone.
+OWN_WEIGHTS_SE_RATIO = {"ey1": 1.126385, "ey0": 1.059705, "ate": 1.036784, "rr": 1.004636}
+OWN_WEIGHTS_GATED = {target: ratio > IID_GATE for target, ratio in OWN_WEIGHTS_SE_RATIO.items()}
 
 CALIBRATION = "interval_calibration"
 BIAS = "design_bias"
@@ -161,6 +194,12 @@ def iid_cell(design: str, target: str) -> str:
     """The cell of the i.i.d.-row arm's target on design I."""
     suffix = "inflated_se_control" if IID_GATED[design, target] else "reported"
     return f"{cell_label('iid_rows', design, target)}__{suffix}"
+
+
+def own_weights_cell(target: str) -> str:
+    """The cell of design II's i.i.d.-row witness on ``target``."""
+    suffix = "inflated_se_control" if OWN_WEIGHTS_GATED[target] else "reported"
+    return f"{cell_label('own_weights_iid', DESIGN_II[0], target)}__{suffix}"
 
 
 def unweighted_cell(design: str, target: str) -> str:
@@ -187,6 +226,7 @@ def _property_cells() -> dict[str, tuple[str, ...]]:
             cells[CALIBRATION].append(iid_cell(design, target))
             cells[BIAS].append(unweighted_cell(design, target))
     for target in law.TARGETS:
+        cells[CALIBRATION].append(own_weights_cell(target))
         where, cell = design_ii_cell(target)
         cells[where].append(cell)
     return {name: tuple(values) for name, values in cells.items()}
@@ -254,7 +294,6 @@ STUDY = StudyRecord(
         "tests/studies/case_control_known_prevalence_properties.py",
         "tests/studies/case_control_known_prevalence_pilot.py",
         "tests/studies/_case_control_known_prevalence_law.py",
-        "tests/studies/two_phase_tmle_properties.py",
         "tests/studies/mtp_study_tools.py",
         "src/cleverly/estimators/two_phase.py",
         "src/cleverly/estimators/tmle.py",
@@ -279,7 +318,7 @@ CONFIGURATION = {
     "law": (
         "W1 ~ N(0, 1), W2 ~ Bern(0.4), M = 1[W1 >= -0.5] + 1[W1 >= 0.5], "
         "A | W ~ Bern(expit(-0.3 + 0.5 W1 + 0.5 W2)), "
-        f"Y | A, W ~ Bern(expit({law.GAMMA} + 0.8 A + 0.7 W1 + 0.6 W2))"
+        f"Y | A, W ~ Bern(expit({law.GAMMA} + 1.2 A + 1.2 W1 + 0.6 W2))"
     ),
     "prevalence": law.PREVALENCE,
     "prevalence_given_match": law.prevalence_given_match(),

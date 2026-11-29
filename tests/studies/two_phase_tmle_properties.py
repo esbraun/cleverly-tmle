@@ -26,7 +26,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-import numpy as np
 import pandas as pd
 from scipy.stats import norm
 
@@ -60,7 +59,7 @@ CALIBRATION_N = study.PRIMARY_N
 FAMILY = study.CALIBRATION
 
 #: The calibration draws per family. Declared at 3,600, the count at target of eight cells at
-#: the shared spread constant (:func:`at_target`); set before the declared run to the
+#: the shared spread constant (:func:`~tests.studies.mtp_study_tools.at_target`); set before the declared run to the
 #: ``declared`` count of :func:`calibration_count` on the pilot
 #: (``tests/studies/two_phase_tmle_pilot.csv``), which ``test_two_phase_tmle_design`` checks.
 CALIBRATION_REPLICATES = 3_600
@@ -73,42 +72,16 @@ BOOSTER_BIAS_FLOOR = 0.5
 BOOSTER_POWER_FLOOR = 0.90
 
 
-def at_target(c: float, cells: int = len(study.CALIBRATION_LABELS)) -> int | None:
-    """The smallest multiple of 400 at which ``cells`` calibrated cells pass as a family.
-
-    A cell at SE ratio 1 passes with probability ``p = cell_pass(1, R, c)``; the count is the
-    smallest ``R`` with ``p ** cells >= 0.95`` and ``p >= 0.90``, or ``None`` below
-    :data:`~tests.studies.mtp_study_tools.R_MAX` (``guide/studies.md``, "Calibration budgets
-    across arms": each arm sized at target when the pilot cannot size the family).
-    """
-    for replicates in range(tools.R_STEP, tools.R_MAX + 1, tools.R_STEP):
-        p = float(tools.cell_pass(np.array([1.0]), replicates, c)[0])
-        if p**cells >= tools.FAMILY_TARGET and p >= tools.CELL_TARGET:
-            return replicates
-    return None
-
-
 def calibration_count(
     se_ratios: Mapping[str, float], implied_c: Mapping[str, float]
 ) -> dict[str, Any]:
-    """The declared count from a pilot, and the cells whose pilot must be extended.
+    """The declared count from the pilot, at :data:`CALIBRATION_REPLICATES_CEILING`.
 
-    The count is :func:`at_target` for the cells of ``se_ratios`` at ``max(C_FIT, pilot c)``,
-    never above :data:`CALIBRATION_REPLICATES_CEILING`. A cell whose plug-in pass probability at its pilot
-    ratio and that count is below 0.90 is listed under ``extend``: its family's pilot is
-    extended on new pilot draws before the declaration, and a departure the extension confirms
-    is diagnosed.
+    :func:`~tests.studies.mtp_study_tools.calibration_count`: the count at target of the cells of
+    ``se_ratios`` at the larger of the shared and the pilot's spread constant, with each cell's
+    plug-in pass probability reported.
     """
-    c = max(tools.C_FIT, *implied_c.values())
-    target = at_target(c, len(se_ratios))
-    ceiling = CALIBRATION_REPLICATES_CEILING
-    declared = ceiling if target is None else min(target, ceiling)
-    plug_in = {
-        cell: float(tools.cell_pass(np.array([ratio]), declared, c)[0])
-        for cell, ratio in se_ratios.items()
-    }
-    extend = sorted(cell for cell, p in plug_in.items() if p < tools.CELL_TARGET)
-    return {"c": c, "target": target, "declared": declared, "plug_in": plug_in, "extend": extend}
+    return tools.calibration_count(se_ratios, implied_c, CALIBRATION_REPLICATES_CEILING)
 
 
 def booster_bias_gated(standardized_bias: float, replicates: int) -> bool:
@@ -174,7 +147,7 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
     _, family, replicate, n, requested, _, fit_seed = key[0]
     rows = []
     for arm in law.ARMS:
-        result, pi_min = law.fit(arm, family, frame, fit_seed)
+        result, readings = law.fit(arm, family, frame, fit_seed)
         prop, cell, role = _placement(arm, family)
         row = replicate_row(
             property_name=prop,
@@ -187,7 +160,7 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
             estimate=result.estimates[law.ESTIMAND[family]],
             alpha=STUDY.margins.alpha,
         )
-        row["pi_min"] = pi_min
+        row.update({column: readings[column] for column in ROW_COLUMNS})
         rows.append(row)
     return rows
 

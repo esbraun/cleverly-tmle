@@ -11,24 +11,29 @@ yet run or registered. The design, the sizing rule and the reading declared in a
 | targets | the mean under an additive shift of +0.5; the ATE |
 | arms | the augmented TMLE with the sampling probability declared, fitted by a logistic regression, or fitted by a regularized booster; the reweighted TMLE (pass 1 alone) in the same three routes; the complete-case TMLE |
 | primary | 1,200 draws per family, the augmented arms and the declared reweighted arm: bias leg, coverage floor 0.90, SE sanity [0.8, 1.2] |
-| `interval_calibration` | the eight gated cells with the shrunken-SE (0.70) and noise controls; the parametric reweighted arm as an inflated-SE control on the shift family; count sized at target from the pilot, at most 6,000 |
+| `interval_calibration` | the eight gated cells with the shrunken-SE (0.70) and noise controls; the parametric reweighted arm as an inflated-SE control on the shift family; count sized at target from the pilot, at most 6,000; a departure confirmed on the 2,000-draw pilot (Bonferroni over 16 legs) is diagnosed before the declaration |
 | `design_bias` | the complete-case arm of each family, a bias control |
-| comparator | `txshift` on the shift family, pending (study S3) |
+| harness | per fit: `pi_min`, and on the augmented arms the tilt's `bound_share`, `tilt_steps` and `tilt_score` (its largest score over its tolerance) |
+| support rows | one per family and sampling route (six), each pinning its sampling learner class and the `Pipeline` phase-one class |
+| comparator | `txshift` 0.3.8 on the shift family, pending: its own pairing study (S3) at n = 1,000 with GLM nuisances. `tests/canonical/txshift/` holds the declared image and runner, placeholders until S3 |
 
 ## Running
 
-Stage 1, the sizing pilot (400 draws per family, splittable by range):
+Stage 1, the sizing pilot: 2,000 draws per family, unconditionally (the declared 400 and their
+one extension on the same stream), splittable by range. Set every thread variable to 1:
 
-    OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+    export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+        VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
     python -m tests.studies.two_phase_tmle_pilot --raw <scratch>/pilot --family shift \
         --jobs <cores> --first <r0> --last <r1>
-    OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
     python -m tests.studies.two_phase_tmle_pilot --raw <scratch>/pilot --family case_cohort \
         --jobs <cores>
     python -m tests.studies.two_phase_tmle_pilot --raw <scratch>/pilot --summarize
 
 The summary writes `tests/studies/two_phase_tmle_pilot.csv`. The design test then names the
-calibration count and the booster controls, which are set before stage 2.
+calibration count and the booster controls, which are set before stage 2, and fails on a
+confirmed departure, a confirmed bias-leg shortfall or an arm whose failure rate reaches the
+bound; each of those is diagnosed before the declaration.
 
 Stage 2, the declared run (primaries, then the property families; resumable):
 

@@ -16,10 +16,12 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.stats import norm
-from sklearn.ensemble import HistGradientBoostingClassifier
-from sklearn.linear_model import LogisticRegression
+from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
+from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly._support import point_key
+from cleverly.estimators.two_phase import MAX_TILT_STEPS
+from cleverly.exceptions import DataError
 from tests.studies import _two_phase_tmle_law as law
 from tests.studies import mtp_study_tools as tools
 from tests.studies import two_phase_tmle as study
@@ -164,8 +166,8 @@ def test_the_fits_are_the_declared_ones() -> None:
     parametric = law.estimator("augmented_parametric", "case_cohort", frame, 5)
     assert isinstance(parametric.estimator.sampling_learner, LogisticRegression)
     booster = law.estimator("augmented_booster", "case_cohort", frame, 5).estimator
-    params = booster.sampling_learner.get_params()
     assert isinstance(booster.sampling_learner, HistGradientBoostingClassifier)
+    params = booster.sampling_learner.get_params()
     assert {k: params[k] for k in law.BOOSTER} == law.BOOSTER and params["random_state"] == 5
     reweighted = law.estimator("reweighted_declared", "case_cohort", frame, 5)
     assert len(reweighted.frame) == int(frame["C"].sum())
@@ -203,16 +205,42 @@ def test_the_complete_case_outcome_model_is_correct_for_phase_two() -> None:
         np.testing.assert_allclose(logit(q2) - logit(q), shift, atol=1e-10)
 
 
-def test_the_support_rows_match_the_augmented_arms_alone() -> None:
-    rows = dict(zip(law.FAMILIES, study.support_rows(), strict=True))
+def test_the_support_rows_match_each_augmented_route_alone() -> None:
+    rows = study.support_rows()
+    assert len(rows) == len(law.FAMILIES) * len(law.ROUTES) == 6
+    by_id = {row.id: row for row in rows}
     for family in law.FAMILIES:
         frame = law.draw(family, 400, 4)
-        for arm in ("augmented_declared", "reweighted_declared", "complete_case"):
-            result, _ = law.fit(arm, family, frame, 7)
-            key = point_key(result.estimator, result.data, tuple(result.estimates))
-            assert rows[family].matches(*key) == arm.startswith("augmented_"), (family, arm)
-            other = rows["case_cohort" if family == "shift" else "shift"]
-            assert not other.matches(*key), (family, arm)
+        for arm in (*(f"augmented_{route}" for route in law.ROUTES), "reweighted_declared"):
+            result, readings = law.fit(arm, family, frame, 7)
+            key, learners = point_key(result.estimator, result.data, tuple(result.estimates))
+            matched = {row.id for row in rows if row.matches(key, learners)}
+            if arm.startswith("augmented_"):
+                route = arm.removeprefix("augmented_")
+                assert matched == {study.row_id(family, route)}, (family, arm, matched)
+                assert by_id[study.row_id(family, route)].cells == (study.cell_label(arm, family),)
+                # A mismatching learner reads experimental: another sampling class, or a
+                # phase-one learner that is not the declared pipeline.
+                for role, other in (
+                    ("sampling", RandomForestClassifier),
+                    ("phase_one", LinearRegression),
+                ):
+                    wrong = {**learners, role: other}
+                    assert not any(row.matches(key, wrong) for row in rows), (family, arm, role)
+                # The harness reads the tilt on every augmented fit.
+                assert 0.0 <= readings["bound_share"] < 1.0
+                assert 1 <= readings["tilt_steps"] <= MAX_TILT_STEPS
+                assert 0.0 <= readings["tilt_score"] <= 1.0
+                assert 0.0 < readings["pi_min"] <= 1.0
+            else:
+                assert not matched, (family, arm, matched)
+                assert all(np.isnan(readings[c]) for c in ("bound_share", "tilt_steps"))
+                assert 0.0 < readings["pi_min"] <= 1.0
+    complete, readings = law.fit("complete_case", "shift", law.draw("shift", 400, 4), 7)
+    key, learners = point_key(complete.estimator, complete.data, tuple(complete.estimates))
+    assert not any(row.matches(key, learners) for row in rows)
+    assert all(np.isnan(readings[column]) for column in law.HARNESS)
+    assert study.HARNESS_COLUMNS == law.HARNESS
 
 
 # ---------------------------------------------------------------------------- the cells
@@ -259,19 +287,100 @@ def test_neither_predictive_rule_sizes_eight_cells_on_a_400_draw_pilot() -> None
 
 
 def test_the_calibration_count_at_target() -> None:
-    assert properties.at_target(tools.C_FIT) == 3_600 == properties.CALIBRATION_REPLICATES
+    assert tools.at_target(tools.C_FIT, 8) == 3_600 == properties.CALIBRATION_REPLICATES
     p = float(tools.cell_pass(np.array([1.0]), 3_200, tools.C_FIT)[0])
     assert p**8 < tools.FAMILY_TARGET
     assert properties.CALIBRATION_REPLICATES <= properties.CALIBRATION_REPLICATES_CEILING
 
 
-def test_a_heavy_tailed_pilot_runs_at_the_ceiling_and_a_departure_is_extended() -> None:
+def test_a_heavy_tailed_pilot_runs_at_the_ceiling() -> None:
     cells = list(study.CALIBRATION_LABELS)
     heavy = properties.calibration_count(dict.fromkeys(cells, 1.0), dict.fromkeys(cells, 1.6))
     assert heavy["declared"] == properties.CALIBRATION_REPLICATES_CEILING
     ratios = {**dict.fromkeys(cells, 1.0), cells[0]: 1.06}
     sized = properties.calibration_count(ratios, dict.fromkeys(cells, 1.0))
-    assert sized["declared"] == 3_600 and sized["extend"] == [cells[0]]
+    # The plug-in is reported: a cell at 1.06 reads far below 0.90 and moves no count.
+    assert sized["declared"] == 3_600 and sized["plug_in"][cells[0]] < tools.CELL_TARGET
+    assert "extend" not in sized
+
+
+def _extended(**changes: dict[str, float]) -> pd.DataFrame:
+    """A 2,000-draw pilot of the eight gated cells, calibrated but for ``changes``."""
+    rows = {
+        cell: {
+            "draws": tools.EXTENDED_PILOT_DRAWS,
+            "se_ratio": 1.0,
+            "se_ratio_bootstrap_sd": 0.017,
+            "coverage": 0.95,
+            "standardized_bias": 0.0,
+        }
+        for cell in study.CALIBRATION_LABELS
+    }
+    for cell, values in changes.items():
+        rows[cell].update(values)
+    return pd.DataFrame.from_dict(rows, orient="index")
+
+
+def test_the_pilot_exit_confirms_per_cell_with_a_bonferroni_bound() -> None:
+    first, second = study.CALIBRATION_LABELS[:2]
+    assert tools.confirmation_z(16) == pytest.approx(3.4205, abs=1e-4)
+    assert tools.confirmed_departures(_extended()) == {"se_ratio": [], "coverage": []}
+    found = tools.confirmed_departures(
+        _extended(**{first: {"se_ratio": 0.93}, second: {"coverage": 0.92}})
+    )
+    assert found == {"se_ratio": [first], "coverage": [second]}
+    # Deliberate mutation: at 2.94 SDs a departure clears a single 99% bound (2.576) but not
+    # the Bonferroni bound over 16 legs, so it is not confirmed.
+    assert tools.confirmed_departures(_extended(**{first: {"se_ratio": 1.05}}))["se_ratio"] == []
+    assert tools.Z < 0.05 / 0.017
+    # The coverage leg's exact interval: 1,880 of 2,000 holds 0.95; 1,850 does not.
+    assert tools.confirmed_departures(_extended(**{first: {"coverage": 0.94}}))["coverage"] == []
+    assert tools.confirmed_departures(_extended(**{first: {"coverage": 0.925}}))["coverage"] == [
+        first
+    ]
+
+
+def test_the_bias_leg_exit() -> None:
+    bound = tools.bias_leg_bound(study.PRIMARY_REPLICATES)
+    assert bound == pytest.approx(0.128, abs=5e-4)
+    assert tools.equivalence_power(bound, study.PRIMARY_REPLICATES) == pytest.approx(0.95)
+    first, second = study.CALIBRATION_LABELS[:2]
+    read = tools.bias_departures(
+        _extended(**{first: {"standardized_bias": 0.14}, second: {"standardized_bias": -0.25}}),
+        study.PRIMARY_REPLICATES,
+    )
+    # 0.14 is flagged and runs as declared; 0.25 is confirmed (0.25 - 3.0 / sqrt(2000) > 0.128).
+    assert read["flagged"] == sorted([first, second]) and read["confirmed"] == [second]
+
+
+def test_a_pilot_records_a_failed_arm_and_goes_on(monkeypatch: Any) -> None:
+    fit = law.fit
+
+    def failing(arm: str, family: str, frame: pd.DataFrame, seed: int) -> Any:
+        if arm == "augmented_booster":
+            raise DataError("the sampling tilt did not solve its score equations")
+        return fit(arm, family, frame, seed)
+
+    monkeypatch.setattr(law, "N", 400)
+    monkeypatch.setattr(law, "fit", failing)
+    record = pilot.one(("case_cohort", 0))
+    failed = record["readings"]["augmented_booster"]
+    assert failed["failed"] and failed["error"] == "DataError"
+    kept = [record["readings"][arm] for arm in law.ARMS if arm != "augmented_booster"]
+    assert all(not reading["failed"] for reading in kept)
+    summary = pilot.arm_summary([{**failed, "replicate": 0}, {**kept[0], "replicate": 1}])
+    assert summary["failures"] == 1 and summary["failure_rate"] == 0.5
+    assert summary["failure_errors"] == "DataError"
+
+
+def test_the_pilot_sets_every_thread_variable() -> None:
+    assert set(pilot.THREAD_VARIABLES) == {
+        "OMP_NUM_THREADS",
+        "OPENBLAS_NUM_THREADS",
+        "MKL_NUM_THREADS",
+        "VECLIB_MAXIMUM_THREADS",
+        "NUMEXPR_NUM_THREADS",
+    }
 
 
 def test_the_booster_rule() -> None:
@@ -323,16 +432,27 @@ def test_the_pilot_covers_every_cell() -> None:
     frame = _pilot()
     expected = {study.cell_label(arm, family) for family in law.FAMILIES for arm in law.ARMS}
     assert set(frame.index) == expected
-    assert (frame["draws"] >= pilot.PILOT_DRAWS).all()
+    assert (frame["draws"] + frame["failures"] == tools.EXTENDED_PILOT_DRAWS).all()
 
 
 def test_the_calibration_count_meets_the_pilot_rule() -> None:
     frame = _pilot().loc[list(study.CALIBRATION_LABELS)]
     sized = properties.calibration_count(frame["se_ratio"].to_dict(), frame["implied_c"].to_dict())
-    assert not sized["extend"], f"extend the pilot of {sized['extend']} ({sized})"
     assert sized["declared"] == properties.CALIBRATION_REPLICATES, (
         f"set CALIBRATION_REPLICATES to {sized['declared']} before the declared run ({sized})"
     )
+
+
+def test_no_pilot_cell_is_a_confirmed_departure() -> None:
+    confirmed = tools.confirmed_departures(_pilot().loc[list(study.CALIBRATION_LABELS)])
+    assert confirmed == {"se_ratio": [], "coverage": []}, f"diagnose {confirmed} first"
+
+
+def test_every_arm_fails_below_the_bound_in_the_pilot() -> None:
+    frame = _pilot()
+    rates = frame["failure_rate"]
+    assert (rates < study.FAILURE_BOUND).all(), rates[rates >= study.FAILURE_BOUND].to_dict()
+    assert (frame["tilt_score_max"].dropna() <= 1.0).all()
 
 
 def test_the_booster_controls_meet_the_pilot_rule() -> None:
@@ -356,13 +476,10 @@ def test_the_noise_control_has_power_at_the_pilot_spread() -> None:
         assert float(norm.cdf((low - tools.Z * sigma - noisy) / sigma)) >= 0.99, (cell, k)
 
 
-def test_the_bias_legs_are_powered_at_the_pilot_bias() -> None:
+def test_no_pilot_bias_leg_is_a_confirmed_shortfall() -> None:
     frame = _pilot().loc[list(study.CALIBRATION_LABELS)]
-    for cell, row in frame.iterrows():
-        power = tools.equivalence_power(
-            abs(float(row["standardized_bias"])), study.PRIMARY_REPLICATES
-        )
-        assert power >= 0.95, (cell, power)
+    read = tools.bias_departures(frame, study.PRIMARY_REPLICATES)
+    assert not read["confirmed"], f"diagnose {read['confirmed']} first ({read})"
 
 
 # --------------------------------------------------------------------------- the seeds
@@ -410,7 +527,7 @@ def test_no_drawn_seed_repeats() -> None:
         {
             pilot.sample_seed(family, r)
             for family in law.FAMILIES
-            for r in range(2 * pilot.PILOT_DRAWS)
+            for r in range(tools.EXTENDED_PILOT_DRAWS)
         },
     )
     fits = (
@@ -428,7 +545,7 @@ def test_no_drawn_seed_repeats() -> None:
         {
             pilot.fit_seed(family, r)
             for family in law.FAMILIES
-            for r in range(2 * pilot.PILOT_DRAWS)
+            for r in range(tools.EXTENDED_PILOT_DRAWS)
         },
     )
     for group in (samples, fits):
@@ -446,3 +563,17 @@ def test_the_small_record_is_reporting_only() -> None:
     assert small.STUDY.n == law.N_SMALL and small.STUDY.publication_policy == "reporting"
     assert not small.STUDY.property_cells and small.STUDY.scenarios == study.STUDY.scenarios
     assert small.STUDY.slug != study.STUDY.slug and small.STUDY.artifacts != study.STUDY.artifacts
+    # One pointer to the txshift pairing study (X7 S3) is enough: the small record names none.
+    assert small.STUDY.pending_reference is None and small.STUDY.pending_reason == ""
+    assert small.STUDY.comparison is None and small.STUDY.reference is None
+
+
+def test_the_gated_record_declares_the_txshift_sources() -> None:
+    from tests.canonical.two_phase_tmle import regenerate
+
+    reference = regenerate.REFERENCE
+    assert reference.runner_root is not None and reference.build_context is not None
+    assert reference.runner == "txshift/run_txshift.R" and reference.image.endswith(":0.3.8")
+    for path in (reference.runner_root / reference.runner, reference.build_context / "Dockerfile"):
+        assert path.exists(), path
+    assert "txshift" in study.STUDY.pending_reason and "S3" in study.STUDY.pending_reason

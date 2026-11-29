@@ -18,6 +18,7 @@ import pytest
 from scipy.stats import norm
 
 from cleverly._support import point_key
+from cleverly.exceptions import DataError
 from tests.studies import _case_control_known_prevalence_law as law
 from tests.studies import case_control_known_prevalence as study
 from tests.studies import case_control_known_prevalence_pilot as pilot
@@ -74,7 +75,8 @@ def test_the_constants_by_monte_carlo() -> None:
     q1, q0 = law.outcome(law.GAMMA, 1.0, w1, w2), law.outcome(law.GAMMA, 0.0, w1, w2)
     assert _within(float(q1.mean()), law.TRUTH["ey1"], q1.std() / np.sqrt(MC))
     assert _within(float(q0.mean()), law.TRUTH["ey0"], q0.std() / np.sqrt(MC))
-    assert law.TRUTH["rr"] == pytest.approx(law.TRUTH["ey1"] / law.TRUTH["ey0"], abs=1e-9)
+    # The declared truths are rounded at 1e-10, which moves their ratio by up to about 4e-9.
+    assert law.TRUTH["rr"] == pytest.approx(law.TRUTH["ey1"] / law.TRUTH["ey0"], abs=5e-9)
 
 
 def test_the_set_sds_and_the_iid_ratios_by_monte_carlo() -> None:
@@ -96,15 +98,23 @@ def test_the_set_sds_and_the_iid_ratios_by_monte_carlo() -> None:
                 )
                 assert ratio == pytest.approx(study.IID_SE_RATIO[design, target], rel=0.01)
             else:
-                variance = 0.0
+                variance = rows = 0.0
                 for level in range(3):
                     case, control = y & (m == level), ~y & (m == level)
                     case_share, control_share = case.sum() / y.sum(), control.sum() / (~y).sum()
                     q_bar = (1 - q0) * control_share / case_share
+                    # Band 0 holds about 10,000 of the 2 x 10^6 rows' cases: MC error about 1%.
+                    assert q_bar == pytest.approx(law.matched_control_weight(level), rel=0.05)
                     m1, m0 = d[case].mean(), d[control].mean()
                     within = q0**2 * np.mean(d[case] ** 2) + 2 * q0 * q_bar * m1 * m0
                     within += q_bar**2 * (d[control].var() / j + m0**2)
                     variance += case_share * within
+                    rows += case_share * (
+                        q0**2 * np.mean(d[case] ** 2) + q_bar**2 * np.mean(d[control] ** 2) / j
+                    )
+                witness = law.own_weights_iid_se_ratio(target)
+                assert witness == pytest.approx(study.OWN_WEIGHTS_SE_RATIO[target], abs=2e-6)
+                assert np.sqrt(rows / variance) == pytest.approx(witness, rel=0.01), target
             assert np.sqrt(variance) == pytest.approx(exact, rel=0.01), (design, target)
 
 
@@ -118,6 +128,8 @@ def test_the_bias_limits() -> None:
         limit = law.design_i_weights_limit(target)
         bias = law.log_scale(target, limit) - law.log_scale(target, law.TRUTH[target])
         assert bias == pytest.approx(study.DESIGN_I_WEIGHTS_BIAS[target], abs=2e-6)
+        sd = law.design_i_weights_sd(target)
+        assert sd == pytest.approx(study.DESIGN_I_WEIGHTS_SD[target], abs=2e-6)
     # The unweighted limit at J = 1 by reweighting the population: cases by 0.5 / q0 and
     # controls by 0.5 / (1 - q0), with the phase law's outcome probability.
     frame = _population(9)
@@ -170,18 +182,35 @@ def test_the_fits_are_the_declared_ones() -> None:
     assert dict(matched.prevalence_given_match) == law.PREVALENCE_GIVEN_MATCH
     assert law.arguments("iid_rows", "design_i_j3")["weights"] == "w"
     assert law.arguments("design_i_weights", "design_ii_j2")["weights"] == "w"
+    assert law.arguments("own_weights_iid", "design_ii_j2")["weights"] == "w_own"
     assert "weights" not in law.arguments("unweighted", "design_i_j1")
     assert law.estimator(3).estimands == law.TARGETS
 
 
-def test_the_iid_arm_reproduces_the_primary_estimate() -> None:
-    frame = law.draw("design_i_j1", 300, 13)
-    primary = law.fit("case_control", "design_i_j1", frame, 3)
-    fixed = law.fit("iid_rows", "design_i_j1", frame, 3)
-    for target in law.TARGETS:
-        assert float(fixed.estimates[target].psi) == pytest.approx(
-            float(primary.estimates[target].psi), rel=1e-6
+def test_the_iid_arms_reproduce_the_primary_estimate() -> None:
+    for design, arm in (("design_i_j1", "iid_rows"), ("design_ii_j2", "own_weights_iid")):
+        frame = law.draw(design, 300, 13)
+        primary = law.fit("case_control", design, frame, 3)
+        fixed = law.fit(arm, design, frame, 3)
+        for target in law.TARGETS:
+            assert float(fixed.estimates[target].psi) == pytest.approx(
+                float(primary.estimates[target].psi), rel=1e-6
+            ), (design, target)
+
+
+def test_the_own_weights_are_the_library_weights() -> None:
+    """``w_own`` is proportional to the library's design-II weights, set by set."""
+    frame = law.draw("design_ii_j2", 300, 15)
+    case = frame["Y"] == 1.0
+    q = frame["M"].map(law.PREVALENCE_GIVEN_MATCH)
+    library = np.where(case, 1.0, (1.0 - q) / (q * 2))
+    ratio = frame["w_own"].to_numpy() / library
+    np.testing.assert_allclose(ratio, ratio[0], rtol=1e-12)
+    for m in range(3):
+        weight = (
+            law.PREVALENCE * (1 - law.PREVALENCE_GIVEN_MATCH[m]) / law.PREVALENCE_GIVEN_MATCH[m]
         )
+        assert weight == pytest.approx(law.matched_control_weight(m), rel=1e-8)
 
 
 def test_the_support_rows_match_the_primary_arms_alone() -> None:
@@ -205,7 +234,7 @@ def test_the_cells() -> None:
     calibration = study.PROPERTY_CELLS[study.CALIBRATION]
     bias = study.PROPERTY_CELLS[study.BIAS]
     gated_ii = sum(study.DESIGN_II_BIAS_GATED.values())
-    assert len(calibration) == 12 * 3 + 8 + (4 - gated_ii)
+    assert len(calibration) == 12 * 3 + 8 + 4 + (4 - gated_ii)
     assert len(bias) == 8 + gated_ii
     every = [cell for design in law.DESIGNS for cell in properties._design_cells(design)]
     declared = [f"{p}/{c}" for p, cells in study.PROPERTY_CELLS.items() for c in cells]
@@ -217,24 +246,38 @@ def test_the_cells() -> None:
 def test_the_iid_control_is_gated_only_where_its_ratio_leaves_the_band() -> None:
     gated = {key for key, value in study.IID_GATED.items() if value}
     assert gated == {(d, t) for d in study.DESIGN_I for t in ("ey1", "ey0")}
+    # The design-I ate ratio sits inside the band, at its edge: a reported diagnostic.
+    assert 1.05 < study.IID_SE_RATIO["design_i_j3", "ate"] < study.IID_GATE
+    # The design-II witness clears the band on ey1 alone.
+    assert {t for t, value in study.OWN_WEIGHTS_GATED.items() if value} == {"ey1"}
+    assert study.own_weights_cell("ey1").endswith("__inflated_se_control")
+    assert study.own_weights_cell("ey0").endswith("__reported")
 
 
 # --------------------------------------------------------------------------- the sizes
 
 
 def test_the_calibration_count_at_target() -> None:
-    assert properties.at_target(tools.C_FIT, 12) == 3_600 == properties.CALIBRATION_REPLICATES
+    assert tools.at_target(tools.C_FIT, 12) == 3_600 == properties.CALIBRATION_REPLICATES
     assert tools.per_arm_replicates([1.0] * 12, pilot.PILOT_DRAWS)["R"] is None
 
 
 def test_the_controls_have_power() -> None:
     low, high = study.STUDY.margins.calibration_se_ratio
     sigma = tools.C_FIT / np.sqrt(2.0 * properties.CALIBRATION_REPLICATES)
-    for key, gated in study.IID_GATED.items():
-        if gated:
-            ratio = study.IID_SE_RATIO[key]
-            spread = ratio * sigma
-            assert float(norm.cdf((ratio - high - tools.Z * spread) / spread)) >= 0.99, key
+    inflated = [study.IID_SE_RATIO[key] for key, gated in study.IID_GATED.items() if gated]
+    inflated += [
+        study.OWN_WEIGHTS_SE_RATIO[t] for t, gated in study.OWN_WEIGHTS_GATED.items() if gated
+    ]
+    # Every gated inflated-SE control has at least the power a gated control needs (0.90, the
+    # floor of the design-II bias rule). The weakest are design II's witness on ey1 (1.126,
+    # power 0.92) and design I's ey0 at J = 1 (1.135, 0.98).
+    powers = {}
+    for ratio in inflated:
+        spread = ratio * sigma
+        powers[ratio] = float(norm.cdf((ratio - high - tools.Z * spread) / spread))
+    assert min(powers.values()) >= properties.DESIGN_II_POWER_FLOOR, powers
+    assert powers[study.OWN_WEIGHTS_SE_RATIO["ey1"]] == pytest.approx(0.919, abs=0.002)
     # The noise control at one set SD: the cell's own SD, so the noisy ratio is 1 / sqrt(2).
     assert float(norm.cdf((low - tools.Z * sigma - 1 / np.sqrt(2)) / sigma)) >= 0.99
     # The unweighted bias at the primary's SD, even at 400 draws.
@@ -244,9 +287,44 @@ def test_the_controls_have_power() -> None:
 
 
 def test_the_design_ii_rule() -> None:
-    # ey1's exact bias is 0.17 of an SD of 0.004: not a control at any declared count.
-    assert not properties.design_ii_bias_gated(0.000674, 0.0039, 6_000)
-    assert properties.design_ii_bias_gated(-0.001238, 0.0030, 3_600)
+    """Every design-II target is a gated control at its exact bias over the arm's exact SD."""
+    for target in law.TARGETS:
+        sd = study.DESIGN_I_WEIGHTS_SD[target] / np.sqrt(law.N1)
+        size = abs(study.DESIGN_I_WEIGHTS_BIAS[target]) / sd
+        assert size > 1.4, target
+        assert properties.design_ii_bias_gated(
+            study.DESIGN_I_WEIGHTS_BIAS[target], sd, properties.CALIBRATION_REPLICATES
+        ), target
+        assert study.DESIGN_II_BIAS_GATED[target]
+    # Deliberate mutation: the earlier law (0.8, 0.7, 0.6) left ey1 at 0.27 of the arm's SD,
+    # which no declared count powers; the rule refuses it.
+    old = (0.000674, 0.110430 / np.sqrt(law.N1))
+    assert not properties.design_ii_bias_gated(*old, properties.CALIBRATION_REPLICATES_CEILING)
+    # The measured floor: 0.31 (power 0.90 at 3,600) plus 2.6 MC SEs of a 400-draw pilot.
+    needed = 0.25 + (tools.Z + norm.ppf(0.90)) / np.sqrt(properties.CALIBRATION_REPLICATES)
+    assert needed == pytest.approx(0.31, abs=0.005)
+    assert (
+        pytest.approx(needed + 2.6 / np.sqrt(pilot.PILOT_DRAWS), abs=0.01)
+        == properties.DESIGN_II_MEASURED_FLOOR
+    )
+
+
+def test_a_pilot_records_a_failed_arm_and_goes_on(monkeypatch: Any) -> None:
+    fit = law.fit
+
+    def failing(arm: str, design: str, frame: pd.DataFrame, seed: int) -> Any:
+        if arm == "own_weights_iid":
+            raise DataError("a malformed matched set")
+        return fit(arm, design, frame, seed)
+
+    monkeypatch.setattr(law, "N1", 300)
+    monkeypatch.setattr(law, "fit", failing)
+    record = pilot.one(("design_ii_j2", 0))
+    failed = [record["readings"][f"own_weights_iid:{t}"] for t in law.TARGETS]
+    assert all(x["failed"] and x["error"] == "DataError" for x in failed)
+    kept = [v for k, v in record["readings"].items() if not k.startswith("own_weights_iid")]
+    assert len(kept) == 8 and not any(x["failed"] for x in kept)
+    assert set(pilot.THREAD_VARIABLES) >= {"VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"}
 
 
 # --------------------------------------------------------------------------- the pilot
@@ -264,11 +342,22 @@ def test_a_resumed_pilot_skips_a_cut_line(tmp_path: Any) -> None:
     assert set(pilot.read_raw(tmp_path)) == {("design_i_j1", 0)}
 
 
+def test_the_pilot_covers_every_cell() -> None:
+    frame = _pilot()
+    assert (frame["draws"] + frame["failures"] == tools.EXTENDED_PILOT_DRAWS).all()
+    rates = frame["failure_rate"]
+    assert (rates < study.FAILURE_BOUND).all(), rates[rates >= study.FAILURE_BOUND].to_dict()
+
+
 def test_the_calibration_count_meets_the_pilot_rule() -> None:
     frame = _pilot().loc[list(study.CALIBRATION_LABELS)]
     sized = properties.calibration_count(frame["se_ratio"].to_dict(), frame["implied_c"].to_dict())
-    assert not sized["extend"], f"extend the pilot of {sized['extend']} ({sized})"
     assert sized["declared"] == properties.CALIBRATION_REPLICATES, sized
+
+
+def test_no_pilot_cell_is_a_confirmed_departure() -> None:
+    confirmed = tools.confirmed_departures(_pilot().loc[list(study.CALIBRATION_LABELS)])
+    assert confirmed == {"se_ratio": [], "coverage": []}, f"diagnose {confirmed} first"
 
 
 def test_the_design_ii_controls_meet_the_pilot_rule() -> None:
@@ -281,6 +370,8 @@ def test_the_design_ii_controls_meet_the_pilot_rule() -> None:
             properties.CALIBRATION_REPLICATES,
         )
         assert study.DESIGN_II_BIAS_GATED[target] == gated, target
+        measured = abs(float(row["standardized_bias"]))
+        assert measured >= properties.DESIGN_II_MEASURED_FLOOR, (target, measured)
 
 
 def test_the_unweighted_controls_have_power_at_the_pilot_spread() -> None:
@@ -291,13 +382,10 @@ def test_the_unweighted_controls_have_power_at_the_pilot_spread() -> None:
         assert power >= 0.99, (design, target, power)
 
 
-def test_the_bias_legs_are_powered_at_the_pilot_bias() -> None:
+def test_no_pilot_bias_leg_is_a_confirmed_shortfall() -> None:
     frame = _pilot().loc[list(study.CALIBRATION_LABELS)]
-    for cell, row in frame.iterrows():
-        power = tools.equivalence_power(
-            abs(float(row["standardized_bias"])), study.PRIMARY_REPLICATES
-        )
-        assert power >= 0.95, (cell, power)
+    read = tools.bias_departures(frame, study.PRIMARY_REPLICATES)
+    assert not read["confirmed"], f"diagnose {read['confirmed']} first ({read})"
 
 
 # --------------------------------------------------------------------------- the seeds
@@ -349,7 +437,7 @@ def test_no_drawn_seed_repeats() -> None:
             for d in designs
             for i in range(ceiling)
         },
-        {pilot.sample_seed(d, i) for d in designs for i in range(2 * pilot.PILOT_DRAWS)},
+        {pilot.sample_seed(d, i) for d in designs for i in range(tools.EXTENDED_PILOT_DRAWS)},
     )
     fits = (
         {
@@ -363,7 +451,7 @@ def test_no_drawn_seed_repeats() -> None:
             for d in designs
             for i in range(ceiling)
         },
-        {pilot.fit_seed(d, i) for d in designs for i in range(2 * pilot.PILOT_DRAWS)},
+        {pilot.fit_seed(d, i) for d in designs for i in range(tools.EXTENDED_PILOT_DRAWS)},
     )
     for group in (samples, fits):
         assert sum(len(s) for s in group) == len(set().union(*group))

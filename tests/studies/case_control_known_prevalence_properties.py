@@ -7,20 +7,21 @@ Each property sample of a design fits every arm of that design
     The twelve gated cells (:data:`~tests.studies.case_control_known_prevalence.
     CALIBRATION_LABELS`), each with its shrunken-SE and noise controls derived from its own rows;
     on design I the i.i.d.-row arm (``ey1`` and ``ey0`` gated ``inflated_se_control`` cells,
-    ``ate`` and ``rr`` reported diagnostics); and design II's design-I-weights arm on any target
-    that is a reported diagnostic.
+    ``ate`` and ``rr`` reported diagnostics); and on design II the own-weights i.i.d.-row witness
+    (``ey1`` a gated ``inflated_se_control`` cell, the others reported diagnostics).
 ``design_bias``
     The unweighted arm of design I on every target, and design II's design-I-weights arm on the
     targets :data:`~tests.studies.case_control_known_prevalence.DESIGN_II_BIAS_GATED` gates.
 
 ``rr`` is read on the log scale in every row. A property sample's seed is ``stream_seed(record,
 "property_sample", "interval_calibration", design, replicate)`` and its fit seed the same tuple
-with ``"fit_seed"`` first. Sizing is that of ``two-phase-tmle``
-(:func:`~tests.studies.two_phase_tmle_properties.calibration_count`).
+with ``"fit_seed"`` first. Sizing is that of ``two-phase-tmle``, through the shared
+:func:`~tests.studies.mtp_study_tools.calibration_count`.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 import pandas as pd
@@ -30,7 +31,6 @@ from tests.parallel import STUDY_JOBS
 from tests.studies import _case_control_known_prevalence_law as law
 from tests.studies import case_control_known_prevalence as study
 from tests.studies import mtp_study_tools as tools
-from tests.studies import two_phase_tmle_properties as sizing
 from tests.studies.evidence import property_verdicts
 from tests.studies.evidence.properties import (
     REPLICATE_COLUMNS,
@@ -60,11 +60,27 @@ FAMILY = study.CALIBRATION
 #: at the shared spread constant; set before the declared run from the pilot
 #: (``tests/studies/case_control_known_prevalence_pilot.csv``) by :func:`calibration_count`.
 CALIBRATION_REPLICATES = 3_600
-CALIBRATION_REPLICATES_CEILING = sizing.CALIBRATION_REPLICATES_CEILING
-calibration_count = sizing.calibration_count
-at_target = sizing.at_target
+#: The absolute ceiling, fixed before the pilot, as in ``two-phase-tmle``.
+CALIBRATION_REPLICATES_CEILING = 6_000
+
+
+def calibration_count(
+    se_ratios: Mapping[str, float], implied_c: Mapping[str, float]
+) -> dict[str, Any]:
+    """The declared count from the pilot, at :data:`CALIBRATION_REPLICATES_CEILING`.
+
+    :func:`~tests.studies.mtp_study_tools.calibration_count`: the count at target of the cells of
+    ``se_ratios`` at the larger of the shared and the pilot's spread constant, with each cell's
+    plug-in pass probability reported.
+    """
+    return tools.calibration_count(se_ratios, implied_c, CALIBRATION_REPLICATES_CEILING)
+
+
 #: The power a design-II bias target needs to be a gated control.
 DESIGN_II_POWER_FLOOR = 0.90
+#: The smallest measured pilot ``|bias| / SD`` of a gated design-II bias control: the 0.31
+#: that power 0.90 at 3,600 needs, plus 2.6 MC SEs of a 400-draw pilot.
+DESIGN_II_MEASURED_FLOOR = 0.45
 
 
 def design_ii_bias_gated(bias: float, sd: float, replicates: int) -> bool:
@@ -113,6 +129,9 @@ def _placement(arm: str, design: str, target: str) -> tuple[str, str, str]:
         return FAMILY, study.iid_cell(design, target), role
     if arm == "unweighted":
         return study.BIAS, study.unweighted_cell(design, target), "control"
+    if arm == "own_weights_iid":
+        role = "control" if study.OWN_WEIGHTS_GATED[target] else diagnostic
+        return FAMILY, study.own_weights_cell(target), role
     if arm == "design_i_weights":
         where, cell = study.design_ii_cell(target)
         return where, cell, "control" if where == study.BIAS else diagnostic

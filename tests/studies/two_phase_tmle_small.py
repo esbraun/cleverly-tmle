@@ -6,6 +6,10 @@ arms and the same primary reading at n = 1,000 on its own seeds, under
 property cell, adds no support row, and its draws are disjoint from the gated record's
 (``test_two_phase_tmle_design``). At n = 1,000 the shift family's phase two holds about 300
 rows and the complete-case bias is still 4.9 of its SDs; the record reports the primary arms only.
+
+It names no comparator. The ``txshift`` comparison (X7 study S3) is its own pairing study, at
+n = 1,000 with GLM nuisances on both sides and its own cleverly fits, so no row of this record is
+its subject; the gated record's ``pending_reference`` is the one pointer to it.
 """
 
 from __future__ import annotations
@@ -49,6 +53,9 @@ STUDY = replace(
     efficiency_bounds={},
     bias_row_families=frozenset(),
     publication_policy="reporting",
+    pending_reference=None,
+    pending_reason="",
+    comparison=None,
 )
 
 CONFIGURATION = {**gated.CONFIGURATION, "n": PRIMARY_N}
@@ -67,5 +74,5 @@ def draw_and_fit(
 
 
 def extra_artifacts(rows: pd.DataFrame) -> dict[str, Any]:
-    """The harness column of every primary replication and arm."""
+    """The harness columns of every primary replication and arm."""
     return gated.extra_artifacts(rows)

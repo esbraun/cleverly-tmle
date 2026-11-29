@@ -459,20 +459,45 @@ def estimator(arm: str, family: str, frame: pd.DataFrame, seed: int) -> Planned:
     return Planned(_base(family, kept, seed), kept, {**common, "weights": "w"}, float(pi.min()))
 
 
-def fit(arm: str, family: str, frame: pd.DataFrame, seed: int) -> tuple[Any, float]:
-    """Fit one arm on one cohort: its single result and the smallest ``pi`` it read.
+#: The per-fit readings :func:`fit` returns beside the result, in order.
+HARNESS = ("pi_min", "bound_share", "tilt_steps", "tilt_score")
 
-    The augmented arms' ``pi`` is the fitted or declared sampling probability on the free rows
-    (``extra["two_phase"]["sampling_range"]``); the complete-case arm reads none.
+
+def fit(arm: str, family: str, frame: pd.DataFrame, seed: int) -> tuple[Any, dict[str, float]]:
+    """Fit one arm on one cohort: its single result and its :data:`HARNESS` readings.
+
+    ``pi_min`` is the smallest sampling probability the fit read: on the augmented arms the
+    fitted or declared probability on the free rows (``extra["two_phase"]["sampling_range"]``),
+    on a reweighted arm the smallest ``pi`` it divides by, and ``nan`` on the complete-case arm.
+    The tilt's readings come from ``extra["two_phase"]`` on the augmented arms and are ``nan``
+    elsewhere: ``bound_share``, the share of free rows the tilt left at the lower sampling bound;
+    ``tilt_steps``, its Newton steps (at most ``MAX_TILT_STEPS``); and ``tilt_score``, its
+    largest score over that score's tolerance, at most 1 on a fit that returns.
+
+    A failure is re-raised unchanged, with a note naming the arm: the replication loop judges it
+    by its class and innermost frame (``tests/studies/evidence/replication.py``), so a
+    recordable failure costs the draw one replicate of its family under the study's failure
+    bound, and the pilot counts it against the arm.
     """
     planned = estimator(arm, family, frame, seed)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", PositivityWarning)
-        result = planned.estimator.fit(planned.frame, **planned.arguments).single()
-    pi_min = planned.pi_min
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", PositivityWarning)
+            result = planned.estimator.fit(planned.frame, **planned.arguments).single()
+    except Exception as error:
+        error.add_note(f"two-phase-tmle: arm {arm!r} on {family!r}")
+        raise
+    readings = dict.fromkeys(HARNESS, float("nan"))
+    readings["pi_min"] = planned.pi_min
     if arm.startswith("augmented_"):
-        pi_min = float(result.extra["two_phase"]["sampling_range"][0])
-    return result, pi_min
+        tilt = result.extra["two_phase"]
+        scores = np.abs(np.asarray(tilt["tilt_scores"], dtype=float))
+        tolerances = np.asarray(tilt["tilt_tolerances"], dtype=float)
+        readings["pi_min"] = float(tilt["sampling_range"][0])
+        readings["bound_share"] = float(tilt["bound_share"])
+        readings["tilt_steps"] = float(tilt["tilt_steps"])
+        readings["tilt_score"] = float(np.max(scores / tolerances)) if scores.size else 0.0
+    return result, readings
 
 
 # ----------------------------------------------------------------- exact readings
@@ -731,15 +756,18 @@ def complete_case_limit(family: str) -> float:
 
 
 def complete_case_sd(family: str) -> tuple[float, float]:
-    """The complete-case arm's influence-curve SD per phase-two row, and the phase-two share.
+    """The complete-case arm's approximate influence-curve SD per phase-two row, and the share.
 
-    With its outcome model correct for the phase-two law, the arm's curve is
+    It is approximate: it is the SD of :math:`D^*(Q_2, g)` at the treatment model's limit
+    :math:`g`, and with :math:`g` wrong for the phase-two law the TMLE's influence function adds
+    a term from the estimation of :math:`Q_2`, which this leaves out. It feeds only the power of
+    the complete-case control (9.8 and 3.5 SDs at n = 4,000). With its outcome model correct for the phase-two law, the arm's curve is
     :math:`H(A, W)(Y - Q_2(A, W)) + m(Q_2)(W, A) - \\psi_2` under the phase-two law, with ``H``
     built from the limit of its treatment model, whatever that limit is: the full-data dose
     density on the shift family (the known density, wrong for phase two), and on the
     case-cohort family the limit of the logistic regression on ``W`` fitted to phase two, by
     weighted maximum likelihood on the quadrature grid. Its variance is
-    :math:`E_2[H^2 Q_2 (1 - Q_2)] + \\operatorname{Var}_2(m)`. The estimate's SD at ``n`` is
+    :math:`E_2[H^2 Q_2 (1 - Q_2)] + \\operatorname{Var}_2(m)`, and the estimate's SD at ``n`` is
     this SD over :math:`\\sqrt{n \\times \\text{share}}`.
     """
     if family == "shift":
