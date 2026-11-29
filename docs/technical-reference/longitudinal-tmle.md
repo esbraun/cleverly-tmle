@@ -3080,10 +3080,9 @@ default classifier stack's intervals for a scale policy run narrow: an SE ratio 
 at n = 2,000 in [`mtp-density-tails`](method-evidence/mtp-density-tails.md), and 0.894 at
 n = 8,000 with correct outcome regressions. The stack's ratio is shrunk in the dose band just
 below the policy's cap, where the true ratio rises steeply. On a law whose dose is a skewed
-mixture, the same stack's intervals ran wide instead (SE ratio 1.11 at n = 8,000 on a scale
-policy), and a shift policy's curve also fell short of the efficient one, so the error's direction
-depends on the law ([`mtp-density-tails`](method-evidence/mtp-density-tails.md)).
-These intervals are labelled `experimental`.
+mixture, the fitted curve also falls short of the efficient one
+([`mtp-density-tails`](method-evidence/mtp-density-tails.md)). These intervals are labelled
+`experimental`.
 
 ### Choices that differ from LTMLE
 

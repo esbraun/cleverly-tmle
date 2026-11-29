@@ -6594,6 +6594,9 @@ class SensitivityFacade(_CapabilityFacade):
                 deterministic=False,
                 cost="expensive",
                 interpretation="estimate movement under a simulated common cause",
+                # AdaptiveIPTW declares the replay (``simulated_confounding_replay``), and
+                # the call's own rules refuse what it cannot replay.
+                methods=POINT_METHODS_WITH_IPTW if family == "point" else None,
                 available=simulated_refusal is None,
                 status=(
                     AssessmentStatus.PASSED

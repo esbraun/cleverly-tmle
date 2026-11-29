@@ -52,8 +52,10 @@ def fixed_replay_refusal(estimator: Any, target: str) -> Refusal | None:
     if fixed_axis(target) is None:
         return None
     method = getattr(estimator, "_assessment_method", "")
-    # X50 holds the DR-TMLE regimes and MSMs, X51 the C-TMLE ones, and X81 the AdaptiveIPTW
-    # regimes.  Any other class passes when it declares the replay, as the arm axis requires.
+    # X50 holds the DR-TMLE regimes and MSMs and X51 the C-TMLE ones.  AdaptiveIPTW fits no
+    # MSM, so its MSM branch is the estimator's own redirection, and its regimes take the
+    # shared checks below.  Any other class passes when it declares the replay, as the arm
+    # axis requires.
     condition = (
         f"simulated_confounding has no fixed-regime or MSM replay for {type(estimator).__name__}."
     )
@@ -66,10 +68,10 @@ def fixed_replay_refusal(estimator: Any, target: str) -> Refusal | None:
         return Refusal(
             RefusalReason.IMPLEMENTATION_GAP, condition, alternative=alternative, roadmap="X51"
         )
-    if method == "adaptive_iptw":
-        return Refusal(
-            RefusalReason.IMPLEMENTATION_GAP, condition, alternative=alternative, roadmap="X81"
-        )
+    if method == "adaptive_iptw" and target == "msm":
+        from ..estimators.iptw import target_refusal
+
+        return target_refusal("an MSM")
     if not declares_replay(estimator):
         return Refusal(
             RefusalReason.IMPLEMENTATION_GAP, condition, alternative=alternative, roadmap="X82"
