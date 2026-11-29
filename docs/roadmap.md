@@ -136,7 +136,7 @@ different pages and run in parallel.
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
 | [X54](#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) Small-sample evidence for clustered intervals and boundary nodes | 3 | [no new theory](technical-reference/hard-stop-review.md) | the shipped clustered intervals and `constant_node_plugin` status |
-| [X81](#x81-adaptiveiptw-follow-ups) AdaptiveIPTW follow-ups | 3 | natural extension for parts (b) to (d); no read source for part (a) | the shipped `AdaptiveIPTW` |
+| [X81](#x81-adaptiveiptw-follow-ups) AdaptiveIPTW follow-ups | 3 | natural extension for parts (c) and (d); no read source for part (a) | the shipped `AdaptiveIPTW` |
 | [X36](#x36-projected-variance-for-adaptiveiptw-with-a-declared-parametric-mechanism) Projected variance for AdaptiveIPTW with a declared parametric mechanism | 6 | natural extension; the base result is van der Laan (2012), WP302, Section 2.1 | the shipped `AdaptiveIPTW` |
 | [X55](#x55-bootstrap-extensions) Bootstrap extensions | 6 | [published support](technical-reference/hard-stop-review.md); the book chapter of part (c) is not read | the shipped full-refit bootstrap; a HAL learner for part (b) |
 

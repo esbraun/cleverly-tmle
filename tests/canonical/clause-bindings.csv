@@ -9,6 +9,10 @@ adaptive-iptw,simultaneous_coverage,joint coverage in calibration band,se_low
 adaptive-iptw,targeting_necessity,bias discriminated,pair_collapse
 adaptive-iptw,targeting_necessity,bias equivalent,none
 adaptive-iptw,targeting_necessity,least displacement over labels,control_concentrated
+adaptive-iptw-regime-missing-crossfit,bias,bias equivalent,bias
+adaptive-iptw-regime-missing-crossfit,targeting_necessity,bias discriminated,pair_collapse
+adaptive-iptw-regime-missing-crossfit,targeting_necessity,bias equivalent,bias
+adaptive-iptw-regime-missing-crossfit,targeting_necessity,least displacement over labels,control_concentrated
 asymmetric-wald,heldout_coverage,"coverage lower leg, first 2,000",se_low
 asymmetric-wald,heldout_coverage,"coverage upper leg, first 2,000, shown only",se_high
 asymmetric-wald,heldout_coverage,"tail clause, above",se/0.8
@@ -1738,10 +1742,6 @@ few-cluster-fold-variance,fold_variance_calibration,deflated variance fails the 
 few-cluster-fold-variance,fold_variance_calibration,median paired iid/cluster se ratio under its ceiling,pair_collapse
 few-cluster-fold-variance,fold_variance_calibration,shown coverage in band,none
 few-cluster-fold-variance,fold_variance_calibration,variance ratio lower end,se/0.05
-tests.studies.adaptive_iptw_regime_missing_crossfit_properties,bias,bias equivalent,bias
-tests.studies.adaptive_iptw_regime_missing_crossfit_properties,targeting_necessity,bias discriminated,pair_collapse
-tests.studies.adaptive_iptw_regime_missing_crossfit_properties,targeting_necessity,bias equivalent,bias
-tests.studies.adaptive_iptw_regime_missing_crossfit_properties,targeting_necessity,least displacement over labels,control_concentrated
 tests.studies.longitudinal_sdr_properties,clustered_calibration,coverage in calibration band,shift/0.7
 tests.studies.longitudinal_sdr_properties,clustered_calibration,se ratio below band,se_high
 tests.studies.longitudinal_sdr_properties,clustered_calibration,se ratio in calibration band,se/0.05

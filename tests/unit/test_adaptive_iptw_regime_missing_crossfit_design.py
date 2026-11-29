@@ -27,6 +27,7 @@ from __future__ import annotations
 import functools
 import math
 
+import pandas as pd
 import pytest
 from scipy.stats import norm
 
@@ -153,10 +154,48 @@ def sized_replicates() -> int:
 
 
 class TestTheRecord:
-    def test_the_study_is_declared_and_not_yet_registered(self) -> None:
-        """Registration comes with the declared run's artifacts; this test then changes."""
-        assert study.SLUG not in {record.slug for record in registered()}
-        assert not (study.STUDY.artifacts / "manifest.json").exists()
+    def test_the_study_is_registered_after_its_declared_run(self) -> None:
+        """Registration came with the declared run's artifacts."""
+        assert (study.STUDY.artifacts / "manifest.json").exists()
+        assert study.SLUG in {record.slug for record in registered()}
+
+    def test_the_declared_reading_holds(self) -> None:
+        """Every committed verdict meets the reading that licenses the two rows.
+
+        The primary and every positive row pass, and the untargeted control fails as designed:
+        its displacement reaches the floor and its bias interval leaves the margin.
+        """
+        performance = pd.read_csv(study.STUDY.artifacts / "performance-tests.csv")
+        assert set(performance["estimand"]) == set(study.RM_KEYS)
+        assert performance["passed"].all()
+        table = pd.read_csv(study.STUDY.artifacts / "properties.csv")
+        cells = {(row.property, row.cell): row for row in table.itertuples(index=False)}
+        assert set(cells) == {
+            (family, cell) for family, names in study.PROPERTY_CELLS.items() for cell in names
+        }
+        assert table["passed"].all()
+        for (_, cell), row in cells.items():
+            assert row.bias_equivalent == (row.role == "positive"), cell
+        control = cells["targeting_necessity", "rm_cf_d__untargeted"]
+        assert control.role == "control"
+        assert control.bias_discriminated
+        assert control.untargeted_displacement >= study.NECESSITY_THRESHOLD
+
+    def test_the_rows_cite_the_study_and_its_positive_cells(self) -> None:
+        from cleverly._support import registered_rows
+
+        rows = {row.id: row for row in registered_rows() if row.evidence == (study.SLUG,)}
+        assert set(rows) == {
+            "AI.points_regime_missing.cross_fit",
+            "AI.points_regime_missing_treatment.cross_fit",
+        }
+        positive = {
+            f"{reader.family}/{reader.cell}"
+            for reader in study.READERS
+            if reader.role == "positive"
+        }
+        cited = {cell for row in rows.values() for cell in row.cells}
+        assert cited == positive
 
     def test_the_record_lists_every_study_specific_module_before_the_run(self) -> None:
         """The run's manifest hashes exactly ``modules``, so a missing one cannot be added later.
@@ -171,16 +210,26 @@ class TestTheRecord:
         assert "tests/studies/adaptive_iptw_properties.py" in required
         assert required <= set(record.modules), sorted(required - set(record.modules))
 
-    def test_the_differential_runs_the_module_on_synthetic_rows_until_it_registers(self) -> None:
-        """With no committed rows, the clause binding reads rows built from the declared cells."""
+    def test_the_differential_reads_the_committed_rows(self) -> None:
+        """With a committed run, the job reads the study's rows and no synthetic rows."""
         from tests.canonical import property_differential
         from tests.unit.test_method_evidence import UNCOMMITTED_MODULES
 
-        assert properties.__name__ in UNCOMMITTED_MODULES
-        assert properties.__name__ in property_differential.SYNTHETIC_MODULES
-        bound = property_differential.read_bindings()
-        clauses = set(bound.loc[bound["subject"] == properties.__name__, "clause"])
-        assert clauses == {
+        assert study.SLUG in property_differential.SUBJECTS
+        assert properties.__name__ not in property_differential.SYNTHETIC_MODULES
+        assert properties.__name__ not in UNCOMMITTED_MODULES
+
+    def test_each_clause_the_module_uses_has_a_witness_in_the_binding_table(self) -> None:
+        from tests.canonical import property_differential
+
+        judged = property_differential.judge(study.SLUG, "none")
+        assert judged.wrong.empty, judged.wrong.to_string()
+        bound = property_differential._pairs(property_differential.read_bindings(), study.SLUG)
+        reasoned = property_differential._pairs(property_differential.read_reasons(), study.SLUG)
+        assert sorted(judged.used - bound - reasoned) == []
+        bindings = property_differential.read_bindings()
+        assert properties.__name__ not in set(bindings["subject"])
+        assert set(bindings.loc[bindings["subject"] == study.SLUG, "clause"]) == {
             "bias equivalent",
             "bias discriminated",
             "least displacement over labels",

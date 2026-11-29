@@ -38,7 +38,14 @@ from tests.studies.evidence import (
     property_verdicts,
     replication,
 )
-from tests.studies.evidence.claims import citation, load, quantities, thresholds, value
+from tests.studies.evidence.claims import (
+    citation,
+    load,
+    quantities,
+    targeting_displacement,
+    thresholds,
+    value,
+)
 from tests.studies.evidence.comparison import equivalence
 from tests.studies.evidence.document import (
     _CLOSE,
@@ -797,6 +804,22 @@ class TestRepeatStabilityReading:
         _check_repeat_stability(_stability_study(), rounding)
         with pytest.raises(AssertionError):
             _check_repeat_stability(_stability_study(), _stability_published(share=1e-12))
+
+
+def _targeting_displacement_column(study: StudyRecord) -> str:
+    """The column a study's targeting-necessity rows publish their pair's displacement in.
+
+    The shared rule writes ``targeting_displacement``.  A study whose verdicts come from a
+    :class:`~tests.studies.evidence.property_verdicts.Necessity` of the targeting family writes
+    that object's ``column`` (``untargeted_displacement`` for the ``AdaptiveIPTW`` studies).
+    """
+    necessity = getattr(study.properties(), "NECESSITY", None)
+    if (
+        isinstance(necessity, property_verdicts.Necessity)
+        and necessity.family == "targeting_necessity"
+    ):
+        return str(necessity.column)
+    return "targeting_displacement"
 
 
 class TestPublishedVerdicts:
@@ -1864,8 +1887,8 @@ class TestPublishedVerdicts:
             assert bool(targeting["property_passed"].iloc[0]) is bool(
                 targeting["passed"].all()
                 and _alternatives_hold(targeting)
-                and targeting["targeting_displacement"].iloc[0]
-                >= study.properties().TARGETING_DISPLACEMENT
+                and targeting[_targeting_displacement_column(study)].iloc[0]
+                >= targeting_displacement(study)
             )
 
         # The same joint clause for the learned-rule fold-locality pair: the mutation that
@@ -2421,6 +2444,11 @@ SAME_DRAW_FAMILIES = {
         frozenset({"bias", "interval_calibration"}),
         frozenset({"bias", "targeting_necessity"}),
     ),
+    # ``adaptive-iptw-regime-missing-crossfit`` (X81 (b)): the ``rm_crossfit`` scene fits the
+    # saturated fit (i) and the perturbed fit (ii) on each draw, so the bias rows of fit (i) and
+    # the necessity pair of fit (ii) read the same draws. The necessity pair compares the
+    # targeted and untargeted arms of fit (ii) alone; no clause reads the two families jointly.
+    "adaptive-iptw-regime-missing-crossfit": (frozenset({"bias", "targeting_necessity"}),),
     # ``option-ratio-trim``: every fit reads one draw of law LE per replicate, so the trimmed
     # and untrimmed fits differ on the same data in the setting alone.  The necessity pair
     # shows that trimming leaves a remainder that double robustness otherwise removes, on the
@@ -4157,7 +4185,7 @@ MARGIN_SOURCES: dict[str, Any] = {
     "margin:shrunken_se_factor": lambda s: s.properties().SHRUNKEN_SE_FACTOR,
     "margin:efficiency_ratio_lower": lambda s: s.properties().EFFICIENCY_RATIO_BAND[0],
     "margin:efficiency_ratio_upper": lambda s: s.properties().EFFICIENCY_RATIO_BAND[1],
-    "margin:targeting_displacement": lambda s: s.properties().TARGETING_DISPLACEMENT,
+    "margin:targeting_displacement": targeting_displacement,
     "margin:fold_locality_displacement": lambda s: s.properties().FOLD_LOCALITY_DISPLACEMENT,
     "margin:missingness_displacement": lambda s: s.properties().MISSINGNESS_DISPLACEMENT,
     "margin:response_mask_displacement": lambda s: s.properties().RESPONSE_MASK_DISPLACEMENT,
@@ -4779,10 +4807,16 @@ class TestTheQuantityVocabulary:
         if {"targeting_necessity", "stratum_targeting_necessity"} & (
             set(study.property_cells) - study.bias_row_families
         ):
-            assert (
-                declared["margin:targeting_displacement"]
-                == study.properties().TARGETING_DISPLACEMENT
-            )
+            declaring = study.properties()
+            necessity = getattr(declaring, "NECESSITY", None)
+            if (
+                isinstance(necessity, property_verdicts.Necessity)
+                and necessity.family == "targeting_necessity"
+            ):
+                # The threshold the verdicts applied, whatever name the module also gives it.
+                assert declared["margin:targeting_displacement"] == necessity.threshold
+            if hasattr(declaring, "TARGETING_DISPLACEMENT"):
+                assert declared["margin:targeting_displacement"] == declaring.TARGETING_DISPLACEMENT
         if "fold_locality" in study.property_cells:
             assert (
                 declared["margin:fold_locality_displacement"]
@@ -5021,7 +5055,6 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
 
 #: The property modules with no committed rows, which declare their cells but publish none.
 UNCOMMITTED_MODULES: tuple[str, ...] = (
-    "tests.studies.adaptive_iptw_regime_missing_crossfit_properties",
     "tests.studies.mtp_density_tails_properties",
     "tests.studies.variable_importance_properties",
 )

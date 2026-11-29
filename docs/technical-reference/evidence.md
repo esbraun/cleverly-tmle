@@ -152,6 +152,7 @@ unit-test instruments and what each one cannot see.
 | `tests/unit/test_adaptive_iptw_exact.py` | on exact finite laws, the shipped value, tilt steps and score equal values that the test computes from the law tables. A GLM reduced regression makes the refit and the one-step form differ from the targeted value | the truth at a fitted learner |
 | `tests/unit/test_adaptive_iptw_composite.py`, `_regimes.py` | the composite, regime and natural-course keys, with strata and clusters, equal test-side values, in sample and cross-fitted, also a cross-fitted regime with missing data | the $\epsilon$-path condition of S5 |
 | `tests/unit/test_adaptive_iptw_status.py` | the status of each construction, the withheld accessors, and the validity identity with a nonzero term | the size of the validity term at a fitted nuisance |
+| the registered [cross-fitted regime study](method-evidence/adaptive-iptw-regime-missing-crossfit.md) | the bias of the cross-fitted point estimates of the rule and the stochastic regime with a missing outcome, and of the rule with a missing treatment, on finite laws with estimated factors, and a targeting-necessity control under a rule-aligned mechanism perturbation. It has no comparator | an interval, the $\epsilon$-path condition of S5, a learner of continuous covariates, and a stochastic regime with a missing treatment |
 
 `AdaptiveTMLE` estimates the trial's effect from a trial pooled with external rows and has no row
 in the target registry, because the registry is the point engine's compute table. The [contract

@@ -3220,10 +3220,15 @@ def _categorical_point_rows() -> tuple[SupportRow, ...]:
 # ----------------------------------------------------------- adaptive-propensity IPTW (X21)
 
 _AI_SLUG: Final[tuple[str, ...]] = ("adaptive-iptw",)
+_AI_RM_CF_SLUG: Final[tuple[str, ...]] = ("adaptive-iptw-regime-missing-crossfit",)
 _AI_STACKED: Final[tuple[str, ...]] = ("stacked",)
 
 _AI_COMPARATOR: Final[str] = (
     "The study's drtmle comparator runs are pending, so the evidence is Python property "
+    "evidence only."
+)
+_AI_NO_COMPARATOR: Final[str] = (
+    "No comparator: drtmle 1.1.2 has no regime key, so the evidence is Python property "
     "evidence only."
 )
 _AI_LEARNERS: Final[str] = (
@@ -3285,6 +3290,9 @@ def _adaptive_iptw_rows() -> tuple[SupportRow, ...]:
     cross: dict[str, Any] = points | {
         "splitting": _AI_STACKED,
         "limits": [*points["limits"], _AI_EPSILON_PATH],
+    }
+    regime_cross: dict[str, Any] = cross | {
+        "limits": [_AI_NO_COMPARATOR, *cross["limits"][1:]],
     }
 
     rows = [
@@ -3482,6 +3490,25 @@ def _adaptive_iptw_rows() -> tuple[SupportRow, ...]:
                 *_ai_bias("insample_regime_missing", ("ey_d", "ey_s", "ate_s_vs_d")),
                 *_ai_necessity("rm_d"),
             ],
+        ),
+        point_row(
+            "AI.points_regime_missing.cross_fit",
+            _AI_RM_CF_SLUG,
+            **regime_cross,
+            families=("P5", "P6"),
+            missing=("outcome",),
+            cells=[
+                *_ai_bias("regime_missing_crossfit", ("ey_d", "ey_s", "ate_s_vs_d")),
+                *_ai_necessity("rm_cf_d"),
+            ],
+        ),
+        point_row(
+            "AI.points_regime_missing_treatment.cross_fit",
+            _AI_RM_CF_SLUG,
+            **regime_cross,
+            families=("P5",),
+            missing=("outcome", "treatment"),
+            cells=_ai_bias("regime_missing_treatment_crossfit", ("ey_d",)),
         ),
         point_row(
             "AI.points_missing_treatment.cross_fit",

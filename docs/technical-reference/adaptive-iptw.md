@@ -347,13 +347,17 @@ record is Python property evidence, with comparator runs pending. The separate
 replicate by replicate, and every key with an agreement verdict passes. The gate study publishes 20 red cells under the `reporting` policy.
 Each one has an owner in the [red-cell ledger](method-evidence/red-cells.md).
 
-A cross-fitted regime with missing data fits point estimates, and no support row covers it yet.
-Its study `adaptive-iptw-regime-missing-crossfit` is declared and runs before it registers, so
-until then the fit carries the `experimental` label.
+The [cross-fitted regime study](method-evidence/adaptive-iptw-regime-missing-crossfit.md) is the
+validation row of a cross-fitted regime with missing data. It reads the point estimates of the
+rule and the stochastic regime with a missing outcome, and of the rule with a missing treatment,
+against exact truths, with a targeting-necessity control. It has no comparator, because `drtmle`
+has no regime key, and every one of its cells passes.
 
 A fit that a support row covers carries the `supported` label. Any other fit carries the
 `experimental` label, with the reason that no registered study covers its configuration. The
-[support label](method-evidence/adaptive-iptw.md#support-label) lists the rows.
+[support label](method-evidence/adaptive-iptw.md#support-label) of the gate study lists its rows,
+and the [support label](method-evidence/adaptive-iptw-regime-missing-crossfit.md#support-label)
+of the cross-fitted regime study lists the two rows of the cross-fitted regimes with missing data.
 
 | instrument | what it checks | what it cannot see |
 | --- | --- | --- |

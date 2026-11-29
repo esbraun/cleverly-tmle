@@ -3372,6 +3372,37 @@ def _adaptive_iptw_cases() -> tuple[RowCase, ...]:
     )
 
 
+def _adaptive_iptw_regime_missing_crossfit_cases() -> tuple[RowCase, ...]:
+    """The cases of ``adaptive-iptw-regime-missing-crossfit`` (X81 (b)).
+
+    Each runs the study's own cross-fitted fit of one scene on a small draw of its law up to
+    the classifier: the saturated fit of law C ``l1`` with the rule and the tilt, and law MA
+    with the rule.
+    """
+    module = "adaptive_iptw_regime_missing_crossfit"
+    slug = "adaptive-iptw-regime-missing-crossfit"
+
+    def case(row: str, scene: str, fit: str, line: int) -> RowCase:
+        def draw(study: Any) -> Any:
+            declared = study.SCENES[scene]
+            return study.gate.draw_frame(declared.law, min(declared.n, 1_200), 0)
+
+        def run(study: Any, frame: Any) -> Any:
+            return study.FITS[fit](frame, study.SCENES[scene].n, 0)
+
+        return _observed(row, slug, fit, f"{module}.py:{line}", module, draw, run)
+
+    return (
+        case("AI.points_regime_missing.cross_fit", "rm_crossfit", "rm_cf", 152),
+        case(
+            "AI.points_regime_missing_treatment.cross_fit",
+            "ma_regime_crossfit",
+            "ma_regime_cf",
+            176,
+        ),
+    )
+
+
 #: The sample a long-horizon case draws. The key reads the structure of a fit, not a value, and
 #: 4,000 units pass the fit's preflight for every plan of every scenario.
 LONG_HORIZON_CASE_N = 4_000
@@ -3788,6 +3819,7 @@ CASES: tuple[RowCase, ...] = (
     *_projection_method_cases(),
     *_continuous_dose_cases(),
     *_adaptive_iptw_cases(),
+    *_adaptive_iptw_regime_missing_crossfit_cases(),
     *_long_horizon_cases(),
     *_x76_stopping_point_cases(),
     *_x76_by_arm_cases(),
