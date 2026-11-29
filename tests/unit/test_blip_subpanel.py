@@ -51,7 +51,7 @@ def test_every_field_has_a_sub_panel_rule() -> None:
 
 
 def _survival_panel() -> LongitudinalData:
-    """A censored survival panel: ``event``, ``retained`` and ``censoring_names`` are filled."""
+    """A censored survival panel: ``event``, ``event_names`` and ``censoring_names`` are filled."""
     frame, _ = make_longitudinal_survival(n=200, seed=0)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")

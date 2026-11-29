@@ -802,7 +802,7 @@ class BlipProjection:
             censoring_probabilities=censoring_probabilities,
             mechanism_law=mechanism_law,
         )
-        nodes, layouts = self._declare(prepared)
+        nodes, layouts, references = self._declare(prepared)
         reads_covariates = any(
             factor.kind == "covariate"
             for layout in layouts
@@ -824,7 +824,6 @@ class BlipProjection:
         )
         node_fits: list[LongitudinalResult] = []
         pieces: list[_NodePieces] = []
-        references = tuple(_resolve_references(prepared, self.reference, nodes[0].time))
         for node, phi, weight in zip(nodes, phis, node_weights, strict=True):
             fit = self._fit_node(prepared, node, references, phi, weight, folds, fit_seed)
             node_fits.append(fit)
@@ -862,8 +861,14 @@ class BlipProjection:
 
     # -------------------------------------------------------------- internals
 
-    def _declare(self, data: LongitudinalData) -> tuple[tuple[BlipNode, ...], tuple[_Node, ...]]:
-        """Run every declaration refusal of :meth:`fit` on the prepared panel, fitting nothing."""
+    def _declare(
+        self, data: LongitudinalData
+    ) -> tuple[tuple[BlipNode, ...], tuple[_Node, ...], tuple[object, ...]]:
+        """Run every declaration refusal of :meth:`fit` on the prepared panel, fitting nothing.
+
+        Returns the declared nodes, their feature layouts and the reference level of every
+        node (``None`` before the first declared node).
+        """
         if data.treatment_held:
             raise CapabilityError.from_refusal(_HELD_REFUSAL)
         if data.is_survival or data.is_competing or data.is_repeated:
@@ -881,7 +886,7 @@ class BlipProjection:
                 )
         parsed = _parse_blip_features(data, self.features)
         layouts = tuple(parsed[time - 1] for time in times)
-        references = _resolve_references(data, self.reference, times[0])
+        references = tuple(_resolve_references(data, self.reference, times[0]))
         nodes = tuple(
             BlipNode(
                 time=time,
@@ -901,7 +906,7 @@ class BlipProjection:
             censored = int(np.count_nonzero(~data.uncensored_through(node.time - 1)))
             if censored:
                 raise CapabilityError.from_refusal(_pre_node_refusal(node.time, censored))
-        return nodes, layouts
+        return nodes, layouts, references
 
     def _evaluate(
         self,

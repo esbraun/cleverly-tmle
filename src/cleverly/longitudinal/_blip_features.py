@@ -212,8 +212,8 @@ def _atoms(data: LongitudinalData, name: str, time: int) -> list[tuple[str, _Fac
                 )
             if _is_mixed(data, node):
                 raise _invalid(
-                    f"the feature {name!r} of node {time} reads the mixed node {name!r}, "
-                    "which has no single coding",
+                    f"a feature of node {time} reads the mixed node {name!r}, which has no "
+                    "single coding",
                     alternative="Declare a feature on a baseline column or a categorical "
                     "earlier node.",
                 )
