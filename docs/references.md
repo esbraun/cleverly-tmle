@@ -1013,8 +1013,8 @@ article as the copy this project read.
   variance. Cited by [replicate weights](technical-reference/replicate-weights.md).
 - Ash (2014), *Using successive difference replication for estimating variances*, *Survey
   Methodology* 40(1). Read first-hand in Sections 1 and 2.1. Theorem 1 gives the
-  successive-difference factors for systematic samples, with no consistency result, which is why
-  the `"successive-difference"` and `"ACS"` types are refused. Cited by
+  successive-difference factors for systematic samples. The sections read give no consistency
+  result, which is why the `"successive-difference"` and `"ACS"` types are refused. Cited by
   [replicate weights](technical-reference/replicate-weights.md).
 - Nugent, Kakande, Chamie et al. (2024), [*Causal Inference in Randomized Trials with Partial
   Clustering*](https://arxiv.org/abs/2406.04505v2), arXiv:2406.04505v2. Section 2.3 groups

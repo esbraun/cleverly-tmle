@@ -34,9 +34,10 @@ conservative for the finite-population parameter (Rao 1994, p. 36). `fpc=` is re
 | fits | one | $R+1$ |
 | reaches | every TMLE-family target, contrast, band and sensitivity reader that reads the influence curve | in-sample `TMLE` with GLM learners or a declared mechanism, at a design df of at least `REPLICATE_DF_FLOOR` (15) |
 
-For a linear statistic, BRR with a fully balanced Hadamard, Fay at any $\rho$, JK1 and JKn give
-exactly the with-replacement stratified variance over PSU totals of a mean-zero curve (Krewski
-and Rao 1981, p. 1013; Kolenikov 2010, Section 3.4; Judkins 1990, Section 2; Rao 1994, Result 1).
+For a linear statistic and a mean-zero curve, BRR with a fully balanced Hadamard, Fay at any
+$\rho$ and JKn give exactly the with-replacement stratified variance over PSU totals, and JK1
+gives the unstratified one (Krewski and Rao 1981, p. 1013; Kolenikov 2010, Section 3.4; Judkins
+1990, Section 2; Rao 1994, Result 1).
 The linearized variance applies that identity to the estimate's curve. On the cross-fitted curve
 it equals Karim's eq. (3).
 
@@ -56,15 +57,17 @@ linearized variance does not. Choose `"refit"` for an in-sample fit with regress
 learners whose model may be wrong. Keep the default for cross-fitted or data-adaptive learners,
 which the refit refuses, since no argument covers a refit of them.
 
-The point-TMLE cluster jackknife is refused because `few-cluster-floor-tmle` measured it at six
-clusters of ten rows, where refits withheld the interval on about one draw in ten. The refit on
+The point-TMLE cluster jackknife is refused because `few-cluster-floor-tmle` found it not
+non-inferior to the influence-curve interval at six clusters of ten rows: the 99% lower end of
+the paired coverage difference is $-0.07$, below the declared margin of $-0.03$, and refits
+withheld the interval on about one draw in ten. The refit on
 JK1 columns is that jackknife, so it refuses below `REPLICATE_DF_FLOOR` too. The floor is
 provisional: the replicate-weight study that is to measure the refit at df 15 or more is not yet
 registered.
 
 ## Cross-fitting by whole PSUs
 
-Karim (2026, Section 3.3, condition (C2)) asks that folds be formed of whole PSUs by a
+Karim (2026, Section 4, condition (C2)) asks that folds be formed of whole PSUs by a
 data-independent rule and balanced within every stratum. With `strata=` declared, a generated
 split deals each stratum's positive-weight PSU groups to $V=\min(n_\text{folds},\min_hn_h)$ folds
 in turn from a seeded permutation, so every fold holds $\lfloor n_h/V\rfloor$ or $\lceil n_h/V\rceil$
@@ -87,9 +90,9 @@ held-out PSU independent of the nuisances fitted without it, so the interval shi
 | linearized: the same, in sample, with fixed-dimensional parametric nuisances | Karim (2026), Section 4, "Scope" | first-hand |
 | linearized: other TMLE-family targets, engines and contrasts | the linear identity applied to each estimator's curve, and that estimator's asymptotic linearity | natural extension (linearity, the delta method, a cluster as the unit) |
 | linearized: folds that miss (C2)'s balance | whole-PSU folds still make each held-out PSU independent of its nuisances | natural extension without the balance clause; experimental |
-| linearized: the Rao-Wu bootstrap | its non-MSE form is unbiased for the linear variance over bootstrap draws (Kolenikov 2010, Section 3.4, eq. 13), with a Monte Carlo term of relative variance about $2/R$ | natural extension (linearity) |
+| linearized: the Rao-Wu bootstrap | its non-MSE form is unbiased for the linear variance over bootstrap draws (Kolenikov 2010, Section 3.3, eq. 13, for the weights; Section 3.4 for the linear case), and a Monte Carlo term of relative variance about $2/R$, derived here rather than read | natural extension (linearity) |
 | linearized: calibrated or post-stratified replicates (`weights_estimated=True`) | Rao (1994), Section 3, and Judkins (1990), p. 224: every weighting stage is recomputed in each replicate, so the columns give the variance of the calibrated total | natural extension |
-| refit: in-sample GLM-nuisance `TMLE`, every type | the one-step expansion of the stacked estimating equations under replicate weights; Krewski and Rao (1981), Theorems 3.3 to 3.5, for a smooth function of means with each replicate recomputed | natural extension |
+| refit: in-sample GLM-nuisance `TMLE`, every type | the one-step expansion of the stacked estimating equations under replicate weights; Krewski and Rao (1981), Theorems 3.3 to 3.5, which cover the jackknives and BRR for a smooth function of means with each replicate recomputed, under with-replacement PSUs, bounded stratum sizes and a number of strata that grows. Fay, the bootstrap and JK1 on one stratum with a growing number of PSUs lie outside those theorems | natural extension |
 | type `"other"` | the agency's construction | no claim beyond it; experimental |
 | the t reference on the design df | Kolenikov (2010), Section 3.3 ("the design degrees of freedom, $n-L$"); Karim (2026), Section 4; Fay (1989), p. 214 | convention, no theorem |
 
@@ -106,7 +109,9 @@ the replicate-weight study is registered.
   from `id=` or from the columns' zero or up-weighting pattern and refuses a declaration whose
   columns contradict its type.
 - For the refit, a smooth stack: GLM nuisances, a fixed number of targeting steps, and refits
-  that do not separate. A refit that raises withholds the interval.
+  that do not separate. A refit that raises withholds the interval. The theorems it extends
+  (Krewski and Rao 1981, Theorems 3.3 to 3.5) also ask for bounded stratum sizes and a growing
+  number of strata.
 
 ## Remainders
 
@@ -125,4 +130,4 @@ reason code, are listed in [scope and refusals](scope-and-refusals.md). The fold
 average, the bootstrap, the targeting curve and the bootstrap refutations are among them, because
 each reads the rows as independent or draws its own resamples.
 Successive-difference and ACS replicates are refused too: Ash (2014, Theorem 1) gives their
-factors for systematic samples, with no consistency result.
+factors for systematic samples, and Sections 1 and 2.1 give no consistency result.
