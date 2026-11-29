@@ -63,7 +63,8 @@ FAMILY_CELLS = tuple(
 )
 CONTROL = "static__untargeted"
 MARGIN = ORDINARY.margins.standardized_bias
-REGISTERED_FAMILY_REPLICATES = weighted.NECESSITY_REPLICATES
+#: The size the family was registered at before Fix-7 B re-sized it.
+REGISTERED_FAMILY_REPLICATES = 1_200
 MINIMUM_POWER = 0.80
 #: The exact-law precondition: an untargeted value equals its longhand follower mean.
 EXACT_TOLERANCE = 1e-12

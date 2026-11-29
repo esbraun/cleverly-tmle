@@ -49,6 +49,10 @@ def discriminated_given_prefix(replicates: int, sd: float, bias: float = B_INF) 
     The cell's mean is ``(1,200 * prefix + m * new) / R`` with ``m = R - 1,200`` new draws at
     ``bias``.  The control is discriminated on the side of its bias when that mean lies beyond the
     margin plus the interval's half-width, both in units of ``sd``.
+
+    One ``sd`` serves the new draws and the margin. The run's margin uses the pooled empirical
+    SD, which includes the prefix's 0.0634, so at the upper end of the SD interval this model is
+    conservative: 0.960 here against 0.981 with the pooled SD.
     """
     new = replicates - REGISTERED_REPLICATES
     mean = (REGISTERED_REPLICATES * PREFIX_BIAS + new * bias) / replicates
