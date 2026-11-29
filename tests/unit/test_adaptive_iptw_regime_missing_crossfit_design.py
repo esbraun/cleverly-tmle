@@ -11,8 +11,12 @@ differs from the computation.
 cross-fitting moves neither limit: the rule-aligned perturbation reads the *declared* ``n``, so
 a fold's learner, trained on the rows outside one or two folds, converges to the same perturbed
 mechanism as the in-sample learner, and the reduced regression's limit is the regression on
-that mechanism.  So the cross-fitted spec of fit (ii) is the in-sample ``rm`` spec at the
-study's ``n``.  The saturated factor learners of fit (i) and of law MA converge to the law,
+that mechanism.  So to first order the cross-fitted spec of fit (ii) is the in-sample ``rm``
+spec at the study's ``n``.  The cross-fitted displacement the design review measured is lower,
+about 1.07 against 1.110 (the Jensen term of the held-out ``1/g``), and the model's untargeted SD
+and paired variance treat ``g`` as fixed, so they are upper bounds;
+:class:`TestNecessity` reads the model beside the measured values
+(:data:`~tests.studies.adaptive_iptw_regime_missing_crossfit.MEASURED_DISPLACEMENT`).  The saturated factor learners of fit (i) and of law MA converge to the law,
 where the loop starts at its fixed point, so their ``b`` is 0 exactly.
 """
 
@@ -22,6 +26,7 @@ import functools
 import math
 
 import pytest
+from scipy.stats import norm
 
 from tests.studies import adaptive_iptw_regime_missing_crossfit as study
 from tests.studies import adaptive_iptw_regime_missing_crossfit_properties as properties
@@ -42,7 +47,8 @@ R_CAP = 1_600
 #: The project's floor for a primary.
 PRIMARY_FLOOR = 1_000
 #: The plan's reading of the population model at the plan's base (``necessity_table()`` on
-#: ``specs()["rm"]``): displacement 1.110 targeted SDs and an untargeted SD ratio of 1.235.
+#: ``specs()["rm"]``): the first-order displacement, 1.110 targeted SDs, and the known-weights
+#: untargeted SD ratio, 1.235, an upper bound.
 PLAN_DISPLACEMENT = 1.110
 PLAN_RATIO = 1.235
 
@@ -63,11 +69,12 @@ def necessity() -> dict[str, float]:
     ratio = population.untargeted_sd(key) / population.key_sd(key)
     displacement = abs(float(result["untargeted"]))
     return {
+        "untargeted": float(result["untargeted"]),
         "displacement": displacement,
         "targeted_b": float(result["b"]),
         "ratio": ratio,
         "control_b": displacement / ratio,
-        "exact_variance": float(population.paired_variance(key)),
+        "model_variance": float(population.paired_variance(key)),
     }
 
 
@@ -125,6 +132,19 @@ class TestTheRecord:
         """Registration comes with the declared run's artifacts; this test then changes."""
         assert study.SLUG not in {record.slug for record in registered()}
         assert not (study.STUDY.artifacts / "manifest.json").exists()
+
+    def test_the_record_lists_every_study_specific_module_before_the_run(self) -> None:
+        """The run's manifest hashes exactly ``modules``, so a missing one cannot be added later.
+
+        ``test_study_provenance`` checks a registered study's manifest; this is the same set
+        read before the run, while a missing module still costs nothing.
+        """
+        from tests.unit.test_study_provenance import _required_from
+
+        record = study.STUDY
+        required = _required_from(record.runner_module, record.properties_module)
+        assert "tests/studies/adaptive_iptw_properties.py" in required
+        assert required <= set(record.modules), sorted(required - set(record.modules))
 
     def test_the_differential_runs_the_module_on_synthetic_rows_until_it_registers(self) -> None:
         """With no committed rows, the clause binding reads rows built from the declared cells."""
@@ -186,20 +206,64 @@ class TestTheRecord:
 
 class TestNecessity:
     def test_the_population_reproduces_the_plan_reading(self) -> None:
+        """The model's first-order displacement and its bounds, not the cross-fitted truth."""
         row = necessity()
         assert row["displacement"] == pytest.approx(PLAN_DISPLACEMENT, abs=0.005)
         assert row["ratio"] == pytest.approx(PLAN_RATIO, abs=0.005)
         assert row["control_b"] == pytest.approx(0.899, abs=0.005)
         assert abs(row["targeted_b"]) < 1e-9
 
+    def test_the_model_sd_ratio_and_paired_variance_bound_the_measured_ones(self) -> None:
+        """``untargeted_sd`` treats ``g`` as fixed; the measured ratio and variance are smaller.
+
+        So the model's control ``b`` is a lower bound of the measured one (about 1.13), and its
+        paired variance makes the displacement's pass probability conservative.
+        """
+        row = necessity()
+        assert row["ratio"] > study.MEASURED_SD_RATIO
+        assert row["model_variance"] > study.MEASURED_PAIRED_VARIANCE
+        assert row["control_b"] < study.MEASURED_DISPLACEMENT / study.MEASURED_SD_RATIO
+
+    def test_the_measured_displacement_reaches_the_floor(self) -> None:
+        """At the measured 1.07 and paired variance the floor holds with 0.997 at ``R_SCENE``."""
+        measured = support.displacement_pass_probability(
+            study.MEASURED_DISPLACEMENT,
+            study.MEASURED_PAIRED_VARIANCE,
+            study.R_SCENE,
+            floor=study.NECESSITY_THRESHOLD,
+        )
+        assert measured >= STRICT_TARGET
+        assert measured == pytest.approx(0.997, abs=0.001)
+        control_b = study.MEASURED_DISPLACEMENT / study.MEASURED_SD_RATIO
+        assert support.control_fail_probability(control_b, study.R_SCENE) >= 0.999
+
+    def test_a_red_displacement_excludes_the_measured_prediction(self) -> None:
+        """Why a red displacement has no diagnose-first clause (``RED_READING["necessity"]``).
+
+        The 99% upper end of a displacement estimate rises with the estimate, so its value at
+        the floor bounds that of every red; it lies below the measured displacement.
+        """
+        floor = study.NECESSITY_THRESHOLD
+        z = float(norm.ppf(0.995))
+        scale = math.sqrt((study.MEASURED_PAIRED_VARIANCE + floor**2 / 2.0) / study.R_SCENE)
+        assert floor + z * scale < study.MEASURED_DISPLACEMENT
+
+    def test_the_untargeted_error_has_the_perturbation_s_sign(self) -> None:
+        """The perturbation raises the rule arm's fitted probability, so the mean falls.
+
+        The control verdict is two-sided, so a sign error would still fail the control; this
+        pins the direction (the design review measured -0.0206 per draw).
+        """
+        assert necessity()["untargeted"] < 0.0
+
     def test_the_displacement_and_the_control_reach_their_floors(self) -> None:
         row = necessity()
         assert row["displacement"] >= study.NECESSITY_THRESHOLD
         assert displacement_probability(study.R_SCENE) >= STRICT_TARGET
-        exact = support.displacement_pass_probability(
-            row["displacement"], row["exact_variance"], study.R_SCENE, floor=1.0
+        model = support.displacement_pass_probability(
+            row["displacement"], row["model_variance"], study.R_SCENE, floor=1.0
         )
-        assert exact >= displacement_probability(study.R_SCENE) - 1e-9
+        assert model >= displacement_probability(study.R_SCENE) - 1e-9
         assert support.control_fail_probability(row["control_b"], study.R_SCENE) >= 0.999
 
     def test_a_targeting_step_that_moved_nothing_would_be_found(self) -> None:

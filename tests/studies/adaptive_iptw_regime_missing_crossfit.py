@@ -27,7 +27,10 @@ scene                      n        R    fits and cells
 =========================  =======  ===  ======================================================
 
 Each size is the gate study's sibling scene (``N_RM`` and ``N_MA_CF`` of
-:mod:`tests.studies.canonical_adaptive_iptw`), so the readings are comparable.  ``N_MA_CF`` is
+:mod:`tests.studies.canonical_adaptive_iptw`).  The necessity row reads the same perturbed fit as
+the gate's in-sample ``rm_d`` necessity row, so those two readings are comparable.  The bias rows
+read the saturated fit (i), and the gate's in-sample ``ey_d__insample_regime_missing`` row reads
+the perturbed fit, so those two are not.  ``N_MA_CF`` is
 the size at which the gate's identifiability item finds every leave-two-out complement of law
 MA holding every class of the three factors, and the regime key reads the same factor fits.
 Every fit takes the gate's construction (:func:`~tests.studies.canonical_adaptive_iptw._estimator`):
@@ -38,9 +41,33 @@ the ``DesignBasisGLM`` reduced regression, ``g_bounds=(0.01, 0.99)``, ``tol=1e-8
 cross-fitted composite regime".  The perturbation moves the fitted logit by
 :math:`2 n^{-1/3} (2 d(W) - 1)` with the *declared* ``n``, so a fold's learner, trained on the
 rows outside one or two folds, converges to the same perturbed mechanism as the in-sample
-learner, and the untargeted displacement is the exact-law displacement of the in-sample ``rm``
-spec.  The design test (``tests/unit/test_adaptive_iptw_regime_missing_crossfit_design.py``)
-computes it, the targeted bias, the control's power and every pass probability from the law.
+learner.  To first order the untargeted displacement is then the exact-law displacement of the
+in-sample ``rm`` spec, 1.110 targeted SDs.  The design test
+(``tests/unit/test_adaptive_iptw_regime_missing_crossfit_design.py``) computes it, the targeted
+bias, the control's power and every pass probability from the law.
+
+The first-order value is not the cross-fitted one.  On 40 paired draws (the design review of
+X81 PR 2), the cross-fitted mean untargeted-minus-targeted difference is -0.0206 and the in-sample
+one on the same frames and seeds is -0.0217, each within 0.0002; the gap is the Jensen term of
+the held-out :math:`1/\hat g`.  Scaled by the gate's committed in-sample reading (1.132), the
+expected cross-fitted displacement is :data:`MEASURED_DISPLACEMENT`, about 1.07, a margin of
+0.07 SD over the 1.0 floor.  At the measured paired variance it reaches the floor with
+probability 0.997 at ``R = 800`` (0.988 at 1.06).
+
+The population model's untargeted SD (1.235 targeted SDs) and paired variance (0.473) treat
+:math:`\hat g` as fixed, so they are conservative upper bounds.  The gate's committed in-sample
+``rm_d`` rows give an SD ratio of 0.943 and a paired variance of 0.0042, and the cross-fitted
+probe gives :data:`MEASURED_SD_RATIO` and :data:`MEASURED_PAIRED_VARIANCE`.  The declared
+control ``b`` of 0.899 is therefore a lower bound (measured about 1.13).  The sizing rule reads
+the first-order displacement beside the independence variance :math:`1 + 1.235^2`; the
+measured displacement and paired variance still reach the floor with 0.997.
+
+**A red displacement stays a defect suspect.**  The displacement row has no diagnose-first
+clause.  Near the floor, the SD of its estimate at the measured paired variance is 0.025, so the
+99% interval of any displacement below the 1.0 floor ends below 1.065.  A clause that excused a
+red whose interval contains the predicted 1.07 could never fire, and a red is itself evidence,
+at the 1% level, against the measured prediction.  With no defect, a red has probability 0.003
+(0.012 at a displacement of 1.06).
 
 **The primary** is the saturated fit of ``rm_crossfit`` on its own seeds, point only, at 1,000
 replications (the project's floor for a primary).
@@ -89,6 +116,14 @@ PRIMARY_REPLICATES = 1_000
 #: to a tenth of a CPU-hour.  The design test recomputes the budget from these numbers.
 FIT_SECONDS: dict[str, float] = {"rm_cf": 0.44, "rm_cf_perturbed": 0.51, "ma_regime_cf": 0.89}
 BUDGET_CPU_HOURS = 0.8
+
+#: The design review's paired probe of fit (ii), cross-fitted (40 draws on the declared frames
+#: and seeds): the expected displacement in targeted SDs, the untargeted-to-targeted SD ratio and
+#: the paired variance in targeted SD^2.  The design test reads them beside the population
+#: model's first-order displacement and its upper bounds.
+MEASURED_DISPLACEMENT = 1.073
+MEASURED_SD_RATIO = 0.947
+MEASURED_PAIRED_VARIANCE = 0.0037
 
 RM_KEYS = gate.RM_KEYS
 MA_KEYS = gate.MA_REGIME_KEYS
@@ -227,7 +262,8 @@ RED_READING: dict[str, str] = {
     ),
     "necessity": (
         "the targeted row reads as a bias row; a red displacement, or an untargeted control "
-        "that does not fail, is a defect suspect and never a finite-sample red"
+        "that does not fail, is a defect suspect and never a finite-sample red (the 99% "
+        "interval of a displacement below the floor excludes the measured 1.07)"
     ),
     "control": (
         "a control that does not fail is a defect suspect in the instrument, never a "
@@ -262,6 +298,7 @@ STUDY = StudyRecord(
         "tests/studies/adaptive_iptw_regime_missing_crossfit.py",
         "tests/studies/adaptive_iptw_regime_missing_crossfit_properties.py",
         "tests/studies/canonical_adaptive_iptw.py",
+        "tests/studies/adaptive_iptw_properties.py",
         "tests/studies/adaptive_iptw_laws.py",
         "tests/studies/multi_arm_common.py",
         "tests/studies/mar_arm_indexed_laws.py",
