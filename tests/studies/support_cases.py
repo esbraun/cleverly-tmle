@@ -3188,6 +3188,8 @@ def _continuous_dose_cases() -> tuple[RowCase, ...]:
     for row, scenario in (
         ("G10.continuous", "boundaries_ltmle"),
         ("G24.mtp.in_sample", "boundaries_sdr"),
+        ("G10.continuous_atoms", "atom_ltmle"),
+        ("G24.mtp.in_sample_atoms", "atom_sdr"),
     ):
         cases.append(
             _seeded(

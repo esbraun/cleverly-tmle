@@ -1435,6 +1435,29 @@ def _resolved_ratio(estimator: Any, data: Any) -> str:
     return str(route(data).route)
 
 
+def declares_dose_atoms(data: Any) -> bool:
+    """Whether any node of a panel declares a dose atom, a vector node's components included.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared panel.
+
+    Returns
+    -------
+    bool
+        ``True`` if a node, or a component of a vector node, has a declared atom.
+    """
+    for node in getattr(data, "dose_atoms", ()) or ():
+        for entry in node:
+            if isinstance(entry, tuple) and len(entry) == 2 and isinstance(entry[0], str):
+                if entry[1]:
+                    return True
+            else:
+                return True
+    return False
+
+
 def longitudinal_key(
     estimator: Any,
     data: Any,
@@ -1553,6 +1576,10 @@ def longitudinal_key(
             ("hazard_pooling", _option(getattr(estimator, "hazard_pooling", "node"))),
             ("ratio_trim", getattr(estimator, "ratio_trim", None) is not None),
             ("markov_order", getattr(data, "markov_order", None) is not None),
+            # A node with declared atoms reads its law as atoms and a continuous part, and a
+            # policy can move mass between atoms, whether or not that node's cap is tuned, so
+            # only a row of a study at atoms covers it (X75).
+            ("dose_atoms", declares_dose_atoms(data)),
             ("tuned_cap", tuned_cap),
             ("tuned_atoms", tuned_atoms),
             ("fitted_policy", fitted_policy),

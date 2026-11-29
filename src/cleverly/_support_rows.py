@@ -3075,15 +3075,17 @@ TAIL_NOTES: Final[Mapping[str, tuple[str, ...]]] = {
         "ratio 0.984 (0.962 to 1.006). The up_learned_classifier_tau5 cell is a lower bound on "
         "its tail size; its reporting twin reads coverage 0.941, SE ratio 0.978",
     ),
-    "G10.continuous": (
+    "G10.continuous_atoms": (
         "X39-below-tail-size: ate_regimen[p5 vs natural] and the p5 calibration cell are below "
         "the tail-size rule at the committed n (n_kappa 3,120); the 6,400-row twins read "
         "coverage 0.947, SE ratio 1.009 (truth twin) and 1.002 (0.972 to 1.032)",
     ),
-    "G24.mtp.in_sample": (
+    "G24.mtp.in_sample_atoms": (
         "X39-below-tail-size: ate_regimen[p5 vs natural] and the p5_sdr calibration cell are "
         "below the tail-size rule at the committed n (n_kappa 3,120); the 6,400-row twins read "
         "coverage 0.950 and 0.947, SE ratio 0.991 (truth twin) and 0.993 (0.966 to 1.023)",
+    ),
+    "G24.mtp.in_sample": (
         "X40: the p4_sdr cell at n = 4,000 reads coverage 0.937 and SE ratio 0.919 (0.891 to "
         "0.950), below its tail size; its 104,400-row twin reads SE ratio 0.990 (0.963 to 1.020) "
         "and coverage 0.946. The p4 rows at n = 5,000 read an RMS ratio interval that "
@@ -4314,6 +4316,7 @@ def _x33_options(
     hazard_pooling: str = "node",
     ratio_trim: bool = False,
     markov_order: bool = False,
+    dose_atoms: bool = False,
     tuned_cap: bool = False,
     tuned_atoms: bool = False,
     fitted_policy: bool = False,
@@ -4335,6 +4338,7 @@ def _x33_options(
         ("hazard_pooling", hazard_pooling),
         ("ratio_trim", ratio_trim),
         ("markov_order", markov_order),
+        ("dose_atoms", dose_atoms),
         ("tuned_cap", tuned_cap),
         ("tuned_atoms", tuned_atoms),
         ("fitted_policy", fitted_policy),
@@ -4371,6 +4375,7 @@ def long_row(
     tuned_cap: bool = False,
     ratio_trim: bool = False,
     markov_order: bool = False,
+    dose_atoms: bool = False,
     stopping: str = "relative",
     step_bound: str = "none",
     iterate: str = "last",
@@ -4436,6 +4441,8 @@ def long_row(
         Whether the row's fits declare ``ratio_trim=``.
     markov_order : bool, default False
         Whether the row's data declare a Markov order.
+    dose_atoms : bool, default False
+        Whether the row's data declare a dose atom at any node.
     stopping : {"relative", "scaled_var", "sample_size"}, default "relative"
         The stopping rule of the row's fits.
     step_bound : {"none", "search", "fixed"}, default "none"
@@ -4492,6 +4499,7 @@ def long_row(
                 hazard_pooling=hazard_pooling,
                 ratio_trim=ratio_trim,
                 markov_order=markov_order,
+                dose_atoms=dose_atoms,
                 tuned_cap=tuned_cap,
                 stopping=stopping,
                 step_bound=step_bound,
@@ -4611,9 +4619,9 @@ def _long_rows() -> tuple[SupportRow, ...]:
             # configuration's band, and it is red: SHORTFALLS states the reading.
             merged = replace(merged, evidence=(*merged.evidence, "default-simultaneous-bands"))
         rows.append(merged)
-    # X40: the two-node continuous fit on the density route also stands for the declared supports,
-    # branches and atoms of ``mtp-boundaries`` and the learned density of ``mtp-pricing`` at
-    # two nodes. The key reads none of them, so they share this row.
+    # X40: the two-node continuous fit on the density route also stands for the declared supports
+    # and branches of ``mtp-boundaries`` and the learned density of ``mtp-pricing`` at two nodes.
+    # The key reads none of them, so they share this row. It reads a declared atom (X75).
     for suffix, treatment, splitting, studies in (
         (
             "continuous",
@@ -4639,6 +4647,19 @@ def _long_rows() -> tuple[SupportRow, ...]:
                 cells=["interval_calibration"],
             )
         )
+    # A declared dose atom at any node is a key axis of its own (X75): only the B_atom law of
+    # ``mtp-boundaries`` measures one, in sample, by its atom_ltmle scenario and p5 cell.
+    rows.append(
+        long_row(
+            "G10.continuous_atoms",
+            ["mtp-boundaries"],
+            regimens=("mtp",),
+            missing=("complete",),
+            treatment=("continuous", "continuous"),
+            dose_atoms=True,
+            cells=["interval_calibration"],
+        )
+    )
     rows += [
         long_row(
             "G11",
@@ -5073,6 +5094,18 @@ def _long_rows() -> tuple[SupportRow, ...]:
             treatment=("continuous", "continuous"),
             cells=["mtp"],
         ),
+        # The atom_sdr scenario and p5_sdr cell of ``mtp-boundaries`` (X75: a declared atom is
+        # a key axis).
+        long_row(
+            "G24.mtp.in_sample_atoms",
+            ["mtp-boundaries"],
+            regimens=("mtp",),
+            engine="sdr",
+            missing=("complete",),
+            treatment=("continuous", "continuous"),
+            dose_atoms=True,
+            cells=["mtp"],
+        ),
         long_row(
             "G24.mtp.cross_fitted",
             sdr,
@@ -5457,10 +5490,11 @@ def _continuous_dose_rows() -> list[SupportRow]:
     """The rows of the continuous-policy studies (X40): ``G39`` to ``G41``.
 
     The key reads the node count, the engine, the splitting, the outcome scale, the ratio
-    route and whether a cap is tuned on the data. It does not read a declared support, an
-    atom or a branch. The two-node
-    density rows of ``mtp-boundaries`` therefore stand on ``G10.continuous`` and
-    ``G24.mtp.in_sample``. These rows hold the keys that no earlier row covers.
+    route and whether a cap is tuned on the data. It does not read a declared support or a
+    branch, and it reads a declared atom (X75). The two-node density rows of
+    ``mtp-boundaries`` therefore stand on ``G10.continuous`` and ``G24.mtp.in_sample``, and
+    its atom scenarios on ``G10.continuous_atoms`` and ``G24.mtp.in_sample_atoms``. These
+    rows hold the keys that no earlier row covers.
 
     ``G39`` is the classifier ratio route on a price with a declared support
     (``mtp-pricing``), by engine and horizon, and ``G39.<engine>.tau3_cross_fitted_censored``
