@@ -152,7 +152,7 @@ def load(
             row = json.loads(line)
             if (row["arm"], row["n"], row["phase"]) != (arm, n, phase):
                 raise SystemExit(f"{path}: a line of {row['arm']}, n = {row['n']}, {row['phase']}")
-            if not str(row.get("commit", "")).startswith(commit):
+            if len(commit) < 7 or not str(row.get("commit", "")).startswith(commit):
                 raise SystemExit(f"{path}: a line written at {row.get('commit')}, not {commit}")
             if row["replicate"] in rows:
                 raise SystemExit(f"{path}: replicate {row['replicate']} of {arm} seen twice")
@@ -420,7 +420,9 @@ def _two_sided(margin: float, gap: float, sd: float) -> float:
     return float(norm.cdf((margin - gap) / sd) - norm.cdf((-margin - gap) / sd))
 
 
-def predict(ratios: dict[tuple[str, int], float], r: int) -> dict[str, float]:
+def predict(
+    ratios: dict[tuple[str, int], float], r: int, old_gap: dict[int, float] | None = None
+) -> dict[str, float]:
     """Predicted pass probability of each margin reading at ``r`` draws.
 
     A working remedy is X as the targeted candidate was on the matched law: its gaps and paired
@@ -430,6 +432,11 @@ def predict(ratios: dict[tuple[str, int], float], r: int) -> dict[str, float]:
     ``scale``, the only contrast of the matched law.  Reading 2 is not sized: on the matched law
     its ratio was 3.8 against a floor of 2.  The SE-ratio intervals are fixed-level 99% tests
     whose false-fail rate does not move with R, so they are not sized either.
+
+    Reading 5's gap, ``|net(X) - net(O)| - |net(H1) - net(O)|``, depends on how far the old
+    default sits from the oracle on law H, not on the matched law: ``old_gap[n]`` is the pilot's
+    lower bound on ``|net(H1) - net(H3)|`` (:func:`pilot`), and the gap is the matched
+    ``|net(X) - net(O)|`` minus it.  Without it the matched law's own gap is used.
     """
     scale = np.sqrt(400.0 / r)
     m = MATCHED
@@ -437,8 +444,14 @@ def predict(ratios: dict[tuple[str, int], float], r: int) -> dict[str, float]:
     def sd(key: str, stat: str, n: int) -> float:
         return m[f"sd {key}"] * max(ratios[(stat, n)], 1.0) * scale
 
-    def above(margin: float, gap: str, key: str, stat: str, n: int) -> float:
-        return float(norm.cdf((margin - m[gap]) / sd(key, stat, n)))
+    def above(margin: float, gap: str | float, key: str, stat: str, n: int) -> float:
+        value = m[gap] if isinstance(gap, str) else gap
+        return float(norm.cdf((margin - value) / sd(key, stat, n)))
+
+    def five(n: int) -> str | float:
+        if old_gap is None:
+            return f"gap five {n}"
+        return abs(m[f"gap net {n}"]) - old_gap[n]
 
     return {
         "1 H2 n=2000": above(DELTA, "gap net 2000", "net 2000", "net", 2_000),
@@ -454,8 +467,8 @@ def predict(ratios: dict[tuple[str, int], float], r: int) -> dict[str, float]:
             m["gap efficiency 8000"],
             sd("efficiency 8000", "efficiency", 8_000),
         ),
-        "5 net n=2000": above(COMPARATIVE_MARGIN, "gap five 2000", "five 2000", "net", 2_000),
-        "5 net n=8000": above(COMPARATIVE_MARGIN, "gap five 8000", "five 8000", "net", 8_000),
+        "5 net n=2000": above(COMPARATIVE_MARGIN, five(2_000), "five 2000", "net", 2_000),
+        "5 net n=8000": above(COMPARATIVE_MARGIN, five(8_000), "five 8000", "net", 8_000),
         "1 H4 n=2000": above(DELTA, "gap net H4", "net H4", "net", 2_000),
         "1 H4 n=8000": above(DELTA, "gap net H4", "net 8000", "net", 8_000),
     }
@@ -470,14 +483,16 @@ SIZED_ON: dict[tuple[str, int], tuple[str, ...]] = {
 }
 
 
-def size(ratios: dict[tuple[str, int], float]) -> dict[str, Any]:
+def size(
+    ratios: dict[tuple[str, int], float], old_gap: dict[int, float] | None = None
+) -> dict[str, Any]:
     """The smallest R of :data:`R_LADDER` at which every sized reading of a pair and size passes
     with probability at least :data:`SIZING_TARGET`, or ``None`` when even the last does not."""
     chosen: dict[str, Any] = {}
     for (pair, n), keys in SIZED_ON.items():
         pick = None
         for r in R_LADDER:
-            p = predict(ratios, r)
+            p = predict(ratios, r, old_gap)
             if all(p[k] >= SIZING_TARGET for k in keys):
                 pick = r
                 break
@@ -489,6 +504,7 @@ def pilot(directory: Path, commit: str) -> dict[str, Any]:
     """The pilot's reading: whether the law sees the defect, H3's check 0, and the sizing."""
     out: dict[str, Any] = {}
     ratios: dict[tuple[str, int], float] = {}
+    old_gap: dict[int, float] = {}
     for n in SIZES:
         h1 = load(directory, "pilot", "H1", n, PILOT_R, commit)
         h3 = load(directory, "pilot", "H3", n, PILOT_R, commit)
@@ -506,6 +522,16 @@ def pilot(directory: Path, commit: str) -> dict[str, Any]:
                 "H3 check 0 (reported)": oracle_stop(g3, n, f"pilot H3 {tag}"),
             }
             if label == "scale":
+                # A lower bound on |net(H1) - net(H3)|: the estimate less one bootstrap SD, at
+                # least 0, so a pilot cannot credit reading 5 with more slack than it shows.
+                distance = bootstrap(
+                    [g1, g3],
+                    lambda a, b, n=n: stats_of(a, n)["net"] - stats_of(b, n)["net"],
+                    _offset(f"pilot old gap {n}"),
+                )
+                old_gap[n] = max(
+                    0.0, abs(s1["net"] - s3["net"]) - float(np.nanstd(distance, ddof=1))
+                )
                 if n == SIZES[0]:
                     out["sees the defect"] = s3["curve"] - s1["curve"] >= PILOT_GAP
                 for stat in ("net", "curve", "efficiency"):
@@ -518,8 +544,9 @@ def pilot(directory: Path, commit: str) -> dict[str, Any]:
                         float(np.nanstd(boot, ddof=1)) / MATCHED[f"pilot sd {stat} {n}"]
                     )
     out["noise ratio"] = {f"{k} n={n}": v for (k, n), v in ratios.items()}
-    out["prediction at 400"] = predict(ratios, 400)
-    out["R"] = size(ratios)
+    out["old default's net distance, lower bound"] = old_gap
+    out["prediction at 400"] = predict(ratios, 400, old_gap)
+    out["R"] = size(ratios, old_gap)
     return out
 
 

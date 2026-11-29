@@ -243,7 +243,7 @@ def _synthetic_run(
                     "replicate": rep,
                     "n": n,
                     "phase": "full",
-                    "commit": "abc123",
+                    "commit": "abc1234ff",
                     "contrasts": contrasts,
                 }
             )
@@ -267,12 +267,12 @@ def test_the_reading_passes_a_working_remedy_and_fails_a_low_standard_error(tmp_
     good = tmp_path / "good"
     good.mkdir()
     _synthetic_run(good)
-    result = reader.readings(good, COUNTS, "abc")
+    result = reader.readings(good, COUNTS, "abc1234")
     assert result["decision"], [k for k, ok in result["pass"].items() if not ok]
     bad = tmp_path / "bad"
     bad.mkdir()
     _synthetic_run(bad, h2_se_factor=0.9)
-    failed = {k for k, ok in reader.readings(bad, COUNTS, "abc")["pass"].items() if not ok}
+    failed = {k for k, ok in reader.readings(bad, COUNTS, "abc1234")["pass"].items() if not ok}
     assert any(k.startswith("3 H2/H3") and "SE ratio" in k for k in failed)
     assert any(k.startswith("5 H2/H1") and "SE-ratio distance" in k for k in failed)
 
@@ -283,13 +283,13 @@ def test_reading_five_passes_a_remedy_when_the_old_default_sits_below_the_oracle
     """Design review B1: the old default's ``net`` is below the oracle's.  A remedy equal to the
     oracle passes reading 5, and the declared plan's form ``net(H2) - net(H1)`` would not."""
     _synthetic_run(tmp_path, h1_cov=-0.3)
-    result = reader.readings(tmp_path, COUNTS, "abc")
+    result = reader.readings(tmp_path, COUNTS, "abc1234")
     keys = [k for k in result["pass"] if k.startswith("5 ") and "net(H2)" in k]
     assert keys and all(result["pass"][k] for k in keys)
     stats = result["values"]["H2/H3 scale n=2000 stats"]
     old = reader.stats_of(
         reader._fields(
-            [reader.load(tmp_path, "full", "H1", 2_000, 400, "abc")[r] for r in range(400)],
+            [reader.load(tmp_path, "full", "H1", 2_000, 400, "abc1234")[r] for r in range(400)],
             "scale",
         ),
         2_000,
@@ -303,7 +303,7 @@ def test_reading_five_fails_a_remedy_farther_from_the_oracle_than_the_old_defaul
     """H1 equal to the oracle and H2 with extra variance: reading 5's net part fails, and so
     does reading 1 at the noise that puts H2's net 0.05 above the oracle's."""
     _synthetic_run(tmp_path, h2_noise=0.35)
-    failed = {k for k, ok in reader.readings(tmp_path, COUNTS, "abc")["pass"].items() if not ok}
+    failed = {k for k, ok in reader.readings(tmp_path, COUNTS, "abc1234")["pass"].items() if not ok}
     assert any(k.startswith("5 H2/H1") and "net(H2)" in k for k in failed)
     assert any(k.startswith("1 H2/H3") for k in failed)
 
@@ -313,7 +313,7 @@ def test_reading_two_fails_a_remainder_that_does_not_shrink(tmp_path: Any) -> No
     share does not fall from 2,000 to 8,000 and sits far from the oracle's: reading 2 fails.
     A remainder equal to the oracle's passes by the escape clause, as in the working remedy."""
     _synthetic_run(tmp_path, h2_noise=0.35)
-    result = reader.readings(tmp_path, COUNTS, "abc")
+    result = reader.readings(tmp_path, COUNTS, "abc1234")
     rate = [k for k in result["pass"] if k.startswith("2 H2")]
     assert rate and not any(result["pass"][k] for k in rate)
 
@@ -321,12 +321,12 @@ def test_reading_two_fails_a_remainder_that_does_not_shrink(tmp_path: Any) -> No
 def test_the_reader_refuses_a_short_or_mixed_run(tmp_path: Any) -> None:
     _synthetic_run(tmp_path, draws=10)
     with pytest.raises(SystemExit, match="not replicates"):
-        reader.load(tmp_path, "full", "H2", 2_000, 11, "abc")
+        reader.load(tmp_path, "full", "H2", 2_000, 11, "abc1234")
     with pytest.raises(SystemExit, match="a line of"):
-        reader.load(tmp_path, "pilot", "H2", 2_000, 10, "abc")
+        reader.load(tmp_path, "pilot", "H2", 2_000, 10, "abc1234")
     with pytest.raises(SystemExit, match="written at"):
-        reader.load(tmp_path, "full", "H2", 2_000, 10, "def")
-    assert len(reader.load(tmp_path, "full", "H2", 2_000, 10, "abc")) == 10
+        reader.load(tmp_path, "full", "H2", 2_000, 10, "def5678")
+    assert len(reader.load(tmp_path, "full", "H2", 2_000, 10, "abc1234")) == 10
 
 
 def test_an_oracle_outside_check_zero_stops_the_reading(tmp_path: Any) -> None:
@@ -336,7 +336,7 @@ def test_an_oracle_outside_check_zero_stops_the_reading(tmp_path: Any) -> None:
     for line in lines:
         line["contrasts"]["scale"]["estimate"] += 0.5 * line["contrasts"]["scale"]["se"]
     path.write_text("".join(json.dumps(line) + "\n" for line in lines))
-    result = reader.readings(tmp_path, COUNTS, "abc")
+    result = reader.readings(tmp_path, COUNTS, "abc1234")
     assert result["decision"] is None
     assert not result["oracle stop"]["H3 scale n=2000"]["ok"]
 
