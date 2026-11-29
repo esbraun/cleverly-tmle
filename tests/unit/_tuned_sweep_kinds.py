@@ -186,7 +186,7 @@ def fit_ltmle_tuned_atoms() -> Any:
     """Node 2 tuned at a dose with atoms 0 and 1, on the population target, in sample."""
     regimen = DynamicRegimen(
         "tuned",
-        (Shift(0.0, cap=None), Shift(1.0, cap=DoseQuantile(0.8), target="population")),
+        (Shift(0.0, cap=None), Shift(1.0, cap=DoseQuantile(0.9), target="population")),
     )
     return _panel_fit(
         [regimen], atoms_panel(), n_folds=1, columns={"dose_atoms": {"A2": (0.0, 1.0)}}
