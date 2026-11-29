@@ -22,7 +22,8 @@ stream and :data:`ORACLE_REPLICATES` per ``oracle`` stream.
     ``diagnostic``, so the gates read no verdict from them and the sizing does not count
     them. :func:`oracle_precondition` reads each oracle row by the same band rule, and
     :func:`red_cell_readings` reads it before any ``mlp`` row: a red oracle makes every
-    ``mlp`` row unreadable and sends the study to diagnosis.
+    ``mlp`` row unreadable and sends the study to diagnosis. That state has no finite-sample
+    exit, so :data:`ORACLE_REPLICATES` holds its designed chance to 0.003.
 
 ``main_terms_control`` (gated where predicted)
     ``<law>__main_terms``: the ``main_terms`` arm on the same draws, folds and seeds as
@@ -64,7 +65,7 @@ red primary is a defect suspect (:func:`primary_reading`).
 outcome network's error, with no defect found. The guide gives a red row whose SE-ratio
 interval lies wholly above 1 no finite-sample reading. Such a row stays a defect suspect,
 whatever the pilot diagnosis says. This declaration keeps that reading unchanged and states
-its designed chance (0.53) for the design review.
+its designed chance (0.56 at the pilot's dispersion) for the design review.
 """
 
 from __future__ import annotations
@@ -115,22 +116,29 @@ CALIBRATION_N = law.N
 #: 1,600 draws per law) the arm-pooled predictive rule of ``guide/studies.md`` "Sizing" still
 #: cannot size the family at any count up to 50,000: the two ``mlp`` ratios (0.995 and 1.038,
 #: each +- 0.019) put the 80% bound of their spread at 0.12, so the predictive SD is wider
-#: than the band's half-width of 0.07. The guide's fallback sizes at target: 2,400 is the
-#: smallest multiple of 400 at which the family passes with probability 0.95 at an SE ratio
-#: of 1.
-PROPERTY_REPLICATES = 2_400
+#: than the band's half-width of 0.07. The guide's fallback sizes at target, at an SE ratio
+#: of 1. The house approximation (``repeated_sizing.calibration_pass``) gives each ratio a
+#: relative SD of ``1 / sqrt(2 (R - 1))``, but the pilot's delta-method SEs measure the
+#: ``mlp`` ratios' spread 1.072 and 1.042 times wider (the estimates' kurtosis and the SE's
+#: own spread, which the harness's joint bootstrap carries). At that spread 2,800 is the
+#: smallest multiple of 400 at which the family passes with probability 0.95: the designed
+#: family pass probability is 0.965 (0.912 at 2,400, which the house approximation would
+#: have taken at 0.954).
+PROPERTY_REPLICATES = 2_800
 
 #: The replications of each ``oracle`` stream (``test_the_oracle_replicates_follow_the_rule``):
 #: the smallest multiple of 400 at which the precondition holds on both laws with probability
-#: at least 0.95 at the oracle pilot's SE ratios (1.004 and 1.015, 4,000 draws each): 0.956
-#: at 3,200, against 0.853 at 2,400. The oracle rows are diagnostic and outside the gated
-#: family, so this count buys only the readability of the ``mlp`` rows; an oracle fit costs
-#: about 0.05 CPU-s, so it adds 0.09 CPU-h. The ``learners`` streams keep the rule's 2,400.
-ORACLE_REPLICATES = 3_200
+#: at least 0.995, half the failure bound, at the oracle pilot's SE ratios (1.004 and 1.015,
+#: 4,000 draws each) and dispersions: 0.997 at 4,800, against 0.994 at 4,400 and 0.955 at
+#: 3,200. A red oracle makes every ``mlp`` row unreadable with no finite-sample exit, so the
+#: count holds that state's designed chance to 0.003 rather than adding a branch. The oracle
+#: rows are diagnostic and outside the gated family, so this count buys only the readability
+#: of the ``mlp`` rows; an oracle fit costs about 0.06 CPU-s, so it adds 0.15 CPU-h.
+ORACLE_REPLICATES = 4_800
 
 #: The gated cells whose plug-in pass probability at :data:`PROPERTY_REPLICATES`, at their pilot
 #: SE ratio, is below the guide's 0.90 (``test_the_plug_in_departures_are_declared``):
-#: ``missing__mlp`` at 0.32 (ratio 1.038 +- 0.019; ``complete__mlp`` reads 0.97 at 0.995). The
+#: ``missing__mlp`` at 0.39 (ratio 1.038 +- 0.019; ``complete__mlp`` reads 0.99 at 0.995). The
 #: guide's two steps are done before this declaration. The pilot was extended from 400 to
 #: 1,600 draws per law: the first 400 read 1.094 +- 0.042 and the 1,200 new ones 1.021 +-
 #: 0.021, so the 400-draw departure was mostly noise. The ratio sits 2.0 of its SEs above 1,
@@ -144,9 +152,9 @@ ORACLE_REPLICATES = 3_200
 #: 16% and the missingness network 2%. The reported SE is the curve's SD at an outcome fit
 #: whose RMSE against ``Q0`` is 0.26: a finite-sample property of the default network at
 #: n = 2,000, not of the variance formula, its weights or its truncation. The designed reading
-#: at this ratio (``test_the_designed_readings_at_the_pilot_ratio``) is ``green`` with
-#: probability 0.32, ``finite-sample candidate`` 0.15 and ``defect suspect`` 0.53. A larger
-#: count does not lower the last (0.55 at 3,200).
+#: at this ratio and the pilot's dispersion (``test_the_designed_readings_at_the_pilot_ratio``)
+#: is ``green`` with probability 0.35, ``finite-sample candidate`` 0.09 and ``defect suspect``
+#: 0.56. A larger count does not lower the last (0.59 at 3,200).
 PLUG_IN_DEPARTURES = ("missing__mlp",)
 
 #: The shrunken-SE control's factor.
@@ -190,17 +198,20 @@ PROPERTY_WITNESS = property_verdicts.SAMPLE_WITNESS
 
 #: The smoke of the declaration: seconds per replicate of each draw group and law, measured on
 #: one thread (``cleverly.learners`` thread limit 1, every BLAS variable 1) at n = 2,000 by
-#: :func:`smoke`, three replicates per group (seeds 3,200 to 3,202 of every stream, outside the
-#: declared range of both groups), CPU seconds by ``time.process_time``. A ``learners``
-#: replicate fits both the ``mlp`` and the ``main_terms`` arm, each timed alone. The smoke ran
-#: on the ``src/`` of commit 03d9d0151, which the commit that pins these numbers leaves
-#: unchanged (it changes ``tests/`` only). The largest ``mlp`` fit took 8.4 s on the complete
-#: law and 9.9 s on the missing law. :func:`smoke_gate` passed. The pilot's 1,600 ``mlp`` fits
-#: per law, on the same code, averaged 6.77 s and 8.68 s.
+#: :func:`smoke`, three replicates per group (:data:`SMOKE_START` to 4,802 of every stream,
+#: outside the declared range of both groups and disjoint from every declared and pilot seed,
+#: ``test_the_smoke_ran_on_seeds_outside_every_declared_stream``), CPU seconds by
+#: ``time.process_time``, in one process while one other single-threaded job held a core. A
+#: ``learners`` replicate fits both the ``mlp`` and the ``main_terms`` arm, each timed alone.
+#: The smoke ran on the ``src/`` of commit 142443ccc, the last to change ``src/``; the commit
+#: that pins these numbers changes ``tests/`` only. The largest ``mlp`` fit took 9.2 s on the
+#: complete law and 10.9 s on the missing law. :func:`smoke_gate` passed. The pilot's 1,600
+#: ``mlp`` fits per law, on the same code, averaged 6.77 s and 8.68 s.
 SMOKE_REPLICATES = 3
+SMOKE_START = 4_800
 SMOKE_SECONDS: Mapping[str, Mapping[str, float]] = {
-    "complete": {"mlp": 7.34, "main_terms": 0.04, "oracle": 0.04},
-    "missing": {"mlp": 9.21, "main_terms": 0.05, "oracle": 0.06},
+    "complete": {"mlp": 7.85, "main_terms": 0.05, "oracle": 0.04},
+    "missing": {"mlp": 9.33, "main_terms": 0.05, "oracle": 0.07},
 }
 
 _Key = tuple[tuple[str, str, int, int, int, int, int, Any, str]]

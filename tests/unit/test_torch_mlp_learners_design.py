@@ -17,6 +17,7 @@ from __future__ import annotations
 import math
 import warnings
 import zlib
+from collections.abc import Iterable
 from types import SimpleNamespace
 
 import numpy as np
@@ -68,38 +69,136 @@ def test_the_payloads_write_exactly_the_declared_cells() -> None:
     assert written == declared
 
 
+def _network_seeds(labels: tuple[str, ...], replicates: Iterable[int]) -> list[int]:
+    """Every network seed of ``replicates`` under the stream labels ``labels``."""
+    return [
+        getattr(study.learner_seeds(study.STUDY, *labels, r), slot)
+        for r in replicates
+        for slot in law.LEARNER_SLOTS
+    ]
+
+
+def property_streams(cap: int | None = None, start: int = 0) -> dict[str, list[int]]:
+    """The sample, fold and network seeds of the property phase (or of the smoke's slice)."""
+    keys = [key[0] for key in properties._payloads(study.STUDY, cap, start)]
+    networks: list[int] = []
+    for target in law.LAWS:
+        learners = {key[2] for key in keys if key[-1] == "learners" and key[7] == target}
+        networks += _network_seeds((target,), sorted(learners))
+    return {
+        "samples": [key[5] for key in keys],
+        "folds": [key[6] for key in keys],
+        "networks": networks,
+    }
+
+
+def primary_streams() -> dict[str, list[int]]:
+    """The primary's sample, fold and network seeds."""
+    replicates = range(study.PRIMARY_REPLICATES)
+    scenario = study.PRIMARY_SCENARIO
+    return {
+        "samples": [study.replicate_seed(study.STUDY, scenario, r) for r in replicates],
+        "folds": [
+            study.stream_seed(study.STUDY, "fold_partition", "primary", scenario, r)
+            for r in replicates
+        ],
+        "networks": _network_seeds(("primary", scenario), replicates),
+    }
+
+
+def pilot_streams() -> dict[str, list[int]]:
+    """The pilot's sample, fold and network seeds, at its declared draws."""
+    out: dict[str, list[int]] = {"samples": [], "folds": [], "networks": []}
+    for arm, draws in pilot.DRAWS.items():
+        for target in law.LAWS:
+            for draw in range(draws):
+                sample, fold, seeds = pilot.pilot_seeds(target, arm, draw)
+                out["samples"].append(sample)
+                out["folds"].append(fold)
+                if arm == "mlp":
+                    out["networks"] += [getattr(seeds, s) for s in law.LEARNER_SLOTS]
+    return out
+
+
+#: The one repeat inside the pilot's network seeds: on the missing law the treatment network
+#: of draw 890 and the outcome network of draw 859 draw the same 32-bit ``random_state``. The
+#: two are different networks fitted to different samples, so the repeat couples no two fits;
+#: the pilot ran with it, and no declared stream repeats a seed.
+PILOT_NETWORK_REPEATS = 1
+
+
+#: The one seed the pilot shares with a declared stream: the sample seed of the pilot's
+#: ``mlp`` draw 88 on the complete law is the fold seed of ``oracle`` replicate 4,543 on the
+#: missing law, which the oracle count of 4,800 brought in. The pilot is not evidence of the
+#: run, and one value seeds a sample in one and a fold shuffle in the other, so the repeat
+#: couples no two reported fits. Every declared stream is disjoint from every other.
+PILOT_COINCIDENCES = {4243519083: frozenset({"pilot samples", "property folds"})}
+
+
+def assert_disjoint(
+    streams: dict[str, list[int]],
+    repeats: dict[str, int] | None = None,
+    coincidences: dict[int, frozenset[str]] | None = None,
+) -> None:
+    """No two named streams share a seed, and no stream repeats one beyond ``repeats``.
+
+    A seed in ``coincidences`` may be shared by exactly the two streams it names.
+    """
+    allowed = repeats or {}
+    shared = coincidences or {}
+    seen: dict[int, str] = {}
+    for name, seeds in streams.items():
+        assert len(seeds) - len(set(seeds)) == allowed.get(name, 0), f"{name} repeats a seed"
+        for seed in set(seeds):
+            if seed in seen and shared.get(seed) == frozenset({name, seen[seed]}):
+                continue
+            assert seed not in seen, f"{name} repeats a seed of {seen[seed]}"
+            seen[seed] = name
+
+
+PILOT_REPEATS = {"pilot networks": PILOT_NETWORK_REPEATS}
+
+
 def test_the_streams_are_distinct_and_the_oracle_draws_its_own_samples() -> None:
+    """The property streams and the primary's samples, folds and networks share no seed.
+
+    The seeds are 32-bit values, so their disjointness is a fact of these values and not of
+    the label scheme; only this enumeration keeps it.
+    """
     keys = [key[0] for key in properties._payloads(study.STUDY, None)]
     assert len(keys) == 2 * (properties.PROPERTY_REPLICATES + properties.ORACLE_REPLICATES)
     for group, declared in properties.GROUP_REPLICATES.items():
         ids = [key[2] for key in keys if key[-1] == group]
         assert sorted(set(ids)) == list(range(declared))
         assert {key[4] for key in keys if key[-1] == group} == {declared}
-    samples = [key[5] for key in keys]
-    folds = [key[6] for key in keys]
-    assert len(set(samples)) == len(samples)
-    assert len(set(folds)) == len(folds)
-    assert not set(samples) & set(folds)
-    learners = {
-        getattr(study.learner_seeds(study.STUDY, target, r), slot)
-        for target in law.LAWS
-        for r in range(properties.PROPERTY_REPLICATES)
-        for slot in law.LEARNER_SLOTS
+    streams = {
+        **{f"property {k}": v for k, v in property_streams().items()},
+        **{f"primary {k}": v for k, v in primary_streams().items()},
     }
-    assert len(learners) == 2 * 3 * properties.PROPERTY_REPLICATES
-    assert not learners & (set(samples) | set(folds))
-    primary = {
-        study.stream_seed(study.STUDY, "fold_partition", "primary", study.PRIMARY_SCENARIO, r)
-        for r in range(study.PRIMARY_REPLICATES)
-    }
-    primary_samples = {
-        study.replicate_seed(study.STUDY, study.PRIMARY_SCENARIO, r)
-        for r in range(study.PRIMARY_REPLICATES)
-    }
-    assert len(primary_samples) == study.PRIMARY_REPLICATES
-    taken = set(samples) | set(folds) | learners
-    assert not primary & taken
-    assert not primary_samples & (taken | primary)
+    assert len(streams["property networks"]) == 2 * 3 * properties.PROPERTY_REPLICATES
+    assert len(streams["primary networks"]) == 3 * study.PRIMARY_REPLICATES
+    assert_disjoint(streams)
+    # Mutation: the primary's networks on the property label scheme repeat property seeds.
+    clash = _network_seeds(("complete",), range(study.PRIMARY_REPLICATES))
+    with pytest.raises(AssertionError, match="repeats a seed"):
+        assert_disjoint({**streams, "clash": clash})
+
+
+def test_the_smoke_ran_on_seeds_outside_every_declared_stream() -> None:
+    """The smoke's replicates start past both groups' declared range, and share no seed."""
+    start = properties.SMOKE_START
+    assert start >= max(properties.GROUP_REPLICATES.values())
+    smoke = property_streams(properties.SMOKE_REPLICATES, start)
+    assert_disjoint(
+        {
+            **{f"property {k}": v for k, v in property_streams().items()},
+            **{f"primary {k}": v for k, v in primary_streams().items()},
+            **{f"pilot {k}": v for k, v in pilot_streams().items()},
+            **{f"smoke {k}": v for k, v in smoke.items()},
+        },
+        PILOT_REPEATS,
+        PILOT_COINCIDENCES,
+    )
 
 
 # ---------------------------------------------------------------------------------- the law
@@ -344,6 +443,31 @@ def gates_probability(replicates: int, ratios: np.ndarray) -> float:
     return float(controls * gates)
 
 
+def dispersion(summary: pd.DataFrame, cell: str) -> float:
+    """The pilot's SE-ratio SE over the house approximation ``ratio / sqrt(2 (draws - 1))``.
+
+    The harness interval is a joint bootstrap of the estimates and the SEs, so it carries the
+    estimates' kurtosis and the SE's own spread; the pilot's delta-method SE measures both.
+    """
+    target, arm = cell.split("__")
+    row = summary.loc[(arm, target)]
+    house = float(row["se_ratio"]) / math.sqrt(2.0 * (int(row["draws"]) - 1))
+    return float(row["se_ratio_se"]) / house
+
+
+def dispersed_pass(replicates: int, ratio: float, factor: float) -> float:
+    """:func:`~tests.studies.repeated_sizing.calibration_pass` with its spread times ``factor``."""
+    return reading_probabilities(replicates, ratio, factor)["green"]
+
+
+def dispersed_family(replicates: int, summary: pd.DataFrame) -> float:
+    """The at-target family probability with each mlp cell's spread at its pilot dispersion."""
+    cells = np.prod(
+        [dispersed_pass(replicates, 1.0, dispersion(summary, c)) for c in positive_cells()]
+    )
+    return float(cells * gates_probability(replicates, np.ones(2)))
+
+
 def family_pass_probability(
     replicates: int, groups: list[sizing.PilotGroup] | None = None, tau: float = 0.0
 ) -> float:
@@ -363,10 +487,18 @@ def family_pass_probability(
     return float(positives * gates_probability(replicates, centre))
 
 
-def at_target_replicates() -> int:
-    """The smallest multiple of 400 with family-wise pass probability at least 0.95 at target."""
+def at_target_replicates(summary: pd.DataFrame | None = None) -> int:
+    """The smallest multiple of 400 with family-wise pass probability at least 0.95 at target.
+
+    With ``summary`` each mlp cell's spread is its pilot dispersion (:func:`dispersed_family`);
+    without, the house approximation.
+    """
     replicates = sizing.BUDGET_STEP
-    while family_pass_probability(replicates) < sizing.FAMILY_WISE_PASS:
+    while (
+        family_pass_probability(replicates)
+        if summary is None
+        else dispersed_family(replicates, summary)
+    ) < sizing.FAMILY_WISE_PASS:
         replicates += sizing.BUDGET_STEP
     return replicates
 
@@ -375,27 +507,52 @@ def test_the_pilot_is_on_its_own_seeds_and_declared_size(pilot_summary: pd.DataF
     """The pilot draws its declared count per law, on streams no declared phase reads."""
     for (arm, _), row in pilot_summary.iterrows():
         assert int(row["draws"]) == pilot.DRAWS[arm]
-    declared = {key[0][5] for key in properties._payloads(study.STUDY, None)}
-    declared |= {key[0][6] for key in properties._payloads(study.STUDY, None)}
-    declared |= {
-        getattr(study.learner_seeds(study.STUDY, target, r), slot)
-        for target in law.LAWS
-        for r in range(properties.PROPERTY_REPLICATES)
-        for slot in law.LEARNER_SLOTS
-    }
-    declared |= {
-        study.replicate_seed(study.STUDY, study.PRIMARY_SCENARIO, r)
-        for r in range(study.PRIMARY_REPLICATES)
-    }
-    used = set()
-    for arm, draws in pilot.DRAWS.items():
-        for target in law.LAWS:
-            for draw in range(draws):
-                sample, fold, seeds = pilot.pilot_seeds(target, arm, draw)
-                used |= {sample, fold}
-                if arm == "mlp":
-                    used |= {seeds.outcome, seeds.treatment, seeds.missingness}
-    assert not used & declared
+    assert_disjoint(
+        {
+            **{f"pilot {k}": v for k, v in pilot_streams().items()},
+            **{f"property {k}": v for k, v in property_streams().items()},
+            **{f"primary {k}": v for k, v in primary_streams().items()},
+        },
+        PILOT_REPEATS,
+        PILOT_COINCIDENCES,
+    )
+    # The pinned coincidence is the one the enumeration finds, at the stated draws.
+    oracle = next(
+        key[0]
+        for key in properties._payloads(study.STUDY, None)
+        if key[0][-1] == "oracle" and key[0][7] == "missing" and key[0][2] == 4_543
+    )
+    assert {pilot.pilot_seeds("complete", "mlp", 88)[0], oracle[6]} == set(PILOT_COINCIDENCES)
+    networks = pilot_streams()["networks"]
+    seeds = pilot.pilot_seeds("missing", "mlp", 890)[2], pilot.pilot_seeds("missing", "mlp", 859)[2]
+    assert seeds[0].treatment == seeds[1].outcome
+    assert len(networks) - len(set(networks)) == PILOT_NETWORK_REPEATS
+
+
+def test_the_pilot_summary_is_recomputed_from_the_committed_draws(
+    pilot_summary: pd.DataFrame,
+) -> None:
+    """:func:`pilot.summarize` on :data:`pilot.DRAWS_FILE` gives every checked summary figure.
+
+    The compact rows carry no CPU seconds, untargeted estimate or ``g`` and ``pi`` errors, so
+    those columns come back NaN and no check reads them.
+    """
+    rows = pd.read_csv(pilot.DRAWS_FILE)
+    assert tuple(rows.columns) == pilot.DRAW_COLUMNS
+    for (arm, _), group in rows.groupby(["arm", "law"]):
+        assert sorted(group["draw"]) == list(range(pilot.DRAWS[str(arm)]))
+        assert group["se_ic"].notna().sum() == (1_200 if arm == "mlp" else 0)
+    recomputed = pilot.summarize(rows).set_index(["arm", "law"])
+    absent = {"initial_bias", "cpu_seconds", "g_rmse", "pi_rmse"}
+    assert recomputed[sorted(absent)].isna().all().all()
+    checked = [c for c in pilot_summary.columns if c not in absent]
+    assert recomputed.index.equals(pilot_summary.index)
+    np.testing.assert_allclose(
+        recomputed[checked].to_numpy(float),
+        pilot_summary[checked].to_numpy(float),
+        rtol=1e-5,
+        atol=1e-9,
+    )
 
 
 #: The pilot (``tests/studies/torch_mlp_learners_pilot.csv``): per law and arm, the bias over
@@ -433,21 +590,47 @@ def test_the_arm_pooled_rule_cannot_size_the_family(pilot_summary: pd.DataFrame)
     assert family_pass_probability(sizing.MAXIMUM_REPLICATES, groups, tau) < 0.4
 
 
-def test_the_property_replicates_follow_the_rule() -> None:
-    """Two gated mlp cells at target: 2,400 replications (0.954; 2,000 reads 0.872)."""
+#: Each cell's pilot dispersion (:func:`dispersion`).
+DISPERSION = {
+    "complete__mlp": 1.072,
+    "missing__mlp": 1.042,
+    "complete__oracle": 1.027,
+    "missing__oracle": 0.998,
+}
+
+
+def test_the_pilot_dispersion_is_the_pinned_one(pilot_summary: pd.DataFrame) -> None:
+    for cell, factor in DISPERSION.items():
+        assert dispersion(pilot_summary, cell) == pytest.approx(factor, abs=1e-3)
+    # At factor 1 the local variant is the house approximation.
+    for replicates in (2_400, 2_800):
+        assert dispersed_pass(replicates, 1.0, 1.0) == pytest.approx(
+            float(sizing.calibration_pass(MARGINS, replicates, np.array(1.0))), abs=2e-3
+        )
+
+
+def test_the_property_replicates_follow_the_rule(pilot_summary: pd.DataFrame) -> None:
+    """Two gated mlp cells at target, at the pilot's dispersion: 2,800 replications (0.965).
+
+    The house approximation would take 2,400 (0.954), but the pilot measures each mlp ratio's
+    spread 7% and 4% wider than it, which puts 2,400 at 0.912.
+    """
     assert positive_cells() == ["complete__mlp", "missing__mlp"]
-    assert properties.PROPERTY_REPLICATES == at_target_replicates() == 2_400
-    assert family_pass_probability(2_000) == pytest.approx(0.8725, abs=5e-4)
+    assert properties.PROPERTY_REPLICATES == at_target_replicates(pilot_summary) == 2_800
+    assert at_target_replicates() == 2_400
+    assert dispersed_family(2_400, pilot_summary) == pytest.approx(0.912, abs=2e-3)
+    assert dispersed_family(2_800, pilot_summary) == pytest.approx(0.965, abs=2e-3)
     assert family_pass_probability(2_400) == pytest.approx(0.9539, abs=5e-4)
+    assert family_pass_probability(2_800) == pytest.approx(0.9844, abs=5e-4)
 
 
-#: Each cell's plug-in pass probability at its declared size (2,400 for ``mlp``, 3,200 for the
+#: Each cell's plug-in pass probability at its declared size (2,800 for ``mlp``, 4,800 for the
 #: oracle), at its pilot SE ratio.
 PLUG_IN = {
-    "complete__mlp": 0.969,
-    "missing__mlp": 0.324,
-    "complete__oracle": 0.996,
-    "missing__oracle": 0.960,
+    "complete__mlp": 0.988,
+    "missing__mlp": 0.387,
+    "complete__oracle": 1.000,
+    "missing__oracle": 0.997,
 }
 
 
@@ -488,34 +671,61 @@ def test_the_plug_in_departures_are_declared(pilot_summary: pd.DataFrame) -> Non
     assert ratio - z * error < 1.0 < ratio + z * error
 
 
-def test_the_oracle_replicates_follow_the_rule(pilot_summary: pd.DataFrame) -> None:
-    """3,200: the smallest multiple of 400 at which both oracles pass with probability 0.95."""
+#: The least chance at which the oracle precondition must hold. A red oracle makes every mlp
+#: row unreadable and has no finite-sample exit, so its designed chance is held to half the
+#: study's failure bound.
+ORACLE_PRECONDITION = 1.0 - properties.FAILURE_BOUND / 2.0
 
-    def precondition(size: int) -> float:
-        chances = plug_in_chances(pilot_summary, size)
-        return chances["complete__oracle"] * chances["missing__oracle"]
+
+def test_the_oracle_replicates_follow_the_rule(pilot_summary: pd.DataFrame) -> None:
+    """4,800: the smallest multiple of 400 at which both oracles pass with probability 0.995.
+
+    Read at each oracle's pilot SE ratio and pilot dispersion; the house approximation gives
+    the same count. 3,200 would leave the dead-end state a chance of 0.045.
+    """
+
+    def precondition(size: int, dispersed: bool = True) -> float:
+        return float(
+            np.prod(
+                [
+                    dispersed_pass(
+                        size,
+                        pilot_ratios(pilot_summary, "oracle")[cell],
+                        dispersion(pilot_summary, cell) if dispersed else 1.0,
+                    )
+                    for cell in ("complete__oracle", "missing__oracle")
+                ]
+            )
+        )
 
     size = sizing.BUDGET_STEP
-    while precondition(size) < 0.95:
+    while precondition(size) < ORACLE_PRECONDITION:
         size += sizing.BUDGET_STEP
-    assert size == properties.ORACLE_REPLICATES == 3_200
-    assert precondition(3_200) == pytest.approx(0.956, abs=2e-3)
-    assert precondition(properties.PROPERTY_REPLICATES) == pytest.approx(0.853, abs=5e-3)
+    assert size == properties.ORACLE_REPLICATES == 4_800
+    assert precondition(4_800) == pytest.approx(0.9968, abs=5e-4)
+    assert precondition(4_400) == pytest.approx(0.9937, abs=5e-4)
+    assert precondition(3_200) == pytest.approx(0.955, abs=2e-3)
+    assert precondition(4_800, dispersed=False) == pytest.approx(0.9968, abs=5e-4)
+    chances = plug_in_chances(pilot_summary, 3_200)
+    assert chances["complete__oracle"] * chances["missing__oracle"] == pytest.approx(
+        0.956, abs=2e-3
+    )
     assert int(pilot_summary.loc[("oracle", "missing"), "draws"]) == 4_000
 
 
-def reading_probabilities(replicates: int, ratio: float) -> dict[str, float]:
+def reading_probabilities(replicates: int, ratio: float, factor: float = 1.0) -> dict[str, float]:
     """The chance of each declared reading of one mlp cell at a true SE ratio ``ratio``.
 
     The approximation of :func:`~tests.studies.repeated_sizing.calibration_pass`: the observed
-    ratio is normal about ``ratio`` with relative SD ``1 / sqrt(2 (R - 1))`` and a 99% half-width
-    of ``z`` of those, and the covered count is binomial at the Wald coverage, independent of
-    it. ``green`` passes both bands. ``finite-sample candidate`` is red with the ratio interval
+    ratio is normal about ``ratio`` with relative SD ``factor / sqrt(2 (R - 1))`` (``factor``
+    is the pilot dispersion of :func:`dispersion`, 1 for the house approximation) and a 99%
+    half-width of ``z`` of those, and the covered count is binomial at the Wald coverage,
+    independent of it. ``green`` passes both bands. ``finite-sample candidate`` is red with the ratio interval
     containing 1 and the exact coverage interval containing 0.95 (:func:`mlp_reading`).
     ``defect suspect`` is the rest.
     """
     z = float(norm.ppf(0.5 + MARGINS.confidence_level / 2.0))
-    spread = ratio / math.sqrt(2.0 * (replicates - 1))
+    spread = factor * ratio / math.sqrt(2.0 * (replicates - 1))
     half = z * spread
 
     def between(low: float, high: float) -> float:
@@ -547,27 +757,37 @@ def reading_probabilities(replicates: int, ratio: float) -> dict[str, float]:
 
 
 def test_the_designed_readings_at_the_pilot_ratio(pilot_summary: pd.DataFrame) -> None:
-    """missing__mlp at its pilot ratio reads defect suspect with probability about 0.53.
+    """missing__mlp at its pilot ratio and dispersion reads defect suspect with chance 0.56.
 
     The declaration states this chance (:data:`~properties.PLUG_IN_DEPARTURES`) and keeps the
-    guide's reading. A larger count does not lower it, so the count stays at the rule's.
+    guide's reading. A larger count does not lower it (0.59 at 3,200), so the count stays at
+    the rule's. At 2,800 an interval that contains 1 almost always lies inside the band, so
+    the finite-sample branch is nearly empty: 0.09 at the pilot dispersion, 0.03 under the
+    house approximation.
     """
     replicates = properties.PROPERTY_REPLICATES
     ratio = float(pilot_summary.loc[("mlp", "missing"), "se_ratio"])
-    designed = reading_probabilities(replicates, ratio)
-    assert designed["green"] == pytest.approx(
+    factor = dispersion(pilot_summary, "missing__mlp")
+    house = reading_probabilities(replicates, ratio)
+    assert house["green"] == pytest.approx(
         float(sizing.calibration_pass(MARGINS, replicates, np.array(ratio))), abs=2e-3
     )
-    assert designed["green"] == pytest.approx(0.324, abs=5e-3)
-    assert designed["finite-sample candidate"] == pytest.approx(0.147, abs=5e-3)
-    assert designed["defect suspect"] == pytest.approx(0.529, abs=5e-3)
-    assert reading_probabilities(3_200, ratio)["defect suspect"] > designed["defect suspect"]
-    # Control: at target a red is rare and splits about evenly between the two readings.
-    target = reading_probabilities(replicates, 1.0)
-    assert target["green"] == pytest.approx(0.977, abs=2e-3)
+    assert house["green"] == pytest.approx(0.387, abs=5e-3)
+    assert house["finite-sample candidate"] == pytest.approx(0.031, abs=5e-3)
+    assert house["defect suspect"] == pytest.approx(0.582, abs=5e-3)
+    designed = reading_probabilities(replicates, ratio, factor)
+    assert designed["green"] == pytest.approx(0.352, abs=5e-3)
+    assert designed["finite-sample candidate"] == pytest.approx(0.089, abs=5e-3)
+    assert designed["defect suspect"] == pytest.approx(0.559, abs=5e-3)
+    later = reading_probabilities(3_200, ratio, factor)["defect suspect"]
+    assert later == pytest.approx(0.590, abs=5e-3)
+    # Control: at target a red is rare.
+    target = reading_probabilities(replicates, 1.0, factor)
+    assert target["green"] == pytest.approx(0.986, abs=2e-3)
     assert target["defect suspect"] < 0.015
     ratio = float(pilot_summary.loc[("mlp", "complete"), "se_ratio"])
-    assert reading_probabilities(replicates, ratio)["defect suspect"] < 0.02
+    factor = dispersion(pilot_summary, "complete__mlp")
+    assert reading_probabilities(replicates, ratio, factor)["defect suspect"] < 0.02
 
 
 def test_the_diagnosis_names_the_outcome_network(pilot_summary: pd.DataFrame) -> None:
@@ -580,7 +800,15 @@ def test_the_diagnosis_names_the_outcome_network(pilot_summary: pd.DataFrame) ->
     """
     row = pilot_summary.loc[("mlp", "missing")]
     assert int(row["diagnosed"]) == 1_200
-    assert float(row["se_ic_ratio"]) == pytest.approx(float(row["se_ratio"]), abs=0.01)
+    # Paired: the rebuilt and the reported SE over the same 1,200 draws, against one SD. The
+    # rebuild sits 0.5% above, the targeting step; the paired per-draw ratio resolves that.
+    assert float(row["se_ic_ratio"]) == pytest.approx(float(row["diagnosed_se_ratio"]), rel=0.01)
+    rows = pd.read_csv(pilot.DRAWS_FILE).dropna(subset=["se_ic"])
+    paired = (rows["se_ic"] / rows["std_error"] - 1.0).groupby(rows["law"])
+    assert paired.mean()["missing"] == pytest.approx(0.0052, abs=5e-4)
+    assert paired.mean()["complete"] == pytest.approx(0.0036, abs=5e-4)
+    assert (paired.mean().abs() < 0.01).all()
+    assert (paired.std() / np.sqrt(paired.count()) < 5e-4).all()
     assert float(row["weight"]) < float(row["weight_truth"])
     gap = float(row["se_ic_ratio"]) - float(row["se_ic_truth_ratio"])
     assert gap == pytest.approx(0.102, abs=2e-3)
@@ -691,17 +919,15 @@ def test_the_primary_reading() -> None:
 
 
 def test_the_smoke_projection() -> None:
-    """About 11.2 CPU-hours for the property phase and 2.4 for the primary."""
+    """About 13.6 CPU-hours for the property phase and 2.6 for the primary."""
     seconds = properties.SMOKE_SECONDS
     assert all(np.isfinite(v) and v > 0 for arms in seconds.values() for v in arms.values())
     hours = properties.projected_cpu_hours(seconds, properties.GROUP_REPLICATES)
-    assert hours == pytest.approx(11.2, abs=0.1)
-    oracle = properties.projected_cpu_hours(seconds, {"learners": 0, "oracle": 3_200})
-    assert oracle == pytest.approx(0.09, abs=0.01)
+    assert hours == pytest.approx(13.59, abs=0.05)
+    oracle = properties.projected_cpu_hours(seconds, {"learners": 0, "oracle": 4_800})
+    assert oracle == pytest.approx(0.15, abs=0.01)
     primary = seconds["complete"]["mlp"] * study.PRIMARY_REPLICATES / 3_600.0
-    assert primary == pytest.approx(2.45, abs=0.05)
-    # The smoke's seeds lie past every declared stream.
-    assert max(properties.GROUP_REPLICATES.values()) <= 3_200
+    assert primary == pytest.approx(2.62, abs=0.05)
 
 
 # ------------------------------------------------------------------------------ the verdicts

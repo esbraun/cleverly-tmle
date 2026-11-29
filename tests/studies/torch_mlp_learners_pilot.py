@@ -3,8 +3,11 @@
 Before the run, the gated ``mlp`` calibration cells and the ``oracle`` precondition cells are
 read on pilot draws at the declared n = 2,000, with the declared fits of
 :func:`tests.studies._torch_mlp_law.fit`. Each pilot draw takes its sample, folds and network
-seeds from streams labelled ``"pilot"`` (:func:`pilot_seeds`), which no declared phase reads,
-so the pilot shares no seed with any declared run whatever its size.
+seeds from streams labelled ``"pilot"`` (:func:`pilot_seeds`), which no declared phase reads.
+The seeds are 32-bit values, so distinct labels do not by themselves keep the values apart:
+the design test enumerates them and pins the one value the pilot shares with a declared
+stream (a pilot sample seed that is an oracle fold seed) and the one repeat among its own
+network seeds.
 
 The committed summary :data:`SUMMARY` holds one row per law and arm: the draws, the bias
 against the exact truth 0.5, the SD of the estimates, the bias over the SD, the mean reported
@@ -14,11 +17,15 @@ also carry the influence-curve diagnosis of :func:`ic_diagnostics`, summarized o
 draws (``diagnosed``) by :func:`_diagnosis`. The design test reads it
 (``tests/unit/test_torch_mlp_learners_design.py``).
 
+The per-draw rows are committed as :data:`DRAWS_FILE`, compact: only the columns
+:func:`summarize` reads for the figures the design test checks (:data:`DRAW_COLUMNS`). The
+design test recomputes the summary from them, so a reviewer can redo every pilot check.
+
 Run ``python -m tests.studies.torch_mlp_learners_pilot run --arm ARM --start S --draws D --out
 FILE --jobs J`` per block (one thread per process; the ``mlp`` extension ran draws 400 to 1,599
 in blocks of 200 with two processes), and ``python -m
-tests.studies.torch_mlp_learners_pilot summarize FILE...`` to write the summary. The per-draw
-rows are not committed.
+tests.studies.torch_mlp_learners_pilot summarize FILE...`` to write the summary and the
+compact per-draw rows.
 """
 
 from __future__ import annotations
@@ -43,6 +50,7 @@ from tests.studies.torch_mlp_learners import STUDY
 #: 0.90 on both laws at 400), ``oracle`` extended past the reviewer's 1,000.
 DRAWS = {"mlp": 1_600, "oracle": 4_000}
 SUMMARY = Path(__file__).with_name("torch_mlp_learners_pilot.csv")
+DRAWS_FILE = Path(__file__).with_name("torch_mlp_learners_pilot_draws.csv.gz")
 PILOT = "pilot"
 
 
@@ -151,6 +159,23 @@ def ic_diagnostics(frame: pd.DataFrame, result: Any, target: law.Law) -> dict[st
     return row
 
 
+#: The per-draw columns committed in :data:`DRAWS_FILE`. A summary from them carries NaN for
+#: the columns it cannot compute (the untargeted bias, the CPU seconds, and the ``g`` and
+#: ``pi`` errors), which no check reads.
+DRAW_COLUMNS = (
+    "arm",
+    "law",
+    "draw",
+    "estimate",
+    "std_error",
+    "covered",
+    *IC_VARIANTS,
+    "q_rmse",
+    "weight",
+    "weight_truth",
+)
+
+
 def record(job: tuple[str, str, int]) -> dict[str, Any]:
     """One pilot fit."""
     arm, target, draw = job
@@ -190,19 +215,29 @@ def _diagnosis(group: pd.DataFrame, sd: float) -> dict[str, float]:
     """The :func:`ic_diagnostics` of the draws that carry them, as ratios to the empirical SD.
 
     ``diagnosed`` counts those draws. Each ``<variant>_ratio`` is the mean of that
-    influence-curve SE over the SD of all the group's estimates, so ``se_ic_ratio`` tracks
-    the SE ratio and a swap that brings its ratio to that of ``se_ic_truth_ratio`` names the
-    nuisance that carries the gap. The error and weight columns are means over the same draws.
+    influence-curve SE over the SD of all the group's estimates, so a swap that brings its
+    ratio to that of ``se_ic_truth_ratio`` names the nuisance that carries the gap.
+    ``diagnosed_se_ratio`` is the mean reported SE of the same draws over the same SD, so
+    ``se_ic_ratio`` and it are paired: the rebuilt and the reported SE over one draw set. The
+    error and weight columns are means over the same draws.
     """
     diagnosed = group.dropna(subset=["se_ic"]) if "se_ic" in group else group.iloc[:0]
     out: dict[str, float] = {"diagnosed": float(len(diagnosed))}
+    out["diagnosed_se_ratio"] = (
+        float(diagnosed["std_error"].mean()) / sd if len(diagnosed) else float("nan")
+    )
     for name in IC_VARIANTS:
         out[f"{name}_ratio"] = (
             float(diagnosed[name].mean()) / sd if len(diagnosed) else float("nan")
         )
     for name in ("q_rmse", "g_rmse", "pi_rmse", "weight", "weight_truth"):
-        out[name] = float(diagnosed[name].mean()) if len(diagnosed) else float("nan")
+        out[name] = _mean(diagnosed, name)
     return out
+
+
+def _mean(group: pd.DataFrame, column: str) -> float:
+    """The column's mean, or NaN for an empty group or a column the rows do not carry."""
+    return float(group[column].mean()) if column in group and len(group) else float("nan")
 
 
 def summarize(rows: pd.DataFrame) -> pd.DataFrame:
@@ -213,7 +248,8 @@ def summarize(rows: pd.DataFrame) -> pd.DataFrame:
         sd = float(group["estimate"].std(ddof=1))
         mean_se = float(group["std_error"].mean())
         ratio = mean_se / sd
-        # The delta-method SE of mean(SE) / SD, with the SE's own spread and its correlation.
+        # The delta-method SE of mean(SE) / SD from the SE's own spread and the estimates'
+        # kurtosis; it has no covariance term between the mean SE and the SD.
         se_cv = float(group["std_error"].std(ddof=1)) / mean_se
         centred = group["estimate"] - group["estimate"].mean()
         kurtosis = float(np.mean(centred**4) / np.mean(centred**2) ** 2)
@@ -231,8 +267,8 @@ def summarize(rows: pd.DataFrame) -> pd.DataFrame:
                 "se_ratio": ratio,
                 "se_ratio_se": ratio_se,
                 "coverage": float(group["covered"].mean()),
-                "initial_bias": float(group["initial_estimate"].mean()) - law.TRUTH,
-                "cpu_seconds": float(group["cpu_seconds"].mean()),
+                "initial_bias": _mean(group, "initial_estimate") - law.TRUTH,
+                "cpu_seconds": _mean(group, "cpu_seconds"),
                 **_diagnosis(group, sd),
             }
         )
@@ -256,6 +292,12 @@ def main() -> None:
     else:
         rows = pd.concat([pd.read_csv(f) for f in args.files], ignore_index=True)
         summarize(rows).to_csv(SUMMARY, index=False, float_format="%.6g")
+        rows.sort_values(["arm", "law", "draw"]).loc[:, list(DRAW_COLUMNS)].to_csv(
+            DRAWS_FILE,
+            index=False,
+            float_format="%.8g",
+            compression={"method": "gzip", "mtime": 0},
+        )
 
 
 if __name__ == "__main__":
