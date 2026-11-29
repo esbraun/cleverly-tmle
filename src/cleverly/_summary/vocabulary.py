@@ -483,6 +483,9 @@ SUPPORT_QUALIFIERS: Final[Mapping[str, str]] = MappingProxyType(
         "known_mechanism": "a known treatment mechanism",
         "tilted_mechanism": "a known treatment mechanism read in the weighted sample",
         "unequal_clusters": "clusters of unequal size",
+        "unbalanced_psu_folds": (
+            "cross-fitting folds that do not spread the PSUs evenly within the design strata"
+        ),
         "known_regimes": "the fixed rules reported beside the learned rule",
         "known_stochastic_regimes": "a random treatment plan reported beside the learned rule",
         "natural_course": "current practice (the observed treatment) beside the learned rule",

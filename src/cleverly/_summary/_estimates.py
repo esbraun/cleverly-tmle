@@ -23,6 +23,7 @@ from .._inference_status import (
     status_record,
 )
 from ..inference.influence import ParameterEstimate, spread_name
+from ..inference.replicate import replicate_reference_note
 from . import Cell, Note, SummaryTable, note, vocabulary
 from ._render import decimals_for, number_text, pvalue_text
 
@@ -392,10 +393,14 @@ def estimates_table(
     if mover:
         notes.append(note("mover", vocabulary.NOTE_TEXTS["mover"].format(names=_names(mover))))
     if t_reference:
+        # A replicate fit's reference is its design df, which no cluster count sets (X2).
+        replicate = replicate_reference_note(dict(items))
         notes.append(
             note(
                 "t_reference",
-                vocabulary.NOTE_TEXTS["t_reference"].format(threshold=FEW_CLUSTER_THRESHOLD),
+                vocabulary.NOTE_TEXTS["t_reference"].format(threshold=FEW_CLUSTER_THRESHOLD)
+                if replicate is None
+                else replicate,
             )
         )
     return table, notes

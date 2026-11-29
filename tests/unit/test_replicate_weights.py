@@ -939,6 +939,18 @@ def test_t13_the_default_solver_and_the_sweep_kinds_raise_no_centring_warning() 
         assert not any("does not average" in item.message for item in result.fit_warnings), name
 
 
+def test_t13_the_summary_note_names_the_design_df_not_the_cluster_rule() -> None:
+    frame, design = _brr_frame(L=16, per=10)
+    text = str(_fit(_tmle(), _data(frame, replicates=design)).summary())
+    flat = " ".join(text.split())
+    assert "BRR replicate weights" in flat and "design degrees of freedom" in flat
+    assert "df column (16)" in flat
+    assert "fewer than 40 clusters" not in flat
+    # The control: the same frame clustered on its PSUs keeps the few-cluster note.
+    plain = str(_fit(_tmle(), _data(frame, id="psu")).summary())
+    assert "fewer than 40 clusters" in " ".join(plain.split())
+
+
 # ---- T14: the refusal surface ----------------------------------------------------------------
 
 

@@ -87,6 +87,7 @@ __all__ = [
     "replicate_centring_warning",
     "replicate_covariance",
     "replicate_estimates",
+    "replicate_reference_note",
     "replicate_statistics",
     "replicate_summary_line",
     "replicate_variance",
@@ -998,6 +999,43 @@ _TYPE_LABELS: Final[Mapping[str, str]] = {
 }
 
 
+def _design_facts(records: Sequence[ReplicateVariance]) -> tuple[str, str]:
+    """The design's label and its design df (or df range) as the summary prints them."""
+    rw = records[0].design
+    dfs = sorted({record.df for record in records})
+    df_text = f"{dfs[0]:g}" if len(dfs) == 1 else f"{dfs[0]:g} to {dfs[-1]:g}"
+    kind = _TYPE_LABELS[rw.type] + (f" (rho={rw.rho:g})" if rw.rho is not None else "")
+    return kind, df_text
+
+
+def replicate_reference_note(estimates: Mapping[str, Any]) -> str | None:
+    """The t-reference note of a replicate fit's estimate table, or ``None``.
+
+    A replicate fit's reference is the design df, whatever the cluster count, so the note
+    names the design and its df rather than the few-cluster rule.
+
+    Parameters
+    ----------
+    estimates : Mapping of str to ParameterEstimate
+        The estimates the table shows.
+
+    Returns
+    -------
+    str or None
+        The note, or ``None`` when no estimate carries a replicate record.
+    """
+    records = [item.replicate for item in estimates.values() if item.replicate is not None]
+    if not records:
+        return None
+    kind, df_text = _design_facts(records)
+    return (
+        f"Each row's variance reads the {kind} replicate weights, and its interval and "
+        "p-value come from a t distribution with the design degrees of freedom in the df "
+        f"column ({df_text}), which widens them; the cluster count does not set this "
+        "reference. The full summary gives the rule and its sources."
+    )
+
+
 def replicate_summary_line(estimates: Mapping[str, Any]) -> str | None:
     """The Method details line of a replicate fit, or ``None``.
 
@@ -1016,10 +1054,8 @@ def replicate_summary_line(estimates: Mapping[str, Any]) -> str | None:
     if not records:
         return None
     rw = records[0].design
-    dfs = sorted({record.df for record in records})
-    df_text = f"{dfs[0]:g}" if len(dfs) == 1 else f"{dfs[0]:g} to {dfs[-1]:g}"
+    kind, df_text = _design_facts(records)
     centre = "full-sample centring" if rw.mse else "centring at the replicates' mean"
-    kind = _TYPE_LABELS[rw.type] + (f" (rho={rw.rho:g})" if rw.rho is not None else "")
     if records[0].route == "refit":
         how = (
             f"each standard error is read from {rw.n_replicates} refits, one per replicate "
