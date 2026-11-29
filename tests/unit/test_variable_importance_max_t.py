@@ -658,6 +658,19 @@ class TestTheSupportLabel:
         )
         assert (support.label, support.reason) == ("experimental", BH_REASON)
 
+    def test_the_learner_key_reads_the_exact_class(self) -> None:
+        # A subclass selects its penalty from the data, which the study did not run, so it
+        # is not the measured learner even though it is a LogisticRegression instance.
+        from sklearn.linear_model import LogisticRegressionCV
+
+        from cleverly.variable_importance import _logistic_learners
+
+        plain = TMLE(outcome_learner=LogisticRegression(), treatment_learner=LogisticRegression())
+        assert _logistic_learners(plain)
+        tuned = TMLE(outcome_learner=LogisticRegressionCV(), treatment_learner=LogisticRegression())
+        assert isinstance(tuned.outcome_learner, LogisticRegression)
+        assert not _logistic_learners(tuned)
+
     def test_a_run_reads_its_own_key(self, ranked: VariableImportanceResult) -> None:
         key = ranked.adjustment_key
         assert (key.engine, key.estimand, key.n, key.cross_fitted) == ("TMLE", "ate", 600, False)

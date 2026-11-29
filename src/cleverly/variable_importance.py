@@ -1316,8 +1316,10 @@ def _same_rows(first: Any, codes: Any, n_first: int, n: int) -> bool:
 def _logistic_learners(engine: TMLE) -> bool:
     from sklearn.linear_model import LogisticRegression
 
-    return isinstance(getattr(engine, "outcome_learner", None), LogisticRegression) and (
-        isinstance(getattr(engine, "treatment_learner", None), LogisticRegression)
+    # The exact class, as ``learner_family`` reads it: a subclass such as
+    # ``LogisticRegressionCV`` selects its penalty from the data, which the study did not run.
+    return type(getattr(engine, "outcome_learner", None)) is LogisticRegression and (
+        type(getattr(engine, "treatment_learner", None)) is LogisticRegression
     )
 
 

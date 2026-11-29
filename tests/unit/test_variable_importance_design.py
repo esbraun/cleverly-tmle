@@ -1,8 +1,8 @@
-"""The declared design of the ``variable-importance`` study (X125, design rev 2).
+"""The declared design of the ``variable-importance`` study (X125, design rev 3.1).
 
-The study is declared and has not run. These checks hold its sizing rule, laws, seeds, cells,
-gates and verdict directions to the design before the pilot, and run one property key and one
-primary replicate so the path a runner takes is known to work.
+The study is registered, and its declared run is committed. These checks hold its sizing rule,
+laws, seeds, cells, gates and verdict directions to the design fixed before the pilot, and run
+one property key and one primary replicate so the path a runner takes is known to work.
 """
 
 from __future__ import annotations
@@ -314,6 +314,8 @@ def test_every_seed_of_the_declared_run_is_distinct() -> None:
 def test_the_record_entropy_is_used_nowhere_else() -> None:
     mine = {study.SEED, study.RESAMPLING_SEED}
     for record in registered():
+        if record.slug == study.SLUG:
+            continue
         assert not mine & {record.seed, record.resampling_seed}, record.slug
     pattern = re.compile(r"^PILOT_SEED(?::[^=]*)?=\s*([0-9_]+)", re.MULTILINE)
     for path in (ROOT / "tests" / "studies").glob("*.py"):
@@ -327,7 +329,7 @@ def test_the_record_entropy_is_used_nowhere_else() -> None:
         assert "2026112601" not in text and "2026112602" not in text, path
 
 
-# ------------------------------------------------------------------------ declared, not run
+# ------------------------------------------------------------------------ the declaration
 
 
 def test_the_declaration_is_the_sizing_rule_on_the_committed_pilots() -> None:
@@ -339,7 +341,7 @@ def test_the_declaration_is_the_sizing_rule_on_the_committed_pilots() -> None:
     assert set(extension.loc[extension["kind"] == "coverage_by_configuration", "replicates"]) == {
         float(study.PILOT_EXTENSION_REPLICATES)
     }
-    assert study.SLUG not in {record.slug for record in registered()}
+    assert study.SLUG in {record.slug for record in registered()}
     assert properties.requested("independent_null") == 12_000
     assert properties.requested("collinear_pair") == study.REPORTED_REPLICATES
     assert (study.STUDY.artifacts / "regenerate.py").is_file()
@@ -582,3 +584,44 @@ def test_every_cell_scenario_and_estimand_is_described() -> None:
         assert descriptions.scenario(scenario, slug=study.SLUG)
     for name in (*(f"X{j}" for j in range(1, 11)), "Z:1", "Z:2"):
         assert descriptions.estimand(name, slug=study.SLUG)
+
+
+# ------------------------------------------------------------------------ the committed truths
+
+
+def _committed_truth(family: str, cell: str) -> float:
+    """The truth a committed property row must carry, from its law's exact computation."""
+    parts = cell.split("__")
+    if family in (study.FWER_CALIBRATION, study.FAMILY_WISE_ERROR):
+        return int(parts[2].removeprefix("alpha")) / 100
+    if family == "correlation_error":
+        return 0.0
+    if family == "adjustment_witness":
+        return study.truths(study.WITNESS_LAW, adjust=False)[parts[1].replace("Z", "Z:")]
+    if family == "interval_calibration":
+        return study.truths(study.CALIBRATION_LAW)[cell.split("_", 1)[0]]
+    law = parts[0]
+    truth = study.truths(law)
+    if family == study.POWER:
+        return truth[parts[2].replace("Z", "Z:")]
+    if family == "false_discovery":
+        nulls = sum(value == 0.0 for value in truth.values())
+        return int(parts[3].removeprefix("q")) / 100 * nulls / len(truth)
+    raise KeyError(family)
+
+
+def test_every_committed_property_truth_is_its_law_s_own() -> None:
+    # The generic truth-binding test of ``test_method_evidence`` reads a law's ``truth()``
+    # integral; this study's FWER rows carry the level and its FDR rows q m0 / m, so the
+    # binding is stated here, on every published row, against the law module's exact truths.
+    published = pd.read_csv(study.STUDY.artifact("properties.csv"))
+    for row in published.itertuples():
+        expected = _committed_truth(str(row.property), str(row.cell))
+        assert np.isclose(row.truth, expected, rtol=1e-9, atol=1e-12), (row.property, row.cell)
+
+
+def test_a_displaced_truth_is_found() -> None:
+    # Deliberate mutation: the confounded null X5 read against its adjusted truth (zero)
+    # instead of its unadjusted one must fail the witness binding.
+    adjusted = study.truths(study.WITNESS_LAW)["X5"]
+    assert not np.isclose(adjusted, _committed_truth("adjustment_witness", "in_sample__X5"))

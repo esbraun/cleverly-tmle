@@ -48,7 +48,7 @@ proportion is at most $1\{V \ge 1\}$, the false discovery rate is at most the FW
 | primary | 1,600 draws per scenario, all twelve rows, under the framework defaults: the 99% Student bias interval inside 0.25 SD, the lower end of the 99% Clopper-Pearson coverage interval at or above 0.90, and the SE-ratio interval inside 0.80 to 1.20 |
 | `fwer_calibration` | the two complete-null laws at $\alpha \in \{0.05, 0.10\}$: the 99% Clopper-Pearson interval of the FWER inside $[\alpha/2, 1.5\alpha]$ |
 | `family_wise_error` | the three mixed laws at both $\alpha$: the upper end at or below $1.5\alpha$. Controls on the complete nulls, unadjusted p-values and a step-down on statistics divided by 0.8, must put the lower end above $1.5\alpha$ |
-| `power` | the eleven rows with oracle max-T power at least 0.90: the lower end at or above 0.80. A one-sided control on the negative signal `X4` must read below 0.80 |
+| `power` | the eleven rows with oracle max-T power at least 0.90, ten cross-fitted, where the three-level row is reported only: the lower end at or above 0.80. A one-sided control on the negative signal `X4` must read below 0.80 |
 | `interval_calibration` | `X1` and `X5` of `nulls_beside_signals`: the SE-ratio interval inside 0.93 to 1.07 and coverage inside 0.92 to 0.98, with a shrunken-SE control and a noise control that must fail |
 | diagnostics | the false discovery rate of Benjamini-Hochberg, Benjamini-Yekutieli and max-T at $q \in \{0.05, 0.10\}$ beside the oracle rate, the moderate-power rows, the error of $\hat R$, and an adjustment witness that reads the rows against their truths without adjustment for the other candidates |
 | property draws | 12,000 per gated scenario, 1,000 for `collinear_pair` |
@@ -66,9 +66,9 @@ the declared count from the committed pilots.
 The reading was declared before any run, in the docstring of
 [`tests/studies/variable_importance.py`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/variable_importance.py).
 If every gated cell passes, `variable_importance_support` reads `supported` on the measured
-configurations. Every gate in the run is also read by code on each replicate: the study's own
-step-down loop equals cleverly's adjusted p-values to `rtol = 1e-12`, and a rank loop equals
-the Benjamini-Hochberg values.
+configurations. The run also checks each replicate's identity: the study's own step-down loop
+equals cleverly's adjusted p-values to `rtol = 1e-12`, and a rank loop equals the
+Benjamini-Hochberg values.
 
 ## Accuracy against known truth
 
@@ -479,16 +479,36 @@ from the committed results and checked at the precision printed.
 | `margin:confidence_level` | 0.9900 | confidence level of every Monte Carlo interval |
 | `margin:standardized_bias` | 0.2500 | bias equivalence margin, in error SDs |
 | `margin:coverage_floor` | 0.9000 | validity floor the coverage lower endpoint must clear |
+| `margin:se_ratio_sanity_lower` | 0.8000 | SE-ratio screen, lower limit |
+| `margin:se_ratio_sanity_upper` | 1.2000 | SE-ratio screen, upper limit |
 | `margin:calibration_se_ratio_lower` | 0.9300 | calibration-cell SE-ratio band, lower limit |
 | `margin:calibration_se_ratio_upper` | 1.0700 | calibration-cell SE-ratio band, upper limit |
+| `margin:calibration_coverage_lower` | 0.9200 | calibration-cell coverage band, lower limit |
+| `margin:calibration_coverage_upper` | 0.9800 | calibration-cell coverage band, upper limit |
+| `margin:shrunken_se_factor` | 0.8000 | factor the shrunken-SE control applies to each SE |
+| `margin:subject_failure_bound` | 0.0100 | the failed-fit bound of the committed run |
+| `margin:alpha` | 0.0500 | nominal size of the reported intervals |
+| `margin:nominal_coverage` | 0.9500 | nominal coverage those intervals claim |
+| `margin:bootstrap_replicates` | 10000 | resamples behind every bootstrap interval |
+| `margin:over_coverage_ceiling` | 0.9900 | above this, coverage is conservative rather than invalid |
+| `margin:type_i_ceiling` | 0.1000 | largest size a one-sided type-I bound may establish |
+| `margin:paired_difference` | 0.1500 | paired similarity margin, in pooled empirical SDs |
+| `margin:rmse_noninferiority` | 1.1000 | largest external-comparison RMSE ratio bound |
+| `margin:coverage_noninferiority` | -0.0250 | smallest external-comparison coverage difference bound |
+| `margin:calibration_noninferiority` | 0.0500 | largest external-comparison calibration excess bound |
 | `margin:minimum_power` | 0.8000 | rejection lower bound a power control must clear |
+| `margin:root_n_slope` | -0.5000 | contraction rate root-n asymptotics predict |
+| `margin:root_n_slope_lower` | -0.6250 | accepted root-n slope band, lower limit |
+| `margin:root_n_slope_upper` | -0.3750 | accepted root-n slope band, upper limit |
+| `margin:excluded_slope` | -0.2500 | slower rate a root-n interval must exclude |
+| `margin:subject_failures_allowed` | 16 | failed primary fits that bound allows per setting |
 
 ## Limitations
 
 | limitation | what it means for use |
 | --- | --- |
 | One estimator, one estimand | The label covers `TMLE` of the ATE of a binary outcome with the other candidates adjusted for. Another engine, the risk ratio, or `adjust_for_other_candidates=False` reads experimental |
-| Logistic learners only | Both learners were `LogisticRegression`. A run with another learner reads experimental |
+| Logistic learners only | Both learners were `LogisticRegression(C=1e6)`. The label reads the exact class of both learners, as the per-estimate support rows do, and not their penalty, so a run with the default `C=1` reads supported on the strength of the nearly unpenalized fits the study ran. A subclass such as `LogisticRegressionCV`, or any other learner, reads experimental |
 | At most twelve rows | The study measures twelve rows. A run that adjusts more rows reads experimental |
 | $n$ at least 4,000 | Below the measured size the label is experimental, because the probe at $n = 2{,}000$ found the FWER near 0.080 at $\alpha = 0.05$ |
 | Cross-fitted three-level candidates | Cross-fitted, only binary candidates read supported, because the three-level rows have no per-estimate support row |

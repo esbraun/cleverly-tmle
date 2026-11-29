@@ -1,6 +1,6 @@
 """The ``variable-importance`` property cells: FWER, power, calibration and report-only readings.
 
-Declared, not run (design rev 2, section 7). One key is one property sample of one law,
+Registered (design rev 2, section 7; sized by rev 3.1). One key is one property sample of one law,
 ``stream_seed(STUDY, "property_sample", law, r)``; it fits both configurations on that sample,
 and on the first :data:`~tests.studies.variable_importance.WITNESS_REPLICATES` samples of
 ``nulls_beside_signals`` it also refits each configuration with
