@@ -646,15 +646,60 @@ def test_t8_groups_recover_every_psu(kind: str) -> None:
     assert len(pairs) == np.unique(psu).size == np.unique(rw.groups).size
 
 
-def test_t8_rounded_fay_files_read_as_unadjusted() -> None:
+@pytest.mark.parametrize(
+    ("median", "decimals"),
+    [(500.0, 0), (5000.0, 2), (5.0, 0), (2.0, 0)],
+    ids=["median500-int", "median5000-2dp", "median5-int", "median2-int"],
+)
+def test_t8_rounded_fay_files_read_as_unadjusted(median: float, decimals: int) -> None:
+    """Agency files round the replicate weights. At median 5 an integer file moves a
+    multiplier of 1.5 by up to 10%, and each PSU must still be recovered with its pattern.
+
+    The plan's mutation control, classifying a row by m > 1 alone, is
+    ``test_t8_mutation_fay_classified_by_m_above_one``.
+    """
     psu, stratum, _ = _paired(L=4)
     rng = np.random.default_rng(8)
     m = _brr(psu, stratum, 4, 0.5)
-    w = np.round(np.exp(rng.normal(np.log(500.0), 0.5, psu.size)))
-    columns = np.round(w[:, None] * m)
+    w = np.round(np.exp(rng.normal(np.log(median), 0.3, psu.size)), decimals)
+    w = np.maximum(w, 10.0**-decimals)
+    columns = np.round(w[:, None] * m, decimals)
     rw = resolve_replicates(columns, w, _design(m.shape[1], "Fay", rho=0.5), None)
     assert not rw.fay_adjusted
     assert np.unique(rw.groups).size == np.unique(psu).size
+    # The groups are the PSUs themselves, not merely as many of them.
+    for g in np.unique(psu):
+        assert np.unique(rw.groups[psu == g]).size == 1
+
+
+def _adjusted_fay_file() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """A median-5,000 file rounded to cents, with one replicate weight adjusted by 3%."""
+    psu, stratum, _ = _paired(L=4)
+    rng = np.random.default_rng(8)
+    m = _brr(psu, stratum, 4, 0.5)
+    w = np.round(np.exp(rng.normal(np.log(5000.0), 0.3, psu.size)), 2)
+    columns = np.round(w[:, None] * m, 2)
+    columns[0, 1] = np.round(columns[0, 1] * 0.97, 2)
+    return psu, w, columns
+
+
+def test_t8_a_rounded_file_still_shows_an_adjustment() -> None:
+    _, w, columns = _adjusted_fay_file()
+    with pytest.raises(CapabilityError, match="adjusted within the replicate"):
+        resolve_replicates(columns, w, _design(columns.shape[1], "Fay", rho=0.5), None)
+
+
+def test_t8_mutation_fay_classified_by_m_above_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Classifying by m > 1 cannot see an adjustment, so the adjusted file would pass."""
+    _, w, columns = _adjusted_fay_file()
+
+    def above_one(weights: Any, cols: Any, rho: float, combined: bool) -> Any:
+        ratio = np.asarray(cols) / np.asarray(weights)[:, None]
+        return False, ratio > 1.0
+
+    monkeypatch.setattr(replicates_module, "fay_adjusted", above_one)
+    rw = resolve_replicates(columns, w, _design(columns.shape[1], "Fay", rho=0.5), None)
+    assert not rw.fay_adjusted
 
 
 def test_t8_an_adjusted_fay_file_needs_id_and_degf() -> None:
@@ -734,6 +779,22 @@ def test_t9_folds_hold_whole_psus_balanced_within_strata(per: int, V: int) -> No
     for h in range(4):
         counts = np.bincount(assignment[strata == h], minlength=V) / 5
         assert np.all(counts == per // V)
+
+
+def test_t9_a_certainty_stratum_under_cross_fitting_refuses_naming_it() -> None:
+    """Minor 5: one PSU group in a stratum refuses as a declaration, not a ValueError."""
+    groups = np.repeat(np.arange(5), 4)
+    strata = np.array([0, 0, 1, 1, 2]).repeat(4)
+    with pytest.raises(CapabilityError, match="design stratum 2") as caught:
+        psu_balanced_folds(groups, strata, 5, seed=1)
+    assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+    # A zero-weight second group does not rescue the stratum: it carries no mass.
+    groups = np.repeat(np.arange(6), 4)
+    strata = np.array([0, 0, 1, 1, 2, 2]).repeat(4)
+    positive = groups != 5
+    with pytest.raises(CapabilityError, match="holds 1"):
+        psu_balanced_folds(groups, strata, 5, seed=1, positive=positive)
+    assert psu_balanced_folds(groups, strata, 5, seed=1).n_folds == 2
 
 
 def test_t9_the_qualifier_attaches_only_where_balance_fails() -> None:

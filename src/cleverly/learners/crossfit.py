@@ -1413,9 +1413,9 @@ def psu_balanced_folds(
 
     Raises
     ------
-    ValueError
-        When a stratum holds fewer than two positive-weight groups, so no balanced split
-        into two folds exists.
+    CapabilityError
+        Code ``invalid_declaration`` when a stratum holds fewer than two positive-weight
+        groups, so no balanced split into two folds exists. The message names the stratum.
 
     Examples
     --------
@@ -1439,12 +1439,21 @@ def psu_balanced_folds(
     group_stratum[inverse] = layer
     group_live = np.zeros(labels.size, dtype=bool)
     group_live[inverse[live]] = True
-    sizes = [int(np.count_nonzero(group_live & (group_stratum == h))) for h in np.unique(layer)]
+    strata_codes = np.unique(layer)
+    sizes = [int(np.count_nonzero(group_live & (group_stratum == h))) for h in strata_codes]
     resolved = int(min(n_folds, min(sizes)))
     if resolved < 2:
-        raise ValueError(
+        smallest = int(strata_codes[int(np.argmin(sizes))])
+        raise CapabilityError(
             "PSU-balanced cross-fitting needs at least two positive-weight PSU groups in every "
-            f"design stratum; the smallest stratum holds {min(sizes)}"
+            f"design stratum, and design stratum {smallest} (in the order of the strata= "
+            f"column's sorted values) holds {min(sizes)}, as a certainty stratum declared with "
+            "id= does.",
+            reason=RefusalReason.INVALID_DECLARATION,
+            alternative=(
+                "Merge that stratum with a neighbour, as the agency's variance strata do, or fit "
+                "in sample (cross_fit=False)."
+            ),
         )
     rng = np.random.RandomState(int(seed))
     group_fold = np.empty(labels.size, dtype=np.int64)
