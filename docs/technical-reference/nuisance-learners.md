@@ -25,8 +25,8 @@ keep a unit's copies together. So after each fit it refuses, with a `DataError`,
 Learner anywhere inside the classifier that received no codes, as behind a wrapper whose `fit`
 takes `*args, **kwargs`. Every Super Learner fit records whether it received codes
 (`SuperLearner.grouped_`). A classifier that cross-validates internally and whose `fit` takes no
-`groups`, such as a bare `LogisticRegressionCV`, is fitted with a `UserWarning`, since its own
-folds split a unit's copies (`_require_grouped` and `_warn_ungrouped_cv` in
+`groups`, such as a bare `LogisticRegressionCV` or one in a Super Learner's own library, is fitted
+with a `UserWarning`, since its own folds split a unit's copies (`_require_grouped` and `_warn_ungrouped_cv` in
 `src/cleverly/learners/density_ratio.py`; tests in `tests/unit/test_ratio_dose_candidates.py`).
 
 When an estimator carries a seed, every `random_state` of the learner that is `None`, at any depth

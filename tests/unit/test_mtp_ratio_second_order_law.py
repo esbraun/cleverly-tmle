@@ -720,3 +720,28 @@ def test_the_route_logs_only_grouped_ensembles_and_refuses_a_hiding_logger(
     monkeypatch.setattr(SuperLearner, "fit", hiding)
     with pytest.raises(DataError, match="without unit groups"):
         ratio()
+
+
+def test_the_ensemble_log_reads_codes_that_do_not_pair_the_copies() -> None:
+    """Mutation: codes of ``np.arange(2n)`` give each row its own unit; the logger records one
+    row per code and the check refuses it, while paired codes pass."""
+    from sklearn.linear_model import LogisticRegression
+
+    from cleverly.learners import SuperLearner
+
+    rng = np.random.default_rng(0)
+    n = 100
+    x = rng.normal(size=(2 * n, runner.NODE2_WIDTH))
+    y = np.r_[np.zeros(n), np.ones(n)]
+    ensemble = SuperLearner(
+        library=[("logit", LogisticRegression())], task="classification", n_folds=2
+    )
+    with runner.ensemble_log() as log:
+        ensemble.fit(x, y, groups=np.r_[np.arange(n), np.arange(n)])
+        ensemble.fit(x, y, groups=np.arange(2 * n))
+    paired, unpaired = log
+    assert paired["rows_per_code"] == 2 and unpaired["rows_per_code"] == 1
+    node1 = {"width": 1, "attempted": [], "failed": []}
+    runner.check_ensembles("H3", [node1, paired])
+    with pytest.raises(RuntimeError, match="do not pair"):
+        runner.check_ensembles("H3", [node1, unpaired])

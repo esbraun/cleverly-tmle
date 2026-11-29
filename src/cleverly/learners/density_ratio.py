@@ -376,7 +376,9 @@ def _super_learners(model: Any, depth: int = 0) -> list[Any]:
     """Every fitted :class:`~cleverly.learners.SuperLearner` reachable from ``model``.
 
     The walk reads a pipeline's steps, a Super Learner's fitted candidates and one-vs-rest
-    members, and the estimator-valued attributes of any other wrapper, to a bounded depth.
+    members, and the estimator-valued attributes (also inside lists, tuples and dicts) of any
+    other wrapper, to a depth of six.  An ensemble held by an object that is not a
+    scikit-learn estimator, or deeper, is not read.
     """
     from sklearn.base import BaseEstimator
     from sklearn.pipeline import Pipeline
@@ -397,6 +399,8 @@ def _super_learners(model: Any, depth: int = 0) -> list[Any]:
         return []
     found = []
     for value in vars(model).values():
+        if isinstance(value, dict):
+            value = list(value.values())
         values = value if isinstance(value, (list, tuple)) else [value]
         for item in values:
             if isinstance(item, BaseEstimator):
@@ -417,13 +421,23 @@ def _require_grouped(model: Any) -> None:
 
 
 def _warn_ungrouped_cv(learner: Learner) -> None:
-    """Warn when the classifier itself cross-validates internally and takes no groups."""
+    """Warn when the classifier, or a candidate of a Super Learner's own library, cross-validates
+    internally and takes no groups.  The package default library (``library=None``) is not
+    read: on a dose route :func:`~cleverly.learners.library.ratio_library` groups its lasso."""
+    from sklearn.pipeline import Pipeline
+
     from .._planned_fits import internal_cv
     from .._warnings import warn
     from ._fitting import accepts_groups
+    from .screeners import ScreenedLearner
     from .super_learner import SuperLearner
 
+    while isinstance(learner, (Pipeline, ScreenedLearner)):
+        learner = learner.steps[-1][1] if isinstance(learner, Pipeline) else learner.learner
     if isinstance(learner, SuperLearner):
+        library = learner.library if isinstance(learner.library, (list, tuple)) else []
+        for _, candidate in library:
+            _warn_ungrouped_cv(candidate)
         return
     if internal_cv(learner) is not None and not accepts_groups(learner):
         warn(

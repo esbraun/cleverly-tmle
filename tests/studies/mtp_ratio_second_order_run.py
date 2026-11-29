@@ -197,7 +197,8 @@ def ensemble_log() -> Iterator[list[dict[str, Any]]]:
                     "width": int(np.asarray(X).shape[1]),
                     "grouped": groups is not None,
                     # Each unit's observed and policy copies share one code, so a code covers
-                    # at least two rows; ``np.arange(2n)`` would give every row its own.
+                    # at least two rows; ``np.arange(2n)`` would give every row its own.  Codes
+                    # that pair the wrong rows (``np.arange(2n) // 2``) are not caught here.
                     "rows_per_code": (
                         None
                         if groups is None
