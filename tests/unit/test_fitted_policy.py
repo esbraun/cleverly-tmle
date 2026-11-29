@@ -355,9 +355,7 @@ def _long_settings(**overrides: Any) -> dict[str, Any]:
     }
 
 
-def _long_fit(
-    regimens: Any, frame: pd.DataFrame, estimator: type = LTMLE, **overrides: Any
-) -> Any:
+def _long_fit(regimens: Any, frame: pd.DataFrame, estimator: type = LTMLE, **overrides: Any) -> Any:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return estimator(regimens, **_long_settings(**overrides)).fit(frame, **LONG_COLUMNS)
@@ -516,9 +514,7 @@ def test_a_regimen_mixing_a_fitted_and_a_population_node_declares_two_targets(
 def test_a_longitudinal_preview_never_calls_fit(panel: pd.DataFrame) -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        plan = LTMLE([_never_regimen()], **_long_settings())._planned_fits(
-            panel, **LONG_COLUMNS
-        )
+        plan = LTMLE([_never_regimen()], **_long_settings())._planned_fits(panel, **LONG_COLUMNS)
     (row,) = [row for row in plan.rows if row.role == "fitted policy"]
     assert row.fits == 3
     assert "fit_policy" in plan.unpreviewed

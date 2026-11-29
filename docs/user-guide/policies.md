@@ -124,6 +124,22 @@ of estimating that cap. It needs an outcome model that is accurate near the cap.
 population target over two decisions. A tuned cap at one decision rests on exact-law tests only
 (`tests/unit/test_point_tuned_caps.py`).
 
+A tuned cap also works with `strata=`, a missing outcome, an intermediate and a dose with
+declared atoms. Under `strata=` each stratum gets its own cap, and the marginal row is labelled
+`stratum caps`, because it averages the stratum means under their own caps. With a missing
+outcome the cap reads every row, since each dose is observed. With an intermediate each level
+adds its own term to the interval. At a dose with atoms, a cap close to the edge of an atom's mass
+can make the interval too narrow. The fit then raises a `TuningEdgeWarning`, and
+`result.diagnostics.tuning()` reports how far the cap is from each atom.
+
+When the policy itself is chosen from the data, for example by picking the shift that looks best,
+pass the choice as a function instead of a policy. `FittedPolicy("chosen", fit=choose,
+target="fold_average")` calls `choose(frame)` on each fold's training rows and evaluates that fold's
+other rows under the policy it returns. The estimate is the average over folds of the means under
+each fold's chosen policy. `choose` may read the outcome. It must return a fixed policy, such as a
+`Shift` with a numeric cap, and must not read the rows it is not given. The fit refuses
+`target="population"`, which would need the derivative of the choice.
+
 Other maps of the dose use the same `policies=` axis.
 
 | class | use it for |

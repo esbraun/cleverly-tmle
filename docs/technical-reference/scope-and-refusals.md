@@ -169,7 +169,7 @@ roadmap item when one tracks the gap. A row marked `invalid_declaration` or
 | a structural nested mean refutation other than `placebo`, `random_common_cause`, `subset`, `bootstrap_stability`, and `negative_control_outcome` | `implementation_gap` | [refutation operations](validation-methods.md#refutation-operations). The generated outcomes, the future-treatment control, and the measurement-error bootstrap have no structural adapter. `refute()` raises `CapabilityError` before it refits anything. [X82](../roadmap.md#x82-refutation-and-sensitivity-checks-for-every-estimator) part D tracks them |
 | replicate weights (BRR, jackknife) | `invalid_declaration` | [observation weights](../user-guide/data-design.md#observation-weights-are-not-estimand-weights). These are a set of designs rather than one weight vector, so the shape they want is a refit per replicate outside the estimator |
 | omitted-variable sensitivity on a `DRTMLE` or `CTMLE` fit, except a `CTMLE` fit with `strategy="derivative"` | `implementation_gap` | [validation and sensitivity methods](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours). Neither estimator assumes a consistent treatment mechanism, and no derivation gives $\nu^2$ or the bound's standard error without that assumption. A `"derivative"` fit assumes a consistent mechanism as `TMLE` does, so the bound admits it. `assume_consistent_mechanism=True` gives a point bound under that assumption, with no limits. A per-arm outcome-adaptive fit needs a declared `mechanism_learner=` for it, because the fit's own treatment learner reads one outcome prediction |
-| omitted-variable sensitivity on an `rr_tilt` axis, an MSM with a continuous dose or a non-identity link, a shift on a continuous dose, or a randomized, fold-tuned, or joint policy set | `implementation_gap` | [validation and sensitivity methods](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours). The bound covers the `regime` and `msm` axes and the `policy` axis on declared dose atoms. These configurations need a representer that the package does not build |
+| omitted-variable sensitivity on an `rr_tilt` axis, an MSM with a continuous dose or a non-identity link, a shift on a continuous dose, or a randomized, fold-tuned, fitted (`FittedPolicy`), or joint policy set | `implementation_gap` | [validation and sensitivity methods](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours). The bound covers the `regime` and `msm` axes and the `policy` axis on declared dose atoms. These configurations need a representer that the package does not build |
 | omitted-variable sensitivity on an `ipsi` parameter axis | `invalid_declaration` | [validation and sensitivity methods](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours). An incremental intervention tilts the mechanism, so the mechanism is part of the estimand rather than a nuisance |
 | omitted-variable sensitivity on an arm-indexed fit that reports no counterfactual mean and no linear contrast. A ratio-only fit, a PAR or PAF fit, and an `ey_obs` fit are such fits | `invalid_declaration` | [validation and sensitivity methods](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours). One bound is the second moment of one contrast's Riesz representer, and the fit reports no such contrast. The five capability rows read `unavailable` with the sentence that each call raises. On a fit that reports `rr` or `or`, the sentence names `sensitivity.evalue()`. `TestTheBoundRowsReadTheCallsTable` in `tests/unit/test_capability_row_predicates.py` checks four such fits |
 | `benchmark()` with every covariate of the fit named | `implementation_gap` | [validation and sensitivity methods](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours). The short model would adjust for nothing, and no estimator here fits without a covariate. `benchmark()` raises `CapabilityError` before the refit. On a fit with one covariate, the `benchmark` capability row reads `unavailable`, because no value of `covariates` runs. On a wider fit, a request that names every covariate reads `unavailable`. An unknown name raises `DataError` before this refusal |
@@ -894,24 +894,38 @@ refusal raise before any learner.
 
 A `Shift` or `Scale` may take its cap from the data through a tuner, `DoseQuantile` or
 `SupportBoundary`, and declare which parameter it estimates with `target=`
-([modified treatment policies at a node](longitudinal-tmle.md#modified-treatment-policies-at-a-node),
-evidence in [`mtp-tuning`](method-evidence/mtp-tuning.md)). Every refusal below raises
-`CapabilityError`. The first table applies to every tuned map, at a point treatment or at a
-longitudinal node.
+([data-tuned caps and fitted policies](longitudinal-tmle.md#data-tuned-caps-and-fitted-policies),
+evidence in [`mtp-tuning`](method-evidence/mtp-tuning.md)). A `FittedPolicy` takes a fitting
+step in place of a policy and has the fold-average target. Every refusal below raises
+`CapabilityError`. The first table applies to every tuned map and fitted policy, at a point
+treatment or at a longitudinal node.
 
 | declaration | code | roadmap | what to do |
 | --- | --- | --- | --- |
 | a tuned map with no `target=` (R-e1) | `invalid_declaration` | | declare `target="population"` or `target="fold_average"` |
 | `target="population"` with a `SupportBoundary` whose learner has no finite-dimensional parameter (R-e2) | `inference_gap` | | declare `target="fold_average"`, or tune with `DoseQuantile` or `LinearQuantileRegression` |
 | a tuner that reads the outcome (R-e3) | `implementation_gap` | [X11](../roadmap.md#x11-learned-policy-follow-ups) | tune on the treatment law only; a map chosen to optimize the outcome is a learned policy |
-| `target="fold_average"` with one fold (R-e4) | `invalid_declaration` | | use at least 2 folds, or a finite-dimensional tuner with `target="population"` |
-| a tuned cap at a dose with declared atoms | `implementation_gap` | [X75](../roadmap.md#x75-data-tuned-policies-beyond-the-shipped-tuned-caps) | declare the cap as a number, or tune at a node with no atoms |
-| two targets on the tuned maps of one policy | `invalid_declaration` | | declare one target per policy |
+| `target="fold_average"` or a `FittedPolicy` with one fold (R-e4) | `invalid_declaration` | | use at least 2 folds, or a finite-dimensional tuner with `target="population"` |
+| two targets on the tuned maps of one policy, or a regimen that mixes a `FittedPolicy` node with a population-target tuned node | `invalid_declaration` | | declare one target per policy or regimen |
 | a tuned cap at a node or component that is not a continuous dose | `invalid_declaration` | | tune a continuous dose, or a continuous component of a `JointPolicy` |
-| a longitudinal fit with a tuned cap and `repeats` above 1 | `implementation_gap` | [X75](../roadmap.md#x75-data-tuned-policies-beyond-the-shipped-tuned-caps) | fit the tuned policy with `repeats=1`; the cap is fitted on one outer split |
+| `repeats` above 1 on the fold-average target (R75-4) | `different_estimand` | | set `repeats=1`; each split defines its own fold-average parameter. The population target takes `repeats`, and each split refits the tuner |
+| `FittedPolicy(..., target="population")` (R75-1) | `inference_gap` | | declare `target="fold_average"`; a callable declares no pathwise derivative of its fitting rule |
+| a `FittedPolicy` with no `target=` | `invalid_declaration` | | declare `target="fold_average"` |
+| `ModifiedPolicy(..., policy_kind="estimated")` (R75-2) | `api_redirection` | | pass the fitting step as `FittedPolicy(name, fit=..., target="fold_average")`, so that each fold's policy is fitted on its training rows |
+| a `FittedPolicy` whose `fit` returns a data-dependent policy: a tuned cap, `policy_kind="estimated"`, a `FittedPolicy`, or no shipped policy (R75-6) | `invalid_declaration` | | return a fixed known policy |
+| a `FittedPolicy` beside `cv_evaluation=True`, `targeting_scheme="fold"`, the bootstrap, `msm=` or `survival_model="hazard"` (R75-5) | the code of the matching fold-average row | | as for a fold-average tuned map |
 
-A point-treatment fit refuses these compositions with a tuned cap (`refuse_tuned_compositions` in
-`src/cleverly/estimators/_tuned_policies.py`). `tests/unit/test_scope_tuned_caps.py` checks that the
+A tuned cap at a dose with declared atoms is fitted on each draw: the atom outside the support of
+the image meets R-b3 there, as a declared cap does, and `result.diagnostics.tuning()` reports how
+far the cap sits from each atom's jump and image (conditions A3 and A4), with a
+`TuningEdgeWarning` below two standard errors.
+
+A point-treatment fit refuses these compositions with a tuned cap or a fitted policy
+(`refuse_tuned_compositions` in `src/cleverly/estimators/_tuned_policies.py`). Baseline strata
+(each stratum fits its own tuner, and the marginal row is the mixture of the stratum-cap
+parameters, labelled `stratum caps`), a missing outcome (the tuner reads every row, whose dose is
+observed) and an intermediate (one tuning term at each level) compose. A missing treatment is
+refused as at any fit, with a `DataError` that the treatment column has missing values. `tests/unit/test_scope_tuned_caps.py` checks that the
 table names each one with its code and roadmap item. The other longitudinal compositions, such as
 row H16 under [hazard and isotonic survival refusals](#hazard-and-isotonic-survival-refusals) and the
 policy-weighted variance, are refused where their tables state.
@@ -920,9 +934,6 @@ policy-weighted variance, are refused where their tables state.
 | --- | --- | --- | --- |
 | `cv_evaluation=True` | `api_redirection` | | use `cv_evaluation=False`; `target="fold_average"` already targets each fold's map on its held-out rows |
 | `targeting_scheme='fold'` | `api_redirection` | | use the pooled scheme; `target="fold_average"` fits one fluctuation per fold |
-| baseline strata | `implementation_gap` | [X75](../roadmap.md#x75-data-tuned-policies-beyond-the-shipped-tuned-caps) | fit without `strata=`; a stratum mean needs the tuner's influence function within each stratum |
-| a missing treatment or outcome | `implementation_gap` | [X75](../roadmap.md#x75-data-tuned-policies-beyond-the-shipped-tuned-caps) | fit the complete rows |
-| an intermediate | `implementation_gap` | [X75](../roadmap.md#x75-data-tuned-policies-beyond-the-shipped-tuned-caps) | fit the policy without `intermediate=` |
 | a treatment that is not one continuous dose | `invalid_declaration`; `api_redirection` at a vector treatment | | declare a numeric cap, or at a vector treatment tune a continuous component of a `JointPolicy` |
 | the bootstrap on the fold-average target | `inference_gap` | | set `n_bootstrap=0`, or declare `target="population"` with a finite-dimensional tuner |
 | repeated splits on the fold-average target | `different_estimand` | | set `repeats=1`; each split defines its own fold-average parameter |

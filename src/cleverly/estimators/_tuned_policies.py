@@ -182,9 +182,6 @@ def refuse_tuned_compositions(estimator: Any, data: CausalData) -> None:
         else "a point-treatment fitted policy"
     )
 
-    def refusal(what: str, why: str, **kwargs: Any) -> CapabilityError:
-        return _composition(what, why, subject=subject, **kwargs)
-
     refuse_outcome_tuners(
         [
             (str(tuned.name), cast(DoseQuantile | SupportBoundary, tuned.cap))
@@ -196,11 +193,12 @@ def refuse_tuned_compositions(estimator: Any, data: CausalData) -> None:
     for policy in estimator.policies:
         _policy_target(policy)
     if estimator.cv_evaluation:
-        raise refusal(
+        raise _composition(
             "cv_evaluation=True",
             "The fold-evaluated estimate averages fold estimates of one map, and a "
             + ("tuned map" if has_tuned else "fitted policy")
             + " differs by fold.",
+            subject=subject,
             code=RefusalReason.API_REDIRECTION,
             alternative=(
                 "Use cv_evaluation=False; target='fold_average' already targets each fold's "
@@ -208,9 +206,10 @@ def refuse_tuned_compositions(estimator: Any, data: CausalData) -> None:
             ),
         )
     if estimator.targeting_scheme == "fold":
-        raise refusal(
+        raise _composition(
             "targeting_scheme='fold'",
             "",
+            subject=subject,
             code=RefusalReason.API_REDIRECTION,
             alternative=(
                 "Use the pooled scheme; target='fold_average' fits one fluctuation per fold."
@@ -230,19 +229,21 @@ def refuse_tuned_compositions(estimator: Any, data: CausalData) -> None:
         )
     fold_average = any(_policy_target(policy) == "fold_average" for policy in estimator.policies)
     if fold_average and estimator.n_bootstrap:
-        raise refusal(
+        raise _composition(
             "the bootstrap on the fold-average target",
             "The fold-average parameter depends on the split, so a resample redefines it.",
+            subject=subject,
             code=RefusalReason.INFERENCE_GAP,
             alternative=(
                 "Set n_bootstrap=0, or declare target='population' with a finite-dimensional tuner."
             ),
         )
     if fold_average and estimator.repeats > 1:
-        raise refusal(
+        raise _composition(
             "repeated splits on the fold-average target",
             "Each split defines its own fold-average parameter, so a median over splits "
             "estimates none of them.",
+            subject=subject,
             code=RefusalReason.DIFFERENT_ESTIMAND,
             alternative="Set repeats=1.",
         )

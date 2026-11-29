@@ -439,6 +439,7 @@ AREAS: tuple[Area, ...] = (
         (
             S + "interventions/policy.py",
             S + "interventions/tuning.py",
+            S + "interventions/fitted.py",
             S + "interventions/joint_density.py",
             S + "estimators/_tuned_policies.py",
             S + "_ratio_route.py",

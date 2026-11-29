@@ -522,6 +522,7 @@ class TestLongitudinalControls:
             ("ratio_trim", True),
             ("markov_order", True),
             ("tuned_cap", True),
+            ("fitted_policy", True),
             ("stopping", "scaled_var"),
             ("stopping", "sample_size"),
             ("step_bound", "search"),
