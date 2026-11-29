@@ -229,6 +229,7 @@ It moved each part that an established method or a natural extension carries to 
 | Adaptive TMLE for a trial with external data | an interval for the trial effect itself rather than its working-model projection; a treatment with more than two levels; a ratio scale; use of the trial's known randomization probability | adaptive-optimum inference for the interval; regularity for the next two; efficiency for the known probability | `AdaptiveTMLEMethod` reports the projection interval under the `working_model_projection` status, for a binary treatment on the difference scale. Every other treatment and scale refuses before any learner | [F40](#f40-adaptive-tmle-the-oracle-approximation-condition-and-the-underived-scope) |
 | Intervals for a constant arm cell or an estimate on its bound | an interval for a mean of a yes/no outcome whose treatment arm holds one observed outcome value in its stratum, or whose estimate lies on its bound, and for every contrast that reads it | asymptotic | the point estimate stands under the `constant_arm_cell_plugin` or `out_of_range_plugin` status, with no interval, p-value or band ([small-sample scale](technical-reference/inference.md#small-sample-scale)) | [F41](#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
 | EP learner theory | an interval for the EP curve, pointwise or over a range; the EP curve with a sieve size chosen by cross-validation; a declared final learner on the curve, on either scale; the value of the optimal rule from an EP rule with a declared final learner | asymptotic; adaptive-optimum inference for the CV size and the optimal value | the EP curve reports points with no interval. A declared fixed-size sieve reads supported where `ep-cate` and `ep-crr` measured it. A CV-chosen size and a declared final learner read experimental. `T51` and `T51.optimal` label the EP rule's learned value supported with a declared sieve or learner. The optimal value with a declared final learner keeps its interval, labelled experimental | [F42](#f42-ep-learner-theory) |
+| Mediation with a non-binary intermediate confounder | an interventional direct or indirect effect whose mediator-outcome confounder `Z` takes more than two values | algorithm definition | `MediatedTreatment` refuses a confounder with more than two values before any learner | [F43](#f43-mediation-with-a-non-binary-intermediate-confounder) |
 
 ## Eligibility
 
@@ -2779,3 +2780,18 @@ the claims that need a theorem EPL does not give.
 
 Acceptance: a published theorem for the claim, read first-hand; then the exact checks and a
 registered study of the configuration it covers. A comparator never moves a claim out of this item.
+
+
+### F43. Mediation with a non-binary intermediate confounder
+
+The interventional effects of Díaz, Hejazi, Rudolph and van der Laan (2021), arXiv:1912.09936v2,
+are targeted for a binary intermediate confounder `Z` through the logistic tilt of `q(1 | A, W)`
+and the counterfactual regression of `b(a', 1, M, W) - b(a', 0, M, W)` (Section 4.2). The paper
+says a continuous `Z` "may also be incorporated" with continuous fluctuation models, which it does
+not develop, and that a multivariate `Z` "would require a multivariate fluctuation model and is the
+subject of future research" (p. 11-12). `MediatedTreatment` refuses a `Z` with more than two values
+before any learner.
+
+Acceptance: a published algorithm for a categorical or continuous `Z`, read first-hand; then the
+exact-law checks of `tests/discrete_law_mediation.py` on a law with that `Z`, and a registered
+study of the configuration it covers.

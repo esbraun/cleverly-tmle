@@ -22,6 +22,7 @@ import pytest
 
 import cleverly
 from cleverly._summary import vocabulary
+from tests.unit import _capability_sweep_support as sweep
 from tests.unit.summary_fixtures import setup as setup_fixtures
 from tests.unit.test_summary_contract import FIXTURES, _fitted
 
@@ -40,6 +41,7 @@ SUMMARY_CLASSES = (
     "StructuralNestedMeanResult",
     "AdaptiveTMLEResult",
     "DoseResponseResult",
+    "MediationResult",
     "StructuralModelCheck",
     "GFormulaReport",
     "SupportReport",
@@ -83,6 +85,9 @@ REPR_CLASSES = (
     "ModifierStability",
     "DoseResponseSupportReport",
     "DoseResponseScoreReport",
+    "MediationData",
+    "MediationSupportReport",
+    "MediationScoreReport",
     "CandidateReports",
 )
 
@@ -147,6 +152,7 @@ def _repr_only() -> dict[str, Any]:
     fit = _fitted("point_tmle:canonical")
     study = setup_fixtures.point_study()
     dose = _fit(_curve(1.0), _binary()).diagnostics
+    mediation = sweep.fit_mediation_interventional()
     return {
         "MethodAvailability": setup_fixtures.ate_methods()[0],
         "NuisanceModelReport": _fitted("models:models_cross_fitted").models[0],
@@ -163,6 +169,9 @@ def _repr_only() -> dict[str, Any]:
         "SensitivityFacade": point_tmle.single_ate().sensitivity,
         "DoseResponseSupportReport": dose.support(),
         "DoseResponseScoreReport": dose.score_equations(),
+        "MediationData": mediation.data,
+        "MediationSupportReport": mediation.diagnostics.support(),
+        "MediationScoreReport": mediation.diagnostics.score_equations(),
         "CandidateReports": point_methods.exposure_ranking().diagnostics.support(),
         **conditional.curve_checks(),
     }

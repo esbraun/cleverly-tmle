@@ -403,6 +403,18 @@ AREAS: tuple[Area, ...] = (
         (TR + "dose-response.md",),
         see=(EX + "dose-response.ipynb",),
     ),
+    # The technical-reference page of the mediation effects is written in plan X5 step 6.
+    _area(
+        "mediation effects",
+        (
+            S + "data/mediation_data.py",
+            S + "estimators/mediation.py",
+            S + "estimators/_mediation_nuisance.py",
+            S + "estimators/_mediation_targeting.py",
+            S + "estimators/_mediation_summary.py",
+            S + "estimators/_mediation_assessment.py",
+        ),
+    ),
     _area(
         "conditional effects and the EP learner",
         (

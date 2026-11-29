@@ -1,0 +1,361 @@
+"""Cross-fitted nuisances of a mediation fit, under the fold rule of plan X5 2.3.
+
+Five nuisances are fitted on each training fold ``T_j``: the propensity ``g(a | W)``, the
+confounder mechanism ``q(1 | a, W)``, the mediated propensity ``h(a | M, W)``, the mediated
+confounder mechanism ``r(1 | a, M, W)`` and the outcome regression ``b(a, z, M, W)``.  Each fold's
+models are kept and predicted on every row, so that a fold's pseudo-outcomes can be built from
+that fold's own models on its own training rows.  That is the fold rule: the pseudo-regression
+``u_j`` of fold ``j`` regresses ``b_j(a', 1, M, W) - b_j(a', 0, M, W)``, built from fold ``j``'s
+initial models on ``T_j``, on ``(A, W)``, and so never reads a validation row of fold ``j``.
+:mod:`cleverly.estimators._mediation_targeting` applies the same rule to the pseudo-regression
+``v``.  Building the pseudo-outcome from each row's own out-of-fold models instead would let
+``u_j`` read ``V_j`` through the other folds' models (mutation M10).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+
+from .._typing import FloatArray, IntArray
+from ..data.mediation_data import MediationData
+from ..learners._fitting import fit_learner, predict_mean, predict_probabilities
+from ..learners.crossfit import Folds, make_folds
+
+__all__ = ["Learners", "MediationNuisance", "NuisanceView", "fit_nuisances"]
+
+
+@dataclass(frozen=True)
+class Learners:
+    """The resolved learners of one fit.
+
+    Parameters
+    ----------
+    treatment : estimator
+        ``g(a | W)``.
+    intermediate : estimator
+        ``q(1 | a, W)``.
+    mediated_treatment : estimator
+        ``h(a | M, W)``.
+    mediated_intermediate : estimator
+        ``r(1 | a, M, W)``.
+    outcome : estimator
+        ``b(a, z, M, W)``.
+    pseudo : estimator
+        The pseudo-regressions ``u`` and ``v`` on ``(A, W)``.
+    outcome_task : {"classification", "regression"}
+        The outcome regression's task.
+    """
+
+    treatment: Any
+    intermediate: Any
+    mediated_treatment: Any
+    mediated_intermediate: Any
+    outcome: Any
+    pseudo: Any
+    outcome_task: Any
+
+
+@dataclass(frozen=True)
+class NuisanceView:
+    """The predictions of one set of fitted models on every row.
+
+    Parameters
+    ----------
+    g : ndarray
+        ``(n, K)`` ``P(A = a | W)``.
+    q : ndarray
+        ``(n, K)`` ``P(Z = 1 | A = a, W)``; ones without a confounder.
+    h : ndarray
+        ``(n, K)`` ``P(A = a | M, W)``.
+    r : ndarray
+        ``(n, K)`` ``P(Z = 1 | A = a, M, W)``; ones without a confounder.
+    b : ndarray
+        ``(n, K, Z)`` ``b(a, z, M, W)`` on the ``[0, 1]`` scale; ``Z`` is 2 with a confounder
+        and 1 without.
+    """
+
+    g: FloatArray
+    q: FloatArray
+    h: FloatArray
+    r: FloatArray
+    b: FloatArray
+
+    def rows(self, index: IntArray) -> NuisanceView:
+        """The view restricted to ``index``."""
+        return NuisanceView(
+            self.g[index], self.q[index], self.h[index], self.r[index], self.b[index]
+        )
+
+
+@dataclass(frozen=True)
+class FoldModels:
+    """The fitted models of one fold.
+
+    Parameters
+    ----------
+    g : estimator
+        The propensity model.
+    q : estimator or None
+        The confounder mechanism, or ``None`` without a confounder.
+    h : estimator
+        The mediated propensity.
+    r : estimator or None
+        The mediated confounder mechanism, or ``None`` without a confounder.
+    b : estimator
+        The outcome regression.
+    u : dict
+        The pseudo-regression ``u_j`` of each treated level ``a'``, keyed by its code;
+        empty without a confounder.
+    """
+
+    g: Any
+    q: Any
+    h: Any
+    r: Any
+    b: Any
+    u: dict[int, Any]
+
+
+@dataclass(frozen=True)
+class MediationNuisance:
+    """Every fold's models and predictions, and each row's out-of-fold view.
+
+    Parameters
+    ----------
+    folds : Folds
+        The split; one fold holding every row for an in-sample fit.
+    models : tuple of FoldModels
+        Each fold's fitted models.
+    views : tuple of NuisanceView
+        Each fold's models predicted on every row.
+    oof : NuisanceView
+        Each row's prediction from the models of its own validation fold.
+    du : tuple of ndarray
+        Each fold's ``(n, B)`` difference ``u_j(1, W) - u_j(0, W)`` at the control level of
+        each block, predicted on every row; zeros without a confounder.
+    oof_du : ndarray
+        ``(n, B)`` each row's ``du`` from its own fold.
+    learners : Learners
+        The learners the models were fitted with.
+    """
+
+    folds: Folds
+    models: tuple[FoldModels, ...]
+    views: tuple[NuisanceView, ...]
+    oof: NuisanceView
+    du: tuple[FloatArray, ...]
+    oof_du: FloatArray
+    learners: Learners
+
+    def train_rows(self, fold: int) -> IntArray:
+        """The training rows of ``fold``: every row for an in-sample fit."""
+        if self.folds.n_folds == 1:
+            return np.arange(self.folds.n)
+        return np.flatnonzero(self.folds.assignment != fold)
+
+    def validation_rows(self, fold: int) -> IntArray:
+        """The validation rows of ``fold``."""
+        return np.flatnonzero(self.folds.assignment == fold)
+
+
+def arm_design(data: MediationData, codes: FloatArray, *blocks: FloatArray) -> FloatArray:
+    """``[treatment indicators of codes, *blocks]``, the design every nuisance reads."""
+    return np.column_stack([data.treatment_block(codes), *blocks])
+
+
+def _arms(data: MediationData, n: int) -> list[FloatArray]:
+    return [np.full(n, float(code)) for code in data.arm_codes]
+
+
+def draw_folds(data: MediationData, n_folds: int, cross_fit: bool, seed: int | None) -> Folds:
+    """The split of a fit: stratified by treatment, or one fold holding every row."""
+    if not cross_fit:
+        return Folds(np.zeros(data.n, dtype=np.int64), 1)
+    return make_folds(data.n, n_folds, stratify=data.treatment, random_state=seed)
+
+
+def _fit(
+    learner: Any, design: FloatArray, target: FloatArray, weights: FloatArray, rows: IntArray
+) -> Any:
+    return fit_learner(learner, design[rows], target[rows], weights[rows], warn_unweighted=False)
+
+
+def _classes(target: FloatArray, task_classification: bool) -> FloatArray:
+    if task_classification:
+        return np.asarray(target).astype(int)
+    return np.asarray(target, dtype=float)
+
+
+def fit_fold(
+    data: MediationData,
+    outcome: FloatArray,
+    learners: Learners,
+    train: IntArray,
+    treated_levels: Sequence[int],
+) -> tuple[FoldModels, NuisanceView]:
+    """Fit one fold's models on ``train`` and predict them on every row.
+
+    Parameters
+    ----------
+    data : MediationData
+        The data.
+    outcome : ndarray
+        The outcome on the ``[0, 1]`` scale.
+    learners : Learners
+        The resolved learners.
+    train : ndarray
+        The training rows.
+    treated_levels : sequence of int
+        The treated arm codes ``a'`` of the blocks, each of which gets a ``u`` regression.
+
+    Returns
+    -------
+    tuple
+        The fold's models and their predictions on every row.
+    """
+    n = data.n
+    weights = np.asarray(data.weights, dtype=float)
+    covariates = np.asarray(data.covariates, dtype=float)
+    mediators = np.asarray(data.mediators, dtype=float)
+    treatment = np.asarray(data.treatment, dtype=float)
+    arms = _arms(data, n)
+    classes = list(data.arm_codes)
+    g_model = _fit(learners.treatment, covariates, treatment.astype(int), weights, train)
+    g = predict_probabilities(g_model, covariates, classes)
+    mw = np.column_stack([mediators, covariates])
+    h_model = _fit(learners.mediated_treatment, mw, treatment.astype(int), weights, train)
+    h = predict_probabilities(h_model, mw, classes)
+    z_obs = data.confounder
+    if z_obs is not None:
+        zt = np.asarray(z_obs, dtype=float)
+        q_model = _fit(
+            learners.intermediate,
+            arm_design(data, treatment, covariates),
+            zt.astype(int),
+            weights,
+            train,
+        )
+        q = np.column_stack(
+            [predict_mean(q_model, arm_design(data, a, covariates), "classification") for a in arms]
+        )
+        r_model = _fit(
+            learners.mediated_intermediate,
+            arm_design(data, treatment, mediators, covariates),
+            zt.astype(int),
+            weights,
+            train,
+        )
+        r = np.column_stack(
+            [
+                predict_mean(r_model, arm_design(data, a, mediators, covariates), "classification")
+                for a in arms
+            ]
+        )
+        levels = [np.zeros(n), np.ones(n)]
+        observed_design = arm_design(data, treatment, zt[:, None], mediators, covariates)
+    else:
+        q_model = r_model = None
+        q = r = np.ones((n, len(arms)))
+        levels = [np.zeros(n)]
+        observed_design = arm_design(data, treatment, mediators, covariates)
+    classification = learners.outcome_task == "classification"
+    b_model = _fit(
+        learners.outcome, observed_design, _classes(outcome, classification), weights, train
+    )
+    b = np.empty((n, len(arms), len(levels)))
+    for k, a in enumerate(arms):
+        for z, level in enumerate(levels):
+            blocks = (
+                (level[:, None], mediators, covariates)
+                if z_obs is not None
+                else (mediators, covariates)
+            )
+            b[:, k, z] = np.clip(
+                predict_mean(b_model, arm_design(data, a, *blocks), learners.outcome_task), 0.0, 1.0
+            )
+    view = NuisanceView(g=g, q=q, h=h, r=r, b=b)
+    u_models: dict[int, Any] = {}
+    if z_obs is not None:
+        design = arm_design(data, treatment, covariates)
+        for treated_level in sorted(set(treated_levels)):
+            target = b[:, treated_level, 1] - b[:, treated_level, 0]
+            u_models[treated_level] = _fit(learners.pseudo, design, target, weights, train)
+    return FoldModels(g_model, q_model, h_model, r_model, b_model, u_models), view
+
+
+def predict_u(
+    data: MediationData, model: FoldModels, blocks: Sequence[tuple[int, int]]
+) -> FloatArray:
+    """``(n, B)`` a fold's ``u(1, W) - u(0, W)`` at each block's control level, on every row."""
+    n = data.n
+    out = np.zeros((n, len(blocks)))
+    if not model.u:
+        return out
+    covariates = np.asarray(data.covariates, dtype=float)
+    for k, (treated, control) in enumerate(blocks):
+        at = arm_design(data, np.full(n, float(control)), covariates)
+        out[:, k] = predict_mean(model.u[treated], at, "regression")
+    return out
+
+
+def out_of_fold(folds: Folds, arrays: Sequence[FloatArray]) -> FloatArray:
+    """Each row's value from the array of its own validation fold."""
+    out = np.array(arrays[0], dtype=float, copy=True)
+    for fold in range(1, folds.n_folds):
+        rows = folds.assignment == fold
+        out[rows] = arrays[fold][rows]
+    return out
+
+
+def fit_nuisances(
+    data: MediationData,
+    outcome: FloatArray,
+    learners: Learners,
+    folds: Folds,
+    blocks: Sequence[tuple[int, int]],
+) -> MediationNuisance:
+    """Fit every fold's models and ``u`` regressions, and assemble the out-of-fold view.
+
+    Parameters
+    ----------
+    data : MediationData
+        The data.
+    outcome : ndarray
+        The outcome on the ``[0, 1]`` scale.
+    learners : Learners
+        The resolved learners.
+    folds : Folds
+        The split.
+    blocks : sequence of tuple of int
+        The ``(a', a*)`` arm codes of each building block.
+
+    Returns
+    -------
+    MediationNuisance
+        The fitted nuisances.
+    """
+    models, views, du = [], [], []
+    for fold in range(folds.n_folds):
+        train = (
+            np.arange(folds.n) if folds.n_folds == 1 else np.flatnonzero(folds.assignment != fold)
+        )
+        model, view = fit_fold(data, outcome, learners, train, [t for t, _ in blocks])
+        models.append(model)
+        views.append(view)
+        du.append(predict_u(data, model, blocks))
+    oof = NuisanceView(
+        *(out_of_fold(folds, [getattr(view, name) for view in views]) for name in "gqhrb")
+    )
+    return MediationNuisance(
+        folds=folds,
+        models=tuple(models),
+        views=tuple(views),
+        oof=oof,
+        du=tuple(du),
+        oof_du=out_of_fold(folds, du),
+        learners=learners,
+    )

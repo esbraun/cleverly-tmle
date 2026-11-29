@@ -1,0 +1,181 @@
+"""Every refusal of plan X5 3.8 that a static mediation fit can reach, each with its code."""
+
+from __future__ import annotations
+
+import functools
+from collections.abc import Callable
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from cleverly import (
+    ATE,
+    CausalStudy,
+    ControlledDirectEffect,
+    InterventionalMediation,
+    MediatedTreatment,
+    ModelSpec,
+    NaturalMediation,
+    PointTreatment,
+    TMLEMethod,
+)
+from cleverly.data.mediation_data import MediationData
+from cleverly.exceptions import CapabilityError, CleverlyError, DataError
+from tests.unit import _capability_sweep_support as sweep
+from tests.unit._mediation_support import CellMean
+
+
+def _design(**kwargs: Any) -> MediatedTreatment:
+    roles: dict[str, Any] = {
+        "outcome": "Y",
+        "treatment": "A",
+        "mediators": ("M1", "M2"),
+        "adjustment": ("W",),
+        "intermediate_confounder": "Z",
+    }
+    return MediatedTreatment(**{**roles, **kwargs})
+
+
+@functools.cache
+def _study(confounder: bool = True, continuous: bool = False) -> CausalStudy:
+    frame = sweep._mediation_frame(confounder=confounder, continuous=continuous)
+    return CausalStudy(frame, design=_design(intermediate_confounder="Z" if confounder else None))
+
+
+def _code(error: CleverlyError) -> tuple[str, str | None]:
+    return error.refusal.reason.value, error.refusal.roadmap
+
+
+def _raises(call: Callable[[], Any], kind: type[CleverlyError]) -> tuple[str, str | None]:
+    with pytest.raises(kind) as caught:
+        call()
+    return _code(caught.value)
+
+
+def test_a_non_binary_confounder_refuses_before_any_learner() -> None:
+    frame = sweep._mediation_frame()
+    frame["Z"] = frame["Z"] + (frame["W"] > 1).astype(int)
+    assert _raises(lambda: CausalStudy(frame, design=_design()), DataError) == (
+        "implementation_gap",
+        "F43",
+    )
+
+
+def test_natural_effects_refuse_a_confounder() -> None:
+    code = _raises(lambda: _study().identify(NaturalMediation()), CapabilityError)
+    assert code == ("invalid_declaration", None)
+
+
+def test_ratio_scale_refuses_a_continuous_outcome() -> None:
+    study = _study(continuous=True)
+    code = _raises(lambda: study.identify(InterventionalMediation(scale="ratio")), CapabilityError)
+    assert code == ("invalid_declaration", None)
+
+
+def test_a_continuous_outcome_needs_bounds_that_hold_it() -> None:
+    effect = _study(continuous=True).identify(InterventionalMediation())
+    learners = sweep._mediation_learners()
+    with pytest.raises(DataError, match="q_bounds"):
+        effect.estimate(**learners, n_folds=2)
+    with pytest.raises(DataError, match="leaves the declared bounds"):
+        effect.estimate(**learners, n_folds=2, q_bounds=(-1.0, 1.0))
+
+
+def test_a_continuous_treatment_refuses() -> None:
+    frame = sweep._mediation_frame()
+    frame["A"] = frame["A"] + np.linspace(0.0, 0.5, len(frame))
+    # MediatedTreatment declares no treatment_kind, so a dose refuses as a discrete
+    # treatment with too many levels, when the data are read.
+    with pytest.raises(DataError, match="distinct levels"):
+        CausalStudy(frame, design=_design())
+
+
+def test_an_unknown_level_refuses() -> None:
+    with pytest.raises(DataError, match="not a level"):
+        _study().identify(InterventionalMediation(treated=5))
+
+
+@pytest.mark.parametrize("role", ["missingness", "weights", "cluster", "strata"])
+def test_the_undeclared_roles_refuse(role: str) -> None:
+    assert _raises(lambda: _design(**{role: "W"}), CapabilityError) == (
+        "implementation_gap",
+        "X5",
+    )
+
+
+def test_the_design_and_estimand_redirect_each_other() -> None:
+    point = CausalStudy(
+        sweep._mediation_frame(),
+        design=PointTreatment(outcome="Y", treatment="A", adjustment=("W",)),
+    )
+    for call in (
+        lambda: point.identify(InterventionalMediation()),
+        lambda: _study().identify(ATE()),
+        lambda: _study().identify(ControlledDirectEffect(0.0)),
+    ):
+        assert _raises(call, CapabilityError) == ("api_redirection", None)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "code"),
+    [
+        ({"fluctuation": "linear"}, ("implementation_gap", "X5")),
+        ({"targeting": "one_step"}, ("implementation_gap", "X5")),
+        ({"stopping": "scaled_var"}, ("implementation_gap", "X5")),
+        ({"step_bound": 0.5}, ("implementation_gap", "X5")),
+        ({"max_iter": 5}, ("implementation_gap", "X5")),
+        ({"targeting_scheme": "fold"}, ("implementation_gap", "X5")),
+        ({"cv_evaluation": True}, ("implementation_gap", "X5")),
+        ({"simultaneous": True}, ("implementation_gap", "X5")),
+        ({"n_bootstrap": 10}, ("inference_gap", "F2")),
+        ({"nuisance_bound": 0.05}, ("invalid_declaration", None)),
+    ],
+)
+def test_unread_method_settings_refuse_by_name(
+    overrides: dict[str, Any], code: tuple[str, str | None]
+) -> None:
+    effect = _study().identify(InterventionalMediation())
+    assert _raises(lambda: effect.planned_fits(**overrides), CleverlyError) == code
+
+
+def test_only_tmle_is_available() -> None:
+    methods = _study().identify(InterventionalMediation()).available_methods()
+    available = {record.name for record in methods if record.available}
+    assert available == {"tmle"}
+    riesz = next(record for record in methods if record.name == "riesz_tmle")
+    assert riesz.refusal.roadmap == "R1"
+    with pytest.raises(CapabilityError):
+        _study().identify(InterventionalMediation()).estimate("gcomp")
+
+
+def test_the_score_tools_do_not_apply() -> None:
+    effect = _study().identify(InterventionalMediation())
+    for call in (lambda: effect.assess_score("W"), lambda: effect.targeting_curve("W")):
+        assert _raises(call, CapabilityError) == ("invalid_declaration", None)
+
+
+def test_other_fits_refuse_the_mediation_learners() -> None:
+    point = CausalStudy(
+        sweep._mediation_frame(),
+        design=PointTreatment(outcome="Y", treatment="A", adjustment=("W",)),
+    )
+    method = TMLEMethod(models=ModelSpec(mediated_treatment_learner=CellMean()))
+    assert _raises(lambda: point.estimate(ATE(), method), CleverlyError) == (
+        "invalid_declaration",
+        None,
+    )
+
+
+def test_a_prepared_container_of_other_roles_refuses() -> None:
+    data = MediationData.from_design(
+        pd.DataFrame(sweep._mediation_frame()),
+        outcome="Y",
+        treatment="A",
+        covariates=["W"],
+        mediators=["M1"],
+        confounder=None,
+    )
+    with pytest.raises(DataError, match="not built for this"):
+        CausalStudy(data, design=_design())

@@ -11,6 +11,7 @@ rows as a dataframe.
    cleverly.CausalResult
    cleverly.estimators.TMLEResult
    cleverly.estimators.DoseResponseResult
+   cleverly.estimators.MediationResult
    cleverly.estimators.PairSupport
    cleverly.estimators.dose_response.DoseResponseSupportReport
    cleverly.estimators.dose_response.DoseResponseScoreReport

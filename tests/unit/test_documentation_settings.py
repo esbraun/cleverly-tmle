@@ -39,7 +39,7 @@ from cleverly import (
     TMLEMethod,
 )
 from cleverly.learners import random_partition
-from cleverly.methods import ATMLE_FIELDS, DOSE_RESPONSE_FIELDS, SHORTCUTS
+from cleverly.methods import ATMLE_FIELDS, DOSE_RESPONSE_FIELDS, MEDIATION_FIELDS, SHORTCUTS
 from cleverly.survival import CoxHazard
 from cleverly.survival.data import _READ, continuous_kwargs
 
@@ -93,6 +93,8 @@ SAMPLE: dict[str, dict[str, Any]] = {
         "missingness_learner": LogisticRegression(),
         "intermediate_learner": LogisticRegression(),
         "pseudo_learner": LinearRegression(),
+        "mediated_treatment_learner": LogisticRegression(),
+        "mediated_intermediate_learner": LogisticRegression(),
         "censoring_learner": LogisticRegression(),
         "competing_learner": LogisticRegression(),
         "density_bins": 10,
@@ -281,6 +283,8 @@ def used_on(group: str, field: str) -> set[str]:
         kinds.add("trial")
     if (group, field) in DOSE_RESPONSE_FIELDS:
         kinds.add("dose curve")
+    if (group, field) in MEDIATION_FIELDS:
+        kinds.add("mediation")
     return kinds
 
 
@@ -459,8 +463,8 @@ def test_changed_defaults_match_the_translations():
         ),
         (
             group_problems,
-            "| `alpha` | `alpha` | `0.05` | point, over time, exact times, trial, dose curve |",
-            "| `alpha` | `alpha` | `0.05` | point, over time, trial, dose curve |",
+            "| `alpha` | `alpha` | `0.05` | point, over time, exact times, trial, dose curve, mediation |",
+            "| `alpha` | `alpha` | `0.05` | point, over time, trial, dose curve, mediation |",
         ),
     ],
 )
