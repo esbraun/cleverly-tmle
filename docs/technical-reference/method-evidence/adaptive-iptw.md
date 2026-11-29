@@ -310,8 +310,8 @@ A fit carries the label `supported` when a row of `cleverly._support_rows` cover
 configuration with the kind of inference that the fit reports. The rows `AI.*` cite the cells of
 this study, except `AI.points_regime_missing.cross_fit` and
 `AI.points_regime_missing_treatment.cross_fit`, which cite the
-[cross-fitted regime study](adaptive-iptw-regime-missing-crossfit.md#support-label). Each red cell that a row cites carries its disposition in
-`tests/studies/evidence/support_dispositions.py`. Any other fit carries the label `experimental`.
+[cross-fitted regime study](adaptive-iptw-regime-missing-crossfit.md#support-label). Each red
+cell that a row cites carries its disposition in `tests/studies/evidence/support_dispositions.py`. Any other fit carries the label `experimental`.
 
 The key of a fit reads two learner families (`cleverly._support.learner_family`). A learner is
 parametric when its exact class is `LogisticRegression`, `LinearRegression` or `GLM`. A learner is
