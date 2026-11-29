@@ -727,6 +727,11 @@ AREAS: tuple[Area, ...] = (
         see=(DEV + "testing-strategy.md",),
     ),
     _area(
+        "the every-cell verification workflow",
+        (".github/workflows/verification.yml",),
+        (DEV + "testing-strategy.md",),
+    ),
+    _area(
         "pull request workflows and template",
         (
             ".github/workflows/cancel-closed-pr-runs.yml",

@@ -43,6 +43,41 @@ took about 90% of the notebook gate's time, so they moved out of the fast tier (
 A pull request can pass the fast tests while an API change breaks a refit cell. The `slow-tests`
 job runs on every pull request without a path filter, so CI still sees that break.
 
+## Studies verified on a subset
+
+One study's property rows are too large for the fast tier to recompute whole. The declared run of
+`few-cluster-arm-means` holds about 29 million rows, and one summary of them takes about 9 GB and
+40 minutes. `VERIFICATION_BUDGETS` in `tests/studies/evidence/verification.py` lists such studies.
+For each one, the fast tier reads and recomputes a fixed set of whole cell groups, chosen from the
+committed `properties.csv`:
+
+| part | reason |
+| --- | --- |
+| every gated cell within two ladder counts of its family's floor | these cells decide the published floor |
+| every red cell | a red cell is owned, accounted and reported, so a wrong one changes a claim |
+| every seventh remaining group, in the grid's order | a defect in shared code also reaches cells far from the floor; the module docstring explains why seven |
+
+The tests that recompute the property summary read only those cells. These are the verdict
+recomputation, the mutation controls, the failure accounting, the SE-ratio and S7 pair checks, the
+shared-rule differential and the interval screen. Each part is a whole group, because a cell's
+verdict reads its own group and no other cell. A group's summary rows are therefore the same in
+the subset as in the whole. The fast tier still checks every part's hash, and that the committed
+summary publishes every declared cell.
+
+These tests carry the `verification` marker. The `verification` workflow
+(`.github/workflows/verification.yml`) runs them on every cell of each budgeted study, with
+`CLEVERLY_VERIFY_ALL_CELLS=1`. It runs weekly, and on a pull request that touches a budgeted
+study's artifacts or modules or the shared evidence code. To run it locally, use this command:
+
+```bash
+CLEVERLY_VERIFY_ALL_CELLS=1 pytest -q -n 0 -m verification \
+  tests/unit/test_method_evidence.py tests/unit/test_interval_audit.py
+```
+
+In that mode `tests/conftest.py` deselects the marked tests of every other study. To budget a
+new study, add a `VerificationBudget` to `VERIFICATION_BUDGETS` rather than to the property
+module, whose bytes the study's manifest records.
+
 ## What belongs in the fast suite
 
 Use a fast test when one compact sample, an exact law, or a deliberate mutation can observe the
@@ -59,7 +94,8 @@ behavior. This includes these checks:
 Use `tests.conftest.FAST_KWARGS` and explicit parametric learners for estimator tests. Use a
 flexible learner only when flexible learning is the subject.
 
-Do not add another expensive pytest marker. A claim that needs repeated sampling, large samples,
+Do not add another expensive pytest marker. The `verification` marker selects fast-tier tests
+for the every-cell run, and it is not a tier of its own. A claim that needs repeated sampling, large samples,
 many flexible fits, or an external implementation belongs in a registered validation study.
 
 ## Choose affected studies
