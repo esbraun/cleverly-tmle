@@ -865,9 +865,9 @@ def _learn_in_fold(
     assignment = np.zeros((data.n, horizon))
     chosen_blips = np.full((data.n, horizon), np.nan)
     for time in range(1, horizon + 1):
-        branch = _prefix_index(assignment[:, : time - 1])
-        assignment[:, time - 1] = rules[time][rows, branch]
-        chosen_blips[:, time - 1] = blips[time][rows, branch]
+        picked = _prefix_index(assignment[:, : time - 1])
+        assignment[:, time - 1] = rules[time][rows, picked]
+        chosen_blips[:, time - 1] = blips[time][rows, picked]
     kept = tuple(blips[time] for time in range(2, horizon + 1)) if keep_branch_blips else ()
     return assignment, chosen_blips, kept
 
