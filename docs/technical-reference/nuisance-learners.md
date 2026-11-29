@@ -167,22 +167,26 @@ learner, and serves as a `SuperLearner` candidate. `learner_family` reads them a
 
 | setting | default | why |
 | --- | --- | --- |
-| `hidden` | `(64, 64)` | two hidden layers, no dropout or batch norm, which would make a prediction depend on the batch. Wider or deeper networks did no better on the development laws |
+| `hidden` | `(64, 64)` | two hidden layers, no dropout or batch norm, which would make a prediction depend on the batch. On the development laws, a wider (128, 128) SiLU network and a deeper (64, 64, 64) ReLU network did no better |
 | `activation` | `"silu"` | smooth, $x\,\sigma(x)$ (Elfwing, Uchibe and Doya 2018); `"relu"` gives the piecewise-linear network that Farrell, Liang and Misra (2021) study |
-| `lr`, `weight_decay` | `3e-3`, `1e-4` | AdamW. A rate of `1e-3` under-trained the SiLU network at n = 500; a decay of `1e-1` nearly doubled the error on one development law |
+| `lr`, `weight_decay` | `3e-3`, `1e-4` | AdamW. A rate of `1e-3` under-trained the SiLU network at n = 500; a decay of `1e-1` nearly doubled the error of the Kang and Schafer regression at n = 10,000 |
 | `batch_size`, `max_epochs` | `128`, `500` | |
-| `validation_fraction`, `patience` | `0.2`, `40` | early stopping on a held-out fifth of the rows passed to `fit`, keeping the weights of the epoch with the lowest validation loss (Kvamme and Borgan 2021, Sec 2.2). At the rate of `3e-3`, a patience of 20 left larger errors at n = 500 |
+| `validation_fraction`, `patience` | `0.2`, `40` | early stopping on a held-out fifth of the rows passed to `fit`, keeping the weights of the epoch with the lowest validation loss (Kvamme and Borgan 2021, Sec 2.2). At the rate of `3e-3`, a patience of 20 left errors up to about 40% larger at n = 500 |
 
 The defaults were chosen by held-out error against the truth on three development laws that no
 registered study uses: Friedman's first regression function, the Kang and Schafer (2007)
 transformed covariates, and a law of sines and products, each with a regression and a binary
 target, at n = 500, 2,000 and 10,000. The earlier ReLU defaults (`lr=1e-3`, `patience=20`) were
-not stopped too soon: at n = 2,000 a patience of 100 kept the same epoch in 14 of 18 fits and
+not stopped too soon: at n = 2,000 a patience of 100 kept the same epoch in 13 of 18 fits and
 lowered no error by more than 1%. They reached their validation minimum with a piecewise-linear
-fit of smooth functions. The SiLU defaults lower the mean held-out error on every development law: by about 40%
-on the Friedman law, 17% on the law of sines and 3% on the Kang and Schafer law. Three of the 18
-law, target and size cells are worse, by 11% to 14%, and a fit costs up to about 1.5 times as
-much.
+fit of smooth functions.
+
+Against those ReLU defaults, the SiLU defaults lowered the geometric mean of the paired
+held-out error ratios, over both targets and the three sizes, by about 41% on the Friedman law
+and 17% on the law of sines. They left the Kang and Schafer law about level (0.97, 2-SE interval
+0.91 to 1.03). Three of the 18 law, target and size cells are worse, by 11% to 14%. A single
+network fit costs about 1.5 times as much on average and up to about 2 times at n = 10,000; a
+cross-fitted TMLE fit with three networks at n = 2,000 costs about 1.4 times as much.
 
 The inputs, and a regression target, are standardized with the weighted mean and SD of the rows
 passed to `fit`. In a cross-fitted fit those are a fold's training rows, so the validation split

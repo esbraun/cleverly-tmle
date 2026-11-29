@@ -18,15 +18,17 @@ that no registered study uses: Friedman's first regression function, the Kang an
 (2007) transformed covariates, and a law of sines and products of normal covariates, each with a
 regression and a binary target, at n = 500, 2,000 and 10,000.  A ReLU network at the earlier
 defaults (``lr=1e-3``, ``patience=20``) was not stopped too soon: at n = 2,000 a patience of
-100 kept the same epoch in 14 of 18 fits and lowered no error by more than 1%.  The network
+100 kept the same epoch in 13 of 18 fits and lowered no error by more than 1%.  The network
 reached its validation minimum with a piecewise-linear fit of smooth functions.  The SiLU
-activation ``x * sigmoid(x)`` (Elfwing, Uchibe and Doya 2018) is smooth, and with a rate of
-``3e-3`` and a patience of 40 it lowered the mean held-out error on every development law, by
-about 40% on the Friedman law, 17% on the law of sines and 3% on the Kang and Schafer law
-(geometric means over both targets and the three sizes).  The cost per fit stays within about
-1.5 times that of the earlier defaults.  Three of the 18 cells are worse, by 11% to 14%: the
-classifier on the law of sines and the regression on the Kang and Schafer law at n = 500, and
-the Kang and Schafer classifier at n = 2,000.
+activation ``x * sigmoid(x)`` (Elfwing, Uchibe and Doya 2018) is smooth.  With a rate of
+``3e-3`` and a patience of 40 it lowered the geometric mean of the paired held-out error ratios
+over both targets and the three sizes by about 41% on the Friedman law and 17% on the law of
+sines, and left the Kang and Schafer law about level (0.97, 2-SE interval 0.91 to 1.03).  Three
+of the 18 cells are worse, by 11% to 14%: the classifier on the law of sines and the regression
+on the Kang and Schafer law at n = 500, and the Kang and Schafer classifier at n = 2,000.  A
+single network fit costs about 1.5 times as much as at the earlier defaults on average, and up
+to about 2 times at n = 10,000; a cross-fitted TMLE fit with three networks at n = 2,000 costs
+about 1.4 times as much.
 """
 
 from __future__ import annotations
@@ -122,6 +124,18 @@ class _MLPBase(BaseEstimator):  # numpydoc ignore=PR01
         self.validation_fraction = validation_fraction
         self.random_state = random_state
 
+    def _checked_parameters(self) -> tuple[tuple[int, ...], str]:
+        """The hidden widths and the activation, after every parameter is checked."""
+        layers = _check_hidden(self.hidden)
+        activation = _check_activation(self.activation)
+        if not 0.0 <= float(self.validation_fraction) < 1.0:
+            raise ValueError("validation_fraction must be in [0, 1)")
+        for name in ("batch_size", "max_epochs", "patience"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value < 1:
+                raise ValueError(f"{name} must be a positive integer; got {value!r}")
+        return layers, activation
+
     def _fit_network(
         self,
         matrix: FloatArray,
@@ -133,14 +147,7 @@ class _MLPBase(BaseEstimator):  # numpydoc ignore=PR01
         strata: FloatArray | None,
     ) -> None:
         torch = require_torch(type(self).__name__)
-        layers = _check_hidden(self.hidden)
-        activation = _check_activation(self.activation)
-        if not 0.0 <= float(self.validation_fraction) < 1.0:
-            raise ValueError("validation_fraction must be in [0, 1)")
-        for name in ("batch_size", "max_epochs", "patience"):
-            value = getattr(self, name)
-            if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value < 1:
-                raise ValueError(f"{name} must be a positive integer; got {value!r}")
+        layers, activation = self._checked_parameters()
         seed = resolve_seed(self.random_state)
         rng = np.random.default_rng(seed)
         centre, scale = standardize(matrix, weights)
@@ -243,15 +250,17 @@ class TorchMLPRegressor(RegressorMixin, _MLPBase):
     Parameters
     ----------
     hidden : tuple of int, default (64, 64)
-        Widths of the hidden layers.  Wider (128, 128) or deeper (64, 64, 64) networks did no
-        better on the development laws of :mod:`cleverly.learners.torch.mlp`.
+        Widths of the hidden layers.  On the development laws of
+        :mod:`cleverly.learners.torch.mlp`, a wider (128, 128) SiLU network and a deeper
+        (64, 64, 64) ReLU network did no better.
     activation : {"silu", "relu"}, default "silu"
         The hidden-layer activation.  SiLU is smooth and fit the smooth development laws with
         less error than ReLU; ``"relu"`` gives the piecewise-linear network that the rate
         theorems of Farrell, Liang and Misra (2021) study.
     lr : float, default 3e-3
-        AdamW learning rate.  With SiLU, ``1e-3`` doubled the error of the Friedman regression
-        at n = 500, where an epoch is three or four steps.
+        AdamW learning rate.  On the Friedman regression at n = 500, where an epoch is three or
+        four steps, a SiLU network at ``1e-3`` had 3.8 times the error of one at ``3e-3`` (both
+        at a patience of 20).
     weight_decay : float, default 1e-4
         AdamW decoupled weight decay.  ``1e-1`` helped two development laws and nearly doubled
         the error on the third at n = 10,000, so the light default stays.
@@ -261,7 +270,7 @@ class TorchMLPRegressor(RegressorMixin, _MLPBase):
         Epoch cap.  Early stopping ends most fits well before it.
     patience : int, default 40
         Epochs without a lower validation loss before training stops.  At the rate of ``3e-3``
-        a patience of 20 left errors up to 30% larger at n = 500.
+        a patience of 20 left errors up to about 40% larger at n = 500.
     validation_fraction : float, default 0.2
         Share of the rows held out for early stopping.  ``0``, or fewer than ten held rows, trains
         for ``max_epochs`` with nothing held.
@@ -353,15 +362,17 @@ class TorchMLPClassifier(ClassifierMixin, _MLPBase):
     Parameters
     ----------
     hidden : tuple of int, default (64, 64)
-        Widths of the hidden layers.  Wider (128, 128) or deeper (64, 64, 64) networks did no
-        better on the development laws of :mod:`cleverly.learners.torch.mlp`.
+        Widths of the hidden layers.  On the development laws of
+        :mod:`cleverly.learners.torch.mlp`, a wider (128, 128) SiLU network and a deeper
+        (64, 64, 64) ReLU network did no better.
     activation : {"silu", "relu"}, default "silu"
         The hidden-layer activation.  SiLU is smooth and fit the smooth development laws with
         less error than ReLU; ``"relu"`` gives the piecewise-linear network that the rate
         theorems of Farrell, Liang and Misra (2021) study.
     lr : float, default 3e-3
-        AdamW learning rate.  With SiLU, ``1e-3`` doubled the error of the Friedman regression
-        at n = 500, where an epoch is three or four steps.
+        AdamW learning rate.  On the Friedman regression at n = 500, where an epoch is three or
+        four steps, a SiLU network at ``1e-3`` had 3.8 times the error of one at ``3e-3`` (both
+        at a patience of 20).
     weight_decay : float, default 1e-4
         AdamW decoupled weight decay.  ``1e-1`` helped two development laws and nearly doubled
         the error on the third at n = 10,000, so the light default stays.
@@ -371,7 +382,7 @@ class TorchMLPClassifier(ClassifierMixin, _MLPBase):
         Epoch cap.  Early stopping ends most fits well before it.
     patience : int, default 40
         Epochs without a lower validation loss before training stops.  At the rate of ``3e-3``
-        a patience of 20 left errors up to 30% larger at n = 500.
+        a patience of 20 left errors up to about 40% larger at n = 500.
     validation_fraction : float, default 0.2
         Share of the rows held out for early stopping, stratified on the class.
     random_state : int, numpy RandomState, numpy Generator or None, default None
@@ -422,6 +433,7 @@ class TorchMLPClassifier(ClassifierMixin, _MLPBase):
         matrix, target, weights = _prepare(X, y, sample_weight)
         self.classes_, codes = np.unique(target, return_inverse=True)
         if self.classes_.size == 1:
+            _, self.activation_ = self._checked_parameters()
             self.n_features_in_ = matrix.shape[1]
             self.coefs_, self.intercepts_ = [], []
             self.training_ = TrainingRecord(0, 0, (), ())

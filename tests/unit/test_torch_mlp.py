@@ -123,6 +123,17 @@ class TestContract:
             "validation_fraction": 0.2,
         }
 
+    @pytest.mark.parametrize("learner", [TorchMLPRegressor, TorchMLPClassifier])
+    def test_predictions_use_the_fitted_activation(self, learner: type) -> None:
+        # Changing the parameter after a fit must not change the fitted network's forward pass.
+        x, y = _regression() if learner is TorchMLPRegressor else _classification()
+        model = learner(**SMALL, activation="silu", random_state=0).fit(x, y)
+        method = model.predict if learner is TorchMLPRegressor else model.predict_proba
+        before = method(x)
+        model.set_params(activation="relu")
+        assert model.activation_ == "silu"
+        assert np.array_equal(method(x), before)
+
     def test_fit_names_sample_weight(self) -> None:
         assert supports_sample_weight(TorchMLPRegressor())
         assert supports_sample_weight(TorchMLPClassifier())
@@ -142,6 +153,13 @@ class TestContract:
         model = TorchMLPClassifier(**SMALL).fit(x, np.ones(x.shape[0], dtype=int))
         assert model.predict_proba(x[:4]).shape == (4, 1)
         assert list(model.predict(x[:4])) == [1, 1, 1, 1]
+
+    @pytest.mark.parametrize("setting", [{"activation": "tanh"}, {"hidden": ()}, {"patience": 0}])
+    def test_one_class_checks_the_settings(self, setting: dict[str, object]) -> None:
+        # The one-class return trains nothing, but it still refuses a setting a fit would.
+        x, _ = _classification()
+        with pytest.raises(ValueError, match=next(iter(setting))):
+            TorchMLPClassifier(**setting).fit(x, np.ones(x.shape[0], dtype=int))  # type: ignore[arg-type]
 
     def test_refuses_bad_settings(self) -> None:
         x, y = _regression()
