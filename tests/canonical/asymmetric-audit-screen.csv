@@ -133,6 +133,7 @@ option-markov-order,neutral,1,0,1,0.001786,,interval_calibration/order1_ate__cor
 option-outcome-by-arm,neutral,1,0,1,0.000357,,,7,interval_calibration/in_sample_binary__correctly_specified@1.25;interval_calibration/in_sample_continuous__correctly_specified@1.25;interval_calibration/stacked_binary__correctly_specified@1.25;interval_calibration/stacked_bounded__correctly_specified@1.25,ok,5,,0,R_a bound: no verdict moves at either end of either side
 option-patience,neutral,0,0,0,0.0,,lc1/ate,2,,ok,0,,0,scope refit: no unsettled group takes MOVER or the skew-widened t
 option-ratio-trim,neutral,0,0,0,0.0,,,7,,,0,,0,
+option-ratio-trim-hazard,neutral,0,0,0,0.0,,,0,,,0,,0,
 option-stopping-ltmle,neutral,0,0,0,0.0,,L3/ate_regimen[always vs never];L4/ate_regimen[arm1 vs arm0 @ t=5],0,,ok,2,,0,settled by full refit of 1 group: no verdict moves under the refitted shipped intervals or at the R_a bound of the rest
 option-stopping-point,neutral,0,0,0,0.0,,binary/ate;continuous/ate,0,,ok,3,,0,settled by full refit of 3 groups: no verdict moves under the refitted shipped intervals
 option-treatment-adjustment,neutral,1,0,1,0.0,,,5,interval_calibration/in_sample__correctly_specified@1.25;interval_calibration/stacked__correctly_specified@1.25,ok,3,,0,R_a bound: no verdict moves at either end of either side
