@@ -870,7 +870,7 @@ refusals. The registered study is
 mechanism-only cells read oracle bins that grow as $n^{2/3}$, 320 at n = 2,000, for the reason
 above. So they test the targeting with a nearly exact ratio and not the default density.
 
-#### Data-tuned caps and fitted policies
+### Data-tuned caps and fitted policies
 
 A `Shift` or `Scale` may take its cap from the at-risk dose law through a tuner, `DoseQuantile`
 or `SupportBoundary`, and declare `target="population"` or `target="fold_average"`. The module
@@ -937,8 +937,10 @@ with `repeats=` stays refused (R75-4), because each split defines its own parame
 ### Limits of the continuous-policy evidence
 
 The registered studies [`mtp-boundaries`](method-evidence/mtp-boundaries.md),
-[`mtp-pricing`](method-evidence/mtp-pricing.md), [`mtp-pricing-censored`](method-evidence/mtp-pricing-censored.md)
-and [`mtp-tuning`](method-evidence/mtp-tuning.md) test the continuous policies of this section.
+[`mtp-pricing`](method-evidence/mtp-pricing.md), [`mtp-pricing-censored`](method-evidence/mtp-pricing-censored.md),
+[`mtp-tuning`](method-evidence/mtp-tuning.md) and
+[`mtp-tuning-extensions`](method-evidence/mtp-tuning-extensions.md) test the continuous policies
+of this section.
 They publish these limits.
 
 | limit | what it means for use |
@@ -2676,8 +2678,11 @@ the method is called.
 
 A fit with `repeats` above 1 carries `repeated` in the `splitting` axis of its support key
 (`longitudinal_key` in `src/cleverly/_support.py`). No single-draw row matches that key, so every
-estimate reads `experimental` until a registered row names `repeated`. `survival_model="hazard"`
-and `isotonic=True` fit with `repeats` above 1 and read `experimental` for the same reason. Each
+estimate reads `experimental` unless a registered row names `repeated`. One row does:
+`G41.ltmle_repeated_classifier` covers a tuned cap on the population target over two continuous
+nodes on the classifier route ([`mtp-tuning-extensions`](method-evidence/mtp-tuning-extensions.md)).
+`survival_model="hazard"` and `isotonic=True` fit with `repeats` above 1 and read `experimental`
+for the same reason. Each
 draw projects its levels under `isotonic=True`, and the median of non-decreasing curves is
 non-decreasing. No source gives the projection of the limits of a median band, so that fit builds
 no simultaneous band and the summary says so.

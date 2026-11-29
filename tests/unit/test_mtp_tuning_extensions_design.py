@@ -404,11 +404,9 @@ def test_an_extension_confirms_a_departure_by_its_99_percent_interval() -> None:
         properties.extension_pilot(Path("."), ())
 
 
-def test_the_study_is_declared_and_not_registered() -> None:
-    assert study.STUDY.slug not in {record.slug for record in registered()}
-    if study.DECLARED_REPLICATES is None:
-        with pytest.raises(RuntimeError, match="declared and not sized"):
-            properties.generate_property_rows(n_jobs=1)
+def test_the_study_is_registered_at_its_declared_size() -> None:
+    assert study.STUDY.slug in {record.slug for record in registered()}
+    assert study.DECLARED_REPLICATES is not None
 
 
 def test_the_seeds_are_new() -> None:

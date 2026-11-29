@@ -696,6 +696,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.canonical_mtp_pricing import STUDY as MTP_PRICING
     from tests.studies.canonical_mtp_pricing_censored import STUDY as MTP_PRICING_CENSORED
     from tests.studies.canonical_mtp_tuning import STUDY as MTP_TUNING
+    from tests.studies.canonical_mtp_tuning_extensions import STUDY as MTP_TUNING_EXTENSIONS
     from tests.studies.canonical_multi_arm_ctmle_oat import (
         STUDY as CANONICAL_MULTI_ARM_CTMLE_OAT,
     )
@@ -949,6 +950,7 @@ def registered() -> tuple[StudyRecord, ...]:
         MTP_PRICING,
         MTP_PRICING_CENSORED,
         MTP_TUNING,
+        MTP_TUNING_EXTENSIONS,
         POINT_MTP_TUNING,
         MTP_POLICY_VARIANCE,
         LONGITUDINAL_SDR,

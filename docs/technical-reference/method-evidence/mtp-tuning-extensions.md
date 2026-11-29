@@ -1,24 +1,21 @@
----
-orphan: true
----
-
 # Tuned caps at a dose with atoms, fitted policies, stopping rules and repeated splits
 
-This study is declared and has not run. It extends [`mtp-tuning`](mtp-tuning.md) to the
-compositions of a tuned cap that a longitudinal fit accepts beyond the shipped ones. They are a
-cap tuned at a dose with declared atoms on both targets, a fitted policy and a declared stopping
-rule on the fold-average target, and repeated splits on the population target.
+This study extends [`mtp-tuning`](mtp-tuning.md) to the compositions of a tuned cap that a
+longitudinal fit accepts beyond the shipped ones. They are a cap tuned at a dose with declared
+atoms on both targets, a fitted policy and a declared stopping rule on the fold-average target,
+and repeated splits on the population target.
 The [modified treatment policies at a node](../longitudinal-tmle.md#modified-treatment-policies-at-a-node)
-section states the estimators and their conditions. The page joins the method-evidence index when
-the study registers its run.
+section states the estimators and their conditions.
 
 No other implementation fits a tuned cap or the fold-average target of a fitted policy, so the
-study has no comparator and no pending reference. The publication policy is `reporting`.
+study has no comparator and no pending reference. The publication policy is `reporting`. A red
+cell would stay red on this page and in the [red-cell ledger](red-cells.md), with the owner
+`mtp-tuning-extensions-calibration`.
 
 | part | what it is | status |
 | --- | --- | --- |
-| Python property evidence | exact laws by quadrature, interval calibration of seven cells with their controls | declared; the pilot sets the replication count |
-| comparator runs | none | no implementation fits these targets |
+| Python property evidence | exact laws by quadrature, interval calibration of seven cells with their controls | the tables below give the verdicts. It decides whether the method ships |
+| comparator runs | none | no implementation fits these targets, so the row rests on the other two columns |
 
 ## Laws
 
@@ -82,7 +79,7 @@ The bandwidth of every kernel follows the rule of `mtp-tuning`. Silverman's band
 relative kernel bias of about 1.9% in node 1's density on both atom laws, so their caps are
 undersmoothed, where every bias is at most 0.5%.
 
-An 800-draw pilot of every cell sets the declared count and the noise scale of each noise control.
+An 800-draw pilot of every cell set the declared count and the noise scale of each noise control.
 At that pilot size the arm-pooled rule cannot size seven cells even when every pilot ratio is 1, so
 the count falls back to the at-target one: 3,600 replications, at which a cell with SE ratio 1
 passes with probability 0.997 and all seven pass together with 0.980. An arm whose plug-in pass
@@ -115,6 +112,101 @@ by at most 0.09 SE in three probe fits, so the cell cannot tell an applied rule 
 one. The fast tier carries the rule itself, in the per-fold threshold test of
 `tests/unit/test_mtp_tuned_caps.py` and the fold-average stopping sweep of
 `tests/unit/_tuned_sweep_kinds.py`.
+
+## Accuracy against known truth
+
+<!-- generated: accuracy -->
+| law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| two-node law QA (atom 0 of mass 0.5 at node 2) with dose-quantile caps, LTMLE | `ey_regimen[tuned_cap]` | mean outcome under the plan add 1 to the dose at both times where the result stays below the tuned cap | `cleverly` LTMLE and SDR under tuned caps at a dose with atoms, fitted policies, stopping rules and repeated splits | -0.0011 to 0.000421 | 0.9450 | 1.0092 | pass |
+| two-node law QA (atom 0 of mass 0.5 at node 2) with dose-quantile caps, SDR | `ey_regimen[tuned_cap]` | mean outcome under the plan add 1 to the dose at both times where the result stays below the tuned cap | `cleverly` LTMLE and SDR under tuned caps at a dose with atoms, fitted policies, stopping rules and repeated splits | -0.0011 to 0.000419 | 0.9450 | 1.0088 | pass |
+<!-- /generated -->
+
+## Agreement with the canonical implementation
+
+None claimed. No canonical implementation is compared, because no other implementation fits a tuned cap or a fitted policy's fold-average target. [0/0 external comparisons; the row rests on the other two columns]
+
+## Theory properties
+
+<!-- generated: properties -->
+| property | cell | role | what was tested | what must hold | measured | result |
+| --- | --- | --- | --- | --- | --- | --- |
+| `interval_calibration` | `fold_average_fitted__correctly_specified` | positive | law Q, five folds, the fold-average target of a fitted policy at node 2: both nuisances are correctly specified | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9414 to 0.9602, SE ratio 0.9774 to 1.0393 | pass |
+| `interval_calibration` | `fold_average_fitted__noise_control` | control | law Q, five folds, the fold-average target of a fitted policy at node 2: a declared scale of independent noise is added to each estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8326 to 0.8637, SE ratio 0.7074 to 0.7524 | pass |
+| `interval_calibration` | `fold_average_fitted__shrunken_se_control` | control | law Q, five folds, the fold-average target of a fitted policy at node 2: the reported standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8170 to 0.8493, SE ratio 0.6836 to 0.7280 | pass |
+| `interval_calibration` | `fold_average_quantile_atoms__correctly_specified` | positive | law QA, five folds, the fold-average target of the dose-quantile cap at 0.75: both nuisances are correctly specified | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9453 to 0.9634, SE ratio 0.9761 to 1.0341 | pass |
+| `interval_calibration` | `fold_average_quantile_atoms__noise_control` | control | law QA, five folds, the fold-average target of the dose-quantile cap at 0.75: a declared scale of independent noise is added to each estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8055 to 0.8386, SE ratio 0.6716 to 0.7140 | pass |
+| `interval_calibration` | `fold_average_quantile_atoms__population_truth_control` | control | law QA, five folds, the fold-average target of the dose-quantile cap at 0.75: the fold-average rows are scored on the population target | the SE-ratio interval must fall below the calibration band | coverage 0.7549 to 0.7911, SE ratio 0.6037 to 0.6401 | pass |
+| `interval_calibration` | `fold_average_quantile_atoms__shrunken_se_control` | control | law QA, five folds, the fold-average target of the dose-quantile cap at 0.75: the reported standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8168 to 0.8490, SE ratio 0.6835 to 0.7244 | pass |
+| `interval_calibration` | `fold_average_stopping__correctly_specified` | positive | law Q, five folds, the fold-average target under stopping='sample_size' with a step bound of 0.1: both nuisances are correctly specified | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9487 to 0.9662, SE ratio 0.9600 to 1.0203 | pass |
+| `interval_calibration` | `fold_average_stopping__noise_control` | control | law Q, five folds, the fold-average target under stopping='sample_size' with a step bound of 0.1: a declared scale of independent noise is added to each estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8208 to 0.8528, SE ratio 0.6963 to 0.7386 | pass |
+| `interval_calibration` | `fold_average_stopping__shrunken_se_control` | control | law Q, five folds, the fold-average target under stopping='sample_size' with a step bound of 0.1: the reported standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8101 to 0.8429, SE ratio 0.6714 to 0.7138 | pass |
+| `interval_calibration` | `population_quantile_atoms__atom_normalisation_control` | control | law QA, one fold, the population target of a dose-quantile cap at 0.75 that holds the atom: node 2's tuning term divides the continuous sub-density by the weight off the atom | the SE-ratio interval must fall below the calibration band | coverage 0.8797 to 0.9065, SE ratio 0.7989 to 0.8478 | pass |
+| `interval_calibration` | `population_quantile_atoms__correctly_specified` | positive | law QA, one fold, the population target of a dose-quantile cap at 0.75 that holds the atom: both nuisances are correctly specified | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9444 to 0.9627, SE ratio 0.9842 to 1.0456 | pass |
+| `interval_calibration` | `population_quantile_atoms__noise_control` | control | law QA, one fold, the population target of a dose-quantile cap at 0.75 that holds the atom: a declared scale of independent noise is added to each estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8205 to 0.8525, SE ratio 0.6927 to 0.7360 | pass |
+| `interval_calibration` | `population_quantile_atoms__shrunken_se_control` | control | law QA, one fold, the population target of a dose-quantile cap at 0.75 that holds the atom: the reported standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8153 to 0.8477, SE ratio 0.6897 to 0.7312 | pass |
+| `interval_calibration` | `population_quantile_atoms__term_dropped_control` | control | law QA, one fold, the population target of a dose-quantile cap at 0.75 that holds the atom: the reported standard error omits the tuning term of the curve | the SE-ratio interval must fall below the calibration band | coverage 0.7520 to 0.7884, SE ratio 0.6047 to 0.6409 | pass |
+| `interval_calibration` | `population_quantile_in_jump__continuity_form_control` | control | law QA, one fold, the population target of a dose-quantile cap at 0.45, on the atom: the curve adds the continuity form of node 2's tuner influence at a quantile on the atom | the SE-ratio interval must fall above the calibration band | coverage 0.9869 to 0.9951, SE ratio 1.3364 to 1.4198 | pass |
+| `interval_calibration` | `population_quantile_in_jump__correctly_specified` | positive | law QA, one fold, the population target of a dose-quantile cap at 0.45, on the atom: both nuisances are correctly specified | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9432 to 0.9617, SE ratio 0.9863 to 1.0478 | pass |
+| `interval_calibration` | `population_quantile_in_jump__noise_control` | control | law QA, one fold, the population target of a dose-quantile cap at 0.45, on the atom: a declared scale of independent noise is added to each estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8277 to 0.8591, SE ratio 0.7036 to 0.7473 | pass |
+| `interval_calibration` | `population_quantile_in_jump__shrunken_se_control` | control | law QA, one fold, the population target of a dose-quantile cap at 0.45, on the atom: the reported standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8225 to 0.8544, SE ratio 0.6903 to 0.7333 | pass |
+| `interval_calibration` | `population_quantile_repeats__correctly_specified` | positive | law Q, five folds on the classifier route repeated three times, the population target: both nuisances are correctly specified | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9384 to 0.9576, SE ratio 0.9700 to 1.0299 | pass |
+| `interval_calibration` | `population_quantile_repeats__noise_control` | control | law Q, five folds on the classifier route repeated three times, the population target: a declared scale of independent noise is added to each estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8170 to 0.8493, SE ratio 0.6838 to 0.7250 | pass |
+| `interval_calibration` | `population_quantile_repeats__shrunken_se_control` | control | law Q, five folds on the classifier route repeated three times, the population target: the reported standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8093 to 0.8421, SE ratio 0.6791 to 0.7214 | pass |
+| `interval_calibration` | `population_regression_atoms__atom_term_dropped_control` | control | law Q2A (atoms 0 and 1), one fold, the population target of a linear quantile regression cap on W: the reported standard error omits the atom term of node 2's cap derivative | the SE-ratio interval must fall below the calibration band | coverage 0.8364 to 0.8671, SE ratio 0.7151 to 0.7605 | pass |
+| `interval_calibration` | `population_regression_atoms__correctly_specified` | positive | law Q2A (atoms 0 and 1), one fold, the population target of a linear quantile regression cap on W: both nuisances are correctly specified | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9405 to 0.9594, SE ratio 0.9580 to 1.0178 | pass |
+| `interval_calibration` | `population_regression_atoms__noise_control` | control | law Q2A (atoms 0 and 1), one fold, the population target of a linear quantile regression cap on W: a declared scale of independent noise is added to each estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8093 to 0.8421, SE ratio 0.6738 to 0.7175 | pass |
+| `interval_calibration` | `population_regression_atoms__shrunken_se_control` | control | law Q2A (atoms 0 and 1), one fold, the population target of a linear quantile regression cap on W: the reported standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8044 to 0.8375, SE ratio 0.6705 to 0.7123 | pass |
+| `interval_calibration` | `population_regression_atoms__term_dropped_control` | control | law Q2A (atoms 0 and 1), one fold, the population target of a linear quantile regression cap on W: the reported standard error omits the tuning term of the curve | the SE-ratio interval must fall below the calibration band | coverage 0.7574 to 0.7935, SE ratio 0.5968 to 0.6356 | pass |
+<!-- /generated -->
+
+The regression cell's declared drift did not show: its SE ratio is 0.987, so no row needed the
+declared exception. The three arms extended in the pilot (the jump, fitted and stopping cells)
+confirmed no departure, so they carry no declared reading.
+
+## Measured values and declared margins
+
+Names beginning `margin:` are thresholds declared before the run. Everything else is measured from
+the committed results and checked at the precision printed.
+
+| quantity | value | source |
+| --- | --- | --- |
+| `replicates` | 1000 | paired replications |
+| `n` | 2000 | observations per paired replication |
+| `independent_tests_passed` | 2 | truth tests passing |
+| `independent_tests_total` | 2 | truth tests reported |
+| `paired_tests_passed` | 0 | paired comparisons passing |
+| `paired_tests_total` | 0 | paired comparisons reported |
+| `property_cells_passed` | 27 | property cells passing |
+| `property_cells_total` | 27 | property cells reported |
+| `max_standardized_bias` | 0.0355 | largest primary standardized bias |
+| `min_coverage` | 0.9450 | lowest primary coverage |
+| `margin:confidence_level` | 0.9900 | Monte Carlo confidence level |
+| `margin:alpha` | 0.0500 | test size |
+| `margin:nominal_coverage` | 0.9500 | nominal interval coverage |
+| `margin:bootstrap_replicates` | 10000 | bootstrap replications |
+| `margin:standardized_bias` | 0.2500 | standardized-bias margin |
+| `margin:coverage_floor` | 0.9000 | primary coverage floor |
+| `margin:over_coverage_ceiling` | 0.9900 | descriptive overcoverage threshold |
+| `margin:se_ratio_sanity_lower` | 0.8000 | primary SE-ratio lower screen |
+| `margin:se_ratio_sanity_upper` | 1.2000 | primary SE-ratio upper screen |
+| `margin:calibration_se_ratio_lower` | 0.9300 | calibration SE-ratio lower bound |
+| `margin:calibration_se_ratio_upper` | 1.0700 | calibration SE-ratio upper bound |
+| `margin:calibration_coverage_lower` | 0.9200 | calibration coverage lower bound |
+| `margin:calibration_coverage_upper` | 0.9800 | calibration coverage upper bound |
+| `margin:type_i_ceiling` | 0.1000 | type-I upper bound |
+| `margin:paired_difference` | 0.1500 | paired similarity margin in pooled SDs |
+| `margin:rmse_noninferiority` | 1.1000 | RMSE-ratio noninferiority bound |
+| `margin:coverage_noninferiority` | -0.0250 | coverage-difference noninferiority bound |
+| `margin:calibration_noninferiority` | 0.0500 | calibration-excess noninferiority bound |
+| `margin:minimum_power` | 0.8000 | power lower bound |
+| `margin:root_n_slope` | -0.5000 | expected root-n slope |
+| `margin:root_n_slope_lower` | -0.6250 | root-n slope lower bound |
+| `margin:root_n_slope_upper` | -0.3750 | root-n slope upper bound |
+| `margin:excluded_slope` | -0.2500 | slower rate the interval must exclude |
+| `margin:shrunken_se_factor` | 0.7000 | negative-control SE multiplier |
+| `margin:subject_failure_bound` | 0.0100 | declared share of replications a cell may lose to a recordable fitting failure |
+| `margin:subject_failures_allowed` | 10 | the same bound, in primary replications |
 
 ## Limits
 

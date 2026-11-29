@@ -659,7 +659,8 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "DoseQuantile cap on the population target. Other tuners, a learned density and two "
         "settings together are not covered."
     )
-    for row_id, cells, extra in (
+    tuned_keys: dict[str, Any]
+    for row_id, cells, tuned_keys in (
         ("T-point-mtp-tuning", ["population_quantile_tau2"], {}),
         (
             "T-point-mtp-tuning.strata",
@@ -694,7 +695,7 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 families=("P7",),
                 outcome=("gaussian", "bounded"),
                 treatment=("continuous",),
-                **({"options": tuned_options} | extra),
+                **({"options": tuned_options} | tuned_keys),
                 cells=[tuned_point(label) for label in cells],
                 limits=[tuned_limit],
             )
@@ -5743,6 +5744,64 @@ def _continuous_dose_rows() -> list[SupportRow]:
                 ratio=ratio,
                 tuned_cap=True,
                 cells=cells,
+            )
+        )
+    # X75 S1 (mtp-tuning-extensions): a tuned cap at a dose with declared atoms, a fitted
+    # policy, a declared stopping rule and repeated splits, each on its own row.
+    extensions = ["mtp-tuning-extensions"]
+    atoms: dict[str, object] = {"dose_atoms": True, "tuned_cap": True, "tuned_atoms": True}
+    for ext_suffix, ext_engine, ext_splitting, ext_ratio, ext_options, ext_labels in (
+        (
+            "ltmle_atoms",
+            "tmle",
+            ("in_sample",),
+            "density",
+            atoms,
+            [
+                "population_quantile_atoms",
+                "population_quantile_in_jump",
+                "population_regression_atoms",
+            ],
+        ),
+        ("ltmle_cross_fitted_atoms", "tmle", xf, "density", atoms, ["fold_average_quantile_atoms"]),
+        (
+            "ltmle_cross_fitted_fitted",
+            "tmle",
+            xf,
+            "density",
+            {"fitted_policy": True},
+            ["fold_average_fitted"],
+        ),
+        (
+            "ltmle_cross_fitted_stopping",
+            "tmle",
+            xf,
+            "density",
+            {"tuned_cap": True, "stopping": "sample_size", "step_bound": "search"},
+            ["fold_average_stopping"],
+        ),
+        (
+            "ltmle_repeated_classifier",
+            "tmle",
+            ("cross_fitted", "repeated"),
+            "classifier",
+            {"tuned_cap": True},
+            ["population_quantile_repeats"],
+        ),
+    ):
+        rows.append(
+            long_row(
+                f"G41.{ext_suffix}",
+                extensions,
+                regimens=("mtp",),
+                engine=ext_engine,
+                missing=("complete",),
+                treatment=("continuous", "continuous"),
+                splitting=ext_splitting,
+                outcome=BOUNDED,
+                ratio=ext_ratio,
+                cells=[tuned(label) for label in ext_labels],
+                **ext_options,
             )
         )
     return rows

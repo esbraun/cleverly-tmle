@@ -103,6 +103,7 @@ X76_LONGITUDINAL_ROW_OPTIONS: dict[str, dict[str, Any]] = {
     "G57": {"markov_order": True},
     "G55.scaled_var": {"stopping": "scaled_var"},
     "G55.sample_size": {"stopping": "sample_size"},
+    "G41.ltmle_cross_fitted_stopping": {"stopping": "sample_size", "step_bound": "search"},
 }
 
 

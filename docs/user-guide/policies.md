@@ -123,7 +123,9 @@ of estimating that cap. It needs an outcome model that is accurate near the cap.
 `target="fold_average"` averages the means under each fold's own cap. The [tuned-cap study](../technical-reference/method-evidence/mtp-tuning.md) checks the
 population target over two decisions. The [point tuned-cap study](../technical-reference/method-evidence/point-mtp-tuning.md)
 checks a tuned cap at one decision, alone and with each of the settings below, and a fitted
-policy on the fold-average target.
+policy on the fold-average target. Over two decisions, the
+[extensions study](../technical-reference/method-evidence/mtp-tuning-extensions.md) checks a
+tuned cap at a dose with atoms, a fitted policy, a stopping rule and repeated splits.
 
 A tuned cap also works with `strata=`, a missing outcome, an intermediate and a dose with
 declared atoms. Under `strata=` each stratum gets its own cap, and the marginal row is labelled

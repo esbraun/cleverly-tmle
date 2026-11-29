@@ -197,6 +197,7 @@ CURRENT: dict[str, str] = {
     "parametric-gformula": "regenerated under the shipped intervals (rule-cell declared run at "
     "b778e4dd)",
     "point-mtp-tuning": "run under the shipped intervals (X75 S2 declared run at 5d2b0b2)",
+    "mtp-tuning-extensions": "run under the shipped intervals (X75 S1 declared run at 7f21017)",
 }
 
 #: Why a study holds no verdict the shipped intervals move, for each study whose screen row

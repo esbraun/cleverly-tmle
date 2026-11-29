@@ -3341,6 +3341,25 @@ def _continuous_dose_cases() -> tuple[RowCase, ...]:
                 ),
             )
         )
+    extensions = "canonical_mtp_tuning_extensions"
+    for row, label in (
+        ("G41.ltmle_atoms", "population_quantile_atoms"),
+        ("G41.ltmle_cross_fitted_atoms", "fold_average_quantile_atoms"),
+        ("G41.ltmle_cross_fitted_fitted", "fold_average_fitted"),
+        ("G41.ltmle_cross_fitted_stopping", "fold_average_stopping"),
+        ("G41.ltmle_repeated_classifier", "population_quantile_repeats"),
+    ):
+        cases.append(
+            _observed(
+                row,
+                "mtp-tuning-extensions",
+                f"interval_calibration/{label}__correctly_specified",
+                f"{extensions}.py:500",
+                extensions,
+                lambda study, label=label: study.sample(label, 400, 0),
+                lambda study, frame, label=label: study.fit(frame, label),
+            )
+        )
     tuning_properties = "mtp_tuning_properties"
     for row, label in (
         ("G41.ltmle_cross_fitted", "population_dose_quantile_crossfit_tau2"),
