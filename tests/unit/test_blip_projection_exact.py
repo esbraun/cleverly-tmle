@@ -187,18 +187,48 @@ class _Shifted(GLM):
         return np.column_stack([1.0 - mean, mean])
 
 
-def test_b2_a_wrong_initial_fit_is_targeted_to_the_truth() -> None:
-    """A node-3 initial fit off by ``logit + 0.3``: the fluctuation moves, and the fit is exact."""
-    law = laws.law_p()
+def _shifted_fit() -> BlipProjectionResult:
     # The last node's outcome design is the widest one each node's fit reads.
-    result = fit(law, outcome_learner=_Shifted(width=4))
+    return fit(laws.law_p(), outcome_learner=_Shifted(width=4))
+
+
+def _largest_curve_mean(result: BlipProjectionResult) -> float:
+    """``max |P_n IC|`` over every coefficient: zero when the residuals are the targeted ones."""
+    return max(float(abs(np.sum(estimate.influence_curve))) for estimate in result.estimates.values())
+
+
+def test_b2_a_wrong_initial_fit_is_targeted_to_the_truth() -> None:
+    """A node-3 initial fit off by ``logit + 0.3``: the fluctuation moves, and the fit is exact.
+
+    The pointwise curve identity cannot hold here, because ``Q*`` differs from ``Q0``; what
+    survives is that the curve averages to zero, which needs every residual taken on the
+    targeted fit. The control below shows the check sees a residual on the initial one.
+    """
+    law = laws.law_p()
+    result = _shifted_fit()
     for node in law.features:
         np.testing.assert_allclose(reported(result, node), truth(law, node), rtol=0, atol=EXACT)
     scores = result.score_report()
     assert bool(np.all(np.abs(scores["score"].to_numpy()) < 1e-10))
+    assert _largest_curve_mean(result) < 1e-10
     (msm_fit,) = result.node_fit(2).msm_fits
     moved = max(float(np.max(np.abs(np.atleast_1d(step.epsilon)))) for step in msm_fit.nodes)
     assert moved > 1e-3, "the shifted initial fit leaves the fluctuation at zero"
+
+
+def test_a_residual_on_the_initial_fit_moves_the_curve_mean(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The residual of ``cell_terms`` on ``step.initial``: invisible at a zero fluctuation."""
+    mutate(
+        monkeypatch,
+        msm_module,
+        msm_module,
+        "cell_terms",
+        [("step.pseudo_outcome - step.targeted", "step.pseudo_outcome - step.initial")],
+    )
+    monkeypatch.setattr(module, "cell_terms", msm_module.cell_terms)
+    assert _largest_curve_mean(_shifted_fit()) > 1e-3
 
 
 # ---------------------------------------------------------------------- B3, the witnesses
@@ -497,10 +527,8 @@ def test_b10_on_s_every_node_equals_the_structural_coefficients(weighted: bool) 
         np.testing.assert_allclose(estimate.psi, theirs[other].psi, rtol=0, atol=EXACT)
 
 
-def test_b10_at_the_last_node_of_p0_the_structural_limit_is_a_projection() -> None:
-    """At the last node g-estimation is the projection with weight ``g(1 - g)``."""
+def _structural_p0() -> Any:
     law = laws.law_p0()
-    limit = laws.structural_last_node(law).ravel(order="F")
     structural = StructuralNestedMean(
         blip_features=laws.frame_features(law),
         outcome_learner=GLM(interactions=8, tol=1e-13),
@@ -510,7 +538,7 @@ def test_b10_at_the_last_node_of_p0_the_structural_limit_is_a_projection() -> No
     )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        theirs = structural.fit(
+        return structural.fit(
             laws.frame(law),
             outcome="Y",
             treatment=law.treatments,
@@ -519,6 +547,33 @@ def test_b10_at_the_last_node_of_p0_the_structural_limit_is_a_projection() -> No
             weights="p",
             family="gaussian",
         )
+
+
+def test_b10_on_p0_the_two_fits_differ_by_the_closed_form_at_every_node() -> None:
+    """Off the span, each node's gap is the projection less the g-estimation limit."""
+    law = laws.law_p0()
+    limits = laws.structural_limit(law)
+    np.testing.assert_allclose(
+        limits[law.n_nodes], laws.structural_last_node(law), rtol=0, atol=EXACT
+    )
+    theirs = _structural_p0()
+    mine = fit(law)
+    for node in law.features:
+        snm = np.asarray(
+            [theirs[f"blip[A{node}:1.0:{feature}]"].psi for feature in law.features[node]]
+        )
+        limit = limits[node].ravel(order="F")
+        np.testing.assert_allclose(snm, limit, rtol=0, atol=EXACT)
+        gap = reported(mine, node) - snm
+        np.testing.assert_allclose(gap, truth(law, node) - limit, rtol=0, atol=EXACT)
+        assert np.max(np.abs(gap)) > 1e-3, (node, gap)
+
+
+def test_b10_at_the_last_node_of_p0_the_structural_limit_is_a_projection() -> None:
+    """At the last node g-estimation is the projection with weight ``g(1 - g)``."""
+    law = laws.law_p0()
+    limit = laws.structural_last_node(law).ravel(order="F")
+    theirs = _structural_p0()
     snm = np.asarray([theirs["blip[A3:1.0:intercept]"].psi, theirs["blip[A3:1.0:L3]"].psi])
     np.testing.assert_allclose(snm, limit, rtol=0, atol=EXACT)
 

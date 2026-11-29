@@ -199,7 +199,7 @@ library.
 | the curve equals the complex-step Gateaux derivative at every support point (B2) | the same |
 | deliberate mutations of the history encoding, the later-node and node-$t$ curve terms, the Appendix B index, the cell weight, the continuation and the reference each fail (B3-B7) | the same, and `tests/unit/test_influence_gateaux_longitudinal_msm.py` for the index |
 | node 1 equals the shipped `LTMLE(msm=)` fit, estimate and curve (B9) | `tests/unit/test_blip_projection_exact.py` |
-| on a law whose blips are linear, every node equals `StructuralNestedMean`; at the last node the structural limit is the projection with weight $g(1-g)$ (B10) | the same |
+| on a law whose blips are linear, every node equals `StructuralNestedMean`; on one whose blips are not, the two differ at every node by the projection less the enumerated g-estimation limit, which at the last node is the projection with weight $g(1-g)$ (B10) | the same |
 | one right nuisance after the node is exact (B11, post-node part) | the same |
 | the joint covariance, the shared split, the fold purity of each node's first-node fits, observation weights and clusters (B12-B14) | `tests/unit/test_blip_projection_stack.py` |
 | the sub-panel's field rules, its encoding and its renumbered mechanisms (B15) | `tests/unit/test_blip_subpanel.py` |

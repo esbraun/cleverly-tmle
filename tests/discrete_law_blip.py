@@ -397,6 +397,38 @@ def structural_last_node(law: Law) -> np.ndarray:
     return np.asarray(projection(law, node, weight=weight)).real
 
 
+def structural_limit(law: Law) -> dict[int, np.ndarray]:
+    r"""The g-estimation limit at every node of an uncensored law with a binary treatment.
+
+    With the exact treatment mechanism, the structural estimating equation at node :math:`t`
+    is :math:`E[(A_t - g_t)\varphi_t\{\tilde Y_{t+1} - A_t\varphi_t^\top\psi_t
+    - m_t(H_t)\}] = 0` with the blipped-down outcome
+    :math:`\tilde Y_{t+1} = Y - \sum_{s > t} A_s\varphi_s^\top\psi_s`. The term in
+    :math:`m_t` has mean zero whatever :math:`m_t`, so, solved from the last node back,
+    :math:`\psi_t = E[g_t(1 - g_t)\varphi_t\varphi_t^\top]^{-1}
+    E[(A_t - g_t)\varphi_t\tilde Y_{t+1}]`. At the last node this is
+    :func:`structural_last_node`. Each array is ``(p_t, 1)``, as :func:`projection` returns.
+    """
+    assert not any(_censors(law)) and law.reference == 0.0
+    assert set(law.features) == set(range(1, law.n_nodes + 1))
+    support = law.support
+    blipped = np.asarray([path["Y"] for path, _ in support], dtype=float)
+    mass = probabilities(law)
+    limits: dict[int, np.ndarray] = {}
+    for node in range(law.n_nodes, 0, -1):
+        treatment = law.treatments[node - 1]
+        assert law.levels(node) == [0.0, 1.0]
+        phi = np.vstack([law.phi(node, path) for path, _ in support])
+        a = np.asarray([path[treatment] for path, _ in support], dtype=float)
+        g = np.asarray([treatment_probability(law, node, path) for path, _ in support])
+        gram = (mass * g * (1.0 - g) * phi.T) @ phi
+        moment = (mass * (a - g) * phi.T) @ blipped
+        psi = np.linalg.solve(gram, moment)
+        limits[node] = psi[:, None]
+        blipped = blipped - a * (phi @ psi)
+    return limits
+
+
 # ------------------------------------------------------------------------------ the laws
 
 
