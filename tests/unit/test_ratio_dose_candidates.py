@@ -356,3 +356,94 @@ def test_the_layout_matches_the_vector_and_mixed_node_designs() -> None:
         )
         history = design.shape[1] - 2
         assert candidate._features(design).shape[1] == 2 + 2 + 1 + history + 2 * (2 * history - 3)
+
+
+def _shift_law(n: int = 300) -> tuple[np.ndarray, np.ndarray]:
+    rng = np.random.default_rng(0)
+    h = rng.normal(size=(n, 1))
+    return h, 2.0 + h[:, 0] + rng.normal(size=n)
+
+
+def _route(learner: Any, n: int = 300) -> list[np.ndarray]:
+    h, a = _shift_law(n)
+    return classifier_ratio(
+        learner,
+        h,
+        a,
+        ((1.0, a + 0.5),),
+        np.ones(n),
+        make_folds(n, 2, random_state=0),
+        evaluate_at=[a],
+    )
+
+
+class _Wrapping(LogisticRegression):
+    """A wrapper around a Super Learner, fitted on the stacked ratio design.
+
+    ``forward`` names ``groups`` in ``fit`` and passes them on; without it, ``fit`` takes
+    ``**kwargs``, so the route offers no codes and the inner ensemble splits a unit's copies.
+    """
+
+    def __init__(self, forward: bool = False) -> None:
+        super().__init__()
+        self.forward = forward
+        self.template = SuperLearner(
+            library=[("logit", LogisticRegression())], task="classification", n_folds=2
+        )
+
+    def _fit(self, X: Any, y: Any, sample_weight: Any, groups: Any) -> _Wrapping:
+        from sklearn.base import clone
+
+        self.inner_ = clone(self.template).fit(X, y, sample_weight, groups=groups)
+        self.classes_ = np.array([0.0, 1.0])
+        return self
+
+    def predict_proba(self, X: Any) -> Any:
+        return self.inner_.predict_proba(X)
+
+
+class _Hiding(_Wrapping):
+    def fit(self, X: Any, y: Any, sample_weight: Any = None, **kwargs: Any) -> _Hiding:  # type: ignore[override]
+        self._fit(X, y, sample_weight, None)
+        return self
+
+
+class _Forwarding(_Wrapping):
+    def fit(  # type: ignore[override]
+        self, X: Any, y: Any, sample_weight: Any = None, groups: Any = None
+    ) -> _Forwarding:
+        self._fit(X, y, sample_weight, groups)
+        return self
+
+
+def test_a_super_learner_records_whether_its_fit_was_grouped() -> None:
+    h, a = _shift_law(200)
+    x = np.column_stack([a, h])
+    y = (a > 2.0).astype(float)
+    ensemble = SuperLearner(
+        library=[("logit", LogisticRegression())], task="classification", n_folds=2
+    )
+    assert ensemble.fit(x, y, groups=np.arange(200) // 2).grouped_
+    assert not ensemble.fit(x, y).grouped_
+
+
+def test_the_route_refuses_a_wrapper_that_hides_the_unit_groups() -> None:
+    """The wrapped ensemble fitted without codes is refused; forwarding them passes (control).
+
+    The template the wrapper keeps unfitted is not read as an ungrouped fit."""
+    from cleverly.exceptions import DataError
+
+    with pytest.raises(DataError, match="without unit groups"):
+        _route(_Hiding())
+    (ratio,) = _route(_Forwarding())
+    assert np.all(np.isfinite(ratio))
+
+
+def test_the_route_warns_for_a_classifier_with_ungrouped_inner_folds() -> None:
+    from sklearn.linear_model import LogisticRegressionCV
+
+    with pytest.warns(UserWarning, match="cross-validates internally"):
+        _route(LogisticRegressionCV(cv=3))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        _route(LogisticRegression())

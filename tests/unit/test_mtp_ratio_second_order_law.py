@@ -179,10 +179,18 @@ def test_every_arm_shares_each_draw_and_the_phases_are_disjoint() -> None:
 
 
 def test_a_fit_refuses_the_wrong_ensembles() -> None:
-    old = {"width": 8, "grouped": True, "attempted": ["lasso"], "failed": [], "names": ["lasso"]}
+    old = {
+        "width": 8,
+        "grouped": True,
+        "rows_per_code": 2,
+        "attempted": ["lasso"],
+        "failed": [],
+        "names": ["lasso"],
+    }
     new = {
         "width": 8,
         "grouped": True,
+        "rows_per_code": 2,
         "attempted": ["lasso", "dose_second_order_c1"],
         "failed": ["dose_second_order_c1"],
     }
@@ -197,6 +205,8 @@ def test_a_fit_refuses_the_wrong_ensembles() -> None:
         runner.check_ensembles("H4", [node1])
     with pytest.raises(RuntimeError, match="without unit groups"):
         runner.check_ensembles("H1", [node1, {**old, "grouped": False}])
+    with pytest.raises(RuntimeError, match="do not pair"):
+        runner.check_ensembles("H1", [node1, {**old, "rows_per_code": 1}])
 
 
 def test_the_pre_change_arm_is_the_old_default_library() -> None:
@@ -664,3 +674,49 @@ def test_the_ensemble_log_passes_unit_codes_to_the_super_learner() -> None:
         ensemble.fit(x, y, groups=units)
     assert len(log) == 1 and log[0]["grouped"]
     assert seen and all(g is not None for g in seen)
+
+
+def test_the_route_logs_only_grouped_ensembles_and_refuses_a_hiding_logger(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A small fit through ``classifier_ratio`` logs grouped ensembles whose codes pair each
+    unit's copies.  Mutation: the pre-fix ``*args, **kwargs`` logger hides ``groups``, and the
+    route now refuses the fit rather than fitting on split inner folds."""
+    from sklearn.linear_model import LogisticRegression
+
+    from cleverly.exceptions import DataError
+    from cleverly.learners import SuperLearner
+    from cleverly.learners.crossfit import make_folds
+    from cleverly.learners.density_ratio import classifier_ratio
+
+    rng = np.random.default_rng(0)
+    n = 300
+    h = rng.normal(size=(n, 1))
+    a = 2.0 + h[:, 0] + rng.normal(size=n)
+    ensemble = SuperLearner(
+        library=[("logit", LogisticRegression())], task="classification", n_folds=2
+    )
+
+    def ratio() -> Any:
+        return classifier_ratio(
+            ensemble,
+            h,
+            a,
+            ((1.0, a + 0.5),),
+            np.ones(n),
+            make_folds(n, 2, random_state=0),
+            evaluate_at=[a],
+        )
+
+    with runner.ensemble_log() as log:
+        ratio()
+    assert log and all(e["grouped"] and e["rows_per_code"] >= 2 for e in log)
+
+    original = SuperLearner.fit
+
+    def hiding(self: SuperLearner, X: Any, y: Any, *args: Any, **kwargs: Any) -> Any:
+        return original(self, X, y, *args, **kwargs)
+
+    monkeypatch.setattr(SuperLearner, "fit", hiding)
+    with pytest.raises(DataError, match="without unit groups"):
+        ratio()
