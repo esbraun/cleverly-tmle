@@ -154,7 +154,8 @@ The `tests` and `property-differential` checks are summary jobs that report thei
 together. They run when a shard fails, but not when the run is cancelled. Otherwise a cancelled
 run stays open until its summary job finds a runner, and holds back the next push to the same pull
 request. A run cancelled on the head commit therefore shows those two checks as skipped,
-which branch protection counts as passing. Re-run it before you merge.
+which branch protection counts as passing. Re-run it before you merge. A newer push cancels a
+pull request's older run, but a run on `main` always finishes, so every merge gets a full run.
 
 `nox` with no argument runs the `lint`, `typecheck`, `docs`, `tests`, and `slow` sessions, which
 mirror the first five jobs. `minimal-install` has no session, because it installs one dataframe

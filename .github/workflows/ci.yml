@@ -6,9 +6,14 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A newer push to a pull request cancels its older run. On main a run always finishes: every
+# merge used to cancel the run before it, so on 2026-11-29 main went hours without one full
+# run, and its failures, timings and budget readings came only from runs that never ended.
+# A run still waiting for a runner is replaced by the newest one, so main runs at most one
+# behind.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   lint:
