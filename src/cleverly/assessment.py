@@ -6888,7 +6888,8 @@ class SensitivityFacade(_CapabilityFacade):
         ``covariates``.  A fit with one covariate reads ``unavailable``, because the refit
         cannot drop the only covariate and no other value exists.  On a fit with two or
         more, the bare row keeps its declared ``covariates`` argument, and a request that
-        names every covariate reads ``unavailable``.
+        names every covariate reads ``unavailable``.  A named ``estimand`` reaches the
+        predicate too, which refuses a strata covariate on a learned-rule stratum value.
         """
         from .sensitivity.omitted_variable import _benchmark_covariates, benchmark_refusal
 
@@ -6896,7 +6897,9 @@ class SensitivityFacade(_CapabilityFacade):
             capability,
             "covariates",
             arguments.get("covariates"),
-            lambda covariates: benchmark_refusal(self._result, covariates),
+            lambda covariates: benchmark_refusal(
+                self._result, covariates, arguments.get("estimand")
+            ),
             tuple((name,) for name in _benchmark_covariates(self._result.data)),
         )
 
@@ -7333,12 +7336,14 @@ class SensitivityFacade(_CapabilityFacade):
             # The omitted-variable rows read the request, which can lift their refusal, and the
             # benchmark row reads its covariates, which a projection fit refuses or runs by
             # whether the declared basis reads them.
-            self._require(
-                operation,
-                kwargs
-                if operation in self._CONSISTENT_MECHANISM_OPERATIONS or operation == "benchmark"
-                else None,
-            )
+            request: Mapping[str, Any] | None = None
+            if operation in self._CONSISTENT_MECHANISM_OPERATIONS:
+                request = kwargs
+            elif operation == "benchmark":
+                # The row reads the covariates however they are passed: a positional one is
+                # benchmark's first argument after the result.
+                request = {"covariates": args[0], **kwargs} if args else kwargs
+            self._require(operation, request)
 
     def _with_default_parameter(
         self, operation: str, args: tuple[Any, ...], kwargs: dict[str, Any]

@@ -104,8 +104,11 @@ fold ``v``'s held-out rows (:func:`~cleverly.sensitivity._rule_bound.fold_norm_s
 is at least the point scale in the population (each limit is clamped at its point end), and
 the optimal value's other limit reads the exact known :math:`\nu^2_{\sup}` or the doubly
 robust majorant
-(:func:`~cleverly.sensitivity._rule_bound.majorant_weights`).  ``benchmark`` refuses because its
-refit would relearn the rules.  A frozen-rule replay refuses because it holds no fold rule.
+(:func:`~cleverly.sensitivity._rule_bound.majorant_weights`).  ``benchmark`` refits the short
+model with every fold rule frozen and refuses a covariate that a rule reads; on the value of the
+optimal rule it reads gains uniform over the regimes of the remaining covariates
+(:func:`~cleverly.sensitivity._rule_bound.uniform_gains`).  A frozen-rule replay refuses
+because it holds no fold rule.
 
 Scope of the refusals: :data:`_FIT_WIDE_BOUND_RULES` refuses the fits below, for five
 reasons.
@@ -132,6 +135,7 @@ matching capability rows, so a fit the bound refuses is never advertised as avai
 
 from __future__ import annotations
 
+import copy
 import functools
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -165,14 +169,15 @@ from ..inference.delta import one_sided_quantile
 from ..inference.influence import ParameterEstimate, spread_name
 from ..interventions.base import RegimeSet
 from ..interventions.learned import (
-    LEARNED_RULE_BENCHMARK_REFUSAL,
-    LEARNED_RULE_IN_SAMPLE_BENCHMARK_REFUSAL,
-    OPTIMAL_RULE_BENCHMARK_REFUSAL,
     OPTIMAL_RULE_DOUBLY_ROBUST_NU2,
     OPTIMAL_RULE_TARGET,
     fold_rules,
+    freeze_learned_rule,
+    frozen_rule_replay,
+    learned_rule_benchmark_refusal,
     natural_course_of,
     reports_optimal_rule,
+    rule_inputs,
 )
 from ..targets import parameter_stem
 from ..targets.builtin import LEARNED_RULE_CODE
@@ -199,6 +204,7 @@ from ._rule_bound import (
     fold_weights,
     majorant_weights,
     split_mean_regimes,
+    uniform_gains,
     vertex_moments,
 )
 
@@ -504,8 +510,12 @@ def _refuse_learned_rule_bound(result: Any) -> Refusal | None:
             RefusalReason.INVALID_DECLARATION,
             "the omitted-variable bound of a learned-rule value reads every fold's rule at "
             "every row, and this fit evaluates a FrozenLearnedRule, which holds one realized "
-            "rule per row and no fold rule.",
-            alternative="Run the bound on the learned-rule fit that the rule was frozen from.",
+            "rule per row of the fit it was frozen from and no fold rule, so this fit has no "
+            "combined regime of its own.",
+            alternative=(
+                "Run the bound on the learned-rule fit that the rule was frozen from, whose "
+                "regime set holds every fold's rule."
+            ),
         )
     return None
 
@@ -3953,6 +3963,10 @@ class BenchmarkResult:
     the Riesz representer.  ``delta_psi`` is how much the estimate actually moved when
     they were dropped, and ``rho`` is the implied degree of adversity -- a value well
     below 1 says the worst-case ``rho = 1`` is pessimistic for confounders like these.
+    On the value of the optimal rule the record is the uniform benchmark: ``nu2_long`` and
+    ``nu2_short`` are read at the regime of the remaining covariates that maximizes their
+    ratio, ``rho`` is 1, and ``psi_short`` is the optimal value learned without the
+    covariates (X11 (n2)).
 
     Parameters
     ----------
@@ -3973,7 +3987,7 @@ class BenchmarkResult:
         :func:`omitted_variable_bounds` takes, so they enter it unchanged.  Pass the
         whole record as ``benchmark=``.
     rho : float
-        The implied alignment of the two.
+        The implied alignment of the two, or 1 on the uniform benchmark.
     delta_psi : float
         How far the estimate moved when they were dropped.
     psi_long : float
@@ -4180,7 +4194,9 @@ def _benchmark_names(result: TMLEResult, covariates: Any) -> tuple[str, ...]:
     return names
 
 
-def benchmark_refusal(result: TMLEResult, covariates: Any = None) -> Refusal | None:
+def benchmark_refusal(
+    result: TMLEResult, covariates: Any = None, estimand: str | None = None
+) -> Refusal | None:
     """Return the refusal a :func:`benchmark` request meets for its ``covariates``.
 
     :func:`benchmark` raises the sentence this function returns, and the ``benchmark``
@@ -4197,6 +4213,9 @@ def benchmark_refusal(result: TMLEResult, covariates: Any = None) -> Refusal | N
     covariates : str, sequence of str, or None
         The requested covariate names.  ``None`` stands for the omitted argument, which
         no value can lift on a fit with one covariate.
+    estimand : str or None
+        The requested estimand, or ``None`` when the request names none.  On a learned-rule
+        fit a stratum value refuses a covariate of its strata.
 
     Returns
     -------
@@ -4205,12 +4224,26 @@ def benchmark_refusal(result: TMLEResult, covariates: Any = None) -> Refusal | N
         form a malformed request.  :func:`benchmark` reports a malformed request itself,
         before any refusal.
     """
+    if getattr(result.config, "parameter_axis", None) == "learned_rule" and not (
+        reports_optimal_rule(result)
+    ):
+        # The benchmark holds every fold rule fixed, which is the value of one parameter on
+        # both models only when no rule reads a dropped covariate (Assumption 2 of
+        # Chernozhukov et al.).  The value of the optimal rule is uniform over rules of the
+        # remaining covariates, so it passes.
+        fitted = _benchmark_covariates(result.data)
+        try:
+            named = fitted[:1] if covariates is None else _benchmark_names(result, covariates)
+        except DataError:
+            return None
+        rule = getattr(result.estimator, "learned_rule", None)
+        read = () if rule is None else rule_inputs(rule, [n for n in fitted if n in named])
+        if read:
+            return learned_rule_benchmark_refusal(read)
     if getattr(result.config, "parameter_axis", None) == "learned_rule":
-        if reports_optimal_rule(result):
-            return OPTIMAL_RULE_BENCHMARK_REFUSAL
-        if _in_sample_learned_rule(result):
-            return LEARNED_RULE_IN_SAMPLE_BENCHMARK_REFUSAL
-        return LEARNED_RULE_BENCHMARK_REFUSAL
+        stratum = _stratum_benchmark_refusal(result, covariates, estimand)
+        if stratum is not None:
+            return stratum
     if result.data.known_treatment is not None:
         return Refusal(
             RefusalReason.INVALID_DECLARATION,
@@ -4245,6 +4278,36 @@ def benchmark_refusal(result: TMLEResult, covariates: Any = None) -> Refusal | N
             "adjusts for two or more."
         ),
         roadmap="X82",
+    )
+
+
+def _stratum_benchmark_refusal(
+    result: TMLEResult, covariates: Any, estimand: str | None
+) -> Refusal | None:
+    """Why a learned-rule benchmark of a strata covariate on a stratum value is refused."""
+    if estimand is None or covariates is None or not result.data.has_strata:
+        return None
+    try:
+        parameter = resolve_parameter(result, estimand)
+        named = _benchmark_names(result, covariates)
+    except (CapabilityError, DataError):
+        return None
+    if parameter.stratum is None:
+        return None
+    strata = tuple(name for name in named if name in tuple(result.data.strata_names))
+    if not strata:
+        return None
+    listed = ", ".join(repr(name) for name in strata)
+    return Refusal(
+        RefusalReason.INVALID_DECLARATION,
+        f"benchmark refits the model without {listed}, which this fit's strata read, and "
+        f"{estimand!r} is a value within one stratum, where that covariate is constant. Left "
+        "out, it cannot confound that value, and the short model would pool its regressions "
+        "across the strata, so the gains would describe another population.",
+        alternative=(
+            "Benchmark it on the marginal value, or benchmark covariates that are not strata "
+            "on the stratum value."
+        ),
     )
 
 
@@ -4298,8 +4361,9 @@ def benchmark(
     estimand: str = "ate",
     nu2_estimator: str = "auto",
     random_state: int | None = None,
+    nu_regressor: Any = None,
 ) -> BenchmarkResult:
-    """Calibrate ``cf_y`` and ``cf_d`` against observed covariates.
+    r"""Calibrate ``cf_y`` and ``cf_d`` against observed covariates.
 
     Refits the whole model *without* the named covariates (the "short" model) and
     compares it with the full fit.  The resulting gain statistics say how strong a
@@ -4310,7 +4374,27 @@ def benchmark(
 
     On a fit with ``repeats`` above one, each of ``sigma2`` and ``nu2`` is the median of that
     moment over the draws, taken separately for the full fit and for the refit.  The two
-    medians need not come from one draw.
+    medians need not come from one draw.  A learned-rule fit reports the mean over its
+    splits, and both moments are then the elements of that mean.
+
+    On a learned-rule fit the refit holds every fold rule of every split fixed on the fit's
+    own folds, so the short model estimates the value of the same rules, and the gains are
+    the formulas above at the combined representer.  That is one parameter on both models only
+    when no rule reads a dropped covariate: every loss but ``"ep"`` reads every covariate, and
+    ``"ep"`` reads its ``modifiers``, so naming a covariate the rules read is refused.
+
+    On a fit of the value of the optimal rule the bound is uniform over regimes, and so is
+    its benchmark: ``gain_d`` is :math:`\lambda^\star - 1`, with :math:`\lambda^\star` the
+    largest ratio :math:`\nu^2_{L,\pi} / \nu^2_{s,\pi}` over the regimes :math:`\pi` of the
+    remaining covariates, the regimes the short model defines.  The long second moment of
+    :math:`\pi` reads :math:`r_a = E[h_a \mid W_{-j}]`, a cross-fitted regression of the fit's
+    per-arm second moment :math:`h_a` (:math:`1/g(a \mid W)` for a value) on the remaining
+    covariates by ``nu_regressor``, and the short one reads the refit's.  The contrast with the
+    natural course is uniform over the deterministic rules only, since over stochastic
+    regimes the ratio is unbounded.  ``nu2_long`` and ``nu2_short`` hold the two moments at
+    the maximizing regime, so ``gain_d`` follows from them as above.  ``psi_short`` is the
+    refit's estimate, which relearns the rule without the named covariates, and ``rho`` is
+    1, the uniform worst case, since no single regime defines it.
 
     Parameters
     ----------
@@ -4327,6 +4411,11 @@ def benchmark(
         Seed for the short refit.  ``None`` uses the seed the fit was run with.  A fit
         with no seed draws one.  Either way the result records it under ``random_state``,
         and passing that value back repeats the benchmark.
+    nu_regressor : estimator or None
+        The regressor of the fit's per-arm second moment on the remaining covariates, for
+        the benchmark of the value of the optimal rule or its contrasts only.  ``None`` uses
+        the package's default library for a continuous outcome.  It is a template, cloned
+        for each fold of the fit's first split.
 
     Returns
     -------
@@ -4341,12 +4430,18 @@ def benchmark(
         names a covariate the fit does not adjust for.  The argument is checked before any
         refusal.
     ValueError
-        If ``nu2_estimator`` is not one of :data:`NU2_ESTIMATORS`.
+        If ``nu2_estimator`` is not one of :data:`NU2_ESTIMATORS`, or if ``nu_regressor`` is
+        given for an estimand other than the value of the optimal rule or its contrast.
     CapabilityError
         If the result carries no fitted estimator, on every refusal
         :func:`sensitivity_elements` raises for the full fit or the short refit, and on
         the refusal of ``benchmark_refusal``.  The full fit and the covariates are
-        checked before the refit runs.
+        checked before the refit runs.  The value of the optimal rule and each of its
+        contrasts also refuse when the short mechanism gives some arm probability 0, where
+        the short second moment is infinite and the gain is undefined.
+    RuntimeError
+        If the refit of a learned-rule fit evaluated other fold rules than the fit's, which
+        is a defect in cleverly.
     """
     refuse_augmented_trial(result, "benchmark", "bound")
     refuse_continuous_survival(result, "benchmark")
@@ -4364,25 +4459,55 @@ def benchmark(
     # refit under it, and report it.  Same convention as ``cleverly.validation.refute``.
     seed = resolve_assessment_seed(result, random_state)
 
-    long_elements = _median_elements(result, estimand, nu2_estimator)
-    refusal = benchmark_refusal(result, names)
+    axis = result.config.parameter_axis
+    # The uniform benchmark reads plug-in second moments and sigma^2 alone from the elements,
+    # so nu2_estimator does not reach it, and "doubly_robust" is read as "plugin" there.
+    optimal = axis == "learned_rule" and reports_optimal_rule(result)
+    moments = "plugin" if optimal and nu2_estimator == "doubly_robust" else nu2_estimator
+    long_elements = _median_elements(result, estimand, moments)
+    refusal = benchmark_refusal(result, names, estimand)
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
-    short_data = result.data.without_covariates(_benchmark_columns(result.data, names))
-    axis = result.config.parameter_axis
-    try:
-        short_result = estimator.refit(
-            short_data, intermediate_value=result.intermediate_value, random_state=seed
+    parameter = resolve_parameter(result, estimand)
+    uniform = axis == "learned_rule" and parameter.stem in _OPTIMAL_STEMS
+    if not uniform:
+        moments = nu2_estimator
+        if optimal and nu2_estimator == "doubly_robust":
+            long_elements = _median_elements(result, estimand, nu2_estimator)
+    if nu_regressor is not None and not uniform:
+        raise ValueError(
+            "nu_regressor= is the regressor of the uniform benchmark of the value of the "
+            f"optimal rule, and {estimand!r} on this fit is not that value or its contrast"
         )
-    except (KeyError, DataError) as error:
-        if axis not in _AXIS_GROUPS:
-            raise
-        # The refit evaluates the declared regime, policy or working model again on the
-        # short data, and the declaration reads a covariate the request drops.
-        raise CapabilityError.from_refusal(_axis_benchmark_refusal(axis, names)) from error
-    if _axis_target_moved(result, short_result):
-        raise CapabilityError.from_refusal(_axis_benchmark_refusal(axis, names))
-    short_elements = _median_elements(short_result, estimand, nu2_estimator)
+    short_data = result.data.without_covariates(_benchmark_columns(result.data, names))
+    if axis == "learned_rule":
+        short_result = _learned_rule_refit(result, short_data, names, seed)
+    else:
+        try:
+            short_result = estimator.refit(
+                short_data, intermediate_value=result.intermediate_value, random_state=seed
+            )
+        except (KeyError, DataError) as error:
+            if axis not in _AXIS_GROUPS:
+                raise
+            # The refit evaluates the declared regime, policy or working model again on the
+            # short data, and the declaration reads a covariate the request drops.
+            raise CapabilityError.from_refusal(_axis_benchmark_refusal(axis, names)) from error
+        if _axis_target_moved(result, short_result):
+            raise CapabilityError.from_refusal(_axis_benchmark_refusal(axis, names))
+    short_elements = _median_elements(short_result, estimand, moments)
+    if uniform:
+        return _uniform_benchmark(
+            result,
+            short_result,
+            parameter,
+            long_elements,
+            short_elements,
+            estimand,
+            names,
+            nu_regressor,
+            seed,
+        )
 
     var_y = float(np.var(result.data.outcome[result.data.observed]))
     r2_long = 1.0 - long_elements.sigma2 / var_y
@@ -4415,6 +4540,183 @@ def benchmark(
         sigma2_short=short_elements.sigma2,
         nu2_long=long_elements.nu2,
         nu2_short=short_elements.nu2,
+        random_state=seed,
+        features=long_elements.features,
+    )
+
+
+def _learned_rule_refit(
+    result: TMLEResult, short_data: CausalData, names: tuple[str, ...], seed: int | None
+) -> TMLEResult:
+    """The short refit of a learned-rule fit, with its rules held fixed or relearned.
+
+    A learned-rule fit refits with every fold rule of every split frozen on the fit's own
+    folds (``freeze_learned_rule(result, fold_rules=True)``), so the short model evaluates the
+    same rules, and the refit's fold rules must equal the fit's.  The value of the optimal rule
+    relearns its rule on the short data, with an EP rule's modifiers reduced to the remaining
+    covariates.  The known regimes declared beside the rule are evaluated on the short data
+    and must keep their densities, else they read a dropped covariate.
+    """
+    estimator = result.estimator
+    known = tuple(getattr(estimator, "interventions", None) or ())
+    if known:
+        regimes = result.repeats[0].nuisance.regimes
+        assert regimes is not None  # a fit with known regimes stores their densities
+        stored = np.asarray(regimes.values, dtype=float)[:, :, 1:]
+        try:
+            short_known = RegimeSet.evaluate(known, short_data)
+        except (KeyError, DataError) as error:
+            raise CapabilityError.from_refusal(_axis_benchmark_refusal("regime", names)) from error
+        if not np.array_equal(np.asarray(short_known.values, dtype=float), stored):
+            raise CapabilityError.from_refusal(_axis_benchmark_refusal("regime", names))
+    level = result.intermediate_value
+    if reports_optimal_rule(result):
+        replay = _short_optimal_estimator(estimator, names)
+        return replay.refit(short_data, intermediate_value=level, random_state=seed)
+    replay = frozen_rule_replay(estimator, freeze_learned_rule(result, fold_rules=True))
+    short = replay.refit(
+        short_data,
+        intermediate_value=level,
+        random_state=seed,
+        frozen_folds=tuple(repeat.nuisance.folds for repeat in result.repeats),
+    )
+    pairs = zip(result.repeats, short.repeats, strict=True)
+    matrices = [(fold_rules(long.nuisance), fold_rules(other.nuisance)) for long, other in pairs]
+    if any(
+        stored is None or refitted is None or not np.array_equal(stored, refitted)
+        for stored, refitted in matrices
+    ):
+        raise RuntimeError(
+            "the benchmark refit of a learned-rule fit evaluated other fold rules than the "
+            "fit's, and it holds them fixed. This is a defect in cleverly; report it."
+        )
+    return short
+
+
+def _short_optimal_estimator(estimator: Any, names: tuple[str, ...]) -> Any:
+    """The estimator of the value of the optimal rule on the covariates that remain.
+
+    The EP rule of the optimal value reads every adjustment covariate as a modifier, so the
+    short rule reads the remaining ones.  A declared sieve is a basis of the declared
+    modifiers, which no basis of the remaining ones replaces, so the short rule takes the
+    default sieve of the remaining modifiers.  The treatment gain reads the short mechanism,
+    which no rule enters; the short rule enters ``psi_short``, which the uniform benchmark
+    reports and does not read, and the short outcome variance only through its targeting
+    step.
+    """
+    rule = estimator.learned_rule
+    if rule.loss != "ep":
+        return estimator
+    modifiers = rule.modifiers
+    kept = tuple(column for column in modifiers.columns if column not in names)
+    short_modifiers = type(modifiers)(
+        kept,
+        domains={key: value for key, value in modifiers.domains if key in kept},
+        levels={key: value for key, value in modifiers.levels if key in kept},
+        outside=modifiers.outside,
+    )
+    short = copy.copy(estimator)
+    short.learned_rule = replace(rule, modifiers=short_modifiers, sieve=None)
+    return short
+
+
+def _sup_moments(result: TMLEResult, parameter: ArmParameter) -> tuple[_SupScale, FloatArray]:
+    """The upper scale of the first split, and the per-arm second moments averaged over splits.
+
+    The moments are unmasked: a stratum's rows and share apply afterwards.
+    """
+    scales = []
+    for repeat in result.repeats:
+        data, nuisance, bounds = _bound_inputs(result, repeat, parameter.group)
+        scales.append(
+            _sup_rule_nu2(
+                result,
+                data,
+                nuisance,
+                parameter,
+                bounds,
+                result.config.reference_arm,
+                data.weights,
+                _stratum_rows(result, parameter),
+            )
+        )
+    return scales[0], np.mean([scale.inverse for scale in scales], axis=0)
+
+
+def _uniform_benchmark(
+    result: TMLEResult,
+    short_result: TMLEResult,
+    parameter: ArmParameter,
+    long_elements: SensitivityElements,
+    short_elements: SensitivityElements,
+    estimand: str,
+    names: tuple[str, ...],
+    nu_regressor: Any,
+    seed: int | None,
+) -> BenchmarkResult:
+    r"""The benchmark of the value of the optimal rule, uniform over regimes of the rest.
+
+    The long per-arm second moment :math:`h_a` is regressed on the remaining covariates,
+    cross-fitted on the fit's first split, so a regime of those covariates reads
+    :math:`r_a = E[h_a \mid W_{-j}]` on the long model.  The short model reads its own
+    :math:`h^s_a`.  :func:`~cleverly.sensitivity._rule_bound.uniform_gains` returns the largest
+    ratio and the regime attaining it.
+    """
+    from ..estimators._nuisance import cross_fit_predictions
+
+    long, inverse = _sup_moments(result, parameter)
+    short, short_inverse = _sup_moments(short_result, parameter)
+    data = short_result.data
+    weights = np.asarray(result.data.weights, dtype=float)
+    learner = result.estimator._resolve_learner(nu_regressor, task="regression", seed=seed)
+    design = np.asarray(data.covariates, dtype=float)
+    folds = result.repeats[0].nuisance.folds
+    regressed = np.column_stack(
+        [
+            np.asarray(
+                cross_fit_predictions(
+                    learner,
+                    design,
+                    inverse[:, arm],
+                    weights,
+                    folds,
+                    task="regression",
+                    predict_designs={"rows": design},
+                    groups=data.cluster,
+                )[0]["rows"],
+                dtype=float,
+            )
+            for arm in range(inverse.shape[1])
+        ]
+    )
+    scale = (long.rows / long.share**2)[:, None]
+    gains = uniform_gains(
+        regressed * scale,
+        short_inverse * (short.rows / short.share**2)[:, None],
+        weights,
+        comparator=long.comparator,
+        natural=scale[:, 0] if long.natural else None,
+    )
+    var_y = float(np.var(result.data.outcome[result.data.observed]))
+    r2_long = 1.0 - long_elements.sigma2 / var_y
+    r2_short = 1.0 - short_elements.sigma2 / var_y
+    cf_y = float(np.clip((r2_long - r2_short) / (1.0 - r2_long), 0.0, 1.0))
+    gain_d = gains.nu2_long / gains.nu2_short - 1.0 if gains.nu2_short > 0.0 else np.inf
+    psi_long = result[estimand].psi
+    psi_short = short_result[estimand].psi
+    return BenchmarkResult(
+        estimand=estimand,
+        covariates=names,
+        cf_y=cf_y,
+        cf_d=float(np.clip(gain_d, 0.0, 1.0)),
+        rho=1.0,
+        delta_psi=psi_short - psi_long,
+        psi_long=psi_long,
+        psi_short=psi_short,
+        sigma2_long=long_elements.sigma2,
+        sigma2_short=short_elements.sigma2,
+        nu2_long=gains.nu2_long,
+        nu2_short=gains.nu2_short,
         random_state=seed,
         features=long_elements.features,
     )

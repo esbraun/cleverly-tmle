@@ -42,6 +42,7 @@ ONCE: frozenset[str] = frozenset(
     {
         "adaptive_iptw_composite_l3_reading",
         "adaptive_iptw_pairing_design",
+        "adaptive_iptw_regime_missing_crossfit_design",
         "adaptive_iptw_study_design",
         "adaptive_tmle_trial_design",
         "arm_indexed_cvtmle_method_study",
@@ -158,6 +159,8 @@ ONCE: frozenset[str] = frozenset(
         "learned_rule_optimal_compositions_harness",
         "learned_rule_optimal_value_design",
         "learned_rule_optimal_value_harness",
+        "learned_rule_ovb_limits_design",
+        "learned_rule_ovb_limits_registry",
         "learned_rule_split_mean_design",
         "learned_rule_split_mean_harness",
         "learned_rule_stacked_design",
@@ -200,6 +203,7 @@ ONCE: frozenset[str] = frozenset(
         "mtp_policy_variance_registration",
         "mtp_pricing_censored_design",
         "mtp_pricing_design",
+        "mtp_tuning_extensions_design",
         "multi_arm_studies",
         "natural_course_cvtmle_method_study",
         "notebook_freshness",
@@ -217,6 +221,7 @@ ONCE: frozenset[str] = frozenset(
         "parametric_gformula_comparator",
         "parametric_gformula_design",
         "per_replicate_truth",
+        "point_mtp_tuning_design",
         "point_only_scenarios",
         "point_shift_learned_density_design",
         "point_survival_crossfit_method_study",
@@ -244,6 +249,7 @@ ONCE: frozenset[str] = frozenset(
         "refuter_calibration_point_registry",
         "refuter_sampled_design",
         "refuter_sampled_registry",
+        "refuter_sanity_sizing",
         "regenerated_study_routes",
         "repeated_crossfit_properties",
         "repeated_sizing",
@@ -312,6 +318,7 @@ ONCE: frozenset[str] = frozenset(
 #: on every interpreter.
 EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
     {
+        "refusal_codes",
         "structural_econml_parity",
         "shared_oat_replay",
         "ctmle_sequence_replay",

@@ -206,6 +206,15 @@ covers them when the treatment probabilities are known, as in a randomized trial
 matches the one it measured, and otherwise the output labels them descriptive. The bound runs
 with every setting the fit takes, including a comparison with a fixed policy.
 
+When the treatment probabilities are estimated, `benchmark()` runs on this fit too. It reports the
+largest strength that leaving out the named covariates shows over every rule of the remaining
+covariates, and it assumes the worst alignment of the two strengths (`rho` of 1), since no single
+rule defines one. Because it takes a largest value, random error in the fitted models pushes it up:
+even a covariate unrelated to treatment shows a small positive strength. In the package's test
+a pure-noise covariate read 0.06 at 400 rows, as much as a real one
+(`tests/unit/test_optimal_rule_sensitivity.py`). Compare a benchmark with that floor before
+reading it as a real confounder.
+
 `simulated_confounding` learns the rule again in each simulated scenario, so the rule moves with
 the confounding, also with `strata=`, beside fixed rules and with an intermediate held at a value.
 The
@@ -293,8 +302,15 @@ weights, and a hidden confounder no stronger than it tried
 Other fits print them as descriptive. The study does not check that your data follow its
 simulated laws.
 
-`benchmark()`, the E-value and the missingness tilt read
-`unavailable`. The support report and `truncation_curve` run.
+A benchmark refits without a covariate you did measure and reports how much its absence moves
+the fit, as a yardstick for how strong a left-out cause would have to be. `benchmark()` keeps every
+fold's rule fixed at every row in that refit, so it needs a covariate the rules do not use. A rule
+learned with `loss="ep"` uses only its `modifiers`, and every other rule uses every covariate. Leaving out a
+covariate the rules use would estimate something other than the value of these rules, so that
+request refuses
+([benchmarks of learned-rule values](../technical-reference/validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)).
+The E-value and the missingness tilt read `unavailable`. The support report and
+`truncation_curve` run.
 
 With an intermediate held at a value, `simulated_confounding` keeps the rules learned at that value, and the `placebo` test
 compares against the average outcome at that value of the intermediate, adjusted for the

@@ -304,9 +304,9 @@ def fit_learned_rule() -> Any:
 
     The fit cross-fits in five folds, the fold-evaluated report that the registered
     learned-rule studies measure.  The point rows of the omitted-variable bound run on the
-    fit's fold rules, held fixed (X11 part (n)).  A refit relearns the rules, so
-    ``benchmark`` reads unavailable, and the E-value and the missingness tilt do too (F27
-    in ``docs/roadmap.md``).  ``refute`` asks for an explicit estimand, and this direct fit
+    fit's fold rules, held fixed (X11 part (n)).  The default rule reads every covariate, so
+    ``benchmark`` reads unavailable (refusal 2 of X11 (n2)), and the E-value and the
+    missingness tilt do too (F27 in ``docs/roadmap.md``).  ``refute`` asks for an explicit estimand, and this direct fit
     records no identification for ``simulated_confounding``, so both read unavailable here.
     The summarize rows and ``truncation_curve`` run.
     """
@@ -433,6 +433,18 @@ def fit_learned_rule_ep_learner() -> Any:
     modifiers = Modifiers(["W1", "W2"], domains={"W1": (-1.0, 1.0)}, levels={"W2": (0.0, 1.0)})
     sieve = Sieve.default(modifiers, max_size=3, size=2)
     return learned_rule_support.fit(learned_rule=_ep_rule(sieve=sieve, learner=LinearRegression()))
+
+
+def fit_learned_rule_ep_benchmark() -> Any:
+    """The EP rule on the modifier ``W2`` alone, so the sweep's benchmark of ``W1`` runs.
+
+    The refit holds every fold rule fixed, and no rule reads ``W1`` (X11 (n2)).
+    """
+    from cleverly.bases import Modifiers
+    from cleverly.interventions import LearnedRule
+
+    modifiers = Modifiers(["W2"], levels={"W2": (0.0, 1.0)})
+    return learned_rule_support.fit(learned_rule=LearnedRule(loss="ep", modifiers=modifiers))
 
 
 def _projection_intermediate(scale: str) -> Any:
@@ -594,7 +606,8 @@ def _optimal_rule(
 
     Every optimal-value kind answers the read rows, ``refute`` and ``truncation_curve``,
     and the point rows of the asymmetric omitted-variable bound (X11 (f3), (n2)).
-    ``benchmark`` refuses on every kind.
+    ``benchmark`` runs, with uniform gains, on every kind whose mechanism is estimated, and
+    keeps the known-treatment refusal on :func:`fit_optimal_rule` (X11 (n2)).
     """
     frame = learned_rule_support.law_frame() if frame is None else frame
     with warnings.catch_warnings():
@@ -679,6 +692,22 @@ def fit_learned_rule_arms3(**overrides: Any) -> Any:
     from tests.unit.test_learned_rule_arms import fit as fit_arms
 
     return fit_arms(**overrides)
+
+
+def fit_optimal_rule_ep_sieve() -> Any:
+    """The optimal value with an EP rule that declares a sieve (PR 3 review, M2).
+
+    The benchmark's short refit gives the remaining modifiers the default sieve, so the row
+    and the call agree.
+    """
+    from cleverly.bases import Additive, BSpline, Indicators, Sieve
+
+    sieve = Sieve(Additive(BSpline(["W1"], 4), Indicators("W2")), size=3)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", InSampleLearnerWarning)
+        return learned_rule_support.fit(
+            learned_rule=_ep_rule(sieve=sieve), estimands=["ey_optimal_rule"]
+        )
 
 
 def fit_optimal_rule_repeats() -> Any:
@@ -3207,6 +3236,9 @@ _TILT = ("missingness", "tipping_gamma")
 #: The bound rows that read the fit alone and answer without an interval. A fit that
 #: reports no inference answers these rows and not the E-value, which needs its interval.
 _PLUGIN_BOUND = ("contour", "elements", "omitted_confounding", "robustness_value")
+#: The benchmark of the value of the optimal rule regresses the long per-arm second moment on
+#: the remaining covariates; a linear regression keeps it off the default library (X11 (n2)).
+_UNIFORM: dict[str, dict[str, Any]] = {"benchmark": {"nu_regressor": LinearRegression()}}
 #: The bound rows that read the fit alone. ``benchmark`` refits, so it is listed apart.
 _BOUND = (*_PLUGIN_BOUND, "evalue")
 #: Every row of an arm-indexed ATE fit with complete outcomes and two or more covariates.
@@ -3274,8 +3306,9 @@ KINDS: dict[str, Kind] = {
     "ctmle_oat+missing": _kind(fit_ctmle_oat_missing, *_LIVE, *_TILT),
     "msm": _kind(fit_msm, *_LIVE),
     "regime": _kind(fit_regime, *_LIVE),
-    # The point bound holds the fold rules fixed (X11 part (n)). A refit relearns the
-    # rules, so the benchmark row refuses; the E-value reads no regime contrast.
+    # The point bound holds the fold rules fixed (X11 part (n)). The benchmark holds them
+    # fixed too, and refuses here because the rules read the covariate it drops (X11 (n2));
+    # the E-value reads no regime contrast.
     "learned_rule": _kind(fit_learned_rule, *_READ, "truncation_curve", *_PLUGIN_BOUND),
     # The projection of a conditional contrast and its P1 PR 1 compositions. The summarize
     # rows, the truncation curve and refute run (refute with no verdict, P1 PR 3). The
@@ -3309,6 +3342,10 @@ KINDS: dict[str, Kind] = {
     "learned_rule_ep_learner": _kind(
         fit_learned_rule_ep_learner, *_READ, "truncation_curve", *_PLUGIN_BOUND
     ),
+    # An EP rule whose modifiers exclude W1 benchmarks W1 with its fold rules frozen (X11 (n2)).
+    "learned_rule_ep_benchmark": _kind(
+        fit_learned_rule_ep_benchmark, *_READ, "truncation_curve", *_PLUGIN_BOUND, "benchmark"
+    ),
     # Estimated weights change no number under the conditional reading (X11 (k2)).
     "learned_rule+estimated_weights": _kind(
         fit_learned_rule_estimated_weights, *_READ, "truncation_curve", *_PLUGIN_BOUND
@@ -3328,7 +3365,8 @@ KINDS: dict[str, Kind] = {
         *_LIVE,
         *_PLUGIN_BOUND,
         "simulated_confounding",
-        arguments=_LEVEL_GRID,
+        "benchmark",
+        arguments={**_LEVEL_GRID, **_UNIFORM},
     ),
     # Every setting of X11 (n2): the stacked report, the mean over splits, strata and three
     # arms each answer the bound rows.
@@ -3345,19 +3383,42 @@ KINDS: dict[str, Kind] = {
     ),
     "learned_rule+arms3": _kind(fit_learned_rule_arms3, *_READ, *_PLUGIN_BOUND),
     # The value of the optimal rule and its compositions (X11 (f), (f3)). The asymmetric
-    # point bound runs in every setting of the learned-rule bound (X11 (n2)), and benchmark
-    # refuses.
+    # point bound runs in every setting of the learned-rule bound (X11 (n2)). The benchmark
+    # runs with uniform gains wherever the mechanism is estimated; the base kind supplies the
+    # law's treatment probabilities, so it keeps the known-treatment refusal.
     "optimal_rule": _kind(fit_optimal_rule, *_LIVE, *_PLUGIN_BOUND),
-    "optimal_rule+weights": _kind(fit_optimal_rule_weights, *_LIVE, *_PLUGIN_BOUND),
-    "optimal_rule+strata": _kind(fit_optimal_rule_strata, *_LIVE, *_PLUGIN_BOUND),
-    "optimal_rule+known_regimes": _kind(fit_optimal_rule_known_regimes, *_LIVE, *_PLUGIN_BOUND),
-    "optimal_rule+in_sample": _kind(fit_optimal_rule_in_sample, *_LIVE, *_PLUGIN_BOUND),
-    "optimal_rule+intermediate": _kind(fit_optimal_rule_intermediate, *_LIVE, *_PLUGIN_BOUND),
-    "optimal_rule+repeats": _kind(
-        fit_optimal_rule_repeats, "nuisance_models", "score_equations", *_PLUGIN_BOUND
+    "optimal_rule+weights": _kind(
+        fit_optimal_rule_weights, *_LIVE, *_PLUGIN_BOUND, "benchmark", arguments=_UNIFORM
     ),
-    "optimal_rule+stacked": _kind(fit_optimal_rule_stacked, *_LIVE, *_PLUGIN_BOUND),
-    "optimal_rule+arms3": _kind(fit_optimal_rule_arms3, *_READ, *_PLUGIN_BOUND),
+    "optimal_rule+strata": _kind(
+        fit_optimal_rule_strata, *_LIVE, *_PLUGIN_BOUND, "benchmark", arguments=_UNIFORM
+    ),
+    "optimal_rule+known_regimes": _kind(
+        fit_optimal_rule_known_regimes, *_LIVE, *_PLUGIN_BOUND, "benchmark", arguments=_UNIFORM
+    ),
+    "optimal_rule+in_sample": _kind(
+        fit_optimal_rule_in_sample, *_LIVE, *_PLUGIN_BOUND, "benchmark", arguments=_UNIFORM
+    ),
+    "optimal_rule+intermediate": _kind(
+        fit_optimal_rule_intermediate, *_LIVE, *_PLUGIN_BOUND, "benchmark", arguments=_UNIFORM
+    ),
+    "optimal_rule+repeats": _kind(
+        fit_optimal_rule_repeats,
+        "nuisance_models",
+        "score_equations",
+        *_PLUGIN_BOUND,
+        "benchmark",
+        arguments=_UNIFORM,
+    ),
+    "optimal_rule+stacked": _kind(
+        fit_optimal_rule_stacked, *_LIVE, *_PLUGIN_BOUND, "benchmark", arguments=_UNIFORM
+    ),
+    "optimal_rule+arms3": _kind(
+        fit_optimal_rule_arms3, *_READ, *_PLUGIN_BOUND, "benchmark", arguments=_UNIFORM
+    ),
+    "optimal_rule+ep_sieve": _kind(
+        fit_optimal_rule_ep_sieve, *_READ, *_PLUGIN_BOUND, "benchmark", arguments=_UNIFORM
+    ),
     "weighted": _kind(fit_weighted, "marginal_bounds", *_ARM),
     "stratified": _kind(fit_stratified, "marginal_bounds", *_ARM),
     "clustered": _kind(fit_clustered, "marginal_bounds", *_ARM),
@@ -3526,9 +3587,12 @@ KINDS: dict[str, Kind] = {
     "ctmle_oat_stack": _kind(fit_ctmle_oat_stack, *_LIVE, "evalue"),
     # A tilt reports its own estimands, which no bound row covers.
     "rr_tilt": _kind(fit_rr_tilt, *_LIVE),
-    # The point bound holds the fold rules fixed; the benchmark refit relearns them.
+    # The point bound and the benchmark hold the fold rules fixed, and the benchmark refuses
+    # because the rules read the covariate it drops (X11 (n2)).
     "learned_rule_known": _kind(fit_learned_rule_known, *_LIVE, *_PLUGIN_BOUND),
-    "optimal_rule+estimated_g": _kind(fit_optimal_rule_estimated_g, *_LIVE, *_PLUGIN_BOUND),
+    "optimal_rule+estimated_g": _kind(
+        fit_optimal_rule_estimated_g, *_LIVE, *_PLUGIN_BOUND, "benchmark", arguments=_UNIFORM
+    ),
     # Beside comparators the frozen rule replays with the comparators frozen (X11 (f4c)).
     "learned_rule_contrast_study": _kind(
         fit_learned_rule_contrast_study, *_LIVE, *_PLUGIN_BOUND, "simulated_confounding"
@@ -3536,17 +3600,32 @@ KINDS: dict[str, Kind] = {
     "learned_rule_natural_course": _kind(
         fit_learned_rule_natural_course, *_LIVE, *_PLUGIN_BOUND, "simulated_confounding"
     ),
-    # Beside comparators and with strata the value of the optimal rule refuses its bounds'
-    # benchmark replay, its plug-in bound rows answer (X11 (n2)), and simulated_confounding
+    # Beside comparators and with strata the value of the optimal rule benchmarks with
+    # uniform gains and its plug-in bound rows answer (X11 (n2)), and simulated_confounding
     # relearns the rule in each cell beside the frozen comparators (X11 (f4)).
     "optimal_rule_contrast_study": _kind(
-        fit_optimal_rule_contrast_study, *_LIVE, *_PLUGIN_BOUND, "simulated_confounding"
+        fit_optimal_rule_contrast_study,
+        *_LIVE,
+        *_PLUGIN_BOUND,
+        "simulated_confounding",
+        "benchmark",
+        arguments=_UNIFORM,
     ),
     "optimal_rule_natural_course_study": _kind(
-        fit_optimal_rule_natural_course_study, *_LIVE, *_PLUGIN_BOUND, "simulated_confounding"
+        fit_optimal_rule_natural_course_study,
+        *_LIVE,
+        *_PLUGIN_BOUND,
+        "simulated_confounding",
+        "benchmark",
+        arguments=_UNIFORM,
     ),
     "optimal_rule_strata_study": _kind(
-        fit_optimal_rule_strata_study, *_LIVE, *_PLUGIN_BOUND, "simulated_confounding"
+        fit_optimal_rule_strata_study,
+        *_LIVE,
+        *_PLUGIN_BOUND,
+        "simulated_confounding",
+        "benchmark",
+        arguments=_UNIFORM,
     ),
     # A projection coefficient runs refute with no verdict, and the omitted-variable rows
     # bound a difference-scale coefficient (P1 PR 3).
@@ -4083,13 +4162,14 @@ MUTATIONS: dict[str, Mutation] = {
         lambda patch: patch.setattr(SensitivityFacade, "_tilt_rule", _pre_rm23_tilt_rule),
         # The learned-rule kinds came after RM23. Their tilt rule is one the pre-RM23 rows did
         # not read, so M1 makes their tilt rows read available while both calls refuse. The EP
-        # rule kinds with a declared sieve or learner are learned-rule fits too.
+        # rule kinds with a declared sieve, a learner or one modifier are learned-rule fits too.
         frozenset(
             (
                 *DECLINED_TILT_KINDS,
                 "learned_rule",
                 "learned_rule_ep_sieve",
                 "learned_rule_ep_learner",
+                "learned_rule_ep_benchmark",
                 "learned_rule+estimated_weights",
                 "learned_rule+level",
                 "learned_rule+stacked",
@@ -4244,8 +4324,8 @@ MUTATIONS: dict[str, Mutation] = {
         "the benchmark row ignores the predicate",
         lambda patch: patch.setattr(SensitivityFacade, "_benchmark_gated", _identity_gate),
         # A regime fit reports several parameters, and the benchmark refits it (X82 G2c).
-        # A learned-rule fit runs the bound and refuses the benchmark refit (X11 part (n)),
-        # and so does a fit of the value of the optimal rule (X11 (f3)).
+        # A learned-rule fit whose rules read the dropped covariate refuses the benchmark
+        # (refusal 2 of X11 (n2)); so does the optimal value with a declared mechanism.
         # A declared mechanism read in the weighted sample refuses it too (Fix-16): the
         # refit would still divide by the declaration.
         # A TMLE fit with a declared mechanism has an outcome regression, so only the
@@ -4266,9 +4346,9 @@ MUTATIONS: dict[str, Mutation] = {
                 "learned_rule+strata",
                 "learned_rule+arms3",
                 *(name for name in mtp_route_kinds.FITS if name.startswith("mtp/atoms/")),
-                # The bound of the value of the optimal rule runs in every setting, and its
-                # benchmark refit refuses (X11 (f3), (n2)).
-                *OPTIMAL_RULE_KINDS,
+                # The value of the optimal rule benchmarks wherever its mechanism is
+                # estimated (X11 (n2)); this kind declares it.
+                "optimal_rule",
                 "tmle_known_sample_weights",
                 "known_score",
                 "learned_rule_known",
@@ -4290,7 +4370,7 @@ MUTATIONS: dict[str, Mutation] = {
         "("
         + _RAISED.format("benchmark")
         + "(candidate X2: )?benchmark cannot drop every covariate"
-        + "|benchmark declined: .*on a learned-rule fit the refit relearns the rule"
+        + "|benchmark declined: .*this fit's learned rules read"
         + "|benchmark declined: .*would still divide by the declared mechanism"
         + "|benchmark declined: .*this fit's data declares the mechanism known"
         + "|benchmark declined: .*the declared basis of the modifiers reads them)",
