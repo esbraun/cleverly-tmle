@@ -124,8 +124,8 @@ CONFIGURATION = {
         "TorchMLPRegressor(random_state=<outcome seed>) for Q; TorchMLPClassifier("
         "random_state=<treatment seed>) for g; on the missing law TorchMLPClassifier("
         "random_state=<missingness seed>) for P(Delta = 1 | A, W); every other parameter at "
-        "its default (hidden=(64, 64), lr=1e-3, weight_decay=1e-4, batch_size=128, "
-        "max_epochs=500, patience=20, validation_fraction=0.2)"
+        "its default (hidden=(64, 64), activation='silu', lr=3e-3, weight_decay=1e-4, "
+        "batch_size=128, max_epochs=500, patience=40, validation_fraction=0.2)"
     ),
     "main_terms": (
         "LinearRegression() on (A, W1..W6); LogisticRegression(C=1e6, max_iter=2000) on W1..W6 "

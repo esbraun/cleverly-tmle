@@ -2391,7 +2391,15 @@ sizes only the cluster sum is the delta-method variance of the row mean
   least-squares and logistic losses; Theorem 3 turns it into the conditions of the average
   treatment effect and the policy value. The proof uses the minimizer's optimality, so it does
   not cover a network trained by Adam with early stopping, which is what
-  `cleverly.learners.torch` fits.
+  `cleverly.learners.torch` fits, nor the SiLU activation of its default perceptrons.
+- Elfwing, Uchibe & Doya (2018), [*Sigmoid-weighted linear units for neural network function approximation in reinforcement learning*](https://doi.org/10.1016/j.neunet.2017.12.012),
+  *Neural Networks* 107:3–11, DOI 10.1016/j.neunet.2017.12.012. Cited for the definition of the
+  SiLU activation $x\,\sigma(x)$, the default of `TorchMLPRegressor` and `TorchMLPClassifier`;
+  not read first-hand for this entry.
+- Kang & Schafer (2007), [*Demystifying double robustness*](https://doi.org/10.1214/07-STS227),
+  *Statistical Science* 22(4):523–539, DOI 10.1214/07-STS227. Cited for the transformed-covariate
+  law, one of the three development laws on which the perceptrons' defaults were chosen; not read
+  first-hand for this entry.
 - Kvamme & Borgan (2021), [*Continuous and discrete-time survival prediction with neural networks*](https://doi.org/10.1007/s10985-021-09532-6),
   *Lifetime Data Analysis* 27:710–736, DOI 10.1007/s10985-021-09532-6. Read first-hand. Section
   2.2 and Section 4.1 train each network with a held-out validation set and stop when its loss

@@ -1,9 +1,9 @@
 """Multilayer perceptrons as scikit-learn nuisance learners (roadmap X94 part (a)).
 
-:class:`TorchMLPRegressor` and :class:`TorchMLPClassifier` are ReLU networks trained by AdamW
-with early stopping on a validation share of the rows passed to ``fit``.  They follow the
-scikit-learn estimator contract, so every nuisance slot that takes a learner takes them, and so
-does a :class:`~cleverly.learners.SuperLearner` library.
+:class:`TorchMLPRegressor` and :class:`TorchMLPClassifier` are multilayer perceptrons, SiLU by
+default and ReLU on request, trained by AdamW with early stopping on a validation share of the
+rows passed to ``fit``.  They follow the scikit-learn estimator contract, so every nuisance slot
+that takes a learner takes them, and so does a :class:`~cleverly.learners.SuperLearner` library.
 
 A fitted learner keeps its weights as numpy arrays and predicts with numpy, so a fitted learner
 pickles, clones and predicts without PyTorch; only ``fit`` imports it
@@ -12,6 +12,21 @@ standardized with the weighted moments of the rows passed to ``fit``.
 
 The networks have no dropout and no batch normalization: either makes a prediction depend on
 the composition of a batch or on the module's mode, which a nuisance prediction must not.
+
+**The defaults** were chosen by held-out error against the truth on three development laws
+that no registered study uses: Friedman's first regression function, the Kang and Schafer
+(2007) transformed covariates, and a law of sines and products of normal covariates, each with a
+regression and a binary target, at n = 500, 2,000 and 10,000.  A ReLU network at the earlier
+defaults (``lr=1e-3``, ``patience=20``) was not stopped too soon: at n = 2,000 a patience of
+100 kept the same epoch in 14 of 18 fits and lowered no error by more than 1%.  The network
+reached its validation minimum with a piecewise-linear fit of smooth functions.  The SiLU
+activation ``x * sigmoid(x)`` (Elfwing, Uchibe and Doya 2018) is smooth, and with a rate of
+``3e-3`` and a patience of 40 it lowered the mean held-out error on every development law, by
+about 40% on the Friedman law, 17% on the law of sines and 3% on the Kang and Schafer law
+(geometric means over both targets and the three sizes).  The cost per fit stays within about
+1.5 times that of the earlier defaults.  Three of the 18 cells are worse, by 11% to 14%: the
+classifier on the law of sines and the regression on the Kang and Schafer law at n = 500, and
+the Kang and Schafer classifier at n = 2,000.
 """
 
 from __future__ import annotations
@@ -37,6 +52,23 @@ from ._core import (
 )
 
 __all__ = ["TorchMLPClassifier", "TorchMLPRegressor"]
+
+
+#: The hidden-layer activations, by name: the torch module's attribute and the numpy forward.
+_ACTIVATIONS = ("silu", "relu")
+
+
+def _check_activation(activation: Any) -> str:
+    if activation not in _ACTIVATIONS:
+        raise ValueError(f"activation must be one of {_ACTIVATIONS}; got {activation!r}")
+    return str(activation)
+
+
+def _activate(hidden: FloatArray, activation: str) -> FloatArray:
+    """The numpy activation the fitted module applied after each hidden layer."""
+    if activation == "silu":
+        return hidden * expit(hidden)
+    return np.maximum(hidden, 0.0)
 
 
 def _check_hidden(hidden: Any) -> tuple[int, ...]:
@@ -71,15 +103,17 @@ class _MLPBase(BaseEstimator):  # numpydoc ignore=PR01
         self,
         hidden: tuple[int, ...] = (64, 64),
         *,
-        lr: float = 1e-3,
+        activation: str = "silu",
+        lr: float = 3e-3,
         weight_decay: float = 1e-4,
         batch_size: int = 128,
         max_epochs: int = 500,
-        patience: int = 20,
+        patience: int = 40,
         validation_fraction: float = 0.2,
         random_state: Any = None,
     ) -> None:
         self.hidden = hidden
+        self.activation = activation
         self.lr = lr
         self.weight_decay = weight_decay
         self.batch_size = batch_size
@@ -100,6 +134,7 @@ class _MLPBase(BaseEstimator):  # numpydoc ignore=PR01
     ) -> None:
         torch = require_torch(type(self).__name__)
         layers = _check_hidden(self.hidden)
+        activation = _check_activation(self.activation)
         if not 0.0 <= float(self.validation_fraction) < 1.0:
             raise ValueError("validation_fraction must be in [0, 1)")
         for name in ("batch_size", "max_epochs", "patience"):
@@ -120,7 +155,7 @@ class _MLPBase(BaseEstimator):  # numpydoc ignore=PR01
             for index, (fan_in, fan_out) in enumerate(itertools.pairwise(dims)):
                 blocks.append(linear_layer(torch, fan_in, fan_out, generator))
                 if index < len(dims) - 2:
-                    blocks.append(torch.nn.ReLU())
+                    blocks.append(torch.nn.SiLU() if activation == "silu" else torch.nn.ReLU())
             module = torch.nn.Sequential(*blocks)
             inputs = torch.as_tensor(scaled, dtype=torch.float32)
             if loss_kind == "squared":
@@ -165,6 +200,7 @@ class _MLPBase(BaseEstimator):  # numpydoc ignore=PR01
             self.intercepts_ = [
                 block.bias.detach().numpy().astype(float).copy() for block in linear
             ]
+        self.activation_ = activation
         self.x_centre_ = centre
         self.x_scale_ = scale
         self.n_features_in_ = matrix.shape[1]
@@ -183,7 +219,7 @@ class _MLPBase(BaseEstimator):  # numpydoc ignore=PR01
         for index, (weight, bias) in enumerate(zip(self.coefs_, self.intercepts_, strict=True)):
             hidden = hidden @ weight + bias
             if index < last:
-                hidden = np.maximum(hidden, 0.0)
+                hidden = _activate(hidden, self.activation_)
         return hidden
 
     @property
@@ -199,7 +235,7 @@ class _MLPBase(BaseEstimator):  # numpydoc ignore=PR01
 
 
 class TorchMLPRegressor(RegressorMixin, _MLPBase):
-    """A ReLU multilayer perceptron regressor trained with PyTorch.
+    """A multilayer perceptron regressor trained with PyTorch.
 
     Squared-error loss on the standardized target, AdamW, mini-batches, and early stopping on
     ``validation_fraction`` of the rows passed to ``fit``.  Needs ``cleverly[torch]`` to fit.
@@ -207,17 +243,25 @@ class TorchMLPRegressor(RegressorMixin, _MLPBase):
     Parameters
     ----------
     hidden : tuple of int, default (64, 64)
-        Widths of the hidden layers.
-    lr : float, default 1e-3
-        AdamW learning rate.
+        Widths of the hidden layers.  Wider (128, 128) or deeper (64, 64, 64) networks did no
+        better on the development laws of :mod:`cleverly.learners.torch.mlp`.
+    activation : {"silu", "relu"}, default "silu"
+        The hidden-layer activation.  SiLU is smooth and fit the smooth development laws with
+        less error than ReLU; ``"relu"`` gives the piecewise-linear network that the rate
+        theorems of Farrell, Liang and Misra (2021) study.
+    lr : float, default 3e-3
+        AdamW learning rate.  With SiLU, ``1e-3`` doubled the error of the Friedman regression
+        at n = 500, where an epoch is three or four steps.
     weight_decay : float, default 1e-4
-        AdamW decoupled weight decay.
+        AdamW decoupled weight decay.  ``1e-1`` helped two development laws and nearly doubled
+        the error on the third at n = 10,000, so the light default stays.
     batch_size : int, default 128
         Rows per mini-batch.
     max_epochs : int, default 500
-        Epoch cap.
-    patience : int, default 20
-        Epochs without a lower validation loss before training stops.
+        Epoch cap.  Early stopping ends most fits well before it.
+    patience : int, default 40
+        Epochs without a lower validation loss before training stops.  At the rate of ``3e-3``
+        a patience of 20 left errors up to 30% larger at n = 500.
     validation_fraction : float, default 0.2
         Share of the rows held out for early stopping.  ``0``, or fewer than ten held rows, trains
         for ``max_epochs`` with nothing held.
@@ -298,7 +342,7 @@ class TorchMLPRegressor(RegressorMixin, _MLPBase):
 
 
 class TorchMLPClassifier(ClassifierMixin, _MLPBase):
-    """A ReLU multilayer perceptron classifier trained with PyTorch.
+    """A multilayer perceptron classifier trained with PyTorch.
 
     Logistic loss for two classes (one output) and softmax cross-entropy for more, AdamW,
     mini-batches, and early stopping on a class-stratified ``validation_fraction`` of the rows
@@ -309,17 +353,25 @@ class TorchMLPClassifier(ClassifierMixin, _MLPBase):
     Parameters
     ----------
     hidden : tuple of int, default (64, 64)
-        Widths of the hidden layers.
-    lr : float, default 1e-3
-        AdamW learning rate.
+        Widths of the hidden layers.  Wider (128, 128) or deeper (64, 64, 64) networks did no
+        better on the development laws of :mod:`cleverly.learners.torch.mlp`.
+    activation : {"silu", "relu"}, default "silu"
+        The hidden-layer activation.  SiLU is smooth and fit the smooth development laws with
+        less error than ReLU; ``"relu"`` gives the piecewise-linear network that the rate
+        theorems of Farrell, Liang and Misra (2021) study.
+    lr : float, default 3e-3
+        AdamW learning rate.  With SiLU, ``1e-3`` doubled the error of the Friedman regression
+        at n = 500, where an epoch is three or four steps.
     weight_decay : float, default 1e-4
-        AdamW decoupled weight decay.
+        AdamW decoupled weight decay.  ``1e-1`` helped two development laws and nearly doubled
+        the error on the third at n = 10,000, so the light default stays.
     batch_size : int, default 128
         Rows per mini-batch.
     max_epochs : int, default 500
-        Epoch cap.
-    patience : int, default 20
-        Epochs without a lower validation loss before training stops.
+        Epoch cap.  Early stopping ends most fits well before it.
+    patience : int, default 40
+        Epochs without a lower validation loss before training stops.  At the rate of ``3e-3``
+        a patience of 20 left errors up to 30% larger at n = 500.
     validation_fraction : float, default 0.2
         Share of the rows held out for early stopping, stratified on the class.
     random_state : int, numpy RandomState, numpy Generator or None, default None

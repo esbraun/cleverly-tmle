@@ -107,6 +107,22 @@ class TestContract:
         restored = pickle.loads(dumps(model))  # type: ignore[operator]
         assert np.array_equal(restored.predict_proba(x), model.predict_proba(x))
 
+    @pytest.mark.parametrize("learner", [TorchMLPRegressor, TorchMLPClassifier])
+    def test_the_defaults_are_the_tuned_configuration(self, learner: type) -> None:
+        # The configuration chosen on the development laws and stated in the docstrings and in
+        # docs/technical-reference/nuisance-learners.md; the torch-mlp-learners study measures it.
+        params = learner().get_params()
+        assert {key: params[key] for key in params if key != "random_state"} == {
+            "hidden": (64, 64),
+            "activation": "silu",
+            "lr": 3e-3,
+            "weight_decay": 1e-4,
+            "batch_size": 128,
+            "max_epochs": 500,
+            "patience": 40,
+            "validation_fraction": 0.2,
+        }
+
     def test_fit_names_sample_weight(self) -> None:
         assert supports_sample_weight(TorchMLPRegressor())
         assert supports_sample_weight(TorchMLPClassifier())
@@ -131,6 +147,8 @@ class TestContract:
         x, y = _regression()
         with pytest.raises(ValueError, match="hidden"):
             TorchMLPRegressor(hidden=()).fit(x, y)
+        with pytest.raises(ValueError, match="activation"):
+            TorchMLPRegressor(activation="tanh").fit(x, y)
         with pytest.raises(ValueError, match="validation_fraction"):
             TorchMLPRegressor(validation_fraction=1.0).fit(x, y)
         with pytest.raises(ValueError, match="batch_size"):
@@ -329,8 +347,9 @@ class TestFit:
         linear_error = np.mean((linear.predict(x) - truth) ** 2)
         assert network_error < 0.2 * linear_error
 
+    @pytest.mark.parametrize(("activation", "kind"), [("silu", "SiLU"), ("relu", "ReLU")])
     def test_the_numpy_forward_pass_is_the_trained_module(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch, activation: str, kind: str
     ) -> None:
         from cleverly.learners.torch import mlp
 
@@ -343,8 +362,9 @@ class TestFit:
 
         monkeypatch.setattr(mlp, "train", keep)
         x, y = _classification(classes=3)
-        model = TorchMLPClassifier(**SMALL, random_state=0).fit(x, y)
+        model = TorchMLPClassifier(**SMALL, activation=activation, random_state=0).fit(x, y)
         module = captured[0]
+        assert {type(block).__name__ for block in module} == {"Linear", kind}  # type: ignore[attr-defined]
         scaled = torch.as_tensor((x - model.x_centre_) / model.x_scale_, dtype=torch.float32)
         with torch.no_grad():
             logits = module(scaled).double()  # type: ignore[operator]
