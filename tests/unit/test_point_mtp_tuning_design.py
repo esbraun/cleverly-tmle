@@ -365,3 +365,10 @@ def test_a_small_property_run_summarizes() -> None:
     ]
     assert len(truth_controls) == 3
     assert truth_controls["passed"].astype(bool).all()
+
+
+def test_the_configuration_names_no_key_the_record_owns() -> None:
+    """The manifest writer refuses such a key at the end of a run, after every fit."""
+    from tests.studies.evidence.manifest import RECORD_CONFIGURATION_KEYS
+
+    assert not RECORD_CONFIGURATION_KEYS & set(study.CONFIGURATION)

@@ -409,7 +409,7 @@ STUDY = StudyRecord(
 
 CONFIGURATION = {
     "construction": "TMLE in sample; the fitted cell five cross-fitted folds",
-    "n": "2,000 per cell; the strata cell 6,000, about 2,000 rows a stratum",
+    "sample_sizes": "2,000 per cell; the strata cell 6,000, about 2,000 rows a stratum",
     "density_bins": "oracle_bins(n): 320 at n = 2,000, index-only oracle design",
     "g_bounds": "auto (the point default)",
     "q_bounds": list(Q_BOUNDS),

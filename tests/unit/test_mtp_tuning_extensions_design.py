@@ -439,3 +439,10 @@ def test_the_declaration_recomputes_from_the_committed_pilot() -> None:
     assert {
         label: round(arms[label]["noise_sd"], 3) for label in study.CELLS
     } == properties.NOISE_SD
+
+
+def test_the_configuration_names_no_key_the_record_owns() -> None:
+    """The manifest writer refuses such a key at the end of a run, after every fit."""
+    from tests.studies.evidence.manifest import RECORD_CONFIGURATION_KEYS
+
+    assert not RECORD_CONFIGURATION_KEYS & set(study.CONFIGURATION)
