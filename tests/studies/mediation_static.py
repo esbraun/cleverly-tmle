@@ -45,34 +45,56 @@ reading after diagnosis; a must-fail cell whose prediction or one-sided 95% pilo
 below 0.377, or whose pilot mean has the wrong sign, becomes a reading.  A cell's refused share
 is the union over its own fit and the estimators run on its draws (``q3`` with ``q3+L1u``,
 ``b3`` with its plug-in), since the property phase drops the draw when either fails.  Ties
-between drivers break in declaration order (law, cell, effect).  The consistent family is sized as one family, with the
-failure leg and the refusal allowance at the pilot's refused share (at least 0.003), to the
-smallest multiple of 400 in [2,000, :data:`R_MAX`] with a family pass of at least 0.95, and by
-the fixed path of 5.1 (drivers at share 0.005, an extended pilot of 4,000 draws on its own
-stream, then readings in the drivers' order) when no such R exists.  The thresholds, the rule,
+between drivers break in declaration order (law, cell, effect).  The consistent family is
+sized as one family, with the failure leg and the refusal allowance at the pilot's refused
+share (at least 0.003), to the smallest multiple of 400 in [2,000, :data:`R_MAX`] with a
+family pass of at least 0.95, and by the fixed path of 5.1 (drivers at share 0.005, an
+extended pilot of 4,000 draws on its own stream, then readings in the drivers' order) when no
+such R exists.  The thresholds, the rule,
 :data:`R_MAX` and the path do not change after a pilot is seen.  Until the declaration commit
 sets :data:`CONSISTENT_REPLICATES`, :data:`PILOT_READINGS` and :data:`PILOT_DEMOTED` from the
 committed pilot, the property phase refuses.
 
-**Calibration, before declaration** (the guide's sizing fallback; design review static-2 B1).
-The calibration R is the smallest multiple of 400 at which the product of the rows' passes at
-SE ratio 1, each at its own pilot ``c`` (at least the plan's 0.572), reaches 0.95; at the plan's
-constant that is :data:`CALIBRATION_REPLICATES`.  The guide's family-wise predictive pass
-cannot size this family: at R_p = 1,000 each row's pilot SE ratio has SD about 0.024, which
-caps that pass near 0.91 at any R.  So each row is sized at target, and every row whose plug-in
-pass at R (its pilot SE ratio taken as true) is below 0.90 owes an extended truth-cell pilot:
-the truth cell of the four laws, 4,000 draws each, on its own stream (``x5s-calpilot``, about
-2 CPU-h), which then replaces the engine pilot's calibration rows.  There, a row whose SE-ratio
-interval excludes 1 (``|ratio - 1| > 0.043``), or whose coverage is off 0.95 beyond its band,
-each family-wise 99% over the 27 rows, is a departure to diagnose before declaration.  A row
-still below 0.90 is reported, with its designed red probability, in
-:data:`CALIBRATION_REPORTED`.  Rows are never pooled, since pooling averages away the row
-departures that make the run red.  ``mediation_static_pilot.ready`` refuses the declaration
-while a row is to diagnose, the extended pilot is owed, any cell (truth cells included) refuses
-more than 0.005 of its draws, an extended robustness pilot is owed, or a flagged consistent row
-has no entry in :data:`DIAGNOSED`.
+**Calibration, before declaration** (the guide's "Sizing" fallback; design reviews static-2
+and static-3, B1).  The calibration R is the smallest multiple of 400 at which the product of
+the rows' passes at SE ratio 1, each at its own pilot ``c`` (at least the plan's 0.572),
+reaches 0.95; at the plan's constant that is :data:`CALIBRATION_REPLICATES`.  The guide's
+family-wise predictive pass cannot size this family: at R_p = 1,000 each row's pilot SE ratio
+has SD about 0.024, which caps that pass near 0.91 at any R.  So each row is sized at target,
+and the rows are re-read on an extended truth-cell pilot, which every declaration runs: the
+truth cell of the four laws, 4,000 draws each, on its own stream (``x5s-calpilot``, about 3
+CPU-h).  Rows are read one at a time, never pooled, since pooling averages away the row
+departures that make the run red.  On that pilot, with the family-wise bound at 3.56 SD over
+the 27 rows:
 
-The designed red probability of calibration, declared before the run: a row passes at R =
+- a row whose family-wise interval excludes 1 (``|ratio - 1| > 0.043``), or whose coverage is
+  off 0.95 beyond its family-wise band, is a confirmed departure, to diagnose;
+- a row whose per-row 99% interval alone excludes 1 (0.031 to 0.043) is neither confirmed nor
+  cleared: its law's truth cell owes 12,000 more draws on the same stream, and all of the
+  law's rows are re-read on the 16,000 pooled draws (SD about 0.006), where a family-wise
+  departure (``|ratio - 1| > 0.021``) is to diagnose and anything else is cleared;
+- every other row is cleared.
+
+A confirmed departure needs a diagnosis recorded in :data:`DIAGNOSED` before declaration.
+Under the guide's "Red cells" such a row is a defect suspect, not a finite-sample limit, so it
+cannot end as an owner row.  A diagnosis that finds a code defect fixes it and re-runs the
+pilots.  One that finds none means the learners' SE does not track the spread at n = 2000:
+the design changes (the learners, under a fresh declaration and a fresh pilot), and the stale
+entry then has to go.  A cleared row whose plug-in pass at R is still below 0.90 carries no
+gate and no declared probability (``calibration_below`` lists it).  The run reads it by the
+guide's "Red cells" unchanged: red with its 99% interval containing 1 is a finite-sample red,
+published under ``reporting`` with an owner row; red with its interval excluding 1 is a defect
+suspect.  ``mediation_static_pilot.ready`` refuses the declaration while the calibration R
+exceeds the ceiling, either calibration stage is owed or incomplete (every row of the stage's
+laws at exactly its 4,000 or 16,000 draws and refusals), a departure or a flagged consistent
+row has no entry in :data:`DIAGNOSED`, an entry is empty or stale, any cell (truth cells and
+extended pilots included) refuses more than 0.005 of its draws, or an extended robustness pilot
+is owed.  With within-law correlation 0.5 it passes about 0.99 of clean families, and 0.51,
+0.20 and 0.04 with one row at a true SE ratio of 0.97, 0.96 or 0.95, where the run's family
+passes 0.972, 0.758, 0.461 and 0.178 (the design test simulates the rule).
+
+The designed pass of calibration (the guide's designed chance of a red row), declared before
+the run: a row passes at R =
 4,000 with probability 0.999, 0.993, 0.946, 0.882, 0.779, 0.473, 0.183 and 0.041 at a true SE
 ratio of 1, 0.99, 0.98, 0.975, 0.97, 0.96, 0.95 and 0.94 (or the mirror above 1).  The 27-row
 family passes 0.972 at perfect calibration, and 0.723, 0.323, 0.073 and 0.001 when the rows'
@@ -260,14 +282,12 @@ CONSISTENT_REPLICATES: int | None = None
 PILOT_READINGS: frozenset[tuple[str, str, str]] = frozenset()
 #: Must-fail cells the engine pilot moves to readings; set by the declaration commit.
 PILOT_DEMOTED: frozenset[tuple[str, str]] = frozenset()
-#: The diagnosis of each consistent row the engine pilot flags, as ``(law, cell, effect)`` to
-#: a sentence; set by the declaration commit.  The family rule sizes or reads a flagged row,
-#: and ``mediation_static_pilot.ready`` refuses a flag with no entry here.
+#: The diagnosis of each row the pilots flag: a consistent row the engine pilot flags, as
+#: ``(law, cell, effect)``, and a confirmed calibration departure, as ``(law, "truth",
+#: label)``, each to a non-empty sentence; set by the declaration commit.
+#: ``mediation_static_pilot.ready`` refuses a flag with no entry, an empty entry and an entry
+#: the pilots no longer flag.
 DIAGNOSED: dict[tuple[str, str, str], str] = {}
-#: The calibration rows the extended truth-cell pilot leaves below the screen's plug-in pass
-#: of 0.90 at the declared R, each to its designed red probability (``1 - pass``, three
-#: decimals); set by the declaration commit, ``None`` until then.
-CALIBRATION_REPORTED: dict[str, float] | None = None
 #: The calibration family's designed pass at R = 4,000 and c = 0.572 when its 27 rows' true SE
 #: ratios are iid ``N(1, tau^2)``, by ``tau`` (``mediation_static_sizing.tau_family_pass``).
 CALIBRATION_DESIGNED_PASS = {0.0: 0.972, 0.01: 0.723, 0.015: 0.323, 0.02: 0.073, 0.03: 0.001}
@@ -330,8 +350,8 @@ def truths(name: str) -> dict[str, float]:
 
 #: The efficient SD ``sqrt(E[D^2])`` of every calibration label, from the engine's influence
 #: curve at the truth on the quadrature.  A ratio's is on the log scale, the scale of its
-#: reported SE and of its calibration rows: ``sqrt(E[(D_i / theta_i - D_j / theta_j)^2])``.  The noise control
-#: adds one of these over ``sqrt(n)``; the design test recomputes them.
+#: reported SE and of its calibration rows: ``sqrt(E[(D_i / theta_i - D_j / theta_j)^2])``.
+#: The noise control adds one of these over ``sqrt(n)``; the design test recomputes them.
 EFFICIENCY_BOUNDS = {
     "S_theta11": 0.688974,
     "S_theta10": 1.149619,

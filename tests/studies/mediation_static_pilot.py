@@ -15,13 +15,18 @@ refusal.  :func:`summarize` writes two tables beside this module:
   bootstrap SD and the constant ``c = R_p SD^2`` it implies, and the coverage.
 
 :mod:`tests.studies.mediation_static_sizing` reads both (``classify``).  The ``extended`` mode
-runs the fixed path's extended pilot of named cells on its own stream, 4,000 draws each.  The
-``calibration`` mode runs the extended truth-cell pilot that the calibration screen owes
-(:func:`~tests.studies.mediation_static_sizing.calibration_screen`): the truth cell of all four
-laws, :data:`CALIBRATION_PILOT_DRAWS` draws each, on the stream ``"x5s-calpilot"``, about
-7,700 CPU seconds (S 0.54, Sv 0.6, S0 0.29, S_cont 0.5 s a fit).  ``summarize-calibration``
-writes its table to :data:`CALIBRATION_EXTENDED_CSV`, which ``classify`` then reads in place
-of the engine pilot's calibration rows.
+runs the fixed path's extended pilot of named cells on its own stream, 4,000 draws each.
+
+The ``calibration`` mode runs the extended truth-cell pilot, which every declaration owes: the
+truth cell of all four laws, replicates 0 to 3,999 of the stream ``"x5s-calpilot"``, about
+10,600 CPU seconds (S 0.6, Sv 0.92, S0 0.29, S_cont 0.85 s a fit on a 4-core runner).
+``calibration-followup --laws ...`` runs replicates 4,000 to 15,999 of the same stream on the
+laws that :func:`~tests.studies.mediation_static_sizing.followup_laws` names, so those laws
+are re-read on 16,000 pooled draws (12,000 fits a law: about 2.0, 3.1, 1.0 and 2.8 CPU-h for
+S, Sv, S0 and S_cont).  ``summarize-calibration`` writes both stages to
+:data:`CALIBRATION_EXTENDED_CSV` (column ``stage``: 1 for the first 4,000 draws of every law, 2
+for the 16,000 of a followed-up law), which ``classify`` reads in place of the engine pilot's
+calibration rows, and only when every row holds its full count of draws and refusals.
 
 Every pilot draw comes from ``stream_seed(STUDY, "x5s-pilot", law, "pilot", r)``, and an
 extended draw from ``"x5s-extpilot"`` with the cell in place of ``"pilot"``; the fit seed is
@@ -38,6 +43,8 @@ again.  ``--shard i --shards k`` runs the draws whose index is ``i`` modulo ``k`
         --cells S:h1+r1,S0:g1
     python -m tests.studies.mediation_static_pilot calibration --raw <cal dir> --jobs <cores> \\
         [--shard i --shards k]
+    python -m tests.studies.mediation_static_pilot calibration-followup --raw <cal dir> \\
+        --jobs <cores> --laws S[,Sv,...] [--shard i --shards k]
     python -m tests.studies.mediation_static_pilot summarize-calibration --raw <cal dir>
 """
 
@@ -71,6 +78,9 @@ CALIBRATION_EXTENDED_CSV = Path(__file__).with_name(
 )
 #: The extended truth-cell pilot's draws per law (design review static-2, B1).
 CALIBRATION_PILOT_DRAWS = 4_000
+#: A followed-up law's pooled draws after the follow-up (design review static-3, B1).
+CALIBRATION_FOLLOWUP_DRAWS = 16_000
+CALIBRATION_LAWS = study.CALIBRATION_LAWS
 BOOTSTRAP_REPLICATES = 2_000
 THREAD_VARIABLES = (
     "OMP_NUM_THREADS",
@@ -215,13 +225,16 @@ def one_extended(task: tuple[str, str, str, int]) -> dict[str, Any]:
     }
 
 
-def calibration_tasks(draws: int, shard: int, shards: int) -> list[tuple[str, str, int]]:
-    """``(mode, law, replicate)`` of every extended truth-cell draw of this shard."""
-    every = [
-        ("calpilot", name, replicate)
-        for replicate in range(draws)
-        for name in (*ROBUSTNESS_LAWS, *TRUTH_ONLY_LAWS)
-    ]
+def calibration_tasks(
+    draws: int,
+    shard: int,
+    shards: int,
+    *,
+    laws: tuple[str, ...] = CALIBRATION_LAWS,
+    start: int = 0,
+) -> list[tuple[str, str, int]]:
+    """``(mode, law, replicate)`` of truth-cell draws ``start`` to ``draws - 1`` of this shard."""
+    every = [("calpilot", name, replicate) for replicate in range(start, draws) for name in laws]
     return [task for index, task in enumerate(every) if index % shards == shard]
 
 
@@ -344,13 +357,24 @@ def _calibration_rows(name: str, fits: list[dict[str, Any]], tag: str) -> list[d
 
 
 def summarize_calibration(raws: list[Path], *, write: bool = True) -> pd.DataFrame:
-    """The extended truth-cell pilot's calibration table (:data:`CALIBRATION_EXTENDED_CSV`)."""
+    """The extended truth-cell pilot's calibration table (:data:`CALIBRATION_EXTENDED_CSV`).
+
+    Stage 1 reads every law's replicates below 4,000; stage 2 reads a law's replicates below
+    16,000 when any of them is at or above 4,000.  A replicate with no line is neither a draw
+    nor a refusal, so an incomplete run shows as a short ``draws + refused``.
+    """
     records = [r for r in read_raw(raws).values() if r["mode"] == "calpilot"]
     rows = []
-    for name in (*ROBUSTNESS_LAWS, *TRUTH_ONLY_LAWS):
+    for name in CALIBRATION_LAWS:
         mine = sorted((r for r in records if r["law"] == name), key=lambda r: r["replicate"])
-        fits = [r["fits"].get("truth", {"error": "missing"}) for r in mine]
-        rows += _calibration_rows(name, fits, "x5s-calpilot-bootstrap")
+        for stage, top in ((1, CALIBRATION_PILOT_DRAWS), (2, CALIBRATION_FOLLOWUP_DRAWS)):
+            if stage == 2 and not any(r["replicate"] >= CALIBRATION_PILOT_DRAWS for r in mine):
+                continue
+            fits = [
+                r["fits"].get("truth", {"error": "missing"}) for r in mine if r["replicate"] < top
+            ]
+            tag = "x5s-calpilot-bootstrap" if stage == 1 else "x5s-calpilot-bootstrap-16k"
+            rows += [{**row, "stage": stage} for row in _calibration_rows(name, fits, tag)]
     table = pd.DataFrame(rows)
     if write:
         table.to_csv(CALIBRATION_EXTENDED_CSV, index=False, float_format="%.6f")
@@ -498,16 +522,9 @@ def classify(
     ``extended`` is the summary of the extended pilots (:func:`summarize_extended`), when the
     fixed path owes them; its refusals enter the share of the path's later steps, each pilot
     read alone.  ``calibration_extended`` is the extended truth-cell pilot's table
-    (:func:`summarize_calibration`); when given, it replaces the engine pilot's calibration
-    rows for the screen and for the calibration R.
-
-    The screen (:func:`~tests.studies.mediation_static_sizing.calibration_screen`) gives
-    ``calibration_flags``, the rows to diagnose.  Before the extended truth-cell pilot, the rows
-    below the plug-in bar are ``calibration_owed``; after it, they are
-    ``calibration_reported`` with their designed red probabilities, which the declaration
-    states (:data:`~tests.studies.mediation_static.CALIBRATION_REPORTED`).  ``over_limit``
-    covers every cell, the truth cells and the extended truth-cell pilot included, while the
-    consistent family's share reads the robustness cells only.
+    (:func:`summarize_calibration`), read by :func:`_calibration_outcome`.  ``over_limit``
+    covers every cell, the truth cells and both extended pilots included, while the consistent
+    family's share reads the robustness cells only.
     """
     table = pd.read_csv(PILOT_CSV) if table is None else table
     calibration = pd.read_csv(CALIBRATION_CSV) if calibration is None else calibration
@@ -556,21 +573,7 @@ def classify(
         extended_share=later,
         rank=_rank,
     )
-    screened = calibration if calibration_extended is None else calibration_extended
-    if calibration_extended is not None:
-        for row in calibration_extended.itertuples(index=False):
-            other[f"calibration pilot {row.law}/truth"] = (
-                int(row.refused),
-                int(row.draws + row.refused),
-            )
-    replicates = (
-        sizing.calibration_replicates_of(screened["c"].to_numpy())
-        if len(screened)
-        else sizing.calibration_replicates(sizing.C_PLAN, len(study.CALIBRATION_LABELS))
-    )
-    screen = sizing.calibration_screen(
-        _calibration_pilots(screened), replicates or study.CALIBRATION_REPLICATES
-    )
+    calibration_part = _calibration_outcome(calibration, calibration_extended, other)
     every = {**refused, **other}
     return {
         "share": share,
@@ -579,11 +582,89 @@ def classify(
         "flagged": flags,
         "demoted": demoted,
         "family": family,
-        "calibration_replicates": replicates,
-        "calibration_flags": screen.diagnose,
-        "calibration_owed": sorted(screen.below) if calibration_extended is None else [],
-        "calibration_reported": {} if calibration_extended is None else screen.below,
+        **calibration_part,
     }
+
+
+def _complete(rows: pd.DataFrame, name: str, draws: int) -> bool:
+    """Whether ``rows`` hold every calibration label of ``name`` at exactly ``draws`` draws."""
+    mine = rows[rows["law"] == name]
+    expected = {label.removeprefix(f"{name}_") for label in study.labels(name)}
+    return set(mine["label"]) == expected and bool(
+        ((mine["draws"] + mine["refused"]) == draws).all()
+    )
+
+
+def _calibration_outcome(
+    calibration: pd.DataFrame,
+    extended: pd.DataFrame | None,
+    refusals: dict[str, tuple[int, int]],
+) -> dict[str, Any]:
+    """The calibration screen's part of :func:`classify` (design reviews static-2 and -3, B1).
+
+    Every declaration owes the extended truth-cell pilot (4,000 draws a law).  On it a row whose
+    family-wise interval excludes 1 is a departure to diagnose, and a law with a row whose
+    per-row 99% interval alone excludes 1 owes the follow-up, which re-reads all its rows on
+    16,000 pooled draws, where a family-wise departure is to diagnose and anything else is
+    cleared.  A stage counts only when every row of its laws holds its full draws.  The
+    calibration R is read from the final rows.
+    """
+    owed: list[str] = []
+    followup: list[str] = []
+    confirmed: list[str] = []
+    final = calibration
+    if extended is None:
+        owed.append("the extended truth-cell pilot of every law")
+    else:
+        for row in extended.itertuples(index=False):
+            refusals[f"calibration pilot {row.law}/truth stage {row.stage}"] = (
+                int(row.refused),
+                int(row.draws + row.refused),
+            )
+        first = extended[extended["stage"] == 1]
+        short = [n for n in CALIBRATION_LAWS if not _complete(first, n, CALIBRATION_PILOT_DRAWS)]
+        owed += [f"{name}: the extended truth-cell pilot is incomplete" for name in short]
+        if not short:
+            second = extended[extended["stage"] == 2]
+
+            def stage_two(laws: list[str]) -> list[sizing.CalibrationPilot]:
+                for name in laws:
+                    if not _complete(second, name, CALIBRATION_FOLLOWUP_DRAWS):
+                        owed.append(f"{name}: the 12,000-draw follow-up is owed")
+                return _calibration_pilots(second[second["law"].isin(laws)])
+
+            confirmed, followup = sizing.calibration_decision(
+                _calibration_pilots(first), stage_two, len(first)
+            )
+            final = pd.concat(
+                [first[~first["law"].isin(followup)], second[second["law"].isin(followup)]]
+            )
+    replicates = (
+        sizing.calibration_replicates_of(final["c"].to_numpy())
+        if len(final)
+        else sizing.calibration_replicates(sizing.C_PLAN, len(study.CALIBRATION_LABELS))
+    )
+    screen = sizing.calibration_screen(
+        _calibration_pilots(final),
+        replicates or study.CALIBRATION_REPLICATES,
+        len(study.CALIBRATION_LABELS),
+    )
+    return {
+        "calibration_replicates": replicates,
+        "calibration_flags": [
+            _calibration_key(name) for name in (screen.diagnose if extended is None else confirmed)
+        ],
+        "calibration_owed": owed,
+        "calibration_followup": followup,
+        "calibration_below": screen.below,
+    }
+
+
+def _calibration_key(name: str) -> tuple[str, str, str]:
+    """A calibration row's :data:`~tests.studies.mediation_static.DIAGNOSED` key."""
+    by_length = sorted(CALIBRATION_LAWS, key=len, reverse=True)
+    law_name = next(n for n in by_length if name.startswith(f"{n}_"))
+    return (law_name, "truth", name.removeprefix(f"{law_name}_"))
 
 
 def ready(outcome: dict[str, Any]) -> None:
@@ -591,26 +672,33 @@ def ready(outcome: dict[str, Any]) -> None:
 
     Each of these stops the declaration commit, and none moves an R rule of 5.1:
 
-    - a calibration row to diagnose (its SE-ratio interval excludes 1, or its coverage is off);
-    - an extended truth-cell pilot still owed by a row below the plug-in bar;
-    - a cell, truth cells included, whose refused share exceeds 0.005;
+    - no calibration R within the ceiling;
+    - the extended truth-cell pilot, or a follow-up it calls for, owed or incomplete;
+    - a calibration departure (family-wise) with no diagnosis in
+      :data:`~tests.studies.mediation_static.DIAGNOSED`;
+    - a cell, truth cells and extended pilots included, whose refused share exceeds 0.005;
     - an extended robustness pilot still owed;
-    - a flagged consistent row with no diagnosis in
-      :data:`~tests.studies.mediation_static.DIAGNOSED`.  The family rule sizes or reads a
-      flagged row, but its diagnosis is recorded, so that no flag passes in silence.
+    - a flagged consistent row with no diagnosis in ``DIAGNOSED`` (the family rule sizes or
+      reads it, but no flag passes in silence);
+    - a ``DIAGNOSED`` entry that is empty, or whose key this pilot neither flags nor confirms.
     """
     problems = []
-    if outcome["calibration_flags"]:
-        problems.append(f"calibration rows to diagnose: {outcome['calibration_flags']}")
+    if outcome["calibration_replicates"] is None:
+        problems.append("no calibration R within the ceiling")
     if outcome["calibration_owed"]:
-        problems.append(f"extended truth-cell pilot owed by: {outcome['calibration_owed']}")
+        problems.append(f"calibration pilots owed: {outcome['calibration_owed']}")
     if outcome["over_limit"]:
         problems.append(f"cells above the refusal limit 0.005: {outcome['over_limit']}")
     if outcome["family"].extended:
         problems.append(f"extended pilots owed: {outcome['family'].extended}")
-    silent = [key for key in outcome["flagged"] if key not in study.DIAGNOSED]
+    needed = [*outcome["calibration_flags"], *outcome["flagged"]]
+    silent = [key for key in needed if key not in study.DIAGNOSED]
     if silent:
-        problems.append(f"flagged consistent rows with no recorded diagnosis: {silent}")
+        problems.append(f"rows with no recorded diagnosis: {silent}")
+    empty = [key for key, note in study.DIAGNOSED.items() if not str(note).strip()]
+    stale = [key for key in study.DIAGNOSED if key not in needed]
+    if empty or stale:
+        problems.append(f"empty or stale DIAGNOSED entries: {sorted({*empty, *stale})}")
     if problems:
         raise RuntimeError("the declaration is refused: " + "; ".join(problems))
 
@@ -625,6 +713,7 @@ def main() -> None:
             "run",
             "extended",
             "calibration",
+            "calibration-followup",
             "summarize",
             "summarize-calibration",
             "classify",
@@ -637,6 +726,7 @@ def main() -> None:
     parser.add_argument("--shards", type=int, default=1)
     parser.add_argument("--draws", type=int, default=None)
     parser.add_argument("--cells", default="")
+    parser.add_argument("--laws", default="")
     arguments = parser.parse_args()
     if arguments.mode == "run":
         draws = PILOT_DRAWS if arguments.draws is None else arguments.draws
@@ -672,6 +762,25 @@ def main() -> None:
             list(calibration_tasks(draws, arguments.shard, arguments.shards)),
             one_calibration,
             f"calpilot_{arguments.shard}_of_{arguments.shards}",
+        )
+    elif arguments.mode == "calibration-followup":
+        laws = tuple(name for name in arguments.laws.split(",") if name)
+        if not laws or not set(laws) <= set(CALIBRATION_LAWS):
+            raise SystemExit(f"--laws takes a comma list of {CALIBRATION_LAWS}")
+        run(
+            arguments.raw[0],
+            arguments.jobs,
+            list(
+                calibration_tasks(
+                    CALIBRATION_FOLLOWUP_DRAWS,
+                    arguments.shard,
+                    arguments.shards,
+                    laws=laws,
+                    start=CALIBRATION_PILOT_DRAWS,
+                )
+            ),
+            one_calibration,
+            f"calfollowup_{arguments.shard}_of_{arguments.shards}",
         )
     elif arguments.mode == "summarize-calibration":
         print(summarize_calibration(arguments.raw).to_string(index=False))

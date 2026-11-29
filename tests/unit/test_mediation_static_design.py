@@ -332,22 +332,78 @@ def test_the_calibration_screen_reads_every_row_alone() -> None:
     def screen(rows: list[sizing.CalibrationPilot]) -> sizing.CalibrationScreen:
         return sizing.calibration_screen(rows, study.CALIBRATION_REPLICATES)
 
-    # A row at 1.06 predicts a run pass of 0.04: no pooling hides it, and it owes the extension.
+    # A row at 1.06 predicts a run pass of 0.04: no pooling hides it.
     edge = screen(_calibration([1.0] * 26 + [1.06]))
-    assert edge.diagnose == [] and list(edge.below) == ["S0_r26"]
-    assert edge.below["S0_r26"] == pytest.approx(0.959, abs=0.002)
+    assert edge.diagnose == [] and edge.below == ["S0_r26"]
+    assert 1.0 - sizing.row_pass(1.06, 4_000, sizing.C_PLAN) == pytest.approx(0.959, abs=0.002)
     # B2 of review 1: the interval excludes 1 (z = 3.56 over 27 rows).
     assert screen(_calibration([1.0] * 26 + [1.15])).diagnose == ["S0_r26"]
     assert screen(_calibration([1.0] * 27, coverage=0.92)).diagnose[:1] == ["S_r0"]
-    # On the extended pilot (SD 0.012) 1.05 is a departure to diagnose, and 1.0 is clean.
-    extended = _calibration([1.0] * 26 + [1.05], sd=0.012, draws=4_000)
-    assert screen(extended).diagnose == ["S0_r26"]
     clean = screen(_calibration([1.0] * 27, sd=0.012, draws=4_000))
-    assert clean.diagnose == [] and clean.below == {}
+    assert clean.diagnose == [] and clean.below == []
+
+
+def test_the_two_stage_rule_follows_up_the_zone_and_confirms_beyond_the_family_bound() -> None:
+    def rows(ratio: float, sd: float, draws: int) -> list[sizing.CalibrationPilot]:
+        return _calibration([1.0] * 26 + [ratio], sd=sd, draws=draws)
+
+    def decide(first: float, second: float) -> tuple[list[str], list[str]]:
+        return sizing.calibration_decision(
+            rows(first, 0.012, 4_000), lambda laws: rows(second, 0.006, 16_000)
+        )
+
+    assert decide(1.02, 1.0) == ([], [])  # inside 2.576 SD: cleared, no follow-up
+    assert decide(1.035, 1.01) == ([], ["S0"])  # the zone: followed up, then cleared
+    assert decide(1.035, 1.03) == (["S0_r26"], ["S0"])  # confirmed on 16,000 draws
+    assert decide(1.05, 1.0) == (["S0_r26"], [])  # beyond 3.56 SD: confirmed at once
+
+
+def test_ready_passes_at_the_reviewed_rates_on_the_two_stage_rule() -> None:
+    """The two-stage rule's pass, simulated with within-law correlation 0.5 (review static-3)."""
+    labels = list(study.CALIBRATION_LABELS)
+    laws = [
+        next(n for n in ("S_cont", "Sv", "S0", "S") if label.startswith(f"{n}_"))
+        for label in labels
+    ]
+    index = np.array([study.CALIBRATION_LAWS.index(name) for name in laws])
+    rng = np.random.default_rng(20261329)
+    c = sizing.C_PLAN
+    first_sd, second_sd = math.sqrt(c / 4_000), math.sqrt(c / 16_000)
+
+    def errors() -> np.ndarray:
+        shared = rng.normal(size=len(study.CALIBRATION_LAWS))[index]
+        return math.sqrt(0.5) * shared + math.sqrt(0.5) * rng.normal(size=len(labels))
+
+    def passes(truth: np.ndarray, sims: int = 20_000) -> float:
+        out = 0
+        for _ in range(sims):
+            one, more = first_sd * errors(), math.sqrt(c / 12_000) * errors()
+            first = truth + one
+            pooled = truth + (one + 3.0 * more) / 4.0
+
+            def pilots(values: np.ndarray, sd: float, draws: int) -> list[sizing.CalibrationPilot]:
+                return [
+                    sizing.CalibrationPilot(laws[i], labels[i], float(v), sd, 0.95, draws, c)
+                    for i, v in enumerate(values)
+                ]
+
+            second = pilots(pooled, second_sd, 16_000)
+            confirmed, _ = sizing.calibration_decision(
+                pilots(first, first_sd, 4_000), lambda _, second=second: second
+            )
+            out += not confirmed
+        return out / sims
+
+    iie = labels.index("S_iie")
+    for ratio, reviewed in ((1.0, 0.987), (0.97, 0.511), (0.96, 0.204), (0.95, 0.046)):
+        truth = np.ones(len(labels))
+        truth[iie] = ratio
+        assert passes(truth) == pytest.approx(reviewed, abs=0.01)
 
 
 def _outcome(**changes: Any) -> dict[str, Any]:
     out: dict[str, Any] = {
+        "calibration_replicates": 4_000,
         "calibration_flags": [],
         "calibration_owed": [],
         "over_limit": [],
@@ -361,47 +417,98 @@ def test_ready_refuses_until_every_pre_declaration_step_is_done(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pilot.ready(_outcome())
+    departure = ("S", "truth", "iie")
     for changes, match in (
-        ({"calibration_flags": ["S_iie"]}, "calibration rows"),
-        ({"calibration_owed": ["S_iie"]}, "truth-cell pilot owed"),
+        ({"calibration_replicates": None}, "no calibration R"),
+        ({"calibration_flags": [departure]}, "no recorded diagnosis"),
+        ({"calibration_owed": ["S: the 12,000-draw follow-up is owed"]}, "calibration pilots"),
         ({"over_limit": ["S/truth"]}, "refusal limit"),
         ({"flagged": [("S", "g1", "ide")]}, "no recorded diagnosis"),
     ):
         with pytest.raises(RuntimeError, match=match):
             pilot.ready(_outcome(**changes))
-    monkeypatch.setattr(study, "DIAGNOSED", {("S", "g1", "ide"): "a finite-sample bias"})
-    pilot.ready(_outcome(flagged=[("S", "g1", "ide")]))
+    notes = {("S", "g1", "ide"): "a finite-sample bias", departure: "a learner defect, fixed"}
+    monkeypatch.setattr(study, "DIAGNOSED", notes)
+    pilot.ready(_outcome(flagged=[("S", "g1", "ide")], calibration_flags=[departure]))
+    with pytest.raises(RuntimeError, match="stale"):  # the pilot no longer flags g1
+        pilot.ready(_outcome(calibration_flags=[departure]))
+    monkeypatch.setattr(study, "DIAGNOSED", {departure: " "})
+    with pytest.raises(RuntimeError, match="empty"):
+        pilot.ready(_outcome(calibration_flags=[departure]))
 
 
-def _pilot_tables(truth_refused: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+def _robustness_table(truth_refused: int = 0) -> pd.DataFrame:
     base = {"draws": 1_000, "mean": 0.0, "difference_low": -0.05, "difference_high": 0.05}
     base |= {"limit": 0.0, "own_over_efficient": 1.0}
-    rows = [
-        {**base, "law": "S", "cell": "truth", "effect": "ide", "refused": truth_refused},
-        {**base, "law": "S", "cell": "g1", "effect": "ide", "refused": 0, "refused_union": 0},
-    ]
-    calibration = pd.DataFrame(
-        [vars(r) | {"se_ratio_bootstrap_sd": r.bootstrap_sd} for r in _calibration([1.0] * 27)]
+    return pd.DataFrame(
+        [
+            {**base, "law": "S", "cell": "truth", "effect": "ide", "refused": truth_refused},
+            {**base, "law": "S", "cell": "g1", "effect": "ide", "refused": 0, "refused_union": 0},
+        ]
     )
-    return pd.DataFrame(rows), calibration
 
 
-def test_classify_sees_truth_refusals_and_owes_the_extended_truth_pilot() -> None:
-    table, calibration = _pilot_tables(truth_refused=10)
-    outcome = pilot.classify(table, calibration)
+def _calibration_table(
+    ratios: dict[str, float] | None = None, *, draws: int = 1_000, stage: int = 1, laws: Any = None
+) -> pd.DataFrame:
+    """Calibration rows of every label of ``laws`` (all four by default) at ``draws``."""
+    sd = math.sqrt(sizing.C_PLAN / draws)
+    rows = []
+    for name in laws or study.CALIBRATION_LAWS:
+        for label in study.labels(name):
+            short = label.removeprefix(f"{name}_")
+            ratio = (ratios or {}).get(label, 1.0)
+            rows.append(
+                {"law": name, "label": short, "draws": draws, "refused": 0, "se_ratio": ratio}
+                | {"se_ratio_bootstrap_sd": sd, "c": sizing.C_PLAN, "coverage": 0.95}
+                | {"stage": stage}
+            )
+    return pd.DataFrame(rows)
+
+
+def test_classify_sees_truth_refusals_and_always_owes_the_extended_truth_pilot() -> None:
+    table, engine = _robustness_table(truth_refused=10), _calibration_table()
+    outcome = pilot.classify(table, engine)
     assert outcome["over_limit"] == ["S/truth"]
     assert outcome["share"] == sizing.SHARE_FLOOR  # the consistent share reads no truth cell
-    # At R_p = 1,000 a perfect row's plug-in pass is 0.999, so nothing is owed here ...
-    assert outcome["calibration_owed"] == []
-    # ... but a row at 0.97 owes the extension, and after it is reported at its red probability.
-    calibration.loc[4, "se_ratio"] = 0.97
-    owed = pilot.classify(table, calibration)
-    assert owed["calibration_owed"] == ["S_r4"] and owed["calibration_reported"] == {}
-    extended = calibration.assign(se_ratio_bootstrap_sd=0.012, draws=4_000, refused=0)
-    extended.loc[4, "se_ratio"] = 0.975
-    done = pilot.classify(table, calibration, calibration_extended=extended)
-    assert done["calibration_owed"] == [] and done["calibration_flags"] == []
-    assert done["calibration_reported"]["S_r4"] == pytest.approx(0.120, abs=0.002)
+    assert outcome["calibration_owed"] == ["the extended truth-cell pilot of every law"]
+    clean = pilot.classify(table, engine, calibration_extended=_calibration_table(draws=4_000))
+    assert clean["calibration_owed"] == [] and clean["calibration_flags"] == []
+    assert clean["calibration_replicates"] == study.CALIBRATION_REPLICATES
+
+
+def test_an_incomplete_extended_pilot_does_not_clear_the_gate() -> None:
+    table, engine = _robustness_table(), _calibration_table()
+    smoke = _calibration_table(draws=3)  # a --draws 3 smoke summarized into the tree
+    owed = pilot.classify(table, engine, calibration_extended=smoke)["calibration_owed"]
+    assert len(owed) == 4 and all("incomplete" in item for item in owed)
+    missing = _calibration_table(draws=4_000)
+    missing = missing[~((missing["law"] == "Sv") & (missing["label"] == "theta10"))]
+    owed = pilot.classify(table, engine, calibration_extended=missing)["calibration_owed"]
+    assert owed == ["Sv: the extended truth-cell pilot is incomplete"]
+
+
+def test_the_follow_up_is_owed_complete_and_read_on_its_pooled_draws() -> None:
+    table, engine = _robustness_table(), _calibration_table()
+    first = _calibration_table({"S_iie": 1.035}, draws=4_000)  # 2.9 SD: the zone
+    owed = pilot.classify(table, engine, calibration_extended=first)
+    assert owed["calibration_followup"] == ["S"]
+    assert owed["calibration_owed"] == ["S: the 12,000-draw follow-up is owed"]
+    for ratio, flags in ((1.01, []), (1.03, [("S", "truth", "iie")])):
+        second = _calibration_table({"S_iie": ratio}, draws=16_000, stage=2, laws=("S",))
+        done = pilot.classify(table, engine, calibration_extended=pd.concat([first, second]))
+        assert done["calibration_owed"] == [] and done["calibration_flags"] == flags
+    short = _calibration_table({"S_iie": 1.01}, draws=9_000, stage=2, laws=("S",))
+    partial = pilot.classify(table, engine, calibration_extended=pd.concat([first, short]))
+    assert partial["calibration_owed"] == ["S: the 12,000-draw follow-up is owed"]
+
+
+def test_extended_pilot_refusals_reach_the_refusal_limit() -> None:
+    table, engine = _robustness_table(), _calibration_table()
+    extended = _calibration_table(draws=4_000)
+    extended.loc[extended["law"] == "Sv", ["draws", "refused"]] = (3_970, 30)
+    outcome = pilot.classify(table, engine, calibration_extended=extended)
+    assert outcome["over_limit"] == ["calibration pilot Sv/truth stage 1"]
 
 
 def test_a_ratio_calibration_row_reads_its_log_on_the_scale_of_its_se() -> None:
@@ -521,6 +628,20 @@ def test_the_pilot_covers_every_cell_at_its_size() -> None:
     assert (table["draws"] + table["refused"] == sizing.PILOT_DRAWS).all()
 
 
+@pytest.mark.skipif(
+    not pilot.CALIBRATION_EXTENDED_CSV.exists(), reason="the extended truth-cell pilot runs first"
+)
+def test_the_extended_truth_cell_pilot_covers_every_row_at_its_size() -> None:
+    table = pd.read_csv(pilot.CALIBRATION_EXTENDED_CSV)
+    first = table[table["stage"] == 1]
+    assert len(first) == len(study.CALIBRATION_LABELS)
+    assert (first["draws"] + first["refused"] == pilot.CALIBRATION_PILOT_DRAWS).all()
+    second = table[table["stage"] == 2]
+    assert (second["draws"] + second["refused"] == pilot.CALIBRATION_FOLLOWUP_DRAWS).all()
+    for name in set(second["law"]):
+        assert len(second[second["law"] == name]) == len(study.labels(name))
+
+
 @needs_pilot
 def test_the_declared_counts_are_the_pilot_s() -> None:
     extended = (
@@ -530,9 +651,6 @@ def test_the_declared_counts_are_the_pilot_s() -> None:
     )
     outcome = pilot.classify(calibration_extended=extended)
     pilot.ready(outcome)
-    assert outcome["calibration_reported"] == pytest.approx(
-        study.CALIBRATION_REPORTED or {}, abs=1e-3
-    )
     assert outcome["calibration_replicates"] == study.CALIBRATION_REPLICATES
     family = outcome["family"]
     assert family.replicates == study.CONSISTENT_REPLICATES

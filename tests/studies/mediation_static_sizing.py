@@ -26,6 +26,7 @@ writes.  Every threshold here is declared now; none moves after a pilot is read.
 
 from __future__ import annotations
 
+import functools
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -173,7 +174,7 @@ def must_fail_holds(limit: float, own_over_efficient: float, mean: float, draws:
 
 @dataclass(frozen=True)
 class CalibrationPilot:
-    """One truth-cell calibration row of a pilot (plan 5.1; design reviews static-1 S2, static-2 B1).
+    """One truth-cell calibration row of a pilot (plan 5.1; design reviews static-1 to -3).
 
     Parameters
     ----------
@@ -241,9 +242,16 @@ def tau_family_pass(tau: float, rows: int, replicates: int, c: float) -> float:
     return float(np.sum(_WEIGHTS * np.array(passes))) ** rows
 
 
-#: The pre-declaration screen's plug-in pass bar: a row below it owes the extended truth-cell
-#: pilot, and after that pilot it is reported with its designed red probability.
+#: The plug-in pass bar of the screen.  A row below it carries no gate: it is listed, and the
+#: run reads it by the guide's "Red cells" (a red row whose 99% interval contains 1 is a
+#: finite-sample red with an owner row; one whose interval excludes 1 is a defect suspect).
 SCREEN_PASS = 0.90
+
+
+@functools.cache
+def bonferroni_z(rows: int) -> float:
+    """The two-sided family-wise 99% normal quantile over ``rows`` rows (3.56 for 27)."""
+    return float(norm.ppf(1.0 - 0.005 / rows))
 
 
 @dataclass
@@ -254,43 +262,84 @@ class CalibrationScreen:
     ----------
     diagnose : list
         Rows whose SE-ratio interval excludes 1, or whose coverage is off 0.95 beyond its band,
-        each family-wise 99% over the rows.
-    below : dict
-        Each row whose plug-in pass at the declared R is below :data:`SCREEN_PASS`, with its
-        designed red probability ``1 - pass``.
+        each family-wise 99% over the rows: confirmed departures.
+    below : list
+        Rows whose plug-in pass at the declared R is below :data:`SCREEN_PASS`.  No gate.
     """
 
     diagnose: list[str]
-    below: dict[str, float]
+    below: list[str]
 
 
-def calibration_screen(rows: Sequence[CalibrationPilot], replicates: int) -> CalibrationScreen:
-    """Screen a pilot's calibration rows before declaration, row by row (the guide's fallback).
+def departures(rows: Sequence[CalibrationPilot], family: int | None = None) -> list[str]:
+    """The rows whose SE-ratio interval excludes 1, or whose coverage is off 0.95, family-wise.
 
-    The guide sizes the family by its family-wise predictive pass.  At R_p = 1,000 that pass
-    is capped near 0.91 at any R (each row's pilot SE ratio has SD about 0.024), so the rule
-    cannot size the family, and the guide's fallback applies: size each row at target (R =
-    4,000), and extend the pilot of every row whose plug-in pass is below 0.90.  No pooling
-    across rows, which would average away exactly the row departures that make the run red.
-
-    A row is to diagnose when its SE-ratio interval excludes 1 or its coverage differs from
-    0.95 beyond its Monte Carlo band, each at a family-wise 99% (Bonferroni over the rows,
-    ``z = 3.56`` for 27).  A row is below the bar when its plug-in pass at ``replicates``,
-    at its own ``c`` (:func:`row_c`), is under :data:`SCREEN_PASS`.
+    Each test is at a family-wise 99% (Bonferroni over ``family`` rows, by default
+    ``len(rows)``): a confirmed departure, to diagnose.
     """
     if not rows:
-        return CalibrationScreen([], {})
-    z = float(norm.ppf(1.0 - 0.005 / len(rows)))
-    diagnose, below = [], {}
+        return []
+    z = bonferroni_z(family or len(rows))
+    out = []
     for row in rows:
-        name = f"{row.law}_{row.label}"
         band = z * math.sqrt(0.95 * 0.05 / row.draws)
         if abs(row.se_ratio - 1.0) > z * row.bootstrap_sd or abs(row.coverage - 0.95) > band:
-            diagnose.append(name)
-        passed = row_pass(row.se_ratio, replicates, row_c(row.c))
-        if passed < SCREEN_PASS:
-            below[name] = 1.0 - passed
-    return CalibrationScreen(diagnose, below)
+            out.append(f"{row.law}_{row.label}")
+    return out
+
+
+def calibration_screen(
+    rows: Sequence[CalibrationPilot], replicates: int, family: int | None = None
+) -> CalibrationScreen:
+    """Screen calibration rows, each read alone, never pooled.
+
+    ``diagnose`` is :func:`departures`; ``below`` lists the rows whose plug-in pass at
+    ``replicates``, at their own ``c`` (:func:`row_c`), is under :data:`SCREEN_PASS`.
+    """
+    below = [
+        f"{row.law}_{row.label}"
+        for row in rows
+        if row_pass(row.se_ratio, replicates, row_c(row.c)) < SCREEN_PASS
+    ]
+    return CalibrationScreen(departures(rows, family), below)
+
+
+def followup_laws(rows: Sequence[CalibrationPilot], family: int | None = None) -> list[str]:
+    """The laws whose truth cell owes the 12,000-draw follow-up after the extended pilot.
+
+    A law owes it when one of its rows' per-row 99% interval excludes 1 while its family-wise
+    interval (:func:`bonferroni_z`) does not: neither confirmed nor cleared at 4,000 draws.  A
+    row beyond the family-wise bound is already a departure to diagnose.
+    """
+    z = bonferroni_z(family or len(rows)) if rows else Z99
+    return sorted(
+        {
+            row.law
+            for row in rows
+            if Z99 * row.bootstrap_sd < abs(row.se_ratio - 1.0) <= z * row.bootstrap_sd
+        }
+    )
+
+
+def calibration_decision(
+    first: Sequence[CalibrationPilot],
+    second: Callable[[list[str]], Sequence[CalibrationPilot]],
+    family: int | None = None,
+) -> tuple[list[str], list[str]]:
+    """The two-stage calibration rule: ``(confirmed departures, followed-up laws)``.
+
+    ``first`` is the extended pilot's 4,000-draw rows; ``second(laws)`` returns the 16,000-draw
+    rows of the followed-up laws.  A stage-1 departure is confirmed, and more draws do not clear
+    it.  A followed-up law's rows are all re-read at stage 2, where a departure is confirmed and
+    anything else is cleared.
+    """
+    family = family or len(first)
+    confirmed = departures(first, family)
+    followup = followup_laws(first, family)
+    if followup:
+        again = [row for row in second(followup) if row.law in followup]
+        confirmed += departures(again, family)
+    return sorted(set(confirmed)), followup
 
 
 @dataclass

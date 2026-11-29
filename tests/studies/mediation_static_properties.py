@@ -187,7 +187,8 @@ def calibration_row(cell: str, key: _Key, short: str, truth: float, result: Any)
 
     A ratio's reported SE and interval are on the log scale, so its row carries
     ``log psi`` against ``log truth``, as ``adaptive_iptw_properties`` does, and its
-    efficiency bound is the log-scale one (:data:`~tests.studies.mediation_static.EFFICIENCY_BOUNDS`).
+    efficiency bound is the log-scale one
+    (:data:`~tests.studies.mediation_static.EFFICIENCY_BOUNDS`).
     """
     estimate = _estimate(result, short)
     row = _row("interval_calibration", cell, "positive", key, truth, estimate)
