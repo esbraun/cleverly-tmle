@@ -12,11 +12,21 @@ leg reads the sanity screen [0.80, 1.20], which a calibrated row at this size cl
 probability near 1. The six rows pass together with probability above 0.99 at a true coverage of
 0.95. The draws are per-replicate seeds, so the registered 200 are the first 200 of the 1,000.
 
-Declared before the run: the ``end_of_study/ate`` row of the longitudinal study read an SE ratio
-of 0.9271 at 200 replications, which the sanity screen cannot see. Its SE-ratio 99% bootstrap
-interval is read against 1 and against the calibration band [0.93, 1.07]. An interval that
-excludes 1 makes the row a defect suspect, diagnosed before the owner closes, whatever the truth
-gate reads.
+Declared before the run, the SE-ratio reading of every truth row, by its 99% bootstrap interval
+(the sanity screen [0.80, 1.20] cannot see a 7% departure):
+
+* entirely below 1: an anti-conservative SE, a defect suspect diagnosed with paired fresh-seed
+  arms before the owner closes, whatever the truth gate reads;
+* entirely above 1: a conservative SE, read against the row's independent evidence and published
+  as conservative; with a coverage above 0.99 it is a defect suspect;
+* containing 1 and inside [0.93, 1.07]: calibrated within the band;
+* containing 1 and leaving the band: under-resolved, with no consequence for the owner.
+
+Two rows carry a signal at 200 draws. The longitudinal ``end_of_study/ate`` (SDR) row read 0.9271.
+The sampled ``gaussian/ate`` row read 1.197 (1.066 to 1.373); its independent evidence is the same
+study's 1,000 I2-F trials of the configuration on other seeds (SE ratio 1.015, coverage 0.950).
+The registered draws are read again inside the 1,000; at the floor a two-look test at most about
+doubles the per-look false-pass rate of 0.005.
 """
 
 from __future__ import annotations
