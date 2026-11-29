@@ -27,10 +27,19 @@ A green record adds no support row: the point rows ``T02.continuous`` (the ``mlp
 complete law) and ``T26.continuous`` (on the missing law) name no learner and already cover the
 fits, and the study joins the validation grid as the learner evidence of ``TorchMLPRegressor``
 and ``TorchMLPClassifier``.
+
+**Driver smoke.** ``python -m tests.canonical.torch_mlp_learners.regenerate --replicates 2
+--output <scratch> --jobs 1``, on 232c9fbb9 with this entry point added, ran the primary through
+the shared driver in 18 s of wall time, skipped the property phase as a smoke does, and wrote
+the six artifacts and the manifest (with ``configuration["torch"]``). It then stopped on the
+primary gates, as a gated record must at 2 replications. With ``--allow-failures`` it exited 0,
+and its replicates were bitwise those of the first smoke.
 """
 
 from __future__ import annotations
 
+import importlib.metadata
+import importlib.util
 from functools import partial
 from typing import Any
 
@@ -139,6 +148,14 @@ CONFIGURATION = {
     "fold_seed": "stream_seed(record, 'fold_partition', 'primary', scenario, replicate)",
     "learner_seed": "stream_seed(record, 'learner_seed', 'primary', slot, scenario, replicate)",
     "threads": "cleverly.learners.get_thread_limit() = 1, and every BLAS thread variable 1",
+    # The network fits are bitwise reproducible only within one PyTorch version, and the
+    # manifest's library versions name no torch, so the configuration records it. The fast tier
+    # imports this module without the ``torch`` extra.
+    "torch": (
+        importlib.metadata.version("torch")
+        if importlib.util.find_spec("torch") is not None
+        else "not installed"
+    ),
 }
 
 

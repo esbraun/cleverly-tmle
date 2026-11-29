@@ -169,7 +169,10 @@ ORACLE_REPLICATES = 4_800
 #: interval (0.982 to 1.083) contains 1, so no departure outside the band is confirmed. The
 #: diagnosis on the same draws (:func:`~tests.studies.torch_mlp_learners_pilot.ic_diagnostics`,
 #: all 1,600 per law) finds no defect. The influence curve rebuilt from the fit's own nuisances
-#: reproduces the reported SE (ratio 1.039; per draw 0.6% above it, the targeting step), and
+#: reproduces the reported SE (ratio 1.039; per draw 0.6% above it, the targeting step, of
+#: which one extreme-weight draw carries about a quarter: its missingness network predicts
+#: pi0 = 0.036 where the truth is at least 0.52, a clever covariate of -550 on one observation
+#: that the fluctuation absorbs, a property of the default networks and not a defect), and
 #: the fitted mechanisms raise the mean inverse weight by 1.5% (6.12, against 6.03 at the
 #: truth). Against the all-truth curve (0.931), replacing the outcome network by ``Q0`` closes
 #: 61% of the gap (0.973), the treatment network 44% (0.992) and the missingness network 7%
@@ -178,9 +181,14 @@ ORACLE_REPLICATES = 4_800
 #: n = 2,000, not of the variance formula, its weights or its truncation. The listed cells keep
 #: the count of the at-target rule (``guide/studies.md`` "Sizing" sizes the family at target),
 #: and this diagnosis is the one the guide requires before a declaration may give its
-#: calibration cells the conservative reading (:func:`mlp_reading`). Under it the designed readings at this ratio and the pilot's
-#: dispersion (``test_the_designed_readings_at_the_pilot_ratio``) are ``green`` 0.49,
+#: calibration cells the conservative reading (:func:`mlp_reading`). Under it the designed
+#: readings at this ratio and the pilot's dispersion
+#: (``test_the_designed_readings_at_the_pilot_ratio``) are ``green`` 0.49,
 #: ``finite-sample candidate`` 0.17, ``conservative`` 0.35 and ``defect suspect`` below 1e-5.
+#: The pilot is not extended further: the conservative reading routes every outcome in the
+#: pilot's 99% range of the ratio (``defect suspect`` is 0.04 even at its upper end, 1.083),
+#: so a longer pilot, about 4,000 draws per law to confirm a 0.032 departure, would change no
+#: declared decision.
 PLUG_IN_DEPARTURES = ("missing__mlp",)
 
 #: The shrunken-SE control's factor.

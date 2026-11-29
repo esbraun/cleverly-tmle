@@ -41,12 +41,20 @@ MARGINS = study.STUDY.margins
 
 
 def test_the_record_is_declared_and_not_registered() -> None:
-    """A declaration: gated, no reference, no artifacts, absent from the registry."""
+    """A declaration: gated, no reference, no run's files, absent from the registry.
+
+    The directory holds the runner entry point only: no artifact, manifest or run log.
+    """
+    from tests.canonical.declared_run import RECORD_FILES
+    from tests.canonical.regenerate import ARTIFACT_NAMES
+
     record = study.STUDY
     assert record.publication_policy == "gated"
     assert record.reference is None and record.pending_reference is None
     assert record.slug not in {r.slug for r in registered()}
-    assert not record.artifacts.exists()
+    assert (record.artifacts / "regenerate.py").is_file()
+    written = {*ARTIFACT_NAMES, *RECORD_FILES, *record.property_artifacts}
+    assert not {name for name in written if (record.artifacts / name).exists()}
     assert properties.FAILURE_BOUND == 0.01
     assert record.failure_bound == {record.implementation: 0.01}
     assert record.n == law.N == properties.CALIBRATION_N == 2_000
@@ -774,8 +782,9 @@ def test_the_designed_readings_at_the_pilot_ratio(pilot_summary: pd.DataFrame) -
     missing__mlp at 1.032 reads ``green`` 0.49, ``finite-sample candidate`` 0.17,
     ``conservative`` 0.35 and ``defect suspect`` below 1e-5: the one-sided coverage clause of
     the candidate branch keeps over-coverage out of the defect-suspect share. complete__mlp at
-    1.001 reads ``green`` 0.97 and almost never ``conservative``. A larger count would only
-    trade candidate for green (``green`` 0.56 at 3,200), so the count stays at the rule's.
+    1.001 reads ``green`` 0.97 and almost never ``conservative``. A larger count would trade
+    the candidate share for green and conservative (``green`` 0.56 and ``conservative`` 0.41 at
+    3,200), so the count stays at the rule's.
     """
     replicates = properties.PROPERTY_REPLICATES
     ratio = float(pilot_summary.loc[("mlp", "missing"), "se_ratio"])
@@ -905,7 +914,7 @@ def test_the_diagnosis_names_the_outcome_network(pilot_summary: pd.DataFrame) ->
     assert int(row["diagnosed"]) == 1_600
     # Paired: the rebuilt and the reported SE over the same 1,600 draws, against one SD. The
     # rebuild sits 0.6% above, the targeting step; the paired per-draw ratio resolves that. One
-    # missing draw (933) rebuilds at 3.4 times its reported SE and carries most of that mean;
+    # missing draw (933) rebuilds at 3.4 times its reported SE and carries about a quarter of that mean;
     # the per-draw medians are 0.07% and 0.13%.
     assert float(row["se_ic_ratio"]) == pytest.approx(float(row["diagnosed_se_ratio"]), rel=0.01)
     rows = pd.read_csv(pilot.DRAWS_FILE).dropna(subset=["se_ic"])
