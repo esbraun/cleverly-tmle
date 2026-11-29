@@ -483,6 +483,12 @@ Intervals use a t distribution on the design's degrees of freedom. `Inference(re
 chooses how the columns are read ([settings](settings.md)). The default applies each column to
 every row's contribution to the estimate, which costs no refit. `"refit"` fits the whole estimator
 again under each column, which only in-sample TMLE with regression-model learners and at least 15
-degrees of freedom takes. No validation study covers a replicate fit yet, so its rows read
-experimental. [Scope and refusals](../technical-reference/scope-and-refusals.md) lists the
-declarations the package refuses and why.
+degrees of freedom takes.
+
+The two agree when every regression model is right. Choose `"refit"` when you fit in sample with
+regression models that may be wrong, because only the refit counts the uncertainty those models
+add. Keep the default for cross-fitted or machine-learning fits
+([replicate weights](../technical-reference/replicate-weights.md#when-to-choose-the-refit)). No
+validation study covers a replicate fit yet, so its rows read experimental.
+[Scope and refusals](../technical-reference/scope-and-refusals.md) lists the declarations the
+package refuses and why.

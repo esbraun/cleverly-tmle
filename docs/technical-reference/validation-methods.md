@@ -3265,6 +3265,13 @@ Tan (2025) derives population sensitivity bounds for binary, static longitudinal
 no sample estimator for them. [F16](../roadmap.md#f16-longitudinal-sensitivity-bound-estimation)
 states the contracts that source leaves open.
 
+On a [replicate-weight design](replicate-weights.md), each limit reads the replicate variance of
+its bound or tilted point. A fit with `replicate_variance="refit"` reports no omitted-variable
+limit, marginal sensitivity limit, truncation-curve interval or tilt limit, and gives
+`inference_gap` instead, because each such limit would need one refit per replicate column at
+every point ([F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals)). The default
+linearized variance reports them.
+
 ## Refutation and simulation you run
 
 These fit new models. They cost what a fit costs, multiplied by the number of draws.
@@ -3294,6 +3301,11 @@ reading, and one note per test with its purpose, its conditions and its rung in 
 | `bootstrap_measurement_error` | bootstraps, perturbs declared adjustment variables, and refits; each copy of a unit keeps the unit's original fold | how far the estimate moves from the original; no verdict | stability under the declared measurement error |
 | `bootstrap_stability` | bootstraps units that keep their original folds and seeds, and refits | the spread, and the shift of the mean against the original fit; no verdict | how far the estimate moves under resampling |
 | `future_treatment` | fits a point-treatment TMLE of a declared control `C` on the longitudinal treatment at node `t + 1`, adjusted for the history | the control fit's own Wald test of the exact null, as for the negative-control outcome | the design: no unmeasured confounding of the later treatment, under the control conditions the negative-controls subsection below states |
+
+On a [replicate-weight design](replicate-weights.md), `bootstrap_measurement_error` and
+`bootstrap_stability` refuse with `invalid_declaration`. Each draws rows with replacement, and a
+duplicated row would carry its replicate weights twice, so the columns would no longer describe
+the design.
 
 The placebo reads an MSM coefficient of a point treatment against its value under the placebo
 law. The table names the two cases. The code reads the case from the realised design and weight

@@ -786,7 +786,8 @@ declared baseline stratum, and refuses below it ([Replicate weights](#replicate-
 `replicates=` (`cleverly.ReplicateDesign`) declares survey replicate weight columns $w_{r}$,
 $r=1,\dots,R$, beside the full-sample weight $w$. The estimand stays $\Psi(P_w)$ of
 [observation weights](../user-guide/data-design.md#observation-weights-are-not-estimand-weights),
-and the point estimate is unchanged. With multipliers $m_{ri}=w_{ri}/w_i$ (0 where $w_i=0$) and
+and the point estimate is unchanged. [Replicate weights](replicate-weights.md) states what
+the interval estimates, its conditions and when to choose each variance. With multipliers $m_{ri}=w_{ri}/w_i$ (0 where $w_i=0$) and
 the estimate's curve $\mathrm{IC}$, the default `replicate_variance="linearized"` reports
 
 $$
@@ -805,16 +806,18 @@ bootstrap. The PSU groups come from `id=`, from the rows each replicate zeroes
 | BRR | $1/R$ | 1 |
 | Fay ($\rho$) | $1/\{R(1-\rho)^2\}$ | 1 |
 | JK1 | $(R-1)/R$ | 1 |
-| JKn | 1 | $(n_h-1)/n_h$, derived from the deletions or declared |
+| JKn | 1 | $(n_h-1)/n_h$, derived from the deletions within `strata=`, or declared |
 | bootstrap (mean of $K$, `bootstrap_average=`) | $K/(R-1)$ | 1 |
 | other | declared | declared |
 
-On a stratified design with two PSUs per stratum, BRR, Fay and JKn equal
-$\sum_h(T_{h1}-T_{h2})^2/n^2$ exactly, and JK1 equals the cluster influence-curve variance of the
-PSUs (`tests/unit/test_replicate_weights.py`, T2 and T3). Every interval uses a t reference on the
-estimate's structural design df: the rank of the group-by-replicate zero indicator minus 1 for
-BRR and unadjusted Fay, the groups minus 1 for JK1, the groups minus the strata for JKn and the
-bootstrap, and `degf=` for `"other"` and adjusted Fay, capped by `degf=`. The bootstrap reads
+On a stratified design with two PSUs per stratum and a mean-zero curve, BRR on a fully balanced
+Hadamard design, Fay and JKn equal $\sum_h(T_{h1}-T_{h2})^2/n^2$ exactly, and JK1 equals the
+cluster influence-curve variance of the PSUs (`tests/unit/test_replicate_weights.py`, T2 and T3).
+Every interval uses a t reference on the estimate's structural design df: the rank of the
+group-by-replicate zero indicator minus 1 for BRR, the rank of the up-weighting indicator minus 1
+for unadjusted Fay, the groups minus 1 for JK1, the groups minus the strata for JKn and the
+bootstrap, and `degf=` for `"other"` and adjusted Fay. A declared `degf=` caps it, and so do the
+positive-weight PSU groups the estimate reads, minus 1. The bootstrap reads
 $\nu=(1/\text{df}+1/(R-1))^{-1}$. A df below 1 withholds the fit's intervals
 (`"no_cluster_variance_plugin"`).
 

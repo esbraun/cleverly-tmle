@@ -1,0 +1,128 @@
+# Replicate weights
+
+`replicates=` (`cleverly.ReplicateDesign`) declares the replicate weight columns $w_r$,
+$r=1,\dots,R$, that a survey agency publishes beside the full-sample weight $w$. The point
+estimate is unchanged. Only the variance, the interval, the p-value and the bands come from the
+replicate columns. This page states what that interval estimates, what it rests on, and when to
+choose each of the two variances. [Inference](inference.md#replicate-weights) gives the operator,
+the constants of each type and the design degrees of freedom.
+[Replicate-weight designs](../user-guide/data-design.md#replicate-weight-designs) shows a
+declaration.
+
+## The estimand
+
+The estimand stays $\Psi_w(P)=\Psi(P_w)$, with $dP_w=w\,dP/E_P[w]$, as for
+[observation weights](../user-guide/data-design.md#observation-weights-are-not-estimand-weights).
+With known inclusion probabilities and $w=1/\pi$, $P_w$ is the population law and $\Psi(P_w)$ is
+the super-population parameter of Karim (2026, Section 2). Replicate weights add no
+identification. They change only what the interval's variance is a variance of.
+
+The interval is for the super-population parameter $\Psi(P_w)$. The primary sampling unit (PSU)
+is the independent unit, and the first stage is treated as drawn with replacement. That is the
+model of Krewski and Rao (1981) and of Karim (2026), with asymptotics in the number of PSUs and a
+vanishing first-stage sampling fraction. No finite-population correction is applied. For a
+first stage drawn without replacement at a fraction that is not small, the interval is
+conservative for the finite-population parameter (Rao 1994, p. 36). `fpc=` is refused
+([scope and refusals](scope-and-refusals.md)).
+
+## The two variances
+
+| | `replicate_variance="linearized"` (default) | `replicate_variance="refit"` |
+| --- | --- | --- |
+| what it computes | each replicate column applied to each row's contribution $\mathrm{IC}_i$ to the estimate, $t_r=\frac1n\sum_im_{ri}\mathrm{IC}_i$ with $m_{ri}=w_{ri}/w_i$ | the whole in-sample `TMLE` refitted once per column on the weights $m_rw$, under the same seed |
+| what it reads | the estimate's influence curve, built from the fitted nuisances | the stacked estimating equations of the nuisance GLMs, the targeting steps and the plug-in means |
+| fits | one | $R+1$ |
+| reaches | every TMLE-family target, contrast, band and sensitivity reader that reads the influence curve | in-sample `TMLE` with GLM learners or a declared mechanism, at a design df of at least `REPLICATE_DF_FLOOR` (15) |
+
+For a linear statistic, BRR with a fully balanced Hadamard, Fay at any $\rho$, JK1 and JKn give
+exactly the with-replacement stratified variance over PSU totals of a mean-zero curve (Krewski
+and Rao 1981, p. 1013; Kolenikov 2010, Section 3.4; Judkins 1990, Section 2; Rao 1994, Result 1).
+The linearized variance applies that identity to the estimate's curve. On the cross-fitted curve
+it equals Karim's eq. (3).
+
+The refit variance is the replicate of the full estimator, whose
+leading term is the stack's influence curve with every nuisance-estimation term. Its remainder is
+relative $J^{-1}$ for the delete-one-PSU types and $J^{-1/2}$ for the half-sample types, with $J$
+the number of PSUs. This is the one-step expansion of the
+[cluster jackknife](inference.md#cluster-jackknife) with replicate weights in place of deletion.
+
+### When to choose the refit
+
+When every nuisance is consistent, the stack's curve and the efficient curve agree in their
+linear term, so the two variances agree to first order (Kolenikov 2010, Section 3). When a
+parametric nuisance model is misspecified, the stack's curve carries a nuisance-estimation term
+that the efficient curve omits. The refit then estimates the estimator's actual variance and the
+linearized variance does not. Choose `"refit"` for an in-sample fit with regression-model
+learners whose model may be wrong. Keep the default for cross-fitted or data-adaptive learners,
+which the refit refuses, since no argument covers a refit of them.
+
+The point-TMLE cluster jackknife is refused because `few-cluster-floor-tmle` measured it at six
+clusters of ten rows, where refits withheld the interval on about one draw in ten. The refit on
+JK1 columns is that jackknife, so it refuses below `REPLICATE_DF_FLOOR` too. The floor is
+provisional: the replicate-weight study that is to measure the refit at df 15 or more is not yet
+registered.
+
+## Cross-fitting by whole PSUs
+
+Karim (2026, Section 3.3, condition (C2)) asks that folds be formed of whole PSUs by a
+data-independent rule and balanced within every stratum. With `strata=` declared, a generated
+split deals each stratum's positive-weight PSU groups to $V=\min(n_\text{folds},\min_hn_h)$ folds
+in turn from a seeded permutation, so every fold holds $\lfloor n_h/V\rfloor$ or $\lceil n_h/V\rceil$
+PSUs of stratum $h$ (`cleverly.learners.crossfit.psu_balanced_folds`). At $n_h=2$ this is
+Karim's leave-one-PSU-per-stratum split. A stratum with fewer than two positive-weight PSU groups,
+such as a certainty stratum declared with `id=`, cannot be split that way and refuses as an
+invalid declaration.
+
+Two cases miss the balance clause. A stratified type (BRR, Fay, JKn) declared without `strata=`
+gets whole-PSU folds that ignore the strata. A declared split plan may hold more folds than the
+smallest stratum's groups, or spread a stratum's groups unevenly. Whole-PSU folds still keep each
+held-out PSU independent of the nuisances fitted without it, so the interval ships, but
+`cleverly._support.unbalanced_psu_folds` marks the fit and its rows read experimental.
+
+## What each interval rests on
+
+| claim | basis | kind |
+| --- | --- | --- |
+| linearized: the point TMLE ATE, cross-fitted by whole PSUs balanced within strata, with uncalibrated BRR, Fay, JK1 or JKn weights | the linear identity makes the replicate variance equal Karim's eq. (3); Karim (2026), Theorems 1 and 2 under (C1) to (C4) | first-hand theorem, with an exact identity |
+| linearized: the same, in sample, with fixed-dimensional parametric nuisances | Karim (2026), Section 4, "Scope" | first-hand |
+| linearized: other TMLE-family targets, engines and contrasts | the linear identity applied to each estimator's curve, and that estimator's asymptotic linearity | natural extension (linearity, the delta method, a cluster as the unit) |
+| linearized: folds that miss (C2)'s balance | whole-PSU folds still make each held-out PSU independent of its nuisances | natural extension without the balance clause; experimental |
+| linearized: the Rao-Wu bootstrap | its non-MSE form is unbiased for the linear variance over bootstrap draws (Kolenikov 2010, Section 3.4, eq. 13), with a Monte Carlo term of relative variance about $2/R$ | natural extension (linearity) |
+| linearized: calibrated or post-stratified replicates (`weights_estimated=True`) | Rao (1994), Section 3, and Judkins (1990), p. 224: every weighting stage is recomputed in each replicate, so the columns give the variance of the calibrated total | natural extension |
+| refit: in-sample GLM-nuisance `TMLE`, every type | the one-step expansion of the stacked estimating equations under replicate weights; Krewski and Rao (1981), Theorems 3.3 to 3.5, for a smooth function of means with each replicate recomputed | natural extension |
+| type `"other"` | the agency's construction | no claim beyond it; experimental |
+| the t reference on the design df | Kolenikov (2010), Section 3.3 ("the design degrees of freedom, $n-L$"); Karim (2026), Section 4; Fay (1989), p. 214 | convention, no theorem |
+
+No validation study covers a replicate fit yet, so every replicate row reads experimental until
+the replicate-weight study is registered.
+
+## Conditions
+
+- PSUs independent, with bounded size, and a number of PSUs that grows. Within a PSU, rows may
+  depend on each other in any way.
+- A first stage treated as with replacement (see [the estimand](#the-estimand)).
+- Karim's (C4): the learners do not memorize the finite population. No fit can check it.
+- Replicate columns built by the declared type's construction. The package reads the PSU groups
+  from `id=` or from the columns' zero or up-weighting pattern and refuses a declaration whose
+  columns contradict its type.
+- For the refit, a smooth stack: GLM nuisances, a fixed number of targeting steps, and refits
+  that do not separate. A refit that raises withholds the interval.
+
+## Remainders
+
+Neither variance changes an estimator, a fluctuation or a second-order remainder. TMLE keeps its
+product remainder, and the cross-fitted point ATE keeps Karim's $T_2$. The linearized variance
+adds the noise of a variance on the design df. The refit adds the remainder of its one-step
+expansion. Neither adds a reduced regression on an estimated index, so neither creates a linear
+remainder. `DRTMLE` with a non-empty guard and an estimated mechanism has a linear remainder of
+its own, which the replicate variance does not remove, so its interval is withheld
+(`"reduced_regression_plugin"`).
+
+## Refusals
+
+The declarations and compositions the package refuses with replicate weights, each with its
+reason code, are listed in [scope and refusals](scope-and-refusals.md). The fold-evaluated
+average, the bootstrap, the targeting curve and the bootstrap refutations are among them, because
+each reads the rows as independent or draws its own resamples.
+Successive-difference and ACS replicates are refused too: Ash (2014, Theorem 1) gives their
+factors for systematic samples, with no consistency result.

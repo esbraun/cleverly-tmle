@@ -628,7 +628,7 @@ estimate is the weighted fit's. Its PSU groups become the clusters, and a cross-
 design `strata=` draws its folds of whole PSUs, dealt evenly within each stratum, with
 $V=\min(\texttt{n\_folds},\min_h n_h)$. The variance of every estimate is the replicate
 variance of its curve, or of its refits under `replicate_variance="refit"`. See
-[replicate weights](inference.md#replicate-weights).
+[replicate weights](replicate-weights.md) and its [operator](inference.md#replicate-weights).
 
 ## Variations
 

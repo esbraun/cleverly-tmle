@@ -87,6 +87,7 @@ method-evidence/index
 evidence
 validation-methods
 inference
+replicate-weights
 point-treatment-tmle
 cv-tmle
 nuisance-learners
