@@ -804,7 +804,7 @@ class CalibrationScope:
             found.append(
                 "strength None (no single strength)"
                 if fit.strength is None
-                else f"strength {fit.strength!r} (above {self.strength_max:.4g})"
+                else f"strength {fit.strength:.4g} (above {self.strength_max:.4g})"
             )
         return found
 
