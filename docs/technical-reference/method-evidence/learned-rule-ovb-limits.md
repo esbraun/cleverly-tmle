@@ -334,10 +334,16 @@ influence-curve inference and the cell's covariates per row. A binary outcome al
 least 390 outcomes of each kind in each arm, or 420 at S5. The bias multiplier
 $|\rho|\sqrt{c_y c_d/(1 - c_d)}$ may not exceed the cells' 0.274 (cf_y 0.3, cf_d 0.2, rho 1).
 
-A weaker confounder stays licensed, because at zero strength the limits equal the estimate's own
-interval (checked exactly in `tests/unit/test_learned_rule_bound_limits.py`), which the estimate
-cap licenses only when it reads `supported`. The error of the scale enters each limit times the
-multiplier, so a smaller multiplier carries less of it than the cells measured. Three axes stay
+A weaker confounder is licensed too, but only two strengths carry evidence. The cells measured
+0.274, and at zero strength the limits equal the estimate's own interval at the matching level
+(checked exactly in `tests/unit/test_learned_rule_bound_limits.py`), which the estimate cap
+licenses only when it reads `supported`. Strengths in between rest on the pointwise theory,
+whose Theorem 4 holds at every fixed strength, and were not measured. Coverage need not be
+monotone in the strength. The confidence-limit robustness value is read at its own strength,
+$|\rho|\,\mathrm{RV}_a/\sqrt{1 - \mathrm{RV}_a}$, so it can print descriptive beside licensed
+limits.
+
+Three axes stay
 unkeyed, as in [omitted-variable bound limit coverage](ovb-limit-coverage.md): the law of the
 data, the split count of the split-mean row, and $n$ above 2,000, where the covariate cap admits
 more covariates. `tests/unit/test_learned_rule_ovb_limits_registry.py` checks each row against a

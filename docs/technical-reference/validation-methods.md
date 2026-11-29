@@ -1446,7 +1446,12 @@ every other row covers no intermediate. The covariates per row may not exceed th
 or 0.0015 on the strata law), and a binary outcome needs at least 390 outcomes of each kind in
 each arm, or 420 for `intermediate+learned_rule`. The bias multiplier
 $|\rho|\sqrt{c_y c_d/(1 - c_d)}$ may not exceed 0.274, the cells' value at $c_y = 0.3$,
-$c_d = 0.2$ and $\rho = 1$.
+$c_d = 0.2$ and $\rho = 1$. Only that multiplier and zero, where the limits are the estimate's
+own interval at the matching level, carry evidence; strengths between them rest on the pointwise
+theory. The confidence-limit robustness value is read at its own multiplier
+$|\rho|\,\mathrm{RV}_a/\sqrt{1 - \mathrm{RV}_a}$, on the bound and in `robustness_value()` alike:
+`SensitivityBounds.rva_reading` holds that resolution, `rva_descriptive` is true when it is
+unlicensed, and `to_dict()` adds `rva_limit_licensed` and `rva_limit_sentence`.
 
 The `learned_rule+optimal_rule` row covers a known treatment mechanism only, and a limit whose
 estimate is not `supported` stays unlicensed under every row. The law of the data, the split

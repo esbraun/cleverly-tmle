@@ -801,7 +801,11 @@ class CalibrationScope:
         if self.strength_max is not None and (
             fit.strength is None or fit.strength > self.strength_max * (1.0 + 1e-9)
         ):
-            found.append(f"strength {fit.strength!r} (above {self.strength_max:.4g})")
+            found.append(
+                "strength None (no single strength)"
+                if fit.strength is None
+                else f"strength {fit.strength!r} (above {self.strength_max:.4g})"
+            )
         return found
 
     def mismatch(self, fit: FitConfiguration | None) -> str | None:
@@ -1697,9 +1701,11 @@ _LR_STRATA_OUTCOME = (
 )
 #: The treatment learner of every cell, which S5 also fits as the intermediate's mechanism.
 _LR_TREATMENT = "LogisticRegression(C=1000000.0,max_iter=1000)"
-#: The bias multiplier of the calibration cells, cf_y 0.3, cf_d 0.2 and rho 1. A row covers
-#: it and every weaker one: at zero strength the limits are the estimate's own interval, which
-#: the estimate cap licenses, and the scale's error enters each limit times the multiplier.
+#: The bias multiplier of the calibration cells, cf_y 0.3, cf_d 0.2 and rho 1. A row covers it
+#: and every weaker one. The cells measured this multiplier, and at zero the limits are the
+#: estimate's own interval at the matching level, which the estimate cap licenses. Strengths in
+#: between rest on the pointwise theory (Theorem 4 holds at every fixed strength) and were not
+#: measured; coverage need not be monotone in the strength.
 _LR_STRENGTH = float(np.sqrt(0.3 * 0.2 / (1.0 - 0.2)))
 
 #: The theory line of every ``learned-rule-ovb-limits`` row.
@@ -1854,8 +1860,9 @@ def _lr_rows() -> tuple[VerdictEvidence, ...]:
                 sentence=(
                     f"The 95% limits of this bound covered at the nominal level on {fit}, "
                     "with logistic nuisances on a binary treatment at n = 2,000, cf_y 0.3, "
-                    "cf_d 0.2. A weaker confounder is covered, because the limits at zero "
-                    "strength are the estimate's own interval. Another rule learner, nuisance "
+                    "cf_d 0.2. A weaker confounder is licensed on the pointwise theory and was "
+                    "not measured; at zero strength the limits are the estimate's own interval "
+                    "at the matching level. Another rule learner, nuisance "
                     "learner, fold count, weighting, targeting scheme or a stronger confounder "
                     "is not covered, and the law of the data is not checked."
                 ),
@@ -2417,7 +2424,11 @@ def plain_mismatches(scope: CalibrationScope, fit: FitConfiguration | None) -> l
     if scope.strength_max is not None and (
         fit.strength is None or fit.strength > scope.strength_max * (1.0 + 1e-9)
     ):
-        found.append("a stronger confounder than studied")
+        found.append(
+            "no single confounder strength"
+            if fit.strength is None
+            else "a stronger confounder than studied"
+        )
     return found
 
 

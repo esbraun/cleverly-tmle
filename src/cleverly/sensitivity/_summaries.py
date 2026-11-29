@@ -430,6 +430,10 @@ def bounds_summary(bounds: SensitivityBounds, detail: Detail) -> Summary:
         notes.append(_limits_withheld(bounds.limit_refusal))
     elif bounds.limit_descriptive:
         notes.append(_descriptive("one-sided limits"))
+    elif bounds.rva_descriptive:
+        # The limits are licensed at the bound's strength, but the robustness value of the
+        # limits reads them at its own, larger strength (X11 (n2)).
+        notes.append(_descriptive(f"robustness value of the {level} limit"))
     joint = _joint_note(bounds.features)
     if joint is not None:
         notes.append(joint)
@@ -472,6 +476,11 @@ def bounds_summary(bounds: SensitivityBounds, detail: Detail) -> Summary:
             settings.append(f"Why the limits are withheld: {_formal(reason)}")
         if bounds.limit_reading is not None and derived:
             settings.append(f"Evidence for the limits: {_formal(bounds.limit_reading.sentence)}")
+        rva_reading = bounds.rva_reading
+        if rva_reading is not None and not rva_reading.licensed and derived:
+            settings.append(
+                f"Evidence for the robustness value of the limit: {_formal(rva_reading.sentence)}"
+            )
         sections = [
             SummarySection(V.SECTION_ASSUMPTIONS, tuple(assumptions)),
             SummarySection(V.SECTION_SETTINGS, tuple(settings)),

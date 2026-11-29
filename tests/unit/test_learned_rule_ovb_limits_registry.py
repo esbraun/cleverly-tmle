@@ -233,7 +233,8 @@ _WIDENINGS: tuple[tuple[str, Any, str], ...] = (
     ("weighted", True, "weighted True"),
     ("targeting", "fold", "targeting scheme 'fold'"),
     ("strength", 0.9, "strength 0.9"),
-    ("strength", None, "strength None"),
+    ("strength", CALIBRATION_STRENGTH * 1.01, "strength "),
+    ("strength", None, "strength None (no single strength)"),
 )
 
 
@@ -271,8 +272,14 @@ def test_a_fit_below_the_event_floor_stays_descriptive(row: VerdictEvidence) -> 
 def test_a_weaker_confounder_is_covered() -> None:
     # The strength axis is an upper bound: zero strength is the estimate's own interval.
     row = next(row for row in _rows() if row.rule == "learned_rule")
-    for strength in (0.0, CALIBRATION_STRENGTH / 2, CALIBRATION_STRENGTH):
+    for strength in (0.0, CALIBRATION_STRENGTH / 2, CALIBRATION_STRENGTH * 0.99):
         assert row.scope.mismatch(replace(_covered(row), strength=strength)) is None
+
+
+@pytest.mark.parametrize("row", _rows(), ids=lambda row: row.rule)
+def test_each_strength_cap_is_the_calibration_strength(row: VerdictEvidence) -> None:
+    # A cap moved even 1% off the cells' multiplier fails here.
+    assert row.scope.strength_max == pytest.approx(CALIBRATION_STRENGTH, rel=1e-12)
 
 
 def test_the_optimal_row_covers_a_known_mechanism_only() -> None:
@@ -368,6 +375,83 @@ def test_a_fresh_fit_that_no_cell_ran_prints_descriptive_limits(change: str, nam
     row = next(row for row in _rows() if row.rule == features)
     found = row.scope.mismatches(replace(fit_configuration(result, name), strength=0.1))
     assert any(item.startswith(named) for item in found), found
+
+
+@pytest.mark.parametrize(("cf_d", "licensed"), [(0.195, True), (0.205, False)])
+def test_a_fit_just_inside_or_outside_the_cap(cf_d: float, licensed: bool) -> None:
+    # cf_y 0.3 with cf_d 0.195 puts the multiplier at 0.270, just below the cap 0.274, and
+    # cf_d 0.205 at 0.278, just above it.
+    multiplier = float(np.sqrt(0.3 * cf_d / (1.0 - cf_d)))
+    assert (multiplier < CALIBRATION_STRENGTH) == licensed
+    assert abs(multiplier / CALIBRATION_STRENGTH - 1.0) < 0.02
+    result, name = _result("S1", "value")
+    bounds = ov.omitted_variable_bounds(result, name, cf_y=0.3, cf_d=cf_d, rho=1.0)
+    assert bounds.limit_reading is not None and bounds.limit_reading.licensed == licensed
+
+
+def _rva_multiplier(rva: float) -> float:
+    """The multiplier of the equal strength cf_y = cf_d = rva at rho 1, computed apart."""
+    return float(np.sqrt(rva * rva / (1.0 - rva)))
+
+
+def test_the_bound_reads_its_robustness_value_at_its_own_strength() -> None:
+    """N1: the bound's printed RVa and robustness_value() agree on one licence.
+
+    At the default strengths (multiplier 0.03) the limits are licensed. Their robustness value
+    against 0 lies near 0.575, whose multiplier lies far above the cap, so it prints
+    descriptive in the summary and in ``to_dict()``, as ``robustness_value()`` reads it.
+    """
+    result, name = _result("S1", "value")
+    bounds = ov.omitted_variable_bounds(result, name)
+    assert bounds.limit_reading is not None and bounds.limit_reading.licensed
+    rva = bounds.robustness_value_ci
+    assert rva is not None and _rva_multiplier(rva) > CALIBRATION_STRENGTH
+    assert bounds.rva_reading is not None and not bounds.rva_reading.licensed
+    assert bounds.rva_descriptive and not bounds.limit_descriptive
+    row = bounds.to_dict()
+    assert row["limit_licensed"] is True and row["rva_limit_licensed"] is False
+    text = str(bounds.summary())
+    assert "licenses the robustness value of the 95% limit" in " ".join(text.split())
+    value = ov.robustness_value(result, name)
+    assert value["rva"] == pytest.approx(rva, rel=1e-12)
+    assert value["limit_licensed"] is False
+    assert value["limit_sentence"] == bounds.rva_reading.sentence
+
+
+def _null_at_rva(result: Any, name: str, target: float) -> tuple[float, float]:
+    """A null whose confidence-limit robustness value lies within 0.005 of ``target``."""
+    psi = float(result[name].psi)
+    low, high = 0.0, psi
+    for _ in range(40):
+        null = (low + high) / 2.0
+        rva = float(ov.robustness_value(result, name, null_hypothesis=null)["rva"])
+        if abs(rva - target) < 0.005:
+            return null, rva
+        low, high = (null, high) if rva > target else (low, null)
+    raise AssertionError(f"no null gives an rva near {target}")
+
+
+@pytest.mark.parametrize(
+    ("target", "licensed"),
+    [
+        # Multiplier 0.051, below the cap.
+        (0.05, True),
+        # rva 0.25 lies below the cap, but its multiplier 0.289 lies above: dropping the
+        # inversion would license it.
+        (0.25, False),
+        # Multiplier 0.88, far above the cap: forcing the strength to 0 would license it.
+        (0.575, False),
+    ],
+)
+def test_the_robustness_value_licence_reads_its_strength(target: float, licensed: bool) -> None:
+    """N2: robustness_value() licenses its limit only at the multiplier its RVa implies."""
+    result, name = _result("S1", "value")
+    null, rva = _null_at_rva(result, name, target)
+    assert (_rva_multiplier(rva) <= CALIBRATION_STRENGTH) == licensed
+    value = ov.robustness_value(result, name, null_hypothesis=null)
+    assert value["limit_licensed"] is licensed
+    bounds = ov.omitted_variable_bounds(result, name, null_hypothesis=null)
+    assert bounds.rva_reading is not None and bounds.rva_reading.licensed is licensed
 
 
 def test_a_stronger_confounder_prints_descriptive_limits() -> None:
