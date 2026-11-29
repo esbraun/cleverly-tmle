@@ -99,7 +99,10 @@ HEAVY: dict[str, int] = {
 
 #: The lock a :data:`HEAVY` test holds while it runs: one per machine, so the workers of a run,
 #: and any other run on the machine, take turns.
-LOCK_FILE = Path(tempfile.gettempdir()) / "cleverly-heavy-tests.lock"
+LOCK_FILE = (
+    Path(tempfile.gettempdir())
+    / f"cleverly-heavy-tests-{os.getuid() if hasattr(os, 'getuid') else 0}.lock"
+)
 
 
 def heavy(nodeid: str) -> bool:
@@ -126,12 +129,14 @@ def _status(key: str) -> int | None:
     return None
 
 
-def _reset_peak() -> None:
+def _reset_peak() -> bool:
+    """Reset ``VmHWM`` to the current resident set; whether the kernel allowed it."""
     try:
         with open("/proc/self/clear_refs", "w", encoding="ascii") as handle:
             handle.write("5")
     except OSError:
-        pass
+        return False
+    return True
 
 
 def _lock() -> IO[str] | None:
@@ -140,7 +145,10 @@ def _lock() -> IO[str] | None:
         import fcntl
     except ImportError:  # Windows: the CI runners are Linux, and a local run waits for nothing
         return None
-    handle = open(LOCK_FILE, "a", encoding="ascii")  # noqa: SIM115 - held across the test
+    try:
+        handle = open(LOCK_FILE, "a", encoding="ascii")  # noqa: SIM115 - held across the test
+    except OSError:  # an unwritable temporary directory: run without taking turns
+        return None
     fcntl.flock(handle, fcntl.LOCK_EX)
     return handle
 
@@ -159,8 +167,8 @@ class Recorder:
         lock = _lock() if heavy(item.nodeid) else None
         try:
             before = None if self.directory is None else _status("VmRSS:")
-            if before is not None:
-                _reset_peak()
+            if before is not None and not _reset_peak():
+                before = None  # without a reset, VmHWM is the worker's peak, not the test's
             yield
             release_arrow_pool()
         finally:
@@ -201,7 +209,10 @@ def read(directory: Path) -> list[Reading]:
     out = []
     for path in sorted(directory.glob("*.tsv")):
         for line in path.read_text(encoding="utf-8").splitlines():
-            _, nodeid, before, peak, after = line.split("\t")
+            fields = line.split("\t")
+            if len(fields) != 5 or not all(field.isdigit() for field in fields[2:]):
+                continue  # a line cut short by a worker that died while writing it
+            _, nodeid, before, peak, after = fields
             out.append(Reading(path.stem, nodeid, int(before), int(peak), int(after)))
     return out
 

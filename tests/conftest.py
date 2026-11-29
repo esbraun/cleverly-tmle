@@ -101,12 +101,14 @@ def _check_source_matches_checkout() -> None:
 def pytest_configure(config: pytest.Config) -> None:
     _check_source_matches_checkout()
     config.pluginmanager.register(_GroupSuffix(), "cleverly-xdist-group-suffix")
-    config.pluginmanager.register(
-        memory_budget.Recorder(os.environ.get(memory_budget.ENV)), "cleverly-memory-budget"
-    )
     timings = os.environ.get(ci_timings.TIMINGS_ENV, "").strip()
     if timings:
         config.pluginmanager.register(TimingRecorder(Path(timings)), "cleverly-ci-timings")
+    # Registered last, so its hook wraps the timing one: a heavy test's wait for the memory lock
+    # is not counted as the test's own time.
+    config.pluginmanager.register(
+        memory_budget.Recorder(os.environ.get(memory_budget.ENV)), "cleverly-memory-budget"
+    )
 
 
 class _GroupSuffix:
