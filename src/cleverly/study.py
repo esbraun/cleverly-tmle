@@ -6762,6 +6762,11 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             scores[compare] = self._external_score(compare, compare_computed_from, score_kind)
         data = self._study.data
         assert isinstance(data, CausalData)
+        if data.replicates is not None:
+            # Before the ATE fit: the half-sample draws cannot read the design (X2).
+            from .inference.replicate import TARGETING_CURVE_REFUSAL
+
+            raise CapabilityError(refusal=TARGETING_CURVE_REFUSAL)
         pair = _resolve_pair(
             EffectModification(
                 Constant(),

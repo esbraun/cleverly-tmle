@@ -73,6 +73,7 @@ __all__ = [
     "REPLICATE_VARIANCES",
     "SECOND_MOMENT_REFUSAL",
     "STOPPING_SLACK",
+    "TARGETING_CURVE_REFUSAL",
     "RefitCovariance",
     "ReplicateRoute",
     "ReplicateVariance",
@@ -168,6 +169,21 @@ INTERIM_LONGITUDINAL_REFUSAL: Final[Refusal] = Refusal(
     alternative=(
         "Fit a point-treatment TMLE with the same design, or pass id= with the PSU and no "
         "replicates= for the cluster-robust variance."
+    ),
+    roadmap="X2",
+)
+
+#: A targeting curve on a replicate design: its intervals and band come from half-sample draws
+#: of the PSU groups, which read neither the strata nor the replicate columns.
+TARGETING_CURVE_REFUSAL: Final[Refusal] = Refusal(
+    RefusalReason.INFERENCE_GAP,
+    "the targeting curve's intervals and band come from half-sample draws of the independent "
+    "units, and on a replicate design those draws would resample the PSU groups without the "
+    "design strata or the replicate weight columns, so they would not estimate the design "
+    "variance.",
+    alternative=(
+        "Assess the score on data without replicates=, or report the replicate-weight "
+        "interval of the ATE and of the group effects fitted as their own estimands."
     ),
     roadmap="X2",
 )

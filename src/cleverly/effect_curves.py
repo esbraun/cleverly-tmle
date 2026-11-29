@@ -42,7 +42,13 @@ from .fluctuation._score import StopContext, rule_ratio_at
 from .inference.cluster import cluster_inference_status, cluster_reference_df, fewest_clusters
 from .inference.delta import reference_quantile
 from .inference.influence import ParameterEstimate, family_of, make_estimate
-from .inference.multiplier import MultiplierKind, multiplier_critical_value
+from .inference.multiplier import (
+    MultiplierKind,
+    _t_quantile,
+    covariance_units,
+    multiplier_critical_value,
+    replicate_critical_value,
+)
 from .inference.replicate import replicate_estimates
 from .inference.results import estimate_covariance
 from .utils.frames import as_frame, backend_of, frame_from_dict, is_dataframe
@@ -334,6 +340,10 @@ class ProjectionCurve:
         ``(n, p)`` influence curves of the coefficients, which a band reads.
     cluster : ndarray or None
         Cluster codes of the fit, or ``None``.
+    replicate : bool
+        Whether :attr:`covariance` is a replicate-weight covariance (X2). A band then draws a
+        Gaussian process with that covariance over the grid, not the cluster multiplier, and
+        puts its critical value on :attr:`reference_df`, the design df.
     reference_df : float or None
         Degrees of freedom of the t reference the coefficients' intervals read, or ``None``
         for the normal reference.
@@ -369,6 +379,7 @@ class ProjectionCurve:
     covariance: FloatArray
     influence: FloatArray
     cluster: IntArray | None = None
+    replicate: bool = False
     reference_df: float | None = None
     rule_widened: bool = False
     outcome_family: str | None = None
@@ -588,8 +599,20 @@ class ProjectionCurve:
         if np.any(se <= 0):
             raise DataError("a grid point has a zero standard error; drop it from the grid")
 
-        def critical_value(influence: FloatArray, se_at: FloatArray) -> float:
+        def critical_value(
+            influence: FloatArray, covariance: FloatArray, se_at: FloatArray
+        ) -> float:
             curves = influence @ phi.T
+            if self.replicate:
+                # The grid's covariance is phi C phi', C the replicate (or refitted)
+                # covariance of the coefficients; its draws are Gaussian (X2, plan 3.5).
+                return replicate_critical_value(
+                    covariance_units(phi @ covariance @ phi.T),
+                    se_at,
+                    alpha=alpha,
+                    n_replicates=n_replicates,
+                    random_state=random_state,
+                )
             return float(
                 multiplier_critical_value(
                     curves,
@@ -611,6 +634,7 @@ class ProjectionCurve:
                     [
                         critical_value(
                             draw.influence,
+                            draw.covariance,
                             np.sqrt(np.einsum("ip,pq,iq->i", phi, draw.covariance, phi)),
                         )
                         for draw in self.draws
@@ -618,7 +642,9 @@ class ProjectionCurve:
                 )
             )
         else:
-            critical = critical_value(self.influence, se)
+            critical = critical_value(self.influence, self.covariance, se)
+        if self.replicate and self.reference_df is not None:
+            critical = _t_quantile(critical, float(self.reference_df))
         values = self.modifiers.values(grid, self.basis.columns)
         half = critical * se + self.residual_margin(grid)
         return CurveBand(
@@ -629,7 +655,7 @@ class ProjectionCurve:
             critical_value=float(critical),
             alpha=alpha,
             n_replicates=n_replicates,
-            kind=str(kind),
+            kind="normal" if self.replicate else str(kind),
         )
 
 

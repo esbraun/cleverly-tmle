@@ -826,13 +826,14 @@ def simultaneous_bands(
     se = np.array([_critical_std_error(estimate) for _, estimate in items])
     units = _replicate_units(items)
     if units is not None:
+        critical = replicate_critical_value(
+            units, se, alpha=alpha, n_replicates=n_replicates, random_state=random_state
+        )
         return _replicate_bands(
             items,
-            units,
-            se,
+            critical,
             alpha=alpha,
             n_replicates=n_replicates,
-            random_state=random_state,
             band_scale=band_scale,
             band_reference=band_reference,
         )
@@ -900,42 +901,79 @@ def _replicate_units(items: Sequence[tuple[str, ParameterEstimate]]) -> FloatArr
         assert estimate.replicate is not None and estimate.replicate.gradient is not None
         rows.append(np.asarray(estimate.replicate.gradient, dtype=float))
     gradients = np.vstack(rows)
-    covariance = gradients @ record.covariance.matrix @ gradients.T
-    eigenvalues, eigenvectors = np.linalg.eigh((covariance + covariance.T) / 2.0)
-    root = eigenvectors * np.sqrt(np.clip(eigenvalues, 0.0, None))
-    return np.asarray(root.T, dtype=float)
+    return covariance_units(gradients @ record.covariance.matrix @ gradients.T)
 
 
-def _replicate_bands(
-    items: Sequence[tuple[str, ParameterEstimate]],
+def replicate_critical_value(
     units: FloatArray,
     se: FloatArray,
     *,
     alpha: float,
     n_replicates: int,
     random_state: int | None,
+) -> float:
+    r"""The normal-reference max-t critical value over :math:`Z=B^\top\xi`, :math:`\xi\sim N(0,I)`.
+
+    :math:`Z` is Gaussian with covariance :math:`B^\top B`, the replicate (or refitted)
+    covariance of the band's estimates, as the stack's normal limit needs; the two-point
+    multiplier kinds, which are not Gaussian over the :math:`R` rows of :math:`B`, are not
+    read. One estimate gives the normal quantile.
+
+    Parameters
+    ----------
+    units : ndarray
+        ``(R, k)`` a square root :math:`B` of the covariance.
+    se : ndarray
+        ``(k,)`` the standard errors the statistic divides by.
+    alpha : float
+        Joint significance level.
+    n_replicates : int
+        Gaussian draws.
+    random_state : int or None
+        Seed for the draws.
+
+    Returns
+    -------
+    float
+        The critical value, ``nan`` when no standard error is positive.
+    """
+    from scipy import stats
+
+    usable = np.isfinite(se) & (se > 0)
+    if not usable.any():
+        return float("nan")
+    if int(np.count_nonzero(usable)) == 1:
+        return float(stats.norm.ppf(1.0 - alpha / 2.0))
+    if random_state is None:
+        note_fresh_entropy()
+    rng = np.random.default_rng(random_state)
+    draws = rng.standard_normal((n_replicates, units.shape[0])) @ units
+    statistics = (np.abs(draws[:, usable]) / se[usable]).max(axis=1)
+    return float(np.quantile(statistics, 1.0 - alpha))
+
+
+def covariance_units(covariance: FloatArray) -> FloatArray:
+    """The symmetric square root of a covariance as ``(k, k)`` rows, rank-deficient included."""
+    symmetric = (np.asarray(covariance, dtype=float) + np.asarray(covariance, dtype=float).T) / 2
+    eigenvalues, eigenvectors = np.linalg.eigh(symmetric)
+    root = eigenvectors * np.sqrt(np.clip(eigenvalues, 0.0, None))
+    return np.asarray(root.T, dtype=float)
+
+
+def _replicate_bands(
+    items: Sequence[tuple[str, ParameterEstimate]],
+    critical: float,
+    *,
+    alpha: float,
+    n_replicates: int,
     band_scale: str,
     band_reference: str,
+    draw_critical_values: tuple[float, ...] = (),
 ) -> SimultaneousBands:
-    r"""The band of a replicate fit: max-t over :math:`Z=B^\top\xi`, :math:`\xi\sim N(0,I)`.
+    r"""The band of a replicate fit at a normal-reference critical value.
 
-    :math:`Z` is Gaussian with the replicate covariance, as the stack's normal limit needs, so
-    the two-point multiplier kinds, which are not Gaussian over the :math:`R` rows of
-    :math:`B`, are not read. ``band_reference="t"`` puts each estimate's critical value on
-    its own design df.
+    ``band_reference="t"`` puts each estimate's critical value on its own design df.
     """
-    usable = np.isfinite(se) & (se > 0)
-    if len(items) == 1 or not usable.any():
-        from scipy import stats
-
-        critical = float(stats.norm.ppf(1.0 - alpha / 2.0)) if usable.any() else float("nan")
-    else:
-        if random_state is None:
-            note_fresh_entropy()
-        rng = np.random.default_rng(random_state)
-        draws = rng.standard_normal((n_replicates, units.shape[0])) @ units
-        statistics = (np.abs(draws[:, usable]) / se[usable]).max(axis=1)
-        critical = float(np.quantile(statistics, 1.0 - alpha))
     if band_reference == "normal":
         bands, scales = _band_endpoints(items, critical, band_scale)
         return SimultaneousBands(
@@ -946,6 +984,7 @@ def _replicate_bands(
             kind="normal",
             band_scale=band_scale,
             scales=scales,
+            draw_critical_values=draw_critical_values,
         )
     nus = [float(estimate.replicate.df) for _, estimate in items if estimate.replicate is not None]
     values = [_t_quantile(critical, nu) for nu in nus]
@@ -967,6 +1006,7 @@ def _replicate_bands(
         reference="t",
         reference_df=dict(zip(names, nus, strict=True)),
         critical_values={name: float(v) for name, v in zip(names, values, strict=True)},
+        draw_critical_values=draw_critical_values,
     )
 
 
@@ -1434,6 +1474,32 @@ def median_bands(
     _refuse_out_of_range(items, band_scale)
     names = [name for name, _ in items]
     stamped = with_precedent_status([{name: draw[name] for name in names} for draw in per_draw])
+    if _replicate_units(items) is not None:
+        # Each draw's critical value from its own replicate covariance, never the cluster
+        # multiplier, and the t reference on each estimate's design df (X2).
+        replicate_values = []
+        for draw in stamped:
+            draw_items = _checked_items(draw)
+            units = _replicate_units(draw_items)
+            assert units is not None
+            replicate_values.append(
+                replicate_critical_value(
+                    units,
+                    np.array([_critical_std_error(estimate) for _, estimate in draw_items]),
+                    alpha=alpha,
+                    n_replicates=n_replicates,
+                    random_state=random_state,
+                )
+            )
+        return _replicate_bands(
+            items,
+            float(np.median(replicate_values)),
+            alpha=alpha,
+            n_replicates=n_replicates,
+            band_scale=band_scale,
+            band_reference=band_reference,
+            draw_critical_values=tuple(replicate_values),
+        )
     critical_values: list[float] = []
     for draw in stamped:
         draw_items = _checked_items(draw)

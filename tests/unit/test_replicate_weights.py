@@ -816,6 +816,138 @@ def test_t11_rademacher_signs_over_few_rows_are_not_gaussian() -> None:
     assert abs(signed - normal) / normal > 0.02
 
 
+# ---- T11b: every reader of a fitted curve reads the replicate variance (M1) -------------------
+
+
+class _Spy:
+    """``variance_operator`` that records each curve it is asked for, then answers as given."""
+
+    def __init__(self, cluster_only: bool = False) -> None:
+        self.curves: list[np.ndarray] = []
+        self.cluster_only = cluster_only
+
+    def __call__(self, data: Any) -> Any:
+        operator = replicate_module.variance_operator(data)
+        if self.cluster_only:
+            # The mutation: the reader falls back to the cluster variance of the PSU groups.
+            operator = replace(operator, replicates=None)
+        spy = self
+
+        class _Recording:
+            def variance(self, curve: Any) -> float:
+                spy.curves.append(np.asarray(curve, dtype=float))
+                return float(operator.variance(curve))
+
+            def __getattr__(self, name: str) -> Any:
+                return getattr(operator, name)
+
+        return _Recording()
+
+
+@pytest.fixture(scope="module")
+def brr_point() -> Any:
+    frame, design = _brr_frame(L=16, per=10)
+    return _fit(_tmle(), _data(frame, replicates=design))
+
+
+def _apart(curve: np.ndarray, result: Any, floor: float = 0.02) -> None:
+    """The witness is not vacuous: the replicate and cluster variances of the curve differ by
+    far more than the equality's tolerance."""
+    rep = replicate_variance(curve, result.data.replicates)
+    assert _relative(influence_variance(curve, result.data.cluster), rep) > floor
+
+
+def test_t11b_the_marginal_bound_se_is_the_replicate_variance_of_its_curve(
+    brr_point: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cleverly.sensitivity import marginal
+
+    spy = _Spy()
+    monkeypatch.setattr(marginal, "variance_operator", spy)
+    row = marginal.marginal_sensitivity_bounds(brr_point, [1.5], estimand="ate").rows[0]
+    lower, upper = spy.curves[0], spy.curves[1]
+    _apart(lower, brr_point)
+    rw = brr_point.data.replicates
+    assert row.lower_std_error == pytest.approx(np.sqrt(replicate_variance(lower, rw)), rel=1e-12)
+    assert row.upper_std_error == pytest.approx(np.sqrt(replicate_variance(upper, rw)), rel=1e-12)
+    monkeypatch.setattr(marginal, "variance_operator", _Spy(cluster_only=True))
+    mutated = marginal.marginal_sensitivity_bounds(brr_point, [1.5], estimand="ate").rows[0]
+    assert _relative(mutated.lower_std_error, row.lower_std_error) > 0.02
+
+
+def test_t11b_the_omitted_variable_bound_se_is_the_replicate_variance(
+    brr_point: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cleverly.sensitivity import omitted_variable
+
+    spy = _Spy()
+    monkeypatch.setattr(omitted_variable, "variance_operator", spy)
+    bounds = omitted_variable.omitted_variable_bounds(brr_point, "ate")
+    assert spy.curves
+    for curve in spy.curves:
+        _apart(curve, brr_point)
+    monkeypatch.setattr(omitted_variable, "variance_operator", _Spy(cluster_only=True))
+    mutated = omitted_variable.omitted_variable_bounds(brr_point, "ate")
+    assert _relative(mutated.ci_lower, bounds.ci_lower) > 1e-3
+    assert bounds.lower == pytest.approx(mutated.lower, rel=1e-12)
+
+
+def test_t11b_the_score_assessment_and_the_tilt_read_the_replicate_variance(
+    brr_point: Any,
+) -> None:
+    from cleverly.effect_curves import score_assessment
+
+    score = np.asarray(brr_point.data.covariates, dtype=float)[:, 0]
+    assessed = score_assessment(brr_point, brr_point.data, {"s": score})
+    for name, estimate in assessed.estimates.items():
+        assert estimate.variance_source == "replicate", name
+        curve = np.asarray(estimate.influence_curve)
+        assert estimate.variance == pytest.approx(
+            replicate_variance(curve, brr_point.data.replicates), rel=1e-12
+        )
+        assert estimate.reference_df == 16
+    from cleverly.sensitivity import _tilt_targeting
+    from tests.unit._capability_sweep_support import fit_replicate_jkn_missing
+
+    missing = fit_replicate_jkn_missing()
+    built: list[Any] = []
+    original = _tilt_targeting.make_estimate
+
+    def recording(*args: Any, **kwargs: Any) -> Any:
+        built.append(original(*args, **kwargs))
+        return built[-1]
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_tilt_targeting, "make_estimate", recording)
+        frame = missing.sensitivity.missingness(gamma=[1.5]).to_frame()
+    assert built and len(frame) > 0
+    for estimate in built:
+        assert estimate.variance_source == "replicate"
+        assert estimate.variance == pytest.approx(
+            replicate_variance(np.asarray(estimate.influence_curve), missing.data.replicates),
+            rel=1e-12,
+        )
+    # The mutation control: built without the design, the tilt reads the cluster variance.
+    curve = np.asarray(built[0].influence_curve)
+    _apart(curve, missing)
+
+
+def test_t11b_a_retargeted_point_reads_the_replicate_variance(brr_point: Any) -> None:
+    """The truncation curve retargets the fit at another bound (``TMLE.retarget``)."""
+    frame = brr_point.diagnostics.truncation_curve(bounds=(0.05,)).to_frame()
+    assert len(frame) > 0
+    estimator = brr_point.estimator
+    data = brr_point.data
+    estimates, _ = estimator.retarget(
+        data, brr_point.nuisance, estimands=("ate",), g_bounds=(0.05, 0.95)
+    )
+    ate = estimates["ate"]
+    assert ate.variance_source == "replicate" and ate.reference_df == 16
+    assert ate.variance == pytest.approx(
+        replicate_variance(np.asarray(ate.influence_curve), data.replicates), rel=1e-12
+    )
+
+
 # ---- T12: domains and repeated rows ----------------------------------------------------------
 
 
@@ -1155,6 +1287,118 @@ def test_t17_the_median_rule_keeps_the_replicate_record() -> None:
     # cluster variance of the PSU groups.
     with pytest.raises(CapabilityError, match="median-combined repeats"):
         result.covariance(["ey1", "ey0"])
+
+
+def test_t11_the_effect_curve_band_reads_the_replicate_covariance_and_t() -> None:
+    """M2: the grid's critical value is max-t of N(0, phi C phi') on the design df.
+
+    The expected value is built from the replicate rows B of the grid curves, a different
+    square root of the same covariance. The mutation control is the cluster multiplier on a
+    normal reference (``replicate=False``), which reads the PSU groups without the strata.
+    """
+    from scipy import stats
+
+    from cleverly.bases import Linear, Modifiers
+    from cleverly.effect_modification import EffectModification
+    from cleverly.inference.multiplier import _t_quantile
+
+    frame, design = _brr_frame(L=16, per=20)
+    projection = EffectModification(Linear(["w1"]), Modifiers(["w1"]), "difference")  # type: ignore[arg-type]
+    result = _fit(_tmle(effect_modification=projection), _data(frame, replicates=design))
+    grid = {"w1": np.linspace(-1.5, 1.5, 7)}
+    curve = result.effect_curve(grid=grid, n_replicates=20_000, random_state=0)
+    model = curve.model
+    assert model.replicate and model.reference_df == 16
+    assert curve.band.kind == "normal"
+    phi = model.design(grid)
+    units = replicate_band_units(model.influence @ phi.T, result.data.replicates)
+    se = model.std_error(grid)
+    assert np.allclose(np.sqrt(np.sum(units**2, axis=0)), se, rtol=1e-10)
+    draws = np.random.default_rng(1).standard_normal((20_000, units.shape[0])) @ units
+    gaussian = float(np.quantile((np.abs(draws) / se).max(axis=1), 0.95))
+    expected = _t_quantile(gaussian, 16.0)
+    assert curve.band.critical_value == pytest.approx(expected, abs=0.04)
+    assert curve.band.critical_value > gaussian > stats.norm.ppf(0.975)
+    mutated = replace(model, replicate=False).band(grid, n_replicates=20_000, random_state=0)
+    assert abs(mutated.critical_value - expected) > 0.08
+
+
+def test_t11b_the_heterogeneity_test_reads_the_replicate_covariance_and_df() -> None:
+    """M1: the Wald statistic of the slope is beta^2 / its replicate variance, on t(16)."""
+    from cleverly.bases import Linear, Modifiers
+    from cleverly.effect_modification import EffectModification
+
+    frame, design = _brr_frame(L=16, per=20)
+    projection = EffectModification(Linear(["w1"]), Modifiers(["w1"]), "difference")  # type: ignore[arg-type]
+    result = _fit(_tmle(effect_modification=projection), _data(frame, replicates=design))
+    test = result.heterogeneity_test()
+    slope = [name for name in result.estimates if "w1" in name]
+    assert len(slope) == 1
+    estimate = result.estimates[slope[0]]
+    variance = replicate_variance(np.asarray(estimate.influence_curve), result.data.replicates)
+    _apart(np.asarray(estimate.influence_curve), result, floor=0.005)
+    assert test.reference_df == 16
+    assert float(np.ravel(test.statistic)[0]) == pytest.approx(estimate.psi**2 / variance, rel=1e-8)
+
+
+def test_t14_the_targeting_curve_refuses_a_replicate_design() -> None:
+    """Its half-sample draws resample the PSU groups, so they would not read the design."""
+    from cleverly._curve_assessment import targeting_curve_refusal
+    from cleverly.bases import Linear, Modifiers
+    from cleverly.effect_modification import EffectModification
+    from cleverly.inference.replicate import TARGETING_CURVE_REFUSAL
+    from cleverly.targeting_curves import targeting_fit
+
+    frame, design = _brr_frame(L=16, per=10)
+    projection = EffectModification(Linear(["w1"]), Modifiers(["w1"]), "difference")  # type: ignore[arg-type]
+    result = _fit(_tmle(effect_modification=projection), _data(frame, replicates=design))
+    curve = result.effect_curve()
+    assert targeting_curve_refusal(curve) == TARGETING_CURVE_REFUSAL
+    with pytest.raises(CapabilityError) as raised:
+        curve.diagnostics.targeting_curve()
+    assert raised.value.refusal == TARGETING_CURVE_REFUSAL
+    with pytest.raises(CapabilityError) as raised:
+        targeting_fit(result, result.data, {"s": frame["w1"].to_numpy()}, pair=(1.0, 0.0))
+    assert raised.value.refusal == TARGETING_CURVE_REFUSAL
+
+
+def test_t17_median_bands_draw_each_split_from_its_replicate_covariance() -> None:
+    """M2: a repeated replicate projection's median band and curve band read no cluster
+    multiplier; each split's critical value comes from its own replicate covariance."""
+    from cleverly.bases import Linear, Modifiers
+    from cleverly.effect_modification import EffectModification
+    from cleverly.inference.multiplier import (
+        _replicate_units,
+        median_bands,
+        replicate_critical_value,
+    )
+
+    frame, design = _brr_frame(L=16, per=8)
+    data = _data(frame, replicates=ReplicateDesign(design.columns, "BRR", strata="st"))
+    projection = EffectModification(Linear(["w1"]), Modifiers(["w1"]), "difference")  # type: ignore[arg-type]
+    estimator = _tmle(
+        cross_fit=True, n_folds=2, repeats=2, simultaneous=False, effect_modification=projection
+    )
+    result = _fit(estimator, data)
+    per_draw = [repeat.projection for repeat in result.repeats]
+    names = list(per_draw[0])
+    combined = {name: result.estimates[name] for name in names}
+    bands = median_bands(per_draw, combined, random_state=0, band_reference="t")
+    assert bands.kind == "normal" and bands.reference == "t"
+    assert set(bands.reference_df.values()) == {16.0}
+    expected = [
+        replicate_critical_value(
+            _replicate_units([(name, draw[name]) for name in names]),
+            np.array([draw[name].std_error for name in names]),
+            alpha=0.05,
+            n_replicates=bands.n_replicates,
+            random_state=0,
+        )
+        for draw in per_draw
+    ]
+    assert bands.draw_critical_values == pytest.approx(tuple(expected), rel=1e-12)
+    curve = result.effect_curve(grid={"w1": np.linspace(-1.0, 1.0, 5)}, random_state=0)
+    assert curve.model.replicate and curve.band.kind == "normal"
 
 
 # ---- T18, T19: the refit route ---------------------------------------------------------------
