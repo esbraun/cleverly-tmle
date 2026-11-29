@@ -67,9 +67,10 @@ IMPLEMENTATION = "adaptive_iptw"
 PENDING_REFERENCE = "drtmle"
 PENDING_REASON = (
     "the drtmle comparison ran in the study adaptive-iptw-pairing (X21-plan.md 3.6), on its own "
-    "scenarios and seeds, with its R runners draw_folds.R, run_study.R and print_fixtures.R and "
-    "the nuisance gate of the 1e-8 rule; its paired verdicts are published there. This gate "
-    "study runs no R process, so its own paired cells read 0/0"
+    "scenarios and seeds, with its R runner adaptive_iptw_pairing/run_study.R and the shared "
+    "study_harness.R (its folds are drawn in Python) and the nuisance gate of the 1e-8 rule; its "
+    "paired verdicts are published there. This gate study runs no R process, so its own paired "
+    "cells read 0/0"
 )
 SEED = 20262101
 RESAMPLING_SEED = 2026210101
@@ -86,12 +87,15 @@ MAX_ITER = 100
 
 # ----------------------------------------------------------------------- design-test outcomes
 #: The replication counts the design test sets (items 1 and 4), sized family-wise (Fix-7
-#: part E).  ``R_BIAS`` and ``R_LADDER`` are the smallest counts (multiples of 400 and 200) at
+#: part E).  ``R_BIAS`` and ``R_LADDER`` are the smallest counts (``R_BIAS`` on the study's 400
+#: step, ``R_LADDER`` on its 200 step) at
 #: which the declared bias family (the gated bias rows, the ``root_n_points`` rungs, the
 #: targeted necessity rows, their displacements and the ladder slope) passes together with
 #: probability 0.95.  ``R_CAL`` is the smallest multiple of 400 at which the 31 calibration
 #: cells pass together with probability 0.95 at target and each cell passes with probability
 #: 0.90 given its committed 2,000-draw pilot reading, which the run keeps as its prefix.
+#: The registered draws are read again inside the larger run (a second look); at the 0.995
+#: per-look pass bound that at most about doubles a cell's false-pass rate, to about 0.01.
 R_CAL = 4_400
 R_BIAS = 1_200
 R_LADDER = 1_400

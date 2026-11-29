@@ -68,6 +68,7 @@ from tests.studies import stratified_law as stratified
 from tests.studies import weighted_point_common as weighted
 from tests.studies.canonical_full_refit_bootstrap import calibration_pass_probability
 from tests.unit import _adaptive_iptw_study_support as support
+from tests.unit import test_adaptive_iptw_composite_l3_reading as composite_l3
 from tests.unit.test_study_provenance import _required_from
 
 pytestmark = pytest.mark.xdist_group("adaptive_iptw_study_design")
@@ -1382,3 +1383,38 @@ class TestFailureDifferential:
                 clause,
                 kind,
             )
+
+
+def test_the_committed_draws_reproduce_the_frozen_pilot() -> None:
+    """The first :data:`PILOT_REPLICATES` draws of every calibration cell read the frozen table.
+
+    The prefix-conditional sizing rests on the regenerated run keeping those draws.  Before the
+    run this reads the pilot's own rows; after it, the first 2,000 of the 4,400.  The 400-draw
+    ``bias/ey_low__composite_l3`` reading is held the same way.
+    """
+    rows = pd.read_parquet(study.STUDY.artifacts / "property-replicates.parquet")
+    for name, frozen in pilot().items():
+        family, cell = name.split("/")
+        group = rows.loc[
+            (rows["property"] == family)
+            & (rows["cell"] == cell)
+            & (rows["role"] == "positive")
+            & (rows["replicate"] < PILOT_REPLICATES)
+        ]
+        assert len(group) == PILOT_REPLICATES, name
+        covered = int(group["covered"].sum())
+        assert abs(covered - round(frozen["coverage"] * PILOT_REPLICATES)) <= 2, name
+        if not math.isnan(frozen["se_ratio"]):
+            ratio = group["std_error"].mean() / group["estimate"].std(ddof=1)
+            assert ratio == pytest.approx(frozen["se_ratio"], rel=1e-4), name
+    group = rows.loc[
+        (rows["property"] == "bias")
+        & (rows["cell"] == "ey_low__composite_l3")
+        & (rows["role"] == "positive")
+        & (rows["replicate"] < composite_l3.DECLARED_DRAWS)
+    ]
+    error = group["estimate"] - group["truth"]
+    assert len(group) == composite_l3.DECLARED_DRAWS
+    assert error.mean() / error.std(ddof=1) == pytest.approx(
+        composite_l3.DECLARED_STANDARDIZED_BIAS, rel=1e-6
+    )

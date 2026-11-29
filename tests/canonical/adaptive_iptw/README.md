@@ -60,7 +60,9 @@ red row, and `regenerate.py` repeats it.
 **Calibration sensitivity.** At `R_CAL = 4,400` a row passes when the estimated ratio lies in
 about [0.957, 1.043]. A true ratio of 0.98 passes with probability 0.99, and 0.97 with
 probability 0.90. The clustered `ey0` cell read 1.030 (0.990 to 1.072) at 2,000 draws. A pass
-there means equivalent within 7%, not calibrated at 1.
+there means equivalent within 7%, not calibrated at 1. The registered 2,000 draws are read again
+inside the 4,400 (a second look), which at most about doubles a cell's false-pass rate, to about
+0.01.
 
 **Duplicate verdicts.** A `targeting_necessity` targeted row reads the same estimates as the
 `bias` row of the same key, so the evidence page counts that verdict once.
@@ -71,15 +73,9 @@ study ran the R comparator, and `pending_reason` points to it.
 
 ## Edits after the run
 
-Two keys of `configuration` in `manifest.json` changed after the run. No artifact, hash or verdict
-moved.
-
-| key | edit |
-| --- | --- |
-| `failure_bound` | Adds `"drtmle": 0.01`, the bound of the pending side. The `drtmle` side ran no replicate. |
-| `replicates` | The per-stream counts moved to `replicates_by_stream`. `replicates` is now 2,000, the count of the record. |
-
-The manifest digest in `run.log` (`df8f95c8…`) is the digest of the manifest as the run wrote it.
+The run before Fix-7 part E had two hand edits to `configuration` in `manifest.json`
+(`failure_bound` and `replicates`). The Fix-7 regeneration writes its manifest whole, so the
+edits no longer apply.
 
 ## Run
 

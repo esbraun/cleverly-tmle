@@ -270,6 +270,10 @@ def test_the_post_fit_path_publishes_the_committed_bytes(
     record = band_rerun.record_for(slug)
     if band_rerun.installed_complete(record.artifacts) is not None:
         pytest.skip(f"{slug}: a complete rerun replaced the composite this path writes")
+    if slug in band_rerun.REGENERATED:
+        # A full regeneration replaced the composite: the regenerated record holds it instead.
+        assert band_rerun.regenerated_findings(slug) == []
+        return
     expected = json.loads((record.artifacts / "manifest.json").read_bytes())["sha256"]
     if band_rerun.installed_state(plan)[slug] == "baseline":
         assert expected == entry["artifact_sha256"]
