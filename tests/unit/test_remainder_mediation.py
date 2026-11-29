@@ -19,6 +19,9 @@ rather than argued.  Five claims:
   term protects.
 * M19: with the supplement's Lemma-1 ``u``, ``q`` alone wrong biases the TMLE limit; with
   the plan's counterfactual regression it does not.
+* M20: the TMLE limit of a failing cell depends on the submodel's path.  The pooled
+  multi-column ``q`` and ``b`` tilts, with the clever covariates as columns and no weight,
+  move the ``g+b`` limit off its weighted pin.
 """
 
 from __future__ import annotations
@@ -49,35 +52,35 @@ CONSISTENT = {
 FAILING = {"g+q", "g+b", "g+p", "q+b", "q+p", "h+b", "r+b"}
 
 #: Each failing cell's signed value per block (theta(1,1), theta(1,0), theta(0,0)): the one-step
-#: limit and the TMLE limit, minus the truth.
+#: limit and the TMLE limit under the weighted per-block submodel, minus the truth.
 PINNED = {
     "g+q": (
         (-2.5496345103e-03, -2.7305993928e-03, 1.1540091980e-03),
-        (-1.1311375630e-03, -9.4182171331e-04, 4.3207991197e-04),
+        (-2.6556577403e-03, -2.4244411256e-03, 7.2813230857e-04),
     ),
     "g+b": (
         (-1.0786090254e-03, 2.3037107275e-03, 3.6484154950e-03),
-        (1.8622606093e-03, 9.9812198233e-04, -2.4011498395e-04),
+        (-8.4361650708e-04, 1.5959404713e-03, 1.1493060247e-03),
     ),
     "g+p": (
         (6.7202845879e-03, -8.0429431459e-03, 6.8918951276e-03),
-        (-7.4590019027e-04, -3.0679188999e-03, 4.9332117330e-03),
+        (4.2229029525e-03, -4.9846979093e-03, 5.6891003604e-03),
     ),
     "q+b": (
         (-4.0596469056e-03, -3.8543120735e-03, -7.7214784333e-04),
-        (-2.0242592153e-03, -1.3534941266e-03, -7.0336532396e-04),
+        (-4.1072228817e-03, -4.2659218922e-03, -7.3174645144e-04),
     ),
     "q+p": (
         (-4.6742902281e-03, -7.1475738354e-03, -2.7096295050e-03),
-        (-4.8142683238e-03, -7.2978151756e-03, -2.4468406827e-03),
+        (-4.9181278347e-03, -6.8249679048e-03, -2.7852024894e-03),
     ),
     "h+b": (
         (0.0, 1.2098272263e-02, 0.0),
-        (0.0, 1.4892245510e-03, 0.0),
+        (0.0, 9.6044578667e-03, 0.0),
     ),
     "r+b": (
         (-9.1949415479e-03, -5.0862085372e-03, -5.1539469109e-03),
-        (-3.5260976211e-03, -3.9545366789e-03, -7.5088128158e-03),
+        (-7.8491682894e-03, -4.7003433907e-03, -5.7610154039e-03),
     ),
 }
 
@@ -199,3 +202,23 @@ class TestLemmaOneU:
         lemma = law_module.tmle_limit(LAW, nuisance, u_style="lemma1")
         assert np.max(np.abs(plan)) < 1e-12
         assert np.max(np.abs(lemma)) > 1e-3
+
+
+class TestPooledSubmodel:
+    #: The g+b TMLE limit per block under the pooled multi-column submodel.
+    POOLED_GB = (1.8622606093e-03, 9.9812198233e-04, -2.4011498395e-04)
+
+    def test_m20_the_pooled_submodel_moves_the_g_b_limit(self) -> None:
+        nuisance = _nuisance("g+b")
+        weighted = law_module.tmle_limit(LAW, nuisance)
+        pooled = law_module.tmle_limit(LAW, nuisance, submodel="pooled")
+        np.testing.assert_allclose(weighted, PINNED["g+b"][1], rtol=1e-7, atol=1e-15)
+        np.testing.assert_allclose(pooled, self.POOLED_GB, rtol=1e-7, atol=1e-15)
+        assert np.max(np.abs(pooled - weighted)) > 1e-3
+
+    @pytest.mark.parametrize("cell", sorted(CONSISTENT))
+    def test_a_consistent_cell_reads_zero_under_either_submodel(self, cell: str) -> None:
+        tmle = law_module.tmle_limit(
+            LAW, _nuisance(cell), wrong_pseudo="p" in cell, submodel="pooled"
+        )
+        assert np.max(np.abs(tmle)) < 1e-12

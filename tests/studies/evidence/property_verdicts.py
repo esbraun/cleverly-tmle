@@ -1308,6 +1308,87 @@ def calibration_verdicts(
         summary.loc[index, "passed"] = bool(passed)
 
 
+def coverage_witness_verdicts(summary: pd.DataFrame, *, family: str, margins: Margins) -> None:
+    """A two-arm coverage witness: the shipped arm inside the band, the mutation arm not.
+
+    A witness family pairs a shipped estimator with a deliberate mutation of one step, both
+    read on the same draws and fits.  The ``positive`` row (the shipped arm) passes when its
+    exact coverage interval lies inside ``margins.calibration_coverage``; the ``control`` row
+    (the mutation arm) passes when its interval does not.  The family's joint verdict needs
+    both.
+
+    It is not a :data:`COVERAGE_CONTROLS` entry.  Those controls are directional: the interval
+    must lie wholly below the band floor, so a study too small to resolve the direction cannot
+    pass them, and an arm whose coverage sits just under the floor (0.91 against 0.92, say)
+    clears it with low probability at any affordable R.  The reading "not inside the band" is
+    sound only when the same draws also put the shipped arm inside it, which shows the study
+    resolves the band; so the two rows form one claim, never a control on its own.
+
+    Parameters
+    ----------
+    summary : pandas.DataFrame
+        The cell summary, which this writes ``passed`` and ``property_passed`` on.
+    family : str
+        The witness property.
+    margins : Margins
+        The study's margins, for the calibration coverage band.
+    """
+    mask = summary["property"] == family
+    if not mask.any():
+        return
+    low, high = margins.calibration_coverage
+    roles = set(summary.loc[mask, "role"])
+    if roles != {"positive", "control"}:
+        raise ValueError(f"{family} needs one positive and one control arm; got {sorted(roles)}")
+    for index in summary.index[mask]:
+        inside = summary_interval(summary, index, "coverage").within(low, high)
+        positive = summary.loc[index, "role"] == "positive"
+        summary.loc[index, "passed"] = bool(inside if positive else not inside)
+    summary.loc[mask, "property_passed"] = bool(summary.loc[mask, "passed"].all())
+
+
+def coverage_witness_rule(family: str) -> pf.FamilyRule:
+    """The rule of :func:`coverage_witness_verdicts` for ``family``.
+
+    Parameters
+    ----------
+    family : str
+        The witness property.
+
+    Returns
+    -------
+    FamilyRule
+        One S2 clause per arm, sharing the pair's joint verdict.
+    """
+
+    def band(ctx: pf.Context) -> tuple[float, float]:
+        return ctx.margins.calibration_coverage
+
+    def not_inside(ctx: pf.Context, row: pd.Series, iv: Interval) -> pf.Judged:
+        low, high = band(ctx)
+        return pf.Judged(max(low - iv.low, iv.high - high), not iv.within(low, high))
+
+    return pf.FamilyRule(
+        families=frozenset({family}),
+        shared="coverage_witness_verdicts",
+        clauses=(
+            pf.proportion_clause(
+                "shipped coverage in calibration band",
+                statistic="S2",
+                judge=pf.band_judge(band),
+                applies=pf.roles("positive"),
+            ),
+            pf.proportion_clause(
+                "mutation coverage not in calibration band",
+                statistic="S2",
+                judge=not_inside,
+                applies=pf.roles("control"),
+            ),
+        ),
+        group="pair",
+    )
+
+
 @dataclass(frozen=True)
 class Necessity:
     """One study's declaration of a necessity family: the verdict and its rule read it.

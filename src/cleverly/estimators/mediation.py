@@ -22,7 +22,9 @@ The estimator is the cross-fitted TMLE of section 4.2 of the paper, with the cou
 regression of ``u`` (``u(z, W) = E[b(a', z, M, W) | A = a*, W]``) in place of the supplement's
 Lemma 1, the pseudo-regressions fitted by the fold rule of
 :mod:`cleverly.estimators._mediation_nuisance`, and the ``q``, ``b`` and ``v`` tilts of
-:mod:`cleverly.estimators._mediation_targeting`.  The three blocks share one fold draw and one
+:mod:`cleverly.estimators._mediation_targeting`.  Each block has its own three single-column
+tilts, with the clever covariate's magnitude in the regression weight, so a few rows with large
+density ratios cannot absorb a tilt.  The three blocks share one fold draw and one
 set of initial nuisances, so ``ide + iie = ite`` holds exactly and the joint covariance of every
 block and effect is the covariance of their influence curves.  ``g``, ``h`` and ``r`` are
 truncated below at the resolved ``g_bounds``.
@@ -387,7 +389,11 @@ class MediationResult:
 
     @property
     def scores(self) -> dict[str, float]:
-        """Each tilt's largest relative score at its solution, and the final ``q`` and ``b``."""
+        """Each tilt's largest relative score at its solution, and each block's final scores.
+
+        A block's final score is its clever-covariate score at the targeted ``q`` and ``b``,
+        under ``final q[k]`` and ``final b[k]``.
+        """
         out = {tilt: solve.relative for tilt, solve in self.targeting.tilts.items()}
         out.update({f"final {name}": value for name, value in self.targeting.final.items()})
         return out

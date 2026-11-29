@@ -8,6 +8,8 @@ One key is one draw, and its fit writes every row that draw serves:
   :func:`~tests.studies.mediation_static.robustness_role`.  The ``q3`` cell's fit also writes
   the Lemma-1 ``u`` arm (``q3+L1u``) and the ``b3`` cell's fit the ``targeting_necessity``
   pair, each a second estimator on the same draws;
+- ``witness``: law ``S`` with oracle ``h`` and ``r``; the fit's ``iie`` under the shipped
+  submodel and, re-targeted on the same fits, under the pooled one (``submodel_witness``);
 - ``rate``: the truth cell on ``S`` at one size of the ladder;
 - ``type_i``: the truth cell on a null law; ``power``: the truth cell on ``S`` or ``S0``.
 
@@ -42,6 +44,7 @@ from tests.studies.evidence.property_verdicts import (
     calibration_controls,
     calibration_derived,
     calibration_verdicts,
+    coverage_witness_verdicts,
     finish,
     necessity_verdicts,
     reported_verdicts,
@@ -57,6 +60,7 @@ SHRUNKEN_SE_FACTOR = 0.70
 CRITICAL = float(norm.ppf(1.0 - STUDY.margins.alpha / 2.0))
 ROBUSTNESS = "mediation_robustness"
 READING = "mediation_robustness_reading"
+WITNESS = "submodel_witness"
 #: The shared targeting-displacement threshold, in the targeted arm's empirical SD.
 TARGETING_DISPLACEMENT = 0.25
 
@@ -117,6 +121,8 @@ def payloads(record: StudyRecord = STUDY, cap: int | None = None) -> list[_Key]:
             gated = cell in study.CONSISTENT[name] and study.CONSISTENT_REPLICATES is None
             replicates = cap if gated and cap is not None else count(replicates_of(name, cell))
             out += _group(record, "robustness", name, cell, study.N, replicates)
+    witness = count(study.WITNESS_REPLICATES)
+    out += _group(record, "witness", "S", law.WITNESS_CELL, study.N, witness)
     for size in study.RATE_SIZES:
         out += _group(record, "rate", "S", "truth", size, count(study.RATE_REPLICATES))
     for name in study.TYPE_I:
@@ -152,6 +158,8 @@ def _cells_of(key: _Key) -> list[str]:
                     f"targeting_necessity/{name}_{effect}__untargeted",
                 ]
         return out
+    if group == "witness":
+        return [f"{WITNESS}/{cell}" for cell in study.PROPERTY_CELLS[WITNESS]]
     if group == "rate":
         return [f"root_n_and_efficiency/{label}__n_{n}" for label in study.RATE_LABELS]
     if group == "type_i":
@@ -303,6 +311,20 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
                     )
                 )
         return rows
+    if group == "witness":
+        effect = study.WITNESS_LABEL[len(name) + 1 :]
+        arms = {"shipped": result, "pooled": law.pooled_arm(result, estimator)}
+        return [
+            _row(
+                WITNESS,
+                f"{study.WITNESS_LABEL}__{arm}",
+                "positive" if arm == "shipped" else "control",
+                key,
+                truths[effect],
+                arms[arm][effect],
+            )
+            for arm in study.WITNESS_ARMS
+        ]
     if group == "rate":
         _, _, _, _, n, _, _, _ = key[0]
         role = "control" if n == min(study.RATE_SIZES) else "positive"
@@ -424,6 +446,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
         summary, margins=STUDY.margins, efficiency_band=None, positive_suffix=study.POSITIVE
     )
     necessity_verdicts(summary, rows, TARGETING_NECESSITY)
+    coverage_witness_verdicts(summary, family=WITNESS, margins=STUDY.margins)
     reported_verdicts(summary, families=(READING,))
     return finish(summary, rates)
 
@@ -445,6 +468,7 @@ PROPERTY_RULES = (
         ),
     ),
     *property_verdicts.necessity_rules(TARGETING_NECESSITY),
+    property_verdicts.coverage_witness_rule(WITNESS),
 )
 
 __all__ = [

@@ -25,7 +25,18 @@ cross-fitted on ten folds at n = 2000.  The laws, learners and wrong versions ar
   of its predicted limit, so a control biased the other way is diagnosed, not counted).  Every
   other row, and every reading cell, is filed under ``mediation_robustness_reading`` with no
   verdict and is read against its prediction.  The ``q3`` cell runs a second estimator on the
-  same draws, the supplement's Lemma-1 ``u`` (``q3+L1u``), which must fail.
+  same draws, the supplement's Lemma-1 ``u`` (``q3+L1u``), a reading: under the weighted
+  submodel the ``q`` tilt absorbs its bias on ``S``, and the exact-law pin of M19 carries it.
+- ``submodel_witness``, :data:`WITNESS_REPLICATES` draws at n = 2000 on its own stream: law
+  ``S`` with oracle ``h`` and ``r`` (:data:`~tests.studies._mediation_static_law.WITNESS_CELL`)
+  and the other learners as calibration, the nonzero witness of the weighted submodel (M20).
+  Each draw is targeted twice on the same fits: the shipped submodel (``S_iie__shipped``),
+  whose ``iie`` coverage interval must lie inside the calibration band (0.92, 0.98), and the
+  pooled multi-column submodel (``S_iie__pooled``), whose interval must not.  The verdict is
+  one two-arm claim (``coverage_witness_verdicts``), not a ``COVERAGE_CONTROLS`` entry: the
+  harness's controls are directional, and a mutation arm near 0.91 clears the band floor
+  wholly with probability about 0.42 at this R.  The non-directional reading holds only
+  because the shipped arm passes on the same draws, which shows the study resolves the band.
 - ``root_n_and_efficiency`` and ``root_n_rate``: law ``S``, the study's learners, n in
   {500, 2000, 8000}, 1,000 draws each; the reported SE against the efficient SD of 5.2.
 - ``type_i_error``, 1,000 draws: ``iie`` on ``null_iie`` and ``ide`` on ``null_ide``.
@@ -118,9 +129,9 @@ is what tells whether it is safe.
 interval of its family and law and is read against the remainder before anything changes; a
 wider band is never the fix.  A red consistent robustness cell withdraws its claim from the
 contract.  A must-fail control that passes is a design defect: it is redesigned from a
-recomputed prediction.  The ``q + p`` pair has no must-fail cell: it is carried by the
-exact-law pin of :mod:`tests.unit.test_remainder_mediation` and the ``q3+p1`` reading, and the
-contract states it as not robust in theory and not visible at n = 2000.  A reading has no
+recomputed prediction.  The ``g + q`` and ``q + p`` pairs have no must-fail cell: each is carried
+by the exact-law pins of :mod:`tests.unit.test_remainder_mediation` and a reading (``g1+q3``,
+``q3+p1``), and the contract states each as not robust in theory and not visible at n = 2000.  A reading has no
 colour.  Study cost never justifies a weaker option.
 
 Every red cell is diagnosed before it is routed.  A defect (an algorithm or design bug, an
@@ -190,19 +201,12 @@ FAILURE_BOUND = 0.01
 #: The robustness cells of law ``S`` and their kinds (plan 5.3): a must-fail cell names the
 #: effect its control row reads.
 MUST_FAIL = {
-    "S": {
-        "g1+q1": "ite",
-        "g2+b3": "iie",
-        "g1+p1": "iie",
-        "q1+b1": "ite",
-        "h1+b2": "ide",
-        "h2+b3": "iie",
-        "r1+b1": "ite",
-        "q3+L1u": "ite",
-    },
-    "S0": {"g1+b4": "nie", "g2+b3": "nie", "g1+p1": "nie", "h1+b2": "nde"},
+    "S": {"g2+b1": "iie", "g2+p1": "iie", "q1+b1": "ide", "h1+b2": "ide", "r1+b2": "iie"},
+    "S0": {"g2+b4": "nie", "g2+p1": "nie", "h1+b2": "nde", "h2+b3": "nie"},
 }
-READING = {"S": ("g1+b1", "q3+p1"), "S0": ("h2+b3",)}
+#: Cells read against their prediction with no verdict.  ``g1+q3`` and ``q3+p1`` read the
+#: ``g+q`` and ``q+p`` pairs, which the exact-law pins carry; ``q3+L1u`` is the M19 arm.
+READING = {"S": ("g1+q3", "h2+b3", "q3+L1u", "g1+b1", "q3+p1"), "S0": ("g1+b4",)}
 CONSISTENT = {
     "S": [
         "g1",
@@ -222,6 +226,8 @@ CONSISTENT = {
         "g1+r1",
         "q1+h1",
         "q1+r1",
+        "q3+h1",
+        "q3+r1",
         "h1+r1",
         "h1+p1",
         "r1+p1",
@@ -245,33 +251,38 @@ CONSISTENT = {
     ],
 }
 #: Every robustness cell of each law, in declaration order.  ``q3+L1u`` reads the ``q3``
-#: cell's fits with the Lemma-1 ``u`` and has no draws of its own.
+#: cell's fits with the Lemma-1 ``u`` and has no draws of its own.  Under the weighted
+#: submodel the ``q`` tilt removes a constant shift of ``logit q`` in each arm wherever ``du``
+#: keeps one sign, so ``q1`` and ``q2`` are re-fitted to the true ``q`` and ``q1+h1`` and
+#: ``q1+r1`` repeat ``h1`` and ``r1``; they stay as stated duplicates, and ``q3+h1`` and
+#: ``q3+r1``, whose ``q`` stays wrong after the tilt, carry ``q+h`` and ``q+r``.
 CELLS = {name: (*CONSISTENT[name], *MUST_FAIL[name], *READING[name]) for name in ("S", "S0")}
 #: The cells that share another cell's fits, and the cell they read.
 SHARED_FITS = {"q3+L1u": "q3"}
 
 #: The large-n limit of each robustness cell, ``(direct, indirect, total)`` minus the truth in
-#: efficient SD at n = 2000 (plan 5.3, appendix A.2); every cell not listed is 0.00.  The design
-#: test recomputes each on the law's quadrature with the engine.
+#: efficient SD at n = 2000 (plan 5.3, appendix A.2), under the weighted per-block submodel; every
+#: cell not listed is 0.00.  The design test recomputes each on the law's quadrature with the
+#: engine.
 LIMITS = {
     "S": {
-        "g1+q1": (-0.47, 0.04, -0.58),
-        "g2+b3": (0.26, -0.72, -0.24),
-        "g1+p1": (0.03, -1.51, -1.17),
-        "q1+b1": (-1.81, 0.17, -2.21),
-        "h1+b2": (3.64, -5.91, -0.00),
-        "h2+b3": (-0.25, 0.40, -0.00),
-        "r1+b1": (-0.21, -0.32, -0.53),
-        "q3+L1u": (0.53, -0.01, 0.68),
-        "g1+b1": (-0.20, -0.11, -0.35),
-        "q3+p1": (0.12, 0.09, 0.23),
+        "g2+b1": (0.33, -0.46, 0.06),
+        "g2+p1": (0.01, 1.82, 1.48),
+        "q1+b1": (-2.18, 0.19, -2.68),
+        "h1+b2": (3.64, -5.90, -0.00),
+        "r1+b2": (-0.55, 1.59, 0.56),
+        "g1+q3": (0.16, -0.00, 0.20),
+        "h2+b3": (-0.21, 0.35, -0.00),
+        "q3+L1u": (-0.02, 0.03, -0.00),
+        "g1+b1": (-0.12, 0.02, -0.14),
+        "q3+p1": (0.12, 0.09, 0.22),
     },
     "S0": {
-        "g1+b4": (-0.14, -0.65, -0.52),
-        "g2+b3": (0.47, -1.64, -0.43),
-        "g1+p1": (0.16, -2.25, -1.11),
+        "g2+b4": (-0.08, 1.48, 0.76),
+        "g2+p1": (-0.07, 2.52, 1.36),
         "h1+b2": (4.40, -8.33, -0.00),
-        "h2+b3": (-0.22, 0.41, 0.00),
+        "h2+b3": (-0.34, 0.65, 0.00),
+        "g1+b4": (0.04, -0.57, -0.28),
     },
 }
 #: The untargeted plug-in's limit on the ``b3`` draws (``targeting_necessity``).
@@ -313,6 +324,10 @@ RATE_SIZES = (500, 2_000, 8_000)
 RATE_REPLICATES = 1_000
 NULL_REPLICATES = 1_000
 POWER_REPLICATES = 1_000
+#: The ``submodel_witness`` draws (plan 5.3): each fit is targeted under both submodels.
+WITNESS_REPLICATES = 4_000
+WITNESS_LABEL = "S_iie"
+WITNESS_ARMS = ("shipped", "pooled")
 TYPE_I = {"null_iie": "iie", "null_ide": "ide"}
 POWER = {"S": ("ide", "iie"), "S0": ("nde", "nie")}
 #: The ``targeting_necessity`` labels: the effects whose plug-in bias on the ``b3`` draws is
@@ -324,8 +339,8 @@ PRIMARY_REPLICATES = 1_200
 PRIMARY_LAWS = ("S", "S0")
 
 #: The named seed streams of plan 5.3.  The plan's ``x5s-controls`` is not used: a second
-#: estimator on its parent's draws (the Lemma-1 ``u``, the plug-in) draws nothing, and the
-#: derived calibration controls take the harness's own noise stream
+#: estimator on its parent's draws (the Lemma-1 ``u``, the plug-in, the pooled submodel) draws
+#: nothing, and the derived calibration controls take the harness's own noise stream
 #: (``stream_seed(record, "efficiency_noise", label)``).
 STREAMS = {
     "calibration": "x5s-calibration",
@@ -333,6 +348,7 @@ STREAMS = {
     "rate": "x5s-rate",
     "type_i": "x5s-typei",
     "power": "x5s-power",
+    "witness": "x5s-witness",
     "pilot": "x5s-pilot",
     "extended_pilot": "x5s-extpilot",
     "calibration_pilot": "x5s-calpilot",
@@ -474,6 +490,7 @@ PROPERTY_CELLS = {
     "targeting_necessity": tuple(
         f"{label}__{arm}" for label in NECESSITY_LABELS for arm in ("targeted", "untargeted")
     ),
+    "submodel_witness": tuple(f"{WITNESS_LABEL}__{arm}" for arm in WITNESS_ARMS),
 }
 
 # ----------------------------------------------------------------------- the record
@@ -559,6 +576,10 @@ CONFIGURATION = {
         "p1": "intercept-only pseudo-regressions",
         "p2": "main-effects least-squares pseudo-regressions on (A, W)",
     },
+    "submodel_witness": (
+        "law S, oracle h and r, the other learners as calibration; each fit targeted with "
+        "the weighted per-block submodel and with the pooled multi-column one"
+    ),
     "fit_seed": "stream_seed(record, '<stream>-fit', law, cell, replicate) % 2**31",
 }
 

@@ -43,6 +43,7 @@ from cleverly.data.mediation_data import MediationData
 from cleverly.estimators import _mediation_targeting
 from cleverly.estimators._mediation_nuisance import arm_design
 from cleverly.estimators.mediation import MediationResult, MediationTMLE
+from cleverly.exceptions import DataError
 from cleverly.learners._fitting import fit_learner, predict_mean
 
 #: The study's sample size, and its truncation bound ``5 / (sqrt(n) log n)``.
@@ -669,9 +670,13 @@ WRONG_GLMS = {
 }
 
 
+#: The ``submodel_witness`` cell: the study's learners with oracle ``h`` and ``r`` (plan 5.3).
+WITNESS_CELL = "oracle_hr"
+
+
 def tags(cell: str) -> tuple[str, ...]:
-    """The versions of a cell name such as ``"g1+q1"``; ``"truth"`` has none."""
-    return () if cell == "truth" else tuple(cell.split("+"))
+    """The versions of a cell name such as ``"g1+q1"``; ``"truth"`` and the witness have none."""
+    return () if cell in ("truth", WITNESS_CELL) else tuple(cell.split("+"))
 
 
 def learners(law: Law, cell: str, *, population: bool = False) -> dict[str, Any]:
@@ -698,6 +703,9 @@ def learners(law: Law, cell: str, *, population: bool = False) -> dict[str, Any]
             "outcome_learner": Glm(product=(0, -4)),
             "pseudo_learner": ArmSplineRegression(),
         }
+        if cell == WITNESS_CELL:
+            out["mediated_treatment_learner"] = Oracle(name, "h")
+            out["mediated_intermediate_learner"] = Oracle(name, "r")
     for tag in tags(cell):
         role = VERSION_ROLES[tag]
         if tag in PERTURBATIONS:
@@ -774,6 +782,32 @@ def plug_in(result: MediationResult, estimator: MediationTMLE) -> np.ndarray:
         targeted=False,
     )
     return np.asarray(targeting.psi)
+
+
+def pooled_arm(result: MediationResult, estimator: MediationTMLE) -> MediationResult:
+    """The fit re-targeted under the pooled multi-column submodel, on its own folds and models.
+
+    The mutation arm M20 of ``submodel_witness``: one ``q`` and one ``b`` tilt over every
+    block, with the clever covariates as columns and no weight.  It refuses as the fit does
+    when a score is not solved.
+    """
+    data = result.data
+    targeting = _mediation_targeting.target_static(
+        data,
+        estimator._outcome(data),
+        result.nuisance,
+        BLOCKS,
+        bound=result.targeting.bound,
+        alpha=estimator.submodel_alpha,
+        tol=min(estimator.tol, 1e-12),
+        submodel="pooled",
+    )
+    relative = max(
+        max(solve.relative for solve in targeting.tilts.values()), *targeting.final.values()
+    )
+    if not relative <= estimator.tol:
+        raise DataError(f"the pooled arm's tilts were not solved (relative score {relative:.3g})")
+    return estimator._result(data, result.nuisance, targeting, result.nuisance.folds)
 
 
 def lemma1_blocks(result: MediationResult, estimator: MediationTMLE) -> tuple[np.ndarray, float]:

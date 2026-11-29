@@ -168,7 +168,12 @@ def test_an_untilted_outcome_regression_in_the_b_term_is_not_centred(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert (
-        _uncentred(monkeypatch, "h_y * (outcome - b_tilde_obs)", "h_y * (outcome - b_obs)") > 1e-4
+        _uncentred(
+            monkeypatch,
+            "h_y * (outcome - b_tilde_obs)",
+            "h_y * (outcome - view.b[rows, index, level])",
+        )
+        > 1e-4
     )
 
 
@@ -209,19 +214,19 @@ def test_m4_swapped_polarity_misses_the_asymmetric_block(monkeypatch: pytest.Mon
     assert abs(mutated - truth) > 1e-3
 
 
-def test_m5_counterfactual_z_in_the_solved_columns_refuses(
+def test_m5_counterfactual_z_in_the_outcome_weight_refuses(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """M5: the ``b`` tilt solved with its columns at the other confounder level."""
+    """M5: each block's ``b`` weight ``H_Y`` read at the other confounder level."""
     mutate(
         monkeypatch,
         _mediation_targeting,
-        mediation,
-        "target_static",
+        _mediation_targeting,
+        "_weighted_tilts",
         [
             (
-                "observed_columns = pooled.observed_outcome_columns(treatment, z_obs, q_tilde)",
-                "observed_columns = pooled.observed_outcome_columns(treatment, 1 - z_obs, q_tilde)",
+                "h_y = clever.y(treated, control, obs.treatment, obs.z, q_k)",
+                "h_y = clever.y(treated, control, obs.treatment, 1 - obs.z, q_k)",
             )
         ],
     )
@@ -229,27 +234,27 @@ def test_m5_counterfactual_z_in_the_solved_columns_refuses(
         _fit("with_z", "b")
 
 
-def test_m6_unmasked_counterfactual_columns_refuse(monkeypatch: pytest.MonkeyPatch) -> None:
-    """M6: the ``1{A = a'}`` mask dropped from the columns that update the other arms."""
-    monkeypatch.setattr(
-        _mediation_targeting._Columns,
-        "outcome_columns",
-        _unmasked(_mediation_targeting._Columns.outcome_columns),
+def test_m6_an_unsigned_confounder_column_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
+    """M6: the ``q`` column ``1{A = a'}`` without ``sign(du)``, weight ``|H_Z|`` kept.
+
+    The witness needs a ``du`` of both signs, which the perturbed ``b`` gives, and a wrong
+    ``q``: at the true ``q`` both scores vanish along any column.  The mutated tilt then
+    solves ``sum |H_Z| (Z - q)`` instead of ``sum H_Z (Z - q)``.
+    """
+    _fit("with_z", "qb")
+    du = _cached("with_z", "qb").nuisance.oof_du
+    assert (du > 0).any(axis=0).all()
+    assert (du < 0).any(axis=0)[:2].all()
+    mutate(
+        monkeypatch,
+        _mediation_targeting,
+        _mediation_targeting,
+        "_q_direction",
+        [("return np.sign(du)", "return np.ones_like(du)")],
     )
-    with pytest.raises(DataError, match="final b"):
-        _fit("with_z", "b")
-
-
-def _unmasked(shipped: Any) -> Any:
-    def outcome_columns(self: Any, arm: Any, z: Any, q_tilde: Any) -> Any:
-        return np.column_stack(
-            [
-                shipped(self, np.full_like(arm, float(treated)), z, q_tilde)[:, k]
-                for k, (treated, _) in enumerate(self.blocks)
-            ]
-        )
-
-    return outcome_columns
+    _fit("with_z", "b")
+    with pytest.raises(DataError, match="final q"):
+        _fit("with_z", "qb")
 
 
 def test_m7_influence_curve_with_another_u_is_not_centred(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -262,8 +267,8 @@ def test_m7_influence_curve_with_another_u_is_not_centred(monkeypatch: pytest.Mo
         "target_static",
         [
             (
-                "* nuisance.oof_du[:, k]\n            * (z_obs",
-                "* (tilted.b[:, treated, 1] - tilted.b[:, treated, 0])\n            * (z_obs",
+                "* nuisance.oof_du[:, k]\n                * (z_obs",
+                "* (tilted.b[:, treated, 1] - tilted.b[:, treated, 0])\n                * (z_obs",
             )
         ],
     )
@@ -276,16 +281,16 @@ def test_m7_influence_curve_with_another_u_is_not_centred(monkeypatch: pytest.Mo
 def test_m8_outcome_tilt_before_the_confounder_tilt_refuses(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """M8: the ``b`` tilt solved at the untilted ``q``, as in the order ``b`` then ``q``."""
+    """M8: each block's ``b`` weight read at the untilted ``q``, the order ``b`` then ``q``."""
     mutate(
         monkeypatch,
         _mediation_targeting,
-        mediation,
-        "target_static",
+        _mediation_targeting,
+        "_weighted_tilts",
         [
             (
-                "q_tilde = _apply(pooled, beta_q, np.zeros(len(blocks)), alpha, n_arms).q",
-                "q_tilde = view.q",
+                "h_y = clever.y(treated, control, obs.treatment, obs.z, q_k)",
+                "h_y = clever.y(treated, control, obs.treatment, obs.z, view.q)",
             )
         ],
     )
@@ -307,8 +312,8 @@ def test_m11_stabilized_influence_curve_moves_the_standard_error_off_the_truth(
         "target_static",
         [
             (
-                "+ column[:, 0] * (pseudo - v_star)",
-                "+ column[:, 0] / np.average(column[:, 0], weights=weights) * (pseudo - v_star)",
+                "+ clever_v * (pseudo - v_star)",
+                "+ clever_v / np.average(clever_v, weights=weights) * (pseudo - v_star)",
             )
         ],
     )

@@ -640,12 +640,16 @@ def tmle_limit(
     *,
     wrong_pseudo: bool = False,
     u_style: str = "plan",
+    submodel: str = "weighted",
 ) -> np.ndarray:
     """The population TMLE of section 4.2 at the given nuisance limits, minus the truth.
 
-    The tilts run in the order ``q`` then ``b`` then ``v``, each one logistic column per
-    block, on the law's own cell weights; ``u`` regresses the initial ``b`` and is not
-    recomputed after ``b`` moves.
+    The tilts run in the order ``q`` then ``b`` then ``v`` on the law's own cell weights, and
+    ``u`` regresses the initial ``b`` and is not recomputed after ``b`` moves.  The default
+    ``submodel="weighted"`` gives each block its own single-column tilts, with the clever
+    covariate's magnitude in the regression weight (plan X5 2.3 steps 3, 4 and 7);
+    ``"pooled"`` (M20) solves one multi-column ``q`` tilt and one multi-column ``b`` tilt over
+    every block, with the clever covariates as columns and no weight.
     """
     t = law.nuisances()
     g, q, h, r, b = (np.array(nuisance[key], dtype=float) for key in "gqhrb")
@@ -653,33 +657,62 @@ def tmle_limit(
     w, a, z, m, y = (grid[:, k] for k in range(5))
     weight = law.probs.reshape(-1)
     du = [pseudo(law, nuisance, block, wrong=wrong_pseudo, u_style=u_style)[0] for block in blocks]
-    q_t = q.copy()
-    if law.has_z:
-        cz = np.zeros((N_W, law.arms, len(blocks)))
-        for k, (treated, _) in enumerate(blocks):
-            cz[:, treated, k] = du[k] / g[:, treated]
-        eps = _solve(_logit(q[w, a, 1]), cz[w, a], z.astype(float), weight)
-        q1 = _expit(_logit(q[:, :, 1]) + cz @ eps)
-        q_t = np.stack([1.0 - q1, q1], axis=2)
 
-    def outcome_columns(aa: Any, zz: Any, mm: Any, ww: Any) -> np.ndarray:
-        cols = []
-        for treated, control in blocks:
-            ratio = q_t[ww, treated, zz] / r[ww, treated, mm, zz] if law.has_z else 1.0
-            cols.append(
-                (aa == treated) * ratio * h[ww, mm, control] / (h[ww, mm, treated] * g[ww, control])
-            )
-        return np.column_stack(cols)
+    def ratio(q_t: np.ndarray, treated: int, zz: Any, mm: Any, ww: Any) -> Any:
+        return q_t[ww, treated, zz] / r[ww, treated, mm, zz] if law.has_z else 1.0
 
-    beta = _solve(_logit(b[w, a, z, m]), outcome_columns(a, z, m, w), y.astype(float), weight)
-    b_t = np.empty_like(b)
-    for aa, zz, mm, ww in itertools.product(
-        range(law.arms), range(b.shape[2]), range(N_M), range(N_W)
-    ):
-        cell = outcome_columns(np.array([aa]), np.array([zz]), np.array([mm]), np.array([ww]))
-        b_t[ww, aa, zz, mm] = _expit(_logit(b[ww, aa, zz, mm]) + cell[0] @ beta)
+    def covariate(
+        q_t: np.ndarray, block: tuple[int, int], aa: Any, zz: Any, mm: Any, ww: Any
+    ) -> Any:
+        treated, control = block
+        return (
+            (aa == treated)
+            * ratio(q_t, treated, zz, mm, ww)
+            * h[ww, mm, control]
+            / (h[ww, mm, treated] * g[ww, control])
+        )
+
+    def with_level(q1: np.ndarray) -> np.ndarray:
+        return np.stack([1.0 - q1, q1], axis=2)
+
+    tilted: list[tuple[np.ndarray, np.ndarray]] = []
+    if submodel == "pooled":
+        q_t = q.copy()
+        if law.has_z:
+            cz = np.zeros((N_W, law.arms, len(blocks)))
+            for k, (treated, _) in enumerate(blocks):
+                cz[:, treated, k] = du[k] / g[:, treated]
+            eps = _solve(_logit(q[w, a, 1]), cz[w, a], z.astype(float), weight)
+            q_t = with_level(_expit(_logit(q[:, :, 1]) + cz @ eps))
+        columns = np.column_stack([covariate(q_t, block, a, z, m, w) for block in blocks])
+        beta = _solve(_logit(b[w, a, z, m]), columns, y.astype(float), weight)
+        cells = np.array(
+            list(itertools.product(range(N_W), range(law.arms), range(b.shape[2]), range(N_M)))
+        )
+        ww, aa, zz, mm = (cells[:, k] for k in range(4))
+        shift = np.column_stack([covariate(q_t, block, aa, zz, mm, ww) for block in blocks])
+        b_t = _expit(_logit(b) + (shift @ beta).reshape(b.shape))
+        tilted = [(q_t, b_t)] * len(blocks)
+    else:
+        for k, (treated, control) in enumerate(blocks):
+            q_t = q.copy()
+            if law.has_z:
+                sign = np.sign(du[k])
+                column = ((a == treated) * sign[w]).astype(float)
+                cell_weight = weight * (a == treated) * np.abs(du[k][w]) / g[w, treated]
+                if np.any(cell_weight * column):
+                    eps = _solve(_logit(q[w, a, 1]), column[:, None], z.astype(float), cell_weight)
+                    q1 = q[:, :, 1].copy()
+                    q1[:, treated] = _expit(_logit(q1[:, treated]) + eps[0] * sign)
+                    q_t = with_level(q1)
+            hy = covariate(q_t, (treated, control), a, z, m, w)
+            column = (a == treated).astype(float)[:, None]
+            beta = _solve(_logit(b[w, a, z, m]), column, y.astype(float), weight * hy)
+            b_t = b.copy()
+            b_t[:, treated] = _expit(_logit(b[:, treated]) + beta[0])
+            tilted.append((q_t, b_t))
     out = []
-    for treated, control in blocks:
+    for (treated, control), (q_t, b_t) in zip(blocks, tilted, strict=True):
         tilde = np.einsum("wzm,wz->wm", b_t[:, treated], q_t[:, treated])
         v = np.column_stack(
             [
@@ -687,8 +720,13 @@ def tmle_limit(
                 for arm in range(law.arms)
             ]
         )
-        column = ((a == control) / g[w, control])[:, None]
-        e = _solve(_logit(v[w, a]), column, tilde[w, m], weight)[0]
-        v_t = _expit(_logit(v[:, control]) + e / g[:, control])
+        if submodel == "pooled":
+            column = ((a == control) / g[w, control])[:, None]
+            e = _solve(_logit(v[w, a]), column, tilde[w, m], weight)[0]
+            v_t = _expit(_logit(v[:, control]) + e / g[:, control])
+        else:
+            column = (a == control).astype(float)[:, None]
+            e = _solve(_logit(v[w, a]), column, tilde[w, m], weight / g[w, control])[0]
+            v_t = _expit(_logit(v[:, control]) + e)
         out.append(float((t["pw"] * v_t).sum()) - float(theta(law.probs, treated, control)))
     return np.array(out)

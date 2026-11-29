@@ -16,6 +16,7 @@ import dataclasses
 import functools
 import math
 import warnings
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -28,12 +29,14 @@ from tests.studies import mediation_static as study
 from tests.studies import mediation_static_pilot as pilot
 from tests.studies import mediation_static_properties as properties
 from tests.studies import mediation_static_sizing as sizing
+from tests.studies.evidence import property_verdicts
 from tests.studies.evidence.property_verdicts import (
     design_power,
     power_cell_pass_probability,
 )
 from tests.studies.evidence.registry import registered
 from tests.studies.evidence.seeds import stream_seed
+from tests.unit._source_mutation import mutate
 
 #: Plan 5.2: the blocks of each law, to five decimals.
 BLOCKS_52 = {
@@ -263,26 +266,26 @@ def _rows(means: list[float], draws: int = sizing.PILOT_DRAWS) -> list[sizing.Pi
 
 
 def test_a_clean_family_runs_at_the_floor() -> None:
-    family = sizing.size_family(_rows([0.0] * 105), 35, sizing.SHARE_FLOOR, study.R_MAX)
+    family = sizing.size_family(_rows([0.0] * 111), 37, sizing.SHARE_FLOOR, study.R_MAX)
     assert family.replicates == sizing.R_FLOOR
     assert not family.drivers and not family.read_by_bound
 
 
 def test_a_row_whose_upper_bound_reaches_the_margin_is_read() -> None:
     rows = _rows([0.0] * 104 + [0.17])
-    family = sizing.size_family(rows, 35, sizing.SHARE_FLOOR, study.R_MAX)
+    family = sizing.size_family(rows, 37, sizing.SHARE_FLOOR, study.R_MAX)
     assert family.read_by_bound == [("S", "c104", "ide")]
     assert sizing.upper_bound(0.17, 1_000) >= sizing.MARGIN
 
 
 def test_the_fixed_path_takes_drivers_then_ends_within_r_max() -> None:
     rows = _rows([0.0] * 100 + [0.165, 0.16, 0.15, 0.14, 0.14])
-    owed = sizing.size_family(rows, 35, sizing.SHARE_FLOOR, study.R_MAX)
+    owed = sizing.size_family(rows, 37, sizing.SHARE_FLOOR, study.R_MAX)
     assert owed.replicates is None and owed.drivers and owed.extended == owed.drivers
     assert owed.drivers[0] == ("S", "c100", "ide")
     same = {key: {r.key: r.mean for r in rows}[key] for key in owed.drivers}
     done = sizing.size_family(
-        rows, 35, sizing.SHARE_FLOOR, study.R_MAX, extended_means=same, extended_share=0.005
+        rows, 37, sizing.SHARE_FLOOR, study.R_MAX, extended_means=same, extended_share=0.005
     )
     assert done.replicates is not None and done.replicates <= study.R_MAX
     assert set(done.read_by_path) <= set(owed.drivers)
@@ -294,7 +297,7 @@ def test_the_share_has_its_floor_and_is_read_per_pilot() -> None:
 
 
 def test_a_must_fail_cell_moves_only_to_a_reading() -> None:
-    # S h2+b3 iie (plan pilot +0.44 at R_p = 1,000) holds; S0 h2+b3 nie (+0.41) would not.
+    # A pilot mean of 0.44 at R_p = 1,000 holds; 0.41 below a prediction of 0.41 does not.
     assert sizing.must_fail_holds(0.40, 1.0, 0.44, 1_000)
     assert not sizing.must_fail_holds(0.41, 1.0, 0.41, 1_000)
     assert not sizing.must_fail_holds(0.30, 1.0, 1.00, 1_000)
@@ -614,16 +617,19 @@ def test_a_consistent_row_is_flagged_by_its_interval_or_its_difference() -> None
 
 
 def test_the_cells_cover_the_plan_s_families() -> None:
-    assert sum(len(c) for c in study.CONSISTENT.values()) == 35
-    assert len(study.PROPERTY_CELLS["mediation_robustness"]) == 105 + 12
+    assert sum(len(c) for c in study.CONSISTENT.values()) == 37
+    assert len(study.PROPERTY_CELLS["mediation_robustness"]) == 111 + 9
     assert len(study.PROPERTY_CELLS["interval_calibration"]) == 27 * 3
     for name in ("S", "S0"):
         assert set(study.LIMITS[name]) == set(study.MUST_FAIL[name]) | set(study.READING[name])
         assert len(set(study.CELLS[name])) == len(study.CELLS[name])
     # Every failing pair of 2.4 has a must-fail cell, or a reading cell and the exact-law pin.
     pairs = {"".join(sorted(t[0] for t in law.tags(c) if t != "L1u")) for c in study.MUST_FAIL["S"]}
-    assert {"gq", "bg", "gp", "bq", "bh", "br"} <= pairs
-    assert "q3+p1" in study.READING["S"]
+    assert {"bg", "gp", "bq", "bh", "br"} <= pairs
+    assert {"g1+q3", "q3+p1", "q3+L1u"} <= set(study.READING["S"])
+    # q+h and q+r each have a cell whose q stays wrong after the q tilt (review 8, minor 2).
+    assert {"q3+h1", "q3+r1"} <= set(study.CONSISTENT["S"])
+    assert study.PROPERTY_CELLS["submodel_witness"] == ("S_iie__shipped", "S_iie__pooled")
 
 
 def test_the_seeds_are_fresh_and_the_streams_distinct() -> None:
@@ -638,13 +644,14 @@ def test_the_seeds_are_fresh_and_the_streams_distinct() -> None:
             "rate",
             "type_i",
             "power",
+            "witness",
             "pilot",
             "calibration_pilot",
         )
         for name in ("S", "S0")
         for cell in ("truth", "g1")
     }
-    assert len(seeds) == 28
+    assert len(seeds) == 32
     # The pilots' bootstrap roots are distinct from each other.
     tags = pilot.BOOTSTRAP_TAGS
     assert len({stream_seed(study.STUDY, tag, "S", "iie") for tag in tags}) == len(tags) == 3
@@ -658,7 +665,7 @@ def test_the_property_phase_refuses_until_the_family_is_sized() -> None:
         return
     with pytest.raises(RuntimeError, match="engine pilot"):
         properties.payloads()
-    assert len(properties.payloads(cap=1)) == 4 + 49 + 3 + 2 + 2
+    assert len(properties.payloads(cap=1)) == 4 + 51 + 1 + 3 + 2 + 2
 
 
 # ----------------------------------------------------------------------------- the pilot
@@ -706,3 +713,122 @@ def test_the_declared_counts_are_the_pilot_s() -> None:
     read = set(family.read_by_bound) | set(family.read_by_path)
     assert read == set(study.PILOT_READINGS)
     assert set(outcome["demoted"]) == set(study.PILOT_DEMOTED)
+
+
+# ----------------------------------------------------------------------------- the witness (M20)
+
+
+def _witness_summary(shipped: tuple[float, float], pooled: tuple[float, float]) -> pd.DataFrame:
+    rows = [
+        ("S_iie__shipped", "positive", shipped),
+        ("S_iie__pooled", "control", pooled),
+    ]
+    return pd.DataFrame(
+        {
+            "property": [properties.WITNESS] * 2,
+            "cell": [cell for cell, _, _ in rows],
+            "role": [role for _, role, _ in rows],
+            "coverage_ci_lower": [low for _, _, (low, _) in rows],
+            "coverage_ci_upper": [high for _, _, (_, high) in rows],
+            "passed": [False, False],
+            "property_passed": pd.Series([None, None], dtype=object),
+        }
+    )
+
+
+def _witness(shipped: tuple[float, float], pooled: tuple[float, float]) -> tuple[bool, ...]:
+    summary = _witness_summary(shipped, pooled)
+    property_verdicts.coverage_witness_verdicts(
+        summary, family=properties.WITNESS, margins=study.STUDY.margins
+    )
+    return (*map(bool, summary["passed"]), bool(summary["property_passed"].iloc[0]))
+
+
+def test_the_witness_needs_the_shipped_arm_inside_and_the_mutation_arm_not() -> None:
+    """Review 8, minor 1: one two-arm claim, read at the readings of ``remedy.md``."""
+    inside, below, straddling = (0.940, 0.956), (0.896, 0.924), (0.921, 0.940)
+    assert _witness(inside, below) == (True, True, True)
+    # A mutation arm whose interval straddles the floor is not directional evidence, but it is
+    # not inside the band either: the pair still passes.
+    assert _witness(inside, (0.905, 0.925)) == (True, True, True)
+    assert _witness(inside, straddling) == (True, False, False)
+    assert _witness(below, below) == (False, True, False)
+
+
+def test_a_directional_or_swapped_witness_rule_fails_the_declared_pair(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The verdict's mutation controls.
+
+    Read as a ``COVERAGE_CONTROLS`` entry (interval wholly below the floor), the pair whose
+    mutation arm straddles the floor fails although the study resolves the band; with the arms'
+    rules swapped, the declared readings fail too.
+    """
+    inside, straddle, below = (0.940, 0.956), (0.905, 0.925), (0.896, 0.918)
+    assert _witness(inside, straddle)[-1]
+    shipped = 'summary.loc[index, "passed"] = bool(inside if positive else not inside)'
+    directional = (
+        'summary.loc[index, "passed"] = bool(\n'
+        "            inside if positive"
+        ' else summary_interval(summary, index, "coverage").high < low\n'
+        "        )"
+    )
+    with monkeypatch.context() as patch:
+        mutate(
+            patch,
+            property_verdicts,
+            property_verdicts,
+            "coverage_witness_verdicts",
+            [(shipped, directional)],
+        )
+        assert _witness(inside, below)[-1]
+        assert _witness(inside, straddle) == (True, False, False)
+    with monkeypatch.context() as patch:
+        swapped = shipped.replace(
+            "inside if positive else not inside", "not inside if positive else inside"
+        )
+        mutate(
+            patch,
+            property_verdicts,
+            property_verdicts,
+            "coverage_witness_verdicts",
+            [(shipped, swapped)],
+        )
+        assert _witness(inside, below) == (False, False, False)
+    assert _witness(inside, straddle)[-1]
+
+
+def test_the_witness_rule_reads_each_arm_s_clause() -> None:
+    rule = properties.PROPERTY_RULES[-1]
+    assert rule.families == {properties.WITNESS}
+    assert rule.shared == "coverage_witness_verdicts"
+    summary = _witness_summary((0.940, 0.956), (0.896, 0.924))
+    ctx = SimpleNamespace(margins=study.STUDY.margins)
+    for clause, index in zip(rule.clauses, (0, 1), strict=True):
+        row = summary.iloc[index]
+        assert clause.applies(ctx, row)
+        assert not rule.clauses[1 - index].applies(ctx, row)
+        assert clause.read(ctx, row).passed  # type: ignore[arg-type]
+    shipped_outside = summary.iloc[0].copy()
+    shipped_outside["coverage_ci_lower"] = 0.91
+    assert not rule.clauses[0].read(ctx, shipped_outside).passed  # type: ignore[arg-type]
+
+
+def test_a_witness_draw_writes_both_arms_on_the_same_fits() -> None:
+    """One ``submodel_witness`` draw: oracle ``h`` and ``r``, both arms solved, both rows written."""
+    key = next(k for k in properties.payloads(cap=1) if k[0][0] == "witness")
+    assert key[0][2] == law.WITNESS_CELL
+    learners = law.learners(law.LAWS["S"], law.WITNESS_CELL)
+    assert isinstance(learners["mediated_treatment_learner"], law.Oracle)
+    assert isinstance(learners["mediated_intermediate_learner"], law.Oracle)
+    assert isinstance(learners["treatment_learner"], law.Glm)
+    rows = properties._replication(key, properties._draw(key))
+    assert [row["cell"] for row in rows] == list(study.PROPERTY_CELLS[properties.WITNESS])
+    assert [row["role"] for row in rows] == ["positive", "control"]
+    assert {row["truth"] for row in rows} == {study.truths("S")["iie"]}
+    shipped, pooled = (row["estimate"] for row in rows)
+    assert shipped != pooled
+    assert abs(shipped - pooled) < 0.02
+    assert properties._cells_of(key) == [
+        f"{properties.WITNESS}/{cell}" for cell in study.PROPERTY_CELLS[properties.WITNESS]
+    ]
