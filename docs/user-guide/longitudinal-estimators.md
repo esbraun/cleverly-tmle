@@ -288,7 +288,7 @@ print(result.blip(2))
 
 `features` reads as `blip_features` does: a feature may read the baseline columns, the covariates
 through its node and the earlier treatments, and the intercept is always one. `weights=` takes a
-known function `weights(node, history)` of the history at the node, declared with
+known function `weights(node, frame)` of the history at the node, declared with
 `weights_kind="known"`; without it every unit weighs the same. The coefficients of every node
 share one covariance, so `result.contrast` and the simultaneous bands read them together.
 `result.node_fit(t)` is the working-model fit of node $t$, on which the overlap, weight and

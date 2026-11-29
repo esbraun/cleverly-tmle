@@ -1187,7 +1187,7 @@ def _rows_at(data: LongitudinalData, time: int) -> BoolArray:
 # ------------------------------------------------------------------------ the result
 
 
-@dataclass
+@dataclass(frozen=True)
 class BlipProjectionResult:
     """The projection coefficients of each declared node's blip, with their joint covariance.
 
