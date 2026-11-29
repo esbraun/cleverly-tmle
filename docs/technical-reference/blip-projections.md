@@ -6,8 +6,11 @@
 blip $\gamma_t$ onto declared features of the history. The blip is the effect on the end-of-study
 outcome of setting the node's treatment to a level instead of its reference, with treatment natural
 before the node and every later node at its reference. The estimator assumes no model for the
-blip: the coefficients are a summary of it, and the intervals cover the summary whatever the blip
-is. `StructuralNestedMean` reports the same coefficients only when its linear blip model holds.
+blip: the coefficients are a summary of it, and the intervals do not assume that the blip is linear
+in the features. They target the summary asymptotically, under the conditions of
+[Identification](#identification), positivity among them, and the rate condition in
+[The influence curve](#the-influence-curve); no validation study has measured their coverage
+yet. `StructuralNestedMean` reports the same coefficients only when its linear blip model holds.
 
 | question | estimator | what it assumes |
 | --- | --- | --- |
@@ -147,6 +150,10 @@ the simultaneous bands. With `id=` the variance sums the curve within clusters.
 
 After the node the remainder is the shipped product of the outcome-regression and mechanism errors,
 so a fit with either the regressions or the mechanisms right is exact on an exact law (test B11).
+The Wald intervals are asymptotic. They need that remainder to be $o_P(n^{-1/2})$ at each node,
+the Theorem 3 rate condition of Díaz, Williams, Hoffman and Schenck (2023) that the
+[conditions row (av)](natural-extension-verdicts.md#the-conditions-each-part-inherits) records,
+together with the identification conditions above. No linearity of the blip is needed.
 
 ## Refusals
 

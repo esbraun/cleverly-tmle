@@ -5342,7 +5342,8 @@ BLIP_WEIGHT_UNIFORM: Final = "uniform"
 BLIP_WEIGHT_KNOWN: Final = "declared"
 BLIP_PROJECTION_RESTRICTION: Final = (
     "none: the coefficients summarize the blip whatever its true form, so a feature left out "
-    "changes what they summarize, not whether the intervals cover it"
+    "changes what they summarize; the intervals target that summary asymptotically, under "
+    "identification, positivity and the rate conditions of the estimator"
 )
 BLIP_PROJECTION_CONSTRUCTION: Final = (
     "At each declared node, one working-model TMLE over all the cells, on the units still "
@@ -5361,8 +5362,9 @@ BLIP_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "blip_projection": (
             "Each coefficient summarizes the blip at its node by weighted least squares on the "
             "declared features. The intervals do not assume that the blip is linear in them; "
-            "they cover the summary, which equals the structural blip coefficients when the "
-            "blip is linear."
+            "under identification, positivity and the estimator's rate conditions they target "
+            "the summary asymptotically. The summary equals the structural blip coefficients "
+            "when the blip is linear."
         ),
     }
 )

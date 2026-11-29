@@ -258,7 +258,10 @@ At each declared node $t$ it takes the effect of setting the node's treatment to
 of its reference, with earlier treatments as observed and later treatments at their reference.
 That effect can depend on the whole history. The estimator reports the best weighted linear
 summary of it in the features you declare, a weighted least-squares fit of the effect on the
-features. The intervals cover that summary whatever the true effect is.
+features. The intervals do not assume that the effect is linear in the features. They target
+that summary asymptotically, under the identification, positivity and rate conditions of
+[the influence curve](../technical-reference/blip-projections.md#the-influence-curve); no study
+has measured their coverage yet.
 
 ```python
 from cleverly.datasets import make_longitudinal
@@ -295,7 +298,7 @@ learner views draw.
 | --- | --- | --- |
 | what a coefficient is | a parameter of the linear blip model | the weighted least-squares summary of the blip |
 | when the blip is linear in the features | the blip | the blip, for every weight |
-| when it is not | biased for any summary | the summary, which depends on the weight and on the treatment before the node |
+| when it is not | a weighted summary whose weight the treatment mechanism sets (at the last node, the projection with weight $g(1 - g)$), not one you choose | the summary, which depends on the weight and on the treatment before the node |
 | plan means and contrasts | read from the blips | not reported; fit `LTMLE` |
 
 This version fits an end-of-study outcome. It refuses censoring before a declared node, and
