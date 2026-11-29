@@ -841,6 +841,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.survival_ctmle import STUDY as SURVIVAL_CTMLE
     from tests.studies.survival_dr_tmle import STUDY as SURVIVAL_DR_TMLE
     from tests.studies.targeting_curves import STUDY as TARGETING_CURVES
+    from tests.studies.variable_importance import STUDY as VARIABLE_IMPORTANCE
 
     return (
         CANONICAL_TMLE,
@@ -1021,4 +1022,5 @@ def registered() -> tuple[StudyRecord, ...]:
         BAND_T_REFERENCE,
         BAND_T_REFERENCE_HELD_OUT,
         FULL_REFIT_BOOTSTRAP,
+        VARIABLE_IMPORTANCE,
     )
