@@ -42,9 +42,11 @@ mean rather than at the estimate. `cleverly`'s influence-curve variance is centr
 estimate. So the harness computes the Hájek form, `sd(w * (eif - estimate)) / sqrt(n)`, from
 `lmtp`'s own influence function, and every `lmtp` row and every paired comparison reads it. The
 rule that influence-curve centring must match the comparator requires this. Each estimate is
-`lmtp`'s own. The diagnostic artifact `reference-inference.csv.gz` records the native standard
-error beside the direct Horvitz-Thompson and Hájek calculations. It confirms that the native
-result is the Horvitz-Thompson form, and that the primary rows read the Hájek one.
+`lmtp`'s own. The diagnostic artifact `reference-inference.csv.gz` records all three
+conventions: the native standard error and the direct Horvitz-Thompson and Hájek calculations.
+The study's reference hook checks that the native result is the Horvitz-Thompson form and that the
+primary rows read the Hájek one, and the BD-P1 step-1 test checks that the committed paired
+comparison follows from the Hájek rows.
 
 The target-weight control uses regimen means because baseline selection shifts both means in the
 same direction. That common shift can cancel in a contrast. The double-robustness and targeting
@@ -136,7 +138,7 @@ before its run that the comparison reads the Hájek form. Then it reran the same
 paired mean differences, the RMSE ratios and `cleverly`'s calibration read no `lmtp` standard
 error, so the swap cannot hide a difference in the estimates.
 
-| estimand | coverage difference | 99% lower endpoint | with the native standard error |
+| estimand | coverage difference (Hájek) | 99% lower endpoint (Hájek) | before Fix-7 (native SE) |
 | --- | --- | --- | --- |
 | `ey_regimen[always]` | 0.00625 | -0.0025 | underpowered, lower endpoint -0.0475 |
 | `ey_regimen[treat then continue if l2 positive]` | -0.00125 | -0.01125 | underpowered, lower endpoint -0.042512 |
@@ -147,19 +149,17 @@ earlier identity-scale form. With the Hájek standard error, `lmtp` covers 0.930
 0.9400 of draws for the three plans, with SE ratios of 0.9226, 0.9604 and 0.9990. `cleverly`
 covers 0.93625, 0.9400 and 0.93625.
 
-One property cell also went red under the pooled update.
+One property cell went red under the pooled update.
 `interval_calibration/static__correctly_specified` fails its empirical efficiency-ratio band. The
 ratio is 1.060724, and its 99% interval runs from 1.019495 to 1.100601 against the 1.10 upper edge.
 Before the update, the ratio was 1.053468, with an upper endpoint of 1.092339. The cell's coverage
 and SE-ratio intervals stay inside their bands.
 
-The same diagnostic attributes this move to the pooled code too. It does not identify a defect in
+A declared [code-by-runtime diagnostic](https://github.com/esbraun/cleverly-tmle/blob/985849c668a18cf800094714ddae3fea0675cb91/docs/roadmap.md#what-the-runtime-isolation-found) at commit `985849c6` attributes this move to the pooled code, not to the Python and SciPy change. It does not identify a defect in
 pooled targeting. On this study's iid baseline-selection law, the fixed known weights define a
 tilted empirical law; normalized weighted targeting, the Hájek plug-in and the whole-curve weight
-multiplier implement that law's estimating equation. The two near-boundary failures therefore stay
+multiplier implement that law's estimating equation. The near-boundary failure therefore stays
 as finite-sample reporting evidence rather than an argument for the unsupported fold-local update.
-Under Fix-7 the paired `ey_regimen[never]` row reads equivalent, so only the calibration cell
-stays red.
 
 RM18 re-read these cells on fresh draws, under designs declared before their runs. No reading
 moves a verdict of this study, and none names a defect in `cleverly`.

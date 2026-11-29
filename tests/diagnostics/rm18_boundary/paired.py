@@ -183,17 +183,17 @@ def reproduces_committed(compared: pd.DataFrame) -> tuple[bool, float, int]:
     """Whether the registered-convention comparison of the committed rows reproduces
     ``equivalence.csv``."""
     committed = shared.read_rows(CROSSFIT.artifact("equivalence.csv")).set_index("estimand")
-    native = compared.loc[compared["convention"] == REGISTERED_CONVENTION].set_index("estimand")
+    registered = compared.loc[compared["convention"] == REGISTERED_CONVENTION].set_index("estimand")
     largest = 0.0
     same = True
     for estimand in MEANS:
         for column in EQUIVALENCE_LEGS:
             difference = shared.scaled_difference(
-                native.loc[estimand, column], committed.loc[estimand, column]
+                registered.loc[estimand, column], committed.loc[estimand, column]
             )
             largest = max(largest, float(difference))
         same = same and (
-            native.loc[estimand, "comparison_conclusion"]
+            registered.loc[estimand, "comparison_conclusion"]
             == committed.loc[estimand, "comparison_conclusion"]
         )
     return bool(same and largest <= shared.TOLERANCE), largest, len(MEANS)
