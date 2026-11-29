@@ -50,9 +50,11 @@ from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS, reported_inference
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_seed
 
-#: The primary size, the smallest multiple of 400 of at least 1,000 whose at-target pass
-#: probability reaches 0.95 (``test_the_primary_replicates_follow_the_rule``).
-PRIMARY_REPLICATES = 1_200
+#: The primary size by the shared rule :func:`tests.studies.repeated_sizing.primary_replicates`
+#: on the pilot's ``rd_t4`` coverage, one implementation. At the pilot's one-sided 80% upper
+#: bound on the bias the primary passes with probability above 0.99
+#: (``test_the_primary_replicates_follow_the_rule``).
+PRIMARY_REPLICATES = 2_400
 PRIMARY_N = law.N
 SEED = 20261471
 RESAMPLING_SEED = 20261472

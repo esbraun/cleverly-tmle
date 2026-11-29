@@ -1059,22 +1059,34 @@ def primary_pass_probability(replicates: int, bias: float = 0.0, ratio: float = 
 
 
 def test_the_primary_replicates_follow_the_rule(pilot_summary: pd.DataFrame) -> None:
-    """1,200 replications pass above 0.99 at target and 0.99 at the pilot's bias and ratio.
+    """2,400 replications by the shared rule, above 0.99 at the pilot's 80% upper bias bound.
 
-    The pilot puts the ``rd_t4`` bias at +0.10 SD (its one-sided 80% lower bound 0.06 SD) and
-    its SE ratio at 1.009, so the bias gate at 0.25 SD holds with room. A bias of 0.3 SD, the
-    witness, would read the primary red, a defect suspect (:func:`primary_reading`).
+    The pilot puts the ``rd_t4`` bias at +0.10 SD, 2.1 pilot SEs from zero, and its one-sided
+    80% upper bound at 0.145 SD. The shared rule (:func:`~tests.studies.repeated_sizing.
+    primary_replicates`, one implementation, its clause (a) a 0.15 SD bias passing with
+    probability 0.90) gives 2,400; at 1,200 the upper bound passes only 0.855 of the time. A
+    primary red is a defect suspect with no finite-sample exit (:func:`primary_reading`), so
+    the primary is sized for the bound. The target stays ``rd_t4``: moving it to a target with
+    a smaller pilot bias would choose it by its result. A bias of 0.3 SD, the witness, would
+    read the primary red.
     """
     replicates = study.PRIMARY_REPLICATES
-    assert replicates == 1_200
-    assert primary_pass_probability(replicates) > 0.99
     row = pilot_summary.loc[("network", study.PRIMARY_TARGET)]
+    draws = int(row["draws"])
+    covered = round(float(row["coverage"]) * draws)
+    rule = sizing.primary_replicates(
+        MARGINS, {study.PRIMARY_TARGET: covered}, draws, implementations=1
+    )
+    assert rule == replicates == 2_400
+    assert primary_pass_probability(replicates) > 0.99
     bias, ratio = float(row["bias_over_sd"]), float(row["se_ratio"])
     assert bias == pytest.approx(0.103, abs=1e-3)
-    assert primary_pass_probability(replicates, bias, ratio) == pytest.approx(0.994, abs=2e-3)
-    bound = abs(bias) - float(norm.ppf(sizing.PILOT_LEVEL)) / math.sqrt(int(row["draws"]))
-    assert bound == pytest.approx(0.061, abs=1e-3)
+    assert primary_pass_probability(replicates, bias, ratio) > 0.999
+    bound = abs(bias) + float(norm.ppf(sizing.PILOT_LEVEL)) / math.sqrt(draws)
+    assert bound == pytest.approx(0.145, abs=1e-3)
     assert primary_pass_probability(replicates, bound, ratio) > 0.99
+    # The previous count fails the bound: the shared rule is binding.
+    assert primary_pass_probability(1_200, bound, ratio) == pytest.approx(0.855, abs=0.01)
     # Witness: at 0.3 SD, about the earlier defaults' bias, the primary would fail.
     assert primary_pass_probability(replicates, 0.3, ratio) < 0.05
 
@@ -1089,9 +1101,9 @@ def test_the_primary_reading() -> None:
 # --------------------------------------------------------------------------------- the cost
 
 #: The projected CPU-hours of the property phase and of the primary, from the smoke: 63.3 for the
-#: properties (39.3 of them the Super Learner's 400 fits and 5.1 the oracle's 6,400) and 7.4
-#: for the primary.
-PROJECTED_HOURS = {"properties": 63.27, "primary": 7.35}
+#: properties (39.3 of them the Super Learner's 400 fits and 5.1 the oracle's 6,400) and 14.7
+#: for the primary's 2,400.
+PROJECTED_HOURS = {"properties": 63.27, "primary": 14.71}
 
 
 def test_the_smoke_projection() -> None:
