@@ -237,13 +237,31 @@ class TestWeights:
         unweighted = validation_split(200, 0.2, np.random.default_rng(0))[1]
         assert np.any(weights[unweighted] == 0)
 
-    def test_zero_weight_validation_rows_no_longer_stop_the_fit_at_once(self) -> None:
+    def test_the_fit_holds_only_weighted_rows_for_validation(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from cleverly.learners.torch import mlp
+
+        held: list[np.ndarray] = []
+        original = mlp.validation_split
+
+        def spy(*args: object, **kwargs: object) -> tuple[np.ndarray, np.ndarray]:
+            split = original(*args, **kwargs)  # type: ignore[arg-type]
+            held.append(split[1])
+            return split
+
+        monkeypatch.setattr(mlp, "validation_split", spy)
         x, y = _regression(n=400, seed=3)
         weights = np.zeros(400)
-        weights[:40] = 1.0
+        weights[:100] = 1.0
         model = TorchMLPRegressor(hidden=(16,), max_epochs=40, patience=5, random_state=0)
         model.fit(x, y, sample_weight=weights)
-        assert np.all(np.asarray(model.training_record.validation_loss) > 0)
+        assert held[0].size == 20 and np.all(weights[held[0]] > 0)
+        losses = np.asarray(model.training_record.validation_loss)
+        assert losses.size > 0 and np.all(losses > 0)
+        # The control: the split that ignores the weights holds zero-weight rows on this law.
+        ignored = original(400, 0.2, np.random.default_rng(0))[1]
+        assert np.any(weights[ignored] == 0)
 
 
 class TestHeldOutRows:
