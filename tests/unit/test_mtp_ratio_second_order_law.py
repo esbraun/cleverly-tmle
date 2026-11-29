@@ -158,7 +158,7 @@ def test_the_oracle_arm_reads_the_designs_it_assumes() -> None:
     """One H3 fit at n = 2,000: the oracles accept the route's designs, the node-1 ratio is one,
     the node-2 ratio tracks the exact one, and each contrast lands near its truth."""
     frame = runner.frame_for("pilot", 2_000, 0)
-    result = runner.fit("H3", frame)
+    result, _ = runner.fit("H3", frame)
     w1, w2, w3, a1, _, a2, _ = law._columns(frame)
     for label in law.MOVING:
         node1, node2 = runner._clever(result, label)
@@ -184,15 +184,19 @@ def test_the_pre_change_arm_is_the_old_default_library() -> None:
     assert names == runner.PRE_CHANGE_LIBRARY
 
 
-def _synthetic_run(directory: Any, *, h2_se_factor: float = 1.0) -> None:
+def _synthetic_run(
+    directory: Any, *, h2_se_factor: float = 1.0, h1_cov: float = 0.0, draws: int = 400
+) -> None:
     """Draws of every arm from a law whose remainder is second order: ``R`` has SD ``c / n``
     while ``P_n D0`` has SD ``s / sqrt(n)``, every SE is ``s / sqrt(n)`` and every curve is
-    ``s^2``.  H2 is H3's copy with its SE scaled by ``h2_se_factor``; H1, H4 and H5 are copies."""
-    s, c = 0.3, 3.0
+    ``s^2``.  H2 is H3's copy with its SE scaled by ``h2_se_factor``; H1 adds ``h1_cov P_n D0``
+    to its remainder, so a negative value puts its ``net`` below the oracle's, as the old
+    default's is; H4 and H5 are copies."""
+    s, c = 0.3, 1.5
     rng = np.random.default_rng(7)
     for n in runner.SIZES:
         rows = []
-        for rep in range(400):
+        for rep in range(draws):
             contrasts = {}
             for label in law.MOVING:
                 pn = rng.normal(0.0, s / np.sqrt(n))
@@ -207,27 +211,81 @@ def _synthetic_run(directory: Any, *, h2_se_factor: float = 1.0) -> None:
                     "ratio_max": 5.0,
                     "ratio_ess": 1300.0,
                 }
-            rows.append({"replicate": rep, "n": n, "contrasts": contrasts})
+            rows.append({"replicate": rep, "n": n, "phase": "full", "contrasts": contrasts})
         for arm in runner.ARMS:
             with open(directory / f"{arm}_n{n}.jsonl", "w") as handle:
                 for row in rows:
-                    line = dict(row, arm=arm)
-                    if arm == "H2":
-                        line = json.loads(json.dumps(line))
-                        for value in line["contrasts"].values():
+                    line = json.loads(json.dumps(dict(row, arm=arm)))
+                    for value in line["contrasts"].values():
+                        if arm == "H2":
                             value["se"] *= h2_se_factor
+                        if arm == "H1":
+                            value["estimate"] += h1_cov * value["pn_d0"]
                     handle.write(json.dumps(line) + "\n")
+
+
+COUNTS = {(pair, n): 400 for pair in ("H123", "H45") for n in runner.SIZES}
 
 
 def test_the_reading_passes_a_working_remedy_and_fails_a_low_standard_error(tmp_path: Any) -> None:
     good = tmp_path / "good"
     good.mkdir()
     _synthetic_run(good)
-    result = reader.readings(good)
+    result = reader.readings(good, COUNTS)
     assert result["decision"], [k for k, ok in result["pass"].items() if not ok]
     bad = tmp_path / "bad"
     bad.mkdir()
     _synthetic_run(bad, h2_se_factor=0.9)
-    failed = {k for k, ok in reader.readings(bad)["pass"].items() if not ok}
+    failed = {k for k, ok in reader.readings(bad, COUNTS)["pass"].items() if not ok}
     assert any(k.startswith("3 H2/H3") and "SE ratio" in k for k in failed)
     assert any(k.startswith("5 H2/H1") and "SE-ratio distance" in k for k in failed)
+
+
+def test_reading_five_passes_a_remedy_when_the_old_default_sits_below_the_oracle(
+    tmp_path: Any,
+) -> None:
+    """Design review B1: the old default's ``net`` is below the oracle's.  A remedy equal to the
+    oracle passes reading 5, and the declared plan's form ``net(H2) - net(H1)`` would not."""
+    _synthetic_run(tmp_path, h1_cov=-0.3)
+    result = reader.readings(tmp_path, COUNTS)
+    keys = [k for k in result["pass"] if k.startswith("5 ") and "net(H2)" in k]
+    assert keys and all(result["pass"][k] for k in keys)
+    stats = result["values"]["H2/H3 scale n=2000 stats"]
+    old = reader.stats_of(
+        reader._fields(
+            [reader.load(tmp_path, "full", "H1", 2_000, 400)[r] for r in range(400)], "scale"
+        ),
+        2_000,
+    )
+    assert stats["X"]["net"] - old["net"] > reader.COMPARATIVE_MARGIN
+
+
+def test_the_reader_refuses_a_short_or_mixed_run(tmp_path: Any) -> None:
+    _synthetic_run(tmp_path, draws=10)
+    with pytest.raises(SystemExit, match="not replicates"):
+        reader.load(tmp_path, "full", "H2", 2_000, 11)
+    with pytest.raises(SystemExit, match="a line of"):
+        reader.load(tmp_path, "pilot", "H2", 2_000, 10)
+    assert len(reader.load(tmp_path, "full", "H2", 2_000, 10)) == 10
+
+
+def test_an_oracle_outside_check_zero_stops_the_reading(tmp_path: Any) -> None:
+    _synthetic_run(tmp_path)
+    path = tmp_path / "H3_n2000.jsonl"
+    lines = [json.loads(line) for line in path.read_text().splitlines()]
+    for line in lines:
+        line["contrasts"]["scale"]["estimate"] += 0.5 * line["contrasts"]["scale"]["se"]
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    result = reader.readings(tmp_path, COUNTS)
+    assert result["decision"] is None
+    assert not result["oracle stop"]["H3 scale n=2000"]["ok"]
+
+
+def test_the_sizing_rule_sizes_the_matched_law_at_its_own_noise() -> None:
+    """At the matched law's own noise (ratio 1) the rule needs more than 400 draws only where
+    the matched law's own bootstrap said so: reading 5 at 2,000 (0.86 at 400)."""
+    chosen = reader.size({"net": 1.0, "curve": 1.0, "efficiency": 1.0})
+    assert chosen["H123 n=8000"] == 400
+    assert chosen["H123 n=2000"] in {800, 1_200}
+    p = reader.predict({"net": 1.0, "curve": 1.0, "efficiency": 1.0}, 400)
+    assert 0.8 < p["5 net n=2000"] < 0.9

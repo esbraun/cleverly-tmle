@@ -34,16 +34,20 @@ Per draw and contrast (``up`` and ``scale`` against ``natural``) the line holds 
 SE, the fitted influence curve's variance, ``P_n D0`` and the row variance of the exact contrast
 EIF on the frame; per moving plan, the node-2 fitted ratio against the exact one: its maximum,
 effective sample size, mean squared error and the mean fitted-to-true ratio in five dose bands;
-and the spread of the fitted node-1 ratio, whose truth is one.
+the spread of the fitted node-1 ratio, whose truth is one; and every node-2 ratio ensemble's
+members, weights and cross-validated risks (``node2_ensembles``).  A fit refuses to record when
+H2 or H4 lacks the dose candidates or H1 holds them.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
 import time
 import warnings
+from collections.abc import Iterator
 from typing import Any
 
 import numpy as np
@@ -137,14 +141,62 @@ def estimator(arm: str) -> LTMLE:
     )
 
 
-def fit(arm: str, frame: pd.DataFrame) -> Any:
-    with warnings.catch_warnings():
+#: The prefix of the new default's dose candidates' member names.
+CANDIDATE_PREFIX = "dose_second_order"
+#: A node-2 stacked design is ``[A2, W1, W2, W3, L2, A1]`` plus any step columns; node 1's is
+#: ``[A1, W1, W2, W3]`` (no plan moves node 1, so it has no step columns).
+NODE2_WIDTH = 6
+
+
+@contextlib.contextmanager
+def ensemble_log() -> Iterator[list[dict[str, Any]]]:
+    """Record every classification Super Learner fit: its design width, members, weights and
+    cross-validated risks.  The route fits each node's ratio classifier in this process
+    (``n_jobs=1``), so the log holds every ensemble the ratio route fitted."""
+    log: list[dict[str, Any]] = []
+    original = SuperLearner.fit
+
+    def logged(self: SuperLearner, X: Any, y: Any, *args: Any, **kwargs: Any) -> Any:
+        fitted = original(self, X, y, *args, **kwargs)
+        if len(np.unique(np.asarray(y))) == 2:
+            log.append(
+                {
+                    "width": int(np.asarray(X).shape[1]),
+                    "names": [str(v) for v in self.learner_names_],
+                    "weights": [float(v) for v in np.asarray(self.coef_, dtype=float)],
+                    "cv_risk": [float(v) for v in np.asarray(self.cv_risk_, dtype=float)],
+                }
+            )
+        return fitted
+
+    SuperLearner.fit = logged  # type: ignore[method-assign]
+    try:
+        yield log
+    finally:
+        SuperLearner.fit = original  # type: ignore[method-assign]
+
+
+def fit(arm: str, frame: pd.DataFrame) -> tuple[Any, list[dict[str, Any]]]:
+    """One fit of an arm, and the ratio ensembles it fitted (:func:`ensemble_log`).
+
+    Refuses a fit whose route is not the classifier, an H2 or H4 fit whose node-2 ensembles lack
+    the dose candidates, and an H1 fit whose node-2 ensembles hold them.
+    """
+    with warnings.catch_warnings(), ensemble_log() as log:
         warnings.simplefilter("ignore")
         result = estimator(arm).fit(frame, **law.COLUMNS)
     route = result.config.ratio_route
     if route is None or route.route != "classifier":
         raise RuntimeError(f"{arm}: the ratio route resolved to {route!r}, not the classifier")
-    return result
+    node2 = [e for e in log if e["width"] >= NODE2_WIDTH]
+    with_candidates = [any(n.startswith(CANDIDATE_PREFIX) for n in e["names"]) for e in node2]
+    if arm in {"H1", "H2", "H4"} and not node2:
+        raise RuntimeError(f"{arm}: no ratio ensemble was fitted")
+    if arm in {"H2", "H4"} and not all(with_candidates):
+        raise RuntimeError(f"{arm}: a ratio ensemble lacks the dose candidates")
+    if arm == "H1" and any(with_candidates):
+        raise RuntimeError("H1: a ratio ensemble holds the dose candidates")
+    return result, log
 
 
 def _clever(result: Any, label: str) -> tuple[np.ndarray, np.ndarray]:
@@ -153,7 +205,10 @@ def _clever(result: Any, label: str) -> tuple[np.ndarray, np.ndarray]:
     return (np.asarray(steps[0].clever, dtype=float), np.asarray(steps[-1].clever, dtype=float))
 
 
-def record(arm: str, phase: str, rep: int, frame: pd.DataFrame, result: Any) -> dict[str, Any]:
+def record(
+    arm: str, phase: str, rep: int, frame: pd.DataFrame, fitted: tuple[Any, list[dict[str, Any]]]
+) -> dict[str, Any]:
+    result, ensembles = fitted
     out: dict[str, Any] = {
         "arm": arm,
         "phase": phase,
@@ -196,6 +251,7 @@ def record(arm: str, phase: str, rep: int, frame: pd.DataFrame, result: Any) -> 
             "node1_sd": float(node1.std()),
             "bands": bands,
         }
+    out["node2_ensembles"] = [e for e in ensembles if e["width"] >= NODE2_WIDTH]
     return out
 
 
@@ -203,8 +259,7 @@ def check(arms: tuple[str, ...]) -> None:
     frame = frame_for("pilot", SIZES[0], 0)
     for arm in arms or ARMS:
         start, wall = time.process_time(), time.time()
-        result = fit(arm, frame)
-        row = record(arm, "pilot", 0, frame, result)
+        row = record(arm, "pilot", 0, frame, fit(arm, frame))
         row["cpu_seconds"] = time.process_time() - start
         row["seconds"] = time.time() - wall
         print(json.dumps(row), flush=True)
@@ -216,15 +271,22 @@ def run(arm: str, phase: str, n: int, lane: int, lanes: int, total: int, path: s
     done: set[int] = set()
     if os.path.exists(path):
         with open(path) as handle:
-            done = {json.loads(line)["replicate"] for line in handle if line.strip()}
+            for line in handle:
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                if (row["arm"], row["phase"], row["n"]) != (arm, phase, n):
+                    raise SystemExit(
+                        f"{path} holds a line of {row['arm']}, {row['phase']}, n = {row['n']}"
+                    )
+                done.add(row["replicate"])
     with open(path, "a") as handle:
         for rep in range(lane, total, lanes):
             if rep in done:
                 continue
             frame = frame_for(phase, n, rep)
             wall = time.time()
-            result = fit(arm, frame)
-            row = record(arm, phase, rep, frame, result)
+            row = record(arm, phase, rep, frame, fit(arm, frame))
             row["seconds"] = time.time() - wall
             handle.write(json.dumps(row) + "\n")
             handle.flush()
