@@ -119,6 +119,15 @@ REMEDY_INFLATION: dict[tuple[str, int], float] = {
     ("curve", 8_000): 1.319,
     ("efficiency", 8_000): 1.147,
 }
+#: H4-H5's own matched analogue (4c against 1b at 2,000) is noisier in net and efficiency: its
+#: cell factors (1.410, 1.275) hold at both sizes where larger (round 6 verification, V1).
+REMEDY_INFLATION_H45: dict[tuple[str, int], float] = {
+    **REMEDY_INFLATION,
+    ("net", 2_000): 1.410,
+    ("net", 8_000): 1.410,
+    ("efficiency", 2_000): 1.275,
+    ("efficiency", 8_000): 1.275,
+}
 #: The remedy pilot stops the study when a gated reading's pilot value is past its margin by
 #: more than this many pilot bootstrap SDs on both contrasts (design review round 6, S2).
 STOP_SDS = 2.0
@@ -466,6 +475,7 @@ def predict(
     r: int,
     old_gap: dict[int, float] | None = None,
     remedy_sd: dict[tuple[str, int], float] | None = None,
+    pair: str = "H123",
 ) -> dict[str, float]:
     """Predicted pass probability of each margin reading at ``r`` draws.
 
@@ -496,7 +506,8 @@ def predict(
     def sd(key: str, stat: str, n: int) -> float:
         floor = m[f"sd {key}"] * scale
         if remedy_sd is not None:
-            measured = remedy_sd[(stat, n)] * REMEDY_INFLATION[(stat, n)] * np.sqrt(PILOT_R / r)
+            inflation = REMEDY_INFLATION_H45 if pair == "H45" else REMEDY_INFLATION
+            measured = remedy_sd[(stat, n)] * inflation[(stat, n)] * np.sqrt(PILOT_R / r)
             return float(max(measured, floor))
         return floor * max(ratios[(stat, n)], 1.0)
 
@@ -554,7 +565,7 @@ def size(
     for (pair, n), keys in SIZED_ON.items():
         pick = None
         for r in R_LADDER:
-            p = predict(ratios, r, old_gap, None if remedy_sd is None else remedy_sd[pair])
+            p = predict(ratios, r, old_gap, None if remedy_sd is None else remedy_sd[pair], pair)
             if all(p[k] >= SIZING_TARGET for k in keys):
                 pick = r
                 break
@@ -730,7 +741,7 @@ def remedy_pilot(pilot_dir: Path, remedy_dir: Path, old_commit: str, commit: str
     prediction = {}
     for (pair, n), keys in SIZED_ON.items():
         r = chosen[f"{pair} n={n}"] or R_LADDER[-1]
-        p = predict(ratios, r, old_gap, remedy_sd[pair])
+        p = predict(ratios, r, old_gap, remedy_sd[pair], pair)
         prediction[f"{pair} n={n} at R={r}"] = {k: p[k] for k in keys}
     return {
         "old pilot": {k: base[k] for k in ("sees the defect", "R")},

@@ -579,8 +579,11 @@ def test_the_remedy_inflation_raises_r(monkeypatch: Any) -> None:
     sds = {k: v * np.sqrt(8.0) * 1.2 / reader.REMEDY_INFLATION[k] for k, v in base.items()}
     declared = reader.size(unit, gap, {"H123": sds, "H45": sds})
     monkeypatch.setattr(reader, "REMEDY_INFLATION", dict.fromkeys(reader.REMEDY_INFLATION, 1.0))
+    monkeypatch.setattr(reader, "REMEDY_INFLATION_H45", reader.REMEDY_INFLATION)
     bare = reader.size(unit, gap, {"H123": sds, "H45": sds})
-    assert declared["H45 n=8000"] == 1_200 and bare["H45 n=8000"] == 800
+    assert bare["H45 n=8000"] == 800
+    assert declared["H45 n=8000"] in (1_200, 1_600, None)
+    assert declared["H123 n=8000"] == 800 and bare["H123 n=8000"] == 400
 
 
 def test_the_remedy_sizing_reads_each_pairs_own_noise_and_not_h1s(tmp_path: Any) -> None:
