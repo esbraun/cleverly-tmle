@@ -126,6 +126,21 @@ class TestTheRecord:
         assert study.SLUG not in {record.slug for record in registered()}
         assert not (study.STUDY.artifacts / "manifest.json").exists()
 
+    def test_the_differential_runs_the_module_on_synthetic_rows_until_it_registers(self) -> None:
+        """With no committed rows, the clause binding reads rows built from the declared cells."""
+        from tests.canonical import property_differential
+        from tests.unit.test_method_evidence import UNCOMMITTED_MODULES
+
+        assert properties.__name__ in UNCOMMITTED_MODULES
+        assert properties.__name__ in property_differential.SYNTHETIC_MODULES
+        bound = property_differential.read_bindings()
+        clauses = set(bound.loc[bound["subject"] == properties.__name__, "clause"])
+        assert clauses == {
+            "bias equivalent",
+            "bias discriminated",
+            "least displacement over labels",
+        }
+
     def test_the_cells_are_the_plan_cells(self) -> None:
         assert study.PROPERTY_CELLS == {
             "bias": (
