@@ -196,6 +196,8 @@ CURRENT: dict[str, str] = {
     "run at 2dd46004)",
     "parametric-gformula": "regenerated under the shipped intervals (rule-cell declared run at "
     "b778e4dd)",
+    "learned-rule-ovb-limits": "run under the shipped intervals (X11 (n2) declared run at "
+    "80da1a41)",
 }
 
 #: Why a study holds no verdict the shipped intervals move, for each study whose screen row
@@ -219,6 +221,7 @@ BOUND_END_STUDIES = frozenset(
         "omitted-variable-bound-se",
         "omitted-variable-bound-plugin-se",
         "marginal-bound-limit-coverage",
+        "learned-rule-ovb-limits",
     }
 )
 

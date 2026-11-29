@@ -1254,8 +1254,7 @@ estimate it adjusts: when the bounded estimate's support label is not `supported
 unlicensed with the sentence "a limit cannot read better than the estimate it adjusts"
 (`cap_by_estimate`). The registry licenses these limits only on the fits that
 [learned-rule omitted-variable bound limits](method-evidence/learned-rule-ovb-limits.md) measured,
-which [Omitted-variable limits and their coverage evidence](#omitted-variable-limits-and-their-coverage-evidence)
-lists. Any other fit reads them as descriptive.
+which the subsection "Omitted-variable limits and their coverage evidence" below lists. Any other fit reads them as descriptive.
 [X11](../roadmap.md#x11-learned-policy-follow-ups) part (n2) holds the benchmark.
 
 An in-sample fit ([one rule fitted on all rows](point-treatment-tmle.md#learned-rules))
