@@ -444,6 +444,8 @@ def _other_x11_sample_seeds() -> set[int]:
     """Every sample seed a declared run of the RM30 and other X11 studies draws."""
     from tests.studies import learned_regimen_ltmle as k
     from tests.studies import learned_regimen_ltmle_properties as k_properties
+    from tests.studies import learned_regimen_ltmle_three_node as k3
+    from tests.studies import learned_regimen_ltmle_three_node_properties as k3_properties
     from tests.studies import learned_rule_arms as h
     from tests.studies import learned_rule_arms_properties as h_properties
     from tests.studies import learned_rule_compositions as compositions
@@ -494,6 +496,7 @@ def _other_x11_sample_seeds() -> set[int]:
         (g2, g2.PRIMARY_REPLICATES, g2_properties),
         (j, j.PRIMARY_REPLICATES, j_properties),
         (k, k.PRIMARY_REPLICATES, k_properties),
+        (k3, k3.PRIMARY_REPLICATES, k3_properties),
     ):
         seeds |= base.declared_sample_seeds(
             record.STUDY, primary, module.PROPERTY_DRAWS, module.suffixes(record.STUDY)

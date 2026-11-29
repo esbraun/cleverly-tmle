@@ -140,6 +140,8 @@ ONCE: frozenset[str] = frozenset(
         "known_score_att_design",
         "learned_regimen_ltmle_design",
         "learned_regimen_ltmle_harness",
+        "learned_regimen_three_node_design",
+        "learned_regimen_three_node_harness",
         "learned_rule_arms_design",
         "learned_rule_arms_harness",
         "learned_rule_compositions_design",

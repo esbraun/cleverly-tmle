@@ -66,7 +66,8 @@ def declared_sample_seeds() -> set[int]:
     ``learned-rule-arms`` (X11 PR H),
     ``learned-rule-optimal-value`` (X11 PR I), ``learned-rule-optimal-compositions`` (X11
     (f3), PR 2), ``learned-rule-intermediate`` (X11 PR J),
-    ``learned-regimen-ltmle`` (X11 PR K), ``learned-rule-ep`` (P1 PR-c) and
+    ``learned-regimen-ltmle`` (X11 PR K), ``learned-regimen-ltmle-three-node`` (X11 (b2)(1)),
+    ``learned-rule-ep`` (P1 PR-c) and
     ``learned-rule-ovb-limits`` (X11 (n2)) among them, and
     ``fold-evaluated-strata``, whose target is not a learned rule: a smoke run of any of them
     must avoid the declared seeds of all of them.
@@ -75,6 +76,8 @@ def declared_sample_seeds() -> set[int]:
     from tests.studies import fold_evaluated_strata_properties as strata_properties
     from tests.studies import learned_regimen_ltmle as regimen
     from tests.studies import learned_regimen_ltmle_properties as regimen_properties
+    from tests.studies import learned_regimen_ltmle_three_node as regimen_k3
+    from tests.studies import learned_regimen_ltmle_three_node_properties as regimen_k3_properties
     from tests.studies import learned_rule_arms as arms
     from tests.studies import learned_rule_arms_properties as arms_properties
     from tests.studies import learned_rule_compositions as compositions
@@ -196,6 +199,12 @@ def declared_sample_seeds() -> set[int]:
         regimen.PRIMARY_REPLICATES,
         regimen_properties.PROPERTY_DRAWS,
         regimen_properties.suffixes(regimen.STUDY),
+    )
+    seeds |= law.declared_sample_seeds(
+        regimen_k3.STUDY,
+        regimen_k3.PRIMARY_REPLICATES,
+        regimen_k3_properties.PROPERTY_DRAWS,
+        regimen_k3_properties.suffixes(regimen_k3.STUDY),
     )
     seeds |= law.declared_sample_seeds(
         ep.STUDY,

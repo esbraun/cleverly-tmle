@@ -122,6 +122,7 @@ EXACTNESS_TOLERANCE = two_node.EXACTNESS_TOLERANCE
 
 HARNESS_COLUMNS = ("oracle_se", "rule_rows_checked", "solver_warnings")
 SOLVER_WARNINGS = base.SOLVER_WARNINGS
+CRITICAL = base.CRITICAL
 HarnessMismatch = base.HarnessMismatch
 
 PREFIXES = {node: tuple(itertools.product((0, 1), repeat=node - 1)) for node in (1, 2, 3)}
@@ -996,3 +997,36 @@ def optimal_readings() -> dict[str, Any]:
         "static_gap": value.value - max(static_values().values()),
         **shares,
     }
+
+
+def _cumulative(a1: Any, a2: Any, a3: Any, w1: Any, w2: Any, l2: Any, l3: Any) -> np.ndarray:
+    """The probability of following ``(a1, a2, a3)`` and staying observed through node 3."""
+    p1 = np.where(np.asarray(a1) == 1, g1(w1, w2), 1.0 - g1(w1, w2))
+    p2 = np.where(np.asarray(a2) == 1, g2(l2, a1), 1.0 - g2(l2, a1))
+    p3 = np.where(np.asarray(a3) == 1, g3(l3, a2), 1.0 - g3(l3, a2))
+    return np.asarray(p1 * p2 * p3 * c1(w1) * c2(l2) * c3(l3))
+
+
+@cache
+def positivity_readings() -> dict[str, float]:
+    """The cumulative positivity of the law (plan section 5).
+
+    ``all_paths``: the least probability, over every arm triple, cell and a 2,001-point grid of
+    ``W1``, of following the triple and staying observed through node 3, the product LTMLE's
+    default bound of 0.01 applies to. ``declared`` and ``squared_w1``: the least such probability
+    over the evaluation histories that follow each cell's limit rules, and ``squared_w1_below``
+    the share of those histories below 0.03.
+    """
+    w1 = np.linspace(-1.0, 1.0, 2001)
+    worst = 1.0
+    for w2, l2, l3 in itertools.product((0.0, 1.0), repeat=3):
+        for arms in itertools.product((0, 1), repeat=3):
+            worst = min(worst, float(_cumulative(*arms, w1, w2, l2, l3).min()))
+    out = {"all_paths": worst}
+    for pseudo in ("declared", "squared_w1"):
+        h = draw_following(limit_rules(pseudo), EVALUATION_N, EVALUATION_SEED)
+        cumulative = _cumulative(h["A1"], h["A2"], h["A3"], h["W1"], h["W2"], h["L2"], h["L3"])
+        out[pseudo] = float(cumulative.min())
+        if pseudo == "squared_w1":
+            out["squared_w1_below"] = float(np.mean(cumulative < 0.03))
+    return out
