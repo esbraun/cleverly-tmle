@@ -243,8 +243,10 @@ def tau_family_pass(tau: float, rows: int, replicates: int, c: float) -> float:
 
 
 #: The plug-in pass bar of the screen.  A row below it carries no gate: it is listed, and the
-#: run reads it by the guide's "Red cells" (a red row whose 99% interval contains 1 is a
-#: finite-sample red with an owner row; one whose interval excludes 1 is a defect suspect).
+#: run reads it by the guide's "Red cells": a red row is a finite-sample red, published under
+#: ``reporting`` with an owner row, only when its 99% SE-ratio interval contains 1, its
+#: coverage is consistent with 0.95 and its diagnosis finds no defect; any other red row is a
+#: defect suspect.
 SCREEN_PASS = 0.90
 
 
@@ -307,16 +309,22 @@ def calibration_screen(
 def followup_laws(rows: Sequence[CalibrationPilot], family: int | None = None) -> list[str]:
     """The laws whose truth cell owes the 12,000-draw follow-up after the extended pilot.
 
-    A law owes it when one of its rows' per-row 99% interval excludes 1 while its family-wise
-    interval (:func:`bonferroni_z`) does not: neither confirmed nor cleared at 4,000 draws.  A
-    row beyond the family-wise bound is already a departure to diagnose.
+    A law owes it when one of its rows is neither confirmed nor cleared at 4,000 draws: its
+    per-row 99% SE-ratio interval excludes 1 while its family-wise one (:func:`bonferroni_z`)
+    does not, or its coverage lies likewise between its per-row and family-wise bands around
+    0.95.  A row beyond a family-wise bound is already a departure to diagnose.
     """
     z = bonferroni_z(family or len(rows)) if rows else Z99
+
+    def zone(distance: float, sd: float) -> bool:
+        return Z99 * sd < distance <= z * sd
+
     return sorted(
         {
             row.law
             for row in rows
-            if Z99 * row.bootstrap_sd < abs(row.se_ratio - 1.0) <= z * row.bootstrap_sd
+            if zone(abs(row.se_ratio - 1.0), row.bootstrap_sd)
+            or zone(abs(row.coverage - 0.95), math.sqrt(0.95 * 0.05 / row.draws))
         }
     )
 

@@ -12,6 +12,7 @@ runner.  The declared seeds are only computed, never drawn from.
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import math
 import warnings
@@ -32,6 +33,7 @@ from tests.studies.evidence.property_verdicts import (
     power_cell_pass_probability,
 )
 from tests.studies.evidence.registry import registered
+from tests.studies.evidence.seeds import stream_seed
 
 #: Plan 5.2: the blocks of each law, to five decimals.
 BLOCKS_52 = {
@@ -356,6 +358,12 @@ def test_the_two_stage_rule_follows_up_the_zone_and_confirms_beyond_the_family_b
     assert decide(1.035, 1.01) == ([], ["S0"])  # the zone: followed up, then cleared
     assert decide(1.035, 1.03) == (["S0_r26"], ["S0"])  # confirmed on 16,000 draws
     assert decide(1.05, 1.0) == (["S0_r26"], [])  # beyond 3.56 SD: confirmed at once
+    # Coverage has the same zone: 0.0089 to 0.0123 off 0.95 at 4,000 draws.
+    off = _calibration([1.0] * 27, sd=0.012, draws=4_000)
+    off[26] = dataclasses.replace(off[26], coverage=0.94)
+    assert sizing.followup_laws(off) == ["S0"] and sizing.departures(off) == []
+    off[26] = dataclasses.replace(off[26], coverage=0.935)
+    assert sizing.followup_laws(off) == [] and sizing.departures(off) == ["S0_r26"]
 
 
 def test_ready_passes_at_the_reviewed_rates_on_the_two_stage_rule() -> None:
@@ -420,21 +428,27 @@ def test_ready_refuses_until_every_pre_declaration_step_is_done(
     departure = ("S", "truth", "iie")
     for changes, match in (
         ({"calibration_replicates": None}, "no calibration R"),
-        ({"calibration_flags": [departure]}, "no recorded diagnosis"),
+        ({"calibration_flags": [departure]}, "confirmed calibration departures"),
         ({"calibration_owed": ["S: the 12,000-draw follow-up is owed"]}, "calibration pilots"),
         ({"over_limit": ["S/truth"]}, "refusal limit"),
         ({"flagged": [("S", "g1", "ide")]}, "no recorded diagnosis"),
     ):
         with pytest.raises(RuntimeError, match=match):
             pilot.ready(_outcome(**changes))
+    monkeypatch.setattr(study, "DIAGNOSED", {("S", "g1", "ide"): "a finite-sample bias"})
+    pilot.ready(_outcome(flagged=[("S", "g1", "ide")]))
+    with pytest.raises(RuntimeError, match="stale"):  # the pilot no longer flags g1
+        pilot.ready(_outcome())
+    # No note admits a confirmed calibration departure, and a calibration note is stale.
     notes = {("S", "g1", "ide"): "a finite-sample bias", departure: "a learner defect, fixed"}
     monkeypatch.setattr(study, "DIAGNOSED", notes)
-    pilot.ready(_outcome(flagged=[("S", "g1", "ide")], calibration_flags=[departure]))
-    with pytest.raises(RuntimeError, match="stale"):  # the pilot no longer flags g1
-        pilot.ready(_outcome(calibration_flags=[departure]))
-    monkeypatch.setattr(study, "DIAGNOSED", {departure: " "})
+    with pytest.raises(RuntimeError, match="confirmed calibration departures"):
+        pilot.ready(_outcome(flagged=[("S", "g1", "ide")], calibration_flags=[departure]))
+    with pytest.raises(RuntimeError, match="stale"):
+        pilot.ready(_outcome(flagged=[("S", "g1", "ide")]))
+    monkeypatch.setattr(study, "DIAGNOSED", {("S", "g1", "ide"): " "})
     with pytest.raises(RuntimeError, match="empty"):
-        pilot.ready(_outcome(calibration_flags=[departure]))
+        pilot.ready(_outcome(flagged=[("S", "g1", "ide")]))
 
 
 def _robustness_table(truth_refused: int = 0) -> pd.DataFrame:
@@ -498,6 +512,9 @@ def test_the_follow_up_is_owed_complete_and_read_on_its_pooled_draws() -> None:
         second = _calibration_table({"S_iie": ratio}, draws=16_000, stage=2, laws=("S",))
         done = pilot.classify(table, engine, calibration_extended=pd.concat([first, second]))
         assert done["calibration_owed"] == [] and done["calibration_flags"] == flags
+    uncalled = _calibration_table(draws=16_000, stage=2, laws=("Sv",))
+    with pytest.warns(UserWarning, match="did not call for"):
+        pilot.classify(table, engine, calibration_extended=pd.concat([first, uncalled]))
     short = _calibration_table({"S_iie": 1.01}, draws=9_000, stage=2, laws=("S",))
     partial = pilot.classify(table, engine, calibration_extended=pd.concat([first, short]))
     assert partial["calibration_owed"] == ["S: the 12,000-draw follow-up is owed"]
@@ -600,6 +617,9 @@ def test_the_seeds_are_fresh_and_the_streams_distinct() -> None:
         for cell in ("truth", "g1")
     }
     assert len(seeds) == 28
+    # The pilots' bootstrap roots are distinct from each other.
+    tags = ("x5s-pilot-bootstrap", "x5s-calpilot-bootstrap", "x5s-calpilot-bootstrap-16k")
+    assert len({stream_seed(study.STUDY, tag, "S", "iie") for tag in tags}) == 3
     assert study.SLUG not in {r.slug for r in registered()}
 
 

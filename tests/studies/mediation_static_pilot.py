@@ -636,6 +636,13 @@ def _calibration_outcome(
             confirmed, followup = sizing.calibration_decision(
                 _calibration_pilots(first), stage_two, len(first)
             )
+            uncalled = sorted(set(second["law"]) - set(followup))
+            if uncalled:
+                warnings.warn(
+                    f"follow-up draws on {uncalled}, which the rule did not call for, are "
+                    "ignored (their refusals still count)",
+                    stacklevel=2,
+                )
             final = pd.concat(
                 [first[~first["law"].isin(followup)], second[second["law"].isin(followup)]]
             )
@@ -674,13 +681,14 @@ def ready(outcome: dict[str, Any]) -> None:
 
     - no calibration R within the ceiling;
     - the extended truth-cell pilot, or a follow-up it calls for, owed or incomplete;
-    - a calibration departure (family-wise) with no diagnosis in
-      :data:`~tests.studies.mediation_static.DIAGNOSED`;
+    - any confirmed calibration departure (family-wise), whatever the notes: its diagnosis
+      ends in a fix or a learner change, either way under fresh pilots;
     - a cell, truth cells and extended pilots included, whose refused share exceeds 0.005;
     - an extended robustness pilot still owed;
     - a flagged consistent row with no diagnosis in ``DIAGNOSED`` (the family rule sizes or
       reads it, but no flag passes in silence);
-    - a ``DIAGNOSED`` entry that is empty, or whose key this pilot neither flags nor confirms.
+    - a ``DIAGNOSED`` entry that is empty, or whose key the pilot does not flag (a calibration
+      key is always stale).
     """
     problems = []
     if outcome["calibration_replicates"] is None:
@@ -691,7 +699,12 @@ def ready(outcome: dict[str, Any]) -> None:
         problems.append(f"cells above the refusal limit 0.005: {outcome['over_limit']}")
     if outcome["family"].extended:
         problems.append(f"extended pilots owed: {outcome['family'].extended}")
-    needed = [*outcome["calibration_flags"], *outcome["flagged"]]
+    if outcome["calibration_flags"]:
+        problems.append(
+            f"confirmed calibration departures {outcome['calibration_flags']}: fix and re-run "
+            "the pilots, or change the learners under a fresh pilot"
+        )
+    needed = list(outcome["flagged"])
     silent = [key for key in needed if key not in study.DIAGNOSED]
     if silent:
         problems.append(f"rows with no recorded diagnosis: {silent}")

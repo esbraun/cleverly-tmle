@@ -69,29 +69,34 @@ the 27 rows:
 
 - a row whose family-wise interval excludes 1 (``|ratio - 1| > 0.043``), or whose coverage is
   off 0.95 beyond its family-wise band, is a confirmed departure, to diagnose;
-- a row whose per-row 99% interval alone excludes 1 (0.031 to 0.043) is neither confirmed nor
-  cleared: its law's truth cell owes 12,000 more draws on the same stream, and all of the
+- a row whose per-row 99% interval alone excludes 1 (0.031 to 0.043), or whose coverage lies
+  between its per-row and family-wise bands (0.0089 to 0.0123 off 0.95), is neither confirmed
+  nor cleared: its law's truth cell owes 12,000 more draws on the same stream, and all of the
   law's rows are re-read on the 16,000 pooled draws (SD about 0.006), where a family-wise
   departure (``|ratio - 1| > 0.021``) is to diagnose and anything else is cleared;
 - every other row is cleared.
 
-A confirmed departure needs a diagnosis recorded in :data:`DIAGNOSED` before declaration.
-Under the guide's "Red cells" such a row is a defect suspect, not a finite-sample limit, so it
-cannot end as an owner row.  A diagnosis that finds a code defect fixes it and re-runs the
-pilots.  One that finds none means the learners' SE does not track the spread at n = 2000:
-the design changes (the learners, under a fresh declaration and a fresh pilot), and the stale
-entry then has to go.  A cleared row whose plug-in pass at R is still below 0.90 carries no
-gate and no declared probability (``calibration_below`` lists it).  The run reads it by the
-guide's "Red cells" unchanged: red with its 99% interval containing 1 is a finite-sample red,
-published under ``reporting`` with an owner row; red with its interval excluding 1 is a defect
-suspect.  ``mediation_static_pilot.ready`` refuses the declaration while the calibration R
-exceeds the ceiling, either calibration stage is owed or incomplete (every row of the stage's
-laws at exactly its 4,000 or 16,000 draws and refusals), a departure or a flagged consistent
-row has no entry in :data:`DIAGNOSED`, an entry is empty or stale, any cell (truth cells and
-extended pilots included) refuses more than 0.005 of its draws, or an extended robustness pilot
-is owed.  With within-law correlation 0.5 it passes about 0.99 of clean families, and 0.51,
-0.20 and 0.04 with one row at a true SE ratio of 0.97, 0.96 or 0.95, where the run's family
-passes 0.972, 0.758, 0.461 and 0.178 (the design test simulates the rule).
+A confirmed departure stops the declaration outright: no note admits it.  Under the guide's
+"Red cells" such a row is a defect suspect, not a finite-sample limit, so it cannot end as an
+owner row.  It is diagnosed, and the diagnosis is recorded in the declaration commit message,
+not in :data:`DIAGNOSED`.  A diagnosis that finds a code defect
+fixes it and re-runs the pilots.  One that finds none means the learners' SE does not track
+the spread at n = 2000: the design changes (the learners, under a fresh declaration and a
+fresh pilot).  Either way the row is read again before any declaration.  A cleared row whose
+plug-in pass at R is still below 0.90 carries no gate and no declared probability
+(``calibration_below`` lists it).  The run reads it by the guide's "Red cells" unchanged:
+a red row is a finite-sample red, published under ``reporting`` with an owner row, only
+when its 99% SE-ratio interval contains 1, its coverage is consistent with 0.95 and its
+diagnosis finds no defect; any other red row is a defect suspect.
+
+``mediation_static_pilot.ready`` refuses the declaration while the calibration R exceeds the
+ceiling, either calibration stage is owed or incomplete (every row of the stage's laws at
+exactly its 4,000 or 16,000 draws and refusals), any confirmed calibration departure stands, a
+flagged consistent row has no entry in :data:`DIAGNOSED`, an entry is empty or stale, any cell
+(truth cells and extended pilots included) refuses more than 0.005 of its draws, or an extended
+robustness pilot is owed.  With within-law correlation 0.5 it passes about 0.99 of clean
+families, and 0.51, 0.20 and 0.04 with one row at a true SE ratio of 0.97, 0.96 or 0.95, where
+the run's family passes 0.972, 0.758, 0.461 and 0.178 (the design test simulates the rule).
 
 The designed pass of calibration (the guide's designed chance of a red row), declared before
 the run: a row passes at R =
@@ -282,11 +287,10 @@ CONSISTENT_REPLICATES: int | None = None
 PILOT_READINGS: frozenset[tuple[str, str, str]] = frozenset()
 #: Must-fail cells the engine pilot moves to readings; set by the declaration commit.
 PILOT_DEMOTED: frozenset[tuple[str, str]] = frozenset()
-#: The diagnosis of each row the pilots flag: a consistent row the engine pilot flags, as
-#: ``(law, cell, effect)``, and a confirmed calibration departure, as ``(law, "truth",
-#: label)``, each to a non-empty sentence; set by the declaration commit.
-#: ``mediation_static_pilot.ready`` refuses a flag with no entry, an empty entry and an entry
-#: the pilots no longer flag.
+#: The diagnosis of each consistent row the engine pilot flags, as ``(law, cell, effect)`` to a
+#: non-empty sentence; set by the declaration commit.  ``mediation_static_pilot.ready``
+#: refuses a flag with no entry, an empty entry and an entry the pilot no longer flags.  A
+#: confirmed calibration departure has no entry here: it stops the declaration outright.
 DIAGNOSED: dict[tuple[str, str, str], str] = {}
 #: The calibration family's designed pass at R = 4,000 and c = 0.572 when its 27 rows' true SE
 #: ratios are iid ``N(1, tau^2)``, by ``tau`` (``mediation_static_sizing.tau_family_pass``).
