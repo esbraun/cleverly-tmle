@@ -12,11 +12,10 @@ This study measures the two static regimen means of cross-fitted `LTMLE`, `ey_re
 
 ## State of this directory
 
-Declared after the pilot, not yet run. The pilot's tables are committed here (`pilot.csv.gz`,
-the raw rows and the six `pilot-*.csv` tables), and the study module holds the R, predicted reds
-and shortfalls they give. No run artifact is committed, so the record is not in `registered()`.
-Its red cells are owned by `X54-estimand-floor`, an item the registration adds to
-`docs/roadmap.md`.
+Registered. The declared run (artifacts committed in `dd125708b`) took 1.2 hours on 4 cores.
+Every count from 9 passes on both laws, so `ARM_MEAN_INTERVAL_FLOORS["ltmle_cross_fitted"]` is 9.
+Its 7 red cells, below 9, are owned by `X54-estimand-floor` in `docs/roadmap.md`. The pilot's
+tables stay here as the declaration's record.
 
 ## Run
 

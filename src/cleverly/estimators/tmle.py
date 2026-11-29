@@ -218,6 +218,7 @@ from ..inference.cluster import (
 from ..inference.cluster_jackknife import (
     CLUSTER_VARIANCES,
     ClusterVariance,
+    jackknife_count_refusal,
     jackknife_estimates,
     jackknife_family_refusal,
     jackknife_fold_refusal,
@@ -1292,10 +1293,11 @@ class TMLE:
         :class:`~cleverly.learners.GLM`, a Super Learner of those, or a declared treatment
         mechanism) and one stacked or in-sample split whose every fold holds two clusters,
         and it is refused otherwise. The fit would cost one refit per cluster and build no
-        simultaneous band. ``TMLE`` refuses ``"jackknife"`` on every fit today, before any
-        learner: the in-sample family failed its floor study (roadmap F28), and the stacked
-        cross-fitted family waits for its interval floor to be redeclared (roadmap X54).
-        ``LTMLE`` offers the option.
+        simultaneous band. ``TMLE`` refuses ``"jackknife"`` on an in-sample fit, before any
+        learner, because the in-sample family failed its floor study (roadmap F28). A stacked
+        cross-fitted fit takes it from 10 positive-mass clusters, the count from which its floor
+        study admits it, and refuses fewer. Its intervals stay experimental. ``LTMLE`` offers
+        the option too.
     random_state, n_jobs:
         Reproducibility and parallelism. ``n_jobs`` also runs the jackknife refits in
         parallel.
@@ -1672,8 +1674,8 @@ class TMLE:
             what = "an effect-modification projection"
         if what is not None:
             return jackknife_learner_refusal(what)
-        # The registered measurement refuses the in-sample family and defers the stacked one
-        # (few-cluster-floor-tmle, X54 part (c)).
+        # The registered measurement refuses the in-sample family (few-cluster-floor-tmle, X54
+        # part (c)); the stacked one takes the option from 10 clusters (_jackknife_data_refusal).
         measured = jackknife_family_refusal("tmle_stacked" if self.cross_fit else "tmle_in_sample")
         if measured is not None:
             return measured
@@ -5771,6 +5773,14 @@ class TMLE:
                 )
                 if refusal is not None:
                     raise CapabilityError.from_refusal(refusal)
+            # few-cluster-floor-stacked admits the stacked jackknife from 10 clusters (X54
+            # (j)); every other cross-fitted scheme is refused with the configuration.
+            refusal = jackknife_count_refusal(
+                "tmle_stacked" if self.cross_fit else None,
+                len(positive_mass_clusters(data.cluster, weights)),
+            )
+            if refusal is not None:
+                raise CapabilityError.from_refusal(refusal)
         if self.cv_evaluation:
             # The fold-evaluated stratum estimate needs every stratum, and every arm inside
             # it, in every validation fold of every draw (X28).

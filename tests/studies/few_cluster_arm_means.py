@@ -429,6 +429,10 @@ PILOT_PREDICTED_REDS: Final[dict[str, str]] = {
 #: the expected floors are forecasts off correlated cells, and several of the low pilot cells
 #: have committed ``few-cluster-floor-tmle`` counterparts that pass.
 PILOT_SHORTFALLS: Final[frozenset[str]] = frozenset(LADDERS)
+#: The stacked contrast floor the pilot was sized against: the default 10, before
+#: ``few-cluster-floor-stacked`` registered its floor. The pilot readings above are recomputed at
+#: it; the registered transfer checks read the shipped floor (review S3).
+PILOT_STACKED_FLOOR: Final[int] = 10
 #: The pilot's expected (:math:`\hat F_m`) and predicted arm-mean floor of each family.
 PILOT_EXPECTED_FLOORS: Final[dict[str, int]] = dict.fromkeys(LADDERS, 30)
 PILOT_PREDICTED_FLOORS: Final[dict[str, int]] = dict.fromkeys(LADDERS, 30)

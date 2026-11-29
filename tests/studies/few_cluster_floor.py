@@ -1672,26 +1672,18 @@ PACKAGE_FAMILIES: Final[dict[str, str]] = {
 #: The (C) status the package ships for each compared floor family (``Outcome.jackknife``
 #: before any reason). The post-run test reads its ``declared_outcome`` off the committed runs and
 #: compares: each family ships its declared status, except a family named in
-#: :data:`JACKKNIFE_DEPARTURES`, which ships the departure's status instead.
+#: :data:`JACKKNIFE_DEPARTURES`, which ships the departure's status instead. Stacked TMLE's is
+#: the redeclaration's (:data:`STACKED_REDECLARATION`): (C) admissible from 10 clusters.
 SHIPPED_JACKKNIFE: Final[dict[str, str]] = {
     "tmle_in_sample": "refused",
-    "tmle_stacked": "deferred",
+    "tmle_stacked": "option",
     "ltmle_in_sample": "option",
     "ltmle_cross_fitted": "option",
 }
 #: The declared departures from plan 5.8 in what ships, by family: the declared status, the
-#: shipped one, and why (post-run ruling P2). Stacked TMLE's (C) is admissible from 10 clusters
-#: and declared an option, but its admissibility was read against the family's (A) reading,
-#: d5 included, which is under redeclaration. The option waits for that redeclaration, which
-#: decides its status. It withholds a construction and widens no claim.
-JACKKNIFE_DEPARTURES: Final[dict[str, tuple[str, str, str]]] = {
-    "tmle_stacked": (
-        "option",
-        "deferred",
-        "the family's floor and control reading are under redeclaration (the d5 estimated "
-        "IID control is red at 10 clusters), and (C) was judged against that (A) reading",
-    ),
-}
+#: shipped one, and why (post-run ruling P2). The one departure, stacked TMLE's deferral while the
+#: family was redeclared, ended when ``few-cluster-floor-stacked`` registered (X54 part (j)).
+JACKKNIFE_DEPARTURES: Final[dict[str, tuple[str, str, str]]] = {}
 #: The study that redeclares stacked TMLE (X54 part (j)). The stacked floor is read from it, not
 #: from ``few-cluster-floor-tmle``.
 STACKED_REDECLARATION: Final[str] = "few-cluster-floor-stacked"

@@ -1319,11 +1319,14 @@ def test_the_arm_mean_floor_refuses_an_incomplete_grid():
 
 def test_the_estimand_floor_reads_the_arm_mean_map(monkeypatch):
     """X54 plan rev 2.4, 3.1: ``estimand_floor`` reads an arm mean's floor from
-    ``ARM_MEAN_INTERVAL_FLOORS`` and every other estimate's default. A primary red arm mean at
+    ``ARM_MEAN_INTERVAL_FLOORS`` (the registered one first) and every other estimate's default.
+    A primary red arm mean at
     20 is held below an arm-mean floor of 25, and one at 10 is unowned at or above a floor of 8.
     The S-a primary publishes both ``LTMLE`` arm means."""
     target = study_a.LTMLE_TARGET
-    assert floor.estimand_floor("ltmle_in_sample", "ey_regimen[never]", target) == 20
+    registered_floor = _inference_status.ARM_MEAN_INTERVAL_FLOORS["ltmle_in_sample"]
+    assert floor.estimand_floor("ltmle_in_sample", "ey_regimen[never]", target) == registered_floor
+    assert floor.estimand_floor("ltmle_in_sample", "ey_regimen[once]", target) == 20
     monkeypatch.setattr(
         _inference_status,
         "ARM_MEAN_INTERVAL_FLOORS",
@@ -1590,8 +1593,9 @@ def test_the_committed_runs_reproduce_the_shipped_floors():
         assert shipped_status(family, outcome.jackknife) == floor.SHIPPED_JACKKNIFE.get(
             family, "not compared"
         )
-    # P2: one named departure, the stacked deferral; P3: stacked's part (c) result stands.
-    assert set(floor.JACKKNIFE_DEPARTURES) == {"tmle_stacked"}
+    # P2: the stacked deferral ended with few-cluster-floor-stacked's registration, so no
+    # departure is named; P3: stacked's part (c) result stands.
+    assert floor.JACKKNIFE_DEPARTURES == {}
     assert outcomes["tmle_stacked"].jackknife == "option"
     assert outcomes["tmle_stacked"].route == (f"{floor.REDECLARED}: {floor.STACKED_REDECLARATION}")
     assert [o.family for o in outcomes.values() if o.route.startswith(floor.REDECLARED)] == [
@@ -1609,11 +1613,15 @@ def shipped_status(family: str, declared: str) -> str:
     return status
 
 
-def test_a_departure_is_the_only_way_a_shipped_status_differs():
-    """P2 mutation: without the named departure the stacked deferral fails the comparison."""
-    assert shipped_status("tmle_stacked", "option") == "deferred"
+def test_a_departure_is_the_only_way_a_shipped_status_differs(monkeypatch):
+    """P2 mutation: a named departure ships its own status, and only for its declared one."""
+    assert shipped_status("tmle_stacked", "option") == "option"
     assert shipped_status("ltmle_in_sample", "option") == "option"
     assert shipped_status("tmle_in_sample", "refused: clause (i) fails") == "refused"
+    monkeypatch.setattr(
+        floor, "JACKKNIFE_DEPARTURES", {"tmle_stacked": ("option", "deferred", "why")}
+    )
+    assert shipped_status("tmle_stacked", "option") == "deferred"
     assert shipped_status("tmle_stacked", "refused: x") == "refused"
 
 
@@ -1683,8 +1691,9 @@ def committed_primary_owners(**settings):
 
 
 def test_the_primary_arm_mean_red_is_below_its_estimand_floor():
-    """R3: the S-a primary's ``ey_regimen[never]`` red at 10 clusters is below the arm-mean floor
-    of 20, so ``X54-cluster-floor`` holds it. The mutation that reads the contrast floor (6) for
+    """R3: the S-a primary's ``ey_regimen[never]`` red at 10 clusters is below in-sample
+    ``LTMLE``'s registered arm-mean floor of 12 (``few-cluster-arm-means``), so
+    ``X54-cluster-floor`` holds it. The mutation that reads the contrast floor (6) for
     every estimand leaves it unowned."""
     owners = committed_primary_owners()
     if study_a.STUDY.slug not in owners:

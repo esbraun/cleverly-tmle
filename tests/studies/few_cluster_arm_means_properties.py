@@ -34,7 +34,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any, Final
 
 import pandas as pd
@@ -504,8 +504,10 @@ def contrast_floor(family: str, summary: pd.DataFrame | None = None) -> int:
     return base
 
 
-def route(summary: pd.DataFrame, family: str) -> floor.Route:
-    """The arm-mean floor :math:`F_m` of ``family``, its route and its red owners."""
+def route(summary: pd.DataFrame, family: str, lost: Collection[str] = frozenset()) -> floor.Route:
+    """The arm-mean floor :math:`F_m` of ``family``, its route and its red owners. ``lost`` names
+    the cells that failed their failure accounting
+    (:func:`~tests.studies.few_cluster_floor.accounting_failures`), which fail every role."""
     return floor.arm_mean_floor(
         floor_cells(summary, family),
         family=family,
@@ -515,12 +517,13 @@ def route(summary: pd.DataFrame, family: str) -> floor.Route:
         owner=study.RED_OWNER,
         prefix=FAMILY,
         clause_one_laws=study.ARM_MEAN_LAWS,
+        lost=lost,
     )
 
 
-def routes(summary: pd.DataFrame) -> dict[str, floor.Route]:
+def routes(summary: pd.DataFrame, lost: Collection[str] = frozenset()) -> dict[str, floor.Route]:
     """:func:`route` of every family."""
-    return {family: route(summary, family) for family in study.LADDERS}
+    return {family: route(summary, family, lost) for family in study.LADDERS}
 
 
 def transfer_owners(

@@ -13236,6 +13236,117 @@ for _floor_fit, _floor_fit_words in _FLOOR_FITS.items():
             "the 99% lower end of the pooled paired coverage gain at least -0.01",
         )
 
+#: ``few-cluster-floor-stacked`` (X54 part (j)): the stacked family redeclared at the shipped
+#: truncation bounds, with a fixed-bounds arm and the jackknife (C). Mirrored from
+#: ``tests/studies/few_cluster_floor_stacked.py``.
+_FLOOR_STACKED_SLUG = "few-cluster-floor-stacked"
+STUDY_SCENARIOS[(_FLOOR_STACKED_SLUG, "floor_stacked_d5_estimated_unequal_informative_j10")] = (
+    "10 clusters of size uniform on 2 to 18 with the size in the outcome, a stacked TMLE with "
+    "five whole-cluster folds, three pure-noise covariates added and a main-terms GLM propensity "
+    'truncated at g_bounds="auto", the shipped report'
+)
+_FLOOR_STACKED_FITS = {
+    "stacked_known": "stacked TMLE with min(5, J) folds, propensity declared known",
+    "stacked_estimated": (
+        'stacked TMLE with min(5, J) folds, propensity a main-terms GLM at g_bounds="auto"'
+    ),
+    "stacked_d5_known": (
+        "stacked TMLE with three pure-noise covariates added, propensity declared known"
+    ),
+    "stacked_d5_estimated": (
+        "stacked TMLE with three pure-noise covariates added, propensity a main-terms GLM at "
+        'g_bounds="auto"'
+    ),
+    "stacked_estimated_fixed_bounds": (
+        "stacked TMLE with min(5, J) folds, propensity a main-terms GLM truncated at (0.01, 0.99)"
+    ),
+    "stacked_d5_estimated_fixed_bounds": (
+        "stacked TMLE with three pure-noise covariates added, propensity a main-terms GLM "
+        "truncated at (0.01, 0.99)"
+    ),
+}
+for _stacked_fit, _stacked_fit_words in _FLOOR_STACKED_FITS.items():
+    for _stacked_size in ("equal10", "unequal_informative"):
+        for _stacked_j in (*range(4, 11), 15, 20, 30, 39):
+            _stacked_where = f"{_stacked_fit_words}, {_stacked_j} {_FLOOR_SIZES[_stacked_size]}"
+            for _stacked_arm, (_stacked_words, _stacked_required) in _FLOOR_ARMS.items():
+                CELLS.setdefault(
+                    (
+                        "few_cluster_reference",
+                        f"{_stacked_fit}__{_stacked_size}__j{_stacked_j}__{_stacked_arm}",
+                    ),
+                    (f"{_stacked_where}: {_stacked_words}", _stacked_required),
+                )
+            for _stacked_arm in ("cluster_jackknife", "reference_for_cluster_jackknife"):
+                _stacked_words, _stacked_required = _FLOOR_CANDIDATE_ARMS[_stacked_arm]
+                CELLS[
+                    (
+                        "few_cluster_candidate",
+                        f"{_stacked_fit}__{_stacked_size}__j{_stacked_j}__{_stacked_arm}",
+                    )
+                ] = (f"{_stacked_where}: {_stacked_words}", _stacked_required)
+    CELLS[("few_cluster_candidate_pooled", f"{_stacked_fit}__cluster_jackknife")] = (
+        f"{_stacked_fit_words}: {_FLOOR_CANDIDATE_ARMS['cluster_jackknife'][0]}, pooled over "
+        "every law and count from 10 clusters",
+        "the 99% lower end of the pooled paired coverage gain at least -0.01",
+    )
+
+#: ``few-cluster-arm-means`` and ``few-cluster-arm-means-cross-fitted-ltmle`` (X54 part (k)): the
+#: two arm means of each floor family at every count, the contrast beside them. Mirrored from
+#: ``tests/studies/few_cluster_arm_means.py`` and ``few_cluster_arm_means_ltmle.py``: a cell is
+#: ``{fit}-{tag}__{law}__j{J}__{arm}``.
+_ARM_MEANS_SLUG = "few-cluster-arm-means"
+_ARM_MEANS_LTMLE_SLUG = "few-cluster-arm-means-cross-fitted-ltmle"
+STUDY_SCENARIOS[(_ARM_MEANS_SLUG, "arm_means_equal10_arms_j20")] = (
+    "20 clusters of 10 rows on the arm-mean law, where both arms carry the cluster latent, an "
+    "in-sample TMLE with the propensity declared known and a main-terms GLM outcome, the shipped "
+    "report"
+)
+STUDY_SCENARIOS[(_ARM_MEANS_LTMLE_SLUG, "arm_means_equal40_j10")] = (
+    "10 clusters of 40 units on the end-of-study longitudinal law, an LTMLE with five "
+    "whole-cluster folds capped at the cluster count and parametric learners, the shipped report"
+)
+_ARM_MEANS_SIZES = {
+    **_FLOOR_SIZES,
+    "equal10_arms": "clusters of 10 rows, both arms carrying the cluster latent",
+    "unequal_arms": (
+        "clusters of size uniform on 2 to 18, the size in the outcome, both arms carrying the "
+        "cluster latent"
+    ),
+}
+_ARM_MEANS_TAGS = {
+    "ey1": "the treated-arm mean",
+    "ey0": "the untreated-arm mean",
+    "ate": "the ATE",
+    "always": "the always-treat mean",
+    "never": "the never-treat mean",
+    "contrast": "the always-versus-never contrast",
+}
+_ARM_MEANS_ARMS = {
+    **_FLOOR_ARMS,
+    "t_j_minus_2_reference": (
+        "the fold-evaluated standard error on t with J - 2 degrees of freedom",
+        _DIAGNOSTIC_REQUIRED,
+    ),
+}
+_ARM_MEANS_FITS = {
+    **{name: words for name, words in _FLOOR_FITS.items() if name not in ("ltmle_cross_fitted",)},
+    "ltmle_cross_fitted": "LTMLE with five whole-cluster folds capped at J",
+}
+for _am_fit, _am_fit_words in _ARM_MEANS_FITS.items():
+    for _am_tag, _am_tag_words in _ARM_MEANS_TAGS.items():
+        for _am_size, _am_size_words in _ARM_MEANS_SIZES.items():
+            for _am_j in (*range(4, 21), 30, 39):
+                _am_where = f"{_am_fit_words}, {_am_tag_words}, {_am_j} {_am_size_words}"
+                for _am_arm, (_am_words, _am_required) in _ARM_MEANS_ARMS.items():
+                    CELLS.setdefault(
+                        (
+                            "few_cluster_reference",
+                            f"{_am_fit}-{_am_tag}__{_am_size}__j{_am_j}__{_am_arm}",
+                        ),
+                        (f"{_am_where}: {_am_words}", _am_required),
+                    )
+
 #: The one-node in-sample ``LTMLE`` primaries of ``clustered-few-cluster-tmle`` and
 #: ``few-cluster-floor-tmle`` assign one treatment, so their plans read as one decision, not
 #: as "both times" and "neither time" of the two-node panels (X54 implementation review m3).

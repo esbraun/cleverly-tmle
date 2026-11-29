@@ -5,14 +5,13 @@ optionally ``--jobs`` and ``--fresh``, and nothing else (:mod:`tests.canonical.d
 The record has no comparator, so the run starts no container. Law, fit, ladder, arms, margins, seeds and replicate counts
 are those of :mod:`tests.studies.few_cluster_arm_means_ltmle`, :mod:`tests.studies.few_cluster_arm_means_ltmle_properties` and
 :mod:`tests.studies.few_cluster_floor`, fixed before any run and recomputed by
-``tests/unit/test_few_cluster_arm_means_ltmle_design.py``. The record is not in ``registered()`` until its run is
-committed.
+``tests/unit/test_few_cluster_arm_means_ltmle_design.py``. The record is in ``registered()``.
 
-**State: declared after the pilot, not yet run.** The pilot
+**State: registered.** The declared run is committed here, and the floor it reads ships as
+``ARM_MEAN_INTERVAL_FLOORS["ltmle_cross_fitted"]``. The pilot
 (:mod:`tests.studies.few_cluster_floor_pilot`, on the ``"pilot"`` stream) wrote its tables here,
-and the study module holds the declaration: the gates, the floor rule, the R per family, the
-predicted reds, the shortfalls, the budget and the red-cell readings, owned by
-``X54-estimand-floor``, an item the registration adds to ``docs/roadmap.md``.
+and the study module holds the declaration: the gates, the floor rule, the R, the predicted reds,
+the shortfalls, the budget and the red-cell readings, owned by ``X54-estimand-floor``.
 """
 
 from pathlib import Path

@@ -53,7 +53,10 @@ def test_declared_record():
         10,
     )
     assert record.replicates == 1_000 and record.n == 400
-    for other in (study_j.STUDY, study_k.STUDY, *registered()):
+    others = {study_j.STUDY.slug: study_j.STUDY, study_k.STUDY.slug: study_k.STUDY} | {
+        r.slug: r for r in registered() if r.slug != record.slug
+    }
+    for other in others.values():
         assert {other.seed, other.resampling_seed}.isdisjoint({record.seed, record.resampling_seed})
 
 

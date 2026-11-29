@@ -58,7 +58,10 @@ def test_declared_record():
     assert properties.FAILURE_BOUND == property_failures.MAXIMUM_BOUND
     assert (record.seed, record.resampling_seed) == (20265441, 20265442)
     assert study.RED_OWNER == study_k2.RED_OWNER == "X54-estimand-floor"
-    for other in (study_j.STUDY, study_k2.STUDY, *registered()):
+    others = {study_j.STUDY.slug: study_j.STUDY, study_k2.STUDY.slug: study_k2.STUDY} | {
+        r.slug: r for r in registered() if r.slug != record.slug
+    }
+    for other in others.values():
         assert {other.seed, other.resampling_seed}.isdisjoint({record.seed, record.resampling_seed})
 
 
@@ -142,6 +145,17 @@ def _committed(name: str):
     return path if path.exists() else None
 
 
+@pytest.fixture
+def pilot_floors(monkeypatch):
+    """The shipped contrast floors as the pilot read them (:data:`study.PILOT_STACKED_FLOOR`)."""
+    monkeypatch.setattr(
+        properties,
+        "CLUSTER_INTERVAL_FLOORS",
+        {**CLUSTER_INTERVAL_FLOORS, "tmle_stacked": study.PILOT_STACKED_FLOOR},
+    )
+
+
+@pytest.mark.usefixtures("pilot_floors")
 def test_the_declaration_reads_the_committed_pilot():
     """R per family, the expected and predicted floors, the predicted reds, the shortfalls, the
     hard cell's prediction and the contrast floor it implies, the primary and the budget are
@@ -176,6 +190,7 @@ def test_the_declaration_reads_the_committed_pilot():
     assert float(total.iloc[0]) <= pilot.BUDGET_TOLERANCE * study.DECLARED_CPU_HOURS
 
 
+@pytest.mark.usefixtures("pilot_floors")
 def test_every_predicted_red_reads_its_position():
     """A predicted arm-mean red lies below its family's predicted floor; a transfer-check red at
     or above its shipped contrast floor reads chance or a defect suspect (B1), and one below it

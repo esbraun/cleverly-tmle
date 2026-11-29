@@ -12,10 +12,12 @@ This study re-measures the clustered interval of stacked cross-fitted `TMLE` wit
 
 ## State of this directory
 
-Declared after the pilot, not yet run. The pilot's tables are committed here (`pilot.csv.gz`,
-the raw rows and the six `pilot-*.csv` tables), and the study module holds the R, predicted reds
-and shortfalls they give. No run artifact is committed, so the record is not in `registered()`.
-The declaration is owned by `X54-cluster-floor` in `docs/roadmap.md`.
+Registered. The declared run (artifacts committed in `7216f03ab`, resumed once from its
+checkpoints) ran on 4 cores. Every count from 6 passes in every configuration, so
+`CLUSTER_INTERVAL_FLOORS["tmle_stacked"]` is 6, for a declared mechanism and for an estimated one at
+`g_bounds="auto"` or a fixed bound at least as wide as `(0.01, 0.99)`. The jackknife is admissible
+from 10 clusters and ships as an option from there. Its 12 red cells, at 4 and 5 clusters, are owned
+by `X54-cluster-floor` in `docs/roadmap.md`. The pilot's tables stay here as the declaration's record.
 
 ## Run
 

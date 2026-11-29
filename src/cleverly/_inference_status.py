@@ -56,6 +56,7 @@ __all__ = [
     "NO_T_REFERENCE_BANDS",
     "OUT_OF_RANGE_STATUS",
     "PARAMETER_STATUSES",
+    "STACKED_MEASURED_G_BOUNDS",
     "STACK_FAILURE_STATUS",
     "STATUS_RECORDS",
     "TRIMMED_RATIO_STATUS",
@@ -69,6 +70,7 @@ __all__ = [
     "floor_table",
     "is_labelled",
     "longitudinal_floor_family",
+    "measured_truncation",
     "point_floor_family",
     "precedent_status",
     "status_record",
@@ -169,13 +171,15 @@ FLOOR_FAMILY_NAMES: Final[Mapping[str, str]] = MappingProxyType(
 #: certifying an all-draw coverage whose exact 99% lower end is at least 0.90. Every cell of those
 #: studies reads that one contrast, so a floor certifies it alone: every other estimate of the fit
 #: keeps :data:`DEFAULT_POINT_INTERVAL_CLUSTERS` or :data:`DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS`
-#: (:func:`~cleverly.inference.cluster.unmeasured_estimand_status`). Stacked TMLE keeps the default
-#: floor: its five-covariate configuration's IID control is red at 10 clusters with no committed
-#: cell to compare, so the family is redeclared before any lower floor ships.
+#: (:func:`~cleverly.inference.cluster.unmeasured_estimand_status`). Stacked TMLE's floor is
+#: ``few-cluster-floor-stacked``'s (X54 part (j)), which redeclared the family on fitted bounds:
+#: it holds for a declared mechanism, and for an estimated one truncated at ``g_bounds="auto"`` or
+#: at a fixed bound at least as wide as :data:`STACKED_MEASURED_G_BOUNDS`
+#: (:func:`measured_truncation`). A narrower fixed bound keeps the default floor.
 CLUSTER_INTERVAL_FLOORS: Final[Mapping[str, int]] = MappingProxyType(
     {
         "tmle_in_sample": 6,
-        "tmle_stacked": DEFAULT_POINT_INTERVAL_CLUSTERS,
+        "tmle_stacked": 6,
         "tmle_fold_evaluated": 8,
         "drtmle_cross_fitted_known_mechanism": 8,
         "ltmle_in_sample": 6,
@@ -195,7 +199,20 @@ ARM_MEAN_POINT_ESTIMANDS: Final[frozenset[str]] = frozenset({"ey0", "ey1"})
 #: below the default floor of its kind, or above it where a cell at the default failed. A family
 #: without an entry keeps the default floor for its arm means
 #: (:func:`estimand_interval_floor`).
-ARM_MEAN_INTERVAL_FLOORS: Final[Mapping[str, int]] = MappingProxyType({})
+ARM_MEAN_INTERVAL_FLOORS: Final[Mapping[str, int]] = MappingProxyType(
+    {
+        "tmle_fold_evaluated": 8,
+        "drtmle_cross_fitted_known_mechanism": 15,
+        "ltmle_in_sample": 12,
+        "ltmle_cross_fitted": 9,
+    }
+)
+
+#: The fixed truncation bound ``few-cluster-floor-stacked`` measured on an estimated treatment
+#: mechanism beside ``g_bounds="auto"``. Its arm passed at every count from the stacked floor, and
+#: its pilot read the same coverage at ``1e-9``, so a wider bound is measured too; a narrower one
+#: adds a truncation bias no study measured at few clusters.
+STACKED_MEASURED_G_BOUNDS: Final[tuple[float, float]] = (0.01, 0.99)
 
 #: The point-treatment estimand a point floor family's study measured at every count: the ATE.
 MEASURED_POINT_ESTIMAND: Final[str] = "ate"
@@ -241,6 +258,29 @@ _POINT_FLOOR_SCHEMES: Final[Mapping[str, str]] = MappingProxyType(
 )
 
 
+def measured_truncation(g_bounds: object) -> bool:
+    """Whether a ``g_bounds`` specification lies where ``few-cluster-floor-stacked`` measured.
+
+    Parameters
+    ----------
+    g_bounds : str, float or tuple of float
+        The estimator's ``g_bounds`` as set: ``"auto"``, a lower bound, or a pair.
+
+    Returns
+    -------
+    bool
+        ``True`` for ``"auto"`` and for a fixed bound at least as wide as
+        :data:`STACKED_MEASURED_G_BOUNDS`.
+    """
+    if isinstance(g_bounds, str):
+        return g_bounds == "auto"
+    if isinstance(g_bounds, (int, float)):
+        lower, upper = float(g_bounds), 1.0 - float(g_bounds)
+    else:
+        lower, upper = (float(value) for value in g_bounds)  # type: ignore[attr-defined]
+    return lower <= STACKED_MEASURED_G_BOUNDS[0] and upper >= STACKED_MEASURED_G_BOUNDS[1]
+
+
 def point_floor_family(
     method: str,
     scheme: str,
@@ -248,6 +288,7 @@ def point_floor_family(
     repeated: bool = False,
     known_mechanism: bool = False,
     foldwise: bool = False,
+    truncation_measured: bool = True,
 ) -> str | None:
     """The floor family of a point-treatment fit, or ``None`` for an unmeasured configuration.
 
@@ -266,6 +307,10 @@ def point_floor_family(
     foldwise : bool
         Whether a DR-TMLE fit builds the foldwise reduced regressions
         (``reduced_crossfit="foldwise"`` with ``cross_fit=True``).
+    truncation_measured : bool
+        Whether the fit's ``g_bounds`` lie where the stacked floor study measured them
+        (:func:`measured_truncation`). A stacked TMLE fit that estimates its mechanism and
+        truncates it more tightly keeps the default floor.
 
     Returns
     -------
@@ -275,6 +320,8 @@ def point_floor_family(
     if repeated:
         return None
     if method == "tmle":
+        if scheme == "stacked" and not known_mechanism and not truncation_measured:
+            return None
         return _POINT_FLOOR_SCHEMES.get(scheme)
     if method == "drtmle" and scheme == "stacked" and known_mechanism and foldwise:
         # The DR-TMLE linear remainder vanishes only under a declared mechanism (plan H2), so
@@ -373,7 +420,8 @@ def floor_table() -> str:
     Returns
     -------
     str
-        Each family's plain name and floor with the contrast it holds for, its arm-mean floor
+        Each family's plain name and floor with the contrast it holds for (and, for stacked
+        TMLE, the truncation bounds it holds at), its arm-mean floor
         where one differs from the default, then the default floors of every other estimate:
         those of the measured families and those of every other point-treatment and
         longitudinal fit.
@@ -387,6 +435,12 @@ def floor_table() -> str:
             else DEFAULT_POINT_INTERVAL_CLUSTERS
         )
         held = "" if floor == default else f" for {MEASURED_CONTRASTS[name]}"
+        if name == "tmle_stacked":
+            low, high = STACKED_MEASURED_G_BOUNDS
+            held += (
+                f" with a declared mechanism or g_bounds 'auto' or at least as wide as "
+                f"({low}, {high})"
+            )
         parts.append(f"{FLOOR_FAMILY_NAMES[name]} {floor}{held}")
         arms = ARM_MEAN_INTERVAL_FLOORS.get(name)
         if arms is not None and arms != default:
@@ -898,15 +952,16 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "reports its interval and p-value on a Student t reference with J - 2 degrees "
                 "of freedom, as Nugent et al. (2024), Section 2.2, last paragraph, recommend. "
                 f"The floors by fit are: {floor_table()}. Each measured fit's floor is the "
-                "smallest count from which every count the registered few-cluster-floor-tmle "
-                "or few-cluster-floor-cross-fitted-ltmle study measures passes; below it a "
-                "measured count fails or no study measures it. Every cell of those studies "
-                "reads one contrast, so the floor holds for that contrast alone, and every "
-                "other estimate of the fit keeps the default floor of its kind. The estimate "
-                "carries the experimental label. F28 in docs/roadmap.md records the measured "
-                "limits below each floor, among them an in-sample LTMLE arm-mean measurement "
-                "below the default longitudinal floor, and X54 holds the redeclaration of the "
-                "stacked TMLE floor and the arm-mean cells. A fold-evaluated "
+                "smallest count from which every count the registered few-cluster-floor-tmle, "
+                "few-cluster-floor-stacked or few-cluster-floor-cross-fitted-ltmle study "
+                "measures passes; below it a measured count fails or no study measures it. "
+                "Every cell of those studies reads one contrast, so the floor holds for that "
+                "contrast alone. The two arm means take the arm-mean floor that the "
+                "few-cluster-arm-means or few-cluster-arm-means-cross-fitted-ltmle study "
+                "measures (ARM_MEAN_INTERVAL_FLOORS), and every other estimate of the fit "
+                "keeps the default floor of its kind. The estimate carries the experimental "
+                "label. F28 in docs/roadmap.md records the measured limits below each floor. "
+                "A fold-evaluated "
                 "TMLE whose smallest training complement holds fewer positive-mass clusters "
                 "than MINIMUM_FOLD_TRAINING_CLUSTERS at its treatment mechanism ("
                 f"{MINIMUM_FOLD_TRAINING_CLUSTERS['estimated']} estimated, "
@@ -954,15 +1009,14 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "degrees of freedom. An LTMLE fit whose panel is not its family's measured design "
                 "(MEASURED_LONGITUDINAL_DESIGNS) has no measured contrast, so every estimate, "
                 "the always-versus-never contrast included, takes this status. The registered "
-                "few-cluster-floor-tmle and "
+                "few-cluster-floor-tmle, few-cluster-floor-stacked and "
                 "few-cluster-floor-cross-fitted-ltmle studies measure one contrast per family "
                 "at every count: the ATE for a point-treatment fit, and the difference between "
                 "always treating and never treating for an LTMLE fit. A family's floor "
-                f"({floor_table()}) certifies that contrast alone, on that design. The one "
-                "arm-mean "
-                "measurement below a default floor, of an in-sample LTMLE fit, fails its "
-                "coverage floor. X54 in docs/roadmap.md holds the cells "
-                "that would measure the other estimates."
+                f"({floor_table()}) certifies that contrast alone, on that design. The "
+                "registered few-cluster-arm-means and few-cluster-arm-means-cross-fitted-ltmle "
+                "studies measure the family's two arm means, which take their arm-mean floor. "
+                "X54 in docs/roadmap.md holds the cells that would measure the other estimates."
             ),
             assessment_note=(
                 "the reported interval is experimental: no registered study supports this "

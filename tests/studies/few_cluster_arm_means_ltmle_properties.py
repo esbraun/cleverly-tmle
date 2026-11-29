@@ -16,7 +16,7 @@ the default 20. The pilot's sizing (:func:`pilot_sizing_table`) is the rule of
 from __future__ import annotations
 
 import functools
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Any, Final
 
 import pandas as pd
@@ -190,8 +190,10 @@ def contrast_floor() -> int:
     return int(CLUSTER_INTERVAL_FLOORS[study.FLOOR_FAMILY])
 
 
-def route(summary: pd.DataFrame) -> floor.Route:
-    """The regimen means' floor :math:`F_m`, its route and its red owners."""
+def route(summary: pd.DataFrame, lost: Collection[str] = frozenset()) -> floor.Route:
+    """The regimen means' floor :math:`F_m`, its route and its red owners. ``lost`` names the
+    cells that failed their failure accounting
+    (:func:`~tests.studies.few_cluster_floor.accounting_failures`), which fail every role."""
     return floor.arm_mean_floor(
         floor_cells(summary),
         family=study.FLOOR_FAMILY,
@@ -201,12 +203,13 @@ def route(summary: pd.DataFrame) -> floor.Route:
         owner=study.RED_OWNER,
         prefix=FAMILY,
         clause_one_laws=study.CLAUSE_ONE_LAWS,
+        lost=lost,
     )
 
 
-def routes(summary: pd.DataFrame) -> dict[str, floor.Route]:
+def routes(summary: pd.DataFrame, lost: Collection[str] = frozenset()) -> dict[str, floor.Route]:
     """:func:`route` keyed by the floor family."""
-    return {study.FLOOR_FAMILY: route(summary)}
+    return {study.FLOOR_FAMILY: route(summary, lost)}
 
 
 # ------------------------------------------------------------------------------------- pilot
