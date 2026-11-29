@@ -6,7 +6,7 @@ reader's map of the same ground, one row per question. A family added to the mat
 the map is a method the reader cannot find, so :data:`MAP_ROWS` names, for each matrix family,
 the question that opens its map row, and the test holds the two in agreement both ways.
 
-The map may hold more rows than the matrix (variable importance, the EP learner and the
+The map may hold more rows than the matrix (exposure ranking, the EP learner and the
 eliminated-event questions are not matrix families); it may not hold fewer.
 """
 

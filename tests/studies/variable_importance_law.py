@@ -23,7 +23,7 @@ adjustment witness reads.
 :func:`oracle` applies the step-down max-T, Benjamini-Hochberg and Benjamini-Yekutieli to
 ``N(mu_n, R)`` draws on the exact ``R``: the planning values and the oracle columns of the
 evidence page. :func:`step_down` is this module's own step-down, written apart from
-:mod:`cleverly.variable_importance`, and the study's identity gate compares the two.
+:mod:`cleverly.exposure_ranking`, and the study's identity gate compares the two.
 """
 
 from __future__ import annotations

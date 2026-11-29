@@ -102,6 +102,12 @@ GATED_OFF_GRID: dict[str, str] = {
         "(ship-rule.csv, floors.csv), not from a property family. It declares no property cell "
         "and no comparator, so the switched variance has no grid row of its own"
     ),
+    "continuous-survival-bootstrap": (
+        "its 12 percentile rows at the median and upper quartile gated the declared run of "
+        "f43bf6af by the primary rule; its calibration rule, shrunk-SE control, paired Wald "
+        "readings and first quartile are reported tables with no verdict, not a property family. "
+        "It declares no property cell and no comparator, so the bootstrap has no grid row"
+    ),
     "continuous-time-longitudinal": (
         "its 48 primary rows, its mechanism_correct rows, the plug-in control and its "
         "calibration rows with their shrunk-SE controls gated the declared run of 8cead461 "
@@ -2397,7 +2403,7 @@ SAME_DRAW_FAMILIES = {
     ),
     "survival-node-bounds": (frozenset({"binding_witness", "interval_calibration"}),),
     # ``variable-importance`` (X125, design section 7): one property sample of a law is one
-    # ``variable_importance`` run, whose adjusted p-values every family reads. The FWER of a
+    # ``rank_exposures`` run, whose adjusted p-values every family reads. The FWER of a
     # complete null and its controls, the FWER and the power of a mixed law, and the
     # calibration rows beside them are separate claims on the same joint fit by design: the
     # step-down's claim is about the run's rows together. No clause reads two verdicts jointly.

@@ -152,7 +152,7 @@ def _check_assessment(namespace: dict[str, Any]) -> None:
 
 def _check_multiplicity(namespace: dict[str, Any]) -> None:
     # The default adjustment is the step-down max-T, and this run is the configuration the
-    # variable-importance study measures, so its claim reads supported.
+    # `variable-importance` study measures, so its claim reads supported.
     ranking = namespace["ranking"]
     assert (ranking.method, ranking.error_rate) == ("step-down max-T", "fwer")
     support = ranking.adjustment_support

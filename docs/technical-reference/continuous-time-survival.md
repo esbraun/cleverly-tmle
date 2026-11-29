@@ -341,26 +341,31 @@ No bootstrap interval of this engine reads `supported`
 | cross-fitted, the default | experimental | no theorem covers a bootstrap of a cross-fitted fit with a selected library. Cai and van der Laan (2020) warn that a cross-validation selector rerun on each resample makes the nonparametric bootstrap generally inconsistent and can make its intervals too narrow |
 | the studentized band | experimental | the reason of its fit, and no study measures the band |
 
-Two declared studies measure the two fits on the registered law at n = 1,000 with $B = 500$.
-`continuous-survival-bootstrap` (`tests/studies/continuous_survival_bootstrap.py`) gates the
-in-sample fit's percentile interval on the 12 risks and risk differences at the median and upper
-quartile, at 3,200 fits, by the primary rule: the lower 99% limit of coverage at least 0.90, the 99%
-interval of the SE ratio inside (0.80, 1.20), and bias within 0.2 empirical SDs. It reports, with
-no verdict that stops the run, the calibration rule on the bootstrap standard error (SE-ratio
-interval inside (0.93, 1.07), coverage interval inside (0.92, 0.98)) with a control that shrinks
-the standard error by 0.85. The in-sample fit's Wald interval covers 0.937 to 0.951 on these rows
-in the 6,000 fits of `continuous-survival-variance`'s `v4_in_sample`, and in the pilot the
-percentile coverage differed from the Wald coverage on the same fits by -0.015 to +0.010 per row,
-so 1.2 to 3.1 rows are expected to miss the calibration rule's coverage band
-(`tests/canonical/continuous_survival_bootstrap/pilot-diagnosis.md`). It also reports the BCa interval, the
-Wald interval on the same fits with a paired comparison of the two, and the six first-quartile
-targets, as the registered `continuous-survival` study does.
+Two studies measure the two fits on the registered law at n = 1,000 with $B = 500$. The
+registered study [continuous-time survival full-refit
+bootstrap](method-evidence/continuous-survival-bootstrap.md)
+(`tests/studies/continuous_survival_bootstrap.py`) gates the in-sample fit's percentile interval
+on the 12 risks and risk differences at the median and upper quartile, at 3,200 fits, by the
+primary rule: the lower 99% limit of coverage at least 0.90, the 99% interval of the SE ratio
+inside (0.80, 1.20), and bias within 0.2 empirical SDs. All 12 rows pass on 3,198 fits, with
+coverage 0.942 to 0.952 and SE ratio 0.975 to 1.006.
+
+The study reports, with no verdict that stops the run, the calibration rule on the bootstrap standard error (SE-ratio interval inside (0.93, 1.07),
+coverage interval inside (0.92, 0.98)) with a control that shrinks the standard error by 0.85.
+Every percentile and BCa row meets that rule, and the control falls below its band on every row.
+The pilot had predicted 1.2 to 3.1 rows outside the coverage band, from the in-sample fit's own
+Wald coverage of 0.937 to 0.951
+(`tests/canonical/continuous_survival_bootstrap/pilot-diagnosis.md`). On the same fits the mean
+bootstrap SE is 0.985 to 1.030 times the mean Wald SE, and the percentile interval covers within
+-0.0034 to +0.0091 of the Wald interval. Two fits were lost to the 1% failure rule, inside the
+declared bound of 32. The study also reports the six first-quartile targets, as the registered
+`continuous-survival` study does.
 
 `continuous-survival-bootstrap-cross-fitted`
 (`tests/studies/continuous_survival_bootstrap_cross_fitted.py`) reports the cross-fitted fit on all
-18 targets at 1,000 fits and gates nothing. Neither has run; both wait for idle capacity on a local
-machine ([roadmap X6](../roadmap.md#x6-continuous-time-survival-and-competing-risks)). A pass would not set either
-label alone: the in-sample label also waits on the reading of the theorem's conditions, and the
+18 targets at 1,000 fits and gates nothing. It is still running on a local machine
+([roadmap X6](../roadmap.md#x6-continuous-time-survival-and-competing-risks)). Neither study sets a
+label alone: the in-sample label waits on the reading of the theorem's conditions, and the
 cross-fitted label on a theorem.
 `tests/unit/test_continuous_survival_bootstrap.py` checks the shared folds of a unit's copies
 against a witness of more than 1,000 shared training copies, that a replicate equals the fit
@@ -801,5 +806,9 @@ direction that every cause shares, drop the one-cause square $d\Lambda^2$, and t
 received arm; each breaks its identity or keeps the bias. Reading the targets in cause-major
 order moves the curve off the Gateaux derivative.
 
-No study has run on the full-refit bootstrap. Its percentile, BCa and band read experimental for
-the reasons and the declared study given in [The full-refit bootstrap](#the-full-refit-bootstrap).
+The registered study [continuous-time survival full-refit
+bootstrap](method-evidence/continuous-survival-bootstrap.md) gates the in-sample fit's percentile
+interval at n = 1,000 with 500 refits, and its 12 rows pass. The percentile, BCa and band still
+read experimental, for the reasons given in [The full-refit bootstrap](#the-full-refit-bootstrap):
+the in-sample label waits on a first-hand reading of the bootstrap delta method's conditions, the
+cross-fitted fit has no theorem, and no study measures the band.
