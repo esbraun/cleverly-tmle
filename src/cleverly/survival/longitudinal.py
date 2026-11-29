@@ -44,7 +44,7 @@ from .._refusal import NO_ALTERNATIVE, RefusalReason
 from .._typing import FloatArray, IntArray
 from .._warnings import warn as _warn
 from ..exceptions import CapabilityError, DataError, MethodConfigurationError, PositivityWarning
-from ..learners._fitting import seed_unset
+from ..learners._fitting import JointHazardLearner, misplaced_hazard_learner, seed_unset
 from ..utils.memory import check_max_memory_bytes
 from ..utils.random import note_fresh_entropy
 from . import _chunked
@@ -594,6 +594,10 @@ class ContinuousLongitudinalTMLE:
             raise ValueError("horizons are strictly increasing")
         if norm not in ("covariance", "variance", "euclidean"):
             raise ValueError("norm is 'covariance', 'variance' or 'euclidean'")
+        members = (*(hazard_library or ()), *(visit_library or ()), *(censoring_library or ()))
+        for learner in members:
+            if isinstance(learner, JointHazardLearner):
+                raise CapabilityError.from_refusal(misplaced_hazard_learner(type(learner).__name__))
         self.horizons = times
         self._regimes = _read_regimes(regimes)
         self.regimes = dict(regimes)

@@ -293,6 +293,30 @@ class TestRefusals:
         error = _refused(lambda: ContinuousSurvivalTMLE([1.0], treatment_learner=HazardNetwork()))
         assert str(error) == MISPLACED
 
+    @pytest.mark.parametrize("slot", ["hazard_library", "censoring_library"])
+    def test_a_continuous_time_survival_library_member(self, slot: str) -> None:
+        from cleverly.survival import ContinuousSurvivalTMLE, CoxHazard
+
+        error = _refused(lambda: ContinuousSurvivalTMLE([1.0], **{slot: [CoxHazard(), Counted()]}))
+        assert str(error).replace("Counted", "HazardNetwork") == MISPLACED
+        # Witness: the same library without the network constructs.
+        assert ContinuousSurvivalTMLE([1.0], **{slot: [CoxHazard()]}) is not None
+
+    @pytest.mark.parametrize("slot", ["hazard_library", "visit_library", "censoring_library"])
+    def test_a_continuous_time_longitudinal_library_member(self, slot: str) -> None:
+        from cleverly.survival import ContinuousLongitudinalTMLE, CoxHazard
+
+        regimes = {"always": 1, "never": 0}
+        error = _refused(
+            lambda: ContinuousLongitudinalTMLE(
+                [1.0], regimes=regimes, **{slot: [CoxHazard(), Counted()]}
+            )
+        )
+        assert str(error).replace("Counted", "HazardNetwork") == MISPLACED
+        # Witness: the same library without the network constructs.
+        witness = ContinuousLongitudinalTMLE([1.0], regimes=regimes, **{slot: [CoxHazard()]})
+        assert witness is not None
+
     def test_any_other_caller_of_resolve_learner(self) -> None:
         # Sensitivity analyses and other helpers resolve their learners here; only the
         # longitudinal estimators' hazard learner passes ``hazard_slot=True``.

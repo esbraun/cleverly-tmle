@@ -233,6 +233,7 @@ checks each against the record.
 | request | refusal |
 | --- | --- |
 | a known stochastic policy, a modified treatment policy, an odds tilt, a continuous treatment, or an intervention on the visit intensity | `CapabilityError`, implementation gap: the continuous-time submodel of these policies is not written. The discrete-time hazard LTMLE fits known stochastic policies |
+| a `HazardNetwork` in a hazard, visit or censoring library | `CapabilityError` at construction, API redirection: the network fits the discrete-time hazards of `survival_model="hazard"` ([hazard network refusals](scope-and-refusals.md#hazard-network-refusals), H32) |
 | a treatment with more than two levels | `CapabilityError`, implementation gap: the treatment model at each visit is a binary logistic library |
 | `rmtl()` or `rmst()` | `CapabilityError`, API redirection: the fit targets the risks at its target times only |
 | a bare callable as a regime, or a `Rule` whose `rule_kind` is not `"known"` | `CapabilityError`, invalid declaration (an implementation gap for `"estimated"`), with the package's text: a callable can close over an estimate, so the declaration is the check |

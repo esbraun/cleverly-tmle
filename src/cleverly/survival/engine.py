@@ -598,10 +598,9 @@ class ContinuousSurvivalTMLE:
             raise ValueError("norm is 'covariance', 'variance' or 'euclidean'")
         if variance not in ("switched", "influence_curve"):
             raise ValueError("variance is 'switched' or 'influence_curve'")
-        if isinstance(treatment_learner, JointHazardLearner):
-            raise CapabilityError.from_refusal(
-                misplaced_hazard_learner(type(treatment_learner).__name__)
-            )
+        for learner in (treatment_learner, *(hazard_library or ()), *(censoring_library or ())):
+            if isinstance(learner, JointHazardLearner):
+                raise CapabilityError.from_refusal(misplaced_hazard_learner(type(learner).__name__))
         if treatment_learner is not None and not cross_fit:
             raise _gap(
                 "A user treatment learner needs cross_fit=True: without cross-fitting every "

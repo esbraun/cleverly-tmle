@@ -96,7 +96,9 @@ set_thread_limit(1)
 The PyTorch learners of `cleverly.learners.torch` follow the same limit: each network fit runs at
 `get_thread_limit()` threads and sets PyTorch's thread count back afterwards. A network fit trains
 for up to `max_epochs` passes over the data, so it costs far more than a linear model; an operation
-that refits the estimator, such as `refute`, retrains every network.
+that refits the estimator, such as `refute`, retrains every network. A `HazardNetwork` hazard
+learner fits its outer folds one after another whatever `n_jobs` is, so `n_jobs` does not speed up
+the hazard step.
 
 The limit applies in your Python process. Jobs that `n_jobs` starts as separate processes keep one
 thread per model, so raising the limit helps mainly when `n_jobs` is 1 and one heavy learner does

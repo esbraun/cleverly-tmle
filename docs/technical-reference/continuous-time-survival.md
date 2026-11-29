@@ -650,8 +650,8 @@ rebuilds the first four columns from the code.
 | `cross_fit` | `True` | the method | yes | out-of-fold nuisances; an in-sample fit is supported only in the variance study's in-sample cell |
 | `n_folds` | `10` | the method | yes | the cross-fitting folds |
 | `learner_folds` | `5` | the method | yes | the folds of each nuisance's model selection |
-| `hazard_library` | `None` | the method | yes | the cause hazard learners; see [hazard learners](#hazard-learners) |
-| `censoring_library` | `None` | the method | yes | the censoring hazard learners |
+| `hazard_library` | `None` | the method | yes | the cause hazard learners; see [hazard learners](#hazard-learners); a `HazardNetwork` member is refused at construction (H32) |
+| `censoring_library` | `None` | the method | yes | the censoring hazard learners; a `HazardNetwork` member is refused at construction (H32) |
 | `treatment_learner` | `None` | the method | yes | the treatment model; a `HazardNetwork` is refused at construction ([hazard network refusals](scope-and-refusals.md#hazard-network-refusals), H32) |
 | `norm` | `"covariance"` | the method | yes | the inner product of the universal submodel (`"covariance"`, `"variance"`, `"euclidean"`) |
 | `g_bounds` | `"auto"` | the method | yes | the lower bound on $\pi(a \mid L)\, S_c(u^- \mid a, L)$ |

@@ -656,7 +656,7 @@ class TestReadings:
         assert len(report.networks) == 2
         fig = learners(mixed)
         try:
-            assert not fig.texts or fig.texts[0].get_text() != "Hazard network training"
+            assert all(text.get_text() != "Hazard network training" for text in fig.texts)
             gids = {line.get_gid() for axis in fig.axes for line in axis.get_lines()}
             assert "cleverly-network-validation-loss" not in gids
         finally:
