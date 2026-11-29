@@ -57,8 +57,10 @@ replications (the project's floor for a primary).
 
 **Budget.**  One and a half times the work, rounded up (:func:`budget_cpu_hours`): 15 CPU-hours
 for sizing stage 1 (4,000 frames), 72 more if stage 2 (20,000 frames) runs.  At the planning
-count and stage 1 alone it is 68 CPU-hours in all, 120 at the simulated 95th percentile of ``R``,
-and 212 at the ceiling, both stages and ``R`` = 40,000.  The declaration commit fixes it from the ``R`` the rule returns.
+count it is 68 CPU-hours in all with stage 1 alone and 140 with stage 2.  At the simulated 95th
+percentile of ``R``, which is mostly a stage-2 outcome, it is 120 with stage 1 alone and 192 with
+stage 2.  The ceiling, both stages and ``R`` = 40,000, is 212.  The declaration commit fixes the
+budget from the ``R`` the rule returns and the stages that ran.
 
 **Publication policy** is ``reporting``, as for the gate study.  :data:`RED_READING` is the
 reading of a red row, declared before any run.
@@ -168,10 +170,11 @@ def budget_cpu_hours(calibration_replicates: int, sizing_frames: int) -> int:
     return math.ceil(1.5 * (sizing + work_cpu_hours(calibration_replicates)))
 
 
-#: The planning budget, at sizing stage 1 and :data:`PLANNING_R_CAL`; the budget at sizing stage 1
-#: and :data:`P95_R_CAL`; and the ceiling, both sizing stages and ``R`` = 40,000.
-PLANNING_BUDGET_CPU_HOURS = 68
-P95_BUDGET_CPU_HOURS = 120
+#: The budget at :data:`PLANNING_R_CAL` and at :data:`P95_R_CAL`, each as ``(stage 1 alone, with
+#: stage 2)``, and the ceiling, both sizing stages and ``R`` = 40,000.  A 95th-percentile ``R``
+#: is mostly a stage-2 outcome, so its second entry is the one to plan for.
+PLANNING_BUDGET_CPU_HOURS = (68, 140)
+P95_BUDGET_CPU_HOURS = (120, 192)
 CEILING_BUDGET_CPU_HOURS = 212
 
 PD_ARM_KEYS = gate.PD_ARM_KEYS

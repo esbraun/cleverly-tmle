@@ -29,7 +29,7 @@ import pytest
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
-from cleverly._inference_status import DEFAULT_POINT_INTERVAL_CLUSTERS
+from cleverly._inference_status import DEFAULT_POINT_INTERVAL_CLUSTERS, supplies_inference
 from cleverly._support import point_interval_floor, point_key
 from cleverly.estimators import TMLE, AdaptiveIPTW
 from cleverly.exceptions import CapabilityError, MethodConfigurationError, RefusalReason
@@ -601,6 +601,47 @@ class TestTheBandPreflight:
             estimator.fit(sweep._linear_frame(), outcome="Y", treatment="A")
         _no_fits()
 
+    def test_the_hook_agrees_with_the_band_s_construction_under_estimated_weights(
+        self, counting: dict[str, Any]
+    ) -> None:
+        """``estimated_weight_plugin`` supplies inference, so one split builds the band.
+
+        The hook reads the same status as the construction site, so the repeated fit is refused
+        before any learner rather than after every draw.
+        """
+        frame, arguments = _known_sweep_frame()
+        frame = frame.assign(wt=np.random.default_rng(5).uniform(0.5, 1.5, len(frame)))
+        arguments = {
+            **arguments,
+            "weights": "wt",
+            "weights_estimated": True,
+            "mechanism_law": "target",
+        }
+
+        def estimator(repeats: int) -> AdaptiveIPTW:
+            return AdaptiveIPTW(
+                **counting,
+                cross_fit=True,
+                n_folds=3,
+                repeats=repeats,
+                simultaneous=True,
+                estimands=["ey0", "ey1"],
+                random_state=0,
+            )
+
+        one = _quiet(estimator(1), frame, **arguments)
+        assert one.inference_status == "estimated_weight_plugin"
+        assert supplies_inference(one.inference_status) and one.simultaneous is not None
+        assert one.estimator._would_build_band(one.data, ("ey0", "ey1"))
+        Counting.calls, CountingRegressor.calls = [], []
+        with (
+            pytest.raises(CapabilityError, match="central draw's curve"),
+            warnings.catch_warnings(),
+        ):
+            warnings.simplefilter("ignore")
+            estimator(3).fit(frame, **arguments)
+        _no_fits()
+
     def test_the_hook_reads_the_known_mechanism(self) -> None:
         frame, arguments = _known_sweep_frame()
         known = _quiet(_estimator(estimands=["ate"], n_folds=3), frame, **arguments)
@@ -756,5 +797,5 @@ def test_a_random_common_cause_refit_repeats_every_draw() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         test = refute(result, estimand="ate", tests=("random_common_cause",)).tests[0]
-    assert abs(test.statistic) < 1e-12
+    assert test.statistic is not None and abs(test.statistic) < 1e-12
     np.testing.assert_allclose(test.values, result["ate"].psi, rtol=0, atol=1e-12)

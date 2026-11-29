@@ -419,7 +419,7 @@ def spread_reading(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
 
 
 def stability_reading(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
-    """Each stability key reports SD(five draws) / SD(draw 0), paired over fold seeds, no verdict."""
+    """Each stability key reports SD(five draws) / SD(draw 0) over fold seeds, with no verdict."""
     stability = rows.loc[rows["property"] == STABILITY_FAMILY]
     if stability.empty:
         return

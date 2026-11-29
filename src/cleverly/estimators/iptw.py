@@ -62,7 +62,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 from sklearn.base import BaseEstimator, is_classifier
 
-from .._inference_status import InferenceStatus, precedent_status
+from .._inference_status import InferenceStatus, precedent_status, supplies_inference
 from .._planned_fits import Count, FitCounter, PlanBuilder, PlanItem
 from .._summary._learners import learner_name
 from .._support import Classification, Preflight
@@ -1078,15 +1078,15 @@ class AdaptiveIPTW(TMLE):
         )
 
     def _would_build_band(self, data: CausalData, estimands: Sequence[str]) -> bool:
-        """Only a fit whose every key's mechanism is known (H2) can build a band.
+        """Only a fit whose status supplies inference can build a band.
 
-        A fit with an estimated mechanism supplies no inference and builds no band, so a
-        repeated fit of it is not refused for one. A complete-data ``ey_obs`` alone reads no
-        key and takes the inherited answer.
+        The band's construction site reads the same status, so the preflight and the
+        construction agree. A fit with an estimated mechanism (not H2), or with estimated
+        weights, supplies no inference and builds no band, so a repeated fit of it is not
+        refused for one. A complete-data ``ey_obs`` alone reads no key and takes the
+        inherited status.
         """
-        if self._closed_form_only(data, tuple(estimands)):
-            return super()._would_build_band(data, estimands)
-        return self._has_known_keys(data)
+        return supplies_inference(self._inference_status(data, estimands))
 
     def _inference_status(
         self, data: CausalData, estimands: Sequence[str] | None = None

@@ -89,6 +89,8 @@ def synthetic_rows(frames: int, *, scale: float = 1.0) -> pd.DataFrame:
             "estimate": rows["estimate"].to_numpy(),
             "std_error": rows["std_error"].to_numpy(),
             "covered": rows["covered"].to_numpy(),
+            "rounds": rows["rounds"].to_numpy(),
+            "converged": rows["converged"].to_numpy(),
         }
     )
     repeated = single.assign(fit="repeated", std_error=single["std_error"] * scale)
@@ -302,6 +304,38 @@ class TestSizing:
         )
         assert (outcome.replicates, outcome.reason) == (rule.replicates, rule.reason)
 
+    def test_the_sizing_rows_carry_the_gate_s_convergence_columns(self) -> None:
+        assert sizing.SIZING_COLUMNS[-2:] == ("rounds", "converged")
+        assert list(synthetic_rows(10).columns) == list(sizing.SIZING_COLUMNS)
+
+    @pytest.fixture
+    def small_stages(self, monkeypatch: pytest.MonkeyPatch) -> tuple[int, int]:
+        """Stages of 400 and 800 frames, at which stage 1 on the gate readings sizes no R."""
+        monkeypatch.setattr(sizing, "STAGES", (400, 800))
+        monkeypatch.setattr(sizing, "BOOTSTRAP", 200)
+        return sizing.STAGES
+
+    def test_declare_waits_for_stage_two_before_its_frames_exist(
+        self, small_stages: tuple[int, int]
+    ) -> None:
+        stage, outcome = sizing.declare(synthetic_rows(small_stages[0]))
+        assert (stage, outcome.reason, outcome.replicates) == (1, "per_arm no R", None)
+
+    def test_declare_reads_a_complete_stage_two_on_every_frame(
+        self, small_stages: tuple[int, int]
+    ) -> None:
+        rows = synthetic_rows(sum(small_stages))
+        stage, outcome = sizing.declare(rows)
+        estimates, errors = sizing.gate_matrices()
+        expected = sizing.readings(rows, estimates, errors)
+        assert stage == 2 and expected.pilot == sizing.GATE_PILOT + sum(small_stages)
+        np.testing.assert_allclose(outcome.z, expected.y)
+
+    def test_declare_refuses_a_partial_stage_two(self, small_stages: tuple[int, int]) -> None:
+        rows = synthetic_rows(small_stages[0] + 100)
+        with pytest.raises(ValueError, match="stage 2 needs frames 400 to 1199; 700 of them"):
+            sizing.declare(rows)
+
     def test_declare_refuses_a_stage_with_missing_frames(self) -> None:
         with pytest.raises(ValueError, match="stage 1 needs frames"):
             sizing.declare(synthetic_rows(400))
@@ -366,12 +400,18 @@ class TestBudget:
         assert sizing.STAGES == study.SIZING_STAGES == (4_000, 20_000)
 
     def test_the_planning_budget(self) -> None:
+        """Each budget at stage 1 alone and with stage 2; a P95 count mostly needs stage 2."""
         stage_1, both = study.SIZING_STAGES[0], sum(study.SIZING_STAGES)
-        assert (
-            study.budget_cpu_hours(study.PLANNING_R_CAL, stage_1) == study.PLANNING_BUDGET_CPU_HOURS
-        )
-        assert study.budget_cpu_hours(study.P95_R_CAL, stage_1) == study.P95_BUDGET_CPU_HOURS
-        assert study.budget_cpu_hours(40_000, both) == study.CEILING_BUDGET_CPU_HOURS
+        for count, budget in (
+            (study.PLANNING_R_CAL, study.PLANNING_BUDGET_CPU_HOURS),
+            (study.P95_R_CAL, study.P95_BUDGET_CPU_HOURS),
+        ):
+            assert budget == (
+                study.budget_cpu_hours(count, stage_1),
+                study.budget_cpu_hours(count, both),
+            )
+        assert study.P95_BUDGET_CPU_HOURS == (120, 192)
+        assert study.budget_cpu_hours(40_000, both) == study.CEILING_BUDGET_CPU_HOURS == 212
 
 
 class TestOperatingCharacteristics:
@@ -395,6 +435,31 @@ class TestOperatingCharacteristics:
         recorded = sizing.OPERATING_CHARACTERISTICS["moment"]
         assert study.R_STEP * math.ceil(recorded["mean_r"] / study.R_STEP) == study.PLANNING_R_CAL
         assert recorded["q95_r"] == study.P95_R_CAL
+
+    def test_the_first_flat_runs_reproduce_the_record(self) -> None:
+        """Flat binds the criterion: its first runs of shard 0, with no-R and stage-2 runs."""
+        runs = sizing.simulate_runs(reading(), "flat", 8, sizing.operating_seed("flat", 0))
+        assert runs["R"].fillna(0).tolist() == [
+            20_800,
+            28_400,
+            0,
+            0,
+            12_400,
+            39_600,
+            0,
+            32_400,
+        ]
+        assert runs["fresh"].tolist() == [
+            4_000,
+            4_000,
+            24_000,
+            24_000,
+            24_000,
+            4_000,
+            24_000,
+            24_000,
+        ]
+        assert runs["sizeable"].tolist() == [True, True, False, False, True, True, False, True]
 
     def test_the_first_runs_reproduce_the_record(self) -> None:
         """The first runs of a recorded shard, recomputed from the module's own seed."""

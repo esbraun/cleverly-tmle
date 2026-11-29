@@ -92,13 +92,14 @@ TAU_GRID: Final[np.ndarray] = np.arange(0.0, 0.1, 0.0025)
 
 GATE_REPLICATES = gate.STUDY.artifacts / "property-replicates.parquet"
 SIZING_REPLICATES = STUDY.artifacts / "sizing-replicates.parquet"
+#: The estimate columns of a sizing row; the gate's convergence columns follow them.
+ESTIMATE_COLUMNS: Final[tuple[str, ...]] = ("estimate", "std_error", "covered")
 SIZING_COLUMNS: Final[tuple[str, ...]] = (
     "frame",
     "fit",
     "cell",
-    "estimate",
-    "std_error",
-    "covered",
+    *ESTIMATE_COLUMNS,
+    *gate_properties.CONVERGENCE_COLUMNS,
 )
 
 #: The gate's single-draw readers of the twenty cells, in the gate's order.
@@ -560,7 +561,8 @@ def fit_frame(frame: int) -> list[dict[str, Any]]:
     """The gate's four single-draw fits and the four repeated fits on fresh frame ``frame``.
 
     Both sets fit the same frame with the same base seed.  Each row carries the gate cell it
-    reads, with ``fit`` ``"single"`` or ``"repeated"``.
+    reads, with ``fit`` ``"single"`` or ``"repeated"``, and the gate's convergence columns of
+    its fit, so the diagnosis can read a fit that did not converge.
     """
     data = gate.draw_frame("pd", study.N_PD, frame_seed(frame))
     truth = gate.truths("pd")
@@ -573,6 +575,9 @@ def fit_frame(frame: int) -> list[dict[str, Any]]:
                 "single": gate.FITS[single](data, study.N_PD, seed),
                 "repeated": study.FITS[repeated](data, study.N_PD, seed),
             }
+            diagnostics = {
+                kind: gate_properties.convergence(result) for kind, result in fits.items()
+            }
             for reader in (reader for reader in GATE_READERS if reader.fit == single):
                 readers = {"single": reader, "repeated": REPEATED_READERS[reader.cell]}
                 for kind, result in fits.items():
@@ -584,7 +589,8 @@ def fit_frame(frame: int) -> list[dict[str, Any]]:
                             "frame": frame,
                             "fit": kind,
                             "cell": reader.cell,
-                            **{column: row[column] for column in SIZING_COLUMNS[3:]},
+                            **{column: row[column] for column in ESTIMATE_COLUMNS},
+                            **diagnostics[kind],
                         }
                     )
     return rows
@@ -664,13 +670,14 @@ def declare(
     """The declared rule on the committed sizing replicates: ``(stage, outcome)``.
 
     Stage 1 reads frames 0 to 3,999.  When it ends with no ``R`` from ``per_arm_replicates``, the
-    rule reads all 24,000 frames as stage 2; before they exist the outcome's reason is
-    ``"per_arm no R"`` at stage 1, the cue to run stage 2.
+    rule reads all 24,000 frames as stage 2.  While no stage-2 frame exists the outcome is stage
+    1's, with the reason ``"per_arm no R"``, the cue to run stage 2.
 
     Raises
     ------
     ValueError
-        When the frames of the stage the rule reads are not all present.
+        When a stage-1 frame is missing, or when stage 1 calls for stage 2 and some but not all
+        of its frames are present.
     """
     rows = pd.read_parquet(SIZING_REPLICATES) if rows is None else rows
     gate_estimates, gate_errors = gate_matrices(gate_path)
@@ -685,8 +692,16 @@ def declare(
         stage_1.y, stage_1.d, stage_1.d_low, stage_1.d_high, stage_1.pilot, covariance, labels
     )
     total = sum(STAGES)
-    if outcome.reason != "per_arm no R" or not set(range(total)) <= present:
+    if outcome.reason != "per_arm no R":
         return 1, outcome
+    second = set(range(STAGES[0], total))
+    if not second & present:
+        return 1, outcome
+    if not second <= present:
+        missing = len(second - present)
+        raise ValueError(
+            f"stage 2 needs frames {STAGES[0]} to {total - 1}; {missing} of them are missing"
+        )
     stage_2 = readings(rows.loc[rows["frame"] < total], gate_estimates, gate_errors)
     return 2, procedure(
         stage_2.y, stage_2.d, stage_2.d_low, stage_2.d_high, stage_2.pilot, covariance, labels
