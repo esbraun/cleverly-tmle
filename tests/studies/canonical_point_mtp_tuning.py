@@ -455,8 +455,15 @@ def result_rows(
             "ci_upper": float(high),
             "inference_scale": "identity",
             "covered": int(low <= reference <= high),
+            "initial_estimate": initial_estimate(result),
         }
     ]
+
+
+def initial_estimate(result: Any) -> float:
+    """The tuned policy's untargeted plug-in: the mean of the initial regression under it."""
+    nuisance = result.nuisance
+    return float(np.mean(nuisance.scaler.unscale_levels(nuisance.outcome.arms[0.0])))
 
 
 def _replicate(
