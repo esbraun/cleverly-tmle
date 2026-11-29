@@ -63,7 +63,14 @@ no rerun.  Any other P3 red is a defect suspect.
 (:func:`~tests.studies.mtp_tuning_extensions_properties.sizing`) takes the at-target branch:
 R = 3,600.  Each arm whose plug-in pass probability at 3,600 is below 0.90 is extended to 2,000
 draws; a departure is confirmed when the 99% interval of the extended SE ratio excludes 1, and is
-diagnosed before the declaration commit.  R stays at 3,600 whatever the extension shows.
+diagnosed before the declaration commit.  R stays at 3,600 whatever the extension shows.  A
+diagnosis that finds a defect fixes the code and repeats that arm's pilot.  A confirmed
+departure whose diagnosis finds no defect is recorded in the declaration commit as the arm's
+expected reading, as P3's drift is: a red of that arm whose SE-ratio interval contains the
+extended pilot's ratio, with coverage consistent with 0.95, is that reading, recorded for the
+owner (row X75) under ``reporting`` with no code change and no rerun.  Like P3's exception, this
+departs from the letter of the guide's red-cell rule, which reads a red as finite-sample only
+when its interval contains 1; the row owner records the waiver in the plans repo.
 """
 
 from __future__ import annotations
