@@ -1,0 +1,221 @@
+"""The declared design of ``adaptive-iptw-regime-missing-crossfit`` (X81 (b), plan 5.2).
+
+The test fits no estimator.  It reads the population model of the gate's design test
+(:mod:`tests.unit._adaptive_iptw_study_support`) and computes what the study declares: the
+predicted bias of every row, the untargeted displacement of the necessity row and its control's
+standardized bias, every pass probability, the replication count, the mechanism range and the
+budget.  The study module carries the results as constants, and this test fails when one
+differs from the computation.
+
+**The cross-fitted spec.**  The population model has no folds.  It is the limit of the fit, and
+cross-fitting moves neither limit: the rule-aligned perturbation reads the *declared* ``n``, so
+a fold's learner, trained on the rows outside one or two folds, converges to the same perturbed
+mechanism as the in-sample learner, and the reduced regression's limit is the regression on
+that mechanism.  So the cross-fitted spec of fit (ii) is the in-sample ``rm`` spec at the
+study's ``n``.  The saturated factor learners of fit (i) and of law MA converge to the law,
+where the loop starts at its fixed point, so their ``b`` is 0 exactly.
+"""
+
+from __future__ import annotations
+
+import functools
+import math
+
+import pytest
+
+from tests.studies import adaptive_iptw_regime_missing_crossfit as study
+from tests.studies import adaptive_iptw_regime_missing_crossfit_properties as properties
+from tests.studies import canonical_adaptive_iptw as gate
+from tests.studies import mar_arm_indexed_laws as mar
+from tests.studies.evidence.registry import registered
+from tests.unit import _adaptive_iptw_study_support as support
+
+pytestmark = pytest.mark.xdist_group("adaptive_iptw_regime_missing_crossfit_design")
+
+#: The per-row targets: a positive row passes, and a control fails, with probability 0.90; the
+#: verdict rows together pass with 0.95, and the displacement reaches its floor with 0.95.
+ROW_TARGET = 0.90
+FAMILY_TARGET = 0.95
+STRICT_TARGET = 0.95
+#: The largest replication count the sizing rule may return.
+R_CAP = 1_600
+#: The project's floor for a primary.
+PRIMARY_FLOOR = 1_000
+#: The plan's reading of the population model at the plan's base (``necessity_table()`` on
+#: ``specs()["rm"]``): displacement 1.110 targeted SDs and an untargeted SD ratio of 1.235.
+PLAN_DISPLACEMENT = 1.110
+PLAN_RATIO = 1.235
+
+
+@functools.cache
+def rm_spec() -> support.Population:
+    """Fit (ii)'s limit at the study's ``n``: the rule-aligned perturbation of law C ``l1``."""
+    return support.build_rm(study.N_RM, mar, gate.DEGREE["rm"], gate.RM_RULE, gate.RM_TILT)
+
+
+@functools.cache
+def necessity() -> dict[str, float]:
+    """The necessity row of fit (ii): the displacement, the targeted ``b`` and the SD ratio."""
+    (label,) = study.NECESSITY_LABELS
+    _, _, key, _ = study.NECESSITY_LABELS[label]
+    population = rm_spec()
+    result = population.key_bias(key, study.N_RM)
+    ratio = population.untargeted_sd(key) / population.key_sd(key)
+    displacement = abs(float(result["untargeted"]))
+    return {
+        "displacement": displacement,
+        "targeted_b": float(result["b"]),
+        "ratio": ratio,
+        "control_b": displacement / ratio,
+        "exact_variance": float(population.paired_variance(key)),
+    }
+
+
+def predicted_b(reader: gate.Reader) -> float:
+    """``b`` of a row that reads a standardized bias."""
+    if reader.fit == "rm_cf_perturbed":
+        return necessity()["targeted_b"] if reader.kind == "estimate" else necessity()["control_b"]
+    # The saturated factor learners: their limit is the law.
+    return 0.0
+
+
+def verdict_rows() -> list[gate.Reader]:
+    """Every row whose verdict reads a standardized bias, the targeted necessity row included."""
+    return [r for r in study.READERS if r.kind == "estimate"]
+
+
+def row_probability(reader: gate.Reader, replicates: int) -> float:
+    b = predicted_b(reader)
+    if reader.role == "control":
+        return support.control_fail_probability(abs(b), replicates)
+    return support.bias_pass_probability(b, replicates)
+
+
+def displacement_probability(replicates: int) -> float:
+    """The chance the paired displacement reaches the floor, under independent arms (a floor)."""
+    row = necessity()
+    return support.displacement_pass_probability(
+        row["displacement"], 1.0 + row["ratio"] ** 2, replicates, floor=study.NECESSITY_THRESHOLD
+    )
+
+
+def family_probability(replicates: int) -> float:
+    return math.prod(row_probability(r, replicates) for r in verdict_rows())
+
+
+def passes(replicates: int) -> bool:
+    rows = all(row_probability(r, replicates) >= ROW_TARGET for r in study.READERS)
+    return (
+        rows
+        and family_probability(replicates) >= FAMILY_TARGET
+        and displacement_probability(replicates) >= STRICT_TARGET
+    )
+
+
+def sized_replicates() -> int:
+    """The smallest multiple of ``R_STEP`` that passes every row, the family and the floor."""
+    for replicates in range(study.R_STEP, R_CAP + 1, study.R_STEP):
+        if passes(replicates):
+            return replicates
+    raise AssertionError(f"no replication count up to {R_CAP} passes the study's rows")
+
+
+class TestTheRecord:
+    def test_the_study_is_declared_and_not_yet_registered(self) -> None:
+        """Registration comes with the declared run's artifacts; this test then changes."""
+        assert study.SLUG not in {record.slug for record in registered()}
+        assert not (study.STUDY.artifacts / "manifest.json").exists()
+
+    def test_the_cells_are_the_plan_cells(self) -> None:
+        assert study.PROPERTY_CELLS == {
+            "bias": (
+                "ey_d__regime_missing_crossfit",
+                "ey_s__regime_missing_crossfit",
+                "ate_s_vs_d__regime_missing_crossfit",
+                "ey_d__regime_missing_treatment_crossfit",
+            ),
+            "targeting_necessity": ("rm_cf_d__targeted", "rm_cf_d__untargeted"),
+        }
+        roles = {f"{r.family}/{r.cell}": r.role for r in study.READERS}
+        assert roles.pop("targeting_necessity/rm_cf_d__untargeted") == "control"
+        assert set(roles.values()) == {"positive"}
+        assert {cell.cell for cell in properties.declared_cells()} == {
+            r.cell for r in study.READERS
+        }
+
+    def test_the_primary_is_point_only_and_at_the_floor(self) -> None:
+        record = study.STUDY
+        assert record.point_only_scenarios == frozenset(record.scenarios)
+        assert record.replicates >= PRIMARY_FLOOR
+        assert record.reference is None and record.publication_policy == "reporting"
+        for _ in study.RM_KEYS:
+            assert support.bias_pass_probability(0.0, record.replicates) >= ROW_TARGET
+
+    def test_the_sizes_are_the_gate_sibling_scenes_and_every_fit_is_cross_fitted(self) -> None:
+        """``N_MA_CF`` is sized by the gate's identifiability item on the same factor fits."""
+        assert study.SCENES["rm_crossfit"].n == gate.N_RM == 3_000
+        assert study.SCENES["ma_regime_crossfit"].n == gate.N_MA_CF == 7_000
+        for scene in study.SCENES.values():
+            assert scene.replicates == study.R_SCENE
+        assert gate.N_FOLDS == 10
+
+    def test_the_streams_are_the_study_s_own(self) -> None:
+        assert study.SEED != gate.SEED
+        for scene in study.SCENES:
+            assert properties._sample_seed(scene, 0) != properties._fit_seed(scene, 0)
+        # Two scenes share no draw.
+        rm = {properties._sample_seed("rm_crossfit", r) for r in range(50)}
+        ma = {properties._sample_seed("ma_regime_crossfit", r) for r in range(50)}
+        assert not rm & ma
+
+
+class TestNecessity:
+    def test_the_population_reproduces_the_plan_reading(self) -> None:
+        row = necessity()
+        assert row["displacement"] == pytest.approx(PLAN_DISPLACEMENT, abs=0.005)
+        assert row["ratio"] == pytest.approx(PLAN_RATIO, abs=0.005)
+        assert row["control_b"] == pytest.approx(0.899, abs=0.005)
+        assert abs(row["targeted_b"]) < 1e-9
+
+    def test_the_displacement_and_the_control_reach_their_floors(self) -> None:
+        row = necessity()
+        assert row["displacement"] >= study.NECESSITY_THRESHOLD
+        assert displacement_probability(study.R_SCENE) >= STRICT_TARGET
+        exact = support.displacement_pass_probability(
+            row["displacement"], row["exact_variance"], study.R_SCENE, floor=1.0
+        )
+        assert exact >= displacement_probability(study.R_SCENE) - 1e-9
+        assert support.control_fail_probability(row["control_b"], study.R_SCENE) >= 0.999
+
+    def test_a_targeting_step_that_moved_nothing_would_be_found(self) -> None:
+        """Nonzero witness: the untargeted value sits a full SD off, the targeted one does not."""
+        row = necessity()
+        assert abs(row["targeted_b"]) < 0.25 * row["displacement"]
+
+
+class TestSizing:
+    def test_r_scene_is_the_smallest_count_the_rule_gives(self) -> None:
+        assert sized_replicates() == study.R_SCENE
+
+    def test_one_step_less_fails_the_family(self) -> None:
+        """At 400 each row passes with about 0.985 and the five rows together with 0.926."""
+        smaller = study.R_SCENE - study.R_STEP
+        assert family_probability(smaller) < FAMILY_TARGET
+        assert family_probability(study.R_SCENE) >= 0.999
+
+    def test_the_budget_is_one_and_a_half_times_the_work(self) -> None:
+        seconds = study.FIT_SECONDS
+        work = sum(
+            scene.replicates * sum(seconds[fit] for fit in scene.fits)
+            for scene in study.SCENES.values()
+        )
+        work += study.PRIMARY_REPLICATES * seconds["rm_cf"]
+        assert math.ceil(15 * work / 3600) / 10 == study.BUDGET_CPU_HOURS
+
+
+class TestBounds:
+    def test_every_term_of_fit_ii_stays_strictly_inside_the_bounds(self) -> None:
+        low, high = gate.G_BOUNDS
+        for term in rm_spec().terms:
+            smallest, largest = rm_spec().mechanism_range(term)
+            assert low < smallest and largest < high, (term, smallest, largest)
