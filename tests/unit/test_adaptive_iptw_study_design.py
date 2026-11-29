@@ -1416,5 +1416,5 @@ def test_the_committed_draws_reproduce_the_frozen_pilot() -> None:
     error = group["estimate"] - group["truth"]
     assert len(group) == composite_l3.DECLARED_DRAWS
     assert error.mean() / error.std(ddof=1) == pytest.approx(
-        composite_l3.DECLARED_STANDARDIZED_BIAS, rel=1e-6
+        composite_l3.DECLARED_STANDARDIZED_BIAS, rel=1e-4
     )

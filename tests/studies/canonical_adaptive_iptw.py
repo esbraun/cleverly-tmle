@@ -94,8 +94,8 @@ MAX_ITER = 100
 #: probability 0.95.  ``R_CAL`` is the smallest multiple of 400 at which the 31 calibration
 #: cells pass together with probability 0.95 at target and each cell passes with probability
 #: 0.90 given its committed 2,000-draw pilot reading, which the run keeps as its prefix.
-#: The registered draws are read again inside the larger run (a second look); at the 0.995
-#: per-look pass bound that at most about doubles a cell's false-pass rate, to about 0.01.
+#: The registered draws are read again inside the larger run (a second look); that at most
+#: about doubles a cell's per-look false-pass rate of 0.005, to about 0.01.
 R_CAL = 4_400
 R_BIAS = 1_200
 R_LADDER = 1_400
