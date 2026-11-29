@@ -821,6 +821,11 @@ class DRTMLE(TMLE):
         :func:`~cleverly._inference_status.precedent_status`, so the order of the two lives in the
         table.
 
+        A guarded fit with an estimated treatment mechanism takes
+        ``"reduced_regression_plugin"`` on a conditional contrast's projection, and on every
+        target of a replicate design: neither variance removes the linear conditioning term
+        of the reduced regressions. A declared mechanism keeps the interval.
+
         Parameters
         ----------
         data : CausalData
@@ -835,10 +840,12 @@ class DRTMLE(TMLE):
         """
         estimated = bool(self.guard) and data.declares_estimated_weights
         # A guarded projection with an estimated mechanism keeps the conditioning term of
-        # the reduced regressions, which no fit can check (P1 PR 3 plan, 2.1).
+        # the reduced regressions, which no fit can check (P1 PR 3 plan, 2.1). A replicate
+        # design keeps it on every guarded target: the replicate variance re-reads the same
+        # curve and does not remove the linear remainder.
         projection = (
             bool(self.guard)
-            and self.effect_modification is not None
+            and (self.effect_modification is not None or data.replicates is not None)
             and data.known_treatment is None
         )
         return precedent_status(

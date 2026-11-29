@@ -1787,6 +1787,21 @@ def _refuse_row_set_under_plan(result: TMLEResult, request: _RefuteRequest) -> R
     )
 
 
+def _refuse_replicate_rows(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
+    """Refuse a test that refits on rows drawn with replacement from a replicate design.
+
+    A duplicated row carries its replicate weights twice, so the columns stop describing
+    the design (:data:`~cleverly.data.replicates.REPEATED_ROWS_REFUSAL`).
+    """
+    if getattr(result.data, "replicates", None) is None:
+        return None
+    if not any(name in _PLAN_REFUSING_TESTS for name in request.tests):
+        return None
+    from ..data.replicates import REPEATED_ROWS_REFUSAL
+
+    return REPEATED_ROWS_REFUSAL
+
+
 #: The tests that hold a learned-rule fit's realized rules fixed on every refit (X82 part F4).
 _RULE_HOLDING_TESTS = (
     "random_common_cause",
@@ -1943,6 +1958,7 @@ _REQUEST_RULES: tuple[tuple[str, Callable[[TMLEResult, _RefuteRequest], Refusal 
     ("level_reference", _refuse_level_reference),
     ("no_effect_null", _refuse_no_effect_null),
     ("row_set_under_plan", _refuse_row_set_under_plan),
+    ("replicate_rows", _refuse_replicate_rows),
     ("learned_rule_splits", _refuse_learned_rule_splits),
     ("generated_rule", _refuse_generated_rule),
     ("generated_eligibility", _refuse_generated_eligibility),

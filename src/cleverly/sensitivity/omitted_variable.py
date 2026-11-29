@@ -159,10 +159,11 @@ from ..estimators.direct_effect import declares_intermediate, targeted_rows
 from ..estimators.iptw import OPERATION_REFUSALS
 from ..estimators.targeting import build_submodel
 from ..exceptions import CapabilityError, DataError, refuse_inference
-from ..inference.cluster import cross_validated_variance, influence_variance
+from ..inference.cluster import cross_validated_variance
 from ..inference.cluster_jackknife import jackknife_fit
 from ..inference.delta import one_sided_quantile
 from ..inference.influence import ParameterEstimate, spread_name
+from ..inference.replicate import REFIT_LIMIT_REFUSAL, refit_fit, variance_operator
 from ..interventions.base import RegimeSet
 from ..interventions.learned import (
     LEARNED_RULE_BENCHMARK_REFUSAL,
@@ -2095,7 +2096,7 @@ def _elements_for(
         limit_refusal = stacked.refusal
         if limit_refusal is None:
             correction = float(stacked.correction)
-            variance = influence_variance(psi_nu2, data.cluster)
+            variance = variance_operator(data).variance(psi_nu2)
             limit_refusal = correction_refusal(nu2, correction, variance)
             if limit_refusal is None:
                 nu2 = nu2 - correction
@@ -2153,6 +2154,10 @@ def _elements_for(
         # reports the delete-one-cluster jackknife variance instead (X54 (c)).
         psi_nu2 = None
         limit_refusal = _JACKKNIFE_LIMIT_REFUSAL
+    if limit_refusal is None and refit_fit(result):
+        # The same curves, and this fit reports the refitted replicate variance instead.
+        psi_nu2 = None
+        limit_refusal = _REFIT_LIMIT_REFUSAL
     max_bias = float(np.sqrt(sigma2 * nu2))
     # The square-root delta method requires a positive product. At sigma2=0 the
     # point bound is still defined, but its ordinary influence curve is not.
@@ -2557,6 +2562,19 @@ _JACKKNIFE_LIMIT_REFUSAL = MechanismRefusal(
     ),
     reason=RefusalReason.INFERENCE_GAP,
     roadmap="F28",
+)
+
+
+#: Why the bound of a ``replicate_variance="refit"`` fit has no confidence limit.
+_REFIT_LIMIT_REFUSAL = MechanismRefusal(
+    key="replicate_refit",
+    text=REFIT_LIMIT_REFUSAL.condition,
+    alternative=(
+        "Read the point bounds and the point robustness value, which stay available, or "
+        "refit with the default replicate_variance='linearized' for the limits."
+    ),
+    reason=REFIT_LIMIT_REFUSAL.reason,
+    roadmap=REFIT_LIMIT_REFUSAL.roadmap,
 )
 
 
@@ -3670,7 +3688,8 @@ def _bound_std_error(
 
     A cross-fitted learned-rule estimate (``learned``, a parameter with the ``learned_rule``
     feature) does not read the centred rule
-    (:func:`~cleverly.inference.cluster.influence_variance`) that every other bound uses.  One
+    (:func:`~cleverly.inference.cluster.influence_variance`, or the linearized replicate
+    variance of a replicate fit) that every other bound uses.  One
     fold-evaluated split reads :func:`~cleverly.inference.cluster.cross_validated_variance` of
     the fold curve, which the stored curve scales by ``n / (V n_v)``; several fold-evaluated
     splits read the uncentred second moment of the mean curve.  So at zero strength the limits
@@ -3689,7 +3708,7 @@ def _bound_std_error(
         for test in tests:
             fold_curve[test] = combined[test] * len(tests) * test.size / n
         return float(np.sqrt(cross_validated_variance(fold_curve, tests, cluster)))
-    return float(np.sqrt(influence_variance(combined, cluster)))
+    return float(np.sqrt(variance_operator(result.data).variance(combined)))
 
 
 def _limit_scale(elements: SensitivityElements, side: float) -> tuple[float, FloatArray | None]:
