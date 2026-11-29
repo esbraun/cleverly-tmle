@@ -30,9 +30,9 @@ from scipy.stats import chi2
 from scipy.stats import f as f_distribution
 
 from ._assessment_cache import AssessmentCache
-from ._inference_status import FEW_CLUSTER_THRESHOLD
+from ._inference_status import FEW_CLUSTER_THRESHOLD, REPLICATE_DF_FLOOR
 from ._pooled_targeting import PooledFit, arm_span_basis, solve_pooled, span_basis
-from ._support import Support
+from ._support import REPLICATE_BELOW_FLOOR_REASON, Support
 from ._typing import FloatArray, IntArray
 from .bases import Modifiers
 from .data.known_mechanism import divides_by_declaration
@@ -2074,6 +2074,13 @@ def score_assessment(
         if data.replicates is not None:
             # A replicate design replaces the clustered variance of every centred curve.
             estimates = replicate_estimates(estimates, data.replicates)
+            # An estimate on fewer design df than the floor names it, as every replicate
+            # route does (_support.replicate_below_floor).
+            for label, item in estimates.items():
+                if item.reference_df is not None and item.reference_df < REPLICATE_DF_FLOOR:
+                    reason = f"{item.support.reason} {REPLICATE_BELOW_FLOOR_REASON}".strip()
+                    support = replace(item.support, label="experimental", reason=reason)
+                    estimates[label] = replace(item, support=support)
         return ScoreAssessment(
             column=name,
             scale=scale,

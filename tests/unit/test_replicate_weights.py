@@ -1010,13 +1010,18 @@ def test_t11b_the_plugin_nu2_correction_reads_the_replicate_variance(
     _apart(matched[0], result)
 
 
-def test_t11b_a_score_assessment_on_a_replicate_fit_reads_experimental() -> None:
-    """Review 3 B1: unit weights and 64 PSUs once passed as a measured cluster composition."""
+@pytest.mark.parametrize("L", [6, 32])
+def test_t11b_a_score_assessment_on_a_replicate_fit_reads_experimental(L: int) -> None:
+    """Review 3 B1: unit weights and 64 PSUs once passed as a measured cluster composition.
+
+    At 12 PSUs (review 4 m1) a kept cluster code would say t(J-2), and the df-6 estimates name
+    the replicate floor (m2).
+    """
     from cleverly.effect_curves import SCORE_REASONS, _sentence, score_assessment
 
-    frame, design = _brr_frame(L=32, per=10)
+    frame, design = _brr_frame(L=L, per=10)
     frame["wt"] = 1.0
-    multipliers = _brr(frame["psu"].to_numpy(), frame["st"].to_numpy(), 32)
+    multipliers = _brr(frame["psu"].to_numpy(), frame["st"].to_numpy(), L)
     for r, column in enumerate(multipliers.T):
         frame[f"brr{r}"] = column
     result = _fit(_tmle(cross_fit=True), _data(frame, replicates=design))
@@ -1024,10 +1029,14 @@ def test_t11b_a_score_assessment_on_a_replicate_fit_reads_experimental() -> None
     assessed = score_assessment(result, result.data, {"s": score})
     assert assessed.status == "experimental"
     assert SCORE_REASONS["replicate"] in assessed.status_reason
+    assert "t(J-2)" not in assessed.status_reason
     for estimate in assessed.estimates.values():
         assert estimate.support.label == "experimental"
         assert _sentence(SCORE_REASONS["replicate"]) in estimate.support.reason
         assert "t(J-2)" not in estimate.support.reason
+        below = estimate.reference_df is not None and estimate.reference_df < REPLICATE_DF_FLOOR
+        assert below == (L == 6)
+        assert (REPLICATE_BELOW_FLOOR_REASON in estimate.support.reason) == below
 
 
 def test_t11b_the_score_assessment_and_the_tilt_read_the_replicate_variance(
