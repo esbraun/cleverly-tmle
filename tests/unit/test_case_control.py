@@ -32,6 +32,7 @@ pytestmark = pytest.mark.filterwarnings("ignore")
 
 Q0 = law.prevalence()
 ROLES = {"outcome": "Y", "treatment": "A", "covariates": ["W1", "W2"]}
+ROLES_PREVIEW = {"outcome": "Y", "treatment": "A", "adjustment": ("W1", "W2")}
 
 
 def _estimator(**overrides: Any) -> TMLE:
@@ -435,6 +436,27 @@ class TestReport:
             == f"case-control; 400 cases, 600 controls; prevalence {Q0:.3g} (SE 0.01)"
         )
         assert facts["Weights"].startswith("case-control design weights; effective sample size")
+
+    @pytest.mark.parametrize("matched", [False, True])
+    def test_the_study_preview_names_the_design(self, matched: bool) -> None:
+        """The preview's Design and Weights facts name the case-control design."""
+        from cleverly import CausalStudy, PointTreatment
+
+        if matched:
+            sample = law.matched_sample(60, 2, 5)
+            declaration = CaseControl(
+                matched_set="set",
+                matched_on="W1",
+                prevalence_given_match=law.prevalence_given_w1(),
+            )
+            expected = "matched case-control; 60 sets, 60 cases"
+        else:
+            sample, declaration = _sample(), CaseControl(prevalence=Q0, prevalence_se=0.01)
+            expected = f"case-control; 400 cases, 600 controls; prevalence {Q0:.3g} (SE 0.01)"
+        design = PointTreatment(**ROLES_PREVIEW, case_control=declaration)
+        facts = CausalStudy(sample, design=design).summary().facts
+        assert facts["Design"] == f"one treatment decision; {expected}"
+        assert facts["Weights"] == "case-control design weights"
 
     def test_the_weighted_population_note_names_the_design(self) -> None:
         """Review 2, nit 3: the note names the source population and the design weights."""

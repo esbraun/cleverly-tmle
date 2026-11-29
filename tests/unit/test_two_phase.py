@@ -1325,6 +1325,27 @@ class TestReport:
             f"mean {dose.mean():.4g}, range [{dose.min():.3g}, {dose.max():.3g}]"
         )
 
+    def test_the_study_preview_names_the_design(self) -> None:
+        """The preview's Design and Weights facts name the two-phase design, before any fit."""
+        from cleverly import CausalStudy, PointTreatment
+
+        frame = law.case_cohort(900, 4)
+        design = PointTreatment(
+            outcome="Y",
+            treatment="A",
+            adjustment=("W1", "W2"),
+            phase_two="C",
+            phase_one=("W1", "Y", "case"),
+            certain="case",
+        )
+        facts = CausalStudy(frame, design=design).summary().facts
+        n2, certain = int(frame["C"].sum()), int(frame["case"].sum())
+        assert facts["Design"] == (
+            f"one treatment decision; two-phase; cohort {len(frame):,}, phase two {n2:,}, "
+            f"{certain:,} certain; sampling probability fitted"
+        )
+        assert facts["Weights"] == "two-phase design weights, C / pi with pi fitted by the fit"
+
     def test_the_weighted_population_note_names_the_design(self) -> None:
         """Review 2, nit 3: the note names the design weights and the cohort."""
         text = _glm_fit().summary().note("weighted_population").text
