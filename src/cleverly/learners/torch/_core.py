@@ -7,19 +7,20 @@ import happens inside :func:`require_torch`, which every ``fit`` calls first.
 Three rules make a fit a function of its data and its seed.
 
 - **One seed drives every draw.**  The weights are initialized and the mini-batches are shuffled
-  from a torch generator seeded by the learner's ``random_state``, and the validation split is
-  drawn from a numpy generator seeded by the same value.  The process's global torch generator is
-  read by nothing, and is forked and restored around the fit
-  (:func:`torch.random.fork_rng`), so a fit neither reads nor moves the caller's random state.
+  from a local torch generator seeded by the learner's ``random_state``
+  (:func:`generator_for`, :func:`linear_layer`), and the validation split is drawn from a numpy
+  generator seeded by the same value.  No fit reads, seeds or forks torch's global generator, so
+  fits on threads do not race on it and the caller's random state is left as it was.
   A ``random_state`` of ``None`` draws one integer from numpy's global generator, as
   scikit-learn's estimators do; an estimator that carries a seed gives every unset
   ``random_state`` its own (:func:`cleverly.learners._fitting.seed_unset`).
 - **The thread count is fixed.**  Every fit runs with ``torch.set_num_threads`` set to
   :func:`cleverly.learners.get_thread_limit`, one by default, and the previous setting is
-  restored after it.  The CPU kernels a fit uses are deterministic at a fixed thread count; a
-  different count may change the order of a reduction and with it the last bits.  With the limit
-  disabled (``set_thread_limit(None)``) torch keeps its own setting and the fit is reproducible
-  only on a process that keeps it.
+  restored after it (:func:`fit_threads`).  The thread count is process-wide, so the claim is:
+  the same data, seed and thread count give bitwise-equal fits on one machine and one PyTorch
+  build.  A different count may change the order of a reduction and with it the last bits.  With
+  the limit disabled (``set_thread_limit(None)``) torch keeps its own setting and the fit is
+  reproducible only on a process that keeps it.
 - **Early stopping reads the training rows only.**  The validation rows are drawn from the rows
   passed to ``fit``.  A cross-fitted estimator passes a fold's training rows, so no held-out row
   enters the stopping rule.  The weights of the epoch with the lowest validation loss are kept.
@@ -39,9 +40,11 @@ from .._threads import get_thread_limit
 
 __all__ = [
     "TrainingRecord",
+    "fit_threads",
+    "generator_for",
+    "linear_layer",
     "require_torch",
     "resolve_seed",
-    "seeded_torch",
     "standardize",
     "train",
     "validation_split",
@@ -106,8 +109,34 @@ def resolve_seed(random_state: Any) -> int:
 
 
 @contextlib.contextmanager
-def seeded_torch(torch: Any, seed: int) -> Iterator[Any]:
-    """Fork the global torch generator, fix the thread count, and yield a seeded generator.
+def fit_threads(torch: Any) -> Iterator[None]:
+    """Run a fit at the package's thread limit and restore torch's setting after it.
+
+    Parameters
+    ----------
+    torch : module
+        The ``torch`` module.
+
+    Yields
+    ------
+    None
+        Inside the block torch runs at :func:`cleverly.learners.get_thread_limit` threads; with
+        the limit disabled (``None``) torch's own setting is left alone.
+    """
+    limit = get_thread_limit()
+    if limit is None:
+        yield
+        return
+    previous = torch.get_num_threads()
+    torch.set_num_threads(limit)
+    try:
+        yield
+    finally:
+        torch.set_num_threads(previous)
+
+
+def generator_for(torch: Any, seed: int) -> Any:
+    """A CPU generator seeded with ``seed``, the only torch generator a fit reads.
 
     Parameters
     ----------
@@ -116,23 +145,44 @@ def seeded_torch(torch: Any, seed: int) -> Iterator[Any]:
     seed : int
         The fit's seed.
 
-    Yields
-    ------
+    Returns
+    -------
     torch.Generator
-        A CPU generator seeded with ``seed``.
+        The fit's generator.
     """
-    limit = get_thread_limit()
-    previous = torch.get_num_threads()
-    with torch.random.fork_rng(devices=[]):
-        torch.manual_seed(seed)
-        if limit is not None:
-            torch.set_num_threads(limit)
-        try:
-            generator = torch.Generator().manual_seed(seed)
-            yield generator
-        finally:
-            if limit is not None:
-                torch.set_num_threads(previous)
+    return torch.Generator().manual_seed(seed)
+
+
+def linear_layer(torch: Any, fan_in: int, fan_out: int, generator: Any) -> Any:
+    """A ``torch.nn.Linear`` layer initialized from ``generator``, as torch's default draws it.
+
+    The layer is built without initialization (:func:`torch.nn.utils.skip_init`), so building it
+    reads no global generator, and then drawn as ``torch.nn.Linear.reset_parameters`` draws it:
+    Kaiming-uniform weights with ``a = sqrt(5)`` and a bias uniform on
+    ``(-1/sqrt(fan_in), 1/sqrt(fan_in))``.
+
+    Parameters
+    ----------
+    torch : module
+        The ``torch`` module.
+    fan_in : int
+        Input width.
+    fan_out : int
+        Output width.
+    generator : torch.Generator
+        The fit's generator.
+
+    Returns
+    -------
+    torch.nn.Linear
+        The initialized layer, in ``float32``.
+    """
+    layer = torch.nn.utils.skip_init(torch.nn.Linear, fan_in, fan_out, dtype=torch.float32)
+    with torch.no_grad():
+        torch.nn.init.kaiming_uniform_(layer.weight, a=5**0.5, generator=generator)
+        bound = 1.0 / fan_in**0.5 if fan_in > 0 else 0.0
+        torch.nn.init.uniform_(layer.bias, -bound, bound, generator=generator)
+    return layer
 
 
 def standardize(x: FloatArray, weights: FloatArray) -> tuple[FloatArray, FloatArray]:

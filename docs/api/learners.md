@@ -27,6 +27,21 @@ thread limits. Learners follow the relevant scikit-learn fit and predict contrac
    cleverly.learners.get_thread_limit
 ```
 
+## Neural-network learners
+
+`cleverly.learners.torch` holds learners backed by PyTorch, in the optional extra
+`cleverly[torch]`. The package imports without PyTorch; a learner needs it only when it is
+fitted. [Neural-network learners](../technical-reference/nuisance-learners.md#neural-network-learners)
+states what they fit and what their evidence covers.
+
+```{eval-rst}
+.. autosummary::
+   :nosignatures:
+
+   cleverly.learners.torch.TorchMLPRegressor
+   cleverly.learners.torch.TorchMLPClassifier
+```
+
 ## Bases of effect modifiers
 
 `cleverly.bases` declares the modifiers of a `ConditionalContrast`, with their domains and

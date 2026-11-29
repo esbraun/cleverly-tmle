@@ -51,6 +51,8 @@ __all__ = [
     "ADAPTIVE_NUISANCE",
     "ADAPTIVE_UNMEASURED_REASON",
     "DEFAULT_BAND_OPTION",
+    "IN_SAMPLE_NETWORK",
+    "IN_SAMPLE_NETWORK_REASON",
     "KEY_AXES",
     "LEARNER_FAMILY_MARKER",
     "RECORD_ENVIRONMENT_VARIABLE",
@@ -80,6 +82,7 @@ __all__ = [
     "default_library_learner",
     "density_learner_signature",
     "in_sample_learned_rule_learners",
+    "is_network_learner",
     "learner_family",
     "longitudinal_key",
     "nuisance_family",
@@ -371,7 +374,9 @@ class SupportKey:
         ``adaptive_nuisance`` when a nuisance learner the fit uses is data-adaptive
         (:func:`adaptive_nuisance`), and with it ``adaptive_nuisance_measured`` inside the
         ground ``few-cluster-adaptive-learners`` measured (:data:`ADAPTIVE_MEASURED`); a row
-        that does not declare either still covers the fit (:data:`SOFT_QUALIFIERS`).
+        that does not declare either still covers the fit (:data:`SOFT_QUALIFIERS`). An
+        in-sample fit with a PyTorch learner adds ``in_sample_network``
+        (:data:`IN_SAMPLE_NETWORK`), which no row declares.
     options : tuple of tuple
         Sorted ``(name, value)`` pairs of the options that change the estimator's arithmetic. A
         point key holds the ``stopping`` rule, whether the fit declares ``outcome_by_arm=True``, the
@@ -704,6 +709,18 @@ ADAPTIVE_MEASURED: Final[str] = "adaptive_nuisance_measured"
 #: must name.
 SOFT_QUALIFIERS: Final[frozenset[str]] = frozenset({ADAPTIVE_NUISANCE, ADAPTIVE_MEASURED})
 
+#: The qualifier of an in-sample fit with a PyTorch learner (:mod:`cleverly.learners.torch`) in a
+#: nuisance slot or among a Super Learner's candidates (X94). No row declares it, so no row covers
+#: such a fit: the network fits and predicts the same rows, no theorem covers the network as the
+#: package trains it, and no study measures that configuration.
+IN_SAMPLE_NETWORK: Final[str] = "in_sample_network"
+
+#: The reason an in-sample network fit reads experimental, beside the nearest-row sentence.
+IN_SAMPLE_NETWORK_REASON: Final[str] = (
+    "A PyTorch network fits and predicts the same rows in this in-sample fit, and no registered "
+    "study measures that; fit with n_folds of 2 or more for a cross-fitted interval."
+)
+
 #: The theory reason of an in-sample ``t``-tier fit with an adaptive nuisance learner.
 ADAPTIVE_IN_SAMPLE_REASON: Final[str] = (
     "Row {row} is measured with parametric nuisance learners only below 40 clusters, and an "
@@ -851,6 +868,45 @@ def _adaptive_qualifiers(key: SupportKey, learners: Sequence[Any], data: Any) ->
     ):
         return frozenset({ADAPTIVE_NUISANCE, ADAPTIVE_MEASURED})
     return frozenset({ADAPTIVE_NUISANCE})
+
+
+def is_network_learner(learner: Any) -> bool:
+    """Whether ``learner`` is, holds or stacks a learner of :mod:`cleverly.learners.torch`.
+
+    A Super Learner's candidates and a pipeline's steps are read, so a network inside either
+    counts. The check reads the class's module name and imports no torch.
+
+    Parameters
+    ----------
+    learner : object or None
+        A nuisance learner, as the estimator was given it.
+
+    Returns
+    -------
+    bool
+        ``True`` when a network is among the learners the slot fits.
+    """
+    if learner is None:
+        return False
+    if type(learner).__module__.startswith("cleverly.learners.torch"):
+        return True
+    members: list[Any] = []
+    for attribute in ("library", "steps"):
+        value = getattr(learner, attribute, None)
+        if isinstance(value, (list, tuple)):
+            members.extend(value)
+    for member in members:
+        candidate = member[-1] if isinstance(member, tuple) and member else member
+        if candidate is not learner and is_network_learner(candidate):
+            return True
+    return False
+
+
+def _network_qualifiers(key: SupportKey, learners: Sequence[Any]) -> frozenset[str]:
+    """``in_sample_network`` for an in-sample fit with a network learner (X94), else nothing."""
+    if "in_sample" in key.splitting and any(is_network_learner(item) for item in learners):
+        return frozenset({IN_SAMPLE_NETWORK})
+    return frozenset()
 
 
 def _point_nuisance_learners(estimator: Any, data: Any) -> list[Any]:
@@ -1337,8 +1393,9 @@ def point_key(
     )
     key = _with_dependence(key, data)
     # X54 part (h): the clustered evidence of every row fits parametric nuisances.
-    adaptive = _adaptive_qualifiers(key, _point_nuisance_learners(estimator, data), data)
-    key = replace(key, qualifiers=key.qualifiers | adaptive)
+    used = _point_nuisance_learners(estimator, data)
+    adaptive = _adaptive_qualifiers(key, used, data)
+    key = replace(key, qualifiers=key.qualifiers | adaptive | _network_qualifiers(key, used))
     learners = {
         "outcome": _learner_type(estimator.outcome_learner),
         "treatment": _learner_type(estimator.treatment_learner),
@@ -1550,10 +1607,10 @@ def longitudinal_key(
     key = _with_dependence(key, data)
     # X54 part (h), as for a point fit.
     # The learners are chosen by column name; the key holds node positions.
-    adaptive = _adaptive_qualifiers(
-        key, _longitudinal_nuisance_learners(estimator, data, known_factors), data
-    )
-    key = replace(key, qualifiers=key.qualifiers | adaptive)
+    used = _longitudinal_nuisance_learners(estimator, data, known_factors)
+    adaptive = _adaptive_qualifiers(key, used, data)
+    network = _network_qualifiers(key, [*used, getattr(estimator, "competing_learner", None)])
+    key = replace(key, qualifiers=key.qualifiers | adaptive | network)
     learners = {
         "outcome": _learner_type(estimator.outcome_learner),
         "pseudo": _learner_type(estimator.pseudo_learner),
@@ -1679,6 +1736,10 @@ class SupportRow:
     band_option_draws : tuple of tuple, default ()
         Pairs of a band option and the multiplier draws its cell measured. A band built with
         that option and fewer draws is experimental. An option with no pair reads any count.
+    excluded_learners : tuple of str, default ()
+        Qualified class names (``module.QualName``) the row does not cover in any nuisance role.
+        A row that splits off a learner-named shortfall row lists that row's classes here, so no
+        fit matches both (X94).
     """
 
     id: str
@@ -1693,6 +1754,7 @@ class SupportRow:
     band_options: tuple[BandOption, ...] = (DEFAULT_BAND_OPTION,)
     band_option_shortfalls: tuple[tuple[BandOption, str], ...] = ()
     band_option_draws: tuple[tuple[BandOption, int], ...] = ()
+    excluded_learners: tuple[str, ...] = ()
 
     def licenses(self, kind: str, families: frozenset[str]) -> bool:
         """Whether the row licenses ``kind`` for a fit that holds ``families``.
@@ -1727,9 +1789,15 @@ class SupportRow:
         Returns
         -------
         bool
-            ``True`` when the row covers the key and every learner the row names is the fit's.
+            ``True`` when the row covers the key, every learner the row names is the fit's, and
+            no learner of the fit is one the row excludes.
         """
         if not key.is_covered_by(self.key):
+            return False
+        if self.excluded_learners and any(
+            cls is not None and f"{cls.__module__}.{cls.__qualname__}" in self.excluded_learners
+            for cls in learners.values()
+        ):
             return False
         return all(learners.get(role) is cls for role, cls in (self.learners or {}).items())
 
@@ -1948,6 +2016,8 @@ def support_for(
                 axes = tuple(_named_axis(axis, classification.key, nearest.key) for axis in axes)
             text += f" Nearest row: {nearest_id}{study}, differing on {', '.join(axes)}."
         reasons.append(text)
+        if IN_SAMPLE_NETWORK in classification.key.qualifiers:
+            reasons.append(IN_SAMPLE_NETWORK_REASON)
     elif not row.licenses(kind, classification.key.family):
         if kind in row.kinds:
             covered = sorted(dict(row.kind_families)[kind])

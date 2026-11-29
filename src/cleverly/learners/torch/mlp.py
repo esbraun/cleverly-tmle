@@ -26,9 +26,11 @@ from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
 from ..._typing import FloatArray
 from ._core import (
     TrainingRecord,
+    fit_threads,
+    generator_for,
+    linear_layer,
     require_torch,
     resolve_seed,
-    seeded_torch,
     standardize,
     train,
     validation_split,
@@ -107,11 +109,12 @@ class _MLPBase(BaseEstimator):  # numpydoc ignore=PR01
         train_rows, validation_rows = validation_split(
             matrix.shape[0], float(self.validation_fraction), rng, strata=strata
         )
-        with seeded_torch(torch, seed) as generator:
+        with fit_threads(torch):
+            generator = generator_for(torch, seed)
             dims = (matrix.shape[1], *layers, outputs)
             blocks: list[Any] = []
             for index, (fan_in, fan_out) in enumerate(itertools.pairwise(dims)):
-                blocks.append(torch.nn.Linear(fan_in, fan_out, dtype=torch.float32))
+                blocks.append(linear_layer(torch, fan_in, fan_out, generator))
                 if index < len(dims) - 2:
                     blocks.append(torch.nn.ReLU())
             module = torch.nn.Sequential(*blocks)
