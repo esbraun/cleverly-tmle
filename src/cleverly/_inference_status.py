@@ -96,6 +96,8 @@ InferenceStatus = Literal[
     "working_model_projection",
     "constant_arm_cell_plugin",
     "out_of_range_plugin",
+    "riesz_fixed_dictionary_plugin",
+    "riesz_score_unsolved",
 ]
 
 # Below this many clusters with positive weight mass, in the fit or in the stratum an
@@ -1138,6 +1140,70 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             diagnostic_noun="out-of-range plug-in diagnostic",
             reopened_by="F41",
             alternative=NO_ALTERNATIVE,
+        ),
+        "riesz_fixed_dictionary_plugin": StatusRecord(
+            plain_reason=(
+                "The weights were learned on a set of functions too small to approximate any "
+                "weight, so the estimate can keep a bias as large as the error of the outcome "
+                "model, and no valid standard error is available. Use the default set of "
+                "functions, or build the weights from a treatment model."
+            ),
+            reason=(
+                "A Riesz-representer TMLE fit whose direct representer uses a dictionary that "
+                "is not dense (an additive, interaction-limited, user-supplied or fixed-size "
+                "basis) reports no confidence interval, no p-value and no standard error. The "
+                "minimum-distance representer then converges to the projection of the "
+                "representer on the dictionary's span, and the remainder keeps a term linear "
+                "in the outcome regression's error unless that error lies in the span "
+                "(Chernozhukov, Newey and Singh 2022, Assumption 1), which no fit can check. "
+                "The point estimate stands. The plug-in standard error of the targeted curve "
+                "remains as a diagnostic under plugin_std_error and plugin_interval. R2 in "
+                "docs/roadmap.md holds this status."
+            ),
+            assessment_note=(
+                "the reported curve is a fixed-dictionary diagnostic: no confidence interval "
+                "or p-value is available for a direct representer on a dictionary that is not "
+                "dense, and R2 in the roadmap holds this status"
+            ),
+            bootstrap_note=(
+                "a diagnostic; the Riesz engine refuses n_bootstrap=, so no bootstrap range is "
+                "printed"
+            ),
+            diagnostic_noun="fixed-dictionary plug-in diagnostic",
+            reopened_by="R2",
+            alternative=(
+                "Use the default dictionary, DirectRiesz(), or representer=AnalyticRepresenter()."
+            ),
+        ),
+        "riesz_score_unsolved": StatusRecord(
+            plain_reason=(
+                "The targeting step did not solve the equation of one stage on this sample, and "
+                "the fit's warning names the stage, so no valid standard error is available."
+            ),
+            reason=(
+                "A Riesz-representer TMLE fit whose fluctuation stopped before solving a "
+                "stage's score equation reports no confidence interval, no p-value and no "
+                "standard error. The stored influence curve then has a nonzero mean and the "
+                "reported estimate is not the solution of the targeted estimating equation, so "
+                "the curve's spread does not describe it. The fit's warning and "
+                "score_equations() name the stage and the solver's failure. The point estimate "
+                "stands. The plug-in standard error of the targeted curve remains as a "
+                "diagnostic under plugin_std_error and plugin_interval. R2 in docs/roadmap.md "
+                "holds this status."
+            ),
+            assessment_note=(
+                "the reported curve is an unsolved-score diagnostic: no confidence interval or "
+                "p-value is available for a fit whose stage score equation was not solved, and "
+                "R2 in the roadmap holds this status"
+            ),
+            bootstrap_note=(
+                "a diagnostic; the Riesz engine refuses n_bootstrap=, so no bootstrap range is "
+                "printed"
+            ),
+            diagnostic_noun="unsolved-score plug-in diagnostic",
+            reopened_by="R2",
+            alternative=NO_ALTERNATIVE,
+            code=RefusalReason.INVALID_DECLARATION,
         ),
         "working_model_projection": StatusRecord(
             plain_reason=(

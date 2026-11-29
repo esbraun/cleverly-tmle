@@ -57,6 +57,8 @@ PRECEDENCE = (
     "jackknife_refit_plugin",
     "constant_arm_cell_plugin",
     "out_of_range_plugin",
+    "riesz_fixed_dictionary_plugin",
+    "riesz_score_unsolved",
     "working_model_projection",
 )
 

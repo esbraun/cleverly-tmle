@@ -104,6 +104,7 @@ PUBLISHED: tuple[str, ...] = (
             "learners",
             "longitudinal",
             "plotting",
+            "riesz",
             "sensitivity",
             "survival",
             "targets",
@@ -233,6 +234,17 @@ AREAS: tuple[Area, ...] = (
         guards=(
             "tests/unit/test_documentation_settings.py",
             "tests/unit/test_documentation_capability_map.py",
+        ),
+    ),
+    _area(
+        "Riesz-representer TMLE",
+        (S + "riesz/*",),
+        (TR + "scope-and-refusals.md", UG + "capabilities.md"),
+        see=(API + "methods.md", TR + "inference.md"),
+        guards=(
+            "tests/unit/test_riesz_refusals.py",
+            "tests/unit/test_riesz_support.py",
+            "tests/unit/test_inference_status_registry.py",
         ),
     ),
     _area(

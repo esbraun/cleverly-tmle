@@ -19,6 +19,8 @@ runtime behavior. Pass the configured object to `IdentifiedEffect.estimate()`.
    cleverly.GComputationMethod
    cleverly.IPWMethod
    cleverly.ParametricGFormulaMethod
+   cleverly.RieszTMLEMethod
+   cleverly.RieszTargeting
    cleverly.ModelSpec
    cleverly.CrossFitting
    cleverly.SplitPlan
@@ -27,6 +29,28 @@ runtime behavior. Pass the configured object to `IdentifiedEffect.estimate()`.
    cleverly.Runtime
    cleverly.MethodAvailability
    cleverly.MethodAvailabilities
+```
+
+## Riesz-representer TMLE
+
+`RieszTMLEMethod` (`method="riesz_tmle"`) targets each stage of a nested linear functional with a
+Riesz representer, the weight that turns a residual into the functional's correction. The
+representer is learned without a treatment model (`DirectRiesz`, the default), built from the
+fitted mechanisms (`AnalyticRepresenter`), or supplied (`ProvidedRepresenter`). A custom linear
+functional is a `NestedFunctional` of `FunctionalStage` objects, stored innermost first.
+`effect.available_methods()` says which questions the method fits and why it refuses the rest.
+
+```{eval-rst}
+.. autosummary::
+   :nosignatures:
+
+   cleverly.riesz.AnalyticRepresenter
+   cleverly.riesz.DirectRiesz
+   cleverly.riesz.ProvidedRepresenter
+   cleverly.riesz.NestedFunctional
+   cleverly.riesz.FunctionalStage
+   cleverly.riesz.Evaluation
+   cleverly.riesz.StageRows
 ```
 
 ## Longitudinal estimator classes

@@ -152,6 +152,7 @@ from .methods import (
     MethodAvailabilities,
     MethodAvailability,
     ParametricGFormulaMethod,
+    RieszTMLEMethod,
     Runtime,
     SDRMethod,
     TMLEMethod,
@@ -6922,17 +6923,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             MethodAvailability("gcomp", gcomp, gcomp_reason),
             MethodAvailability("ipw", ipw, ipw_reason),
             MethodAvailability("parametric_gformula", gformula, gformula_reason),
-            MethodAvailability(
-                "riesz_tmle",
-                False,
-                Refusal(
-                    RefusalReason.IMPLEMENTATION_GAP,
-                    "the direct-Riesz engine and intervention-state representer are not "
-                    "implemented.",
-                    alternative="Fit method='tmle'.",
-                    roadmap="R1",
-                ),
-            ),
+            self._riesz_availability(),
             MethodAvailability("ep", False, EP_OTHER_ESTIMAND_REFUSAL),
             MethodAvailability("atmle", False, ATMLE_POINT_REFUSAL),
         )
@@ -6941,6 +6932,17 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         from ._summary._setup import question_text
 
         return MethodAvailabilities(records, question=question_text(self))
+
+    def _riesz_availability(self) -> MethodAvailability:
+        """The ``riesz_tmle`` record: the first matching row of the Riesz catalog.
+
+        :data:`cleverly.riesz.adapters.CATALOG` is read in order, and a functional that no
+        row matches is refused by default (R-G0), so a new estimand or design is never
+        fitted by an adapter that was not written for it.
+        """
+        from .riesz.adapters import availability
+
+        return availability(self)
 
     def _continuous_methods(self) -> MethodAvailabilities:
         """The methods of ``TimeToEvent(grid="continuous")``: the one-step TMLE alone (X91 G).
@@ -6997,17 +6999,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             MethodAvailability("gcomp", gcomp, gcomp_reason),
             MethodAvailability("ipw", ipw, ipw_reason),
             MethodAvailability("parametric_gformula", gformula, gformula_reason),
-            MethodAvailability(
-                "riesz_tmle",
-                False,
-                Refusal(
-                    RefusalReason.IMPLEMENTATION_GAP,
-                    "the direct-Riesz engine and intervention-state representer are not "
-                    "implemented.",
-                    alternative="Fit method='tmle'.",
-                    roadmap="R1",
-                ),
-            ),
+            self._riesz_availability(),
             MethodAvailability("ep", False, EP_OTHER_ESTIMAND_REFUSAL),
             MethodAvailability("atmle", False, ATMLE_POINT_REFUSAL),
         )
@@ -7653,6 +7645,10 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             method = "atmle" if self.functional.axis == "trial" else "tmle"
         normalized = self._method(method, overrides)
         refusal = self._unused_ratio_refusal(normalized)
+        if refusal is None and isinstance(normalized, RieszTMLEMethod):
+            from .riesz.adapters import configuration_refusal
+
+            refusal = configuration_refusal(normalized, self)
         if refusal is not None:
             raise MethodConfigurationError.from_refusal(refusal)
         return normalized
@@ -7850,7 +7846,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                 raise CapabilityError.from_refusal(
                     _method_refusal(method, type(self.estimand).__name__, record.refusal)
                 )
-            constructors: dict[str, type[TMLEMethod]] = {
+            constructors: dict[str, type[TMLEMethod] | type[RieszTMLEMethod]] = {
                 "tmle": TMLEMethod,
                 "collaborative_tmle": CollaborativeTMLEMethod,
                 "drtmle": DRTMLEMethod,
@@ -7860,6 +7856,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                 "gcomp": GComputationMethod,
                 "ipw": IPWMethod,
                 "parametric_gformula": ParametricGFormulaMethod,
+                "riesz_tmle": RieszTMLEMethod,
                 "ep": EPMethod,
                 "atmle": AdaptiveTMLEMethod,
             }

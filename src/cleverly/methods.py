@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from dataclasses import fields as dataclass_fields
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, runtime_checkable
+
+import numpy as np
 
 from ._ratio_route import refuse_classifier_settings
 from ._typing import (
@@ -43,6 +45,13 @@ from .learners.crossfit import SplitPlan, _cross_fit_policy_refusal
 from .learners.library import _validate_learner
 from .longitudinal.pooled_hazards import check_hazard_pooling
 from .longitudinal.ratio_trim import check_ratio_trim
+from .riesz._refusals import R_D1, R_O1, R_O2, R_O3, mechanism_learner_refusal
+from .riesz.representers import (
+    AnalyticRepresenter,
+    DirectRiesz,
+    ProvidedRepresenter,
+    Representer,
+)
 from .utils.memory import check_max_memory_bytes
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -73,6 +82,7 @@ __all__ = [
     "LTMLE_TILT_REFUSAL",
     "NODE_BOUNDS_MSM_REFUSAL",
     "REPEATED_OUTCOME_REFUSAL",
+    "RIESZ_TARGETING_SHORTCUTS",
     "SDR_POINT_REFUSAL",
     "SDR_TILT_REFUSAL",
     "SHORTCUTS",
@@ -91,6 +101,8 @@ __all__ = [
     "MethodAvailability",
     "ModelSpec",
     "ParametricGFormulaMethod",
+    "RieszTMLEMethod",
+    "RieszTargeting",
     "Runtime",
     "SDRMethod",
     "TMLEMethod",
@@ -3425,4 +3437,371 @@ class IPSIMethod(TMLEMethod):
             "node_bounds",
         ):
             del kwargs[engine_name]
+        return kwargs
+
+
+@dataclass(frozen=True)
+class RieszTargeting:
+    """Configure the stage-wise fluctuation of the Riesz-representer TMLE.
+
+    Parameters
+    ----------
+    submodel : {"covariate", "weighted"}, default="covariate"
+        ``"covariate"`` regresses each stage's residual on its representer, the submodel of
+        Balkus, Testa and Hejazi (2026, Algorithm 1). ``"weighted"`` keeps the representer's
+        sign as the regressor and moves its magnitude into the loss weight, which solves the
+        same score equation and is the shipped LTMLE update.
+    kind : {"logistic", "linear"}, default="logistic"
+        The fluctuation's link on the outcome's bounded scale.
+    alpha : float, default=0.9995
+        The bound that keeps the logistic submodel's predictions inside ``[1 - alpha, alpha]``.
+    max_iter : int, default=20
+        The most Newton steps of each stage group's solve.
+    tol : float, default=1e-10
+        The solver's tolerance on the score.
+
+    See Also
+    --------
+    RieszTMLEMethod : The method this configures.
+    Targeting : The fluctuation settings of the shipped TMLE engines.
+
+    Examples
+    --------
+    >>> from cleverly import RieszTargeting
+    >>> RieszTargeting(submodel="weighted").submodel
+    'weighted'
+    """
+
+    submodel: Literal["covariate", "weighted"] = "covariate"
+    kind: Literal["logistic", "linear"] = "logistic"
+    alpha: float = 0.9995
+    max_iter: int = 20
+    tol: float = 1e-10
+
+    def __post_init__(self) -> None:
+        if self.submodel not in ("covariate", "weighted"):
+            raise MethodConfigurationError(
+                f"submodel must be 'covariate' or 'weighted'; got {self.submodel!r}"
+            )
+        if self.kind not in ("logistic", "linear"):
+            raise MethodConfigurationError(
+                f"fluctuation kind must be 'logistic' or 'linear'; got {self.kind!r}"
+            )
+        if not 0.5 < float(self.alpha) < 1.0:
+            raise MethodConfigurationError(
+                f"submodel alpha must lie inside (0.5, 1); got {self.alpha!r}"
+            )
+        if (
+            isinstance(self.max_iter, bool)
+            or not isinstance(self.max_iter, int)
+            or self.max_iter < 1
+        ):
+            raise MethodConfigurationError(
+                f"max_iter must be a positive integer; got {self.max_iter!r}"
+            )
+        if not (np.isfinite(self.tol) and self.tol > 0):
+            raise MethodConfigurationError(f"tol must be a positive number; got {self.tol!r}")
+
+
+#: The flat shortcuts :meth:`RieszTMLEMethod.with_overrides` routes into
+#: :class:`RieszTargeting`, by keyword. The other groups route as :data:`SHORTCUTS` does.
+RIESZ_TARGETING_SHORTCUTS: Mapping[str, str] = MappingProxyType(
+    {
+        "submodel": "submodel",
+        "fluctuation": "kind",
+        "submodel_alpha": "alpha",
+        "max_iter": "max_iter",
+        "tol": "tol",
+    }
+)
+
+
+def _shipped_fluctuation_refusal(name: str) -> Refusal:
+    """The refusal of a shipped-TMLE fluctuation keyword passed to the Riesz method."""
+    return Refusal(
+        RefusalReason.INVALID_DECLARATION,
+        f"{name}= configures the fluctuation of the shipped TMLE engines (Targeting), which the "
+        "Riesz engine replaces by one fluctuation per stage group, so the setting would be "
+        "ignored.",
+        alternative=(
+            "Remove it. RieszTargeting holds the Riesz fluctuation: submodel=, fluctuation=, "
+            "submodel_alpha=, max_iter= and tol=."
+        ),
+    )
+
+
+def _unread_settings_refusal(names: list[str]) -> Refusal:
+    """The refusal of settings no step of the Riesz engine reads."""
+    shown = ", ".join(f"{name}=" for name in names)
+    return Refusal(
+        RefusalReason.INVALID_DECLARATION,
+        f"{shown} configure a step of the shipped engines that the Riesz engine does not run, "
+        "so the setting would be ignored.",
+        alternative=(
+            "Remove them. RieszTMLEMethod reads the outcome, pseudo-outcome, treatment, "
+            "missingness and censoring learners, the policy ratio route, the cross-fitting "
+            "plan, RieszTargeting, the influence-curve interval and band settings, and the "
+            "runtime."
+        ),
+    )
+
+
+#: The fields of the shared groups that no step of the Riesz engine reads, by group. Each one
+#: is refused at construction when it differs from its default, rather than ignored.
+_RIESZ_UNREAD: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {
+        "models": (
+            "intermediate_learner",
+            "competing_learner",
+            "screen_treatment",
+            "min_retain",
+            "hazard_pooling",
+            "outcome_by_arm",
+            "survival_model",
+            "hazard_library",
+            "censoring_library",
+        ),
+        "inference": ("variance", "cluster_variance"),
+    }
+)
+
+#: The bootstrap settings of :class:`Inference`, each refused under R-O1.
+_RIESZ_BOOTSTRAP: tuple[str, ...] = ("n_bootstrap", "bootstrap_resampling", "bootstrap_interval")
+
+#: The mechanism settings a representer that fits no mechanism refuses under R-D3.
+_RIESZ_MECHANISM: tuple[str, ...] = (
+    "treatment_learner",
+    "missingness_learner",
+    "censoring_learner",
+    "density_bins",
+    "ratio",
+)
+
+
+@dataclass(frozen=True)
+class RieszTMLEMethod:
+    """Normalized configuration for the Riesz-representer TMLE, ``method="riesz_tmle"``.
+
+    The engine targets each stage of a nested linear functional with a Riesz representer
+    that is learned without a treatment model by default (:class:`~cleverly.riesz.DirectRiesz`),
+    built from the fitted mechanisms (:class:`~cleverly.riesz.AnalyticRepresenter`), or
+    supplied (:class:`~cleverly.riesz.ProvidedRepresenter`). It is a separate class from
+    :class:`TMLEMethod` because most of that class's fluctuation options have no meaning
+    here. A setting the engine would ignore is refused at construction.
+
+    Parameters
+    ----------
+    models : ModelSpec
+        The regression learners, and for the analytic representer the mechanism learners.
+    cross_fitting : CrossFitting
+        One fold plan shared by the regressions and the representers.
+    targeting : RieszTargeting
+        The stage-wise fluctuation.
+    inference : Inference
+        The influence-curve interval and the simultaneous band.
+    runtime : Runtime
+        Seed, run identifier, and parallelism.
+    representer : AnalyticRepresenter, DirectRiesz or ProvidedRepresenter
+        Where each stage's representer comes from.
+    name : str
+        Stable method name.
+
+    Raises
+    ------
+    MethodConfigurationError
+        When a setting has no Riesz implementation (a bootstrap, fold evaluation or fold
+        targeting, independent representer folds), a direct fit turns cross-fitting off, a
+        representer that fits no mechanism is given a mechanism setting, or a setting would
+        be ignored.
+
+    See Also
+    --------
+    TMLEMethod : The analytic TMLE whose clever covariate the analytic representer reproduces.
+    RieszTargeting : The fluctuation settings of this method.
+    cleverly.IdentifiedEffect.available_methods : Which questions the method fits.
+
+    Examples
+    --------
+    >>> from cleverly import RieszTMLEMethod
+    >>> from cleverly.riesz import AnalyticRepresenter
+    >>> RieszTMLEMethod().representer.kind
+    'direct'
+    >>> RieszTMLEMethod().with_overrides(representer=AnalyticRepresenter(), n_folds=5).name
+    'riesz_tmle'
+    """
+
+    models: ModelSpec = ModelSpec()
+    cross_fitting: CrossFitting = CrossFitting()
+    targeting: RieszTargeting = RieszTargeting()
+    inference: Inference = Inference()
+    runtime: Runtime = Runtime()
+    representer: Representer = field(default_factory=DirectRiesz)
+    name: str = "riesz_tmle"
+
+    def __post_init__(self) -> None:
+        """Refuse, in order, each setting the Riesz engine has no implementation for."""
+        if not isinstance(
+            self.representer, (AnalyticRepresenter, DirectRiesz, ProvidedRepresenter)
+        ):
+            raise MethodConfigurationError(
+                "representer must be AnalyticRepresenter(), DirectRiesz() or a "
+                f"ProvidedRepresenter; got {self.representer!r}"
+            )
+        defaults = {
+            "models": ModelSpec(),
+            "cross_fitting": CrossFitting(),
+            "inference": Inference(),
+            "runtime": Runtime(),
+        }
+
+        def changed(group: str, names: tuple[str, ...]) -> list[str]:
+            return [
+                name
+                for name in names
+                if _differs_from_default(
+                    getattr(getattr(self, group), name), getattr(defaults[group], name)
+                )
+            ]
+
+        if changed("inference", _RIESZ_BOOTSTRAP):
+            raise MethodConfigurationError.from_refusal(R_O1)
+        cross = self.cross_fitting
+        if cross.fold_evaluation or cross.targeting_scheme != "pooled":
+            raise MethodConfigurationError.from_refusal(R_O2)
+        if isinstance(self.representer, ProvidedRepresenter) and (
+            cross.split_plan is None
+            or cross.split_plan.assignments != self.representer.folds.assignments
+        ):
+            raise MethodConfigurationError.from_refusal(R_O3)
+        if isinstance(self.representer, DirectRiesz) and not cross.enabled:
+            raise MethodConfigurationError.from_refusal(R_D1)
+        if not isinstance(self.representer, AnalyticRepresenter) and changed(
+            "models", _RIESZ_MECHANISM
+        ):
+            raise MethodConfigurationError.from_refusal(
+                mechanism_learner_refusal(self.representer.kind)
+            )
+        unread = [name for group, names in _RIESZ_UNREAD.items() for name in changed(group, names)]
+        if unread:
+            raise MethodConfigurationError.from_refusal(_unread_settings_refusal(unread))
+        if self.runtime.max_memory_bytes is not None:
+            raise MethodConfigurationError.from_refusal(
+                memory_budget_refusal("The Riesz-representer TMLE")
+            )
+
+    def with_overrides(self, **overrides: Any) -> RieszTMLEMethod:
+        """Return a copy with flat shortcuts normalized by concern.
+
+        Parameters
+        ----------
+        **overrides : Any
+            ``representer=``, the keywords of :data:`RIESZ_TARGETING_SHORTCUTS`, and the
+            model, cross-fitting, inference and runtime keywords of :data:`SHORTCUTS`.
+
+        Returns
+        -------
+        RieszTMLEMethod
+            New immutable configuration.
+
+        Raises
+        ------
+        MethodConfigurationError
+            For a keyword of the shipped fluctuation, an engine-only setting, or an unknown
+            keyword, and for every refusal of construction.
+        """
+        groups = {group: fields for group, fields in SHORTCUTS.items() if group != "targeting"} | {
+            "targeting": dict(RIESZ_TARGETING_SHORTCUTS)
+        }
+        known = {name for fields in groups.values() for name in fields} | {"representer"}
+        for name in sorted(set(overrides) - known):
+            if name in SHORTCUTS["targeting"]:
+                raise MethodConfigurationError.from_refusal(_shipped_fluctuation_refusal(name))
+            if name in ENGINE_ONLY:
+                raise MethodConfigurationError.from_refusal(ENGINE_ONLY[name])
+            raise MethodConfigurationError(
+                f"unsupported riesz_tmle option {name!r}.",
+                reason=RefusalReason.INVALID_DECLARATION,
+                alternative=(
+                    "cleverly.methods.SHORTCUTS and RIESZ_TARGETING_SHORTCUTS list the method "
+                    "keywords; representer= sets the representer."
+                ),
+            )
+        changes: dict[str, Any] = {}
+        for group_name, fields in groups.items():
+            group_changes = {
+                attribute: overrides[shortcut]
+                for shortcut, attribute in fields.items()
+                if shortcut in overrides
+            }
+            if group_changes:
+                changes[group_name] = replace(getattr(self, group_name), **group_changes)
+        if "representer" in overrides:
+            changes["representer"] = overrides["representer"]
+        return replace(self, **changes) if changes else self
+
+    def estimator_kwargs(self, *, longitudinal: bool = False) -> dict[str, Any]:
+        """Translate the configuration into the Riesz engine's request.
+
+        Parameters
+        ----------
+        longitudinal : bool
+            Whether the request is for a regimen functional, whose stage regressions read
+            the pseudo-outcome and censoring learners instead of the missingness learner.
+
+        Returns
+        -------
+        dict of str to Any
+            The engine's keyword arguments.
+        """
+        models, cross, inference, runtime = (
+            self.models,
+            self.cross_fitting,
+            self.inference,
+            self.runtime,
+        )
+        kwargs: dict[str, Any] = {
+            "representer": self.representer,
+            "submodel": self.targeting.submodel,
+            "fluctuation": self.targeting.kind,
+            "alpha": self.targeting.alpha,
+            "max_iter": self.targeting.max_iter,
+            "tol": self.targeting.tol,
+            "outcome_learner": models.outcome_learner,
+            "treatment_learner": models.treatment_learner,
+            "ratio": models.ratio,
+            "density_bins": models.density_bins,
+            "cross_fit": cross.enabled,
+            "n_folds": cross.n_folds,
+            "learner_folds": cross.learner_folds,
+            "repeats": cross.repeats,
+            "stratify_folds": cross.stratify_by,
+            "split_plan": cross.split_plan,
+            "alpha_sig": inference.alpha,
+            "simultaneous": True if inference.simultaneous is None else inference.simultaneous,
+            "n_multiplier": inference.n_multiplier,
+            "multiplier_kind": inference.multiplier_kind,
+            "band_scale": inference.band_scale,
+            "band_reference": inference.band_reference,
+            "random_state": runtime.random_state,
+            "run_id": runtime.run_id,
+            "n_jobs": runtime.n_jobs,
+        }
+        if longitudinal:
+            if models.missingness_learner is not None:
+                raise MethodConfigurationError(
+                    "missingness_learner= fits the observation model of a point-treatment "
+                    "outcome, and a regimen functional reads censoring_learner= instead. Remove "
+                    "it, or use a PointTreatment design"
+                )
+            kwargs["pseudo_learner"] = models.pseudo_learner
+            kwargs["censoring_learner"] = models.censoring_learner
+            return kwargs
+        over_time = [
+            name
+            for name in ("pseudo_learner", "censoring_learner")
+            if getattr(models, name) is not None
+        ]
+        if over_time:
+            raise MethodConfigurationError.from_refusal(_point_over_time_learners(over_time))
+        kwargs["missingness_learner"] = models.missingness_learner
         return kwargs

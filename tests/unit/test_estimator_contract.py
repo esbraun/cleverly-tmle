@@ -172,6 +172,8 @@ def test_the_beginner_facing_root_is_pinned() -> None:
         "Provenance",
         "RegimeContrast",
         "RegimeMean",
+        "RieszTMLEMethod",
+        "RieszTargeting",
         "RiskRatio",
         "Repeated",
         "Replayability",

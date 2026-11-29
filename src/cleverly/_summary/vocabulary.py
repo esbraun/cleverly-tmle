@@ -205,7 +205,7 @@ METHOD_NAMES: Final[Mapping[str, str]] = MappingProxyType(
         "gcomp": "sequential g-computation",
         "ipw": "sequential inverse probability weighting",
         "parametric_gformula": "parametric g-formula",
-        "riesz_tmle": "TMLE with a learned Riesz representer",
+        "riesz_tmle": "Riesz-representer TMLE",
         "ep": "efficient plug-in learner",
         "atmle": "adaptive TMLE for a trial with external data",
     }

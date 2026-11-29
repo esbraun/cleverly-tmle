@@ -101,6 +101,15 @@ categorized API tables.
    cleverly.GComputationMethod
    cleverly.IPWMethod
    cleverly.ParametricGFormulaMethod
+   cleverly.RieszTMLEMethod
+   cleverly.RieszTargeting
+   cleverly.riesz.AnalyticRepresenter
+   cleverly.riesz.DirectRiesz
+   cleverly.riesz.ProvidedRepresenter
+   cleverly.riesz.NestedFunctional
+   cleverly.riesz.FunctionalStage
+   cleverly.riesz.Evaluation
+   cleverly.riesz.StageRows
    cleverly.ModelSpec
    cleverly.CrossFitting
    cleverly.SplitPlan
