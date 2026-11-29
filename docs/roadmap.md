@@ -1507,6 +1507,10 @@ the estimate.
 | (b) | a discrete-time cause-specific hazard network for `survival_model="hazard"`, one output per cause and time interval | the same, on a competing-risks law, with the hazard learner beside the shipped hazard fits on the same draws |
 | (c) | the Deep LTMLE joint learner: one decoder-only transformer whose heads give every node's treatment mechanism and sequential mean, trained with a temporal-difference loss. Shirakawa, Li, Wu, Qiu, Li, Zhao, Iso and van der Laan (2024), PMLR 235, Algorithm 1 and equations (11) to (17) | targeting starts from the network's per-node fits with no re-regression, which solves the efficient influence function equation (Lemma 4.4, Algorithm 3), so the shipped per-node step needs no common fluctuation. The paper fits without cross-fitting and states no theorem that the transformer meets the remainder conditions (Theorems C.1 and C.2), and its coverage on the complex survival law falls to 0.78 at 30 periods (Table 1, 100 replications). An interval ships only for cross-fitted fits that pass a registered study at the horizons it claims |
 
+Part (a) ships `TorchMLPRegressor` and `TorchMLPClassifier`
+([neural-network learners](technical-reference/nuisance-learners.md#neural-network-learners)).
+Parts (b) and (c) remain.
+
 The source covers one cause, discrete time and binary treatment with static or precomputed rules
 (Section 6). Competing risks and a visit process under part (c) are outside it and stay refused. A
 network learner never lifts a refusal that a hard stop or a missing condition imposes.

@@ -157,6 +157,40 @@ passes the positivity checks reports. Second, the outer folds split
 units, never stacked rows, and the Super Learner's inner folds are grouped by unit, because a
 unit's two copies share its covariates.
 
+## Neural-network learners
+
+`TorchMLPRegressor` and `TorchMLPClassifier` (`cleverly.learners.torch`, roadmap X94 part (a)) are
+scikit-learn estimators backed by a ReLU multilayer perceptron. They need the optional extra
+`cleverly[torch]`, which installs PyTorch; construction works without it, and `fit` raises an
+`ImportError` that names the extra and the CPU wheel. Each one fits any nuisance slot that takes a
+learner, and serves as a `SuperLearner` candidate. `learner_family` reads them as adaptive.
+
+| setting | default | why |
+| --- | --- | --- |
+| `hidden` | `(64, 64)` | two ReLU layers, no dropout or batch norm, which would make a prediction depend on the batch |
+| `lr`, `weight_decay` | `1e-3`, `1e-4` | AdamW at its common defaults |
+| `batch_size`, `max_epochs` | `128`, `500` | |
+| `validation_fraction`, `patience` | `0.2`, `20` | early stopping on a held-out fifth of the rows passed to `fit`, keeping the weights of the epoch with the lowest validation loss (Kvamme and Borgan 2021, Sec 2.2) |
+
+The inputs, and a regression target, are standardized with the weighted mean and SD of the rows
+passed to `fit`. In a cross-fitted fit those are a fold's training rows, so the validation split
+and the stopping rule read no held-out row. `sample_weight` weights every loss. The fitted
+weights are stored as NumPy arrays, so a fitted learner pickles and predicts without PyTorch.
+
+A seeded fit draws its initial weights and its batches from a local PyTorch generator and its
+validation split from a NumPy generator of the same seed; no fit reads or moves PyTorch's global
+generator. It runs at `get_thread_limit()` threads and restores the thread count after it, or
+leaves it alone when the limit is `None`. The same data, seed and thread count give bitwise-equal
+fits on one machine and one PyTorch build.
+
+The interval of a fit with these learners assumes each nuisance converges in $L_2$ fast enough
+that the products of the errors are $o(n^{-1/2})$. Farrell, Liang and Misra (2021, Theorems 1 and
+3) prove such a rate for the exact empirical-risk minimizer over a growing ReLU network class;
+no theorem covers the network as the package trains it, with Adam and early stopping. A
+cross-fitted fit needs no Donsker condition. An in-sample fit with a network in any slot, or among
+a Super Learner's candidates, carries the `in_sample_network` support qualifier, which no row
+declares, so its interval is experimental.
+
 ## Other learners
 
 | learner | what it fits | where it is stated |
@@ -189,6 +223,8 @@ unit's two copies share its covariates.
 | an adaptive learner at few clusters | interval calibration of stacked `TMLE` at 10 to 40 clusters and cross-fitted `LTMLE` at 20, with the default library on every nuisance | the reporting [few-cluster default library](method-evidence/few-cluster-adaptive-learners.md) study |
 | the density and classifier routes | interval calibration of a point modified treatment policy through the classifier ratio, and through the binned density with an oracle hazard learner, which isolates the grid and the reading from the learner | the gated [density tails](method-evidence/mtp-density-tails.md) study |
 | weights reaching the learners | with linear and logistic learners, the plug-in from weighted nuisance fits is on target for the weighted population and the unweighted plug-in is not; R `tmle` agrees on the same samples | the gated [learned weighted point-treatment TMLE](method-evidence/learned-weighted-point-treatment-tmle.md) study |
+| the PyTorch perceptrons | a seed gives bitwise-equal fits and two seeds differ; the caller's random state and thread count are untouched; integer weights equal duplicated rows; the kept epoch is the validation minimum on a fixture that overfits; an interaction a linear model misses is learned | `tests/unit/test_torch_mlp.py`, run by the CI torch job |
+| network support labels | an in-sample fit with a network in a slot or a library reads no row, and the parametric and cross-fitted witnesses keep theirs; a row's `excluded_learners` keeps a learner-named row and its generic row from matching one fit | `tests/unit/test_torch_support_labels.py` |
 | rule learners | interval calibration of the learned-rule value with the blip and weighted-classification learners | the gated [rule learners](method-evidence/learned-rule-learners.md) study |
 
 [Nuisance model quality](validation-methods.md#nuisance-model-quality) reports the loss,

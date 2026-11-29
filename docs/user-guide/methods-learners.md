@@ -368,6 +368,14 @@ fit is slower than expected. The [choosing the prediction models](../examples/le
 small libraries, reads their weights and risks, and shows what screening the treatment model's
 columns can drop.
 
+A neural network is one more candidate. `TorchMLPRegressor` and `TorchMLPClassifier` in
+`cleverly.learners.torch` fit a small multilayer perceptron and need the optional `cleverly[torch]`
+install ([installation](../getting-started/installation.md)). Pass one in any slot, or inside a
+`SuperLearner` library, and give it a `random_state` so the fit repeats. Fit with cross-fitting
+(the default): an interval from an in-sample fit with a network is labelled experimental, because
+no study measures that. [Neural-network learners](../technical-reference/nuisance-learners.md#neural-network-learners)
+gives the defaults and what the interval assumes.
+
 Outcome regressions need predictions on the outcome's mean scale. Binary treatment and censoring
 mechanisms need probability predictions. Continuous treatment policies use a conditional density
 model. `cleverly` validates learner task compatibility and sample-weight support.

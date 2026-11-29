@@ -116,7 +116,7 @@ cannot affect a fitted result.
 
 ## What CI runs on your pull request
 
-`.github/workflows/ci.yml` runs on every pull request. It has eight jobs.
+`.github/workflows/ci.yml` runs on every pull request. It has nine jobs.
 
 | job | Python | command |
 | --- | --- | --- |
@@ -124,6 +124,7 @@ cannot affect a fitted result.
 | `typecheck` | 3.12 | `mypy` |
 | `docs` | 3.12 | `sphinx-build -W --keep-going -b html docs docs/_build/html` |
 | `tests` | 3.11 and 3.13 in 6 shards each, 3.12 in 8 | `pytest -q -n auto --dist loadgroup` with `CLEVERLY_TEST_SHARD=i/N`. On 3.11 and 3.13 it adds `--ignore=tests/unit/test_method_evidence.py`. The `tests` check reports every shard together |
+| `torch-tests` | 3.12 | installs the CPU wheel of PyTorch, then `pytest -q -n auto --dist loadgroup -m torch` with `CLEVERLY_REQUIRE_TORCH=1`: the tests of the optional `cleverly[torch]` learners, which fail rather than skip without torch. The `tests` check reports it with the shards |
 | `slow-tests` | 3.12 | `pytest -q -n auto --dist loadgroup -m slow`: each tutorial notebook with its refit cells |
 | `property-differential` | 3.12, in 6 parts | `pytest -q -n auto --dist loadgroup tests/canonical/property_differential.py` with `PROPERTY_DIFFERENTIAL_PART=i/N`, when the change touches a study, `tests/canonical/`, `src/cleverly`, the dependency pins, or the CI files |
 | `minimal-install` | 3.11 | `python scripts/smoke_backend.py pandas`, and the same for `polars` |
@@ -150,7 +151,7 @@ which branch protection counts as passing. Re-run it before you merge.
 
 `nox` with no argument runs the `lint`, `typecheck`, `docs`, `tests`, and `slow` sessions, which
 mirror the first five jobs. `minimal-install` has no session, because it installs one dataframe
-backend and nothing else. The package job builds both distribution formats before it creates clean smoke-test
+backend and nothing else, and `torch-tests` has none, because no session installs the extra. The package job builds both distribution formats before it creates clean smoke-test
 environments.
 
 A release-bearing pull request changes `src/cleverly/_version.py` to the next unused `0.2.N`
