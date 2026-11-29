@@ -323,6 +323,10 @@ _MALFORMED = "a malformed argument: a value or a type outside the argument's dom
 #: text. The value says why the raise reports a malformed argument and refuses no capability.
 BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     (
+        "src/cleverly/survival/_longitudinal_nuisance.py",
+        "the private weight seam fits one-member libraries only",
+    ): "a private test seam that no public argument reaches; a caller cannot meet it",
+    (
         "src/cleverly/sensitivity/balance_time.py",
         "distances= applies to over='all' only",
     ): "BalanceOverTime.average argument: distances= paired with another over= is a malformed "
@@ -351,9 +355,15 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     ): "low-level guard on a covariance_rule and cluster pair: every fit with "
     "variance='policy_weighted' refuses id= upstream with a coded CapabilityError, so only a "
     "direct call of make_estimate with a malformed pair reaches it",
+    ("src/cleverly/datasets/exact_times.py", "death_prevented has no restricted means"): "truth "
+    "function argument: the death-free risks have no restricted-mean truth, so asking for both "
+    "is a malformed argument of an exact-truth helper, and no estimator capability is involved",
     ("src/cleverly/datasets/longitudinal.py", "can only take a step function"): "data "
     "generator argument: a rule whose jump is not at split= is a malformed argument of a "
     "generator, and no estimator capability is involved",
+    ("src/cleverly/datasets/recovery.py", "which is not in the binary history"): "truth "
+    "function argument: a rule that reads a column outside the decision's binary history is a "
+    "malformed argument of an exact-truth helper, and no estimator capability is involved",
     ("src/cleverly/datasets/synthetic.py", "rows were selected; raise n_population"): "data "
     "generator argument: too small a population for the requested sample is a malformed "
     "argument of a generator",
@@ -364,6 +374,7 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     "only fits no pseudo-outcome, so the argument is malformed for that fit and no "
     "estimator capability is missing",
     ("src/cleverly/estimators/_nuisance.py", "constant_folds applies to a binary"): _INTERNAL,
+    ("src/cleverly/estimators/_nuisance.py", "dose-response curve has no per-arm"): _INTERNAL,
     ("src/cleverly/estimators/_nuisance.py", "fit_treatment=False only supports"): _INTERNAL,
     ("src/cleverly/estimators/_nuisance.py", "has no trainable rows for a nuisance"): _SPLIT,
     (

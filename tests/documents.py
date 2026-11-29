@@ -24,7 +24,10 @@ two would make each answer wrong for the other.
 
 This deliberately carries no section metadata, no dependency graph and no change selector.
 The only thing wanted here is the text of each block and where it starts; which documents are
-executable, and what each needs defined first, is that module's own registry.
+executable, and what each needs defined first, is that module's own registry.  The change
+selector lives in :mod:`tests.docs_map`, which routes a code change to the pages it can make
+stale; it answers "which pages must a pull request review", a question none of the checks here
+asks, so it stays a separate map rather than metadata on this set.
 """
 
 from __future__ import annotations
@@ -73,17 +76,17 @@ def reader_facing(root: Path) -> list[Path]:
 
     It **excludes** ``CLAUDE.md`` and ``AGENTS.md``, which :data:`DOCUMENTS` picks up from the
     root glob.  Those are instructions to a contributor rather than documentation, and
-    ``CLAUDE.md`` states the dash rule.
+    ``.claude/rules/documentation.md`` states the dash rule.
 
     It **adds** ``.rst`` and ``.ipynb``.  The notebook is the one that matters: it is in the
     ``docs/examples`` toctree and reader-facing by every other measure, and an em dash survived
     a whole sweep inside it because the checker of the day could not read a notebook at all.
 
     It **excludes** ``docs/api/generated/``, ``docs/_build/`` and ``.ipynb_checkpoints/``.  The
-    first two are build output, and ``CLAUDE.md`` says in as many words that they are not
-    source.  The third is Jupyter's autosave copy.  ``Path.glob`` walks a dot-directory like
-    any other, so opening the published notebook once would otherwise put an untracked copy of
-    it in this set and fail the fast tier on a file nobody wrote.
+    first two are build output, and ``.claude/rules/documentation.md`` says in as many words
+    that they are not source.  The third is Jupyter's autosave copy.  ``Path.glob`` walks a
+    dot-directory like any other, so opening the published notebook once would otherwise put an
+    untracked copy of it in this set and fail the fast tier on a file nobody wrote.
 
     The root is a parameter so a test can run this selection over a scratch tree and check what
     it drops.  :data:`READER_FACING` is the one call the repository itself makes.
@@ -101,8 +104,9 @@ def reader_facing(root: Path) -> list[Path]:
     )
 
 
-#: The prose scope ``CLAUDE.md`` declares: the root ``README.md`` and every reader-facing
-#: source under ``docs/``.  :func:`reader_facing` says what it keeps and what it drops.
+#: The prose scope ``.claude/rules/documentation.md`` declares: the root ``README.md`` and
+#: every reader-facing source under ``docs/``.  :func:`reader_facing` says what it keeps and
+#: what it drops.
 READER_FACING = reader_facing(ROOT)
 
 #: Every committed notebook that Sphinx can publish. Keeping this selection beside

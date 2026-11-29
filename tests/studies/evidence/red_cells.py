@@ -175,6 +175,26 @@ class AcceptedRow:
     replicates_sha256: str
 
 
+#: The one lost fit of ``continuous-time-longitudinal``, which its hook accounting counts against
+#: two audits; one decision admits both rows.
+_LONGITUDINAL_LOST_FIT = AcceptedRow(
+    reason=(
+        'Eric, 2026-11-26, chose "Accept by exception" on the question "Accept the '
+        "continuous-time study's one lost fit by exception, or rerun it?"
+        '". One fit of 3,200 was lost: cont_cf replicate 936 raised on a single-class '
+        "logistic fit in the inner "
+        "cross-validation of the default continuation learner, which is fixed so the fit now "
+        "succeeds and every completed fit is unchanged. Decision Q1 counts the lost fit as a "
+        "failing row of the calibration rule and of the shrunk-SE control, and worst-case "
+        "imputation keeps both readings: calibration coverage 0.9531 to 0.9534, SE ratio "
+        "1.0255 to 1.0276, its 99% interval at most [0.9937, 1.0618] inside the band 0.93 to "
+        "1.07, and the shrunk control's SE-ratio upper end at most 0.9025, below 0.93. Every "
+        "gated row passes, and the study was run once under the declaration at 8cead461."
+    ),
+    replicates_sha256="c2a5a81bc05c70e6c7d56ad87463a7f69e24f6ae19b7f8f91cf8a93152ebfcbf",
+)
+
+
 #: The red verdicts of ``gated`` studies admitted by a named exception.  Each row stays red in
 #: the committed tables, and the ledger does not require the ``reporting`` policy for it.  A row
 #: :data:`OWNERS` does not list was accepted as valid; a row it lists stays owned until its ask
@@ -213,6 +233,12 @@ ACCEPTED_BY_EXCEPTION: Mapping[RedKey, AcceptedRow] = {
             "and the study was run once under the declaration at 9ace1a3c."
         ),
         replicates_sha256="acf25e2e53c84b10cb8ac438beb9baf3d6666623b101d4194b144d53f3fd30a7",
+    ),
+    RedKey(
+        "continuous-time-longitudinal", "accounting", "hook/calibration rule"
+    ): _LONGITUDINAL_LOST_FIT,
+    RedKey("continuous-time-longitudinal", "accounting", "hook/shrunk-SE control"): (
+        _LONGITUDINAL_LOST_FIT
     ),
 }
 
@@ -442,11 +468,6 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "targeting_necessity/dynamic__untargeted",
         "targeting_necessity/static__targeted",
         "targeting_necessity/static__untargeted",
-    ),
-    "RM18-comparator-density": _keys(
-        "shift-policies",
-        "paired",
-        "continuous_modified_policy/ate_policy[+0.25 vs natural course]",
     ),
     # The coverage cell of a misspecified arm, red on one draw set under the shipped logit
     # interval of a bounded mean, which the declared run reads.
@@ -758,21 +779,17 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "property",
         "interval_calibration/H_S_minus_S_B_toc_0.1__correctly_specified",
     ),
-    # X93 S2, filed after the declared run.  The pre-registered upper-dose calibration red of
-    # ``dose-response-npcausal`` (``TestThePreregisteredRedSet`` in
-    # ``tests/unit/test_dose_response_npcausal_design.py``).
-    "X93-upper-dose-calibration": _keys(
-        "dose-response-npcausal",
-        "paired",
-        "linear_gaussian/dose_response[h=2,a=3.5]",
-    ),
     # X93 S2, post-run diagnosis: equivalent on complete cases, withdrawn by the failure
-    # accounting's worst case for the six replications ``ctseff`` failed.
+    # accounting's worst case for the six replications ``ctseff`` failed.  The first declared
+    # run read this signature at h=2, a=2.5 and h=2.5, a=3.5; the run regenerated on Fix-9's
+    # density reads it at h=2, a=3.5 alone, whose calibration leg passes on complete cases, so
+    # ``X93-upper-dose-calibration`` (the pre-registered complete-case calibration red there)
+    # holds no row (``TestThePreregisteredRedSet`` in
+    # ``tests/unit/test_dose_response_npcausal_design.py``).
     "X93-failure-worst-case": _keys(
         "dose-response-npcausal",
         "paired",
-        "linear_gaussian/dose_response[h=2,a=2.5]",
-        "linear_gaussian/dose_response[h=2.5,a=3.5]",
+        "linear_gaussian/dose_response[h=2,a=3.5]",
     ),
     # The smallest-composite arm of the composite study, red in both implementations alike.
     "composite-high-arm": _keys(
@@ -780,6 +797,16 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "truth",
         "cleverly-composite-drtmle/three_arm_mar_outcome_and_treatment/ey[high]",
         "drtmle-r-composite/three_arm_mar_outcome_and_treatment/ey[high]",
+    ),
+    # X121 (b2).  The in-sample learned-density arm of the point-shift study, declared
+    # ``reporting`` with this owner before the run: its +1.0 contrast covers 0.8967 with an SE
+    # ratio of 0.80, a finite-sample limit of the in-sample learned density (the oracle arm on
+    # the same draws covers 0.9442 with an SE ratio of 0.957).  The arm adds no support row.
+    "X121-learned-density-finite-sample": _keys(
+        "point-shift-learned-density",
+        "truth",
+        "cleverly-point-shift-learned-density/shift_law/"
+        "in_sample_learned: ate_policy[+1.0 uncapped vs current practice]",
     ),
     # The two laws of the RM30 reporting study.  F27 states, row by row, that the
     # ``exceptional`` cell has no published result and that the ``weak_blip`` cell has one.
@@ -855,13 +882,20 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
     # ``lmtp`` twins fit the same samples and pass the exactness gate, so they read the same
     # shortfall and share the owner.  The heavy-weight fix closed the owner with ``variance="policy_weighted"``
     # (``mtp-policy-variance``); the rows stay red as standing records of the default interval.
+    # The regeneration under the shipped intervals (Fix-9) kept the ``cleverly`` estimates and
+    # standard errors, and the logit interval of the two ``cleverly`` level rows passes their
+    # floor, so those two left the owner; ``lmtp`` reports the identity interval.
     "mtp-pricing-calibration": (
         *_keys(
             "mtp-pricing",
             "truth",
             *(
-                f"{subject}/pricing_{engine}_tau5/{estimand}"
-                for subject in ("cleverly-mtp-pricing", "lmtp")
+                f"cleverly-mtp-pricing/pricing_{engine}_tau5/"
+                "ate_regimen[price_down vs natural_prices]"
+                for engine in ("ltmle", "sdr")
+            ),
+            *(
+                f"lmtp/pricing_{engine}_tau5/{estimand}"
                 for engine in ("ltmle", "sdr")
                 for estimand in (
                     "ey_regimen[price_down]",
@@ -870,14 +904,15 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             ),
         ),
     ),
-    # The learned-density arms of the price study, declared ``reporting`` before the run.
+    # The learned-density arms of the price study, declared ``reporting`` before the run.  On the
+    # Fix-9 regeneration the five-node arm passes and left the owner.
     "mtp-pricing-learned-density": (
         *_keys(
             "mtp-pricing",
             "property",
             *(
                 f"interval_calibration/up_learned_density_tau{tau}__correctly_specified"
-                for tau in (2, 3, 5)
+                for tau in (2, 3)
             ),
         ),
     ),
@@ -907,6 +942,16 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "property",
             "interval_calibration/multinomial_logistic_crossfit_att_2v0_lower__correctly_specified",
         ),
+    ),
+    # Fix-9's regeneration of the stratified incremental and MSM study: property replicate 398
+    # holds a constant treated arm in stratum V = 2, Fix-3's constant_arm_cell_plugin status
+    # withholds those estimates' intervals, and the row check drops the whole fit group.  The
+    # stratum-0 cell is green on its complete case and red only by the worst-case clause, the
+    # refusal-limited reading of X26.
+    "F3-constant-arm-replicate": _keys(
+        "canonical-stratified-incremental-msm",
+        "property",
+        "interval_calibration/v0_ate_x2__correctly_specified",
     ),
     # X21. The gradient-boosting mechanism of law P, declared ``reporting`` before the run
     # (``PRE_ROUTED_GROUPS`` of the study).
@@ -994,6 +1039,10 @@ EXCLUDED_HOOKS: dict[str, str] = {
     "adaptive-tmle-selective": "the K6 control verdicts of controls.csv, which pass",
     "survival-ctmle": "the RMSE ratio gate against hazard LTMLE with the full treatment model",
     "mtp-policy-variance": "the coverage-floor controls of the tail-size twins in coverage-controls.csv",
+    "continuous-time-longitudinal": (
+        "the mechanism_correct primary rule, the plug-in control, the calibration rule and the "
+        "shrunk-SE control; a routed exposed row leaves its gate and is recorded in exposed-rows.csv"
+    ),
 }
 
 #: The artefacts :func:`red_rows` reads, by the short names ``claims.ARTIFACTS`` uses.
@@ -1496,7 +1545,7 @@ def render_summary(
     owned : Mapping
         The owner of each red row.
     records : Sequence of StudyRecord
-        The registered studies, in grid order.
+        The registered studies, in registration order.
     ids : Sequence of str
         The roadmap's owner names, in table order.
 
@@ -1521,7 +1570,7 @@ def render_summary(
 def render_red_cells(
     rows: Sequence[RedRow], owned: Mapping[RedKey, str], records: Sequence[StudyRecord]
 ) -> list[str]:
-    """One row per red verdict, in grid order.
+    """One row per red verdict, in registration order.
 
     Parameters
     ----------
@@ -1530,7 +1579,7 @@ def render_red_cells(
     owned : Mapping
         The owner of each red row.
     records : Sequence of StudyRecord
-        The registered studies, in grid order.
+        The registered studies, in registration order.
 
     Returns
     -------
@@ -1567,7 +1616,7 @@ def render_reporting_without_red(
     rows : Sequence of RedRow
         The red rows.
     records : Sequence of StudyRecord
-        The registered studies, in grid order.
+        The registered studies, in registration order.
     counts : Mapping
         Each study slug's verdict count, from :func:`verdict_count`.
 

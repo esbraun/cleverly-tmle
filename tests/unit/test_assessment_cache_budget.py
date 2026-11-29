@@ -774,6 +774,7 @@ _DRAWS = re.compile(r"(SeedSequence|default_rng|RandomState|check_random_state)\
 _MARKS = {
     "utils/random.py",
     "survival/engine.py",
+    "survival/longitudinal.py",
     "learners/crossfit.py",
     "longitudinal/estimator.py",
     "validation/simulation.py",
@@ -786,6 +787,7 @@ _MARKS = {
 _SAFE = {
     ("_curve_assessment.py", "default_rng(seed)"): "seed from _seed(), an int",
     ("survival/engine.py", "default_rng(seed)"): "seed resolved by _resolved_seed",
+    ("survival/longitudinal.py", "default_rng(self.seed)"): "seed resolved by _resolved_seed",
     ("survival/engine.py", "default_rng()"): "state set from the stored rng_state next line",
     (
         "utils/random.py",
@@ -823,6 +825,9 @@ _SAFE = {
     ("interventions/_rule_learners.py", "SeedSequence([int(seed)"): "list seed",
     ("estimators/ep.py", "SeedSequence(entropy)"): "list seed",
     ("estimators/atmle.py", "default_rng(random_state)"): "seed resolved by its only caller",
+    ("variable_importance.py", "default_rng(seed).standard_normal"): (
+        "multiplier_seed, validated as an integer by _check_adjustment"
+    ),
 }
 
 
@@ -934,6 +939,7 @@ _DIRECT_FITS = {
     "estimators/ep.py": (2, "fit time"),
     "estimators/tmle.py": (1, "fit time"),
     "interventions/tuning.py": (2, "fit time"),
+    "learners/screeners.py": (1, "fit time and refit rows, the screen inside a nuisance fit"),
     "learners/super_learner.py": (1, "inside fit_learner's own learner"),
     "longitudinal/drift.py": (8, "fit time"),
     "longitudinal/estimator.py": (10, "fit time and the refit truncation curve"),
@@ -943,9 +949,15 @@ _DIRECT_FITS = {
     "sensitivity/_simulated_confounding_longitudinal.py": (1, "simulated_confounding, a refit"),
     "sensitivity/_simulated_confounding_survival.py": (2, "simulated_confounding, a refit"),
     "sensitivity/simulated_confounding.py": (3, "simulated_confounding, a refit"),
-    "study.py": (5, "fit time"),
+    "study.py": (6, "fit time"),
     "survival/cox.py": (2, "fit time and the refit truncation curve"),
     "survival/engine.py": (3, "fit time and the refit truncation curve"),
+    "survival/_longitudinal_nuisance.py": (6, "fit time; the engine refuses every refit"),
+    "survival/longitudinal.py": (1, "fit time; the engine refuses every refit"),
+    "datasets/two_decisions.py": (
+        2,
+        "learned_regimen_truth, the tutorial's truth of a fitted rule, not an assessment",
+    ),
     "validation/_band_placebo.py": (1, "refute, a refit"),
     "validation/_longitudinal_plasmode.py": (6, "refute, a refit"),
     "validation/_planned_refits.py": (

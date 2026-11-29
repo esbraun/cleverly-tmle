@@ -329,9 +329,15 @@ def modifier_stability_refusal(curve: Any) -> Refusal | None:
     Returns
     -------
     Refusal or None
-        The record when the basis reads fewer than two modifiers, or when dropping a
-        modifier leaves an additive basis empty.
+        The record when the producing fit's method has no held-out curve checks (the row's
+        fit-wide rule, which comes first), when the basis reads fewer than two modifiers, or
+        when dropping a modifier leaves an additive basis empty.
     """
+    from .effect_modification import curve_tools_refusal
+
+    tools = curve_tools_refusal(getattr(curve, "fitted_method", None))
+    if tools is not None:
+        return tools
     estimator = _estimator_of(curve)
     if estimator is None:
         return None
@@ -651,7 +657,12 @@ class CurveDiagnostics(DiagnosticsFacade):
 
     def _pieces(self) -> tuple[Any, Any, Any, tuple[FloatArray, ...]]:
         from .effect_curves import _pseudo_outcomes
+        from .effect_modification import curve_tools_refusal
 
+        refusal = curve_tools_refusal(getattr(self.curve, "fitted_method", None))
+        if refusal is not None:
+            # The row's fit-wide rule reads the same predicate (P1 PR 3).
+            raise CapabilityError(refusal=refusal)
         fit = self._fit()
         data = fit.data
         spec = fit.nuisance.effect_modification
@@ -665,7 +676,29 @@ class CurveDiagnostics(DiagnosticsFacade):
         return fit, data, spec, pseudo
 
     def _frame(self, data: Any) -> pd.DataFrame:
-        return pd.DataFrame(np.asarray(data.covariates, dtype=float), columns=data.covariate_names)
+        """The rows of ``data`` as a refit's curve reads them.
+
+        The covariate matrix holds a categorical adjustment column as indicators, which a
+        basis does not read, so each modifier is added back under its own name with the
+        raw values the caller declared, rebuilt from the indicators.
+
+        Parameters
+        ----------
+        data : CausalData
+            The producing fit's data, or a subset of it.
+
+        Returns
+        -------
+        pandas.DataFrame
+            The covariates by their encoded names, and each modifier by its own name.
+        """
+        from .effect_modification import modifier_frame
+
+        frame = pd.DataFrame(np.asarray(data.covariates, dtype=float), columns=data.covariate_names)
+        columns = tuple(self.curve.modifiers.columns)
+        for name, values in modifier_frame(data, columns).items():
+            frame[name] = values
+        return frame
 
     def _folds(self, data: Any, n_folds: int, seed: int) -> IntArray:
         units = np.arange(data.n) if data.cluster is None else np.asarray(data.cluster)

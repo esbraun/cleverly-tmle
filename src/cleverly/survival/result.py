@@ -20,6 +20,7 @@ from ..inference.influence import ParameterEstimate, Scale, make_estimate
 from ..inference.results import ratio_contrast, smooth_contrast
 from ..inference.sparse import influence_row
 from ..inference.switched import PredictableCovariance
+from ..provenance import Provenance
 from ..utils.frames import emit_frame
 
 #: The registered study that measures :class:`~cleverly.survival.ContinuousSurvivalTMLE`.
@@ -45,6 +46,13 @@ MEASURED_EVENT_SHARE: Final[tuple[float, float]] = (0.4, 0.85)
 #: against that study's committed ``floors.csv``.  A fit with restricted horizons keeps
 #: :data:`FUNCTIONALS_N`.
 MEASURED_N: Final[int] = 500
+
+#: The smallest sample size at which a risk or risk difference of an in-sample fit
+#: (``cross_fit=False``) reads supported: the n of :data:`VARIANCE_STUDY`'s gated in-sample cell
+#: (``v4_in_sample``), whose every primary row passed (Eric, 2026-11-25).  That cell fits two
+#: causes and no restricted horizon, so an in-sample fit with one or three causes or a restricted
+#: horizon reads experimental.  The design test checks it against that study's record.
+IN_SAMPLE_N: Final[int] = 1_000
 
 #: The smallest sample size at which an estimate of a fit with ``restricted_horizons=`` reads
 #: supported: the n of :data:`FUNCTIONALS_STUDY`'s one cell.  The variance study's 500-unit cell
@@ -249,6 +257,40 @@ def jump_bound_reason(pairs: int) -> str:
     )
 
 
+def _in_sample_reasons(n: int, causes: int, functionals: bool) -> list[str]:
+    """Why an in-sample estimate falls outside :data:`VARIANCE_STUDY`'s in-sample cell.
+
+    Parameters
+    ----------
+    n : int
+        The number of units.
+    causes : int
+        The number of event types.
+    functionals : bool
+        Whether the fit targets a restricted horizon.
+
+    Returns
+    -------
+    list of str
+        One reason when the fit differs from the cell, none when it matches it.
+    """
+    differs = []
+    if n < IN_SAMPLE_N:
+        differs.append(f"has {n:,} units")
+    if causes != 2:
+        differs.append(f"has {causes} {'cause' if causes == 1 else 'causes'}")
+    if functionals:
+        differs.append("targets a restricted horizon")
+    if not differs:
+        return []
+    return [
+        f"The fit is in-sample and {' and '.join(differs)}. The registered {VARIANCE_STUDY} "
+        f"study's in-sample cell measures in-sample fits with two causes, no restricted horizon "
+        f"and n = {IN_SAMPLE_N:,} only, where every primary row passed at coverage 0.937 to "
+        "0.951; the other registered studies gate cross-fitted fits."
+    ]
+
+
 def continuous_survival_support(
     *,
     scale: str,
@@ -283,6 +325,10 @@ def continuous_survival_support(
     ratios, and its restricted means and their differences at a restriction time by which
     between 67% and 85% of the observed events have happened (:data:`RESTRICTED_EVENT_SHARE`).
     Its risks and differences keep the relative-SD floor and name the variance study too.
+    An in-sample fit (``cross_fitted=False``) is measured by the registered
+    ``continuous-survival-variance`` study's in-sample cell only: its risks and risk differences
+    read ``supported`` under the conditions above with two causes, no restricted horizon and at
+    least :data:`IN_SAMPLE_N` units, and name that study alone.
     A fit whose initial hazards the engine bounded (``jump_bound_pairs``) reads experimental:
     no registered study gates a fit in which the bound acted.  Otherwise the estimate reads
     ``experimental`` with every reason that applies.
@@ -298,7 +344,8 @@ def continuous_survival_support(
     causes : int
         The number of event types.  More than :data:`CAUSES_CAP` always reads experimental.
     cross_fitted : bool
-        Whether the nuisances are fitted out of fold.
+        Whether the nuisances are fitted out of fold.  An in-sample fit needs two causes, no
+        restricted horizon and :data:`IN_SAMPLE_N` units.
     default_nuisances : bool
         Whether the hazard and censoring libraries and the treatment learner are the defaults.
     settings : mapping of str to Any
@@ -349,6 +396,11 @@ def continuous_survival_support(
     ...     restricted_horizons=1,
     ... ).evidence
     ('continuous-survival-functionals',)
+    >>> continuous_survival_support(
+    ...     scale="level", event_share=0.6, n=1_000, causes=2, cross_fitted=False,
+    ...     default_nuisances=True, settings=MEASURED_DEFAULTS,
+    ... ).evidence
+    ('continuous-survival-variance',)
     """
     reasons: list[str] = []
     functionals = restricted_horizons > 0
@@ -419,12 +471,7 @@ def continuous_survival_support(
     if jump_bound_pairs:
         reasons.append(jump_bound_reason(jump_bound_pairs))
     if not cross_fitted:
-        reasons.append(
-            "The fit is in-sample. The registered study gates cross-fitted fits; its in-sample "
-            "fit at n = 1,000 covered 0.919 to 0.962 (reported, not gated), and the "
-            f"{VARIANCE_STUDY} study's in-sample cell at n = 1,000 passed at 0.937 to 0.951, "
-            "but neither sets this label."
-        )
+        reasons.extend(_in_sample_reasons(n, causes, functionals))
     if not default_nuisances:
         reasons.append(
             "The fit replaces a default library or the default treatment learner, and the "
@@ -447,6 +494,17 @@ def continuous_survival_support(
         study = CAUSES_STUDY
     else:
         study = CONTINUOUS_SURVIVAL_STUDY
+    if not cross_fitted:
+        # Only the variance study's in-sample cell measures an in-sample fit: two causes, no
+        # restricted horizon, n = IN_SAMPLE_N, so the estimate here is a risk or a difference.
+        return Support(
+            "supported",
+            f"The registered {VARIANCE_STUDY} study's in-sample cell measures this "
+            f"configuration at n = {IN_SAMPLE_N:,} and sets the floor on the sparsity of its "
+            "influence curve.",
+            (VARIANCE_STUDY,),
+            limits=limits,
+        )
     # The variance study measures risks and differences at n = 500 and sets their relative-SD
     # floor, so it is evidence for each of them; restricted means and ratios it does not measure.
     evidence = (study, VARIANCE_STUDY) if floored else (study,)
@@ -707,7 +765,7 @@ def attach_bootstrap(
 #: mean must be targeted rather than read off the targeted risks.
 OFF_GRID_SHARE: Final[float] = 0.40
 
-#: The support of a ratio of two risks: no registered study measures one.
+#: The support of a ratio the fit does not report itself: an odds ratio or a survival-view ratio.
 RATIO_SUPPORT: Final[Support] = _experimental(RATIO_REASON)
 
 #: The support of a smooth function of reported estimates: no registered study measures one.
@@ -1087,8 +1145,313 @@ def build_estimates(
     return out, covariance
 
 
+class _TargetedRisks:
+    """The reading of targeted risks shared by the continuous-time survival results.
+
+    :class:`ContinuousSurvivalResult` and
+    :class:`~cleverly.survival.ContinuousLongitudinalResult` hold every arm's risk at each
+    cause and target time and each arm's difference from the first arm, named by
+    :func:`level_name` and :func:`contrast_name`; both read their curve, smooth functions, ratios
+    and frame through this one code path.
+    """
+
+    estimates: dict[str, ParameterEstimate]
+    simultaneous: Any
+    arms: tuple[str, ...]
+    causes: tuple[str, ...]
+    horizons: tuple[float, ...]
+    n: int
+    backend: str | None
+    #: The support of a smooth function of reported estimates.
+    _contrast_support: ClassVar[Support] = CONTRAST_SUPPORT
+    #: The support of a ratio the fit did not report.
+    _ratio_support: ClassVar[Support] = RATIO_SUPPORT
+
+    def _predictable(self) -> PredictableCovariance | None:
+        """The predictable-variation covariance, ``None`` under the influence-curve variance."""
+        return None
+
+    def _single(self) -> bool:
+        return len(self.causes) == 1
+
+    def _arm(self, arm: str, what: str) -> int:
+        if arm not in self.arms:
+            raise ValueError(f"{what}: unknown arm {arm!r}; this fit compares {list(self.arms)}")
+        return self.arms.index(arm)
+
+    def _risk_index(self) -> dict[str, tuple[str, str | None, float]]:
+        """``name -> (arm, cause, time)`` of every reported risk, composed forward."""
+        single = self._single()
+        return {
+            level_name(arm, None if single else cause, time): (
+                arm,
+                None if single else cause,
+                time,
+            )
+            for arm in self.arms
+            for cause in self.causes
+            for time in self.horizons
+        }
+
+    def _refuse_untargeted_time(self, time: float) -> None:
+        """Refusal C2: a time that is not a target time."""
+        raise CapabilityError(
+            f"{_t(time)} is not a target time, and a risk between target times solves no "
+            f"score equation of the fit; the target times are {list(self.horizons)}.",
+            reason=RefusalReason.API_REDIRECTION,
+            alternative=f"Add {_t(time)} to horizons= and fit again.",
+        )
+
+    def _untargeted_risk(self, name: str) -> float | None:
+        """The time of ``name`` when it names a risk of this fit at an untargeted time."""
+        match = _LEVEL_PATTERN.match(name)
+        if match is None:
+            return None
+        try:
+            time = float(match.group("time"))
+        except ValueError:
+            return None
+        single = self._single()
+        for arm in self.arms:
+            for cause in self.causes:
+                if level_name(arm, None if single else cause, time) == name:
+                    return None if time in self.horizons else time
+        return None
+
+    def _derive(
+        self,
+        names: Sequence[str],
+        run: Callable[[Mapping[str, ParameterEstimate]], ParameterEstimate],
+    ) -> ParameterEstimate:
+        """A derived estimate from ``run``, under the fit's variance.
+
+        Under ``variance="influence_curve"`` this is ``run`` of the stored estimates.  Under
+        ``"switched"``, ``run`` builds the derived curve from the inputs' influence-curve
+        versions, and the same ``run`` on their gradients over the targeted levels gives the
+        derived gradient :math:`h`: the delta method is linear in the curves at fixed values,
+        so the derived curve is the levels' curves times :math:`h`.  The derived estimate then
+        reports the switched variance of :math:`h^\\top \\hat\\Sigma_{pv} h`, with the switch
+        read on its own curve.
+        """
+        chosen = [self.estimates[key] for key in names]
+        covariance = self._predictable()
+        if covariance is None or not any(e.switched is not None for e in chosen):
+            return run(self.estimates)
+        view = {key: _influence_view(self.estimates[key]) for key in names}
+        derived = run(view)
+        rows = {key: replace(view[key], influence_curve=covariance.gradients[key]) for key in names}
+        gradient = run(rows).influence_curve
+        rebuilt = make_estimate(
+            derived.name,
+            derived.psi,
+            derived.influence_curve,
+            n=derived.n,
+            rule_widened=derived.rule_widened,
+            scale=derived.scale,
+            alpha=derived.alpha,
+            log_psi=derived.log_psi,
+            covariance_rule="switched",
+            inference=derived.inference,
+            reference_df=derived.reference_df,
+            support=derived.support,
+            bounds=derived.bounds,
+            outcome_family=derived.outcome_family,
+            range_interval=derived.range_interval,
+            predictable_variance=covariance.quadratic(gradient),
+        )
+        return replace(rebuilt, transform=derived.transform)
+
+    @property
+    def _alpha(self) -> float:
+        return float(next(iter(self.estimates.values())).alpha)
+
+    def _curve(
+        self,
+        scale: Literal["risk", "survival"] = "risk",
+        *,
+        times: Sequence[float] | None = None,
+    ) -> Any:
+        if scale not in ("risk", "survival"):
+            raise ValueError(f"scale must be 'risk' or 'survival'; got {scale!r}")
+        if scale == "survival" and not self._single():
+            raise CapabilityError(
+                "this fit reports one cumulative incidence per cause, and 1 - one cause's "
+                "incidence is not event-free survival, which is 1 - the sum of the incidences.",
+                reason=RefusalReason.DIFFERENT_ESTIMAND,
+                alternative=(
+                    "Use scale='risk', or contrast() of the incidences of every cause for "
+                    "their sum."
+                ),
+            )
+        chosen = self.horizons if times is None else tuple(float(t) for t in times)
+        for time in chosen:
+            if time not in self.horizons:
+                self._refuse_untargeted_time(time)
+        single = self._single()
+        survival = scale == "survival"
+        bands = getattr(self.simultaneous, "bands", None)
+        reference = self.arms[0]
+        rows: list[dict[str, Any]] = []
+
+        def row(name: str, arm: str, cause: str, time: float, level: bool) -> dict[str, Any]:
+            estimate = self.estimates[name]
+            low, high = estimate.ci
+            band = None if bands is None else bands.get(name)
+            psi = estimate.psi
+            if survival:
+                if level:
+                    psi, low, high = 1.0 - psi, 1.0 - high, 1.0 - low
+                    band = None if band is None else (1.0 - band[1], 1.0 - band[0])
+                else:
+                    psi, low, high = -psi, -high, -low
+                    band = None if band is None else (-band[1], -band[0])
+            estimand = name
+            if survival and level:
+                estimand = name.replace("risk_regimen[", "survival_regimen[", 1)
+            out: dict[str, Any] = {"estimand": estimand, "parameter": name, "arm": arm}
+            if not single:
+                out["cause"] = cause
+            out.update(
+                time=time,
+                psi=float(psi),
+                std_err=estimate.std_error,
+                ci_lower=float(low),
+                ci_upper=float(high),
+            )
+            if bands is not None:
+                out["band_lower"] = None if band is None else float(band[0])
+                out["band_upper"] = None if band is None else float(band[1])
+            out.update(
+                scale="level" if level else "difference",
+                view=scale,
+                support=estimate.support.label,
+            )
+            return out
+
+        for arm in self.arms:
+            for cause in self.causes:
+                for time in chosen:
+                    name = level_name(arm, None if single else cause, time)
+                    rows.append(row(name, arm, cause, time, True))
+        for treated in self.arms[1:]:
+            for cause in self.causes:
+                for time in chosen:
+                    name = contrast_name(
+                        "ate_regimen", treated, reference, None if single else cause, time
+                    )
+                    rows.append(row(name, f"{treated} vs {reference}", cause, time, False))
+        columns = list(rows[0])
+        return emit_frame({key: [r[key] for r in rows] for key in columns}, backend=self.backend)
+
+    def _contrast(
+        self,
+        function: Callable[[FloatArray], float],
+        names: Sequence[str],
+        *,
+        name: str | None = None,
+        scale: Scale = "difference",
+        gradient: Callable[[FloatArray], FloatArray] | None = None,
+        transform: Transform | None = None,
+    ) -> ParameterEstimate:
+
+        def run(estimates: Mapping[str, ParameterEstimate]) -> ParameterEstimate:
+            return smooth_contrast(
+                estimates,
+                function,
+                names,
+                n=self.n,
+                alpha=self._alpha,
+                name=name,
+                scale=scale,
+                gradient=gradient,
+                transform=transform,
+            )
+
+        derived = self._derive(names, run)
+        support = combine_support(
+            [self._contrast_support, *(self.estimates[key].support for key in names)]
+        )
+        return replace(derived, support=support)
+
+    def _ratio(
+        self,
+        numerator: str,
+        denominator: str,
+        *,
+        kind: Literal["rr", "or"] = "rr",
+        view: Literal["risk", "survival"] = "risk",
+        name: str | None = None,
+    ) -> ParameterEstimate:
+        if kind not in ("rr", "or"):
+            raise ValueError(f"kind must be 'rr' or 'or'; got {kind!r}")
+        if view not in ("risk", "survival"):
+            raise ValueError(f"view must be 'risk' or 'survival'; got {view!r}")
+        index = self._risk_index()
+        for given in (numerator, denominator):
+            if given not in index:
+                untargeted = self._untargeted_risk(given)
+                if untargeted is not None:
+                    self._refuse_untargeted_time(untargeted)
+        top, bottom = index.get(numerator), index.get(denominator)
+        if top is None or bottom is None or top[1:] != bottom[1:] or top[0] == bottom[0]:
+            raise CapabilityError(
+                "ratio() compares the two arms' risks at one cause and one time, and "
+                f"{numerator!r} and {denominator!r} are not such a pair.",
+                reason=RefusalReason.API_REDIRECTION,
+                alternative=("For any other smooth function of reported estimates use contrast()."),
+            )
+        if view == "survival" and not self._single():
+            raise CapabilityError(
+                "this fit reports one cumulative incidence per cause, and 1 - one cause's "
+                "incidence is not event-free survival, which is 1 - the sum of the incidences.",
+                reason=RefusalReason.DIFFERENT_ESTIMAND,
+                alternative="Drop view=, or use contrast() of the incidences of every cause.",
+            )
+        prefix = "survival_" if view == "survival" else ""
+        label = name or contrast_name(f"{prefix}{kind}_regimen", top[0], bottom[0], top[1], top[2])
+
+        def run(estimates: Mapping[str, ParameterEstimate]) -> ParameterEstimate:
+            return ratio_contrast(
+                estimates,
+                numerator,
+                denominator,
+                kind=kind,
+                complement=view == "survival",
+                n=self.n,
+                alpha=self._alpha,
+                name=label,
+            )
+
+        derived = self._derive((numerator, denominator), run)
+        if kind == "rr" and view == "risk":
+            # The fit's own risk ratio of this pair, in either order, labelled when it was built.
+            for first, second in ((top, bottom), (bottom, top)):
+                stored = self.estimates.get(
+                    contrast_name("rr_regimen", first[0], second[0], first[1], first[2])
+                )
+                if stored is not None:
+                    return replace(derived, support=stored.support)
+        support = combine_support(
+            [
+                self._ratio_support,
+                self.estimates[numerator].support,
+                self.estimates[denominator].support,
+            ]
+        )
+        return replace(derived, support=support)
+
+    def _frame(self) -> Any:
+        rows = [estimate.to_dict() for estimate in self.estimates.values()]
+        columns: list[str] = []
+        for row in rows:
+            columns.extend(key for key in row if key not in columns)
+        return emit_frame(
+            {key: [row.get(key) for row in rows] for key in columns}, backend=self.backend
+        )
+
+
 @dataclass(frozen=True)
-class ContinuousSurvivalResult(Mapping[str, ParameterEstimate]):
+class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
     """The targeted risks of a continuous-time survival fit.
 
     Behaves as a mapping from parameter name to
@@ -1158,19 +1521,24 @@ class ContinuousSurvivalResult(Mapping[str, ParameterEstimate]):
         some combined hazard jump of one or more below one.  A refit warns of nothing; this
         count, and the reason of every bootstrap interval when it is nonzero, say how often
         the bound acted.
+    provenance : Provenance or None
+        The rows, the digests of the data and of the outer folds, the seed and the package
+        versions of the fit; a study fit adds its protocol's fingerprint.  ``None`` only on a
+        result built by hand.
 
     Notes
     -----
-    :attr:`diagnostics`, :attr:`sensitivity`, :meth:`validate` and :meth:`assess` declare a
-    row for every assessment operation. The support, nuisance, score and influence
-    diagnostics read :attr:`record` and the influence curves, and the E-value reads a risk
-    ratio of the fit. ``diagnostics.refute()`` refits :attr:`estimator` on perturbed copies of
-    :attr:`data` (the placebo on a contrast, the random common cause and the subset tests, all
-    descriptive), and ``diagnostics.truncation_curve()`` reruns the targeting walk at other
-    floors from refitted initial hazards. ``sensitivity.simulated_confounding()`` refits
-    :attr:`estimator` once per cell on event and censoring times redrawn from the replay's own
-    Cox fits under a simulated common cause, reusing the fit's fold plan under its own seed
-    (descriptive). Every other sensitivity analysis refuses with its reason and roadmap item.
+    :attr:`diagnostics`, :attr:`sensitivity`, :meth:`validate` and :meth:`assess` declare a row
+    for every assessment operation. The support, nuisance, score and influence diagnostics read
+    :attr:`record` and the influence curves, and the E-value reads a risk ratio of the fit.
+    ``diagnostics.refute()`` refits :attr:`estimator` on perturbed copies of :attr:`data` (the
+    placebo on a contrast and the subset test, which give a verdict, and the random common
+    cause, which is descriptive), and ``diagnostics.truncation_curve()`` reruns the targeting
+    walk at other floors from refitted initial hazards. ``sensitivity.simulated_confounding()``
+    refits :attr:`estimator` once per cell on event and censoring times redrawn from the
+    replay's own Cox fits under a simulated common cause, reusing the fit's fold plan under its
+    own seed (descriptive). Every other sensitivity analysis refuses with its reason and roadmap
+    item.
     """
 
     estimates: dict[str, ParameterEstimate]
@@ -1190,6 +1558,7 @@ class ContinuousSurvivalResult(Mapping[str, ParameterEstimate]):
     bootstrap_status: Literal["ran", "bootstrap_unstable"] | None = None
     bootstrap_failures: tuple[str, ...] = ()
     bootstrap_jump_bounded: int = 0
+    provenance: Provenance | None = field(default=None, repr=False)
     #: Assessment results keyed by operation and normalized arguments. ``init=False``, so a
     #: mapping handed to the constructor by ``dataclasses.replace`` cannot answer for
     #: another fit.
@@ -1202,6 +1571,9 @@ class ContinuousSurvivalResult(Mapping[str, ParameterEstimate]):
     assessment_family: ClassVar[str] = CONTINUOUS_SURVIVAL_FAMILY
     #: The method identity of the result.
     fitted_method: ClassVar[str] = "tmle"
+
+    def _predictable(self) -> PredictableCovariance | None:
+        return self.predictable
 
     def __getitem__(self, name: str) -> ParameterEstimate:
         return self.estimates[name]
@@ -1240,53 +1612,6 @@ class ContinuousSurvivalResult(Mapping[str, ParameterEstimate]):
         return int(self.record.n_folds)
 
     # ----------------------------------------------------------- reading the fit
-
-    def _single(self) -> bool:
-        return len(self.causes) == 1
-
-    def _arm(self, arm: str, what: str) -> int:
-        if arm not in self.arms:
-            raise ValueError(f"{what}: unknown arm {arm!r}; this fit compares {list(self.arms)}")
-        return self.arms.index(arm)
-
-    def _risk_index(self) -> dict[str, tuple[str, str | None, float]]:
-        """``name -> (arm, cause, time)`` of every reported risk, composed forward."""
-        single = self._single()
-        return {
-            level_name(arm, None if single else cause, time): (
-                arm,
-                None if single else cause,
-                time,
-            )
-            for arm in self.arms
-            for cause in self.causes
-            for time in self.horizons
-        }
-
-    def _refuse_untargeted_time(self, time: float) -> None:
-        """Refusal C2: a time that is not a target time."""
-        raise CapabilityError(
-            f"{_t(time)} is not a target time, and a risk between target times solves no "
-            f"score equation of the fit; the target times are {list(self.horizons)}.",
-            reason=RefusalReason.API_REDIRECTION,
-            alternative=f"Add {_t(time)} to horizons= and fit again.",
-        )
-
-    def _untargeted_risk(self, name: str) -> float | None:
-        """The time of ``name`` when it names a risk of this fit at an untargeted time."""
-        match = _LEVEL_PATTERN.match(name)
-        if match is None:
-            return None
-        try:
-            time = float(match.group("time"))
-        except ValueError:
-            return None
-        single = self._single()
-        for arm in self.arms:
-            for cause in self.causes:
-                if level_name(arm, None if single else cause, time) == name:
-                    return None if time in self.horizons else time
-        return None
 
     def curve(
         self,
@@ -1365,76 +1690,7 @@ class ContinuousSurvivalResult(Mapping[str, ParameterEstimate]):
         >>> bool((curve["psi"][:4] == 1 - fit.curve()["psi"][:4]).all())
         True
         """
-        if scale not in ("risk", "survival"):
-            raise ValueError(f"scale must be 'risk' or 'survival'; got {scale!r}")
-        if scale == "survival" and not self._single():
-            raise CapabilityError(
-                "this fit reports one cumulative incidence per cause, and 1 - one cause's "
-                "incidence is not event-free survival, which is 1 - the sum of the incidences.",
-                reason=RefusalReason.DIFFERENT_ESTIMAND,
-                alternative=(
-                    "Use scale='risk', or contrast() of the incidences of every cause for "
-                    "their sum."
-                ),
-            )
-        chosen = self.horizons if times is None else tuple(float(t) for t in times)
-        for time in chosen:
-            if time not in self.horizons:
-                self._refuse_untargeted_time(time)
-        single = self._single()
-        survival = scale == "survival"
-        bands = getattr(self.simultaneous, "bands", None)
-        reference, treated = self.arms
-        rows: list[dict[str, Any]] = []
-
-        def row(name: str, arm: str, cause: str, time: float, level: bool) -> dict[str, Any]:
-            estimate = self.estimates[name]
-            low, high = estimate.ci
-            band = None if bands is None else bands.get(name)
-            psi = estimate.psi
-            if survival:
-                if level:
-                    psi, low, high = 1.0 - psi, 1.0 - high, 1.0 - low
-                    band = None if band is None else (1.0 - band[1], 1.0 - band[0])
-                else:
-                    psi, low, high = -psi, -high, -low
-                    band = None if band is None else (-band[1], -band[0])
-            estimand = name
-            if survival and level:
-                estimand = name.replace("risk_regimen[", "survival_regimen[", 1)
-            out: dict[str, Any] = {"estimand": estimand, "parameter": name, "arm": arm}
-            if not single:
-                out["cause"] = cause
-            out.update(
-                time=time,
-                psi=float(psi),
-                std_err=estimate.std_error,
-                ci_lower=float(low),
-                ci_upper=float(high),
-            )
-            if bands is not None:
-                out["band_lower"] = None if band is None else float(band[0])
-                out["band_upper"] = None if band is None else float(band[1])
-            out.update(
-                scale="level" if level else "difference",
-                view=scale,
-                support=estimate.support.label,
-            )
-            return out
-
-        for arm in self.arms:
-            for cause in self.causes:
-                for time in chosen:
-                    name = level_name(arm, None if single else cause, time)
-                    rows.append(row(name, arm, cause, time, True))
-        for cause in self.causes:
-            for time in chosen:
-                name = contrast_name(
-                    "ate_regimen", treated, reference, None if single else cause, time
-                )
-                rows.append(row(name, f"{treated} vs {reference}", cause, time, False))
-        columns = list(rows[0])
-        return emit_frame({key: [r[key] for r in rows] for key in columns}, backend=self.backend)
+        return self._curve(scale, times=times)
 
     def contrast(
         self,
@@ -1478,72 +1734,9 @@ class ContinuousSurvivalResult(Mapping[str, ParameterEstimate]):
         ParameterEstimate
             The derived estimate.
         """
-
-        def run(estimates: Mapping[str, ParameterEstimate]) -> ParameterEstimate:
-            return smooth_contrast(
-                estimates,
-                function,
-                names,
-                n=self.n,
-                alpha=self._alpha,
-                name=name,
-                scale=scale,
-                gradient=gradient,
-                transform=transform,
-            )
-
-        derived = self._derive(names, run)
-        support = combine_support(
-            [CONTRAST_SUPPORT, *(self.estimates[key].support for key in names)]
+        return self._contrast(
+            function, names, name=name, scale=scale, gradient=gradient, transform=transform
         )
-        return replace(derived, support=support)
-
-    def _derive(
-        self,
-        names: Sequence[str],
-        run: Callable[[Mapping[str, ParameterEstimate]], ParameterEstimate],
-    ) -> ParameterEstimate:
-        """A derived estimate from ``run``, under the fit's variance.
-
-        Under ``variance="influence_curve"`` this is ``run`` of the stored estimates.  Under
-        ``"switched"``, ``run`` builds the derived curve from the inputs' influence-curve
-        versions, and the same ``run`` on their gradients over the targeted levels gives the
-        derived gradient :math:`h`: the delta method is linear in the curves at fixed values,
-        so the derived curve is the levels' curves times :math:`h`.  The derived estimate then
-        reports the switched variance of :math:`h^\\top \\hat\\Sigma_{pv} h`, with the switch
-        read on its own curve.
-        """
-        chosen = [self.estimates[key] for key in names]
-        covariance = self.predictable
-        if covariance is None or not any(e.switched is not None for e in chosen):
-            return run(self.estimates)
-        view = {key: _influence_view(self.estimates[key]) for key in names}
-        derived = run(view)
-        rows = {key: replace(view[key], influence_curve=covariance.gradients[key]) for key in names}
-        gradient = run(rows).influence_curve
-        rebuilt = make_estimate(
-            derived.name,
-            derived.psi,
-            derived.influence_curve,
-            n=derived.n,
-            rule_widened=derived.rule_widened,
-            scale=derived.scale,
-            alpha=derived.alpha,
-            log_psi=derived.log_psi,
-            covariance_rule="switched",
-            inference=derived.inference,
-            reference_df=derived.reference_df,
-            support=derived.support,
-            bounds=derived.bounds,
-            outcome_family=derived.outcome_family,
-            range_interval=derived.range_interval,
-            predictable_variance=covariance.quadratic(gradient),
-        )
-        return replace(rebuilt, transform=derived.transform)
-
-    @property
-    def _alpha(self) -> float:
-        return float(next(iter(self.estimates.values())).alpha)
 
     def ratio(
         self,
@@ -1564,8 +1757,10 @@ class ContinuousSurvivalResult(Mapping[str, ParameterEstimate]):
         type only.  Under ``variance="switched"`` the log-scale variance is
         :math:`h^\\top \\hat\\Sigma_{pv} h` with :math:`h` the gradient of the log ratio over the
         targeted levels, raised over the influence-curve variance as for a stored estimate, with
-        the switch read on the ratio's own curve.  No registered study measures a
-        continuous-time ratio, so it reads ``experimental``.
+        the switch read on the ratio's own curve.  A risk ratio on the risk view carries the
+        label of the fit's own ``rr_regimen`` estimate, which the registered
+        continuous-survival-functionals study supports only in a fit with one restricted
+        horizon; an odds ratio and a survival-view ratio read ``experimental``.
 
         Parameters
         ----------
@@ -1632,59 +1827,7 @@ class ContinuousSurvivalResult(Mapping[str, ParameterEstimate]):
         >>> bool(np.isclose(rr.psi, fit["rr_regimen[1 vs 0 @ t=2]"].psi))
         True
         """
-        if kind not in ("rr", "or"):
-            raise ValueError(f"kind must be 'rr' or 'or'; got {kind!r}")
-        if view not in ("risk", "survival"):
-            raise ValueError(f"view must be 'risk' or 'survival'; got {view!r}")
-        index = self._risk_index()
-        for given in (numerator, denominator):
-            if given not in index:
-                untargeted = self._untargeted_risk(given)
-                if untargeted is not None:
-                    self._refuse_untargeted_time(untargeted)
-        top, bottom = index.get(numerator), index.get(denominator)
-        if top is None or bottom is None or top[1:] != bottom[1:] or top[0] == bottom[0]:
-            raise CapabilityError(
-                "ratio() compares the two arms' risks at one cause and one time, and "
-                f"{numerator!r} and {denominator!r} are not such a pair.",
-                reason=RefusalReason.API_REDIRECTION,
-                alternative=("For any other smooth function of reported estimates use contrast()."),
-            )
-        if view == "survival" and not self._single():
-            raise CapabilityError(
-                "this fit reports one cumulative incidence per cause, and 1 - one cause's "
-                "incidence is not event-free survival, which is 1 - the sum of the incidences.",
-                reason=RefusalReason.DIFFERENT_ESTIMAND,
-                alternative="Drop view=, or use contrast() of the incidences of every cause.",
-            )
-        prefix = "survival_" if view == "survival" else ""
-        label = name or contrast_name(f"{prefix}{kind}_regimen", top[0], bottom[0], top[1], top[2])
-
-        def run(estimates: Mapping[str, ParameterEstimate]) -> ParameterEstimate:
-            return ratio_contrast(
-                estimates,
-                numerator,
-                denominator,
-                kind=kind,
-                complement=view == "survival",
-                n=self.n,
-                alpha=self._alpha,
-                name=label,
-            )
-
-        derived = self._derive((numerator, denominator), run)
-        if kind == "rr" and view == "risk":
-            # The fit's own risk ratio of this pair, in either order, labelled when it was built.
-            for first, second in ((top, bottom), (bottom, top)):
-                stored = self.estimates.get(
-                    contrast_name("rr_regimen", first[0], second[0], first[1], first[2])
-                )
-                if stored is not None:
-                    return replace(derived, support=stored.support)
-        support = combine_support(
-            [RATIO_SUPPORT, self.estimates[numerator].support, self.estimates[denominator].support]
-        )
-        return replace(derived, support=support)
+        return self._ratio(numerator, denominator, kind=kind, view=view, name=name)
 
     def _restricted(
         self, head: str, arm: str, tau: float, cause: str | None, versus: str | None
@@ -1701,7 +1844,8 @@ class ContinuousSurvivalResult(Mapping[str, ParameterEstimate]):
                 "registered study.",
                 reason=RefusalReason.API_REDIRECTION,
                 alternative=(
-                    f"Refit ContinuousSurvivalTMLE with restricted_horizons=({_t(tau)},)."
+                    f"Refit ContinuousSurvivalTMLE with restricted_horizons=({_t(tau)},), or "
+                    f"declare restricted_horizons=({_t(tau)},) on RegimeMean or RegimeContrast."
                 ),
             )
         first = self._arm(arm, what)
@@ -1767,7 +1911,9 @@ class ContinuousSurvivalResult(Mapping[str, ParameterEstimate]):
         Raises
         ------
         CapabilityError
-            When ``tau`` is not one of the fit's ``restricted_horizons``.
+            When ``tau`` is not one of the fit's ``restricted_horizons``. The fit declares
+            them on the engine, or as ``restricted_horizons=`` on ``RegimeMean`` or
+            ``RegimeContrast`` in a study.
         ValueError
             When an arm or the cause is unknown, or the cause is missing on a fit with
             several causes.
@@ -1814,7 +1960,9 @@ class ContinuousSurvivalResult(Mapping[str, ParameterEstimate]):
         Raises
         ------
         CapabilityError
-            When ``tau`` is not one of the fit's ``restricted_horizons``.
+            When ``tau`` is not one of the fit's ``restricted_horizons``. The fit declares
+            them on the engine, or as ``restricted_horizons=`` on ``RegimeMean`` or
+            ``RegimeContrast`` in a study.
         ValueError
             When an arm is unknown.
 
@@ -2016,13 +2164,7 @@ class ContinuousSurvivalResult(Mapping[str, ParameterEstimate]):
         dataframe
             The estimates with their standard errors and intervals.
         """
-        rows = [estimate.to_dict() for estimate in self.estimates.values()]
-        columns: list[str] = []
-        for row in rows:
-            columns.extend(key for key in row if key not in columns)
-        return emit_frame(
-            {key: [row.get(key) for row in rows] for key in columns}, backend=self.backend
-        )
+        return self._frame()
 
     # ------------------------------------------------------------- assessment
 

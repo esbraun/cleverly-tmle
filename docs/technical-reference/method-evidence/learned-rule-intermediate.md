@@ -41,7 +41,7 @@ intermediate held fixed. A zero-row equivalence artifact records the absence of 
 | policy | `gated` |
 
 The law, the learners, the budgets, the seeds and the support-row conditions were fixed before any
-run, in the X11 plan, its implementation review and the study design record with its review.
+run.
 `tests/unit/test_learned_rule_intermediate_design.py` pins the law's values by quadrature, the
 sizing and the seeds. `tests/unit/test_learned_rule_intermediate_harness.py` checks the fits, the
 keys, the truth, the rule refit, the exactness gate and the property path.
@@ -246,7 +246,7 @@ Everything else is measured from the committed results and checked at the precis
 | The SE ratio of the learned levels | Each learned level's SE ratio is quoted with its interval: 0.998 (0.985 to 1.010) at $z = 0$ and 0.983 (0.971 to 0.996) at $z = 1$. Plug-in learned rules read slightly below 1 at n = 2,000 |
 | One known rule, and its value only | Row `T48` was measured at the rule $\mathbb 1\{W_1 > 0\}$ and for its value. Its key also covers static regimes, contrasts between known regimes and any deterministic rule with a binary intermediate on the fold-evaluated path, and none of those was measured. T30, in sample with missing outcomes, is a different configuration |
 | A gross necessity misspecification | The necessity learner's limit rules treat everyone at $z = 0$ and nobody at $z = 1$, so the pair shows that targeting removes a large confounding bias, not a subtle one |
-| Compositions outside the rows | A rule learner with `intermediate=` refuses (X11 (j2)), and so do a non-binary intermediate (X63), strata under `cv_evaluation=True` (X28), the omitted-variable bound (X11 (n2)) and the placebo of a level in `refute`. Weights, clusters, fold targeting, several splits, the stacked and in-sample reports, three or more arms and a known $g$ read experimental |
+| Compositions outside the rows | A rule learner with `intermediate=` refuses (X11 (j2)), and so do a non-binary intermediate (X63), strata under `cv_evaluation=True` (X28) and the placebo of a level in `refute`. The omitted-variable point bound runs and is not measured here. Weights, clusters, fold targeting, several splits, the stacked and in-sample reports, three or more arms and a known $g$ read experimental |
 | Pointwise intervals | The study reads the pointwise interval of each level's value |
 
 ## Reproduction

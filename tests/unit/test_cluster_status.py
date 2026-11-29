@@ -307,6 +307,8 @@ class TestFewClustersShowALabelledTInterval:
             covariates=["W1", "W2"],
             estimator=TMLE(**linear_in_sample()),
             id="cluster",
+            # The step-down max-T refuses a t reference; Benjamini-Hochberg reads it.
+            adjustment="bh",
         )
         frame = entries.to_frame()
         assert set(frame["inference"]) == {FEW}
@@ -681,8 +683,9 @@ class TestTheMarginalBoundsReadTheEstimandStatus:
 class TestTheWorkflowPageRunsOnUnequalClusters:
     """``docs/workflow.md`` fits a cross-fitted weighted clustered TMLE and assesses it.
 
-    Its households differ in size, and the fit keeps its interval. Every call the page makes
-    after the fit must answer.
+    The page's practice table has equal households; a reader's households usually differ in
+    size. On unequal households the fit keeps its interval, and every call the page makes after
+    the fit must answer.
     """
 
     def test_the_page_calls_answer(self, tmp_path: Any) -> None:

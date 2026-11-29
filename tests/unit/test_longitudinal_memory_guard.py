@@ -34,6 +34,7 @@ from typing import Any, cast
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import CausalStudy, LongitudinalTreatment, RegimeContrast
@@ -93,6 +94,29 @@ def test_the_reference_carries_the_generated_tables() -> None:
     assert generate.constants_table(generate.ROUTE_FAMILIES) in text
     assert generate.ranges_table() in text
     assert generate.extensions_table() in text
+
+
+def test_the_reference_quotes_the_copied_calibration_outputs() -> None:
+    # Every range the accuracy section quotes is read from an output copied beside generate.py.
+    text = " ".join(REFERENCE.read_text().split())
+    missing = [phrase for phrase in generate.accuracy_phrases() if phrase not in text]
+    assert not missing
+    low, high = generate.accuracy_readings()["checked"]
+    assert (low["family"], low["censor"], low["n"]) == ("sdr", "True", "20000")
+    assert high["est"] == "learned"
+    # The in-range filter is by record kind; a new kind or row must be placed by hand.
+    in_range = generate.accuracy_readings()["in_range_cells"]
+    assert {c["kind"] for c in in_range} == {
+        "bins_check",
+        "dens_check",
+        "ext",
+        "extra",
+        "rev10",
+        "twin",
+        "variants",
+    }
+    assert len(in_range) == 97
+    assert "plans repository" not in text
 
 
 def test_the_predicate_reads_extbox_out_with_one_documented_correction() -> None:
@@ -200,6 +224,28 @@ def test_the_prediction_bounds_the_traced_peak_and_a_dropped_term_breaks_it(
     mutated = _memory_guard.predicted_bytes(counts)
     assert mutated < predicted
     assert not _bound_holds(peak, mutated), mutated / peak
+
+
+def test_the_refined_grid_is_counted_and_a_nominal_count_breaks_the_mtp_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The density counts the bins of the refined grid, not ``density_bins``.
+
+    ``bin_edges`` splits the wide outer core bins, so the ``mtp`` case's 40 core bins fit 49.
+    Counted at 40, its prediction fell below the traced peak until X106 D1a built the hazard
+    design once instead of twice (2.24 and 1.55 times the peak since), so the control is the
+    size of the drop: the refined count adds at least a third to the prediction.
+    """
+    case, family, _ = TRACED["mtp"]
+    peak, counts = support.traced(case, N)
+    assert counts.family == family
+    assert counts.bins > case["B"]
+    predicted = _memory_guard.predicted_bytes(counts)
+    assert _bound_holds(peak, predicted)
+    monkeypatch.setattr(_memory_guard, "refined_bins", lambda data, nominal: nominal)
+    _, nominal = support.traced(case, N)
+    assert nominal.bins == case["B"]
+    assert _memory_guard.predicted_bytes(nominal) < 0.75 * predicted
 
 
 def test_the_two_cause_survival_bound() -> None:
@@ -540,39 +586,41 @@ def _continuous(
     )
 
 
-#: The held-out continuous cells (the rows of ``bins-check.jsonl``, checked and not fitted, in
-#: ``rows/X106/J2/evidence/2026-11-19-j2d/rev9/`` in the plans repository): each row's guard
-#: counts and its traced peak.
+#: The held-out continuous cells (the ``bins_check`` rows, checked and not fitted, of the X106 part D
+#: refit, ``rows/X106/D/evidence/2026-11-25-j2d-recal/grid-*.jsonl`` in the plans repository): each
+#: row's guard counts and its traced peak.
 HELD_OUT: dict[str, tuple[FitCounts, int]] = {
     "mtp T 8, B 320": (
         _continuous("ltmle_continuous", 2_000, 8, 1, 1, width=17, bins=320, panel_bytes=320_000),
-        1_771_256_839,
+        1_000_158_283,
     ),
     "mtp F 10, B 320": (
         _continuous("ltmle_continuous", 2_000, 2, 4, 10, width=5, bins=320, panel_bytes=116_000),
-        1_522_250_077,
+        794_556_292,
     ),
     "mtp n 5,000, B 20": (
-        _continuous("ltmle_continuous", 5_000, 2, 4, 3, width=5, bins=20, panel_bytes=290_000),
-        18_807_706,
+        _continuous("ltmle_continuous", 5_000, 2, 4, 3, width=5, bins=35, panel_bytes=290_000),
+        46_532_843,
     ),
     "sdr_mtp T 8, B 320": (
         _continuous("sdr_continuous", 2_000, 8, 1, 1, width=17, bins=320, panel_bytes=320_000),
-        1_771_244_018,
+        1_000_160_483,
     ),
     "sdr_mtp F 10, B 320": (
         _continuous("sdr_continuous", 2_000, 2, 4, 10, width=5, bins=320, panel_bytes=116_000),
-        1_617_177_744,
+        1_111_518_731,
     ),
     "sdr_mtp n 5,000, B 20": (
-        _continuous("sdr_continuous", 5_000, 2, 4, 3, width=5, bins=20, panel_bytes=290_000),
-        26_388_174,
+        _continuous("sdr_continuous", 5_000, 2, 4, 3, width=5, bins=35, panel_bytes=290_000),
+        75_347_076,
     ),
 }
 
 
-#: The held-out cells of the two density routes (the rows of ``dens-check.jsonl``, beside
-#: ``bins-check.jsonl``): n 5,000, T 4, R 2, F 5, with 160 bins on the index route.
+#: The held-out cells of the two density routes: n 5,000, T 4, R 2, F 5, with 160 bins on the index
+#: route.  The index rows are the part D refit's ``dens_check`` rows; the classifier rows are J2d's
+#: ``dens-check.jsonl`` (``rows/X106/J2/evidence/2026-11-19-j2d/rev9/``), whose family was not
+#: refitted.
 HELD_OUT.update(
     {
         f"{family} F 5": (
@@ -592,9 +640,9 @@ HELD_OUT.update(
             peak,
         )
         for family, peak in (
-            ("ltmle_continuous_index", 88_873_073),
+            ("ltmle_continuous_index", 195_805_546),
             ("ltmle_continuous_classifier", 9_629_809),
-            ("sdr_continuous_index", 217_045_226),
+            ("sdr_continuous_index", 599_921_986),
             ("sdr_continuous_classifier", 16_309_789),
         )
     }
@@ -642,8 +690,11 @@ def _route_counts(est: str, n: int = 300, **case: Any) -> FitCounts:
 def test_each_density_route_is_its_own_family(
     est: str, prefix: str, overrides: dict[str, Any], route: str, bins: int
 ) -> None:
-    counts = _route_counts(est, overrides=overrides)
-    assert (counts.family, counts.bins) == (f"{prefix}_continuous{route}", bins)
+    # The classifier route fits no binned density and refuses a bin count, so it runs without
+    # one; a binned route's count is the refined grid of its 12 core bins.
+    counts = _route_counts(est, overrides=overrides, B=bins)
+    assert counts.family == f"{prefix}_continuous{route}"
+    assert counts.bins >= bins if bins else counts.bins == 0
 
 
 @pytest.mark.parametrize(
@@ -656,6 +707,221 @@ def test_a_default_or_stacked_treatment_learner_counts_as_binned(learner: Any) -
     # a library member sets.
     counts = _route_counts("mtp", overrides={"treatment_learner": learner})
     assert (counts.family, counts.bins) == ("ltmle_continuous", 12)
+
+
+# ------------------------------------------------------------------ default-library allowance
+# X106 part D follow-up (plans ``rows/X106/D/allowance-plan.md`` rev 3.2): the records are in
+# ``tests/diagnostics/x106_j2d_memory/part_d/`` and :func:`generate.allowance_cells` reads them.
+
+_CELLS = generate.allowance_cells()
+
+
+def _readings(cells: list[dict[str, Any]]) -> list[tuple[float, float, dict[str, Any]]]:
+    """Each cell's margined reading and its floor."""
+    out = []
+    for cell in cells:
+        floor = (
+            _memory_guard.MARGIN
+            if cell["kind"] == "traced"
+            else _memory_guard.LEARNER_RESIDENT_FLOOR
+        )
+        out.append((generate.allowance_reading(cell), floor, cell))
+    return out
+
+
+def test_the_allowance_records_hold_every_declared_set() -> None:
+    sets = {(cell["set"], cell["kind"]) for cell in _CELLS}
+    assert sets == {(s, k) for s in ("base", "check", "final") for k in ("traced", "rss")}
+    assert sum(cell["set"] == "final" for cell in _CELLS) == 10
+    assert {cell["counts"].estimator for cell in _CELLS} == {"LTMLE", "SDR"}
+    assert all(cell["counts"].adaptive_density for cell in _CELLS)
+
+
+def test_the_shipped_constants_are_the_rounded_up_linear_program() -> None:
+    # A refit of the records that moved a constant fails here; the final set does not enter.
+    fitted = generate.allowance_fit()
+    assert set(fitted) == set(_memory_guard.LEARNER_FIXED) == set(_memory_guard.LEARNER_ALLOWANCE)
+    for estimator, (fixed, slope) in fitted.items():
+        assert fixed <= _memory_guard.LEARNER_FIXED[estimator] <= fixed + 1e4
+        assert slope <= _memory_guard.LEARNER_ALLOWANCE[estimator] <= slope + 0.01
+
+
+@pytest.mark.parametrize("which", ["base", "check", "final"])
+def test_every_default_library_cell_reads_its_floors_and_the_stated_bound(which: str) -> None:
+    for reading, floor, cell in _readings([c for c in _CELLS if c["set"] == which]):
+        assert reading >= floor * (1 - 1e-9), cell["source"]
+        if cell["kind"] == "traced" and cell["counts"].jobs == 1:
+            assert reading <= _memory_guard.LEARNER_FACTOR, cell["source"]
+
+
+def test_the_stated_bound_is_the_largest_reading_rounded_up_to_a_quarter() -> None:
+    largest = max(
+        reading
+        for reading, _, cell in _readings(_CELLS)
+        if cell["kind"] == "traced" and cell["counts"].jobs == 1
+    )
+    assert math.ceil(largest * 4) / 4 == _memory_guard.LEARNER_FACTOR
+    assert _memory_guard.LEARNER_FACTOR > _memory_guard.FACTOR
+
+
+def _mutated(
+    monkeypatch: pytest.MonkeyPatch, bytes_of: Callable[[FitCounts], float]
+) -> list[tuple[float, float, dict[str, Any]]]:
+    monkeypatch.setattr(_memory_guard, "learner_bytes", bytes_of)
+    return _readings(_CELLS)
+
+
+def _design(counts: FitCounts) -> float:
+    return _memory_guard.training_rows(counts) * counts.bins * (counts.bins + counts.width + 1)
+
+
+def _constants(counts: FitCounts) -> tuple[float, float]:
+    return (
+        _memory_guard.LEARNER_FIXED[counts.estimator],
+        _memory_guard.LEARNER_ALLOWANCE[counts.estimator],
+    )
+
+
+@pytest.mark.parametrize("drop", ["allowance", "fixed", "width"])
+def test_mutation_a_dropped_allowance_part_fails_a_floor(
+    monkeypatch: pytest.MonkeyPatch, drop: str
+) -> None:
+    # Without the slope, the fixed part, or the design width (wide P 20 cells), some cell reads
+    # below its floor.
+    def bytes_of(counts: FitCounts) -> float:
+        fixed, slope = _constants(counts)
+        if drop == "allowance":
+            return fixed
+        if drop == "fixed":
+            return slope * _design(counts)
+        rows = _memory_guard.training_rows(counts)
+        return fixed + slope * rows * counts.bins * (counts.bins + 1)
+
+    readings = _mutated(monkeypatch, bytes_of)
+    assert min(reading / floor for reading, floor, _ in readings) < 0.9
+
+
+@pytest.mark.parametrize("mutation", ["units", "nodes", "repeats"])
+def test_mutation_an_over_count_breaks_the_stated_bound(
+    monkeypatch: pytest.MonkeyPatch, mutation: str
+) -> None:
+    # Units in place of training rows, a node factor, or the allowance counted per repeat each
+    # read a one-worker traced cell above LEARNER_FACTOR; the measured cells hold one node's
+    # design of the training rows at a time.
+    def bytes_of(counts: FitCounts) -> float:
+        fixed, slope = _constants(counts)
+        design = _design(counts)
+        if mutation == "units":
+            design *= counts.n / _memory_guard.training_rows(counts)
+        if mutation == "nodes":
+            design *= counts.n_times / 2
+        total = fixed + slope * design
+        return total * counts.repeats if mutation == "repeats" else total
+
+    readings = _mutated(monkeypatch, bytes_of)
+    largest = max(
+        reading
+        for reading, _, cell in readings
+        if cell["kind"] == "traced" and cell["counts"].jobs == 1
+    )
+    assert largest > _memory_guard.LEARNER_FACTOR + 0.25
+
+
+def test_the_allowance_counts_training_rows_and_design_columns() -> None:
+    counts = _continuous("ltmle_continuous", 1_000, 2, 2, 3, width=5, bins=40, panel_bytes=58_000)
+    adaptive = replace(counts, adaptive_density=True)
+    fixed, slope = _constants(adaptive)
+    assert _memory_guard.learner_bytes(counts) == 0.0
+    assert _memory_guard.learner_bytes(adaptive) == pytest.approx(
+        fixed + slope * (1_000 * 2 / 3) * 40 * (40 + 5 + 1)
+    )
+    one_fold = replace(adaptive, folds=1)
+    assert _memory_guard.training_rows(one_fold) == 1_000
+    # The draw itself does not change: the allowance sits beside it, once per process.
+    assert _memory_guard.draw_bytes(adaptive) == _memory_guard.draw_bytes(counts)
+
+
+def test_the_allowance_counts_once_per_fitting_process() -> None:
+    counts = replace(
+        _continuous("ltmle_continuous", 1_000, 2, 2, 3, width=5, bins=40, panel_bytes=58_000),
+        adaptive_density=True,
+    )
+    learner = _memory_guard.learner_bytes(counts)
+    assert _memory_guard.predict(counts).learner == pytest.approx(learner)
+    assert _memory_guard.predict(replace(counts, repeats=3)).learner == pytest.approx(learner)
+    assert _memory_guard.predict(replace(counts, bootstrap=4)).learner == pytest.approx(learner)
+    assert _memory_guard.predict(replace(counts, jobs=2)).learner == pytest.approx(3 * learner)
+    five = replace(counts, jobs=4, folds=5)
+    assert _memory_guard.predict(five).learner == pytest.approx(
+        5 * _memory_guard.learner_bytes(five)
+    )
+    fanned = replace(counts, jobs=2, folds=1, bootstrap=4)
+    assert _memory_guard.predict(fanned).learner == pytest.approx(
+        3 * _memory_guard.learner_bytes(fanned)
+    )
+
+
+def test_a_default_library_fit_outside_its_measured_box_is_an_extrapolation() -> None:
+    counts = replace(
+        _continuous("ltmle_continuous", 5_000, 2, 2, 3, width=5, bins=40, panel_bytes=290_000),
+        adaptive_density=True,
+    )
+    assert _memory_guard.outside_range(counts) is None
+    big = replace(counts, n=50_000)
+    clause = _memory_guard.outside_range(big)
+    assert clause is not None and "50,000 units with the default learner library" in clause
+    # The same fit with another learner keeps its own family's range.
+    assert _memory_guard.outside_range(replace(big, adaptive_density=False)) is None
+
+
+def test_the_refusal_states_the_default_library_bound() -> None:
+    counts = _fixed(family="ltmle_continuous", estimator="LTMLE", jobs=1, folds=3, bins=40)
+    plain = str(_memory_guard.refusal(_memory_guard.predict(counts), 2**20, explicit=True))
+    adaptive = replace(counts, adaptive_density=True)
+    text = str(_memory_guard.refusal(_memory_guard.predict(adaptive), 2**20, explicit=True))
+    assert "by up to 3.5 times" in plain
+    assert "by up to 3.75 times" in text
+
+
+@pytest.mark.parametrize("est", ["mtp", "sdr_mtp"])
+@pytest.mark.parametrize(
+    ("overrides", "adaptive"),
+    [
+        ({}, False),
+        ({"treatment_learner": None}, True),
+        ({"treatment_learner": SuperLearner(task="classification")}, True),
+        ({"treatment_learner": RandomForestClassifier(n_estimators=2)}, False),
+        (
+            {
+                "treatment_learner": SuperLearner(
+                    [LogisticRegression(max_iter=1000)], task="classification"
+                )
+            },
+            False,
+        ),
+        ({"treatment_learner": _IndexLogistic(max_iter=1000)}, False),
+        ({"treatment_learner": None, "ratio": "classifier"}, False),
+    ],
+    ids=[
+        "logistic",
+        "default",
+        "default_stack",
+        "forest",
+        "parametric_stack",
+        "index",
+        "classifier",
+    ],
+)
+def test_only_the_default_library_on_the_binned_route_takes_the_allowance(
+    est: str, overrides: dict[str, Any], adaptive: bool
+) -> None:
+    # The allowance was measured for the default library only (``None``, or a SuperLearner
+    # naming no library); another learner's memory is not counted.  The support builder's own
+    # treatment learner is a logistic regression.  The classifier route fits no binned
+    # density, and the index route no indicator block.
+    bins = 0 if overrides.get("ratio") == "classifier" else 12
+    counts = _route_counts(est, overrides=dict(overrides), B=bins)
+    assert counts.adaptive_density is adaptive
 
 
 def test_a_bin_design_lost_on_cloning_keeps_the_binned_family() -> None:
@@ -688,7 +954,7 @@ def test_mutation_ignoring_the_density_route_fails_the_route_witnesses(
     monkeypatch.setattr(_memory_guard, "density_route", lambda estimator: "")
     index = {"treatment_learner": _IndexLogistic(max_iter=1000)}
     assert _route_counts("mtp", overrides=index).family == "ltmle_continuous"
-    assert _route_counts("sdr_mtp", overrides={"ratio": "classifier"}).bins == 12
+    assert _route_counts("sdr_mtp", overrides={"ratio": "classifier"}, B=0).bins > 0
     counts = _route_counts("mtp", 2_000, R=4, B=320, overrides=index)
     assert _memory_guard.predicted_bytes(counts) > 2**30
 
@@ -773,12 +1039,14 @@ def test_the_counts_read_the_band_setting_of_the_estimator(simultaneous: bool) -
     assert (_memory_guard.predict(counts).band > 0) is simultaneous
 
 
-#: One fitted cell of each route family: ``dens.jsonl`` (``rows/X106/J2/evidence/
-#: 2026-11-19-j2d/rev9/`` in the plans repository), n 2,000, T 4, R 4, F 3, B 320 on the index
-#: route; each row's guard counts, with the route's family and bins, and its traced peak.
+#: One fitted cell of each route family, n 2,000, T 4, R 4, F 3, B 320 on the index route: the
+#: index rows from the part D refit (``rows/X106/D/evidence/2026-11-25-j2d-recal/grid-2000.jsonl``
+#: in the plans repository), the classifier rows from J2d's ``dens.jsonl`` (``rows/X106/J2/
+#: evidence/2026-11-19-j2d/rev9/``); each row's guard counts, with the route's family and bins, and
+#: its traced peak.
 ROUTE_CELLS: dict[str, tuple[int, int]] = {
-    "ltmle_continuous_index": (320, 61_997_343),
-    "sdr_continuous_index": (320, 122_706_013),
+    "ltmle_continuous_index": (320, 169_586_005),
+    "sdr_continuous_index": (320, 362_604_524),
     "ltmle_continuous_classifier": (0, 6_934_545),
     "sdr_continuous_classifier": (0, 10_641_843),
 }
@@ -898,7 +1166,8 @@ def test_horizons_causes_and_bins_reach_the_counts() -> None:
     with support.captured_counts() as seen, warnings.catch_warnings():
         warnings.simplefilter("ignore")
         support.build({"est": "mtp", "T": 2, "R": 2, "folds": 1, "H": 1, "B": 12}, 500)[1]()
-    assert (seen[0].family, seen[0].bins) == ("ltmle_continuous", 12)
+    assert seen[0].family == "ltmle_continuous"
+    assert seen[0].bins >= 12
 
 
 def test_the_draw_is_the_written_out_sum_of_its_terms() -> None:
@@ -1204,7 +1473,7 @@ def test_a_budget_one_byte_short_refuses_before_any_learner(name: str) -> None:
     assert f"{predicted:,} bytes" in text
     assert f"{predicted - 1:,} bytes" in text
     assert "which max_memory_bytes sets" in text
-    assert f"{cls}(max_memory_bytes=...)" in str(error.refusal.alternative)
+    assert f"(an argument of {cls}, and a keyword of estimate()" in str(error.refusal.alternative)
     assert "No learner was fitted" in text
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -1364,40 +1633,31 @@ def _study() -> tuple[CausalStudy, Any]:
     return study, effect
 
 
-def test_the_facade_spells_the_direct_call_and_that_call_reproduces_it(
+def test_the_facade_takes_the_budget_and_names_it_in_the_refusal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """A study reaches the budget as ``max_memory_bytes=``, and its refusal says so."""
     study, effect = _study()
     settings = _learners(n_folds=2)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         facade = effect.estimate("tmle", **settings)
-    monkeypatch.setattr(memory_module, "available_memory", lambda: 1)
+        budgeted = effect.estimate("tmle", **settings, max_memory_bytes=2**62)
+    for name, estimate in facade.estimates.items():
+        assert estimate.psi == budgeted.estimates[name].psi
+        assert estimate.std_error == budgeted.estimates[name].std_error
     for call in (effect.estimate, effect.planned_fits):
         with pytest.raises(LongitudinalMemoryError) as caught:
-            call("tmle", **settings)
+            call("tmle", **settings, max_memory_bytes=1)
+        assert "which max_memory_bytes sets" in str(caught.value)
         alternative = str(caught.value.refusal.alternative)
-        assert "cleverly.longitudinal.LTMLE(" in alternative
-        assert "max_memory_bytes=...).fit(study.data)" in alternative
-        assert "reference='never'" in alternative
-        assert "With this seed it returns the result this study would." in alternative
-        assert caught.value.predicted is not None and caught.value.budget == 1
-    monkeypatch.undo()
-    functional = effect.functional
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        direct = LTMLE(
-            functional.interventions,
-            reference=functional.reference,
-            horizons=functional.horizons,
-            msm=functional.msm,
-            **settings,
-            max_memory_bytes=2**62,
-        ).fit(study.data)
-    assert set(facade.estimates) <= set(direct.estimates)
-    for name, estimate in facade.estimates.items():
-        assert estimate.psi == direct.estimates[name].psi
-        assert estimate.std_error == direct.estimates[name].std_error
+        assert "keyword of estimate() or a field of Runtime on a study" in alternative
+        assert caught.value.budget == 1
+    monkeypatch.setattr(memory_module, "available_memory", lambda: 1)
+    with pytest.raises(LongitudinalMemoryError) as caught:
+        effect.estimate("tmle", **settings)
+    assert "the memory available now" in str(caught.value)
+    assert study.data is not None
 
 
 # ------------------------------------------------------------------ construction and scope
@@ -1436,7 +1696,8 @@ def test_the_message_omits_counts_at_one_and_names_bins() -> None:
     assert 'ratio="classifier" (no binned density)' in str(error.refusal.alternative)
     assert (
         "At one worker it can exceed the true peak by up to 3.5 times, more on fits under about "
-        "20 MiB with the simultaneous band on, and more with n_jobs > 1." in text
+        "20 MiB with the simultaneous band on, and more with n_jobs > 1 or a liblinear treatment learner."
+        in text
     )
     # The classifier route builds no binned density, so neither bins remedy appears.
     classifier = replace(counts, family="ltmle_continuous_classifier", bins=0)
