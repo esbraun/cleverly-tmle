@@ -345,20 +345,20 @@ def trimmed_level_weights(
     r"""The trimmed hazard clever weight of every regimen at every level or path slot.
 
     For regimen :math:`r` and slot :math:`u` the per-node factor is
-    :math:`e_{r,s}(u) = q_{r,s}(u_s \mid ar u_{s-1}, W) / (g_s(u_s) c_s(ar u_s))`, from the
+    :math:`e_{r,s}(u) = q_{r,s}(u_s \mid \bar u_{s-1}, W) / (g_s(u_s) c_s(\bar u_s))`, from the
     unbounded mechanism at the slot, with :math:`q_{r,1} = q_r` and :math:`q_{r,s} = 1` after
     the first node of a held design.  It is zero where the density or the mechanism is zero,
     as an entry of :func:`node_ratio_entries` is.  With :math:`Q` the regimen's threshold, a
     cell is touched when some :math:`e_{r,s} > Q`, :math:`s \le k`, and moved when it is
     touched and :math:`P_k = \prod_{s \le k} \min(e_{r,s}, Q)` is positive.  On a moved cell
-    the implied cumulative is :math:`	ilde c_{r,k} = m_{r,k} / P_k`, with
+    the implied cumulative is :math:`\tilde c_{r,k} = m_{r,k} / P_k`, with
     :math:`m_{r,k} = \prod_{s \le k} q_{r,s}` the regimen's mass through the node, and the
     weight is
 
     .. math::
 
-                ilde w_{r,k}(u) = rac{m_{r,k}}{B_r(	ilde c_{r,k})}
-            \prod_{s > k} q_{r,s}(u_s \mid ar u_{s-1}, W),
+        \tilde w_{r,k}(u) = \frac{m_{r,k}}{B_r(\tilde c_{r,k})}
+            \prod_{s > k} q_{r,s}(u_s \mid \bar u_{s-1}, W),
 
     with :math:`B_r` of :func:`bound_implied` at the regimen's own ``has_policy``.  The last
     product is the policy mass of the later nodes, which the untrimmed slot weight

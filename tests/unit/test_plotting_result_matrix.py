@@ -1740,7 +1740,11 @@ def test_a_trimmed_hazard_curve_draws_its_points_and_refuses_its_interval(fits: 
     assert outcome("forest", result) == "draws"
     assert outcome("curve", result) == "draws"
     with (
-        pytest.raises(ValueError, match=r"Trimming the density ratios \(ratio_trim=\)"),
+        pytest.raises(
+            ValueError,
+            match=r"Trimming the density ratios \(ratio_trim=\) leaves a bias of the size of the "
+            r"error of the outcome regressions, or of the hazard models on a hazard fit",
+        ),
         warnings.catch_warnings(),
     ):
         warnings.simplefilter("ignore")

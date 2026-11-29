@@ -787,6 +787,16 @@ class HazardInputs:
 
         Zero at every other slot and off the scored person-nodes.  Read only on a trimmed fit
         with a treatment at several nodes.
+
+        Parameters
+        ----------
+        regimen : int
+            The regimen's index in report order.
+
+        Returns
+        -------
+        FloatArray
+            The weight on the scored slots, zero elsewhere.
         """
         assert self.weight is not None and self.observed_match is not None
         scored = self.at_risk[:, :, None] & self.observed_match
@@ -795,7 +805,12 @@ class HazardInputs:
     def weight_observed(self) -> FloatArray:
         """``(R, n, T)`` the trimmed weight :attr:`weight` at each unit's observed level.
 
-        Read only on a trimmed fit of a held design.
+        Read only on a trimmed fit of a held design.  It takes no parameter.
+
+        Returns
+        -------
+        FloatArray
+            Each regimen's weight at the observed level of every unit and node.
         """
         assert self.weight is not None
         return np.asarray(np.moveaxis(self.weight, 3, 2)[:, self.rows, self.observed], dtype=float)
