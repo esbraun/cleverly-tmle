@@ -7,6 +7,14 @@ Under a binding trim each regimen is targeted by its own walk inside the fit. Th
 withholds its interval, so the study reads the point estimate only. It has no comparator: every
 cell is read against the exact truth.
 
+On law `LH` the study's trim binds at node 1 only. A later node's factor is `1 / c`, at most
+1.0821, below every threshold of the law (the smallest is 1.488), so no fit caps a later-node
+factor and the study reports the trimmed share at node 1 alone. The later-node cap is covered by
+the fast-tier held-law hand check,
+`tests/unit/test_longitudinal_ratio_trim_hazard.py::TestTheHandConstruction::test_the_held_weights_equal_the_hand_construction`,
+whose threshold lies below one and so caps every later factor, and by its `node_one_only`
+mutation control (`TestMutationControls::test_a_mutated_rule_fails_the_held_hand_check`).
+
 | file | role |
 | --- | --- |
 | `tests/studies/canonical_option_ratio_trim_hazard.py` | The record and the primary phase. |
@@ -19,14 +27,22 @@ cell is read against the exact truth.
 
 ## State of this directory
 
-Declared, not registered. The record, the cells, the exact limits, the red-cell reading
-(`regenerate.py`) and the planning replicate count are fixed. The design review comes next, then
-the pilot (`option_ratio_trim_hazard_pilot.py`, 1,000 draws of every fit), whose summary the
-design test reads to confirm or raise the replicate count, then the declared run. No run has
-written into this directory, and the record is not in `registered()`.
+Declared, not registered. The record, the 57 property cells, the exact limits, the red-cell
+reading (`regenerate.py`) and the planning replicate count are fixed, and the design review's
+findings are resolved in the declaration. The pilot (`option_ratio_trim_hazard_pilot.py`, 1,000
+draws of every fit) comes next, and the design test reads its summary to confirm or raise the
+replicate count. The declared run follows. No run has written into this directory, and the
+record is not in `registered()`.
+
+The red-cell reading gates 17 rows: the 16 point and necessity cells and the primary truth row.
+Every one is a bias row, so a red row is never a finite-sample red and never ends as an owner
+row. Each control's run bias must also have its exact limit's sign and lie within 5 Monte Carlo
+SEs of it.
 
 The primary row is point-only, so it passes on the bias leg alone. A smoke run cannot pass it: at
-2 replicates the interval of the standardized bias is far wider than the 0.25 margin.
+2 replicates the interval of the standardized bias is far wider than the 0.25 margin. Its
+published plug-in SE ratio (about 0.4) and coverage (about 0.55) are diagnostics of a trimmed
+fit, not an interval failure.
 
 ## Run
 

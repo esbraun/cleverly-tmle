@@ -11114,7 +11114,8 @@ PROPERTIES.update(
         ),
         "hazard_trim_reported": (
             "never-treat, the policy's W-blind trimmed fits, the fits trimmed at 0.99, the "
-            "untrimmed fits and the trimmed share per node, reported"
+            "untrimmed fits and the trimmed share at node 1, the only node the trim binds on "
+            "law LH, reported"
         ),
     }
 )
@@ -11159,9 +11160,9 @@ CELLS.update(
             for regimen in regimens
         },
         **{
-            ("hazard_trim_reported", f"share_iterative_{fold}_right_{trim}_{regimen}_node{node}"): (
+            ("hazard_trim_reported", f"share_iterative_{fold}_right_{trim}_{regimen}_node1"): (
                 f"{_TRIM_HAZARD_LAW}: the share of {_TRIM_HAZARD_REGIMENS[regimen]}'s positive "
-                f"node-{node} factors that {quantile} caps in the per-horizon fit "
+                f"node-1 factors that {quantile} caps in the per-horizon fit "
                 f"{_TRIM_HAZARD_FOLDS[fold]}, read against its population value",
                 _DIAGNOSTIC_REQUIRED,
             )
@@ -11171,7 +11172,6 @@ CELLS.update(
                 ("in_sample", "trim99", "ratio_trim=0.99"),
             )
             for regimen in _TRIM_HAZARD_REGIMENS
-            for node in (1, 2, 3)
         },
     }
 )

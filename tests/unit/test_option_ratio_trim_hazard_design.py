@@ -4,7 +4,8 @@ Every declared number of :mod:`tests.studies.canonical_option_ratio_trim_hazard`
 :mod:`tests.studies.option_ratio_trim_hazard_properties` and the study's part of
 :mod:`tests.studies._option_trim_hazard_law` is checked here: the law's parameters, truths,
 thresholds and trimmed shares, the exact-law limit of every fitted cell, the control floors, the
-replication count and its pass probabilities, the D2 sizing of the red-cell reading declared in
+replication count and its pass probabilities, the family chance of a red gated row, the D2
+sizing and the control-limit check of the red-cell reading declared in
 ``tests/canonical/option_ratio_trim_hazard/regenerate.py``, and, once the pilot has run, the
 pre-read of its committed summary (``tests/studies/option_ratio_trim_hazard_pilot.csv``).
 
@@ -23,6 +24,7 @@ import re
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.optimize import brentq
 from scipy.special import expit
 from scipy.stats import norm
 
@@ -50,10 +52,12 @@ PLANNED_REPLICATES = 1_000
 PLANNING_BIAS = 0.05
 STRESS_BIAS = 0.08
 #: Plan section 5's D2 power at the smallest red value, and its false-reading ceiling there
-#: (the plan states 5.5e-28 at the rounded red value 0.17).
+#: (1.2e-27 at the smallest red value 0.1685).
 D2_POWER = 0.90
 D2_FALSE = 2e-27
 EXACT = 1e-8
+#: The family chance of at least one red gated row at the planning and stress biases.
+FAMILY_FALSE_RED = {PLANNING_BIAS: 0.0012, STRESS_BIAS: 0.033}
 
 
 def regimen_setting(name: str) -> law.Setting:
@@ -143,10 +147,41 @@ def planning_gaps() -> dict[str, float]:
     return {f"{f}/{c}": control_gap((f, c), efficient=True) for f, c in gated("control")}
 
 
+def gated_positives() -> int:
+    """The gated bias positives: the 12 property positives and the primary truth row."""
+    return len(gated("positive")) + len(study.PRIMARY_ESTIMANDS)
+
+
 def family_probability(bias: float, replicates: int) -> float:
     """The probability that every gated positive passes, at one bias."""
     cell = float(sizing.bias_equivalent_probability(MARGINS, bias, replicates))
-    return cell ** len(gated("positive"))
+    return cell ** gated_positives()
+
+
+def control_limit_probability(offset: float, replicates: int) -> float:
+    """P(a control passes the control-limit check) when its mean sits ``offset`` SDs off its limit.
+
+    The check of ``regenerate.py``: the run bias lies within
+    :data:`~tests.canonical.option_ratio_trim_hazard.regenerate.CONTROL_LIMIT_SE` Monte Carlo
+    SEs of the exact limit.  The sign leg adds nothing here, since every control's limit is
+    over 3 SDs, about 100 Monte Carlo SEs, from zero.
+    """
+    shift = offset * np.sqrt(replicates)
+    bound = regenerate.CONTROL_LIMIT_SE
+    return float(norm.cdf(bound - shift) - norm.cdf(-bound - shift))
+
+
+def family_false_red(bias: float, replicates: int, offset: float = 0.0) -> float:
+    """The chance of at least one red gated row, its rows taken as independent (an upper bound).
+
+    The 13 gated positives at ``bias``, and each control's discrimination at its efficient-curve
+    gap and its control-limit check at ``offset``.
+    """
+    controls = 1.0
+    for gap in planning_gaps().values():
+        controls *= sizing.bias_discriminated_probability(MARGINS, gap, replicates)
+        controls *= control_limit_probability(offset, replicates)
+    return 1.0 - family_probability(bias, replicates) * controls
 
 
 # ---------------------------------------------------------------------------- D2 sizing
@@ -158,16 +193,28 @@ def smallest_red(replicates: int) -> float:
     return MARGINS.standardized_bias - Z / np.sqrt(replicates)
 
 
+def _interval_probability(draws: int, low: float, high: float, at_4n: float) -> float:
+    """P(the mean of ``draws`` standardized draws at ``4n`` lies in ``[low, high]``)."""
+    scale = 1.0 / np.sqrt(draws)
+    return max(0.0, float(norm.cdf((high - at_4n) / scale) - norm.cdf((low - at_4n) / scale)))
+
+
 def d2_finite_sample(draws: int, value: float, *, at_4n: float) -> float:
-    """P(D2 reads finite-sample) when the run read ``value`` and the truth at ``4n`` is ``at_4n``.
+    """P(D2 reads shrinking) when the run read ``value`` and the truth at ``4n`` is ``at_4n``.
 
     The 99% interval of the standardized bias at ``4n`` from ``draws`` draws must lie below
     ``value`` and contain ``value / 2``.
     """
-    scale = 1.0 / np.sqrt(draws)
-    high = min(value - Z * scale, value / 2.0 + Z * scale)
-    low = value / 2.0 - Z * scale
-    return max(0.0, float(norm.cdf((high - at_4n) / scale) - norm.cdf((low - at_4n) / scale)))
+    half = Z / np.sqrt(draws)
+    return _interval_probability(
+        draws, value / 2.0 - half, min(value - half, value / 2.0 + half), at_4n
+    )
+
+
+def d2_no_bias(draws: int, value: float, *, at_4n: float) -> float:
+    """P(D2 reads no bias at ``4n``): the 99% interval contains zero and lies below ``value / 2``."""
+    half = Z / np.sqrt(draws)
+    return _interval_probability(draws, -half, min(half, value / 2.0 - half), at_4n)
 
 
 class TestTheDeclaration:
@@ -233,7 +280,10 @@ class TestTheDeclaration:
         for cell in properties.declared_cells():
             built.setdefault(cell.property, set()).add(cell.cell)
         assert built == {family: set(cells) for family, cells in study.PROPERTY_CELLS.items()}
-        assert len(list(properties.declared_cells())) == 16 + 32 + 27
+        assert len(list(properties.declared_cells())) == 16 + 32 + 9
+        shares = [c for c in properties.declared_cells() if c.cell.startswith("share_")]
+        assert len(shares) == 9
+        assert all(c.cell.endswith("_node1") for c in shares)
 
     def test_the_roles_and_settings(self) -> None:
         cells = {(c.property, c.cell): c for c in properties.declared_cells()}
@@ -357,7 +407,24 @@ class TestTheLaw:
             assert law.trimmed_share(regimen, quantile, 1) == pytest.approx(value, abs=1e-5)
             for node in (2, 3):
                 assert law.trimmed_share(regimen, quantile, node) == 0.0
-        assert 1.0 / law.p_retention(0.0) < law.population_threshold("policy", law.TRIM)
+
+    def test_the_trim_binds_at_node_1_only(self) -> None:
+        """A later factor ``1 / c`` lies below every threshold, so no share cell reads it.
+
+        The cap of a later-node factor is the fast-tier held-law hand check's, whose threshold
+        lies below one (``tests/unit/test_longitudinal_ratio_trim_hazard.py``).
+        """
+        later = 1.0 / law.p_retention(0.0)
+        assert later == pytest.approx(1.0821, abs=1e-4)
+        smallest = min(
+            law.population_threshold(regimen, quantile)
+            for regimen in law.MASS
+            for quantile in (law.TRIM, law.REPORTED_TRIM)
+        )
+        assert smallest == pytest.approx(1.48826, abs=1e-5)
+        assert later < smallest
+        assert 1.0 / smallest == pytest.approx(0.672, abs=1e-3)
+        assert properties.SHARE_NODES == (1,)
 
     def test_the_quadrature_has_converged(self) -> None:
         for name in ("iterative_in_sample_wrong_trim95", "one_step_in_sample_wrong_trim99"):
@@ -428,18 +495,44 @@ class TestTheSizes:
         assert count == PLANNED_REPLICATES == properties.REPLICATES == study.PRIMARY_REPLICATES
 
     def test_the_pass_probabilities(self) -> None:
-        """Plan section 5: 0.9999 per cell and 0.9989 for the 12 at 0.05 SD; 0.9974, 0.970 at 0.08."""
+        """Plan section 5: 0.9999 per cell and 0.9988 for the 13 at 0.05 SD; 0.9974, 0.967 at 0.08."""
         replicates = properties.REPLICATES
+        assert gated_positives() == 13
         assert sizing.bias_equivalent_probability(
             MARGINS, PLANNING_BIAS, replicates
         ) == pytest.approx(0.99991, abs=5e-5)
-        assert family_probability(PLANNING_BIAS, replicates) == pytest.approx(0.9989, abs=2e-4)
+        assert family_probability(PLANNING_BIAS, replicates) == pytest.approx(0.9988, abs=2e-4)
         assert sizing.bias_equivalent_probability(
             MARGINS, STRESS_BIAS, replicates
         ) == pytest.approx(0.9974, abs=2e-4)
-        assert family_probability(STRESS_BIAS, replicates) == pytest.approx(0.970, abs=2e-3)
+        assert family_probability(STRESS_BIAS, replicates) == pytest.approx(0.967, abs=2e-3)
         for gap in planning_gaps().values():
             assert sizing.bias_discriminated_probability(MARGINS, gap, 400) > CONTROL_POWER
+
+    def test_the_control_limit_check(self) -> None:
+        """A control on its limit passes with probability 1 - 5.7e-7; 0.9999 up to 0.04 SD off."""
+        replicates = properties.REPLICATES
+        assert regenerate.CONTROL_LIMIT_SE == 5.0
+        assert 1.0 - control_limit_probability(0.0, replicates) == pytest.approx(5.7e-7, rel=0.01)
+        assert control_limit_probability(0.04, replicates) > CONTROL_POWER
+        # It keeps 0.90 up to an offset of 0.118 SD, about where a positive keeps 0.90 (0.128).
+        reach = brentq(lambda d: control_limit_probability(d, replicates) - CELL_PASS, 0.0, 0.3)
+        assert reach == pytest.approx(0.118, abs=1e-3)
+        # The design review's 100-draw probe: -0.04303 against the limit -0.04284, SD 0.01348.
+        probe = abs(-0.04303 - properties.EXACT_BIAS[gated("control")[0]]) / 0.01348
+        assert control_limit_probability(probe, replicates) > 1.0 - 1e-5
+
+    def test_the_family_false_red(self) -> None:
+        """At least one red gated row: about 0.0012 at 0.05 SD and 0.033 at 0.08 SD."""
+        replicates = properties.REPLICATES
+        for bias, expected in FAMILY_FALSE_RED.items():
+            assert family_false_red(bias, replicates) == pytest.approx(
+                expected, abs=1e-4 + expected / 20
+            )
+        controls_only = family_false_red(0.0, replicates) - (
+            1.0 - family_probability(0.0, replicates)
+        )
+        assert 0.0 < controls_only < 3e-6
 
     def test_a_200_draw_pilot_would_raise_the_count(self) -> None:
         """Why the pilot is 1,000 draws: at 200, rule (i) leaves the floor even at zero bias."""
@@ -449,16 +542,28 @@ class TestTheSizes:
         assert max(at_plan.values()) >= 4 * PLANNED_REPLICATES
 
     def test_the_d2_sizing(self) -> None:
-        """D2's draws give the finite-sample reading with probability 0.94 at the smallest red."""
+        """At the smallest red, D2's draws read a ``1/n`` bias as shrinking with probability 0.93."""
         red = smallest_red(properties.REPLICATES)
+        draws = regenerate.D2_DRAWS
         assert red == pytest.approx(0.1685, abs=1e-4)
         assert regenerate.D2_N == 4 * properties.N
-        power = d2_finite_sample(regenerate.D2_DRAWS, red, at_4n=red / 2.0)
-        assert power == pytest.approx(0.94, abs=0.01)
+        power = d2_finite_sample(draws, red, at_4n=red / 2.0)
+        assert power == pytest.approx(0.935, abs=0.001)
         assert power >= D2_POWER
         assert d2_finite_sample(1_600, red, at_4n=red / 2.0) < D2_POWER
-        assert d2_finite_sample(regenerate.D2_DRAWS, red, at_4n=2.0 * red) < D2_FALSE
+        false = d2_finite_sample(draws, red, at_4n=2.0 * red)
+        assert false == pytest.approx(1.2e-27, rel=0.01)
+        assert false < D2_FALSE
         assert regenerate.D3_DRAWS == 400
+
+    def test_the_d2_no_bias_reading(self) -> None:
+        """A chance red reads no bias at 4n with probability 0.93, and shrinking with 0.06."""
+        red = smallest_red(properties.REPLICATES)
+        draws = regenerate.D2_DRAWS
+        assert d2_no_bias(draws, red, at_4n=0.0) == pytest.approx(0.935, abs=0.001)
+        assert d2_finite_sample(draws, red, at_4n=0.0) == pytest.approx(0.060, abs=0.001)
+        assert d2_no_bias(draws, red, at_4n=red / 2.0) == pytest.approx(0.005, abs=0.001)
+        assert d2_no_bias(draws, red, at_4n=2.0 * red) < D2_FALSE
 
 
 @pytest.fixture(scope="module")
@@ -501,6 +606,18 @@ class TestThePreRead:
         assert row["bias"] == pytest.approx(properties.EXACT_BIAS[key], abs=5 * error)
         assert abs(properties.EXACT_BIAS[key]) / float(row["sd"]) >= law.CONTROL_FLOOR_SD
 
+    @pytest.mark.parametrize("key", sorted(gated("control")))
+    def test_each_control_s_pilot_offset_keeps_the_limit_check(
+        self, summary: pd.DataFrame, key: tuple[str, str]
+    ) -> None:
+        """At the declared R the control-limit check passes with probability 0.90 or more.
+
+        A failure is a finding before the run, never a reason to move the tolerance.
+        """
+        row = reading(summary, *estimate_cells()[key])
+        offset = (float(row["bias"]) - properties.EXACT_BIAS[key]) / float(row["sd"])
+        assert control_limit_probability(offset, properties.REPLICATES) >= CELL_PASS
+
     def test_the_trimmed_share_reads_near_its_limit(self, summary: pd.DataFrame) -> None:
         for regimen in law.MASS:
             row = reading(summary, "iterative_in_sample_right_trim95", regimen)
@@ -527,6 +644,10 @@ GATED = tuple(
     for family in properties.BIAS_FAMILIES
     for cell in study.PROPERTY_CELLS[family]
 )
+#: The truth rows that gate beside them: the primary's.
+GATED_TRUTH = tuple(
+    f"{study.IMPLEMENTATION}/{study.PRIMARY_SCENARIO}/{name}" for name in study.PRIMARY_ESTIMANDS
+)
 
 
 class TestTheRedCellReading:
@@ -541,14 +662,43 @@ class TestTheRedCellReading:
         assert set(GATED) == declared
 
     def test_the_reading_is_declared_before_the_run(self) -> None:
-        text = regenerate.__doc__ or ""
-        for check in ("D1, exact limit", "D2, scaling", "D3, paired"):
+        text = " ".join((regenerate.__doc__ or "").split())
+        for check in ("Control-limit check", "D1, exact limit", "D2, scaling", "D3, paired"):
             assert check in text
+        for reading_ in ("*shrinking*", "*no bias at 4n*", "*not shrinking*", "*inconclusive*"):
+            assert reading_ in text
+        assert "The 17 gated rows" in text
+        for row in GATED_TRUTH:
+            assert f"``{row}``" in text
         assert "2,400 draws" in text
+        assert "owner row in the roadmap" not in text
         assert regenerate.D1_TOLERANCE == {"iterative": 1e-8, "one_step": 2e-7}
+        assert len(GATED) + len(GATED_TRUTH) == 17
+
+    def test_no_row_of_the_study_has_an_owner(self) -> None:
+        """Every gated row is a bias row, so no red row of the study may end as an owner row."""
+        from tests.studies.evidence import red_cells
+
+        assert not [key for key in red_cells.OWNERS if key.slug == study.SLUG]
 
     def test_no_gated_cell_reads_an_inadmissible_red(self) -> None:
         """The declared red-cell reading, applied mechanically; empty until the run commits."""
         from tests.studies.mtp_study_tools import gating_findings
 
         assert gating_findings(study.STUDY, GATED, truth_implementations=("cleverly",)) == []
+
+    def test_each_control_reads_its_exact_limit(self) -> None:
+        """The control-limit check: each control's run bias has its limit's sign, within 5 SEs."""
+        if not study.STUDY.artifact("properties.csv").exists():
+            pytest.skip("the declared run has not committed its tables")
+        table = pd.read_csv(study.STUDY.artifact("properties.csv"))
+        for family, cell in gated("control"):
+            rows = table.loc[(table["property"] == family) & (table["cell"] == cell)]
+            assert len(rows) == 1, (family, cell)
+            row = rows.iloc[0]
+            limit_ = properties.EXACT_BIAS[(family, cell)]
+            assert float(row["exact_bias"]) == pytest.approx(limit_, abs=1e-15)
+            assert np.sign(float(row["bias"])) == np.sign(limit_), (family, cell)
+            assert abs(float(row["bias"]) - limit_) <= regenerate.CONTROL_LIMIT_SE * float(
+                row["bias_se"]
+            ), (family, cell)

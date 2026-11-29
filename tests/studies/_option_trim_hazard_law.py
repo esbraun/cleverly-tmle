@@ -100,10 +100,13 @@ DECLARED_LIMIT = {
     ("one_step", "never", 2, 1): -0.008769976829572257,
 }
 
-#: How closely a recomputed limit must reproduce :data:`DECLARED_LIMIT`, by algorithm.  A
-#: per-horizon value is fixed by its score equations.  With W-blind hazards the trimmed score
-#: equations have a set of solutions, and a one-step walk stops at the point its discretized
-#: path reaches, so a one-step value is fixed to the walk's step discretization
+#: How closely a recomputed limit must reproduce :data:`DECLARED_LIMIT`, by algorithm.  With
+#: W-blind hazards the trimmed score equations have a set of solutions, so a limit is fixed by
+#: the package's walk, not by the equations alone: an independent full-step per-horizon TMLE
+#: solving the same trimmed score lands within ``1.1e-8`` of the per-horizon values at 0.95 and
+#: up to ``9.1e-6`` away at 0.99.  D1 recomputes a limit with the package's own walk on the
+#: quadrature law, so it compares the walk with itself.  A one-step walk stops at the point its
+#: discretized path reaches, so a one-step value is fixed to the walk's step discretization
 #: (``STEP_SIZE = 1e-2``), about ``1e-7``: a smaller step moves it by up to ``8.4e-8``, and a
 #: frame cut elsewhere changes the step history and moved it by ``5.1e-8``.  The tolerance and
 #: the quadrature move it by under ``1e-9``.  The per-horizon values, the remainder identity

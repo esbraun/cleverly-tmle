@@ -18,11 +18,19 @@ are :mod:`tests.studies._option_trim_hazard_law`; the property families are
   (4 gated controls, bias beyond the margin); the W-blind hazards untrimmed, in sample,
   always-treat and the policy (4 gated positives, double robustness).
 * ``hazard_trim_reported``: never-treat in every fit, the policy's W-blind trimmed fits, the fits
-  trimmed at 0.99, the untrimmed correct fits, and the trimmed share per regimen and node.
+  trimmed at 0.99, the untrimmed correct fits, and the trimmed share of each regimen's node-1
+  factors.  On ``LH`` the trim binds at node 1 only: a later factor is ``1 / c <= 1.0821``,
+  below the smallest threshold (1.488, the policy's at 0.95), so its population share is zero,
+  a fitted retention would have to fall below 0.67 to move one, and it is not a cell.  The cap of a
+  later-node factor is covered by the fast-tier held-law hand check instead
+  (``tests/unit/test_longitudinal_ratio_trim_hazard.py``,
+  ``TestTheHandConstruction::test_the_held_weights_equal_the_hand_construction``, whose
+  threshold lies below one, and its ``node_one_only`` mutation control).
 
 **Primary.**  The per-horizon in-sample fit trimmed at 0.95 with the correct hazards, always-treat,
 on ``LH``.  Its scenario is point-only: the truth row passes on the bias leg alone, and its
-coverage and SE ratio, read from the plug-in diagnostic, are published.
+coverage and SE ratio, read from the plug-in diagnostic, are published.  The truth row gates
+beside the 16 gated property cells, and the red-cell reading names it.
 
 **No comparator.**  No package trims the hazard clever covariate's weight by a quantile: ``lmtp``
 trims its iterated-mean ratios and fits no hazard, ``survtmle`` and ``concrete`` bound the
@@ -109,14 +117,13 @@ PROPERTY_CELLS: dict[str, tuple[str, ...]] = {
             for regimen in regimens
         ),
         *(
-            f"share_{setting}_{regimen}_node{node}"
+            f"share_{setting}_{regimen}_node1"
             for setting in (
                 "iterative_in_sample_right_trim95",
                 "iterative_stacked_right_trim95",
                 "iterative_in_sample_right_trim99",
             )
             for regimen in law.MASS
-            for node in range(1, law.T + 1)
         ),
     ),
 }

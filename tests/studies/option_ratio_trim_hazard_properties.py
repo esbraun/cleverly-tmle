@@ -29,10 +29,13 @@ by its own walk inside the fit, so a regimen's estimate is its fit alone.
   must lie wholly inside.
 * ``hazard_trim_reported``: never-treat in every fit, the policy's W-blind trimmed fits, the fits
   trimmed at 0.99 (correct and W-blind) and the untrimmed correct fits, in sample, each regimen;
-  and the trimmed share of each regimen at each node, in the per-horizon correct fits trimmed at
-  0.95 (in sample and cross-fitted) and at 0.99, against its population value
+  and the trimmed share of each regimen's node-1 factors, in the per-horizon correct fits
+  trimmed at 0.95 (in sample and cross-fitted) and at 0.99, against its population value
   (:func:`tests.studies._option_trim_hazard_law.trimmed_share`).  The share depends on the
-  mechanism alone, which the algorithm and the hazard learner do not change.
+  mechanism alone, which the algorithm and the hazard learner do not change.  The trim binds at
+  node 1 only on ``LH`` (:data:`SHARE_NODES`), so no cell reads a later node's share; the cap of
+  a later-node factor is covered by the fast-tier held-law hand check
+  (``tests/unit/test_longitudinal_ratio_trim_hazard.py``).
 
 **Rules.**  ``hazard_trim_point`` and ``hazard_trim_necessity`` read
 :func:`~tests.studies.evidence.property_verdicts.bias_role_verdicts`.  The trimmed fits report
@@ -92,12 +95,16 @@ N = 2_000
 REPLICATES = 1_000
 STREAM = "lh"
 
-#: The fits whose trimmed share the reported family publishes, per regimen and node.
+#: The fits whose trimmed share the reported family publishes, per regimen.
 SHARE_SETTINGS = (
     "iterative_in_sample_right_trim95",
     "iterative_stacked_right_trim95",
     "iterative_in_sample_right_trim99",
 )
+#: The nodes whose trimmed share is a cell.  A later node's factor is ``1 / c <= 1.0821``, below
+#: every threshold of ``LH``, so its share is zero by construction (the design test shows it)
+#: and a cell would measure nothing.
+SHARE_NODES = (1,)
 
 
 def _outputs(name: str) -> tuple[tuple[str, str, str], ...]:
@@ -133,7 +140,7 @@ SHARES: dict[str, tuple[tuple[str, str, int], ...]] = {
     name: tuple(
         (f"share_{name}_{regimen}_node{node}", regimen, node)
         for regimen in law.MASS
-        for node in range(1, law.T + 1)
+        for node in SHARE_NODES
     )
     for name in SHARE_SETTINGS
 }
@@ -369,6 +376,7 @@ __all__ = [
     "PROPERTY_WITNESS",
     "REPLICATES",
     "SHARES",
+    "SHARE_NODES",
     "declared_cells",
     "generate_property_rows",
     "summarize_properties",
