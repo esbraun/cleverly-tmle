@@ -427,6 +427,10 @@ FAMILIES: dict[str, Callable[[], Any]] = {
     # adaptive_nuisance. The qualifier moves the support label alone, so every plot of a point
     # fit draws or refuses as it does without it.
     "point_tmle_adaptive_nuisance": sweep.fit_clustered_adaptive,
+    # X2: a replicate-weight design, under the linearized and the refitted replicate variance.
+    # The interval plots read the replicate interval; the nuisance plots are unchanged.
+    "point_tmle_replicate": sweep.fit_replicate_brr,
+    "point_tmle_replicate_refit": sweep.fit_replicate_brr_refit,
     # The same qualifier on a cross-fitted clustered LTMLE at 20 clusters (row G07).
     "ltmle_adaptive_nuisance": sweep.fit_clustered_ltmle_adaptive,
     "ltmle_repeats": _ltmle_repeats,
@@ -615,21 +619,28 @@ _TUNED_EXPECTED: dict[str, dict[str, str]] = {
     "ltmle_tuned_repeats": {**_TUNED_PANEL, "repeats": "draws"},
 }
 
+#: The outcomes of an ordinary point TMLE fit, shared by the families that plot as one.
+_POINT_OUTCOMES: dict[str, str] = {
+    "forest": "draws",
+    "curve": "draws",
+    "influence": "draws",
+    "overlap": "draws",
+    "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+    "balance": "draws",
+    "learners": "ValueError: no nuisance model here was",
+    "calibration": "draws",
+    "repeats": "ValueError: this fit has one cross-fitting",
+    "bootstrap": "ValueError: this fit holds no bootstrap",
+}
+
 #: The pinned outcome of each plot on each family: "draws", the roadmap id a refusal
 #: names, or the refusal's class and first five words.
 EXPECTED: dict[str, dict[str, str]] = {
-    "point_tmle_floor_mixed": {
-        "forest": "draws",
-        "curve": "draws",
-        "influence": "draws",
-        "overlap": "draws",
-        "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
-        "balance": "draws",
-        "learners": "ValueError: no nuisance model here was",
-        "calibration": "draws",
-        "repeats": "ValueError: this fit has one cross-fitting",
-        "bootstrap": "ValueError: this fit holds no bootstrap",
-    },
+    "point_tmle_floor_mixed": _POINT_OUTCOMES,
+    # X2: forest and curve draw the replicate interval; every other plot reads the nuisance
+    # fits or the full-sample weights, so both routes draw or refuse as an ordinary point fit.
+    "point_tmle_replicate": _POINT_OUTCOMES,
+    "point_tmle_replicate_refit": _POINT_OUTCOMES,
     "ltmle_floor_mixed": {
         "forest": "draws",
         "curve": "CapabilityError: this fit has one end-of-study",

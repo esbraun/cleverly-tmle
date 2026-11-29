@@ -213,6 +213,7 @@ class TestTheTiltRowsReadTheCallsPredicate:
         assert [name for name, _ in _FIT_WIDE_TILT_RULES] == [
             "longitudinal",
             "adaptive_iptw",
+            "replicate_refit",
             "learned_rule",
             "missing_outcome",
             "continuous",
@@ -612,6 +613,7 @@ class TestTheRefuteRowResolvesEachRequest:
             "level_reference",
             "no_effect_null",
             "row_set_under_plan",
+            "replicate_rows",
             "learned_rule_splits",
             "generated_rule",
             "generated_eligibility",
