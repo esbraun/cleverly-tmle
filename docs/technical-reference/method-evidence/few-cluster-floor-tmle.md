@@ -1559,16 +1559,18 @@ which every count of its ladder passes.
 | in-sample `LTMLE` | lowered | 6 | `t_reference` at 4 and 5 on `equal10` and 4 on `unequal_informative` |
 
 Every cell of the family reads one contrast, so the floor certifies that contrast and no other
-estimate. The arm means, the ATT, the ATC, the ratios and any other contrast keep the old floor,
-10 for a point fit and 20 for `LTMLE`, and take `few_cluster_estimand_plugin` below it. The one
-arm-mean measurement below an old floor is the primary's: in-sample `LTMLE` at 10 clusters, where
+estimate. The ATT, the ATC, the ratios and any other contrast keep the old floor, 10 for a point
+fit and 20 for `LTMLE`, and take `few_cluster_estimand_plugin` below it. The one arm-mean
+measurement below an old floor is the primary's: in-sample `LTMLE` at 10 clusters, where
 `ey_regimen[never]` covers 0.914 with a 99% lower end of 0.889 and SE ratio 0.887. The contrast
 covers 0.931 on the same draws. This rule and the primary's reading were added after the run, as
-corrections of two omissions in the declaration. Neither moves a gate, a threshold, a replication
-count or a verdict. [`few-cluster-arm-means`](few-cluster-arm-means.md) and
+corrections of two omissions in the declaration, and neither moves a gate, a threshold, a
+replication count or a verdict.
+
+[`few-cluster-arm-means`](few-cluster-arm-means.md) and
 [`few-cluster-arm-means-cross-fitted-ltmle`](few-cluster-arm-means-cross-fitted-ltmle.md) have
-since measured the arm means at every count. In-sample `LTMLE`'s arm-mean floor is 12, so the
-primary's red at 10 stays below it.
+since measured the arm means at every count, and the arm means take the floors they set.
+In-sample `LTMLE`'s arm-mean floor is 12, so the primary's red at 10 stays below it.
 
 **The stacked floor was redeclared.** The two-covariate stacked cells alone
 would give 7. The five-covariate estimated configuration at 10 clusters reads SE ratio 1.158

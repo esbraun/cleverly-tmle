@@ -35,6 +35,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import CausalStudy, LongitudinalTreatment, RegimeMean, _inference_status
 from cleverly._inference_status import (
+    ARM_MEAN_INTERVAL_FLOORS,
     CLUSTER_INTERVAL_FLOORS,
     DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
     FEW_CLUSTER_ESTIMAND_STATUS,
@@ -497,10 +498,13 @@ class TestTheFloorHoldsForTheMeasuredContrast:
         assert {e.inference for e in result.estimates.values()} == {FEW_CLUSTER_ESTIMAND_STATUS}
         assert {e.support.label for e in result.estimates.values()} == {"experimental"}
 
-    def test_the_default_floor_clears_the_label(self) -> None:
-        below = fit_one_node(DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS - 1)
+    def test_the_shipped_arm_mean_floor_clears_the_label(self) -> None:
+        """``few-cluster-arm-means`` ships 12 for the in-sample means, below the default of 20."""
+        floor = ARM_MEAN_INTERVAL_FLOORS["ltmle_in_sample"]
+        assert IN_SAMPLE_FLOOR < floor < DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS
+        below = fit_one_node(floor - 1)
         assert {below[name].inference for name in MEANS} == {FEW_CLUSTER_ESTIMAND_STATUS}
-        at = fit_one_node(DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS)
+        at = fit_one_node(floor)
         assert {e.inference for e in at.estimates.values()} == {"influence_curve"}
 
     def test_the_measured_contrast_is_always_against_never(self) -> None:
@@ -557,9 +561,8 @@ def fit_one_node_curve(k: int) -> Any:
 class TestTheArmMeansReadTheirOwnFloor:
     """X54 part (k): on its measured design an ``LTMLE`` family's always-treat and never-treat
     means read its arm-mean floor
-    (:data:`~cleverly._inference_status.ARM_MEAN_INTERVAL_FLOORS`), which ships empty until the
-    arm-mean studies register. Every other design, a curve, and every other estimate keep the
-    default of 20. The tests ship a floor in the map."""
+    (:data:`~cleverly._inference_status.ARM_MEAN_INTERVAL_FLOORS`). Every other design, a curve,
+    and every other estimate keep the default of 20. The tests ship their own floor in the map."""
 
     def test_on_the_measured_design_the_means_read_the_arm_mean_floor(
         self, monkeypatch: pytest.MonkeyPatch

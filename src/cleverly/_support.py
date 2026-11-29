@@ -1255,6 +1255,7 @@ def point_key(
         qualifiers.add("known_mechanism")
     if (
         scheme == "stacked"
+        and str(getattr(estimator, "_assessment_method", type(estimator).__name__)) == "tmle"
         and not divides_by_declaration(data)
         and not measured_truncation(getattr(estimator, "g_bounds", "auto"))
     ):
