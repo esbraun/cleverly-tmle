@@ -1,7 +1,9 @@
 """Property families of ``point-mtp-tuning``: the tuned-cap and fitted-policy cells of X75 S2.
 
 Every cell fits ``TMLE`` on one direction of the point law (:mod:`tests.law_q_point_tuning`)
-at n = 2,000, with the oracle density (:mod:`tests.studies.canonical_point_mtp_tuning`).
+at n = 2,000, the strata cell at n = 6,000 (:data:`CELL_N`), with the oracle density
+(:mod:`tests.studies.canonical_point_mtp_tuning`).  ``R`` = 4,000 per cell by the arm-pooled
+rule on the committed pilot.
 
 ==============================================  =============================================
 calibration positive                            construction and truth
@@ -101,12 +103,27 @@ FIT_SETS: dict[str, tuple[str, ...]] = {}
 for _label, (_cell, _) in LABELS.items():
     FIT_SETS.setdefault(_cell, ())
     FIT_SETS[_cell] = (*FIT_SETS[_cell], _label)
-#: Provisional until the pilot: the plan's R = 3,600 for a family of 10 gated rows
-#: (plan 5); the design test recomputes it by the arm-pooled rule on the pilot.
-CALIBRATION_REPLICATES: dict[str, int] = dict.fromkeys(FIT_SETS, 3_600)
-#: Each label's noise scale: ``NOISE_FACTOR`` times the label's own pilot SD times sqrt(n).
-#: Provisional until the pilot.
-NOISE_SD: dict[str, float] = dict.fromkeys(LABELS, 0.5)
+#: Each fit set's n.  The strata cell fits n = 6,000, so that each stratum row rests on about
+#: 1,800 to 2,300 rows, near the other cells' 2,000: at n = 2,000 (about 610 to 780 rows a
+#: stratum) the pilot read stratum SE ratios 1.017 to 1.051 and the marginal 1.038, and at
+#: n = 6,000 it read 0.985 to 1.019 (``POINT_PILOT``).  A thin stratum's kernel estimate of
+#: ``f(theta)`` is noisy, and the curve divides by it, which inflates the reported SE at small
+#: ``n``.  That is a property of the stratum's sample size, not of the stratum construction.
+CELL_N: dict[str, int] = {cell: 6_000 if cell == "strata" else CALIBRATION_N for cell in FIT_SETS}
+#: The committed pilot (plans ``rows/X75/s2-pilot.json``): each arm's SE ratio, noise SD and
+#: control readings, and the estimation-error correlations of the arms that share a fit.
+POINT_PILOT: dict[str, Any] = json.loads(
+    (Path(__file__).with_name("point_mtp_tuning_pilot.json")).read_text(encoding="utf-8")
+)
+#: The arm-pooled predictive rule (:func:`tests.studies.repeated_sizing.calibration_replicates`)
+#: on the pilot: tau 0, family pass probability 0.959 at 4,000 (0.929 at the plan's 3,600).
+#: ``tests/unit/test_point_mtp_tuning_design.py`` recomputes it.
+CALIBRATION_REPLICATES: dict[str, int] = dict.fromkeys(FIT_SETS, 4_000)
+#: Each label's noise scale: ``NOISE_FACTOR`` times the label's own pilot SD times
+#: ``sqrt(CALIBRATION_N)`` (``mtp-tuning``'s convention, read by :func:`calibration_controls`).
+NOISE_SD: dict[str, float] = {
+    label: round(float(POINT_PILOT["arms"][label]["noise_sd"]), 3) for label in LABELS
+}
 
 
 def _level(label: str) -> float | None:
@@ -202,13 +219,13 @@ def fixed_bias_coverage(bias_in_se: float) -> float:
 
 
 def substitution_bias(label: str, control: str) -> float:
-    """The truth substitution's fixed bias in standard errors at ``CALIBRATION_N``."""
+    """The truth substitution's fixed bias in standard errors at the cell's n."""
     gap = truth(label) - substituted_truth(label, control)
     if control == "pooled_tuner_truth_control":
         stratum = _stratum(label)
         assert stratum is not None
         sd, _ = laws.stratum_sds(stratum)
-        rows = laws.stratum_share(stratum) * CALIBRATION_N
+        rows = laws.stratum_share(stratum) * CELL_N["strata"]
     else:
         sd, _ = laws.missing_sds()
         rows = CALIBRATION_N
@@ -278,7 +295,7 @@ def _case(label: str) -> tuple[Any, ...]:
     return w, fw, g, jump, theta, rows
 
 
-def kernel_biases(label: str, rule: str, n: int = CALIBRATION_N) -> dict[str, float]:
+def kernel_biases(label: str, rule: str, n: int | None = None) -> dict[str, float]:
     """The relative kernel bias of ``f(theta)`` and of ``dPhi`` at ``n`` rows, by quadrature.
 
     The bandwidth is :func:`~cleverly.interventions.tuning.kernel_bandwidth`'s,
@@ -293,7 +310,7 @@ def kernel_biases(label: str, rule: str, n: int = CALIBRATION_N) -> dict[str, fl
         ]
         return {key: max(entry[key] for entry in strata) for key in strata[0]}
     w, fw, g, jump, theta, rows = _case(label)
-    rows = rows * n / CALIBRATION_N
+    rows = rows * (CELL_N[LABELS[label][0]] if n is None else n) / CALIBRATION_N
     density = np.sum(fw[:, None] * g(_GRID[None, :], w[:, None]), axis=0)
     half = 0.5 if rule == "undersmoothed" else 1.0
     h = half * _silverman_scale(density) * rows ** (-0.2)
@@ -313,7 +330,7 @@ def kernel_biases(label: str, rule: str, n: int = CALIBRATION_N) -> dict[str, fl
     }
 
 
-def declared_bandwidth(label: str, n: int = CALIBRATION_N) -> str | None:
+def declared_bandwidth(label: str, n: int | None = None) -> str | None:
     """The plan's rule: Silverman's bandwidth if every relative kernel bias at ``n`` is at
     most :data:`KERNEL_BIAS_LIMIT`, else the undersmoothed one if it then is, else ``None``."""
     for rule in ("silverman", "undersmoothed"):
@@ -429,7 +446,7 @@ def declared_cells() -> tuple[PropertyCell, ...]:
                     dgp=DeclaredLaw(label),
                     outcome_learner=lambda: None,
                     treatment_learner=lambda: None,
-                    n=CALIBRATION_N,
+                    n=CELL_N[cell],
                     replicates=CALIBRATION_REPLICATES[cell],
                     seed=_seed("interval_calibration", cell, 0),
                     role=role,
@@ -534,12 +551,12 @@ def generate_property_rows(
     *, n_jobs: int = STUDY_JOBS, budget: int | None = None, parts: Path | None = None
 ) -> pd.DataFrame:
     """Fit every property replication; ``budget`` caps each fit set."""
-    jobs = memory_capped_workers(n_jobs, fit_bytes(CALIBRATION_N))
+    jobs = memory_capped_workers(n_jobs, fit_bytes(max(CELL_N.values())))
     keys: list[_Key] = []
     for cell in FIT_SETS:
         requested = CALIBRATION_REPLICATES[cell] if budget is None else budget
         keys += [
-            ("interval_calibration", cell, r, CALIBRATION_N, requested) for r in range(requested)
+            ("interval_calibration", cell, r, CELL_N[cell], requested) for r in range(requested)
         ]
     outcomes = fit_properties(
         keys,
@@ -640,7 +657,7 @@ def calibration_pilot(
     """The pilot of every fit set, read with each row's own truth."""
     out: dict[str, Any] = {"arms": {}, "seconds": {}, "errors": {}}
     for cell in cells or tuple(FIT_SETS):
-        keys = [("interval_calibration", cell, r, CALIBRATION_N, draws) for r in range(draws)]
+        keys = [("interval_calibration", cell, r, CELL_N[cell], draws) for r in range(draws)]
         rows = tools.run_in_parts(
             _pilot_rows, keys, label=f"pilot__{cell}", root=parts, n_jobs=n_jobs
         )
@@ -669,6 +686,23 @@ def label_correlations(pilot: dict[str, Any]) -> Callable[[list[str]], np.ndarra
         )
 
     return correlations
+
+
+#: Per-fit seconds from the pilot (four workers on four cores, so contended) and the CPU-hours
+#: they imply.  The primary fit is the base cell's.
+_SECONDS: dict[str, float] = dict(POINT_PILOT["seconds"])
+_HOUR = 3600.0
+BUDGET: dict[str, Any] = {
+    "seconds": _SECONDS,
+    "cpu_hours": {
+        "calibration": sum(_SECONDS[cell] * CALIBRATION_REPLICATES[cell] for cell in FIT_SETS)
+        / _HOUR,
+        "primary": study.PRIMARY_REPLICATES * _SECONDS["base"] / _HOUR,
+    },
+}
+BUDGET["cpu_hours"]["python_total"] = (
+    BUDGET["cpu_hours"]["calibration"] + BUDGET["cpu_hours"]["primary"]
+)
 
 
 def main(argv: list[str] | None = None) -> None:

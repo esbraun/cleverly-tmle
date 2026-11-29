@@ -281,3 +281,64 @@ def test_the_seeds_are_new() -> None:
         if seed is not None
     }
     assert not {study.SEED, study.RESAMPLING_SEED} & others
+
+
+# ---------------------------------------------------------------------------- sizing
+
+
+def _pilot_ratios() -> dict[str, float]:
+    return {
+        f"{label}__correctly_specified": float(arm["se_ratio"])
+        for label, arm in properties.POINT_PILOT["arms"].items()
+    }
+
+
+def test_the_replications_are_the_arm_pooled_rule_on_the_pilot() -> None:
+    from tests.studies import repeated_sizing as sizing
+
+    pilot = properties.POINT_PILOT
+    correlations = properties.label_correlations(pilot)
+    ratios = _pilot_ratios()
+    assert set(ratios) == {f"{label}__correctly_specified" for label in study.CALIBRATION_LABELS}
+    replicates = sizing.calibration_replicates(
+        study.STUDY.margins, ratios, pilot["pilot_draws"], correlations
+    )
+    assert set(properties.CALIBRATION_REPLICATES.values()) == {replicates}
+    assert replicates == 4_000
+
+
+def test_the_stratum_pilot_reads_the_declared_n() -> None:
+    """The stratum rows read high at n = 2,000 and inside the band at the declared 6,000."""
+    assert properties.CELL_N["strata"] == 6_000
+    assert {n for cell, n in properties.CELL_N.items() if cell != "strata"} == {2_000}
+    thin = properties.POINT_PILOT["strata_n2000"]
+    assert min(arm["se_ratio"] for arm in thin.values()) > 1.01
+    for label in properties.FIT_SETS["strata"]:
+        assert abs(properties.POINT_PILOT["arms"][label]["se_ratio"] - 1.0) < 0.025
+
+
+def test_each_noise_control_reads_its_own_arm() -> None:
+    for label, arm in properties.POINT_PILOT["arms"].items():
+        assert properties.NOISE_SD[label] == pytest.approx(arm["noise_sd"], abs=5e-4)
+
+
+def test_every_pilot_control_reads_as_declared() -> None:
+    """Each term-dropped control's pilot SE ratio lies below the floor, each truth
+    substitution's pilot coverage below 0.88, and Q6's fold-map substitution covers, so it is
+    not declared."""
+    for label, arm in properties.POINT_PILOT["arms"].items():
+        assert set(arm["controls"]) == set(study.EXTRA_CONTROLS[label])
+        for control, reading in arm["controls"].items():
+            if control == "term_dropped_control":
+                assert reading["se_ratio"] <= properties.RATIO_FLOOR
+            else:
+                assert reading["coverage"] <= properties.COVERAGE_FLOOR
+    fitted = properties.POINT_PILOT["arms"]["fold_average_fitted_tau2"]
+    assert fitted["full_sample_coverage"] > properties.FULL_SAMPLE_COVERAGE_FLOOR
+
+
+def test_the_budget_is_recorded() -> None:
+    hours = properties.BUDGET["cpu_hours"]
+    assert set(properties.BUDGET["seconds"]) == set(study.CELLS)
+    assert hours["python_total"] == pytest.approx(hours["calibration"] + hours["primary"])
+    assert hours["python_total"] < 20.0
