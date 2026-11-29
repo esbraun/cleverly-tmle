@@ -480,19 +480,24 @@ def _synthetic_pilot(
             (directory / f"{arm}_n{n}.jsonl").write_text(text)
 
 
-def _synthetic_remedy(directory: Any, *, noise: float) -> None:
+def _synthetic_remedy(
+    directory: Any, *, noise: float, h4_noise: float | None = None, shift: float = 0.0
+) -> None:
     """H2, H4 and H5 pilot draws, written at another commit, on the H3 pilot's frames: H5 is H3,
-    and H2 and H4 add independent noise of SD ``noise`` times the SE."""
+    and H2 and H4 add independent noise of SD ``noise`` (H4: ``h4_noise``) times the SE.  H2 and
+    H4 also add ``shift`` times ``P_n D0``, which moves their ``net`` from the oracle's."""
     rng = np.random.default_rng(13)
     for n in runner.SIZES:
         lines = [json.loads(x) for x in (directory / f"H3_n{n}.jsonl").read_text().splitlines()]
         for arm in ("H2", "H4", "H5"):
+            sd = noise if arm == "H2" or h4_noise is None else h4_noise
             out = []
             for line in lines:
                 row = json.loads(json.dumps(dict(line, arm=arm, commit="def5678ff")))
                 if arm != "H5":
                     for value in row["contrasts"].values():
-                        value["estimate"] += rng.normal(0.0, noise * value["se"])
+                        value["estimate"] += rng.normal(0.0, sd * value["se"])
+                        value["estimate"] += shift * value["pn_d0"]
                 out.append(json.dumps(row) + "\n")
             (directory / f"{arm}_n{n}.jsonl").write_text("".join(out))
 
@@ -506,7 +511,9 @@ def test_the_remedy_pilot_sizes_on_the_remedys_own_noise(tmp_path: Any) -> None:
         run.mkdir()
         _synthetic_pilot(run, old_net_shift=-0.6)
         _synthetic_remedy(run, noise=noise)
-        result = reader.remedy_pilot(run, "abc1234", "def5678")
+        result = reader.remedy_pilot(run, run, "abc1234", "def5678")
+        # A remedy with this much extra variance is past reading 1's margin: the stop fires.
+        assert result["stopped"] is (noise > 0.0)
         assert set(result["R"]) == {f"{p} n={n}" for p in ("H123", "H45") for n in runner.SIZES}
         chosen[noise] = result["R"]
     order = [400, 800, 1_200, 1_600, None]
@@ -559,3 +566,59 @@ def test_a_lane_refuses_a_file_of_another_run_and_drops_a_cut_line(tmp_path: Any
     path.write_text(json.dumps(done) + '\n{"arm": "H')
     runner.run("H3", "pilot", 2_000, 0, 1, 1, str(path))  # replicate 0 is done: nothing to fit
     assert [json.loads(line) for line in path.read_text().splitlines()] == [done]
+
+
+def test_the_remedy_inflation_raises_r(monkeypatch: Any) -> None:
+    """A remedy whose 50-draw SD is 1.2 times the matched law's, before the inflation: with the
+    declared factors H4-H5 at 8,000 needs more draws than with none."""
+    unit = {(k, n): 1.0 for k in ("net", "curve", "efficiency") for n in runner.SIZES}
+    gap = {2_000: 0.08, 8_000: 0.02}
+    m = reader.MATCHED
+    base = {(k, n): m[f"sd {k} {n}"] for k in ("net", "curve") for n in runner.SIZES}
+    base[("efficiency", 2_000)] = base[("efficiency", 8_000)] = m["sd efficiency 8000"]
+    sds = {k: v * np.sqrt(8.0) * 1.2 / reader.REMEDY_INFLATION[k] for k, v in base.items()}
+    declared = reader.size(unit, gap, {"H123": sds, "H45": sds})
+    monkeypatch.setattr(reader, "REMEDY_INFLATION", dict.fromkeys(reader.REMEDY_INFLATION, 1.0))
+    bare = reader.size(unit, gap, {"H123": sds, "H45": sds})
+    assert declared["H45 n=8000"] == 1_200 and bare["H45 n=8000"] == 800
+
+
+def test_the_remedy_sizing_reads_each_pairs_own_noise_and_not_h1s(tmp_path: Any) -> None:
+    """H4 noisy and H2 quiet moves only H4-H5; H1's noise does not enter readings 1, 3 and 4 of
+    the remedy sizing."""
+    quiet, loud = tmp_path / "quiet", tmp_path / "loud"
+    for d, h4 in ((quiet, 0.0), (loud, 1.0)):
+        d.mkdir()
+        _synthetic_pilot(d, old_net_shift=-0.6)
+        _synthetic_remedy(d, noise=0.0, h4_noise=h4)
+    a = reader.remedy_pilot(quiet, quiet, "abc1234", "def5678")["R"]
+    b = reader.remedy_pilot(loud, loud, "abc1234", "def5678")["R"]
+    assert a["H123 n=2000"] == b["H123 n=2000"] and a["H123 n=8000"] == b["H123 n=8000"]
+    assert a["H45 n=8000"] != b["H45 n=8000"]
+    unit = {(k, n): 1.0 for k in ("net", "curve", "efficiency") for n in runner.SIZES}
+    sds = dict.fromkeys(unit, 0.05)
+    p1 = reader.predict(unit, 400, {2_000: 0.08, 8_000: 0.02}, sds)
+    p5 = reader.predict(dict.fromkeys(unit, 5.0), 400, {2_000: 0.08, 8_000: 0.02}, sds)
+    assert all(p1[k] == p5[k] for k in p1 if not k.startswith("5 "))
+
+
+def test_the_remedy_pilot_refuses_other_frames_and_commits_and_stops_a_clear_failure(
+    tmp_path: Any,
+) -> None:
+    _synthetic_pilot(tmp_path, old_net_shift=-0.6)
+    _synthetic_remedy(tmp_path, noise=0.0, shift=1.5)
+    result = reader.remedy_pilot(tmp_path, tmp_path, "abc1234", "def5678")
+    assert result["stopped"] and any(
+        k.startswith("1 H123")
+        for k in result["stop check (excess over margin, pilot SD)"]["stopped by"]
+    )
+    with pytest.raises(SystemExit, match="written at"):
+        reader.remedy_pilot(tmp_path, tmp_path, "abc1234", "abc1234")
+    path = tmp_path / "H2_n2000.jsonl"
+    lines = [json.loads(x) for x in path.read_text().splitlines()]
+    for line in lines:
+        for value in line["contrasts"].values():
+            value["pn_d0"] += 1e-3
+    path.write_text("".join(json.dumps(x) + "\n" for x in lines))
+    with pytest.raises(SystemExit):
+        reader.remedy_pilot(tmp_path, tmp_path, "abc1234", "def5678")

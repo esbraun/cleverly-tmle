@@ -3,7 +3,8 @@
 usage (from the cleverly-tmle root)::
 
     python -m tests.studies.mtp_ratio_second_order_read pilot DIR COMMIT
-    python -m tests.studies.mtp_ratio_second_order_read remedy DIR H1H3_COMMIT COMMIT
+    python -m tests.studies.mtp_ratio_second_order_read remedy PILOT_DIR REMEDY_DIR \
+        H1H3_COMMIT COMMIT
     python -m tests.studies.mtp_ratio_second_order_read full DIR COMMIT \
         R123_2000 R123_8000 R45_2000 R45_8000
 
@@ -103,9 +104,24 @@ PILOT_R = 50
 #: The candidate R of each arm pair and size, smallest first (:func:`predict`).
 R_LADDER = (400, 800, 1_200, 1_600)
 SIZING_TARGET = 0.95
-#: The remedy pilot's SD from 50 draws, raised to its one-sided 80% chi-square upper bound
-#: (``sqrt(49 / chi2.ppf(0.2, 49))``), so an SD that happens to come out low does not shrink R.
-REMEDY_INFLATION = 1.0995
+#: The remedy pilot's 50-draw SD is raised so that it falls short of the full run's SD no more
+#: than one time in five (design review round 6, S1).  On the matched law's X-minus-O pairs (4b
+#: against 4g at 2,000, 4a against 4e at 8,000) each of the 8 disjoint 50-draw blocks' bootstrap
+#: SD, times ``sqrt(50 / 400)``, was divided by the 400-draw SD; the factor is the larger of 1
+#: over the 20th percentile of all 48 ratios (1.147) and 1 over that of the cell's 8
+#: (``rows/Fix-18/lawh/matched_constants.py``, "remedy inflation").  Curve at 8,000 reads low
+#: (block mean 0.81), so its factor is the largest.
+REMEDY_INFLATION: dict[tuple[str, int], float] = {
+    ("net", 2_000): 1.174,
+    ("curve", 2_000): 1.147,
+    ("efficiency", 2_000): 1.147,
+    ("net", 8_000): 1.147,
+    ("curve", 8_000): 1.319,
+    ("efficiency", 8_000): 1.147,
+}
+#: The remedy pilot stops the study when a gated reading's pilot value is past its margin by
+#: more than this many pilot bootstrap SDs on both contrasts (design review round 6, S2).
+STOP_SDS = 2.0
 #: Monte Carlo draws of reading 5's folded statistic in :func:`predict`.
 FIVE_DRAWS = 200_000
 #: Stage 4's check 0, the oracle stop: an oracle arm outside it stops the reading.
@@ -480,7 +496,7 @@ def predict(
     def sd(key: str, stat: str, n: int) -> float:
         floor = m[f"sd {key}"] * scale
         if remedy_sd is not None:
-            measured = remedy_sd[(stat, n)] * REMEDY_INFLATION * np.sqrt(PILOT_R / r)
+            measured = remedy_sd[(stat, n)] * REMEDY_INFLATION[(stat, n)] * np.sqrt(PILOT_R / r)
             return float(max(measured, floor))
         return floor * max(ratios[(stat, n)], 1.0)
 
@@ -624,64 +640,117 @@ def pilot(directory: Path, commit: str) -> dict[str, Any]:
     return out
 
 
-def remedy_pilot(directory: Path, old_commit: str, commit: str) -> dict[str, Any]:
+def _remedy_stop(
+    pair: str, n: int, label: str, g: dict[str, dict[str, np.ndarray]]
+) -> dict[str, tuple[float, float]]:
+    """Each gated margin reading of ``pair`` at ``n`` on the remedy pilot, as (its excess over
+    the margin, the excess's 50-draw bootstrap SD); ``g`` holds H1, X and O."""
+    x, o = ("H2", "H3") if pair == "H123" else ("H4", "H5")
+
+    def excess(stat: str) -> Callable[..., float]:
+        def f(
+            a: dict[str, np.ndarray], b: dict[str, np.ndarray], c: dict[str, np.ndarray]
+        ) -> float:
+            sa, sb, sc = stats_of(a, n), stats_of(b, n), stats_of(c, n)
+            if stat == "1":
+                return sb["net"] - sc["net"] - DELTA
+            if stat == "3":
+                return abs(sb["curve"] - sc["curve"]) - CURVE_MARGIN
+            if stat == "4":
+                return abs(sb["efficiency"] - sc["efficiency"]) - EFFICIENCY_MARGIN
+            return abs(sb["net"] - sc["net"]) - abs(sa["net"] - sc["net"]) - COMPARATIVE_MARGIN
+
+        return f
+
+    keys = {k.split(" ")[0] for k in SIZED_ON[(pair, n)]}
+    out: dict[str, tuple[float, float]] = {}
+    for stat in sorted(keys):
+        f = excess(stat)
+        cols = [g["H1"], g[x], g[o]]
+        boot = bootstrap(cols, f, _offset(f"remedy stop {pair} {stat} {label} {n}"))
+        out[stat] = (f(*cols), float(np.nanstd(boot, ddof=1)))
+    return out
+
+
+def remedy_pilot(pilot_dir: Path, remedy_dir: Path, old_commit: str, commit: str) -> dict[str, Any]:
     """Size the full run on the remedy's own noise: 50 pilot draws of H2, H4 and H5 at each size
-    (lines at ``commit``) with the H1 and H3 pilot (lines at ``old_commit``), on the same frames.
+    (``remedy_dir``, lines at ``commit``) with the H1 and H3 pilot (``pilot_dir``, lines at
+    ``old_commit``), on the same frames.
 
     The sizing is :func:`size` with ``remedy_sd``: for each pair (H2 against H3, H4 against H5),
     statistic and size, the larger over the two contrasts of the 50-draw bootstrap SD of X minus
     O.  The gaps stay the matched law's, and reading 5's ``v`` and ``D`` stay H1's from
-    :func:`pilot`.  The pilot's X-minus-O gaps are reported and no sizing reads them.
+    :func:`pilot`.  A pair and size whose ladder runs out gets 1,600, with its predicted pass
+    probabilities reported.  The pilot's X-minus-O gaps are reported and no sizing reads them;
+    their one use is the stop: a gated margin reading past its margin by more than
+    :data:`STOP_SDS` pilot SDs on both contrasts stops the study, a recorded result (the remedy
+    does not pass law H), with the law and the readings unchanged.
     """
-    base = pilot(directory, old_commit)
+    base = pilot(pilot_dir, old_commit)
     ratios = {
         (k.split(" n=")[0], int(k.split(" n=")[1])): v for k, v in base["noise ratio"].items()
     }
     old_gap = {int(k): v for k, v in base["old default's net distance, lower bound"].items()}
     remedy_sd: dict[str, dict[tuple[str, int], float]] = {"H123": {}, "H45": {}}
     gaps: dict[str, Any] = {}
+    stop: dict[str, Any] = {}
     for n in SIZES:
-        h3 = load(directory, "pilot", "H3", n, PILOT_R, old_commit)
+        h1 = load(pilot_dir, "pilot", "H1", n, PILOT_R, old_commit)
+        h3 = load(pilot_dir, "pilot", "H3", n, PILOT_R, old_commit)
+        arms = {"H1": h1, "H3": h3}
+        for arm in ("H2", "H4", "H5"):
+            arms[arm] = load(remedy_dir, "pilot", arm, n, PILOT_R, commit)
+            same_frames(arms[arm], h3, f"remedy pilot {arm}/H3 n={n}")
+        reps = sorted(h3)
         for x_arm, o_arm, pair in (("H2", "H3", "H123"), ("H4", "H5", "H45")):
-            x = load(directory, "pilot", x_arm, n, PILOT_R, commit)
-            o = h3 if o_arm == "H3" else load(directory, "pilot", o_arm, n, PILOT_R, commit)
-            same_frames(x, h3, f"remedy pilot {x_arm}/H3 n={n}")
-            same_frames(o, h3, f"remedy pilot {o_arm}/H3 n={n}")
-            reps = sorted(x)
+            hits: dict[str, list[bool]] = {}
             for label in CONTRASTS:
-                gx = _fields([x[r] for r in reps], label)
-                go = _fields([o[r] for r in reps], label)
-                sx, so = stats_of(gx, n), stats_of(go, n)
+                g = {a: _fields([d[r] for r in reps], label) for a, d in arms.items()}
+                sx, so = stats_of(g[x_arm], n), stats_of(g[o_arm], n)
                 gaps[f"{x_arm}/{o_arm} {label} n={n} (reported)"] = {
                     k: sx[k] - so[k] for k in ("net", "curve", "efficiency", "var_R")
                 }
                 for stat in ("net", "curve", "efficiency"):
                     boot = bootstrap(
-                        [gx, go],
+                        [g[x_arm], g[o_arm]],
                         lambda a, b, k=stat, n=n: stats_of(a, n)[k] - stats_of(b, n)[k],
                         _offset(f"remedy {x_arm} {stat} {label} {n}"),
                     )
                     value = float(np.nanstd(boot, ddof=1))
                     key = (stat, n)
                     remedy_sd[pair][key] = max(remedy_sd[pair].get(key, 0.0), value)
+                for reading, (value, sd) in _remedy_stop(pair, n, label, g).items():
+                    stop[f"{reading} {pair} {label} n={n}"] = (value, sd)
+                    hits.setdefault(reading, []).append(value > STOP_SDS * sd)
+            for reading, flags in hits.items():
+                if all(flags):
+                    stop.setdefault("stopped by", []).append(f"{reading} {pair} n={n}")
+    chosen = size(ratios, old_gap, remedy_sd)
+    exhausted = {k: R_LADDER[-1] for k, v in chosen.items() if v is None}
+    prediction = {}
+    for (pair, n), keys in SIZED_ON.items():
+        r = chosen[f"{pair} n={n}"] or R_LADDER[-1]
+        p = predict(ratios, r, old_gap, remedy_sd[pair])
+        prediction[f"{pair} n={n} at R={r}"] = {k: p[k] for k in keys}
     return {
         "old pilot": {k: base[k] for k in ("sees the defect", "R")},
         "remedy noise, 50 draws": {
             pair: {f"{k} n={n}": v for (k, n), v in sds.items()} for pair, sds in remedy_sd.items()
         },
         "remedy gaps": gaps,
-        "prediction at 400": {
-            pair: predict(ratios, 400, old_gap, sds) for pair, sds in remedy_sd.items()
-        },
-        "R": size(ratios, old_gap, remedy_sd),
+        "stop check (excess over margin, pilot SD)": stop,
+        "stopped": "stopped by" in stop,
+        "predicted pass at the chosen R": prediction,
+        "ladder exhausted (run at 1,600, power reported)": exhausted,
+        "R": {k: v or R_LADDER[-1] for k, v in chosen.items()},
     }
 
 
 def main(argv: list[str]) -> None:
     if argv[:1] == ["pilot"] and len(argv) == 3:
         result = pilot(Path(argv[1]), argv[2])
-    elif argv[:1] == ["remedy"] and len(argv) == 4:
-        result = remedy_pilot(Path(argv[1]), argv[2], argv[3])
+    elif argv[:1] == ["remedy"] and len(argv) == 5:
+        result = remedy_pilot(Path(argv[1]), Path(argv[2]), argv[3], argv[4])
     elif argv[:1] == ["full"] and len(argv) == 7:
         values = [int(v) for v in argv[3:]]
         keys = [("H123", 2_000), ("H123", 8_000), ("H45", 2_000), ("H45", 8_000)]
