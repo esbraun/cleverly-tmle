@@ -2,20 +2,32 @@
 
 One key is one draw, and its fit writes every row that draw serves:
 
-- ``calibration``: the truth cell on ``S``, ``Sv``, ``S0`` or ``S_cont``; the law's
-  ``interval_calibration`` positives, from which the shared controls are derived;
+- ``calibration``: the truth cell on ``S``, ``Sv``, ``S0`` or ``S_cont``, with the correctly
+  specified ``h`` and ``r``; the law's ``interval_calibration`` positives, from which the shared
+  controls are derived;
+- ``calibration_spline``: the first
+  :data:`~tests.studies.mediation_static.CALIBRATION_SPLINE_REPLICATES` of those draws, refitted
+  with the spline ``h`` and ``r``; the law's ``calibration_reading`` rows (``__spline``);
 - ``robustness``: one robustness cell on ``S`` or ``S0``; its effect rows, gated or read by
   :func:`~tests.studies.mediation_static.robustness_role`.  The ``q3`` cell's fit also writes
   the Lemma-1 ``u`` arm (``q3+L1u``) and the ``b3`` cell's fit the ``targeting_necessity``
   pair, each a second estimator on the same draws;
 - ``witness``: law ``S`` with oracle ``h`` and ``r``; the fit's ``iie`` under the shipped
   submodel and, re-targeted on the same fits, under the pooled one (``submodel_witness``);
-- ``rate``: the truth cell on ``S`` at one size of the ladder;
-- ``type_i``: the truth cell on a null law; ``power``: the truth cell on ``S`` or ``S0``.
+- ``rate``: the truth cell on ``S`` at one size of the ladder, with the correctly specified
+  ``h`` and ``r``; at n = 8000 the fit also writes the ``S`` calibration readings
+  (``__n_8000_correct``);
+- ``rate_spline``: the same draws refitted with the spline ``h`` and ``r``; the
+  ``root_n_and_efficiency_reading`` rows, and at n = 8000 the ``S`` calibration readings
+  (``__n_8000_spline``);
+- ``type_i``: the truth cell on a null law; ``power``: the truth cell on ``S`` or ``S0``; both
+  with the spline ``h`` and ``r``.
 
 A draw's sample seed is ``stream_seed(record, stream, law, cell, replicate)`` on the stream
 :data:`~tests.studies.mediation_static.STREAMS` names for its group, and its fit seed the same
-labels under ``"<stream>-fit"``.  A replication that raises (an unsolved tilt) is not redrawn;
+labels under ``"<stream>-fit"``.  A spline refit (:data:`SPLINE_GROUPS`) uses its gated group's
+stream, so it refits the same sample on the same folds; it is its own key, so a refit that
+raises costs only its readings.  A replication that raises (an unsolved tilt) is not redrawn;
 the failure accounting applies at :data:`FAILURE_BOUND`.
 """
 
@@ -43,6 +55,7 @@ from tests.studies.evidence.property_verdicts import (
     bias_role_verdicts,
     calibration_controls,
     calibration_derived,
+    calibration_reading_verdicts,
     calibration_verdicts,
     coverage_witness_verdicts,
     finish,
@@ -61,8 +74,13 @@ CRITICAL = float(norm.ppf(1.0 - STUDY.margins.alpha / 2.0))
 ROBUSTNESS = "mediation_robustness"
 READING = "mediation_robustness_reading"
 WITNESS = "submodel_witness"
+DIAGNOSTIC = property_verdicts.DIAGNOSTIC_ROLE
+#: The reading families of the spline arm and of ``S`` at n = 8000, published without a verdict.
+READING_FAMILIES = (study.CALIBRATION_READING, study.EFFICIENCY_READING)
 #: The shared targeting-displacement threshold, in the targeted arm's empirical SD.
 TARGETING_DISPLACEMENT = 0.25
+#: Each spline refit group and the gated group whose draws it refits.
+SPLINE_GROUPS = {"calibration_spline": "calibration", "rate_spline": "rate"}
 
 DERIVED_CELLS = calibration_derived(study.CALIBRATION_LABELS, positive_suffix=study.POSITIVE)
 
@@ -94,8 +112,9 @@ def replicates_of(name: str, cell: str) -> int:
 def _group(
     record: StudyRecord, group: str, name: str, cell: str, n: int, replicates: int
 ) -> list[_Key]:
-    stream = study.STREAMS[group]
-    tag = cell if group != "rate" else f"{cell}_n{n}"
+    base = SPLINE_GROUPS.get(group, group)
+    stream = study.STREAMS[base]
+    tag = cell if base != "rate" else f"{cell}_n{n}"
     out = []
     for replicate in range(replicates):
         sample = study.stream_seed(record, stream, name, tag, replicate)
@@ -114,6 +133,8 @@ def payloads(record: StudyRecord = STUDY, cap: int | None = None) -> list[_Key]:
     for name in study.CALIBRATION_LAWS:
         replicates = count(study.CALIBRATION_REPLICATES)
         out += _group(record, "calibration", name, "truth", study.N, replicates)
+        spline = count(study.CALIBRATION_SPLINE_REPLICATES)
+        out += _group(record, "calibration_spline", name, "truth", study.N, spline)
     for name in ("S", "S0"):
         for cell in study.CELLS[name]:
             if cell in study.SHARED_FITS:
@@ -124,7 +145,8 @@ def payloads(record: StudyRecord = STUDY, cap: int | None = None) -> list[_Key]:
     witness = count(study.WITNESS_REPLICATES)
     out += _group(record, "witness", "S", law.WITNESS_CELL, study.N, witness)
     for size in study.RATE_SIZES:
-        out += _group(record, "rate", "S", "truth", size, count(study.RATE_REPLICATES))
+        for group in ("rate", "rate_spline"):
+            out += _group(record, group, "S", "truth", size, count(study.RATE_REPLICATES))
     for name in study.TYPE_I:
         out += _group(record, "type_i", name, "truth", study.N, count(study.NULL_REPLICATES))
     for name in study.POWER:
@@ -140,6 +162,10 @@ def _cells_of(key: _Key) -> list[str]:
     if group == "calibration":
         cells = [f"interval_calibration/{label}__{study.POSITIVE}" for label in study.labels(name)]
         return [*cells, *(c for base in cells for c in DERIVED_CELLS[base])]
+    if group == "calibration_spline":
+        return [
+            f"{study.CALIBRATION_READING}/{label}__{study.SPLINE}" for label in study.labels(name)
+        ]
     if group == "robustness":
         out = []
         arms = [cell] + [shared for shared, parent in study.SHARED_FITS.items() if parent == cell]
@@ -160,8 +186,21 @@ def _cells_of(key: _Key) -> list[str]:
         return out
     if group == "witness":
         return [f"{WITNESS}/{cell}" for cell in study.PROPERTY_CELLS[WITNESS]]
-    if group == "rate":
-        return [f"root_n_and_efficiency/{label}__n_{n}" for label in study.RATE_LABELS]
+    if group in ("rate", "rate_spline"):
+        hr = law.CORRECT_HR if group == "rate" else law.SPLINE_HR
+        if group == "rate":
+            cells = [f"root_n_and_efficiency/{label}__n_{n}" for label in study.RATE_LABELS]
+        else:
+            cells = [
+                f"{study.EFFICIENCY_READING}/{label}__n_{n}__{study.SPLINE}"
+                for label in study.RATE_LABELS
+            ]
+        if n == study.CALIBRATION_READING_N:
+            arm = study.S_READING_ARMS[hr]
+            cells += [
+                f"{study.CALIBRATION_READING}/{label}__{arm}" for label in study.S_READING_LABELS
+            ]
+        return cells
     if group == "type_i":
         return [f"type_i_error/{name}_{study.TYPE_I[name]}__sharp_null"]
     return [f"power/{name}_{effect}__alternative" for effect in study.POWER[name]]
@@ -190,8 +229,16 @@ def _estimate(result: Any, label: str) -> Any:
     return result[names.get(label, label)]
 
 
-def calibration_row(cell: str, key: _Key, short: str, truth: float, result: Any) -> dict[str, Any]:
-    """One calibration positive; a ratio row reads its log, on the scale of its SE.
+def calibration_row(
+    cell: str,
+    key: _Key,
+    short: str,
+    truth: float,
+    result: Any,
+    family: str = "interval_calibration",
+    role: str = "positive",
+) -> dict[str, Any]:
+    """One calibration row; a ratio row reads its log, on the scale of its SE.
 
     A ratio's reported SE and interval are on the log scale, so its row carries
     ``log psi`` against ``log truth``, as ``adaptive_iptw_properties`` does, and its
@@ -199,7 +246,7 @@ def calibration_row(cell: str, key: _Key, short: str, truth: float, result: Any)
     (:data:`~tests.studies.mediation_static.EFFICIENCY_BOUNDS`).
     """
     estimate = _estimate(result, short)
-    row = _row("interval_calibration", cell, "positive", key, truth, estimate)
+    row = _row(family, cell, role, key, truth, estimate)
     if short in law.RATIOS:
         row["estimate"] = float(estimate.inference_value)
         row["truth"] = math.log(truth)
@@ -245,7 +292,9 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
     group, name, cell, _, _, _, _, seed = key[0]
     model = law.LAWS[name]
     truths = study.truths(name)
-    estimator = law.engine(model, cell, seed=seed)
+    correct = group in ("calibration", "rate")
+    hr = law.CORRECT_HR if correct else law.SPLINE_HR
+    estimator = law.engine(model, cell, seed=seed, hr=hr)
     result = estimator.fit(law.mediation_data(model, frame))
     effects = law.effect_names(model)
     rows: list[dict[str, Any]] = []
@@ -254,6 +303,21 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
             short = label[len(name) + 1 :]
             rows.append(
                 calibration_row(f"{label}__{study.POSITIVE}", key, short, truths[short], result)
+            )
+        return rows
+    if group == "calibration_spline":
+        for label in study.labels(name):
+            short = label[len(name) + 1 :]
+            rows.append(
+                calibration_row(
+                    f"{label}__{study.SPLINE}",
+                    key,
+                    short,
+                    truths[short],
+                    result,
+                    family=study.CALIBRATION_READING,
+                    role=DIAGNOSTIC,
+                )
             )
         return rows
     if group == "robustness":
@@ -325,21 +389,33 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
             )
             for arm in study.WITNESS_ARMS
         ]
-    if group == "rate":
+    if group in ("rate", "rate_spline"):
         _, _, _, _, n, _, _, _ = key[0]
-        role = "control" if n == min(study.RATE_SIZES) else "positive"
+        if correct:
+            family, suffix = "root_n_and_efficiency", ""
+            role = "control" if n == min(study.RATE_SIZES) else "positive"
+        else:
+            family, suffix, role = study.EFFICIENCY_READING, f"__{study.SPLINE}", DIAGNOSTIC
         for label in study.RATE_LABELS:
             effect = label[len("S_") :]
             rows.append(
-                _row(
-                    "root_n_and_efficiency",
-                    f"{label}__n_{n}",
-                    role,
-                    key,
-                    truths[effect],
-                    result[effect],
-                )
+                _row(family, f"{label}__n_{n}{suffix}", role, key, truths[effect], result[effect])
             )
+        if n == study.CALIBRATION_READING_N:
+            arm = study.S_READING_ARMS[hr]
+            for label in study.S_READING_LABELS:
+                short = label[len(name) + 1 :]
+                rows.append(
+                    calibration_row(
+                        f"{label}__{arm}",
+                        key,
+                        short,
+                        truths[short],
+                        result,
+                        family=study.CALIBRATION_READING,
+                        role=DIAGNOSTIC,
+                    )
+                )
         return rows
     if group == "type_i":
         effect = study.TYPE_I[name]
@@ -433,7 +509,12 @@ def signed_robustness_verdicts(summary: pd.DataFrame) -> None:
 
 
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
-    """Every family's verdicts, and the readings published without one."""
+    """Every family's verdicts, and the readings published without one.
+
+    Each gated calibration row and each row of :data:`READING_FAMILIES` also carries its
+    ``calibration_reading`` (plan 5.1): calibrated, conservative, a finite-sample red or a
+    defect suspect.  The gated row's verdict stays the band rule's.
+    """
     summary, rates = apply_shared_verdicts(
         rows,
         STUDY,
@@ -445,9 +526,17 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     calibration_verdicts(
         summary, margins=STUDY.margins, efficiency_band=None, positive_suffix=study.POSITIVE
     )
+    calibration_reading_verdicts(
+        summary,
+        rows,
+        STUDY,
+        positive_suffix=study.POSITIVE,
+        families=READING_FAMILIES,
+        efficiency_bounds=study.EFFICIENCY_BOUNDS,
+    )
     necessity_verdicts(summary, rows, TARGETING_NECESSITY)
     coverage_witness_verdicts(summary, family=WITNESS, margins=STUDY.margins)
-    reported_verdicts(summary, families=(READING,))
+    reported_verdicts(summary, families=(READING, *READING_FAMILIES))
     return finish(summary, rates)
 
 

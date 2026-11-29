@@ -5,9 +5,17 @@ writes.  Every threshold here is declared now; none moves after a pilot is read.
 
 - **Calibration.**  The SD of an SE-ratio estimate at R draws is ``sqrt(c / R)``; a row passes
   the 99% band rule with probability ``2 Phi(0.07 / sqrt(c / R) - 2.5758) - 1``, and a family
-  of ``k`` rows with that to the ``k``.  The plan's ``c`` is 0.572; the engine pilot's ``c`` is
-  ``R_p`` times the bootstrap variance of each truth-cell row's SE ratio, and the larger one
-  sizes the family (:func:`calibration_replicates`).
+  of ``k`` rows with that to the ``k``.  The plan's ``c`` is 0.572; a pilot row's ``c`` is
+  ``R_p`` times the bootstrap variance of its SE ratio, and each row runs at the larger one.
+  The family runs at :data:`CALIBRATION_R` (8,000), raised only when the rows' ``c`` need more
+  (:func:`calibration_replicates_of`).
+- **The calibration screen** (:func:`calibration_decision`).  A row beyond 3.56 SD of 1 (SE
+  ratio) or of 0.95 (coverage) is a confirmed departure, to diagnose (:func:`departures`); a
+  law with a row between 2.576 and 3.56 SD owes the 12,000-draw follow-up.  A confirmed row
+  refuses the declaration only when its family-wise interval lies wholly in the run's
+  defect-suspect region (:func:`refusal_bounds`: SE ratio below ``0.93 + 2.5758 sqrt(c / R)``
+  or above ``1.07 + 2.5758 sqrt(c / R)``, coverage below the point at which the run's exact 99%
+  lower end reaches 0.92).  :func:`run_reading` is the run's reading of a row.
 - **Robustness kinds** (:func:`classify`).  A consistent row is *flagged* when the 99% interval
   of its own-SD bias, or of its bias minus the truth cell's on the same draws, lies wholly
   outside ``FLAG`` (0.123).  A row whose ``b_u = |mean| + 2.5758 / sqrt(R_p)`` reaches 0.25
@@ -33,7 +41,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
-from scipy.stats import binom, norm
+from scipy.stats import beta, binom, norm
+
+from tests.studies.evidence.inference import Interval
+from tests.studies.evidence.property_verdicts import calibration_reading
 
 Z99 = 2.5758
 Z95 = 1.645
@@ -54,6 +65,16 @@ FAMILY_PASS = 0.95
 #: The plan's calibration constant and the SE-ratio band's half-width.
 C_PLAN = 0.572
 CALIBRATION_HALF_WIDTH = 0.07
+#: The calibration family's declared R (plan 5.1): it keeps the 27-row pass at SE ratio 1 above
+#: 0.95 for every row ``c`` up to about 1.21.
+CALIBRATION_R = 8_000
+#: The run's calibration bands (``Margins``): the SE ratio and the coverage.
+SE_BAND = (0.93, 1.07)
+COVERAGE_BAND = (0.92, 0.98)
+#: The R_max rule of plan 5.1: the larger of the R the consistent family needs on the plan's
+#: pilots at the declaration limit ``s = 0.005`` (2,400 for the static family, ``family7.py``)
+#: and the fixed path's extended-pilot size.
+PLAN_PILOT_R_AT_LIMIT = 2_400
 
 _NODES, _WEIGHTS = np.polynomial.hermite_e.hermegauss(60)
 _WEIGHTS = _WEIGHTS / _WEIGHTS.sum()
@@ -205,15 +226,21 @@ def row_c(c: float) -> float:
     return max(C_PLAN, float(c)) if np.isfinite(c) else C_PLAN
 
 
-def calibration_replicates_of(estimates: Sequence[float], top: int = 40_000) -> int | None:
-    """The calibration R from a pilot: each row at its own ``c`` (:func:`row_c`).
+def r_max(needed_at_limit: int = PLAN_PILOT_R_AT_LIMIT) -> int:
+    """The consistent family's ceiling: the plan's pilots' R at ``s = 0.005``, at least 4,000."""
+    return max(int(needed_at_limit), EXTENDED_DRAWS)
 
-    The smallest multiple of 400 at which the product of the rows' passes at SE ratio 1 reaches
-    0.95.  Each row keeps its own ``c``, so a row whose dispersion is high raises R, while one
-    row's noisy ``c`` moves the product, and R, far less than a maximum would.
+
+def calibration_replicates_of(estimates: Sequence[float], top: int = 40_000) -> int | None:
+    """The calibration R from a pilot: :data:`CALIBRATION_R`, or more when the rows need it.
+
+    The smallest multiple of 400, at least :data:`CALIBRATION_R`, at which the product of the
+    rows' passes at SE ratio 1, each at its own ``c`` (:func:`row_c`), reaches 0.95.  Each row
+    keeps its own ``c``, so a row whose dispersion is high raises R, while one row's noisy
+    ``c`` moves the product, and R, far less than a maximum would.
     """
     constants = [row_c(c) for c in estimates]
-    for replicates in range(R_STEP, top + 1, R_STEP):
+    for replicates in range(CALIBRATION_R, top + 1, R_STEP):
         product = float(np.prod([calibration_row_pass(replicates, c) for c in constants]))
         if product >= FAMILY_PASS:
             return replicates
@@ -329,25 +356,155 @@ def followup_laws(rows: Sequence[CalibrationPilot], family: int | None = None) -
     )
 
 
+def _name(row: CalibrationPilot) -> str:
+    return f"{row.law}_{row.label}"
+
+
+@functools.cache
+def coverage_floor_point(replicates: int, floor: float = COVERAGE_BAND[0]) -> float:
+    """The smallest coverage whose exact 99% Clopper-Pearson lower end at R reaches ``floor``.
+
+    0.9279 at R = 8,000: a run below it reads its coverage below the band floor.
+    """
+    hits = np.arange(int(floor * replicates), replicates + 1)
+    lower = beta.ppf(0.005, hits, replicates - hits + 1)
+    return float(hits[np.argmax(lower >= floor)] / replicates)
+
+
+def refusal_bounds(c: float, replicates: int) -> tuple[float, float, float]:
+    """The run's defect-suspect region of a row: ``(SE ratio below, SE ratio above, coverage below)``.
+
+    At ``c = 0.572`` and R = 8,000 these are 0.952, 1.092 and 0.9279 (plan 5.1).
+    """
+    half = Z99 * math.sqrt(row_c(c) / replicates)
+    return SE_BAND[0] + half, SE_BAND[1] + half, coverage_floor_point(replicates)
+
+
+def refuses(row: CalibrationPilot, replicates: int, family: int) -> bool:
+    """Whether a confirmed row's family-wise interval lies wholly in the defect-suspect region."""
+    z = bonferroni_z(family)
+    below, above, cover = refusal_bounds(row.c, replicates)
+    spread = z * row.bootstrap_sd
+    cover_high = row.coverage + z * math.sqrt(0.95 * 0.05 / row.draws)
+    return bool(
+        row.se_ratio + spread < below or row.se_ratio - spread > above or cover_high < cover
+    )
+
+
+@dataclass
+class CalibrationDecision:
+    """The outcome of :func:`calibration_decision`.
+
+    Parameters
+    ----------
+    confirmed : list
+        Every confirmed departure, each owed a ``DIAGNOSED`` entry.
+    refused : list
+        The confirmed departures that refuse the declaration (:func:`refuses`).
+    followup : list
+        The laws the rule followed up.
+    replicates : int
+        The run's R at which the refusals were read.
+    """
+
+    confirmed: list[str]
+    refused: list[str]
+    followup: list[str]
+    replicates: int = CALIBRATION_R
+
+
 def calibration_decision(
     first: Sequence[CalibrationPilot],
     second: Callable[[list[str]], Sequence[CalibrationPilot]],
     family: int | None = None,
-) -> tuple[list[str], list[str]]:
-    """The two-stage calibration rule: ``(confirmed departures, followed-up laws)``.
+    replicates: int = CALIBRATION_R,
+) -> CalibrationDecision:
+    """The two-stage calibration rule, and the refusals among its confirmed departures.
 
     ``first`` is the extended pilot's 4,000-draw rows; ``second(laws)`` returns the 16,000-draw
     rows of the followed-up laws.  A stage-1 departure is confirmed, and more draws do not clear
     it.  A followed-up law's rows are all re-read at stage 2, where a departure is confirmed and
-    anything else is cleared.
+    anything else is cleared.  Each confirmed row is read for refusal at the stage that confirmed
+    it, against the run's region at ``replicates``.
     """
     family = family or len(first)
+
+    def refusing(rows: Sequence[CalibrationPilot], names: list[str]) -> list[str]:
+        return [_name(r) for r in rows if _name(r) in names and refuses(r, replicates, family)]
+
     confirmed = departures(first, family)
+    refused = refusing(first, confirmed)
     followup = followup_laws(first, family)
     if followup:
         again = [row for row in second(followup) if row.law in followup]
-        confirmed += departures(again, family)
-    return sorted(set(confirmed)), followup
+        late = [name for name in departures(again, family) if name not in confirmed]
+        refused += refusing(again, late)
+        confirmed += late
+    return CalibrationDecision(sorted(set(confirmed)), sorted(set(refused)), followup, replicates)
+
+
+def run_reading(ratio: tuple[float, float], coverage: tuple[float, float]) -> str:
+    """The run's reading of a gated calibration row from its two 99% intervals (plan 5.1).
+
+    :func:`~tests.studies.evidence.property_verdicts.calibration_reading` at the study's bands
+    and nominal 0.95, which the run's summary writes as ``calibration_reading``.
+    """
+    return calibration_reading(
+        Interval(*ratio),
+        Interval(*coverage),
+        se_band=SE_BAND,
+        coverage_band=COVERAGE_BAND,
+        nominal=0.95,
+    )
+
+
+def _given(rows: list[CalibrationPilot], _laws: list[str]) -> list[CalibrationPilot]:
+    return rows
+
+
+def screen_rates(
+    se_ratio: float,
+    *,
+    c: float = C_PLAN,
+    replicates: int = CALIBRATION_R,
+    family: int = 27,
+    sims: int = 20_000,
+    seed: int = 20261329,
+) -> dict[str, float]:
+    """One row's operating characteristic under the screen and the run (plan 5.1's table).
+
+    The row's coverage is ``2 Phi(1.96 r) - 1`` below ratio 1 and 0.95 at or above it.  Stage 1
+    reads 4,000 draws; a followed-up row adds 12,000.  Returns the chance the screen refuses the
+    row, confirms it without refusing, and that the run of ``replicates`` reads it a defect
+    suspect, and each reading's chance at the run.
+    """
+    rng = np.random.default_rng(seed)
+    cover = 2.0 * norm.cdf(1.96 * se_ratio) - 1.0 if se_ratio < 1.0 else 0.95
+    one, more = 4_000, 12_000
+    r1 = se_ratio + rng.normal(size=sims) * math.sqrt(c / one)
+    q1 = rng.binomial(one, cover, size=sims) / one
+    r2 = (r1 + 3.0 * (se_ratio + rng.normal(size=sims) * math.sqrt(c / more))) / 4.0
+    q2 = (q1 * one + rng.binomial(more, cover, size=sims)) / (one + more)
+    refused = confirmed = 0
+    for k in range(sims):
+        first = [CalibrationPilot("S", "r", r1[k], math.sqrt(c / one), q1[k], one, c)]
+        second = [CalibrationPilot("S", "r", r2[k], math.sqrt(c / 16_000), q2[k], 16_000, c)]
+        outcome = calibration_decision(first, functools.partial(_given, second), family, replicates)
+        refused += bool(outcome.refused)
+        confirmed += bool(outcome.confirmed) and not outcome.refused
+    half = Z99 * math.sqrt(c / replicates)
+    ratios = se_ratio + rng.normal(size=sims) * math.sqrt(c / replicates)
+    hits = rng.binomial(replicates, cover, size=sims)
+    low = np.nan_to_num(beta.ppf(0.005, hits, replicates - hits + 1), nan=0.0)
+    high = np.nan_to_num(beta.ppf(0.995, hits + 1, replicates - hits), nan=1.0)
+    readings = [
+        run_reading((r - half, r + half), (lo, hi))
+        for r, lo, hi in zip(ratios, low, high, strict=True)
+    ]
+    out = {"refused": refused / sims, "confirmed": confirmed / sims}
+    for name in ("calibrated", "conservative", "finite_sample", "defect_suspect"):
+        out[name] = readings.count(name) / sims
+    return out
 
 
 @dataclass

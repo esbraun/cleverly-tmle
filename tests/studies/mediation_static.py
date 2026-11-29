@@ -9,15 +9,25 @@ cross-fitted on ten folds at n = 2000.  The laws, learners and wrong versions ar
 **Families** (:data:`PROPERTY_CELLS`, built by
 :mod:`tests.studies.mediation_static_properties`):
 
-- ``interval_calibration``, :data:`CALIBRATION_REPLICATES` draws at n = 2000: the three
-  blocks and three effects on ``S``, ``Sv``, ``S0`` and ``S_cont``, and the three risk ratios
-  on ``S``, 27 rows, each with the shared shrunken-SE control (factor 0.70) and noise control
-  (one efficient SD), which must fail.  A risk-ratio row is read on the log scale, the
-  estimate ``log psi`` against ``log`` of the truth with the log-scale SE and efficiency bound.
-  The study's learners: correct GLMs for ``g``, ``q`` and ``b``, additive cubic-spline logistic
-  regressions with ``M1`` interactions for ``h`` and ``r`` under the fixed ridge penalty
-  :data:`~tests.studies._mediation_static_law.SPLINE_C`, and per-arm spline least squares for
-  the pseudo-regressions.
+- ``interval_calibration``, :data:`CALIBRATION_REPLICATES` draws at n = 2000, gated on the
+  correctly specified ``h`` and ``r`` (``CORRECT_HR``: a logistic regression on the true logit,
+  :class:`~tests.studies._mediation_static_law.TrueLogit`), with correct GLMs for ``g``, ``q``
+  and ``b`` and per-arm spline least squares for the pseudo-regressions: the three blocks and
+  three effects on ``S``, ``Sv``, ``S0`` and ``S_cont``, and the three risk ratios on ``S``, 27
+  rows (``__correctly_specified``), each with the shared shrunken-SE control (factor 0.70) and
+  noise control (one efficient SD), which must fail.  A risk-ratio row is read on the log scale,
+  the estimate ``log psi`` against ``log`` of the truth with the log-scale SE and efficiency
+  bound.  [1] Theorem 3 covers ``h`` and ``r`` consistent at a parametric rate, and the
+  additive spline class excludes the true ``h`` and ``r``, so the spline arm is not gated.
+  Each gated row reads calibrated, conservative, a finite-sample red or a defect suspect
+  (``calibration_reading``, plan 5.1).
+- ``calibration_reading``, no verdict: the spline arm (``SPLINE_HR``: additive cubic-spline
+  logistic regressions with ``M1`` interactions under the fixed ridge penalty
+  :data:`~tests.studies._mediation_static_law.SPLINE_C`) refitted on the first
+  :data:`CALIBRATION_SPLINE_REPLICATES` calibration draws of each law, all 27 rows
+  (``__spline``); and the nine ``S`` rows at n = 8000 under both arms, on the 1,000 n = 8000
+  draws of ``root_n_and_efficiency`` (``__n_8000_correct`` and ``__n_8000_spline``).  Each is
+  read against its prediction; the evidence page states the spline arm's limitation.
 - ``mediation_robustness``, n = 2000: each cell of :data:`CELLS` replaces nuisances by a
   declared wrong version (a perturbed oracle, or a GLM that leaves terms out).  A consistent
   cell's three effect rows are positives (the 99% bias interval inside 0.25 own SD); a
@@ -37,8 +47,12 @@ cross-fitted on ten folds at n = 2000.  The laws, learners and wrong versions ar
   harness's controls are directional, and a mutation arm near 0.91 clears the band floor
   wholly with probability about 0.42 at this R.  The non-directional reading holds only
   because the shipped arm passes on the same draws, which shows the study resolves the band.
-- ``root_n_and_efficiency`` and ``root_n_rate``: law ``S``, the study's learners, n in
-  {500, 2000, 8000}, 1,000 draws each; the reported SE against the efficient SD of 5.2.
+- ``root_n_and_efficiency`` and ``root_n_rate``: law ``S``, n in {500, 2000, 8000}, 1,000
+  draws each; the reported SE against the efficient SD of 5.2, gated on the correctly
+  specified ``h`` and ``r``.  The rate rows are derived from that gated ladder.  The spline arm
+  refits the same draws as readings (``root_n_and_efficiency_reading``, ``__spline``).
+- ``type_i_error`` and ``power`` keep the spline ``h`` and ``r``: their claims are stated with
+  the study's spline ``h`` and ``r``.
 - ``type_i_error``, 1,000 draws: ``iie`` on ``null_iie`` and ``ide`` on ``null_ide``.
 - ``power``, 1,000 draws: ``ide`` and ``iie`` on ``S``, ``nde`` and ``nie`` on ``S0``.
 - ``targeting_necessity``: the ``b3`` robustness cell's draws read twice, targeted and as the
@@ -66,64 +80,46 @@ such R exists.  The thresholds, the rule,
 sets :data:`CONSISTENT_REPLICATES`, :data:`PILOT_READINGS` and :data:`PILOT_DEMOTED` from the
 committed pilot, the property phase refuses.
 
-**Calibration, before declaration** (the guide's "Sizing" fallback; design reviews static-2
-and static-3, B1).  The calibration R is the smallest multiple of 400 at which the product of
-the rows' passes at SE ratio 1, each at its own pilot ``c`` (at least the plan's 0.572),
-reaches 0.95; at the plan's constant that is :data:`CALIBRATION_REPLICATES`.  The guide's
-family-wise predictive pass cannot size this family: at R_p = 1,000 each row's pilot SE ratio
-has SD about 0.024, which caps that pass near 0.91 at any R.  So each row is sized at target,
-and the rows are re-read on an extended truth-cell pilot, which every declaration runs: the
-truth cell of the four laws, 4,000 draws each, on its own stream (``x5s-calpilot``, about 3
-CPU-h).  Rows are read one at a time, never pooled, since pooling averages away the row
-departures that make the run red.  On that pilot, with the family-wise bound at 3.56 SD over
-the 27 rows:
+**Calibration, before declaration** (plan 5.1, rev 8.2).  The family runs at
+:data:`CALIBRATION_REPLICATES` (8,000), which keeps the 27-row pass at SE ratio 1 above 0.95 for
+every row ``c`` up to about 1.21; a pilot row's ``c`` above that raises R
+(:func:`~tests.studies.mediation_static_sizing.calibration_replicates_of`).  The screen
+(:func:`~tests.studies.mediation_static_sizing.calibration_decision`) reads the gated arm on an
+extended truth-cell pilot, which every declaration runs: the truth cell of the four laws with
+the correctly specified ``h`` and ``r``, 4,000 draws each, on its own stream (``x5s-calpilot``).
+Rows are read one at a time, never pooled.  With the family-wise bound at 3.56 SD over the 27
+rows:
 
-- a row whose family-wise interval excludes 1 (``|ratio - 1| > 0.043``), or whose coverage is
-  off 0.95 beyond its family-wise band, is a confirmed departure, to diagnose;
-- a row whose per-row 99% interval alone excludes 1 (0.031 to 0.043), or whose coverage lies
-  between its per-row and family-wise bands (0.0089 to 0.0123 off 0.95), is neither confirmed
-  nor cleared: its law's truth cell owes 12,000 more draws on the same stream, and all of the
-  law's rows are re-read on the 16,000 pooled draws (SD about 0.006), where a family-wise
-  departure (``|ratio - 1| > 0.021``) is to diagnose and anything else is cleared;
-- every other row is cleared.
+- a row beyond 3.56 SD of 1 (SE ratio, bootstrap SD) or of 0.95 (coverage, binomial SD) is a
+  confirmed departure; a row between 2.576 and 3.56 SD on either leg sends its law to a
+  12,000-draw follow-up on the same stream, where all of the law's rows are re-read on 16,000
+  pooled draws, and a row beyond 3.56 SD there is confirmed and every other row cleared;
+- a confirmed departure refuses the declaration only when the stage that confirmed it places
+  its family-wise interval wholly in the run's defect-suspect region: an SE ratio below
+  ``0.93 + 2.5758 sqrt(c / R)`` (0.952 at ``c = 0.572`` and R = 8,000), above
+  ``1.07 + 2.5758 sqrt(c / R)`` (1.092), or a coverage below the point at which the run's exact
+  99% lower end reaches 0.92 (0.9279).  Its exits are a code fix with the pilots re-run, or a
+  learner change under a fresh declaration and pilot, never an owner row;
+- every confirmed departure, refusing or not, owes a non-empty entry of :data:`DIAGNOSED`
+  keyed ``(law, "truth", label)``, which the declaration commit message repeats.  A
+  non-refusing departure goes to the run, which reads it by the rules below.
 
-A confirmed departure stops the declaration outright: no note admits it.  Under the guide's
-"Red cells" such a row is a defect suspect, not a finite-sample limit, so it cannot end as an
-owner row.  It is diagnosed, and the diagnosis is recorded in the declaration commit message,
-not in :data:`DIAGNOSED`.  A diagnosis that finds a code defect
-fixes it and re-runs the pilots.  One that finds none means the learners' SE does not track
-the spread at n = 2000: the design changes (the learners, under a fresh declaration and a
-fresh pilot).  Either way the row is read again before any declaration.  A cleared row whose
-plug-in pass at R is still below 0.90 carries no gate and no declared probability
-(``calibration_below`` lists it).  The run reads it by the guide's "Red cells" unchanged:
-a red row is a finite-sample red, published under ``reporting`` with an owner row, only
-when its 99% SE-ratio interval contains 1, its coverage is consistent with 0.95 and its
-diagnosis finds no defect; any other red row is a defect suspect.
+At the run a gated row reads, in this order: calibrated when it passes the band rules;
+conservative when its 99% SE-ratio interval lies wholly above 1 with its lower end at or below
+1.07 and the lower end of its exact 99% coverage interval is at or above 0.92 (published as
+"conservative, by up to about 10%", never calibrated, the reading the S0 and Sv diagnosis
+predicts for an SE that is too large); a finite-sample red only when its SE-ratio interval
+contains 1, the upper end of its coverage interval is at or above 0.95, and the diagnosis
+finds no defect; and otherwise a defect suspect.  The screen's operating characteristic for
+one row (``screen_rates``) and the readings' designed chances are recomputed by the design
+test.  Law ``S`` under-covers at n = 2000 (S iie about 0.936 with correct ``h`` and ``r``), a
+documented finite-sample limitation read beside the gate, which is unchanged.
 
 ``mediation_static_pilot.ready`` refuses the declaration while the calibration R exceeds the
-ceiling, either calibration stage is owed or incomplete (every row of the stage's laws at
-exactly its 4,000 or 16,000 draws and refusals), any confirmed calibration departure stands, a
-flagged consistent row has no entry in :data:`DIAGNOSED`, an entry is empty or stale, any cell
-(truth cells and extended pilots included) refuses more than 0.005 of its draws, or an extended
-robustness pilot is owed.  Its pass is simulated with each row's coverage at the value its SE
-ratio implies, ``2 Phi(1.96 r) - 1``, plus binomial noise, within-law correlation 0.5 and a
-ratio-coverage correlation of 0.5 (:data:`CALIBRATION_READY_PASS`; the bracket over 0 to 0.7
-is in parentheses): it passes 0.978 (0.978 to 0.980) of clean families, and 0.39 (0.32 to
-0.43), 0.12 (0.07 to 0.15) and 0.018 (0.006 to 0.025) with ``S`` iie at a true SE ratio of
-0.97, 0.96 or 0.95, where the run's family passes 0.972, 0.758, 0.461 and 0.178.  These rates
-are optimistic for a bad row, since variation in the per-draw SE lowers coverage below
-``2 Phi(1.96 r) - 1``.  A clean family owes at least one 12,000-draw follow-up with
-probability about 0.33 (0.31 to 0.35; :data:`CALIBRATION_CLEAN_FOLLOWUP`), which the budget
-carries.
-
-The designed pass of calibration (the guide's designed chance of a red row), declared before
-the run: a row passes at R =
-4,000 with probability 0.999, 0.993, 0.946, 0.882, 0.779, 0.473, 0.183 and 0.041 at a true SE
-ratio of 1, 0.99, 0.98, 0.975, 0.97, 0.96, 0.95 and 0.94 (or the mirror above 1).  The 27-row
-family passes 0.972 at perfect calibration, and 0.723, 0.323, 0.073 and 0.001 when the rows'
-true ratios spread iid with SD 0.01, 0.015, 0.02 and 0.03 (:data:`CALIBRATION_DESIGNED_PASS`).
-The family is powered as the guide defines it, but fragile, and the extended truth-cell pilot
-is what tells whether it is safe.
+ceiling, either calibration stage is owed or incomplete, a refusing calibration departure
+stands, a confirmed calibration departure or a flagged consistent row has no entry in
+:data:`DIAGNOSED`, an entry is empty or stale, any cell (truth cells and extended pilots
+included) refuses more than 0.005 of its draws, or an extended robustness pilot is owed.
 
 **Reading, declared before any run** (plan 5.6).  A red calibration cell blocks the shipping
 interval of its family and law and is read against the remainder before anything changes; a
@@ -139,22 +135,19 @@ inconsistent estimator) is fixed and re-run under a fresh declaration commit.  A
 defect is published red under ``reporting`` with an owner row, and that route is declared before
 the repeat run.  For each family:
 
-- ``interval_calibration``: the cell is a finite-sample red, not a defect suspect, when its 99%
-  SE-ratio interval contains 1, its coverage is consistent with 0.95 at its Monte Carlo SE, and
-  the diagnosis finds no defect.  It is then published under ``reporting`` with an owner row.
-  An SE-ratio interval that excludes 1 is a defect suspect in the variance estimate or the
-  learners, and blocks the family's interval for that law until diagnosed.
+- ``interval_calibration``: each gated row is read as above.  A conservative row has no green
+  calibration row and is owned by ``X5-conservative-se``, added with its claim in
+  ``red_cells.CLAIMS`` in the PR that registers the result; a finite-sample red is published
+  under ``reporting`` with an owner row; a defect suspect blocks the family's interval for that
+  law until diagnosed.  The spline arm's rows and law ``S`` at n = 8000 are readings.
 - ``root_n_and_efficiency`` claims root-n behaviour and SE calibration, not attainment of the
-  nonparametric bound.  ``S`` iie's SE over the efficient SD of 5.2 reads about 0.92 to 0.94
-  at every n, an interval that excludes 1 under a green row.  That is declared, not a defect:
-  ``g``, ``q`` and ``b`` are correct parametric GLMs, while the additive spline class does not
-  contain the true ``h`` and ``r`` (logit RMS error about 0.04 at its limit).  The estimator's
-  IC SD on the grid with ``h`` and ``r`` fitted at the fold sizes is 0.91 to 0.93 of the bound,
-  and 0.95 to 0.98 at the class's limit.
-  A red rung means the reported SE is not near the efficient SD at
-  that n with the study's learners.  At n = 500 alone, with 2000 and 8000 green, it is read as a
-  finite-sample limit of the learners; at a larger n it withdraws the efficiency claim for
-  ``S`` and is diagnosed as a learner-rate or variance defect.
+  nonparametric bound.  Gated on the correctly specified ``h`` and ``r`` (SE/eff about 0.97
+  to 0.99); the spline arm's readings put ``S`` iie's SE/eff at about 0.92 to 0.94, the
+  efficiency cost of an ``h`` and ``r`` class that excludes the truth, with the SE tracking
+  the SD.  A red rung means the reported SE is not near the efficient SD at that n.  At
+  n = 500 alone, with 2000 and 8000 green, it is read as a finite-sample limit of the
+  learners; at a larger n it withdraws the efficiency claim for ``S`` and is diagnosed as a
+  learner-rate or variance defect.
 - ``root_n_rate``: a slope outside its band means the SE or the error does not shrink at root
   n.  It withdraws the root-n claim for ``S`` and is diagnosed against the learners' rate
   condition and the calibration rows of ``S``.
@@ -290,11 +283,17 @@ PLUG_IN_LIMITS = {"S": (2.61, -4.38, -0.11), "S0": (3.05, -5.78, -0.00)}
 
 # ----------------------------------------------------------------------- the counts
 
-CALIBRATION_REPLICATES = 4_000
+#: The gated calibration family's draws per law (plan 5.1), with correct ``h`` and ``r``.
+CALIBRATION_REPLICATES = 8_000
+#: The spline arm's readings refit the first draws of each law's calibration cell.
+CALIBRATION_SPLINE_REPLICATES = 4_000
 CALIBRATION_LAWS = ("S", "Sv", "S0", "S_cont")
+#: The size of the ``S`` calibration readings, read on the ``root_n_and_efficiency`` draws.
+CALIBRATION_READING_N = 8_000
 #: Must-fail and reading cells, and the floor of the consistent family (plan 5.1).
 ROBUSTNESS_REPLICATES = 2_000
-#: The consistent family's ceiling, declared before any engine pilot.
+#: The consistent family's ceiling, declared before any engine pilot by the rule of plan 5.1:
+#: the larger of the plan's pilots' R at the declaration limit and the extended-pilot size.
 R_MAX = 4_000
 #: The consistent family's count, set by the declaration commit from the committed engine
 #: pilot by :func:`tests.studies.mediation_static_sizing.size_family`, within ``[2,000, R_MAX]``.
@@ -305,19 +304,38 @@ CONSISTENT_REPLICATES: int | None = None
 PILOT_READINGS: frozenset[tuple[str, str, str]] = frozenset()
 #: Must-fail cells the engine pilot moves to readings; set by the declaration commit.
 PILOT_DEMOTED: frozenset[tuple[str, str]] = frozenset()
-#: The diagnosis of each consistent row the engine pilot flags, as ``(law, cell, effect)`` to a
-#: non-empty sentence; set by the declaration commit.  ``mediation_static_pilot.ready``
-#: refuses a flag with no entry, an empty entry and an entry the pilot no longer flags.  A
-#: confirmed calibration departure has no entry here: it stops the declaration outright.
+#: The diagnosis of each flagged consistent row, as ``(law, cell, effect)``, and of each
+#: confirmed calibration departure, as ``(law, "truth", label)``, to a non-empty sentence; set by
+#: the declaration commit, whose message repeats them.  ``mediation_static_pilot.ready`` refuses
+#: a flag or a confirmed departure with no entry, an empty entry and an entry the pilot no
+#: longer flags or confirms.
 DIAGNOSED: dict[tuple[str, str, str], str] = {}
-#: The calibration family's designed pass at R = 4,000 and c = 0.572 when its 27 rows' true SE
+#: The calibration family's designed pass at R = 8,000 and c = 0.572 when its 27 rows' true SE
 #: ratios are iid ``N(1, tau^2)``, by ``tau`` (``mediation_static_sizing.tau_family_pass``).
-CALIBRATION_DESIGNED_PASS = {0.0: 0.972, 0.01: 0.723, 0.015: 0.323, 0.02: 0.073, 0.03: 0.001}
-#: ``mediation_static_pilot.ready``'s calibration pass by ``S`` iie's true SE ratio, the other
-#: rows at 1, with coverage modelled as ``2 Phi(1.96 r) - 1`` plus binomial noise, within-law
-#: correlation 0.5 and ratio-coverage correlation 0.5; the design test simulates it.
-CALIBRATION_READY_PASS = {1.0: 0.978, 0.97: 0.388, 0.96: 0.120, 0.95: 0.018}
-#: The chance that a clean family owes at least one 12,000-draw follow-up, on the same model.
+CALIBRATION_DESIGNED_PASS = {0.0: 1.0, 0.01: 0.994, 0.015: 0.871, 0.02: 0.486, 0.03: 0.030}
+#: The screen's operating characteristic for one row at c = 0.572 (plan 5.1's table), by the
+#: row's true SE ratio: ``(refused, confirmed and sent to the run, read a defect suspect at
+#: the run)``, recomputed by the design test through ``calibration_decision``.
+CALIBRATION_SCREEN_RATES = {
+    0.90: (0.79, 0.21, 1.00),
+    0.92: (0.18, 0.82, 1.00),
+    0.93: (0.04, 0.96, 0.995),
+    0.94: (0.005, 0.99, 0.92),
+    0.96: (0.000, 0.91, 0.17),
+    1.00: (0.000, 0.001, 0.000),
+    1.09: (0.000, 1.00, 0.41),
+    1.12: (0.12, 0.88, 1.00),
+}
+#: The run's designed readings of one row at R = 8,000 and c = 0.572, by true SE ratio:
+#: ``(calibrated, conservative)`` (plan 5.1).
+CALIBRATION_READINGS = {
+    1.00: (1.000, 0.000),
+    1.03: (0.984, 0.016),
+    1.05: (0.42, 0.58),
+    1.07: (0.005, 0.990),
+    1.10: (0.000, 0.17),
+}
+#: The chance that a clean family owes at least one 12,000-draw follow-up.
 CALIBRATION_CLEAN_FOLLOWUP = 0.33
 
 RATE_SIZES = (500, 2_000, 8_000)
@@ -368,7 +386,15 @@ def labels(name: str) -> tuple[str, ...]:
 
 
 CALIBRATION_LABELS = tuple(label for name in CALIBRATION_LAWS for label in labels(name))
-POSITIVE = "declared"
+#: The gated calibration row's suffix, as in the CDE study's calibration cell.
+POSITIVE = "correctly_specified"
+#: The readings of the calibration and efficiency families (plan 5.1, 5.3).
+SPLINE = "spline"
+CALIBRATION_READING = "calibration_reading"
+EFFICIENCY_READING = "root_n_and_efficiency_reading"
+#: The ``S`` calibration rows read at n = 8000, under each ``h``/``r`` arm.
+S_READING_LABELS = labels("S")
+S_READING_ARMS = {law.CORRECT_HR: "n_8000_correct", law.SPLINE_HR: "n_8000_spline"}
 
 
 def truths(name: str) -> dict[str, float]:
@@ -491,6 +517,13 @@ PROPERTY_CELLS = {
         f"{label}__{arm}" for label in NECESSITY_LABELS for arm in ("targeted", "untargeted")
     ),
     "submodel_witness": tuple(f"{WITNESS_LABEL}__{arm}" for arm in WITNESS_ARMS),
+    CALIBRATION_READING: (
+        *(f"{label}__{SPLINE}" for label in CALIBRATION_LABELS),
+        *(f"{label}__{arm}" for label in S_READING_LABELS for arm in S_READING_ARMS.values()),
+    ),
+    EFFICIENCY_READING: tuple(
+        f"{label}__n_{size}__{SPLINE}" for label in RATE_LABELS for size in RATE_SIZES
+    ),
 }
 
 # ----------------------------------------------------------------------- the record

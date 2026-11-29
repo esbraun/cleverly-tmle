@@ -22,6 +22,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 from scipy.stats import norm
 
 from tests.studies import _mediation_static_law as law
@@ -224,14 +225,26 @@ def test_the_perturbed_g_stays_inside_the_bound() -> None:
 # ----------------------------------------------------------------------------- sizing (5.1)
 
 
-def test_the_calibration_family_needs_4000_at_the_plan_s_constant() -> None:
+def test_the_calibration_family_runs_at_8000_and_keeps_its_pass_to_c_1_21() -> None:
     table = {3_600: (0.9971, 0.966, 0.938, 0.924), 4_000: (0.9990, 0.988, 0.977, 0.972)}
     for replicates, (one, twelve, twenty_two, twenty_seven) in table.items():
         p = sizing.calibration_row_pass(replicates, sizing.C_PLAN)
         assert round(p, 4) == one
         assert [round(p**k, 3) for k in (12, 22, 27)] == [twelve, twenty_two, twenty_seven]
-    assert sizing.calibration_replicates(sizing.C_PLAN, 27) == study.CALIBRATION_REPLICATES
+    # 4,000 is the smallest R at the plan's constant; rev 8.2 declares 8,000 for headroom.
+    assert sizing.calibration_replicates(sizing.C_PLAN, 27) == 4_000
+    assert study.CALIBRATION_REPLICATES == sizing.CALIBRATION_R == 8_000
+    assert sizing.calibration_row_pass(8_000, 1.21) ** 27 >= 0.95
+    assert sizing.calibration_row_pass(8_000, 1.22) ** 27 < 0.95
+    assert sizing.calibration_replicates_of([1.21] * 27) == 8_000
+    assert sizing.calibration_replicates_of([1.25] * 27) == 8_400
     assert len(study.CALIBRATION_LABELS) == 27
+
+
+def test_r_max_is_the_larger_of_the_plan_s_pilot_need_and_the_extended_pilot() -> None:
+    assert sizing.r_max() == study.R_MAX == 4_000
+    assert sizing.r_max(4_400) == 4_400
+    assert sizing.r_max(2_000) == sizing.EXTENDED_DRAWS
 
 
 def _largest(predicate: object, replicates: int) -> float:
@@ -311,7 +324,7 @@ def test_a_must_fail_control_on_the_wrong_side_of_its_limit_is_read() -> None:
 
 def test_the_calibration_r_reads_each_row_at_its_own_constant() -> None:
     assert sizing.calibration_replicates_of([0.50] * 27) == study.CALIBRATION_REPLICATES
-    assert sizing.calibration_replicates_of([]) == sizing.calibration_replicates(sizing.C_PLAN, 0)
+    assert sizing.calibration_replicates_of([]) == sizing.CALIBRATION_R
     # One dispersed row raises R where a mean over the rows would not.
     assert sizing.calibration_replicates_of([2.0] + [0.5] * 26) > study.CALIBRATION_REPLICATES
 
@@ -352,15 +365,24 @@ def test_the_two_stage_rule_follows_up_the_zone_and_confirms_beyond_the_family_b
     def rows(ratio: float, sd: float, draws: int) -> list[sizing.CalibrationPilot]:
         return _calibration([1.0] * 26 + [ratio], sd=sd, draws=draws)
 
-    def decide(first: float, second: float) -> tuple[list[str], list[str]]:
-        return sizing.calibration_decision(
+    def decide(first: float, second: float) -> tuple[list[str], list[str], list[str]]:
+        decision = sizing.calibration_decision(
             rows(first, 0.012, 4_000), lambda laws: rows(second, 0.006, 16_000)
         )
+        return decision.confirmed, decision.refused, decision.followup
 
-    assert decide(1.02, 1.0) == ([], [])  # inside 2.576 SD: cleared, no follow-up
-    assert decide(1.035, 1.01) == ([], ["S0"])  # the zone: followed up, then cleared
-    assert decide(1.035, 1.03) == (["S0_r26"], ["S0"])  # confirmed on 16,000 draws
-    assert decide(1.05, 1.0) == (["S0_r26"], [])  # beyond 3.56 SD: confirmed at once
+    assert decide(1.02, 1.0) == ([], [], [])  # inside 2.576 SD: cleared, no follow-up
+    assert decide(1.035, 1.01) == ([], [], ["S0"])  # the zone: followed up, then cleared
+    assert decide(1.035, 1.03) == (["S0_r26"], [], ["S0"])  # confirmed on 16,000 draws
+    assert decide(1.05, 1.0) == (["S0_r26"], [], [])  # beyond 3.56 SD: confirmed at once
+    # Refused only when the family-wise interval lies wholly beyond 0.952 or 1.092.
+    assert decide(1.15, 1.0) == (["S0_r26"], ["S0_r26"], [])
+    assert decide(0.90, 1.0) == (["S0_r26"], ["S0_r26"], [])
+    assert decide(0.95, 1.0) == (["S0_r26"], [], [])
+    # Each is read at the stage that confirmed it: a stage-1 row is not re-read, and a
+    # followed-up row's 16,000 draws narrow its interval past 1.092.
+    assert decide(1.11, 1.12) == (["S0_r26"], [], [])
+    assert decide(1.035, 1.12) == (["S0_r26"], ["S0_r26"], ["S0"])
     # Coverage has the same zone: 0.0089 to 0.0123 off 0.95 at 4,000 draws.
     off = _calibration([1.0] * 27, sd=0.012, draws=4_000)
     off[26] = dataclasses.replace(off[26], coverage=0.94)
@@ -372,7 +394,7 @@ def test_the_two_stage_rule_follows_up_the_zone_and_confirms_beyond_the_family_b
 def simulate_ready(
     truth: np.ndarray, rho: float, sims: int, seed: int = 20261329
 ) -> tuple[float, float]:
-    """``(P(no confirmed departure), P(a follow-up is owed))`` of the two-stage rule.
+    """``(P(no refusing departure), P(a follow-up is owed))`` of the two-stage rule.
 
     Each row's SE-ratio and coverage readings are drawn around the truth and the coverage it
     implies, ``2 Phi(1.96 r) - 1``, with binomial-scale noise; the errors have within-law
@@ -422,28 +444,129 @@ def simulate_ready(
             coverage + (cover_one + 3.0 * cover_more) / 4.0,
             16_000,
         )
-        confirmed, followup = sizing.calibration_decision(first, lambda _, s=second: s)
-        passed += not confirmed
-        followed += bool(followup)
+        decision = sizing.calibration_decision(first, lambda _, s=second: s)
+        passed += not decision.refused
+        followed += bool(decision.followup)
     return passed / sims, followed / sims
 
 
-def test_ready_passes_at_the_declared_rates_on_the_two_stage_rule() -> None:
-    """The two-stage rule's pass with coverage modelled, at ratio-coverage correlation 0.5."""
+def test_ready_passes_a_clean_family_and_refuses_at_the_screen_s_rates() -> None:
+    """The two-stage rule with coverage modelled, at ratio-coverage correlation 0.5.
+
+    A clean family is never refused and owes a follow-up at the declared rate; with ``S`` iie
+    alone off, the family is refused at about that row's own rate in plan 5.1's table.
+    """
     iie = list(study.CALIBRATION_LABELS).index("S_iie")
-    for ratio, declared in study.CALIBRATION_READY_PASS.items():
+    for ratio in (1.0, 0.92, 0.90):
         truth = np.ones(len(study.CALIBRATION_LABELS))
         truth[iie] = ratio
-        passed, followed = simulate_ready(truth, 0.5, 20_000)
-        assert passed == pytest.approx(declared, abs=0.01)
+        passed, followed = simulate_ready(truth, 0.5, 10_000)
         if ratio == 1.0:
+            assert passed == 1.0
             assert followed == pytest.approx(study.CALIBRATION_CLEAN_FOLLOWUP, abs=0.02)
+        else:
+            refused = study.CALIBRATION_SCREEN_RATES[ratio][0]
+            assert 1.0 - passed == pytest.approx(refused, abs=0.03)
+
+
+def test_the_screen_and_the_run_reproduce_the_plan_s_operating_characteristic() -> None:
+    """Plan 5.1's table, by one row's true SE ratio, through ``calibration_decision`` itself."""
+    for ratio, (refused, confirmed, suspect) in study.CALIBRATION_SCREEN_RATES.items():
+        rates = sizing.screen_rates(ratio, sims=4_000)
+        assert rates["refused"] == pytest.approx(refused, abs=0.02)
+        assert rates["confirmed"] == pytest.approx(confirmed, abs=0.02)
+        assert rates["defect_suspect"] == pytest.approx(suspect, abs=0.03)
+    for ratio, (calibrated, conservative) in study.CALIBRATION_READINGS.items():
+        rates = sizing.screen_rates(ratio, sims=4_000)
+        assert rates["calibrated"] == pytest.approx(calibrated, abs=0.03)
+        assert rates["conservative"] == pytest.approx(conservative, abs=0.03)
+
+
+def test_the_refusal_region_is_the_plan_s() -> None:
+    below, above, coverage = sizing.refusal_bounds(sizing.C_PLAN, study.CALIBRATION_REPLICATES)
+    assert (round(below, 3), round(above, 3), round(coverage, 4)) == (0.952, 1.092, 0.9279)
+    # The coverage point is where the run's exact 99% lower end reaches 0.92.
+    hits = round(coverage * study.CALIBRATION_REPLICATES)
+    replicates = study.CALIBRATION_REPLICATES
+    assert stats.beta.ppf(0.005, hits, replicates - hits + 1) >= 0.92
+    assert stats.beta.ppf(0.005, hits - 1, replicates - hits + 2) < 0.92
+    # A row's own c widens its region, as it widens the run's interval.
+    assert sizing.refusal_bounds(1.0, replicates)[0] > below
+
+
+@pytest.mark.parametrize(
+    ("ratio", "coverage", "reading"),
+    [
+        ((0.93, 1.07), (0.92, 0.98), "calibrated"),
+        ((0.95, 1.05), (0.93, 0.97), "calibrated"),
+        ((1.0001, 1.07), (0.92, 0.99), "conservative"),  # coverage above the band
+        ((1.04, 1.10), (0.94, 0.96), "conservative"),
+        ((1.07, 1.12), (0.92, 0.95), "conservative"),  # lower end at 1.07
+        ((1.0701, 1.12), (0.93, 0.96), "defect_suspect"),  # lower end past 1.07
+        ((1.03, 1.09), (0.9199, 0.95), "defect_suspect"),  # coverage below the floor
+        ((1.0, 1.09), (0.91, 0.95), "finite_sample"),  # contains 1, reaches 0.95
+        ((0.92, 1.01), (0.92, 0.95), "finite_sample"),
+        ((0.92, 1.01), (0.90, 0.9499), "defect_suspect"),  # does not reach 0.95
+        ((0.90, 0.99), (0.93, 0.96), "defect_suspect"),  # excludes 1 below
+    ],
+)
+def test_the_run_reads_a_gated_row_at_its_band_edges(
+    ratio: tuple[float, float], coverage: tuple[float, float], reading: str
+) -> None:
+    assert sizing.run_reading(ratio, coverage) == reading
+
+
+def _calibration_rows(family: str, cell: str, role: str, se_ratio: float, seed: int) -> list[dict]:
+    rng = np.random.default_rng(seed)
+    sd = 0.02
+    return [
+        properties._bias_row(
+            family,
+            cell,
+            role,
+            (("calibration", "S", "truth", r, study.N, 4_000, 0, 0),),
+            0.0,
+            float(rng.normal(0.0, sd)),
+            se_ratio * sd,
+        )
+        for r in range(4_000)
+    ]
+
+
+def test_the_summary_reads_the_gated_rows_and_the_readings() -> None:
+    """``calibration_reading`` on a gated row and a reading row; the gated verdict is unmoved."""
+    rows = pd.DataFrame(
+        _calibration_rows("interval_calibration", "S_iie__correctly_specified", "positive", 1.0, 1)
+        + _calibration_rows(study.CALIBRATION_READING, "S_iie__spline", "diagnostic", 1.06, 2)
+        + _calibration_rows(study.EFFICIENCY_READING, "S_iie__n_2000__spline", "diagnostic", 1.0, 3)
+    )
+    summary, _ = property_verdicts.apply_shared_verdicts(
+        rows, study.STUDY, rate_labels=(), efficiency_bounds=study.EFFICIENCY_BOUNDS
+    )
+    property_verdicts.calibration_reading_verdicts(
+        summary,
+        rows,
+        study.STUDY,
+        positive_suffix=study.POSITIVE,
+        families=properties.READING_FAMILIES,
+        efficiency_bounds=study.EFFICIENCY_BOUNDS,
+    )
+    reading = dict(zip(summary["cell"], summary["calibration_reading"], strict=True))
+    assert reading["S_iie__correctly_specified"] == "calibrated"
+    assert reading["S_iie__spline"] == "conservative"
+    assert reading["S_iie__n_2000__spline"] == "calibrated"
+    spline = summary.loc[summary["cell"] == "S_iie__spline"].iloc[0]
+    assert 1.0 < spline["se_ratio_ci_lower"] < spline["se_ratio"] < spline["se_ratio_ci_upper"]
+    assert np.isfinite(spline["efficiency_reported_ratio"])
+    gated = summary.loc[summary["cell"] == "S_iie__correctly_specified"].iloc[0]
+    assert bool(gated["passed"])
 
 
 def _outcome(**changes: Any) -> dict[str, Any]:
     out: dict[str, Any] = {
-        "calibration_replicates": 4_000,
+        "calibration_replicates": 8_000,
         "calibration_flags": [],
+        "calibration_refused": [],
         "calibration_owed": [],
         "over_limit": [],
         "family": sizing.FamilySize(2_000),
@@ -459,7 +582,8 @@ def test_ready_refuses_until_every_pre_declaration_step_is_done(
     departure = ("S", "truth", "iie")
     for changes, match in (
         ({"calibration_replicates": None}, "no calibration R"),
-        ({"calibration_flags": [departure]}, "confirmed calibration departures"),
+        ({"calibration_refused": [departure]}, "defect-suspect region"),
+        ({"calibration_flags": [departure]}, "no recorded diagnosis"),
         ({"calibration_owed": ["S: the 12,000-draw follow-up is owed"]}, "calibration pilots"),
         ({"over_limit": ["S/truth"]}, "refusal limit"),
         ({"flagged": [("S", "g1", "ide")]}, "no recorded diagnosis"),
@@ -470,16 +594,23 @@ def test_ready_refuses_until_every_pre_declaration_step_is_done(
     pilot.ready(_outcome(flagged=[("S", "g1", "ide")]))
     with pytest.raises(RuntimeError, match="stale"):  # the pilot no longer flags g1
         pilot.ready(_outcome())
-    # No note admits a confirmed calibration departure, and a calibration note is stale.
-    notes = {("S", "g1", "ide"): "a finite-sample bias", departure: "a learner defect, fixed"}
+    # A note admits a non-refusing confirmed departure, never a refusing one, and is stale
+    # once the pilot no longer confirms it.
+    notes = {("S", "g1", "ide"): "a finite-sample bias", departure: "an SE too large, S0 h"}
     monkeypatch.setattr(study, "DIAGNOSED", notes)
-    with pytest.raises(RuntimeError, match="confirmed calibration departures"):
-        pilot.ready(_outcome(flagged=[("S", "g1", "ide")], calibration_flags=[departure]))
+    flagged = [("S", "g1", "ide")]
+    pilot.ready(_outcome(flagged=flagged, calibration_flags=[departure]))
+    with pytest.raises(RuntimeError, match="defect-suspect region"):
+        pilot.ready(
+            _outcome(
+                flagged=flagged, calibration_flags=[departure], calibration_refused=[departure]
+            )
+        )
     with pytest.raises(RuntimeError, match="stale"):
-        pilot.ready(_outcome(flagged=[("S", "g1", "ide")]))
-    monkeypatch.setattr(study, "DIAGNOSED", {("S", "g1", "ide"): " "})
+        pilot.ready(_outcome(flagged=flagged))
+    monkeypatch.setattr(study, "DIAGNOSED", {("S", "g1", "ide"): "", departure: "noted"})
     with pytest.raises(RuntimeError, match="empty"):
-        pilot.ready(_outcome(flagged=[("S", "g1", "ide")]))
+        pilot.ready(_outcome(flagged=flagged, calibration_flags=[departure]))
 
 
 def _robustness_table(truth_refused: int = 0) -> pd.DataFrame:
@@ -519,7 +650,12 @@ def test_classify_sees_truth_refusals_and_always_owes_the_extended_truth_pilot()
     assert outcome["calibration_owed"] == ["the extended truth-cell pilot of every law"]
     clean = pilot.classify(table, engine, calibration_extended=_calibration_table(draws=4_000))
     assert clean["calibration_owed"] == [] and clean["calibration_flags"] == []
+    assert clean["calibration_refused"] == []
     assert clean["calibration_replicates"] == study.CALIBRATION_REPLICATES
+    # A stage-1 row wholly past 1.092 is confirmed and refuses.
+    far = _calibration_table({"S_iie": 1.15}, draws=4_000)
+    outcome = pilot.classify(table, engine, calibration_extended=far)
+    assert outcome["calibration_flags"] == outcome["calibration_refused"] == [("S", "truth", "iie")]
 
 
 def test_an_incomplete_extended_pilot_does_not_clear_the_gate() -> None:
@@ -543,6 +679,7 @@ def test_the_follow_up_is_owed_complete_and_read_on_its_pooled_draws() -> None:
         second = _calibration_table({"S_iie": ratio}, draws=16_000, stage=2, laws=("S",))
         done = pilot.classify(table, engine, calibration_extended=pd.concat([first, second]))
         assert done["calibration_owed"] == [] and done["calibration_flags"] == flags
+        assert done["calibration_refused"] == []
     uncalled = _calibration_table(draws=16_000, stage=2, laws=("Sv",))
     with pytest.warns(UserWarning, match="did not call for"):
         pilot.classify(table, engine, calibration_extended=pd.concat([first, uncalled]))
@@ -573,6 +710,76 @@ def test_a_ratio_calibration_row_reads_its_log_on_the_scale_of_its_se() -> None:
     assert row["std_error"] == pytest.approx(ratio.std_error)
     low, high = ratio.ci
     assert row["covered"] == int(low <= truth <= high)
+
+
+def test_each_property_group_fits_its_h_and_r_arm(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The gated groups fit the correctly specified ``h`` and ``r``, their refits the spline.
+
+    A deliberate swap of the arms (every group on the spline ``h`` and ``r``) fails the
+    recorded ``hr``, so the gate cannot silently run on the class that excludes the truth.
+    """
+    seen: dict[str, str] = {}
+    engine = law.engine
+
+    def recording(model: law.Law, cell: str, **kwargs: Any) -> Any:
+        estimator = engine(model, cell, **kwargs)
+        seen[current] = kwargs.get("hr", law.SPLINE_HR)
+        mediated = estimator.mediated_treatment_learner
+        expected = law.TrueLogit if seen[current] == law.CORRECT_HR else law.SplineLogistic
+        assert isinstance(mediated, expected)
+        return estimator
+
+    monkeypatch.setattr(law, "engine", recording)
+    keys = [k for k in properties.payloads(cap=1) if k[0][0] in properties.SPLINE_GROUPS]
+    keys += [
+        k
+        for k in properties.payloads(cap=1)
+        if k[0][0] in properties.SPLINE_GROUPS.values() and (k[0][0], k[0][1]) != ("rate", "S")
+    ][:1]
+    keys += [k for k in properties.payloads(cap=1) if k[0][:2] == ("rate", "S")][:1]
+    for key in keys:
+        current = key[0][0]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            rows = properties._replication(key, properties._draw(key))
+        written = {f"{row['property']}/{row['cell']}" for row in rows}
+        derived = {c for cells in properties.DERIVED_CELLS.values() for c in cells}
+        assert written == set(properties._cells_of(key)) - derived
+        reading = current in properties.SPLINE_GROUPS
+        assert {row["role"] for row in rows} <= (
+            {"diagnostic"} if reading else {"positive", "control"}
+        )
+    assert seen == {
+        "calibration": law.CORRECT_HR,
+        "calibration_spline": law.SPLINE_HR,
+        "rate": law.CORRECT_HR,
+        "rate_spline": law.SPLINE_HR,
+    }
+
+
+def test_the_true_logit_recovers_the_identity_recalibration() -> None:
+    """A nonzero witness of the correct arm: on draws from the true ``h``, ``(a, b) ~ (0, 1)``.
+
+    A feature read off the wrong nuisance would leave ``b`` far from 1.
+    """
+    rng = np.random.default_rng(11)
+    size = 40_000
+    X = np.column_stack(
+        [rng.integers(0, 2, size), rng.integers(0, 2, size), rng.normal(size=(size, 3))]
+    ).astype(float)
+    oracle = law.Oracle("S", "h")
+    y = (rng.random(size) < oracle.probability(X)).astype(float)
+    fitted = law.TrueLogit("S", "h").fit(X, y)
+    a, b = fitted.glm_.coef_
+    assert abs(a) < 0.08 and abs(b - 1.0) < 0.08
+    assert np.allclose(fitted.predict(X), fitted.predict_proba(X)[:, 1])
+    wrong = law.TrueLogit("S", "g").fit(X[:, 2:], y)
+    assert abs(wrong.glm_.coef_[1] - 1.0) > 0.2
+    learners = law.learners(law.LAWS["S"], "truth", hr=law.CORRECT_HR)
+    assert isinstance(learners["mediated_treatment_learner"], law.TrueLogit)
+    assert isinstance(learners["mediated_intermediate_learner"], law.TrueLogit)
+    with pytest.raises(ValueError, match="hr is"):
+        law.learners(law.LAWS["S"], "truth", hr="oracle")
 
 
 def test_the_necessity_arm_follows_its_b3_row(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -630,6 +837,13 @@ def test_the_cells_cover_the_plan_s_families() -> None:
     # q+h and q+r each have a cell whose q stays wrong after the q tilt (review 8, minor 2).
     assert {"q3+h1", "q3+r1"} <= set(study.CONSISTENT["S"])
     assert study.PROPERTY_CELLS["submodel_witness"] == ("S_iie__shipped", "S_iie__pooled")
+    assert all(
+        c.endswith("__correctly_specified")
+        for c in study.PROPERTY_CELLS["interval_calibration"][::3]
+    )
+    # The readings: the spline arm of all 27 rows, and the nine S rows at n = 8000 on each arm.
+    assert len(study.PROPERTY_CELLS[study.CALIBRATION_READING]) == 27 + 9 * 2
+    assert len(study.PROPERTY_CELLS[study.EFFICIENCY_READING]) == 3 * 3
 
 
 def test_the_seeds_are_fresh_and_the_streams_distinct() -> None:
@@ -665,7 +879,8 @@ def test_the_property_phase_refuses_until_the_family_is_sized() -> None:
         return
     with pytest.raises(RuntimeError, match="engine pilot"):
         properties.payloads()
-    assert len(properties.payloads(cap=1)) == 4 + 51 + 1 + 3 + 2 + 2
+    # calibration and its spline refit, robustness, witness, rate and its refit, type I, power
+    assert len(properties.payloads(cap=1)) == 4 + 4 + 51 + 1 + 3 + 3 + 2 + 2
 
 
 # ----------------------------------------------------------------------------- the pilot
@@ -848,6 +1063,19 @@ def test_the_witness_rule_reads_each_arm_s_clause() -> None:
     candidates = below.candidates(ctx, lost)  # type: ignore[misc,arg-type]
     assert len(candidates) == 11
     assert all(judged.passed for _, judged in candidates)
+    # The shipped arm's lost draws are imputed too, at both extremes of their split: the
+    # control at 0.948 lies below the shipped arm only if its 40 lost draws all covered.
+    near = _witness_summary((0.940, 0.956), (0.940, 0.956))
+    near.loc[0, ["replicates", "failed_replicates"]] = (3_960, 40.0)
+    near.loc[1, ["replicates", "failed_replicates"]] = (4_000, 0.0)
+    shipped_lost = SimpleNamespace(
+        margins=study.STUDY.margins, summary=near, k=lambda row: int(row["failed_replicates"])
+    )
+    split = below.candidates(shipped_lost, near.iloc[1])  # type: ignore[misc,arg-type]
+    assert [(label, judged.passed) for label, judged in split] == [
+        ("j=0 covered; shipped i=0 covered", False),
+        ("j=0 covered; shipped i=40 covered", True),
+    ]
     shipped_outside = summary.iloc[0].copy()
     shipped_outside["coverage_ci_lower"] = 0.91
     assert not rule.clauses[0].read(ctx, shipped_outside).passed  # type: ignore[arg-type]

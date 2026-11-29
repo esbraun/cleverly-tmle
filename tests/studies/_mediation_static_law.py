@@ -515,6 +515,45 @@ cost.
 """
 
 
+class TrueLogit(ClassifierMixin, BaseEstimator):
+    """The correctly specified ``h`` or ``r`` of the gated arms: ``expit(a + b logit truth)``.
+
+    A logistic regression whose one feature is the true logit of the nuisance (plan 5.1), with
+    its two parameters fitted by maximum likelihood on the rows it is given, so on each fold.
+    It is the oracle up to a fitted two-parameter recalibration, whose estimation error is
+    ``O_p(n^-1/2)``.
+
+    Parameters
+    ----------
+    law : str
+        A key of :data:`LAWS`.
+    role : {"h", "r"}
+        The nuisance.
+    """
+
+    def __init__(self, law: str = "S", role: str = "h") -> None:
+        self.law = law
+        self.role = role
+
+    def _feature(self, X: Any) -> np.ndarray:
+        truth = Oracle(self.law, self.role).probability(X)
+        return logit(np.clip(truth, 1e-12, 1.0 - 1e-12))
+
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> TrueLogit:
+        """Fit ``(a, b)`` by Newton's method on the one true-logit feature."""
+        self.glm_ = Glm().fit(self._feature(X)[:, None], y, sample_weight)
+        self.classes_ = self.glm_.classes_
+        return self
+
+    def predict_proba(self, X: Any) -> np.ndarray:
+        """The class probabilities."""
+        return self.glm_.predict_proba(self._feature(X)[:, None])
+
+    def predict(self, X: Any) -> np.ndarray:
+        """``P(1 | x)``."""
+        return self.glm_.predict(self._feature(X)[:, None])
+
+
 class SplineLogistic(ClassifierMixin, BaseEstimator):
     """Additive cubic-spline logistic regression with every term interacted with one column.
 
@@ -679,15 +718,26 @@ def tags(cell: str) -> tuple[str, ...]:
     return () if cell in ("truth", WITNESS_CELL) else tuple(cell.split("+"))
 
 
-def learners(law: Law, cell: str, *, population: bool = False) -> dict[str, Any]:
+#: The two ``h``/``r`` arms of the calibration, rate and efficiency families (plan 5.1): the
+#: gated arm's correctly specified true-logit regressions, and the spline arm's readings.
+CORRECT_HR = "correct"
+SPLINE_HR = "spline"
+
+
+def learners(
+    law: Law, cell: str, *, population: bool = False, hr: str = SPLINE_HR
+) -> dict[str, Any]:
     """The engine keywords of ``cell`` on ``law``.
 
     Correct nuisances are the study's learners on a sample (correct GLMs for ``g``, ``q``
     and ``b``; additive cubic-spline logistic regressions with ``M1`` interactions for ``h``
-    and ``r``; per-arm spline least squares for ``u`` and ``v``), and the truth on the
-    quadrature (``population=True``), with the exact conditional mean as the correct
-    pseudo-regression.  A wrong version is a perturbed oracle or a declared GLM on both.
+    and ``r``, or with ``hr=CORRECT_HR`` the true-logit regressions :class:`TrueLogit`; per-arm
+    spline least squares for ``u`` and ``v``), and the truth on the quadrature
+    (``population=True``), with the exact conditional mean as the correct pseudo-regression.
+    A wrong version is a perturbed oracle or a declared GLM on both.
     """
+    if hr not in (CORRECT_HR, SPLINE_HR):
+        raise ValueError(f"hr is {CORRECT_HR!r} or {SPLINE_HR!r}; got {hr!r}")
     name = law.name
     if population:
         out: dict[str, Any] = {
@@ -706,6 +756,9 @@ def learners(law: Law, cell: str, *, population: bool = False) -> dict[str, Any]
         if cell == WITNESS_CELL:
             out["mediated_treatment_learner"] = Oracle(name, "h")
             out["mediated_intermediate_learner"] = Oracle(name, "r")
+        elif hr == CORRECT_HR:
+            out["mediated_treatment_learner"] = TrueLogit(name, "h")
+            out["mediated_intermediate_learner"] = TrueLogit(name, "r")
     for tag in tags(cell):
         role = VERSION_ROLES[tag]
         if tag in PERTURBATIONS:
@@ -739,7 +792,9 @@ def mediation_data(law: Law, frame: pd.DataFrame) -> MediationData:
     return data
 
 
-def engine(law: Law, cell: str, *, seed: int, population: bool = False) -> MediationTMLE:
+def engine(
+    law: Law, cell: str, *, seed: int, population: bool = False, hr: str = SPLINE_HR
+) -> MediationTMLE:
     """The declared estimator of ``cell``: cross-fitted on a sample, in sample on the grid."""
     return MediationTMLE(
         functional="interventional" if law.has_z else "natural",
@@ -748,15 +803,21 @@ def engine(law: Law, cell: str, *, seed: int, population: bool = False) -> Media
         g_bounds=BOUND,
         q_bounds=(0.0, 1.0) if law.continuous else None,
         random_state=seed,
-        **learners(law, cell, population=population),
+        **learners(law, cell, population=population, hr=hr),
     )
 
 
 def fit(
-    law: Law, frame: pd.DataFrame, cell: str, *, seed: int, population: bool = False
+    law: Law,
+    frame: pd.DataFrame,
+    cell: str,
+    *,
+    seed: int,
+    population: bool = False,
+    hr: str = SPLINE_HR,
 ) -> MediationResult:
     """Fit ``cell`` on ``frame``."""
-    estimator = engine(law, cell, seed=seed, population=population)
+    estimator = engine(law, cell, seed=seed, population=population, hr=hr)
     return estimator.fit(mediation_data(law, frame))
 
 

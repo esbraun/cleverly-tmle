@@ -18,12 +18,12 @@ refusal.  :func:`summarize` writes two tables beside this module:
 runs the fixed path's extended pilot of named cells on its own stream, 4,000 draws each.
 
 The ``calibration`` mode runs the extended truth-cell pilot, which every declaration owes: the
-truth cell of all four laws, replicates 0 to 3,999 of the stream ``"x5s-calpilot"``, about
-10,600 CPU seconds (S 0.6, Sv 0.92, S0 0.29, S_cont 0.85 s a fit on a 4-core runner).
-``calibration-followup --laws ...`` runs replicates 4,000 to 15,999 of the same stream on the
-laws that :func:`~tests.studies.mediation_static_sizing.followup_laws` names, so those laws
-are re-read on 16,000 pooled draws (12,000 fits a law: about 2.0, 3.1, 1.0 and 2.8 CPU-h for
-S, Sv, S0 and S_cont).  ``summarize-calibration`` writes both stages to
+truth cell of all four laws with the gated arm's correctly specified ``h`` and ``r``,
+replicates 0 to 3,999 of the stream ``"x5s-calpilot"``, 16,000 fits and about 4.1 CPU-h (plan
+5.1). ``calibration-followup --laws ...`` runs replicates 4,000 to 15,999 of the same stream on
+the laws that :func:`~tests.studies.mediation_static_sizing.followup_laws` names, so those
+laws are re-read on 16,000 pooled draws (12,000 fits a law, about three times a law's share
+of the first stage).  ``summarize-calibration`` writes both stages to
 :data:`CALIBRATION_EXTENDED_CSV` (column ``stage``: 1 for the first 4,000 draws of every law, 2
 for the 16,000 of a followed-up law), which ``classify`` reads in place of the engine pilot's
 calibration rows, and only when every row holds its full count of draws and refusals.
@@ -130,8 +130,10 @@ def _readings(result: Any, name: str, cell: str) -> dict[str, list[float]]:
     return readings
 
 
-def fit_cells(name: str, cells: tuple[str, ...], frame: pd.DataFrame, seed: int) -> dict[str, Any]:
-    """Fit every cell on one draw; a refusal is recorded, never raised."""
+def fit_cells(
+    name: str, cells: tuple[str, ...], frame: pd.DataFrame, seed: int, hr: str = law.SPLINE_HR
+) -> dict[str, Any]:
+    """Fit every cell on one draw, ``h`` and ``r`` by ``hr``; a refusal is recorded, never raised."""
     model = law.LAWS[name]
     data = law.mediation_data(model, frame)
     out: dict[str, Any] = {}
@@ -140,7 +142,7 @@ def fit_cells(name: str, cells: tuple[str, ...], frame: pd.DataFrame, seed: int)
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                estimator = law.engine(model, cell, seed=seed)
+                estimator = law.engine(model, cell, seed=seed, hr=hr)
                 result = estimator.fit(data)
             out[cell] = {"readings": _readings(result, name, cell)}
             for shared, parent in study.SHARED_FITS.items():
@@ -242,7 +244,7 @@ def calibration_tasks(
 
 
 def one_calibration(task: tuple[str, str, int]) -> dict[str, Any]:
-    """Fit one extended truth-cell draw."""
+    """Fit one extended truth-cell draw: the gated arm, with correct ``h`` and ``r``."""
     _, name, replicate = task
     sample, fit = seeds(study.STREAMS["calibration_pilot"], name, "truth", replicate)
     frame = law.LAWS[name].draw(law.N, sample)
@@ -250,7 +252,7 @@ def one_calibration(task: tuple[str, str, int]) -> dict[str, Any]:
         "mode": "calpilot",
         "law": name,
         "replicate": replicate,
-        "fits": fit_cells(name, ("truth",), frame, fit),
+        "fits": fit_cells(name, ("truth",), frame, fit, law.CORRECT_HR),
     }
 
 
@@ -603,20 +605,23 @@ def _calibration_outcome(
     extended: pd.DataFrame | None,
     refusals: dict[str, tuple[int, int]],
 ) -> dict[str, Any]:
-    """The calibration screen's part of :func:`classify` (design reviews static-2 and -3, B1).
+    """The calibration screen's part of :func:`classify` (plan 5.1, rev 8.2).
 
-    Every declaration owes the extended truth-cell pilot (4,000 draws a law).  On it a row whose
-    family-wise interval excludes 1, or whose coverage is off beyond its family-wise band, is a
-    confirmed departure, and a law with a row in either zone (its per-row 99% SE-ratio interval
-    alone excludes 1, or its coverage lies between its per-row and family-wise bands) owes the
-    follow-up, which re-reads all its rows on
-    16,000 pooled draws, where a family-wise departure is to diagnose and anything else is
-    cleared.  A stage counts only when every row of its laws holds its full draws.  The
-    calibration R is read from the final rows.
+    Every declaration owes the extended truth-cell pilot of the gated arm (4,000 draws a law).
+    On it a row beyond its family-wise bound is a confirmed departure, owed a diagnosis, and a
+    law with a row in either zone (between 2.576 and 3.56 SD on its SE ratio or its coverage)
+    owes the follow-up, which re-reads all its rows on 16,000 pooled draws.  A confirmed
+    departure refuses only when its confirming stage places it wholly in the run's
+    defect-suspect region (``calibration_refused``).  A stage counts only when every row of its
+    laws holds its full draws.  The calibration R is read from the final rows.
     """
     owed: list[str] = []
     followup: list[str] = []
     confirmed: list[str] = []
+    refused: list[str] = []
+    decision: sizing.CalibrationDecision | None = None
+    stage_one: list[sizing.CalibrationPilot] = []
+    stage_two_rows: pd.DataFrame | None = None
     final = calibration
     if extended is None:
         owed.append("the extended truth-cell pilot of every law")
@@ -638,8 +643,14 @@ def _calibration_outcome(
                         owed.append(f"{name}: the 12,000-draw follow-up is owed")
                 return _calibration_pilots(second[second["law"].isin(laws)])
 
-            confirmed, followup = sizing.calibration_decision(
-                _calibration_pilots(first), stage_two, len(first)
+            stage_one, stage_two_rows = _calibration_pilots(first), second
+            decision = sizing.calibration_decision(
+                stage_one, stage_two, len(first), study.CALIBRATION_REPLICATES
+            )
+            confirmed, refused, followup = (
+                decision.confirmed,
+                decision.refused,
+                decision.followup,
             )
             uncalled = sorted(set(second["law"]) - set(followup))
             if uncalled:
@@ -651,11 +662,19 @@ def _calibration_outcome(
             final = pd.concat(
                 [first[~first["law"].isin(followup)], second[second["law"].isin(followup)]]
             )
-    replicates = (
-        sizing.calibration_replicates_of(final["c"].to_numpy())
-        if len(final)
-        else sizing.calibration_replicates(sizing.C_PLAN, len(study.CALIBRATION_LABELS))
+    replicates = sizing.calibration_replicates_of(
+        final["c"].to_numpy() if len(final) else [sizing.C_PLAN] * len(study.CALIBRATION_LABELS)
     )
+    raised = decision is not None and replicates not in (None, decision.replicates)
+    if raised and stage_two_rows is not None and replicates is not None:
+        # A raised R narrows the run's interval, and with it the defect-suspect region.
+        rows = stage_two_rows
+        refused = sizing.calibration_decision(
+            stage_one,
+            lambda laws: _calibration_pilots(rows[rows["law"].isin(laws)]),
+            len(stage_one),
+            replicates,
+        ).refused
     screen = sizing.calibration_screen(
         _calibration_pilots(final),
         replicates or study.CALIBRATION_REPLICATES,
@@ -666,6 +685,7 @@ def _calibration_outcome(
         "calibration_flags": [
             _calibration_key(name) for name in (screen.diagnose if extended is None else confirmed)
         ],
+        "calibration_refused": [_calibration_key(name) for name in refused],
         "calibration_owed": owed,
         "calibration_followup": followup,
         "calibration_below": screen.below,
@@ -686,14 +706,14 @@ def ready(outcome: dict[str, Any]) -> None:
 
     - no calibration R within the ceiling;
     - the extended truth-cell pilot, or a follow-up it calls for, owed or incomplete;
-    - any confirmed calibration departure (family-wise), whatever the notes: its diagnosis
-      ends in a fix or a learner change, either way under fresh pilots;
+    - a confirmed calibration departure that refuses (its family-wise interval wholly in the
+      run's defect-suspect region): its diagnosis ends in a fix or a learner change, either
+      way under fresh pilots;
     - a cell, truth cells and extended pilots included, whose refused share exceeds 0.005;
     - an extended robustness pilot still owed;
-    - a flagged consistent row with no diagnosis in ``DIAGNOSED`` (the family rule sizes or
-      reads it, but no flag passes in silence);
-    - a ``DIAGNOSED`` entry that is empty, or whose key the pilot does not flag (a calibration
-      key is always stale).
+    - a flagged consistent row, or a confirmed calibration departure, with no diagnosis in
+      ``DIAGNOSED`` (no flag or departure passes in silence);
+    - a ``DIAGNOSED`` entry that is empty, or whose key the pilot neither flags nor confirms.
     """
     problems = []
     if outcome["calibration_replicates"] is None:
@@ -704,12 +724,13 @@ def ready(outcome: dict[str, Any]) -> None:
         problems.append(f"cells above the refusal limit 0.005: {outcome['over_limit']}")
     if outcome["family"].extended:
         problems.append(f"extended pilots owed: {outcome['family'].extended}")
-    if outcome["calibration_flags"]:
+    if outcome["calibration_refused"]:
         problems.append(
-            f"confirmed calibration departures {outcome['calibration_flags']}: fix and re-run "
-            "the pilots, or change the learners under a fresh pilot"
+            f"confirmed calibration departures in the defect-suspect region "
+            f"{outcome['calibration_refused']}: fix and re-run the pilots, or change the "
+            "learners under a fresh pilot"
         )
-    needed = list(outcome["flagged"])
+    needed = [*outcome["flagged"], *outcome["calibration_flags"]]
     silent = [key for key in needed if key not in study.DIAGNOSED]
     if silent:
         problems.append(f"rows with no recorded diagnosis: {silent}")
