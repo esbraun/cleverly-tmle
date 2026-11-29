@@ -6,7 +6,8 @@ The cells are fixed before any run.  Each reads n = 2,000 and :data:`REPLICATES`
 ``policy``).
 
 * ``hazard_trim_point/<t>_<f>_<r>``: positive, bias equivalent.
-* ``hazard_trim_necessity/<t>_<f>_always_trimmed``: control, bias beyond the margin.
+* ``hazard_trim_necessity/<t>_<f>_always_trimmed``: control, bias beyond the margin and
+  equivalent to its exact limit.
 * ``hazard_trim_necessity/<t>_in_sample_<r>_untrimmed``: positive, bias equivalent.
 * ``hazard_trim_reported/<cell>``: reported, no rule.
 
@@ -38,7 +39,14 @@ by its own walk inside the fit, so a regimen's estimate is its fit alone.
   (``tests/unit/test_longitudinal_ratio_trim_hazard.py``).
 
 **Rules.**  ``hazard_trim_point`` and ``hazard_trim_necessity`` read
-:func:`~tests.studies.evidence.property_verdicts.bias_role_verdicts`.  The trimmed fits report
+:func:`~tests.studies.evidence.property_verdicts.bias_role_verdicts`.  Each control must also
+recover its exact limit (:data:`CONTROL_TARGETS`, the truth plus :data:`EXACT_BIAS`):
+:func:`~tests.studies.evidence.property_verdicts.alternative_target_verdicts` reads the 99%
+interval of its errors about that limit against the positives' margin of 0.25 of its own SD,
+and ANDs the verdict into the row's ``passed``.  The margin rule alone passes a control on any
+large bias of either sign, so a trim that moved the estimate the wrong way, or by the wrong
+amount, would pass it.  The equivalence carries the sign: every control's limit lies at least
+1.5 SDs from zero, so an estimate within 0.25 SD of it has its sign.  The trimmed fits report
 no interval (``trimmed_ratio_plugin``), so no cell reads coverage or the SE ratio.  Their rows
 carry the plug-in diagnostic SE, which the summary publishes as the plug-in SE ratio.
 ``hazard_trim_reported`` is reported
@@ -66,6 +74,7 @@ from scipy.stats import norm
 from tests.parallel import STUDY_JOBS
 from tests.studies import _option_trim_hazard_law as law
 from tests.studies import canonical_option_ratio_trim_hazard as study
+from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence import property_verdicts
 from tests.studies.evidence.properties import (
     REPLICATE_COLUMNS,
@@ -77,6 +86,7 @@ from tests.studies.evidence.properties import (
 )
 from tests.studies.evidence.property_verdicts import (
     DIAGNOSTIC_ROLE,
+    alternative_target_verdicts,
     apply_shared_verdicts,
     bias_role_rule,
     bias_role_verdicts,
@@ -90,9 +100,10 @@ STUDY = study.STUDY
 FAILURE_BOUND = study.FAILURE_BOUND
 CRITICAL = float(norm.ppf(1.0 - STUDY.margins.alpha / 2.0))
 N = 2_000
-#: Every cell's replications: the planning value of plan section 5, the primaries floor of
-#: 1,000, which the pilot rule in the design test may only raise.
-REPLICATES = 1_000
+#: Every cell's replications: the planning value of plan section 5, which the design test's
+#: rule gives at the planning bias of 0.05 SD (above the primaries floor of 1,000), and which
+#: the pilot rule may only raise.
+REPLICATES = 1_200
 STREAM = "lh"
 
 #: The fits whose trimmed share the reported family publishes, per regimen.
@@ -163,6 +174,14 @@ EXACT_BIAS: dict[tuple[str, str], float] = {
     (family, cell): _exact_bias(name, regimen)
     for name, outputs in FITS.items()
     for family, cell, regimen in outputs
+}
+
+#: The exact limit each control must recover, by cell: the truth plus its limit's bias.
+CONTROL_TARGETS: dict[str, float] = {
+    cell: law.truth(regimen) + EXACT_BIAS[(family, cell)]
+    for outputs in FITS.values()
+    for family, cell, regimen in outputs
+    if family == "hazard_trim_necessity" and cell.endswith("_trimmed")
 }
 
 #: The families read by the bias role rule.
@@ -343,9 +362,20 @@ def generate_property_rows(*, n_jobs: int = STUDY_JOBS, budget: int | None = Non
 
 
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
-    """The bias verdicts of the point and necessity families; the reported fits stated."""
+    """The bias verdicts of the point and necessity families; the reported fits stated.
+
+    A control passes only if it is discriminated and recovers its exact limit
+    (:data:`CONTROL_TARGETS`).
+    """
     summary, rates = apply_shared_verdicts(rows, STUDY, extra_columns=EXTRA_COLUMNS, rate_labels=())
     bias_role_verdicts(summary, families=BIAS_FAMILIES)
+    alternative_target_verdicts(
+        summary,
+        rows,
+        STUDY,
+        family="hazard_trim_necessity",
+        alternative_truths=CONTROL_TARGETS,
+    )
     for (family, cell), bias in EXACT_BIAS.items():
         mask = (summary["property"] == family) & (summary["cell"] == cell)
         summary.loc[mask, "exact_bias"] = bias
@@ -353,9 +383,32 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     return finish(summary, rates)
 
 
+def _limit_rule() -> pf.FamilyRule:
+    """The bias role rule, and each control's equivalence to its exact limit."""
+
+    def target(ctx: pf.Context, row: pd.Series) -> float:
+        return CONTROL_TARGETS[str(row["cell"])]
+
+    return pf.FamilyRule(
+        families=frozenset(BIAS_FAMILIES),
+        shared="summarize_properties",
+        clauses=(
+            *bias_role_rule(BIAS_FAMILIES).clauses,
+            pf.bias_clause(
+                "limit equivalent",
+                kind="equivalent",
+                applies=pf.cells(*CONTROL_TARGETS),
+                prefix="alternative_bias",
+                truth=target,
+            ),
+        ),
+    )
+
+
 #: The failure accounting's declared rules: both verdict families read
-#: :func:`~tests.studies.evidence.property_verdicts.bias_role_rule`.
-PROPERTY_RULES: tuple[Any, ...] = (bias_role_rule(BIAS_FAMILIES),)
+#: :func:`~tests.studies.evidence.property_verdicts.bias_role_rule`, and each control adds the
+#: equivalence to its exact limit that :func:`summarize_properties` ANDs into its verdict.
+PROPERTY_RULES: tuple[Any, ...] = (_limit_rule(),)
 
 
 def smoke_keys(draws: int) -> list[_Key]:
@@ -369,6 +422,7 @@ def fit_keys(keys: list[_Key]) -> list[list[dict[str, Any]]]:
 
 
 __all__ = [
+    "CONTROL_TARGETS",
     "EXACT_BIAS",
     "FAILURE_BOUND",
     "FITS",

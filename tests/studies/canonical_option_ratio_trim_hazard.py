@@ -69,7 +69,7 @@ PRIMARY_SCENARIO = law.LAW
 PRIMARY_SETTING = "iterative_in_sample_right_trim95"
 PRIMARY_REGIMEN = "always"
 PRIMARY_N = 2_000
-PRIMARY_REPLICATES = 1_000
+PRIMARY_REPLICATES = 1_200
 PRIMARY_ESTIMANDS = (law.estimand(PRIMARY_REGIMEN),)
 
 #: Filled by :mod:`tests.studies.option_ratio_trim_hazard_properties`, which this module cannot

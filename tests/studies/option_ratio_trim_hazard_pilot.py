@@ -31,9 +31,10 @@ import pandas as pd
 from tests.studies import _option_trim_hazard_law as law
 from tests.studies import option_ratio_trim_hazard_properties as properties
 
-#: The pilot draws.  The bias rule reads the pilot biases with the cautious correlation of one
-#: between the cells of a family, so at 200 draws its pooled reading raises R above 1,000 even at
-#: a zero bias; at 1,000 draws it keeps 1,000 at 0.05 SD (the design test shows both).
+#: The pilot draws.  The bias rule reads the pilot biases and control offsets with the cautious
+#: correlation of one between the cells of a family, so at 200 draws its pooled reading raises R
+#: above the planning 1,200 even at zero; at 1,000 draws it gives 1,200 at 0.05 SD (the design
+#: test shows both).
 DRAWS = 1_000
 N = properties.N
 #: The pilot's own seed stream.

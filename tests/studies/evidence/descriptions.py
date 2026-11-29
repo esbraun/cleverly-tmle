@@ -11134,7 +11134,8 @@ CELLS.update(
         **{
             ("hazard_trim_necessity", f"{algorithm}_{fold}_always_trimmed"): (
                 f"{_trim_hazard_fit(algorithm, fold, 'wrong', 'trim95')}, always-treat",
-                "the 99% interval of the standardized bias must lie wholly beyond the margin",
+                "the 99% interval of the standardized bias must lie wholly beyond the margin, "
+                "and its interval about the exact limit wholly inside it",
             )
             for algorithm in _TRIM_HAZARD_ALGORITHMS
             for fold in _TRIM_HAZARD_FOLDS

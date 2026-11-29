@@ -669,6 +669,17 @@ class TestMutationControls:
         with pytest.raises(AssertionError):
             check_held(frame, (0.01, 0.9), "iterative")
 
+    @pytest.mark.parametrize("targeting", ALGORITHMS)
+    def test_capping_node_1_alone_fails_for_both_algorithms(
+        self, frame: pd.DataFrame, monkeypatch: pytest.MonkeyPatch, targeting: str
+    ) -> None:
+        """The later-node cap that ``option-ratio-trim-hazard`` rests on, for each algorithm."""
+        check_held(frame, (0.01, 0.9), targeting)
+        old, new = RULE_MUTATIONS["node_one_only"]
+        monkeypatch.setattr(hazard_module, "trimmed_level_weights", mutated(*HELPER, old, new))
+        with pytest.raises(AssertionError):
+            check_held(frame, (0.01, 0.9), targeting)
+
     @pytest.mark.parametrize(
         "mutant", [_followers_only, _positive_only], ids=["followers", "zeros"]
     )

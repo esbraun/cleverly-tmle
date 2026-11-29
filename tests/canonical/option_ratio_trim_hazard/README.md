@@ -13,7 +13,8 @@ factor and the study reports the trimmed share at node 1 alone. The later-node c
 the fast-tier held-law hand check,
 `tests/unit/test_longitudinal_ratio_trim_hazard.py::TestTheHandConstruction::test_the_held_weights_equal_the_hand_construction`,
 whose threshold lies below one and so caps every later factor, and by its `node_one_only`
-mutation control (`TestMutationControls::test_a_mutated_rule_fails_the_held_hand_check`).
+mutation control for both algorithms
+(`TestMutationControls::test_capping_node_1_alone_fails_for_both_algorithms`).
 
 | file | role |
 | --- | --- |
@@ -36,8 +37,11 @@ record is not in `registered()`.
 
 The red-cell reading gates 17 rows: the 16 point and necessity cells and the primary truth row.
 Every one is a bias row, so a red row is never a finite-sample red and never ends as an owner
-row. Each control's run bias must also have its exact limit's sign and lie within 5 Monte Carlo
-SEs of it.
+row. A control passes only if it is also equivalent to its exact limit: the 99% interval of its
+errors about the limit must lie inside the positives' margin of 0.25 SD. That check is part of
+the control's published verdict, so a control off its limit is red in `properties.csv`. Every
+cell and the primary run 1,200 replications, the count the sizing rule gives at the planning
+bias of 0.05 SD.
 
 The primary row is point-only, so it passes on the bias leg alone. A smoke run cannot pass it: at
 2 replicates the interval of the standardized bias is far wider than the 0.25 margin. Its
