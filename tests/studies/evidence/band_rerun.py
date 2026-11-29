@@ -215,6 +215,12 @@ REGENERATED = {
         "Fix-9: regenerated in full on the refined conditional density, which moves its "
         "continuous MSM dose cells, at 58538bf plus the constant-arm band fix 9bb2e74",
     ),
+    "adaptive-iptw": (
+        "e4138ae57ff5d91470495a4c131c71896ea6664b",
+        "Fix-7 part E: regenerated in full at the family-wise sizes R_BIAS 1,200, R_LADDER "
+        "1,400 and R_CAL 4,400, which add draws to every stream, from a clean checkout of "
+        "e4138ae; the results were committed at 7d33cb3",
+    ),
     "stochastic-categorical-ltmle": (
         "d54dd2e193d4fcffede2be326b8ef5b64fc3fb07",
         "Fix-7 part A: regenerated in full with the power cell re-declared at n = 10,000 on "

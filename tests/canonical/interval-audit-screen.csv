@@ -1,5 +1,5 @@
 study,disposition,candidate_groups,moved_groups,max_coverage_change,flips,crossings,pointwise_joint_controls,reason
-adaptive-iptw,neutral,92,69,0.1475,,bias/ate__composite_l1;bias/ate__insample_composite_l1;bias/ate__missing_treatment_crossfit;bias/ate__stratified;bias/ate__weighted;bias/ate_low__rate_reduced;bias/ate_medium__three_arm;bias/ate_v1__stratified;bias/ey0__correct;bias/ey0__insample_missing_treatment;bias/ey0__natural_course;bias/ey0__weighted;bias/ey1__clustered;bias/ey_high__insample_composite_l3;bias/ey_medium__rate_reduced;bias/ey_medium__three_arm;bias/paf__natural_course;bias/par__natural_course,0,
+adaptive-iptw,neutral,88,75,0.015,,bias/ate_medium__rate_reduced;bias/ey_high__insample_composite_l3;bias/paf__natural_course,0,
 adaptive-iptw-pairing,neutral,53,42,0.006,,,0,
 adaptive-tmle-selective,neutral,0,0,0.0,,,0,
 adaptive-tmle-trial,neutral,0,0,0.0,,,0,
