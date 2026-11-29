@@ -2128,6 +2128,9 @@ BIAS_GATED_PROPERTIES = frozenset(
         # X82 SG: the O1 bound with the masked sigma^2 inside the margin, the bound with the
         # observed-rows sigma^2 outside it.
         "response_mask_necessity",
+        # X11 (n2): each learned-rule limit end with its scale inside the margin, and the same
+        # end with a planted scale defect (a share, mask, comparator or upper scale) outside it.
+        "rule_bound_necessity",
         # X16's three-arm pair: the positive cell's bias inside the margin, the control's
         # outside it.
         "multi_arm",
@@ -2526,6 +2529,12 @@ SAME_DRAW_FAMILIES = {
 #: refused, so no cell establishes that any of them is valid.
 DIAGNOSTIC_PROPERTIES = frozenset(
     {
+        # X11 (n2) (``learned-rule-ovb-limits``): the one-sided coverage of the exact endpoint,
+        # the fold-norm gap on two laws outside the gated cells, and the upper-scale control at
+        # the reporting cell S9, each reported with no verdict.
+        "exact_endpoint_coverage",
+        "fold_norm_gap",
+        "reporting_necessity",
         # ``variable-importance`` (X125): the false discovery rows of every adjustment, the
         # error of the estimated correlation, and the rows read without adjustment for the
         # other candidates, each reported beside the gated FWER cells.
@@ -5260,6 +5269,8 @@ class TestPropertyDifferential:
                 rule.clause(argument)
             if code == "same module as":
                 assert argument in job.SUBJECTS, argument
+            if code == "unperturbed input":
+                assert job.witness_frames(argument), argument
 
 
 def _comparator_label_findings(

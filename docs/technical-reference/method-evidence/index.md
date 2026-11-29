@@ -289,6 +289,7 @@ variable-importance
 
 calibration-slope-warning
 evalue-limit-coverage
+learned-rule-ovb-limits
 marginal-bound-limit-coverage
 missingness-tilt
 omitted-variable-bound-plugin-standard-error

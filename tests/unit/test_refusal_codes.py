@@ -759,8 +759,20 @@ def _forbidden_read() -> CleverlyError:
     return ForbiddenRead("D2")
 
 
+def _limit_refused() -> CleverlyError:
+    # The study harness's refusal of a primary draw, a DataError of its own whose constructor
+    # takes the scenario and the refused limits (tests/studies/_learned_rule_ovb_limits_law.py).
+    from tests.studies._learned_rule_ovb_limits_law import LimitRefused
+
+    return LimitRefused("S5", {"z0_lower": "fold_norm_precision"})
+
+
 #: How to build a class whose constructor takes more than the record's parts.
-_ERROR_BUILDERS = {"_EValueRefusal": _evalue_refusal, "ForbiddenRead": _forbidden_read}
+_ERROR_BUILDERS = {
+    "_EValueRefusal": _evalue_refusal,
+    "ForbiddenRead": _forbidden_read,
+    "LimitRefused": _limit_refused,
+}
 
 
 class TestTheErrors:

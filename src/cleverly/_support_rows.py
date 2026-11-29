@@ -7347,6 +7347,11 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "limit is no estimate, and VERDICT_EVIDENCE, not a support row, records what the study "
         "licenses."
     ),
+    "learned-rule-ovb-limits": (
+        "It measures the coverage of the omitted-variable bound limits of a learned-rule fit "
+        "and of the value of the optimal rule (X11 part (n2)). A limit is no estimate, and "
+        "VERDICT_EVIDENCE, not a support row, records what the study licenses."
+    ),
     "evalue-limit-coverage": (
         "It measures the coverage of the risk-ratio intervals that two E-value limits map. "
         "VERDICT_EVIDENCE, not a support row, records what the study licenses."
