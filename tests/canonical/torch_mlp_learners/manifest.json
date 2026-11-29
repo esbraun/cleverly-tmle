@@ -1,0 +1,93 @@
+{
+  "schema_version": 2,
+  "study": "Cross-fitted TMLE with PyTorch perceptrons",
+  "slug": "torch-mlp-learners",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-torch-mlp",
+      "cleverly_version": "0.2.9",
+      "cleverly_commit": "0e49aed2992f1db3626ad9fb0055fe820f25fd01",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "67f4c0650207f8534e5618bc232167044f36dd52bbc87de51d70575a2ffed819"
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 1200,
+    "n": 2000,
+    "seed": 20261129,
+    "resampling_seed": 20261130,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-torch-mlp": 0.01
+    },
+    "scenarios": {
+      "complete__mlp": [
+        "ate"
+      ]
+    },
+    "fit": "TMLE(n_folds=5, q_bounds=(-5, 6.5), estimands=['ate'], random_state=<fold seed>); cross-fitted, pooled targeting, the logistic fluctuation, g_bounds='auto'; n = 2000",
+    "mlp": "TorchMLPRegressor(random_state=<outcome seed>) for Q; TorchMLPClassifier(random_state=<treatment seed>) for g; on the missing law TorchMLPClassifier(random_state=<missingness seed>) for P(Delta = 1 | A, W); every other parameter at its default (hidden=(64, 64), activation='silu', lr=3e-3, weight_decay=1e-4, batch_size=128, max_epochs=500, patience=40, validation_fraction=0.2)",
+    "main_terms": "LinearRegression() on (A, W1..W6); LogisticRegression(C=1e6, max_iter=2000) on W1..W6 and on (A, W1..W6)",
+    "oracle": "LinearRegression() on (W1 W2, cos(pi W3), A, A f, A W5 W6); LogisticRegression(C=1e6, max_iter=2000) on (W1, W2, f) and on (W1 W6, A, f)",
+    "law": "X94 plan 5.1: W ~ U[-1, 1]^6, f = W4^2 - 1/3, psi0 = 0.5 exactly",
+    "fold_seed": "stream_seed(record, 'fold_partition', 'primary', scenario, replicate)",
+    "learner_seed": "stream_seed(record, 'learner_seed', 'primary', slot, scenario, replicate)",
+    "threads": "cleverly.learners.get_thread_limit() = 1, and every BLAS thread variable 1",
+    "torch": "2.15.0",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/torch_mlp_learners.py": "db27d29cc478c9bd5d2e758a1cbbcb8c5633ca44a60874474e325420a8f9ce38",
+    "tests/studies/torch_mlp_learners_properties.py": "88911665f95bbeedbd4a2eba6eb424454cb3bc23ef2087a748636f5911f69972",
+    "tests/studies/_torch_mlp_law.py": "1705a8273031247ea918f976d633b97f6b3717f6e4fef003f5f4fbfe7d4280ca",
+    "src/cleverly/learners/torch/mlp.py": "749a72d1d2206e658d856ed0e33dedaa02ee6cc0d47012db752ad0d4ed481b25",
+    "src/cleverly/learners/torch/_core.py": "d53a944e41efed3eb2e69d919d7f703e5fc86cf083e2d55f8b7db4a82acc9ec1",
+    "src/cleverly/estimators/tmle.py": "22fc42001d42825670fef4651d22b90823c9efac7fc3ee836e7fff6a3dec6e08",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "0983217d38df582900a498db61afd9f6c63a2758ed190abf415c0c91d95fc3ab",
+    "tests/studies/evidence/property_verdicts.py": "91f9f50df353faf0e9024efbbe868bd0fcd277b4cb1bb1ded03a9fae7103d1f2",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "cc2b84d3040fa25e339f312fdd67e3bedf875b2ff835ea5738a7d611bdb3a00e",
+    "summary.csv": "3d65e76849f1b64343c2210e16b7421564aa932e2b24c3f47cf78318c7dda270",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "38e76c3aa68647448aa4fb0c562485306fb05a885980ad40e21e8ccb314767d2",
+    "property-replicates.parquet": "33fd03ef225032037e2317c95c400ceed10d3e78ee074b09b09ba5d9eabcdbf1",
+    "properties.csv": "596204bda920c29686c761059e9ef8546809c010cc87112a72d3bed1f94b1137"
+  }
+}

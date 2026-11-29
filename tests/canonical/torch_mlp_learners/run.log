@@ -1,0 +1,21 @@
+=== torch-mlp-learners declared run
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/torch_mlp_learners/regenerate.py --output /tmp/sa-run --jobs 4
+commit: 0e49aed2992f1db3626ad9fb0055fe820f25fd01; upstream 0e49aed2992f1db3626ad9fb0055fe820f25fd01
+clean tree: True
+cleverly 0.2.9 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 142, sha256 8bea0e1dac1e71317451945f054e5b6b6bd173d1460a8aec56af12452c823e9d
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-11-29T18:01:10+00:00
+finished: 2026-11-29T23:20:06+00:00
+wall seconds: 19135.7
+exit code: 1
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: f3f071d320bdbd6db423754526d90764999c9a05f20ba326c85ee394580c7093
+sha256 performance-tests.csv: 38e76c3aa68647448aa4fb0c562485306fb05a885980ad40e21e8ccb314767d2
+sha256 properties.csv: 596204bda920c29686c761059e9ef8546809c010cc87112a72d3bed1f94b1137
+sha256 property-replicates.parquet: 33fd03ef225032037e2317c95c400ceed10d3e78ee074b09b09ba5d9eabcdbf1
+sha256 replicates.parquet: cc2b84d3040fa25e339f312fdd67e3bedf875b2ff835ea5738a7d611bdb3a00e
+sha256 summary.csv: 3d65e76849f1b64343c2210e16b7421564aa932e2b24c3f47cf78318c7dda270
+
