@@ -45,8 +45,8 @@ rule that influence-curve centring must match the comparator requires this. Each
 `lmtp`'s own. The diagnostic artifact `reference-inference.csv.gz` records all three
 conventions: the native standard error and the direct Horvitz-Thompson and Hájek calculations.
 The study's reference hook checks that the native result is the Horvitz-Thompson form and that the
-primary rows read the Hájek one, and the BD-P1 step-1 test checks that the committed paired
-comparison follows from the Hájek rows.
+primary rows read the Hájek one. The boundary diagnostic's step-1 test checks that the committed
+paired comparison follows from the Hájek rows.
 
 The target-weight control uses regimen means because baseline selection shifts both means in the
 same direction. That common shift can cancel in a contrast. The double-robustness and targeting
