@@ -2672,9 +2672,9 @@ class TestNegativeControls:
 
     @staticmethod
     def _lose_coverage(frame: pd.DataFrame, mask: pd.Series) -> None:
-        # ``False`` rather than ``0``: a study may store ``covered`` as bool, which refuses an
-        # integer, and an integer column takes ``False`` as 0.
-        frame.loc[mask, "covered"] = False
+        # The column's own zero: one study stores ``covered`` as bool and the rest as int64,
+        # and each refuses the other's literal.
+        frame.loc[mask, "covered"] = frame["covered"].dtype.type(0)
 
     @staticmethod
     def _inflate_standard_errors(frame: pd.DataFrame, mask: pd.Series) -> None:

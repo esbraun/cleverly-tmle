@@ -825,6 +825,9 @@ _SAFE = {
     ("interventions/_rule_learners.py", "SeedSequence([int(seed)"): "list seed",
     ("estimators/ep.py", "SeedSequence(entropy)"): "list seed",
     ("estimators/atmle.py", "default_rng(random_state)"): "seed resolved by its only caller",
+    ("variable_importance.py", "default_rng(seed).standard_normal"): (
+        "multiplier_seed, validated as an integer by _check_adjustment"
+    ),
 }
 
 
