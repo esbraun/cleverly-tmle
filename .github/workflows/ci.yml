@@ -161,14 +161,36 @@ jobs:
   # group, so the newer push sat `pending` for over an hour (2026-11-26). Cancelling does not
   # remove such a job either. A run cancelled by hand on the head commit therefore reports this
   # check as skipped: re-run it rather than reading skipped as green.
+  # The `torch`-marked tests of `cleverly.learners.torch` (roadmap X94). The `torch` extra is in
+  # neither `all` nor `dev`, because PyPI's Linux wheel pulls the CUDA runtime, so the `tests`
+  # job skips them. This job installs the CPU wheel over the locked environment and runs them,
+  # and `CLEVERLY_REQUIRE_TORCH=1` turns a missing install into a failure rather than a skip
+  # (`docs/development/contributing.md`, "Add an optional dependency").
+  torch-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+        with:
+          python-version: "3.12"
+          packages: torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Size the worker pool from the cores this job may actually use
+        run: echo "PYTEST_XDIST_AUTO_NUM_WORKERS=$(python -m tests.parallel --workers)" >> "$GITHUB_ENV"
+      - run: pytest -q -n auto --dist loadgroup -m torch --basetemp="$RUNNER_TEMP/pytest"
+        env:
+          CLEVERLY_REQUIRE_TORCH: "1"
+
   tests-verdict:
     name: tests
     if: ${{ !cancelled() }}
-    needs: tests
+    needs: [tests, torch-tests]
     runs-on: ubuntu-latest
     steps:
-      - name: Every shard passed
-        run: test "${{ needs.tests.result }}" = success
+      - name: Every shard passed, and the torch tests
+        run: |
+          test "${{ needs.tests.result }}" = success
+          test "${{ needs.torch-tests.result }}" = success
 
   # The slow tier: every tutorial notebook runs whole, refit cells included, and each callback's
   # `check_refits` reads the results. The `tests` job above skips the refit cells, which were
