@@ -286,10 +286,12 @@ groups, more than two treatments, an intermediate held at a value, and a compari
 a fixed policy or with current practice. It gives its one-sided limits too, which add the
 sampling uncertainty of the estimate and of the shift to each end of the range. Under
 cross-fitting the shift they read scores each fold's rule only on the rows it was not learned
-from. A simulation study covers them on the fits it measured: ten folds (five with groups),
-at least 2,000 rows, and the learners the study used
+from. A simulation study covers them only for fits set up like the ones it measured: ten folds
+(five with groups), at least 2,000 rows, the learners the study used, the default rule, no
+weights, and a hidden confounder no stronger than it tried
 ([learned-rule omitted-variable bound limits](../technical-reference/method-evidence/learned-rule-ovb-limits.md)).
-Any other fit prints them as descriptive.
+Other fits print them as descriptive. The study does not check that your data follow its
+simulated laws.
 
 `benchmark()`, the E-value and the missingness tilt read
 `unavailable`. The support report and `truncation_curve` run.

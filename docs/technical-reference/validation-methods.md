@@ -1439,12 +1439,21 @@ eight more L2 rows, one for each feature rule its gated cells read: `learned_rul
 `learned_rule+stratum+fold_evaluated_strata`, `learned_rule+fold_evaluated_strata`,
 `intermediate+learned_rule`, `learned_rule+rule_contrast` and `learned_rule+optimal_rule`. Each
 covers cross-fitted `TMLE` at $n \geq 2{,}000$ with the cell's fold count (ten, or five for the
-two strata rows), a binary treatment, the cell's estimand names, its declared outcome and
-treatment learners, and influence-curve inference. A binary outcome also needs at least 390 events,
-or 420 for `intermediate+learned_rule`. The `learned_rule+optimal_rule` row covers a known
-treatment mechanism only, and a limit whose estimate is not `supported` stays unlicensed under
-every row. `tests/unit/test_learned_rule_ovb_limits_registry.py` checks each row against a
-declared fit of its cells.
+two strata rows), a binary treatment on two arms, the cell's estimand names, its declared outcome
+and treatment learners, the plug-in rule, unweighted rows, `targeting_scheme="pooled"` and
+influence-curve inference. `intermediate+learned_rule` also keys the intermediate's learner, and
+every other row covers no intermediate. The covariates per row may not exceed the cell's (0.001,
+or 0.0015 on the strata law), and a binary outcome needs at least 390 outcomes of each kind in
+each arm, or 420 for `intermediate+learned_rule`. The bias multiplier
+$|\rho|\sqrt{c_y c_d/(1 - c_d)}$ may not exceed 0.274, the cells' value at $c_y = 0.3$,
+$c_d = 0.2$ and $\rho = 1$.
+
+The `learned_rule+optimal_rule` row covers a known treatment mechanism only, and a limit whose
+estimate is not `supported` stays unlicensed under every row. The law of the data, the split
+count of `learned_rule+split_mean`, and $n$ above 2,000 are not keyed;
+[the study's page](method-evidence/learned-rule-ovb-limits.md#limitations) states why.
+`tests/unit/test_learned_rule_ovb_limits_registry.py` checks each row against a declared fit of
+its cells, with a control for each keyed axis.
 A joined rule, such as `response+stratum`, has no row. `SensitivityBounds.limit_reading` holds the
 resolution, and `SensitivityBounds.limit_descriptive` is true for a descriptive limit. `to_dict()`
 adds `features`, `limit_rung`, `limit_licensed`, and `limit_sentence`. `robustness_value()` adds

@@ -1738,20 +1738,21 @@ def bound_features(result: TMLEResult, parameter: ArmParameter) -> tuple[str, ..
 
 
 def _limit_reading(
-    result: TMLEResult, estimand: str, features: tuple[str, ...]
+    result: TMLEResult, estimand: str, features: tuple[str, ...], strength: float | None
 ) -> Resolution | None:
     """Ask the registry what the confidence limits of a part G configuration may print.
 
     The shipped configuration has no feature and returns ``None`` without asking, so it
-    keeps its output.  The import is local because :mod:`cleverly.validation` imports
-    this package.
+    keeps its output.  ``strength`` is the bias multiplier the limits are read at, which a
+    row may bound; ``None`` when the limits have no single strength.  The import is local
+    because :mod:`cleverly.validation` imports this package.
     """
     if not features:
         return None
     from ..validation._interpretation import cap_by_estimate, fit_configuration, resolve
 
     try:
-        fit = fit_configuration(result, estimand)
+        fit = replace(fit_configuration(result, estimand), strength=strength)
     except (AttributeError, KeyError, TypeError, ValueError):
         # An unreadable configuration licenses only through an unrestricted, exact row.
         fit = None
@@ -3614,7 +3615,7 @@ def omitted_variable_bounds(
         plugin_mechanism=elements.plugin_mechanism,
         nu2_correction=elements.nu2_correction,
         features=elements.features,
-        limit_reading=_limit_reading(result, estimand, elements.features),
+        limit_reading=_limit_reading(result, estimand, elements.features, strength),
         assumption=(
             _consistent_mechanism_assumption(result, mechanism_learner)
             if assume_consistent_mechanism
@@ -4518,7 +4519,14 @@ def robustness_value(
         }
         return RobustnessValue(values, **context, refusal=refusal)
     values |= {"rv": rv, spread_name("rva", status): rva, "max_bias": scale}
-    reading = _limit_reading(result, estimand, elements.features)
+    # The confidence-limit value is the equal strength cf_y = cf_d = rva at which a limit reaches
+    # the null, so the limits it reads are those at that strength's multiplier.
+    at_rva = (
+        float(abs(rho) * rva / np.sqrt(1.0 - rva))
+        if rva is not None and np.isfinite(rva) and 0.0 <= rva < 1.0
+        else None
+    )
+    reading = _limit_reading(result, estimand, elements.features, at_rva)
     if reading is not None:
         values |= {"limit_licensed": reading.licensed, "limit_sentence": reading.sentence}
     return RobustnessValue(values, **context)

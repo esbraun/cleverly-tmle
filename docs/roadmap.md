@@ -1096,7 +1096,8 @@ over splits, baseline strata, the stacked report, contrasts with a known regime 
 course, more than two arms and an intermediate. Its limits read a fold-norm scale, each fold's
 rule scored on its own held-out rows, which is at least the point scale in the population. The
 [learned-rule-ovb-limits](technical-reference/method-evidence/learned-rule-ovb-limits.md) study
-licenses them at its laws. Part (n2) is what remains of that part: the benchmark.
+licenses them on the configurations its cells ran, and its page lists the axes it leaves
+unkeyed. Part (n2) is what remains of that part: the benchmark.
 
 The in-sample fit of part (a) has one rule, and its limits read the point scale. Its benchmark is well
 posed and not built, and part (n2) holds it too. The bound of the value of the optimal rule, one

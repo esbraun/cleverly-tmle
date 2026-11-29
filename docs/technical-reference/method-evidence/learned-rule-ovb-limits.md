@@ -78,8 +78,8 @@ stops if a cell's estimate reads another label than its role needs.
 Every other gated cell refused none in the probe, and its bound is 0.015, which a 400-draw
 pilot with no refusal clears with probability above 0.999. S5 has no primary phase, because a
 primary row has no withheld form. Its gate is the property phase, which reads the same bias rule
-at the same count, and its registry sentence will name the property phase, its refusal rate and
-its conditional coverage. A refusal is not a failure: the failure accounting counts recorded
+at the same count, and its registry sentence names its refusal rate and its conditional
+coverage. A refusal is not a failure: the failure accounting counts recorded
 failures only, so a refused draw lowers its cell's requested count instead.
 
 ## The targets
@@ -326,18 +326,29 @@ The registry gains one `ovb_limit` row for each feature rule a gated cell reads:
 `learned_rule` (S1 and S6's value), `learned_rule+stacked_report` (S2),
 `learned_rule+split_mean` (S3), `learned_rule+stratum+fold_evaluated_strata` and
 `learned_rule+fold_evaluated_strata` (S4), `intermediate+learned_rule` (S5),
-`learned_rule+rule_contrast` (S6's two contrasts) and `learned_rule+optimal_rule` (S7). Each row
-covers the measured configuration only: TMLE at $n \ge 2000$ with a binary treatment, the cell's
-estimand names, outcome learner, treatment learner and fold count, influence-curve inference,
-and, for a binary outcome, the cell's smallest event count (390, or 420 at S5).
-`tests/unit/test_learned_rule_ovb_limits_registry.py` checks each row against a declared fit of
-its cells. A limit whose estimate reads experimental stays descriptive under any row.
+`learned_rule+rule_contrast` (S6's two contrasts) and `learned_rule+optimal_rule` (S7, with the
+treatment mechanism known). Each row keys what its cells ran: TMLE at $n \ge 2000$ on two arms,
+the cell's estimand names, outcome and treatment learners and fold count, the plug-in rule, the
+intermediate's learner at S5 and none elsewhere, unweighted rows, pooled targeting,
+influence-curve inference and the cell's covariates per row. A binary outcome also needs at
+least 390 outcomes of each kind in each arm, or 420 at S5. The bias multiplier
+$|\rho|\sqrt{c_y c_d/(1 - c_d)}$ may not exceed the cells' 0.274 (cf_y 0.3, cf_d 0.2, rho 1).
+
+A weaker confounder stays licensed, because at zero strength the limits equal the estimate's own
+interval (checked exactly in `tests/unit/test_learned_rule_bound_limits.py`), which the estimate
+cap licenses only when it reads `supported`. The error of the scale enters each limit times the
+multiplier, so a smaller multiplier carries less of it than the cells measured. Three axes stay
+unkeyed, as in [omitted-variable bound limit coverage](ovb-limit-coverage.md): the law of the
+data, the split count of the split-mean row, and $n$ above 2,000, where the covariate cap admits
+more covariates. `tests/unit/test_learned_rule_ovb_limits_registry.py` checks each row against a
+declared fit of its cells, and a control for each keyed axis, fresh fits included, shows that a
+fit outside it prints descriptive.
 
 ### S5 and the refusal cutoff
 
 S5's bands read the fits that report limits, 3,791 of 4,000 at $z = 0$ and 3,992 at $z = 1$. On
 the 870 $z = 0$ draws whose smallest fold $t$-ratio lies in $(2, 3]$, two-sided coverage reads
-0.933 and one-sided 0.954 to 0.956, and no `near_cutoff_suspect` fires. The S5 registry row
+0.933 to 0.935 and one-sided 0.954 to 0.956, and no `near_cutoff_suspect` fires. The S5 registry row
 therefore licenses limits where the package reports them, at that refusal rate.
 
 ### Exact endpoints and the fold-norm gap
@@ -345,9 +356,13 @@ therefore licenses limits where the package reports them, at that refusal rate.
 The exact endpoint of a learned-rule end lies inward of its target, since $\nu_n \le \bar\nu_n$,
 so most `exact_endpoint_coverage` rows read about 0.97 to 0.99. Two rows read below 0.96 at their
 99% lower bound: S7's upper end (0.961) and S10's lower end (0.964). On both the exact endpoint is
-the declared target, and the shortfall below 0.975 is the inward second-order bias (S7: the
-regret $\theta_s - \theta_n$; S10: the in-sample fit's optimism) plus the range-logit interval's
-narrowing on that side, with no sign of a defect. On the `weak_blip` and `exceptional` laws the
+the declared target, and the shortfall below 0.975 is an inward second-order bias plus the
+range-logit interval's narrowing on that side, with no sign of a defect. At S7 the committed
+draws split the bias, and it is mostly the regret $\theta_s - \theta_n$. At S10 it is 0.17 SD,
+which matches the in-sample fit's published optimism, and the committed columns do not split it
+into point and scale.
+
+On the `weak_blip` and `exceptional` laws the
 fold-norm gap $\bar\nu_n/\nu_n - 1$ reads 0.070 and 0.077, and the fold-norm limits' one-sided
 coverage 0.953 to 0.955 and 0.936 to 0.943. At the exceptional law C3 fails, and the weak blip
 is a finite-sample limit at n = 2,000 inside C3;
@@ -405,9 +420,10 @@ from the committed results and checked at the precision printed.
 | limitation | what it means for use |
 | --- | --- |
 | There is no cross-implementation evidence | No maintained package computes this bound for a learned-rule value |
-| One law, size, strength and learner per cell | Each row needs the cell's outcome learner, its treatment learner and its fold count at $n \ge 2000$; another learner, law or fold count prints the descriptive sentence and names the covered configuration |
+| One law, size, strength and learner per cell | Each row needs the cell's learners, plug-in rule, fold count, unweighted rows and pooled targeting at $n \ge 2000$, and a bias multiplier at most the cells' 0.274; a fit outside any of these prints the descriptive sentence and names the covered configuration |
+| The law, and $n$ above 2,000, are not keyed | As for the shipped `ovb_limit` rows, a fit on another law with the cell's settings reads licensed; above $n = 2{,}000$ the covariate cap admits more covariates than the cells had |
 | The scope names the measured parameters | Another comparator than `Static(0)` or the natural course, another stratum coding, or the optimal value with an estimated $g$ is outside the rows |
-| The split-mean row does not key the split count | The configuration records no split count, so the `learned_rule+split_mean` row covers any `repeats` though S3 measured five |
+| The split-mean row does not key the split count | The configuration records no split count, so the `learned_rule+split_mean` row covers any `repeats` though S3 measured five. The limit combines the splits as one draw at every count, the argument the estimate's own row T38 rests on, and the row's sentence says the count was not measured |
 | The fold-norm scale is not told from the point scale | At these laws the gap $\bar\nu_n/\nu_n - 1$ is at most about 3%, so a limit on the point scale would also pass; the unit witnesses in `tests/unit/test_learned_rule_bound_limits.py` carry the scale choice |
 | Three arms, the optimal value with an estimated $g$ and the in-sample optimal value report only | S8 to S10 add no row: their estimates read experimental, and a limit cannot read better than its estimate |
 | S5 refuses about 5% of its limits at $z = 0$ | The refused fits keep their point bound; the licensed coverage is that of the fits that report limits |

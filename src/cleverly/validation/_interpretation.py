@@ -181,6 +181,21 @@ class FitConfiguration:
         The variance rule of a continuous-time survival fit, ``"switched"`` or
         ``"influence_curve"`` (``ContinuousSurvivalTMLE(variance=...)``). ``None`` on every other
         family.
+    rule_learner : str or None
+        How a learned-rule fit sets its rules: ``"plug_in"``, or the loss and the
+        :func:`learner_fingerprint` of its learner as ``"<loss>:<fingerprint>"``. ``None`` on
+        a fit with no learned rule.
+    intermediate_learner : str or None
+        The :func:`learner_fingerprint` of the learner of the intermediate's mechanism on a fit
+        with ``intermediate=``, and ``None`` on every other fit.
+    weighted : bool
+        Whether the rows carry weights that are not all one.
+    targeting : str or None
+        The targeting scheme of a point-treatment TMLE fit (``targeting_scheme=``), and
+        ``None`` where the method has none.
+    strength : float or None
+        The bias multiplier ``|rho| sqrt(cf_y cf_d / (1 - cf_d))`` of the omitted-variable
+        bound whose limits ask. ``None`` where the question is not about a bound.
     """
 
     method: str
@@ -202,6 +217,11 @@ class FitConfiguration:
     event_share: float | None = None
     causes: int | None = None
     variance: str | None = None
+    rule_learner: str | None = None
+    intermediate_learner: str | None = None
+    weighted: bool = False
+    targeting: str | None = None
+    strength: float | None = None
 
 
 def event_count(data: Any) -> int | None:
@@ -318,6 +338,21 @@ def fit_configuration(result: TMLEResult, estimand: str) -> FitConfiguration:
     family = str(data.family)
     min_events = event_count(data)
     clusters = None if data.cluster is None else int(np.unique(data.cluster).size)
+    rule = getattr(estimator, "learned_rule", None)
+    rule_learner = None
+    if rule is not None:
+        loss = str(getattr(rule, "loss", "plug_in"))
+        rule_learner = (
+            loss if loss == "plug_in" else f"{loss}:{learner_fingerprint(rule.learner, n)}"
+        )
+    intermediate_learner = None
+    if bool(getattr(data, "has_intermediate", False)):
+        # The intermediate's mechanism falls back to the treatment learner, as the fit does.
+        chosen = getattr(estimator, "intermediate_learner", None)
+        if chosen is None:
+            chosen = getattr(estimator, "treatment_learner", None)
+        intermediate_learner = learner_fingerprint(chosen, n)
+    scheme = getattr(estimator, "targeting_scheme", None)
     return FitConfiguration(
         method=method_axis(estimator),
         estimand_kind=str(getattr(estimate, "name", estimand)),
@@ -332,6 +367,10 @@ def fit_configuration(result: TMLEResult, estimand: str) -> FitConfiguration:
         min_event_count=min_events,
         clusters=clusters,
         arms=max(1, len(arm_codes)),
+        rule_learner=rule_learner,
+        intermediate_learner=intermediate_learner,
+        weighted=bool(getattr(data, "is_weighted", False)),
+        targeting=None if scheme is None else str(scheme),
     )
 
 
@@ -611,6 +650,18 @@ class CalibrationScope:
     variances : frozenset of str or None
         The covered variance rules of a continuous-time survival fit
         (:attr:`FitConfiguration.variance`).
+    rule_learners : frozenset of str or None
+        The covered rule learners (:attr:`FitConfiguration.rule_learner`).
+    intermediate_learners : frozenset of str or None, or None
+        The covered intermediate learners (:attr:`FitConfiguration.intermediate_learner`).
+        ``None`` inside the set stands for a fit with no intermediate.
+    weighted : frozenset of bool or None
+        The covered values of :attr:`FitConfiguration.weighted`.
+    targeting_schemes : frozenset of str or None
+        The covered targeting schemes (:attr:`FitConfiguration.targeting`).
+    strength_max : float or None
+        The largest covered bias multiplier (:attr:`FitConfiguration.strength`). A fit that
+        records no strength lies outside a restricted bound.
     """
 
     methods: frozenset[str] | None = None
@@ -633,6 +684,11 @@ class CalibrationScope:
     causes: frozenset[int] | None = None
     event_share_range: tuple[float, float] | None = None
     variances: frozenset[str] | None = None
+    rule_learners: frozenset[str] | None = None
+    intermediate_learners: frozenset[str | None] | None = None
+    weighted: frozenset[bool] | None = None
+    targeting_schemes: frozenset[str] | None = None
+    strength_max: float | None = None
 
     def __post_init__(self) -> None:
         for name in (
@@ -650,6 +706,10 @@ class CalibrationScope:
             "placebo_draws",
             "causes",
             "variances",
+            "rule_learners",
+            "intermediate_learners",
+            "weighted",
+            "targeting_schemes",
         ):
             object.__setattr__(self, name, _frozen(getattr(self, name)))
 
@@ -693,6 +753,10 @@ class CalibrationScope:
             ("replicate count", self.replicates, fit.replicates),
             ("node count", self.nodes, fit.nodes),
             ("placebo draw", self.placebo_draws, fit.placebo_draw),
+            ("rule learner", self.rule_learners, fit.rule_learner),
+            ("intermediate learner", self.intermediate_learners, fit.intermediate_learner),
+            ("weighted", self.weighted, fit.weighted),
+            ("targeting scheme", self.targeting_schemes, fit.targeting),
         )
         for axis, covered, value in pairs:
             if covered is not None and value not in covered:
@@ -734,6 +798,10 @@ class CalibrationScope:
             fit.event_share, self.event_share_range
         ):
             found.append(f"event share {fit.event_share!r}")
+        if self.strength_max is not None and (
+            fit.strength is None or fit.strength > self.strength_max * (1.0 + 1e-9)
+        ):
+            found.append(f"strength {fit.strength!r} (above {self.strength_max:.4g})")
         return found
 
     def mismatch(self, fit: FitConfiguration | None) -> str | None:
@@ -1627,8 +1695,12 @@ _LR_STRATA_OUTCOME = (
     "Pipeline(memory=None,steps=[('features', PolynomialFeatures(include_bias=False, "
     "interaction_only=True)), ('model', QuasiBinomialGLM())],transform_input=None,verbose=False)"
 )
-#: The treatment learner of every cell.
+#: The treatment learner of every cell, which S5 also fits as the intermediate's mechanism.
 _LR_TREATMENT = "LogisticRegression(C=1000000.0,max_iter=1000)"
+#: The bias multiplier of the calibration cells, cf_y 0.3, cf_d 0.2 and rho 1. A row covers
+#: it and every weaker one: at zero strength the limits are the estimate's own interval, which
+#: the estimate cap licenses, and the scale's error enters each limit times the multiplier.
+_LR_STRENGTH = float(np.sqrt(0.3 * 0.2 / (1.0 - 0.2)))
 
 #: The theory line of every ``learned-rule-ovb-limits`` row.
 _LR_THEORY = (
@@ -1679,7 +1751,9 @@ _LR_OVB_CELLS: Final[
         "folds=10",
         False,
         390,
-        "the mean over five splits (repeats=5) of a rule learned in each of 10 folds",
+        "the mean over several splits of a rule learned in each of 10 folds (the study ran "
+        "five; another repeat count reads licensed on the linearity argument and was not "
+        "measured)",
         ("S3_value",),
     ),
     "learned_rule+stratum+fold_evaluated_strata": (
@@ -1768,11 +1842,22 @@ def _lr_rows() -> tuple[VerdictEvidence, ...]:
                     # Two covariates on the RM30 and intermediate laws, three on the strata law.
                     covariates_per_row_max=0.0015 if family == "gaussian" else 0.001,
                     min_event_count_min=events,
+                    # Each cell ran the plug-in rule, unweighted, under pooled targeting.
+                    rule_learners=frozenset({"plug_in"}),
+                    intermediate_learners=frozenset(
+                        {_LR_TREATMENT if rule.startswith("intermediate+") else None}
+                    ),
+                    weighted=frozenset({False}),
+                    targeting_schemes=frozenset({"pooled"}),
+                    strength_max=_LR_STRENGTH,
                 ),
                 sentence=(
                     f"The 95% limits of this bound covered at the nominal level on {fit}, "
                     "with logistic nuisances on a binary treatment at n = 2,000, cf_y 0.3, "
-                    "cf_d 0.2. Another law, learner or fold count is not covered."
+                    "cf_d 0.2. A weaker confounder is covered, because the limits at zero "
+                    "strength are the estimate's own interval. Another rule learner, nuisance "
+                    "learner, fold count, weighting, targeting scheme or a stronger confounder "
+                    "is not covered, and the law of the data is not checked."
                 ),
                 study=(
                     "learned-rule-ovb-limits",
@@ -2287,6 +2372,17 @@ def plain_mismatches(scope: CalibrationScope, fit: FitConfiguration | None) -> l
             "another way of drawing the shuffled treatment"
             + ("" if fit.placebo_draw is None else f" ({fit.placebo_draw})")
         )
+    if scope.rule_learners is not None and fit.rule_learner not in scope.rule_learners:
+        found.append("another way of learning the rule")
+    if (
+        scope.intermediate_learners is not None
+        and fit.intermediate_learner not in scope.intermediate_learners
+    ):
+        found.append("another learner of the intermediate")
+    if scope.weighted is not None and fit.weighted not in scope.weighted:
+        found.append("weighted rows" if fit.weighted else "unweighted rows")
+    if scope.targeting_schemes is not None and fit.targeting not in scope.targeting_schemes:
+        found.append(f"another targeting scheme ({fit.targeting})")
     if scope.learners is not None and any(item not in scope.learners for item in fit.learners):
         found.append("a learner outside those studied")
     if fit.n < scope.n_min:
@@ -2318,6 +2414,10 @@ def plain_mismatches(scope: CalibrationScope, fit: FitConfiguration | None) -> l
         fit.event_share, scope.event_share_range
     ):
         found.append("a target time outside the measured share of events")
+    if scope.strength_max is not None and (
+        fit.strength is None or fit.strength > scope.strength_max * (1.0 + 1e-9)
+    ):
+        found.append("a stronger confounder than studied")
     return found
 
 

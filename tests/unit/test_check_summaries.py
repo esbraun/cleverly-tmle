@@ -244,6 +244,10 @@ AXIS_WORDS = (
     ("replicate count ", "repeats"),
     ("node count ", "time points"),
     ("placebo draw ", "shuffled treatment"),
+    ("rule learner ", "rule"),
+    ("intermediate learner ", "intermediate"),
+    ("weighted ", "weighted"),
+    ("targeting scheme ", "targeting scheme"),
     ("learner ", "learner"),
     ("n = ", "rows"),
     ("covariates per row ", "covariates"),
@@ -252,6 +256,7 @@ AXIS_WORDS = (
     ("cause count ", "event types"),
     ("variance rule ", "standard-error rule"),
     ("event share ", "share of events"),
+    ("strength ", "confounder"),
 )
 
 
@@ -292,6 +297,9 @@ def _scopes() -> list[CalibrationScope]:
         {"covariates_per_row": 0.9},
         # A fit with no variance rule is not named on that axis, so one case sets a rule.
         {"variance": "influence_curve", "causes": 1, "event_share": 0.1},
+        # The axes of the learned-rule ovb_limit rows (X11 (n2)).
+        {"rule_learner": "blip:LinearRegression()", "intermediate_learner": "forest"},
+        {"weighted": True, "targeting": "fold", "strength": 0.9},
     ],
 )
 def test_plain_mismatches_name_the_same_axes_as_mismatches(changes: dict[str, Any]) -> None:

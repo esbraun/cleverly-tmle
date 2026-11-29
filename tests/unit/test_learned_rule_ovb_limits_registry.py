@@ -41,6 +41,10 @@ pytestmark = pytest.mark.xdist_group("learned_rule_ovb_limits_registry")
 #: A fixed draw and fold seed for each configuration fit, outside the declared streams.
 CONFIGURATION_SEEDS = (123_457, 98_765)
 
+#: The bias multiplier of the calibration cells, |rho| sqrt(cf_y cf_d / (1 - cf_d)) at cf_y 0.3,
+#: cf_d 0.2 and rho 1, computed here apart from the registry's own constant.
+CALIBRATION_STRENGTH = float(np.sqrt(0.3 * 0.2 / 0.8))
+
 
 def _rows() -> list[VerdictEvidence]:
     return [row for row in VERDICT_EVIDENCE if row.study[:1] == (study.STUDY.slug,)]
@@ -73,8 +77,18 @@ def _result(scenario: str, label: str) -> tuple[Any, str]:
 
 @cache
 def _configuration(scenario: str, label: str) -> FitConfiguration:
+    """The declared fit's configuration, read at the calibration cells' strength."""
     result, name = _result(scenario, label)
-    return fit_configuration(result, name)
+    return replace(fit_configuration(result, name), strength=CALIBRATION_STRENGTH)
+
+
+def _covered(row: VerdictEvidence) -> FitConfiguration:
+    """The configuration of the row's first cell, at the row's event floor."""
+    scenario, label = _cells(row)[0]
+    configuration = _configuration(scenario, label)
+    if row.scope.min_event_count_min is None:
+        return configuration
+    return replace(configuration, min_event_count=row.scope.min_event_count_min)
 
 
 def _event_count(frame: pd.DataFrame) -> int:
@@ -150,6 +164,9 @@ def test_each_row_covers_a_declared_fit_of_every_cell_it_names(row: VerdictEvide
             # The floor is read against every property draw below; one draw does not decide it.
             configuration = replace(configuration, min_event_count=row.scope.min_event_count_min)
         assert row.scope.mismatch(configuration) is None, (scenario, label)
+        # The axes the event floor does not replace are read off the fit itself.
+        assert configuration.rule_learner == "plug_in" and not configuration.weighted
+        assert configuration.targeting == "pooled"
 
 
 @pytest.mark.parametrize("row", _rows(), ids=lambda row: row.rule)
@@ -166,9 +183,18 @@ def test_the_declared_fit_prints_licensed_limits(row: VerdictEvidence) -> None:
         assert bounds.limit_reading.sentence == row.sentence
 
 
+def test_every_binary_outcome_row_has_an_event_floor() -> None:
+    # A row whose floor were dropped would leave the floor test below without it silently.
+    binary = [row for row in _rows() if row.scope.outcome_families == {"binomial"}]
+    assert len(binary) == 6
+    assert all(row.scope.min_event_count_min is not None for row in binary)
+    others = [row for row in _rows() if row not in binary]
+    assert all(row.scope.outcome_families == {"gaussian"} for row in others)
+
+
 @pytest.mark.parametrize(
     "row",
-    [row for row in _rows() if row.scope.min_event_count_min is not None],
+    [row for row in _rows() if row.scope.outcome_families == {"binomial"}],
     ids=lambda row: row.rule,
 )
 def test_each_event_floor_lies_inside_the_property_draws(row: VerdictEvidence) -> None:
@@ -193,39 +219,179 @@ def test_the_event_count_reads_the_fit() -> None:
     assert name == law.parameter("S1", "value").name
 
 
+#: One widening of each keyed axis, and the mismatch the row must name for it.
+_WIDENINGS: tuple[tuple[str, Any, str], ...] = (
+    ("n", 1_500, "n = 1500 (below 2000)"),
+    ("learners", "Lasso()", "learner Lasso()"),
+    ("cross_fitting", "folds=3", "cross-fitting 'folds=3'"),
+    ("estimand_kind", "arm:ate", "estimand kind 'arm:ate'"),
+    ("arms", 3, "arm count 3"),
+    ("known_mechanism", None, "known mechanism"),
+    ("covariates_per_row", 0.01, "covariates per row 0.01"),
+    ("rule_learner", "blip:LinearRegression()", "rule learner 'blip:LinearRegression()'"),
+    ("intermediate_learner", "RandomForestClassifier()", "intermediate learner"),
+    ("weighted", True, "weighted True"),
+    ("targeting", "fold", "targeting scheme 'fold'"),
+    ("strength", 0.9, "strength 0.9"),
+    ("strength", None, "strength None"),
+)
+
+
 @pytest.mark.parametrize("row", _rows(), ids=lambda row: row.rule)
-def test_a_smaller_fit_or_another_learner_or_fold_count_stays_descriptive(
-    row: VerdictEvidence,
+@pytest.mark.parametrize(
+    ("axis", "value", "named"), _WIDENINGS, ids=[f"{axis}={value}" for axis, value, _ in _WIDENINGS]
+)
+def test_a_fit_outside_any_keyed_axis_stays_descriptive(
+    row: VerdictEvidence, axis: str, value: Any, named: str
 ) -> None:
-    # Deliberate-mutation controls: the row reaches no fit that no cell ran.
-    scenario, label = _cells(row)[0]
-    configuration = replace(
-        _configuration(scenario, label),
-        min_event_count=row.scope.min_event_count_min,
-    )
-    smaller = replace(configuration, n=configuration.n - 500)
-    assert row.scope.mismatch(smaller) == f"n = {smaller.n} (below {row.scope.n_min})"
-    other = replace(configuration, learners=("Lasso()", *configuration.learners[1:]))
-    assert row.scope.mismatch(other) == "learner Lasso()"
-    folds = "folds=3"
-    assert row.scope.mismatch(replace(configuration, cross_fitting=folds)) == (
-        f"cross-fitting {folds!r}"
-    )
+    # Deliberate-mutation controls: the row reaches no fit that no cell ran. Each widening
+    # of an axis in _lr_rows (a set that admits the value, or None) fails here.
+    configuration = _covered(row)
+    assert row.scope.mismatch(configuration) is None
+    if axis == "learners":
+        value = (value, *configuration.learners[1:])
+    if axis == "known_mechanism":
+        value = not configuration.known_mechanism
+    found = row.scope.mismatch(replace(configuration, **{axis: value}))
+    assert found is not None and found.startswith(named), (axis, found)
+
+
+@pytest.mark.parametrize(
+    "row",
+    [row for row in _rows() if row.scope.outcome_families == {"binomial"}],
+    ids=lambda row: row.rule,
+)
+def test_a_fit_below_the_event_floor_stays_descriptive(row: VerdictEvidence) -> None:
+    floor = row.scope.min_event_count_min
+    assert floor is not None
+    below = replace(_covered(row), min_event_count=floor - 1)
+    assert row.scope.mismatch(below) == f"minimum event count {floor - 1}"
+
+
+def test_a_weaker_confounder_is_covered() -> None:
+    # The strength axis is an upper bound: zero strength is the estimate's own interval.
+    row = next(row for row in _rows() if row.rule == "learned_rule")
+    for strength in (0.0, CALIBRATION_STRENGTH / 2, CALIBRATION_STRENGTH):
+        assert row.scope.mismatch(replace(_covered(row), strength=strength)) is None
+
+
+def test_the_optimal_row_covers_a_known_mechanism_only() -> None:
+    row = next(row for row in _rows() if row.rule == "learned_rule+optimal_rule")
+    assert row.scope.known_mechanism == {True}
+    # S9 is the same law and fit with an estimated mechanism, independent of the cap.
+    assert row.scope.mismatch(_configuration("S9", "optimal")) == "known mechanism False"
+
+
+def test_only_the_intermediate_row_covers_an_intermediate_learner() -> None:
+    for row in _rows():
+        covered = {"LogisticRegression(C=1000000.0,max_iter=1000)"}
+        expected = covered if row.rule == "intermediate+learned_rule" else {None}
+        assert row.scope.intermediate_learners == expected, row.rule
+        assert row.scope.rule_learners == {"plug_in"}
+        assert row.scope.weighted == {False}
+        assert row.scope.targeting_schemes == {"pooled"}
+
+
+@cache
+def _variant(change: str) -> tuple[Any, str]:
+    """A fresh S1 or S5 fit that changes one setting no cell ran, and its parameter name."""
+    from sklearn.ensemble import RandomForestClassifier
+    from sklearn.linear_model import LinearRegression
+
+    from cleverly.estimators import TMLE
+    from cleverly.interventions import LearnedRule
+    from tests.studies import _learned_rule_intermediate_law as intermediate
+
+    sample, fold = CONFIGURATION_SEEDS
+    name = law.parameter("S1", "value").name
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        if change == "intermediate_learner":
+            frame = law.draw("S5", law.N, sample)
+            estimator = intermediate.estimator(intermediate.declared_learner(), fold)
+            estimator.intermediate_learner = RandomForestClassifier(
+                n_estimators=20, min_samples_leaf=50, random_state=0
+            )
+            fitted = estimator.fit(
+                frame,
+                outcome="Y",
+                treatment="A",
+                covariates=list(intermediate.COVARIATES),
+                intermediate="Z",
+            )
+            parameter = law.parameter("S5", "z1")
+            return law.result_of(fitted, "S5", parameter), parameter.name
+        frame = law.draw("S1", law.N, sample)
+        settings: dict[str, Any] = {}
+        weights = None
+        if change == "rule_learner":
+            settings["learned_rule"] = LearnedRule(loss="blip", learner=LinearRegression())
+        if change == "targeting":
+            settings["targeting_scheme"] = "fold"
+        if change == "weighted":
+            frame = frame.assign(w=np.random.default_rng(0).uniform(0.5, 1.5, len(frame)))
+            weights = "w"
+        estimator = TMLE(
+            **{
+                "learned_rule": LearnedRule(),
+                "n_folds": law.base.N_FOLDS,
+                "targeting_scheme": "pooled",
+                "g_bounds": "auto",
+                "outcome_learner": law.base.outcome_learner(),
+                "treatment_learner": law.base.treatment_learner(),
+                "random_state": fold,
+                "cv_evaluation": True,
+                **settings,
+            }
+        )
+        fitted = estimator.fit(
+            frame, outcome="Y", treatment="A", covariates=list(law.base.COVARIATES), weights=weights
+        )
+        return fitted.single(), name
+
+
+@pytest.mark.parametrize(
+    ("change", "named"),
+    [
+        ("rule_learner", "rule learner 'blip:"),
+        ("targeting", "targeting scheme 'fold'"),
+        ("weighted", "weighted True"),
+        ("intermediate_learner", "intermediate learner 'RandomForestClassifier("),
+    ],
+)
+def test_a_fresh_fit_that_no_cell_ran_prints_descriptive_limits(change: str, named: str) -> None:
+    """The review's probes: each setting reads off the fit and unlicenses its limits."""
+    result, name = _variant(change)
+    bounds = ov.omitted_variable_bounds(result, name, cf_y=0.3, cf_d=0.2, rho=1.0)
+    assert bounds.limit_reading is not None and not bounds.limit_reading.licensed
+    features = "+".join(bounds.features)
+    row = next(row for row in _rows() if row.rule == features)
+    found = row.scope.mismatches(replace(fit_configuration(result, name), strength=0.1))
+    assert any(item.startswith(named) for item in found), found
+
+
+def test_a_stronger_confounder_prints_descriptive_limits() -> None:
+    result, name = _result("S1", "value")
+    licensed = ov.omitted_variable_bounds(result, name, cf_y=0.3, cf_d=0.2, rho=1.0)
+    assert licensed.limit_reading is not None and licensed.limit_reading.licensed
+    weaker = ov.omitted_variable_bounds(result, name, cf_y=0.1, cf_d=0.1, rho=1.0)
+    assert weaker.limit_reading is not None and weaker.limit_reading.licensed
+    stronger = ov.omitted_variable_bounds(result, name, cf_y=0.9, cf_d=0.9, rho=1.0)
+    assert stronger.limit_reading is not None and not stronger.limit_reading.licensed
 
 
 @pytest.mark.parametrize("row", _rows(), ids=lambda row: row.rule)
 def test_an_experimental_estimate_under_any_row_prints_unlicensed(row: VerdictEvidence) -> None:
     """W17 (d): the cap withdraws every row's licence from an experimental estimate."""
-    scenario, label = _cells(row)[0]
-    configuration = replace(
-        _configuration(scenario, label),
-        min_event_count=row.scope.min_event_count_min,
-    )
-    reading = interpretation.resolve("ovb_limit", row.rule, configuration)
+    reading = interpretation.resolve("ovb_limit", row.rule, _covered(row))
     assert reading.licensed
     features = tuple(row.rule.split("+"))
     capped = cap_by_estimate(reading, SimpleNamespace(label="experimental"), features)
     assert not capped.licensed and capped.sentence == ESTIMATE_CAP_SENTENCE
+
+
+#: The axis on which each reporting cell lies outside the row its features name.
+_REPORTING_MISMATCH = {"S8": "arm count 3", "S9": "known mechanism False", "S10": "cross-fitting"}
 
 
 @pytest.mark.parametrize("scenario", law.REPORTING)
@@ -236,3 +402,8 @@ def test_a_reporting_cell_prints_unlicensed_limits(scenario: str) -> None:
         bounds = ov.omitted_variable_bounds(result, name, cf_y=0.3, cf_d=0.2, rho=1.0)
         assert bounds.limit_reading is not None and not bounds.limit_reading.licensed
         assert bounds.limit_descriptive
+        # Independent of the estimate cap: the row the features name does not cover the fit.
+        features = "+".join(bounds.features)
+        row = next(row for row in _rows() if row.rule == features)
+        found = row.scope.mismatch(_configuration(scenario, parameter.label))
+        assert found is not None and found.startswith(_REPORTING_MISMATCH[scenario]), found
