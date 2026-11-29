@@ -42,7 +42,9 @@ mean rather than at the estimate. `cleverly`'s influence-curve variance is centr
 estimate. So the harness computes the Hájek form, `sd(w * (eif - estimate)) / sqrt(n)`, from
 `lmtp`'s own influence function, and every `lmtp` row and every paired comparison reads it. The
 rule that influence-curve centring must match the comparator requires this. Each estimate is
-`lmtp`'s own. The diagnostic artifact `reference-inference.csv.gz` records all three
+`lmtp`'s own.
+
+The diagnostic artifact `reference-inference.csv.gz` records all three
 conventions: the native standard error and the direct Horvitz-Thompson and Hájek calculations.
 The study's reference hook checks that the native result is the Horvitz-Thompson form and that the
 primary rows read the Hájek one. The boundary diagnostic's step-1 test checks that the committed
