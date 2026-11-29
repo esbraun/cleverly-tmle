@@ -828,7 +828,7 @@ ADAPTIVE_MEASURED: Final[str] = "adaptive_nuisance_measured"
 #: must name.
 SOFT_QUALIFIERS: Final[frozenset[str]] = frozenset({ADAPTIVE_NUISANCE, ADAPTIVE_MEASURED})
 
-#: The reason a replicate fit below :data:`REPLICATE_DF_FLOOR` reads experimental (X2).
+#: The reason a replicate fit or estimate below :data:`REPLICATE_DF_FLOOR` reads experimental (X2).
 REPLICATE_BELOW_FLOOR_REASON: Final[str] = (
     f"This estimate reads fewer than {REPLICATE_DF_FLOOR} design degrees of freedom, on the "
     "design, on a declared baseline stratum or on the PSUs its own curve reads, below the "

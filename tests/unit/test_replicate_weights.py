@@ -1010,6 +1010,26 @@ def test_t11b_the_plugin_nu2_correction_reads_the_replicate_variance(
     _apart(matched[0], result)
 
 
+def test_t11b_a_score_assessment_on_a_replicate_fit_reads_experimental() -> None:
+    """Review 3 B1: unit weights and 64 PSUs once passed as a measured cluster composition."""
+    from cleverly.effect_curves import SCORE_REASONS, _sentence, score_assessment
+
+    frame, design = _brr_frame(L=32, per=10)
+    frame["wt"] = 1.0
+    multipliers = _brr(frame["psu"].to_numpy(), frame["st"].to_numpy(), 32)
+    for r, column in enumerate(multipliers.T):
+        frame[f"brr{r}"] = column
+    result = _fit(_tmle(cross_fit=True), _data(frame, replicates=design))
+    score = np.asarray(result.data.covariates, dtype=float)[:, 0]
+    assessed = score_assessment(result, result.data, {"s": score})
+    assert assessed.status == "experimental"
+    assert SCORE_REASONS["replicate"] in assessed.status_reason
+    for estimate in assessed.estimates.values():
+        assert estimate.support.label == "experimental"
+        assert _sentence(SCORE_REASONS["replicate"]) in estimate.support.reason
+        assert "t(J-2)" not in estimate.support.reason
+
+
 def test_t11b_the_score_assessment_and_the_tilt_read_the_replicate_variance(
     brr_point: Any,
 ) -> None:

@@ -1154,6 +1154,10 @@ SCORE_REASONS: Final[Mapping[str, str]] = {
         "the log-ratio fluctuation settled only after dropping a collinear direction; no study "
         "measures coverage there"
     ),
+    "replicate": (
+        "a replicate-weight design: the interval reads the replicate variance on a t reference "
+        "at the design degrees of freedom, which no study of the score assessment measures"
+    ),
 }
 
 #: The limits every supported score assessment states.
@@ -1211,6 +1215,7 @@ def score_assessment_codes(
     arms: int,
     cross_fitted: bool,
     reduced_span: bool = False,
+    replicate: bool = False,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """The reason codes of a score assessment's single-score rows and of its paired row.
 
@@ -1235,6 +1240,10 @@ def score_assessment_codes(
     reduced_span : bool, default False
         Whether the log-ratio fluctuation settled only on a reduced span (the span record's
         ``reduced`` is positive).
+    replicate : bool, default False
+        Whether the data declare a replicate-weight design (``replicates=``). Its PSU groups
+        are the data's clusters, so it replaces the cluster codes with ``"replicate"``, which
+        no study lifts (X2).
 
     Returns
     -------
@@ -1244,12 +1253,16 @@ def score_assessment_codes(
     """
     key = (scale, outcome, "known" if known_mechanism else "estimated")
     single = [] if key in SCORE_ASSESSMENT_MEASURED else ["unmeasured"]
-    few = clusters is not None and clusters < FEW_CLUSTER_THRESHOLD
+    # A replicate design's PSU groups are the data's clusters, and its interval is not the
+    # clustered one, so the cluster codes give way to the replicate code.
+    clustered = clusters is not None and not replicate
+    few = clustered and clusters is not None and clusters < FEW_CLUSTER_THRESHOLD
     departures = [
         code
         for flag, code in (
+            (replicate, "replicate"),
             (weighted, "weights"),
-            (clusters is not None and not few, "clusters"),
+            (clustered and not few, "clusters"),
             (few, "few_clusters"),
             (missing, "missing"),
             (arms > 2, "multi_arm"),
@@ -1279,6 +1292,7 @@ def score_assessment_support(
     arms: int,
     cross_fitted: bool,
     reduced_span: bool = False,
+    replicate: bool = False,
 ) -> tuple[Support, Support]:
     """The support of a score assessment's single-score rows and of its paired row.
 
@@ -1315,6 +1329,8 @@ def score_assessment_support(
     reduced_span : bool, default False
         Whether the log-ratio fluctuation settled only on a reduced span, which no study
         measures.
+    replicate : bool, default False
+        Whether the data declare a replicate-weight design, which no study measures.
 
     Returns
     -------
@@ -1347,6 +1363,7 @@ def score_assessment_support(
         arms=arms,
         cross_fitted=cross_fitted,
         reduced_span=reduced_span,
+        replicate=replicate,
     )
     key = (scale, outcome, "known" if known_mechanism else "estimated")
     departures = (
@@ -2021,6 +2038,7 @@ def score_assessment(
         "arms": len(tuple(fit.nuisance.arms)),
         "cross_fitted": bool(getattr(fit.config, "cross_fit", True)),
         "reduced_span": targeted.span["reduced"] > 0,
+        "replicate": data.replicates is not None,
     }
     single_codes, paired_codes = score_assessment_codes(**configuration)
     single_support, paired_support = score_assessment_support(**configuration)
