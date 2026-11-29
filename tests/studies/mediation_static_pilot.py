@@ -15,7 +15,13 @@ refusal.  :func:`summarize` writes two tables beside this module:
   bootstrap SD and the constant ``c = R_p SD^2`` it implies, and the coverage.
 
 :mod:`tests.studies.mediation_static_sizing` reads both (``classify``).  The ``extended`` mode
-runs the fixed path's extended pilot of named cells on its own stream, 4,000 draws each.
+runs the fixed path's extended pilot of named cells on its own stream, 4,000 draws each.  The
+``calibration`` mode runs the extended truth-cell pilot that the calibration screen owes
+(:func:`~tests.studies.mediation_static_sizing.calibration_screen`): the truth cell of all four
+laws, :data:`CALIBRATION_PILOT_DRAWS` draws each, on the stream ``"x5s-calpilot"``, about
+7,700 CPU seconds (S 0.54, Sv 0.6, S0 0.29, S_cont 0.5 s a fit).  ``summarize-calibration``
+writes its table to :data:`CALIBRATION_EXTENDED_CSV`, which ``classify`` then reads in place
+of the engine pilot's calibration rows.
 
 Every pilot draw comes from ``stream_seed(STUDY, "x5s-pilot", law, "pilot", r)``, and an
 extended draw from ``"x5s-extpilot"`` with the cell in place of ``"pilot"``; the fit seed is
@@ -30,6 +36,9 @@ again.  ``--shard i --shards k`` runs the draws whose index is ``i`` modulo ``k`
     python -m tests.studies.mediation_static_pilot classify
     python -m tests.studies.mediation_static_pilot extended --raw <dir> --jobs <cores> \\
         --cells S:h1+r1,S0:g1
+    python -m tests.studies.mediation_static_pilot calibration --raw <cal dir> --jobs <cores> \\
+        [--shard i --shards k]
+    python -m tests.studies.mediation_static_pilot summarize-calibration --raw <cal dir>
 """
 
 from __future__ import annotations
@@ -57,6 +66,11 @@ ROBUSTNESS_LAWS = ("S", "S0")
 TRUTH_ONLY_LAWS = ("Sv", "S_cont")
 PILOT_CSV = Path(__file__).with_name("mediation_static_pilot.csv")
 CALIBRATION_CSV = Path(__file__).with_name("mediation_static_pilot_calibration.csv")
+CALIBRATION_EXTENDED_CSV = Path(__file__).with_name(
+    "mediation_static_pilot_calibration_extended.csv"
+)
+#: The extended truth-cell pilot's draws per law (design review static-2, B1).
+CALIBRATION_PILOT_DRAWS = 4_000
 BOOTSTRAP_REPLICATES = 2_000
 THREAD_VARIABLES = (
     "OMP_NUM_THREADS",
@@ -201,6 +215,29 @@ def one_extended(task: tuple[str, str, str, int]) -> dict[str, Any]:
     }
 
 
+def calibration_tasks(draws: int, shard: int, shards: int) -> list[tuple[str, str, int]]:
+    """``(mode, law, replicate)`` of every extended truth-cell draw of this shard."""
+    every = [
+        ("calpilot", name, replicate)
+        for replicate in range(draws)
+        for name in (*ROBUSTNESS_LAWS, *TRUTH_ONLY_LAWS)
+    ]
+    return [task for index, task in enumerate(every) if index % shards == shard]
+
+
+def one_calibration(task: tuple[str, str, int]) -> dict[str, Any]:
+    """Fit one extended truth-cell draw."""
+    _, name, replicate = task
+    sample, fit = seeds(study.STREAMS["calibration_pilot"], name, "truth", replicate)
+    frame = law.LAWS[name].draw(law.N, sample)
+    return {
+        "mode": "calpilot",
+        "law": name,
+        "replicate": replicate,
+        "fits": fit_cells(name, ("truth",), frame, fit),
+    }
+
+
 def read_raw(raws: list[Path]) -> dict[tuple[Any, ...], dict[str, Any]]:
     """Every complete line under ``raws``, keyed by mode, law, cell and replicate."""
     out: dict[tuple[Any, ...], dict[str, Any]] = {}
@@ -279,21 +316,45 @@ def summarize(raws: list[Path], *, write: bool = True) -> tuple[pd.DataFrame, pd
                 )
                 row["refused_union"] = union
                 rows.append(row)
-        truth_kept = [v for v in truth_fits.values() if "readings" in v]
-        for label in truth_kept[0]["readings"] if truth_kept else ():
-            estimates = np.array([v["readings"][label][0] for v in truth_kept])
-            errors = np.array([v["readings"][label][1] for v in truth_kept])
-            truth = truths[label]
-            if label in law.RATIOS:
-                # A ratio's SE is on the log scale: read its log against the log truth (B1).
-                estimates, truth = np.log(estimates), float(np.log(truth))
-            calibration.append(_calibration_row(name, label, estimates, errors, truth))
+        calibration += _calibration_rows(name, list(truth_fits.values()), "x5s-pilot-bootstrap")
     table = pd.DataFrame(rows)
     calibration_table = pd.DataFrame(calibration)
     if write:
         table.to_csv(PILOT_CSV, index=False, float_format="%.6f")
         calibration_table.to_csv(CALIBRATION_CSV, index=False, float_format="%.6f")
     return table, calibration_table
+
+
+def _calibration_rows(name: str, fits: list[dict[str, Any]], tag: str) -> list[dict[str, Any]]:
+    """The calibration rows of one law's truth-cell fits; ``tag`` seeds the bootstrap."""
+    truths = study.truths(name)
+    kept = [v for v in fits if "readings" in v]
+    rows = []
+    for label in kept[0]["readings"] if kept else ():
+        estimates = np.array([v["readings"][label][0] for v in kept])
+        errors = np.array([v["readings"][label][1] for v in kept])
+        truth = truths[label]
+        if label in law.RATIOS:
+            # A ratio's SE is on the log scale: read its log against the log truth (B1).
+            estimates, truth = np.log(estimates), float(np.log(truth))
+        row = _calibration_row(name, label, estimates, errors, truth, tag)
+        row["refused"] = len(fits) - len(kept)
+        rows.append(row)
+    return rows
+
+
+def summarize_calibration(raws: list[Path], *, write: bool = True) -> pd.DataFrame:
+    """The extended truth-cell pilot's calibration table (:data:`CALIBRATION_EXTENDED_CSV`)."""
+    records = [r for r in read_raw(raws).values() if r["mode"] == "calpilot"]
+    rows = []
+    for name in (*ROBUSTNESS_LAWS, *TRUTH_ONLY_LAWS):
+        mine = sorted((r for r in records if r["law"] == name), key=lambda r: r["replicate"])
+        fits = [r["fits"].get("truth", {"error": "missing"}) for r in mine]
+        rows += _calibration_rows(name, fits, "x5s-calpilot-bootstrap")
+    table = pd.DataFrame(rows)
+    if write:
+        table.to_csv(CALIBRATION_EXTENDED_CSV, index=False, float_format="%.6f")
+    return table
 
 
 def _robustness_row(
@@ -347,11 +408,11 @@ def _robustness_row(
 
 
 def _calibration_row(
-    name: str, label: str, estimates: np.ndarray, errors: np.ndarray, truth: float
+    name: str, label: str, estimates: np.ndarray, errors: np.ndarray, truth: float, tag: str
 ) -> dict[str, Any]:
     draws = len(estimates)
     ratio = float(np.mean(errors)) / float(np.std(estimates, ddof=1))
-    rng = np.random.default_rng(stream_seed(study.STUDY, "x5s-pilot-bootstrap", name, label))
+    rng = np.random.default_rng(stream_seed(study.STUDY, tag, name, label))
     boot = np.empty(BOOTSTRAP_REPLICATES)
     for b in range(BOOTSTRAP_REPLICATES):
         pick = rng.integers(0, draws, size=draws)
@@ -410,27 +471,54 @@ def _rank(key: tuple[str, str, str]) -> tuple[int, int, int]:
     )
 
 
+def _calibration_pilots(calibration: pd.DataFrame) -> list[sizing.CalibrationPilot]:
+    return [
+        sizing.CalibrationPilot(
+            row.law,
+            row.label,
+            float(row.se_ratio),
+            float(row.se_ratio_bootstrap_sd),
+            float(row.coverage),
+            int(row.draws),
+            float(row.c),
+        )
+        for row in calibration.itertuples(index=False)
+    ]
+
+
 def classify(
     table: pd.DataFrame | None = None,
     calibration: pd.DataFrame | None = None,
     *,
     extended: pd.DataFrame | None = None,
+    calibration_extended: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
-    """Every cell's kind, the consistent family's R and the calibration R (plan 5.1).
+    """Every cell's kind, the consistent family's R and the calibration screen (plan 5.1).
 
     ``extended`` is the summary of the extended pilots (:func:`summarize_extended`), when the
     fixed path owes them; its refusals enter the share of the path's later steps, each pilot
-    read alone.  ``calibration_flags`` lists every calibration row that refuses the
-    declaration until it is diagnosed (:func:`~tests.studies.mediation_static_sizing.calibration_flags`),
-    and :func:`ready` raises while any flag, refusal above 0.005 or owed pilot stands.
+    read alone.  ``calibration_extended`` is the extended truth-cell pilot's table
+    (:func:`summarize_calibration`); when given, it replaces the engine pilot's calibration
+    rows for the screen and for the calibration R.
+
+    The screen (:func:`~tests.studies.mediation_static_sizing.calibration_screen`) gives
+    ``calibration_flags``, the rows to diagnose.  Before the extended truth-cell pilot, the rows
+    below the plug-in bar are ``calibration_owed``; after it, they are
+    ``calibration_reported`` with their designed red probabilities, which the declaration
+    states (:data:`~tests.studies.mediation_static.CALIBRATION_REPORTED`).  ``over_limit``
+    covers every cell, the truth cells and the extended truth-cell pilot included, while the
+    consistent family's share reads the robustness cells only.
     """
     table = pd.read_csv(PILOT_CSV) if table is None else table
     calibration = pd.read_csv(CALIBRATION_CSV) if calibration is None else calibration
-    consistent, flags, demoted, refused = [], [], [], {}
+    consistent, flags, demoted, refused, other = [], [], [], {}, {}
     for row in table.itertuples(index=False):
-        if row.cell == "truth" or row.cell == PLUG_IN:
-            continue
         total = int(row.draws + row.refused)
+        if row.cell == PLUG_IN:
+            continue  # its refusals are in b3's union
+        if row.cell == "truth":
+            other[f"{row.law}/truth"] = (int(row.refused), total)
+            continue
         refused[f"{row.law}/{row.cell}"] = (int(getattr(row, "refused_union", row.refused)), total)
         key = (row.law, row.cell, row.effect)
         if row.cell in study.CONSISTENT.get(row.law, ()):
@@ -457,6 +545,7 @@ def classify(
             for r in extended.itertuples(index=False)
         }
         later = sizing.share_of({**refused, **extended_refused})
+        other.update(extended_refused)
     cells = sum(len(study.CONSISTENT[name]) for name in ROBUSTNESS_LAWS)
     family = sizing.size_family(
         consistent,
@@ -467,53 +556,61 @@ def classify(
         extended_share=later,
         rank=_rank,
     )
-    c = sizing.pooled_c(calibration["c"].to_numpy()) if len(calibration) else sizing.C_PLAN
-    replicates = sizing.calibration_replicates(c, len(study.CALIBRATION_LABELS))
-    calibration_flags = sizing.calibration_flags(
-        [
-            sizing.CalibrationPilot(
-                row.law,
-                row.label,
-                float(row.se_ratio),
-                float(row.se_ratio_bootstrap_sd),
-                float(row.coverage),
-                int(row.draws),
+    screened = calibration if calibration_extended is None else calibration_extended
+    if calibration_extended is not None:
+        for row in calibration_extended.itertuples(index=False):
+            other[f"calibration pilot {row.law}/truth"] = (
+                int(row.refused),
+                int(row.draws + row.refused),
             )
-            for row in calibration.itertuples(index=False)
-        ],
-        replicates or study.CALIBRATION_REPLICATES,
-        c,
+    replicates = (
+        sizing.calibration_replicates_of(screened["c"].to_numpy())
+        if len(screened)
+        else sizing.calibration_replicates(sizing.C_PLAN, len(study.CALIBRATION_LABELS))
     )
+    screen = sizing.calibration_screen(
+        _calibration_pilots(screened), replicates or study.CALIBRATION_REPLICATES
+    )
+    every = {**refused, **other}
     return {
         "share": share,
         "extended_share": later,
-        "over_limit": sorted(
-            k for k, (f, t) in refused.items() if t and f / t > sizing.SHARE_LIMIT
-        ),
+        "over_limit": sorted(k for k, (f, t) in every.items() if t and f / t > sizing.SHARE_LIMIT),
         "flagged": flags,
         "demoted": demoted,
         "family": family,
-        "calibration_c": c,
         "calibration_replicates": replicates,
-        "calibration_flags": calibration_flags,
+        "calibration_flags": screen.diagnose,
+        "calibration_owed": sorted(screen.below) if calibration_extended is None else [],
+        "calibration_reported": {} if calibration_extended is None else screen.below,
     }
 
 
 def ready(outcome: dict[str, Any]) -> None:
-    """Refuse the declaration while the pilot shows something to diagnose first (plan 5.1, 5.6).
+    """Refuse the declaration while the pilot shows something to do first (plan 5.1, 5.6).
 
-    A calibration row whose pilot SE ratio or coverage is out of range, a cell whose refused
-    share exceeds 0.005, or an extended pilot still owed each stop the declaration commit; the
-    R rules of 5.1 do not move.  A flagged consistent row does not: it is diagnosed, and the
-    family rule already sizes it or reads it.
+    Each of these stops the declaration commit, and none moves an R rule of 5.1:
+
+    - a calibration row to diagnose (its SE-ratio interval excludes 1, or its coverage is off);
+    - an extended truth-cell pilot still owed by a row below the plug-in bar;
+    - a cell, truth cells included, whose refused share exceeds 0.005;
+    - an extended robustness pilot still owed;
+    - a flagged consistent row with no diagnosis in
+      :data:`~tests.studies.mediation_static.DIAGNOSED`.  The family rule sizes or reads a
+      flagged row, but its diagnosis is recorded, so that no flag passes in silence.
     """
     problems = []
     if outcome["calibration_flags"]:
         problems.append(f"calibration rows to diagnose: {outcome['calibration_flags']}")
+    if outcome["calibration_owed"]:
+        problems.append(f"extended truth-cell pilot owed by: {outcome['calibration_owed']}")
     if outcome["over_limit"]:
         problems.append(f"cells above the refusal limit 0.005: {outcome['over_limit']}")
     if outcome["family"].extended:
         problems.append(f"extended pilots owed: {outcome['family'].extended}")
+    silent = [key for key in outcome["flagged"] if key not in study.DIAGNOSED]
+    if silent:
+        problems.append(f"flagged consistent rows with no recorded diagnosis: {silent}")
     if problems:
         raise RuntimeError("the declaration is refused: " + "; ".join(problems))
 
@@ -522,7 +619,18 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("mode", choices=("run", "extended", "summarize", "classify", "count"))
+    parser.add_argument(
+        "mode",
+        choices=(
+            "run",
+            "extended",
+            "calibration",
+            "summarize",
+            "summarize-calibration",
+            "classify",
+            "count",
+        ),
+    )
     parser.add_argument("--raw", type=Path, nargs="*", default=[])
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     parser.add_argument("--shard", type=int, default=0)
@@ -556,13 +664,27 @@ def main() -> None:
             one_extended,
             f"extended_{arguments.shard}_of_{arguments.shards}",
         )
+    elif arguments.mode == "calibration":
+        draws = CALIBRATION_PILOT_DRAWS if arguments.draws is None else arguments.draws
+        run(
+            arguments.raw[0],
+            arguments.jobs,
+            list(calibration_tasks(draws, arguments.shard, arguments.shards)),
+            one_calibration,
+            f"calpilot_{arguments.shard}_of_{arguments.shards}",
+        )
+    elif arguments.mode == "summarize-calibration":
+        print(summarize_calibration(arguments.raw).to_string(index=False))
     elif arguments.mode == "summarize":
         table, calibration = summarize(arguments.raw)
         print(table.to_string(index=False))
         print(calibration.to_string(index=False))
     elif arguments.mode == "classify":
         extended = summarize_extended(arguments.raw) if arguments.raw else None
-        outcome = classify(extended=extended)
+        calibration_extended = (
+            pd.read_csv(CALIBRATION_EXTENDED_CSV) if CALIBRATION_EXTENDED_CSV.exists() else None
+        )
+        outcome = classify(extended=extended, calibration_extended=calibration_extended)
         print(outcome)
         ready(outcome)
     else:

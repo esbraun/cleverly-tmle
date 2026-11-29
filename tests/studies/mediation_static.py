@@ -52,13 +52,33 @@ the fixed path of 5.1 (drivers at share 0.005, an extended pilot of 4,000 draws 
 stream, then readings in the drivers' order) when no such R exists.  The thresholds, the rule,
 :data:`R_MAX` and the path do not change after a pilot is seen.  Until the declaration commit
 sets :data:`CONSISTENT_REPLICATES`, :data:`PILOT_READINGS` and :data:`PILOT_DEMOTED` from the
-committed pilot, the property phase refuses.  The calibration replicates use the pooled ``c``
-(the mean of the pilot's per-row estimates, at least the plan's 0.572), so one noisy row does
-not move R.  Declaration is refused (``mediation_static_pilot.ready``) while a truth-cell
-calibration row's pilot SE-ratio interval excludes 1 or its coverage is off 0.95 beyond its
-Monte Carlo band (each family-wise 99% over the 27 rows), or while the law-pooled SE ratio's
-predictive pass at the declared R is below 0.90: the rows are diagnosed first, and the R rule
-stays as declared.
+committed pilot, the property phase refuses.
+
+**Calibration, before declaration** (the guide's sizing fallback; design review static-2 B1).
+The calibration R is the smallest multiple of 400 at which the product of the rows' passes at
+SE ratio 1, each at its own pilot ``c`` (at least the plan's 0.572), reaches 0.95; at the plan's
+constant that is :data:`CALIBRATION_REPLICATES`.  The guide's family-wise predictive pass
+cannot size this family: at R_p = 1,000 each row's pilot SE ratio has SD about 0.024, which
+caps that pass near 0.91 at any R.  So each row is sized at target, and every row whose plug-in
+pass at R (its pilot SE ratio taken as true) is below 0.90 owes an extended truth-cell pilot:
+the truth cell of the four laws, 4,000 draws each, on its own stream (``x5s-calpilot``, about
+2 CPU-h), which then replaces the engine pilot's calibration rows.  There, a row whose SE-ratio
+interval excludes 1 (``|ratio - 1| > 0.043``), or whose coverage is off 0.95 beyond its band,
+each family-wise 99% over the 27 rows, is a departure to diagnose before declaration.  A row
+still below 0.90 is reported, with its designed red probability, in
+:data:`CALIBRATION_REPORTED`.  Rows are never pooled, since pooling averages away the row
+departures that make the run red.  ``mediation_static_pilot.ready`` refuses the declaration
+while a row is to diagnose, the extended pilot is owed, any cell (truth cells included) refuses
+more than 0.005 of its draws, an extended robustness pilot is owed, or a flagged consistent row
+has no entry in :data:`DIAGNOSED`.
+
+The designed red probability of calibration, declared before the run: a row passes at R =
+4,000 with probability 0.999, 0.993, 0.946, 0.882, 0.779, 0.473, 0.183 and 0.041 at a true SE
+ratio of 1, 0.99, 0.98, 0.975, 0.97, 0.96, 0.95 and 0.94 (or the mirror above 1).  The 27-row
+family passes 0.972 at perfect calibration, and 0.723, 0.323, 0.073 and 0.001 when the rows'
+true ratios spread iid with SD 0.01, 0.015, 0.02 and 0.03 (:data:`CALIBRATION_DESIGNED_PASS`).
+The family is powered as the guide defines it, but fragile, and the extended truth-cell pilot
+is what tells whether it is safe.
 
 **Reading, declared before any run** (plan 5.6).  A red calibration cell blocks the shipping
 interval of its family and law and is read against the remainder before anything changes; a
@@ -79,7 +99,14 @@ the repeat run.  For each family:
   the diagnosis finds no defect.  It is then published under ``reporting`` with an owner row.
   An SE-ratio interval that excludes 1 is a defect suspect in the variance estimate or the
   learners, and blocks the family's interval for that law until diagnosed.
-- ``root_n_and_efficiency``: a red rung means the reported SE is not near the efficient SD at
+- ``root_n_and_efficiency`` claims root-n behaviour and SE calibration, not attainment of the
+  nonparametric bound.  ``S`` iie's SE over the efficient SD of 5.2 reads about 0.92 to 0.94
+  at every n, an interval that excludes 1 under a green row.  That is declared, not a defect:
+  ``g``, ``q`` and ``b`` are correct parametric GLMs, while the additive spline class does not
+  contain the true ``h`` and ``r`` (logit RMS error about 0.04 at its limit).  The estimator's
+  IC SD on the grid with ``h`` and ``r`` fitted at the fold sizes is 0.91 to 0.93 of the bound,
+  and 0.95 to 0.98 at the class's limit.
+  A red rung means the reported SE is not near the efficient SD at
   that n with the study's learners.  At n = 500 alone, with 2000 and 8000 green, it is read as a
   finite-sample limit of the learners; at a larger n it withdraws the efficiency claim for
   ``S`` and is diagnosed as a learner-rate or variance defect.
@@ -233,6 +260,17 @@ CONSISTENT_REPLICATES: int | None = None
 PILOT_READINGS: frozenset[tuple[str, str, str]] = frozenset()
 #: Must-fail cells the engine pilot moves to readings; set by the declaration commit.
 PILOT_DEMOTED: frozenset[tuple[str, str]] = frozenset()
+#: The diagnosis of each consistent row the engine pilot flags, as ``(law, cell, effect)`` to
+#: a sentence; set by the declaration commit.  The family rule sizes or reads a flagged row,
+#: and ``mediation_static_pilot.ready`` refuses a flag with no entry here.
+DIAGNOSED: dict[tuple[str, str, str], str] = {}
+#: The calibration rows the extended truth-cell pilot leaves below the screen's plug-in pass
+#: of 0.90 at the declared R, each to its designed red probability (``1 - pass``, three
+#: decimals); set by the declaration commit, ``None`` until then.
+CALIBRATION_REPORTED: dict[str, float] | None = None
+#: The calibration family's designed pass at R = 4,000 and c = 0.572 when its 27 rows' true SE
+#: ratios are iid ``N(1, tau^2)``, by ``tau`` (``mediation_static_sizing.tau_family_pass``).
+CALIBRATION_DESIGNED_PASS = {0.0: 0.972, 0.01: 0.723, 0.015: 0.323, 0.02: 0.073, 0.03: 0.001}
 
 RATE_SIZES = (500, 2_000, 8_000)
 RATE_REPLICATES = 1_000
@@ -260,6 +298,7 @@ STREAMS = {
     "power": "x5s-power",
     "pilot": "x5s-pilot",
     "extended_pilot": "x5s-extpilot",
+    "calibration_pilot": "x5s-calpilot",
 }
 
 # ----------------------------------------------------------------------- labels and truths

@@ -501,8 +501,12 @@ SPLINE_C = 1.0
 
 Fixed before any pilot.  The penalty ``||beta||^2 / (2 C)`` is on the summed (not mean)
 log-loss, so its weight relative to the likelihood falls as ``1/n``: the learner keeps the
-unpenalized fit's population limit and converges to the truth, while the 2 x 28 basis
-coefficients stop overfitting the folds.  The near-unpenalized fit (``C = 10**4``) inflated the
+unpenalized fit's population limit, while the 2 x 28 basis coefficients stop overfitting the
+folds.  That limit is the projection of the true ``h`` and ``r`` on the additive class, not
+the truth: the class does not contain them (logit RMS error about 0.04, at most 1.16).  The
+declared limits put the truth in place of that projection, and with the projection instead
+no limit of a cell that keeps ``h`` and ``r`` moves by more than 0.025 efficient SD (``S``
+``b3``), far inside the flag at 0.123; the pilot measures the actual bias.  The near-unpenalized fit (``C = 10**4``) inflated the
 truth cell's influence-function SE by 15-20% at ``n = 2000`` and two- to three-fold at
 ``n = 500``; ``C = 1`` matched a five-fold internal cross-validation over
 ``C in logspace(-2, 2, 9)`` within Monte Carlo error at a seventh of its cost.

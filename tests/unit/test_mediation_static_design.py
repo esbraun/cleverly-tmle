@@ -15,6 +15,7 @@ from __future__ import annotations
 import functools
 import math
 import warnings
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -303,36 +304,104 @@ def test_a_must_fail_control_on_the_wrong_side_of_its_limit_is_read() -> None:
     assert not sizing.must_fail_holds(-0.40, 1.0, 0.44, 1_000)
 
 
-def test_the_calibration_constant_is_pooled_not_the_noisy_maximum() -> None:
-    assert sizing.pooled_c([0.60, 0.64, float("nan")]) == pytest.approx(0.62)
-    assert sizing.pooled_c([0.50, 0.60]) == sizing.C_PLAN
-    assert sizing.pooled_c([]) == sizing.C_PLAN
+def test_the_calibration_r_reads_each_row_at_its_own_constant() -> None:
+    assert sizing.calibration_replicates_of([0.50] * 27) == study.CALIBRATION_REPLICATES
+    assert sizing.calibration_replicates_of([]) == sizing.calibration_replicates(sizing.C_PLAN, 0)
+    # One dispersed row raises R where a mean over the rows would not.
+    assert sizing.calibration_replicates_of([2.0] + [0.5] * 26) > study.CALIBRATION_REPLICATES
 
 
-def _calibration(ratios: list[float], coverage: float = 0.95) -> list[sizing.CalibrationPilot]:
+def test_the_designed_calibration_pass_is_the_declared_table() -> None:
+    for tau, declared in study.CALIBRATION_DESIGNED_PASS.items():
+        computed = sizing.tau_family_pass(tau, 27, study.CALIBRATION_REPLICATES, sizing.C_PLAN)
+        assert computed == pytest.approx(declared, abs=0.0015)
+    assert sizing.row_pass(0.94, 4_000, sizing.C_PLAN) == pytest.approx(0.041, abs=0.001)
+
+
+def _calibration(
+    ratios: list[float], coverage: float = 0.95, sd: float = 0.024, draws: int = 1_000
+) -> list[sizing.CalibrationPilot]:
     laws = ("S", "Sv", "S0", "S_cont")
     return [
-        sizing.CalibrationPilot(laws[i % 4], f"r{i}", ratio, 0.024, coverage, 1_000)
+        sizing.CalibrationPilot(laws[i % 4], f"r{i}", ratio, sd, coverage, draws, draws * sd**2)
         for i, ratio in enumerate(ratios)
     ]
 
 
-def test_a_calibration_pilot_out_of_range_refuses_the_declaration() -> None:
-    def flags(rows: list[sizing.CalibrationPilot]) -> list[str]:
-        return sizing.calibration_flags(rows, 4_000, sizing.C_PLAN)
+def test_the_calibration_screen_reads_every_row_alone() -> None:
+    def screen(rows: list[sizing.CalibrationPilot]) -> sizing.CalibrationScreen:
+        return sizing.calibration_screen(rows, study.CALIBRATION_REPLICATES)
 
-    # A clean pilot passes, even with one row at the edge of its noise.
-    assert flags(_calibration([1.0] * 26 + [1.06])) == []
-    # B2: one row's interval excludes 1.
-    assert flags(_calibration([1.0] * 26 + [1.15])) == ["S0_r26"]
-    # A common inflation no single row shows.
-    assert flags(_calibration([1.03] * 27)) == ["pooled"]
-    # Coverage outside its band.
-    assert flags(_calibration([1.0] * 27, coverage=0.92))[:1] == ["S_r0"]
-    outcome = {"calibration_flags": [], "over_limit": [], "family": sizing.FamilySize(2_000)}
-    pilot.ready(outcome)
-    with pytest.raises(RuntimeError, match="calibration rows"):
-        pilot.ready({**outcome, "calibration_flags": ["S_iie"]})
+    # A row at 1.06 predicts a run pass of 0.04: no pooling hides it, and it owes the extension.
+    edge = screen(_calibration([1.0] * 26 + [1.06]))
+    assert edge.diagnose == [] and list(edge.below) == ["S0_r26"]
+    assert edge.below["S0_r26"] == pytest.approx(0.959, abs=0.002)
+    # B2 of review 1: the interval excludes 1 (z = 3.56 over 27 rows).
+    assert screen(_calibration([1.0] * 26 + [1.15])).diagnose == ["S0_r26"]
+    assert screen(_calibration([1.0] * 27, coverage=0.92)).diagnose[:1] == ["S_r0"]
+    # On the extended pilot (SD 0.012) 1.05 is a departure to diagnose, and 1.0 is clean.
+    extended = _calibration([1.0] * 26 + [1.05], sd=0.012, draws=4_000)
+    assert screen(extended).diagnose == ["S0_r26"]
+    clean = screen(_calibration([1.0] * 27, sd=0.012, draws=4_000))
+    assert clean.diagnose == [] and clean.below == {}
+
+
+def _outcome(**changes: Any) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "calibration_flags": [],
+        "calibration_owed": [],
+        "over_limit": [],
+        "family": sizing.FamilySize(2_000),
+        "flagged": [],
+    }
+    return {**out, **changes}
+
+
+def test_ready_refuses_until_every_pre_declaration_step_is_done(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pilot.ready(_outcome())
+    for changes, match in (
+        ({"calibration_flags": ["S_iie"]}, "calibration rows"),
+        ({"calibration_owed": ["S_iie"]}, "truth-cell pilot owed"),
+        ({"over_limit": ["S/truth"]}, "refusal limit"),
+        ({"flagged": [("S", "g1", "ide")]}, "no recorded diagnosis"),
+    ):
+        with pytest.raises(RuntimeError, match=match):
+            pilot.ready(_outcome(**changes))
+    monkeypatch.setattr(study, "DIAGNOSED", {("S", "g1", "ide"): "a finite-sample bias"})
+    pilot.ready(_outcome(flagged=[("S", "g1", "ide")]))
+
+
+def _pilot_tables(truth_refused: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+    base = {"draws": 1_000, "mean": 0.0, "difference_low": -0.05, "difference_high": 0.05}
+    base |= {"limit": 0.0, "own_over_efficient": 1.0}
+    rows = [
+        {**base, "law": "S", "cell": "truth", "effect": "ide", "refused": truth_refused},
+        {**base, "law": "S", "cell": "g1", "effect": "ide", "refused": 0, "refused_union": 0},
+    ]
+    calibration = pd.DataFrame(
+        [vars(r) | {"se_ratio_bootstrap_sd": r.bootstrap_sd} for r in _calibration([1.0] * 27)]
+    )
+    return pd.DataFrame(rows), calibration
+
+
+def test_classify_sees_truth_refusals_and_owes_the_extended_truth_pilot() -> None:
+    table, calibration = _pilot_tables(truth_refused=10)
+    outcome = pilot.classify(table, calibration)
+    assert outcome["over_limit"] == ["S/truth"]
+    assert outcome["share"] == sizing.SHARE_FLOOR  # the consistent share reads no truth cell
+    # At R_p = 1,000 a perfect row's plug-in pass is 0.999, so nothing is owed here ...
+    assert outcome["calibration_owed"] == []
+    # ... but a row at 0.97 owes the extension, and after it is reported at its red probability.
+    calibration.loc[4, "se_ratio"] = 0.97
+    owed = pilot.classify(table, calibration)
+    assert owed["calibration_owed"] == ["S_r4"] and owed["calibration_reported"] == {}
+    extended = calibration.assign(se_ratio_bootstrap_sd=0.012, draws=4_000, refused=0)
+    extended.loc[4, "se_ratio"] = 0.975
+    done = pilot.classify(table, calibration, calibration_extended=extended)
+    assert done["calibration_owed"] == [] and done["calibration_flags"] == []
+    assert done["calibration_reported"]["S_r4"] == pytest.approx(0.120, abs=0.002)
 
 
 def test_a_ratio_calibration_row_reads_its_log_on_the_scale_of_its_se() -> None:
@@ -358,12 +427,29 @@ def test_the_necessity_arm_follows_its_b3_row(monkeypatch: pytest.MonkeyPatch) -
     assert study.necessity_effects("S0") == ("nde", "nie")
 
 
-def test_the_h_and_r_splines_carry_the_fixed_penalty() -> None:
+def test_the_engine_fits_h_and_r_with_the_fixed_penalty_on_their_own_design(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[tuple[int, int, float, set[float]]] = []
+    fit = law.SplineLogistic.fit
+
+    def record(self: Any, X: Any, y: Any, sample_weight: Any = None) -> Any:
+        out = fit(self, X, y, sample_weight)
+        x = np.asarray(X, dtype=float)
+        seen.append((self.interact, x.shape[1], out.model_.C, set(np.unique(x[:, self.interact]))))
+        return out
+
+    monkeypatch.setattr(law.SplineLogistic, "fit", record)
     model = law.LAWS["S"]
-    frame = model.draw(400, 2)
-    x = frame[["A", "W1", "W2", "W3"]].assign(M1=frame["M1"])[["M1", "A", "W1", "W2", "W3"]]
-    learner = law.SplineLogistic(interact=0).fit(x.to_numpy(), frame["A"].to_numpy())
-    assert learner.model_.C == law.SPLINE_C == 1.0
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        law.fit(model, model.draw(400, 2), "truth", seed=0)
+    assert {interact for interact, *_ in seen} == {0, 1}
+    for _, _, penalty, values in seen:
+        assert penalty == law.SPLINE_C == 1.0
+        assert values <= {0.0, 1.0}  # the interacted column is M1
+    # h is P(A | M1, M2, W): five columns, M1 first, and no A among them.
+    assert {columns for interact, columns, *_ in seen if interact == 0} == {5}
 
 
 def test_a_consistent_row_is_flagged_by_its_interval_or_its_difference() -> None:
@@ -394,11 +480,19 @@ def test_the_seeds_are_fresh_and_the_streams_distinct() -> None:
     assert len(set(study.STREAMS.values())) == len(study.STREAMS)
     seeds = {
         study.sample_seed(study.STREAMS[group], name, cell, 0)
-        for group in ("calibration", "robustness", "rate", "type_i", "power", "pilot")
+        for group in (
+            "calibration",
+            "robustness",
+            "rate",
+            "type_i",
+            "power",
+            "pilot",
+            "calibration_pilot",
+        )
         for name in ("S", "S0")
         for cell in ("truth", "g1")
     }
-    assert len(seeds) == 24
+    assert len(seeds) == 28
     assert study.SLUG not in {r.slug for r in registered()}
 
 
@@ -429,8 +523,16 @@ def test_the_pilot_covers_every_cell_at_its_size() -> None:
 
 @needs_pilot
 def test_the_declared_counts_are_the_pilot_s() -> None:
-    outcome = pilot.classify()
+    extended = (
+        pd.read_csv(pilot.CALIBRATION_EXTENDED_CSV)
+        if pilot.CALIBRATION_EXTENDED_CSV.exists()
+        else None
+    )
+    outcome = pilot.classify(calibration_extended=extended)
     pilot.ready(outcome)
+    assert outcome["calibration_reported"] == pytest.approx(
+        study.CALIBRATION_REPORTED or {}, abs=1e-3
+    )
     assert outcome["calibration_replicates"] == study.CALIBRATION_REPLICATES
     family = outcome["family"]
     assert family.replicates == study.CONSISTENT_REPLICATES

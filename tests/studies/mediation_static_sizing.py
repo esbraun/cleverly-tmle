@@ -171,20 +171,9 @@ def must_fail_holds(limit: float, own_over_efficient: float, mean: float, draws:
     return bool(same_side) and prediction >= MUST_FAIL_BOUND and bound >= MUST_FAIL_BOUND
 
 
-def pooled_c(estimates: Sequence[float]) -> float:
-    """The calibration constant from a pilot: the larger of the plan's and the rows' mean.
-
-    The mean of the rows' ``c`` rather than their maximum, which at R_p = 1,000 (each row's
-    ``c`` has SD about 0.05) would exceed 0.572 on noise alone and move the family's R.  A row
-    whose own dispersion is high is caught by :func:`calibration_flag` instead.
-    """
-    finite = [float(c) for c in estimates if np.isfinite(c)]
-    return max(C_PLAN, float(np.mean(finite))) if finite else C_PLAN
-
-
 @dataclass(frozen=True)
 class CalibrationPilot:
-    """One truth-cell calibration row of the engine pilot (plan 5.1, S2 of the design review).
+    """One truth-cell calibration row of a pilot (plan 5.1; design reviews static-1 S2, static-2 B1).
 
     Parameters
     ----------
@@ -196,6 +185,9 @@ class CalibrationPilot:
         The pilot's 95% interval coverage.
     draws : int
         The pilot's fitted draws.
+    c : float
+        The row's dispersion constant ``draws * bootstrap_sd^2``: a run of R draws reads its SE
+        ratio with SD ``sqrt(c / R)``.
     """
 
     law: str
@@ -204,49 +196,101 @@ class CalibrationPilot:
     bootstrap_sd: float
     coverage: float
     draws: int
+    c: float
 
 
-def predictive_pass(se_ratio: float, sd: float, replicates: int, c: float) -> float:
-    """A calibration row's pass at ``replicates``, its true SE ratio drawn from ``N(se_ratio, sd^2)``.
+def row_c(c: float) -> float:
+    """A row's run constant: its own ``c``, at least the plan's :data:`C_PLAN`."""
+    return max(C_PLAN, float(c)) if np.isfinite(c) else C_PLAN
 
-    The run passes when its 99% interval, of half-width ``2.5758 sqrt(c / R)``, lies inside
-    ``1 +- 0.07``.
+
+def calibration_replicates_of(estimates: Sequence[float], top: int = 40_000) -> int | None:
+    """The calibration R from a pilot: each row at its own ``c`` (:func:`row_c`).
+
+    The smallest multiple of 400 at which the product of the rows' passes at SE ratio 1 reaches
+    0.95.  Each row keeps its own ``c``, so a row whose dispersion is high raises R, while one
+    row's noisy ``c`` moves the product, and R, far less than a maximum would.
+    """
+    constants = [row_c(c) for c in estimates]
+    for replicates in range(R_STEP, top + 1, R_STEP):
+        product = float(np.prod([calibration_row_pass(replicates, c) for c in constants]))
+        if product >= FAMILY_PASS:
+            return replicates
+    return None
+
+
+def row_pass(se_ratio: float, replicates: int, c: float) -> float:
+    """One calibration row's pass at R when its true SE ratio is ``se_ratio`` (plug-in).
+
+    The run's SE ratio reads with SD ``s = sqrt(c / R)``, and the row passes when its 99%
+    interval, of half-width ``2.5758 s``, lies inside ``1 +- 0.07``.
     """
     spread = math.sqrt(c / replicates)
-    ratios = se_ratio + _NODES * sd
     low, high = 1.0 - CALIBRATION_HALF_WIDTH, 1.0 + CALIBRATION_HALF_WIDTH
-    inside = norm.cdf((high - ratios) / spread - Z99) - norm.cdf((low - ratios) / spread + Z99)
-    return float(np.sum(_WEIGHTS * np.clip(inside, 0.0, 1.0)))
+    inside = norm.cdf((high - se_ratio) / spread - Z99) - norm.cdf((low - se_ratio) / spread + Z99)
+    return float(np.clip(inside, 0.0, 1.0))
 
 
-def calibration_flags(rows: Sequence[CalibrationPilot], replicates: int, c: float) -> list[str]:
-    """The calibration rows whose pilot refuses the declaration until diagnosed.
+def tau_family_pass(tau: float, rows: int, replicates: int, c: float) -> float:
+    """The calibration family's designed pass when the rows' true SE ratios are iid ``N(1, tau^2)``.
 
-    A row is flagged when its SE-ratio interval excludes 1, or its coverage differs from 0.95
-    beyond its Monte Carlo band, each at a family-wise 99% over the rows (Bonferroni,
-    ``z = 3.56`` for 27 rows), so that a clean pilot is refused with probability about 0.01
-    per test rather than about 0.24.  ``"pooled"`` is flagged when the predictive pass at the
-    declared R of the rows' pooled SE ratio is below 0.90.  The pooling is by law: each law's
-    rows share draws and are taken as fully correlated (the law's mean bootstrap SD), and the
-    laws are independent.  A single row's predictive pass is not used: at R_p = 1,000 its SE
-    ratio has SD about 0.024, so a row with a true ratio of exactly 1 would predict a pass of
-    only 0.86 at R = 4,000.
+    The rows are read independently, so the pass is the mean per-row pass to the power
+    ``rows``.
+    """
+    passes = [row_pass(1.0 + node * tau, replicates, c) for node in _NODES]
+    return float(np.sum(_WEIGHTS * np.array(passes))) ** rows
+
+
+#: The pre-declaration screen's plug-in pass bar: a row below it owes the extended truth-cell
+#: pilot, and after that pilot it is reported with its designed red probability.
+SCREEN_PASS = 0.90
+
+
+@dataclass
+class CalibrationScreen:
+    """The outcome of :func:`calibration_screen`.
+
+    Parameters
+    ----------
+    diagnose : list
+        Rows whose SE-ratio interval excludes 1, or whose coverage is off 0.95 beyond its band,
+        each family-wise 99% over the rows.
+    below : dict
+        Each row whose plug-in pass at the declared R is below :data:`SCREEN_PASS`, with its
+        designed red probability ``1 - pass``.
+    """
+
+    diagnose: list[str]
+    below: dict[str, float]
+
+
+def calibration_screen(rows: Sequence[CalibrationPilot], replicates: int) -> CalibrationScreen:
+    """Screen a pilot's calibration rows before declaration, row by row (the guide's fallback).
+
+    The guide sizes the family by its family-wise predictive pass.  At R_p = 1,000 that pass
+    is capped near 0.91 at any R (each row's pilot SE ratio has SD about 0.024), so the rule
+    cannot size the family, and the guide's fallback applies: size each row at target (R =
+    4,000), and extend the pilot of every row whose plug-in pass is below 0.90.  No pooling
+    across rows, which would average away exactly the row departures that make the run red.
+
+    A row is to diagnose when its SE-ratio interval excludes 1 or its coverage differs from
+    0.95 beyond its Monte Carlo band, each at a family-wise 99% (Bonferroni over the rows,
+    ``z = 3.56`` for 27).  A row is below the bar when its plug-in pass at ``replicates``,
+    at its own ``c`` (:func:`row_c`), is under :data:`SCREEN_PASS`.
     """
     if not rows:
-        return []
+        return CalibrationScreen([], {})
     z = float(norm.ppf(1.0 - 0.005 / len(rows)))
-    out = []
+    diagnose, below = [], {}
     for row in rows:
+        name = f"{row.law}_{row.label}"
         band = z * math.sqrt(0.95 * 0.05 / row.draws)
         if abs(row.se_ratio - 1.0) > z * row.bootstrap_sd or abs(row.coverage - 0.95) > band:
-            out.append(f"{row.law}_{row.label}")
-    laws = sorted({row.law for row in rows})
-    means = [np.mean([r.se_ratio for r in rows if r.law == name]) for name in laws]
-    sds = [np.mean([r.bootstrap_sd for r in rows if r.law == name]) for name in laws]
-    pooled_sd = math.sqrt(float(np.sum(np.square(sds)))) / len(laws)
-    if predictive_pass(float(np.mean(means)), pooled_sd, replicates, c) < 0.90:
-        out.append("pooled")
-    return out
+            diagnose.append(name)
+        passed = row_pass(row.se_ratio, replicates, row_c(row.c))
+        if passed < SCREEN_PASS:
+            below[name] = 1.0 - passed
+    return CalibrationScreen(diagnose, below)
 
 
 @dataclass
