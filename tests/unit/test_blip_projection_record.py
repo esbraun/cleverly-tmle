@@ -121,13 +121,27 @@ def test_the_repr_and_summary(result: BlipProjectionResult) -> None:
 
 
 def test_the_truncation_curve_at_the_fit_bound_reproduces_the_fit(
-    result: BlipProjectionResult,
+    result: BlipProjectionResult, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    refits: list[BlipProjectionResult] = []
+    original = BlipProjection.refit
+
+    def spy(self: BlipProjection, *args: Any, **kwargs: Any) -> BlipProjectionResult:
+        refits.append(original(self, *args, **kwargs))
+        return refits[-1]
+
+    monkeypatch.setattr(BlipProjection, "refit", spy)
     bound = result.config.g_bounds[0]
     curve = result.diagnostics.truncation_curve([bound, 0.05]).to_frame()
     own = curve[curve["is_fitted_bound"]]
     assert len(own) == len(result)
     np.testing.assert_allclose(own["delta_from_fitted"].to_numpy(), 0.0, atol=1e-12)
+    # The other bound reaches every node's refit, and on this panel it binds at node 1.
+    tighter = [refit for refit in refits if refit.config.g_bounds[0] == 0.05]
+    assert len(tighter) == 1
+    assert all(fit.config.g_bounds == (0.05, 1.0) for fit in tighter[0].node_fits)
+    moved = curve.loc[~curve["is_fitted_bound"], "delta_from_fitted"].abs()
+    assert float(moved.max()) > 1e-4
     with pytest.raises(CapabilityError):
         result.diagnostics.truncation_curve()
 

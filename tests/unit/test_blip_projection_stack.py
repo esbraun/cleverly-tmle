@@ -203,8 +203,9 @@ def test_b14_the_variance_sums_the_curve_within_clusters() -> None:
     for name, estimate in grouped.items():
         curve = estimate.influence_curve
         sums = np.bincount(copies["cluster"].to_numpy(), weights=curve)
-        n = curve.shape[0]
-        expected = np.sqrt(np.sum(sums**2)) / n
-        np.testing.assert_allclose(estimate.std_error, expected, rtol=0.05)
+        n, clusters = curve.shape[0], sums.shape[0]
+        # The shipped cluster rule: G times the centred variance of the cluster sums, over n^2.
+        expected = np.sqrt(clusters * np.var(sums, ddof=1)) / n
+        np.testing.assert_allclose(estimate.std_error, expected, rtol=1e-10, atol=0)
         naive = np.sqrt(np.sum(curve**2)) / n
         assert estimate.std_error > 1.1 * naive, name
