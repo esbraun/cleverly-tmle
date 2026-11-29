@@ -156,6 +156,10 @@ the committed results and checked at the precision printed.
 | `margin:calibration_coverage_lower` | 0.9200 | calibration coverage lower bound |
 | `margin:calibration_coverage_upper` | 0.9800 | calibration coverage upper bound |
 | `margin:paired_difference` | 0.1500 | paired similarity margin in pooled SDs |
+| `margin:subject_failure_bound` | 0.0100 | declared share of primary replications `cleverly` may lose to a recordable fitting failure |
+| `margin:subject_failures_allowed` | 20 | the same bound, in primary replications |
+| `margin:reference_failure_bound` | 0.0100 | declared share of primary replications R `lmtp` may lose to a recordable fitting failure |
+| `margin:reference_failures_allowed` | 20 | the same bound, in primary replications |
 | `margin:overfit_control_ceiling` | 0.7500 | in-sample tree SE-ratio upper bound |
 | `margin:alpha` | 0.0500 | test size |
 | `margin:bootstrap_replicates` | 10000 | bootstrap replications |
