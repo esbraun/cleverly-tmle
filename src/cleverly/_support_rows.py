@@ -7391,6 +7391,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "cleverly.survival.longitudinal_result.continuous_longitudinal_support, not a support "
         "row, records the configurations the study licenses."
     ),
+    "continuous-survival-bootstrap": (
+        "It measures the full-refit bootstrap interval of an in-sample ContinuousSurvivalTMLE "
+        "fit, which no support key reads: the continuous-time fit has no node structure to "
+        "classify. cleverly.survival.result.continuous_bootstrap_support, not a support row, "
+        "labels every bootstrap interval of the engine."
+    ),
     "continuous-survival-variance": (
         "It measures the default switched variance of ContinuousSurvivalTMLE, which no support "
         "key reads: the continuous-time fit has no node structure to classify. "

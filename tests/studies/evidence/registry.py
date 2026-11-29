@@ -760,6 +760,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.clustered_unequal_cvtmle import STUDY as CLUSTERED_UNEQUAL_CVTMLE
     from tests.studies.conditional_projection import STUDY as CONDITIONAL_PROJECTION
     from tests.studies.continuous_survival import STUDY as CONTINUOUS_SURVIVAL
+    from tests.studies.continuous_survival_bootstrap import STUDY as CONTINUOUS_SURVIVAL_BOOTSTRAP
     from tests.studies.continuous_survival_causes import STUDY as CONTINUOUS_SURVIVAL_CAUSES
     from tests.studies.continuous_survival_functionals import (
         STUDY as CONTINUOUS_SURVIVAL_FUNCTIONALS,
@@ -918,6 +919,7 @@ def registered() -> tuple[StudyRecord, ...]:
         CONTINUOUS_SURVIVAL_FUNCTIONALS,
         CONTINUOUS_SURVIVAL_VARIANCE,
         CONTINUOUS_SURVIVAL_CAUSES,
+        CONTINUOUS_SURVIVAL_BOOTSTRAP,
         CONTINUOUS_TIME_LONGITUDINAL,
         TARGETING_CURVES,
         SCORE_ASSESSMENT,

@@ -390,3 +390,32 @@ def test_newcombes_interval_matches_the_paired_wald_interval_at_large_counts() -
         study.paired_difference_interval(both, second, first, neither, confidence_level=0.99),
         (-high, -low),
     )
+
+
+@pytest.mark.parametrize("module", [study, cross_fitted], ids=lambda module: module.STUDY.slug)
+def test_a_lost_fit_counts_against_the_bound_only(module: object) -> None:
+    """No extra table of either record carries a verdict, so a lost fit is accountable.
+
+    The declared in-sample run lost two fits to the failure rule and read one hook row "failures
+    not accountable", because the gated record had lost its ``account_failures`` with its
+    calibration gate.  The mutation control: without the hook the same records turn red.
+    """
+    from types import SimpleNamespace
+
+    from tests.studies.evidence import failures
+
+    record = module.STUDY  # type: ignore[attr-defined]
+    recorded = failures.read(study.STUDY.artifact(failures.FAILURES))
+    assert recorded is not None and len(recorded) == 2
+    recorded = recorded.assign(implementation=record.implementation)
+    if record is not study.STUDY:
+        recorded = recorded.assign(
+            group_id=recorded["group_id"].str.replace(study.GATED_CELL, cross_fitted.CELL),
+            scenarios=cross_fitted.CELL,
+        )
+    frames = {name: pd.DataFrame() for name in record.extra_artifacts}
+    assert failures.hook_accounting(module, recorded, frames, record=record).empty
+    hooks_only = SimpleNamespace(extra_artifacts=module.extra_artifacts)  # type: ignore[attr-defined]
+    red = failures.hook_accounting(hooks_only, recorded, frames, record=record)
+    assert list(red["reason"]) == [failures.NOT_ACCOUNTABLE]
+    assert not red["gate_passed"].any()
