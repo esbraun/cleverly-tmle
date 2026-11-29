@@ -19,6 +19,7 @@ the failure accounting applies at :data:`FAILURE_BOUND`.
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import pandas as pd
@@ -28,6 +29,7 @@ from cleverly.exceptions import DataError
 from tests.parallel import STUDY_JOBS
 from tests.studies import _mediation_static_law as law
 from tests.studies import mediation_static as study
+from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence import property_verdicts
 from tests.studies.evidence.properties import (
     REPLICATE_COLUMNS,
@@ -36,7 +38,6 @@ from tests.studies.evidence.properties import (
 )
 from tests.studies.evidence.property_verdicts import (
     apply_shared_verdicts,
-    bias_role_rule,
     bias_role_verdicts,
     calibration_controls,
     calibration_derived,
@@ -145,7 +146,7 @@ def _cells_of(key: _Key) -> list[str]:
                 )
                 out.append(f"{family}/{name}_{arm}__{effect}")
         if cell == study.NECESSITY_CELL:
-            for effect in study.NECESSITY[name]:
+            for effect in study.necessity_effects(name):
                 out += [
                     f"targeting_necessity/{name}_{effect}__targeted",
                     f"targeting_necessity/{name}_{effect}__untargeted",
@@ -179,6 +180,21 @@ def _estimate(result: Any, label: str) -> Any:
         blocks = law.block_names()
         return result.ratio(blocks[i], blocks[j])
     return result[names.get(label, label)]
+
+
+def calibration_row(cell: str, key: _Key, short: str, truth: float, result: Any) -> dict[str, Any]:
+    """One calibration positive; a ratio row reads its log, on the scale of its SE.
+
+    A ratio's reported SE and interval are on the log scale, so its row carries
+    ``log psi`` against ``log truth``, as ``adaptive_iptw_properties`` does, and its
+    efficiency bound is the log-scale one (:data:`~tests.studies.mediation_static.EFFICIENCY_BOUNDS`).
+    """
+    estimate = _estimate(result, short)
+    row = _row("interval_calibration", cell, "positive", key, truth, estimate)
+    if short in law.RATIOS:
+        row["estimate"] = float(estimate.inference_value)
+        row["truth"] = math.log(truth)
+    return row
 
 
 def _row(
@@ -228,14 +244,7 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
         for label in study.labels(name):
             short = label[len(name) + 1 :]
             rows.append(
-                _row(
-                    "interval_calibration",
-                    f"{label}__{study.POSITIVE}",
-                    "positive",
-                    key,
-                    truths[short],
-                    _estimate(result, short),
-                )
+                calibration_row(f"{label}__{study.POSITIVE}", key, short, truths[short], result)
             )
         return rows
     if group == "robustness":
@@ -269,7 +278,7 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
                 )
         if cell == study.NECESSITY_CELL:
             plug_in = dict(zip(effects, law.effects(law.plug_in(result, estimator)), strict=True))
-            for effect in study.NECESSITY[name]:
+            for effect in study.necessity_effects(name):
                 label = f"{name}_{effect}"
                 rows.append(
                     _row(
@@ -374,6 +383,32 @@ def generate_property_rows(
     return rows.loc[:, list(REPLICATE_COLUMNS)]
 
 
+def control_side(cell: str) -> int:
+    """The declared direction of a must-fail control row: the sign of its limit."""
+    head, effect = cell.split("__")
+    name, arm = head.split("_", 1)
+    limit = study.LIMITS[name][arm][law.effect_names(law.LAWS[name]).index(effect)]
+    return 1 if limit > 0 else -1
+
+
+def signed_robustness_verdicts(summary: pd.DataFrame) -> None:
+    """The shared bias-role rule, with each control read on its declared side.
+
+    A must-fail control passes only when its 99% bias interval lies wholly beyond the margin
+    in the direction of its limit: a control beyond the margin on the other side is an engine
+    sign or mask defect to diagnose, not a detected failure.
+    """
+    bias_role_verdicts(summary, families=(ROBUSTNESS,))
+    control = (summary["property"] == ROBUSTNESS) & (summary["role"] == "control")
+    for index in summary.index[control]:
+        row = summary.loc[index]
+        if control_side(str(row["cell"])) > 0:
+            beyond = row["bias_ci_lower"] > row["bias_margin"]
+        else:
+            beyond = row["bias_ci_upper"] < -row["bias_margin"]
+        summary.loc[index, "passed"] = bool(row["passed"]) and bool(beyond)
+
+
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     """Every family's verdicts, and the readings published without one."""
     summary, rates = apply_shared_verdicts(
@@ -383,7 +418,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
         rate_labels=study.RATE_LABELS,
         efficiency_bounds=study.EFFICIENCY_BOUNDS,
     )
-    bias_role_verdicts(summary, families=(ROBUSTNESS,))
+    signed_robustness_verdicts(summary)
     calibration_verdicts(
         summary, margins=STUDY.margins, efficiency_band=None, positive_suffix=study.POSITIVE
     )
@@ -395,7 +430,19 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
 #: The declared rules of the failure accounting.
 PROPERTY_RULES = (
     property_verdicts.calibration_rule(efficiency_band=None),
-    bias_role_rule((ROBUSTNESS,)),
+    pf.FamilyRule(
+        families=frozenset({ROBUSTNESS}),
+        shared="signed_robustness_verdicts",
+        clauses=(
+            pf.bias_clause("bias equivalent", kind="equivalent", applies=pf.roles("positive")),
+            pf.bias_clause(
+                "bias discriminated on the declared side",
+                kind="beyond",
+                applies=pf.roles("control"),
+                side=lambda ctx, row: control_side(str(row["cell"])),
+            ),
+        ),
+    ),
     *property_verdicts.necessity_rules(TARGETING_NECESSITY),
 )
 

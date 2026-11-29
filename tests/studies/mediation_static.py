@@ -12,13 +12,17 @@ cross-fitted on ten folds at n = 2000.  The laws, learners and wrong versions ar
 - ``interval_calibration``, :data:`CALIBRATION_REPLICATES` draws at n = 2000: the three
   blocks and three effects on ``S``, ``Sv``, ``S0`` and ``S_cont``, and the three risk ratios
   on ``S``, 27 rows, each with the shared shrunken-SE control (factor 0.70) and noise control
-  (one efficient SD), which must fail.  The study's learners: correct GLMs for ``g``, ``q`` and
-  ``b``, additive cubic-spline logistic regressions with ``M1`` interactions for ``h`` and
-  ``r``, per-arm spline least squares for the pseudo-regressions.
+  (one efficient SD), which must fail.  A risk-ratio row is read on the log scale, the
+  estimate ``log psi`` against ``log`` of the truth with the log-scale SE and efficiency bound.
+  The study's learners: correct GLMs for ``g``, ``q`` and ``b``, additive cubic-spline logistic
+  regressions with ``M1`` interactions for ``h`` and ``r`` under the fixed ridge penalty
+  :data:`~tests.studies._mediation_static_law.SPLINE_C`, and per-arm spline least squares for
+  the pseudo-regressions.
 - ``mediation_robustness``, n = 2000: each cell of :data:`CELLS` replaces nuisances by a
   declared wrong version (a perturbed oracle, or a GLM that leaves terms out).  A consistent
   cell's three effect rows are positives (the 99% bias interval inside 0.25 own SD); a
-  must-fail cell's declared effect is a control (the interval wholly outside 0.25).  Every
+  must-fail cell's declared effect is a control (the interval wholly outside 0.25 on the side
+  of its predicted limit, so a control biased the other way is diagnosed, not counted).  Every
   other row, and every reading cell, is filed under ``mediation_robustness_reading`` with no
   verdict and is read against its prediction.  The ``q3`` cell runs a second estimator on the
   same draws, the supplement's Lemma-1 ``u`` (``q3+L1u``), which must fail.
@@ -28,7 +32,8 @@ cross-fitted on ten folds at n = 2000.  The laws, learners and wrong versions ar
 - ``power``, 1,000 draws: ``ide`` and ``iie`` on ``S``, ``nde`` and ``nie`` on ``S0``.
 - ``targeting_necessity``: the ``b3`` robustness cell's draws read twice, targeted and as the
   untargeted plug-in on the same folds and initial models, on the effects whose plug-in bias
-  the plan predicts (``S`` ide and iie, ``S0`` nde and nie).
+  the plan predicts (``S`` ide and iie, ``S0`` nde and nie).  The targeted arm takes the role
+  of its ``b3`` row: a gated positive, or a reading when that row is in :data:`PILOT_READINGS`.
 
 **Sizing and classification, fixed before any engine pilot** (plan 5.1).  The engine pilot
 (:mod:`tests.studies.mediation_static_pilot`) runs every robustness cell and the truth cell on
@@ -37,14 +42,23 @@ the same 1,000 draws per law, and the truth cells of ``Sv`` and ``S_cont``.
 is flagged when the 99% interval of its own-SD bias, or of its bias minus the truth cell's on
 the same draws, lies outside 0.123; a row whose 99% upper bound ``b_u`` reaches 0.25 becomes a
 reading after diagnosis; a must-fail cell whose prediction or one-sided 95% pilot bound falls
-below 0.377 becomes a reading.  The consistent family is sized as one family, with the
+below 0.377, or whose pilot mean has the wrong sign, becomes a reading.  A cell's refused share
+is the union over its own fit and the estimators run on its draws (``q3`` with ``q3+L1u``,
+``b3`` with its plug-in), since the property phase drops the draw when either fails.  Ties
+between drivers break in declaration order (law, cell, effect).  The consistent family is sized as one family, with the
 failure leg and the refusal allowance at the pilot's refused share (at least 0.003), to the
 smallest multiple of 400 in [2,000, :data:`R_MAX`] with a family pass of at least 0.95, and by
 the fixed path of 5.1 (drivers at share 0.005, an extended pilot of 4,000 draws on its own
 stream, then readings in the drivers' order) when no such R exists.  The thresholds, the rule,
 :data:`R_MAX` and the path do not change after a pilot is seen.  Until the declaration commit
 sets :data:`CONSISTENT_REPLICATES`, :data:`PILOT_READINGS` and :data:`PILOT_DEMOTED` from the
-committed pilot, the property phase refuses.
+committed pilot, the property phase refuses.  The calibration replicates use the pooled ``c``
+(the mean of the pilot's per-row estimates, at least the plan's 0.572), so one noisy row does
+not move R.  Declaration is refused (``mediation_static_pilot.ready``) while a truth-cell
+calibration row's pilot SE-ratio interval excludes 1 or its coverage is off 0.95 beyond its
+Monte Carlo band (each family-wise 99% over the 27 rows), or while the law-pooled SE ratio's
+predictive pass at the declared R is below 0.90: the rows are diagnosed first, and the R rule
+stays as declared.
 
 **Reading, declared before any run** (plan 5.6).  A red calibration cell blocks the shipping
 interval of its family and law and is read against the remainder before anything changes; a
@@ -54,6 +68,34 @@ recomputed prediction.  The ``q + p`` pair has no must-fail cell: it is carried 
 exact-law pin of :mod:`tests.unit.test_remainder_mediation` and the ``q3+p1`` reading, and the
 contract states it as not robust in theory and not visible at n = 2000.  A reading has no
 colour.  Study cost never justifies a weaker option.
+
+Every red cell is diagnosed before it is routed.  A defect (an algorithm or design bug, an
+inconsistent estimator) is fixed and re-run under a fresh declaration commit.  A red with no
+defect is published red under ``reporting`` with an owner row, and that route is declared before
+the repeat run.  For each family:
+
+- ``interval_calibration``: the cell is a finite-sample red, not a defect suspect, when its 99%
+  SE-ratio interval contains 1, its coverage is consistent with 0.95 at its Monte Carlo SE, and
+  the diagnosis finds no defect.  It is then published under ``reporting`` with an owner row.
+  An SE-ratio interval that excludes 1 is a defect suspect in the variance estimate or the
+  learners, and blocks the family's interval for that law until diagnosed.
+- ``root_n_and_efficiency``: a red rung means the reported SE is not near the efficient SD at
+  that n with the study's learners.  At n = 500 alone, with 2000 and 8000 green, it is read as a
+  finite-sample limit of the learners; at a larger n it withdraws the efficiency claim for
+  ``S`` and is diagnosed as a learner-rate or variance defect.
+- ``root_n_rate``: a slope outside its band means the SE or the error does not shrink at root
+  n.  It withdraws the root-n claim for ``S`` and is diagnosed against the learners' rate
+  condition and the calibration rows of ``S``.
+- ``type_i_error``: a rejection rate above its band on a null law makes the test
+  anticonservative there.  The shipping test claim for that effect is blocked and read against
+  the calibration rows of the parent law.
+- ``power``: a red power row (a rejection rate below its threshold) is read against the
+  calibration and robustness rows of the same law (an inflated SE or a bias).  It withdraws the
+  power statement, and a larger n is not the fix.
+- ``targeting_necessity``: a red targeted arm is a red robustness positive and follows that
+  route.  A plug-in arm that is not biased beyond its margin in the predicted direction
+  falsifies the prediction that targeting is needed there: the prediction is recomputed and the
+  necessity claim withdrawn, not the cell relabelled.
 
 The comparator, ``medoutcon``, runs in a later local phase, so the record declares it pending
 and ``equivalence.csv`` has no rows.
@@ -206,13 +248,13 @@ NECESSITY_CELL = "b3"
 PRIMARY_REPLICATES = 1_200
 PRIMARY_LAWS = ("S", "S0")
 
-#: The named seed streams of plan 5.3.  A second estimator on its parent's draws (the
-#: Lemma-1 ``u``, the plug-in) draws nothing; the derived calibration controls take the
-#: harness's own noise stream.
+#: The named seed streams of plan 5.3.  The plan's ``x5s-controls`` is not used: a second
+#: estimator on its parent's draws (the Lemma-1 ``u``, the plug-in) draws nothing, and the
+#: derived calibration controls take the harness's own noise stream
+#: (``stream_seed(record, "efficiency_noise", label)``).
 STREAMS = {
     "calibration": "x5s-calibration",
     "robustness": "x5s-robustness",
-    "controls": "x5s-controls",
     "rate": "x5s-rate",
     "type_i": "x5s-typei",
     "power": "x5s-power",
@@ -248,7 +290,8 @@ def truths(name: str) -> dict[str, float]:
 
 
 #: The efficient SD ``sqrt(E[D^2])`` of every calibration label, from the engine's influence
-#: curve at the truth on the quadrature (the ratios by the delta method).  The noise control
+#: curve at the truth on the quadrature.  A ratio's is on the log scale, the scale of its
+#: reported SE and of its calibration rows: ``sqrt(E[(D_i / theta_i - D_j / theta_j)^2])``.  The noise control
 #: adds one of these over ``sqrt(n)``; the design test recomputes them.
 EFFICIENCY_BOUNDS = {
     "S_theta11": 0.688974,
@@ -257,9 +300,9 @@ EFFICIENCY_BOUNDS = {
     "S_ide": 1.355062,
     "S_iie": 0.834967,
     "S_ite": 1.043033,
-    "S_ide_rr": 2.991266,
-    "S_iie_rr": 1.518098,
-    "S_ite_rr": 2.764106,
+    "S_ide_rr": 2.284617,
+    "S_iie_rr": 1.299923,
+    "S_ite_rr": 1.807720,
     "Sv_theta11": 0.687413,
     "Sv_theta10": 0.943050,
     "Sv_theta00": 0.751413,
@@ -324,8 +367,15 @@ def robustness_role(name: str, cell: str, effect: str) -> str:
     return "diagnostic"
 
 
+def necessity_effects(name: str) -> tuple[str, ...]:
+    """The ``targeting_necessity`` effects of ``name`` whose ``b3`` row stays gated."""
+    return tuple(
+        effect for effect in NECESSITY[name] if (name, NECESSITY_CELL, effect) not in PILOT_READINGS
+    )
+
+
 NECESSITY_LABELS = tuple(
-    f"{name}_{effect}" for name, effects in NECESSITY.items() for effect in effects
+    f"{name}_{effect}" for name in NECESSITY for effect in necessity_effects(name)
 )
 
 PROPERTY_CELLS = {

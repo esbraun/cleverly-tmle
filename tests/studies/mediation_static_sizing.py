@@ -27,8 +27,9 @@ writes.  Every threshold here is declared now; none moves after a pilot is read.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 from scipy.stats import binom, norm
@@ -159,10 +160,93 @@ def flagged(row: PilotRow) -> bool:
 
 
 def must_fail_holds(limit: float, own_over_efficient: float, mean: float, draws: int) -> bool:
-    """Whether a must-fail cell's declared effect stays a control (plan 5.1)."""
+    """Whether a must-fail cell's declared effect stays a control (plan 5.1).
+
+    The pilot's bias must also lie on the side of the limit: a control beyond the threshold in
+    the other direction is an engine sign or mask defect, diagnosed rather than counted.
+    """
     prediction = abs(limit) / own_over_efficient
     bound = abs(mean) - Z95 / math.sqrt(draws)
-    return prediction >= MUST_FAIL_BOUND and bound >= MUST_FAIL_BOUND
+    same_side = np.sign(mean) == np.sign(limit)
+    return bool(same_side) and prediction >= MUST_FAIL_BOUND and bound >= MUST_FAIL_BOUND
+
+
+def pooled_c(estimates: Sequence[float]) -> float:
+    """The calibration constant from a pilot: the larger of the plan's and the rows' mean.
+
+    The mean of the rows' ``c`` rather than their maximum, which at R_p = 1,000 (each row's
+    ``c`` has SD about 0.05) would exceed 0.572 on noise alone and move the family's R.  A row
+    whose own dispersion is high is caught by :func:`calibration_flag` instead.
+    """
+    finite = [float(c) for c in estimates if np.isfinite(c)]
+    return max(C_PLAN, float(np.mean(finite))) if finite else C_PLAN
+
+
+@dataclass(frozen=True)
+class CalibrationPilot:
+    """One truth-cell calibration row of the engine pilot (plan 5.1, S2 of the design review).
+
+    Parameters
+    ----------
+    law, label : str
+        The row.
+    se_ratio, bootstrap_sd : float
+        The pilot's mean SE over empirical SD, and its bootstrap SD.
+    coverage : float
+        The pilot's 95% interval coverage.
+    draws : int
+        The pilot's fitted draws.
+    """
+
+    law: str
+    label: str
+    se_ratio: float
+    bootstrap_sd: float
+    coverage: float
+    draws: int
+
+
+def predictive_pass(se_ratio: float, sd: float, replicates: int, c: float) -> float:
+    """A calibration row's pass at ``replicates``, its true SE ratio drawn from ``N(se_ratio, sd^2)``.
+
+    The run passes when its 99% interval, of half-width ``2.5758 sqrt(c / R)``, lies inside
+    ``1 +- 0.07``.
+    """
+    spread = math.sqrt(c / replicates)
+    ratios = se_ratio + _NODES * sd
+    low, high = 1.0 - CALIBRATION_HALF_WIDTH, 1.0 + CALIBRATION_HALF_WIDTH
+    inside = norm.cdf((high - ratios) / spread - Z99) - norm.cdf((low - ratios) / spread + Z99)
+    return float(np.sum(_WEIGHTS * np.clip(inside, 0.0, 1.0)))
+
+
+def calibration_flags(rows: Sequence[CalibrationPilot], replicates: int, c: float) -> list[str]:
+    """The calibration rows whose pilot refuses the declaration until diagnosed.
+
+    A row is flagged when its SE-ratio interval excludes 1, or its coverage differs from 0.95
+    beyond its Monte Carlo band, each at a family-wise 99% over the rows (Bonferroni,
+    ``z = 3.56`` for 27 rows), so that a clean pilot is refused with probability about 0.01
+    per test rather than about 0.24.  ``"pooled"`` is flagged when the predictive pass at the
+    declared R of the rows' pooled SE ratio is below 0.90.  The pooling is by law: each law's
+    rows share draws and are taken as fully correlated (the law's mean bootstrap SD), and the
+    laws are independent.  A single row's predictive pass is not used: at R_p = 1,000 its SE
+    ratio has SD about 0.024, so a row with a true ratio of exactly 1 would predict a pass of
+    only 0.86 at R = 4,000.
+    """
+    if not rows:
+        return []
+    z = float(norm.ppf(1.0 - 0.005 / len(rows)))
+    out = []
+    for row in rows:
+        band = z * math.sqrt(0.95 * 0.05 / row.draws)
+        if abs(row.se_ratio - 1.0) > z * row.bootstrap_sd or abs(row.coverage - 0.95) > band:
+            out.append(f"{row.law}_{row.label}")
+    laws = sorted({row.law for row in rows})
+    means = [np.mean([r.se_ratio for r in rows if r.law == name]) for name in laws]
+    sds = [np.mean([r.bootstrap_sd for r in rows if r.law == name]) for name in laws]
+    pooled_sd = math.sqrt(float(np.sum(np.square(sds)))) / len(laws)
+    if predictive_pass(float(np.mean(means)), pooled_sd, replicates, c) < 0.90:
+        out.append("pooled")
+    return out
 
 
 @dataclass
@@ -198,20 +282,25 @@ def size_family(
     *,
     extended_means: Mapping[tuple[str, str, str], float] | None = None,
     extended_share: float | None = None,
+    rank: Callable[[tuple[str, str, str]], Any] | None = None,
 ) -> FamilySize:
     """Size the consistent family by plan 5.1's rule and, when it fails, its fixed path.
 
     ``extended_means`` holds each driver's mean read by its extended pilot (4,000 draws), and
     ``extended_share`` the share after those pilots (``share`` when omitted).  Without them a
-    path that needs drivers returns them in :attr:`FamilySize.extended`, owed.
+    path that needs drivers returns them in :attr:`FamilySize.extended`, owed.  ``rank`` orders
+    tied drivers by declaration (law, cell, effect row); the key itself by default.
     """
+    order_of = rank if rank is not None else (lambda key: key)
     declared = [row for row in rows if upper_bound(row.mean, row.draws) < MARGIN]
     read_by_bound = [row.key for row in rows if row not in declared]
     sized = smallest_replicates([(r.mean, r.draws) for r in declared], cells, share, r_max)
     if sized is not None:
         return FamilySize(sized, read_by_bound=read_by_bound)
     drivers: list[tuple[str, str, str]] = []
-    order = sorted(declared, key=lambda r: (p_row(r.mean, r.draws, r_max, SHARE_LIMIT), r.key))
+    order = sorted(
+        declared, key=lambda r: (p_row(r.mean, r.draws, r_max, SHARE_LIMIT), order_of(r.key))
+    )
     for row in order:
         rest = [(r.mean, r.draws) for r in declared if r.key not in drivers]
         if family_pass(rest, cells, r_max, SHARE_LIMIT) >= FAMILY_PASS:

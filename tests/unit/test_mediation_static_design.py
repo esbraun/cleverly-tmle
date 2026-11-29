@@ -120,9 +120,9 @@ def test_the_declared_efficiency_bounds_are_the_curves_at_the_truth() -> None:
             blocks = law.block_names()
             psi = [result[b].psi for b in blocks]
             ic = (
-                result[blocks[i]].influence_curve
-                - psi[i] / psi[j] * result[blocks[j]].influence_curve
-            ) / psi[j]
+                result[blocks[i]].influence_curve / psi[i]
+                - result[blocks[j]].influence_curve / psi[j]
+            )
         else:
             names = dict(zip(study.BLOCK_LABELS, law.block_names(), strict=True))
             ic = result[names.get(short, short)].influence_curve
@@ -297,6 +297,75 @@ def test_a_must_fail_cell_moves_only_to_a_reading() -> None:
     assert not sizing.must_fail_holds(0.30, 1.0, 1.00, 1_000)
 
 
+def test_a_must_fail_control_on_the_wrong_side_of_its_limit_is_read() -> None:
+    assert sizing.must_fail_holds(0.40, 1.0, 0.44, 1_000)
+    assert not sizing.must_fail_holds(0.40, 1.0, -0.44, 1_000)
+    assert not sizing.must_fail_holds(-0.40, 1.0, 0.44, 1_000)
+
+
+def test_the_calibration_constant_is_pooled_not_the_noisy_maximum() -> None:
+    assert sizing.pooled_c([0.60, 0.64, float("nan")]) == pytest.approx(0.62)
+    assert sizing.pooled_c([0.50, 0.60]) == sizing.C_PLAN
+    assert sizing.pooled_c([]) == sizing.C_PLAN
+
+
+def _calibration(ratios: list[float], coverage: float = 0.95) -> list[sizing.CalibrationPilot]:
+    laws = ("S", "Sv", "S0", "S_cont")
+    return [
+        sizing.CalibrationPilot(laws[i % 4], f"r{i}", ratio, 0.024, coverage, 1_000)
+        for i, ratio in enumerate(ratios)
+    ]
+
+
+def test_a_calibration_pilot_out_of_range_refuses_the_declaration() -> None:
+    def flags(rows: list[sizing.CalibrationPilot]) -> list[str]:
+        return sizing.calibration_flags(rows, 4_000, sizing.C_PLAN)
+
+    # A clean pilot passes, even with one row at the edge of its noise.
+    assert flags(_calibration([1.0] * 26 + [1.06])) == []
+    # B2: one row's interval excludes 1.
+    assert flags(_calibration([1.0] * 26 + [1.15])) == ["S0_r26"]
+    # A common inflation no single row shows.
+    assert flags(_calibration([1.03] * 27)) == ["pooled"]
+    # Coverage outside its band.
+    assert flags(_calibration([1.0] * 27, coverage=0.92))[:1] == ["S_r0"]
+    outcome = {"calibration_flags": [], "over_limit": [], "family": sizing.FamilySize(2_000)}
+    pilot.ready(outcome)
+    with pytest.raises(RuntimeError, match="calibration rows"):
+        pilot.ready({**outcome, "calibration_flags": ["S_iie"]})
+
+
+def test_a_ratio_calibration_row_reads_its_log_on_the_scale_of_its_se() -> None:
+    model = law.LAWS["S"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = law.fit(model, model.draw(500, 1), "truth", seed=0)
+    key = (("S", "truth", "calibration", 0, 500, 500, 0, 0),)
+    truth = study.truths("S")["iie_rr"]
+    row = properties.calibration_row("S_iie_rr__positive", key, "iie_rr", truth, result)
+    ratio = result.ratio(*(law.block_names()[i] for i in law.RATIOS["iie_rr"]))
+    assert row["estimate"] == pytest.approx(math.log(ratio.psi))
+    assert row["truth"] == pytest.approx(math.log(truth))
+    assert row["std_error"] == pytest.approx(ratio.std_error)
+    low, high = ratio.ci
+    assert row["covered"] == int(low <= truth <= high)
+
+
+def test_the_necessity_arm_follows_its_b3_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert study.necessity_effects("S") == ("ide", "iie")
+    monkeypatch.setattr(study, "PILOT_READINGS", (("S", "b3", "ide"),))
+    assert study.necessity_effects("S") == ("iie",)
+    assert study.necessity_effects("S0") == ("nde", "nie")
+
+
+def test_the_h_and_r_splines_carry_the_fixed_penalty() -> None:
+    model = law.LAWS["S"]
+    frame = model.draw(400, 2)
+    x = frame[["A", "W1", "W2", "W3"]].assign(M1=frame["M1"])[["M1", "A", "W1", "W2", "W3"]]
+    learner = law.SplineLogistic(interact=0).fit(x.to_numpy(), frame["A"].to_numpy())
+    assert learner.model_.C == law.SPLINE_C == 1.0
+
+
 def test_a_consistent_row_is_flagged_by_its_interval_or_its_difference() -> None:
     assert not sizing.flagged(sizing.PilotRow(("S", "g1", "ide"), 0.13, 1_000))
     assert sizing.flagged(sizing.PilotRow(("S", "g1", "ide"), 0.21, 1_000))
@@ -361,7 +430,7 @@ def test_the_pilot_covers_every_cell_at_its_size() -> None:
 @needs_pilot
 def test_the_declared_counts_are_the_pilot_s() -> None:
     outcome = pilot.classify()
-    assert not outcome["over_limit"], "a cell above 0.005 is replayed or diagnosed first"
+    pilot.ready(outcome)
     assert outcome["calibration_replicates"] == study.CALIBRATION_REPLICATES
     family = outcome["family"]
     assert family.replicates == study.CONSISTENT_REPLICATES

@@ -119,10 +119,34 @@ def fit_cells(name: str, cells: tuple[str, ...], frame: pd.DataFrame, seed: int)
             for shared, parent in study.SHARED_FITS.items():
                 if parent == cell:
                     out[shared] = _lemma1(result, estimator, name)
+            if cell == study.NECESSITY_CELL:
+                out[PLUG_IN] = _plug_in(result, estimator, name)
         except Exception as error:
             out[cell] = {"error": f"{type(error).__name__}: {error}"[:300]}
         out[cell]["seconds"] = time.process_time() - start
     return out
+
+
+#: The pilot's name for the ``b3`` cell's untargeted plug-in arm.  The study writes it in the
+#: same key as ``b3``, so a failure of either costs the draw both (``refused_union``).
+PLUG_IN = f"{study.NECESSITY_CELL}+plug_in"
+
+
+def _children(cell: str) -> list[str]:
+    """The second estimators a cell's fit also gives, which share its draws."""
+    out = [shared for shared, parent in study.SHARED_FITS.items() if parent == cell]
+    return [*out, PLUG_IN] if cell == study.NECESSITY_CELL else out
+
+
+def _plug_in(result: Any, estimator: Any, name: str) -> dict[str, Any]:
+    start = time.process_time()
+    try:
+        values = law.effects(law.plug_in(result, estimator))
+        effects = law.effect_names(law.LAWS[name])
+        readings = {e: [float(v), float("nan")] for e, v in zip(effects, values, strict=True)}
+        return {"readings": readings, "seconds": time.process_time() - start}
+    except Exception as error:
+        return {"error": f"{type(error).__name__}: {error}"[:300], "seconds": 0.0}
 
 
 def _lemma1(result: Any, estimator: Any, name: str) -> dict[str, Any]:
@@ -233,27 +257,37 @@ def summarize(raws: list[Path], *, write: bool = True) -> tuple[pd.DataFrame, pd
         if not mine:
             continue
         truths = study.truths(name)
-        cells = list(pilot_cells(name)) + [
-            s for s, p in study.SHARED_FITS.items() if p in pilot_cells(name)
-        ]
+        cells = list(pilot_cells(name))
+        cells += [child for cell in pilot_cells(name) for child in _children(cell)]
         truth_fits = {r["replicate"]: r["fits"].get("truth", {}) for r in mine}
         for cell in cells:
             fits = {r["replicate"]: r["fits"].get(cell, {"error": "missing"}) for r in mine}
             kept = {k: v for k, v in fits.items() if "readings" in v}
             seconds = [v["seconds"] for v in fits.values() if "seconds" in v]
+            # The study writes a cell and its second arms in one key: a draw any of them
+            # refuses is lost to all of them (design review 1, S3).
+            union = sum(
+                1
+                for r in mine
+                if any("readings" not in r["fits"].get(arm, {}) for arm in [cell, *_children(cell)])
+            )
             effects = law.effect_names(law.LAWS[name])
             for effect in effects:
                 values = np.array([v["readings"][effect][0] for v in kept.values()])
-                rows.append(
-                    _robustness_row(
-                        name, cell, effect, fits, kept, values, truths, truth_fits, seconds
-                    )
+                row = _robustness_row(
+                    name, cell, effect, fits, kept, values, truths, truth_fits, seconds
                 )
+                row["refused_union"] = union
+                rows.append(row)
         truth_kept = [v for v in truth_fits.values() if "readings" in v]
         for label in truth_kept[0]["readings"] if truth_kept else ():
             estimates = np.array([v["readings"][label][0] for v in truth_kept])
             errors = np.array([v["readings"][label][1] for v in truth_kept])
-            calibration.append(_calibration_row(name, label, estimates, errors, truths[label]))
+            truth = truths[label]
+            if label in law.RATIOS:
+                # A ratio's SE is on the log scale: read its log against the log truth (B1).
+                estimates, truth = np.log(estimates), float(np.log(truth))
+            calibration.append(_calibration_row(name, label, estimates, errors, truth))
     table = pd.DataFrame(rows)
     calibration_table = pd.DataFrame(calibration)
     if write:
@@ -289,6 +323,8 @@ def _robustness_row(
         difference, spread = float("nan"), float("nan")
     efficient = _efficient(name, effect)
     limit = study.LIMITS.get(name, {}).get(cell)
+    if cell == PLUG_IN:
+        limit = study.PLUG_IN_LIMITS[name]
     index = law.effect_names(law.LAWS[name]).index(effect)
     return {
         "law": name,
@@ -364,6 +400,16 @@ def summarize_extended(raws: list[Path]) -> pd.DataFrame:
 # ----------------------------------------------------------------------- classification
 
 
+def _rank(key: tuple[str, str, str]) -> tuple[int, int, int]:
+    """Declaration order: law, then cell, then effect row (the fixed path's tie-break)."""
+    name, cell, effect = key
+    return (
+        ROBUSTNESS_LAWS.index(name),
+        study.CELLS[name].index(cell),
+        law.effect_names(law.LAWS[name]).index(effect),
+    )
+
+
 def classify(
     table: pd.DataFrame | None = None,
     calibration: pd.DataFrame | None = None,
@@ -372,13 +418,20 @@ def classify(
 ) -> dict[str, Any]:
     """Every cell's kind, the consistent family's R and the calibration R (plan 5.1).
 
-    ``extended`` is the summary of the extended pilots, when the fixed path owes them.
+    ``extended`` is the summary of the extended pilots (:func:`summarize_extended`), when the
+    fixed path owes them; its refusals enter the share of the path's later steps, each pilot
+    read alone.  ``calibration_flags`` lists every calibration row that refuses the
+    declaration until it is diagnosed (:func:`~tests.studies.mediation_static_sizing.calibration_flags`),
+    and :func:`ready` raises while any flag, refusal above 0.005 or owed pilot stands.
     """
     table = pd.read_csv(PILOT_CSV) if table is None else table
     calibration = pd.read_csv(CALIBRATION_CSV) if calibration is None else calibration
     consistent, flags, demoted, refused = [], [], [], {}
     for row in table.itertuples(index=False):
-        refused[f"{row.law}/{row.cell}"] = (int(row.refused), int(row.draws + row.refused))
+        if row.cell == "truth" or row.cell == PLUG_IN:
+            continue
+        total = int(row.draws + row.refused)
+        refused[f"{row.law}/{row.cell}"] = (int(getattr(row, "refused_union", row.refused)), total)
         key = (row.law, row.cell, row.effect)
         if row.cell in study.CONSISTENT.get(row.law, ()):
             pilot = sizing.PilotRow(
@@ -396,14 +449,44 @@ def classify(
             ):
                 demoted.append((row.law, row.cell))
     share = sizing.share_of(refused)
-    means = None
+    means, later = None, None
     if extended is not None:
         means = {(r.law, r.cell, r.effect): float(r.mean) for r in extended.itertuples(index=False)}
+        extended_refused = {
+            f"extended {r.law}/{r.cell}": (int(r.refused), int(r.draws + r.refused))
+            for r in extended.itertuples(index=False)
+        }
+        later = sizing.share_of({**refused, **extended_refused})
     cells = sum(len(study.CONSISTENT[name]) for name in ROBUSTNESS_LAWS)
-    family = sizing.size_family(consistent, cells, share, study.R_MAX, extended_means=means)
-    c = max(sizing.C_PLAN, float(calibration["c"].max())) if len(calibration) else sizing.C_PLAN
+    family = sizing.size_family(
+        consistent,
+        cells,
+        share,
+        study.R_MAX,
+        extended_means=means,
+        extended_share=later,
+        rank=_rank,
+    )
+    c = sizing.pooled_c(calibration["c"].to_numpy()) if len(calibration) else sizing.C_PLAN
+    replicates = sizing.calibration_replicates(c, len(study.CALIBRATION_LABELS))
+    calibration_flags = sizing.calibration_flags(
+        [
+            sizing.CalibrationPilot(
+                row.law,
+                row.label,
+                float(row.se_ratio),
+                float(row.se_ratio_bootstrap_sd),
+                float(row.coverage),
+                int(row.draws),
+            )
+            for row in calibration.itertuples(index=False)
+        ],
+        replicates or study.CALIBRATION_REPLICATES,
+        c,
+    )
     return {
         "share": share,
+        "extended_share": later,
         "over_limit": sorted(
             k for k, (f, t) in refused.items() if t and f / t > sizing.SHARE_LIMIT
         ),
@@ -411,8 +494,28 @@ def classify(
         "demoted": demoted,
         "family": family,
         "calibration_c": c,
-        "calibration_replicates": sizing.calibration_replicates(c, len(study.CALIBRATION_LABELS)),
+        "calibration_replicates": replicates,
+        "calibration_flags": calibration_flags,
     }
+
+
+def ready(outcome: dict[str, Any]) -> None:
+    """Refuse the declaration while the pilot shows something to diagnose first (plan 5.1, 5.6).
+
+    A calibration row whose pilot SE ratio or coverage is out of range, a cell whose refused
+    share exceeds 0.005, or an extended pilot still owed each stop the declaration commit; the
+    R rules of 5.1 do not move.  A flagged consistent row does not: it is diagnosed, and the
+    family rule already sizes it or reads it.
+    """
+    problems = []
+    if outcome["calibration_flags"]:
+        problems.append(f"calibration rows to diagnose: {outcome['calibration_flags']}")
+    if outcome["over_limit"]:
+        problems.append(f"cells above the refusal limit 0.005: {outcome['over_limit']}")
+    if outcome["family"].extended:
+        problems.append(f"extended pilots owed: {outcome['family'].extended}")
+    if problems:
+        raise RuntimeError("the declaration is refused: " + "; ".join(problems))
 
 
 def main() -> None:
@@ -429,7 +532,7 @@ def main() -> None:
     arguments = parser.parse_args()
     if arguments.mode == "run":
         draws = PILOT_DRAWS if arguments.draws is None else arguments.draws
-        todo = tasks(draws, arguments.shard, arguments.shards)
+        todo: list[Any] = tasks(draws, arguments.shard, arguments.shards)
         run(
             arguments.raw[0],
             arguments.jobs,
@@ -458,7 +561,10 @@ def main() -> None:
         print(table.to_string(index=False))
         print(calibration.to_string(index=False))
     elif arguments.mode == "classify":
-        print(classify())
+        extended = summarize_extended(arguments.raw) if arguments.raw else None
+        outcome = classify(extended=extended)
+        print(outcome)
+        ready(outcome)
     else:
         print(len(read_raw(arguments.raw)))
 

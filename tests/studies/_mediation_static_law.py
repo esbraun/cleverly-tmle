@@ -496,8 +496,23 @@ def _spline_features(x: np.ndarray, transformers: list[Any] | None) -> tuple[np.
     return np.column_stack(blocks), fitted
 
 
+SPLINE_C = 1.0
+"""The inverse ridge penalty of the ``h`` and ``r`` spline logistic regressions.
+
+Fixed before any pilot.  The penalty ``||beta||^2 / (2 C)`` is on the summed (not mean)
+log-loss, so its weight relative to the likelihood falls as ``1/n``: the learner keeps the
+unpenalized fit's population limit and converges to the truth, while the 2 x 28 basis
+coefficients stop overfitting the folds.  The near-unpenalized fit (``C = 10**4``) inflated the
+truth cell's influence-function SE by 15-20% at ``n = 2000`` and two- to three-fold at
+``n = 500``; ``C = 1`` matched a five-fold internal cross-validation over
+``C in logspace(-2, 2, 9)`` within Monte Carlo error at a seventh of its cost.
+"""
+
+
 class SplineLogistic(ClassifierMixin, BaseEstimator):
     """Additive cubic-spline logistic regression with every term interacted with one column.
+
+    The ridge penalty is :data:`SPLINE_C`, fixed for every cell and sample size.
 
     Parameters
     ----------
@@ -519,7 +534,7 @@ class SplineLogistic(ClassifierMixin, BaseEstimator):
         """Fit the spline bases on ``X`` and the logistic regression on them."""
         if hasattr(self, "splines_"):
             del self.splines_
-        self.model_ = LogisticRegression(C=1e4, max_iter=5_000)
+        self.model_ = LogisticRegression(C=SPLINE_C, max_iter=5_000)
         self.model_.fit(self._design(X), np.asarray(y).astype(int), sample_weight=sample_weight)
         self.classes_ = self.model_.classes_
         return self
