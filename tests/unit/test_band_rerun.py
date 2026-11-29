@@ -127,8 +127,8 @@ def test_a_regenerated_study_holds_only_as_a_full_regeneration(tmp_path: Path) -
         mutated = {"studies": {REGENERATED_SLUG: {"artifact_directory": str(directory)}}}
         with pytest.raises(ValueError, match=REGENERATED_SLUG):
             band_rerun.installed_state(mutated)
-    assert band_rerun.regenerated_findings("adaptive-iptw", manifest)
-    assert not band_rerun.regenerated("adaptive-iptw")
+    assert band_rerun.regenerated_findings("canonical-ltmle", manifest)
+    assert not band_rerun.regenerated("canonical-ltmle")
 
 
 def test_a_plain_form_study_holds_only_while_its_hashes_are_the_run_commit() -> None:
@@ -270,6 +270,10 @@ def test_the_post_fit_path_publishes_the_committed_bytes(
     record = band_rerun.record_for(slug)
     if band_rerun.installed_complete(record.artifacts) is not None:
         pytest.skip(f"{slug}: a complete rerun replaced the composite this path writes")
+    if slug in band_rerun.REGENERATED:
+        # A full regeneration replaced the composite: the regenerated record holds it instead.
+        assert band_rerun.regenerated_findings(slug) == []
+        return
     expected = json.loads((record.artifacts / "manifest.json").read_bytes())["sha256"]
     if band_rerun.installed_state(plan)[slug] == "baseline":
         assert expected == entry["artifact_sha256"]
@@ -696,7 +700,12 @@ def test_the_composite_gate_refuses_each_mutation(mutation: str) -> None:
 
 def test_a_sidecar_with_an_altered_file_is_refused(tmp_path: Path, plan: dict[str, Any]) -> None:
     """Mutation control on the blocked sidecar: its files are held to their recorded hashes."""
-    slug, entry = next(iter(plan["studies"].items()))
+    # A regenerated study's committed manifest is no longer the one the plan hashed.
+    slug, entry = next(
+        (slug, entry)
+        for slug, entry in plan["studies"].items()
+        if slug not in band_rerun.REGENERATED
+    )
     side = tmp_path / band_rerun.SIDECAR
     side.mkdir()
     for name in band_rerun.SIDECAR_FILES:

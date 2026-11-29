@@ -1,8 +1,9 @@
-"""A point fit with a cap tuned on the data reads ``experimental``.
+"""A point fit with a cap tuned on the data reads ``experimental`` outside its study's rows.
 
-Row ``T21`` (``shift-policies``) covers a shift with a declared cap on the density route. Its
-study never fits a tuned cap, and the tuned-cap study ``mtp-tuning`` is longitudinal, so no point
-row covers ``Shift(cap=DoseQuantile(...))``.
+Row ``T21`` (``shift-policies``) covers a shift with a declared cap on the density route, on an
+unbounded continuous outcome. Its study never fits a tuned cap. The point tuned-cap rows
+(``T-point-mtp-tuning*``, study ``point-mtp-tuning``) cover a bounded outcome only, so no row
+covers ``Shift(cap=DoseQuantile(...))`` on this unbounded outcome.
 
 - Witness: the same shift with a declared cap reads ``supported``, so the tuned fit differs from
   a covered fit only in its cap.

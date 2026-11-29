@@ -13,8 +13,9 @@ item    what the test computes
 2       the predicted bias ``b`` of every row that reads ``bias_equivalent``, and the role
         it implies
 3       the range of each term's mechanism, against ``g_bounds``
-4       the pass probability of every verdict row, and the replication count that gives
-        each cell at least 0.90 (0.95 for the spread cell and the necessity rows)
+4       the pass probability of every verdict row (at least 0.90; 0.95 for the spread cell
+        and the necessity rows), and the counts at which the bias and calibration families
+        pass together with 0.95 (Fix-7 part E)
 5       the distinct values of each saturated basis, and the fold-to-fold identifiability
         of the cross-fitted finite laws
 6       the separation of the regime truths in the unit of the estimator's SD
@@ -67,6 +68,7 @@ from tests.studies import stratified_law as stratified
 from tests.studies import weighted_point_common as weighted
 from tests.studies.canonical_full_refit_bootstrap import calibration_pass_probability
 from tests.unit import _adaptive_iptw_study_support as support
+from tests.unit import test_adaptive_iptw_composite_l3_reading as composite_l3
 from tests.unit.test_study_provenance import _required_from
 
 pytestmark = pytest.mark.xdist_group("adaptive_iptw_study_design")
@@ -619,15 +621,7 @@ class TestBounds:
 
 
 class TestPassProbability:
-    """Item 4: every verdict row passes with probability 0.90, and R is the smallest that does."""
-
-    def test_r_cal_is_the_smallest_multiple_of_200_that_passes_a_calibrated_cell(self) -> None:
-        def passes(replicates: int) -> float:
-            return calibration_pass_probability(replicates, true_se_ratio=1.0, se_noise=SE_NOISE)
-
-        smallest = next(r for r in range(R_STEP, 20_000, R_STEP) if passes(r) >= ROW_TARGET)
-        assert smallest == study.R_CAL
-        assert passes(study.R_CAL) >= ROW_TARGET > passes(study.R_CAL - R_STEP)
+    """Item 4: every verdict row passes with probability 0.90 at its count (the per-row floor)."""
 
     def test_the_band_row_passes_on_the_coverage_rule_at_r_cal(self) -> None:
         probability = calibration_pass_probability(
@@ -646,28 +640,18 @@ class TestPassProbability:
             )
             assert probability >= ROW_TARGET, reader.cell
 
-    def test_r_bias_is_the_smallest_multiple_of_200_that_passes_an_unbiased_row(self) -> None:
-        def passes(replicates: int) -> float:
-            return support.bias_pass_probability(0.0, replicates)
+    def test_no_bias_scene_needs_more_than_r_bias(self) -> None:
+        """Per-row floor: every scene's rows pass at ``R_BIAS``, so no scene is raised.
 
-        smallest = next(r for r in range(R_STEP, 20_000, R_STEP) if passes(r) >= ROW_TARGET)
-        assert smallest == study.R_BIAS
-
-    def test_each_bias_scene_runs_the_smallest_count_that_passes_its_rows(self) -> None:
-        """A scene runs the count its rows need, or the larger count of a cell it also hosts."""
-        raised = {}
+        A scene runs ``R_BIAS``, or the larger count of a cell it also hosts.
+        """
         scenes = {r.scene for r in bias_readers() if not r.scene.startswith("p_ladder_")}
         for scene in sorted(scenes):
-            needed = scene_replicates(scene)
-            if needed != study.R_BIAS:
-                raised[scene] = needed
+            assert scene_replicates(scene) == study.R_BIAS, scene
             hosted = study.SCENES[scene]
-            assert hosted.replicates >= needed, scene
-            if scene not in HOSTS_LARGER:
-                assert hosted.replicates == needed, scene
-        assert raised == study.R_RAISED
-        for scene, count in HOSTS_LARGER.items():
-            assert study.SCENES[scene].replicates == count, scene
+            expected = HOSTS_LARGER.get(scene, study.R_BIAS)
+            assert hosted.replicates == expected, scene
+        assert study.R_RAISED == {}
 
     def test_every_positive_bias_row_passes_and_every_control_fails_at_its_count(self) -> None:
         routed = routed_cells()
@@ -681,26 +665,13 @@ class TestPassProbability:
             )
             assert _passes(reader, result["b"], replicates) >= ROW_TARGET, reader.cell
 
-    def test_r_ladder_is_the_smallest_multiple_of_200_that_passes_every_rung_and_the_slope(
-        self,
-    ) -> None:
-        rungs = {n: specs()[f"p_ladder_{n}"] for n in study.LADDER_SIZES}
-        b = {
-            n: spec.population.key_bias("ate", n, projected=True)["b"] for n, spec in rungs.items()
-        }
-
-        def ok(replicates: int) -> bool:
-            return (
-                all(
-                    support.bias_pass_probability(value, replicates) >= ROW_TARGET
-                    for value in b.values()
-                )
-                and slope_pass_probability(replicates) >= STRICT_TARGET
-            )
-
-        smallest = next(r for r in range(R_STEP, 20_000, R_STEP) if ok(r))
-        assert smallest == study.R_LADDER
-        assert not ok(study.R_LADDER - R_STEP)
+    def test_every_rung_and_the_slope_pass_at_r_ladder(self) -> None:
+        """Per-row floor: each rung at 0.90 and the slope at 0.95, at ``R_LADDER``."""
+        for n in study.LADDER_SIZES:
+            assert study.SCENES[f"p_ladder_{n}"].replicates == study.R_LADDER
+            b = specs()[f"p_ladder_{n}"].population.key_bias("ate", n, projected=True)["b"]
+            assert support.bias_pass_probability(b, study.R_LADDER) >= ROW_TARGET, n
+        assert slope_pass_probability(study.R_LADDER) >= STRICT_TARGET
 
     def test_the_ladder_sizes_are_the_plan_declared_three_in_a_geometric_ladder(self) -> None:
         sizes = np.array(study.LADDER_SIZES, dtype=float)
@@ -749,6 +720,262 @@ def slope_pass_probability(replicates: int) -> float:
     return float(inside * excludes)
 
 
+#: The counts the study declared before Fix-7 part E sized it family-wise: the mutation the
+#: family-wise tests must fail.
+OLD_COUNTS = {
+    "r_bias": 400,
+    "r_ladder": 1_000,
+    "r_cal": 2_000,
+    "raised": {"p_rate": 600, "rm": 800},
+}
+#: The count steps of the family-wise rule (Fix-7 part E): ``R_BIAS`` and ``R_CAL`` move in
+#: steps of 400, ``R_LADDER`` in steps of 200.
+FAMILY_STEP = 400
+#: The committed 2,000-draw reading of each calibration cell, the pilot of the plug-in clause.
+#: Transcribed from ``tests/canonical/adaptive_iptw/properties.csv`` at cleverly-tmle
+#: ``305c37c`` (``replicates`` 2,000), and frozen here because the regeneration at ``R_CAL``
+#: overwrites that file.  The regenerated run keeps these draws as its first 2,000: a
+#: replicate's seed depends on its index only (``seeds.replicate_seed``).  Columns: SE ratio,
+#: its 99% interval, coverage, its 99% interval.  The band row reads coverage only.
+PILOT_COMMIT = "305c37c"
+PILOT_REPLICATES = 2_000
+PILOT_TABLE = """
+interval_calibration/ate__known_arms__correctly_specified                  1.023997 0.984699 1.066672 0.9525 0.938880 0.963911
+interval_calibration/ate__known_clustered__correctly_specified             0.983070 0.944326 1.024884 0.9450 0.930524 0.957308
+interval_calibration/ate__known_stratified__correctly_specified            0.989029 0.948752 1.033430 0.9455 0.931079 0.957750
+interval_calibration/ate__known_weighted__correctly_specified              0.985937 0.947879 1.027479 0.9530 0.939440 0.964348
+interval_calibration/ate__one_step_known_arms__correctly_specified         1.024415 0.984879 1.067871 0.9535 0.940000 0.964786
+interval_calibration/ate_d__known_regimes__correctly_specified             0.990212 0.951124 1.033583 0.9455 0.931079 0.957750
+interval_calibration/ate_d__one_step_known_regimes__correctly_specified    0.987859 0.949223 1.030389 0.9445 0.929969 0.956865
+interval_calibration/ate_s__known_regimes__correctly_specified             1.020324 0.979326 1.065624 0.9515 0.937761 0.963035
+interval_calibration/ate_s__one_step_known_regimes__correctly_specified    1.019347 0.978917 1.066636 0.9500 0.936086 0.961718
+interval_calibration/ate_v0__known_stratified__correctly_specified         0.983766 0.946800 1.024887 0.9420 0.927201 0.954646
+interval_calibration/ate_v1__known_stratified__correctly_specified         0.995710 0.956284 1.039366 0.9470 0.932745 0.959076
+interval_calibration/ate_v2__known_stratified__correctly_specified         0.993442 0.956770 1.032945 0.9510 0.937203 0.962596
+interval_calibration/ey0__known_arms__correctly_specified                  0.987605 0.949140 1.029411 0.9445 0.929969 0.956865
+interval_calibration/ey0__known_clustered__correctly_specified             1.029974 0.990221 1.072177 0.9530 0.939440 0.964348
+interval_calibration/ey0__known_weighted__correctly_specified              0.975668 0.939025 1.018029 0.9420 0.927201 0.954646
+interval_calibration/ey0__one_step_known_arms__correctly_specified         0.986224 0.947891 1.026947 0.9415 0.926648 0.954202
+interval_calibration/ey1__known_arms__correctly_specified                  1.017622 0.974294 1.064508 0.9510 0.937203 0.962596
+interval_calibration/ey1__known_clustered__correctly_specified             0.977100 0.937538 1.020529 0.9520 0.938320 0.963473
+interval_calibration/ey1__known_weighted__correctly_specified              1.001687 0.961522 1.044331 0.9490 0.934971 0.960839
+interval_calibration/ey1__one_step_known_arms__correctly_specified         1.018949 0.975221 1.066698 0.9505 0.936644 0.962158
+interval_calibration/ey_d__known_regimes__correctly_specified              0.977340 0.940573 1.017802 0.9445 0.929969 0.956865
+interval_calibration/ey_d__one_step_known_regimes__correctly_specified     0.976048 0.938447 1.014281 0.9400 0.924991 0.952866
+interval_calibration/ey_never__known_regimes__correctly_specified          0.987605 0.950038 1.029040 0.9445 0.929969 0.956865
+interval_calibration/ey_never__one_step_known_regimes__correctly_specified 0.986224 0.948265 1.028672 0.9415 0.926648 0.954202
+interval_calibration/ey_s__known_regimes__correctly_specified              0.971156 0.932926 1.012627 0.9425 0.927754 0.955090
+interval_calibration/ey_s__one_step_known_regimes__correctly_specified     0.969457 0.931522 1.011108 0.9420 0.927201 0.954646
+interval_calibration/or__known_arms__correctly_specified                   1.024134 0.985347 1.067381 0.9535 0.940000 0.964786
+interval_calibration/or__one_step_known_arms__correctly_specified          1.024566 0.986646 1.067913 0.9550 0.941683 0.966094
+interval_calibration/rr__known_arms__correctly_specified                   1.022755 0.983357 1.064470 0.9515 0.937761 0.963035
+interval_calibration/rr__one_step_known_arms__correctly_specified          1.023062 0.983921 1.066250 0.9545 0.941122 0.965658
+simultaneous_coverage/known_band__simultaneous_band                               -        -        - 0.9485 0.934414 0.960399
+"""
+
+
+@functools.cache
+def pilot() -> dict[str, dict[str, float]]:
+    """:data:`PILOT_TABLE` by cell, ``nan`` where the band row has no SE ratio."""
+    out = {}
+    for line in PILOT_TABLE.strip().splitlines():
+        name, *values = line.split()
+        numbers = [math.nan if v == "-" else float(v) for v in values]
+        keys = ("se_ratio", "se_low", "se_high", "coverage", "coverage_low", "coverage_high")
+        out[name] = dict(zip(keys, numbers, strict=True))
+    return out
+
+
+def calibration_names() -> list[str]:
+    """The 31 calibration cells: the 30 ``interval_calibration`` rows and the band row."""
+    return [
+        f"{r.family}/{r.cell}"
+        for r in study.READERS
+        if r.family in ("interval_calibration", "simultaneous_coverage")
+    ]
+
+
+def calibration_family_at_target(replicates: int) -> float:
+    """The chance all 31 calibration cells pass together at a true SE ratio of 1."""
+    out = 1.0
+    for name in calibration_names():
+        if name.startswith("simultaneous_coverage/"):
+            out *= calibration_pass_probability(
+                replicates, true_se_ratio=1.0, se_band=(0.0, 10.0), se_noise=0.0
+            )
+        else:
+            out *= calibration_pass_probability(replicates, true_se_ratio=1.0, se_noise=SE_NOISE)
+    return out
+
+
+def conditional_pass_probability(name: str, replicates: int) -> float:
+    """A cell's plug-in pass probability given its :data:`PILOT_REPLICATES`-draw prefix.
+
+    The pilot reading is the plug-in truth, so the ``m = R - 2,000`` new draws centre on it and
+    the combined mean ``(2,000 prefix + m plug-in) / R`` is the pilot value.  Its spread is that
+    of the ``m`` new draws, ``(m / R)`` times the spread of
+    :func:`~tests.studies.canonical_full_refit_bootstrap.calibration_pass_probability` at
+    ``m``, and its 99% interval has that function's half width at ``R``.  The band row uses
+    ``se_band=(0, 10)`` and ``se_noise=0``, as :func:`expected_chance_reds` does.
+    """
+    from scipy.stats import norm
+
+    row = pilot()[name]
+    band = name.startswith("simultaneous_coverage/")
+    ratio, noise, se_band = (
+        (1.0, 0.0, (0.0, 10.0)) if band else (row["se_ratio"], SE_NOISE, (0.93, 1.07))
+    )
+    m = replicates - PILOT_REPLICATES
+    z = float(norm.ppf(0.995))
+    spread = (m / replicates) * ratio * math.sqrt(1.0 / (2.0 * (m - 1)) + noise**2 / m)
+    half = z * ratio * math.sqrt(1.0 / (2.0 * (replicates - 1)) + noise**2 / replicates)
+    inside = norm.cdf((se_band[1] - half - ratio) / spread) - norm.cdf(
+        (se_band[0] + half - ratio) / spread
+    )
+    c = row["coverage"]
+    width = (m / replicates) * math.sqrt(c * (1.0 - c) / m)
+    half_c = z * math.sqrt(c * (1.0 - c) / replicates)
+    covered = norm.cdf((0.98 - half_c - c) / width) - norm.cdf((0.92 + half_c - c) / width)
+    return float(max(inside, 0.0) * max(covered, 0.0))
+
+
+def family_count(reader_scene: str, fit: str, counts: dict[str, Any]) -> int:
+    """The draws a ``(scene, fit)`` reads under the counts ``counts`` (``OLD_COUNTS`` keys)."""
+    scene = study.SCENES[reader_scene]
+    if reader_scene.startswith("p_ladder_"):
+        return int(counts["r_ladder"])
+    if reader_scene == "vl1":
+        return study.R_VL
+    if scene.replicates == study.R_CAL:
+        return int(counts["r_bias"] if fit in scene.extra_fits else counts["r_cal"])
+    return int(counts["raised"].get(reader_scene, counts["r_bias"]))
+
+
+def declared_counts() -> dict[str, Any]:
+    return {
+        "r_bias": study.R_BIAS,
+        "r_ladder": study.R_LADDER,
+        "r_cal": study.R_CAL,
+        "raised": dict(study.R_RAISED),
+    }
+
+
+def bias_family_probability(counts: dict[str, Any]) -> float:
+    """The chance the declared bias family passes together (Fix-7 part E).
+
+    The members: the gated bias rows (positive and control) and the ``root_n_points`` rungs and
+    targeted ``targeting_necessity`` rows (:func:`bias_readers`), the necessity displacements
+    and the ladder slope.  The flexible-learner rows and every row routed to reporting
+    (:data:`~tests.studies.canonical_adaptive_iptw.PRE_ROUTED`, :func:`routed_cells`) are
+    outside it.  The members are treated as independent.
+    """
+    routed = set(routed_cells()) | set(study.PRE_ROUTED)
+    out = 1.0
+    for reader in bias_readers():
+        result = bias_of(reader)
+        if isinstance(result, str) or f"{reader.family}/{reader.cell}" in routed:
+            continue
+        out *= _passes(reader, result["b"], family_count(reader.scene, reader.fit, counts))
+    for label, row in necessity_table().items():
+        scene, fit, _, _ = study.NECESSITY_LABELS[label]
+        out *= displacement_probability(row, family_count(scene, fit, counts))
+    return out * slope_pass_probability(int(counts["r_ladder"]))
+
+
+class TestFamilyWiseSizing:
+    """Fix-7 part E: the bias and calibration families each pass together with 0.95."""
+
+    def test_the_bias_family_has_its_declared_members(self) -> None:
+        routed = set(routed_cells()) | set(study.PRE_ROUTED)
+        members = [
+            r
+            for r in bias_readers()
+            if not isinstance(bias_of(r), str) and f"{r.family}/{r.cell}" not in routed
+        ]
+        assert len(members) == 80
+        assert sum(r.scene.startswith("p_ladder_") for r in members) == len(study.LADDER_SIZES)
+        assert not any(r.cell.endswith("__flexible") for r in members)
+        assert "spread/parametric_q_ne_qr" in study.PRE_ROUTED
+        assert len(necessity_table()) == 7
+
+    def test_the_bias_family_passes_with_probability_095_at_the_declared_counts(self) -> None:
+        declared = bias_family_probability(declared_counts())
+        assert declared >= STRICT_TARGET
+        assert declared == pytest.approx(0.9615, abs=0.0005)
+        # Deliberate mutation: the counts before part E pass the family with about 0.22.
+        old = bias_family_probability(OLD_COUNTS)
+        assert old < STRICT_TARGET
+        assert old == pytest.approx(0.225, abs=0.005)
+
+    def test_r_bias_and_r_ladder_are_the_smallest_counts_that_reach_the_family_target(
+        self,
+    ) -> None:
+        """``R_BIAS`` is the smallest multiple of 400 (and of 200) at the declared
+        ``R_LADDER``, and ``R_LADDER`` the smallest multiple of 200 at the declared ``R_BIAS``,
+        at which the family reaches 0.95."""
+        assert study.R_BIAS % FAMILY_STEP == 0 and study.R_LADDER % R_STEP == 0
+        counts = declared_counts()
+        for smaller in (study.R_BIAS - FAMILY_STEP, study.R_BIAS - R_STEP):
+            assert bias_family_probability({**counts, "r_bias": smaller}) < STRICT_TARGET, smaller
+        shorter = {**counts, "r_ladder": study.R_LADDER - R_STEP}
+        assert bias_family_probability(shorter) < STRICT_TARGET
+
+    def test_the_pilot_table_covers_the_calibration_family(self) -> None:
+        assert sorted(pilot()) == sorted(calibration_names())
+        assert len(pilot()) == 31
+
+    def test_no_pilot_cell_is_a_confirmed_departure(self) -> None:
+        """No pilot SE-ratio interval excludes 1 and no coverage interval excludes 0.95."""
+        for name, row in pilot().items():
+            if not name.startswith("simultaneous_coverage/"):
+                assert row["se_low"] <= 1.0 <= row["se_high"], name
+            assert row["coverage_low"] <= 0.95 <= row["coverage_high"], name
+
+    def test_the_calibration_family_passes_with_probability_095_at_target(self) -> None:
+        """First clause: the 31 cells together at target, at ``R_CAL``; the old 2,000 fails."""
+        assert calibration_family_at_target(study.R_CAL) >= STRICT_TARGET
+        assert calibration_family_at_target(OLD_COUNTS["r_cal"]) < STRICT_TARGET
+        first = next(
+            r
+            for r in range(FAMILY_STEP, 20_000, FAMILY_STEP)
+            if calibration_family_at_target(r) >= STRICT_TARGET
+        )
+        assert first == 3_600 and first <= study.R_CAL
+
+    def test_r_cal_is_the_smallest_multiple_of_400_with_every_cell_at_090_given_its_pilot(
+        self,
+    ) -> None:
+        """Second clause: each cell's plug-in pass probability given its 2,000-draw prefix.
+
+        The clustered cell (pilot SE ratio 1.030, interval 0.990 to 1.072) holds the count up:
+        0.898 at 4,000, 0.926 at 4,400.
+        """
+
+        def ok(replicates: int) -> bool:
+            return calibration_family_at_target(replicates) >= STRICT_TARGET and all(
+                conditional_pass_probability(name, replicates) >= ROW_TARGET for name in pilot()
+            )
+
+        assert study.R_CAL % FAMILY_STEP == 0
+        smallest = next(
+            r for r in range(PILOT_REPLICATES + FAMILY_STEP, 20_000, FAMILY_STEP) if ok(r)
+        )
+        assert smallest == study.R_CAL
+        clustered_cell = "interval_calibration/ey0__known_clustered__correctly_specified"
+        at = conditional_pass_probability(clustered_cell, study.R_CAL)
+        below = conditional_pass_probability(clustered_cell, study.R_CAL - FAMILY_STEP)
+        assert at >= ROW_TARGET > below
+        assert at == pytest.approx(0.926, abs=0.001)
+        assert below == pytest.approx(0.898, abs=0.001)
+        others = [n for n in pilot() if n != clustered_cell]
+        assert all(
+            conditional_pass_probability(n, study.R_CAL - FAMILY_STEP) >= ROW_TARGET for n in others
+        )
+
+    def test_the_primary_rows_follow_r_cal(self) -> None:
+        assert study.PRIMARY_REPLICATES == study.R_CAL == study.STUDY.replicates
+
+
 def expected_chance_reds() -> dict[str, float]:
     """The expected number of red verdict rows when every row behaves as designed.
 
@@ -793,8 +1020,8 @@ class TestChanceReds:
 
     def test_the_declared_expected_counts_are_the_computed_ones(self) -> None:
         got = expected_chance_reds()
-        assert {k: round(v, 1) for k, v in got.items()} == study.EXPECTED_CHANCE_REDS
-        assert round(sum(got.values()), 1) == study.EXPECTED_CHANCE_REDS_TOTAL
+        assert {k: round(v, 2) for k, v in got.items()} == study.EXPECTED_CHANCE_REDS
+        assert round(sum(got.values()), 2) == study.EXPECTED_CHANCE_REDS_TOTAL
 
     def test_a_reading_exists_for_each_kind_of_red_row(self) -> None:
         kinds = {"calibration", "bias", "ladder", "necessity", "control", "primary"}
@@ -1156,3 +1383,38 @@ class TestFailureDifferential:
                 clause,
                 kind,
             )
+
+
+def test_the_committed_draws_reproduce_the_frozen_pilot() -> None:
+    """The first :data:`PILOT_REPLICATES` draws of every calibration cell read the frozen table.
+
+    The prefix-conditional sizing rests on the regenerated run keeping those draws.  Before the
+    run this reads the pilot's own rows; after it, the first 2,000 of the 4,400.  The 400-draw
+    ``bias/ey_low__composite_l3`` reading is held the same way.
+    """
+    rows = pd.read_parquet(study.STUDY.artifacts / "property-replicates.parquet")
+    for name, frozen in pilot().items():
+        family, cell = name.split("/")
+        group = rows.loc[
+            (rows["property"] == family)
+            & (rows["cell"] == cell)
+            & (rows["role"] == "positive")
+            & (rows["replicate"] < PILOT_REPLICATES)
+        ]
+        assert len(group) == PILOT_REPLICATES, name
+        covered = int(group["covered"].sum())
+        assert abs(covered - round(frozen["coverage"] * PILOT_REPLICATES)) <= 2, name
+        if not math.isnan(frozen["se_ratio"]):
+            ratio = group["std_error"].mean() / group["estimate"].std(ddof=1)
+            assert ratio == pytest.approx(frozen["se_ratio"], rel=1e-4), name
+    group = rows.loc[
+        (rows["property"] == "bias")
+        & (rows["cell"] == "ey_low__composite_l3")
+        & (rows["role"] == "positive")
+        & (rows["replicate"] < composite_l3.DECLARED_DRAWS)
+    ]
+    error = group["estimate"] - group["truth"]
+    assert len(group) == composite_l3.DECLARED_DRAWS
+    assert error.mean() / error.std(ddof=1) == pytest.approx(
+        composite_l3.DECLARED_STANDARDIZED_BIAS, rel=1e-4
+    )

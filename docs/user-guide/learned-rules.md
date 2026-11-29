@@ -200,8 +200,12 @@ group), the in-sample fit and an intermediate held at a value, each marked exper
 Two checks of hidden confounding run on this fit. The omitted-variable bound, the range the
 estimate could move to under left-out common causes of a stated strength, reads that strength as
 holding for every rule. Its range reaches further above the estimate than below it, because hidden
-causes could also make another rule the best one, and it has no confidence limits. The bound runs
+causes could also make another rule the best one. Its one-sided confidence limits add to each
+end of the range the sampling uncertainty of the estimate and of that shift. A simulation study
+covers them when the treatment probabilities are known, as in a randomized trial, and the fit
+matches the one it measured, and otherwise the output labels them descriptive. The bound runs
 with every setting the fit takes, including a comparison with a fixed policy.
+
 `simulated_confounding` learns the rule again in each simulated scenario, so the rule moves with
 the confounding, also with `strata=`, beside fixed rules and with an intermediate held at a value.
 The
@@ -279,8 +283,17 @@ refuse, because a learned rule has no generated truth yet.
 
 The omitted-variable bound runs for this target in every setting the fit takes: several splits,
 groups, more than two treatments, an intermediate held at a value, and a comparison of the rule with
-a fixed policy or with current practice. It gives a point bound under cross-fitting, and in sample
-it also gives its one-sided limits. `benchmark()`, the E-value and the missingness tilt read
+a fixed policy or with current practice. It gives its one-sided limits too, which add the
+sampling uncertainty of the estimate and of the shift to each end of the range. Under
+cross-fitting the shift they read scores each fold's rule only on the rows it was not learned
+from. A simulation study covers them only for fits set up like the ones it measured: ten folds
+(five with groups), at least 2,000 rows, the learners the study used, the default rule, no
+weights, and a hidden confounder no stronger than it tried
+([learned-rule omitted-variable bound limits](../technical-reference/method-evidence/learned-rule-ovb-limits.md)).
+Other fits print them as descriptive. The study does not check that your data follow its
+simulated laws.
+
+`benchmark()`, the E-value and the missingness tilt read
 `unavailable`. The support report and `truncation_curve` run.
 
 With an intermediate held at a value, `simulated_confounding` keeps the rules learned at that value, and the `placebo` test

@@ -38,7 +38,14 @@ from tests.studies.evidence import (
     property_verdicts,
     replication,
 )
-from tests.studies.evidence.claims import citation, load, quantities, thresholds, value
+from tests.studies.evidence.claims import (
+    citation,
+    load,
+    quantities,
+    targeting_displacement,
+    thresholds,
+    value,
+)
 from tests.studies.evidence.comparison import equivalence
 from tests.studies.evidence.document import (
     _CLOSE,
@@ -1472,16 +1479,26 @@ class TestPublishedVerdicts:
                     "share_dropped_control",
                     "interpolating_control",
                     "mar_variance_control",
+                    "atom_normalisation_control",
+                    "atom_term_dropped_control",
                 ):
+                    # ``mtp-tuning-extensions`` declares node 2's term with the continuous
+                    # sub-density mis-normalised, and the curve without the atom term.
                     expected = row.se_ratio_ci_upper < study.margins.calibration_se_ratio[0]
-                elif suffix == "inflated_se_control":
+                elif suffix in ("inflated_se_control", "continuity_form_control"):
+                    # ``mtp-tuning-extensions`` adds the continuity form of node 2's tuner
+                    # influence at a quantile on the atom, which must read above the band.
                     expected = row.se_ratio_ci_lower > study.margins.calibration_se_ratio[1]
                 elif suffix in (
                     "wrong_gamma_control",
                     "validation_rule_control",
                     "both_wrong_control",
                     "pre_fix_control",
+                    "pooled_tuner_truth_control",
+                    "respondent_truth_control",
                 ):
+                    # ``point-mtp-tuning``: a stratum row scored on the pooled tuner's truth,
+                    # and the missing-outcome row on the respondent tuner's, must miss.
                     # X82 SH: a smaller Gamma's end read against the declared truth must miss.
                     # X11 PR C (``learned-rule-learners``): a rule learned on the validation
                     # rows that evaluate it is optimistic and must miss its own value.
@@ -1870,8 +1887,7 @@ class TestPublishedVerdicts:
             assert bool(targeting["property_passed"].iloc[0]) is bool(
                 targeting["passed"].all()
                 and _alternatives_hold(targeting)
-                and targeting["targeting_displacement"].iloc[0]
-                >= study.properties().TARGETING_DISPLACEMENT
+                and targeting[_displacement_column(study)].iloc[0] >= targeting_displacement(study)
             )
 
         # The same joint clause for the learned-rule fold-locality pair: the mutation that
@@ -2091,6 +2107,22 @@ def _with_alternative(row: Any, endpoint: Any) -> bool:
     return bool(endpoint) and bool(alternative)
 
 
+def _displacement_column(study: StudyRecord) -> str:
+    """The summary column a study publishes its targeting-necessity displacement in.
+
+    A study that declares its family as a :class:`property_verdicts.Necessity` names the
+    column there (``adaptive-iptw`` writes ``untargeted_displacement``); the others write
+    ``targeting_displacement``.
+    """
+    for declared in vars(study.properties()).values():
+        if isinstance(declared, property_verdicts.Necessity) and declared.family in {
+            "targeting_necessity",
+            "stratum_targeting_necessity",
+        }:
+            return declared.column
+    return "targeting_displacement"
+
+
 def _alternatives_hold(frame: pd.DataFrame) -> bool:
     """Whether every control row that declares an alternative target recovers it."""
     if "alternative_bias_equivalent" not in frame:
@@ -2112,6 +2144,9 @@ BIAS_GATED_PROPERTIES = frozenset(
         # X82 SG: the O1 bound with the masked sigma^2 inside the margin, the bound with the
         # observed-rows sigma^2 outside it.
         "response_mask_necessity",
+        # X11 (n2): each learned-rule limit end with its scale inside the margin, and the same
+        # end with a planted scale defect (a share, mask, comparator or upper scale) outside it.
+        "rule_bound_necessity",
         # X16's three-arm pair: the positive cell's bias inside the margin, the control's
         # outside it.
         "multi_arm",
@@ -2430,6 +2465,11 @@ SAME_DRAW_FAMILIES = {
         frozenset({"bias", "interval_calibration"}),
         frozenset({"bias", "targeting_necessity"}),
     ),
+    # ``adaptive-iptw-regime-missing-crossfit`` (X81 (b)): the ``rm_crossfit`` scene fits the
+    # saturated fit (i) and the perturbed fit (ii) on each draw, so the bias rows of fit (i) and
+    # the necessity pair of fit (ii) read the same draws. The necessity pair compares the
+    # targeted and untargeted arms of fit (ii) alone; no clause reads the two families jointly.
+    "adaptive-iptw-regime-missing-crossfit": (frozenset({"bias", "targeting_necessity"}),),
     # ``option-ratio-trim``: every fit reads one draw of law LE per replicate, so the trimmed
     # and untrimmed fits differ on the same data in the setting alone.  The necessity pair
     # shows that trimming leaves a remainder that double robustness otherwise removes, on the
@@ -2510,6 +2550,12 @@ SAME_DRAW_FAMILIES = {
 #: refused, so no cell establishes that any of them is valid.
 DIAGNOSTIC_PROPERTIES = frozenset(
     {
+        # X11 (n2) (``learned-rule-ovb-limits``): the one-sided coverage of the exact endpoint,
+        # the fold-norm gap on two laws outside the gated cells, and the upper-scale control at
+        # the reporting cell S9, each reported with no verdict.
+        "exact_endpoint_coverage",
+        "fold_norm_gap",
+        "reporting_necessity",
         # ``variable-importance`` (X125): the false discovery rows of every adjustment, the
         # error of the estimated correlation, and the rows read without adjustment for the
         # other candidates, each reported beside the gated FWER cells.
@@ -4170,7 +4216,7 @@ MARGIN_SOURCES: dict[str, Any] = {
     "margin:shrunken_se_factor": lambda s: s.properties().SHRUNKEN_SE_FACTOR,
     "margin:efficiency_ratio_lower": lambda s: s.properties().EFFICIENCY_RATIO_BAND[0],
     "margin:efficiency_ratio_upper": lambda s: s.properties().EFFICIENCY_RATIO_BAND[1],
-    "margin:targeting_displacement": lambda s: s.properties().TARGETING_DISPLACEMENT,
+    "margin:targeting_displacement": targeting_displacement,
     "margin:fold_locality_displacement": lambda s: s.properties().FOLD_LOCALITY_DISPLACEMENT,
     "margin:missingness_displacement": lambda s: s.properties().MISSINGNESS_DISPLACEMENT,
     "margin:response_mask_displacement": lambda s: s.properties().RESPONSE_MASK_DISPLACEMENT,
@@ -4792,10 +4838,16 @@ class TestTheQuantityVocabulary:
         if {"targeting_necessity", "stratum_targeting_necessity"} & (
             set(study.property_cells) - study.bias_row_families
         ):
-            assert (
-                declared["margin:targeting_displacement"]
-                == study.properties().TARGETING_DISPLACEMENT
-            )
+            declaring = study.properties()
+            necessity = getattr(declaring, "NECESSITY", None)
+            if (
+                isinstance(necessity, property_verdicts.Necessity)
+                and necessity.family == "targeting_necessity"
+            ):
+                # The threshold the verdicts applied, whatever name the module also gives it.
+                assert declared["margin:targeting_displacement"] == necessity.threshold
+            if hasattr(declaring, "TARGETING_DISPLACEMENT"):
+                assert declared["margin:targeting_displacement"] == declaring.TARGETING_DISPLACEMENT
         if "fold_locality" in study.property_cells:
             assert (
                 declared["margin:fold_locality_displacement"]
@@ -5193,12 +5245,14 @@ class TestPropertyDifferential:
         assert '="$(git diff' in job and "|| git diff" not in job
 
     def test_the_ci_job_runs_these_checks_on_one_interpreter(self) -> None:
-        """The ``tests`` matrix may skip this file on 3.11 and 3.13, never on all three."""
+        """This file is in the ``once`` tier, and a locked 3.13 row of ``tests`` runs that tier."""
+        from tests import tiers
+
+        assert tiers.tier_of(Path(__file__)) == "once"
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
         job = workflow.split("\n  tests:", 1)[1].split("\n  # ", 1)[0]
-        assert "matrix.python-version != '3.12'" in job
-        assert "--ignore=tests/unit/test_method_evidence.py" in job
-        assert 'python-version: "3.12"' in job
+        assert "CLEVERLY_TEST_TIER: ${{ matrix.tier }}" in job
+        assert 'python-version: "3.13", resolution: locked, tier: once' in job
 
     def test_each_binding_witness_names_what_exists(self) -> None:
         job = self._job()
@@ -5241,6 +5295,8 @@ class TestPropertyDifferential:
                 rule.clause(argument)
             if code == "same module as":
                 assert argument in job.SUBJECTS, argument
+            if code == "unperturbed input":
+                assert job.witness_frames(argument), argument
 
 
 def _comparator_label_findings(

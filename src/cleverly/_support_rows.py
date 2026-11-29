@@ -650,6 +650,78 @@ def _t_rows() -> tuple[SupportRow, ...]:
             learners={"treatment": HistGradientBoostingClassifier},
         )
     )
+    # X75 S2 (point-mtp-tuning): a dose-quantile cap tuned on the data at a point treatment,
+    # one setting at a time, each on the density route with the law's exact density.
+    tuned_point = "interval_calibration/{}__correctly_specified".format
+    tuned_options = {"ratio": "density", "density_learner_family": "known", "tuned_cap": True}
+    tuned_limit = (
+        "Measured at n = 2,000 on one point law with a Beta outcome, the oracle density and a "
+        "DoseQuantile cap on the population target. Other tuners, a learned density and two "
+        "settings together are not covered."
+    )
+    tuned_keys: dict[str, Any]
+    for row_id, cells, tuned_keys in (
+        ("T-point-mtp-tuning", ["population_quantile_tau2"], {}),
+        (
+            "T-point-mtp-tuning.strata",
+            [
+                "population_quantile_stratum0_tau2",
+                "population_quantile_stratum1_tau2",
+                "population_quantile_stratum2_tau2",
+                "population_quantile_strata_marginal_tau2",
+            ],
+            {"qualifiers": ("strata",)},
+        ),
+        (
+            "T-point-mtp-tuning.missing",
+            ["population_quantile_missing_tau2"],
+            {"missing": ("outcome",)},
+        ),
+        (
+            "T-point-mtp-tuning.intermediate",
+            ["population_quantile_level0_tau2", "population_quantile_level1_tau2"],
+            {"missing": ("intermediate",)},
+        ),
+        (
+            "T-point-mtp-tuning.atoms",
+            ["population_quantile_atoms_tau2"],
+            {"options": tuned_options | {"tuned_atoms": True}},
+        ),
+    ):
+        rows.append(
+            point_row(
+                row_id,
+                ["point-mtp-tuning"],
+                families=("P7",),
+                outcome=("gaussian", "bounded"),
+                treatment=("continuous",),
+                **({"options": tuned_options} | tuned_keys),
+                cells=[tuned_point(label) for label in cells],
+                limits=[tuned_limit],
+            )
+        )
+    rows.append(
+        point_row(
+            "T-point-mtp-tuning.fitted",
+            ["point-mtp-tuning"],
+            families=("P7",),
+            outcome=("gaussian", "bounded"),
+            treatment=("continuous",),
+            splitting=("stacked",),
+            options={
+                "ratio": "density",
+                "density_learner": "known",
+                "density_bins": 320,
+                "fitted_policy": True,
+            },
+            cells=[tuned_point("fold_average_fitted_tau2")],
+            limits=[
+                "Measured at n = 2,000 on one point law with a Beta outcome, the oracle density "
+                "on 320 bins and five cross-fitted folds, for a FittedPolicy that chooses one "
+                "capped shift on each fold. Other fitted rules are not covered."
+            ],
+        )
+    )
     rows.append(
         point_row(
             "T23",
@@ -2852,27 +2924,6 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
             " 1.0033"
         ),
     ),
-    "AI.points.cross_fit": (
-        "adaptive-iptw-finite-sample: bias 0.000882 to 0.0046, margin 0.0044",
-        "adaptive-iptw-finite-sample: bias -0.0032 to -0.000466, margin 0.0033",
-        "adaptive-iptw-finite-sample: bias -0.000589 to 0.0024, margin 0.0035",
-    ),
-    "AI.points_composite_three_arm.cross_fit": (
-        "adaptive-iptw-composite-l3: bias -0.0075 to -0.000620, margin 0.0066",
-    ),
-    "AI.known_clustered": (
-        "adaptive-iptw-finite-sample: coverage 0.9394 to 0.9643, SE ratio 0.9902 to 1.0722",
-    ),
-    "AI.points_missing_outcome.cross_fit": (
-        "adaptive-iptw-finite-sample: bias -0.0031 to 0.0014, margin 0.0043",
-    ),
-    "AI.points_regime": (
-        "adaptive-iptw-finite-sample: bias -0.000687 to 0.0037, margin 0.0043",
-        "adaptive-iptw-finite-sample: bias -0.000669 to 0.0029, margin 0.0034",
-    ),
-    "AI.points_regime_missing": (
-        "adaptive-iptw-finite-sample: bias -0.0025 to 0.0010, margin 0.0048",
-    ),
 }
 
 
@@ -3058,15 +3109,17 @@ TAIL_NOTES: Final[Mapping[str, tuple[str, ...]]] = {
         "ratio 0.984 (0.962 to 1.006). The up_learned_classifier_tau5 cell is a lower bound on "
         "its tail size; its reporting twin reads coverage 0.941, SE ratio 0.978",
     ),
-    "G10.continuous": (
+    "G10.continuous_atoms": (
         "X39-below-tail-size: ate_regimen[p5 vs natural] and the p5 calibration cell are below "
         "the tail-size rule at the committed n (n_kappa 3,120); the 6,400-row twins read "
         "coverage 0.947, SE ratio 1.009 (truth twin) and 1.002 (0.972 to 1.032)",
     ),
-    "G24.mtp.in_sample": (
+    "G24.mtp.in_sample_atoms": (
         "X39-below-tail-size: ate_regimen[p5 vs natural] and the p5_sdr calibration cell are "
         "below the tail-size rule at the committed n (n_kappa 3,120); the 6,400-row twins read "
         "coverage 0.950 and 0.947, SE ratio 0.991 (truth twin) and 0.993 (0.966 to 1.023)",
+    ),
+    "G24.mtp.in_sample": (
         "X40: the p4_sdr cell at n = 4,000 reads coverage 0.937 and SE ratio 0.919 (0.891 to "
         "0.950), below its tail size; its 104,400-row twin reads SE ratio 0.990 (0.963 to 1.020) "
         "and coverage 0.946. The p4 rows at n = 5,000 read an RMS ratio interval that "
@@ -3203,10 +3256,15 @@ def _categorical_point_rows() -> tuple[SupportRow, ...]:
 # ----------------------------------------------------------- adaptive-propensity IPTW (X21)
 
 _AI_SLUG: Final[tuple[str, ...]] = ("adaptive-iptw",)
+_AI_RM_CF_SLUG: Final[tuple[str, ...]] = ("adaptive-iptw-regime-missing-crossfit",)
 _AI_STACKED: Final[tuple[str, ...]] = ("stacked",)
 
 _AI_COMPARATOR: Final[str] = (
     "The study's drtmle comparator runs are pending, so the evidence is Python property "
+    "evidence only."
+)
+_AI_NO_COMPARATOR: Final[str] = (
+    "No comparator: drtmle 1.1.2 has no regime key, so the evidence is Python property "
     "evidence only."
 )
 _AI_LEARNERS: Final[str] = (
@@ -3268,6 +3326,9 @@ def _adaptive_iptw_rows() -> tuple[SupportRow, ...]:
     cross: dict[str, Any] = points | {
         "splitting": _AI_STACKED,
         "limits": [*points["limits"], _AI_EPSILON_PATH],
+    }
+    regime_cross: dict[str, Any] = cross | {
+        "limits": [_AI_NO_COMPARATOR, *cross["limits"][1:]],
     }
 
     rows = [
@@ -3456,7 +3517,7 @@ def _adaptive_iptw_rows() -> tuple[SupportRow, ...]:
             cells=[*_ai_bias("regime", regimes), *_ai_necessity("pd_d", "pd_s")],
         ),
         point_row(
-            "AI.points_regime_missing",
+            "AI.points_regime_missing.in_sample",
             _AI_SLUG,
             **points,
             families=("P5", "P6"),
@@ -3465,6 +3526,25 @@ def _adaptive_iptw_rows() -> tuple[SupportRow, ...]:
                 *_ai_bias("insample_regime_missing", ("ey_d", "ey_s", "ate_s_vs_d")),
                 *_ai_necessity("rm_d"),
             ],
+        ),
+        point_row(
+            "AI.points_regime_missing.cross_fit",
+            _AI_RM_CF_SLUG,
+            **regime_cross,
+            families=("P5", "P6"),
+            missing=("outcome",),
+            cells=[
+                *_ai_bias("regime_missing_crossfit", ("ey_d", "ey_s", "ate_s_vs_d")),
+                *_ai_necessity("rm_cf_d"),
+            ],
+        ),
+        point_row(
+            "AI.points_regime_missing_treatment.cross_fit",
+            _AI_RM_CF_SLUG,
+            **regime_cross,
+            families=("P5",),
+            missing=("outcome", "treatment"),
+            cells=_ai_bias("regime_missing_treatment_crossfit", ("ey_d",)),
         ),
         point_row(
             "AI.points_missing_treatment.cross_fit",
@@ -4297,7 +4377,10 @@ def _x33_options(
     hazard_pooling: str = "node",
     ratio_trim: bool = False,
     markov_order: bool = False,
+    dose_atoms: bool = False,
     tuned_cap: bool = False,
+    tuned_atoms: bool = False,
+    fitted_policy: bool = False,
     stopping: str = "relative",
     step_bound: str = "none",
     iterate: str = "last",
@@ -4316,7 +4399,10 @@ def _x33_options(
         ("hazard_pooling", hazard_pooling),
         ("ratio_trim", ratio_trim),
         ("markov_order", markov_order),
+        ("dose_atoms", dose_atoms),
         ("tuned_cap", tuned_cap),
+        ("tuned_atoms", tuned_atoms),
+        ("fitted_policy", fitted_policy),
         ("stopping", stopping),
         ("step_bound", step_bound),
         ("iterate", iterate),
@@ -4348,8 +4434,11 @@ def long_row(
     node_bounds: bool = False,
     hazard_pooling: str = "node",
     tuned_cap: bool = False,
+    tuned_atoms: bool = False,
+    fitted_policy: bool = False,
     ratio_trim: bool = False,
     markov_order: bool = False,
+    dose_atoms: bool = False,
     stopping: str = "relative",
     step_bound: str = "none",
     iterate: str = "last",
@@ -4411,10 +4500,16 @@ def long_row(
         How the row's fits pool the censoring and hazard regressions over the nodes.
     tuned_cap : bool, default False
         Whether the row's fits declare a policy cap tuned on the data.
+    tuned_atoms : bool, default False
+        Whether a tuned cap moves a dose with declared atoms.
+    fitted_policy : bool, default False
+        Whether a regimen has a :class:`~cleverly.interventions.FittedPolicy` node.
     ratio_trim : bool, default False
         Whether the row's fits declare ``ratio_trim=``.
     markov_order : bool, default False
         Whether the row's data declare a Markov order.
+    dose_atoms : bool, default False
+        Whether the row's data declare a dose atom at any node.
     stopping : {"relative", "scaled_var", "sample_size"}, default "relative"
         The stopping rule of the row's fits.
     step_bound : {"none", "search", "fixed"}, default "none"
@@ -4471,7 +4566,10 @@ def long_row(
                 hazard_pooling=hazard_pooling,
                 ratio_trim=ratio_trim,
                 markov_order=markov_order,
+                dose_atoms=dose_atoms,
                 tuned_cap=tuned_cap,
+                tuned_atoms=tuned_atoms,
+                fitted_policy=fitted_policy,
                 stopping=stopping,
                 step_bound=step_bound,
                 iterate=iterate,
@@ -4590,9 +4688,9 @@ def _long_rows() -> tuple[SupportRow, ...]:
             # configuration's band, and it is red: SHORTFALLS states the reading.
             merged = replace(merged, evidence=(*merged.evidence, "default-simultaneous-bands"))
         rows.append(merged)
-    # X40: the two-node continuous fit on the density route also stands for the declared supports,
-    # branches and atoms of ``mtp-boundaries`` and the learned density of ``mtp-pricing`` at
-    # two nodes. The key reads none of them, so they share this row.
+    # X40: the two-node continuous fit on the density route also stands for the declared supports
+    # and branches of ``mtp-boundaries`` and the learned density of ``mtp-pricing`` at two nodes.
+    # The key reads none of them, so they share this row. It reads a declared atom (X75).
     for suffix, treatment, splitting, studies in (
         (
             "continuous",
@@ -4618,6 +4716,19 @@ def _long_rows() -> tuple[SupportRow, ...]:
                 cells=["interval_calibration"],
             )
         )
+    # A declared dose atom at any node is a key axis of its own (X75): only the B_atom law of
+    # ``mtp-boundaries`` measures one, in sample, by its atom_ltmle scenario and p5 cell.
+    rows.append(
+        long_row(
+            "G10.continuous_atoms",
+            ["mtp-boundaries"],
+            regimens=("mtp",),
+            missing=("complete",),
+            treatment=("continuous", "continuous"),
+            dose_atoms=True,
+            cells=["interval_calibration"],
+        )
+    )
     rows += [
         long_row(
             "G11",
@@ -5052,6 +5163,18 @@ def _long_rows() -> tuple[SupportRow, ...]:
             treatment=("continuous", "continuous"),
             cells=["mtp"],
         ),
+        # The atom_sdr scenario and p5_sdr cell of ``mtp-boundaries`` (X75: a declared atom is
+        # a key axis).
+        long_row(
+            "G24.mtp.in_sample_atoms",
+            ["mtp-boundaries"],
+            regimens=("mtp",),
+            engine="sdr",
+            missing=("complete",),
+            treatment=("continuous", "continuous"),
+            dose_atoms=True,
+            cells=["mtp"],
+        ),
         long_row(
             "G24.mtp.cross_fitted",
             sdr,
@@ -5436,10 +5559,11 @@ def _continuous_dose_rows() -> list[SupportRow]:
     """The rows of the continuous-policy studies (X40): ``G39`` to ``G41``.
 
     The key reads the node count, the engine, the splitting, the outcome scale, the ratio
-    route and whether a cap is tuned on the data. It does not read a declared support, an
-    atom or a branch. The two-node
-    density rows of ``mtp-boundaries`` therefore stand on ``G10.continuous`` and
-    ``G24.mtp.in_sample``. These rows hold the keys that no earlier row covers.
+    route and whether a cap is tuned on the data. It does not read a declared support or a
+    branch, and it reads a declared atom (X75). The two-node density rows of
+    ``mtp-boundaries`` therefore stand on ``G10.continuous`` and ``G24.mtp.in_sample``, and
+    its atom scenarios on ``G10.continuous_atoms`` and ``G24.mtp.in_sample_atoms``. These
+    rows hold the keys that no earlier row covers.
 
     ``G39`` is the classifier ratio route on a price with a declared support
     (``mtp-pricing``), by engine and horizon, and ``G39.<engine>.tau3_cross_fitted_censored``
@@ -5609,6 +5733,64 @@ def _continuous_dose_rows() -> list[SupportRow]:
                 ratio=ratio,
                 tuned_cap=True,
                 cells=cells,
+            )
+        )
+    # X75 S1 (mtp-tuning-extensions): a tuned cap at a dose with declared atoms, a fitted
+    # policy, a declared stopping rule and repeated splits, each on its own row.
+    extensions = ["mtp-tuning-extensions"]
+    atoms: dict[str, object] = {"dose_atoms": True, "tuned_cap": True, "tuned_atoms": True}
+    for ext_suffix, ext_engine, ext_splitting, ext_ratio, ext_options, ext_labels in (
+        (
+            "ltmle_atoms",
+            "tmle",
+            ("in_sample",),
+            "density",
+            atoms,
+            [
+                "population_quantile_atoms",
+                "population_quantile_in_jump",
+                "population_regression_atoms",
+            ],
+        ),
+        ("ltmle_cross_fitted_atoms", "tmle", xf, "density", atoms, ["fold_average_quantile_atoms"]),
+        (
+            "ltmle_cross_fitted_fitted",
+            "tmle",
+            xf,
+            "density",
+            {"fitted_policy": True},
+            ["fold_average_fitted"],
+        ),
+        (
+            "ltmle_cross_fitted_stopping",
+            "tmle",
+            xf,
+            "density",
+            {"tuned_cap": True, "stopping": "sample_size", "step_bound": "search"},
+            ["fold_average_stopping"],
+        ),
+        (
+            "ltmle_repeated_classifier",
+            "tmle",
+            ("cross_fitted", "repeated"),
+            "classifier",
+            {"tuned_cap": True},
+            ["population_quantile_repeats"],
+        ),
+    ):
+        rows.append(
+            long_row(
+                f"G41.{ext_suffix}",
+                extensions,
+                regimens=("mtp",),
+                engine=ext_engine,
+                missing=("complete",),
+                treatment=("continuous", "continuous"),
+                splitting=ext_splitting,
+                outcome=BOUNDED,
+                ratio=ext_ratio,
+                cells=[tuned(label) for label in ext_labels],
+                **ext_options,
             )
         )
     return rows
@@ -7367,6 +7549,11 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "It measures the coverage of the marginal sensitivity bound limits of X82 part H. A "
         "limit is no estimate, and VERDICT_EVIDENCE, not a support row, records what the study "
         "licenses."
+    ),
+    "learned-rule-ovb-limits": (
+        "It measures the coverage of the omitted-variable bound limits of a learned-rule fit "
+        "and of the value of the optimal rule (X11 part (n2)). A limit is no estimate, and "
+        "VERDICT_EVIDENCE, not a support row, records what the study licenses."
     ),
     "evalue-limit-coverage": (
         "It measures the coverage of the risk-ratio intervals that two E-value limits map. "

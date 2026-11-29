@@ -286,7 +286,9 @@ def _dropped_weights(monkeypatch: pytest.MonkeyPatch) -> None:
         regimen_module, "fit_tuner", lambda t, d, f, r, w=None: fit_tuner(t, d, f, r, None)
     )
     monkeypatch.setattr(
-        regimen_module, "tuner_influence", lambda f, d, fr, r, w=None: influence(f, d, fr, r, None)
+        regimen_module,
+        "tuner_influence",
+        lambda f, d, fr, r, w=None, atoms=(): influence(f, d, fr, r, None, atoms),
     )
 
 
@@ -364,9 +366,9 @@ def test_censoring_m_share_dropping_the_at_risk_share_fails(
     original = tuning_module.tuner_influence
 
     def without_share(
-        fitted: Any, doses: Any, frame: Any, at_risk: Any, weights: Any = None
+        fitted: Any, doses: Any, frame: Any, at_risk: Any, weights: Any = None, atoms: Any = ()
     ) -> Any:
-        out = original(fitted, doses, frame, at_risk, weights)
+        out = original(fitted, doses, frame, at_risk, weights, atoms)
         return out * float(np.mean(np.asarray(at_risk, dtype=bool)))
 
     monkeypatch.setattr(regimen_module, "tuner_influence", without_share)

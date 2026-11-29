@@ -280,6 +280,24 @@ def test_h16_a_tuned_cap_on_a_hazard_fit_is_refused() -> None:
     assert raised.value.refusal.roadmap is None
 
 
+def test_h16_a_fitted_policy_on_a_hazard_fit_is_refused() -> None:
+    """X75 R75-5: a fitted policy meets H16 with its own text, before any learner."""
+    from cleverly.interventions import FittedPolicy
+
+    frame, columns = _dose_frame()
+    message = (
+        "regimen 'up' holds a fitted policy, and survival_model='hazard' does not build the "
+        "fold-average parameter of a policy fitted on each fold. Use "
+        "survival_model='iterated_mean', which builds it."
+    )
+    fitted = FittedPolicy("up", fit=lambda _: Shift(0.5, cap=None), target="fold_average")
+    with pytest.raises(CapabilityError, match=re.escape(message)) as raised:
+        LTMLE({"up": fitted}, n_folds=2, survival_model="hazard", **_refusing()).fit(
+            frame, **columns
+        )
+    assert raised.value.refusal.reason is RefusalReason.API_REDIRECTION
+
+
 def test_h19_a_working_model_beside_a_policy_on_a_hazard_fit_is_refused() -> None:
     message = (
         "msm= with survival_model='hazard' cannot take the modified treatment policy 'up'. Each "

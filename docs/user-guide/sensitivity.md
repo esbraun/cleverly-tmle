@@ -559,6 +559,8 @@ reference, because the contrast keeps its treatment dependence.
 The planted confounder moves a continuous treatment by $A'=A+k_AU$. It keeps the declared modified
 treatment policies fixed during each ordinary-TMLE refit. The outcome changes and the shared random
 draws stay the same as on the yes/no surface.
+A [tuned cap or a `FittedPolicy`](policies.md) stays at the cap or policy the original fit chose
+on each fold, so a cell does not tune or fit it again.
 
 ### The planted confounder on other fits
 

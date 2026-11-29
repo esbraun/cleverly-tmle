@@ -365,6 +365,9 @@ flags runs every check of `result.diagnostics` that reads only what the fit stor
 checks, including the refutation tests, without the missing-confounder analyses. `random_state`
 on `assess()` defaults to the fit's seed on a seeded fit, and an unseeded fit draws a seed and
 records it on the returned row.
+On a fit with a cap tuned from the data, `result.diagnostics.tuning()` reports the cap each fold
+chose and how close it sits to the edge cases the [policies guide](policies.md) names. Like
+`influence()`, it is a direct call outside `run_all()`.
 
 ### More on the combined report
 

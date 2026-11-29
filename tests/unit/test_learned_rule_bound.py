@@ -17,7 +17,7 @@ stores every fold's rule at every row, and the bound reads that matrix.
   :math:`E[\Delta\bar Q\,\Delta\alpha]` for the combined representer; a one-fold representer
   misses it; :math:`\sum_a g^{\star 2}/g < V^{-1}\sum_v 1/g(d_v)` holds strictly; and the
   diagonal representer, each row's own fold rule only, gives a strictly larger :math:`\nu^2`.
-* :class:`TestThePointBoundOnly` checks the withheld limits, the summary notes, the refusals
+* :class:`TestTheBoundAndItsLimits` checks the limits, the summary notes, the refusals
   and serialization.
 """
 
@@ -42,7 +42,6 @@ from cleverly.exceptions import CapabilityError, RefusalReason
 from cleverly.interventions import LearnedRule, Rule
 from cleverly.interventions.learned import (
     LEARNED_RULE_BENCHMARK_REFUSAL,
-    LEARNED_RULE_LIMITS,
     fold_rules,
     freeze_learned_rule,
     frozen_rule_replay,
@@ -628,30 +627,28 @@ class TestTheCombinedRepresenterOnAnExactLaw:
         assert diagonal > combined + 0.1
 
 
-# ---------------------------------------------------------------------- the point bound
+# ---------------------------------------------------------------------- the bound and limits
 
 
-class TestThePointBoundOnly:
-    """The limits are withheld, the summary says what is fixed, and the result round-trips."""
+class TestTheBoundAndItsLimits:
+    """The limits run, the summary says what is fixed, and the result round-trips."""
 
     @pytest.fixture(scope="class")
     def result(self) -> Any:
         return support.fit(support.law_frame(400, 1))
 
-    def test_every_limit_refuses_with_the_learned_rule_reason(self, result: Any) -> None:
+    def test_every_limit_runs_outside_the_point_bound(self, result: Any) -> None:
         bounds = ov.omitted_variable_bounds(result, support.NAME)
         assert bounds.lower < result[support.NAME].psi < bounds.upper
         assert bounds.robustness_value is not None
-        assert bounds.limit_reading is None
-        for name in ("ci_lower", "ci_upper", "robustness_value_ci"):
-            with pytest.raises(CapabilityError) as caught:
-                getattr(bounds, name)
-            assert caught.value.refusal.reason is RefusalReason.INFERENCE_GAP
-            assert LEARNED_RULE_LIMITS in str(caught.value)
+        assert bounds.ci_lower < bounds.lower and bounds.ci_upper > bounds.upper
+        assert bounds.robustness_value_ci is not None
+        assert bounds.robustness_value_ci < bounds.robustness_value
+        assert bounds.limit_reading is not None and not bounds.limit_reading.licensed
         elements = ov.sensitivity_elements(result, support.NAME)
-        assert elements.psi_nu2 is None and elements.psi_max_bias is None
-        assert elements.limit_refusal is not None and elements.limit_refusal.key == "learned_rule"
-        assert "X11 (n2) in docs/roadmap.md" in LEARNED_RULE_LIMITS
+        assert elements.limit_refusal is None
+        assert elements.nu_limit is not None and elements.psi_max_bias_limit is not None
+        assert elements.nu_limit**2 >= elements.nu2 - 1e-12
 
     def test_each_summary_names_the_fixed_rules(self, result: Any) -> None:
         from cleverly._summary.vocabulary import NOTE_TEXTS
@@ -661,8 +658,10 @@ class TestThePointBoundOnly:
             ov.sensitivity_elements(result, support.NAME).summary(),
             ov.robustness_value(result, support.NAME).summary(),
         ):
-            assert summary.note("learned_rule_bound").text == NOTE_TEXTS["learned_rule_bound"]
-            assert "point bound" in summary.note("limits_withheld").text
+            assert summary.note("learned_rule_bound").text == (
+                f"{NOTE_TEXTS['learned_rule_bound']} {NOTE_TEXTS['rule_limits']} "
+                f"{NOTE_TEXTS['rule_limits_fold']}"
+            )
 
     def test_the_contour_and_the_facade_run(self, result: Any) -> None:
         assert ov.contour_data(result, support.NAME) is not None

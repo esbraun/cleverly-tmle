@@ -1,0 +1,18 @@
+{
+ "growth": 1.5,
+ "over_budget": {
+  "few-cluster-floor-tmle": {
+   "owner": "Speed up cleverly-tmle CI (follow-up: the study's property-verdict recomputation)",
+   "seconds": 2100
+  },
+  "longitudinal-repeated-sdr": {
+   "owner": "Speed up cleverly-tmle CI (follow-up: the study's negative-control recomputation)",
+   "seconds": 1600
+  },
+  "omitted-variable-bound-plugin-se": {
+   "owner": "Speed up cleverly-tmle CI (follow-up: the study's failure-accounting recomputation)",
+   "seconds": 1800
+  }
+ },
+ "unit_seconds": 1500
+}

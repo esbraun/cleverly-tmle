@@ -257,6 +257,20 @@ with the efficiency bound (1.01, SE 0.07), and a remainder of 7% of the variance
 dose band just below the scale policy's cap, where its ratio rises steeply, the stack's fitted
 ratio is shrunk toward one. Estimates on this route keep the `experimental` label.
 
+A second law shows that the direction of the interval error depends on the law. Its dose at
+each node is a skewed, bimodal, heteroscedastic mixture of two normals, so the log ratio of
+either policy is not a polynomial in the dose. In a 50-draw pilot of `LTMLE` with correct
+outcome regressions, the default stack's fitted curve held 0.61 of the efficient influence
+function's variance on `scale at 2` at n = 8,000, against 0.98 with the exact ratio, and 0.82 on
+`up`.
+
+The remainder ran against the first-order term strongly enough that the estimates spread
+less than the efficiency bound (0.48 of it), so the interval was wide rather than narrow (SE
+ratio 1.11, coverage 0.96). A logistic candidate in the dose's second-order terms, which repairs
+the ratio on the normal law, took a median 0.57 of the ensemble weight there and left the curve
+at 0.62. In both laws the fitted ratio does not converge fast enough for the curve to carry the
+estimate's variance. These are diagnostic runs outside the registered study.
+
 ## Measured values and declared margins
 
 Names beginning `margin:` are thresholds declared before the run. Everything else is measured
