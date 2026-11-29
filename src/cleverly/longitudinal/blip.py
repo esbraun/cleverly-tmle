@@ -1610,7 +1610,7 @@ class BlipProjectionResult:
             depth = len(msm_fit.nodes)
             for index, fluctuation in enumerate(msm_fit.nodes):
                 scores = np.atleast_1d(np.asarray(fluctuation.score, dtype=float))
-                for term, score in zip(msm_fit.model.terms, scores, strict=False):
+                for term, score in zip(msm_fit.model.terms, scores, strict=True):
                     rows["node"].append(declared.time)
                     rows["sub_node"].append(depth - index)
                     rows["term"].append(term)
