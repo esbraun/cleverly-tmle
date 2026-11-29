@@ -2512,6 +2512,8 @@ SAME_DRAW_FAMILIES = {
     "few-cluster-floor-cross-fitted-ltmle": (
         frozenset({"few_cluster_candidate", "few_cluster_reference"}),
     ),
+    # X54 part (j): the same pairing, on ``few-cluster-floor-stacked``'s reference cells.
+    "few-cluster-floor-stacked": (frozenset({"few_cluster_candidate", "few_cluster_reference"}),),
     # ``adaptive-iptw``: the known-mechanism scenes host a calibration cell and a bias cell on
     # one set of fits, and a necessity row compares the targeted arm with the untargeted arm of
     # the fit that the bias row reads.

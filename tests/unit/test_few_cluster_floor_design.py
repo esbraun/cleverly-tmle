@@ -1802,3 +1802,101 @@ def test_a_d5_redeclaration_sends_the_stacked_family_to_a_redeclaration(monkeypa
     assert stacked.floor == study_a.ANCHORS["tmle_stacked"]
     assert stacked.route == f"{floor.REDECLARED}: {floor.STACKED_REDECLARATION}"
     assert outcomes["tmle_in_sample"].floor == 4
+
+
+def _summary_of(study_module):
+    return pd.read_csv(
+        study_module.STUDY.artifacts / "properties.csv", keep_default_na=False, na_values=[""]
+    )
+
+
+def committed_redeclared_owners():
+    """The red rows and owners of the three X54 (j) and (k) runs, read with their accounting.
+
+    Returns each study's owner map and the floors its routes read, keyed by package family.
+    """
+    from tests.studies import few_cluster_arm_means as study_k
+    from tests.studies import few_cluster_arm_means_ltmle as study_k2
+    from tests.studies import few_cluster_arm_means_ltmle_properties as properties_k2
+    from tests.studies import few_cluster_arm_means_properties as properties_k
+    from tests.studies import few_cluster_floor_stacked as study_j
+    from tests.studies import few_cluster_floor_stacked_properties as properties_j
+
+    owners, floors = {}, {}
+    summary = _summary_of(study_j)
+    route = properties_j.route(summary, floor.accounting_failures(study_j.STUDY.artifacts))
+    fixed = properties_j.fixed_bounds_reading(summary, route.floor)[1]
+    owners[study_j.STUDY.slug] = {**route.owners, **fixed}
+    floors[study_j.STUDY.slug] = {"tmle_stacked": route.floor}
+    for study, properties in ((study_k, properties_k), (study_k2, properties_k2)):
+        summary = _summary_of(study)
+        found = properties.routes(summary, floor.accounting_failures(study.STUDY.artifacts))
+        rows = {name: owner for r in found.values() for name, owner in r.owners.items()}
+        if study is study_k:
+            rows.update(properties_k.transfer_owners(summary))
+        owners[study.STUDY.slug] = rows
+        floors[study.STUDY.slug] = {
+            floor.PACKAGE_FAMILIES[family]: r.floor for family, r in found.items()
+        }
+    return owners, floors
+
+
+def test_the_redeclared_runs_reproduce_the_shipped_floors_and_owners():
+    """X54 (j), (k) post-run: the committed summaries, read with each cell's failure accounting,
+    give the shipped stacked floor and arm-mean floors, every red is held, and
+    ``red_cells.CLAIMS`` lists exactly that map."""
+    owners, floors = committed_redeclared_owners()
+    assert floors["few-cluster-floor-stacked"] == {
+        "tmle_stacked": CLUSTER_INTERVAL_FLOORS["tmle_stacked"]
+    }
+    for slug in ("few-cluster-arm-means", "few-cluster-arm-means-cross-fitted-ltmle"):
+        for family, value in floors[slug].items():
+            default = (
+                _inference_status.DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS
+                if family.startswith("ltmle")
+                else _inference_status.DEFAULT_POINT_INTERVAL_CLUSTERS
+            )
+            assert _inference_status.ARM_MEAN_INTERVAL_FLOORS.get(family, default) == value, family
+    for slug, rows in owners.items():
+        assert None not in rows.values(), f"{slug}: a red has no owner"
+        reds = set(_summary_of(_STUDY_OF[slug]).query("not passed")["cell"])
+        assert {name.split("/", 1)[-1] for name in rows} == reds, slug
+    claimed = {
+        (key.slug, key.key): owner
+        for owner, keys in red_cells.CLAIMS.items()
+        for key in keys
+        if key.slug in owners
+    }
+    assert claimed == {
+        (slug, name): owner for slug, rows in owners.items() for name, (owner, _) in rows.items()
+    }
+
+
+def test_the_arm_mean_route_needs_the_failure_accounting():
+    """Mutation: without the accounting, a control that lost too many fits reads its clauses
+    as passing against a red row, and the route refuses to read it."""
+    from tests.studies import few_cluster_arm_means as study_k
+    from tests.studies import few_cluster_arm_means_properties as properties_k
+
+    with pytest.raises(ValueError, match="its clauses read True, its row False"):
+        properties_k.routes(_summary_of(study_k))
+
+
+def _study_modules():
+    from tests.studies import (
+        few_cluster_arm_means,
+        few_cluster_arm_means_ltmle,
+        few_cluster_floor_stacked,
+    )
+
+    return {
+        module.STUDY.slug: module
+        for module in (
+            few_cluster_floor_stacked,
+            few_cluster_arm_means,
+            few_cluster_arm_means_ltmle,
+        )
+    }
+
+
+_STUDY_OF = _study_modules()

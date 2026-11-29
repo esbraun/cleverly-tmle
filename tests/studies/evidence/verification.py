@@ -87,9 +87,14 @@ def _arm_means_ladders() -> Mapping[str, Sequence[int]]:
 
 
 def _arm_means_floors(published: pd.DataFrame) -> Mapping[str, int]:
+    from tests.studies import few_cluster_arm_means as study
     from tests.studies import few_cluster_arm_means_properties as properties
+    from tests.studies.few_cluster_floor import accounting_failures
 
-    return {family: route.floor for family, route in properties.routes(published).items()}
+    # The route reads each cell's failure accounting: a cell that lost more fits than its
+    # bound allows fails every role, whatever its clauses read.
+    lost = accounting_failures(study.STUDY.artifacts)
+    return {family: route.floor for family, route in properties.routes(published, lost).items()}
 
 
 #: The budgeted studies, by slug.  ``few-cluster-arm-means`` has 984 groups of 4,836 cells, of
