@@ -39,8 +39,10 @@ a declaration commit sets :data:`DECLARED_REPLICATES` from the committed pilot.
 **Red-cell reading**, declared before any run (X75 plan 5.1).  A positive below the band on a
 cell whose term-dropped control reads its expected ratio points to an under-counted term (the
 atom term, the density normalisation).  One above the band on P2 points to a nonzero A2
-influence.  A failing P5 points to the fold maps of a fitted policy, a failing P6 to the
-per-fold stopping rule and a failing P7 to the repeat aggregate.  A red calibration row is a
+influence.  A failing P5 points to the fold maps of a fitted policy and a failing P7 to the
+repeat aggregate.  P3's fitted atom term runs about 4% above the law's value at n = 2,000 (a
+240-fit probe), so its SE reads about 1.3% high and its pass probability is near 0.97.  P6 is a
+no-harm check: the per-fold rule acts but moves the estimate by at most 0.09 SE.  A red calibration row is a
 finite-sample red only when the 99% interval of its SE ratio contains 1, its coverage is
 consistent with 0.95 and the diagnosis finds no defect; it then goes to ``reporting`` with an
 owner.  Any other red row is a defect suspect, diagnosed on the committed replicates and fixed
@@ -96,7 +98,9 @@ LABEL = tuning.LABEL
 #: Set by the declaration commit from the committed pilot; ``None`` refuses the property phase.
 DECLARED_REPLICATES: int | None = None
 #: The plan's provisional R (X75 plan 5, sizing): 7 gated rows at a per-row target of
-#: ``0.95 ** (1 / 7)``.  The pilot replaces it through the arm-pooled rule.
+#: ``0.95 ** (1 / 7)``, which is also the at-target count of
+#: :func:`~tests.studies.mtp_tuning_extensions_properties.at_target_count`.  The pilot confirms
+#: it, or replaces it through the arm-pooled rule if that rule can size the family.
 PROVISIONAL_REPLICATES = 3_600
 
 #: The declared atoms of the node-2 dose on each law (:data:`tests.law_q_tuned_atoms.LAWS`).

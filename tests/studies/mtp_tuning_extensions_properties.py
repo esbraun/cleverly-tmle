@@ -545,6 +545,49 @@ def arm_summary(rows: pd.DataFrame, label: str) -> dict[str, Any]:
     return out
 
 
+def at_target_count(cells: int = len(CELLS)) -> int:
+    """The smallest multiple of ``R_STEP`` at which ``cells`` calibration cells at SE ratio 1
+    pass together with probability ``FAMILY_TARGET``, each at least ``CELL_TARGET``.
+
+    The at-target branch of the plans' sizing rule, for a family the arm-pooled rule cannot size
+    from 800-draw pilots (the pilot SE ratio's SD, about 0.027, is near half the band).
+    """
+    replicates = tools.R_STEP
+    while True:
+        cell = float(tools.cell_pass(np.array([1.0]), replicates, tools.C_FIT)[0])
+        if cell >= tools.CELL_TARGET and cell**cells >= tools.FAMILY_TARGET:
+            return replicates
+        replicates += tools.R_STEP
+
+
+def sizing(ratios: dict[str, float], draws: int) -> dict[str, Any]:
+    """The declared sizing of a full pilot: the arm-pooled rule, and its at-target fallback.
+
+    Where the arm-pooled rule returns no ``R``, every cell is sized at :func:`at_target_count`
+    and each arm whose plug-in pass probability there (:func:`tools.cell_pass` at its pilot
+    ratio) is below ``CELL_TARGET`` is listed under ``extend``: its pilot is extended, and a
+    departure it confirms is diagnosed before the declaration commit.
+    """
+    pooled = tools.replicates_from_pilot(list(ratios.values()), draws)
+    out: dict[str, Any] = {"arm_pooled": pooled}
+    if pooled["R"] is not None:
+        out["R"] = pooled["R"]
+        out["rule"] = "arm_pooled"
+        return out
+    replicates = at_target_count(len(ratios))
+    plug_in = {
+        label: float(tools.cell_pass(np.array([ratio]), replicates, tools.C_FIT)[0])
+        for label, ratio in ratios.items()
+    }
+    out.update(
+        R=replicates,
+        rule="at_target",
+        plug_in=plug_in,
+        extend=[label for label, value in plug_in.items() if value < tools.CELL_TARGET],
+    )
+    return out
+
+
 def calibration_pilot(
     parts: Path, *, draws: int = PILOT_DRAWS, n_jobs: int = 1, labels: tuple[str, ...] = ()
 ) -> dict[str, Any]:
@@ -557,8 +600,8 @@ def calibration_pilot(
         )
         out["arms"][label] = arm_summary(rows, label)
     if set(out["arms"]) == set(CELLS):
-        ratios = [out["arms"][label]["se_ratio"] for label in CELLS]
-        out["sizing"] = tools.replicates_from_pilot(ratios, draws)
+        ratios = {label: out["arms"][label]["se_ratio"] for label in CELLS}
+        out["sizing"] = sizing(ratios, draws)
     return out
 
 

@@ -377,6 +377,21 @@ def test_the_record_lists_every_declared_cell() -> None:
     assert declared >= properties.REPLICATE_TRUTH_CELLS
 
 
+def test_the_pilot_sizing_falls_back_to_the_at_target_count() -> None:
+    """At 800 pilot draws the arm-pooled rule cannot size seven cells even when every pilot
+    ratio is 1, so the declared sizing takes the at-target branch of the plans' rule: 3,600
+    replicates (per cell 0.997, family 0.980), with an arm whose plug-in pass is below 0.90
+    listed for an extended pilot."""
+    assert properties.at_target_count() == study.PROVISIONAL_REPLICATES == 3600
+    labels = list(study.CELLS)
+    exact = properties.sizing(dict.fromkeys(labels, 1.0), properties.PILOT_DRAWS)
+    assert exact["arm_pooled"]["R"] is None
+    assert exact["rule"] == "at_target" and exact["R"] == 3600
+    assert exact["extend"] == []
+    off = properties.sizing({**dict.fromkeys(labels, 1.0), labels[0]: 1.04}, properties.PILOT_DRAWS)
+    assert off["R"] == 3600 and off["extend"] == [labels[0]]
+
+
 def test_the_study_is_declared_and_not_registered() -> None:
     assert study.STUDY.slug not in {record.slug for record in registered()}
     if study.DECLARED_REPLICATES is None:
