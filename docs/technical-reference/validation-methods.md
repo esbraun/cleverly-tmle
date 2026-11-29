@@ -1106,22 +1106,25 @@ A mutation control that reads the selected mechanism instead of the refit gives 
 
 #### The point bound of a learned-rule value
 
-A fold-evaluated [learned-rule fit](point-treatment-tmle.md#learned-rules) of one split gets a
-point bound. With
-the fold rules $d_1, \dots, d_V$ held fixed, the reported value is the linear functional
+A cross-fitted [learned-rule fit](point-treatment-tmle.md#learned-rules) gets a point bound in
+every setting the fit admits. With the fold rules $d_1, \dots, d_V$ held fixed, the reported value
+is the linear functional
 
 $$
-\theta(\bar Q) = E\Big[\frac1V \sum_{v=1}^V \bar Q(d_v(W), W)\Big],
+\theta(\bar Q) = E\Big[\sum_{v=1}^V \omega_v \bar Q(d_v(W), W)\Big],
 $$
 
-which is the regime functional of the stochastic regime
-$g^\star(a \mid w) = V^{-1}\sum_v 1\{a = d_v(w)\}$. Its Riesz representer is $\alpha = g^\star / g$,
+with $\omega_v = 1/V$ under the fold-evaluated report and $\omega_v = W_v/W$, the fold's share of
+the weight mass, under the stacked report. It is the regime functional of the stochastic regime
+$g^\star(a \mid w) = \sum_v \omega_v 1\{a = d_v(w)\}$, over every arm. Its Riesz representer is $\alpha = g^\star / g$,
 and $m(O, \alpha) = \sum_a g^\star(a \mid W)\, \alpha(a, W)$, as for a declared regime. Under an
 omitted confounder the fold-evaluated estimate of fold $v$ misses $\Psi_{d_v}$ by
 $-E[\Delta\bar Q\, \Delta\alpha_v]$, with $\alpha_v = 1\{A = d_v(W)\} / g$. By linearity the
-reported value misses $\theta$ by $-V^{-1}\sum_v E[\Delta\bar Q\, \Delta\alpha_v] =
+reported value misses $\theta$ by $-\sum_v \omega_v E[\Delta\bar Q\, \Delta\alpha_v] =
 -E[\Delta\bar Q\, \Delta\alpha]$, so Theorem 2 of the cited paper applies with the combined
-representer. Here $\Delta$ is the long-minus-short difference, and $c_D$ is the share of the
+representer.
+
+Here $\Delta$ is the long-minus-short difference, and $c_D$ is the share of the
 second moment of this combined representer that only the confounder adds. The derivation is this
 package's step.
 
@@ -1142,12 +1145,17 @@ $1\{A = d_{v(i)}(W_i)\} / g$, which belongs to no functional of $\bar Q$ alone.
 | centre | the fit's estimate |
 | $\sigma^2$ | the fit's targeted outcome regression |
 | $\nu^2$ | the mean of $2 m(O, \alpha) - \alpha^2$, or of $\alpha^2$ under `nu2_estimator="plugin"`, with $\alpha = g^\star / g$ |
-| feature | `learned_rule` |
+| feature | `learned_rule`, with `stacked_report` under the stacked report and `split_mean` in place of `repeats` at `repeats` above 1 |
 | limits, the confidence-limit robustness value, `limit_reading` | refused with the key `learned_rule` and the reason `inference_gap`. `limit_reading` is `None` |
 | `benchmark()` | refused with `implementation_gap`. Its refit would relearn the rules |
 | `weights=`, `id=`, `targeting_scheme="fold"` | admitted. The regime bound admits each of them, and none changes the functional or its representer. $\sigma^2$ and $\nu^2$ take the observation-weighted mean over every row, so the bound is of the fixed rules' value in the weighted population |
-| `repeats` above 1 | refused with `implementation_gap`. The mean over $R$ splits is linear in $\bar Q$, with representer $\bar g^\star / g$ and $\bar g^\star = (RV)^{-1}\sum_{r,v} 1\{a = d_{rv}\}$, so the bound is well posed. It needs a choice of $g$ and $\sigma^2$ across splits and is not built ([X11](../roadmap.md#x11-learned-policy-follow-ups) part (n2)). The remedy is `repeats=1` |
-| the stacked report, `cv_evaluation=False` | refused with `implementation_gap`. Its value weights fold $v$'s rule by $W_v/W$, so the combined representer would be $\sum_v (W_v/W) 1\{a = d_v\} / g$, and no witness checks the bias against it ([X11](../roadmap.md#x11-learned-policy-follow-ups) part (n2)). The remedy is the fold-evaluated fit, `cv_evaluation=True` |
+| `repeats` above 1 | the mean over $R$ splits is linear in $\bar Q$, with representer $\bar g^\star / g$, $\bar g^\star = R^{-1}\sum_r g^\star_r$. The bound reads it as one draw: $\hat\sigma^2$, $\hat\nu^2$ and the representer are the means over splits of each split's, each split read at its own nuisances, and the bound is centred at the reported mean, not at a median of split bounds |
+| the stacked report, `cv_evaluation=False` | the representer is $\sum_v (W_v/W) 1\{a = d_v\} / g$, with the fold weights the report stores |
+| `strata=` | a stratum value reads $1\{S = s\}\alpha / p_s$, with $p_s$ the stratum's pooled weight share, and the marginal value reads the unrestricted $\alpha$ |
+| more than two arms | $g^\star$ averages the fold rules' one-hot densities over every arm |
+| `intermediate=` | at level $z$, $\alpha = 1\{Z = z\} g^\star_z(A \mid W) / (g(A \mid W)\, q(z \mid A, W))$, with $g^\star_z$ the level's fold rules |
+| a contrast with a known regime $K$, `ate_learned_rule` | $\alpha = (g^\star - K) / g$, and the reversed contrast its negative |
+| a contrast with the natural course | $\alpha = g^\star / g - 1$, with $m(O, f) = \sum_a g^\star(a \mid W) f(a, W) - f(A, W)$. The bound parameter names the natural course with the code $-1$ |
 
 Two conditions are this bound's own. For each row, $V - 1$ of the $V$ rules were learned on rows
 that include it. $\hat\nu^2$ is consistent for the fixed rules' $\nu^2$ when the rule class is
@@ -1158,8 +1166,7 @@ route, not a requirement.
 A standard error for $\hat\nu^2$ would need a Donsker-type condition on the rule learners, which
 condition C5 of the learned-rule contract does not make. A limit at the common limiting rule would
 need a margin rate, which condition C3 does not give.
-[X11](../roadmap.md#x11-learned-policy-follow-ups) part (n2) holds the limits, the benchmark, and a
-conservative option, a cross-fitted $\nu^2_{\rm diag} \ge \nu^2$, that is recorded and not built.
+[X11](../roadmap.md#x11-learned-policy-follow-ups) part (n2) holds the limits and the benchmark.
 
 The summaries print a note that the bound keeps the rules the fit learned fixed. No study
 measures the bound, and the registry has no row for it: the `ovb_limit` rows license limits, and
@@ -1195,12 +1202,23 @@ limits equal those of the known rule fitted in sample.
   the realized-rule representer gives a $\nu^2$ of 2.078 against 1.823, so its bound overshoots.
   The test asserts the three quoted numbers.
 
+`tests/unit/test_learned_rule_bound_settings.py` checks each setting in two steps. On an exact law
+with an omitted binary $U$ and fold rules that differ at some levels of $W$, Theorem 2 holds with
+the setting's weight, and a mutated weight misses the long-minus-short difference: one split's
+density for the mean over splits, equal fold weights for the stacked report, the unrestricted
+weight for a stratum, two arms collapsed into one for three arms, the level's mechanism dropped for
+an intermediate, and the sum in place of the difference for a contrast. On a fit, the bound's
+representer and both estimators of $\nu^2$ equal the representer rebuilt row by row from the stored
+fold rules and nuisances, on rows where $g^\star$ is not one-hot. Over splits the bound is one draw
+centred at the mean, which the median of split bounds misses, and replacing one split's rules moves
+$\nu^2$. The natural-course contrast's $\nu^2$ lies one below the value's under the plug-in
+estimator.
+
 #### The point bound of the value of the optimal rule
 
 A fit of the [value of the optimal rule](point-treatment-tmle.md#learned-rules)
 (`estimands=["ey_optimal_rule"]`) gets an asymmetric point bound wherever the learned-rule bound
-above runs: rows, known weights, clusters, fold targeting, the in-sample fit, the fold-evaluated
-report and two arms. Its target $\theta = \max_\pi \Psi_\pi$ moves with the rule, so the bound reads
+above runs, which is every setting the fit admits, and beside known regimes. Its target $\theta = \max_\pi \Psi_\pi$ moves with the rule, so the bound reads
 $(\rho, c_Y, c_D)$ as upper bounds that hold uniformly over every regime $\pi$ measurable in $W$,
 deterministic or stochastic. A bound for every deterministic rule does not bound a stochastic
 regime, because $\nu^2_\pi = E\sum_a \pi(a \mid W)^2 / g(a \mid W)$ is quadratic in $\pi$, and the
@@ -1212,7 +1230,7 @@ the short value and $\theta_s = \max_\pi \tilde\Psi_\pi$:
   the lower side is the learned-rule lower point bound, and it needs no regret condition.
 - upper: $\theta = \Psi_{d_L} \le \tilde\Psi_{d_L} + B(d_L) \le \theta_s + \sup_\pi B(\pi)$, with
   $d_L$ the long-optimal rule, unknown. $\nu^2_\pi$ is convex in $\pi$ and largest at a vertex, so
-  $\sup_\pi \nu^2_\pi = \nu^2_{\sup} = E[\max_a 1/g(a \mid W)]$, and
+  for the plain value $\sup_\pi \nu^2_\pi = \nu^2_{\sup} = E[\max_a 1/g(a \mid W)]$, and
   $B_{\sup} = \lvert\rho\rvert C_Y C_D\,\sigma\,\nu_{\sup}$. The fit estimates $\theta_s$ up to the
   regret, which the fit's own conditions already make negligible for its point estimate.
 
@@ -1225,16 +1243,18 @@ $\hat\psi$ for $\theta_s$, which the fit's own conditions make negligible.
 | --- | --- |
 | lower side, `max_bias`, `nu2` | the learned-rule fit's, bit for bit: $\hat\psi - S\sqrt{\hat\sigma^2\hat\nu^2}$ with the combined representer $g^\star / g$ |
 | upper side, `max_bias_upper`, `nu2_upper` | $\hat\psi + S\sqrt{\hat\sigma^2\hat\nu^2_{\sup}}$, with $\hat\nu^2_{\sup} = \sum_i w_i \max_a 1/g_n(a \mid W_i) / \sum_i w_i$ under the bounded mechanism the representer reads: the known $g$ when it is supplied, and under weights the weighted-population mechanism the fit uses |
-| `nu2_estimator` | `"auto"` reads the plug-in $\hat\nu^2_{\sup}$ on the upper side and the doubly robust learned-rule $\hat\nu^2$ on the lower side, and `"plugin"` reads the plug-in on both. `"doubly_robust"` refuses with `inference_gap`: it needs the influence function of a maximum over arms, which is not differentiable where two arms' probabilities tie |
+| the upper scale in each setting | the row's largest second moment over regimes, read at a vertex. With $c_a = 1/g(a \mid W)$, or $1/(g(a \mid W)\, q(z \mid a, W))$ at level $z$ of an intermediate: $\max_a c_a$ for a value; $\sum_a K(a)^2 c_a + \max_b (1 - 2K(b)) c_b$ for a contrast with a known regime $K$; $\max_a c_a - 1$ for the contrast with the natural course, read over deterministic rules, where the long-optimal rule lies; and the mean of $1\{S = s\}$ times the row's value over $p_s^2$ in a stratum. Over splits and under the stacked report the vertex does not depend on the fold rules, so the scale is the same |
+| `nu2_estimator` | `"auto"` reads the plug-in $\hat\nu^2_{\sup}$ on the upper side and the doubly robust learned-rule $\hat\nu^2$ on the lower side, and `"plugin"` reads the plug-in on both. `"doubly_robust"` with a known treatment mechanism and no intermediate reads the doubly robust $\nu^2$ of the vertex regime $d_0^\star$ that attains the supremum at each row, which is exact because $d_0^\star$ is a function of the known $g$ alone. With an estimated mechanism, an intermediate included, it refuses with `inference_gap` ([F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions)): at a tie of the arms at which the second moment is largest, the estimated vertex rule has no limit |
 | robustness value | the equal strength at which the side facing the null reaches it: the lower side's scale when the null lies below $\hat\psi$, the upper side's when it lies above. Its `side`, `max_bias` and `nu2_estimator` keys name that side, so it draws on the contour of the same `bound` |
 | contour | `bound="lower"` reads the lower scale and `bound="upper"` the upper one, and the contour's `max_bias` and `nu2` name that side |
 | limits, the confidence-limit robustness value, `limit_reading` | refused with the key `optimal_rule` and the reason `inference_gap`, the in-sample fit included, unlike the learned-rule in-sample bound. $\hat\nu^2_{\sup}$ has no curve, because its maximum is not differentiable at ties of $g$ |
 | `benchmark()` | refused with `implementation_gap`: its refit relearns the rule, and no witness relates the short model's gains to the uniform strengths ([X11](../roadmap.md#x11-learned-policy-follow-ups) part (n2)) |
-| strata, the stacked report, more than two arms, `repeats` above 1, an intermediate | refused with `implementation_gap`, as for the learned-rule value. The lower limit is that bound, which is not built, so the refusal names the setting and then gives the learned-rule reason (part (n2)) |
-| known regimes beside the rule | refused with `implementation_gap`: the fit also reports each known regime's value and the contrast `ate_optimal_rule`, and no witness checks the bound of a contrast whose first term carries the bound over every rule (part (n2)) |
+| strata, the stacked report, more than two arms, `repeats` above 1, an intermediate | one side is the learned-rule bound of that setting, and the side the rule's value pushes (`sup_side`) reads the setting's vertex scale above |
+| known regimes beside the rule | each known value reads its regime bound. The contrast `ate_optimal_rule[rule vs K]` reads the learned-rule contrast's bound on its lower side and the known-regime vertex scale on its upper side. The reversed contrast `ate_optimal_rule[K vs rule]`, which a fit with `reference=` set to the rule reports, is $\Psi_K - \theta$, so the vertex scale bounds its lower side and the learned-rule scale its upper side. `sup_side` records which side reads the vertex scale |
 
 The summaries print a note that the strengths hold for every rule, random rules included, and that
-the interval is not symmetric. `tests/unit/test_optimal_rule_sensitivity.py` checks these claims:
+the interval is not symmetric. The contrast with the natural course is the exception: its note
+names deterministic rules and the fold rules' average regime. `tests/unit/test_optimal_rule_sensitivity.py` checks these claims:
 
 - On two exact laws with an omitted binary $U$, the fold rules agree with the short-optimal rule at
   two levels of $W$ and differ from it at the third. The uniform strengths are the maxima over the
@@ -1250,6 +1270,15 @@ the interval is not symmetric. `tests/unit/test_optimal_rule_sensitivity.py` che
   fit's bit for bit on rows, with known $g$, under weights and in sample.
 - Each side's robustness value moves that side to the null, and the two differ on a nonconstant
   $g$.
+- In each setting, with strata, three arms, an intermediate, beside a known regime and beside the
+  natural course, $\hat\nu^2_{\sup}$ equals the per-row vertex scale computed by hand from the
+  bounded mechanism, a contrast's vertex differs from the value's on some rows, and the natural-course
+  scale lies one below the value's.
+- On the fit with `reference=` set to the rule, the reversed contrast reads the vertex scale on
+  its lower side and the learned-rule scale on its upper side, and a mutation that keeps the
+  vertex scale on the upper side misses the lower side by more than 0.01.
+- With a known treatment mechanism, `nu2_estimator="doubly_robust"` equals the doubly robust
+  $\nu^2$ of the vertex regime rebuilt by hand, and with an estimated one it refuses.
 
 #### Omitted-variable limits and their coverage evidence
 
@@ -2029,28 +2058,48 @@ Each cell evaluates $\sum_v V^{-1} n_v^{-1} \sum_{i \in v} \bar Q(d_v(W_i), W_i)
 The weights are the $1/V$ fold weights of the learned-rule record.
 The [learned-rule contract](point-treatment-tmle.md#learned-rules) defines this target.
 
-The summary states the reading on its `learned-rule reading` line.
+The summary states the reading on its `learned-rule reading` line, and `surface.rule_replay`
+reads `"frozen"`.
 A cell reads confounding of the value of these fixed rules, not of the learned-rule procedure.
 `FrozenLearnedRule`, in `src/cleverly/interventions/learned.py`, carries the frozen values.
+Each cell refits with the seeds of the fit's repeats, so an unseeded fit with a seeded learner
+replays its own learner draws.
+
+At a level $z$ of the intermediate the replay freezes the rules learned at that level, and every
+cell holds the intermediate at $z$, so a cell reads the value of those rules at $Z = z$. The
+intermediate axis of `ConfounderStrengthGrid` runs there, and a treatment strength keeps the
+[F15](../roadmap.md#f15-controlled-direct-effect-simulated-confounding-replay) refusal. Beside known
+regimes or a natural course, each cell also freezes the comparators at the densities the fit
+stored; a stored draw that disagrees with the declared comparators refuses with
+`invalid_declaration`. The targeting step fluctuates the rule and comparator columns jointly, so a
+comparator cell is that joint refit, not a fit of the comparator alone. The natural-course value
+beside the rule is $E[Y]$, which no common cause moves, so it refuses with `invalid_declaration`;
+its contrast with the rule runs.
 
 | check | witness in `tests/unit/test_simulated_confounding_learned_rule.py` |
 | --- | --- |
 | zero strength | the cell equals the reported estimate exactly |
-| nonzero cells | each cell equals a manual frozen-rule refit of its perturbed table |
-| frozen rules | a perturbed refit keeps every row's rule and the folds, and a relearning refit changes some rules |
-| fold weights | on folds of 81 and 80 rows, the cell equals the mean of the fold values and not the row-weighted mean |
+| nonzero cells | each cell equals a manual frozen-rule refit of its perturbed table, at each level and for every alias beside comparators |
+| frozen rules | a perturbed refit keeps every row's rule and the folds, and a relearning refit changes some rules; at a level it keeps that level's rules |
+| fold weights | on folds of 81 and 80 rows, the cell equals the mean of the fold values and not the row-weighted mean, at a level and beside comparators |
+| contrasts | each contrast cell is the rule cell minus the comparator cell |
+| repeat seeds | `test_an_unseeded_frozen_level_fit_replays_with_its_own_seeds`: an unseeded fit with a random forest replays its estimate exactly, and the same refit without the repeat seeds moves it |
 
 **The value of the optimal rule.** The value of the optimal rule moves with the rule, so its replay
 relearns the rule in every cell. Each cell refits the stored estimator, which carries the declared
 `LearnedRule`, on the fit's outer folds and with the seeds of its repeats, one relearning refit per
 stored split, so `repeats` above 1 runs. A declared known mechanism is rebuilt for the flipped treatment,
 as on any other fit. Each cell then estimates the optimal value of its perturbed law, and the
-summary's `optimal-rule reading` line says that the rule moves with the confounding. An unseeded
+summary's `optimal-rule reading` line says that the rule moves with the confounding, and
+`surface.rule_replay` reads `"relearned"`. An unseeded
 fit replays with the seeds its repeats drew, and on a seeded fit an explicit `random_state` other
-than the fit's own redraws them. The replay
-refuses known regimes beside the rule, whose regimes and contrasts it would rebuild beside a
-relearned rule, baseline strata, and an intermediate held at a level, each with
-`implementation_gap` and [X11](../roadmap.md#x11-learned-policy-follow-ups) part (f4) or (j4).
+than the fit's own redraws them.
+
+With baseline strata the rule is relearned once per fold and
+shared by the strata, and each stratum cell reads its own rows. Beside known regimes or a natural
+course the comparators are frozen at their stored densities, as in the frozen replay, and the
+rule is relearned beside them. At a level of the intermediate the rules of that level are
+relearned and every cell holds the intermediate there.
 
 | check | witness in `tests/unit/test_optimal_rule_sensitivity.py` |
 | --- | --- |
@@ -2058,6 +2107,9 @@ relearned rule, baseline strata, and an intermediate held at a level, each with
 | relearned rules | a perturbed refit's fold rules differ from the fit's on more than 2% of the entries |
 | nonzero cells | each cell equals a manual relearning refit of its perturbed table with the rebuilt mechanism, at `repeats=1` and `repeats=2`. The same refit with the original mechanism moves a flipped cell by more than 0.0005 |
 | mutation controls | a replay that relearns the rule, or that redraws the folds, fails the nonzero cell check |
+| strata | `TestTheRelearningReplayWithStrata`: every stratum cell is the relearning refit, the marginal cell is the share mixture of the stratum cells, and a replay that freezes the rules or redraws the folds fails |
+| comparators | `TestTheRelearningReplayBesideComparators`: the comparators stay at their stored densities, a changed comparator callback refuses before any draw, and each contrast is the rule cell minus the comparator cell |
+| a level | `TestTheRelearningReplayAtALevel`: every cell is the relearning refit at the level, and a flipped cell relearns that level's rules |
 
 **Nonlinear and continuous MSMs.** The surface preserves built-in identity, log, and logit links.
 It invokes the existing complete projection and targeting solver in each cell.
@@ -2278,7 +2330,7 @@ walks that table and returns the first reason that applies.
 
 The stops that the science decides apply in this order: longitudinal fits (`longitudinal`), the
 projection of a conditional contrast (`projection`), risk-ratio tilt fits (`risk_ratio_tilt`), then
-the learned-rule stops (`optimal_rule`, `learned_rule_level`, `learned_rule_splits`). The
+the learned-rule stop (`learned_rule_splits`). The
 longitudinal stop waits on a declared law, and it applies the ordered stops of the longitudinal
 latent; a longitudinal result that passes them meets no point rule. The tilt stop waits on a typed
 study request ([X85](../roadmap.md#x85-typed-study-requests-for-the-risk-ratio-tilt)). Each of these
@@ -2288,14 +2340,13 @@ intermediate stops read the grid, so they run in `_validate_request` and not in 
 The provenance and shape stops read the object you hold rather than the state of the science.
 The `result_type` stop runs second, before the projection stop, because every later rule reads a
 field that only a `TMLEResult` declares. `missing_estimator` and `repeat_provenance` follow the
-risk-ratio tilt stop, and the rest follow the learned-rule stops, in the order of the table.
+risk-ratio tilt stop, and the rest follow the learned-rule stop, in the order of the table.
 
 | rule | refuses |
 | --- | --- |
 | `result_type` | an artifact that is not exactly a point-treatment `TMLEResult` |
 | `missing_estimator` | a result that stores no replay estimator |
 | `repeat_provenance` | a stored draw count, a `config.crossfit.repeats`, and a replay estimator `repeats` that disagree |
-| `learned_rule_comparators` | a learned-rule value fitted beside known regimes or a natural course in `interventions=`: the replay freezes the learned rules and would also rebuild each comparator's value and contrast, which no witness checks (roadmap X11) |
 | `binary_estimator` | a binary fit made by an estimator whose class does not declare `simulated_confounding_replay = True` (`TMLE`, `CTMLE`, `DRTMLE` and `AdaptiveIPTW` declare it) |
 | `continuous_estimator` | a continuous fit made by anything but exact ordinary `TMLE` |
 | `outcome_family` | an outcome family other than `gaussian` or `binomial` |
@@ -2323,8 +2374,8 @@ of the roadmap also has a part that waits on published theory, as the
 | a longitudinal result outside the time-fixed latent | `implementation_gap` | no time-indexed latent law covers censoring on an end-of-study outcome, a survival outcome whose treatment is not held, eliminated causes, a repeated outcome, a time-varying covariate after the first treatment node, a declared later-node mechanism, an `IPSI` tilt, or a time-varying latent. See [F13](../roadmap.md#f13-longitudinal-simulated-confounding-replay). A node with more than two levels, a vector node, and a clustered panel wait on [X66](../roadmap.md#x66-simulated-confounding-beyond-x82-part-f) parts (j) and (k) |
 | a risk-ratio tilt fit | `implementation_gap` | no typed study request reports a tilt, so no tilt fit carries the backdoor identification that the surface reads. See [X85](../roadmap.md#x85-typed-study-requests-for-the-risk-ratio-tilt) |
 | the projection of a conditional contrast | `implementation_gap` | the surface is defined for a mean or a contrast of means, and a working-model coefficient of a conditional contrast has no derivation of it. Run it on `ATE()` or `RiskRatio()` on the same study |
-| the value of the optimal rule beside known regimes, with baseline strata, or with the intermediate held at a level | `implementation_gap` | the replay relearns the rule in every cell, and no witness checks those compositions. See [X11](../roadmap.md#x11-learned-policy-follow-ups) |
-| a learned-rule value with the intermediate held at a level | `implementation_gap` | the replay would freeze the rules learned at that level, and no witness checks a frozen rule there. See [X11](../roadmap.md#x11-learned-policy-follow-ups) |
+| the natural-course value beside a learned or optimal rule | `invalid_declaration` | it is $E[Y]$, with no counterfactual treatment dependence for a simulated common cause to move. The contrast of the rule with the natural course runs |
+| stored comparator densities that disagree with the declared comparators on a stored draw | `invalid_declaration` | the replay freezes the comparators at the stored densities, and a changed declaration would mix two comparators in one surface |
 | a learned-rule fit of several splits (`repeats` above 1) | `different_estimand` | each row has one rule per split, and the reported target is the mean of the split targets, so a replay of one rule per row answers for one split. Refit with `repeats=1` |
 | a cell that moves the treatment of a fit with a missing outcome, and no `observation_reads=` | `implementation_gap` | the observation mechanism may read the treatment, and then the flip breaks missing at random. Outcome-axis cells run. See [F12](../roadmap.md#f12-missing-outcome-simulated-confounding-replay) |
 | a cell that moves a declared missing treatment, and no `observation_reads=` | `implementation_gap` | as the missing-outcome row. See [F12](../roadmap.md#f12-missing-outcome-simulated-confounding-replay) |
@@ -3208,7 +3259,11 @@ bootstrap. A draw that a check refuses part way through, such as a subset that l
 band-rank placebo draw on a fit whose seed is drawn at the call, can still stop `refute()` after a
 preview that accepted the request. The check that a pre-treatment control is not nearly a function
 of the adjustment set fits two least-squares regressions in the shared preflight, so the preview
-makes those two fits too and counts them as the test's preparation. A seeded fit of an engine
+makes those two fits too and counts them as the test's preparation. The placebo of a learned-rule
+level at a level of an intermediate fits its estimated reference once before the first draw; the
+preview counts that fit at the reference's own refit preview, its top-level fits as preparation
+and its candidate and minimum fits in those totals, and raises the reference's refusal as
+`refute()` does. A seeded fit of an engine
 whose own preview is an upper bound, such as a DR-TMLE or an LTMLE fit, gives upper rows
 throughout. `tests/unit/test_planned_refits.py` runs each test
 on each adapter and checks the realized fits against the record.
@@ -3966,6 +4021,19 @@ Each refit then estimates the value of the fit's own rules, as the [learned-rule
 The placebo refits as the fit did, because the placebo law gives every rule the value `E[Y]`.
 The placebo reads the learned-rule level against the weighted mean of the outcome.
 `tests/unit/test_refute_learned_rule.py` recomputes each refit by hand and relearns the rule as a mutation control.
+
+At a level $z$ of the intermediate the placebo permutes the treatment alone, so every rule's value
+on the placebo law is $\theta_z = E_W E(Y \mid Z = z, W)$, not $E[Y]$. The reference is then a TMLE of
+the arm mean of $Z = z$ on the design $(W, Z, Y)$, under the fit's outcome learner, its intermediate
+learner as the mechanism of $Z$, its folds, seeds, report, weights and strata, fitted once on the
+original rows (`src/cleverly/validation/_level_placebo.py`). An efficient reference is chosen
+because, under the rate conditions of the fit and of the reference, its first-order term cancels
+the draws' first-order term; this is a design argument, not a calibration result. The reading is
+descriptive: it prints the `t` of the draws against the estimated reference, names no reference
+law for it, and reports no p-value. A stratum that holds no positive weight at one level of $Z$
+refuses the reference before any permutation, with the stratum's own label.
+`tests/unit/test_learned_rule_intermediate.py::TestThePlaceboWithAnIntermediate` checks that the
+reference equals the manual fit bit for bit and is consistent at $n = 20{,}000$.
 
 Rules 6, 9 and 10 call the validators that the tests run, so the table copies no check. The argument
 check also requires an outcome array for `negative_control_outcome`. It raises `ValueError` before

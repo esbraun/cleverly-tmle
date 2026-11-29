@@ -275,6 +275,11 @@ direct and an indirect part. Each needs no unmeasured common cause of the treatm
 outcome, given the covariates. It also needs none of the intermediate and the outcome once the
 treatment and the covariates are known. Every patient must have had a real chance of each
 treatment, and of the held value of the intermediate under either treatment.
+
+When no row of some
+treatment has the held value, in the whole sample or in a group of `strata=`, that effect cannot be
+estimated from the data, so the fit refuses before any model and names the cell; a request at the
+other value still runs.
 [Conditional effects](../technical-reference/conditional-effects.md), section "Controlled direct
 effects", states the conditions. [Gain over current practice](../examples/population-impact.ipynb)
 reports one beside the population-impact estimands, and [effects by group](../examples/subgroup-effects.ipynb)

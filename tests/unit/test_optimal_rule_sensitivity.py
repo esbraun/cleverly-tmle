@@ -27,12 +27,13 @@ of the flipped treatment.  :class:`TestTheRelearningReplay` is W-sc1 and W-sc2.
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import re
 import warnings
 from dataclasses import dataclass
 from functools import cache
-from typing import Any, ClassVar
+from typing import Any
 
 import matplotlib
 import numpy as np
@@ -43,7 +44,7 @@ from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.ensemble import RandomForestClassifier
 
 import cleverly.sensitivity.omitted_variable as ov
-from cleverly import CausalStudy, OptimalRuleValue, PointTreatment
+from cleverly import CausalStudy, OptimalRuleContrast, OptimalRuleValue, PointTreatment
 from cleverly.estimators import TMLE
 from cleverly.exceptions import (
     CapabilityError,
@@ -51,21 +52,25 @@ from cleverly.exceptions import (
     PositivityWarning,
     RefusalReason,
 )
-from cleverly.interventions import LearnedRule, Rule
+from cleverly.interventions import LearnedRule, NaturalCourse, Rule, Static, Stochastic
 from cleverly.interventions.learned import (
     OPTIMAL_RULE_BENCHMARK_REFUSAL,
     OPTIMAL_RULE_DOUBLY_ROBUST_NU2,
     OPTIMAL_RULE_LIMITS,
-    OPTIMAL_RULE_REPLAY_REGIMES_REFUSAL,
-    OPTIMAL_RULE_REPLAY_STRATA_REFUSAL,
     OPTIMAL_RULE_TARGET,
     fold_rules,
+    freeze_learned_rule,
+    frozen_rule_replay,
 )
 from cleverly.plotting import confounding, sensitivity
 from cleverly.sensitivity import ConfounderStrengthGrid, simulated_confounding
+from cleverly.sensitivity import _simulated_confounding_request as request_module
+from cleverly.sensitivity._simulated_confounding_fixed import _FrozenRegime
+from cleverly.sensitivity._simulated_confounding_request import simulated_confounding_refusal
 from cleverly.sensitivity.simulated_confounding import flipped_mechanism
 from cleverly.utils.bounds import g_bounds_for
 from tests.unit import _learned_rule_support as support
+from tests.unit import _rule_bound_support as exact
 from tests.unit._confounding_support import forbid_draw_and_refit
 from tests.unit._confounding_support import replacement as _replacement
 from tests.unit.test_learned_rule_bound import REPLICATES, ParityRule
@@ -429,7 +434,8 @@ class TestTheLowerSideIsTheLearnedRuleBound:
         b = ov.sensitivity_elements(optimal, OPTIMAL, nu2_estimator=estimator)
         assert (a.sigma2, a.nu2, a.max_bias) == (b.sigma2, b.nu2, b.max_bias)
         np.testing.assert_array_equal(a.riesz_representer, b.riesz_representer)
-        assert a.features == b.features == ("learned_rule",)
+        assert a.features == ("learned_rule",)
+        assert b.features == ("learned_rule", "optimal_rule")
         assert a.nu2_upper is None and b.nu2_upper is not None
         kwargs = {"cf_y": 0.05, "cf_d": 0.04, "rho": 0.9, "nu2_estimator": estimator}
         x = ov.omitted_variable_bounds(learned, support.NAME, **kwargs)
@@ -452,7 +458,10 @@ class TestTheLowerSideIsTheLearnedRuleBound:
         learned, optimal = _pair("in_sample")
         assert np.isfinite(ov.omitted_variable_bounds(learned, support.NAME).ci_lower)
         bounds = ov.omitted_variable_bounds(optimal, OPTIMAL)
-        with pytest.raises(CapabilityError, match=re.escape("nu^2_sup = E[max_a 1/g(a | W)]")):
+        with pytest.raises(
+            CapabilityError,
+            match=re.escape("reads nu^2_sup, the largest second moment over regimes"),
+        ):
             _ = bounds.ci_lower
 
 
@@ -521,15 +530,15 @@ class TestTheUpperScaleReadsTheFitsMechanism:
         result = _missing_outcome_fit()
         nuisance, config = result.repeats[0].nuisance, result.config
         bounds = g_bounds_for("regime", config.g_bounds, config.g_bounds_conditional)
-        value = ov._sup_rule_nu2(
+        value, _ = ov._sup_rule_nu2(
+            result,
             result.data,
             nuisance,
-            "regime",
+            ov.resolve_parameter(result, "ey_regime[w1]"),
             bounds,
-            None,
             config.reference_arm,
             result.data.weights,
-            config.missingness_bound,
+            None,
         )
         g = nuisance.bounded_propensity(bounds)
         recorded = nuisance.bounded_missingness(config.missingness_bound)
@@ -567,13 +576,319 @@ class TestEachSideHasItsRobustnessValue:
         assert at_down.upper > psi + distance + 1e-3
 
 
+# ------------------------------------------------- W9, W11 and W15, the settings of (n2)
+
+
+def _per_arm_moments(result: Any, split: int = 0) -> np.ndarray:
+    """``c_a``: ``1/g(a | W)``, or ``1/(g(a | W) q(z | a, W))`` at level ``z``, ``(n, K)``."""
+    g = exact.bounded_mechanism(result, split)
+    if result.intermediate_value is None:
+        return 1.0 / g
+    nuisance = result.repeats[split].nuisance
+    q = nuisance.intermediate_density(result.intermediate_value, result.config.missingness_bound)
+    return 1.0 / (g * np.asarray(q, dtype=float))
+
+
+def _comparator(result: Any, name: str) -> tuple[np.ndarray | None, bool]:
+    """The known comparator density a contrast's name reads, or the natural course."""
+    if " vs " not in name:
+        return None, False
+    regimes = result.repeats[0].nuisance.regimes
+    pair = name.split("[", 1)[1].split("]", 1)[0]
+    for code, label in regimes.labels.items():
+        if code != 0.0 and label in pair.split(" vs "):
+            return np.asarray(regimes.values, dtype=float)[:, :, int(code)], False
+    assert "natural course" in name
+    return None, True
+
+
+def _hand_sup(result: Any, name: str) -> float:
+    """``nu^2_sup`` of the name's setting, longhand from the fit's mechanisms (section 2.6)."""
+    data = result.data
+    weights = np.asarray(data.weights, dtype=float)
+    known, natural = _comparator(result, name)
+    values = []
+    for split in range(len(result.repeats)):
+        c = _per_arm_moments(result, split)
+        if known is not None:
+            h = np.sum(known**2 * c, axis=1) + np.max((1.0 - 2.0 * known) * c, axis=1)
+        else:
+            h = np.max(c, axis=1) - (1.0 if natural else 0.0)
+        inside = np.ones(data.n)
+        if name.count("[") == 2:
+            label = name.rsplit("[", 1)[1][:-1]
+            code = next(k for k in range(data.n_strata) if data.stratum_label(k) == label)
+            inside = np.asarray(data.strata == code, dtype=float)
+        share = float(np.average(inside, weights=weights))
+        values.append(float(np.average(inside * h, weights=weights)) / share**2)
+    return float(np.mean(values))
+
+
+def _optimal_names(result: Any) -> list[str]:
+    return [name for name in result.estimates if "optimal_rule" in name]
+
+
+#: The settings of X11 (n2) on the optimal value, with the learned-rule fit of each.
+SETTING_PAIRS: dict[str, Any] = {
+    "repeats": lambda: _pairs("repeats"),
+    "three_arms": lambda: _pairs("three_arms"),
+    "stacked": lambda: _pairs("stacked"),
+    "strata": lambda: _composition_pairs("strata"),
+    "known_regimes": lambda: _composition_pairs("known_regimes"),
+    "reference": lambda: _composition_pairs("reference"),
+    "known_regimes_strata": lambda: _composition_pairs("known_regimes_strata"),
+    "intermediate_0": lambda: _composition_pairs("intermediate_0"),
+    "intermediate_1": lambda: _composition_pairs("intermediate_1"),
+}
+
+
+def _learned_name(name: str) -> str:
+    return name.replace("ey_optimal_rule", "ey_learned_rule").replace(
+        "ate_optimal_rule", "ate_learned_rule"
+    )
+
+
+def _reversed(name: str) -> bool:
+    """Whether ``name`` is the contrast of a comparator minus the rule."""
+    return name.startswith("ate_optimal_rule[") and " vs learned rule]" in name
+
+
+REVERSED = "ate_optimal_rule[always 1 vs learned rule]"
+
+
+class TestTheReversedContrast:
+    """B1: comparator minus rule reads the sup scale on its lower side."""
+
+    def test_the_wide_side_is_the_lower_side(self) -> None:
+        _, optimal = _composition_pairs("reference")
+        assert REVERSED in optimal.estimates
+        elements = ov.sensitivity_elements(optimal, REVERSED)
+        assert elements.nu2_upper is not None and elements.nu2_upper > 2.0 * elements.nu2
+        bounds = ov.omitted_variable_bounds(optimal, REVERSED, cf_y=0.05, cf_d=0.04, rho=0.9)
+        strength = bounds.confounding_strength
+        assert bounds.psi - bounds.lower == pytest.approx(
+            strength * np.sqrt(elements.sigma2 * elements.nu2_upper), rel=1e-12
+        )
+        assert bounds.upper - bounds.psi == pytest.approx(strength * elements.max_bias, rel=1e-12)
+        contour = ov.contour_data(optimal, REVERSED, bound="lower", grid_size=3)
+        assert contour.max_bias == pytest.approx(elements.max_bias_upper, rel=1e-12)
+
+    def test_the_robustness_value_and_the_lower_contour_report_the_wide_side(self) -> None:
+        """m5: the reported side, scale and estimator follow the wide side too."""
+        _, optimal = _composition_pairs("reference")
+        elements = ov.sensitivity_elements(optimal, REVERSED)
+        assert elements.max_bias_upper is not None and elements.nu2_upper is not None
+        assert elements.max_bias_upper > 1.5 * elements.max_bias
+        rv = ov.robustness_value(optimal, REVERSED)
+        assert rv["side"] == "lower"
+        assert rv.get("sup_scale") is True
+        assert rv["max_bias"] == pytest.approx(elements.max_bias_upper, rel=1e-12)
+        # The equal-share root of rho c / sqrt(1 - c) = |psi| / max_bias_upper at rho = 1.
+        q = (abs(optimal[REVERSED].psi) / elements.max_bias_upper) ** 2
+        assert rv["rv"] == pytest.approx((-q + np.sqrt(q * q + 4.0 * q)) / 2.0, rel=1e-9)
+        contour = ov.contour_data(optimal, REVERSED, bound="lower", grid_size=3)
+        assert contour.nu2 == pytest.approx(elements.nu2_upper, rel=1e-12)
+        assert contour.nu2_estimator == elements.nu2_upper_estimator
+        upper = ov.contour_data(optimal, REVERSED, bound="upper", grid_size=3)
+        assert upper.nu2 == pytest.approx(elements.nu2, rel=1e-12)
+
+    def test_control_an_upper_sup_side_moves_the_reports(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """With ``sup_side`` forced to +1 the same reports name the other side's scale."""
+        _, optimal = _composition_pairs("reference")
+        elements = ov.sensitivity_elements(optimal, REVERSED)
+        combined = ov._combined_elements
+        monkeypatch.setattr(
+            ov,
+            "_combined_elements",
+            lambda draws, result: dataclasses.replace(combined(draws, result), sup_side=1.0),
+        )
+        rv = ov.robustness_value(optimal, REVERSED)
+        assert "sup_scale" not in rv
+        assert rv["max_bias"] == pytest.approx(elements.max_bias, rel=1e-12)
+        contour = ov.contour_data(optimal, REVERSED, bound="lower", grid_size=3)
+        assert contour.nu2 == pytest.approx(elements.nu2, rel=1e-12)
+
+    def test_control_the_upper_side_assignment_misses_it(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The mutation that always puts the sup scale on the upper side fails the witness."""
+        _, optimal = _composition_pairs("reference")
+        elements = ov.sensitivity_elements(optimal, REVERSED)
+        monkeypatch.setattr(
+            ov,
+            "_side_scale",
+            lambda item, side: (
+                item.max_bias_upper
+                if side > 0.0 and item.max_bias_upper is not None
+                else item.max_bias
+            ),
+        )
+        bounds = ov.omitted_variable_bounds(optimal, REVERSED, cf_y=0.05, cf_d=0.04, rho=0.9)
+        wide = bounds.confounding_strength * np.sqrt(elements.sigma2 * elements.nu2_upper)
+        assert abs((bounds.psi - bounds.lower) - wide) > 0.01
+
+
+class TestEachSetting:
+    """W15 and W9: in each setting, one side is the learned-rule bound of that setting
+    exactly, and the side ``sup_side`` reads the setting's ``nu^2_sup`` of section 2.6."""
+
+    @pytest.mark.parametrize("setting", list(SETTING_PAIRS))
+    def test_the_lower_side_is_the_learned_rule_bound_and_the_upper_reads_the_sup(
+        self, setting: str
+    ) -> None:
+        learned, optimal = SETTING_PAIRS[setting]()
+        assert ov.fit_wide_bound_refusal(optimal) is None
+        names = _optimal_names(optimal)
+        assert names
+        kwargs = {"cf_y": 0.05, "cf_d": 0.04, "rho": 0.9}
+        for name in names:
+            if name.startswith("ey_known_regime"):
+                continue
+            a = ov.sensitivity_elements(learned, _learned_name(name))
+            b = ov.sensitivity_elements(optimal, name)
+            assert (a.sigma2, a.nu2, a.max_bias) == (b.sigma2, b.nu2, b.max_bias), name
+            assert b.features == tuple(
+                feature
+                for feature in ov._FEATURE_MECHANISMS
+                if feature in a.features or feature == "optimal_rule"
+            )
+            assert b.nu2_upper == pytest.approx(_hand_sup(optimal, name), rel=1e-10), name
+            x = ov.omitted_variable_bounds(learned, _learned_name(name), **kwargs)
+            y = ov.omitted_variable_bounds(optimal, name, **kwargs)
+            wide = y.confounding_strength * np.sqrt(b.sigma2 * b.nu2_upper)
+            if _reversed(name):
+                # Comparator minus rule: the sup scale bounds the lower side (B1).
+                assert b.sup_side == -1.0, name
+                assert x.upper == y.upper, name
+                assert y.psi - y.lower == pytest.approx(wide, rel=1e-12), name
+            else:
+                assert b.sup_side == 1.0, name
+                assert x.lower == y.lower, name
+                assert y.upper - y.psi == pytest.approx(wide, rel=1e-12), name
+
+    def test_the_contrast_s_vertex_differs_from_the_value_s(self) -> None:
+        """W9's nonzero witness and its mutation, on the contrast with ``Static(1)``."""
+        _, optimal = _composition_pairs("known_regimes")
+        name = "ate_optimal_rule[learned rule vs always 1]"
+        known, _ = _comparator(optimal, name)
+        assert known is not None
+        c = _per_arm_moments(optimal)
+        vertex_value = np.argmax(c, axis=1)
+        vertex_contrast = np.argmax((1.0 - 2.0 * known) * c, axis=1)
+        assert np.mean(vertex_value != vertex_contrast) > 0.1
+        elements = ov.sensitivity_elements(optimal, name)
+        plain = ov.sensitivity_elements(optimal, "ey_optimal_rule[learned rule]").nu2_upper
+        assert elements.nu2_upper is not None and plain is not None
+        # The mutation: the plain max_a 1/g read for the contrast.
+        assert abs(elements.nu2_upper - plain) > 0.05
+
+    def test_the_natural_course_contrast_subtracts_one(self) -> None:
+        learned = support.fit(
+            interventions=[NaturalCourse()], estimands=[OPTIMAL_RULE_TARGET, "ate_optimal_rule"]
+        )
+        value = ov.sensitivity_elements(learned, OPTIMAL)
+        contrast = ov.sensitivity_elements(
+            learned, "ate_optimal_rule[learned rule vs natural course]"
+        )
+        assert value.nu2_upper is not None and contrast.nu2_upper is not None
+        assert contrast.nu2_upper == pytest.approx(value.nu2_upper - 1.0, rel=1e-12)
+
+    def test_the_natural_course_contrast_prints_its_narrower_class(self) -> None:
+        """M1: the natural-course contrast's strengths hold over fixed rules and the fold
+        rules' average regime only, and its note says so; the value keeps every regime."""
+        from cleverly._summary.vocabulary import NOTE_TEXTS as TEXTS
+
+        learned = support.fit(
+            interventions=[NaturalCourse()], estimands=[OPTIMAL_RULE_TARGET, "ate_optimal_rule"]
+        )
+        name = "ate_optimal_rule[learned rule vs natural course]"
+        contrast = ov.omitted_variable_bounds(learned, name, cf_y=0.05, cf_d=0.05)
+        value = ov.omitted_variable_bounds(learned, OPTIMAL, cf_y=0.05, cf_d=0.05)
+        assert contrast.natural_course and not value.natural_course
+        narrow = TEXTS["optimal_rule_bound_natural_course"]
+
+        def text(item: Any) -> str:
+            return " ".join(str(item.summary()).split())
+
+        assert narrow in text(contrast)
+        assert narrow not in text(value)
+        assert TEXTS["optimal_rule_bound"] in text(value)
+        assert narrow in text(ov.sensitivity_elements(learned, name))
+
+
+def _known_law_fit(name: str) -> Any:
+    """The exact law's fit with its short mechanism supplied as known."""
+    law = LAWS[name]
+    frame = _law_frame(law)
+    g1 = law.g_s(1)[frame["W"].to_numpy(dtype=int)]
+    return (
+        TMLE(
+            learned_rule=LearnedRule(),
+            estimands=[OPTIMAL_RULE_TARGET],
+            outcome_learner=ParityRule(),
+            treatment_learner=LawTreatment(name),
+            n_folds=2,
+            simultaneous=False,
+            random_state=0,
+            g_bounds=(0.01, 0.99),
+            **support.FOLD_EVALUATED,
+        )
+        .fit(
+            frame,
+            outcome="Y",
+            treatment="A",
+            covariates=["W"],
+            weights="p",
+            treatment_probabilities=np.column_stack([1.0 - g1, g1]),
+            mechanism_law="target",
+        )
+        .single()
+    )
+
+
+class TestTheKnownMechanismDoublyRobustNu2:
+    """W11: with the mechanism known, the score at the known vertex rule ``d*_0`` is exact."""
+
+    @pytest.mark.parametrize("name", list(LAWS))
+    def test_the_score_at_the_vertex_averages_to_nu2_sup(self, name: str) -> None:
+        result = _known_law_fit(name)
+        assert result.repeats[0].nuisance.treatment_mechanism == "known"
+        law = LAWS[name]
+        elements = ov.sensitivity_elements(result, OPTIMAL, nu2_estimator="doubly_robust")
+        # The weighted rows are the law, so the score's mean is the population nu^2_sup.
+        assert elements.nu2_upper == pytest.approx(law.nu2_sup(), rel=1e-12)
+        # The witness reads the score at the vertex, longhand.
+        data = result.data
+        w = np.rint(data.covariates[:, 0]).astype(int)
+        a = np.asarray(data.treatment, dtype=int)
+        g = np.column_stack([law.g_s(0)[w], law.g_s(1)[w]])
+        vertex = np.argmin(g, axis=1)
+        g_vertex = g[np.arange(data.n), vertex]
+        g_observed = g[np.arange(data.n), a]
+        score = 2.0 / g_vertex - (a == vertex) / g_observed**2
+        assert elements.nu2_upper == pytest.approx(
+            float(np.average(score, weights=data.weights)), rel=1e-12
+        )
+
+    def test_the_score_at_the_vertex_on_a_sample_differs_from_the_plug_in(self) -> None:
+        _, result = _pair("known_g")
+        dr = ov.sensitivity_elements(result, OPTIMAL, nu2_estimator="doubly_robust")
+        plugin = ov.sensitivity_elements(result, OPTIMAL, nu2_estimator="plugin")
+        assert dr.nu2_upper is not None and plugin.nu2_upper is not None
+        assert dr.nu2_upper != plugin.nu2_upper
+        assert dr.nu2_upper == pytest.approx(plugin.nu2_upper, rel=0.1)
+
+
 # ------------------------------------------------------------------- refusals and reports
 
 
 class TestTheBoundRefusals:
     """The refusals of the bound of the optimal value, each pinned by its text and roadmap."""
 
-    def test_the_doubly_robust_nu2_refuses(self) -> None:
+    def test_the_doubly_robust_nu2_refuses_with_an_estimated_mechanism(self) -> None:
+        """W11, the refusal: new refusal 1 (F27), text pinned."""
         _, result = _pair("rows")
         calls = (
             lambda: ov.sensitivity_elements(result, OPTIMAL, nu2_estimator="doubly_robust"),
@@ -586,7 +901,11 @@ class TestTheBoundRefusals:
                 call()
             assert caught.value.refusal.reason is RefusalReason.INFERENCE_GAP
             assert OPTIMAL_RULE_DOUBLY_ROBUST_NU2.condition in str(caught.value)
-            assert "X11 (n2) in docs/roadmap.md" in str(caught.value)
+            assert "F27 in docs/roadmap.md" in str(caught.value)
+            assert caught.value.refusal.roadmap == "F27"
+        assert "the estimated choice has no limit" in OPTIMAL_RULE_DOUBLY_ROBUST_NU2.condition
+        assert "margin condition" in OPTIMAL_RULE_DOUBLY_ROBUST_NU2.condition
+        assert "treatment_probabilities=" in (OPTIMAL_RULE_DOUBLY_ROBUST_NU2.alternative or "")
 
     @pytest.mark.parametrize("name", list(PAIRS))
     def test_every_limit_refuses(self, name: str) -> None:
@@ -607,27 +926,6 @@ class TestTheBoundRefusals:
         assert not row.available
         assert "benchmark of the value of the optimal rule is not built" in (row.reason or "")
 
-    #: The (n2) settings that keep a refusal, with the phrase it names.
-    SETTINGS: ClassVar[dict[str, str]] = {
-        "repeats": "the value of the optimal rule over 3 splits (repeats=3) is not built",
-        "three_arms": "the value of the optimal rule over 3 arms is not built",
-        "stacked": "under the stacked report (cv_evaluation=False) is not built",
-    }
-
-    @pytest.mark.parametrize("setting", list(SETTINGS))
-    def test_the_learned_rule_n2_settings_keep_their_reason(self, setting: str) -> None:
-        learned, optimal = _pairs(setting)
-        refusal = ov.fit_wide_bound_refusal(optimal)
-        inner = ov.fit_wide_bound_refusal(learned)
-        assert refusal is not None and inner is not None
-        assert self.SETTINGS[setting] in refusal.condition
-        assert "its upper limit adds the bound over every rule" in refusal.condition
-        # The learned-rule reason follows, capitalized as its own sentence.
-        assert inner.condition[1:] in refusal.condition
-        assert refusal.reason is RefusalReason.IMPLEMENTATION_GAP and refusal.roadmap == "X11"
-        for operation in ("omitted_confounding", "robustness_value", "contour", "elements"):
-            assert not optimal.sensitivity.capability(operation).available, operation
-
 
 class TestTheBoundReports:
     """Every report of the bound states its asymmetric reading, and the plots draw it."""
@@ -643,7 +941,11 @@ class TestTheBoundReports:
         withheld = next(n for n in bounds.summary().notes if n.code == "limits_withheld")
         assert "best rule is a point bound" in withheld.text
         settings = bounds.summary(detail="full").section("Settings").lines
-        assert any("nu^2_sup = E[max_a 1/g(a | W)]" in line for line in settings)
+        assert any(
+            "nu^2_sup the largest second moment over regimes in the parameter's setting" in line
+            and "by plug-in" in line
+            for line in settings
+        )
         value = ov.robustness_value(result, OPTIMAL)
         assert "optimal_rule_bound" in [n.code for n in value.summary().notes]
         # The default null lies below the estimate, so the value is solved on the lower side.
@@ -850,10 +1152,264 @@ class TestTheRelearningReplay:
         with pytest.raises(TypeError):
             sensitivity(_surface())
 
-    def test_strata_refuse_before_any_draw(self, monkeypatch: pytest.MonkeyPatch) -> None:
+
+# ------------------------------------------------- the replay with strata and comparators
+
+
+def _offer(w: Any) -> np.ndarray:
+    """A known random plan: offer the treatment to half the rows with ``W1 > 0``."""
+    p = 0.5 * (np.asarray(w["W1"]) > 0)
+    return np.column_stack([1.0 - p, p])
+
+
+#: The fits of 4.1 and 4.2 of the plan, each study-identified with the known mechanism.
+_COMPOSITIONS: dict[str, tuple[Any, tuple[str, ...] | None]] = {
+    "strata": (OptimalRuleValue(), ("W2",)),
+    "known": (OptimalRuleContrast(against=(Static(1), Static(0))), None),
+    "plan_natural": (
+        OptimalRuleContrast(
+            against=(Stochastic(_offer, name="offer", density_kind="known"), NaturalCourse())
+        ),
+        None,
+    ),
+    "known_strata": (OptimalRuleContrast(against=(Static(1), Static(0))), ("W2",)),
+}
+
+#: The stratum cells of one refit differ by 0.032, 0.064, 0.055 and 0.023 on the four
+#: cells of the strata fit (probe 3 and this fixture alike); the margin is half the smallest.
+W_F4S3_STRATUM_GAP = 0.01
+
+
+@cache
+def _composition(name: str, repeats: int = 1) -> Any:
+    estimand, strata = _COMPOSITIONS[name]
+    design = {} if strata is None else {"strata": strata}
+    return (
+        _study(support.law_frame(n=403), **design)
+        .identify(estimand)
+        .estimate(
+            outcome_learner=support.outcome_learner(),
+            treatment_learner=support.treatment_learner(),
+            n_folds=5,
+            cv_evaluation=True,
+            simultaneous=False,
+            random_state=0,
+            repeats=repeats,
+        )
+    )
+
+
+def _replayed(result: Any) -> list[str]:
+    """Every alias of the fit but the natural-course value, which the replay refuses."""
+    return [alias for alias in result.estimates if not alias.startswith("ey_natural_course[")]
+
+
+@cache
+def _composition_surfaces(name: str, repeats: int = 1) -> dict[str, Any]:
+    result = _composition(name, repeats)
+    return {
+        alias: simulated_confounding(result, estimand=alias, grid=_GRID)
+        for alias in _replayed(result)
+    }
+
+
+def _check_cells_are_relearning_refits(result: Any, surfaces: dict[str, Any]) -> None:
+    """Every nonzero cell of every alias is that alias of the manual relearning refit."""
+    first = next(iter(surfaces.values()))
+    for index, cell in enumerate(first.cells):
+        if index == 0:
+            continue
+        manual = _relearned(result, _perturbed(result, first, cell))
+        for alias, surface in surfaces.items():
+            assert surface.cells[index].estimate == pytest.approx(manual[alias].psi, abs=1e-12), (
+                alias
+            )
+
+
+class TestTheRelearningReplayWithStrata:
+    """W-f4s1 to W-f4s5 of the plan (X11 (f4a)), with the mutation controls."""
+
+    def test_the_anchor_and_the_manual_refit_reproduce_every_alias(self) -> None:
+        """W-f4s1."""
+        result, surfaces = _composition("strata"), _composition_surfaces("strata")
+        assert len(surfaces) == 3
+        manual = _relearned(result, result.data)
+        for alias, surface in surfaces.items():
+            assert surface.complete and surface.rule_replay == "relearned"
+            assert surface.cells[0].estimate == result[alias].psi
+            assert manual[alias].psi == result[alias].psi
+
+    @pytest.mark.parametrize("repeats", [1, 2])
+    def test_every_cell_of_every_alias_is_the_relearning_refit(self, repeats: int) -> None:
+        """W-f4s2."""
+        result = _composition("strata", repeats)
+        assert result.n_repeats == repeats
+        _check_cells_are_relearning_refits(result, _composition_surfaces("strata", repeats))
+
+    def test_the_marginal_cell_is_the_share_mixture_of_the_stratum_cells(self) -> None:
+        """W-f4s3: the stratum mask is read, so a replay that read the marginal fails."""
+        result, surfaces = _composition("strata"), _composition_surfaces("strata")
+        marginal, *strata = surfaces
+        shares = [float(np.mean(result.data.strata == code)) for code in range(2)]
+        for index in range(len(_GRID.treatment_points) * len(_GRID.outcome)):
+            cells = [surfaces[alias].cells[index].estimate for alias in strata]
+            mixture = sum(share * value for share, value in zip(shares, cells, strict=True))
+            assert surfaces[marginal].cells[index].estimate == pytest.approx(mixture, abs=1e-12)
+            assert abs(cells[0] - cells[1]) > W_F4S3_STRATUM_GAP
+
+    def test_one_rule_per_fold_is_relearned_and_shared_by_the_strata(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """W-f4s4: the cell refits of both stratum aliases learn one set of fold rules."""
+        result = _composition("strata")
+        refit = type(result.estimator).refit
+        rules: list[np.ndarray] = []
+
+        def spy(estimator: Any, data: Any, **kwargs: Any) -> Any:
+            out = refit(estimator, data, **kwargs)
+            rules.append(fold_rules(out.repeats[0].nuisance))
+            return out
+
+        monkeypatch.setattr(type(result.estimator), "refit", spy)
+        grid = ConfounderStrengthGrid(treatment=(0.0, 0.2), outcome=(0.0,))
+        for alias in list(result.estimates)[1:]:
+            simulated_confounding(result, estimand=alias, grid=grid)
+        monkeypatch.undo()
+        assert len(rules) == 2 and np.array_equal(rules[0], rules[1])
+        surface = _composition_surfaces("strata")[list(result.estimates)[1]]
+        cell = next(
+            c for c in surface.cells if c.treatment_strength > 0 and c.outcome_strength == 0
+        )
+        manual = fold_rules(
+            _relearned(result, _perturbed(result, surface, cell)).repeats[0].nuisance
+        )
+        assert np.array_equal(rules[0], manual)
+        assert float(np.mean(rules[0] != fold_rules(result.repeats[0].nuisance))) > 0.02
+
+    def test_a_stratum_cell_reads_its_association_on_the_stratum_rows(self) -> None:
+        """W-f4s5: the association is the stratum's own; the population fraction stays 1."""
+        result, surfaces = _composition("strata"), _composition_surfaces("strata")
+        marginal, *strata = surfaces
+        cell_index = next(
+            i for i, c in enumerate(surfaces[marginal].cells) if c.treatment_strength > 0
+        )
+        cell = surfaces[marginal].cells[cell_index]
+        treatment = _perturbed(result, surfaces[marginal], cell).treatment
+        latent = np.random.default_rng(surfaces[marginal].latent_seed).normal(size=result.data.n)
+        for code, alias in enumerate(strata):
+            mask = result.data.strata == code
+            own = surfaces[alias].cells[cell_index]
+            expected = float(np.corrcoef(latent[mask], treatment[mask])[0, 1])
+            assert own.induced_treatment_association == pytest.approx(expected, abs=1e-12)
+            assert (
+                abs(own.induced_treatment_association - cell.induced_treatment_association) > 0.01
+            )
+            assert own.target_population_fraction == 1.0
+
+    @pytest.mark.parametrize("mutation", [None, "freezes_the_rules", "redraws_the_folds"])
+    def test_a_replay_that_freezes_the_rules_or_redraws_the_folds_fails(
+        self, monkeypatch: pytest.MonkeyPatch, mutation: str | None
+    ) -> None:
+        """Mutation controls of W-f4s2: each moves a flipped stratum cell by more than 5e-4.
+
+        The surface runs under a seed other than the fit's, so a replay without the fit's
+        folds draws other folds.  The control, with no mutation, still equals the manual
+        refit, because the folds are frozen and the parametric learners draw no seed.
+        """
+        result = _composition("strata")
+        validate = request_module.validate_optimal_rule_replay
+
+        def mutated(fit: Any, estimand: str, key: Any) -> Any:
+            replay, folds, kind = validate(fit, estimand, key)
+            if mutation == "freezes_the_rules":
+                return frozen_rule_replay(replay, freeze_learned_rule(fit)), folds, kind
+            if mutation == "redraws_the_folds":
+                return replay, None, kind
+            return replay, folds, kind
+
+        monkeypatch.setattr(request_module, "validate_optimal_rule_replay", mutated)
+        alias = list(result.estimates)[2]
+        surface = simulated_confounding(result, estimand=alias, grid=_GRID, random_state=3)
+        assert surface.complete
+        cell = next(c for c in surface.cells if c.treatment_strength > 0)
+        manual = _relearned(result, _perturbed(result, surface, cell))
+        gap = abs(cell.estimate - manual[alias].psi)
+        assert gap < 1e-12 if mutation is None else gap > 5e-4
+
+
+#: The rule cell and each comparator cell of the "known" fit differ by 0.0069 to 0.129 over
+#: the four cells and two comparators; the margin is half the smallest observed gap.
+W_F4R3_COLUMN_GAP = 3e-3
+
+
+class TestTheRelearningReplayBesideComparators:
+    """W-f4r1 to W-f4r8 of the plan (X11 (f4b)), with the mutation controls."""
+
+    @pytest.mark.parametrize("name", ["known", "plan_natural", "known_strata"])
+    def test_the_anchor_and_the_manual_refit_reproduce_every_alias(self, name: str) -> None:
+        """W-f4r1."""
+        result, surfaces = _composition(name), _composition_surfaces(name)
+        manual = _relearned(result, result.data)
+        for alias, surface in surfaces.items():
+            assert surface.complete and surface.rule_replay == "relearned"
+            assert surface.cells[0].estimate == result[alias].psi
+            assert manual[alias].psi == result[alias].psi
+
+    @pytest.mark.parametrize(
+        ("name", "repeats"),
+        [("known", 1), ("known", 2), ("plan_natural", 1), ("known_strata", 1)],
+    )
+    def test_every_cell_of_every_alias_is_the_relearning_refit(
+        self, name: str, repeats: int
+    ) -> None:
+        """W-f4r2: the manual refit evaluates the declared comparators again."""
+        _check_cells_are_relearning_refits(
+            _composition(name, repeats), _composition_surfaces(name, repeats)
+        )
+
+    def test_each_contrast_is_the_rule_cell_minus_the_comparator_cell(self) -> None:
+        """W-f4r3: the sign and the columns of every contrast."""
+        result, surfaces = _composition("known"), _composition_surfaces("known")
+        rule = surfaces["ey_optimal_rule[learned rule]"]
+        for comparator in ("always 1", "always 0"):
+            known = surfaces[f"ey_known_regime[{comparator}]"]
+            contrast = surfaces[f"ate_optimal_rule[learned rule vs {comparator}]"]
+            for index, cell in enumerate(contrast.cells):
+                rule_value = rule.cells[index].estimate
+                known_value = known.cells[index].estimate
+                assert cell.estimate == pytest.approx(rule_value - known_value, abs=1e-12)
+                assert abs(rule_value - known_value) > W_F4R3_COLUMN_GAP
+        assert result.identified_effect.functional.reference is None
+
+    def test_the_comparators_are_frozen_at_the_stored_densities(self) -> None:
+        """W-f4r4, first half: the replay's comparator columns are the stored ones."""
+        result = _composition("plan_natural")
+        key = result.parameter_keys["ey_known_regime[offer]"]
+        replay, folds, kind = request_module.validate_optimal_rule_replay(
+            result, "ey_known_regime[offer]", key
+        )
+        assert kind == "relearned" and len(folds) == 1
+        assert replay.natural_course is result.estimator.natural_course
+        assert replay.learned_rule is result.estimator.learned_rule
+        (frozen,) = replay.interventions
+        assert type(frozen) is _FrozenRegime
+        stored = np.asarray(result.nuisance.regimes.values)[:, :, 1]
+        assert np.array_equal(frozen.density(result.data), stored)
+
+    def test_a_comparator_whose_callback_changes_is_refused_before_any_draw(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """W-f4r4, the mutation control of the freeze: R5 names the stored draw."""
+        state = {"moved": False}
+
+        def stateful(w: Any) -> np.ndarray:
+            p = (0.6 if state["moved"] else 0.5) * (np.asarray(w["W1"]) > 0)
+            return np.column_stack([1.0 - p, p])
+
+        plan = Stochastic(stateful, name="offer", density_kind="known")
         result = (
-            _study(support.law_frame(n=403), strata=("W2",))
-            .identify(OptimalRuleValue())
+            _study(support.law_frame(n=403))
+            .identify(OptimalRuleContrast(against=(plan,)))
             .estimate(
                 outcome_learner=support.outcome_learner(),
                 treatment_learner=support.treatment_learner(),
@@ -863,32 +1419,294 @@ class TestTheRelearningReplay:
                 random_state=0,
             )
         )
-        row = result.sensitivity.capability("simulated_confounding")
-        assert not row.available
+        alias = "ate_optimal_rule[learned rule vs offer]"
+        assert simulated_confounding_refusal(result, alias) is None
+        state["moved"] = True
+        refusal = simulated_confounding_refusal(result, alias)
+        assert refusal is not None and refusal.reason is RefusalReason.INVALID_DECLARATION
+        text = "declared regime densities disagree with a stored cross-fitting draw"
+        assert text in refusal.condition
+        forbid_draw_and_refit(monkeypatch, result.estimator)
+        with pytest.raises(CapabilityError, match=text):
+            simulated_confounding(result, estimand=alias, grid=_GRID)
+
+    def test_the_rule_is_relearned_beside_the_frozen_comparators(self) -> None:
+        """W-f4r5: a frozen-rule replay moves the rule and contrast cells.
+
+        The comparator cell equals the manual relearning refit's.  It is not free of the
+        rule: one fluctuation targets every column of the regime set together (one clever
+        covariate per column, ``targeting.build_submodel``), so the comparator's targeted
+        value moves by about 1e-4 when the rule column changes, while its initial outcome
+        regression is the same in both refits.  ``simultaneous`` names the bands, not the
+        targeting.
+        """
+        result, surfaces = _composition("known"), _composition_surfaces("known")
+        rule = surfaces["ey_optimal_rule[learned rule]"]
+        index, cell = next(
+            (i, c)
+            for i, c in enumerate(rule.cells)
+            if c.treatment_strength > 0 and c.outcome_strength > 0
+        )
+        data = _perturbed(result, rule, cell)
+        manual = _relearned(result, data)
+        # The learned column's fold rules, every fold's rule at every row, as in W-sc1.
+        learned = fold_rules(manual.repeats[0].nuisance)
+        assert float(np.mean(learned != fold_rules(result.repeats[0].nuisance))) > 0.02
+        folds = [repeat.nuisance.folds for repeat in result.repeats]
+        frozen = frozen_rule_replay(result.estimator, freeze_learned_rule(result)).refit(
+            data, random_state=0, frozen_folds=folds
+        )
+        for alias in (
+            "ey_optimal_rule[learned rule]",
+            "ate_optimal_rule[learned rule vs always 0]",
+        ):
+            assert abs(frozen[alias].psi - surfaces[alias].cells[index].estimate) > 5e-4
+        comparator = "ey_known_regime[always 0]"
+        assert surfaces[comparator].cells[index].estimate == pytest.approx(
+            manual[comparator].psi, abs=1e-12
+        )
+        for arm in (0.0, 1.0):
+            assert np.array_equal(
+                frozen.nuisance.outcome.arms[arm], manual.nuisance.outcome.arms[arm]
+            )
+
+    def test_the_contrast_with_the_natural_course_reads_the_perturbed_outcome(self) -> None:
+        """W-f4r6: rule value minus the fold-weighted mean of the cell's perturbed outcome."""
+        result, surfaces = _composition("plan_natural"), _composition_surfaces("plan_natural")
+        rule = surfaces["ey_optimal_rule[learned rule]"]
+        contrast = surfaces["ate_optimal_rule[learned rule vs natural course]"]
+        folds = result.nuisance.folds
+        for index, cell in enumerate(contrast.cells[1:], start=1):
+            outcome = _perturbed(result, contrast, cell).outcome
+            natural = float(np.mean([outcome[test].mean() for _, test in folds]))
+            assert cell.estimate == pytest.approx(rule.cells[index].estimate - natural, abs=1e-12)
+        moved = next(c for c in contrast.cells if c.treatment_strength == 0 and c.outcome_strength)
+        # Observed 0.042; the margin is about a tenth of it.
+        assert abs(moved.displacement) > 5e-3
+
+    def test_the_natural_course_value_is_refused_before_any_draw(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """R2, with the capability row's text."""
+        result = _composition("plan_natural")
+        alias = "ey_natural_course[natural course]"
+        refusal = simulated_confounding_refusal(result, alias)
+        assert refusal is not None and refusal.reason is RefusalReason.INVALID_DECLARATION
+        assert "it is E[Y], with no counterfactual treatment dependence" in refusal.condition
+        assert "'ate_optimal_rule[learned rule vs natural course]'" in str(refusal.alternative)
+        assert alias not in request_module._eligible_binary_parameter_names(result)
         forbid_draw_and_refit(monkeypatch, result.estimator)
         with pytest.raises(CapabilityError) as caught:
-            simulated_confounding(result, estimand=OPTIMAL, grid=_GRID)
-        assert OPTIMAL_RULE_REPLAY_STRATA_REFUSAL.condition in str(caught.value)
-        assert "X11 (f4) in docs/roadmap.md" in str(caught.value)
+            simulated_confounding(result, estimand=alias, grid=_GRID)
+        assert caught.value.refusal == refusal
+
+    def test_a_fit_beside_the_natural_course_alone_replays_its_contrast(self) -> None:
+        """The defect of probe 2: this fit raised "inconsistent optimal-rule metadata"."""
+        result = _learned_contrast(OptimalRuleContrast(against=(NaturalCourse(),)))
+        alias = "ate_optimal_rule[learned rule vs natural course]"
+        surface = simulated_confounding(result, estimand=alias, grid=_GRID)
+        assert surface.complete and surface.cells[0].estimate == result[alias].psi
 
     @pytest.mark.parametrize(
-        ("name", "condition"),
-        [
-            ("known_regimes", OPTIMAL_RULE_REPLAY_REGIMES_REFUSAL.condition),
-            ("method_intermediate_0", "relearning replay at a level of the intermediate"),
-        ],
+        "alias", ["ate_optimal_rule[learned rule vs always 1]", "ey_known_regime[always 1]"]
     )
-    def test_known_regimes_and_an_intermediate_refuse_before_any_draw(
-        self, monkeypatch: pytest.MonkeyPatch, name: str, condition: str
+    def test_every_alias_of_an_unseeded_fit_replays_with_its_own_seeds(
+        self, monkeypatch: pytest.MonkeyPatch, alias: str
     ) -> None:
-        """The public path refuses both, with its reason and roadmap part."""
-        result = _composition_pairs(name)[1]
-        assert not result.sensitivity.capability("simulated_confounding").available
+        """W-f4r7: the refit of a comparator or contrast cell carries the repeat seeds."""
+        result = (
+            _study(support.law_frame(n=403))
+            .identify(OptimalRuleContrast(against=(Static(1), Static(0))))
+            .estimate(
+                outcome_learner=RandomForestClassifier(n_estimators=20, min_samples_leaf=20),
+                treatment_learner=support.treatment_learner(),
+                n_folds=5,
+                cv_evaluation=True,
+                simultaneous=False,
+            )
+        )
+        assert result.estimator.random_state is None
+        seeds = [repeat.seed for repeat in result.repeats]
+        refit = type(result.estimator).refit
+        calls: list[dict[str, Any]] = []
+
+        def spy(estimator: Any, data: Any, **kwargs: Any) -> Any:
+            calls.append(kwargs)
+            return refit(estimator, data, **kwargs)
+
+        monkeypatch.setattr(type(result.estimator), "refit", spy)
+        grid = ConfounderStrengthGrid(treatment=(0.0, 0.2), outcome=(0.0,))
+        surface = simulated_confounding(result, estimand=alias, grid=grid)
+        monkeypatch.undo()
+        assert surface.complete and len(calls) == 1
+        keywords = calls[0]
+        assert keywords["frozen_seeds"] == seeds
+        replay = request_module.validate_optimal_rule_replay(
+            result, alias, result.parameter_keys[alias]
+        )[0]
+        assert refit(replay, result.data, **keywords)[alias].psi == result[alias].psi
+        # The mutation: the 415fca9 condition passed seeds for ey_optimal_rule alone.
+        stale = refit(
+            replay, result.data, **{k: v for k, v in keywords.items() if k != "frozen_seeds"}
+        )
+        assert (
+            stale["ey_optimal_rule[learned rule]"].psi
+            != result["ey_optimal_rule[learned rule]"].psi
+        )
+
+    @pytest.mark.parametrize("name", ["known", "strata", "known_strata"])
+    def test_every_alias_carries_the_relearning_reading(self, name: str) -> None:
+        """W-f4r8: the reading follows the fit, not the alias's prefix."""
+        for surface in _composition_surfaces(name).values():
+            _check_relearning_reading(surface)
+
+    def test_a_reading_keyed_on_the_wrong_replay_fails(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """W-f4r8, the mutation: a comparator alias routed as frozen loses its reading."""
+        result = _composition("known")
+        validate = request_module.validate_optimal_rule_replay
+
+        def mutated(fit: Any, estimand: str, key: Any) -> Any:
+            replay, folds, _ = validate(fit, estimand, key)
+            return replay, folds, "frozen"
+
+        monkeypatch.setattr(request_module, "validate_optimal_rule_replay", mutated)
+        grid = ConfounderStrengthGrid(treatment=(0.0,), outcome=(0.0,))
+        surface = simulated_confounding(result, estimand="ey_known_regime[always 1]", grid=grid)
+        assert surface.rule_replay == "frozen"
+        with pytest.raises(AssertionError):
+            _check_relearning_reading(surface)
+
+    def test_the_surfaces_draw(self) -> None:
+        for surface in _composition_surfaces("known_strata").values():
+            assert confounding(surface).axes
+            with pytest.raises(TypeError):
+                sensitivity(surface)
+
+
+def _check_relearning_reading(surface: Any) -> None:
+    codes = [n.code for n in surface.summary().notes]
+    assert surface.rule_replay == "relearned"
+    assert "optimal_rule_reading" in codes and "learned_rule_reading" not in codes
+    lines = surface.population_lines()
+    assert any(line.startswith("optimal-rule reading") for line in lines)
+    assert not any(line.startswith("learned-rule reading") for line in lines)
+
+
+def _learned_contrast(estimand: Any) -> Any:
+    return (
+        _study(support.law_frame(n=403))
+        .identify(estimand)
+        .estimate(
+            outcome_learner=support.outcome_learner(),
+            treatment_learner=support.treatment_learner(),
+            n_folds=5,
+            cv_evaluation=True,
+            simultaneous=False,
+            random_state=0,
+        )
+    )
+
+
+# -------------------------------------------------------- the relearning replay at a level
+#
+# X11 (j4b).  Each cell holds the treatment, flips the intermediate and moves the outcome,
+# and relearns the rule at the fit's level on the fit's folds and repeat seeds.
+
+#: W-j4o3: at every nonzero cell of the three fits the frozen-rule replay misses the
+#: relearned cell by 0.0065 to 0.089 (observed); the margin is half the smallest.
+W_J4O3_GAP = 3e-3
+
+
+@cache
+def _optimal_level(name: str) -> Any:
+    from tests.unit.test_simulated_confounding_learned_rule import _level_options, _level_study
+
+    estimand = {
+        "0": OptimalRuleValue(intermediate=0.0),
+        "1": OptimalRuleValue(intermediate=1.0),
+        "contrast": OptimalRuleContrast(against=(Static(1),), intermediate=1.0),
+    }[name]
+    return _level_study().identify(estimand).estimate(**_level_options())
+
+
+@cache
+def _optimal_level_surfaces(name: str) -> dict[str, Any]:
+    from tests.unit.test_simulated_confounding_learned_rule import _LEVEL_GRID
+
+    result = _optimal_level(name)
+    return {
+        alias: simulated_confounding(result, estimand=alias, grid=_LEVEL_GRID)
+        for alias in result.estimates
+    }
+
+
+def _relearned_level(result: Any, data: Any) -> Any:
+    z = result.intermediate_value
+    folds = [repeat.nuisance.folds for repeat in result.repeats]
+    return result.estimator.refit(data, intermediate_value=z, random_state=0, frozen_folds=folds)
+
+
+@pytest.mark.parametrize("name", ["0", "1", "contrast"])
+class TestTheRelearningReplayAtALevel:
+    """W-j4o1 to W-j4o4 of the plan, and the reading of every level alias (W-f4r8)."""
+
+    def test_the_anchor_and_the_manual_refit_reproduce_every_alias(self, name: str) -> None:
+        """W-j4o1."""
+        result, surfaces = _optimal_level(name), _optimal_level_surfaces(name)
+        manual = _relearned_level(result, result.data)
+        for alias, surface in surfaces.items():
+            assert surface.complete and surface.intermediate_value == result.intermediate_value
+            assert surface.cells[0].estimate == result[alias].psi
+            assert manual[alias].psi == result[alias].psi
+            _check_relearning_reading(surface)
+
+    def test_the_surfaces_draw(self, name: str) -> None:
+        for surface in _optimal_level_surfaces(name).values():
+            assert confounding(surface).axes
+            with pytest.raises(TypeError):
+                sensitivity(surface)
+
+    def test_every_cell_is_the_relearning_refit_at_the_level(self, name: str) -> None:
+        """W-j4o2."""
+        from tests.unit.test_simulated_confounding_learned_rule import level_table
+
+        result, surfaces = _optimal_level(name), _optimal_level_surfaces(name)
+        first = next(iter(surfaces.values()))
+        for index, cell in enumerate(first.cells[1:], start=1):
+            manual = _relearned_level(result, level_table(result, first, cell))
+            for alias, surface in surfaces.items():
+                assert surface.cells[index].estimate == pytest.approx(
+                    manual[alias].psi, abs=1e-12
+                ), alias
+
+    def test_a_flipped_cell_relearns_the_level_rules(self, name: str) -> None:
+        """W-j4o3, nonzero: the frozen-rule replay of the same cell misses it."""
+        from tests.unit.test_simulated_confounding_learned_rule import level_table
+
+        result, surfaces = _optimal_level(name), _optimal_level_surfaces(name)
+        alias = "ey_optimal_rule[learned rule]"
+        surface = surfaces[alias]
+        z = result.intermediate_value
+        for cell in surface.cells[1:]:
+            table = level_table(result, surface, cell)
+            manual = _relearned_level(result, table)
+            changed = fold_rules(manual.repeats[0].nuisance) != fold_rules(
+                result.repeats[0].nuisance
+            )
+            assert float(np.mean(changed)) > 0.02
+            frozen = frozen_rule_replay(result.estimator, freeze_learned_rule(result)).refit(
+                table, intermediate_value=z, random_state=0, frozen_folds=[result.nuisance.folds]
+            )
+            assert abs(frozen[alias].psi - cell.estimate) > W_J4O3_GAP
+
+    def test_a_treatment_strength_is_refused_before_any_draw(
+        self, name: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """W-j4o4: R1."""
+        result = _optimal_level(name)
         forbid_draw_and_refit(monkeypatch, result.estimator)
         with pytest.raises(CapabilityError) as caught:
-            estimand = next(key for key in result.estimates if key.startswith("ey_optimal_rule"))
-            simulated_confounding(result, estimand=estimand, grid=_GRID)
-        message = " ".join(str(caught.value).split())
-        assert " ".join(condition.split()) in message
-        part = "f4" if name == "known_regimes" else "j4"
-        assert f"X11 ({part}) in docs/roadmap.md" in message
+            simulated_confounding(result, estimand="ey_optimal_rule[learned rule]", grid=_GRID)
+        assert caught.value.refusal.roadmap == "F15"

@@ -176,7 +176,8 @@ and give one entry for each parameter. The documentation job builds with `-W`, s
 docstring breaks the published site.
 
 An example runs in the fast tier. Pass explicit learners to every fit, because the default learner
-library costs 30 to 120 seconds per fit. `CLAUDE.md` gives the complete docstring rules.
+library costs 30 to 120 seconds per fit. `.claude/rules/docstrings.md` gives the complete docstring
+rules.
 
 ## Write a summary
 
@@ -261,7 +262,9 @@ and you answer each review finding yourself.
   counterfactual block can vanish at the truth. An exact-law check is blind to a term that
   disappears at the truth.
 
-`CLAUDE.md` holds the working agreements a coding agent needs, and `AGENTS.md` points at it.
+`CLAUDE.md` holds the working agreements a coding agent needs, and `AGENTS.md` points at it. The
+rules for documentation and docstrings are in `.claude/rules/`, which Claude Code loads only when
+a session reads a file they cover.
 
 ## Report a bug
 

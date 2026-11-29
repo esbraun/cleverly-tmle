@@ -302,12 +302,14 @@ class TestWc2Bound:
             assert getattr(a, field) == pytest.approx(getattr(b, field), rel=1e-10), field
         assert a.limit_refusal is not None
 
-    def test_the_bound_of_a_contrast_refuses_by_name(self) -> None:
-        learned, _ = _reduction(True)
-        with pytest.raises(CapabilityError, match=r"X11 \(n2\)") as caught:
-            omitted_variable_bounds(learned, CONTRAST, **self.STRENGTHS)
-        assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-        assert "ey_known_regime" in str(caught.value)
+    def test_the_bound_of_a_contrast_equals_the_regime_contrast_s_point_bound(self) -> None:
+        """X11 (n2): with every fold rule equal, ``(g* - K) / g`` is the regime contrast's."""
+        learned, regime = _reduction(True)
+        a = omitted_variable_bounds(learned, CONTRAST, **self.STRENGTHS)
+        b = omitted_variable_bounds(regime, REDUCTION[CONTRAST], **self.STRENGTHS)
+        for field in ("max_bias", "lower", "upper"):
+            assert getattr(a, field) == pytest.approx(getattr(b, field), rel=1e-10), field
+        assert a.max_bias > 0.0 and a.features == ("learned_rule", "rule_contrast")
 
 
 # ------------------------------------------------------------------------------- W-c3

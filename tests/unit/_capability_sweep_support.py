@@ -75,7 +75,7 @@ from cleverly.interventions import Incremental, ModifiedPolicy, Shift, Static
 from cleverly.learners import make_folds
 from cleverly.longitudinal import LTMLE
 from cleverly.msm import MSM
-from cleverly.sensitivity import omitted_variable
+from cleverly.sensitivity import ConfounderStrengthGrid, omitted_variable
 from tests import discrete_law, discrete_law_mar, regimes
 from tests.conftest import (
     IN_SAMPLE,
@@ -536,9 +536,25 @@ def fit_learned_rule_level() -> Any:
     """The learned-rule value with the intermediate held at ``Z = 0``, by its study spelling.
 
     ``LearnedRuleValue(intermediate=0.0)`` on a design that declares ``Z`` fits the engine's
-    learned-rule fit at that level (X11 part (j3)). ``simulated_confounding`` refuses the
-    level by name (X11 (j4)), and the refit rows refuse as on the direct learned-rule fit.
+    learned-rule fit at that level (X11 part (j3)). ``simulated_confounding`` replays the
+    frozen rules at the level (X11 (j4)), and the placebo reads against the estimated value of
+    every rule at the level.
     """
+    return _level_study(LearnedRuleValue(intermediate=0.0))
+
+
+def fit_optimal_rule_level_study() -> Any:
+    """``OptimalRuleValue(intermediate=0.0)`` on the design of :func:`fit_learned_rule_level`.
+
+    ``simulated_confounding`` relearns the rule in each cell at the level (X11 (j4)).
+    """
+    from cleverly import OptimalRuleValue
+
+    return _level_study(OptimalRuleValue(intermediate=0.0))
+
+
+def _level_study(estimand: Any) -> Any:
+    """A level estimand of the learned-rule support law with an intermediate ``Z``."""
     frame = learned_rule_support.law_frame(400, 5)
     rng = np.random.default_rng(5)
     frame["Z"] = rng.binomial(
@@ -559,7 +575,7 @@ def fit_learned_rule_level() -> Any:
             ("fit", LogisticRegression(max_iter=5000)),
         ]
     )
-    return study.identify(LearnedRuleValue(intermediate=0.0)).estimate(
+    return study.identify(estimand).estimate(
         outcome_learner=interactions,
         treatment_learner=LogisticRegression(max_iter=1000),
         intermediate_learner=LogisticRegression(max_iter=1000),
@@ -575,9 +591,8 @@ def _optimal_rule(
 ) -> Any:
     """The fit of the value of the optimal rule (X11 (f), (f3)) on the learned-rule law.
 
-    Every optimal-value kind answers the read rows, ``refute`` and ``truncation_curve``.
-    The rows, weighted and in-sample kinds also answer the point rows of the asymmetric
-    omitted-variable bound (X11 (f3)); the others keep their (n2) refusals, and
+    Every optimal-value kind answers the read rows, ``refute`` and ``truncation_curve``,
+    and the point rows of the asymmetric omitted-variable bound (X11 (f3), (n2)).
     ``benchmark`` refuses on every kind.
     """
     frame = learned_rule_support.law_frame() if frame is None else frame
@@ -631,6 +646,53 @@ def fit_optimal_rule_intermediate() -> Any:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", InSampleLearnerWarning)
         return fit_learned_cde(estimands=["ey_optimal_rule"])[0.0]
+
+
+def fit_learned_rule_stacked() -> Any:
+    """The stacked learned-rule report (``cv_evaluation=False``, X11 (e))."""
+    return learned_rule_support.fit(cv_evaluation=False)
+
+
+def fit_learned_rule_repeats() -> Any:
+    """The learned-rule fit that reports the mean over two splits (``repeats=2``)."""
+    return learned_rule_support.fit(repeats=2)
+
+
+def fit_learned_rule_strata() -> Any:
+    """The learned-rule fit stratified on the baseline covariate ``W2``."""
+    return (
+        learned_rule_support.learned_tmle()
+        .fit(
+            learned_rule_support.law_frame(),
+            outcome="Y",
+            treatment="A",
+            covariates=learned_rule_support.COVARIATES,
+            strata=["W2"],
+        )
+        .single()
+    )
+
+
+def fit_learned_rule_arms3(**overrides: Any) -> Any:
+    """The three-arm learned-rule fit of ``tests/unit/test_learned_rule_arms.py`` (X11 (d))."""
+    from tests.unit.test_learned_rule_arms import fit as fit_arms
+
+    return fit_arms(**overrides)
+
+
+def fit_optimal_rule_repeats() -> Any:
+    """The optimal-value fit over two splits (``repeats=2``)."""
+    return _optimal_rule(repeats=2)
+
+
+def fit_optimal_rule_stacked() -> Any:
+    """The optimal-value fit under the stacked report (``cv_evaluation=False``)."""
+    return _optimal_rule(cv_evaluation=False)
+
+
+def fit_optimal_rule_arms3() -> Any:
+    """The optimal-value fit over three arms."""
+    return fit_learned_rule_arms3(estimands=["ey_optimal_rule"])
 
 
 def fit_weighted() -> Any:
@@ -1317,6 +1379,37 @@ def fit_optimal_rule_contrast_study() -> Any:
     from cleverly.interventions import Static
 
     return _learned_contrast_study(OptimalRuleContrast(against=(Static(0),)))
+
+
+def fit_optimal_rule_natural_course_study() -> Any:
+    """``OptimalRuleContrast(against=(NaturalCourse(),))``, the optimal rule against practice."""
+    from cleverly import OptimalRuleContrast
+    from cleverly.interventions import NaturalCourse
+
+    return _learned_contrast_study(OptimalRuleContrast(against=(NaturalCourse(),)))
+
+
+def fit_optimal_rule_strata_study() -> Any:
+    """``OptimalRuleValue()`` on a design stratified on ``W2`` (X11 (f4))."""
+    from cleverly import CrossFitting, OptimalRuleValue, PointTreatment, TMLEMethod
+
+    study = CausalStudy(
+        learned_rule_support.law_frame(),
+        design=PointTreatment(
+            outcome="Y",
+            treatment="A",
+            adjustment=learned_rule_support.COVARIATES,
+            strata=("W2",),
+        ),
+    )
+    method = TMLEMethod(cross_fitting=CrossFitting(n_folds=5, fold_evaluation=False))
+    return study.identify(OptimalRuleValue()).estimate(
+        method,
+        outcome_learner=learned_rule_support.outcome_learner(),
+        treatment_learner=learned_rule_support.treatment_learner(),
+        simultaneous=False,
+        random_state=0,
+    )
 
 
 def fit_optimal_rule_estimated_g() -> Any:
@@ -3053,6 +3146,16 @@ _CURVE_ARGUMENTS: dict[str, dict[str, Any]] = {
 }
 
 
+#: The grid of a level of the intermediate: the treatment held, the intermediate moved (F15).
+_LEVEL_GRID: dict[str, dict[str, Any]] = {
+    "simulated_confounding": {
+        "grid": ConfounderStrengthGrid(
+            treatment=(0.0,), intermediate=(0.0, 0.2), outcome=(0.0, 0.17)
+        )
+    }
+}
+
+
 #: The rows that read a fit's own nuisances and scores.
 _READ = ("nuisance_models", "score_equations", "support")
 #: The two point rows that run a new computation: a refit and a truncation sweep.
@@ -3166,18 +3269,51 @@ KINDS: dict[str, Kind] = {
     "learned_rule+estimated_weights": _kind(
         fit_learned_rule_estimated_weights, *_READ, "truncation_curve", *_PLUGIN_BOUND
     ),
-    # At a level of the intermediate the omitted-variable rows refuse, as on the
-    # controlled direct effect, and simulated_confounding refuses by name (X11 (j4)).
-    "learned_rule+level": _kind(fit_learned_rule_level, *_LIVE),
+    # At a level of the intermediate the omitted-variable rows run (X11 (n2)), and
+    # simulated_confounding replays the level (X11 (j4)). A treatment strength keeps the F15
+    # refusal, so the grid moves the intermediate.
+    "learned_rule+level": _kind(
+        fit_learned_rule_level,
+        *_LIVE,
+        *_PLUGIN_BOUND,
+        "simulated_confounding",
+        arguments=_LEVEL_GRID,
+    ),
+    "optimal_rule_level_study": _kind(
+        fit_optimal_rule_level_study,
+        *_LIVE,
+        *_PLUGIN_BOUND,
+        "simulated_confounding",
+        arguments=_LEVEL_GRID,
+    ),
+    # Every setting of X11 (n2): the stacked report, the mean over splits, strata and three
+    # arms each answer the bound rows.
+    "learned_rule+stacked": _kind(
+        fit_learned_rule_stacked, *_READ, "truncation_curve", *_PLUGIN_BOUND
+    ),
+    # Over several splits the support, truncation and refute rows decline, since each reads
+    # the rules of one split.
+    "learned_rule+repeats": _kind(
+        fit_learned_rule_repeats, "nuisance_models", "score_equations", *_PLUGIN_BOUND
+    ),
+    "learned_rule+strata": _kind(
+        fit_learned_rule_strata, *_READ, "truncation_curve", *_PLUGIN_BOUND
+    ),
+    "learned_rule+arms3": _kind(fit_learned_rule_arms3, *_READ, *_PLUGIN_BOUND),
     # The value of the optimal rule and its compositions (X11 (f), (f3)). The asymmetric
-    # point bound runs where the learned-rule bound does; strata, known regimes and an
-    # intermediate keep their (n2) refusals, and benchmark refuses (X11 (n2)).
+    # point bound runs in every setting of the learned-rule bound (X11 (n2)), and benchmark
+    # refuses.
     "optimal_rule": _kind(fit_optimal_rule, *_LIVE, *_PLUGIN_BOUND),
     "optimal_rule+weights": _kind(fit_optimal_rule_weights, *_LIVE, *_PLUGIN_BOUND),
-    "optimal_rule+strata": _kind(fit_optimal_rule_strata, *_LIVE),
-    "optimal_rule+known_regimes": _kind(fit_optimal_rule_known_regimes, *_LIVE),
+    "optimal_rule+strata": _kind(fit_optimal_rule_strata, *_LIVE, *_PLUGIN_BOUND),
+    "optimal_rule+known_regimes": _kind(fit_optimal_rule_known_regimes, *_LIVE, *_PLUGIN_BOUND),
     "optimal_rule+in_sample": _kind(fit_optimal_rule_in_sample, *_LIVE, *_PLUGIN_BOUND),
-    "optimal_rule+intermediate": _kind(fit_optimal_rule_intermediate, *_LIVE),
+    "optimal_rule+intermediate": _kind(fit_optimal_rule_intermediate, *_LIVE, *_PLUGIN_BOUND),
+    "optimal_rule+repeats": _kind(
+        fit_optimal_rule_repeats, "nuisance_models", "score_equations", *_PLUGIN_BOUND
+    ),
+    "optimal_rule+stacked": _kind(fit_optimal_rule_stacked, *_LIVE, *_PLUGIN_BOUND),
+    "optimal_rule+arms3": _kind(fit_optimal_rule_arms3, *_READ, *_PLUGIN_BOUND),
     "weighted": _kind(fit_weighted, "marginal_bounds", *_ARM),
     "stratified": _kind(fit_stratified, "marginal_bounds", *_ARM),
     "clustered": _kind(fit_clustered, "marginal_bounds", *_ARM),
@@ -3346,11 +3482,25 @@ KINDS: dict[str, Kind] = {
     # The point bound holds the fold rules fixed; the benchmark refit relearns them.
     "learned_rule_known": _kind(fit_learned_rule_known, *_LIVE, *_PLUGIN_BOUND),
     "optimal_rule+estimated_g": _kind(fit_optimal_rule_estimated_g, *_LIVE, *_PLUGIN_BOUND),
-    "learned_rule_contrast_study": _kind(fit_learned_rule_contrast_study, *_LIVE, *_PLUGIN_BOUND),
-    "learned_rule_natural_course": _kind(fit_learned_rule_natural_course, *_LIVE, *_PLUGIN_BOUND),
-    # Beside known regimes the value of the optimal rule refuses its bounds' benchmark replay
-    # and every plug-in bound row (X11 (f4)), so only the live rows must answer.
-    "optimal_rule_contrast_study": _kind(fit_optimal_rule_contrast_study, *_LIVE),
+    # Beside comparators the frozen rule replays with the comparators frozen (X11 (f4c)).
+    "learned_rule_contrast_study": _kind(
+        fit_learned_rule_contrast_study, *_LIVE, *_PLUGIN_BOUND, "simulated_confounding"
+    ),
+    "learned_rule_natural_course": _kind(
+        fit_learned_rule_natural_course, *_LIVE, *_PLUGIN_BOUND, "simulated_confounding"
+    ),
+    # Beside comparators and with strata the value of the optimal rule refuses its bounds'
+    # benchmark replay, its plug-in bound rows answer (X11 (n2)), and simulated_confounding
+    # relearns the rule in each cell beside the frozen comparators (X11 (f4)).
+    "optimal_rule_contrast_study": _kind(
+        fit_optimal_rule_contrast_study, *_LIVE, *_PLUGIN_BOUND, "simulated_confounding"
+    ),
+    "optimal_rule_natural_course_study": _kind(
+        fit_optimal_rule_natural_course_study, *_LIVE, *_PLUGIN_BOUND, "simulated_confounding"
+    ),
+    "optimal_rule_strata_study": _kind(
+        fit_optimal_rule_strata_study, *_LIVE, *_PLUGIN_BOUND, "simulated_confounding"
+    ),
     # A projection coefficient runs refute with no verdict, and the omitted-variable rows
     # bound a difference-scale coefficient (P1 PR 3).
     "cate_projection": _kind(fit_cate_projection, *_READ, *_POINT, *_PLUGIN_BOUND),
@@ -3869,6 +4019,10 @@ MUTATIONS: dict[str, Mutation] = {
                 "learned_rule_ep_learner",
                 "learned_rule+estimated_weights",
                 "learned_rule+level",
+                "learned_rule+stacked",
+                "learned_rule+repeats",
+                "learned_rule+strata",
+                "learned_rule+arms3",
                 "learned_rule_known",
                 "learned_rule_contrast_study",
                 "learned_rule_natural_course",
@@ -3888,12 +4042,17 @@ MUTATIONS: dict[str, Mutation] = {
                 "incremental+missing",
                 "reconfigured_unbounded_scale",
                 *_POINT_POLICY_KINDS,
+                # Over several splits the curve would read the rules of one split (X11).
+                "learned_rule+repeats",
+                "optimal_rule+repeats",
             }
         ),
-        _RAISED.format("truncation_curve")
+        "("
+        + _RAISED.format("truncation_curve")
         + r"(the propensity g is \*inside\* the estimand|"
         + r"the truncation curve re-targets the fitted nuisances"
-        + "|this fit's policies divide by a density ratio that no g\\(W\\) bound reaches)",
+        + "|this fit's policies divide by a density ratio that no g\\(W\\) bound reaches)"
+        + "|truncation_curve declined: .*which reads the rules of its one split)",
     ),
     "M3": Mutation(
         "the refute row ignores the predicate",
@@ -3942,12 +4101,8 @@ MUTATIONS: dict[str, Mutation] = {
                 "mixed_mtp",
                 "eliminated",
                 "separable",
-                # At a level of the intermediate the placebo has no fixed null (X11 (j4)).
-                "learned_rule+level",
                 # Every policy fit reports its policy means first (X82 part C).
                 *mtp_route_kinds.FITS,
-                # The value at an intermediate level has no exact placebo null (X11 (j4)).
-                "optimal_rule+intermediate",
                 # The default continuous-time request reads cif_regimen, a risk with no
                 # fixed null, so the placebo declines there (X101).
                 "continuous_survival",
@@ -3959,6 +4114,9 @@ MUTATIONS: dict[str, Mutation] = {
                 # Part (g): a risk is reported first; the contrast kind reads a difference.
                 "ltmle_restricted",
                 "study_time_to_event_restricted",
+                # Over several splits the refits would read the rules of one split (X11).
+                "learned_rule+repeats",
+                "optimal_rule+repeats",
             }
         ),
         # Means lose the fixed-null rule, including its natural-course placebo sentence. A
@@ -3968,7 +4126,8 @@ MUTATIONS: dict[str, Mutation] = {
         + r"(the placebo refutation|the placebo has no (exact|fixed) null|"
         + r"refutation test\(s\) \['placebo'\] require a fixed no-effect value|"
         # A mixed node's placebo meets its missing Markov kernel first (X82).
-        + r"the longitudinal placebo has no Markov kernel)",
+        + r"the longitudinal placebo has no Markov kernel)"
+        + "|refute declined: .*which reads the rules of its one split",
     ),
     "M4": Mutation(
         "CTMLE ignores a covariate the refit adds",
@@ -4018,13 +4177,15 @@ MUTATIONS: dict[str, Mutation] = {
                 "learned_rule_ep_sieve",
                 "learned_rule_ep_learner",
                 "learned_rule+estimated_weights",
+                "learned_rule+level",
+                "learned_rule+stacked",
+                "learned_rule+repeats",
+                "learned_rule+strata",
+                "learned_rule+arms3",
                 *(name for name in mtp_route_kinds.FITS if name.startswith("mtp/atoms/")),
-                # The bound of the value of the optimal rule runs, and its benchmark refit
-                # refuses (X11 (f3), (n2)).
-                "optimal_rule",
-                "optimal_rule+weights",
-                "optimal_rule+in_sample",
-                "optimal_rule+estimated_g",
+                # The bound of the value of the optimal rule runs in every setting, and its
+                # benchmark refit refuses (X11 (f3), (n2)).
+                *OPTIMAL_RULE_KINDS,
                 "tmle_known_sample_weights",
                 "known_score",
                 "learned_rule_known",

@@ -535,7 +535,7 @@ AREAS: tuple[Area, ...] = (
             S + "plotting/_continuous_curve.py",
         ),
         (TR + "continuous-time-survival.md", UG + "survival-exact-times.md"),
-        see=(UG + "survival-competing-events.md",),
+        see=(UG + "survival-competing-events.md", EX + "exact-event-times.ipynb"),
     ),
     _area(
         "continuous-time treatment plans",
@@ -571,6 +571,7 @@ AREAS: tuple[Area, ...] = (
         (
             S + "validation/refute.py",
             S + "validation/_readings.py",
+            S + "validation/_level_placebo.py",
             S + "validation/_interpretation.py",
             S + "validation/outcome_processes.py",
             S + "validation/_point_generated.py",
@@ -679,6 +680,11 @@ AREAS: tuple[Area, ...] = (
         "two-decision data",
         (S + "datasets/two_decisions.py",),
         see=(EX + "two-decision-rules.ipynb",),
+    ),
+    _area(
+        "exact-time readmission data",
+        (S + "datasets/exact_times.py",),
+        see=(EX + "exact-event-times.ipynb", EX + "plots.ipynb"),
     ),
     _area(
         "heart-failure data",

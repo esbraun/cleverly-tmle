@@ -133,7 +133,7 @@ GATING_RULES = (
 #: The guide's "about 30 words" (rule R9).  Reported, never gated.
 SENTENCE_WORDS = 30
 
-#: ``CLAUDE.md``'s paragraph limit.
+#: The paragraph limit of ``.claude/rules/documentation.md``.
 PARAGRAPH_SENTENCES = 6
 
 #: The two dash forms.  The double hyphen is spaced because a bare ``--`` is a command-line
@@ -201,8 +201,8 @@ LIST_ITEM = re.compile(r"^\s*(\d+\.|[-*+])\s+")
 
 LINK = re.compile(r"\[([^\]]*)\]\([^)\s]*\)")
 
-#: The data-scientist pages of ``CLAUDE.md``.  ``unlinked-claim`` reads only these: the
-#: technical reference owns the facts they restate.
+#: The data-scientist pages of ``.claude/rules/documentation.md``.  ``unlinked-claim`` reads
+#: only these: the technical reference owns the facts they restate.
 DATA_SCIENTIST_PAGES = (
     "README.md",
     "docs/examples/",

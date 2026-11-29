@@ -24,13 +24,18 @@ fold rules at each level, pooled, per arm and over three arms.  A Gateaux check 
 law shows the in-sample curve of each level is the influence function of the value of its
 rule.  Every composition the contract names has a test here: admitted and experimental, or
 refused with a remedy.
+
+R6 (``plan-f4-j4`` 4.9): a fit at level ``z`` that reads an empty (arm, Z = z) cell of the sample
+or of a baseline stratum refuses before any learner, per level, and a study estimand at the other
+level runs and equals that level of the two-level fit of 415fca9.
 """
 
 from __future__ import annotations
 
+import re
 import warnings
 from functools import cache
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 import pandas as pd
@@ -41,7 +46,14 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import PolynomialFeatures
 
-from cleverly import CausalStudy, LearnedRuleValue, OptimalRuleValue, PointTreatment, load
+from cleverly import (
+    CausalStudy,
+    ControlledDirectEffect,
+    LearnedRuleValue,
+    OptimalRuleValue,
+    PointTreatment,
+    load,
+)
 from cleverly.estimators import TMLE
 from cleverly.estimators._nuisance import fit_on_rows
 from cleverly.estimators.serialize import dumps, loads
@@ -54,6 +66,7 @@ from cleverly.interventions.learned import (
 )
 from cleverly.sensitivity import omitted_variable_bounds
 from cleverly.validation import refute
+from cleverly.validation._level_placebo import level_reference, level_reference_data
 from cleverly.validation.refute import _placebo_null, refute_refusal
 from tests import discrete_law_cde as exact
 from tests.conftest import OracleDirectOutcome, OracleIntermediate, OracleTreatment
@@ -675,21 +688,21 @@ class TestTheRefusals:
         with pytest.raises(CapabilityError, match="full-refit bootstrap"):
             fit_cde(n_bootstrap=10)
 
-    def test_the_omitted_variable_bound_refuses_by_name_and_the_remedy_runs(self) -> None:
-        result = _planted()[1.0]
-        with pytest.raises(CapabilityError, match=r"X11 \(n2\)") as caught:
-            omitted_variable_bounds(result, NAME, cf_y=0.05, cf_d=0.05)
-        assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-        assert "with an intermediate" in str(caught.value)
-        known = _known_fit(0.0)[1.0]
-        bound = omitted_variable_bounds(known, "ey_regime[w1>0]", cf_y=0.05, cf_d=0.05)
-        assert bound.max_bias > 0.0
+    def test_the_omitted_variable_bound_runs_at_each_level(self) -> None:
+        """X11 (n2): level ``z`` reads ``1{Z = z} g*_z / (g q)``.
 
-    def test_the_bound_refuses_beside_known_regimes_for_every_name(self) -> None:
+        ``tests/unit/test_learned_rule_bound_settings.py`` (W5) checks the representer.
+        """
+        for z in LEVELS:
+            bound = omitted_variable_bounds(_planted()[z], NAME, cf_y=0.05, cf_d=0.05)
+            assert bound.lower < bound.psi < bound.upper
+            assert bound.features == ("intermediate", "learned_rule")
+
+    def test_the_bound_runs_beside_known_regimes_for_every_name(self) -> None:
         result = fit_cde(interventions=[Static(1)])[0.0]
         for name in result.estimates:
-            with pytest.raises(CapabilityError, match=r"X11 \(n2\)"):
-                omitted_variable_bounds(result, name, cf_y=0.05, cf_d=0.05)
+            bound = omitted_variable_bounds(result, name, cf_y=0.05, cf_d=0.05)
+            assert bound.max_bias > 0.0, name
 
     def test_the_e_value_refuses(self) -> None:
         from cleverly.sensitivity.evalue import evalue
@@ -805,16 +818,17 @@ class TestTheMethodLayerSpelling:
         with pytest.raises(DataError, match=r"0\.0 or 1\.0"):
             LearnedRuleValue(intermediate=0.5)
 
-    def test_simulated_confounding_of_a_level_refuses_by_name(self) -> None:
+    def test_simulated_confounding_of_a_level_runs(self) -> None:
+        """X11 (j4a): the frozen replay at the level; its witnesses are in
+        ``test_simulated_confounding_learned_rule.py``."""
         from cleverly.sensitivity import ConfounderStrengthGrid, simulated_confounding
 
         result = self._estimate(0.0)
         grid = ConfounderStrengthGrid(treatment=(0.0,), outcome=(0.0, 0.2))
-        assert result.sensitivity.capability("simulated_confounding").reason is not None
-        with pytest.raises(CapabilityError, match=r"X11 \(j4\)") as caught:
-            simulated_confounding(result, estimand=NAME, grid=grid)
-        assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-        assert "held at a level (here Z = 0)" in str(caught.value)
+        assert result.sensitivity.capability("simulated_confounding").available
+        surface = simulated_confounding(result, estimand=NAME, grid=grid)
+        assert surface.complete and surface.rule_replay == "frozen"
+        assert surface.intermediate_value == 0.0
 
     def test_a_rule_learner_keeps_its_refusal_and_the_optimal_value_identifies(self) -> None:
         study = self._study()
@@ -871,7 +885,7 @@ class TestTheFrozenRule:
         assert [test.name for test in outcome.tests] == ["random_common_cause", "subset"]
 
 
-def strong_z_frame(n: int = 600, seed: int = 0) -> pd.DataFrame:
+def strong_z_frame(n: int = 600, seed: int = 0, *, z_slope: float = -0.4) -> pd.DataFrame:
     """The fixture law with ``logit Qbar0 = -1 + 0.5 W1 + 2.5 Z + A (0.1 + W1 - 0.9 Z)``.
 
     ``Z`` moves ``Y`` strongly given ``W``, so the value of every rule at level ``z`` under the
@@ -881,36 +895,52 @@ def strong_z_frame(n: int = 600, seed: int = 0) -> pd.DataFrame:
     w1 = rng.uniform(-1.0, 1.0, n)
     w2 = rng.binomial(1, 0.5, n).astype(float)
     a = rng.binomial(1, expit(0.3 * w1 - 0.2 * w2)).astype(float)
-    z = rng.binomial(1, expit(0.2 + 0.6 * a - 0.4 * w1)).astype(float)
+    z = rng.binomial(1, expit(0.2 + 0.6 * a + z_slope * w1)).astype(float)
     y = rng.binomial(1, expit(-1.0 + 0.5 * w1 + 2.5 * z + a * (0.1 + w1 - 0.9 * z))).astype(float)
     return pd.DataFrame({"W1": w1, "W2": w2, "A": a, "Z": z, "Y": y})
 
 
-def _strong_z_placebo_values(n: int = 400_000) -> tuple[float, dict[float, float]]:
-    """``E[Y]`` and ``E_W E(Y | Z = z, W)`` at each level of :func:`strong_z_frame`'s law.
+def strong_z_confounded_frame(n: int = 600, seed: int = 0) -> pd.DataFrame:
+    """:func:`strong_z_frame` with ``logit P(Z = 1 | A, W) = 0.2 + 0.6 A - 1.5 W1``.
+
+    ``W1`` moves ``Z`` strongly, so the placebo value ``E_W E(Y | Z = z, W)`` differs from the
+    unadjusted ``E(Y | Z = z)``; on :func:`strong_z_frame` they are close.
+    """
+    return strong_z_frame(n, seed, z_slope=-1.5)
+
+
+def _strong_z_placebo_values(
+    n: int = 400_000, *, z_slope: float = -0.4, stratum: float | None = None
+) -> tuple[float, dict[float, float], dict[float, float]]:
+    """``E[Y]``, ``E_W E(Y | Z = z, W)`` and ``E(Y | Z = z)`` at each level of the strong-Z law.
 
     The placebo permutes ``A`` alone, so ``E(Y | Z = z, W)`` mixes the arms with
-    ``P(A = a | Z = z, W)``.  Both are exact given ``W``, averaged over a large draw of ``W``.
+    ``P(A = a | Z = z, W)``.  Each is exact given ``W``, averaged over a large draw of ``W``,
+    inside the stratum ``S = 1{W1 > 0}`` equal to ``stratum`` when it is given.
     """
     rng = np.random.default_rng(1)
     w1 = rng.uniform(-1.0, 1.0, n)
+    if stratum is not None:
+        w1 = rng.uniform(0.0, 1.0, n) - (1.0 - stratum)
     w2 = rng.binomial(1, 0.5, n).astype(float)
     g = expit(0.3 * w1 - 0.2 * w2)
 
     def q1(a: float) -> np.ndarray:
-        return expit(0.2 + 0.6 * a - 0.4 * w1)
+        return expit(0.2 + 0.6 * a + z_slope * w1)
 
     def qbar(a: float, z: float) -> np.ndarray:
         return expit(-1.0 + 0.5 * w1 + 2.5 * z + a * (0.1 + w1 - 0.9 * z))
 
     mean = 0.0
     values = {}
+    unadjusted = {}
     for z in LEVELS:
         joint = {a: (g if a else 1.0 - g) * (q1(a) if z else 1.0 - q1(a)) for a in (0.0, 1.0)}
-        mean += float(np.mean(sum(joint[a] * qbar(a, z) for a in joint)))
-        given_z = sum(joint[a] * qbar(a, z) for a in joint) / (joint[0.0] + joint[1.0])
-        values[z] = float(np.mean(given_z))
-    return mean, values
+        numerator = sum(joint[a] * qbar(a, z) for a in joint)
+        mean += float(np.mean(numerator))
+        values[z] = float(np.mean(numerator / (joint[0.0] + joint[1.0])))
+        unadjusted[z] = float(np.mean(numerator) / np.mean(joint[0.0] + joint[1.0]))
+    return mean, values, unadjusted
 
 
 @cache
@@ -919,47 +949,213 @@ def _strong_z() -> Any:
     return fit_cde(strong_z_frame(), interventions=[Static(1)])
 
 
-#: The declared gap between ``E[Y]`` and the placebo value at each level on the strong-Z law
-#: (observed 0.27 and 0.17).
+#: The declared gap between ``E[Y]`` and the placebo value at each level on both strong-Z laws
+#: (observed 0.17 to 0.27).
 STRONG_Z_GAP = 0.1
+#: The declared gap between the two levels' placebo values (observed 0.44 and 0.41).
+STRONG_Z_LEVEL_GAP = 0.3
+#: The declared gap between the placebo value and ``E(Y | Z = z)`` on the confounded law
+#: (observed 0.051 and 0.046); on :func:`strong_z_frame` they are 0.016 and 0.008 apart.
+CONFOUNDED_GAP = 0.03
 CONTRAST = "ate_learned_rule[learned rule vs always 1]"
+#: The level-reference sentences the detail and the condition carry (plan 3.5).
+LEVEL_SENTENCE = (
+    "The reference is the TMLE of E_W E(Y | Z = z, W) with the intermediate as the treatment"
+)
+#: What the reading of an estimated reference never states (review r2 findings 1 and 4).
+EXACT_WORDS = ("exact null", "degrees of freedom", "p-value")
+
+
+def _derived_fit(frame: pd.DataFrame, fit: dict[str, Any], **overrides: Any) -> Any:
+    """The manual TMLE of ``ey`` with ``Z`` as the treatment on ``(W, Z, Y)``."""
+    columns = {key: value for key, value in fit.items() if key not in ("treatment", "intermediate")}
+    settings = {
+        "learned_rule": None,
+        "estimands": ("ey",),
+        "treatment_learner": LogisticRegression(max_iter=1000),
+        "intermediate_learner": None,
+        "simultaneous": False,
+        **overrides,
+    }
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", InSampleLearnerWarning)
+        return cde_tmle(**settings).fit(frame.drop(columns="A"), treatment="Z", **columns)[None]
 
 
 class TestThePlaceboWithAnIntermediate:
-    """The placebo law gives no rule the value ``E[Y]`` when ``Z`` moves ``Y`` given ``W``."""
+    """The placebo at a level reads against the estimated ``E_W E(Y | Z = z, W)``."""
 
-    def test_the_law_has_teeth(self) -> None:
-        mean, values = _strong_z_placebo_values()
+    @pytest.mark.parametrize("z_slope", [-0.4, -1.5], ids=["strong_z", "confounded"])
+    def test_the_law_has_teeth(self, z_slope: float) -> None:
+        """W-p1."""
+        mean, values, unadjusted = _strong_z_placebo_values(z_slope=z_slope)
         for z in LEVELS:
             assert abs(values[z] - mean) > STRONG_Z_GAP
+            if z_slope == -1.5:
+                assert abs(values[z] - unadjusted[z]) > CONFOUNDED_GAP
+        assert abs(values[0.0] - values[1.0]) > STRONG_Z_LEVEL_GAP
+
+    @pytest.mark.parametrize("z", LEVELS)
+    @pytest.mark.parametrize("cv_evaluation", [True, False], ids=["fold", "stacked"])
+    def test_the_reference_is_the_derived_tmle(self, z: float, cv_evaluation: bool) -> None:
+        """W-p2: the reference is the manual fit on ``(W, Z, Y)``, bit for bit."""
+        frame = strong_z_frame()
+        result = fit_cde(frame, cv_evaluation=cv_evaluation)[z]
+        manual = _derived_fit(frame, FIT, cv_evaluation=cv_evaluation)
+        assert level_reference(result, NAME) == manual.estimates[f"ey[{z:g}]"].psi
+
+    def test_with_repeats_the_reference_is_the_mean_of_the_splits(self) -> None:
+        """W-p2 at ``repeats=3``: the mean of the split estimates, as the fit combines them, and
+        not the derived fit's own estimate, the median."""
+        frame = strong_z_frame()
+        result = fit_cde(frame, repeats=3)[1.0]
+        manual = _derived_fit(frame, FIT, repeats=3)
+        splits = [repeat.psi["ey[1]"] for repeat in manual.repeats]
+        assert len(splits) == 3
+        reference = level_reference(result, NAME)
+        assert reference == pytest.approx(float(np.mean(splits)), abs=1e-12)
+        assert abs(reference - float(np.median(splits))) > 1e-5
+
+    def test_the_weighted_reference_is_the_weighted_derived_tmle(self) -> None:
+        frame = strong_z_frame().assign(w=lambda d: 1.0 + 0.8 * d["W1"])
+        fit = {**FIT, "weights": "w"}
+        result = fit_cde(frame, fit)[1.0]
+        manual = _derived_fit(frame, fit)
+        assert level_reference(result, NAME) == manual.estimates["ey[1]"].psi
+        assert level_reference(result, NAME) != level_reference(fit_cde(frame)[1.0], NAME)
+
+    def test_each_stratum_alias_reads_its_own_stratum_by_code(self) -> None:
+        """W-p2: the first row is in ``W2 = 1``, so the fit's code 0 is ``W2=1.0``."""
+        frame = strong_z_frame()
+        first = frame.index[frame["W2"] == 1][0]
+        frame = pd.concat([frame.loc[[first]], frame.drop(index=first)]).reset_index(drop=True)
+        assert frame["W2"].iloc[0] == 1.0
+        result = fit_cde(frame, STRATA_FIT, cv_evaluation=False)[0.0]
+        derived = level_reference_data(result)
+        np.testing.assert_array_equal(derived.strata, result.data.strata)
+        assert result.data.stratum_label(0) == "W2=1.0"
+        for code in range(result.data.n_strata):
+            assert derived.stratum_label(code) == result.data.stratum_label(code)
+        manual = _derived_fit(frame, STRATA_FIT, cv_evaluation=False)
+        for code in range(result.data.n_strata):
+            label = result.data.stratum_label(code)
+            assert level_reference(result, f"{NAME}[{label}]") == (
+                manual.estimates[f"ey[0][{label}]"].psi
+            )
+        assert level_reference(result, NAME) == manual.estimates["ey[0]"].psi
+
+    @pytest.mark.parametrize(
+        "frame",
+        [
+            strong_z_frame().assign(A=lambda d: d["A"].map({0.0: "control", 1.0: "treated"})),
+            cde_frame(600, 0, arms=3),
+        ],
+        ids=["labelled_treatment", "three_arms"],
+    )
+    def test_the_derived_design_carries_z_alone(self, frame: pd.DataFrame) -> None:
+        """W-p2, review finding 1: the reference reads Z's codes, not A's labels or arms."""
+        result = fit_cde(frame)[1.0]
+        derived = level_reference_data(result)
+        assert derived.treatment_name == "Z"
+        assert tuple(derived.arm_codes) == (0.0, 1.0)
+        assert str(derived.arm_label(1.0)) == "1"
+        assert derived.treatment_covariate_names is None
+        assert level_reference(result, NAME) == _derived_fit(frame, FIT).estimates["ey[1]"].psi
+
+    def test_the_reference_is_consistent_and_the_mutations_are_not(self) -> None:
+        """W-p3: at n = 20,000 within 3 SEs of the law's value; each mutation misses it."""
+        frame = strong_z_confounded_frame(20_000, 3)
+        result = fit_cde(frame, cv_evaluation=False, n_folds=2)
+        _, values, unadjusted = _strong_z_placebo_values(z_slope=-1.5)
+        for z in LEVELS:
+            reference = level_reference(result[z], NAME)
+            manual = _derived_fit(frame, FIT, cv_evaluation=False, n_folds=2)
+            std_error = manual.estimates[f"ey[{z:g}]"].std_error
+            assert abs(reference - values[z]) < 3 * std_error
+            mutations = {
+                "outcome mean": float(np.mean(frame["Y"])),
+                "unadjusted": float(np.mean(frame.loc[frame["Z"] == z, "Y"])),
+                "other level": level_reference(result[1.0 - z], NAME),
+            }
+            for name, value in mutations.items():
+                assert abs(value - values[z]) > 5 * std_error, name
+            assert abs(unadjusted[z] - values[z]) > CONFOUNDED_GAP
+
+    def test_a_weighted_or_stratum_mutation_misses_its_value(self) -> None:
+        """W-p3: the unweighted reference on a weighted fit, the marginal one for a stratum."""
+        frame = strong_z_frame(20_000, 4).assign(w=lambda d: np.exp(1.5 * d["W1"]))
+        weighted = fit_cde(frame, {**FIT, "weights": "w"}, cv_evaluation=False, n_folds=2)[1.0]
+        plain = fit_cde(frame, cv_evaluation=False, n_folds=2)[1.0]
+        gap = abs(level_reference(weighted, NAME) - level_reference(plain, NAME))
+        assert gap > 0.02
+        frame = frame.assign(S=lambda d: (d["W1"] > 0).astype(float))
+        fit = {**FIT, "covariates": [*COVARIATES, "S"], "strata": ["S"]}
+        strata = fit_cde(frame, fit, cv_evaluation=False, n_folds=2)[1.0]
+        marginal = level_reference(strata, NAME)
+        for stratum in (0.0, 1.0):
+            _, values, _ = _strong_z_placebo_values(stratum=stratum)
+            reference = level_reference(strata, f"{NAME}[S={stratum}]")
+            assert abs(reference - values[1.0]) < 0.02
+            assert abs(marginal - values[1.0]) > 0.05
+
+    @pytest.mark.parametrize("z", LEVELS)
+    def test_the_reading_is_centred_and_descriptive(self, z: float) -> None:
+        """W-p4: a single-seed witness of the reference's direction, not calibration."""
+        from cleverly.validation._readings import placebo_reading
+
+        result = fit_cde(strong_z_frame(2_000, 0), cv_evaluation=False)[z]
+        test = refute(
+            result, estimand=NAME, tests=["placebo"], n_replicates=20, random_state=0
+        ).tests[0]
+        reference = level_reference(result, NAME)
+        assert -3.0 <= test.statistic <= 3.0
+        against_mean = placebo_reading(
+            [value - float(np.mean(result.data.outcome)) for value in test.values],
+            std_error=result.estimates[NAME].plugin_std_error,
+            plugin_std_errors=test.standard_errors,
+            scale=result.estimates[NAME].psi,
+        )
+        assert abs(against_mean.t) > 10.0
+        assert test.passed is None
+        assert test.expectation == f"~ {reference:g} (estimated)"
+        assert test.statistic_pvalue is None
+        assert f"beside the estimated reference {reference:.5g}" in test.detail
+        assert LEVEL_SENTENCE in test.detail
+        assert any(LEVEL_SENTENCE in condition for condition in test.conditions)
+        for text in (test.detail, *test.conditions):
+            for word in EXACT_WORDS:
+                assert word not in text
+
+    def test_control_without_an_intermediate_keeps_the_exact_null(self) -> None:
+        frame = strong_z_frame()
+        fit = {key: value for key, value in FIT.items() if key != "intermediate"}
+        result = fit_cde(frame, {**fit, "covariates": [*COVARIATES, "Z"]})[None]
+        assert _placebo_null(result, NAME) == pytest.approx(float(np.mean(frame["Y"])))
+        test = refute(result, estimand=NAME, tests=["placebo"], n_replicates=3).tests[0]
+        assert "exact null" in test.detail
+        assert test.statistic_pvalue is not None
 
     @pytest.mark.parametrize("z", LEVELS)
     @pytest.mark.parametrize("name", [NAME, "ey_known_regime[always 1]"])
-    def test_a_level_placebo_refuses(self, z: float, name: str) -> None:
+    def test_each_level_alias_reads_its_own_reference(self, z: float, name: str) -> None:
+        """W-p5."""
         result = _strong_z()[z]
-        assert _placebo_null(result, name) is None
-        refusal = refute_refusal(result, estimand=name, tests=("placebo",))
-        assert refusal is not None
-        assert refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-        assert "E_W E(Y | Z = z, W)" in refusal.condition
-        assert "random_common_cause" in refusal.alternative
-        with pytest.raises(CapabilityError, match="no exact null"):
-            refute(result, estimand=name, tests=("placebo",), n_replicates=2)
+        assert refute_refusal(result, estimand=name, tests=("placebo",)) is None
+        test = refute(result, estimand=name, tests=["placebo"], n_replicates=2).tests[0]
+        assert test.expectation == f"~ {level_reference(result, name):g} (estimated)"
 
-    def test_the_default_tests_refuse_on_a_level(self) -> None:
-        with pytest.raises(CapabilityError, match="no exact null"):
-            refute(_strong_z()[1.0], estimand=NAME)
-
-    def test_a_stratum_alias_refuses(self) -> None:
-        frame = cde_frame().assign(S=lambda d: (d["W1"] > 0.3).astype(int))
-        fit = {**FIT, "covariates": ["W1", "W2", "S"], "strata": "S"}
-        result = fit_cde(frame, fit, outcome_learner=StrataStub(), cv_evaluation=False)[0.0]
-        aliases = [name for name in result.estimates if name != NAME]
-        assert aliases
-        for name in aliases:
-            refusal = refute_refusal(result, estimand=name, tests=("placebo",))
-            assert refusal is not None
-            assert refusal.reason is RefusalReason.IMPLEMENTATION_GAP
+    def test_the_optimal_value_and_the_stratum_aliases_read_their_own(self) -> None:
+        optimal = fit_cde(strong_z_frame(), estimands=["ey_optimal_rule"])[0.0]
+        name = "ey_optimal_rule[learned rule]"
+        test = refute(optimal, estimand=name, tests=["placebo"], n_replicates=2).tests[0]
+        assert test.expectation == f"~ {level_reference(optimal, name):g} (estimated)"
+        strata = fit_cde(strong_z_frame(), STRATA_FIT, cv_evaluation=False)[1.0]
+        references = set()
+        for alias in (f"{NAME}[W2=0.0]", f"{NAME}[W2=1.0]"):
+            test = refute(strata, estimand=alias, tests=["placebo"], n_replicates=2).tests[0]
+            references.add(level_reference(strata, alias))
+            assert test.expectation == f"~ {level_reference(strata, alias):g} (estimated)"
+        assert len(references) == 2
 
     def test_the_contrast_placebo_runs_against_zero(self) -> None:
         result = _strong_z()[1.0]
@@ -968,12 +1164,73 @@ class TestThePlaceboWithAnIntermediate:
         test = refute(result, estimand=CONTRAST, tests=["placebo"], n_replicates=3).tests[0]
         assert abs(float(np.mean(test.values))) < 0.1
 
-    def test_control_without_an_intermediate_the_level_placebo_runs(self) -> None:
-        frame = strong_z_frame()
-        fit = {key: value for key, value in FIT.items() if key != "intermediate"}
-        result = fit_cde(frame, {**fit, "covariates": [*COVARIATES, "Z"]})[None]
-        assert _placebo_null(result, NAME) == pytest.approx(float(np.mean(frame["Y"])))
+    def test_an_empty_level_in_a_stratum_refuses_with_r3(
+        self, spy: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """W-p6, the data source: the study at level 0 runs, and its placebo refuses."""
+        study = CausalStudy(stratum_cut_frame(), design=_design(strata=True))
+        result = study.identify(LearnedRuleValue(intermediate=0.0)).estimate(**_options(**_spied()))
         assert refute_refusal(result, estimand=NAME, tests=("placebo",)) is None
+        SpyLogistic.calls.clear()
+        monkeypatch.setattr(type(result.estimator), "refit", lambda *_a, **_k: pytest.fail("refit"))
+        with pytest.raises(CapabilityError) as caught:
+            refute(result, estimand=NAME, tests=["placebo"], n_replicates=2)
+        refusal = caught.value.refusal
+        assert refusal.condition.startswith(f"the placebo of {NAME!r} reads its refits")
+        assert "baseline stratum W2=1.0 contains no positive-weight observations" in (
+            refusal.condition
+        )
+        assert "arm(s) [1]" in refusal.condition
+        assert "tests=('random_common_cause', 'subset')" in str(refusal.alternative)
+        assert spy == []
+
+    def test_control_without_the_data_check_a_learner_runs(
+        self, spy: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """W-p6's mutation: the derived fit raises its own refusal after learners ran."""
+        from cleverly.validation import _level_placebo
+
+        study = CausalStudy(stratum_cut_frame(), design=_design(strata=True))
+        result = study.identify(LearnedRuleValue(intermediate=0.0)).estimate(**_options(**_spied()))
+        monkeypatch.setattr(_level_placebo, "_absent_level", lambda *_args: None)
+        SpyLogistic.calls.clear()
+        with pytest.raises(DataError, match="contains no positive-weight observations"):
+            refute(result, estimand=NAME, tests=["placebo"], n_replicates=2)
+        assert spy != []
+
+    @pytest.mark.parametrize("source", ["build", "preflight"])
+    def test_the_defensive_sources_refuse_with_r3_on_the_row_and_the_call(
+        self, source: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """W-p6: both defensive sources reach the capability row's request rule too."""
+        from cleverly._refusal import Refusal
+        from cleverly.validation import _level_placebo
+
+        result = _strong_z()[1.0]
+        if source == "build":
+
+            def refused(*_args: Any, **_kwargs: Any) -> Any:
+                raise DataError("a planted build refusal")
+
+            monkeypatch.setattr(_level_placebo.CausalData, "from_arrays", refused)
+            text = "a planted build refusal"
+        else:
+            refusal = Refusal(RefusalReason.INVALID_DECLARATION, "a planted preflight refusal")
+            monkeypatch.setattr(TMLE, "_refit_configuration_refusal", lambda self, data: refusal)
+            text = "a planted preflight refusal"
+        row = refute_refusal(result, estimand=NAME, tests=("placebo",))
+        assert row is not None and row.condition.endswith(text)
+        with pytest.raises(CapabilityError, match=text):
+            refute(result, estimand=NAME, tests=["placebo"], n_replicates=2)
+
+    def test_the_default_tests_run_on_a_level(self) -> None:
+        """W-p7."""
+        report = refute(_strong_z()[1.0], estimand=NAME, n_replicates=2)
+        assert [test.name for test in report.tests] == [
+            "placebo",
+            "random_common_cause",
+            "subset",
+        ]
 
 
 # -------------------------------------------------------------------- label and compositions
@@ -1119,3 +1376,406 @@ class TestTheRecord:
                 nuisance.at_level(z).regimes.fold_rules,
                 _planted()[z].nuisance.regimes.fold_rules,
             )
+
+
+# ------------------------------------------------------------------- R6, an empty level cell
+
+
+class SpyLogistic(LogisticRegression):
+    """A logistic regression that records each fit, so a test sees whether a learner ran."""
+
+    calls: ClassVar[list[int]] = []
+
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> SpyLogistic:
+        SpyLogistic.calls.append(len(y))
+        return super().fit(X, y, sample_weight=sample_weight)
+
+
+def _spied() -> dict[str, Any]:
+    """The learners of :func:`cde_tmle` with every fit recorded on :class:`SpyLogistic`."""
+    return {
+        "outcome_learner": Pipeline(
+            [
+                ("poly", PolynomialFeatures(2, interaction_only=True, include_bias=False)),
+                ("fit", SpyLogistic(max_iter=5000)),
+            ]
+        ),
+        "treatment_learner": SpyLogistic(max_iter=1000),
+        "intermediate_learner": SpyLogistic(max_iter=1000),
+    }
+
+
+@pytest.fixture
+def spy() -> list[int]:
+    """The fits of :class:`SpyLogistic` made in this test."""
+    SpyLogistic.calls.clear()
+    return SpyLogistic.calls
+
+
+#: R6's condition, the arm, the scope and the level each in its own group.
+R6 = (
+    r"the fit at Z = (?P<z>[01]) reads E\(Y \| A = (?P<arm>[01]), Z = [01], W\), and "
+    r"(?P<scope>the sample|baseline stratum W2=[01]\.0) contains no positive-weight observation"
+    r"(?P<observed> with an observed outcome)? with A = [01] and Z = [01]; the value at this "
+    r"level is not identified there"
+)
+STRATA_FIT = {**FIT, "strata": ["W2"]}
+#: The stacked report: the fold-evaluated report refuses strata with an intermediate (X28).
+STACKED = {"cv_evaluation": False}
+
+
+def _assert_equal(a: Any, b: Any) -> None:
+    """Two estimates with the same point, variance and curve at ``abs=1e-12``."""
+    assert a.psi == pytest.approx(b.psi, abs=1e-12)
+    assert a.variance == pytest.approx(b.variance, abs=1e-12)
+    np.testing.assert_allclose(a.influence_curve, b.influence_curve, rtol=0.0, atol=1e-12)
+
+
+def _r6(caught: Any, *, z: str, arm: str, scope: str) -> str:
+    """Assert ``caught`` is R6 at level ``z`` naming ``arm`` and ``scope``; return its remedy."""
+    assert isinstance(caught.value, DataError)
+    found = re.search(R6, str(caught.value))
+    assert found is not None, str(caught.value)
+    assert (found["z"], found["arm"], found["scope"]) == (z, arm, scope)
+    return str(caught.value.refusal.alternative)
+
+
+def stratum_cut_frame(n: int = 800, seed: int = 0) -> pd.DataFrame:
+    """Probe 8 part 1: :func:`cde_frame` with ``Z = 0`` on every ``W2 = 1`` row."""
+    frame = cde_frame(n, seed).copy()
+    frame.loc[frame["W2"] == 1, "Z"] = 0.0
+    return frame
+
+
+def cut_frame(arm: float, n: int = 800, seed: int = 0) -> pd.DataFrame:
+    """:func:`cde_frame` with ``Z = 0`` on every row of arm ``arm``: no (arm, Z = 1) row."""
+    frame = cde_frame(n, seed).copy()
+    frame.loc[frame["A"] == arm, "Z"] = 0.0
+    return frame
+
+
+def _design(*, strata: bool = False, missingness: str | None = None) -> PointTreatment:
+    return PointTreatment(
+        outcome="Y",
+        treatment="A",
+        adjustment=tuple(COVARIATES),
+        intermediate="Z",
+        strata=("W2",) if strata else (),
+        missingness=missingness,
+    )
+
+
+def _options(**overrides: Any) -> dict[str, Any]:
+    """The study options that match :func:`cde_tmle` under the stacked report."""
+    options: dict[str, Any] = {
+        "outcome_learner": outcome_learner(),
+        "treatment_learner": LogisticRegression(max_iter=1000),
+        "intermediate_learner": LogisticRegression(max_iter=1000),
+        "n_folds": 5,
+        "simultaneous": False,
+        "random_state": 0,
+        "cv_evaluation": False,
+    }
+    options.update(overrides)
+    return options
+
+
+def _unchecked(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Remove R6, which leaves the fit of 415fca9 (the base reproduces it bit for bit)."""
+    monkeypatch.setattr(TMLE, "_refuse_absent_cells", lambda self, *args, **kwargs: None)
+
+
+class TestTheEmptyLevelCell:
+    """R6: a level fit that reads an empty (arm, Z = z) cell refuses, before any learner."""
+
+    @pytest.mark.parametrize(
+        "overrides",
+        [
+            {},
+            {"interventions": [Static(1)]},
+            {"learned_rule": None, "interventions": [Static(1)]},
+            {"learned_rule": None, "estimands": ("ey", "ate")},
+        ],
+        ids=["learned", "learned_beside_static", "known", "arms"],
+    )
+    def test_fit_refuses_the_stratum_before_any_learner(
+        self, overrides: dict[str, Any], spy: list[int]
+    ) -> None:
+        """W-r6-1: probe 8 part 1, stacked report."""
+        with pytest.raises(DataError) as caught:
+            fit_cde(stratum_cut_frame(), STRATA_FIT, **STACKED, **_spied(), **overrides)
+        remedy = _r6(caught, z="1", arm="0", scope="baseline stratum W2=1.0")
+        assert "intermediate=0" in remedy and "TMLE.refit(data, intermediate_value=0)" in remedy
+        assert "drop or merge the stratum" in remedy
+        assert spy == []
+
+    def test_planned_fits_refuse_the_stratum(self) -> None:
+        with pytest.raises(DataError, match=R6):
+            cde_tmle(**STACKED)._planned_fits(stratum_cut_frame(), **STRATA_FIT)
+
+    def test_the_study_answers_level_0_and_refuses_level_1(
+        self, spy: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """W-r6-1: level 0 is identified and equals level 0 of the two-level fit of 415fca9."""
+        study = CausalStudy(stratum_cut_frame(), design=_design(strata=True))
+        with pytest.raises(DataError) as caught:
+            study.identify(LearnedRuleValue(intermediate=1.0)).estimate(**_options(**_spied()))
+        remedy = _r6(caught, z="1", arm="0", scope="baseline stratum W2=1.0")
+        assert remedy.startswith("Drop or merge the stratum")
+        assert spy == []
+        with pytest.raises(DataError, match=R6):
+            study.identify(LearnedRuleValue(intermediate=1.0)).planned_fits(**_options())
+        level = study.identify(LearnedRuleValue(intermediate=0.0)).estimate(**_options())
+        _unchecked(monkeypatch)
+        shipped = fit_cde(stratum_cut_frame(), STRATA_FIT, **STACKED)
+        # 415fca9 reports 0.5532 marginal and 0.5248 for W2=1 at Z = 1 (probe 8), the latter
+        # the outcome learner's extrapolation to a cell with no row.
+        assert shipped[0.0].estimates[NAME].psi == pytest.approx(0.5532, abs=1e-3)
+        assert shipped[1.0].estimates[f"{NAME}[W2=1.0]"].psi == pytest.approx(0.5248, abs=1e-3)
+        assert set(level.estimates) == set(shipped[0.0].estimates)
+        for name, estimate in level.estimates.items():
+            _assert_equal(estimate, shipped[0.0].estimates[name])
+
+    def test_refit_refuses_level_1_and_runs_level_0(self, spy: list[int]) -> None:
+        study = CausalStudy(stratum_cut_frame(), design=_design(strata=True))
+        result = study.identify(LearnedRuleValue(intermediate=0.0)).estimate(**_options())
+        engine = cde_tmle(**STACKED, **_spied())
+        with pytest.raises(DataError) as caught:
+            engine.refit(result.data, intermediate_value=1.0)
+        assert _r6(caught, z="1", arm="0", scope="baseline stratum W2=1.0").startswith("Drop")
+        with pytest.raises(DataError, match=R6):
+            engine._planned_refit(result.data, intermediate_value=1.0)
+        assert spy == []
+        assert engine.refit(result.data, intermediate_value=0.0).estimates[NAME].psi > 0.0
+
+    def test_fit_refuses_the_sample_and_the_study_answers_level_0(self, spy: list[int]) -> None:
+        """W-r6-2: probe 8 part 2, no strata and no (A = 1, Z = 1) row."""
+        with pytest.raises(DataError) as caught:
+            fit_cde(cut_frame(1.0), **STACKED, **_spied())
+        remedy = _r6(caught, z="1", arm="1", scope="the sample")
+        assert remedy.endswith("or collect rows in the empty cell.")
+        assert spy == []
+        study = CausalStudy(cut_frame(1.0), design=_design())
+        level = study.identify(LearnedRuleValue(intermediate=0.0)).estimate(**_options())
+        assert level.estimates[NAME].psi == pytest.approx(0.5451295589103848, abs=1e-3)
+
+    def test_one_row_of_each_arm_in_the_cell_passes(self, spy: list[int]) -> None:
+        """W-r6-3: the boundary is nonzero."""
+        frame = stratum_cut_frame()
+        for arm in (0.0, 1.0):
+            row = frame.index[(frame["W2"] == 1) & (frame["A"] == arm)][0]
+            frame.loc[row, "Z"] = 1.0
+        assert set(fit_cde(frame, STRATA_FIT, **STACKED, **_spied())) == set(LEVELS)
+        assert spy != []
+
+    def test_a_stratum_with_only_arm_0_at_level_1_names_arm_1(self) -> None:
+        """W-r6-3: a check that read ``Z`` alone would pass this table."""
+        frame = cde_frame(800, 0).copy()
+        frame.loc[(frame["W2"] == 1) & (frame["A"] == 1), "Z"] = 0.0
+        assert ((frame["W2"] == 1) & (frame["Z"] == 1)).sum() > 0
+        with pytest.raises(DataError) as caught:
+            fit_cde(frame, STRATA_FIT, **STACKED)
+        _r6(caught, z="1", arm="1", scope="baseline stratum W2=1.0")
+
+    def test_a_zero_weight_row_does_not_fill_the_cell(self) -> None:
+        """W-r6-3: only positive-weight rows identify a weighted fit's cell."""
+        frame = cut_frame(1.0).assign(w=1.0)
+        row = frame.index[frame["A"] == 1][0]
+        frame.loc[row, ["Z", "w"]] = [1.0, 0.0]
+        with pytest.raises(DataError) as caught:
+            fit_cde(frame, {**FIT, "weights": "w"}, **STACKED)
+        _r6(caught, z="1", arm="1", scope="the sample")
+        frame.loc[row, "w"] = 1.0
+        assert set(fit_cde(frame, {**FIT, "weights": "w"}, **STACKED)) == set(LEVELS)
+
+    def test_a_configuration_refusal_comes_first_on_every_path(self) -> None:
+        """W-r6-4: the X28 refusal keeps its text beside an empty cell."""
+        x28 = "cv_evaluation=True with baseline strata reports"
+        with pytest.raises(CapabilityError, match=x28):
+            fit_cde(stratum_cut_frame(), STRATA_FIT)
+        study = CausalStudy(stratum_cut_frame(), design=_design(strata=True))
+        for z in LEVELS:
+            with pytest.raises(CapabilityError, match=x28):
+                study.identify(LearnedRuleValue(intermediate=z)).estimate(
+                    **_options(cv_evaluation=True)
+                )
+        result = study.identify(LearnedRuleValue(intermediate=0.0)).estimate(**_options())
+        with pytest.raises(CapabilityError, match=x28):
+            cde_tmle().refit(result.data, intermediate_value=1.0)
+
+    @pytest.mark.parametrize("z", LEVELS)
+    def test_one_level_equals_that_level_of_two(self, z: float) -> None:
+        """W-r6-5: with strata, both learned and arm estimands, and with the bootstrap."""
+        frame = cde_frame(800, 0)
+        study = CausalStudy(frame, design=_design(strata=True))
+        level = study.identify(LearnedRuleValue(intermediate=z)).estimate(**_options())
+        both = fit_cde(frame, STRATA_FIT, **STACKED)[z]
+        assert set(level.estimates) == set(both.estimates)
+        for name, estimate in level.estimates.items():
+            _assert_equal(estimate, both.estimates[name])
+        arms = {"cross_fit": False, "n_bootstrap": 20}
+        level = study.identify(ControlledDirectEffect(intermediate=z)).estimate(**_options(**arms))
+        both = fit_cde(frame, STRATA_FIT, **STACKED, **arms, learned_rule=None)[z]
+        assert level.estimates and set(level.estimates) <= set(both.estimates)
+        for name, estimate in level.estimates.items():
+            _assert_equal(estimate, both.estimates[name])
+            np.testing.assert_array_equal(level.bootstrap.draws[name], both.bootstrap.draws[name])
+        assert level.bootstrap.n_failed == both.bootstrap.n_failed
+
+    def test_a_cell_without_an_observed_outcome_refuses(self) -> None:
+        """W-r6-6: with ``delta=`` the cell needs rows with an observed outcome."""
+        frame = cde_frame(800, 0).assign(D=1)
+        cell = (frame["A"] == 1) & (frame["Z"] == 1)
+        frame.loc[cell, ["D", "Y"]] = [0, np.nan]
+        fit = {**FIT, "delta": "D"}
+        options = {
+            "cross_fit": False,
+            "learned_rule": None,
+            "estimands": ("ey", "ate"),
+            "missingness_learner": LogisticRegression(max_iter=1000),
+        }
+        with pytest.raises(DataError) as caught:
+            fit_cde(frame, fit, **STACKED, **options)
+        _r6(caught, z="1", arm="1", scope="the sample")
+        assert "with an observed outcome" in str(caught.value)
+        study = CausalStudy(frame, design=_design(missingness="D"))
+        study_options = _options(
+            cross_fit=False, missingness_learner=LogisticRegression(max_iter=1000)
+        )
+        with pytest.raises(DataError, match=R6):
+            study.identify(ControlledDirectEffect(intermediate=1.0)).estimate(**study_options)
+        assert study.identify(ControlledDirectEffect(intermediate=0.0)).estimate(**study_options)
+        frame.loc[frame.index[cell][0], ["D", "Y"]] = [1, 1.0]
+        assert set(fit_cde(frame, fit, **STACKED, **options)) == set(LEVELS)
+
+    def test_a_known_regime_reads_only_the_arms_it_assigns(self, spy: list[int]) -> None:
+        """W-r6-7: ``Static(1)`` at Z = 1 reads the (1, 1) cell alone, so it runs."""
+        frame = cut_frame(0.0)
+        known = fit_cde(frame, **STACKED, learned_rule=None, interventions=[Static(1)])
+        regime = known[1.0].estimates["ey_regime[always 1]"]
+        # 0.4409 at 415fca9 (review r3 finding 4), which this fit's path does not change.
+        assert regime.psi == pytest.approx(0.44093691219843234, abs=1e-3)
+        ey1 = fit_cde(frame, **STACKED, learned_rule=None, estimands=("ey1",))
+        _assert_equal(ey1[1.0].estimates["ey1"], regime)
+        refused: list[dict[str, Any]] = [
+            {},
+            {"learned_rule": None, "estimands": ("ey", "ate")},
+            {"learned_rule": None, "estimands": ("ey0",)},
+            {"interventions": [Static(1)]},
+        ]
+        for overrides in refused:
+            SpyLogistic.calls.clear()
+            with pytest.raises(DataError) as caught:
+                fit_cde(frame, **STACKED, **_spied(), **overrides)
+            _r6(caught, z="1", arm="0", scope="the sample")
+            assert spy == [], overrides
+        with pytest.raises(DataError) as caught:
+            fit_cde(frame, STRATA_FIT, **STACKED, learned_rule=None, interventions=[Static(1)])
+        assert re.search(R6, str(caught.value))["scope"].startswith("baseline stratum")  # type: ignore[index]
+
+    def test_control_every_arm_in_the_sample_refuses_the_known_regime(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """W-r6-7's mutation: requiring every arm refuses an identified target."""
+        monkeypatch.setattr(
+            TMLE,
+            "_intermediate_arms_read",
+            lambda self, data, estimands: tuple(float(arm) for arm in data.arm_codes),
+        )
+        with pytest.raises(DataError, match=R6):
+            fit_cde(cut_frame(0.0), **STACKED, learned_rule=None, interventions=[Static(1)])
+
+    def test_the_projection_reads_every_arm(
+        self, spy: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """W-r6-9: probe 12, the CDE projection with no (A = 1, Z = 1) row."""
+        from cleverly import ConditionalContrast
+        from cleverly.effect_modification import EffectModification
+        from tests.studies.projection_evidence import CDE_BASIS, CDE_MODIFIERS
+
+        frame = cde_frame(800, 0)
+        frame = frame[~((frame["A"] == 1) & (frame["Z"] == 1))].reset_index(drop=True)
+        projection = {
+            "learned_rule": None,
+            "effect_modification": EffectModification(CDE_BASIS, CDE_MODIFIERS, "difference"),
+        }
+        with pytest.raises(DataError) as caught:
+            fit_cde(frame, **STACKED, **_spied(), **projection)
+        _r6(caught, z="1", arm="1", scope="the sample")
+        assert spy == []
+        contrast = ConditionalContrast(CDE_MODIFIERS, scale="difference", model=CDE_BASIS)
+        study = CausalStudy(frame, design=_design())
+        level = study.identify(
+            ControlledDirectEffect(intermediate=0.0, contrast=contrast)
+        ).estimate(**_options())
+        _unchecked(monkeypatch)
+        shipped = fit_cde(frame, **STACKED, **projection)
+        # 415fca9 reports cate_projection[W1] 0.3938 at Z = 1 for a cell with no row (probe 12).
+        assert shipped[1.0].estimates["cate_projection[W1]"].psi == pytest.approx(0.3938, abs=1e-3)
+        assert level.estimates
+        for name, estimate in level.estimates.items():
+            _assert_equal(estimate, shipped[0.0].estimates[name])
+
+    def test_control_the_rev_4_rule_reads_no_arm_for_the_projection(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """W-r6-9's mutation: every arm for a named list only, else the regime union."""
+        from cleverly.effect_modification import EffectModification
+        from tests.studies.projection_evidence import CDE_BASIS, CDE_MODIFIERS
+
+        def rev_4(self: TMLE, data: Any, estimands: Any) -> tuple[float, ...]:
+            named = {"ey", "ate", "ey_learned_rule", "ey_optimal_rule", "ate_learned_rule"}
+            if set(estimands) & named:
+                return tuple(float(arm) for arm in data.arm_codes)
+            return ()
+
+        monkeypatch.setattr(TMLE, "_intermediate_arms_read", rev_4)
+        frame = cde_frame(800, 0)
+        frame = frame[~((frame["A"] == 1) & (frame["Z"] == 1))].reset_index(drop=True)
+        fitted = fit_cde(
+            frame,
+            **STACKED,
+            learned_rule=None,
+            effect_modification=EffectModification(CDE_BASIS, CDE_MODIFIERS, "difference"),
+        )
+        assert set(fitted) == set(LEVELS)
+
+    def test_a_bootstrap_replicate_that_empties_a_cell_is_dropped(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """W-r6-8: each replicate meets R6 before its nuisances, and a refused one is counted."""
+        frame = cde_frame(800, 0).copy()
+        treated = frame.index[(frame["A"] == 1) & (frame["Z"] == 1)]
+        frame.loc[treated[2:], "Z"] = 0.0
+        events: list[str] = []
+        check, nuisances = TMLE._refuse_absent_cells, TMLE._nuisances
+
+        def checked(self: TMLE, *args: Any, **kwargs: Any) -> None:
+            events.append("check")
+            try:
+                check(self, *args, **kwargs)
+            except DataError:
+                events.append("refused")
+                raise
+
+        def fitted(self: TMLE, *args: Any, **kwargs: Any) -> Any:
+            events.append("nuisances")
+            return nuisances(self, *args, **kwargs)
+
+        monkeypatch.setattr(TMLE, "_refuse_absent_cells", checked)
+        monkeypatch.setattr(TMLE, "_nuisances", fitted)
+        result = fit_cde(
+            frame,
+            **STACKED,
+            cross_fit=False,
+            learned_rule=None,
+            estimands=("ey", "ate"),
+            n_bootstrap=50,
+        )
+        refused = events.count("refused")
+        # About e^-2 of the resamples hold neither row of the (1, 1) cell.
+        assert 0 < refused < 25
+        assert result[1.0].bootstrap.n_failed == refused
+        assert result[0.0].bootstrap.n_failed == 0
+        replicates = [index for index, event in enumerate(events) if event == "nuisances"]
+        assert replicates and all(events[index - 1] == "check" for index in replicates[1:])

@@ -899,7 +899,8 @@ def test_the_support_constants_are_the_committed_floors() -> None:
     """Plan 3.5.9: each support constant is read from the committed ``floors.csv``."""
     from cleverly.survival import longitudinal_result as labels
 
-    floors = pd.read_csv(study.STUDY.artifact(study.FLOORS_FILE))
+    # Round-trip parsing reads back the floats the study wrote, digit for digit.
+    floors = pd.read_csv(study.STUDY.artifact(study.FLOORS_FILE), float_precision="round_trip")
     values = readings.floor_values(floors)
     # Every gated row passed, so the rules are licensed and share the static rows' floor.
     assert floors["rule_passed"].astype(bool).all() and values["rules_supported"]
