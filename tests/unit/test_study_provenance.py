@@ -37,9 +37,11 @@ from tests.studies.evidence.registry import ROOT, StudyRecord, registered
 STUDIES = registered()
 IDS = [study.slug for study in STUDIES]
 
-#: Shared machinery a study may import without naming it in its manifest.
+#: Shared machinery a study may import without naming it in its manifest. ``tests/conftest.py``
+#: imports ``tests/memory_budget.py``, the test runner's memory plugin, which computes nothing a
+#: study reports.
 FRAMEWORK_PREFIXES = ("tests/studies/evidence/",)
-FRAMEWORK_FILES = frozenset({"tests/parallel.py"})
+FRAMEWORK_FILES = frozenset({"tests/parallel.py", "tests/memory_budget.py"})
 
 #: Ratchet: study slug -> modules its runner or properties import that its manifest omits.
 #:

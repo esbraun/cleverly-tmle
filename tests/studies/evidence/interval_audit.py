@@ -732,7 +732,9 @@ def screen_row(record: StudyRecord, heads: frozenset[str] | None = None) -> dict
     stopping_rule = _stopping_rule_study(record)
     path = record.artifacts / "property-replicates.parquet"
     committed_rows = read_rows(path) if path.exists() else None
-    property_rows = None if committed_rows is None else committed_rows.copy()
+    # Copied on the first moved property cell: a study of six million rows held the copy beside
+    # the rows on every screen, moved or not.
+    property_rows: pd.DataFrame | None = None
     crossings: list[str] = []
     families: set[str] = set()
     for key, group, kind in _screen_groups(record, heads, committed_rows):
@@ -770,7 +772,9 @@ def screen_row(record: StudyRecord, heads: frozenset[str] | None = None) -> dict
             if (before[0] >= floor) != (after[0] >= floor):
                 flips.append(key)
         else:
-            assert property_rows is not None
+            assert committed_rows is not None
+            if property_rows is None:
+                property_rows = committed_rows.copy()
             property_rows.loc[group.index[finite], "covered"] = covered
             if _crosses(before, after, margins):
                 crossings.append(key)

@@ -27,6 +27,7 @@ import cleverly
 from cleverly.estimators import CTMLE, TMLE
 from cleverly.estimators.ctmle import CTMLEStrategy
 from cleverly.learners import SuperLearner
+from tests import memory_budget
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -97,6 +98,9 @@ def _check_source_matches_checkout() -> None:
 def pytest_configure(config: pytest.Config) -> None:
     _check_source_matches_checkout()
     config.pluginmanager.register(_GroupSuffix(), "cleverly-xdist-group-suffix")
+    config.pluginmanager.register(
+        memory_budget.Recorder(os.environ.get(memory_budget.ENV)), "cleverly-memory-budget"
+    )
 
 
 class _GroupSuffix:

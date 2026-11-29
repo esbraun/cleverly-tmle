@@ -80,6 +80,10 @@ jobs:
     name: tests (${{ matrix.python-version }}, shard ${{ matrix.shard }}/${{ matrix.shards }})
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # Each test's memory is recorded here, and the step after the tests reads it
+    # (`tests/memory_budget.py`).
+    env:
+      CLEVERLY_MEMORY_REPORT: ${{ github.workspace }}/../memory
     strategy:
       fail-fast: false
       matrix:
@@ -148,6 +152,11 @@ jobs:
           --basetemp="$RUNNER_TEMP/pytest"
         env:
           CLEVERLY_TEST_SHARD: ${{ matrix.shard }}/${{ matrix.shards }}
+      # Four workers share the runner's 16 GB. A test that alone raises its worker by more than
+      # `LIMIT_MIB` fails this step unless `HEAVY` lists it, and the listed tests take turns.
+      - name: Check the memory each test used
+        if: always()
+        run: python -m tests.memory_budget "$CLEVERLY_MEMORY_REPORT"
       - name: Report the least headroom the runner had
         if: always()
         run: scripts/ci_resources.sh report
