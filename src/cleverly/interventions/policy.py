@@ -133,6 +133,7 @@ from .support import _intervention_loads, _InterventionLoadRow
 from .tuning import (
     DoseQuantile,
     FittedTuner,
+    StratumTuners,
     SupportBoundary,
     Target,
     check_target,
@@ -1290,7 +1291,7 @@ def component_source(
 
 
 def resolve_tuned_policy(
-    policy: Shift | Scale, fitted: FittedTuner
+    policy: Shift | Scale, fitted: FittedTuner | StratumTuners
 ) -> Shift | Scale | ModifiedPolicy:
     """The map a fitted tuner gives: a declared cap, or pieces with the boundary ``c(h)``.
 
@@ -1304,16 +1305,17 @@ def resolve_tuned_policy(
     ----------
     policy : Shift or Scale
         The tuned map.
-    fitted : FittedTuner
-        Its tuner, fitted on the rows the fit chose.
+    fitted : FittedTuner or StratumTuners
+        Its tuner, fitted on the rows the fit chose, or within each baseline stratum.
 
     Returns
     -------
     object
         The resolved policy, with the same name.
     """
-    if isinstance(fitted.tuner, DoseQuantile):
+    if isinstance(fitted, FittedTuner) and isinstance(fitted.tuner, DoseQuantile):
         return replace(policy, cap=float(fitted.theta[0]), target=None)
+    # A boundary, or a stratum's own tuner per row (X75 part (b)).
     boundary = fitted.boundary
 
     def edge(h: Any) -> FloatArray:

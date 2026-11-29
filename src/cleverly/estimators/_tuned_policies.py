@@ -67,6 +67,7 @@ from ..interventions.tuning import (
     FOLD_AVERAGE_ONE_FOLD,
     DoseQuantile,
     FittedTuner,
+    StratumTuners,
     SupportBoundary,
     TuningRecord,
     atom_cap_derivative,
@@ -145,10 +146,10 @@ def refuse_tuned_compositions(estimator: Any, data: CausalData) -> None:
     ------
     CapabilityError
         R-e3 for a tuner that reads the outcome.  For ``cv_evaluation=True``,
-        ``targeting_scheme="fold"``, baseline strata, a missing treatment or outcome, an
-        intermediate, a treatment that is not one continuous dose or a vector with the tuned
-        component continuous, two targets in one joint
-        policy, and, on the fold-average target, the bootstrap and repeated splits.
+        ``targeting_scheme="fold"``, a treatment that is not one continuous dose or a
+        vector with the tuned component continuous, two targets in one joint policy, and,
+        on the fold-average target, the bootstrap and repeated splits.  Baseline strata, a
+        missing outcome and an intermediate compose (X75 parts (b) to (d)).
     """
     refuse_outcome_tuners(
         [
@@ -179,31 +180,6 @@ def refuse_tuned_compositions(estimator: Any, data: CausalData) -> None:
             alternative=(
                 "Use the pooled scheme; target='fold_average' fits one fluctuation per fold."
             ),
-        )
-    if data.has_strata:
-        raise _composition(
-            "baseline strata",
-            "A stratum mean would need the tuner's influence function within each stratum.",
-            code=RefusalReason.IMPLEMENTATION_GAP,
-            alternative="Fit without strata=.",
-            roadmap="X75",
-        )
-    if data.has_missing_treatment or data.has_missing_outcome:
-        raise _composition(
-            "a missing treatment or outcome",
-            "The tuner reads the dose of every row, and the derivative term is derived "
-            "for complete data.",
-            code=RefusalReason.IMPLEMENTATION_GAP,
-            alternative="Fit the complete rows.",
-            roadmap="X75",
-        )
-    if data.has_intermediate:
-        raise _composition(
-            "an intermediate",
-            "",
-            code=RefusalReason.IMPLEMENTATION_GAP,
-            alternative="Fit the policy without intermediate=.",
-            roadmap="X75",
         )
     if data.treatment_kind == "vector":
         _refuse_vector_tunings(estimator.policies, data)
@@ -310,6 +286,9 @@ class PointTuning:
     moves : tuple of tuple of float
         ``(a_k, b_k)``: each atom the map moves onto the declared atom :math:`b_k`
         (:func:`~cleverly.interventions.tuning.atom_moves`), with its own derivative term.
+    at_risk : ndarray or None
+        ``(n,)`` the rows of the baseline stratum whose tuner this is, which its kernel
+        average reads; ``None`` reads every row.
     """
 
     index: int
@@ -325,6 +304,7 @@ class PointTuning:
     slots: tuple[tuple[float, FloatArray | None], ...] = ((1.0, None),)
     atoms: tuple[float, ...] = ()
     moves: tuple[tuple[float, float], ...] = ()
+    at_risk: BoolArray | None = None
 
     def atom_keys(self, slot: int, move: int) -> tuple[str, str]:
         """The probe keys of a slot's moved atom: at its image and at the atom.
@@ -485,6 +465,7 @@ class PointTunedPolicies:
         w = np.asarray(data.weights, dtype=float)
         everyone = np.ones(data.n, dtype=bool)
         for tuning in self.tunings:
+            cell = everyone if tuning.at_risk is None else tuning.at_risk
             dose = (
                 np.asarray(data.treatment, dtype=float).reshape(-1)
                 if tuning.column is None
@@ -504,7 +485,7 @@ class PointTunedPolicies:
                     low=np.asarray(probes[low], dtype=float),
                     gradient=tuning.gradient,
                     slope=tuning.slope,
-                    at_risk=everyone,
+                    at_risk=cell,
                     rule=tuning.fitted.tuner.bandwidth,
                     atoms=tuning.atoms,
                 )
@@ -520,7 +501,7 @@ class PointTunedPolicies:
                         moved=np.asarray(probes[at_image], dtype=float),
                         held=np.asarray(probes[at_atom], dtype=float),
                         gradient=tuning.gradient,
-                        at_risk=everyone,
+                        at_risk=cell,
                         rule=tuning.fitted.tuner.bandwidth,
                     )
             terms[:, tuning.index] += w * (tuning.influence @ derivative)
@@ -656,12 +637,21 @@ def unpreviewed_point_checks() -> tuple[str, ...]:
 
 
 def _fitted(
-    policy: object, source: _Source, tuner: DoseQuantile | SupportBoundary, data: CausalData
+    policy: object,
+    source: _Source,
+    tuner: DoseQuantile | SupportBoundary,
+    data: CausalData,
+    rows: BoolArray | None = None,
 ) -> FittedTuner:
-    """Fit a tuner on every row, and refuse one that reads what its map may not read."""
+    """Fit a tuner on ``rows`` (every row by default), and refuse one that reads what its
+    map may not read."""
     try:
         fitted = fit_tuner(
-            tuner, source.dose, source.frame, np.ones(data.n, dtype=bool), data.weights
+            tuner,
+            source.dose,
+            source.frame,
+            np.ones(data.n, dtype=bool) if rows is None else rows,
+            data.weights,
         )
         check = getattr(source.frame, "check", None)
         if check is not None:
@@ -677,7 +667,39 @@ def _fitted(
     return fitted
 
 
-def _at(policy: object, maps: Sequence[Any], fits: Sequence[FittedTuner]) -> object:
+#: The label suffix of a policy whose tuned cap is fitted within each baseline stratum: its
+#: marginal row is the mixture of the stratum-cap parameters (X75 plan 2.2), not the
+#: unstratified fit's parameter.
+STRATUM_SUFFIX = ", stratum caps"
+
+
+def _cells(data: CausalData) -> tuple[tuple[str | None, BoolArray], ...]:
+    """The rows each tuner reads: every row, or each baseline stratum's rows."""
+    if not data.has_strata:
+        return ((None, np.ones(data.n, dtype=bool)),)
+    codes = np.asarray(data.strata)
+    return tuple((data.stratum_label(code), codes == code) for code in range(data.n_strata))
+
+
+def _joined(fits: Sequence[FittedTuner], data: CausalData) -> FittedTuner | StratumTuners:
+    """One cell's tuner as it is, or the stratum tuners as one map."""
+    if not data.has_strata:
+        (fit,) = fits
+        return fit
+    sources = data.indicator_sources
+    columns = tuple(
+        name for name in data.covariate_names if sources.get(name, name) in data.strata_names
+    )
+    position = [data.covariate_names.index(name) for name in columns]
+    codes = np.asarray(data.strata)
+    keys = tuple(
+        tuple(float(v) for v in data.covariates[int(np.flatnonzero(codes == code)[0]), position])
+        for code in range(data.n_strata)
+    )
+    return StratumTuners(fits[0].tuner, tuple(fits), columns, keys)
+
+
+def _at(policy: object, maps: Sequence[Any], fits: Sequence[FittedTuner | StratumTuners]) -> object:
     """The policy with every tuned map resolved at its fitted tuner."""
     out = policy
     for (component, tuned, _), fitted in zip(maps, fits, strict=True):
@@ -701,13 +723,21 @@ def in_sample_policies(policies: Sequence[object], data: CausalData) -> tuple[ob
         The policies, each tuned one at :math:`\\theta_n`.
     """
     out: list[object] = []
+    cells = _cells(data)
     for policy in policies:
         maps = tuned_maps(policy)
         fits = [
-            _fitted(
-                policy,
-                _source(policy, component, data),
-                cast(DoseQuantile | SupportBoundary, tuned.cap),
+            _joined(
+                [
+                    _fitted(
+                        policy,
+                        _source(policy, component, data),
+                        cast(DoseQuantile | SupportBoundary, tuned.cap),
+                        data,
+                        rows,
+                    )
+                    for _, rows in cells
+                ],
                 data,
             )
             for component, tuned, _ in maps
@@ -845,6 +875,8 @@ def resolve_point_policies(
     by_fold: list[list[object]] = [[] for _ in trains]
     tunings: list[PointTuning] = []
     records: list[TuningRecord] = []
+    cells = _cells(data)
+    stratified = data.has_strata
     for index, policy in enumerate(declared):
         name = str(getattr(policy, "name", ""))
         maps = tuned_maps(policy)
@@ -858,34 +890,45 @@ def resolve_point_policies(
             continue
         tuners = [cast(DoseQuantile | SupportBoundary, tuned.cap) for _, tuned, _ in maps]
         sources = [_source(policy, component, data) for component, _, _ in maps]
-        fitted = [
-            _fitted(policy, source, tuner, data)
+        # Per map, the tuner of each cell: every row, or each baseline stratum's rows
+        # (X75 part (b)), and the same on each fold's training rows.
+        cell_fits = [
+            tuple(_fitted(policy, source, tuner, data, rows) for _, rows in cells)
             for source, tuner in zip(sources, tuners, strict=True)
         ]
-        fits = [
-            tuple(
-                fit_tuner(tuner, source.dose, source.frame, rows, data.weights) for rows in trains
-            )
+        fold_cells = [
+            [
+                tuple(
+                    fit_tuner(tuner, source.dose, source.frame, rows & train, data.weights)
+                    for _, rows in cells
+                )
+                for train in trains
+            ]
             for source, tuner in zip(sources, tuners, strict=True)
         ]
+        fitted = [_joined(own, data) for own in cell_fits]
+        fits = [tuple(_joined(own, data) for own in folds_of) for folds_of in fold_cells]
         at_fold = [_at(policy, maps, [own[k] for own in fits]) for k in range(len(trains))]
+        label = f"{name}{STRATUM_SUFFIX}" if stratified else name
         if _policy_target(policy) == "fold_average":
-            for (part, tuned, _), source, own in zip(maps, sources, fits, strict=True):
+            for (part, tuned, _), source, folds_of in zip(maps, sources, fold_cells, strict=True):
                 atoms = _atoms(data, source)
                 records.extend(
                     tuning_record(
                         fit,
                         source.dose,
                         source.frame,
-                        rows,
+                        rows & train,
                         data.weights,
                         atoms,
                         atom_moves(tuned, atoms),
-                        policy=f"{name}{FOLD_AVERAGE_SUFFIX}",
+                        policy=f"{label}{FOLD_AVERAGE_SUFFIX}",
                         component=part,
                         fold=k + 1,
+                        stratum=stratum,
                     )
-                    for k, (fit, rows) in enumerate(zip(own, trains, strict=True))
+                    for k, (own, train) in enumerate(zip(folds_of, trains, strict=True))
+                    for fit, (stratum, rows) in zip(own, cells, strict=True)
                 )
             start = len(expanded)
             for k, resolved in enumerate(at_fold):
@@ -895,57 +938,65 @@ def resolve_point_policies(
                 for fold in by_fold:
                     fold.append(component)
             groups.append(tuple(range(start, len(expanded))))
-            labels.append(f"{name}{FOLD_AVERAGE_SUFFIX}")
+            labels.append(f"{label}{FOLD_AVERAGE_SUFFIX}")
             continue
         main = _at(policy, maps, fitted)
         groups.append((len(expanded),))
-        labels.append(name)
+        labels.append(label)
         expanded.append(main)
         masks.append(everyone)
         for fold, resolved in zip(by_fold, at_fold, strict=True):
             fold.append(resolved)
         assigned = _assigned(main, data) if isinstance(policy, JointPolicy) else None
-        for position, ((component, tuned, slots), source, fit) in enumerate(
-            zip(maps, sources, fitted, strict=True)
+        for position, ((component, tuned, slots), source, own) in enumerate(
+            zip(maps, sources, cell_fits, strict=True)
         ):
-            boundary, edge, gradient, slope = tuned_cap_parts(tuned, fit, source.frame(), n)
             atoms = _atoms(data, source)
             moves = atom_moves(tuned, atoms)
-            records.append(
-                tuning_record(
-                    fit,
-                    source.dose,
-                    source.frame,
-                    everyone,
-                    data.weights,
-                    atoms,
-                    moves,
-                    policy=name,
-                    component=component,
+            stem = f"tuned{index}" if assigned is None else f"tuned{index}:{position}"
+            for code, (fit, (stratum, rows)) in enumerate(zip(own, cells, strict=True)):
+                records.append(
+                    tuning_record(
+                        fit,
+                        source.dose,
+                        source.frame,
+                        rows,
+                        data.weights,
+                        atoms,
+                        moves,
+                        policy=label,
+                        component=component,
+                        stratum=stratum,
+                    )
                 )
-            )
-            tunings.append(
-                PointTuning(
-                    index=index,
-                    policy=tuned,
-                    fitted=fit,
-                    influence=tuner_influence(
-                        fit, source.dose, source.frame, everyone, data.weights, atoms
-                    ),
-                    boundary=boundary,
-                    edge=edge,
-                    gradient=gradient,
-                    slope=slope,
-                    key=f"tuned{index}" if assigned is None else f"tuned{index}:{position}",
-                    column=source.column,
-                    slots=tuple(
-                        (probability, None if assigned is None else assigned[branch])
-                        for branch, probability in slots
-                    ),
-                    atoms=atoms,
-                    moves=moves,
+                boundary, edge, gradient, slope = tuned_cap_parts(tuned, fit, source.frame(), n)
+                # A stratum's tuner and kernel average read its rows: the shipped
+                # influence divides by the stratum's share and the kernel average by n, so
+                # their product is the stratum-scale term I(S = s) dPhi_s' IF_s, which the
+                # stratum embedding divides by the share once (X75 plan 2.2).
+                tunings.append(
+                    PointTuning(
+                        index=index,
+                        policy=tuned,
+                        fitted=fit,
+                        influence=tuner_influence(
+                            fit, source.dose, source.frame, rows, data.weights, atoms
+                        ),
+                        boundary=boundary,
+                        edge=edge,
+                        gradient=gradient,
+                        slope=slope,
+                        key=stem if stratum is None else f"{stem}:s{code}",
+                        column=source.column,
+                        slots=tuple(
+                            (probability, None if assigned is None else assigned[branch])
+                            for branch, probability in slots
+                        ),
+                        atoms=atoms,
+                        moves=moves,
+                        at_risk=None if stratum is None else rows,
+                    )
                 )
-            )
     warn_tuning_edges(records)
     population_folds = bool(trains) and bool(tunings)
     return PointTunedPolicies(
@@ -995,7 +1046,8 @@ def plan_tuner_fits(
     """The learner fits of every learner-backed tuner, counted without fitting.
 
     :func:`in_sample_policies` fits each tuner on every row; :func:`resolve_point_policies`
-    fits it on every row and again on each outer training fold.  Each fit goes through the
+    fits it on every row and again on each outer training fold, and under ``strata=`` on
+    each stratum's rows of those.  Each fit goes through the
     shared validation step of :func:`~cleverly.interventions.tuning.fit_tuner`, so the
     preview raises its refusals.  A boundary learner that takes no weights is fitted twice,
     the first attempt raising (:func:`~cleverly._planned_fits.sample_weight_attempts`).
@@ -1023,26 +1075,30 @@ def plan_tuner_fits(
 
     count = Count()
     n = data.n
-    everyone = np.ones(n, dtype=bool)
+    # Under strata= each stratum fits its own tuner (X75 part (b)).
+    cells = _cells(data)
     for policy in policies:
         for component, tuned, _ in tuned_maps(policy):
             cap = tuned.cap
             if not (isinstance(cap, SupportBoundary) and not cap.finite_dimensional):
                 continue
             source = _source(policy, component, data)
-            if in_sample:
-                count.add(_tuner_fit(cap, source, everyone, data))
-            if nominal_folds is not None:
-                attempts = sample_weight_attempts(cap.learner, data.weights)
-                count.add(
-                    count_nominal(cap.learner, source.dose, nominal_folds, task="regression"),
-                    attempts,
-                )
-            elif folds is not None and not folds.is_single:
-                for train, _ in folds:
-                    rows = np.zeros(n, dtype=bool)
-                    rows[train] = True
-                    count.add(_tuner_fit(cap, source, rows, data))
+            for _, cell in cells:
+                if in_sample:
+                    count.add(_tuner_fit(cap, source, cell, data))
+                if nominal_folds is not None:
+                    attempts = sample_weight_attempts(cap.learner, data.weights)
+                    count.add(
+                        count_nominal(
+                            cap.learner, source.dose[cell], nominal_folds, task="regression"
+                        ),
+                        attempts,
+                    )
+                elif folds is not None and not folds.is_single:
+                    for train, _ in folds:
+                        rows = np.zeros(n, dtype=bool)
+                        rows[train] = True
+                        count.add(_tuner_fit(cap, source, rows & cell, data))
     return count
 
 

@@ -6054,11 +6054,16 @@ class TMLE:
         )
         if tuned is not None:
             assert estimates.policies is not None
+            evaluated = estimates.policies
             estimates = replace(
                 estimates,
-                policies=tuned.finish(
-                    estimates.policies, estimates.outcome_probes, data, reference
-                ),
+                policies=tuned.finish(evaluated, estimates.outcome_probes, data, reference),
+                # With an intermediate, each level's tuning term reads the regression at
+                # that level (X75 part (d)); ``at_level`` swaps the level's set in.
+                policies_by_level={
+                    level: tuned.finish(evaluated, probes, data, reference)
+                    for level, probes in estimates.outcome_probes_by_level.items()
+                },
             )
         # Evaluated once and carried with the fits, so that every reuse -- retarget, and
         # so the truncation curve, the MNAR tilt, the omitted-variable bound -- targets

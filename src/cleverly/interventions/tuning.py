@@ -74,7 +74,7 @@ from typing import Any, Literal, cast
 
 import numpy as np
 
-from .._typing import BoolArray, FloatArray
+from .._typing import BoolArray, FloatArray, IntArray
 from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
 
 __all__ = [
@@ -82,6 +82,7 @@ __all__ = [
     "DoseQuantile",
     "FittedTuner",
     "LinearQuantileRegression",
+    "StratumTuners",
     "SupportBoundary",
     "TuningRecord",
     "atom_cap_derivative",
@@ -426,6 +427,90 @@ class FittedTuner:
             return np.asarray(self.design(frame, n) @ self.theta, dtype=float)
         features = self.design(frame, n)[:, 1:]
         return np.asarray(self.model.predict(features), dtype=float).reshape(-1)
+
+
+@dataclass(frozen=True)
+class StratumTuners:
+    """A tuner fitted within each baseline stratum: the cap of a row is its stratum's.
+
+    A stratum parameter is the marginal parameter of the law given :math:`S = s`, so a
+    tuned cap under ``strata=`` reads the stratum's own tuner,
+    :math:`\\theta_s = \\theta(P(\\cdot \\mid S = s))` (X75 plan 2.2).  The stratum of a
+    row is read from the encoded adjustment columns the strata generate, which every policy
+    frame holds.
+
+    Parameters
+    ----------
+    tuner : DoseQuantile or SupportBoundary
+        The declared tuner.
+    fits : tuple of FittedTuner
+        Per stratum code, the tuner fitted on that stratum's rows.
+    columns : tuple of str
+        The policy-frame columns that determine the stratum.
+    keys : tuple of tuple of float
+        Per stratum code, the values of ``columns`` on its rows.
+    """
+
+    tuner: DoseQuantile | SupportBoundary
+    fits: tuple[FittedTuner, ...]
+    columns: tuple[str, ...]
+    keys: tuple[tuple[float, ...], ...]
+
+    def codes(self, frame: Any, n: int) -> IntArray:
+        """``(n,)`` the stratum code of every row of ``frame``.
+
+        Parameters
+        ----------
+        frame : object
+            The policy frame.
+        n : int
+            The rows.
+
+        Returns
+        -------
+        ndarray
+            The codes.
+
+        Raises
+        ------
+        DataError
+            For a row whose stratum columns match no stratum the fit saw.
+        """
+        values = np.column_stack(
+            [np.asarray(frame[name], dtype=float).reshape(-1) for name in self.columns]
+        )
+        out = np.full(n, -1, dtype=np.int64)
+        for code, key in enumerate(self.keys):
+            out[np.all(values == np.asarray(key, dtype=float), axis=1)] = code
+        if np.any(out < 0):
+            raise DataError(
+                "a stratified tuned cap reads a row whose stratum columns "
+                f"{list(self.columns)} match no stratum of the fit"
+            )
+        return out
+
+    def boundary(self, frame: Any, n: int) -> FloatArray:
+        """``(n,)`` the cap of every row: its stratum's boundary.
+
+        Parameters
+        ----------
+        frame : object
+            The policy frame.
+        n : int
+            The rows.
+
+        Returns
+        -------
+        ndarray
+            The boundary.
+        """
+        codes = self.codes(frame, n)
+        out = np.empty(n)
+        for code, fitted in enumerate(self.fits):
+            rows = codes == code
+            if rows.any():
+                out[rows] = fitted.boundary(frame, n)[rows]
+        return out
 
 
 def tuner_fit_inputs(
@@ -923,6 +1008,8 @@ class TuningRecord:
         For a boundary, ``(b_k, share)`` for the image of each atom the map can move.
     conditions : tuple of str
         The conditions near which the map sits: ``"A3"``, ``"A4"``, or none.
+    stratum : str or None
+        The baseline stratum whose rows the tuner read, ``None`` without strata.
     """
 
     policy: str
@@ -942,6 +1029,7 @@ class TuningRecord:
     atom_share: tuple[tuple[float, float], ...] = ()
     image_share: tuple[tuple[float, float], ...] = ()
     conditions: tuple[str, ...] = ()
+    stratum: str | None = None
 
     @property
     def where(self) -> str:
@@ -951,6 +1039,8 @@ class TuningRecord:
             text += f" at node {self.node}"
         if self.component is not None:
             text += f", component {self.component!r}"
+        if self.stratum is not None:
+            text += f", stratum {self.stratum}"
         if self.fold is not None:
             text += f", fold {self.fold}"
         return text
@@ -969,6 +1059,7 @@ def tuning_record(
     component: str | None = None,
     node: int | None = None,
     fold: int | None = None,
+    stratum: str | None = None,
 ) -> TuningRecord:
     """The diagnostic record of one fitted tuner (X75 plan 2.1, Diagnostics).
 
@@ -996,6 +1087,8 @@ def tuning_record(
         The node of a regimen.
     fold : int or None
         The outer fold of a fold-average map.
+    stratum : str or None
+        The baseline stratum whose rows the tuner read.
 
     Returns
     -------
@@ -1012,7 +1105,7 @@ def tuning_record(
     q = float(tuner.q)
     se_level = float(np.sqrt(q * (1.0 - q) / max(n_r, 1)))
     declared = sorted({float(atom) for atom in atoms})
-    make = partial(TuningRecord, policy, component, node, fold)
+    make = partial(TuningRecord, policy, component, node, fold, stratum=stratum)
     if isinstance(tuner, DoseQuantile):
         theta = float(fitted.theta[0])
         on_atom = atom_rows(a, declared)

@@ -853,6 +853,13 @@ class NuisanceEstimates:
     #: :func:`fit_nuisances`'s ``probe_doses``: the boundary and the last moved dose of a
     #: population-target tuned cap (X40 part (e2)).  Empty on every other fit.
     outcome_probes: dict[str, FloatArray] = field(default_factory=dict)
+    #: With an intermediate, :attr:`outcome_probes` at each requested level ``z`` (X75
+    #: part (d)).  Empty on every other fit.
+    outcome_probes_by_level: dict[float, dict[str, FloatArray]] = field(default_factory=dict)
+    #: With an intermediate and a tuned cap, the policy set at each level, whose curve
+    #: terms read the regression at that level; :meth:`at_level` swaps it in.  Empty on
+    #: every other fit.
+    policies_by_level: dict[float, PolicySet] = field(default_factory=dict)
     #: Leave-two-folds-out mechanisms, or ``None`` for every fit that did not ask for them --
     #: which is every fit but a cross-fitted :class:`~cleverly.AdaptiveIPTW`.  See
     #: :class:`FoldMechanisms` and :meth:`at_fold`.
@@ -1008,6 +1015,10 @@ class NuisanceEstimates:
                 f"have {sorted(self.outcome_by_level)}"
             )
         changes: dict[str, Any] = {"outcome": fit}
+        if self.policies_by_level:
+            changes["policies"] = self.policies_by_level[level]
+        if self.outcome_probes_by_level:
+            changes["outcome_probes"] = self.outcome_probes_by_level[level]
         if self.regimes_by_level:
             changes["regimes"] = self.regimes_by_level[level]
         if self.fold_plug_in_rules_by_level:
@@ -2249,6 +2260,11 @@ def _mechanism_columns(
     return np.column_stack(columns)
 
 
+def _probe_key(key: str, level: float | None, primary: float | None) -> str:
+    """The design key of a probe dose at an intermediate level, bare at the primary one."""
+    return f"probe:{key}" if level == primary else f"probe:{key}@{level:g}"
+
+
 def _requested_levels(
     intermediate_value: float | None, extra_levels: Sequence[float]
 ) -> tuple[float, ...]:
@@ -2958,9 +2974,12 @@ def fit_nuisances(
 
         designs: dict[str, Design] = {"observed": outcome_design}
         for key, doses in probes.items():
-            designs[f"probe:{key}"] = data.counterfactual_rows(
-                np.asarray(doses, dtype=float), intermediate_value=levels[0]
-            )
+            # With an intermediate, each level's tuning term reads the regression at
+            # (dose, z) (X75 part (d)); the primary level keeps the bare key.
+            for level in levels:
+                designs[_probe_key(key, level, levels[0])] = data.counterfactual_rows(
+                    np.asarray(doses, dtype=float), intermediate_value=level
+                )
         for level in levels:
             for code, value in counterfactual.items():
                 designs[_design_key(code, level)] = data.counterfactual_rows(
@@ -3128,6 +3147,14 @@ def fit_nuisances(
         msm=msm,
         companion=companion_estimates,
         outcome_probes={key: outcome_out[f"probe:{key}"] for key in probes},
+        outcome_probes_by_level=(
+            {
+                level: {key: outcome_out[_probe_key(key, level, levels[0])] for key in probes}
+                for level in levels
+            }
+            if data.has_intermediate and probes and fit_outcome
+            else {}
+        ),
         fold_plug_in_rules=fold_rules,
         fold_plug_in_rules_by_level=fold_rules_by_level,
         outcome_constant_folds=tuple(sorted({fold for fold in outcome_constant or () if fold})),

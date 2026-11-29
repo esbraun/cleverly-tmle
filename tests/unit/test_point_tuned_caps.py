@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import ast
 import importlib
+import itertools
 import warnings
 from dataclasses import replace
 from pathlib import Path
@@ -662,28 +663,309 @@ def test_point_tuned_caps_refuse_a_variant(estimator: type, named: str, frame: A
         _fit(_policies("population"), frame, estimator=estimator, **_raising())
 
 
-def test_point_tuned_caps_refuse_strata(frame: Any) -> None:
-    data = frame.assign(S=(frame["W"] > 0).astype(int))
-    with (
-        pytest.raises(CapabilityError, match="is not combined with baseline strata"),
-        warnings.catch_warnings(),
-    ):
+#: Law Q's baseline strata ``S = digitize(W, (-0.5, 0.5))``: the law given ``S = s`` is
+#: law Q with ``W`` restricted to the stratum's range (X75 part (b)).
+STRATUM_EDGES = (-2.5, -0.5, 0.5, 2.5)
+STRATUM_NAME = "ey_policy[tuned, stratum caps]"
+
+
+def _stratum_laws(kind: str = "quantile") -> list[tuple[float, lawp.PointLawQ]]:
+    whole = stats.norm.cdf(2.5) - stats.norm.cdf(-2.5)
+    shift = lawp.PointLawQ().s
+    return [
+        (
+            float((stats.norm.cdf(hi) - stats.norm.cdf(lo)) / whole),
+            lawp.PointLawQ(tuner=ORACLE_TUNERS[kind], shift=shift, w_range=(lo, hi)),
+        )
+        for lo, hi in itertools.pairwise(STRATUM_EDGES)
+    ]
+
+
+@pytest.mark.parametrize("path", ["w", "a1"])
+def test_t75_b1_each_stratum_curve_is_the_pathwise_derivative_of_its_stratum_cap(
+    path: str,
+) -> None:
+    """T75-b1 (i): along tilts of the law given ``S = s``, ``d/de Phi_s(theta_s)`` is
+    ``E[D_s s]`` with the stratum's own tuner, and the identity needs the tuning term."""
+    for _, law in _stratum_laws():
+        assert lawp.pathwise_derivative(law, path) == pytest.approx(
+            law.score_pairing(path), abs=IDENTITY
+        )
+        assert abs(law.score_pairing(path, tuning=False) - law.score_pairing(path)) > 1e-3
+
+
+def test_t75_b1_the_stratum_cap_mixture_is_not_the_pooled_cap_parameter() -> None:
+    """T75-b1 (iii), a nonzero cross-check: the marginal row's parameter, the mixture of the
+    stratum-cap parameters, differs from the unstratified DoseQuantile target by more than
+    0.01 on this law."""
+    mixture = sum(p * law.tuned_psi for p, law in _stratum_laws())
+    assert abs(mixture - lawp.PointLawQ().tuned_psi) > 0.01
+
+
+def _strata_frame(frame: pd.DataFrame) -> pd.DataFrame:
+    return frame.assign(S=np.digitize(frame["W"], STRATUM_EDGES[1:-1]))
+
+
+def _fit_strata(policies: Any, data: pd.DataFrame, folds: int = 3) -> Any:
+    with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        TMLE(policies=_policies("population"), **_settings(**_raising())).fit(
-            data, strata=["S"], **{**COLUMNS, "covariates": ["W", "S"]}
+        model = TMLE(policies=policies, n_folds=max(folds, 2), cross_fit=folds > 1, **_settings())
+        return model.fit(data, strata=["S"], **{**COLUMNS, "covariates": ["W", "S"]}).single()
+
+
+def _stratum_term(data: pd.DataFrame, nuisance: Any, kind: str, code: int) -> np.ndarray:
+    """The stratum-scale term ``dPhi_s' IF_s`` on the stratum's rows, longhand: the tuner,
+    its density and the kernel average all over the stratum's rows alone."""
+    rows = data["S"].to_numpy() == code
+    sub = data[rows]
+    dose = sub["A"].to_numpy()
+    n_s = dose.size
+    if kind == "quantile":
+        theta = np.array([np.quantile(dose, 0.5, method="inverted_cdf")])
+        h = _silverman(dose)
+        density = float(np.mean(stats.norm.pdf((theta[0] - dose) / h)) / h)
+        influence = (-((dose <= theta[0]).astype(float) - 0.5) / density)[:, None]
+        design = np.ones((n_s, 1))
+    else:
+        features = sub[["W"]].to_numpy()
+        model = QuantileRegressor(quantile=0.5, alpha=0.0, solver="highs").fit(features, dose)
+        theta = np.concatenate([[model.intercept_], model.coef_])
+        design = np.column_stack([np.ones(n_s), features])
+        residual = dose - design @ theta
+        hj = _silverman(residual, power=1.0 / 3.0)
+        inside = (np.abs(residual) <= hj).astype(float)
+        jacobian = (design * inside[:, None]).T @ design / (2.0 * hj * n_s)
+        score = design * (0.5 - (residual <= 0.0).astype(float))[:, None]
+        influence = np.linalg.solve(jacobian, score.T).T
+    gap = dose - (design @ theta - 1.0)
+    h = _silverman(gap)
+    kernel = stats.norm.pdf(gap / h) / h
+    high = nuisance.outcome_probes[f"tuned0:s{code}:boundary"][rows]
+    low = nuisance.outcome_probes[f"tuned0:s{code}:edge"][rows]
+    derivative = (kernel * (high - low)) @ design / n_s
+    return np.asarray(influence @ derivative)
+
+
+def _check_stratum_terms(result: Any, data: pd.DataFrame, kind: str) -> None:
+    codes = data["S"].to_numpy()
+    terms = result.nuisance.policies.curve_terms[:, 0]
+    for code in range(3):
+        np.testing.assert_allclose(
+            terms[codes == code],
+            _stratum_term(data, result.nuisance, kind, code),
+            rtol=1e-8,
+            atol=1e-10,
         )
 
 
-def test_point_tuned_caps_refuse_a_missing_outcome(frame: Any) -> None:
-    data = frame.assign(D=(np.arange(len(frame)) % 7 != 0).astype(int))
-    with (
-        pytest.raises(CapabilityError, match="is not combined with a missing treatment or"),
-        warnings.catch_warnings(),
-    ):
-        warnings.simplefilter("ignore")
-        TMLE(policies=_policies("population"), **_settings(**_raising())).fit(
-            data, delta="D", **COLUMNS
+@pytest.mark.parametrize("kind", ["quantile", "regression"])
+@pytest.mark.parametrize("folds", [1, 3])
+def test_t75_b1_each_stratum_reads_its_own_tuner_and_the_marginal_is_their_mixture(
+    kind: str, folds: int, frame: Any
+) -> None:
+    """T75-b1 (ii).  Each stratum's curve adds the stratum-scale term of its own tuner,
+    longhand, which the stratum embedding divides by the stratum share once; the marginal
+    row is the share mixture of the stratum rows.  The stratum caps are the cell quantiles
+    of the unstratified boundary on the stratum indicators, the map whose population target
+    the marginal row estimates (plan 2.2)."""
+    data = _strata_frame(frame)
+    result = _fit_strata(_policies("population", kind), data, folds)
+    _check_stratum_terms(result, data, kind)
+    shares = np.bincount(data["S"].to_numpy()) / len(data)
+    mixture = sum(
+        share * result.psi(f"{STRATUM_NAME}[S={code}]") for code, share in enumerate(shares)
+    )
+    assert result.psi(STRATUM_NAME) == pytest.approx(mixture, abs=1e-12)
+    if kind == "quantile":
+        indicators = np.column_stack([data["S"] == 1, data["S"] == 2]).astype(float)
+        cells = (
+            QuantileRegressor(quantile=0.5, alpha=0.0, solver="highs")
+            .fit(indicators, data["A"])
+            .predict(indicators)
         )
+        thetas = [record.theta for record in result.diagnostics.tuning()]
+        np.testing.assert_allclose(cells, np.asarray(thetas)[data["S"]], atol=1e-8)
+
+
+def test_m75_b1_b2_a_pooled_tuner_or_a_second_share_division_moves_the_stratum_terms(
+    frame: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M75-b1, the pooled tuner in every stratum, and M75-b2, the stratum influence divided
+    by the stratum share a second time, each break the longhand of T75-b1."""
+    data = _strata_frame(frame)
+    kept = _fit_strata(_policies("population"), data, 1)
+    fitted = tuned_module._fitted
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            tuned_module,
+            "_fitted",
+            lambda policy, source, tuner, data, rows=None: fitted(policy, source, tuner, data),
+        )
+        pooled = _fit_strata(_policies("population"), data, 1)
+    influence = tuned_module.tuner_influence
+
+    def twice(fit: Any, dose: Any, frame: Any, rows: Any, weights: Any, atoms: Any) -> Any:
+        share = float(np.mean(rows))
+        return influence(fit, dose, frame, rows, weights, atoms) / share
+
+    with monkeypatch.context() as patch:
+        patch.setattr(tuned_module, "tuner_influence", twice)
+        divided = _fit_strata(_policies("population"), data, 1)
+    for mutated in (pooled, divided):
+        gap = mutated.influence_curves[STRATUM_NAME] - kept.influence_curves[STRATUM_NAME]
+        assert float(np.max(np.abs(gap))) > CAUGHT
+
+
+def test_t75_b2_each_fold_stratum_map_reads_its_training_rows_of_the_stratum(
+    frame: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T75-b2: on the fold-average target each fold's stratum tuner reads that fold's
+    training rows of the stratum.  M75-b3, a full-sample stratum tuner, fails it."""
+    data = _strata_frame(frame)
+    codes = data["S"].to_numpy()
+    dose = data["A"].to_numpy()
+
+    def fold_thetas(result: Any) -> list[float]:
+        return [record.theta for record in result.diagnostics.tuning()]
+
+    def expected(result: Any) -> list[float]:
+        out = []
+        for train, _ in result.nuisance.folds:
+            rows = np.zeros(len(data), dtype=bool)
+            rows[train] = True
+            for code in range(3):
+                cell = dose[rows & (codes == code)]
+                out.append(float(np.quantile(cell, 0.5, method="inverted_cdf")))
+        return out
+
+    result = _fit_strata(_policies("fold_average"), data, 3)
+    assert fold_thetas(result) == pytest.approx(expected(result), abs=1e-12)
+    fit_tuner = tuned_module.fit_tuner
+
+    def full_sample(declared: Any, doses: Any, frame: Any, rows: Any, weights: Any) -> Any:
+        stratum = codes == codes[np.flatnonzero(rows)[0]]
+        return fit_tuner(declared, doses, frame, stratum, weights)
+
+    monkeypatch.setattr(tuned_module, "fit_tuner", full_sample)
+    mutated = _fit_strata(_policies("fold_average"), data, 3)
+    assert fold_thetas(mutated) != pytest.approx(expected(mutated), abs=1e-12)
+
+
+def _missing_outcome(frame: pd.DataFrame) -> pd.DataFrame:
+    """Response depending on the dose and ``W``, so the respondent dose law differs."""
+    rng = np.random.default_rng(3)
+    p = 1.0 / (1.0 + np.exp(-(1.0 - 0.8 * frame["A"] + 0.3 * frame["W"])))
+    data = frame.assign(D=(rng.uniform(size=len(frame)) < p).astype(int))
+    data.loc[data["D"] == 0, "Y"] = np.nan
+    return data
+
+
+def _fit_missing(policies: Any, data: pd.DataFrame) -> Any:
+    # Cross-fitted policy targets with delta= are refused (X53), so the fit is in sample.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        model = TMLE(policies=policies, n_folds=2, cross_fit=False, **_settings())
+        return model.fit(data, delta="D", **COLUMNS).single()
+
+
+@pytest.mark.parametrize("kind", ["quantile", "regression"])
+def test_t75_c1_a_missing_outcome_adds_the_tuning_term_with_the_tuner_on_every_row(
+    kind: str, frame: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T75-c1 (X75 part (c)).  The tuner reads every row, whose dose is observed, so its
+    influence function is the complete-data one, and ``dPhi`` is the kernel average with the
+    respondent regression the fit predicts at its probes.  The pathwise identity is T-e4's:
+    the response residual is mean zero given ``(A, W)``, so it pairs with no score of the
+    ``W`` or dose law.  The curve is the declared-cap fit's at theta_n plus the longhand
+    term.  M75-c1, the tuner fitted on the respondents only, moves the estimate."""
+    data = _missing_outcome(frame)
+    kept = _fit_missing(_policies("population", kind), data)
+    term = _longhand_term(data, kept.nuisance, kind)
+    np.testing.assert_allclose(
+        kept.nuisance.policies.curve_terms[:, 0], term, rtol=1e-8, atol=1e-10
+    )
+    assert np.max(np.abs(term)) > CAUGHT
+    if kind == "quantile":
+        theta = float(np.quantile(data["A"], 0.5, method="inverted_cdf"))
+        declared = _fit_missing([Shift(1.0, cap=theta, name="tuned"), Shift(0.0, cap=None)], data)
+        assert kept.psi(NAME) == pytest.approx(declared.psi(NAME), abs=1e-14)
+        gap = kept.influence_curves[NAME] - declared.influence_curves[NAME]
+        np.testing.assert_allclose(gap, term, rtol=0, atol=1e-12)
+    respondents = data["D"].to_numpy() == 1
+    fit_tuner = tuned_module.fit_tuner
+
+    def on_respondents(declared: Any, doses: Any, frame: Any, rows: Any, weights: Any) -> Any:
+        return fit_tuner(declared, doses, frame, np.asarray(rows) & respondents, weights)
+
+    monkeypatch.setattr(tuned_module, "fit_tuner", on_respondents)
+    mutated = _fit_missing(_policies("population", kind), data)
+    assert abs(mutated.psi(NAME) - kept.psi(NAME)) > CAUGHT
+
+
+def _with_intermediate(frame: pd.DataFrame) -> pd.DataFrame:
+    """A binary ``Z`` after ``A``, and an outcome whose dose effect depends on ``Z``."""
+    rng = np.random.default_rng(4)
+    a, w = frame["A"].to_numpy(), frame["W"].to_numpy()
+    z = (rng.uniform(size=a.size) < 1.0 / (1.0 + np.exp(-(0.6 * a + 0.2 * w)))).astype(int)
+    m = 1.0 / (1.0 + np.exp(-(3.0 * (a - lawp.PointLawQ().s) + 0.3 * w + 1.2 * z - 0.6)))
+    m = m * (0.6 + 0.4 * z)
+    return frame.assign(Z=z, Y=rng.beta(30.0 * m, 30.0 * (1.0 - m)))
+
+
+def _fit_levels(policies: Any, data: pd.DataFrame, folds: int) -> Any:
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import PolynomialFeatures
+
+    # The regression's dose effect depends on Z, so the levels' kernel averages differ.
+    learner = make_pipeline(PolynomialFeatures(2), LinearRegression())
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        model = TMLE(
+            policies=policies,
+            n_folds=max(folds, 2),
+            cross_fit=folds > 1,
+            **_settings(outcome_learner=learner),
+        )
+        return model.fit(data, intermediate="Z", **COLUMNS)
+
+
+@pytest.mark.parametrize("folds", [1, 3])
+def test_t75_d1_each_intermediate_level_adds_its_own_tuning_term(
+    folds: int, frame: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T75-d1 (X75 part (d)).  The tuner reads the dose law, which ``Z`` does not change, so
+    each level shares ``IF_theta``; ``dPhi_z`` is the kernel average with the regression at
+    ``(dose, z)``.  At each level the curve is the declared-cap fit's at theta_n plus that
+    level's longhand term, and the two levels' terms differ.  The pathwise identity of each
+    level is T-e4's with ``m(a, w) = Q(a, z, w)``: the ``Z`` and ``Y`` residuals are mean
+    zero given ``(A, W)``.  M75-d1, every level reading one level's probes, moves a curve."""
+    data = _with_intermediate(frame)
+    kept = _fit_levels(_policies("population"), data, folds)
+    theta = float(np.quantile(data["A"], 0.5, method="inverted_cdf"))
+    declared = _fit_levels([Shift(1.0, cap=theta, name="tuned"), Shift(0.0, cap=None)], data, folds)
+    terms = {}
+    for level in (0.0, 1.0):
+        result = kept[level]
+        terms[level] = _longhand_term(data, result.nuisance, "quantile")
+        np.testing.assert_allclose(
+            result.nuisance.policies.curve_terms[:, 0], terms[level], rtol=1e-8, atol=1e-10
+        )
+        assert result.psi(NAME) == pytest.approx(declared[level].psi(NAME), abs=1e-14)
+        gap = result.influence_curves[NAME] - declared[level].influence_curves[NAME]
+        np.testing.assert_allclose(gap, terms[level], rtol=0, atol=1e-12)
+    assert np.max(np.abs(terms[1.0] - terms[0.0])) > CAUGHT
+    nuisance_module = importlib.import_module("cleverly.estimators._nuisance")
+    monkeypatch.setattr(nuisance_module, "_probe_key", lambda key, level, primary: f"probe:{key}")
+    mutated = _fit_levels(_policies("population"), data, folds)
+    moved = max(
+        float(
+            np.max(
+                np.abs(mutated[level].influence_curves[NAME] - kept[level].influence_curves[NAME])
+            )
+        )
+        for level in (0.0, 1.0)
+    )
+    assert moved > CAUGHT
 
 
 def test_the_point_kernel_bandwidth_is_the_shared_rule() -> None:
