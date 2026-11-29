@@ -9,6 +9,7 @@ dispatch, each with a mutation that the check catches.
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import warnings
 from typing import Any
@@ -23,6 +24,8 @@ from sklearn.neighbors import KNeighborsClassifier
 from cleverly import CaseControl
 from cleverly.estimators import CTMLE, DRTMLE, TMLE, two_phase
 from cleverly.exceptions import CapabilityError, DataError, RefusalReason
+from cleverly.interventions import Shift
+from cleverly.learners import Folds
 from tests.unit import _two_phase_support as law
 
 pytestmark = pytest.mark.filterwarnings("ignore")
@@ -446,6 +449,23 @@ def _fill_numbers(values: np.ndarray, numeric: bool) -> Any:
     return float(np.max(values)) if numeric else sorted(values.tolist(), key=str)[-1]
 
 
+def _dose_reports(result: Any) -> dict[str, Any]:
+    """:func:`_reports` for a policy fit on a dose, whose support row is the policy support."""
+    diagnostics = result.diagnostics
+    return {
+        "estimates": {name: (e.psi, e.variance) for name, e in result.estimates.items()},
+        "curves": {name: e.influence_curve for name, e in result.estimates.items()},
+        "support": {
+            name: dataclasses.asdict(report) for name, report in diagnostics.support().items()
+        },
+        "nuisance": [(model.name, model.metrics) for model in diagnostics.nuisance_models().models],
+        "scores": [(row.name, row.score) for row in diagnostics.score_equations().rows],
+        "influence": diagnostics.influence().to_frame().to_dict(),
+        "warnings": [record.category for record in result.fit_warnings],
+        "plots": {name: _drawn(name, result) for name in ("forest", "influence")},
+    }
+
+
 def _reports(result: Any) -> dict[str, Any]:
     diagnostics = result.diagnostics
     positivity = diagnostics.support()
@@ -528,6 +548,39 @@ class TestFillInvariance:
         second = _reports(_glm(**options).fit(frame, **_design()).single())
         _assert_same(first, second)
 
+    def test_the_default_library(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The default library scales, stacks and splits on the rows it is given (review 2, N1).
+
+        In sample, so the two fits cost about 40 seconds rather than two minutes; the Super
+        Learner's own inner folds still see only the rows the fit hands it.
+        """
+        frame = law.cohort(300, 8)
+
+        def fit() -> Any:
+            return TMLE(cross_fit=False, random_state=0).fit(frame, **_design()).single()
+
+        first = _reports(fit())
+        monkeypatch.setattr(two_phase, "_fill_value", _fill_numbers)
+        _assert_same(first, _reports(fit()))
+
+    @pytest.mark.parametrize("ratio", ["density", "classifier"])
+    @pytest.mark.parametrize("cross_fit", [False, True])
+    def test_the_dose_routes(
+        self, monkeypatch: pytest.MonkeyPatch, ratio: str, cross_fit: bool
+    ) -> None:
+        """The S1 shift family: the binned density route and the masked classifier route."""
+        frame = law.dose_cohort(900, 4)
+        options: dict[str, Any] = {"policies": [Shift(0.5, cap=None)], "ratio": ratio}
+        if ratio == "density":
+            options["density_bins"] = 8
+
+        def fit() -> Any:
+            return _glm(cross_fit=cross_fit, n_folds=3, **options).fit(frame, **_design()).single()
+
+        first = _dose_reports(fit())
+        monkeypatch.setattr(two_phase, "_fill_value", _fill_numbers)
+        _assert_same(first, _dose_reports(fit()))
+
     def test_the_fill_is_a_witness(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """An ordinary fit at the same weights reads the fill, so the check above has teeth."""
         frame = law.cohort(1200, 8)
@@ -550,6 +603,116 @@ class TestFillInvariance:
             )
             filled.append(fit.diagnostics.support().propensity_quantiles)
         assert filled[0] != filled[1]
+
+
+def _captured_fit(
+    monkeypatch: pytest.MonkeyPatch, frame: pd.DataFrame, estimator: TMLE, **arguments: Any
+) -> tuple[Any, dict[str, Any]]:
+    """The two-phase fit and its second pass's own report, before the augmentation."""
+    captured: dict[str, Any] = {}
+    original = two_phase.augmented
+
+    def capture(estimates: Any, basis: Any, fit: Any, selected: Any, sampling: Any) -> Any:
+        captured.update(estimates)
+        return original(estimates, basis, fit, selected, sampling)
+
+    monkeypatch.setattr(two_phase, "augmented", capture)
+    result = estimator.fit(frame, **_design(**arguments)).single()
+    monkeypatch.undo()
+    return result, captured
+
+
+def _identity_estimator(cross_fit: bool, **options: Any) -> TMLE:
+    return TMLE(
+        outcome_learner=_flat(),
+        treatment_learner=_flat(),
+        sampling_learner=_flat(),
+        phase_one_learner=LinearRegression(),
+        cross_fit=cross_fit,
+        n_folds=3,
+        random_state=0,
+        simultaneous=False,
+        g_bounds=(0.01, 0.99),
+        **options,
+    )
+
+
+def _families() -> dict[str, tuple[Any, dict[str, Any], dict[str, Any]]]:
+    """Each admitted family: its cohort, its estimator options and its fit arguments."""
+    binary = law.cohort(1500, 3)
+    binary["u"] = 1.0 + 0.3 * binary["W1"] + 0.4 * binary["Y"]
+    p1 = np.where(binary["C"] == 1.0, law.propensity(binary["W1"], binary["W2"]), 0.5)
+    binary["p0"], binary["p1"] = 1.0 - p1, p1
+    dose = law.dose_cohort(1500, 4)
+    shift = [Shift(0.5, cap=None)]
+    return {
+        "arms_and_contrasts": (binary, {}, {}),
+        "user_weights": (binary, {}, {"weights": "u"}),
+        "declared_target_law": (
+            binary,
+            {},
+            {"treatment_probabilities": {0.0: "p0", 1.0: "p1"}, "mechanism_law": "target"},
+        ),
+        "shift_density": (dose, {"policies": shift, "density_bins": 8}, {}),
+        "shift_classifier": (dose, {"policies": shift, "ratio": "classifier"}, {}),
+    }
+
+
+class TestCurveIdentity:
+    """T-A4: on phase two, each pass's IC / w is the curve of the tilted-law fit.
+
+    The tilted-law fit is the ordinary weighted TMLE on the phase-two rows alone at weights
+    ``u / pi*``, with the cohort's folds restricted.  Its curve is the weighted EIF of the
+    tilted law, which the Gateaux tests of the weighted fit check from the definition
+    (``test_weighted_estimand.py``, ``test_influence_gateaux_shift.py``); here each family's
+    recovered curve must be that curve, row by row.
+    """
+
+    @pytest.mark.parametrize("cross_fit", [False, True])
+    @pytest.mark.parametrize("family", sorted(_families()))
+    def test_recovered_curve(
+        self, monkeypatch: pytest.MonkeyPatch, family: str, cross_fit: bool
+    ) -> None:
+        frame, options, arguments = _families()[family]
+        result, second = _captured_fit(
+            monkeypatch, frame, _identity_estimator(cross_fit, **options), **arguments
+        )
+        state = result.nuisance.design
+        selected = state.phase_two
+        user = frame["u"].to_numpy()[selected] if "weights" in arguments else 1.0
+        alone = self._alone(result, frame, options, arguments, user / state.sampling[selected])
+        weights = np.asarray(result.data.weights, dtype=float)[selected]
+        alone_weights = np.asarray(alone.data.weights, dtype=float)
+        assert second
+        for name, estimate in second.items():
+            recovered = np.asarray(estimate.influence_curve)[selected] / weights
+            tilted = np.asarray(alone[name].influence_curve) / alone_weights
+            assert estimate.psi == pytest.approx(alone[name].psi, abs=1e-9)
+            np.testing.assert_allclose(recovered, tilted, atol=1e-8 * np.abs(tilted).max())
+        # Mutation: the tilted-law fit at the untilted pi_n is another law.
+        other = self._alone(result, frame, options, arguments, user / state.initial[selected])
+        name = next(iter(second))
+        assert abs(other[name].psi - second[name].psi) > 1e-6
+
+    @staticmethod
+    def _alone(
+        result: Any,
+        frame: pd.DataFrame,
+        options: dict[str, Any],
+        arguments: dict[str, Any],
+        weights: np.ndarray,
+    ) -> Any:
+        state = result.nuisance.design
+        kept = frame[state.phase_two].assign(w_=weights)
+        cross_fit = not result.nuisance.folds.is_single
+        estimator = _identity_estimator(cross_fit, **options)
+        if cross_fit:
+            assignment = np.asarray(result.nuisance.folds.assignment)[state.phase_two]
+            estimator._frozen_folds = (Folds(assignment, result.nuisance.folds.n_folds),)
+        rest = {key: value for key, value in arguments.items() if key != "weights"}
+        return estimator.fit(
+            kept, outcome="Y", treatment="A", covariates=["W1", "W2"], weights="w_", **rest
+        ).single()
 
 
 class TestDeletion:

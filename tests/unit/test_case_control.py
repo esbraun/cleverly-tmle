@@ -164,6 +164,94 @@ class TestPrevalence:
         vector = np.array([a0["ey1"], a0["ey0"]])
         np.testing.assert_allclose(gain, self.SE**2 * np.outer(vector, vector), atol=1e-14)
 
+    @pytest.mark.parametrize("name", ["ey1", "ey0", "ate", "att", "atc"])
+    def test_the_derivative_in_psi_is_minus_one(self, name: str) -> None:
+        """``d/dpsi P0 D_q0(psi) = -1`` by finite difference, so ``a0`` needs no rescaling.
+
+        ``P0`` is the case-control law of design I with the code's own weights, enumerated:
+        a case-control mean of ``w D`` is ``sum_y (n_y / n) w_y E[D | Y = y]``.  Its root is
+        the population ``psi0``, which the design weights alone make so.
+        """
+        n1, n0 = 400, 600
+        outcome = np.r_[np.ones(n1), np.zeros(n0)]
+        weights = two_phase.CaseControlRecord(CaseControl(prevalence=Q0)).weights(outcome, None)
+        share = {1: n1 / (n1 + n0) * weights[0], 0: n0 / (n1 + n0) * weights[-1]}
+        cells = law.full_law()
+        treated = sum(p for (_, _, a, _), p in cells.items() if a == 1)
+        given = {y: sum(p for (_, _, _, yy), p in cells.items() if yy == y) for y in (0, 1)}
+
+        def curve(cell: tuple[int, int, int, int], psi: float) -> float:
+            w1, w2, a, y = cell
+            g = float(law.propensity(w1, w2))
+            q1, q0 = float(law.outcome_mean(1, w1, w2)), float(law.outcome_mean(0, w1, w2))
+            arm1 = a / g * (y - q1) + q1
+            arm0 = (1 - a) / (1 - g) * (y - q0) + q0
+            if name == "ey1":
+                return arm1 - psi
+            if name == "ey0":
+                return arm0 - psi
+            if name == "ate":
+                return arm1 - arm0 - psi
+            if name == "att":
+                return (a * (y - q0 - psi) - (1 - a) * g / (1 - g) * (y - q0)) / treated
+            return ((1 - a) * (q1 - y - psi) + a * (1 - g) / g * (y - q1)) / (1 - treated)
+
+        def mean(psi: float) -> float:
+            return sum(
+                share[y] * p / given[y] * curve((w1, w2, a, y), psi)
+                for (w1, w2, a, y), p in cells.items()
+            )
+
+        step = 1e-4
+        derivative = (mean(0.3 + step) - mean(0.3 - step)) / (2 * step)
+        assert derivative == pytest.approx(-1.0, abs=1e-9)
+        # The root is the population parameter: the design weights restore P^X.
+        population = sum(p * curve(cell, 0.0) for cell, p in cells.items())
+        assert 0.3 + mean(0.3) == pytest.approx(population, abs=1e-12)
+        # Mutation: the unweighted case-control mean has another root.
+        share = {1: n1 / (n1 + n0), 0: n0 / (n1 + n0)}
+        assert abs(0.3 + mean(0.3) - population) > 1e-3
+
+    def test_the_variance_matches_a_monte_carlo_over_the_prevalence(self) -> None:
+        """Refit at draws of the prevalence: the spread of the estimate is sigma^2 a0^2.
+
+        300 draws give the Monte Carlo variance a relative SD of about 8 percent; the
+        deterministic delta method (a central difference in q) is held to 5 percent.
+        """
+        sigma = 0.02
+        case = _sample()["Y"].to_numpy() == 1.0
+
+        def estimate(q: float) -> float:
+            design = CaseControl(prevalence=q)
+            fit = _estimator(simultaneous=False).fit(_sample(), **ROLES, case_control=design)
+            return float(fit.single()["ey1"].psi)
+
+        draws = np.random.default_rng(0).normal(Q0, sigma, 300)
+        spread = float(np.var([estimate(q) for q in draws], ddof=1))
+        reported = (
+            _estimator(simultaneous=False)
+            .fit(_sample(), **ROLES, case_control=CaseControl(prevalence=Q0, prevalence_se=sigma))
+            .single()["ey1"]
+            .variance
+            - _fit()["ey1"].variance
+        )
+        assert spread == pytest.approx(reported, rel=0.3)
+        step = 1e-3
+        slope = (estimate(Q0 + step) - estimate(Q0 - step)) / (2 * step)
+        full = np.asarray(_fixed()["ey1"].influence_curve) / np.asarray(_fixed().data.weights)
+        a0 = float(full[case].mean() - full[~case].mean())
+        assert slope == pytest.approx(a0, rel=0.05)
+
+    def test_an_uncentred_direction_moves_the_score(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def uncentred(case: np.ndarray) -> np.ndarray:
+            values = case.astype(float)
+            return values / float(np.std(values, ddof=1))
+
+        monkeypatch.setattr(two_phase, "prevalence_direction", uncentred)
+        design = CaseControl(prevalence=Q0, prevalence_se=self.SE)
+        mutated = _estimator().fit(_sample(), **ROLES, case_control=design).single()
+        assert abs(mutated["ey1"].score - _fit()["ey1"].score) > 1e-6
+
     def test_dropping_a0_fails(self) -> None:
         assert _fit(self.SE)["ey1"].variance > _fit()["ey1"].variance * (1.0 + 1e-6)
 

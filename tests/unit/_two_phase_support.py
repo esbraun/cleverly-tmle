@@ -276,3 +276,26 @@ def row_points(frame: pd.DataFrame) -> list[Any]:
         else:
             points.append((int(w1), int(y), 0))
     return points
+
+
+def dose_cohort(n: int, seed: int) -> pd.DataFrame:
+    """A cohort with a continuous dose ``A``, recorded with ``W2`` on phase two only.
+
+    The S1 shift family's shape: the outcome reads the dose, and the sampling reads the
+    outcome and ``W1``.
+    """
+    rng = np.random.default_rng(seed)
+    w1 = rng.binomial(1, 0.5, n).astype(float)
+    w2 = rng.normal(size=n)
+    a = 0.5 * w1 + 0.4 * w2 + rng.normal(size=n)
+    y = rng.binomial(1, expit(-0.8 + 0.6 * a + 0.5 * w1 + 0.4 * w2)).astype(float)
+    c = rng.binomial(1, sampling(w1, y)).astype(float)
+    return pd.DataFrame(
+        {
+            "W1": w1,
+            "W2": np.where(c == 1.0, w2, np.nan),
+            "A": np.where(c == 1.0, a, np.nan),
+            "Y": y,
+            "C": c,
+        }
+    )
