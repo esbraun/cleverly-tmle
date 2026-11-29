@@ -298,7 +298,7 @@ learner views draw.
 | --- | --- | --- |
 | what a coefficient is | a parameter of the linear blip model | the weighted least-squares summary of the blip |
 | when the blip is linear in the features | the blip | the blip, for every weight |
-| when it is not | a weighted summary whose weight the treatment mechanism sets (at the last node, the projection with weight $g(1 - g)$), not one you choose | the summary, which depends on the weight and on the treatment before the node |
+| when it is not | at the last node, the projection with weight $g(1 - g)$; at an earlier node, that kind of projection plus the error the later nodes' misspecified models carry back; neither weight is one you choose | the summary, which depends on the weight and on the treatment before the node |
 | plan means and contrasts | read from the blips | not reported; fit `LTMLE` |
 
 This version fits an end-of-study outcome. It refuses censoring before a declared node, and

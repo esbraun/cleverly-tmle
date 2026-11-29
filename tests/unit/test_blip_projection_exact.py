@@ -570,6 +570,15 @@ def test_b10_on_p0_the_two_fits_differ_by_the_closed_form_at_every_node() -> Non
         np.testing.assert_allclose(gap, truth(law, node) - limit, rtol=0, atol=EXACT)
         assert np.max(np.abs(gap)) > 1e-3, (node, gap)
 
+    # Before the last node the limit is not a weighted summary of that node's blip: the
+    # g(1 - g)-weighted projection misses the error the later misspecified models carry back.
+    def treatment_weight(history: Any) -> float:
+        g = laws.treatment_probability(law, 1, history)
+        return g * (1.0 - g)
+
+    weighted = np.asarray(laws.projection(law, 1, weight=treatment_weight)).real
+    assert np.max(np.abs(limits[1] - weighted)) > 0.1
+
 
 def test_b10_at_the_last_node_of_p0_the_structural_limit_is_a_projection() -> None:
     """At the last node g-estimation is the projection with weight ``g(1 - g)``."""
