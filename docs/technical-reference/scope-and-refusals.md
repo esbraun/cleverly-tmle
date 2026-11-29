@@ -897,20 +897,21 @@ A `Shift` or `Scale` may take its cap from the data through a tuner, `DoseQuanti
 ([data-tuned caps and fitted policies](longitudinal-tmle.md#data-tuned-caps-and-fitted-policies),
 evidence in [`mtp-tuning`](method-evidence/mtp-tuning.md)). A `FittedPolicy` takes a fitting
 step in place of a policy and has the fold-average target. Every refusal below raises
-`CapabilityError`. The first table applies to every tuned map and fitted policy, at a point
-treatment or at a longitudinal node.
+`CapabilityError`, except R75-3, a `DataError`. The first table applies to every tuned map and
+fitted policy, at a point treatment or at a longitudinal node.
 
 | declaration | code | roadmap | what to do |
 | --- | --- | --- | --- |
 | a tuned map with no `target=` (R-e1) | `invalid_declaration` | | declare `target="population"` or `target="fold_average"` |
 | `target="population"` with a `SupportBoundary` whose learner has no finite-dimensional parameter (R-e2) | `inference_gap` | | declare `target="fold_average"`, or tune with `DoseQuantile` or `LinearQuantileRegression` |
-| a tuner that reads the outcome (R-e3) | `implementation_gap` | [X11](../roadmap.md#x11-learned-policy-follow-ups) | tune on the treatment law only; a map chosen to optimize the outcome is a learned policy |
+| a tuner that reads the outcome (R-e3) | `implementation_gap` | [X11](../roadmap.md#x11-learned-policy-follow-ups) | tune on the treatment law only, or pass the choice as a `FittedPolicy` with `target="fold_average"`; a map chosen to optimize the outcome is a learned policy |
 | `target="fold_average"` or a `FittedPolicy` with one fold (R-e4) | `invalid_declaration` | | use at least 2 folds, or a finite-dimensional tuner with `target="population"` |
 | two targets on the tuned maps of one policy, or a regimen that mixes a `FittedPolicy` node with a population-target tuned node | `invalid_declaration` | | declare one target per policy or regimen |
 | a tuned cap at a node or component that is not a continuous dose | `invalid_declaration` | | tune a continuous dose, or a continuous component of a `JointPolicy` |
 | `repeats` above 1 on the fold-average target (R75-4) | `different_estimand` | | set `repeats=1`; each split defines its own fold-average parameter. The population target takes `repeats`, and each split refits the tuner |
 | `FittedPolicy(..., target="population")` (R75-1) | `inference_gap` | | declare `target="fold_average"`; a callable declares no pathwise derivative of its fitting rule |
 | a `FittedPolicy` with no `target=` | `invalid_declaration` | | declare `target="fold_average"` |
+| a `LinearQuantileRegression` boundary that passes through a declared atom on more at-risk rows than it has coefficients (R75-3): the sample signature of an index with an atom, where the quantile regression is not differentiable | `DataError`, not a `CapabilityError` | | tune with `DoseQuantile`, declare `target="fold_average"`, or add a continuous feature to the boundary |
 | `ModifiedPolicy(..., policy_kind="estimated")` (R75-2) | `api_redirection` | | pass the fitting step as `FittedPolicy(name, fit=..., target="fold_average")`, so that each fold's policy is fitted on its training rows |
 | a `FittedPolicy` whose `fit` returns a data-dependent policy: a tuned cap, `policy_kind="estimated"`, a `FittedPolicy`, or no shipped policy (R75-6) | `invalid_declaration` | | return a fixed known policy |
 | a `FittedPolicy` beside `cv_evaluation=True`, `targeting_scheme="fold"`, the bootstrap, `msm=` or `survival_model="hazard"` (R75-5) | the code of the matching fold-average row | | as for a fold-average tuned map |

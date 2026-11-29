@@ -690,7 +690,7 @@ def _atom_node2() -> DynamicRegimen:
 def _record_terms(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[np.ndarray]]:
     from cleverly.interventions import tuning
 
-    seen: dict[str, list[np.ndarray]] = {"continuous": [], "atom": [], "atoms": []}
+    seen: dict[str, list[Any]] = {"continuous": [], "atom": [], "atoms": [], "calls": []}
     continuous, atom = tuning.cap_derivative, tuning.atom_cap_derivative
 
     def cap(**kwargs: Any) -> np.ndarray:
@@ -702,6 +702,7 @@ def _record_terms(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[np.ndarray]
     def atom_term(**kwargs: Any) -> np.ndarray:
         out = atom(**kwargs)
         seen["atom"].append(out)
+        seen["calls"].append(kwargs)
         return out
 
     monkeypatch.setattr(tuning, "cap_derivative", cap)
@@ -737,6 +738,30 @@ def test_t75_a7_a_tuned_component_with_two_atoms_adds_its_atom_term(
     continuous_term = next(out for out in seen["continuous"] if out.size == 2)
     assert float(np.linalg.norm(node2[0])) > 0.1 * float(np.linalg.norm(continuous_term))
     assert any(set(a.tolist()) == {0.0, 1.0} for a in seen["atoms"])
+    # The value, sign and probe pairing of the node's term (IR1-3).  The map moves atom 0
+    # onto the image 1, and the law's outcome rises with the dose, so the regression at the
+    # image exceeds the regression at the atom on every atom row: a swap of the two probes,
+    # or of the atom and its image, flips the sign of the term.
+    (call,) = [kw for kw, out in zip(seen["calls"], seen["atom"], strict=True) if out.size == 2]
+    assert (call["atom"], call["image"]) == (0.0, 1.0)
+    risk = np.asarray(call["at_risk"], dtype=bool)
+    on_atom = risk & (np.asarray(call["dose"]) == 0.0)
+    assert on_atom.sum() > 0.1 * risk.sum()
+    np.testing.assert_array_equal(np.asarray(call["dose"])[risk], data["A2"].to_numpy()[risk])
+    jump = (np.asarray(call["moved"]) - np.asarray(call["held"]))[on_atom]
+    assert np.all(jump > 0.0)
+    # The term longhand: a normal kernel at the bandwidth of the at-risk boundary.
+    c = np.asarray(call["boundary"], dtype=float)
+    w = np.asarray(call["weights"], dtype=float)
+    h = tuning.kernel_bandwidth(c[risk], w[risk], rule=call["rule"])
+    kernel = stats.norm.pdf((c - 1.0) / h) / h
+    rows = np.where(on_atom, w * np.asarray(call["prefix"]) * kernel, 0.0)
+    longhand = (
+        (rows * (np.asarray(call["moved"]) - np.asarray(call["held"])))
+        @ np.asarray(call["gradient"])
+        / w.size
+    )
+    np.testing.assert_allclose(node2[0], longhand, rtol=1e-8)
     with monkeypatch.context() as patch:
         patch.setattr(
             tuning,

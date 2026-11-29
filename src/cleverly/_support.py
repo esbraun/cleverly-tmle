@@ -1316,7 +1316,7 @@ def point_key(
             options["density_learner"] = density_learner_signature(estimator.treatment_learner)
             options["density_bins"] = getattr(estimator, "density_bins", None)
         from .estimators._tuned_policies import declares_tuned
-        from .interventions.policy import declares_fitted
+        from .interventions.policy import declares_fitted, tuned_maps
 
         declared = tuple(getattr(estimator, "policies", None) or ())
         if declares_tuned(declared):
@@ -1324,6 +1324,15 @@ def point_key(
             # one (the tuned-cap study, mtp-tuning, is longitudinal), so a row of declared caps
             # never covers it.
             options["tuned_cap"] = True
+            atoms = data.component_atoms if data.treatment_components is not None else {}
+            if any(
+                (data.dose_atoms if component is None else atoms.get(component))
+                for policy in declared
+                for component, _, _ in tuned_maps(policy)
+            ):
+                # The tuner and the derivative term read the atoms apart (X75 part (a)), so a
+                # row of a tuned cap on a dose with no atoms never covers it.
+                options["tuned_atoms"] = True
         if declares_fitted(declared):
             # A fitted policy is a fold-average parameter (X75 part (e)), so a row of
             # declared policies never covers it.
@@ -1437,6 +1446,7 @@ def longitudinal_key(
     has_msm: bool,
     regimen_kinds: Iterable[str],
     tuned_cap: bool = False,
+    tuned_atoms: bool = False,
     fitted_policy: bool = False,
     separable_first: int | None = None,
 ) -> tuple[SupportKey, dict[str, type | None]]:
@@ -1466,6 +1476,10 @@ def longitudinal_key(
     tuned_cap : bool, default False
         Whether a regimen has a policy cap tuned on the data. The cap adds a derivative term to
         the curve, so only a row of a tuned-cap study covers it.
+    tuned_atoms : bool, default False
+        Whether a tuned cap moves a dose with declared atoms. The tuner's influence function
+        and the derivative term then read the continuous part and the atoms apart (X75 part
+        (a)), so only a row of a study at atoms covers it.
     fitted_policy : bool, default False
         Whether a regimen has a :class:`~cleverly.interventions.FittedPolicy` node, a
         fold-average parameter that only a row of a fitted-policy study covers.
@@ -1540,6 +1554,7 @@ def longitudinal_key(
             ("ratio_trim", getattr(estimator, "ratio_trim", None) is not None),
             ("markov_order", getattr(data, "markov_order", None) is not None),
             ("tuned_cap", tuned_cap),
+            ("tuned_atoms", tuned_atoms),
             ("fitted_policy", fitted_policy),
             *_stopping_options(estimator).items(),
             # A hazard fit with a covariate block at a node after the first runs the backward
@@ -2426,6 +2441,7 @@ def classify_longitudinal_fit(
     has_msm: bool,
     regimen_kinds: Iterable[str],
     tuned_cap: bool = False,
+    tuned_atoms: bool = False,
     fitted_policy: bool = False,
     separable_first: int | None = None,
 ) -> Classification | None:
@@ -2455,6 +2471,8 @@ def classify_longitudinal_fit(
         The kinds of regimen the fit reports: members of :data:`REGIMEN_KINDS`.
     tuned_cap : bool, default False
         Whether a regimen has a policy cap tuned on the data.
+    tuned_atoms : bool, default False
+        Whether a tuned cap moves a dose with declared atoms.
     fitted_policy : bool, default False
         Whether a regimen has a fitted-policy node.
     separable_first : int or None, default None
@@ -2476,6 +2494,7 @@ def classify_longitudinal_fit(
             has_msm=has_msm,
             regimen_kinds=regimen_kinds,
             tuned_cap=tuned_cap,
+            tuned_atoms=tuned_atoms,
             fitted_policy=fitted_policy,
             separable_first=separable_first,
         )

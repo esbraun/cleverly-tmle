@@ -541,7 +541,7 @@ def _refuse_axis_configuration(result: Any, axis: str) -> Refusal | None:
         ):
             return _axis_gap(
                 "modified-policy mean",
-                "a randomized, fold-tuned or joint policy set mixes components whose "
+                "a randomized, fold-tuned, fitted or joint policy set mixes components whose "
                 "representers the bound does not combine",
             )
         if policies is not None and not _atomic_policy_doses(result.data, policies.shifted):

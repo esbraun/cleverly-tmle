@@ -212,7 +212,9 @@ R_E3 = (
     "policy '+1' tunes its map with the outcome. A map chosen to optimize the outcome is a "
     "learned policy, whose value needs a limiting-policy condition and its own contract "
     "(docs/roadmap.md X11). A data-tuned map in this release reads the treatment law only: a "
-    "dose quantile or a learned support boundary."
+    "dose quantile or a learned support boundary. A choice that reads the outcome can be "
+    "passed as FittedPolicy(name, fit=..., target='fold_average'), fitted on each fold's "
+    "training rows."
 )
 R_E4 = (
     "target='fold_average' builds each fold's map on that fold's training rows and "

@@ -1305,7 +1305,9 @@ def outcome_refusal(policy_name: str) -> Refusal:
         "own contract (docs/roadmap.md X11).",
         alternative=(
             "A data-tuned map in this release reads the treatment law only: a dose quantile "
-            "or a learned support boundary."
+            "or a learned support boundary. A choice that reads the outcome can be passed as "
+            "FittedPolicy(name, fit=..., target='fold_average'), fitted on each fold's "
+            "training rows."
         ),
         roadmap="X11",
     )

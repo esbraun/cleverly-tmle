@@ -1251,7 +1251,7 @@ def _validate_request(
         raise ValueError("binomial outcome strengths must be between 0 and 0.5")
     level, rho = _latent_level(data, grid, latent_level, latent_rho)
     _check_intermediate_axis(result, grid)
-    if result.data.dose_atoms and _moved_treatment_columns(result.data, grid):
+    if _moved_atom_columns(result.data, grid):
         raise CapabilityError.from_refusal(_DOSE_ATOM_REFUSAL)
     reads = _observation_reads(data, grid, observation_reads)
     law, bounds = _bounded_outcome_law(result, bounded_outcome_law)
@@ -1657,6 +1657,16 @@ def _moved_treatment_columns(
     return tuple(
         (name, column) for name, column in zip(names, values.T, strict=True) if name in moved
     )
+
+
+def _moved_atom_columns(data: Any, grid: ConfounderStrengthGrid) -> tuple[str, ...]:
+    """The moved treatment columns that declare dose atoms: the dose's, or a component's."""
+    if not data.dose_atoms:
+        return ()
+    if data.treatment_components is None:
+        return tuple(name for name, _ in _moved_treatment_columns(data, grid))
+    atoms = data.component_atoms
+    return tuple(name for name, _ in _moved_treatment_columns(data, grid) if atoms.get(name))
 
 
 def _moved_cluster_constant_columns(data: Any, grid: ConfounderStrengthGrid) -> tuple[str, ...]:

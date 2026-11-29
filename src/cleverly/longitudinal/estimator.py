@@ -6637,7 +6637,12 @@ class _SequentialEstimator:
                     regimen_kinds(plans, simulated_rules=self._simulated_rules)
                     | ({"separable"} if separable else set())
                 ),
-                tuned_cap=tuned_folds is not None,
+                # A fitted-only regimen tunes no cap: the key reads each kind apart.
+                tuned_cap=any(plan.tuning for plan in plans),
+                tuned_atoms=any(tuning.atoms for plan in plans for tuning in plan.tuning),
+                fitted_policy=declares_fitted(
+                    node for regimen in regimens for node in getattr(regimen, "plan", ())
+                ),
                 # Every plan of one fit shares its first cause (``resolve_separable``).
                 separable_first=separable[0].first + 1 if separable else None,
             )
@@ -7082,6 +7087,12 @@ class _SequentialEstimator:
                     alternative=(
                         "Set repeats=1, or declare target='population' with a "
                         "finite-dimensional tuner."
+                        if any(
+                            tuned_maps(node)
+                            for regimen in regimens
+                            for node in getattr(regimen, "plan", ())
+                        )
+                        else "Set repeats=1: a fitted policy has the fold-average target only."
                     ),
                 )
             # A tuned cap is fitted before any learner, on each outer fold's training rows as
@@ -9594,6 +9605,8 @@ class _SequentialEstimator:
                 alternative=(
                     "Fit the fold-average target without msm=, or tune the map with a "
                     "finite-dimensional tuner and declare target='population'."
+                    if any(plan.tuning for plan in plans)
+                    else "Fit the fitted policy without msm=: it has the fold-average target only."
                 ),
             )
         if self.n_bootstrap:

@@ -470,7 +470,7 @@ def test_r75_5_a_fitted_node_meets_the_fold_average_refusals(
                 Shift(0.0, cap=None),
             ),
         )
-    with pytest.raises(CapabilityError, match=text):
+    with pytest.raises(CapabilityError, match=text) as caught:
         _long_fit(
             [regimen],
             panel,
@@ -479,6 +479,38 @@ def test_r75_5_a_fitted_node_meets_the_fold_average_refusals(
             treatment_learner=_Raises(),
             **settings,
         )
+    # R75-1 refuses the population target of a fitted policy, so no alternative offers it.
+    assert "target='population'" not in str(caught.value)
+
+
+def test_r75_5_a_fitted_node_refuses_a_working_model(panel: pd.DataFrame) -> None:
+    """A working model would project targets that depend on the split; the alternative offers
+    no population target, which R75-1 refuses for a fitted policy."""
+    from cleverly.msm import MSM
+
+    model = MSM(
+        design=lambda label, horizon, w: np.ones((len(w), 1)),
+        terms=("intercept",),
+        design_kind="known",
+    )
+    regimen = DynamicRegimen(
+        "fitted",
+        (
+            FittedPolicy("n1", fit=_median_node("A1", []), target="fold_average"),
+            Shift(0.0, cap=None),
+        ),
+    )
+    with pytest.raises(CapabilityError, match="is not combined with msm=") as caught:
+        _long_fit(
+            [regimen],
+            panel,
+            msm=model,
+            outcome_learner=_Raises(),
+            pseudo_learner=_Raises(),
+            treatment_learner=_Raises(),
+        )
+    assert caught.value.refusal.reason is RefusalReason.DIFFERENT_ESTIMAND
+    assert "target='population'" not in (caught.value.refusal.alternative or "")
 
 
 def test_r75_6_a_fitted_node_returns_a_fixed_known_policy(panel: pd.DataFrame) -> None:

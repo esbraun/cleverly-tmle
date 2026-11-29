@@ -48,13 +48,28 @@ def _policy(kind: str) -> Any:
     return Shift(0.5, cap=DoseQuantile(0.6), target=kind, name="tuned")
 
 
-def _fit(kind: str) -> Any:
+def _fit(kind: str, *, strata: bool = False, missing: bool = False) -> Any:
     frame, _ = make_shift_dose(n=240, seed=7)
     frame["Y"] = (frame["Y"] > frame["Y"].median()).astype(float)
+    frame["S"] = (frame["W1"] > 0.0).astype(int)
+    declared: dict[str, Any] = {}
+    if strata:
+        declared["strata"] = ("S",)
+    if missing:
+        # A response that reads the covariates alone, which observation_reads= declares.
+        rng = np.random.default_rng(11)
+        observed = rng.uniform(size=len(frame)) < 1.0 / (1.0 + np.exp(-(1.2 + 0.6 * frame["W2"])))
+        frame["R"] = observed.astype(int)
+        frame.loc[~observed, "Y"] = np.nan
+        declared["missingness"] = "R"
     study = CausalStudy(
         frame,
         design=PointTreatment(
-            outcome="Y", treatment="A", adjustment=("W1", "W2", "W3"), treatment_kind="continuous"
+            outcome="Y",
+            treatment="A",
+            adjustment=("W1", "W2", "W3", "S"),
+            treatment_kind="continuous",
+            **declared,
         ),
     )
     policies = (Shift(0.0, cap=None, name="natural course"), _policy(kind))
@@ -64,7 +79,7 @@ def _fit(kind: str) -> Any:
             method="tmle",
             outcome_learner=LogisticRegression(max_iter=1000),
             treatment_learner=LogisticRegression(max_iter=1000),
-            n_folds=2,
+            **({"cross_fit": False} if missing else {"n_folds": 2}),
             learner_folds=2,
             random_state=7,
             simultaneous=False,
@@ -284,3 +299,65 @@ def test_t75_s1_the_outcome_axis_at_a_node_with_atoms_replays(
     result = _panel_fit("ltmle_tuned_atoms")
     grid = ConfounderStrengthGrid(treatment=(0.0,), outcome=(0.0, 0.3))
     _spied_surface(result, "ey_regimen[tuned]", grid, monkeypatch)
+
+
+# ------------------------------------------------------------------ strata and a missing outcome
+
+
+def test_t75_s1_the_stratum_caps_equal_independent_complete_refits() -> None:
+    """``shift+tuned+strata``: each stratum's tuner is refitted on each cell's data."""
+    result = _fit("population", strata=True)
+    aliases = [name for name in result.estimates if name.startswith("ey_policy[tuned")]
+    assert "ey_policy[tuned, stratum caps]" in aliases and len(aliases) == 3
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for alias in aliases:
+            surface = simulated_confounding(result, estimand=alias, grid=_GRID, random_state=31)
+            assert surface.cells[0].estimate == result[alias].psi
+            for cell in surface.cells[1:]:
+                manual = result.estimator.refit(
+                    _replacement(result, surface, cell.treatment_strength, cell.outcome_strength),
+                    random_state=31,
+                )
+                assert cell.estimate == pytest.approx(manual[alias].psi, abs=1e-12)
+            assert max(abs(cell.displacement) for cell in surface.cells) > 1e-3
+
+
+def test_t75_s1_a_missing_outcome_replays_under_its_declared_response() -> None:
+    """``shift+tuned+missing``: the treatment axis runs under ``observation_reads=``."""
+    result = _fit("population", missing=True)
+    alias = "ey_policy[tuned]"
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        surface = simulated_confounding(
+            result, estimand=alias, grid=_GRID, random_state=31, observation_reads=("W2",)
+        )
+    assert surface.complete
+    assert surface.cells[0].estimate == result[alias].psi
+    assert max(abs(cell.displacement) for cell in surface.cells) > 1e-3
+
+
+def test_t75_s1_a_missing_outcome_refuses_a_moved_treatment_without_the_declaration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _fit("population", missing=True)
+    forbid_draw_and_refit(monkeypatch, result.estimator)
+    with pytest.raises(CapabilityError, match="observation_reads") as caught:
+        simulated_confounding(result, estimand="ey_policy[tuned]", grid=_GRID, random_state=31)
+    assert caught.value.refusal.roadmap == "F12"
+
+
+def test_the_point_atom_refusal_reads_only_the_moved_components() -> None:
+    """At a vector, a grid that moves only a component with no atoms is not refused."""
+    from types import SimpleNamespace
+
+    data = SimpleNamespace(
+        dose_atoms=(("A", (0.0,)),),
+        component_atoms={"A": (0.0,)},
+        treatment_components=np.zeros((4, 2)),
+        component_names=("A", "B"),
+    )
+    only_b = ConfounderStrengthGrid(treatment={"B": (0.0, 0.2)}, outcome=(0.0,))
+    both = ConfounderStrengthGrid(treatment={"A": (0.0, 0.2), "B": (0.0,)}, outcome=(0.0,))
+    assert request_module._moved_atom_columns(data, only_b) == ()
+    assert request_module._moved_atom_columns(data, both) == ("A",)

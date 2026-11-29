@@ -908,7 +908,7 @@ A3 and A4 are properties of $P_0$ that no pre-fit check can see. `diagnostics.tu
 for each tuned map, the case it read, the distance of $q$ to the nearest jump edge in units of
 $\sqrt{q(1-q)/n_r}$, and the distance of $\theta_n$ to each $b_k$ in tuner standard errors. For a
 boundary it reports the at-risk share of rows whose index lies within one Powell bandwidth of an
-atom. A distance below 2 or a share above 5% raises `TuningEdgeWarning`, which changes no
+atom, without a warning. A distance below 2 raises `TuningEdgeWarning`, which changes no
 estimate and no label.
 
 **Fitted policies.** `FittedPolicy(name, fit=..., target="fold_average")` passes a fitting step in

@@ -236,6 +236,8 @@ def refuse_tuned_compositions(estimator: Any, data: CausalData) -> None:
             code=RefusalReason.INFERENCE_GAP,
             alternative=(
                 "Set n_bootstrap=0, or declare target='population' with a finite-dimensional tuner."
+                if has_tuned
+                else "Set n_bootstrap=0: a fitted policy has the fold-average target only."
             ),
         )
     if fold_average and estimator.repeats > 1:
