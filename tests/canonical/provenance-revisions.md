@@ -1096,3 +1096,17 @@ draw, fit, seed, cell or verdict reads a docstring.
 | `tests/studies/option_ratio_trim_hazard_properties.py` | `share_name` carries the trim quantile, so the declared truths of the 0.95 and 0.99 share cells no longer overwrite one another |
 | `tests/studies/canonical_option_ratio_trim_hazard.py` | the module docstring says the study is registered |
 | `tests/studies/option_ratio_trim_hazard_pilot.py` | the module docstring says the pilot ran |
+
+## The K-node port of `learned-regimen-ltmle`'s study code (X11 (b2)(1))
+
+X11 (b2)(1) generalised the learned regimen's Q-learning to K nodes, and two Python modules that
+`learned-regimen-ltmle`'s manifest records in `study_module_sha256` changed with it. Each edit is
+result-neutral, and no recorded hash is rewritten. The `fold_locality` control keeps the same
+rules: `_learn_in_fold` returns the same assignments and blips at two nodes, array for array
+(`tests/unit/test_longitudinal_learned_regimen_k.py`, W-K2), and the control never read the
+second-node blips it used to store.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/_learned_regimen_law.py` | `_validation_fold_rules` builds `LearnedRules(branch_blips=())` in place of the removed `second_node_blips` field |
+| `tests/studies/learned_regimen_ltmle.py` | the `SUPPORT_ROWS` comment says more than two nodes is keyed apart under `learned-regimen-ltmle-three-node`, not refused |

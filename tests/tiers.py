@@ -379,6 +379,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "learned_rule_optimal",
         "learned_rule_optimal_compositions",
         "learner_seeding",
+        "longitudinal_learned_regimen_k",
         "long_horizon_exact",
         "long_horizon_learners",
         "long_horizon_mutations",
