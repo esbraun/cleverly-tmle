@@ -221,3 +221,16 @@ def test_the_committed_budget_names_an_owner_for_each_allowance() -> None:
     for unit, entry in budget["over_budget"].items():
         assert entry["owner"].strip(), unit
         assert entry["seconds"] > budget["unit_seconds"], unit
+
+
+def test_the_check_names_a_shard_or_a_row_that_did_not_report(tmp_path: Path) -> None:
+    from tests import ci_timings
+
+    ci_timings.write_assignment(tmp_path, "tests-once", "1/3", ["a"])
+    ci_timings.write_assignment(tmp_path, "tests-once", "3/3", ["a"])
+    (problem,) = ci_timings.check_assignments([tmp_path])
+    assert "shards [2] of 3 did not report" in problem
+    ci_timings.write_assignment(tmp_path, "tests-once", "2/3", ["a"])
+    assert ci_timings.check_assignments([tmp_path]) == []
+    (problem,) = ci_timings.check_assignments([tmp_path], expect=["tests-every@3.11"])
+    assert problem == "tests-every on 3.11: no shard reported"

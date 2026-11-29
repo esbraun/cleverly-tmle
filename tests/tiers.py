@@ -16,7 +16,13 @@ interpreter. A module that imports study code (``tests.studies`` or ``tests.cano
 listed in :data:`ONCE` or in :data:`EVERY_WITH_STUDY_IMPORTS`, so a new study test cannot land on
 every interpreter by default (``tests/unit/test_test_tiers.py`` holds both lists to that).
 Choose :data:`EVERY_WITH_STUDY_IMPORTS` when the module checks library behavior and borrows a
-study's law or helpers as a fixture.
+study's law or helpers as a fixture, or when it refits the library against an external
+comparator's committed fixture: those then also run on the newest releases (the 3.13 ``every``
+row). A ``once`` module that replays a committed study row runs on the locked versions only, the
+versions the registered evidence was produced under.
+
+Put a new library test in a module of the ``every`` tier, not beside the artifact checks of a
+:data:`ONCE` module, where it would run on one interpreter only.
 """
 
 from __future__ import annotations
@@ -74,7 +80,6 @@ ONCE: frozenset[str] = frozenset(
         "ctmle_oat_per_arm_parametric_study_design",
         "ctmle_oat_per_arm_strata_missing_study_design",
         "ctmle_oat_per_arm_study_design",
-        "ctmle_sequence_replay",
         "ctmle_sequences_design",
         "declared_run",
         "descriptive_paired_role",
@@ -248,13 +253,11 @@ ONCE: frozenset[str] = frozenset(
         "rm18_comparator_density_diagnostic",
         "rm18_envelope_diagnostic",
         "rm18_fixed_weights_diagnostic",
-        "rm18_learner_weight_se_diagnostic",
         "rm18_one_sided_bias_diagnostic",
         "rm18_ordinary_weighted_diagnostic",
         "rm18_rung_cost_diagnostic",
         "rm18_runtime_diagnostics",
         "rm18_slopes_reading",
-        "rm19_one_sided_increment_diagnostic",
         "roadmap_layout",
         "sample_spill",
         "scenario_sizes",
@@ -269,14 +272,12 @@ ONCE: frozenset[str] = frozenset(
         "separable_effects_design",
         "sequential_baselines_design",
         "sequential_baselines_stremr",
-        "shared_oat_replay",
         "simulation_seeds",
         "simultaneous_cell_design",
         "simultaneous_cells",
         "small_sample_wald_design",
         "stochastic_categorical_ltmle_design",
         "stratified_alternating_design",
-        "structural_econml_parity",
         "structural_nested_mean_comparator",
         "structural_nested_mean_design",
         "study_drivers",
@@ -311,6 +312,11 @@ ONCE: frozenset[str] = frozenset(
 #: on every interpreter.
 EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
     {
+        "structural_econml_parity",
+        "shared_oat_replay",
+        "ctmle_sequence_replay",
+        "rm18_learner_weight_se_diagnostic",
+        "rm19_one_sided_increment_diagnostic",
         "adaptive_iptw_composite",
         "adaptive_iptw_support",
         "adaptive_nuisance_support",

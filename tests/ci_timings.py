@@ -121,11 +121,19 @@ def write_assignment(directory: Path, kind: str, shard: str, units: Iterable[str
     (directory / name).write_text(json.dumps(payload), encoding="utf-8")
 
 
-def check_assignments(directories: Iterable[Path], *, allow_empty: bool = False) -> list[str]:
-    """Problems with the shards' digests: two shards of one kind and interpreter that differ.
+def check_assignments(
+    directories: Iterable[Path],
+    *,
+    allow_empty: bool = False,
+    expect: Iterable[str] = (),
+) -> list[str]:
+    """Problems with the shards' digests.
 
-    No digest at all is a problem too, unless ``allow_empty``: a job whose shards all skipped
-    their tests, such as the differential on a pull request outside its paths, writes none.
+    Two shards of one kind and interpreter that differ are a problem, and so is a kind whose
+    shards ``1`` to ``N`` did not all report. ``expect`` names ``kind@minor`` pairs that must be
+    present, such as ``tests-once@3.13``. No digest at all is a problem too, unless
+    ``allow_empty``: a job whose shards all skipped their tests, such as the differential on a
+    pull request outside its paths, writes none.
     """
     seen: dict[tuple[str, str], dict[str, set[str]]] = {}
     for directory in directories:
@@ -135,10 +143,23 @@ def check_assignments(directories: Iterable[Path], *, allow_empty: bool = False)
             by_digest = seen.setdefault((record["kind"], minor), {})
             by_digest.setdefault(record["digest"], set()).add(record["shard"])
     problems = [] if seen or allow_empty else ["no shard recorded the units it collected"]
+    for pair in expect:
+        kind, _, minor = pair.partition("@")
+        if (kind, minor) not in seen:
+            problems.append(f"{kind} on {minor}: no shard reported")
     for (kind, minor), by_digest in sorted(seen.items()):
         if len(by_digest) > 1:
             shards = "; ".join(f"{d}: {sorted(s)}" for d, s in sorted(by_digest.items()))
             problems.append(f"{kind} on {minor}: the shards collected different units ({shards})")
+        reported = set().union(*by_digest.values())
+        counts = {shard.partition("/")[2] for shard in reported}
+        if len(counts) != 1:
+            problems.append(f"{kind} on {minor}: shards of different counts {sorted(reported)}")
+            continue
+        count = int(counts.pop())
+        missing = sorted(set(range(1, count + 1)) - {int(s.partition("/")[0]) for s in reported})
+        if missing:
+            problems.append(f"{kind} on {minor}: shards {missing} of {count} did not report")
     return problems
 
 
@@ -232,6 +253,9 @@ def main(argv: list[str] | None = None) -> int:
     checking = sub.add_parser("check", help="fail when two shards collected different units")
     checking.add_argument("directories", nargs="+", type=Path)
     checking.add_argument("--allow-empty", action="store_true")
+    checking.add_argument(
+        "--expect", nargs="*", default=[], help="kind@minor pairs, e.g. tests-once@3.13"
+    )
     budgeting = sub.add_parser("budget", help="fail when a unit broke the committed budget")
     budgeting.add_argument("directories", nargs="+", type=Path)
     args = parser.parse_args(argv)
@@ -247,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
         if not problems:
             print("every unit kept within the budget")
         return 1 if problems else 0
-    problems = check_assignments(args.directories, allow_empty=args.allow_empty)
+    problems = check_assignments(args.directories, allow_empty=args.allow_empty, expect=args.expect)
     for problem in problems:
         print(problem, file=sys.stderr)
     if not problems:

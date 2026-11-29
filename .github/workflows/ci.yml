@@ -52,7 +52,7 @@ jobs:
   # after the merge, and a broken docstring would surface at release time rather than failing a
   # pull request.
   #
-  # 3.12 is the interpreter `pages.yml` deploys from, so this job answers the question that
+  # 3.13 is the interpreter `pages.yml` deploys from, so this job answers the question that
   # matters: does the site that will ship build clean. The `docs` extra is what that build needs,
   # and this job is the one that installs it.
   docs:
@@ -61,7 +61,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
         with:
-          python-version: "3.12"
+          python-version: "3.13"
           extra: docs
       - run: sphinx-build -W --keep-going -b html docs docs/_build/html
 
@@ -153,8 +153,10 @@ jobs:
         with:
           name: timings-tests-${{ matrix.python-version }}-${{ matrix.tier }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/timings/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 30
+          # A re-run of a failed shard uploads again under the same name.
+          overwrite: true
 
   # One check for branch protection: green only when every shard of every interpreter passed.
   #
@@ -186,7 +188,9 @@ jobs:
           pattern: timings-tests-*
           path: timings
       - name: Every shard of an interpreter collected the same units
-        run: python3 tests/ci_timings.py check timings
+        run: >-
+          python3 tests/ci_timings.py check timings
+          --expect tests-every@3.11 tests-every@3.12 tests-every@3.13 tests-once@3.13
       # A unit runs on one worker, so it sets the floor of its shard. `tests/ci-budget.json`
       # caps it, and lists each unit allowed past the cap with an owner.
       - name: Every unit kept within the time budget
@@ -219,7 +223,8 @@ jobs:
   # separate runners. With four parts, each ran 54 to 69 minutes on main (2026-11-25), close to
   # where the `tests` shards lost their runners, so there are six. `PROPERTY_DIFFERENTIAL_PART`
   # selects a part, and `property_differential.parts` assigns each worker group to exactly one
-  # part, balanced by estimated work, so the parts run every case between them. The part count
+  # part, balanced by the seconds each group took (`tests/ci-durations.json`, scaled estimated
+  # work for a group the table lacks), so the parts run every case between them. The part count
   # is the matrix's `strategy.job-total`. Each part has 90 minutes. The fast tier checks that the
   # parametrization lists every committed study. The job always reports, so it can be a required
   # check: on a pull request that touches none of the paths below its steps are skipped, and
@@ -228,6 +233,9 @@ jobs:
     name: property-differential (part ${{ matrix.part }} of 6)
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # Every part decides the same scope; the verdict reads it to know whether parts must report.
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
     strategy:
       fail-fast: false
       matrix:
@@ -280,8 +288,10 @@ jobs:
         with:
           name: timings-property-differential-${{ matrix.part }}
           path: ${{ runner.temp }}/timings/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 30
+          # A re-run of a failed shard uploads again under the same name.
+          overwrite: true
   # One check for branch protection: green only when every part of the differential succeeded.
   # `!cancelled()` for the reason given at `tests-verdict`.
   property-differential-verdict:
@@ -294,14 +304,21 @@ jobs:
         run: test "${{ needs.property-differential.result }}" = success
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: tests/ci_timings.py
+          sparse-checkout: |
+            tests/ci_timings.py
+            tests/ci-budget.json
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v5
         with:
           pattern: timings-property-differential-*
           path: timings
-      - name: Every part assigned the groups from the same set
-        run: python3 tests/ci_timings.py check --allow-empty timings
+      - name: Every group kept within the time budget
+        if: needs.property-differential.outputs.run == 'true'
+        run: python3 tests/ci_timings.py budget timings
+      - name: Every part assigned the groups the same way
+        run: >-
+          python3 tests/ci_timings.py check timings
+          ${{ needs.property-differential.outputs.run == 'true' && '--expect property-differential@3.13' || '--allow-empty' }}
 
   # One backend at a time, which the `tests` job above cannot check: it installs `.[dev]`,
   # which pulls pandas *and* polars, so the single-backend and neither-installed branches of

@@ -307,7 +307,12 @@ def parts(count: int) -> dict[str, int]:
     timings = os.environ.get(ci_timings.TIMINGS_ENV, "").strip()
     part = os.environ.get(PART_ENV, "").strip()
     if timings and part:
-        ci_timings.write_assignment(Path(timings), "property-differential", part, out)
+        ci_timings.write_assignment(
+            Path(timings),
+            "property-differential",
+            part,
+            (f"{group}={index}" for group, index in out.items()),
+        )
     return out
 
 
