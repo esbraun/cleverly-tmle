@@ -4763,7 +4763,7 @@ def _long_rows() -> tuple[SupportRow, ...]:
                 # Each study's dose density is the exact law's (OracleDoseHazard, OracleHazard).
                 density_learner_family="known" if suffix == "continuous" else None,
                 density_learner="known" if suffix == "continuous_cross_fitted" else None,
-                density_bins=110 if suffix == "continuous_cross_fitted" else None,
+                density_bins=320 if suffix == "continuous_cross_fitted" else None,
             )
         )
     # A declared dose atom at any node is a key axis of its own (X75): only the B_atom law of
@@ -5626,7 +5626,7 @@ def _continuous_dose_rows() -> list[SupportRow]:
     ``G39`` is the classifier ratio route on a price with a declared support
     (``mtp-pricing``), by engine and horizon, and ``G39.<engine>.tau3_cross_fitted_censored``
     adds censoring at each node (``mtp-pricing-censored``). ``G40`` is the learned density at
-    three and five nodes. ``G41`` is a cap tuned on the data over a bounded outcome
+    two, three and five nodes. ``G41`` is a cap tuned on the data over a bounded outcome
     (``mtp-tuning``).
     """
     xf = ("cross_fitted",)
@@ -5793,12 +5793,12 @@ def _continuous_dose_rows() -> list[SupportRow]:
                 ratio=ratio,
                 tuned_cap=True,
                 cells=cells,
-                # The study's exact dose density (OracleHazardQ), on 110 bins.
+                # The study's exact dose density (OracleHazardQ), on oracle_bins(2000) = 320 bins.
                 density_learner_family=(
                     "known" if splitting == ("in_sample",) and ratio == "density" else None
                 ),
                 density_learner="known" if splitting == xf and ratio == "density" else None,
-                density_bins=110 if splitting == xf and ratio == "density" else None,
+                density_bins=320 if splitting == xf and ratio == "density" else None,
             )
         )
     # X75 S1 (mtp-tuning-extensions): a tuned cap at a dose with declared atoms, a fitted
@@ -5856,12 +5856,12 @@ def _continuous_dose_rows() -> list[SupportRow]:
                 outcome=BOUNDED,
                 ratio=ext_ratio,
                 cells=[tuned(label) for label in ext_labels],
-                # The study's exact dose density (OracleAtomHazard, OracleHazardQ), on 110 bins.
+                # The study's exact dose density (OracleAtomHazard, OracleHazardQ), on 320 bins.
                 density_learner_family=(
                     "known" if ext_splitting == ("in_sample",) and ext_ratio == "density" else None
                 ),
                 density_learner="known" if ext_splitting == xf and ext_ratio == "density" else None,
-                density_bins=110 if ext_splitting == xf and ext_ratio == "density" else None,
+                density_bins=320 if ext_splitting == xf and ext_ratio == "density" else None,
                 **ext_options,
             )
         )

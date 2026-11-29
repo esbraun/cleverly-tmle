@@ -5,7 +5,7 @@ neighbours).  A fit whose tuned cap moves a dose with declared atoms carries ``t
 a fitted policy carries ``fitted_policy`` and not ``tuned_cap``, so neither reads one of those
 rows.  ``mtp-tuning-extensions`` measured both over time with the exact dose density, so an
 over-time fit reads its row only with a known density: in sample of the known family, out of fold
-with the known signature on the study's 110 bins.  The sweep's fits learn the density with a
+with the known signature on the study's 320 bins.  The sweep's fits learn the density with a
 logistic regression, so they, and the point tuned cap on a dose with atoms (measured only with
 the oracle density), stay unmeasured.  Each key here is the one the fit itself builds.
 """
@@ -65,7 +65,7 @@ MEASURED: dict[str, tuple[str, dict[str, Any]]] = {
     "ltmle_tuned_atoms": ("G41.ltmle_atoms", {"density_learner_family": "known"}),
     "ltmle_fitted": (
         "G41.ltmle_cross_fitted_fitted",
-        {"density_learner": "known", "density_bins": 110},
+        {"density_learner": "known", "density_bins": 320},
     ),
 }
 

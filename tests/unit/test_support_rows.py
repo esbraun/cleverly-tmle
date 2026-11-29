@@ -508,10 +508,10 @@ class TestLongitudinalControls:
     @pytest.mark.parametrize(
         ("row", "slug", "learner", "bins"),
         [
-            ("G10.continuous_cross_fitted", "longitudinal-mtp", "known", 110),
+            ("G10.continuous_cross_fitted", "longitudinal-mtp", "known", 320),
             ("G24.mtp.cross_fitted", "longitudinal-sdr", "known", 320),
-            ("G41.ltmle_cross_fitted", "mtp-tuning", "known", 110),
-            ("G41.ltmle_cross_fitted_atoms", "mtp-tuning-extensions", "known", 110),
+            ("G41.ltmle_cross_fitted", "mtp-tuning", "known", 320),
+            ("G41.ltmle_cross_fitted_atoms", "mtp-tuning-extensions", "known", 320),
         ],
     )
     def test_a_cross_fitted_density_row_covers_only_its_density_learner(
