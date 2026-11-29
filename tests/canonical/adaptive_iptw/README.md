@@ -34,7 +34,7 @@ run before kept the earlier counts (`R_CAL` 2,000, `R_BIAS` 400, `R_LADDER` 1,00
 
 | constant | value | rule |
 | --- | --- | --- |
-| `R_CAL` | 4,400 | Smallest multiple of 400 at which the 31 calibration cells pass together with probability 0.95 at target (0.998) and each cell passes with 0.90 given its committed 2,000-draw reading, the prefix of the run (the clustered `ey0` cell, 0.926). |
+| `R_CAL` | 4,400 | Smallest multiple of 400 at which the 31 calibration cells pass together with probability 0.95 at target (0.998) and each cell passes with 0.90 given its frozen 2,000-draw pilot reading at `305c37c`, the prefix of the run (the clustered `ey0` cell, 0.926). |
 | `R_BIAS` | 1,200 | Smallest multiple of 400 at which the bias family passes with probability 0.95 (0.962 with `R_LADDER`). The family is the gated bias rows, the ladder rungs, the targeted necessity rows, their displacements and the slope. |
 | `R_RAISED` | none | No scene needs more than `R_BIAS`. |
 | `R_LADDER` | 1,400 | Smallest multiple of 200 at which the same family reaches 0.95 at `R_BIAS`. |
@@ -55,15 +55,16 @@ VL1 `level_set_breaking` control measures the failure itself.
 
 **Expected red rows.** At target, a correct run shows about 0.04 red rows by chance: 0.00
 calibration rows and 0.04 bias, ladder and necessity rows (`EXPECTED_CHANCE_REDS`). Given the
-committed 2,000-draw readings, the calibration cells expect about 0.26 reds. `RED_READING` in the runner module holds the reading of a
-red row, and `regenerate.py` repeats it.
+frozen 2,000-draw pilot readings at `305c37c`, the calibration cells expect about 0.26 reds.
+`RED_READING` in the runner module holds the reading of a red row, and `regenerate.py` repeats
+it.
 
 **Calibration sensitivity.** At `R_CAL = 4,400` a row passes when the estimated ratio lies in
 about [0.957, 1.043]. A true ratio of 0.98 passes with probability 0.99, and 0.97 with
 probability 0.90. The clustered `ey0` cell read 1.030 (0.990 to 1.072) at 2,000 draws. A pass
 there means equivalent within 7%, not calibrated at 1. The registered 2,000 draws are read again
 inside the 4,400 (a second look), which at most about doubles a cell's false-pass rate, to about
-0.01.
+0.01. The registered run reads 1.005 (0.978 to 1.034) there.
 
 **Duplicate verdicts.** A `targeting_necessity` targeted row reads the same estimates as the
 `bias` row of the same key, so the evidence page counts that verdict once.

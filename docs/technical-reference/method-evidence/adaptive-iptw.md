@@ -229,7 +229,8 @@ of the run before are its prefix.
 | --- | --- | --- |
 | `adaptive-iptw-flexible-learner` | `bias/ate__flexible`, `bias/ey0__flexible`, `bias/ey1__flexible` | declared `reporting` before the run. Law P is H1, so the validity term vanishes for the gradient-boosting mechanism. The standardized biases are 1.170, -0.733 and 0.805. The learner's own error terms cause them. The key of a fit reads the mechanism learner family. A boosted fit matches no row and carries the `experimental` label. The three cells are outside the configuration of every row |
 
-Three cells that were red at the earlier sizes pass, and their two owners closed. The three-arm
+Seventeen cells that were red at the earlier sizes pass, and their two owners closed: the three
+cells below and the 14 `targeting_necessity` rows. The three-arm
 composite cell `bias/ey_low__composite_l3` read -0.153 SD on 400 draws and reads -0.059 SD on
 1,200, as the declaration predicted from its prefix (-0.058). A diagnostic on 4,000 draws with
 seeds the study never uses read -0.011 (`tests/diagnostics/adaptive_iptw_composite_l3/`, rebuilt
