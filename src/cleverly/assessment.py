@@ -1118,7 +1118,7 @@ ASSESSMENT_CAPABILITIES: tuple[AssessmentCapability, ...] = (
         artifacts=("the out-of-fold g, h and r", "the truncation bound"),
         interpretation=(
             "the positivity floors of each block's clever covariates: the smallest g, h and "
-            "r it divides by, and the Kish size of its outcome covariate"
+            "r it divides by, and the Kish size of the g and h part of its outcome covariate"
         ),
     ),
     _capability(

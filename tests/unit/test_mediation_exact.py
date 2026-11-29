@@ -110,7 +110,8 @@ def test_effects_add_up_exactly(name: str, treated: int, control: int) -> None:
     np.testing.assert_allclose(
         result[direct].influence_curve + result[indirect].influence_curve,
         result[total].influence_curve,
-        atol=1e-15,
+        rtol=0,
+        atol=4 * np.spacing(np.max(np.abs(result[total].influence_curve))),
     )
 
 
@@ -127,6 +128,48 @@ def test_influence_curve_is_the_gateaux_derivative(name: str, treated: int, cont
     for estimate, block in zip(list(result.estimates)[:3], blocks, strict=True):
         expected = law_module.gateaux(law, *block).ravel()[cells]
         np.testing.assert_allclose(result[estimate].influence_curve, expected, atol=1e-10)
+
+
+#: Fits whose q and b tilts move, so a term of the influence curve that reads an untilted
+#: nuisance leaves its mean off zero (review 1, major 1).
+OFF_TRUTH = ("qb", "gb", "hb")
+
+
+@pytest.mark.parametrize("wrong", OFF_TRUTH)
+def test_the_targeted_influence_curve_is_centred_off_the_truth(wrong: str) -> None:
+    """``P_n D = 0`` at the targeted nuisances, for every block and effect."""
+    result = _cached("with_z", wrong)
+    assert max(abs(t.coefficients).max() for t in result.targeting.tilts.values()) > 1e-3
+    for name, estimate in result.estimates.items():
+        assert abs(float(np.mean(estimate.influence_curve))) < 1e-10, name
+
+
+def _uncentred(monkeypatch: pytest.MonkeyPatch, old: str, new: str) -> float:
+    mutate(monkeypatch, _mediation_targeting, mediation, "target_static", [(old, new)])
+    return max(
+        abs(float(np.mean(_fit("with_z", wrong)[name].influence_curve)))
+        for wrong in OFF_TRUTH
+        for name in ("ey_med[a=1,m=1]", "ey_med[a=1,m=0]", "ey_med[a=0,m=0]")
+    )
+
+
+def test_an_untilted_confounder_in_the_z_term_is_not_centred(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert (
+        _uncentred(
+            monkeypatch, "* (z_obs - tilted.q[:, treated])", "* (z_obs - view.q[:, treated])"
+        )
+        > 1e-4
+    )
+
+
+def test_an_untilted_outcome_regression_in_the_b_term_is_not_centred(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert (
+        _uncentred(monkeypatch, "h_y * (outcome - b_tilde_obs)", "h_y * (outcome - b_obs)") > 1e-4
+    )
 
 
 @pytest.mark.parametrize("wrong", CONSISTENT)

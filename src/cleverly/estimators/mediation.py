@@ -653,12 +653,6 @@ class MediationTMLE:
 
     def _codes(self, data: MediationData) -> tuple[int, int]:
         """The arm codes of the treated and control levels, refusing an unknown level."""
-        if data.is_continuous_treatment:
-            raise DataError(
-                "a static mediation effect contrasts two discrete treatment levels, and "
-                f"{data.treatment_name!r} is continuous; declare a discrete treatment",
-                reason=RefusalReason.INVALID_DECLARATION,
-            )
         labels = list(data.treatment_levels)
         codes = []
         for role, level in (("treated", self.treated), ("control", self.control)):
@@ -805,7 +799,8 @@ class MediationTMLE:
             One row per nuisance role.
         """
         self._check_functional(data)
-        self._codes(data)
+        treated, control = self._codes(data)
+        blocks = ((treated, treated), (treated, control), (control, control))
         y = self._outcome(data)
         learners = self._learners(data)
         folds = draw_folds(data, self.n_folds, self.cross_fit, self.random_state)
@@ -857,7 +852,14 @@ class MediationTMLE:
                     z,
                     1,
                 ),
-                ("pseudo_learner", "u regression", self.pseudo_learner, learners.pseudo, y, 1),
+                (
+                    "pseudo_learner",
+                    "u regression of each treated level",
+                    self.pseudo_learner,
+                    learners.pseudo,
+                    y,
+                    len({treated for treated, _ in blocks}),
+                ),
             ]
         builder = PlanBuilder()
         for role, what, spec, learner, target, times in roles:

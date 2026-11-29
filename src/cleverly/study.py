@@ -5946,7 +5946,7 @@ def _mediation_identification(
             "product of errors below n^(-1/2)"
         ),
         references=(
-            "Díaz, Hejazi, Rudolph & van der Laan (2021), Biometrika 108(3), Sections 2-4",
+            "Díaz, Hejazi, Rudolph & van der Laan (2021), arXiv:1912.09936v2, Sections 2-4",
             "Avin, Shpitser & Pearl (2005), for the natural effects under a confounder",
         ),
     )
@@ -7586,8 +7586,8 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                 "ipsi",
                 False,
                 gap(
-                    "the incremental mediation effects of Díaz et al. (2021), Section 5, are "
-                    "not implemented yet."
+                    "the incremental mediation effects of Hejazi, van der Laan, Rudolph and "
+                    "Díaz (2023) are not implemented yet."
                 ),
             ),
             MethodAvailability("gcomp", False, plug_in),

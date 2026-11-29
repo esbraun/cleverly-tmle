@@ -18,8 +18,12 @@ import numpy as np
 import pytest
 
 from cleverly.data.mediation_data import MediationData
-from cleverly.estimators import _mediation_targeting, mediation
-from cleverly.estimators._mediation_nuisance import draw_folds, fit_nuisances
+from cleverly.estimators import _mediation_nuisance, _mediation_targeting, mediation
+from cleverly.estimators._mediation_nuisance import (
+    MediationNuisance,
+    draw_folds,
+    fit_nuisances,
+)
 from cleverly.estimators._mediation_targeting import StaticTargeting, _Columns
 from cleverly.estimators.mediation import MediationResult, MediationTMLE
 from cleverly.fluctuation._score import relative_score, score_columns, score_scale
@@ -31,10 +35,10 @@ BLOCKS = ((1, 1), (1, 0), (0, 0))
 _SHIPPED_SOLVE: Callable[..., Any] = _mediation_targeting.solve_tilt
 
 
-def _data(outcome: np.ndarray | None = None) -> MediationData:
+def _data(changes: dict[str, np.ndarray] | None = None) -> MediationData:
     frame = sweep._mediation_frame()
-    if outcome is not None:
-        frame["Y"] = outcome
+    for column, values in (changes or {}).items():
+        frame[column] = values
     return MediationData.from_design(
         frame,
         outcome="Y",
@@ -72,22 +76,38 @@ def _v_coefficients(targeting: StaticTargeting, fold: int) -> np.ndarray:
     return np.concatenate([np.ravel(model.coef_) for model in targeting.folds_v[fold]])
 
 
-def _fold_dependency(monkeypatch: pytest.MonkeyPatch) -> float:
-    """How far ``v_0`` moves when the outcomes of the validation rows of fold 0 change."""
+def _validation_changes() -> dict[str, np.ndarray]:
+    """``Y`` and ``M`` changed on the validation rows of fold 0."""
+    frame = sweep._mediation_frame()
+    rows = np.flatnonzero(draw_folds(_data(), 3, True, 0).assignment == 0)
+    changes = {column: frame[column].to_numpy(dtype=float).copy() for column in ("Y", "M1", "M2")}
+    changes["Y"][rows] = 1.0 - changes["Y"][rows]
+    changes["M1"][rows] = 1.0 - changes["M1"][rows]
+    changes["M2"][rows] = changes["M2"][rows] + 1.0
+    return changes
+
+
+def _fold_dependency(monkeypatch: pytest.MonkeyPatch, *, pin: bool = True) -> float:
+    """How far ``v_0`` moves when ``Y`` and ``M`` on the validation rows of fold 0 change.
+
+    Fold 0's ``u`` reads neither, so its predictions on the unchanged covariates must stay
+    bitwise equal whatever the targeting does.
+    """
     data = _data()
-    reference = _target(data)
+    reference, _ = _target(data)
     pinned = [reference.tilts[name].coefficients for name in ("q", "b")]
-    rows = np.flatnonzero(draw_folds(data, 3, True, 0).assignment == 0)
-    outcome = np.asarray(data.outcome, dtype=float).copy()
-    outcome[rows] = 1.0 - outcome[rows]
-    _pinned(monkeypatch, pinned)
-    before = _target(data)
-    _pinned(monkeypatch, pinned)
-    after = _target(_data(outcome))
+    if pin:
+        _pinned(monkeypatch, pinned)
+    before, before_nuisance = _target(data)
+    if pin:
+        _pinned(monkeypatch, pinned)
+    after, after_nuisance = _target(_data(_validation_changes()))
+    np.testing.assert_array_equal(before_nuisance.du[0], after_nuisance.du[0])
+    assert before_nuisance.models[0].u.keys() == after_nuisance.models[0].u.keys()
     return float(np.max(np.abs(_v_coefficients(before, 0) - _v_coefficients(after, 0))))
 
 
-def _target(data: MediationData) -> StaticTargeting:
+def _target(data: MediationData) -> tuple[StaticTargeting, MediationNuisance]:
     """The targeting step of :func:`_fit`, run without the fit's refusal of an unsolved score.
 
     Pinned coefficients leave the scores of changed data unsolved, which the fit refuses; the
@@ -99,13 +119,41 @@ def _target(data: MediationData) -> StaticTargeting:
     y = engine._outcome(data)
     folds = draw_folds(data, 3, True, 0)
     nuisance = fit_nuisances(data, y, engine._learners(data), folds, BLOCKS)
-    return mediation.target_static(data, y, nuisance, BLOCKS, bound=0.01, alpha=0.9995, tol=1e-12)
+    targeting = mediation.target_static(
+        data, y, nuisance, BLOCKS, bound=0.01, alpha=0.9995, tol=1e-12
+    )
+    return targeting, nuisance
 
 
 def test_a_fold_pseudo_regression_reads_no_validation_outcome(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert _fold_dependency(monkeypatch) == 0.0
+
+
+def test_unpinned_tilts_move_the_fold_pseudo_regression(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The control: re-solved on the changed data, the tilts move ``v_0`` through its target."""
+    assert _fold_dependency(monkeypatch, pin=False) > 1e-6
+
+
+def test_a_fold_u_fitted_on_every_row_reads_the_validation_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The witness of the ``u`` half: ``u_0`` fitted on ``V_0`` too moves with its ``M``."""
+    mutate(
+        monkeypatch,
+        _mediation_nuisance,
+        _mediation_nuisance,
+        "fit_fold",
+        [
+            (
+                "_fit(learners.pseudo, design, target, weights, train)",
+                "_fit(learners.pseudo, design, target, weights, np.arange(data.n))",
+            )
+        ],
+    )
+    with pytest.raises(AssertionError, match="not equal"):
+        _fold_dependency(monkeypatch)
 
 
 def test_m10_row_own_out_of_fold_pseudo_outcomes_read_the_validation_rows(

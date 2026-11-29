@@ -32,7 +32,7 @@ def _empty() -> FloatArray:
     return np.zeros((0, 0))
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class MediationData(CausalData):
     """A point-treatment container with mediators and an optional binary confounder.
 

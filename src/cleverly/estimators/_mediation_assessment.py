@@ -42,7 +42,9 @@ class MediationSupportReport:
         Each block's smallest fitted ``P(Z = z | a', M, W)`` over both levels; ones without
         a confounder.
     kish : ndarray
-        The Kish effective size of each block's outcome clever covariate.
+        The Kish effective size of the ``g`` and ``h`` part of each block's outcome clever
+        covariate, ``1{A = a'} h(a* | M, W) / {h(a' | M, W) g(a* | W)}``; the ``q / r``
+        factor of a confounder is left out.
     bound : float
         The lower bound the fit applied to ``g``, ``h`` and ``r``.
     backend : str or None

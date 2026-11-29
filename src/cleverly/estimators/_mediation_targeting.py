@@ -123,7 +123,8 @@ def solve_tilt(
     weights : ndarray
         ``(n,)`` observation weights.
     tol : float
-        The inner solve's tolerance on the score over the total weight.
+        The relative score the solve must reach: each column's score over its
+        ``mean(|w h|)``, the rule the fit refuses by.
     basis : ndarray or None
         A ``(k, r)`` basis to solve in; ``None`` takes :func:`rank_revealed_basis`.
 
@@ -135,12 +136,19 @@ def solve_tilt(
     if basis is None:
         basis, _ = rank_revealed_basis(columns)
     reduced = columns @ basis
+    mask = np.ones(y.shape[0], dtype=bool)
+    # The Newton stop reads the reduced scores over the total weight.  An original column's
+    # score is at most sqrt(r) times the largest reduced score, so this absolute stop meets
+    # the relative rule on the column with the smallest scale.
+    scales = score_scale(columns, weights, mask)
+    positive = scales[scales > 0.0]
+    floor = float(positive.min()) if positive.size else 1.0
+    inner = tol * floor * y.shape[0] / (float(np.sum(weights)) * np.sqrt(max(basis.shape[1], 1)))
     eps, converged, detail = _newton_logistic(
-        reduced, y, offset, weights, max_iter=INNER_MAX_ITER, tol=tol
+        reduced, y, offset, weights, max_iter=INNER_MAX_ITER, tol=inner
     )
     coefficients = basis @ eps
     fitted = expit(offset + columns @ coefficients)
-    mask = np.ones(y.shape[0], dtype=bool)
     score = score_columns(y, fitted, columns, weights, mask)
     return TiltSolve(
         coefficients=coefficients,

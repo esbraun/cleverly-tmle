@@ -80,20 +80,29 @@ def test_the_assessment_rows_have_one_status_each() -> None:
 
 
 def test_the_planned_fits_count_each_fold_s_models() -> None:
-    effect = _result().identified_effect
-    plan = effect.planned_fits(**sweep._mediation_learners(), n_folds=2, random_state=0)
-    fits = {}
+    result = _result()
+    plan = result.identified_effect.planned_fits(
+        **sweep._mediation_learners(), n_folds=2, random_state=0
+    )
+    fits: dict[str, int] = {}
     for row in plan.rows:
         fits[row.role] = fits.get(row.role, 0) + row.fits
-    # Two folds; with a confounder, g, h, q, r, b and one u per fold, and a v per block.
+    # The fit's own record: g, h, q, r and b once per fold; a u per treated level and a v
+    # per block, each per fold.
+    models = result.nuisance.models
+    folds = len(models)
+    made = sum(len(model.u) for model in models) + sum(
+        len(fold) for fold in result.targeting.folds_v
+    )
     assert fits == {
-        "treatment_learner": 2,
-        "mediated_treatment_learner": 2,
-        "intermediate_learner": 2,
-        "mediated_intermediate_learner": 2,
-        "outcome_learner": 2,
-        "pseudo_learner": 8,
+        "treatment_learner": folds,
+        "mediated_treatment_learner": folds,
+        "intermediate_learner": folds,
+        "mediated_intermediate_learner": folds,
+        "outcome_learner": folds,
+        "pseudo_learner": made,
     }
+    assert made == 10  # two folds, u at a' and at a*, three blocks
     assert plan.exact
 
 

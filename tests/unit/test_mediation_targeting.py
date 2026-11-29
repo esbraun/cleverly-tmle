@@ -21,6 +21,8 @@ from cleverly.data.mediation_data import MediationData
 from cleverly.estimators import _mediation_targeting
 from cleverly.estimators._mediation_targeting import _Columns, rank_revealed_basis, solve_tilt
 from cleverly.estimators.mediation import MediationResult, MediationTMLE
+from cleverly.exceptions import DataError
+from cleverly.fluctuation import iterative
 from cleverly.utils.bounds import logit, shrink_probabilities
 from tests import discrete_law_mediation as law_module
 from tests.unit._mediation_support import CellMean, Shifted, oracle_learners
@@ -144,12 +146,26 @@ def test_coincident_confounder_columns_are_solved_in_one_direction() -> None:
     assert full.failure == "singular_hessian"
 
 
-def test_a_strong_confounder_error_is_solved() -> None:
-    """The damping witness: ``logit q + 2 (2 A - 1)`` is solved by the backtracking step."""
-    strong = Shifted(CellMean(), lambda x: 2.0 * (2.0 * x[:, 0] - 1.0))
+def test_a_strong_confounder_error_is_solved(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The damping witness: ``logit q + 4 (2 A - 1)`` is solved by the backtracking step.
+
+    With the line search replaced by one full Newton step the same tilt is not solved.  On
+    this finite law a shift of 2, the plan's error on law S, is solved by full steps too, so
+    the witness takes 4, the smallest integer shift at which the full step fails.
+    """
+    strong = Shifted(CellMean(), lambda x: 4.0 * (2.0 * x[:, 0] - 1.0))
     result = _fit("with_z", intermediate_learner=strong)
     assert result.targeting.tilts["q"].converged
     assert max(result.scores.values()) < 1e-10
+    mutate(
+        monkeypatch,
+        iterative,
+        _mediation_targeting,
+        "_newton_logistic",
+        [("if candidate_loglik >= loglik - slack:", "if True:")],
+    )
+    with pytest.raises(DataError, match="not solved"):
+        _fit("with_z", intermediate_learner=strong)
 
 
 def test_no_truncation_at_the_truth_under_the_default_bound() -> None:
