@@ -42,6 +42,7 @@ from .assessment import (
     TruncationCurve,
     ValidationReport,
 )
+from .data import ReplicateDesign
 from .estimators.atmle_result import AdaptiveTMLEResult
 from .estimators.serialize import load
 from .exceptions import (
@@ -205,6 +206,7 @@ __all__ = [
     "RegimeMean",
     "Repeated",
     "Replayability",
+    "ReplicateDesign",
     "RiskRatio",
     "Runtime",
     "SDRMethod",

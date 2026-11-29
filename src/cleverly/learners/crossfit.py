@@ -86,6 +86,7 @@ __all__ = [
     "check_integrity",
     "make_folds",
     "missing_training_support",
+    "psu_balanced_folds",
     "random_partition",
     "refuse_scheme",
     "resolve_n_folds",
@@ -1371,6 +1372,92 @@ def random_partition(
     )
     folds = Folds(assignment, resolved, origin=origin)
     check_integrity(folds, cluster=cluster)
+    return folds
+
+
+def psu_balanced_folds(
+    groups: IntArray,
+    strata: IntArray,
+    n_folds: int,
+    seed: int,
+    *,
+    positive: BoolArray | None = None,
+) -> Folds:
+    r"""Draw folds of whole PSU groups, allocated cyclically within design strata.
+
+    The fold count is :math:`V=\min(n_\text{folds},\min_h n_h)`, with :math:`n_h` the
+    positive-weight groups of design stratum :math:`h`. Each stratum's groups are permuted by
+    ``numpy.random.RandomState(seed)`` and dealt to the folds in turn from a seeded starting
+    fold, so every fold holds :math:`\lfloor n_h/V\rfloor` or :math:`\lceil n_h/V\rceil` PSUs
+    of each stratum, and exactly :math:`n_h/V` when :math:`V` divides :math:`n_h`. At
+    :math:`n_h=2` that is the leave-one-PSU-per-stratum split of Karim (2026, condition C2).
+    Zero-weight groups carry no mass and are dealt to the folds in the same way.
+
+    Parameters
+    ----------
+    groups : ndarray of int
+        ``(n,)`` the PSU group of each row.
+    strata : ndarray of int
+        ``(n,)`` the design stratum of each row, constant within a group.
+    n_folds : int
+        Folds requested.
+    seed : int
+        Seed of the draw.
+    positive : ndarray of bool or None, default=None
+        ``(n,)`` the rows with positive weight, or ``None`` when every row has.
+
+    Returns
+    -------
+    Folds
+        A checked split of whole groups.
+
+    Raises
+    ------
+    ValueError
+        When a stratum holds fewer than two positive-weight groups, so no balanced split
+        into two folds exists.
+
+    Examples
+    --------
+    Two PSUs in each of three strata give two folds, one PSU of each stratum per fold:
+
+    >>> import numpy as np
+    >>> from cleverly.learners.crossfit import psu_balanced_folds
+    >>> groups = np.repeat(np.arange(6), 2)
+    >>> folds = psu_balanced_folds(groups, groups // 2, n_folds=5, seed=0)
+    >>> folds.n_folds
+    2
+    >>> [sorted(set((groups // 2)[folds.assignment == v].tolist())) for v in range(2)]
+    [[0, 1, 2], [0, 1, 2]]
+    """
+    codes = np.asarray(groups).reshape(-1)
+    layer = np.asarray(strata).reshape(-1)
+    live = np.ones(codes.size, dtype=bool) if positive is None else np.asarray(positive)
+    labels, inverse = np.unique(codes, return_inverse=True)
+    inverse = inverse.reshape(-1)
+    group_stratum = np.zeros(labels.size, dtype=np.int64)
+    group_stratum[inverse] = layer
+    group_live = np.zeros(labels.size, dtype=bool)
+    group_live[inverse[live]] = True
+    sizes = [int(np.count_nonzero(group_live & (group_stratum == h))) for h in np.unique(layer)]
+    resolved = int(min(n_folds, min(sizes)))
+    if resolved < 2:
+        raise ValueError(
+            "PSU-balanced cross-fitting needs at least two positive-weight PSU groups in every "
+            f"design stratum; the smallest stratum holds {min(sizes)}"
+        )
+    rng = np.random.RandomState(int(seed))
+    group_fold = np.empty(labels.size, dtype=np.int64)
+    for h in np.unique(layer):
+        for alive in (True, False):
+            members = np.flatnonzero((group_stratum == h) & (group_live == alive))
+            if members.size == 0:
+                continue
+            order = rng.permutation(members)
+            start = int(rng.randint(resolved))
+            group_fold[order] = (start + np.arange(order.size)) % resolved
+    folds = Folds(group_fold[inverse], resolved)
+    check_integrity(folds, cluster=codes)
     return folds
 
 

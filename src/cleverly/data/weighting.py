@@ -199,8 +199,10 @@ guarantee on the direction of the error.  Bootstrap the weight derivation instea
 *Frequency (count) weights*.  **Rejected**: each row stands for :math:`w_i` units, so the
 sample size is :math:`\sum_i w_i` rather than :math:`n`.
 
-*Replicate weights* (BRR, jackknife, bootstrap columns).  **Rejected**: a set of designs,
-not one weight vector.
+*Replicate weights* (BRR, Fay, jackknife, bootstrap columns).  **Supported as a variance**,
+through ``replicates=`` (:class:`~cleverly.data.replicates.ReplicateDesign`): the full-sample
+``weights=`` column defines :math:`\Psi(P_w)` as above, and the replicate columns replace only
+its variance.  See *Complex survey designs* below.
 
 Estimated weights
 ^^^^^^^^^^^^^^^^^
@@ -248,8 +250,10 @@ distinguish them, and ``weights_estimated=`` records the distinction that does e
 **Frequency (count) weights** are the odd one out, and they are refused -- they change what
 :math:`n` means rather than which population is targeted.  See below.
 
-**Replicate weights** (BRR, jackknife) are refused too, for a different reason again: they
-are a set of designs rather than one weight vector, so there is no single tilt to estimate.
+**Replicate weights** (BRR, Fay, jackknife, bootstrap) are not a fifth estimand either.
+They are a set of perturbed weight vectors that the agency built to carry its design, so
+they do not change the tilt: the full-sample weight defines :math:`\Psi(P_w)`, and the
+replicates enter only the variance (``replicates=``).
 
 Complex survey designs
 ^^^^^^^^^^^^^^^^^^^^^^
@@ -262,9 +266,19 @@ full design-based treatment:
   **anti-conservative** -- this is the one omission that fails in the dangerous
   direction, and it is not detectable from the weights.
 * **Finite-population corrections** are not applied, which is conservative.
-* **Replicate weights** are a different variance estimator entirely and are not
-  supported.  Supplying one replicate column as ``weights`` estimates that replicate's
-  tilt, which is not a parameter anyone wants.
+* **Replicate weights** carry the stratification and clustering the variance above
+  ignores.  Declare them with ``replicates=`` beside the full-sample ``weights=``.  The
+  estimand is unchanged.  Two routes give its variance
+  (:mod:`cleverly.inference.replicate`).  The default ``replicate_variance="linearized"``
+  applies each replicate's multipliers :math:`m_{ri}=w_{ri}/w_i` to the influence curve,
+  :math:`t_r=n^{-1}\sum_i m_{ri}\,\mathrm{IC}_i`, and reports
+  :math:`\text{scale}\sum_r \text{rscale}_r (t_r-c)^2` with the design's constants.
+  ``replicate_variance="refit"`` refits the in-sample ``TMLE`` once per replicate column.
+  Both read a t reference on the design's degrees of freedom.  Without a validation study
+  the support label is experimental (the replicate study is pending).  Supplying one replicate
+  column as ``weights`` estimates that replicate's tilt, which is not a parameter anyone
+  wants.  Successive-difference replication, ``JK2`` without its constants and a
+  finite-population correction are refused, with the reason.
 
 Frequency weights
 ^^^^^^^^^^^^^^^^^
