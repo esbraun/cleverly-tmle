@@ -240,14 +240,6 @@ R10 = Refusal(
     roadmap="X55",
 )
 
-R16 = Refusal(
-    RefusalReason.IMPLEMENTATION_GAP,
-    "AdaptiveIPTW fits one split. No registered study measures a repeat aggregate of the "
-    "targeted propensity, so repeats= must be 1.",
-    alternative="Use repeats=1.",
-    roadmap="X81",
-)
-
 R21 = Refusal(
     RefusalReason.INVALID_DECLARATION,
     "A cross-fitted AdaptiveIPTW trains fold k's reduced regression on designs from models that "
@@ -415,8 +407,6 @@ def settings_refusal(setting: Callable[[str], Any]) -> tuple[type[Exception], Re
         or setting("bootstrap_resampling") != _DEFAULTS["bootstrap_resampling"]
     ):
         return MethodConfigurationError, R10
-    if setting("repeats") != 1:
-        return MethodConfigurationError, R16
     return None
 
 
@@ -637,6 +627,13 @@ class AdaptiveIPTWFit:
         The route of the fit.
     diagnostics : dict of str to list
         The Super Learner diagnostics of the last reduced-regression fit of each key.
+    draws : int
+        The number of cross-fitting draws of the fit. Under ``repeats=R`` above 1 the
+        record under ``result.extra["adaptive_iptw"]`` describes draw 0 only, as
+        ``result.extra["drtmle"]`` does, and carries ``draws=R``. Draw ``r``'s own record
+        is ``result.repeats[r].fluctuations[group].record``, with ``draws=1``. The reported
+        estimates are the medians over the draws, so they need not equal ``targeted`` or
+        ``one_step`` here.
     """
 
     form: str
@@ -658,6 +655,7 @@ class AdaptiveIPTWFit:
     bound_active: dict[str, int]
     missing_data: str
     diagnostics: dict[str, list[SuperLearnerDiagnostics]] = field(default_factory=dict)
+    draws: int = 1
 
     def describe(self) -> str:
         """Return the line that :meth:`~cleverly.TMLEResult.summary` prints for this fit.
@@ -673,6 +671,8 @@ class AdaptiveIPTWFit:
         )
         if self.missing_data != "complete":
             line += f"; missing data route {self.missing_data}"
+        if self.draws > 1:
+            line += f"; the first of {self.draws} cross-fitting draws"
         return line
 
     def summary(self, *, detail: Detail = "short") -> Summary:
@@ -954,6 +954,21 @@ class AdaptiveIPTW(TMLE):
     mechanism error to vanish, and no fit can check that.  The module docstring states the
     condition.
 
+    **Repeated splits.**  ``repeats=R`` above 1 needs ``cross_fit=True``.  Each draw redraws the
+    outer folds and their leave-two-folds-out mechanisms, and fits and targets the whole
+    construction.  The report is the median of the draws on each estimate's inference scale
+    (the log scale for a ratio), and its standard error is the median of each draw's variance
+    plus that draw's squared distance from the median (Chernozhukov et al. 2018,
+    Definition 3.3).  The interval rule is unchanged: only a fit whose every key's mechanism
+    is known reports one, and an estimated mechanism's plug-in spread takes the same median
+    rule as a diagnostic.  The treatment and missingness learners take the draw's seed, so
+    their inner folds vary with the draw.  The reduced regression takes the estimator's own
+    ``random_state`` in every draw, as in :class:`~cleverly.estimators.DRTMLE`, so that
+    :meth:`retarget` refits each draw's reduced regression as that draw fitted it.  A
+    coordinatewise median keeps no identity between estimates, so ``covariance()``,
+    ``contrast()``, ``ratio()`` and a simultaneous band over two or more estimates of a known
+    mechanism are refused.  ``result.extra["adaptive_iptw"]`` describes draw 0.
+
     Parameters
     ----------
     form : {"targeted", "one_step"}
@@ -1061,6 +1076,17 @@ class AdaptiveIPTW(TMLE):
             and not data.has_missing_outcome
             and not data.has_missing_treatment
         )
+
+    def _would_build_band(self, data: CausalData, estimands: Sequence[str]) -> bool:
+        """Only a fit whose every key's mechanism is known (H2) can build a band.
+
+        A fit with an estimated mechanism supplies no inference and builds no band, so a
+        repeated fit of it is not refused for one. A complete-data ``ey_obs`` alone reads no
+        key and takes the inherited answer.
+        """
+        if self._closed_form_only(data, tuple(estimands)):
+            return super()._would_build_band(data, estimands)
+        return self._has_known_keys(data)
 
     def _inference_status(
         self, data: CausalData, estimands: Sequence[str] | None = None
@@ -2155,6 +2181,9 @@ class AdaptiveIPTW(TMLE):
         result = super()._fit_single(data, intermediate_value=intermediate_value, shared=shared)
         fluctuation = next(iter(result.repeats[0].fluctuations.values()))
         record = getattr(fluctuation, "record", None)
+        if record is not None and len(result.repeats) > 1:
+            # Draw 0's record, as DRTMLE's; each draw keeps its own on ``result.repeats``.
+            record = replace(record, draws=len(result.repeats))
         reported = tuple(result.estimates)
         config = result.config
         if tuple(config.estimands) != reported and config.estimands:

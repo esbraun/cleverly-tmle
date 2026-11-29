@@ -864,6 +864,35 @@ def fit_iptw_known() -> Any:
     )
 
 
+def fit_iptw_repeats_known() -> Any:
+    """The declared-mechanism arm fit, cross-fitted on three folds over three draws (X81 (a)).
+
+    Each estimate is the median of the draws, with its Wald interval (H2). A band over the
+    three estimates is refused under repeats, so the fit asks for none.
+    """
+    frame = known_mechanism.point_frame()
+    return (
+        _iptw(cross_fit=True, n_folds=3, repeats=3, simultaneous=False)
+        .fit(
+            frame,
+            outcome="Y",
+            treatment="A",
+            covariates=["W1", "W2"],
+            treatment_probabilities=frame[["p0", "p1"]].to_numpy(dtype=float),
+        )
+        .single()
+    )
+
+
+def fit_iptw_repeats() -> Any:
+    """The estimated-mechanism arm fit over three cross-fitting draws: medians of points."""
+    return (
+        _iptw(cross_fit=True, n_folds=3, repeats=3)
+        .fit(_linear_frame(), outcome="Y", treatment="A")
+        .single()
+    )
+
+
 def fit_tmle_known_sample_weights() -> Any:
     """A weighted TMLE whose declared mechanism is read in the sample (Fix-16).
 
@@ -3254,6 +3283,10 @@ KINDS: dict[str, Kind] = {
     "iptw_regime_missing_treatment_crossfit": _kind(
         fit_iptw_regime_missing_treatment_crossfit, *_READ
     ),
+    # Repeated splits (X81 (a)): the rows read draw 0's nuisances, and the E-value reads the
+    # median estimate and interval of the declared mechanism.
+    "iptw_repeats_known": _kind(fit_iptw_repeats_known, *_READ, "evalue"),
+    "iptw_repeats": _kind(fit_iptw_repeats, *_READ),
     "binary": _kind(fit_binary, "marginal_bounds", *_ARM),
     # A withheld interval (Fix-3 PR 3): the E-value, which needs an interval, refuses by the
     # status; the plug-in bound rows and the benchmark answer.
