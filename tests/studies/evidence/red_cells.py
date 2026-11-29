@@ -713,41 +713,6 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "misspecification_control/ht_x_contrast__main_terms",
         "misspecification_control/ice_x_contrast__main_terms",
     ),
-    # The sanity phase of the longitudinal refutation study: 200 replications cannot put the
-    # 99% coverage limit above the 0.90 floor, so the truth gate is under-resolved by design.
-    # The S1 (SDR) row also reads an SE ratio of 0.927, a possible mild SE shortfall that the
-    # owner reads as a signal, not as resolution alone.
-    # The point study's sanity phase is the same design at n = 2,000 (X82 SP). At 200
-    # replications the Gaussian row cannot resolve its coverage floor or bias margin, and the
-    # binary row cannot resolve its SE-ratio screen. The band-rank study's PJ1 sanity row
-    # (X82 SJ) covers 191 of 200, a 99% lower limit of 0.903 above the floor, and its bias
-    # interval crosses the margin. The sampled-refutation study's sanity row (X106 H) is the
-    # point study's T1 Gaussian fit again: its bias and SE-ratio intervals cross their margins
-    # at 200 replications, and the study's 1,000 I2-F trials of the same fit read 1.015.
-    "X82-short-study-sanity": (
-        *_keys(
-            "refuter-calibration-longitudinal",
-            "truth",
-            "cleverly-refute-longitudinal/end_of_study/ate",
-            "cleverly-refute-longitudinal/survival/ate",
-        ),
-        *_keys(
-            "refuter-calibration-point",
-            "truth",
-            "cleverly-refute-point/binomial/ate",
-            "cleverly-refute-point/gaussian/ate",
-        ),
-        *_keys(
-            "refuter-calibration-band",
-            "truth",
-            "cleverly-refute-band/point/ate",
-        ),
-        *_keys(
-            "refuter-sampled",
-            "truth",
-            "cleverly-refute-sampled/gaussian/ate",
-        ),
-    ),
     # The sanity phase of the continuous-time survival refutation study (X101): 200
     # replications of the default fit on the size law. Two rows cannot resolve the coverage
     # floor or the SE-ratio screen at that size; the cause-2 rows read a small bias.
