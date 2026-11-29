@@ -1177,13 +1177,12 @@ def warn_tuning_edges(records: Iterable[TuningRecord]) -> None:
     records : iterable of TuningRecord
         The fit's records.
     """
-    import warnings
-
+    from .._warnings import warn
     from ..exceptions import TuningEdgeWarning
 
     for record in records:
         if "A3" in record.conditions:
-            warnings.warn(
+            warn(
                 f"the tuned cap of {record.where} sits {record.edge_distance:.2g} standard "
                 f"errors of its level q={record.level:g} from an edge of the jump of the atom "
                 f"{record.nearest_atom:g} (condition A3: no level at a jump's edge). There the "
@@ -1193,7 +1192,7 @@ def warn_tuning_edges(records: Iterable[TuningRecord]) -> None:
                 stacklevel=3,
             )
         if "A4" in record.conditions:
-            warnings.warn(
+            warn(
                 f"the tuned cap of {record.where} sits {record.image_distance:.2g} tuner "
                 "standard errors from the image of an atom it can move (condition A4: the cap "
                 "off every image). There a small change of the cap moves the atom's mass, a "

@@ -341,7 +341,12 @@ def _check_robustness(data: Any, robustness: Any) -> float | None:
 
 
 def _check_benchmark(data: Any, record: Any) -> None:
-    """Refuse a benchmark of another estimand, estimate or second moment than the contour."""
+    """Refuse a benchmark of another estimand, estimate or second moment than the contour.
+
+    The uniform benchmark of the value of the optimal rule is held to the estimand and the
+    estimate only, because its second moments are those of the worst regime of the remaining
+    covariates and no side of the contour reads them.
+    """
     if record.estimand != data.estimand:
         raise ValueError(
             f"a benchmark is for {record.estimand!r} but the contour bounds {data.estimand!r}"
@@ -351,6 +356,10 @@ def _check_benchmark(data: Any, record: Any) -> None:
             f"the benchmark of {', '.join(record.covariates)} describes another estimate "
             f"({record.psi_long:.4g}) than the contour ({data.psi:.4g})"
         )
+    if "optimal_rule" in record.features:
+        # The uniform benchmark of the value of the optimal rule reads its second moments at
+        # the worst regime of the remaining covariates, which neither side's scale is (X11 (n2)).
+        return
     if _core.finite(data.nu2) and not math.isclose(record.nu2_long, data.nu2, rel_tol=1e-7):
         raise CapabilityError(
             f"the benchmark of {', '.join(record.covariates)} reads a Riesz second moment of "
@@ -672,6 +681,12 @@ def contour(
             "Triangles: left-out variables as strong as the named covariates, at the gains in "
             "fit from adjusting for them (Chernozhukov et al., Remark 8), read at this map's "
             f"\u03c1 = {data.rho:g}, not at each benchmark's own implied \u03c1 ({implied})."
+        )
+    if any("optimal_rule" in r.features for r in marks):
+        found.append(
+            "The value of the best rule is benchmarked uniformly: its treatment gain is the "
+            "largest over every rule of the remaining variables, so no single rule's \u03c1 "
+            "applies and its own \u03c1 is 1."
         )
     if any(float(k) != 1.0 for k in multiples) and marks:
         found.append(

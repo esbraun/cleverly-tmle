@@ -1,9 +1,11 @@
 """The support key of each X75 composition: a fit reads only the rows that measured it.
 
-``mtp-tuning`` (rows ``G41``) measured a tuned cap on a dose with no atoms, and no study has yet
-measured a fitted policy.  So a fit whose tuned cap moves a dose with declared atoms carries
-``tuned_atoms``, and a fitted policy carries ``fitted_policy`` and not ``tuned_cap``: neither
-reads ``supported`` from a ``G41`` row.  Each key here is the one the fit itself builds.
+``mtp-tuning`` measured a tuned cap on a dose with no atoms (rows ``G41.ltmle`` and its
+neighbours).  A fit whose tuned cap moves a dose with declared atoms carries ``tuned_atoms``, and
+a fitted policy carries ``fitted_policy`` and not ``tuned_cap``, so neither reads one of those
+rows.  ``mtp-tuning-extensions`` measured both over time, so each reads only its own row; the
+point tuned cap on a dose with atoms was measured only with the oracle density, so the sweep's
+parametric density fit stays unmeasured.  Each key here is the one the fit itself builds.
 """
 
 from __future__ import annotations
@@ -54,11 +56,26 @@ def test_each_kind_keys_its_own_options(kind: str) -> None:
         assert not absent & options, (kind, options)
 
 
-@pytest.mark.parametrize("kind", ["ltmle_tuned_atoms", "ltmle_fitted", "shift+tuned+atoms"])
-def test_no_unmeasured_composition_reads_supported(kind: str) -> None:
-    result, _ = _fit(kind)
+#: The one row each over-time composition reads, from ``mtp-tuning-extensions``.
+MEASURED: dict[str, str] = {
+    "ltmle_tuned_atoms": "G41.ltmle_atoms",
+    "ltmle_fitted": "G41.ltmle_cross_fitted_fitted",
+}
+
+
+def test_an_unmeasured_composition_does_not_read_supported() -> None:
+    result, _ = _fit("shift+tuned+atoms")
     labels = set(result.to_frame()["support"])
     assert "supported" not in labels, labels
+
+
+@pytest.mark.parametrize("kind", list(MEASURED))
+def test_a_measured_composition_reads_only_its_own_row(kind: str) -> None:
+    _, keys = _fit(kind)
+    for key in keys:
+        found = support.classify_key(key, {})
+        assert found.row is not None and found.row.id == MEASURED[kind], (kind, found.row)
+        assert found.row.evidence == ("mtp-tuning-extensions",), found.row.evidence
 
 
 def _a1_tuned_a2_moves_an_atom(atoms: bool) -> tuple[Any, list[Any]]:

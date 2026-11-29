@@ -573,6 +573,7 @@ _DISPATCHING: dict[tuple[str, str], str] = {
     ("longitudinal/ratio_trim.py", "_node_factor"): (
         "fitted factors, hazard path only: after refuse_hazard_design (H22)"
     ),
+    ("longitudinal/regimen.py", "_fitted_frame"): "mixed branch first",
     ("longitudinal/regimen.py", "_resolve_mtp_node"): "mixed branch first",
     ("longitudinal/sdr.py", "node_factors"): "fitted factors",
     ("longitudinal/sequential.py", "Mechanism._cumulative_with_unbounded"): "fitted factors",
@@ -706,6 +707,7 @@ _LEVEL_READERS: dict[tuple[str, str], str] = {
     ),
     ("longitudinal/regimen.py", "DynamicRegimen._density_on"): "categorical policy node",
     ("longitudinal/regimen.py", "_categorical_carry"): "categorical policy node",
+    ("longitudinal/regimen.py", "_fitted_frame"): "mixed branch first, then the continuous one",
     ("longitudinal/regimen.py", "_resolve_mtp_node"): "mixed branch first",
     ("longitudinal/regimen.py", "_resolve_plan"): "a tilt at a mixed node is refused first",
     ("longitudinal/sequential.py", "_categorical_node"): "categorical node",

@@ -66,6 +66,7 @@ T4_CODES = {
     "learned_rule_bound",
     "optimal_rule_reading",
     "optimal_rule_bound",
+    "uniform_benchmark",
     "observation_reads",
     "bounded_rows",
     "redrawn_folds",
@@ -91,6 +92,7 @@ LITERAL_CODES = {
     "learned_rule_bound",  # test_learned_rule_bound.py
     "optimal_rule_reading",  # test_optimal_rule_sensitivity.py
     "optimal_rule_bound",  # test_optimal_rule_sensitivity.py
+    "uniform_benchmark",  # test_optimal_rule_sensitivity.py
 }
 
 
