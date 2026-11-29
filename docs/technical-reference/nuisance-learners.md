@@ -256,8 +256,8 @@ ratio is on the density route and some treatment node is continuous or mixed
 method the exact dose density, so they declare `known`; out of fold that is the signature `known`
 on the 320 bins the studies fit at n = 2,000. The pricing rows `G40.tau2`,
 `G40.tau3` and `G40.tau5` and the hazard row `G61.density` fit a correctly specified density with
-finitely many parameters on the data, a logistic hazard on a fixed spline basis and a Gaussian
-location model, whose classes declare `cleverly_learner_family = "parametric"`. Those rows declare
+finitely many parameters on the data, a logistic hazard on a fixed spline basis and a (truncated)
+Gaussian location model, whose classes declare `cleverly_learner_family = "parametric"`. Those rows declare
 `parametric`, so an adaptive density learner reads experimental on them, and a parametric one
 matches them, its specification being the analyst's to judge. A fit that
 learns its density matches no exact-density row, and
