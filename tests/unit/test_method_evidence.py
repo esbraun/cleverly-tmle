@@ -102,6 +102,12 @@ GATED_OFF_GRID: dict[str, str] = {
         "(ship-rule.csv, floors.csv), not from a property family. It declares no property cell "
         "and no comparator, so the switched variance has no grid row of its own"
     ),
+    "continuous-survival-bootstrap": (
+        "its 12 percentile rows at the median and upper quartile gated the declared run of "
+        "f43bf6af by the primary rule; its calibration rule, shrunk-SE control, paired Wald "
+        "readings and first quartile are reported tables with no verdict, not a property family. "
+        "It declares no property cell and no comparator, so the bootstrap has no grid row"
+    ),
     "continuous-time-longitudinal": (
         "its 48 primary rows, its mechanism_correct rows, the plug-in control and its "
         "calibration rows with their shrunk-SE controls gated the declared run of 8cead461 "
@@ -1636,6 +1642,30 @@ class TestPublishedVerdicts:
                 f"{row.cell} publishes passed={row.passed} against its own witness ceiling"
             )
 
+        # ``variable-importance`` (X125): restated from the declaration in the study module's
+        # docstring.  The level is the cell's ``alpha`` token and the margin the study's DELTA.
+        fwer = published.loc[published["property"].isin({"fwer_calibration", "family_wise_error"})]
+        if not fwer.empty:
+            delta = study.runner().DELTA
+            for row in fwer.itertuples():
+                level = int(re.search(r"__alpha(\d+)", str(row.cell)).group(1)) / 100
+                ceiling = level * (1 + delta)
+                if row.role == property_verdicts.DIAGNOSTIC_ROLE:
+                    expected = True
+                elif row.role == "control":
+                    expected = row.rejection_ci_lower > ceiling
+                elif row.property == "fwer_calibration":
+                    expected = (
+                        level * (1 - delta) <= row.rejection_ci_lower
+                        and row.rejection_ci_upper <= ceiling
+                    )
+                else:
+                    expected = row.rejection_ci_upper <= ceiling
+                assert bool(row.passed) is bool(expected), (
+                    f"{row.cell} publishes passed={row.passed} against its own FWER interval "
+                    f"{row.rejection_ci_lower} to {row.rejection_ci_upper}"
+                )
+
         # ``mtp-policy-variance``: restated from the declaration in the driver's docstring
         # rather than read from the properties module.  The clause reads the 99% SE-ratio
         # interval: its lower end below 0.93 is red-narrow and above 1.25 red-wide, and the
@@ -1840,7 +1870,7 @@ class TestPublishedVerdicts:
             assert bool(targeting["property_passed"].iloc[0]) is bool(
                 targeting["passed"].all()
                 and _alternatives_hold(targeting)
-                and targeting["targeting_displacement"].iloc[0]
+                and targeting[_displacement_column(study)].iloc[0]
                 >= study.properties().TARGETING_DISPLACEMENT
             )
 
@@ -2061,6 +2091,22 @@ def _with_alternative(row: Any, endpoint: Any) -> bool:
     return bool(endpoint) and bool(alternative)
 
 
+def _displacement_column(study: StudyRecord) -> str:
+    """The summary column a study publishes its targeting-necessity displacement in.
+
+    A study that declares its family as a :class:`property_verdicts.Necessity` names the
+    column there (``adaptive-iptw`` writes ``untargeted_displacement``); the others write
+    ``targeting_displacement``.
+    """
+    for declared in vars(study.properties()).values():
+        if isinstance(declared, property_verdicts.Necessity) and declared.family in {
+            "targeting_necessity",
+            "stratum_targeting_necessity",
+        }:
+            return declared.column
+    return "targeting_displacement"
+
+
 def _alternatives_hold(frame: pd.DataFrame) -> bool:
     """Whether every control row that declares an alternative target recovers it."""
     if "alternative_bias_equivalent" not in frame:
@@ -2082,6 +2128,9 @@ BIAS_GATED_PROPERTIES = frozenset(
         # X82 SG: the O1 bound with the masked sigma^2 inside the margin, the bound with the
         # observed-rows sigma^2 outside it.
         "response_mask_necessity",
+        # X11 (n2): each learned-rule limit end with its scale inside the margin, and the same
+        # end with a planted scale defect (a share, mask, comparator or upper scale) outside it.
+        "rule_bound_necessity",
         # X16's three-arm pair: the positive cell's bias inside the margin, the control's
         # outside it.
         "multi_arm",
@@ -2129,6 +2178,9 @@ BIAS_GATED_PROPERTIES = frozenset(
         # outside it (``option-treatment-adjustment``).
         "trim_point",
         "trim_necessity",
+        # X80: the same pair on the hazard path (``option-ratio-trim-hazard``).
+        "hazard_trim_point",
+        "hazard_trim_necessity",
         "order_necessity",
         "order_double_robustness",
         "patience_bias",
@@ -2271,6 +2323,12 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # A percentile bootstrap interval, gated on its coverage floor alone.
         "bootstrap_coverage",
         "power",
+        # ``variable-importance`` (X125): the family-wise error rate's Clopper-Pearson
+        # interval, inside the band under a complete null, at or below the ceiling with
+        # signals present, and wholly above the ceiling for a control.  Checked row by row
+        # below.
+        "fwer_calibration",
+        "family_wise_error",
         "repeat_stability",
         "root_n_and_efficiency",
         "root_n_rate",
@@ -2366,6 +2424,16 @@ SAME_DRAW_FAMILIES = {
         frozenset({"double_robustness", "targeting_necessity"}),
     ),
     "survival-node-bounds": (frozenset({"binding_witness", "interval_calibration"}),),
+    # ``variable-importance`` (X125, design section 7): one property sample of a law is one
+    # ``rank_exposures`` run, whose adjusted p-values every family reads. The FWER of a
+    # complete null and its controls, the FWER and the power of a mixed law, and the
+    # calibration rows beside them are separate claims on the same joint fit by design: the
+    # step-down's claim is about the run's rows together. No clause reads two verdicts jointly.
+    "variable-importance": (
+        frozenset({"family_wise_error", "fwer_calibration"}),
+        frozenset({"family_wise_error", "power"}),
+        frozenset({"family_wise_error", "interval_calibration", "power"}),
+    ),
     # X54 part (c): each ``few_cluster_candidate`` pair refits a candidate interval on the draws
     # of the ``few_cluster_reference`` cell at that count and files (A)'s copy beside it, so the
     # paired coverage gain compares the two on the same draws. The floor verdicts read the
@@ -2386,6 +2454,9 @@ SAME_DRAW_FAMILIES = {
     # shows that trimming leaves a remainder that double robustness otherwise removes, on the
     # draws whose correct-outcome fits the point cells measure.
     "option-ratio-trim": (frozenset({"trim_necessity", "trim_point"}),),
+    # ``option-ratio-trim-hazard`` (X80): every fit reads one draw of law LH per replicate, for
+    # the same reason.
+    "option-ratio-trim-hazard": (frozenset({"hazard_trim_necessity", "hazard_trim_point"}),),
     # ``refuter-calibration-continuous-survival`` (X101): each subset power cell rescales the
     # subset statistic of one of the first 50 size trials by 1/2 or 2, so it reads the size
     # draws by construction (``trial_readings`` in the study module).  It controls the rule's
@@ -2458,6 +2529,18 @@ SAME_DRAW_FAMILIES = {
 #: refused, so no cell establishes that any of them is valid.
 DIAGNOSTIC_PROPERTIES = frozenset(
     {
+        # X11 (n2) (``learned-rule-ovb-limits``): the one-sided coverage of the exact endpoint,
+        # the fold-norm gap on two laws outside the gated cells, and the upper-scale control at
+        # the reporting cell S9, each reported with no verdict.
+        "exact_endpoint_coverage",
+        "fold_norm_gap",
+        "reporting_necessity",
+        # ``variable-importance`` (X125): the false discovery rows of every adjustment, the
+        # error of the estimated correlation, and the rows read without adjustment for the
+        # other candidates, each reported beside the gated FWER cells.
+        "false_discovery",
+        "correlation_error",
+        "adjustment_witness",
         # ``mtp-policy-variance``: the learned-classifier Wald twin, SDR's default pseudo
         # learner and the option on the large twins at 400 draws, each reported with no verdict.
         "reporting_calibration",
@@ -2563,6 +2646,7 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         "contrast_residual",
         "step_bound",
         "trim_reported",
+        "hazard_trim_reported",
         "markov_reported",
         "reported_estimate",
         "reported_stop",
@@ -2626,7 +2710,9 @@ class TestNegativeControls:
 
     @staticmethod
     def _lose_coverage(frame: pd.DataFrame, mask: pd.Series) -> None:
-        frame.loc[mask, "covered"] = 0
+        # The column's own zero: one study stores ``covered`` as bool and the rest as int64,
+        # and each refuses the other's literal.
+        frame.loc[mask, "covered"] = frame["covered"].dtype.type(0)
 
     @staticmethod
     def _inflate_standard_errors(frame: pd.DataFrame, mask: pd.Series) -> None:
@@ -2875,7 +2961,20 @@ DECLARED_CELLS = "declared_cells"
 #: ``test_every_bounded_law_study_declares_the_cells_it_ran``: a study that moved onto the
 #: bounded cross-fitted laws has to expose its cells, so a regeneration cannot publish a
 #: truth belonging to the law it replaced.
-TRUTH_BOUND = tuple(study for study in STUDIES if hasattr(study.properties(), DECLARED_CELLS))
+#: Studies whose ``declared_cells`` serve the property differential and whose truths are not
+#: a ``dgp.truth()`` integral, each with the test that binds its committed truths instead.
+TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
+    "variable-importance": (
+        "its FWER rows carry the level and its FDR rows q m0 / m, which no law integrates; "
+        "tests/unit/test_variable_importance_design.py::"
+        "test_every_committed_property_truth_is_its_law_s_own binds every published row"
+    ),
+}
+TRUTH_BOUND = tuple(
+    study
+    for study in STUDIES
+    if hasattr(study.properties(), DECLARED_CELLS) and study.slug not in TRUTH_BOUND_ELSEWHERE
+)
 TRUTH_BOUND_IDS = [study.slug for study in TRUTH_BOUND]
 
 #: The module whose presence in a study's manifest means its property cells are bounded.
@@ -4959,7 +5058,10 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
 )
 
 #: The property modules with no committed rows, which declare their cells but publish none.
-UNCOMMITTED_MODULES: tuple[str, ...] = ("tests.studies.mtp_density_tails_properties",)
+UNCOMMITTED_MODULES: tuple[str, ...] = (
+    "tests.studies.mtp_density_tails_properties",
+    "tests.studies.variable_importance_properties",
+)
 
 
 def _property_modules() -> list[Any]:
@@ -5167,6 +5269,8 @@ class TestPropertyDifferential:
                 rule.clause(argument)
             if code == "same module as":
                 assert argument in job.SUBJECTS, argument
+            if code == "unperturbed input":
+                assert job.witness_frames(argument), argument
 
 
 def _comparator_label_findings(

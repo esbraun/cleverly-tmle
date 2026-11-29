@@ -19,6 +19,8 @@ lost a replicate (rev 3 D3'f).
 from __future__ import annotations
 
 import ast
+import contextlib
+import dataclasses
 import functools
 import hashlib
 import importlib.util
@@ -26,8 +28,9 @@ import itertools
 import json
 import math
 import re
+import sys
 import weakref
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -3949,6 +3952,129 @@ def clause_binding(
             if _combined(rule, family, judged, summary, ctx, dropped=name) != full:
                 decisive.add((family, name))
     return used, decisive
+
+
+#: The bootstrap count of every differential summary (rev 3 R3-2).  At most the fast tier's
+#: ``CONTROL_BOOTSTRAP`` of 2,000.
+DIFFERENTIAL_BOOTSTRAP = 200
+
+
+@contextlib.contextmanager
+def reduced(record: StudyRecord) -> Iterator[StudyRecord]:
+    """Replace the record by a copy with :data:`DIFFERENTIAL_BOOTSTRAP` bootstrap replicates.
+
+    Every attribute of a loaded ``tests.studies`` module that *is* the record is replaced, so a
+    shared helper that imported the record reads the copy too.  The seeds do not read the
+    margins (:func:`~tests.studies.evidence.seeds.stream_seed`), so every draw keeps its seed.
+
+    Parameters
+    ----------
+    record : StudyRecord
+        The study record.
+
+    Yields
+    ------
+    StudyRecord
+        The reduced copy.
+    """
+    margins = dataclasses.replace(record.margins, bootstrap_replicates=DIFFERENTIAL_BOOTSTRAP)
+    cheap = dataclasses.replace(record, margins=margins)
+    patched = [
+        (module, name)
+        for key, module in list(sys.modules.items())
+        if key.startswith("tests.studies") and module is not None
+        for name, value in list(vars(module).items())
+        if value is record
+    ]
+    for module, name in patched:
+        setattr(module, name, cheap)
+    try:
+        yield cheap
+    finally:
+        for module, name in patched:
+            setattr(module, name, record)
+
+
+def clause_readings(
+    module: Any, family: str, clause_name: str, summary: pd.DataFrame, ctx: Any
+) -> set[tuple[str, str, str, str, bool]]:
+    """A clause's complete-case reading on each summary row it applies to.
+
+    Parameters
+    ----------
+    module : module
+        The property module, whose rule declares the clause.
+    family : str
+        The property.
+    clause_name : str
+        The clause.
+    summary : pandas.DataFrame
+        A summary the module computed.
+    ctx : Context
+        The context the clause reads.
+
+    Returns
+    -------
+    set of tuple
+        ``(property, clause, cell, repr(slack), passed)`` per applying row.
+    """
+    rule = rule_for(family, module)
+    assert rule is not None, (module.__name__, family)
+    clause = rule.clause(clause_name)
+    out: set[tuple[str, str, str, str, bool]] = set()
+    for _, row in summary.loc[summary["property"] == family].iterrows():
+        if clause.applies(ctx, row):
+            value = clause.read(ctx, row)
+            out.add((family, clause_name, str(row["cell"]), repr(value.slack), value.passed))
+    return out
+
+
+def decides_both_ways(
+    module: Any, record: StudyRecord, frames: Sequence[pd.DataFrame], family: str, clause_name: str
+) -> list[str]:
+    """Check that a clause, on rows built for it, passes on one frame and alone decides a
+    failure on another, and that the rule agrees with the study on every frame.
+
+    The reason ``unperturbed input`` of ``tests/canonical/property_differential.py`` reads it,
+    for a clause whose input no perturbation moves.
+
+    Parameters
+    ----------
+    module : module
+        The property module.
+    record : StudyRecord
+        Its study record.
+    frames : Sequence of pandas.DataFrame
+        Replication rows of the module.
+    family : str
+        The property.
+    clause_name : str
+        The clause.
+
+    Returns
+    -------
+    list of str
+        The failed conditions.  Empty when the clause decides both ways.
+    """
+    problems: list[str] = []
+    verdicts: set[bool] = set()
+    decided = False
+    for index, rows in enumerate(frames):
+        summary = module.summarize_properties(rows)
+        ctx = module_context(record, rows, summary, {}, module)
+        if not differential(summary, ctx, module=module).empty:
+            problems.append(f"frame {index}: the rule disagrees with the study")
+        read = {passed for *_, passed in clause_readings(module, family, clause_name, summary, ctx)}
+        verdicts |= read
+        # The clause must decide a verdict on a frame where it fails, not merely apply.
+        if False in read:
+            _, decisive = clause_binding(summary, ctx, module=module)
+            decided |= (family, clause_name) in decisive
+    if verdicts != {True, False}:
+        problems.append(f"{clause_name} reads {sorted(verdicts)} on the frames, not both")
+    if not decided:
+        problems.append(f"{clause_name} decides no verdict on a frame where it fails")
+    return problems
 
 
 def unbound(used: set[tuple[str, str]], decisive: set[tuple[str, str]]) -> list[tuple[str, str]]:

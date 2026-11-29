@@ -873,7 +873,7 @@ def test_every_estimator_and_estimand_but_the_policy_route_refuses_as_a_dose_doe
     request off the policy route must raise the error type that the same request raises
     on the one-column dose ``D`` with ``F`` among the covariates, and the vector's message
     must name the vector.  The one exception is an estimand that is not a policy mean or
-    contrast beside ``policies=``, which the vector refuses by name.  ``variable_importance``
+    contrast beside ``policies=``, which the vector refuses by name.  ``rank_exposures``
     and the array function ``tmle()`` take no ``CausalData`` and are outside this sweep.
     """
     data = vector_data()

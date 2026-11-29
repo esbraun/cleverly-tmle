@@ -615,8 +615,8 @@ class TestReaders:
         assert seen and set(seen[: len(seen) // 2]) == {True}
         assert set(seen[len(seen) // 2 :]) == {False}
 
-    def test_variable_importance_fits_candidates_with_the_arm_mean_form(self) -> None:
-        from cleverly.variable_importance import variable_importance
+    def test_rank_exposures_fits_candidates_with_the_arm_mean_form(self) -> None:
+        from cleverly.exposure_ranking import rank_exposures
 
         frame = _sampled_frame()
         frame["B"] = (frame["W1"] > 0).astype(float)
@@ -629,7 +629,7 @@ class TestReaders:
             random_state=0,
             conditional_form=KNOWN,
         )
-        result = variable_importance(
+        result = rank_exposures(
             frame,
             outcome="Y",
             candidates=["A", "B"],

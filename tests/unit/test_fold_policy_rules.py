@@ -25,7 +25,7 @@ import pandas as pd
 import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
-from cleverly import variable_importance
+from cleverly import rank_exposures
 from cleverly.data import CausalData
 from cleverly.datasets import (
     make_binary_outcome,
@@ -1801,15 +1801,15 @@ def test_a_live_fit_on_an_undeclared_scale_is_refused() -> None:
         fit_shift(frame, cross_fit=True, n_folds=2)
 
 
-class TestVariableImportanceRefusesBeforeItsFirstFit:
-    """``variable_importance`` raises the fit-time refusals before any learner."""
+class TestRankExposuresRefusesBeforeItsFirstFit:
+    """``rank_exposures`` raises the fit-time refusals before any learner."""
 
     def test_a_modified_fold_policy_meets_the_fold_policy_refusal(self) -> None:
         """The refusal names the remedy, and it arrives before any learner."""
         estimator = TMLE(**linear_in_sample(cross_fit=True, n_folds=2, **never_fit_learners()))
         estimator.stratify_folds = "treatment"
         with pytest.raises(CapabilityError) as raised:
-            variable_importance(
+            rank_exposures(
                 discrete_law.frame(),
                 outcome="Y",
                 candidates=["A"],
@@ -1825,7 +1825,7 @@ class TestVariableImportanceRefusesBeforeItsFirstFit:
         frame, _ = make_linear_ate(n=400, seed=2)
         estimator = TMLE(**linear_in_sample(cross_fit=True, n_folds=2, **never_fit_learners()))
         prepared = CausalData.from_frame(frame, outcome="Y", treatment="A", covariates=("W1", "W2"))
-        variable_importance(
+        rank_exposures(
             frame, outcome="Y", candidates=["A"], covariates=["W1", "W2"], estimator=estimator
         )
         return estimator, prepared
@@ -1846,9 +1846,9 @@ class TestVariableImportanceRefusesBeforeItsFirstFit:
 
     @staticmethod
     def refusal_of(estimator: TMLE, frame: Any, **columns: Any) -> tuple[str, str]:
-        """What ``variable_importance`` raises, beside what ``fit`` raises on one candidate."""
+        """What ``rank_exposures`` raises, beside what ``fit`` raises on one candidate."""
         with pytest.raises(CapabilityError) as ranked:
-            variable_importance(
+            rank_exposures(
                 frame, outcome="Y", candidates=["A"], covariates=["W1", "W2"],
                 estimator=estimator, **columns,
             )  # fmt: skip
@@ -1862,7 +1862,7 @@ class TestVariableImportanceRefusesBeforeItsFirstFit:
 
         The estimator requests a refused fold policy *and* cross-fits a continuous outcome
         on an undeclared scale. ``fit`` names the fold policy first. Without the early
-        fold-policy call, ``variable_importance`` would reach the per-candidate scale
+        fold-policy call, ``rank_exposures`` would reach the per-candidate scale
         refusal first and name the other remedy.
         """
         frame, _ = make_linear_ate(n=400, seed=2)
@@ -1875,7 +1875,7 @@ class TestVariableImportanceRefusesBeforeItsFirstFit:
         """The scale call isolates itself against a status that supplies no inference.
 
         Three clusters, below the few-cluster floor, give the candidate a status that
-        ``variable_importance`` refuses. ``fit`` refuses the undeclared scale first and
+        ``rank_exposures`` refuses. ``fit`` refuses the undeclared scale first and
         names its remedy. Without the per-candidate scale call, the status refusal would
         arrive first and name no remedy.
         """
@@ -1895,10 +1895,10 @@ class TestVariableImportanceRefusesBeforeItsFirstFit:
             **linear_in_sample(cross_fit=True, n_folds=2, q_bounds=bounds, **never_fit_learners())
         )
         with pytest.raises(CapabilityError) as raised:
-            variable_importance(
+            rank_exposures(
                 frame, outcome="Y", candidates=["A"], covariates=["W1", "W2"],
                 estimator=estimator, id="cluster",
             )  # fmt: skip
-        assert str(raised.value).startswith("variable_importance() is not defined here.")
+        assert str(raised.value).startswith("rank_exposures() is not defined here.")
         assert "fewer than 3 clusters" in str(raised.value)
         assert NeverFit.calls == 0

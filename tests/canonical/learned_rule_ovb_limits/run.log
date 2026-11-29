@@ -1,0 +1,28 @@
+=== learned-rule-ovb-limits declared run
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/learned_rule_ovb_limits/regenerate.py --output /root/lrovb-run-1 --jobs 4
+commit: a2a603df4338f239ae3f72e21a70b8705beab050; upstream a2a603df4338f239ae3f72e21a70b8705beab050
+clean tree: True
+cleverly 0.2.9 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.5; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 134, sha256 f1eafecb3bf7c5f4a7209b2dcf71926bfac63aba6501078d3a45363286e5972d
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-11-28T23:25:13+00:00
+note: warning: python is 3.13.14, not the declared 3.13.7
+note: warning: numpy is 2.5.5, not the declared 2.4.6
+note: warning: scipy is 1.18.1, not the declared 1.18.0
+note: warning: pandas is 3.1.1, not the declared 3.0.5
+note: warning: scikit_learn is 1.9.1, not the declared 1.9.0
+note: warning: joblib is 1.6.0, not the declared 1.5.3
+finished: 2026-11-29T01:09:17+00:00
+wall seconds: 6243.4
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 harness.csv.gz: fa715336ccf35072ee64266b1b656c73a157530db029829097a6151832a92bb3
+sha256 manifest.json: c86b1692c5a7850bcbe22e6979d17e5b6840554313576aba85a4d9f8f826068b
+sha256 performance-tests.csv: 74ce58177abcae3b818bcb8abd54f09ff0b1962ce21157da2c49a23e10291fb4
+sha256 properties.csv: e780329571ec109e07febb6fc8994f7c32b503cd9d6b5c6b64bc73dbc9f017b9
+sha256 property-replicates.parquet: e36ac8708414d450656f18b41748db21d19cb88b6a06ae771e95869301f77dec
+sha256 replicates.parquet: 9e477e15c635de8afeb1217b79e29538a05d46aa9c54bd65f088fe4e92df8b5b
+sha256 summary.csv: 69d5dfa4281ab6c4b2e7e10e7468c7962e3047f52ff0caf88328d1a86f53abb7
+

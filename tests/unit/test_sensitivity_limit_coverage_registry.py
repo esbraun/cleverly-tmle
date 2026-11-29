@@ -214,10 +214,10 @@ def test_the_estimate_cap_leaves_the_shipped_intermediate_row_licensed(
     estimate = type("Estimate", (), {"support": type("Support", (), {"label": "experimental"})()})
     result = type("Result", (), {"__getitem__": lambda self, name: estimate()})()
     monkeypatch.setattr(interpretation, "fit_configuration", lambda *args: configuration)
-    reading = ov._limit_reading(result, "ate_cde", ("intermediate",))
+    reading = ov._limit_reading(result, "ate_cde", ("intermediate",), None)
     assert reading is not None and reading.licensed
     assert interpretation.ESTIMATE_CAP_SENTENCE not in reading.sentence
     monkeypatch.setattr(interpretation, "_CAPPED_FEATURES", frozenset({"intermediate"}))
-    widened = ov._limit_reading(result, "ate_cde", ("intermediate",))
+    widened = ov._limit_reading(result, "ate_cde", ("intermediate",), None)
     assert widened is not None and not widened.licensed
     assert interpretation.ESTIMATE_CAP_SENTENCE in widened.sentence

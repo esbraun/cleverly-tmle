@@ -27,7 +27,7 @@ from tests.unit.tutorial_semantics import (
 
 #: The refit cells the rule derives from this notebook today, in notebook order.  A change here is
 #: a change in what the fast gate skips, so it shows in the diff of the pull request that causes it.
-REFIT_CELLS = ("refute-checks", "refute-generated")
+REFIT_CELLS = ("bootstrap", "refute-checks", "refute-generated")
 
 
 NOTEBOOK = EXAMPLES / "longitudinal-survival.ipynb"
@@ -278,7 +278,9 @@ def _check_rule_lesson(namespace: dict[str, Any]) -> None:
 
 
 def check_refits(namespace: dict[str, Any]) -> None:
-    """The refutation and generated-outcome refits of the day-60 readmission difference."""
+    """The bootstrap lesson, and the refutation and generated-outcome refits of the day-60
+    readmission difference."""
+    _check_bootstrap_lesson(namespace)
     contrast_fit, target = namespace["contrast_fit"], namespace["target"]
     readmission_t2 = namespace["differences"]["readmission", 2]
     # Each test prints a descriptive reading at level L0: the registry covers a survival outcome
@@ -598,7 +600,6 @@ def check(namespace: dict[str, Any]) -> None:
     assert namespace["reduced"].time_varying == ((), ())
     assert namespace["full_design"].time_varying == ((), ("identified_needs",))
     _check_weights_lesson(namespace)
-    _check_bootstrap_lesson(namespace)
     _check_crossfit_lesson(namespace)
     _check_rule_lesson(namespace)
 

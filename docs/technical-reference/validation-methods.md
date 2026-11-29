@@ -726,7 +726,7 @@ through `targeting_curve`, are unavailable on a `drtmle` or `collaborative_tmle`
 their held-out rows rebuild a TMLE pseudo-outcome that those estimates do not solve
 (`_curve_fit_wide_rules` in `assessment.py`).
 
-The sensitivity operations route separately (`SENSITIVITY_ROUTES`), and `variable_importance()`
+The sensitivity operations route separately (`SENSITIVITY_ROUTES`), and `rank_exposures()`
 declares no rows of its own ([below](#the-status-contract)), so neither is in the table.
 `tests/unit/test_assessment_coverage_table.py` rebuilds the table from the declarations. The
 families' pages state their operations: `point` on
@@ -851,9 +851,9 @@ resolves the deferral for each request, so a supplied `estimand` makes the row a
 `ASSESSMENT_CAPABILITIES` in
 [`assessment.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/assessment.py)
 declares, for each operation and each result family, the answer, the required artifacts, the cost,
-and the execution class. The two costly classes are disjoint and are named separately. A
-variable-importance run declares no rows of its own: its facades compose each candidate's rows,
-as [variable importance](#variable-importance) states.
+and the execution class. The two costly classes are disjoint and are named separately. An
+exposure-ranking run declares no rows of its own: its facades compose each candidate's rows,
+as [exposure ranking](#exposure-ranking) states.
 
 A **refit**
 operation fits new nuisance models. A **retarget** operation re-solves the fluctuation against
@@ -1252,9 +1252,9 @@ adds the sampling uncertainty of the estimate and of the bias, and, under cross-
 bias the limits read scores each fold's rule on its held-out rows. A limit's printed reading never exceeds the
 estimate it adjusts: when the bounded estimate's support label is not `supported`, the reading is
 unlicensed with the sentence "a limit cannot read better than the estimate it adjusts"
-(`cap_by_estimate`). No registry row licenses these limits yet, so they read as descriptive.
-[X11](../roadmap.md#x11-learned-policy-follow-ups) part (n2) holds their coverage study and the
-benchmark.
+(`cap_by_estimate`). The registry licenses these limits only on the fits that
+[learned-rule omitted-variable bound limits](method-evidence/learned-rule-ovb-limits.md) measured,
+which the subsection "Omitted-variable limits and their coverage evidence" below lists. Any other fit reads them as descriptive.
 
 An in-sample fit ([one rule fitted on all rows](point-treatment-tmle.md#learned-rules))
 has one rule $d_n$, so $g^\star(a \mid w) = 1\{a = d_n(w)\}$ and the combined representer is the
@@ -1553,7 +1553,35 @@ percentile of the smallest arm event count over the cell's 1,600 primary draws.
 seeds. A fit outside a row prints its limits as descriptive.
 
 A fold-evaluated stratified fit adds the feature `fold_evaluated_strata`
-([X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata)), and no row covers it.
+([X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata)), and none of the rows
+above covers it.
+
+[Learned-rule omitted-variable bound limits](method-evidence/learned-rule-ovb-limits.md) registers
+eight more L2 rows, one for each feature rule its gated cells read: `learned_rule`,
+`learned_rule+stacked_report`, `learned_rule+split_mean`,
+`learned_rule+stratum+fold_evaluated_strata`, `learned_rule+fold_evaluated_strata`,
+`intermediate+learned_rule`, `learned_rule+rule_contrast` and `learned_rule+optimal_rule`. Each
+covers cross-fitted `TMLE` at $n \geq 2{,}000$ with the cell's fold count (ten, or five for the
+two strata rows), a binary treatment on two arms, the cell's estimand names, its declared outcome
+and treatment learners, the plug-in rule, unweighted rows, `targeting_scheme="pooled"` and
+influence-curve inference. `intermediate+learned_rule` also keys the intermediate's learner, and
+every other row covers no intermediate. The covariates per row may not exceed the cell's (0.001,
+or 0.0015 on the strata law), and a binary outcome needs at least 390 outcomes of each kind in
+each arm, or 420 for `intermediate+learned_rule`. The bias multiplier
+$|\rho|\sqrt{c_y c_d/(1 - c_d)}$ may not exceed 0.274, the cells' value at $c_y = 0.3$,
+$c_d = 0.2$ and $\rho = 1$. Only that multiplier and zero, where the limits are the estimate's
+own interval at the matching level, carry evidence; strengths between them rest on the pointwise
+theory. The confidence-limit robustness value is read at its own multiplier
+$|\rho|\,\mathrm{RV}_a/\sqrt{1 - \mathrm{RV}_a}$, on the bound and in `robustness_value()` alike:
+`SensitivityBounds.rva_reading` holds that resolution, `rva_descriptive` is true when it is
+unlicensed, and `to_dict()` adds `rva_limit_licensed` and `rva_limit_sentence`.
+
+The `learned_rule+optimal_rule` row covers a known treatment mechanism only, and a limit whose
+estimate is not `supported` stays unlicensed under every row. The law of the data, the split
+count of `learned_rule+split_mean`, and $n$ above 2,000 are not keyed;
+[the study's page](method-evidence/learned-rule-ovb-limits.md#limitations) states why.
+`tests/unit/test_learned_rule_ovb_limits_registry.py` checks each row against a declared fit of
+its cells, with a control for each keyed axis.
 A joined rule, such as `response+stratum`, has no row. `SensitivityBounds.limit_reading` holds the
 resolution, and `SensitivityBounds.limit_descriptive` is true for a descriptive limit. `to_dict()`
 adds `features`, `limit_rung`, `limit_licensed`, and `limit_sentence`. `robustness_value()` adds
@@ -3567,8 +3595,8 @@ recorded as a failed draw. Loading a stored draw marks the call as having fitted
 facade keeps the answer as it keeps a refitted one.
 
 The facade's cache keys, `run_all`'s included, leave out `checkpoint` and `progress`, so a
-repeated request returns the cached answer without reading the stored draws. A
-variable-importance run gives each candidate a subdirectory named by a digest of its name.
+repeated request returns the cached answer without reading the stored draws. An
+exposure-ranking run gives each candidate a subdirectory named by a digest of its name.
 `planned_refits(..., checkpoint=...)` reads the directory without writing, refuses as `refute()`
 would, and reports `stored` draws per test, counting only the rest; it ignores `progress`.
 `tests/unit/test_refute_checkpoint.py` holds the witnesses: resume equals uninterrupted for every
@@ -4549,37 +4577,101 @@ once failed that test, and
 [evidence.md](evidence.md#a-simulated-law-is-an-instrument-too-and-it-can-be-wrong-the-same-way)
 records what went wrong and what each generator now asserts about itself.
 
-### Variable importance
+### Exposure ranking
 
-`variable_importance` gives each candidate covariate the treatment role in its own fit, and
+`rank_exposures` gives each candidate covariate the treatment role in its own fit, and
 reports the target-relevant change with multiplicity-adjusted p-values
-([`variable_importance.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/variable_importance.py)).
+([`exposure_ranking.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/exposure_ranking.py)).
 It is an assessment of the fitted causal workflow. It is not a predictive feature-importance score,
 and it introduces no new influence function.
 
 Each candidate is prepared as a discrete treatment (`treatment_kind="discrete"`), so a candidate
 with more than two levels gives one contrast per non-reference level, each a row, and the
-Benjamini-Hochberg adjustment counts rows. Before any fit, a `protocol=` that is not a
-`StudyProtocol` or `None` is refused (`TypeError`). `_checked_candidates` then refuses data that
+multiplicity adjustment counts rows. Before any fit, a `protocol=` that is not a
+`StudyProtocol` or `None` is refused (`TypeError`). `_checked_candidates` then refuses an unknown
+`adjustment=` (`ValueError`), a `multiplier_draws` or `multiplier_seed` that is not an integer
+(`TypeError`), fewer than `MINIMUM_MULTIPLIER_DRAWS = 1,000` draws (`ValueError`), data that
 is not a dataframe (`TypeError`), empty or repeated candidates (`ValueError`), and the outcome named
 as a candidate (`DataError`). The estimator's fold-policy and declaration refusals then run once.
 Each candidate in turn then meets the empty-adjustment and missing-value refusals (`DataError`;
-`tests/unit/test_variable_importance.py`), the discrete preparation's limit of 20 levels, which
+`tests/unit/test_rank_exposures.py`), the discrete preparation's limit of 20 levels, which
 refuses a continuous candidate, the outcome-scale refusal, so a cross-fitted fit of a continuous
-outcome needs a declared `q_bounds`, and the inference-status refusal below.
+outcome needs a declared `q_bounds`, and the inference-status refusal below. Under
+`adjustment="max_t"` two refusals follow the candidate loop and still precede the first fit
+(`CapabilityError`, `INFERENCE_GAP`): `weights_estimated=True`, whose curves omit the
+weight-estimation term, and clustered data with fewer than `FEW_CLUSTER_THRESHOLD = 40` clusters,
+where each row's test reads a Student $t$ reference that the normal max-T does not
+(`tests/unit/test_rank_exposures_max_t.py`).
 
 An estimator whose status withholds its interval is refused with `CapabilityError` before the
 first fit. That includes a selector-path or generated-design collaborative estimator, and a
 clustered `TMLE` or `DRTMLE` under `"no_cluster_variance_plugin"`. A status that shows its
-interval, such as `"few_cluster_plugin"` or `"estimated_weight_plugin"`, runs. The procedure
-adjusts one p-value per candidate with Benjamini and Hochberg, and a withheld status reports no
+interval, such as `"few_cluster_plugin"` or `"estimated_weight_plugin"`, runs under
+`adjustment="bh"`. Either adjustment reads one p-value per row, and a withheld status reports no
 p-value. The check prepares each candidate's data
 and asks the estimator's own `_inference_status()`, which is the status its estimates carry.
 
+**The step-down max-T** (`adjustment="max_t"`, the default) controls the family-wise error rate
+(FWER) of the $m$ rows. Let $p_j$ be row $j$'s two-sided p-value and $t_j = \Phi^{-1}(1 - p_j/2)$,
+computed as `norm.isf(p_j / 2)` so that a p-value below about $10^{-16}$ keeps a finite, ordered
+statistic; for an ordinary Wald row $t_j = |\hat\psi_j - \psi_{0j}| / \widehat{\mathrm{SE}}_j$.
+$\hat R$ is the correlation of the rows' estimates from `estimate_covariance` on their influence
+curves, centred and cluster-aware, which every fit computes on the same $n$ rows. $B$ =
+`multiplier_draws` (default 10,000) draws $|Z^{(b)}|$, $Z^{(b)} \sim N(0, \hat R)$, by Cholesky
+from `default_rng(multiplier_seed)` give, for the rows ranked $t_{(1)} \ge \dots \ge t_{(m)}$,
+$\tilde p_{(k)} = \max_{i \le k} B^{-1} \sum_b 1\{\max_{l \ge i} |Z^{(b)}_{(l)}| \ge t_{(i)}\}$,
+then $\min(1, \max(\tilde p_{(k)}, p_{(k)}))$. The floor at the row's own p-value changes a value
+only by Monte Carlo error.
+
+The draws are the exact conditional law of the Gaussian-multiplier
+bootstrap of the studentized curves (Chernozhukov, Chetverikov and Kato 2013, Theorem 5.1).
+van der Laan, Dudoit and Pollard (2004, Theorems 1, 3 and 6) give asymptotic FWER control at
+fixed $m$ for a step-down on a consistent estimate of the null law of the statistics. Each
+$\widehat{\mathrm{SE}}_j$ is consistent, so the studentized vector has the same limit by
+Slutsky's lemma. $t_j$ read from $p_j$ equals the Wald statistic except where the test carries a
+residual margin, which changes it by $o_P(1)$. Because the false discovery proportion is at most
+$1\{V \ge 1\}$, the false discovery rate is at most the FWER.
+
+After the fits, the step-down max-T refuses (`CapabilityError`) a row whose test reads a $t$
+reference, a row whose curve has zero variance, and a correlation whose smallest eigenvalue is
+below `CORRELATION_TOLERANCE = 1e-8`, naming the rows that load on it (duplicate candidates are
+one such case). The result records `method`, `error_rate`, `correlation` (in entry order,
+read-only), `multiplier_draws` and `multiplier_seed`. The Monte Carlo error of an adjusted
+p-value near 0.05 is about 0.002 at 10,000 draws and 0.007 at the minimum of 1,000, and another
+seed moves a value by that error. A fit widened by a stopping rule (`rule_widened`) is not keyed
+separately: its margin-reduced statistic $\max(0, |t| - \text{margin}/\widehat{\mathrm{SE}})$
+is at most the Wald statistic, so the joint maximum stays conservative.
+
+**Benjamini-Hochberg** (`adjustment="bh"`) aims at the false discovery rate and records no
+correlation or draws. Its claim is experimental in every configuration. Benjamini and Yekutieli
+(2001, Theorem 1.2) cover independent or positively regression-dependent (PRDS) statistics.
+Two-sided statistics of correlated estimates are PRDS only under special structures, such as
+$|Z|$ multivariate totally positive of order 2, and nothing in the fits guarantees one, so no
+theorem covers Benjamini-Hochberg at the arbitrary correlation `rank_exposures` faces.
+Correlated two-sided Gaussian tests can exceed its rate (Dobriban 2026).
+
+**The adjustment's support label.** `result.adjustment_support` returns a `Support` from
+`exposure_ranking_support`, which reads the run's `result.adjustment_key`, an `AdjustmentKey`
+of the engine, the estimand, the adjustment set, clustering, weights, missingness, $n$, the folds,
+`logistic_learners` (both learners `LogisticRegression`) and `binary_outcome`. `ADJUSTMENTS`
+lists the accepted `adjustment=` values, and `result.error_rate` is `"fwer"` under `"max_t"` and
+`"fdr"` under `"bh"`. It reads `experimental` under `"bh"`. Under `"max_t"` it reads
+`supported`, citing the `variable-importance` study (its registered id, from the function's earlier name), only when the run is a `TMLE` of the ATE on a
+binary outcome with `adjust_for_other_candidates=True`, no clusters, weights or missingness
+indicator, `LogisticRegression` for both learners, in sample or cross-fitted with 5 folds,
+$n \ge$ `MEASURED_N = 4,000`, at most `MEASURED_ROWS = 12` rows, and every row's own estimate
+supported by a measured per-estimate row (`T01.binary` or `T08` in sample, `T02.binary`
+cross-fitted). The [`variable-importance` study](method-evidence/variable-importance.md) measures
+those configurations on six laws of twelve rows at $n = 4{,}000$: the complete-null FWER inside
+$[\alpha/2, 1.5\alpha]$, the FWER with signals present at or below $1.5\alpha$, and the power of
+the strong rows, with controls that fail as they must. Each row's own `support` label is separate
+and describes that row's estimate.
+
 By default the result keeps every candidate's fit in `result.fits`. With `keep_fits=False` it keeps
 only the entries and what the summary reads, and releases each candidate's prepared data and fit
-before the next candidate starts. Memory then stays near one candidate's fit instead of growing
-with the number of candidates; under the default `adjust_for_other_candidates=True` each
+before the next candidate starts. Each entry's estimate keeps its length-$n$ influence curve, which
+the step-down max-T reads, so memory grows by one curve per row instead of one fit per
+candidate; under the default `adjust_for_other_candidates=True` each
 candidate's data also carries the other candidates as covariates. The estimates, p-values and frame
 are the same under both settings, and so is the summary, except that a fit warning is written out
 in the summary because `result.fits[name].summary()` is not available. Each candidate's data is
@@ -4591,27 +4683,27 @@ The result keeps it as `result.protocol`, `summary(detail="full")` prints its fi
 description (or that none was recorded), and each candidate's fit stores its fingerprint in
 `provenance.protocol_fingerprint`, as a fit from a `CausalStudy` does. Each candidate's own
 summary still reports no protocol, because the fit has no identified effect to carry one
-(`tests/unit/test_variable_importance.py`).
+(`tests/unit/test_rank_exposures.py`).
 
 `result.diagnostics`, `result.sensitivity`, `result.validate()` and `result.assess()` run each
 operation on every candidate's own fit, through that fit's facade, and return a
 `CandidateReports`: one report per candidate. A bound, a benchmark or a refutation of one
 candidate reads that candidate's own estimate and unadjusted interval, never the
-Benjamini-Hochberg adjusted test. A row is available when every candidate's row is, deferred when
+multiplicity-adjusted test. A row is available when every candidate's row is, deferred when
 none refuses and some defers, and otherwise carries the first refusing candidate's refusal, named
 after it. A combined report reads each candidate's report with its own interpreter and takes the
 first status of failed, warning, passed and completed that any candidate reached, naming each
 candidate that needs attention. `diagnostics.influence()` redirects to
 `result.fits[candidate].diagnostics.influence()`. A `keep_fits=False` run keeps no fit, so every
 row refuses with `KEEP_FITS_REFUSAL`, the record `result.fits` raises
-(`tests/unit/test_variable_importance.py`).
+(`tests/unit/test_rank_exposures.py`).
 
-`variable_importance_plan` takes the same arguments without `keep_fits` and returns the
+`rank_exposures_plan` takes the same arguments without `keep_fits` and returns the
 `PlannedFits` record of the run without fitting a learner. It runs the same refusal checks in the
 same order, prices each candidate's fit with the estimator's own preview on that candidate's
 prepared data, and suffixes each row's scope with the candidate. A multiplier whose value differs
 between candidates, such as the number of arms, is left out of the record's multipliers and named
-in a note (`tests/unit/test_variable_importance_plan.py`).
+in a note (`tests/unit/test_rank_exposures_plan.py`).
 
 ## How the library certifies itself
 

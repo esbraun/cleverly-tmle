@@ -34,6 +34,7 @@ from typing import Any, cast
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import CausalStudy, LongitudinalTreatment, RegimeContrast
@@ -219,7 +220,7 @@ def test_the_prediction_bounds_the_traced_peak_and_a_dropped_term_breaks_it(
     kept = {k: v for k, v in _memory_guard.CONSTANTS[family].items() if k not in dropped}
     monkeypatch.setitem(_memory_guard.CONSTANTS, family, kept)
     if "TU" in dropped:
-        monkeypatch.setattr(hazard_module, "path_peak", lambda *args: 0.0)
+        monkeypatch.setattr(hazard_module, "path_peak", lambda *args, **kwargs: 0.0)
     mutated = _memory_guard.predicted_bytes(counts)
     assert mutated < predicted
     assert not _bound_holds(peak, mutated), mutated / peak
@@ -706,6 +707,221 @@ def test_a_default_or_stacked_treatment_learner_counts_as_binned(learner: Any) -
     # a library member sets.
     counts = _route_counts("mtp", overrides={"treatment_learner": learner})
     assert (counts.family, counts.bins) == ("ltmle_continuous", 12)
+
+
+# ------------------------------------------------------------------ default-library allowance
+# X106 part D follow-up (plans ``rows/X106/D/allowance-plan.md`` rev 3.2): the records are in
+# ``tests/diagnostics/x106_j2d_memory/part_d/`` and :func:`generate.allowance_cells` reads them.
+
+_CELLS = generate.allowance_cells()
+
+
+def _readings(cells: list[dict[str, Any]]) -> list[tuple[float, float, dict[str, Any]]]:
+    """Each cell's margined reading and its floor."""
+    out = []
+    for cell in cells:
+        floor = (
+            _memory_guard.MARGIN
+            if cell["kind"] == "traced"
+            else _memory_guard.LEARNER_RESIDENT_FLOOR
+        )
+        out.append((generate.allowance_reading(cell), floor, cell))
+    return out
+
+
+def test_the_allowance_records_hold_every_declared_set() -> None:
+    sets = {(cell["set"], cell["kind"]) for cell in _CELLS}
+    assert sets == {(s, k) for s in ("base", "check", "final") for k in ("traced", "rss")}
+    assert sum(cell["set"] == "final" for cell in _CELLS) == 10
+    assert {cell["counts"].estimator for cell in _CELLS} == {"LTMLE", "SDR"}
+    assert all(cell["counts"].adaptive_density for cell in _CELLS)
+
+
+def test_the_shipped_constants_are_the_rounded_up_linear_program() -> None:
+    # A refit of the records that moved a constant fails here; the final set does not enter.
+    fitted = generate.allowance_fit()
+    assert set(fitted) == set(_memory_guard.LEARNER_FIXED) == set(_memory_guard.LEARNER_ALLOWANCE)
+    for estimator, (fixed, slope) in fitted.items():
+        assert fixed <= _memory_guard.LEARNER_FIXED[estimator] <= fixed + 1e4
+        assert slope <= _memory_guard.LEARNER_ALLOWANCE[estimator] <= slope + 0.01
+
+
+@pytest.mark.parametrize("which", ["base", "check", "final"])
+def test_every_default_library_cell_reads_its_floors_and_the_stated_bound(which: str) -> None:
+    for reading, floor, cell in _readings([c for c in _CELLS if c["set"] == which]):
+        assert reading >= floor * (1 - 1e-9), cell["source"]
+        if cell["kind"] == "traced" and cell["counts"].jobs == 1:
+            assert reading <= _memory_guard.LEARNER_FACTOR, cell["source"]
+
+
+def test_the_stated_bound_is_the_largest_reading_rounded_up_to_a_quarter() -> None:
+    largest = max(
+        reading
+        for reading, _, cell in _readings(_CELLS)
+        if cell["kind"] == "traced" and cell["counts"].jobs == 1
+    )
+    assert math.ceil(largest * 4) / 4 == _memory_guard.LEARNER_FACTOR
+    assert _memory_guard.LEARNER_FACTOR > _memory_guard.FACTOR
+
+
+def _mutated(
+    monkeypatch: pytest.MonkeyPatch, bytes_of: Callable[[FitCounts], float]
+) -> list[tuple[float, float, dict[str, Any]]]:
+    monkeypatch.setattr(_memory_guard, "learner_bytes", bytes_of)
+    return _readings(_CELLS)
+
+
+def _design(counts: FitCounts) -> float:
+    return _memory_guard.training_rows(counts) * counts.bins * (counts.bins + counts.width + 1)
+
+
+def _constants(counts: FitCounts) -> tuple[float, float]:
+    return (
+        _memory_guard.LEARNER_FIXED[counts.estimator],
+        _memory_guard.LEARNER_ALLOWANCE[counts.estimator],
+    )
+
+
+@pytest.mark.parametrize("drop", ["allowance", "fixed", "width"])
+def test_mutation_a_dropped_allowance_part_fails_a_floor(
+    monkeypatch: pytest.MonkeyPatch, drop: str
+) -> None:
+    # Without the slope, the fixed part, or the design width (wide P 20 cells), some cell reads
+    # below its floor.
+    def bytes_of(counts: FitCounts) -> float:
+        fixed, slope = _constants(counts)
+        if drop == "allowance":
+            return fixed
+        if drop == "fixed":
+            return slope * _design(counts)
+        rows = _memory_guard.training_rows(counts)
+        return fixed + slope * rows * counts.bins * (counts.bins + 1)
+
+    readings = _mutated(monkeypatch, bytes_of)
+    assert min(reading / floor for reading, floor, _ in readings) < 0.9
+
+
+@pytest.mark.parametrize("mutation", ["units", "nodes", "repeats"])
+def test_mutation_an_over_count_breaks_the_stated_bound(
+    monkeypatch: pytest.MonkeyPatch, mutation: str
+) -> None:
+    # Units in place of training rows, a node factor, or the allowance counted per repeat each
+    # read a one-worker traced cell above LEARNER_FACTOR; the measured cells hold one node's
+    # design of the training rows at a time.
+    def bytes_of(counts: FitCounts) -> float:
+        fixed, slope = _constants(counts)
+        design = _design(counts)
+        if mutation == "units":
+            design *= counts.n / _memory_guard.training_rows(counts)
+        if mutation == "nodes":
+            design *= counts.n_times / 2
+        total = fixed + slope * design
+        return total * counts.repeats if mutation == "repeats" else total
+
+    readings = _mutated(monkeypatch, bytes_of)
+    largest = max(
+        reading
+        for reading, _, cell in readings
+        if cell["kind"] == "traced" and cell["counts"].jobs == 1
+    )
+    assert largest > _memory_guard.LEARNER_FACTOR + 0.25
+
+
+def test_the_allowance_counts_training_rows_and_design_columns() -> None:
+    counts = _continuous("ltmle_continuous", 1_000, 2, 2, 3, width=5, bins=40, panel_bytes=58_000)
+    adaptive = replace(counts, adaptive_density=True)
+    fixed, slope = _constants(adaptive)
+    assert _memory_guard.learner_bytes(counts) == 0.0
+    assert _memory_guard.learner_bytes(adaptive) == pytest.approx(
+        fixed + slope * (1_000 * 2 / 3) * 40 * (40 + 5 + 1)
+    )
+    one_fold = replace(adaptive, folds=1)
+    assert _memory_guard.training_rows(one_fold) == 1_000
+    # The draw itself does not change: the allowance sits beside it, once per process.
+    assert _memory_guard.draw_bytes(adaptive) == _memory_guard.draw_bytes(counts)
+
+
+def test_the_allowance_counts_once_per_fitting_process() -> None:
+    counts = replace(
+        _continuous("ltmle_continuous", 1_000, 2, 2, 3, width=5, bins=40, panel_bytes=58_000),
+        adaptive_density=True,
+    )
+    learner = _memory_guard.learner_bytes(counts)
+    assert _memory_guard.predict(counts).learner == pytest.approx(learner)
+    assert _memory_guard.predict(replace(counts, repeats=3)).learner == pytest.approx(learner)
+    assert _memory_guard.predict(replace(counts, bootstrap=4)).learner == pytest.approx(learner)
+    assert _memory_guard.predict(replace(counts, jobs=2)).learner == pytest.approx(3 * learner)
+    five = replace(counts, jobs=4, folds=5)
+    assert _memory_guard.predict(five).learner == pytest.approx(
+        5 * _memory_guard.learner_bytes(five)
+    )
+    fanned = replace(counts, jobs=2, folds=1, bootstrap=4)
+    assert _memory_guard.predict(fanned).learner == pytest.approx(
+        3 * _memory_guard.learner_bytes(fanned)
+    )
+
+
+def test_a_default_library_fit_outside_its_measured_box_is_an_extrapolation() -> None:
+    counts = replace(
+        _continuous("ltmle_continuous", 5_000, 2, 2, 3, width=5, bins=40, panel_bytes=290_000),
+        adaptive_density=True,
+    )
+    assert _memory_guard.outside_range(counts) is None
+    big = replace(counts, n=50_000)
+    clause = _memory_guard.outside_range(big)
+    assert clause is not None and "50,000 units with the default learner library" in clause
+    # The same fit with another learner keeps its own family's range.
+    assert _memory_guard.outside_range(replace(big, adaptive_density=False)) is None
+
+
+def test_the_refusal_states_the_default_library_bound() -> None:
+    counts = _fixed(family="ltmle_continuous", estimator="LTMLE", jobs=1, folds=3, bins=40)
+    plain = str(_memory_guard.refusal(_memory_guard.predict(counts), 2**20, explicit=True))
+    adaptive = replace(counts, adaptive_density=True)
+    text = str(_memory_guard.refusal(_memory_guard.predict(adaptive), 2**20, explicit=True))
+    assert "by up to 3.5 times" in plain
+    assert "by up to 3.75 times" in text
+
+
+@pytest.mark.parametrize("est", ["mtp", "sdr_mtp"])
+@pytest.mark.parametrize(
+    ("overrides", "adaptive"),
+    [
+        ({}, False),
+        ({"treatment_learner": None}, True),
+        ({"treatment_learner": SuperLearner(task="classification")}, True),
+        ({"treatment_learner": RandomForestClassifier(n_estimators=2)}, False),
+        (
+            {
+                "treatment_learner": SuperLearner(
+                    [LogisticRegression(max_iter=1000)], task="classification"
+                )
+            },
+            False,
+        ),
+        ({"treatment_learner": _IndexLogistic(max_iter=1000)}, False),
+        ({"treatment_learner": None, "ratio": "classifier"}, False),
+    ],
+    ids=[
+        "logistic",
+        "default",
+        "default_stack",
+        "forest",
+        "parametric_stack",
+        "index",
+        "classifier",
+    ],
+)
+def test_only_the_default_library_on_the_binned_route_takes_the_allowance(
+    est: str, overrides: dict[str, Any], adaptive: bool
+) -> None:
+    # The allowance was measured for the default library only (``None``, or a SuperLearner
+    # naming no library); another learner's memory is not counted.  The support builder's own
+    # treatment learner is a logistic regression.  The classifier route fits no binned
+    # density, and the index route no indicator block.
+    bins = 0 if overrides.get("ratio") == "classifier" else 12
+    counts = _route_counts(est, overrides=dict(overrides), B=bins)
+    assert counts.adaptive_density is adaptive
 
 
 def test_a_bin_design_lost_on_cloning_keeps_the_binned_family() -> None:

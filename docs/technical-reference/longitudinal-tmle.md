@@ -1675,7 +1675,7 @@ through node $k$.
 | one law | one hazard $\lambda(k \mid \bar a_k, W)$ appears in every slot whose prefix through $k$ is $\bar a_k$. The initial copies are equal, and the direction is summed over the prefix class, so every copy moves by the same amount and the state stays one law. The plug-in is then a substitution estimator |
 | at risk | the risk set at node $k$ is the units at risk whose observed history through $k$ matches some slot's prefix. A unit that left every slot keeps no residual, and its own hazard on a path that no slot follows is never moved |
 | mechanism | the weight of slot $u$ needs $g_s(u_s \mid \bar u_{s-1}, W)$ and $c_s(\bar u_s, W)$ at the slot's own history, also where it differs from the unit's observed history. Each slot is filed as an internal static plan with the slot's codes, so an estimated mechanism is predicted at that history and the cumulative $\prod_{s \le k} g_s c_s$ is the iterated-mean cumulative of that plan, with `g_bounds` on the product. A declared factor is one value per row at the observed history, so it can stand only where every history agrees: the treatment probabilities of the first node, declared in the mapping form `treatment_probabilities={first column: {level: column or array}}` (an array over every node is refused even with missing later columns). A declared treatment factor at a later node, or declared retention at any node, is refused (H26); with it the copies of one hazard drift apart across units and the estimate misses the truth while the walk converges. The cumulative diagnostics read the mechanism at the observed history |
-| cap (H17) | when a regimen draws from a known policy, the fit refuses before any learner if the predicted traced (`tracemalloc`, not resident) peak $(a + bJ)\,nTU + c\,nUp$ passes 2 GiB, where $U$ counts the slots over every regimen and $p$ the design columns. The walk state and its copies hold $(n, T, U, J)$ arrays, and the curves, weights and copy structure hold $(n, T, U)$ arrays that do not grow with the causes. Eight whole one-step fits at `iterate="best"` gave $a \approx 145$ and $b \approx 132$ bytes by least squares, raised to `PATH_SLOT_BYTES` $a = 165$ and `PATH_STATE_BYTES` $b = 150$. Re-measured on the eight fixtures with both `targeting` values, and on two of them at ten folds with both `iterate` values (24 fits, `PEAKS` in `tests/unit/test_hazard_multinode.py`), the prediction with the design floor sits 18 to 53 per cent above every measured peak (18 to 31 per cent except at the 44-column fixture, where the floor adds), with no growth of the bytes per value in $T$ or $U$ up to $U = 128$ and no higher peak at ten folds. A design with 44 columns peaked no higher than one with 5, and `PATH_DESIGN_BYTES` $c = 8$ is a floor. A static arm or rule adds one slot per regimen, as an arm adds one level on the held design, which has no cap, so a fit without a policy draw is never capped. `LTMLE(max_memory_bytes=...)` replaces the 2 GiB limit, higher or lower; the targeting and its replays rebuild the slots without checking the cap again |
+| cap (H17) | when a regimen draws from a known policy, the fit refuses before any learner if the predicted traced (`tracemalloc`, not resident) peak $(a + bJ)\,nTU + c\,nUp$ passes 2 GiB, where $U$ counts the slots over every regimen and $p$ the design columns. The walk state and its copies hold $(n, T, U, J)$ arrays, and the curves, weights and copy structure hold $(n, T, U)$ arrays that do not grow with the causes. Eight whole one-step fits at `iterate="best"` gave $a \approx 145$ and $b \approx 132$ bytes by least squares, raised to `PATH_SLOT_BYTES` $a = 165$ and `PATH_STATE_BYTES` $b = 150$. Re-measured on the eight fixtures with both `targeting` values, and on two of them at ten folds with both `iterate` values (24 fits, `PEAKS` in `tests/unit/test_hazard_multinode.py`), the prediction with the design floor sits 18 to 53 per cent above every measured peak (18 to 31 per cent except at the 44-column fixture, where the floor adds), with no growth of the bytes per value in $T$ or $U$ up to $U = 128$ and no higher peak at ten folds. A design with 44 columns peaked no higher than one with 5, and `PATH_DESIGN_BYTES` $c = 8$ is a floor. A fit with `ratio_trim=` also holds the trimmed weight, its implied cumulative and bound, the moved cells and each regimen's own walk state, so `path_peak(trimmed=True)` adds 33 bytes per $(n, T, U)$ value and 8 per $(n, T, U, J)$ value, counted from the array sizes. A static arm or rule adds one slot per regimen, as an arm adds one level on the held design, which has no cap, so a fit without a policy draw is never capped. `LTMLE(max_memory_bytes=...)` replaces the 2 GiB limit, higher or lower; the targeting and its replays rebuild the slots without checking the cap again |
 | held cells | a cell is (node $k$, prefix value $\bar a_k$, cause), and its followers are the units at risk at $k$, of positive weight, whose observed history through $k$ is $\bar a_k$. When followers exist and none has an event of that cause, every copy of that hazard is held at zero; a full cell holds every copy at all-cause one. A prefix with no follower holds nothing |
 | remainder | a sum over nodes of products of the hazard error and the error of the cumulative path weight $q_r / \overline{gc}$ (Rytgaard, Gerds and van der Laan 2022, display (13) and Remark 1), so the estimate is consistent when either every hazard or every treatment and censoring factor is consistent. Asymptotic linearity follows under a remainder of $o_P(n^{-1/2})$ and a Donsker condition (their Theorem 2) |
 | settings | competing causes, observation weights, clusters, cross-fitting, `node_bounds=`, `stopping=`, `step_bound=`, `iterate=`, `msm=` and `truncation_curve()` act on the walk as on a held design |
@@ -2227,9 +2227,9 @@ reports. [F30](../roadmap.md#f30-inference-after-quantile-ratio-trimming) owns t
 A quantile outside $(0, 1)$ raises `ValueError`. A quantile at which $Q_q = 0$ would set every
 ratio to zero, so the fit raises `DataError` and names the share of zero entries. A
 point-treatment fit refuses `ratio_trim=` and names `g_bounds=`.
-`LTMLE` refuses `ratio_trim=` beside `survival_model="hazard"` with `CapabilityError` (R-d1).
-The hazard targeting has no density-ratio matrix to trim.
-[X80](../roadmap.md#x80-ratio-trimming-on-the-hazard-path) tracks it.
+A `Separable(...)` regimen refuses `ratio_trim=` with `CapabilityError`
+(`SEPARABLE_RATIO_TRIM_REFUSAL`): its weight reads two treatment arms and a ratio of hazard
+factors, so it has no single matrix of per-node density ratios to set the threshold.
 
 `tests/unit/test_longitudinal_ratio_trim.py` holds the evidence. It checks every entry, the
 threshold, the trimmed product and every clever covariate against a hand construction on the
@@ -2287,6 +2287,63 @@ controls read 0.41 and 0.52 SDs, too close to the 0.45 SD floor to gate, so the 
 them. `tests/unit/test_option_ratio_trim_witness.py` fits the quadrature form of the law at the
 law's own quantile. The trimmed W-blind LTMLE limit equals the remainder above at $10^{-8}$, and
 a clever covariate without the trim, or a node-1 trim not carried to node 2, fails that check.
+
+### Ratio trimming on the hazard path
+
+`LTMLE(survival_model="hazard", ratio_trim=q)` keeps the same threshold. $Q_q$ is read from the
+matrix of observed entries above, so the threshold, `trimmed_share` and the inference status are
+the iterated-mean fit's. The hazard clever covariate is a function of the arm, or of the treatment
+path, which the score reads at the observed one and the submodel at the regimen's ones. The
+trimmed weight caps every per-node factor $e_{r,s}(a) = q_{r,s}(a)/\{g_s(a)\,c_s\}$ of that
+function at $Q_q$, at every arm, and composes the capped product with `g_bounds` as the table above
+does. At the observed arm of a unit at risk the factors are the entries, so the trimmed weight
+there is the iterated-mean one. On a path slot the weight is the prefix mass over the bounded
+implied cumulative mechanism, times the uncapped policy mass of the later nodes, as the untrimmed
+slot weight is (`cleverly.longitudinal.ratio_trim`).
+
+The fit solves the trimmed score $P_n D_{\tilde w}(\lambda^*) = 0$. With the true mechanisms
+$\psi(\lambda) - \psi_0 = -P_0 D_{w_0}(\lambda)$ for any hazards, so the limit $\bar\lambda$ misses
+the truth by
+
+$$
+\sum_{k \le t} P_0\Big[(\tilde w_k - w_k)(A, W)\, R_k
+  \sum_l \bar\kappa_l(k)\,\big(dN_l(k) - \bar\lambda_l(k)\big)\Big],
+$$
+
+with $R_k$ the at-risk indicator and $\bar\kappa_l$ the bracket of cause $l$. Each martingale
+increment has mean zero for any bounded weight, so the term vanishes when every node's hazard
+regression is correct and stays on the trimmed share when one is wrong.
+
+This is the package's step, not a published result. Petersen et al. (2012), Section 3.3, give the matching
+point-treatment condition: a doubly robust estimator stays consistent when the outcome
+regression is consistent and the fitted mechanism converges to one that satisfies positivity,
+which a bounded mechanism does. Gruber et al. (2022) find in simulation that a
+fixed-quantile truncation leaves a bias that persists as $n$ grows when the outcome regression is
+wrong. At a fixed $q$ the trimmed share of a regimen's weights grows with the number of nodes,
+because more products contain a capped factor.
+
+Under a binding trim each regimen is targeted by its own walk, on both algorithms. A joint walk
+would let one regimen's capped weight move another's limit, and the joint one-step walk can stall
+when the regimens' trimmed scores disagree. A fit whose trim binds for no regimen runs the shipped
+joint walk and returns the untrimmed fit bit for bit. A fit with `msm=` keeps one joint walk, which
+converges because its working-model score is one equation set. The trimmed weight also enters the
+path engine's memory guard (H17).
+
+`tests/unit/test_longitudinal_ratio_trim_hazard.py` checks the held weights, the level and path
+slot weights and every engine's trimmed records against a hand construction whose threshold lies
+below one, so every node's factor is capped. A mutation that caps node 1 alone fails it for both
+algorithms. `tests/unit/test_option_ratio_trim_hazard_witness.py` fits the quadrature form of law
+LH and checks the remainder above at $10^{-8}$, with mutation controls.
+
+**Evidence.** The registered study
+[`option-ratio-trim-hazard`](method-evidence/option-ratio-trim-hazard.md) backs the point-only
+support rows `G65`: a single cause, one baseline treatment over three nodes, static and known
+policy regimens, both algorithms, in sample and cross-fitted. With correct node-wise logistic
+hazards the trimmed fits at $q = 0.95$ are unbiased (within 0.10 SD). With hazards that ignore
+$W$ the trimmed always-treat fits read $-3.09$ to $-3.10$ SD, on their exact limit of $-0.043$, while the
+untrimmed fits stay unbiased. On law LH the trim binds at node 1 only, so the cap at a later node
+rests on the unit tests above. Every other hazard composition with `ratio_trim=` reads
+`experimental`.
 
 ### Markov order
 
@@ -2452,7 +2509,7 @@ step, and established argument.
 | --- | --- | --- | --- | --- |
 | cumulative risk at a horizon | Díaz, Hoffman, Hejazi and Williams (2024), corrected in 2025, with one cause | $Y$ is the indicator of an event by the horizon. The survival pseudo-outcome is $Z_t = Y_t + (1 - Y_t)\,\bar Q^*_{t+1}$ | Appendix E gives the cross-fitted pooled TMLE directly; a single event type is its one-cause reduction | [survival-curve study](method-evidence/cross-fitted-survival-curve-longitudinal-tmle.md) |
 | cause-specific cumulative incidence | Díaz, Hoffman, Hejazi and Williams (2024), corrected in 2025 | $Y$ is the indicator of an event of one cause by the horizon. A competing event ends follow-up, and the regression is zero after it | Proposition 1 identifies the target and Appendix E gives the out-of-fold nuisances, all-row per-node fluctuation, pooled backward carry, and score argument | [competing-risk study](method-evidence/cross-fitted-competing-risk-longitudinal-tmle.md) |
-| known observation weights | Theorem 3 under iid sampling | the target is a weighted mean of the node-1 regression, and every fluctuation carries the weight in its loss | the chain rule for influence functions, applied to a ratio of two means under iid draws of the observation and its known, bounded weight | [weighted study](method-evidence/cross-fitted-weighted-end-of-study-longitudinal-tmle.md), which fails two property cells and three paired comparisons that conclude underpowered, and publishes them under a `reporting` policy |
+| known observation weights | Theorem 3 under iid sampling | the target is a weighted mean of the node-1 regression, and every fluctuation carries the weight in its loss | the chain rule for influence functions, applied to a ratio of two means under iid draws of the observation and its known, bounded weight | [weighted study](method-evidence/cross-fitted-weighted-end-of-study-longitudinal-tmle.md), which fails two property cells and publishes them under a `reporting` policy |
 | categorical treatments and deterministic dynamic rules | Theorem 3 for a fixed modified treatment policy $d(a_t, h_t)$ that does not depend on $P$ | a fixed rowwise rule assigns one level from that unit's history | Section 2 lets a fixed policy depend on the unit's history, and Section 4, journal page 850, gives the intervention density for a discrete exposure. A sample-adaptive threshold or learned rule is outside this result | [categorical study](method-evidence/cross-fitted-categorical-longitudinal-tmle.md), and the fixed dynamic rule in the [end-of-study study](method-evidence/cross-fitted-end-of-study-longitudinal-tmle.md) |
 | several horizons, causes, regimens, and their contrasts | Theorem 3 for each parameter | each parameter has its own recursion on one shared split, and the report stacks their influence curves | a fixed-dimension stack by Cramér–Wold, then linearity or the delta method for each contrast | the survival-curve and competing-risk studies |
 | ratios of regimen levels, RMST and RMTL | the stacked curves of the row above | a log ratio is a smooth function of two levels. RMST and RMTL are fixed linear combinations of the risks below the horizon | the delta method, and linearity | the ratio and RMST cells of the [full-refit bootstrap study](method-evidence/full-refit-bootstrap-and-derived-contrasts.md) |
@@ -3586,10 +3643,38 @@ times the measured resident footprint of the parent and every worker. The lowest
 `SDR` and `IPSI` at 5,000 units and 7 to 10 folds (`rev9/coldterm.out`).
 
 The prediction counts the arrays the estimator holds, calibrated with GLM, logistic and linear
-learners, and other learners' own memory is not counted. With the default learner library the
-prediction read 0.74 to 1.40 times the traced peak on eight small cells (5,000 units, two nodes,
-four for the one-node hazard fit, and two regimens; the `gap` rows of `part_d/fit.out`), so a fit with
-heavier learners can pass the check and still run out of memory.
+learners. On the binned density route the default learner library as treatment learner adds its
+own memory once per process that fits (the parent, and each worker that fits folds or bootstrap
+replicates): `LEARNER_FIXED` plus `LEARNER_ALLOWANCE` bytes per training row, density bin and
+pooled-design column, $K + a\,n_{\mathrm{train}}\,B\,(B + p + 1)$, where
+$n_{\mathrm{train}} = n(F-1)/F$ with $F \ge 2$ folds and $n$ with one, $B$ counts the bins and
+$p$ the design columns. The library's forest and boosting candidates copy one node's pooled hazard
+design, and they allocate tree buffers in C that `tracemalloc` does not see, so the resident set
+of a default-library fit ran 1.3 to 2.5 times its traced peak, past what `MARGIN` covers.
+
+The constants were fitted by linear program, per estimator, so that every base and check cell reads
+at least 1.35 times its traced peak and 1.10 times its largest resident rise
+(`LEARNER_RESIDENT_FLOOR`); the two estimators' constants also absorb their bare models'
+different resident error at large $n$. Over the 27 traced and 30 resident default-library cells the constants were fitted to (500 to 10,000 units, two to four
+nodes, one to ten folds, 28 to 160 bins, 5 to 43 design columns, two to four regimens, up to five
+repeats, up to four bootstrap replicates and up to four workers; `part_d/allowance.jsonl`,
+`part_d/gap*.jsonl`), the prediction reads 2.17 to 3.52 times the traced peak and 1.10 to 2.13 times the resident rise, and
+at one worker, without the allowance, the resident readings are 0.23 to 1.18. Read once against the frozen constants,
+the 5 traced and 5 resident cells of the sealed final set read 2.16 to 3.14 and 1.27 to 1.92 (1,500 to 8,000 units, two or three nodes, two, three, five and ten
+folds, up to 33 design columns, up to two repeats).
+
+A default-library fit can exceed its traced peak by up to 3.75 times
+at one worker (`LEARNER_FACTOR`; a repeated fit counts the bare draw per repeat beside the
+learner's fixed part), and the refusal says so. The cells ran the default library for every
+learner. With the default library as treatment learner alone, the readings match the all-default
+ones within 0.1% traced and 1.1% resident. A default-library binned fit with any count outside
+its measured range gets the extrapolation clause; the counts were not measured jointly at
+every corner.
+
+Other learners' own memory is not counted. With the default learner library the other families'
+six small `gap` cells read 1.00 to 1.40 times the traced peak (5,000 units, two nodes, four for the
+one-node hazard fit, and two regimens; `part_d/fit.out`), so a fit with heavier learners can pass
+the check and still run out of memory.
 
 The four continuous families of the binned and index routes were refitted in X106 part D, after the
 binned density began to build its pooled hazard design once rather than twice. The refit's fitted

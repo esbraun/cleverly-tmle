@@ -1,7 +1,7 @@
 # Rank candidate exposures
 
 You have several things that might change an outcome, such as exercise, diet and smoking. You
-want to know which of them have an effect you can detect. `variable_importance` estimates one
+want to know which of them have an effect you can detect. `rank_exposures` estimates one
 causal effect for each of these *candidate exposures*, each in its own fit with that candidate as
 the treatment. It then adjusts the p-values together, because a small p-value turns up by chance
 more often when you test many candidates at once.
@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
 
-from cleverly import variable_importance, variable_importance_plan
+from cleverly import rank_exposures, rank_exposures_plan
 from cleverly.estimators import TMLE
 
 rng = np.random.default_rng(0)
@@ -36,8 +36,8 @@ arguments = dict(
         cross_fit=False,
     ),
 )
-variable_importance_plan(frame, **arguments)  # counts the model fits before any is made
-ranking = variable_importance(frame, **arguments)
+rank_exposures_plan(frame, **arguments)  # counts the model fits before any is made
+ranking = rank_exposures(frame, **arguments)
 ranking.summary()
 ranking.to_frame()  # one row per candidate here: estimate, interval, p-values
 ```
@@ -45,7 +45,9 @@ ranking.to_frame()  # one row per candidate here: estimate, interval, p-values
 In this simulation exercise raises the chance of recovery, diet raises it a little and smoking
 does nothing. Exercise comes first: it raises the chance of recovery by about 0.16 (95% interval
 0.09 to 0.23), with an adjusted p-value far below 0.05. Diet's small effect is not detected at this
-sample size, and smoking's estimate sits near zero.
+sample size (adjusted p-value 0.23), and smoking's estimate sits near zero. The summary marks the
+adjustment's claim experimental because this example has 1,000 rows, fewer than the study
+measured ([the adjusted p-values](#the-adjusted-p-values)).
 
 The [discharge practices example](../examples/ranking-exposures.ipynb) runs a full ranking, with
 its checks, on simulated data where one practice causes another.
@@ -77,9 +79,13 @@ and it needs its own conditions: no unmeasured cause of both that candidate and 
 every kind of person having some chance of each level (*overlap*). The summary repeats this under
 the table.
 
-This is not a predictive feature-importance score, such as a random forest's. A candidate can
-predict the outcome well and still have no effect on it. The
-[method reference](../technical-reference/validation-methods.md#variable-importance) says what the
+This is not a predictive feature-importance score, such as a random forest's, permutation
+importance or SHAP values. Those describe how much a fitted prediction model relies on a column. A
+candidate can predict the outcome well and still have no effect on it. Some causal-inference
+tools, such as R's `tmle3_vim` and `varimpact`, use the name *variable importance* for related
+causal targets; `cleverly` calls this function `rank_exposures` so that it is not read as a
+predictive measure. The
+[method reference](../technical-reference/validation-methods.md#exposure-ranking) says what the
 procedure computes.
 
 ## Choose what each fit adjusts for
@@ -99,22 +105,53 @@ overlap.
 
 ## The adjusted p-values
 
-The p-values are two-sided. They are adjusted together, over every row, with the method of
-Benjamini and Hochberg. That method controls the *false discovery rate*: among the rows you call
-significant, the expected share with no effect stays at or below the level you choose, such as 5%.
-The guarantee needs the tests to be independent or to move together in the same direction.
+The p-values are two-sided, and by default they are adjusted together, over every row, so that
+the chance of *any* false finding stays at or below the level you choose, such as 5%. That chance
+is the *family-wise error rate*. Keeping it at 5% also keeps the *false discovery rate*, the
+expected share of rows without an effect among those you call significant, at or below 5%.
 
-Here every fit uses the same rows, so the tests are related, and nothing guarantees that
-condition. No simulation study has yet checked the false discovery rate of these adjusted
-p-values, so treat that claim as unchecked; the roadmap item
-[X125](../roadmap.md#x125-registered-study-of-variable-importance) plans one. The intervals and the
-unadjusted p-values are each candidate's own and are not adjusted.
+The adjustment is a *step-down max-T* (`adjustment="max_t"`, the default). Every candidate's fit
+uses the same rows, so the estimates move together. The adjustment measures how strongly they move
+together from each fit's per-row contributions to its estimate, then simulates 10,000 sets of test
+statistics with that pattern and no real effects (`multiplier_draws=`, seeded by
+`multiplier_seed=0`, so a rerun gives the same p-values). A row's adjusted p-value is the share of
+those simulated sets whose largest statistic, among the rows not yet called significant, reaches
+the row's own. The guarantee is a large-sample one: it holds as the number of people grows, with the
+list of candidates fixed, when each candidate's own test is correct. Because the p-values come from
+a simulation, they carry a small random error, about 0.002 near 0.05 with 10,000 draws, and
+another `multiplier_seed` can move them by that much.
+
+`ranking.adjustment_support` labels that claim. A simulation study measured the family-wise
+error rate on six designs of eleven candidates (twelve rows of results) with 4,000 rows each. It
+stayed close to its level, at most 0.055 at a 5% level, and inside the study's allowance of 1.5
+times the level in every design
+([the study](../technical-reference/method-evidence/variable-importance.md)).
+The label reads *supported* only for runs like the study's own, which the
+[method reference](../technical-reference/validation-methods.md#exposure-ranking) lists. One
+of the conditions matters for this example: a run with fewer than 4,000 rows reads
+*experimental*, because at 2,000 rows the per-candidate tests rejected a little too often in the
+study's design probe. The summary states the reason.
+
+`adjustment="bh"` applies the Benjamini-Hochberg adjustment instead, which aims at the false
+discovery rate. Its claim always reads experimental: its proof needs tests that are independent or
+that depend on each other in a particular positive way. Two-sided tests of related estimates have
+that property only for special patterns of correlation, and nothing guarantees one here, so no
+proof covers a run like this. With some patterns the false discovery rate exceeds the level you
+chose, as the [method reference](../technical-reference/validation-methods.md#exposure-ranking)
+shows with its sources.
+
+The step-down max-T refuses weights estimated by an earlier model (`weights_estimated=True`) and
+clustered data with fewer than 40 clusters before any fit; `adjustment="bh"` runs in both cases.
+The [method reference](../technical-reference/validation-methods.md#exposure-ranking) lists
+every refusal. The intervals and the unadjusted p-values are each candidate's own and are not
+adjusted.
 
 `cleverly` marks an estimate *experimental* when no simulation study covers a fit like it, so its
 interval has no checked coverage. Each candidate's estimate takes the mark of its own fit. A
 `support` column appears in `to_frame()` only when some candidate's estimate is experimental, and
 [read the support label](reading-output.md#read-the-support-label) explains the labels. That
-column describes each candidate's estimate, not the false discovery claim above.
+column describes each candidate's estimate, not the adjustment's claim, which
+`ranking.adjustment_support` describes.
 
 ## What the data must look like
 
@@ -126,7 +163,7 @@ column describes each candidate's estimate, not the false discovery claim above.
 - Each candidate's fit adjusts for at least one column. With
   `adjust_for_other_candidates=False`, `covariates=` must not be empty.
 
-The [method reference](../technical-reference/validation-methods.md#variable-importance) lists
+The [method reference](../technical-reference/validation-methods.md#exposure-ranking) lists
 these refusals and the order in which they run.
 
 The default `TMLE` estimator splits the rows into folds and fits each model on the other folds
@@ -137,23 +174,25 @@ which suits simple models with few covariates, such as these logistic regression
 with flexible learners.
 
 An estimator that would report no interval for some candidate is refused before the first fit,
-because the adjustment needs one p-value per row. The
-[method reference](../technical-reference/validation-methods.md#variable-importance) names those
+because either adjustment needs one p-value per row. The
+[method reference](../technical-reference/validation-methods.md#exposure-ranking) names those
 settings, and the [inference reference](../technical-reference/inference.md) says when each fit
 reports an interval.
 
 ## Large runs
 
-`variable_importance_plan`, called with the same arguments apart from `keep_fits`, counts the model
+`rank_exposures_plan`, called with the same arguments apart from `keep_fits`, counts the model
 fits the run would make, one row per candidate, without fitting anything.
 
 By default the result keeps every candidate's fit in `ranking.fits`, so memory grows with the
 number of candidates. `keep_fits=False` releases each candidate's data and fit before the next
-one starts. The estimates, the adjusted p-values and the table are the same, and so is the summary,
-except that any fit warnings are written into it. `ranking.fits`, each `diagnostics` and
+one starts. Each estimate still keeps its per-row contributions, which the adjustment reads, so
+memory grows by one column of numbers per row of the table rather than by one fit per candidate.
+The estimates, the adjusted p-values and the table are the same, and so is the summary, except
+that any fit warnings are written into it. `ranking.fits`, each `diagnostics` and
 `sensitivity` call, and the model plots then refuse, and `validate()` and `assess()` return reports
 that mark every check unavailable, as the
-[method reference](../technical-reference/validation-methods.md#variable-importance) records.
+[method reference](../technical-reference/validation-methods.md#exposure-ranking) records.
 
 ## Check each candidate's fit
 

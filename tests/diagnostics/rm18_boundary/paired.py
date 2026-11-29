@@ -86,8 +86,22 @@ def paired_rows(rows: pd.DataFrame, inference: pd.DataFrame) -> pd.DataFrame:
     hajek = inference.loc[
         inference["inference_method"] == "hajek", ["replicate", "estimand", "std_error"]
     ].rename(columns={"std_error": "hajek_std_error"})
+    native = inference.loc[
+        inference["inference_method"] == "native", ["replicate", "estimand", "std_error"]
+    ].rename(columns={"std_error": "native_std_error"})
     merged = means.merge(hajek.assign(implementation=COMPARATOR), how="left", validate="one_to_one")
+    merged = merged.merge(
+        native.assign(implementation=COMPARATOR), how="left", validate="one_to_one"
+    )
     comparator = merged["implementation"] == COMPARATOR
+    # The native convention is read from the diagnostic file, never from the primary rows: since
+    # Fix-7 part C the primary ``lmtp`` rows carry the Hajek standard error.
+    merged.loc[comparator, "std_error"] = merged.loc[comparator, "native_std_error"]
+    low = merged["estimate"] - CRITICAL * merged["std_error"]
+    high = merged["estimate"] + CRITICAL * merged["std_error"]
+    merged.loc[comparator, "covered"] = (
+        (low <= merged["truth"]) & (merged["truth"] <= high)
+    ).astype(int)[comparator]
     shared.require_finite(merged.loc[comparator], ("estimate", "std_error", "hajek_std_error"))
     shared.require_finite(merged.loc[~comparator])
     return merged.loc[:, list(PAIRED_COLUMNS)].sort_values(
@@ -160,20 +174,26 @@ EQUIVALENCE_LEGS = (
 )
 
 
+#: The convention ``equivalence.csv`` registers.  It was ``native`` when BD-P1 ran; since
+#: Fix-7 part C the study's paired comparison reads the Hajek standard error.
+REGISTERED_CONVENTION = "hajek"
+
+
 def reproduces_committed(compared: pd.DataFrame) -> tuple[bool, float, int]:
-    """Whether the ``native`` comparison of the committed rows reproduces ``equivalence.csv``."""
+    """Whether the registered-convention comparison of the committed rows reproduces
+    ``equivalence.csv``."""
     committed = shared.read_rows(CROSSFIT.artifact("equivalence.csv")).set_index("estimand")
-    native = compared.loc[compared["convention"] == "native"].set_index("estimand")
+    registered = compared.loc[compared["convention"] == REGISTERED_CONVENTION].set_index("estimand")
     largest = 0.0
     same = True
     for estimand in MEANS:
         for column in EQUIVALENCE_LEGS:
             difference = shared.scaled_difference(
-                native.loc[estimand, column], committed.loc[estimand, column]
+                registered.loc[estimand, column], committed.loc[estimand, column]
             )
             largest = max(largest, float(difference))
         same = same and (
-            native.loc[estimand, "comparison_conclusion"]
+            registered.loc[estimand, "comparison_conclusion"]
             == committed.loc[estimand, "comparison_conclusion"]
         )
     return bool(same and largest <= shared.TOLERANCE), largest, len(MEANS)
@@ -426,7 +446,10 @@ def run_part(part: str, output: Path, cap: int | None, jobs: int) -> None:
         check = (
             ("smoke run, no comparison with equivalence.csv", (True, 0.0, 0))
             if smoke
-            else ("native reproduces equivalence.csv", reproduces_committed(compared))
+            else (
+                f"{REGISTERED_CONVENTION} reproduces equivalence.csv",
+                reproduces_committed(compared),
+            )
         )
         validation = shared.validation_frame([shared.validation_row(part, *check)])
         shared.write_table(rows, rows_path)

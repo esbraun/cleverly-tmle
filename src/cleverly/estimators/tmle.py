@@ -1332,7 +1332,7 @@ class TMLE:
         knows what it did. It reads the estimator configuration and the prepared data
         and nothing fitted, so the status can be determined without learner results. Two
         callers ask it: ``_retarget_detailed`` stamps the estimates, and
-        ``variable_importance`` refuses before its first fit. An override that finds more
+        ``rank_exposures`` refuses before its first fit. An override that finds more
         than one status resolves them with
         :func:`~cleverly._inference_status.precedent_status`.
 
@@ -1473,7 +1473,7 @@ class TMLE:
         :func:`~cleverly.interventions.base.refuse_regime_densities` on the regimes. Each
         call site states why it runs this: ``_resolve_estimands_for_data`` before any
         learner, ``_retarget_detailed`` before every recomputation, and
-        :func:`cleverly.variable_importance` before its first fit.
+        :func:`cleverly.rank_exposures` before its first fit.
 
         Raises
         ------
@@ -4349,7 +4349,7 @@ class TMLE:
         """Raise the sentence of :meth:`_fold_policy_refusal`, when the policy is refused.
 
         Two call sites run it first: ``_resolve_estimands_for_data``, before any learner of
-        a fit or a refit, and :func:`cleverly.variable_importance`, before it asks the
+        a fit or a refit, and :func:`cleverly.rank_exposures`, before it asks the
         status of a copied or modified estimator.
 
         Raises
@@ -4487,7 +4487,7 @@ class TMLE:
         """Raise the sentence of :meth:`_outcome_scale_refusal`, when the scale is refused.
 
         Two call sites run it: ``_resolve_estimands_for_data``, before any learner of a fit
-        or a refit, and :func:`cleverly.variable_importance`, on each candidate's prepared
+        or a refit, and :func:`cleverly.rank_exposures`, on each candidate's prepared
         data before it asks the status.
 
         Parameters
@@ -5089,11 +5089,17 @@ class TMLE:
                 for arm in data.arm_codes
             ]
         if fits_treatment and not _has_no_arms(data):
+            # The treatment mechanism trains on the rows whose treatment is recorded.
+            recorded = (
+                np.asarray(data.treatment_recorded, dtype=bool)
+                if data.has_missing_treatment
+                else everyone
+            )
             roles.append(
                 (
                     "treatment",
                     self._resolve_learner(self.treatment_learner, task="classification"),
-                    everyone,
+                    recorded,
                     np.asarray(data.treatment, dtype=float),
                     lambda value: f"row(s) in arm {data.arm_label(value)}",
                 )

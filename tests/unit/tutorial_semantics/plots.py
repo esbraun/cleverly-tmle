@@ -22,7 +22,7 @@ NARRATION_SOURCES: dict[str, dict[str, str]] = {
 
 #: The refit cells the rule derives from this notebook today, in notebook order.  A change here is
 #: a change in what the fast gate skips, so it shows in the diff of the pull request that causes it.
-REFIT_CELLS = ("benchmarks", "simulated-confounding")
+REFIT_CELLS = ("benchmarks", "simulated-confounding", "bootstrap")
 
 #: Decimals the prose writes that no output prints, each with how it follows from one.
 UNPRINTED_DECIMALS: dict[str, str] = {}
@@ -116,13 +116,17 @@ def _check_models(namespace: dict[str, Any]) -> None:
     assert figure_title(namespace["influence_fig"]) == "Concentration of the uncertainty"
 
 
-def _check_learners_and_bootstrap(namespace: dict[str, Any]) -> None:
-    """The linear model wins the ensemble, and the bootstrap spreads a little wider."""
+def _check_learners(namespace: dict[str, Any]) -> None:
+    """The linear model wins the ensemble."""
     table = namespace["learner_table"]
     assert abs(table["weight"].sum() - 1.0) < 1e-9
     winner = table["cross-validated error"].idxmin()
     assert winner == "LinearRegression" and table.loc[winner, "weight"] > 0.99
     assert figure_title(namespace["learners_fig"]) == "Learner risks and weights"
+
+
+def _check_bootstrap(namespace: dict[str, Any]) -> None:
+    """The bootstrap, a refit cell the slow tier runs, spreads a little wider."""
     result = namespace["bootstrap_result"]
     assert result.bootstrap.n_failed == 0 and namespace["spread"]["n_replicates"] == 200
     row = namespace["row"]
@@ -279,14 +283,16 @@ def check(namespace: dict[str, Any]) -> None:
     _check_survey(namespace)
     _check_evalue(namespace)
     _check_models(namespace)
-    _check_learners_and_bootstrap(namespace)
+    _check_learners(namespace)
     _check_visits(namespace)
     _check_exact(namespace)
     _check_zipper(namespace)
 
 
 def check_refits(namespace: dict[str, Any]) -> None:
-    """The offer drivers pass the floor; the invented confounder never reverses the estimate."""
+    """The offer drivers pass the floor; the invented confounder never reverses the estimate; the
+    bootstrap spreads a little wider."""
+    _check_bootstrap(namespace)
     floor = namespace["robustness"]["rv"]
     std_error = namespace["result"]["ate"].std_error
     psi = namespace["result"]["ate"].psi

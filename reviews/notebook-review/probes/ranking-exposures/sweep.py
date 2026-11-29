@@ -1,7 +1,7 @@
 """Seed sweep of the two rankings that docs/examples/ranking-exposures.ipynb shows.
 
 Each seed ``s`` draws ``make_discharge_practices(n=4000, seed=s)`` and runs the notebook's two
-``variable_importance`` calls (every other practice adjusted for, then
+``rank_exposures`` calls (every other practice adjusted for, then
 ``adjust_for_other_candidates=False`` with the navigation offer added to the covariates), with the
 notebook's estimator and ``random_state=s``.  It also records each practice's simple difference in
 the share staying home.  The page's own seed, 0, is not among the swept seeds.
@@ -39,7 +39,7 @@ LEVEL = 0.05
 def one_seed(seed: int) -> list[dict]:
     from sklearn.linear_model import LogisticRegression
 
-    from cleverly import variable_importance
+    from cleverly import rank_exposures
     from cleverly.datasets import PRACTICES, make_discharge_practices
     from cleverly.estimators import TMLE
 
@@ -51,8 +51,8 @@ def one_seed(seed: int) -> list[dict]:
         random_state=seed,
     )
     shared = dict(outcome="stayed_home", candidates=list(PRACTICES), estimator=estimator)
-    ranking = variable_importance(frame, covariates=COVARIATES, **shared).to_frame()
-    chain = variable_importance(
+    ranking = rank_exposures(frame, covariates=COVARIATES, **shared).to_frame()
+    chain = rank_exposures(
         frame,
         covariates=[*COVARIATES, NAVIGATION],
         adjust_for_other_candidates=False,

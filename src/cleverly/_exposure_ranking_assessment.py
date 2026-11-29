@@ -1,6 +1,6 @@
-"""The assessment of a variable-importance run: each candidate's fit, asked the same question.
+"""The assessment of an exposure-ranking run: each candidate's fit, asked the same question.
 
-:attr:`cleverly.VariableImportanceResult.diagnostics` and ``.sensitivity`` route here.  A run
+:attr:`cleverly.ExposureRankingResult.diagnostics` and ``.sensitivity`` route here.  A run
 is a finite partition: each candidate is its own point fit, so each operation runs on each
 candidate's fit through that fit's own facade, with that fit's gates, and returns a
 :class:`~cleverly.assessment.CandidateReports`.  Nothing here reads the run as one point fit.
@@ -9,7 +9,7 @@ A row is composed from the candidates' rows for the same request.  It is availab
 candidate's row is, deferred when no candidate refuses and some defers, and otherwise carries
 the first refusing candidate's status and record, named after that candidate.  A run with
 ``keep_fits=False`` keeps no fit, so every row refuses with
-:data:`~cleverly.variable_importance.KEEP_FITS_REFUSAL`.
+:data:`~cleverly.exposure_ranking.KEEP_FITS_REFUSAL`.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ from .exceptions import CapabilityError, Refusal, RefusalReason
 
 __all__ = ["CandidateDiagnostics", "CandidateSensitivity"]
 
-_FAMILY = "variable_importance"
+_FAMILY = "exposure_ranking"
 _COST_RANK = {"cheap": 0, "moderate": 1, "expensive": 2}
 _EXECUTION_RANK = {"summarize": 0, "retarget": 1, "refit": 2}
 
@@ -51,7 +51,7 @@ def _named(candidate: str, refusal: Refusal | None, row: AssessmentCapability) -
 
 
 def _keep_fits_error() -> CapabilityError:
-    from .variable_importance import KEEP_FITS_REFUSAL
+    from .exposure_ranking import KEEP_FITS_REFUSAL
 
     return CapabilityError(refusal=KEEP_FITS_REFUSAL)
 
@@ -109,7 +109,7 @@ def compose_rows(operation: str, rows: Mapping[str, AssessmentCapability]) -> As
 
 
 class _CandidateFacade(_CapabilityFacade):
-    """The composition both variable-importance facades share.
+    """The composition both exposure-ranking facades share.
 
     Every row, every request and every call goes to the candidates' own facades, which apply
     their method, replay, estimand and request gates.  No gate runs at the level of the run.
@@ -140,7 +140,7 @@ class _CandidateFacade(_CapabilityFacade):
         )
 
     def _without_fits(self, operation: str) -> AssessmentCapability:
-        from .variable_importance import KEEP_FITS_REFUSAL
+        from .exposure_ranking import KEEP_FITS_REFUSAL
 
         return _capability(
             operation,
@@ -343,16 +343,15 @@ def _candidate_checkpoint(
 
 
 class CandidateDiagnostics(_CandidateFacade, DiagnosticsFacade):
-    """The diagnostics of a variable-importance run, read on each candidate's fit.
+    """The diagnostics of an exposure-ranking run, read on each candidate's fit.
 
     Each operation runs on ``result.fits[candidate].diagnostics`` for every candidate and
     returns a :class:`~cleverly.assessment.CandidateReports`.  Each report uses that
-    candidate's own estimate and unadjusted interval, not the Benjamini-Hochberg adjusted
-    test.
+    candidate's own estimate and unadjusted interval, not the multiplicity-adjusted test.
 
     Parameters
     ----------
-    result : VariableImportanceResult
+    result : ExposureRankingResult
         The run.
     """
 
@@ -515,7 +514,7 @@ class CandidateDiagnostics(_CandidateFacade, DiagnosticsFacade):
         if not self._facades:
             raise _keep_fits_error()
         raise CapabilityError(
-            "a variable-importance run holds one fit per candidate, and each fit's estimates "
+            "an exposure-ranking run holds one fit per candidate, and each fit's estimates "
             "carry its own influence curves.",
             reason=RefusalReason.API_REDIRECTION,
             alternative="Call result.fits[candidate].diagnostics.influence() for one candidate.",
@@ -523,16 +522,16 @@ class CandidateDiagnostics(_CandidateFacade, DiagnosticsFacade):
 
 
 class CandidateSensitivity(_CandidateFacade, SensitivityFacade):
-    """The sensitivity analyses of a variable-importance run, run on each candidate's fit.
+    """The sensitivity analyses of an exposure-ranking run, run on each candidate's fit.
 
     Each analysis runs on ``result.fits[candidate].sensitivity`` for every candidate and
     returns a :class:`~cleverly.assessment.CandidateReports`.  A bound or a benchmark of one
     candidate reads that candidate's own estimate and unadjusted interval, never the
-    Benjamini-Hochberg adjusted test.
+    multiplicity-adjusted test.
 
     Parameters
     ----------
-    result : VariableImportanceResult
+    result : ExposureRankingResult
         The run.
     """
 

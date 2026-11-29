@@ -46,6 +46,7 @@ import ast
 import json
 import re
 from pathlib import Path
+from typing import Any, cast
 
 HERE = Path(__file__).parent
 
@@ -326,6 +327,9 @@ def extensions_table() -> str:
 #: library, which the prediction does not count.
 GAP = "gap"
 
+#: The binned continuous families, whose data-adaptive treatment learner takes the allowance.
+BINNED = ("ltmle_continuous", "sdr_continuous")
+
 #: The four continuous families the part D refit changed.
 REFITTED = (
     "ltmle_continuous",
@@ -368,6 +372,144 @@ def _two(value: float) -> str:
     return f"{value:.2f}"
 
 
+#: The default-library records of the allowance (X106 part D follow-up), copied byte for byte:
+#: ``gap.jsonl`` (the eight traced cells of 11-25), ``gap-heldout.jsonl`` (six traced cells of
+#: 11-27), ``gap-rss.jsonl`` (fifteen resident cells of 11-27) and ``allowance.jsonl`` (the 63
+#: rows of the 11-28 base, check, second-pass and sealed final sets, plans
+#: ``rows/X106/D/evidence/2026-11-28-allowance/out/``).  None records ``adaptive_density``.
+ALLOWANCE_FILES = ("gap.jsonl", "gap-heldout.jsonl", "gap-rss.jsonl", "allowance.jsonl")
+
+
+def _base_shape(counts: Any) -> bool:
+    """The shape of the base set: two nodes, three folds, one worker, no repeat or replicate."""
+    return (
+        (counts.n_times, counts.folds, counts.jobs, counts.repeats, counts.bootstrap)
+        == (
+            2,
+            3,
+            1,
+            1,
+            0,
+        )
+        and counts.width == 5
+        and counts.plans == 2
+    )
+
+
+def allowance_cells() -> list[dict[str, Any]]:
+    """Every default-library cell of the allowance, the largest sample of each.
+
+    Each cell is ``{"set", "kind", "counts", "value", "source"}``: ``set`` is ``base``, ``check``
+    or ``final``, ``kind`` ``traced`` (``value`` the tracemalloc peak) or ``rss`` (the resident
+    rise), and ``counts`` the guard's :class:`FitCounts` with ``adaptive_density`` set.  Repeated
+    samples of one cell (same counts and kind) keep the largest value; the 11-28 rows name their
+    set, and the earlier rows count as base when they have its shape, else as check.
+    """
+    from dataclasses import astuple, replace
+
+    from cleverly.longitudinal._memory_guard import FitCounts
+
+    cells: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for name in ALLOWANCE_FILES:
+        for row in _jsonl(HERE / "part_d" / name):
+            raw = cast(dict[str, Any], row["counts"])
+            counts = replace(
+                FitCounts(**dict(raw, horizons=tuple(raw["horizons"]))), adaptive_density=True
+            )
+            kind = str(row.get("mode") or ("rss" if "rise" in row else "traced"))
+            value = float(cast(int, row["rise"] if kind == "rss" else row["peak"]))
+            label = str(row.get("set") or "")
+            if label == "pass2":
+                label = "base" if str(row["id"]).startswith("b") else "check"
+            if not label:
+                label = "base" if _base_shape(counts) else "check"
+            key = (kind, astuple(counts))
+            if key not in cells or value > cells[key]["value"]:
+                source = str(row.get("id") or name)
+                cells[key] = {
+                    "set": label,
+                    "kind": kind,
+                    "counts": counts,
+                    "value": value,
+                    "source": source,
+                }
+    return list(cells.values())
+
+
+def allowance_processes(counts: Any) -> int:
+    """The processes that fit at once: the parent and each worker that fits folds or replicates."""
+    jobs, workers = max(1, counts.jobs), 0
+    if jobs > 1 and counts.folds > 1:
+        workers = min(jobs, counts.folds)
+    if jobs > 1 and counts.bootstrap:
+        workers = max(workers, min(jobs, counts.bootstrap))
+    return 1 + workers
+
+
+def allowance_fit() -> dict[str, tuple[float, float]]:
+    """The linear program of the allowance, per estimator, on the base and check cells.
+
+    Minimizes the summed margined prediction over each cell's value, subject to at least
+    :data:`MARGIN` times every traced peak and :data:`LEARNER_RESIDENT_FLOOR` times every resident
+    rise, over the fixed part and the slope of :func:`learner_bytes`.  The sealed final cells do
+    not enter.  Returns ``{estimator: (fixed, slope)}``.
+    """
+    from dataclasses import replace
+
+    import numpy as np
+    from scipy.optimize import linprog
+
+    from cleverly.longitudinal import _memory_guard as guard
+
+    fitted: dict[str, tuple[float, float]] = {}
+    cells = [c for c in allowance_cells() if c["set"] != "final"]
+    for estimator in ("LTMLE", "SDR"):
+        rows, bounds, objective = [], [], np.zeros(2)
+        for cell in cells:
+            counts = cell["counts"]
+            if counts.estimator != estimator:
+                continue
+            bare = guard.predicted_bytes(replace(counts, adaptive_density=False))
+            floor = guard.MARGIN if cell["kind"] == "traced" else guard.LEARNER_RESIDENT_FLOOR
+            scale = guard.MARGIN * allowance_processes(counts)
+            design = guard.training_rows(counts) * counts.bins * (counts.bins + counts.width + 1)
+            x = np.array([scale, scale * design])
+            rows.append(-x)
+            bounds.append(bare - floor * cell["value"])
+            objective += x / cell["value"]
+        result = linprog(objective, A_ub=rows, b_ub=bounds, bounds=[(0, None)] * 2)
+        fitted[estimator] = (float(result.x[0]), float(result.x[1]))
+    return fitted
+
+
+def allowance_reading(cell: dict[str, Any]) -> float:
+    """A cell's margined prediction, with the shipped constants, over its traced peak or rise."""
+    from cleverly.longitudinal._memory_guard import predicted_bytes
+
+    return predicted_bytes(cell["counts"]) / cell["value"]
+
+
+def _allowance_readings() -> dict[str, tuple[int, float, float]]:
+    """The allowance's readings by set and kind (count, lowest, highest), and without it."""
+    from dataclasses import replace
+
+    from cleverly.longitudinal._memory_guard import predicted_bytes
+
+    out: dict[str, tuple[int, float, float]] = {}
+    cells = allowance_cells()
+    for label, sets in (("fitted", ("base", "check")), ("final", ("final",))):
+        for kind in ("traced", "rss"):
+            ratios = [allowance_reading(c) for c in cells if c["set"] in sets and c["kind"] == kind]
+            out[f"{label}_{kind}"] = (len(ratios), min(ratios), max(ratios))
+    bare = [
+        predicted_bytes(replace(c["counts"], adaptive_density=False)) / c["value"]
+        for c in cells
+        if c["kind"] == "rss" and c["counts"].jobs == 1
+    ]
+    out["bare_rss"] = (len(bare), min(bare), max(bare))
+    return out
+
+
 def accuracy_readings() -> dict[str, object]:
     """The ranges the accuracy and range sections quote, read from the copied outputs.
 
@@ -383,7 +525,9 @@ def accuracy_readings() -> dict[str, object]:
     in_range = [c for c in cells if c["kind"] != GAP and not _excluded_extension(c)]
     low = min(in_range, key=lambda c: c["ratio"])
     high = max(in_range, key=lambda c: c["ratio"])
-    gap = [c["ratio"] for c in cells if c["kind"] == GAP]
+    # The binned families' gap cells take the learner allowance, read from ``part_d/gap.jsonl``.
+    gap = [c["ratio"] for c in cells if c["kind"] == GAP and c["family"] not in BINNED]
+    allowance = _allowance_readings()
     held_out = [
         c["ratio"]
         for c in cells
@@ -473,6 +617,7 @@ def accuracy_readings() -> dict[str, object]:
         "outside": float(outside[1]) if outside else None,
         "parallel": (len(parallel), min(parallel), max(parallel)),
         "gap": (len(gap), min(gap), max(gap)),
+        "allowance": allowance,
         "held_out": (min(held_out), max(held_out)),
         "part_d_band": (
             float(part_d_off[1]) if part_d_off else None,
@@ -496,6 +641,8 @@ def accuracy_phrases() -> tuple[str, ...]:
     (paths,) = r["paths"]
     count, parallel_low, parallel_high = r["parallel"]
     gaps, gap_low, gap_high = r["gap"]
+    a = r["allowance"]
+    words = {6: "six", 8: "eight"}
     over = r["band_over"]
     if len(over) != 3 or {row[0] for row in over} != {"hazard_separable"}:
         raise AssertionError(f"the band cells above 3.5 changed: {over}")
@@ -514,7 +661,11 @@ def accuracy_phrases() -> tuple[str, ...]:
         f"band-on cells read down to {_two(r['outside'])} (`rev9/band_check-outside.out`)",
         f"Over the {count} parallel runs",
         f"the prediction reads {_two(parallel_low)} to {_two(parallel_high)} times the measured resident footprint",
-        f"read {_two(gap_low)} to {_two(gap_high)} times the traced peak on {('eight' if gaps == 8 else str(gaps))} small cells",
+        f"the other families' {words.get(gaps, str(gaps))} small `gap` cells read {_two(gap_low)} to {_two(gap_high)} times the traced peak",
+        f"Over the {a['fitted_traced'][0]} traced and {a['fitted_rss'][0]} resident default-library cells the constants were fitted to",
+        f"the prediction reads {_two(a['fitted_traced'][1])} to {_two(a['fitted_traced'][2])} times the traced peak and {_two(a['fitted_rss'][1])} to {_two(a['fitted_rss'][2])} times the resident rise",
+        f"at one worker, without the allowance, the resident readings are {_two(a['bare_rss'][1])} to {_two(a['bare_rss'][2])}",
+        f"the {a['final_traced'][0]} traced and {a['final_rss'][0]} resident cells of the sealed final set read {_two(a['final_traced'][1])} to {_two(a['final_traced'][2])} and {_two(a['final_rss'][1])} to {_two(a['final_rss'][2])}",
         f"Without it the index families read up to {_two(r['no_ceiling']['ltmle_continuous_index'])} and {_two(r['no_ceiling']['sdr_continuous_index'])} at 20,000 units",
         f"Fitted cells now read {_two(r['refitted'][0])} to {_two(r['refitted'][1])}, the held-out cells {_two(r['held_out'][0])} to {_two(r['held_out'][1])}, and their band cells {_two(r['part_d_band'][0])} to {_two(r['part_d_band'][1])}",
         f"read {summed_high:.2f} on a fitted `{summed_family}` cell at {summed_n:,} units",
@@ -544,6 +695,10 @@ if __name__ == "__main__":
 __all__ = [
     "accuracy_phrases",
     "accuracy_readings",
+    "allowance_cells",
+    "allowance_fit",
+    "allowance_processes",
+    "allowance_reading",
     "constants",
     "constants_table",
     "extensions_table",

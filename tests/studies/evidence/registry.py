@@ -711,6 +711,9 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.canonical_option_outcome_by_arm import STUDY as OPTION_OUTCOME_BY_ARM
     from tests.studies.canonical_option_patience import STUDY as OPTION_PATIENCE
     from tests.studies.canonical_option_ratio_trim import STUDY as OPTION_RATIO_TRIM
+    from tests.studies.canonical_option_ratio_trim_hazard import (
+        STUDY as OPTION_RATIO_TRIM_HAZARD,
+    )
     from tests.studies.canonical_option_stopping_ltmle import STUDY as OPTION_STOPPING_LTMLE
     from tests.studies.canonical_option_stopping_point import STUDY as OPTION_STOPPING_POINT
     from tests.studies.canonical_option_treatment_adjustment import (
@@ -760,6 +763,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.clustered_unequal_cvtmle import STUDY as CLUSTERED_UNEQUAL_CVTMLE
     from tests.studies.conditional_projection import STUDY as CONDITIONAL_PROJECTION
     from tests.studies.continuous_survival import STUDY as CONTINUOUS_SURVIVAL
+    from tests.studies.continuous_survival_bootstrap import STUDY as CONTINUOUS_SURVIVAL_BOOTSTRAP
     from tests.studies.continuous_survival_causes import STUDY as CONTINUOUS_SURVIVAL_CAUSES
     from tests.studies.continuous_survival_functionals import (
         STUDY as CONTINUOUS_SURVIVAL_FUNCTIONALS,
@@ -804,6 +808,7 @@ def registered() -> tuple[StudyRecord, ...]:
         STUDY as LEARNED_RULE_OPTIMAL_COMPOSITIONS,
     )
     from tests.studies.learned_rule_optimal_value import STUDY as LEARNED_RULE_OPTIMAL_VALUE
+    from tests.studies.learned_rule_ovb_limits import STUDY as LEARNED_RULE_OVB_LIMITS
     from tests.studies.learned_rule_split_mean import STUDY as LEARNED_RULE_SPLIT_MEAN
     from tests.studies.learned_rule_stacked import STUDY as LEARNED_RULE_STACKED
     from tests.studies.learned_rule_strata import STUDY as LEARNED_RULE_STRATA
@@ -840,6 +845,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.survival_ctmle import STUDY as SURVIVAL_CTMLE
     from tests.studies.survival_dr_tmle import STUDY as SURVIVAL_DR_TMLE
     from tests.studies.targeting_curves import STUDY as TARGETING_CURVES
+    from tests.studies.variable_importance import STUDY as VARIABLE_IMPORTANCE
 
     return (
         CANONICAL_TMLE,
@@ -917,6 +923,7 @@ def registered() -> tuple[StudyRecord, ...]:
         CONTINUOUS_SURVIVAL_FUNCTIONALS,
         CONTINUOUS_SURVIVAL_VARIANCE,
         CONTINUOUS_SURVIVAL_CAUSES,
+        CONTINUOUS_SURVIVAL_BOOTSTRAP,
         CONTINUOUS_TIME_LONGITUDINAL,
         TARGETING_CURVES,
         SCORE_ASSESSMENT,
@@ -1009,6 +1016,7 @@ def registered() -> tuple[StudyRecord, ...]:
         OVB_LIMIT_COVERAGE,
         EVALUE_LIMIT_COVERAGE,
         MARGINAL_BOUND_LIMIT_COVERAGE,
+        LEARNED_RULE_OVB_LIMITS,
         CALIBRATION_SLOPE_WARNING,
         REFUTER_CALIBRATION_LONGITUDINAL,
         REFUTER_CALIBRATION_POINT,
@@ -1019,4 +1027,6 @@ def registered() -> tuple[StudyRecord, ...]:
         BAND_T_REFERENCE,
         BAND_T_REFERENCE_HELD_OUT,
         FULL_REFIT_BOOTSTRAP,
+        VARIABLE_IMPORTANCE,
+        OPTION_RATIO_TRIM_HAZARD,
     )

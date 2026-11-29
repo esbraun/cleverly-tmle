@@ -1748,20 +1748,21 @@ def bound_features(result: TMLEResult, parameter: ArmParameter) -> tuple[str, ..
 
 
 def _limit_reading(
-    result: TMLEResult, estimand: str, features: tuple[str, ...]
+    result: TMLEResult, estimand: str, features: tuple[str, ...], strength: float | None
 ) -> Resolution | None:
     """Ask the registry what the confidence limits of a part G configuration may print.
 
     The shipped configuration has no feature and returns ``None`` without asking, so it
-    keeps its output.  The import is local because :mod:`cleverly.validation` imports
-    this package.
+    keeps its output.  ``strength`` is the bias multiplier the limits are read at, which a
+    row may bound; ``None`` when the limits have no single strength.  The import is local
+    because :mod:`cleverly.validation` imports this package.
     """
     if not features:
         return None
     from ..validation._interpretation import cap_by_estimate, fit_configuration, resolve
 
     try:
-        fit = fit_configuration(result, estimand)
+        fit = replace(fit_configuration(result, estimand), strength=strength)
     except (AttributeError, KeyError, TypeError, ValueError):
         # An unreadable configuration licenses only through an unrestricted, exact row.
         fit = None
@@ -1772,6 +1773,18 @@ def _limit_reading(
     except (AttributeError, KeyError, TypeError):
         support = None
     return cap_by_estimate(reading, support, features)
+
+
+def _rva_strength(rva: float | None, rho: float) -> float | None:
+    """The bias multiplier at which the confidence-limit robustness value is read.
+
+    The value is the equal strength ``cf_y = cf_d = rva`` at which a limit reaches the null,
+    so its multiplier is ``|rho| rva / sqrt(1 - rva)``. ``None`` when no value below one
+    reaches the null, since the claim then spans every strength.
+    """
+    if rva is None or not np.isfinite(rva) or not 0.0 <= rva < 1.0:
+        return None
+    return float(abs(rho) * rva / np.sqrt(1.0 - rva))
 
 
 def _bound_inputs(
@@ -3048,6 +3061,10 @@ class SensitivityBounds:
     limit_reading : Resolution or None, default=None
         What the registry licenses for the confidence limits of a part G configuration.
         ``None`` on the shipped bound, whose limits carry registered coverage evidence.
+    rva_reading : Resolution or None, default=None
+        What the registry licenses for ``robustness_value_ci``, read at that value's own
+        strength (:func:`robustness_value` reads the same). ``None`` where
+        ``limit_reading`` is.
     assumption : str or None, default=None
         The assumption a ``DRTMLE`` or ``CTMLE`` point bound adds under
         ``assume_consistent_mechanism=True``, as the summary prints it.  ``None`` otherwise.
@@ -3115,6 +3132,7 @@ class SensitivityBounds:
     sup_side: float = 1.0
     nu2_upper_estimator: str = "plugin"
     natural_course: bool = False
+    rva_reading: Resolution | None = None
 
     @_accepts_stored_limit_names
     def __init__(
@@ -3149,6 +3167,7 @@ class SensitivityBounds:
         sup_side: float = 1.0,
         nu2_upper_estimator: str = "plugin",
         natural_course: bool = False,
+        rva_reading: Resolution | None = None,
     ) -> None:
         # Preserve the public constructor while guarding its inferential values.
         for name, value in (
@@ -3182,6 +3201,7 @@ class SensitivityBounds:
             ("sup_side", sup_side),
             ("nu2_upper_estimator", nu2_upper_estimator),
             ("natural_course", natural_course),
+            ("rva_reading", rva_reading),
         ):
             object.__setattr__(self, name, value)
 
@@ -3196,6 +3216,19 @@ class SensitivityBounds:
             license.
         """
         return self.limit_reading is not None and not self.limit_reading.licensed
+
+    @property
+    def rva_descriptive(self) -> bool:
+        """Whether the confidence-limit robustness value prints without coverage evidence.
+
+        Returns
+        -------
+        bool
+            ``True`` when :attr:`rva_reading` holds a resolution the registry does not
+            license. It reads the limits at the value's own strength, which can differ from
+            the strength of the bound's limits.
+        """
+        return self.rva_reading is not None and not self.rva_reading.licensed
 
     @property
     def _limits_derived(self) -> bool:
@@ -3359,6 +3392,11 @@ class SensitivityBounds:
                 "limit_rung": self.limit_reading.rung,
                 "limit_licensed": self.limit_reading.licensed,
                 "limit_sentence": self.limit_reading.sentence,
+            }
+        if self.rva_reading is not None and self._limits_derived:
+            row |= {
+                "rva_limit_licensed": self.rva_reading.licensed,
+                "rva_limit_sentence": self.rva_reading.sentence,
             }
         return row
 
@@ -3624,7 +3662,8 @@ def omitted_variable_bounds(
         plugin_mechanism=elements.plugin_mechanism,
         nu2_correction=elements.nu2_correction,
         features=elements.features,
-        limit_reading=_limit_reading(result, estimand, elements.features),
+        limit_reading=_limit_reading(result, estimand, elements.features, strength),
+        rva_reading=_limit_reading(result, estimand, elements.features, _rva_strength(rva, rho)),
         assumption=(
             _consistent_mechanism_assumption(result, mechanism_learner)
             if assume_consistent_mechanism
@@ -4820,7 +4859,7 @@ def robustness_value(
         }
         return RobustnessValue(values, **context, refusal=refusal)
     values |= {"rv": rv, spread_name("rva", status): rva, "max_bias": scale}
-    reading = _limit_reading(result, estimand, elements.features)
+    reading = _limit_reading(result, estimand, elements.features, _rva_strength(rva, rho))
     if reading is not None:
         values |= {"limit_licensed": reading.licensed, "limit_sentence": reading.sentence}
     return RobustnessValue(values, **context)

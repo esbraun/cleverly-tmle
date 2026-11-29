@@ -33,7 +33,7 @@ from typing import Any
 
 import pytest
 
-from cleverly import variable_importance
+from cleverly import rank_exposures
 from cleverly._inference_status import STATUS_RECORDS
 from cleverly._summary import vocabulary
 from cleverly._summary._estimates import plain_support_reason
@@ -52,9 +52,9 @@ from tests.unit._inference_status_support import (
     assert_fold_report_withholds,
     assert_no_inferential_name,
     assert_no_inferential_text,
+    assert_rank_exposures_refuses,
     assert_refused_by,
     assert_round_trips,
-    assert_variable_importance_refuses,
     stamp_headline_only,
 )
 from tests.unit._natural_course_support import never_fit_learners
@@ -215,11 +215,11 @@ class TestTheCombinedReports:
         assert_evalue_unavailable(result, status)
 
 
-class TestVariableImportanceRefusesBeforeItFits:
+class TestRankExposuresRefusesBeforeItFits:
     def test_the_refusal_arrives_before_the_first_learner_is_fitted(
         self, status: str, frame: Any
     ) -> None:
-        assert_variable_importance_refuses(
+        assert_rank_exposures_refuses(
             status,
             frame,
             covariates=["W1", "W2"],
@@ -314,14 +314,17 @@ class TestAShownStatusReachesEveryReport:
         for item in assessment.validation.items:
             assert DECLINED not in item.detail, item
 
-    def test_variable_importance_runs(self, shown: str, frame: Any) -> None:
-        entries = variable_importance(
+    def test_rank_exposures_runs(self, shown: str, frame: Any) -> None:
+        entries = rank_exposures(
             frame,
             outcome="Y",
             candidates=["A"],
             covariates=["W1", "W2"],
             estimator=estimator(),
             id="cluster",
+            # The step-down max-T refuses few clusters and estimated weights; the status
+            # reaches the Benjamini-Hochberg run.
+            adjustment="bh",
         )
         assert set(entries.to_frame()["inference"]) == {shown}
 

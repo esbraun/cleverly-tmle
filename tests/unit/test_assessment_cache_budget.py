@@ -825,6 +825,9 @@ _SAFE = {
     ("interventions/_rule_learners.py", "SeedSequence([int(seed)"): "list seed",
     ("estimators/ep.py", "SeedSequence(entropy)"): "list seed",
     ("estimators/atmle.py", "default_rng(random_state)"): "seed resolved by its only caller",
+    ("exposure_ranking.py", "default_rng(seed).standard_normal"): (
+        "multiplier_seed, validated as an integer by _check_adjustment"
+    ),
 }
 
 
@@ -964,7 +967,7 @@ _DIRECT_FITS = {
     "validation/_point_generated.py": (3, "refute, a refit"),
     "validation/refute.py": (5, "refute, a refit"),
     "validation/simulation.py": (1, "simulation studies, not an assessment"),
-    "variable_importance.py": (1, "fit time"),
+    "exposure_ranking.py": (1, "fit time"),
 }
 
 _FIT_CALL = re.compile(r"\.fit\(")
