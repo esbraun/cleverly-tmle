@@ -80,7 +80,7 @@ def _repeated_panel() -> LongitudinalData:
 def test_every_per_node_field_is_sliced(panel: Any) -> None:
     """A field whose value runs over the nodes, and has no rule here, would be stale."""
     data = panel()
-    sub, rows = data.from_node(2)
+    sub, _ = data.from_node(2)
     for field in dataclasses.fields(LongitudinalData):
         value = getattr(data, field.name)
         per_node = (isinstance(value, tuple) and len(value) == data.n_times) or (
