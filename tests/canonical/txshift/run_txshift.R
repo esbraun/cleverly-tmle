@@ -2,8 +2,9 @@
 #
 # Declared before S3 lands, so that the gated record's manifest can name its pending
 # comparator's sources. S3 is its own pairing study, at n = 1,000 with GLM nuisances on both
-# sides; its change adapts this runner (the nuisance arguments, the density fit and the
-# columns it reads) and pins the container. Until then the driver starts no reference process
+# sides; its change adapts this runner and pins the container. Every nuisance argument below
+# is a placeholder that S3 sets: txshift has no GLM route for the dose density (its g_exp
+# fit_type is "hal", "sl" or "external"), so S3 also declares how the GLM density reaches it. Until then the driver starts no reference process
 # and this runner is never run.
 #
 # Each replicate is one cohort: the phase-one columns W1, W2, W3 and Y on every row, the dose A

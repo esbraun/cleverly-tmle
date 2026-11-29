@@ -10,6 +10,14 @@ rows and the complete-case bias is still 4.9 of its SDs; the record reports the 
 It names no comparator. The ``txshift`` comparison (X7 study S3) is its own pairing study, at
 n = 1,000 with GLM nuisances on both sides and its own cleverly fits, so no row of this record is
 its subject; the gated record's ``pending_reference`` is the one pointer to it.
+
+**Refusals are expected here, declared before the run.** The record inherits the failure bound
+of 0.01, and its case-cohort augmented arms will probably exceed it: the default lower sampling
+bound :math:`5 / (\\sqrt n \\log n)` is 0.0229 at n = 1,000, above the smallest true control
+:math:`\\pi` (about 0.01 to 0.02), so sampled controls reach the bound and the tilt can fail to
+solve its score equations (one refusal in ten booster draws in design review 2's probe). The
+record is reporting-only, so a breach blocks nothing; the refusals are reported with their rate
+per arm, and the evidence page states them as a finding about the default bound at this n.
 """
 
 from __future__ import annotations

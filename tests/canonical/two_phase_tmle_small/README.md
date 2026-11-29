@@ -7,4 +7,5 @@ comparator: the `txshift` comparison is its own pairing study (X7 study S3). It 
 and not yet run or registered; the record is `tests/studies/two_phase_tmle_small.py`.
 
     OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+    VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1 \
     python -m tests.canonical.two_phase_tmle_small.regenerate --output <empty scratch dir>

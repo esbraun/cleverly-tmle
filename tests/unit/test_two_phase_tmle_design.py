@@ -230,18 +230,36 @@ def test_the_support_rows_match_each_augmented_route_alone() -> None:
                     assert not any(row.matches(key, wrong) for row in rows), (family, arm, role)
                 # The harness reads the tilt on every augmented fit.
                 assert 0.0 <= readings["bound_share"] < 1.0
+                assert readings["sampled_at_bound"] >= 0.0
                 assert 1 <= readings["tilt_steps"] <= MAX_TILT_STEPS
                 assert 0.0 <= readings["tilt_score"] <= 1.0
                 assert 0.0 < readings["pi_min"] <= 1.0
             else:
                 assert not matched, (family, arm, matched)
-                assert all(np.isnan(readings[c]) for c in ("bound_share", "tilt_steps"))
+                assert all(
+                    np.isnan(readings[c]) for c in ("bound_share", "sampled_at_bound", "tilt_steps")
+                )
                 assert 0.0 < readings["pi_min"] <= 1.0
     complete, readings = law.fit("complete_case", "shift", law.draw("shift", 400, 4), 7)
     key, learners = point_key(complete.estimator, complete.data, tuple(complete.estimates))
     assert not any(row.matches(key, learners) for row in rows)
     assert all(np.isnan(readings[column]) for column in law.HARNESS)
     assert study.HARNESS_COLUMNS == law.HARNESS
+
+
+def test_the_harness_counts_only_the_sampled_rows_at_the_bound() -> None:
+    """A nonzero witness: at n = 1,000 this case-cohort draw leaves about 10% of free rows at
+    the lower bound, almost all unsampled and inert, and one sampled control there."""
+    frame = law.draw("case_cohort", 1_000, 9210)
+    result, readings = law.fit("augmented_declared", "case_cohort", frame, 1)
+    free = int((frame["case"] == 0.0).sum())
+    assert readings["bound_share"] * free > 50
+    assert readings["sampled_at_bound"] == 1.0
+    # Deliberate mutation: counting every free row at the bound reads the inert rows too.
+    lower = result.extra["two_phase"]["sampling_bounds"][0]
+    weights = np.asarray(result.data.weights)
+    sampled = (frame["C"].to_numpy() == 1.0) & (frame["case"].to_numpy() == 0.0)
+    assert int(np.sum(sampled & (weights >= (1.0 - 1e-9) / lower))) == 1
 
 
 # ---------------------------------------------------------------------------- the cells

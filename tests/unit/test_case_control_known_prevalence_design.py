@@ -249,10 +249,11 @@ def test_the_iid_control_is_gated_only_where_its_ratio_leaves_the_band() -> None
     assert gated == {(d, t) for d in study.DESIGN_I for t in ("ey1", "ey0")}
     # The design-I ate ratio sits inside the band, at its edge: a reported diagnostic.
     assert 1.05 < study.IID_SE_RATIO["design_i_j3", "ate"] < study.IID_GATE
-    # The design-II witness clears the band on ey1 alone.
-    assert {t for t, value in study.OWN_WEIGHTS_GATED.items() if value} == {"ey1"}
-    assert study.own_weights_cell("ey1").endswith("__inflated_se_control")
-    assert study.own_weights_cell("ey0").endswith("__reported")
+    # The design-II witness clears the band on ey1 alone, but is reported on every target
+    # (design review 2): gated at 3,600 it would have power 0.92, 0.0017 above the 0.90 line.
+    assert {t for t, r in study.OWN_WEIGHTS_SE_RATIO.items() if r > study.IID_GATE} == {"ey1"}
+    assert not any(study.OWN_WEIGHTS_GATED.values())
+    assert all(study.own_weights_cell(t).endswith("__reported") for t in law.TARGETS)
 
 
 # --------------------------------------------------------------------------- the sizes
@@ -267,18 +268,20 @@ def test_the_controls_have_power() -> None:
     low, high = study.STUDY.margins.calibration_se_ratio
     sigma = tools.C_FIT / np.sqrt(2.0 * properties.CALIBRATION_REPLICATES)
     inflated = [study.IID_SE_RATIO[key] for key, gated in study.IID_GATED.items() if gated]
-    inflated += [
-        study.OWN_WEIGHTS_SE_RATIO[t] for t, gated in study.OWN_WEIGHTS_GATED.items() if gated
-    ]
     # Every gated inflated-SE control has at least the power a gated control needs (0.90, the
-    # floor of the design-II bias rule). The weakest are design II's witness on ey1 (1.126,
-    # power 0.92) and design I's ey0 at J = 1 (1.135, 0.98).
+    # floor of the design-II bias rule). The weakest is design I's ey0 at J = 1 (1.135, 0.98).
     powers = {}
     for ratio in inflated:
         spread = ratio * sigma
         powers[ratio] = float(norm.cdf((ratio - high - tools.Z * spread) / spread))
     assert min(powers.values()) >= properties.DESIGN_II_POWER_FLOOR, powers
-    assert powers[study.OWN_WEIGHTS_SE_RATIO["ey1"]] == pytest.approx(0.919, abs=0.002)
+    ey0 = [powers[study.IID_SE_RATIO[d, "ey0"]] for d in study.DESIGN_I]
+    assert ey0 == pytest.approx([0.976, 0.995], abs=0.002)
+    # The declared reading's chance of a false red or a non-failing control: about 6%.
+    family = float(
+        tools.cell_pass(np.array([1.0]), properties.CALIBRATION_REPLICATES, tools.C_FIT)[0]
+    )
+    assert 1.0 - family**12 * ey0[0] * ey0[1] == pytest.approx(0.06, abs=0.005)
     # The noise control at one set SD: the cell's own SD, so the noisy ratio is 1 / sqrt(2).
     assert float(norm.cdf((low - tools.Z * sigma - 1 / np.sqrt(2)) / sigma)) >= 0.99
     # The unweighted bias at the primary's SD, even at 400 draws.
@@ -301,11 +304,12 @@ def test_the_design_ii_rule() -> None:
     # which no declared count powers; the rule refuses it.
     old = (0.000674, 0.110430 / np.sqrt(law.N1))
     assert not properties.design_ii_bias_gated(*old, properties.CALIBRATION_REPLICATES_CEILING)
-    # The measured floor: 0.31 (power 0.90 at 3,600) plus 2.6 MC SEs of a 400-draw pilot.
+    # The measured floor, read on the 2,000-draw pilot: 0.31 (power 0.90 at 3,600) plus six
+    # MC SEs of a standardized bias there.
     needed = 0.25 + (tools.Z + norm.ppf(0.90)) / np.sqrt(properties.CALIBRATION_REPLICATES)
     assert needed == pytest.approx(0.31, abs=0.005)
     assert (
-        pytest.approx(needed + 2.6 / np.sqrt(pilot.PILOT_DRAWS), abs=0.01)
+        pytest.approx(needed + 6.0 / np.sqrt(tools.EXTENDED_PILOT_DRAWS), abs=0.01)
         == properties.DESIGN_II_MEASURED_FLOOR
     )
 

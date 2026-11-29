@@ -27,11 +27,15 @@ SE ratio is predicted exactly (:data:`IID_SE_RATIO`: 1.56 and 1.73 for ``ey1``, 
 ratio outside the band is no finding. On design II, the primary's fit at its own weights held
 as fixed probability weights (``own_weights_iid``) reads the rows of a matched set as
 independent, so its SE ratio drops the within-set covariances (:data:`OWN_WEIGHTS_SE_RATIO`,
-exact): ``ey1`` (1.126) is a gated ``inflated_se_control`` cell that tests the support row's
-claim that the set is the unit, and ``ey0`` (1.060), ``ate`` (1.037) and ``rr`` (1.005) are
-reported diagnostics. Each gated inflated-SE control has power at least 0.90 at 3,600 at the
-shared spread constant, the power a gated control needs here: the weakest are the witness on
-``ey1`` (0.92) and design I's ``ey0`` at :math:`J = 1` (1.135, 0.98).
+exact). Its estimate is the primary's, so its SE is a fixed multiple of the primary's, and that
+multiple is the witness's reported quantity: 1.126 on ``ey1``, 1.060 on ``ey0``, 1.037 on
+``ate`` and 1.005 on ``rr``. Every witness target is a reported diagnostic. Gated at 3,600, the
+``ey1`` cell would have power 0.92 with 0.0017 of slack over the 0.90 line, falling with the
+spread constant and with the primary's place in its band. The gated design-II ``ey1`` positive
+already detects the defect it witnesses, a set variance that drops the within-set covariances,
+with the same power (design review 2). Each gated inflated-SE control has power at least 0.90
+at 3,600 at the shared spread constant; the weakest is design I's ``ey0`` at :math:`J = 1`
+(1.135, power 0.98, a fixed multiple of its positive's ratio, so 0.89 at a primary of 0.99).
 
 **``design_bias``** (a bias family). On design I, the unweighted fit (``unweighted``), whose case
 share is not :math:`q_0`: its limit is the case-control law's functional, exact
@@ -47,8 +51,8 @@ bias over the pilot's SD of the arm
 (:func:`~tests.studies.case_control_known_prevalence_properties.design_ii_bias_gated`) and the
 measured standardized bias on the 2,000 pilot draws, which must be at least
 :data:`~tests.studies.case_control_known_prevalence_properties.DESIGN_II_MEASURED_FLOOR` (0.45:
-the 0.31 that power 0.90 at 3,600 needs, plus 2.6 MC SEs of a 400-draw pilot, so the arm's own
-finite-sample bias cannot leave the control unpowered).
+the 0.31 that power 0.90 at 3,600 needs, plus 0.14, over six MC SEs of the 2,000-draw pilot's
+standardized bias, so the arm's own finite-sample bias cannot leave the control unpowered).
 
 **Sizing and the pilot's exit, declared before the pilot.** As in ``two-phase-tmle``
 (:mod:`tests.studies.mtp_study_tools`, "Sizing at target, and the pilot's exit"): a 400-draw
@@ -76,6 +80,10 @@ arm's fit failures, and every arm's failure rate must lie below :data:`FAILURE_B
   :data:`RED_CELL_OWNER`, and a case-control fit keeps reading ``experimental``. No band, law or
   count changes, and no red cell is re-run on new seeds.
 - A control that does not fail is a design defect.
+- The designed chance of at least one false red or one non-failing control, with every cell
+  calibrated, is about 6%: :math:`1 - 0.966 \times 0.976 \times 0.995`, the twelve positives'
+  family pass at 3,600 times the power of the two design-I ``ey0`` inflated-SE controls; every
+  other control's power is about 1.
 
 There is no comparator: no package fits this estimator with this variance.
 """
@@ -182,9 +190,11 @@ DESIGN_I_WEIGHTS_SD = {"ey1": 0.104384, "ey0": 0.104257, "ate": 0.197871, "rr": 
 DESIGN_II_BIAS_GATED = {"ey1": True, "ey0": True, "ate": True, "rr": True}
 #: The design-II i.i.d.-row witness's exact SE ratio (:func:`~tests.studies.
 #: _case_control_known_prevalence_law.own_weights_iid_se_ratio`): design II at its own
-#: weights, read as independent rows. Gated where it lies above the band, so on ``ey1`` alone.
+#: weights, read as independent rows. Reported on every target: ``ey1`` clears the band, but
+#: by too thin a margin to gate (design review 2), and the design-II positive detects the same
+#: defect.
 OWN_WEIGHTS_SE_RATIO = {"ey1": 1.126385, "ey0": 1.059705, "ate": 1.036784, "rr": 1.004636}
-OWN_WEIGHTS_GATED = {target: ratio > IID_GATE for target, ratio in OWN_WEIGHTS_SE_RATIO.items()}
+OWN_WEIGHTS_GATED = dict.fromkeys(OWN_WEIGHTS_SE_RATIO, False)
 
 CALIBRATION = "interval_calibration"
 BIAS = "design_bias"

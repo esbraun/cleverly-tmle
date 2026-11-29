@@ -460,7 +460,7 @@ def estimator(arm: str, family: str, frame: pd.DataFrame, seed: int) -> Planned:
 
 
 #: The per-fit readings :func:`fit` returns beside the result, in order.
-HARNESS = ("pi_min", "bound_share", "tilt_steps", "tilt_score")
+HARNESS = ("pi_min", "bound_share", "sampled_at_bound", "tilt_steps", "tilt_score")
 
 
 def fit(arm: str, family: str, frame: pd.DataFrame, seed: int) -> tuple[Any, dict[str, float]]:
@@ -471,6 +471,9 @@ def fit(arm: str, family: str, frame: pd.DataFrame, seed: int) -> tuple[Any, dic
     on a reweighted arm the smallest ``pi`` it divides by, and ``nan`` on the complete-case arm.
     The tilt's readings come from ``extra["two_phase"]`` on the augmented arms and are ``nan``
     elsewhere: ``bound_share``, the share of free rows the tilt left at the lower sampling bound;
+    ``sampled_at_bound``, how many of those rows are sampled (``C = 1``), read from the fit's
+    weights :math:`C / \\pi^*` at or above one over the bound (an unsampled row at the bound
+    enters neither pass, so only these move the estimate);
     ``tilt_steps``, its Newton steps (at most ``MAX_TILT_STEPS``); and ``tilt_score``, its
     largest score over that score's tolerance, at most 1 on a fit that returns.
 
@@ -495,6 +498,9 @@ def fit(arm: str, family: str, frame: pd.DataFrame, seed: int) -> tuple[Any, dic
         tolerances = np.asarray(tilt["tilt_tolerances"], dtype=float)
         readings["pi_min"] = float(tilt["sampling_range"][0])
         readings["bound_share"] = float(tilt["bound_share"])
+        weights = np.asarray(result.data.weights, dtype=float)
+        ceiling = (1.0 - 1e-9) / float(tilt["sampling_bounds"][0])
+        readings["sampled_at_bound"] = float(np.sum(weights >= ceiling))
         readings["tilt_steps"] = float(tilt["tilt_steps"])
         readings["tilt_score"] = float(np.max(scores / tolerances)) if scores.size else 0.0
     return result, readings

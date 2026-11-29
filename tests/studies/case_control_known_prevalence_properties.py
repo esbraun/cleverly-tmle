@@ -8,7 +8,7 @@ Each property sample of a design fits every arm of that design
     CALIBRATION_LABELS`), each with its shrunken-SE and noise controls derived from its own rows;
     on design I the i.i.d.-row arm (``ey1`` and ``ey0`` gated ``inflated_se_control`` cells,
     ``ate`` and ``rr`` reported diagnostics); and on design II the own-weights i.i.d.-row witness
-    (``ey1`` a gated ``inflated_se_control`` cell, the others reported diagnostics).
+    (every target a reported diagnostic).
 ``design_bias``
     The unweighted arm of design I on every target, and design II's design-I-weights arm on the
     targets :data:`~tests.studies.case_control_known_prevalence.DESIGN_II_BIAS_GATED` gates.
@@ -79,7 +79,8 @@ def calibration_count(
 #: The power a design-II bias target needs to be a gated control.
 DESIGN_II_POWER_FLOOR = 0.90
 #: The smallest measured pilot ``|bias| / SD`` of a gated design-II bias control: the 0.31
-#: that power 0.90 at 3,600 needs, plus 2.6 MC SEs of a 400-draw pilot.
+#: that power 0.90 at 3,600 needs, plus 0.14: over six MC SEs (``1 / sqrt(2,000)``) of the
+#: 2,000-draw pilot it is read on.
 DESIGN_II_MEASURED_FLOOR = 0.45
 
 

@@ -11,7 +11,8 @@ and the spread constant ``c = SD * sqrt(2 P)`` that implies, the SE ratio on the
 units (``k``, which the noise control's power reads), the coverage, the standardized bias
 against the full-data truth (which the booster's bias control reads), the smallest sampling
 probability seen, the tilt's lower-bound hits (the share of draws with any free row at the
-bound, and the mean and largest share of free rows there), the share of draws whose tilt ran to
+bound, and the mean and largest share of free rows there; the share of draws with a sampled row
+at the bound, and the most such rows in one draw), the share of draws whose tilt ran to
 ``MAX_TILT_STEPS``, the largest tilt score over its tolerance, the failure rate beside
 :data:`~tests.studies.two_phase_tmle.FAILURE_BOUND` and the mean CPU seconds of one arm's fit.
 ``test_two_phase_tmle_design`` reads the CSV and applies
@@ -167,6 +168,9 @@ def arm_summary(read: list[dict[str, Any]], first: int = PILOT_DRAWS) -> dict[st
     steps = [float(x["tilt_steps"]) for x in kept]
     tilted = [value for value in steps if np.isfinite(value)]
     bounded = [value for value in shares if np.isfinite(value)]
+    sampled = [
+        float(x["sampled_at_bound"]) for x in kept if np.isfinite(float(x["sampled_at_bound"]))
+    ]
     return {
         "failures": len(read) - len(kept),
         "failure_rate": (len(read) - len(kept)) / len(read),
@@ -174,6 +178,10 @@ def arm_summary(read: list[dict[str, Any]], first: int = PILOT_DRAWS) -> dict[st
         "bound_hit_share": float(np.mean([v > 0 for v in bounded])) if bounded else float("nan"),
         "bound_share_mean": _nan_stat(shares, np.mean),
         "bound_share_max": _nan_stat(shares, np.max),
+        "sampled_bound_hit_share": float(np.mean([v > 0 for v in sampled]))
+        if sampled
+        else float("nan"),
+        "sampled_at_bound_max": _nan_stat(sampled, np.max),
         "step_cap_share": float(np.mean([v >= MAX_TILT_STEPS for v in tilted]))
         if tilted
         else float("nan"),
