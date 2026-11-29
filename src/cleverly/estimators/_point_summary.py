@@ -736,7 +736,12 @@ def _fit_notes(
     if capped is not None:
         notes.append(capped)
     if result.data.is_weighted:
-        notes.append(note("weighted_population", vocabulary.NOTE_TEXTS["weighted_population"]))
+        text = vocabulary.NOTE_TEXTS["weighted_population"]
+        if result.data.two_phase is not None:
+            text = vocabulary.WEIGHTED_POPULATION_DESIGN["two_phase"]
+        elif result.data.case_control is not None:
+            text = vocabulary.WEIGHTED_POPULATION_DESIGN["case_control"]
+        notes.append(note("weighted_population", text))
     if result.n_repeats > 1:
         if result.config.parameter_axis != "learned_rule":
             text = "repeated_splits"

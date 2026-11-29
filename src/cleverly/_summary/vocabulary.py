@@ -573,6 +573,21 @@ BOOTSTRAP_DIAGNOSTIC: Final[Mapping[str, str]] = MappingProxyType(
     }
 )
 
+#: The ``weighted_population`` note of a fit whose weights a sampling design builds (X7).
+WEIGHTED_POPULATION_DESIGN: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "two_phase": (
+            "The estimate describes the whole cohort, which the two-phase design weights "
+            "C / pi* represent, not the phase-two rows as drawn. "
+            "result.data.weight_report() describes the weights."
+        ),
+        "case_control": (
+            "The estimate describes the source population, at the declared case "
+            "prevalence that the case-control design weights represent, not the cases and "
+            "controls as drawn. result.data.weight_report() describes the weights."
+        ),
+    }
+)
 #: Appended to a quoted warning the fit raised more than once.
 REPEATS: Final = " ({count} times)"
 

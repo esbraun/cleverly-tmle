@@ -1156,11 +1156,13 @@ def _group_score_load(
             continue
 
         design = _design_rows(result)
+        n_total = result.data.n
         if design is not None:
             # A two-phase fit's score reads the phase-two rows; the others carry weight zero.
             loads = loads[design]
+            n_total = int(np.count_nonzero(design))
         columns = [
-            score_load_row(loads[:, index], name, loads.shape[0])
+            score_load_row(loads[:, index], name, n_total)
             for index, name in enumerate(fluctuation.names)
         ]
         # The most concentrated column over the rows that carry a load, so an arm-indexed
@@ -1914,9 +1916,12 @@ def _clipped_fraction(result: TMLEResult, pair: tuple[float, float], mechanism: 
     cell and is reported that way.
     """
     if not mechanism:
-        units = result.nuisance.propensity.truncate(pair).units
+        truncation = result.nuisance.propensity.truncate(pair)
         rows = _design_rows(result)
-        return float(np.mean(units if rows is None else units[rows]))
+        if rows is None or np.asarray(truncation.clipped).shape[1] == 0:
+            return truncation.fraction
+        # A two-phase fit's mechanism is read on the phase-two rows only (X7).
+        return float(np.mean(truncation.units[rows]))
     lower, upper = pair
     # The intermediate entry must be the density for the level being targeted, not the
     # raw P(Z = 1 | A, W): at z = 0 the covariate divides by the complement, so reading

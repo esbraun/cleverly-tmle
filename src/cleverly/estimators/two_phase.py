@@ -130,7 +130,11 @@ VECTOR_REFUSAL: Final = _gap(
 TARGETING_REFUSAL: Final = _gap(
     "targeting_scheme='fold' centres the curve within folds with fold-specific shares, and "
     "target_weights=True moves the weights into the clever covariate, so neither curve is "
-    "shown to be the globally normalised design weight times a curve at the tilted law."
+    "shown to be the globally normalised design weight times a curve at the tilted law.",
+    alternative=(
+        "Fit with targeting_scheme='pooled' and target_weights=False, the defaults, which "
+        "the two-phase and case-control corrections are tested for."
+    ),
 )
 #: A declared sampling probability below one on a row declared certain.
 CERTAIN_PROBABILITY_REFUSAL: Final = _invalid(
