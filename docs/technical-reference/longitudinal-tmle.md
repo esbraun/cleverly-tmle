@@ -2314,9 +2314,10 @@ with $R_k$ the at-risk indicator and $\bar\kappa_l$ the bracket of cause $l$. Ea
 increment has mean zero for any bounded weight, so the term vanishes when every node's hazard
 regression is correct and stays on the trimmed share when one is wrong.
 
-This is the package's step, not a published result. Petersen et al. (2012), Section 3.3, state the matching
-point-treatment fact, that a doubly robust estimator with a bounded and inconsistent mechanism
-stays consistent when the outcome regression is. Gruber et al. (2022) find in simulation that a
+This is the package's step, not a published result. Petersen et al. (2012), Section 3.3, give the matching
+point-treatment condition: a doubly robust estimator stays consistent when the outcome
+regression is consistent and the fitted mechanism converges to one that satisfies positivity,
+which a bounded mechanism does. Gruber et al. (2022) find in simulation that a
 fixed-quantile truncation leaves a bias that persists as $n$ grows when the outcome regression is
 wrong. At a fixed $q$ the trimmed share of a regimen's weights grows with the number of nodes,
 because more products contain a capped factor.
@@ -2339,7 +2340,7 @@ LH and checks the remainder above at $10^{-8}$, with mutation controls.
 support rows `G65`: a single cause, one baseline treatment over three nodes, static and known
 policy regimens, both algorithms, in sample and cross-fitted. With correct node-wise logistic
 hazards the trimmed fits at $q = 0.95$ are unbiased (within 0.10 SD). With hazards that ignore
-$W$ the trimmed always-treat fits read $-3.10$ SD, on their exact limit of $-0.043$, while the
+$W$ the trimmed always-treat fits read $-3.09$ to $-3.10$ SD, on their exact limit of $-0.043$, while the
 untrimmed fits stay unbiased. On law LH the trim binds at node 1 only, so the cap at a later node
 rests on the unit tests above. Every other hazard composition with `ratio_trim=` reads
 `experimental`.

@@ -203,9 +203,16 @@ def _role(family: str, cell: str) -> str:
     return "positive"
 
 
-def share_name(regimen: str, node: int) -> str:
-    """The estimand name of a trimmed-share row."""
-    return f"trimmed_share[{regimen}, node {node}]"
+def share_name(regimen: str, node: int, quantile: float) -> str:
+    """The estimand name of a trimmed-share row: one per regimen, node and trim quantile."""
+    return f"trimmed_share[{regimen}, node {node}, q={quantile:g}]"
+
+
+def _setting_share_name(setting: str, regimen: str, node: int) -> str:
+    """:func:`share_name` at the trim quantile of ``setting``."""
+    quantile = law.SETTINGS[setting].trim
+    assert quantile is not None
+    return share_name(regimen, node, quantile)
 
 
 def sample_seed(replicate: int) -> int:
@@ -232,7 +239,9 @@ class DeclaredLaw:
             quantile = law.SETTINGS[name].trim
             assert quantile is not None
             for _, regimen, node in SHARES[name]:
-                out[share_name(regimen, node)] = law.trimmed_share(regimen, quantile, node)
+                out[share_name(regimen, node, quantile)] = law.trimmed_share(
+                    regimen, quantile, node
+                )
         return out
 
 
@@ -261,7 +270,7 @@ def declared_cells() -> tuple[PropertyCell, ...]:
             for family, name, regimen in outputs
         ),
         *(
-            cell("hazard_trim_reported", name, setting, share_name(regimen, node))
+            cell("hazard_trim_reported", name, setting, _setting_share_name(setting, regimen, node))
             for setting, shares in SHARES.items()
             for name, regimen, node in shares
         ),

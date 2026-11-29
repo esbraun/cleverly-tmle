@@ -136,7 +136,7 @@ from the plug-in diagnostic standard error, which is not an interval the package
 The eight `hazard_trim_point` cells are the claim: with correct hazard regressions the trimmed
 fits are unbiased for always-treat and the policy, on both algorithms, in sample and
 cross-fitted. The `hazard_trim_necessity` cells are its control. With hazards that drop $W$, the
-trimmed always-treat fits miss by 3.10 SD, on their exact limit of -0.0428 in risk units, and
+trimmed always-treat fits miss by 3.09 to 3.10 SD, on their exact limit of -0.0428 in risk units, and
 each one's interval about that limit lies inside the margin. The untrimmed fits with the same
 hazards stay unbiased, because the untrimmed weight corrects the hazard error.
 
@@ -144,8 +144,9 @@ hazards stay unbiased, because the untrimmed weight corrects the hazard error.
 
 These rows carry no verdict.
 
-**The plug-in diagnostic.** The trimmed fits' plug-in standard error is 0.39 to 0.43 of the
-spread of the trimmed estimate, and the nominal 95% interval built on it covers 0.53 to 0.59.
+**The plug-in diagnostic.** The trimmed fits' plug-in standard error is 0.38 to 0.43 of the
+spread of the trimmed estimate (0.377 on the primary row, 0.386 to 0.431 on the point cells), and
+the nominal 95% interval built on it covers 0.53 to 0.59.
 It is a diagnostic, not a standard error, which is why the interval is withheld.
 
 **The 0.99 trim.** Trimmed at 0.99 with the hazards that drop $W$, the always-treat fits read
@@ -191,10 +192,10 @@ from the committed results and checked at the precision printed.
 | `properties[hazard_trim_necessity/iterative_in_sample_always_trimmed]:standardized_bias` | -3.0977 | trimmed per-horizon fit with hazards that drop W |
 | `properties[hazard_trim_necessity/one_step_stacked_always_trimmed]:standardized_bias` | -3.0892 | trimmed cross-fitted one-step fit with hazards that drop W |
 | `properties[hazard_trim_necessity/iterative_in_sample_always_trimmed]:exact_bias` | -0.0428 | exact limit of the trimmed control |
-| `properties[hazard_trim_point/iterative_in_sample_always]:se_ratio` | 0.3856 | lowest plug-in SE ratio of a trimmed fit |
-| `properties[hazard_trim_point/one_step_stacked_policy]:se_ratio` | 0.4310 | highest plug-in SE ratio of a trimmed fit |
-| `properties[hazard_trim_point/one_step_stacked_always]:coverage` | 0.5267 | lowest plug-in coverage of a trimmed fit |
-| `properties[hazard_trim_point/one_step_stacked_policy]:coverage` | 0.5867 | highest plug-in coverage of a trimmed fit |
+| `properties[hazard_trim_point/iterative_in_sample_always]:se_ratio` | 0.3856 | lowest plug-in SE ratio of a trimmed point cell |
+| `properties[hazard_trim_point/one_step_stacked_policy]:se_ratio` | 0.4310 | highest plug-in SE ratio of a trimmed point cell |
+| `properties[hazard_trim_point/one_step_stacked_always]:coverage` | 0.5267 | lowest plug-in coverage of a trimmed point cell |
+| `properties[hazard_trim_point/one_step_stacked_policy]:coverage` | 0.5867 | highest plug-in coverage of a trimmed point cell |
 | `properties[hazard_trim_reported/iterative_in_sample_wrong_trim99_always]:standardized_bias` | -0.7764 | the 0.99 trim with hazards that drop W |
 | `properties[hazard_trim_reported/iterative_in_sample_wrong_trim99_always]:exact_bias` | -0.0148 | its exact limit |
 | `properties[hazard_trim_reported/iterative_in_sample_wrong_trim95_never]:exact_bias` | 0.0063 | exact limit of the never-treat W-blind fit at 0.95 |

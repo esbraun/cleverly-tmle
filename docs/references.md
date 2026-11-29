@@ -1870,8 +1870,10 @@ sizes only the cluster sum is the delta-method variance of the row mean
 - Petersen, Porter, Gruber, Wang & van der Laan (2012), [*Diagnosing and responding to
   violations in the positivity assumption*](https://doi.org/10.1177/0962280210386207),
   *Statistical Methods in Medical Research* 21(1):31–54. Read first-hand in the author
-  manuscript (PMC4107929). Section 3.3 states that a doubly robust estimator with a mechanism
-  bounded to $[\gamma, 1 - \gamma]$ stays consistent when the outcome regression is, and Section
+  manuscript (PMC4107929). Section 3.3 states that a doubly robust estimator stays consistent when
+  the outcome regression is consistent and the fitted mechanism converges to one that satisfies
+  positivity, and that bounding it to $[\gamma, 1 - \gamma]$ can improve finite-sample
+  performance. Section
   3.2.1 that truncating weights leaves a bias that does not shrink with $n$ when the mechanism is
   misspecified. It treats a point treatment and gives no inference for a truncated estimator. The
   hazard ratio trim cites Section 3.3 for the point-treatment statement only.

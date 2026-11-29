@@ -2129,6 +2129,9 @@ BIAS_GATED_PROPERTIES = frozenset(
         # outside it (``option-treatment-adjustment``).
         "trim_point",
         "trim_necessity",
+        # X80: the same pair on the hazard path (``option-ratio-trim-hazard``).
+        "hazard_trim_point",
+        "hazard_trim_necessity",
         "order_necessity",
         "order_double_robustness",
         "patience_bias",
@@ -2387,10 +2390,8 @@ SAME_DRAW_FAMILIES = {
     # draws whose correct-outcome fits the point cells measure.
     "option-ratio-trim": (frozenset({"trim_necessity", "trim_point"}),),
     # ``option-ratio-trim-hazard`` (X80): every fit reads one draw of law LH per replicate, for
-    # the same reason, and the reported fits and trimmed shares read those draws too.
-    "option-ratio-trim-hazard": (
-        frozenset({"hazard_trim_necessity", "hazard_trim_point", "hazard_trim_reported"}),
-    ),
+    # the same reason.
+    "option-ratio-trim-hazard": (frozenset({"hazard_trim_necessity", "hazard_trim_point"}),),
     # ``refuter-calibration-continuous-survival`` (X101): each subset power cell rescales the
     # subset statistic of one of the first 50 size trials by 1/2 or 2, so it reads the size
     # draws by construction (``trial_readings`` in the study module).  It controls the rule's
@@ -2568,6 +2569,7 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         "contrast_residual",
         "step_bound",
         "trim_reported",
+        "hazard_trim_reported",
         "markov_reported",
         "reported_estimate",
         "reported_stop",
