@@ -936,6 +936,84 @@ class TestRegimeSimulatedConfounding:
         plt.close(figure)
 
 
+#: Every AdaptiveIPTW fit kind the surface replays: the arm and regime axes, in sample and
+#: cross-fitted, with an estimated or a declared mechanism.
+_FACADE_KINDS = {
+    "arm/in_sample/estimated": (lambda: _study_fit(known=False), "ate"),
+    "arm/in_sample/known": (lambda: _study_fit(known=True), "ate"),
+    "arm/cross_fit/estimated": (
+        lambda: _regime_study().identify(ATE()).estimate(method=_regime_method(cross_fit=True)),
+        "ate",
+    ),
+    "regime/in_sample/estimated": (lambda: _regime_fit("ey_regime[tilt]"), "ey_regime[tilt]"),
+    "regime/cross_fit/known": (
+        lambda: _regime_fit("ate_regime[rule vs never]", cross_fit=True, known=True),
+        "ate_regime[rule vs never]",
+    ),
+}
+
+
+class TestTheSensitivityFacadeAgreesWithTheFreeFunction:
+    """``result.sensitivity`` admits AdaptiveIPTW for the replay the free function runs.
+
+    The facade's method gate once listed TMLE, C-TMLE and DR-TMLE alone for this row, so
+    every AdaptiveIPTW fit read ``not_applicable`` while the free function replayed it.
+    """
+
+    @pytest.mark.parametrize("kind", list(_FACADE_KINDS))
+    def test_the_row_the_call_and_the_battery_read_the_free_function(self, kind: str) -> None:
+        from cleverly.assessment import AssessmentStatus, _simulated_item
+
+        build, alias = _FACADE_KINDS[kind]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            result = build()
+        assert result.fitted_method == "adaptive_iptw"
+        row = result.sensitivity.capability("simulated_confounding")
+        assert row.status is not AssessmentStatus.NOT_APPLICABLE, row.refusal
+        assert "adaptive_iptw" in row.methods
+        free = _surface(result, alias)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            facade = result.sensitivity.simulated_confounding(
+                estimand=alias, grid=_REGIME_GRID, random_state=_REGIME_SEED
+            )
+            report = result.assess(
+                include_refits=True,
+                arguments={"simulated_confounding": {"estimand": alias, "grid": _REGIME_GRID}},
+                random_state=_REGIME_SEED,
+            )
+        assert facade == free
+        (item,) = (i for i in report.sensitivity.items if i.name == "simulated_confounding")
+        expected = _simulated_item(free, result)
+        assert (item.status, item.detail) == (expected.status, expected.detail)
+
+    def test_the_msm_redirect_reads_the_same_record_on_the_row_and_the_call(self) -> None:
+        """The predicate the row quotes and the call both give the R3 redirect.
+
+        An AdaptiveIPTW MSM fit cannot exist (R3), so a TMLE MSM fit carries the class.  The
+        facade itself refuses that synthetic artifact earlier, at its replay gate, because
+        its estimator no longer matches its configuration.
+        """
+        from cleverly.estimators.iptw import target_refusal
+        from cleverly.exceptions import CapabilityError
+        from cleverly.sensitivity._simulated_confounding_request import (
+            simulated_confounding_refusal,
+        )
+        from tests.unit._simulated_confounding_support import _alias, _fit_msm
+
+        source = _fit_msm()
+        stub = copy(source.estimator)
+        stub.__class__ = AdaptiveIPTW
+        result = replace(source, estimator=stub)
+        alias = _alias(result)
+        record = target_refusal("an MSM")
+        with pytest.raises(CapabilityError) as raised:
+            simulated_confounding(result, alias, grid=_REGIME_GRID, random_state=_REGIME_SEED)
+        assert record.condition in str(raised.value)
+        assert simulated_confounding_refusal(result, alias) == record
+
+
 # ---------------------------------------------------------------- derived E-value
 
 
