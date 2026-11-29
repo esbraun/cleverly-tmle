@@ -480,6 +480,40 @@ def _synthetic_pilot(
             (directory / f"{arm}_n{n}.jsonl").write_text(text)
 
 
+def _synthetic_remedy(directory: Any, *, noise: float) -> None:
+    """H2, H4 and H5 pilot draws, written at another commit, on the H3 pilot's frames: H5 is H3,
+    and H2 and H4 add independent noise of SD ``noise`` times the SE."""
+    rng = np.random.default_rng(13)
+    for n in runner.SIZES:
+        lines = [json.loads(x) for x in (directory / f"H3_n{n}.jsonl").read_text().splitlines()]
+        for arm in ("H2", "H4", "H5"):
+            out = []
+            for line in lines:
+                row = json.loads(json.dumps(dict(line, arm=arm, commit="def5678ff")))
+                if arm != "H5":
+                    for value in row["contrasts"].values():
+                        value["estimate"] += rng.normal(0.0, noise * value["se"])
+                out.append(json.dumps(row) + "\n")
+            (directory / f"{arm}_n{n}.jsonl").write_text("".join(out))
+
+
+def test_the_remedy_pilot_sizes_on_the_remedys_own_noise(tmp_path: Any) -> None:
+    """A remedy as quiet as the oracle sizes at the matched floor; a noisy one needs more draws
+    at some size, and the old pilot's H1 noise does not enter readings 1, 3 and 4."""
+    chosen = {}
+    for noise in (0.0, 0.6):
+        run = tmp_path / str(noise)
+        run.mkdir()
+        _synthetic_pilot(run, old_net_shift=-0.6)
+        _synthetic_remedy(run, noise=noise)
+        result = reader.remedy_pilot(run, "abc1234", "def5678")
+        assert set(result["R"]) == {f"{p} n={n}" for p in ("H123", "H45") for n in runner.SIZES}
+        chosen[noise] = result["R"]
+    order = [400, 800, 1_200, 1_600, None]
+    assert all(order.index(chosen[0.6][k]) >= order.index(chosen[0.0][k]) for k in chosen[0.0])
+    assert chosen[0.6] != chosen[0.0]
+
+
 def test_the_pilot_sees_a_defect_and_sizes_on_the_old_defaults_distance(tmp_path: Any) -> None:
     _synthetic_pilot(tmp_path, old_net_shift=-0.6)
     result = reader.pilot(tmp_path, "abc1234")

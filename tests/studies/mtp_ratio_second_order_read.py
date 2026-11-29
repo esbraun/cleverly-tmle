@@ -3,6 +3,7 @@
 usage (from the cleverly-tmle root)::
 
     python -m tests.studies.mtp_ratio_second_order_read pilot DIR COMMIT
+    python -m tests.studies.mtp_ratio_second_order_read remedy DIR H1H3_COMMIT COMMIT
     python -m tests.studies.mtp_ratio_second_order_read full DIR COMMIT \
         R123_2000 R123_8000 R45_2000 R45_8000
 
@@ -102,6 +103,9 @@ PILOT_R = 50
 #: The candidate R of each arm pair and size, smallest first (:func:`predict`).
 R_LADDER = (400, 800, 1_200, 1_600)
 SIZING_TARGET = 0.95
+#: The remedy pilot's SD from 50 draws, raised to its one-sided 80% chi-square upper bound
+#: (``sqrt(49 / chi2.ppf(0.2, 49))``), so an SD that happens to come out low does not shrink R.
+REMEDY_INFLATION = 1.0995
 #: Monte Carlo draws of reading 5's folded statistic in :func:`predict`.
 FIVE_DRAWS = 200_000
 #: Stage 4's check 0, the oracle stop: an oracle arm outside it stops the reading.
@@ -442,7 +446,10 @@ def _two_sided(margin: float, gap: float, sd: float) -> float:
 
 
 def predict(
-    ratios: dict[tuple[str, int], float], r: int, old_gap: dict[int, float] | None = None
+    ratios: dict[tuple[str, int], float],
+    r: int,
+    old_gap: dict[int, float] | None = None,
+    remedy_sd: dict[tuple[str, int], float] | None = None,
 ) -> dict[str, float]:
     """Predicted pass probability of each margin reading at ``r`` draws.
 
@@ -461,12 +468,21 @@ def predict(
     the two independent.  ``D`` is ``old_gap[n]``, the pilot's one-SD lower bound on
     ``|net(H1) - net(H3)|`` (:func:`pilot`), or 0 without it.  The pass probability rises with
     ``D``, so a bound of 0 sizes as if the old default sat at the oracle's ``net``.
+
+    With ``remedy_sd`` (:func:`remedy_pilot`), X's paired noise is measured, not stood in for by
+    H1's: ``remedy_sd[(statistic, n)]`` is the 50-draw bootstrap SD of X minus O, and the noise
+    at ``r`` is it times :data:`REMEDY_INFLATION` and ``sqrt(50 / r)``, floored at the matched
+    law's.  ``v`` in reading 5 keeps H1's noise from ``ratios``.
     """
     scale = np.sqrt(400.0 / r)
     m = MATCHED
 
     def sd(key: str, stat: str, n: int) -> float:
-        return m[f"sd {key}"] * max(ratios[(stat, n)], 1.0) * scale
+        floor = m[f"sd {key}"] * scale
+        if remedy_sd is not None:
+            measured = remedy_sd[(stat, n)] * REMEDY_INFLATION * np.sqrt(PILOT_R / r)
+            return float(max(measured, floor))
+        return floor * max(ratios[(stat, n)], 1.0)
 
     def above(margin: float, gap: str, key: str, stat: str, n: int) -> float:
         return float(norm.cdf((margin - m[gap]) / sd(key, stat, n)))
@@ -511,15 +527,18 @@ SIZED_ON: dict[tuple[str, int], tuple[str, ...]] = {
 
 
 def size(
-    ratios: dict[tuple[str, int], float], old_gap: dict[int, float] | None = None
+    ratios: dict[tuple[str, int], float],
+    old_gap: dict[int, float] | None = None,
+    remedy_sd: dict[str, dict[tuple[str, int], float]] | None = None,
 ) -> dict[str, Any]:
     """The smallest R of :data:`R_LADDER` at which every sized reading of a pair and size passes
-    with probability at least :data:`SIZING_TARGET`, or ``None`` when even the last does not."""
+    with probability at least :data:`SIZING_TARGET`, or ``None`` when even the last does not.
+    ``remedy_sd[pair]`` is that pair's measured X-minus-O noise (:func:`predict`)."""
     chosen: dict[str, Any] = {}
     for (pair, n), keys in SIZED_ON.items():
         pick = None
         for r in R_LADDER:
-            p = predict(ratios, r, old_gap)
+            p = predict(ratios, r, old_gap, None if remedy_sd is None else remedy_sd[pair])
             if all(p[k] >= SIZING_TARGET for k in keys):
                 pick = r
                 break
@@ -605,9 +624,64 @@ def pilot(directory: Path, commit: str) -> dict[str, Any]:
     return out
 
 
+def remedy_pilot(directory: Path, old_commit: str, commit: str) -> dict[str, Any]:
+    """Size the full run on the remedy's own noise: 50 pilot draws of H2, H4 and H5 at each size
+    (lines at ``commit``) with the H1 and H3 pilot (lines at ``old_commit``), on the same frames.
+
+    The sizing is :func:`size` with ``remedy_sd``: for each pair (H2 against H3, H4 against H5),
+    statistic and size, the larger over the two contrasts of the 50-draw bootstrap SD of X minus
+    O.  The gaps stay the matched law's, and reading 5's ``v`` and ``D`` stay H1's from
+    :func:`pilot`.  The pilot's X-minus-O gaps are reported and no sizing reads them.
+    """
+    base = pilot(directory, old_commit)
+    ratios = {
+        (k.split(" n=")[0], int(k.split(" n=")[1])): v for k, v in base["noise ratio"].items()
+    }
+    old_gap = {int(k): v for k, v in base["old default's net distance, lower bound"].items()}
+    remedy_sd: dict[str, dict[tuple[str, int], float]] = {"H123": {}, "H45": {}}
+    gaps: dict[str, Any] = {}
+    for n in SIZES:
+        h3 = load(directory, "pilot", "H3", n, PILOT_R, old_commit)
+        for x_arm, o_arm, pair in (("H2", "H3", "H123"), ("H4", "H5", "H45")):
+            x = load(directory, "pilot", x_arm, n, PILOT_R, commit)
+            o = h3 if o_arm == "H3" else load(directory, "pilot", o_arm, n, PILOT_R, commit)
+            same_frames(x, h3, f"remedy pilot {x_arm}/H3 n={n}")
+            same_frames(o, h3, f"remedy pilot {o_arm}/H3 n={n}")
+            reps = sorted(x)
+            for label in CONTRASTS:
+                gx = _fields([x[r] for r in reps], label)
+                go = _fields([o[r] for r in reps], label)
+                sx, so = stats_of(gx, n), stats_of(go, n)
+                gaps[f"{x_arm}/{o_arm} {label} n={n} (reported)"] = {
+                    k: sx[k] - so[k] for k in ("net", "curve", "efficiency", "var_R")
+                }
+                for stat in ("net", "curve", "efficiency"):
+                    boot = bootstrap(
+                        [gx, go],
+                        lambda a, b, k=stat, n=n: stats_of(a, n)[k] - stats_of(b, n)[k],
+                        _offset(f"remedy {x_arm} {stat} {label} {n}"),
+                    )
+                    value = float(np.nanstd(boot, ddof=1))
+                    key = (stat, n)
+                    remedy_sd[pair][key] = max(remedy_sd[pair].get(key, 0.0), value)
+    return {
+        "old pilot": {k: base[k] for k in ("sees the defect", "R")},
+        "remedy noise, 50 draws": {
+            pair: {f"{k} n={n}": v for (k, n), v in sds.items()} for pair, sds in remedy_sd.items()
+        },
+        "remedy gaps": gaps,
+        "prediction at 400": {
+            pair: predict(ratios, 400, old_gap, sds) for pair, sds in remedy_sd.items()
+        },
+        "R": size(ratios, old_gap, remedy_sd),
+    }
+
+
 def main(argv: list[str]) -> None:
     if argv[:1] == ["pilot"] and len(argv) == 3:
         result = pilot(Path(argv[1]), argv[2])
+    elif argv[:1] == ["remedy"] and len(argv) == 4:
+        result = remedy_pilot(Path(argv[1]), argv[2], argv[3])
     elif argv[:1] == ["full"] and len(argv) == 7:
         values = [int(v) for v in argv[3:]]
         keys = [("H123", 2_000), ("H123", 8_000), ("H45", 2_000), ("H45", 8_000)]
