@@ -383,6 +383,41 @@ class TestTheLearner:
         assert relu.activation_ == "relu"
         assert not np.allclose(relu.predict_hazards(design), before)
 
+    @pytest.mark.parametrize(("activation", "kind"), [("silu", "SiLU"), ("relu", "ReLU")])
+    def test_the_numpy_forward_pass_is_the_trained_module(
+        self, monkeypatch: pytest.MonkeyPatch, activation: str, kind: str
+    ) -> None:
+        from cleverly.learners.torch import hazard
+
+        captured: list[object] = []
+        original = hazard.train
+
+        def keep(*args: object, **kwargs: object) -> object:
+            captured.append(args[1])
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(hazard, "train", keep)
+        design, at_risk, events, _ = _table_panel(300, 1)
+        # One empty cell, so the mask is part of what is compared.
+        empty = np.zeros((3, 2), dtype=bool)
+        empty[2, 0] = True
+        events[:, 2, 0] = 0.0
+        net = HazardNetwork(**{**SMALL, "hidden": (8, 8)}, activation=activation).fit_hazards(
+            design, at_risk, events, None, empty
+        )
+        module = captured[0]
+        assert {type(block).__name__ for block in module} == {"Linear", kind}  # type: ignore[attr-defined]
+        assert sum(type(block).__name__ == kind for block in module) == 2  # type: ignore[attr-defined]
+        scaled = torch.as_tensor((design - net.x_centre_) / net.x_scale_, dtype=torch.float32)
+        with torch.no_grad():
+            logits = module(scaled).double().reshape(-1, 3, 3)  # type: ignore[operator]
+        mask = torch.zeros((3, 3), dtype=torch.bool)
+        mask[:, 1:] = torch.as_tensor(empty)
+        expected = torch.softmax(logits.masked_fill(mask, float("-inf")), dim=-1)[..., 1:].numpy()
+        predicted = net.predict_hazards(design)
+        np.testing.assert_allclose(predicted, expected, rtol=1e-5, atol=1e-6)
+        assert np.all(predicted[:, 2, 0] == 0.0)
+
     def test_an_unknown_activation_is_refused(self) -> None:
         design, at_risk, events, _ = _table_panel(100, 1)
         with pytest.raises(ValueError, match="activation must be one of"):

@@ -31,8 +31,9 @@ and both causes, and by the held-out competing-risks negative log-likelihood, on
 development laws with two causes that no registered study uses, at n = 500, 2,000 and 10,000:
 a law whose strongest treatment-by-covariate interaction sits where about 4% of units are
 treated, a law of normal and binary covariates with node-varying effects, and a law of eight
-nodes with rare events and three noise covariates.  Against the earlier two-layer ReLU network,
-the four-layer SiLU network lowered the geometric mean of the paired RMSE ratios over the nine
+nodes with fewer events per node (0.11 among those at risk, against 0.14 and 0.15) and three
+noise covariates.  Against the earlier two-layer ReLU network, the four-layer SiLU network
+lowered the geometric mean of the paired RMSE ratios over the nine
 law and size cells by about 15% (0.85; 0.90, 0.88 and 0.77 by law) and of the excess held-out
 negative log-likelihood by about 34% (0.66), on seeds the choice did not read.  It was no worse
 in any cell; the interaction law at n = 500 and 10,000 moved least (0.97 and 0.95).  Depth and
@@ -42,9 +43,10 @@ and up to about 2 times in two of the nine cells.
 
 The network sees the design as the caller passes it.  Adding the products of the treatment and
 each covariate to it lowered the treated-arm error where treated units are scarce at n = 2,000
-(ratio about 0.75), but raised the error on the eight-node law at n = 500 (1.07 to 1.16) and
-left the overall ratio at 0.95 to 0.97; it would also need the caller to say which columns are
-the treatment, so the defaults leave the design alone.
+(ratio about 0.75), but raised the error on the eight-node law at n = 500 (1.08 to 1.11 against
+the same network without the products) and left the overall ratio at 0.95 to 0.97; it would
+also need the caller to say which columns are the treatment, so the defaults leave the design
+alone.
 """
 
 from __future__ import annotations
@@ -157,8 +159,8 @@ class HazardNetwork(BaseEstimator):
         Widths of the hidden layers.  On the development laws of
         :mod:`cleverly.learners.torch.hazard`, the RMSE ratio to the earlier two-layer ReLU
         network fell from 0.94 at two SiLU layers to 0.90 at three and 0.86 at four; five did
-        no better (0.86) at about 1.8 times the cost, and a (128, 128) network did worse (1.06, at a
-        rate of ``3e-3``).
+        no better (0.86) at about 1.2 times the cost of four, and a (128, 128) network did worse
+        (1.06, at a rate of ``3e-3``).
     activation : {"silu", "relu"}, default "silu"
         The hidden-layer activation, as in :class:`~cleverly.learners.torch.TorchMLPClassifier`.
         At four layers, SiLU had an RMSE ratio of 0.86 and ReLU 0.93 on the development laws.
@@ -167,18 +169,20 @@ class HazardNetwork(BaseEstimator):
         the hazard network did worse at a higher rate: at two SiLU layers a rate of ``3e-3``
         with a patience of 40 gave an RMSE ratio of 1.01 against 0.96 at ``1e-3``, and at four
         layers ``2e-3`` gave 0.88 against 0.86.  Rates of ``5e-4`` and ``3e-4`` did no better
-        and cost 2 to 3 times as much.
+        and, at the same patience of 40, cost about 1.3 and 1.7 times as much as ``1e-3``.
     weight_decay : float, default 1e-4
         AdamW decoupled weight decay.  ``1e-1`` at four layers changed the RMSE ratio by less
-        than its noise (0.85 against 0.86), so the light default stays.
+        than its noise (0.85 against 0.86) and lowered the excess held-out negative
+        log-likelihood by about 3%; the light default stays.
     batch_size : int, default 128
-        Units per mini-batch.  256 units did no better (0.943 against 0.942).
+        Units per mini-batch.  256 units did no better (0.943 against 0.936 at the same patience
+        of 40).
     max_epochs : int, default 500
         Epoch cap.  Early stopping ends most fits well before it.
     patience : int, default 20
         Epochs without a lower validation loss before training stops.  At a rate of ``1e-3`` a
         patience of 40 moved the RMSE ratio by less than 1% (0.936 against 0.942, two layers)
-        and cost about 1.6 times as much.
+        and cost about 1.5 times as much.
     validation_fraction : float, default 0.2
         Share of the units held out for early stopping.  ``0``, or fewer than ten held units,
         trains for ``max_epochs`` with nothing held.
@@ -187,6 +191,8 @@ class HazardNetwork(BaseEstimator):
 
     Attributes
     ----------
+    activation_ : str
+        The activation the fit used, which prediction reads.
     coefs_ : list of ndarray
         Weight matrices, input layer first.
     intercepts_ : list of ndarray

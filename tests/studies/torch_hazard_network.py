@@ -146,9 +146,12 @@ CONFIGURATION = {
     "network": (
         "HazardNetwork(random_state=<hazard seed>) for the hazards; TorchMLPClassifier("
         "random_state=<treatment seed>) for g; TorchMLPClassifier(random_state=<censoring "
-        "seed>) for the censoring at every node; every other parameter at its default "
-        "(hidden=(64, 64), lr=1e-3, weight_decay=1e-4, batch_size=128, max_epochs=500, "
-        "patience=20, validation_fraction=0.2)"
+        "seed>) for the censoring at every node; every other parameter at its default: "
+        "HazardNetwork hidden=(64, 64, 64, 64), activation='silu', lr=1e-3, "
+        "weight_decay=1e-4, batch_size=128, max_epochs=500, patience=20, "
+        "validation_fraction=0.2; TorchMLPClassifier hidden=(64, 64), activation='silu', "
+        "lr=3e-3, weight_decay=1e-4, batch_size=128, max_epochs=500, patience=40, "
+        "validation_fraction=0.2"
     ),
     "super_learner": "no learner passed: the package's default Super Learner in every slot",
     "main_terms": "LogisticRegression(C=1e6, max_iter=2000) on the main terms in every slot",

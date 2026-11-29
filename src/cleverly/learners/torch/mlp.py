@@ -279,6 +279,8 @@ class TorchMLPRegressor(RegressorMixin, _MLPBase):
 
     Attributes
     ----------
+    activation_ : str
+        The activation the fit used, which prediction reads.
     coefs_ : list of ndarray
         Weight matrices, input layer first.
     intercepts_ : list of ndarray
@@ -392,6 +394,8 @@ class TorchMLPClassifier(ClassifierMixin, _MLPBase):
     ----------
     classes_ : ndarray
         The class labels, sorted.
+    activation_ : str
+        The activation the fit used, which prediction reads.
     coefs_ : list of ndarray
         Weight matrices, input layer first.
     intercepts_ : list of ndarray

@@ -1514,15 +1514,16 @@ truth, over both arms, every node and both causes, and by the held-out competing
 log-likelihood. Three development laws with two causes, none used by a registered study, were fit
 at n = 500, 2,000 and 10,000. One puts its strongest treatment-by-covariate interaction where
 about 4% of units are treated, one has normal and binary covariates with node-varying effects, and
-one has eight nodes, rare events and three noise covariates.
+one has eight nodes with fewer events per node (0.11 among those at risk, against 0.14 and 0.15)
+and three noise covariates.
 
 | setting | default | why |
 | --- | --- | --- |
-| `hidden` | `(64, 64, 64, 64)` | against the earlier two-layer ReLU network, the RMSE ratio fell from 0.94 at two SiLU layers to 0.90 at three and 0.86 at four. Five layers did no better at about 1.8 times the cost |
+| `hidden` | `(64, 64, 64, 64)` | against the earlier two-layer ReLU network, the RMSE ratio fell from 0.94 at two SiLU layers to 0.90 at three and 0.86 at four. Five layers did no better at about 1.2 times the cost of four |
 | `activation` | `"silu"` | at four layers, SiLU gave an RMSE ratio of 0.86 and ReLU 0.93 |
-| `lr`, `weight_decay` | `1e-3`, `1e-4` | a higher rate did worse, unlike the perceptrons: `3e-3` gave 1.01 at two SiLU layers against 0.96 at `1e-3`. Rates of `5e-4` and `3e-4` did no better at 2 to 3 times the cost. A decay of `1e-1` moved the ratio by less than its noise |
-| `batch_size`, `max_epochs` | `128`, `500` | 256 units a batch did no better |
-| `validation_fraction`, `patience` | `0.2`, `20` | a patience of 40 moved the ratio by less than 1% at about 1.6 times the cost |
+| `lr`, `weight_decay` | `1e-3`, `1e-4` | a higher rate did worse, unlike the perceptrons: `3e-3` with a patience of 40 gave 1.01 at two SiLU layers against 0.96 at `1e-3`. Rates of `5e-4` and `3e-4` did no better at about 1.3 and 1.7 times the cost of `1e-3` at the same patience of 40. A decay of `1e-1` moved the ratio by less than its noise and lowered the excess held-out negative log-likelihood by about 3% |
+| `batch_size`, `max_epochs` | `128`, `500` | 256 units a batch did no better at the same patience of 40 |
+| `validation_fraction`, `patience` | `0.2`, `20` | a patience of 40 moved the ratio by less than 1% at about 1.5 times the cost |
 
 On seeds the choice did not read, the four-layer SiLU network lowered the geometric mean of the
 paired RMSE ratios over the nine law and size cells to 0.85 (0.90, 0.88 and 0.77 by law), and that
