@@ -148,9 +148,21 @@ jobs:
           --basetemp="$RUNNER_TEMP/pytest"
         env:
           CLEVERLY_TEST_SHARD: ${{ matrix.shard }}/${{ matrix.shards }}
+          CLEVERLY_TEST_TIMINGS: ${{ runner.temp }}/timings
       - name: Report the least headroom the runner had
         if: always()
         run: scripts/ci_resources.sh report
+      # The seconds each scheduling unit took, and the digest of the units the shard collected.
+      # `tests-verdict` compares the digests; `python -m tests.ci_timings merge` turns a main
+      # run's files into `tests/ci-durations.json`, which balances the shards.
+      - name: Keep this shard's timings
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: timings-tests-${{ matrix.python-version }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/timings/
+          if-no-files-found: warn
+          retention-days: 30
 
   # One check for branch protection: green only when every shard of every interpreter passed.
   #
@@ -169,6 +181,18 @@ jobs:
     steps:
       - name: Every shard passed
         run: test "${{ needs.tests.result }}" = success
+      # The shards are balanced from the set of units each collected, so they partition the
+      # tests only when every shard of an interpreter collected the same set.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tests/ci_timings.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: timings-tests-*
+          path: timings
+      - name: Every shard of an interpreter collected the same units
+        run: python3 tests/ci_timings.py check timings
 
   # The slow tier: every tutorial notebook runs whole, refit cells included, and each callback's
   # `check_refits` reads the results. The `tests` job above skips the refit cells, which were
@@ -246,10 +270,19 @@ jobs:
       - if: steps.scope.outputs.run == 'true'
         env:
           PROPERTY_DIFFERENTIAL_PART: ${{ matrix.part }}/${{ strategy.job-total }}
+          CLEVERLY_TEST_TIMINGS: ${{ runner.temp }}/timings
         run: pytest -q -n auto --dist loadgroup --durations=20 tests/canonical/property_differential.py
       - name: Report the least headroom the runner had
         if: always() && steps.scope.outputs.run == 'true'
         run: scripts/ci_resources.sh report
+      - name: Keep this part's timings
+        if: always() && steps.scope.outputs.run == 'true'
+        uses: actions/upload-artifact@v5
+        with:
+          name: timings-property-differential-${{ matrix.part }}
+          path: ${{ runner.temp }}/timings/
+          if-no-files-found: warn
+          retention-days: 30
   # One check for branch protection: green only when every part of the differential succeeded.
   # `!cancelled()` for the reason given at `tests-verdict`.
   property-differential-verdict:
@@ -260,6 +293,16 @@ jobs:
     steps:
       - name: Every part of the differential passed
         run: test "${{ needs.property-differential.result }}" = success
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tests/ci_timings.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: timings-property-differential-*
+          path: timings
+      - name: Every part assigned the groups from the same set
+        run: python3 tests/ci_timings.py check --allow-empty timings
 
   # One backend at a time, which the `tests` job above cannot check: it installs `.[dev]`,
   # which pulls pandas *and* polars, so the single-backend and neither-installed branches of
