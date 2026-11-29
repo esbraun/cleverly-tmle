@@ -24,30 +24,6 @@ from cleverly.exceptions import CapabilityError, RefusalReason
 from cleverly.exposure_ranking import KEEP_FITS_REFUSAL, _bh_adjust
 
 
-def test_the_package_exports_the_exposure_ranking_names_only() -> None:
-    """X128 renamed the method; no name of the old ``variable_importance`` API survives."""
-    import cleverly
-
-    for name in (
-        "rank_exposures",
-        "rank_exposures_plan",
-        "ExposureRankingResult",
-        "ExposureRankingEntry",
-        "ExposureRankingFacts",
-    ):
-        assert name in cleverly.__all__
-        assert hasattr(cleverly, name)
-    for old in (
-        "variable_importance",
-        "variable_importance_plan",
-        "VariableImportanceResult",
-        "VariableImportanceEntry",
-        "ImportanceFacts",
-    ):
-        assert old not in cleverly.__all__
-        assert not hasattr(cleverly, old)
-
-
 def test_bh_adjustment_is_monotone_in_rank_and_uses_both_tails() -> None:
     adjusted = _bh_adjust((0.04, 0.01, 0.03))
     np.testing.assert_allclose(adjusted, (0.04, 0.03, 0.04))

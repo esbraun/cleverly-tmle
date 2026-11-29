@@ -201,7 +201,7 @@ def exposure_ranking_support(
     if adjustment == "bh":
         return Support("experimental", BH_REASON)
     reasons: list[str] = []
-    study = f"The {EXPOSURE_RANKING_STUDY} study"
+    study = f"The `{EXPOSURE_RANKING_STUDY}` study"
     if key.engine != "TMLE":
         reasons.append(f"{study} measures TMLE only, and this run fits {key.engine}.")
     if key.estimand != "ate":
@@ -231,14 +231,14 @@ def exposure_ranking_support(
         )
     if key.n < MEASURED_N:
         reasons.append(
-            f"The run has {key.n:,} rows, and the {EXPOSURE_RANKING_STUDY} study measures "
+            f"The run has {key.n:,} rows, and the `{EXPOSURE_RANKING_STUDY}` study measures "
             f"n = {MEASURED_N:,}; "
             "at n = 2,000 its design probe found the per-candidate tests liberal enough to "
             "lift the family-wise error rate to 0.080 at level 0.05."
         )
     if len(entries) > MEASURED_ROWS:
         reasons.append(
-            f"The run adjusts {len(entries)} rows, and the {EXPOSURE_RANKING_STUDY} study "
+            f"The run adjusts {len(entries)} rows, and the `{EXPOSURE_RANKING_STUDY}` study "
             f"measures at most {MEASURED_ROWS}."
         )
     measured = MEASURED_ENTRY_ROWS[key.cross_fitted]
