@@ -206,6 +206,81 @@ class TestAvailableMethodsAgreeWithTheFit:
         assert "rr" in result.estimates
 
 
+# ------------------------------------------------------------ every functional axis
+
+
+def _constructed_axes() -> set[str]:
+    """Every ``axis`` a study functional carries: the registered targets' axes, and the
+    literal axes that ``study.py`` passes to ``BackdoorMeanContrast``.
+
+    A new axis joins this set without an edit here, and then needs a record of its own in
+    ``IdentifiedEffect._adaptive_iptw_refusal``.
+    """
+    import ast
+    import inspect
+
+    from cleverly import study as study_module
+    from cleverly.targets import TARGETS
+
+    def values(node: ast.expr) -> set[str]:
+        # ``"a" if test else "b"`` gives both branches, never a constant of the test.
+        if isinstance(node, ast.IfExp):
+            return values(node.body) | values(node.orelse)
+        return {node.value} if isinstance(node, ast.Constant) else set()
+
+    axes = {spec.parameter_axis for spec in TARGETS.values()}
+    for node in ast.walk(ast.parse(inspect.getsource(study_module))):
+        if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "BackdoorMeanContrast":
+            for keyword in node.keywords:
+                if keyword.arg == "axis":
+                    axes |= values(keyword.value)
+    return axes
+
+
+_AXES = sorted(_constructed_axes())
+
+
+def _axis_refusal(study: CausalStudy, axis: str) -> Any:
+    from dataclasses import replace
+
+    from cleverly.targets import TARGETS
+
+    effect = study.identify(ATE())
+    targets = sorted(name for name, spec in TARGETS.items() if spec.parameter_axis == axis)
+    target = "ate" if axis == "arm" else (targets[0] if targets else axis)
+    functional = replace(
+        effect.functional, axis=axis, target=target, longitudinal=axis == "regimen"
+    )
+    return replace(effect, functional=functional)._adaptive_iptw_refusal(study.design)
+
+
+def test_the_axis_inventory_holds_the_axes_the_fallthrough_caught() -> None:
+    assert {"effect_modification", "trial", "dose_response", "regimen"} <= set(_AXES)
+
+
+def test_an_axis_without_a_record_is_not_a_redirection(study: CausalStudy) -> None:
+    """Control: the parametrized test below fails for an axis that no branch names."""
+    from cleverly._refusal import RefusalReason
+
+    refusal = _axis_refusal(study, "unnamed")
+    assert refusal is not None
+    assert refusal.reason is not RefusalReason.API_REDIRECTION
+
+
+@pytest.mark.parametrize("axis", _AXES)
+def test_every_functional_axis_is_supported_or_redirected(study: CausalStudy, axis: str) -> None:
+    """Each axis fits (arm, regime) or is an API redirection with no roadmap item."""
+    from cleverly._refusal import RefusalReason
+
+    refusal = _axis_refusal(study, axis)
+    if axis in {"arm", "regime"}:
+        assert refusal is None
+    else:
+        assert refusal is not None, axis
+        assert refusal.reason is RefusalReason.API_REDIRECTION, refusal
+        assert refusal.roadmap is None, refusal
+
+
 # ----------------------------------------------------------------------------- the record
 
 

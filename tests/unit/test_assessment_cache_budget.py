@@ -938,7 +938,7 @@ _DIRECT_FITS = {
     "estimators/atmle.py": (1, "fit time"),
     "estimators/ep.py": (2, "fit time"),
     "estimators/tmle.py": (1, "fit time"),
-    "interventions/fitted.py": (1, "fit time, a fitted policy's own fit in each fold"),
+    "interventions/fitted.py": (1, "fit time: the user's fit, one call per outer fold"),
     "interventions/tuning.py": (2, "fit time"),
     "learners/screeners.py": (1, "fit time and refit rows, the screen inside a nuisance fit"),
     "learners/super_learner.py": (1, "inside fit_learner's own learner"),

@@ -2250,7 +2250,7 @@ Risk ratios, odds ratios, and PAF require a binomial outcome. The other rows sup
 | binary | marginal or baseline-stratum `par` population attributable risk or `paf` population attributable fraction | exact ordinary TMLE |
 | binary | baseline-stratum arm mean, ATE, risk ratio, or odds ratio | ordinary TMLE, collaborative TMLE, complete-outcome DR-TMLE, or `AdaptiveIPTW` |
 | binary | marginal or baseline-stratum ATT or ATC | exact ordinary TMLE |
-| binary | marginal or baseline-stratum `ey_regime[...]` mean or `ate_regime[...]` contrast | exact ordinary TMLE; any intervention whose density is declared known, frozen per row |
+| binary | marginal or baseline-stratum `ey_regime[...]` mean or `ate_regime[...]` contrast | exact ordinary TMLE or `AdaptiveIPTW`; any intervention whose density is declared known, frozen per row |
 | binary, multi-arm, or continuous | marginal or baseline-stratum `msm[...]` coefficient | exact ordinary TMLE; any link registered in `cleverly.msm.LINKS`, with fixed projection measure |
 | binary or multi-arm | marginal or baseline-stratum `ey_ipsi[...]` mean or `ate_ipsi[...]` contrast | exact ordinary TMLE; fixed odds multipliers with a refitted mechanism |
 | continuous | one explicitly named marginal or baseline-stratum `ey_policy[...]` policy mean | exact ordinary TMLE |
@@ -2263,10 +2263,15 @@ A binary row admits an estimator whose class declares `simulated_confounding_rep
 An `AdaptiveIPTW` cell refits the stored estimator on the perturbed data (X82 part I). On a fit
 with a declared mechanism, a cell that flips the treatment declares the mechanism of the flipped
 treatment, $(1-k_A)\,g(a\mid W)+k_A\,g(1-a\mid W)$. The flip reads only the latent, so that
-is the exact mechanism of the cell, and the refit keeps its interval. A regime or MSM of an
-`AdaptiveIPTW` fit is refused ([X81](../roadmap.md#x81-adaptiveiptw-follow-ups) part (d)).
-`tests/unit/test_adaptive_iptw_refute.py` holds the zero-strength reproduction, a nonzero cell,
-and the check that a known-mechanism cell equals a direct fit with the flipped mechanism.
+is the exact mechanism of the cell, and the refit keeps its interval. A regime surface of an
+`AdaptiveIPTW` fit freezes each declared density per row, as the ordinary TMLE surface does, and
+each cell is the `AdaptiveIPTW` regime fit on that cell's data: the deterministic key for a
+density of 0 or 1, the stochastic key otherwise. `AdaptiveIPTW` fits no MSM, so an MSM request
+is redirected to `TMLE` (`api_redirection`). `tests/unit/test_adaptive_iptw_refute.py` holds the
+zero-strength reproduction, a nonzero cell, and the check that a known-mechanism cell equals a
+direct fit with the flipped mechanism, on the arm and the regime axes. For a regime it also holds
+the check that a nonzero cell equals a direct fit with the frozen densities, and mutation
+controls for a reused mechanism, a stale outcome and an unflipped declaration.
 
 **Fixed policies and projections.** A regime surface holds its declared density $q(a\mid W)$
 fixed. It refits the observed treatment mechanism and outcome regression after each perturbation.

@@ -7222,8 +7222,10 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         """Why ``adaptive_iptw`` does not fit this functional, or ``None`` where it does.
 
         The estimator reports arm means, the means of known regimes, the natural-course mean,
-        and the targets built from them. Every other axis, and ATT and ATC, belong to TMLE.
-        An intermediate variable needs an outcome regression, which the estimator does not fit.
+        and the targets built from them. Every other axis, and ATT and ATC, belong to TMLE,
+        except a trial pooled with external data, which belongs to ATMLE. Each is an API
+        redirection. An intermediate variable needs an outcome regression, which the
+        estimator does not fit.
 
         Parameters
         ----------
@@ -7257,11 +7259,24 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             return iptw_estimator.target_refusal(target)
         if axis in {"arm", "regime"} and target in TARGETS:
             return None
+        if axis == "effect_modification":
+            return iptw_estimator.axis_refusal("a conditional-contrast projection")
+        if axis == "dose_response":
+            return iptw_estimator.axis_refusal("a dose-response curve")
+        if axis == "trial":
+            return Refusal(
+                RefusalReason.API_REDIRECTION,
+                "AdaptiveIPTW estimates arm means, the means of known regimes, the "
+                "natural-course mean, and the targets built from them. For a trial pooled "
+                "with external data, use method='atmle', which estimates it.",
+                alternative="Fit method='atmle'.",
+            )
+        # An axis with no record of its own.  The test of every axis the functionals
+        # construct fails on this record, so a new axis needs a redirection above.
         return Refusal(
             RefusalReason.IMPLEMENTATION_GAP,
-            "no adaptive IPTW result was reviewed for this functional.",
+            f"AdaptiveIPTW has no record for the {axis!r} axis.",
             alternative="Fit method='tmle'.",
-            roadmap="X81",
         )
 
     def _sequential_methods(
