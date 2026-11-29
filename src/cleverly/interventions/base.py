@@ -852,9 +852,9 @@ _ESTIMATED_RULE = Refusal(
         "sample, and declare rule_kind='known'. For a point treatment, LearnedRuleValue "
         "estimates the average value of rules learned inside each training fold, or with "
         "cross_fit=False the value of one rule learned on every row "
-        "(docs/technical-reference/point-treatment-tmle.md, Learned rules). For two "
-        "longitudinal nodes, LTMLE(regimens=LearnedRegimen()) estimates the value of the rule "
-        "pairs learned inside each training fold "
+        "(docs/technical-reference/point-treatment-tmle.md, Learned rules). For two or "
+        "more longitudinal nodes, LTMLE(regimens=LearnedRegimen()) estimates the value of the "
+        "rules learned inside each training fold "
         "(docs/technical-reference/longitudinal-tmle.md, Learned regimens)."
     ),
     roadmap="X11",

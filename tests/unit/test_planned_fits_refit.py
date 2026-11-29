@@ -167,7 +167,7 @@ def test_refit_plan_counts_the_fits_of_one_refit(kind: str) -> None:
     assert refused == refit_refused
     if refused is not None:
         # The reconfigured kinds and a learned regimen, whose refit this version refuses.
-        assert not KINDS[kind].refits or kind == "learned_regimen"
+        assert not KINDS[kind].refits or kind.startswith("learned_regimen")
         return
     plan = refit_plan(result)
     assert plan.folds == "realized"

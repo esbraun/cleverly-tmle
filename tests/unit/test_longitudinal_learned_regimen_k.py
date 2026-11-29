@@ -35,6 +35,7 @@ support  a three-node fit and a four-node fit read experimental (no row covers t
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +55,7 @@ from cleverly.longitudinal import (
     DynamicRegimen,
     LearnedRegimen,
     LongitudinalResult,
+    Regimen,
     estimator,
     learned,
 )
@@ -855,6 +857,98 @@ def test_wk10_one_node_refuses_with_the_point_treatment_alternative(frame: pd.Da
         "two or more decision nodes, and this design has 1",
         "TMLE(learned_rule=LearnedRule())",
     )
+
+
+# --------------------------------------------------------------------------- W-K11
+
+
+def _guarded(regimens: Any, frame: pd.DataFrame, columns: dict[str, Any], **kw: Any) -> Any:
+    """The counts the guard received and the fit's parent ``tracemalloc`` peak."""
+    import tracemalloc
+
+    from cleverly.longitudinal import _memory_guard as guard
+
+    seen: dict[str, Any] = {}
+    shipped = guard.fit_counts
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        seen["counts"] = shipped(*args, **kwargs)
+        return seen["counts"]
+
+    estimator = LTMLE(regimens, **settings(**kw))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(guard, "fit_counts", spy)
+        tracemalloc.start()
+        try:
+            estimator.fit(frame, **columns)
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+    return seen["counts"], peak
+
+
+@pytest.mark.parametrize(("nodes", "n"), [(3, 2000), (4, 2000), (3, 20000), (4, 20000)])
+def test_wk11_the_guard_counts_every_branch_plan_and_bounds_the_peak(nodes: int, n: int) -> None:
+    """The guard counts the 2^K branch plans and no band, and its prediction bounds the peak.
+
+    Measured on this branch: the prediction reads 2.88 to 10.80 times the traced peak, and a
+    mutation counting one plan reads 0.70 to 1.20, under the 1.35 bound.
+    """
+    from cleverly.longitudinal import _memory_guard as guard
+
+    four = nodes == 4
+    counts, peak = _guarded(
+        LearnedRegimen(), panel(n, seed=3, four=four), FOUR if four else COLUMNS
+    )
+    assert (counts.plans, counts.learned_nodes) == (2**nodes, nodes)
+    assert not counts.simultaneous
+    assert guard.predict(counts).predicted >= 1.35 * peak
+    assert f"{2**nodes} regimens" in guard.outside_range(counts)
+
+
+def _memory_refusal(regimens: Any, frame: pd.DataFrame, columns: dict[str, Any]) -> str:
+    from cleverly.longitudinal import _memory_guard as guard
+
+    counts, _ = _guarded(regimens, frame, columns)
+    predicted = guard.predict(counts).predicted
+    with pytest.raises(guard.LongitudinalMemoryError) as caught:
+        LTMLE(regimens, **settings(), max_memory_bytes=predicted - 1).fit(frame, **columns)
+    assert caught.value.predicted == predicted
+    return str(caught.value)
+
+
+@pytest.mark.parametrize("nodes", [2, 3, 4])
+def test_wk11_a_learned_refusal_states_no_factor_and_no_band(nodes: int) -> None:
+    if nodes == 2:
+        frame, columns = two_node.panel(), two_node.COLUMNS
+    else:
+        frame, columns = panel(seed=3, four=nodes == 4), FOUR if nodes == 4 else COLUMNS
+    text = _memory_refusal(LearnedRegimen(), frame, columns)
+    assert (
+        f"For a learned regimen at {nodes} nodes the prediction counts each of its "
+        f"{2**nodes} branch plans as a full recursion"
+    ) in " ".join(text.split())
+    assert "up to 3.5 times" not in text
+    assert "simultaneous band" not in text
+    assert "fewer regimens" not in text
+
+
+def test_wk11_a_static_refusal_keeps_the_factor() -> None:
+    from itertools import product
+
+    regimens = [Regimen(f"static {arms}", arms) for arms in product((0, 1), repeat=3)]
+    text = " ".join(_memory_refusal(regimens, panel(seed=3), COLUMNS).split())
+    assert "up to 3.5 times" in text
+    assert "learned regimen" not in text
+
+
+def test_wk11_a_learned_fit_counts_no_band() -> None:
+    """``fit_counts`` drops the band for a learned regimen only: forced on, the counts differ."""
+    from cleverly.longitudinal import _memory_guard as guard
+
+    counts, _ = _guarded(LearnedRegimen(), panel(seed=3), COLUMNS)
+    banded = replace(counts, simultaneous=True)
+    assert guard.predict(banded).band > 0 == guard.predict(counts).band
 
 
 # --------------------------------------------------------------------------- support

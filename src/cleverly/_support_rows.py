@@ -6468,7 +6468,8 @@ def _learned_regimen_rows() -> tuple[SupportRow, ...]:
                 "A continuous outcome with q_bounds=, declared node bounds, ratio_trim=, an "
                 "uncensored panel and a known mechanism are keyed apart and read experimental; a "
                 "stopping rule is keyed apart and reads experimental. More than two "
-                "nodes, repeats above 1, n_folds=1, weights and clusters refuse. No comparator: "
+                "nodes are keyed apart; repeats above 1, n_folds=1, weights and clusters refuse. "
+                "No comparator: "
                 "no maintained package fits a learned two-node regimen by cross-validated TMLE.",
             ],
         ),
@@ -7380,10 +7381,11 @@ def _x76_markov_rows() -> tuple[SupportRow, ...]:
     )
 
 
-#: A learned two-node regimen (``LearnedRegimen``, X11 (b)) keys the regimen kind ``learned``.
-#: The row ``G47`` of the ``learned-regimen-ltmle`` study covers the cross-fitted censored
-#: two-node fit with every option at its default; every other composition of that kind matches
-#: no row and reads experimental.
+#: A learned regimen (``LearnedRegimen``, X11 (b) and (b2)) keys the regimen kind ``learned``,
+#: and its node count is the length of the treatment axis. The row ``G47`` of the
+#: ``learned-regimen-ltmle`` study covers the cross-fitted censored two-node fit with every
+#: option at its default; every other composition of that kind, more nodes included, matches no
+#: row and reads experimental.
 LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
     (
         *_long_rows(),
@@ -7779,14 +7781,16 @@ FAMILY_THEORY: Final[Mapping[str, TheoryAnchor]] = {
         "tests/discrete_law_point_survival.py",
         "tests/unit/test_separable_effects_law.py",
     ),
-    # X11 (b): with each fold's rule pair held fixed the learned fit is the known
-    # ``DynamicRegimen`` fit bit for bit, so the dynamic-rule oracle covers it fold by fold.
+    # X11 (b), (b2): with each fold's rules held fixed the learned fit is the known
+    # ``DynamicRegimen`` fit bit for bit, so the dynamic-rule oracle covers it fold by fold at
+    # two nodes; at three the K-node witnesses tie it to the known fit and a longhand.
     "learned": _anchor(
-        "a learned two-node regimen (`LearnedRegimen`), the stacked value "
+        "a learned regimen (`LearnedRegimen`) at two or more nodes, the stacked value "
         "$\\sum_v (n_v/n)\\Psi_{d_{nv}}$",
         "tests/discrete_law_longitudinal.py",
         "tests/unit/test_influence_gateaux_longitudinal.py",
         "tests/unit/test_longitudinal_learned_regimen.py",
+        "tests/unit/test_longitudinal_learned_regimen_k.py",
     ),
 }
 
