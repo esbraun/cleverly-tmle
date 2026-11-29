@@ -1213,14 +1213,12 @@ def _by_subject() -> list[Any]:
     return [case for subject in SUBJECTS for case in _by_kind(subject)]
 
 
-@pytest.mark.parametrize(("subject", "kind"), _subject_kinds())
 def test_the_rules_agree_with_the_study_on_each_perturbation(subject: str, kind: str) -> None:
     """F10: a rule missing a conjunct, or reading a moved threshold, disagrees somewhere."""
     judged = judge(subject, kind)
     assert judged.wrong.empty, judged.wrong.to_string()
 
 
-@pytest.mark.parametrize(("subject", "shard"), _subject_shards())
 def test_the_rules_agree_with_the_study_on_each_extra_column(subject: str, shard: int) -> None:
     """L10: a scaling, a shift and a floor of each extra column in each cell, such as a count.
 
@@ -1233,7 +1231,6 @@ def test_the_rules_agree_with_the_study_on_each_extra_column(subject: str, shard
     assert disagreeing == {}
 
 
-@pytest.mark.parametrize("subject", _by_subject())
 def test_the_perturbations_reach_a_threshold(subject: str) -> None:
     """A perturbation set that moved no verdict of a subject would test no clause of it."""
     if subject_rows(subject).empty:
@@ -1246,7 +1243,6 @@ def test_the_perturbations_reach_a_threshold(subject: str) -> None:
     assert any(judge(subject, kind).moved for kind in KINDS if kind != "none")
 
 
-@pytest.mark.parametrize("subject", _by_subject())
 def test_each_clause_a_subject_uses_has_its_own_binding_witness(subject: str) -> None:
     """Rev 3 section 8, per subject: a witness of the subject, or a verified reason."""
     if subject_rows(subject).empty:
@@ -1256,7 +1252,6 @@ def test_each_clause_a_subject_uses_has_its_own_binding_witness(subject: str) ->
     assert sorted(used - covered) == [], "unbound clauses: no witness of this subject"
 
 
-@pytest.mark.parametrize("subject", _by_subject())
 def test_each_candidate_at_no_loss_reproduces_the_complete_case(subject: str) -> None:
     """F18 for every statistic type: at ``k = 0`` each candidate is the complete case."""
     read, accountable, wrong = candidates_at_no_loss(subject)
@@ -1302,11 +1297,6 @@ def _reasons() -> list[Any]:
     return cases
 
 
-@pytest.mark.parametrize(
-    "witness",
-    _witnesses(),
-    ids=lambda witness: "missing" if witness is None else "/".join(witness[:3]),
-)
 def test_each_binding_witness_decides_its_clause(witness: tuple[str, ...] | None) -> None:
     """The witness makes the clause decide a verdict alone, and the study agrees there."""
     assert witness is not None, f"{BINDINGS} does not exist"
@@ -1316,17 +1306,6 @@ def test_each_binding_witness_decides_its_clause(witness: tuple[str, ...] | None
     assert judged.wrong.empty, judged.wrong.to_string()
 
 
-@pytest.mark.parametrize(
-    ("reason", "shard"),
-    _reasons(),
-    ids=lambda value: (
-        "/".join(value[:3])
-        if isinstance(value, tuple)
-        else f"shard{value}"
-        if isinstance(value, int)
-        else "all"
-    ),
-)
 def test_each_stated_reason_holds(reason: tuple[str, ...] | None, shard: int | None) -> None:
     """A pair without a witness of its subject carries a reason, and the reason is checked.
 
@@ -1343,6 +1322,55 @@ def test_each_stated_reason_holds(reason: tuple[str, ...] | None, shard: int | N
         assert unperturbed_input(subject, family, clause, argument, shard=shard) == []
     else:
         assert REASON_CHECKS[code](subject, family, clause, argument) == []
+
+
+def _reason_id(value: Any) -> str:
+    if isinstance(value, tuple):
+        return "/".join(value[:3])
+    return f"shard{value}" if isinstance(value, int) else "all"
+
+
+#: Each parametrized test's argument names, its cases and its ``ids``. The cases are built by
+#: :func:`pytest_generate_tests` when pytest collects this file, and not when another module
+#: imports it: they read the committed rows of every subject (:func:`kind_count`), which took
+#: about 190 MB, and fast-tier tests import this module for its helpers.
+CASES: dict[str, tuple[tuple[str, ...], Callable[[], list[Any]], Any]] = {
+    "test_the_rules_agree_with_the_study_on_each_perturbation": (
+        ("subject", "kind"),
+        _subject_kinds,
+        None,
+    ),
+    "test_the_rules_agree_with_the_study_on_each_extra_column": (
+        ("subject", "shard"),
+        _subject_shards,
+        None,
+    ),
+    "test_the_perturbations_reach_a_threshold": (("subject",), _by_subject, None),
+    "test_each_clause_a_subject_uses_has_its_own_binding_witness": (
+        ("subject",),
+        _by_subject,
+        None,
+    ),
+    "test_each_candidate_at_no_loss_reproduces_the_complete_case": (
+        ("subject",),
+        _by_subject,
+        None,
+    ),
+    "test_each_binding_witness_decides_its_clause": (
+        ("witness",),
+        _witnesses,
+        lambda witness: "missing" if witness is None else "/".join(witness[:3]),
+    ),
+    "test_each_stated_reason_holds": (("reason", "shard"), _reasons, _reason_id),
+}
+
+
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+    """Parametrize each test of :data:`CASES` with its cases."""
+    case = CASES.get(metafunc.function.__name__)
+    if case is not None:
+        names, cases, ids = case
+        metafunc.parametrize(names if len(names) > 1 else names[0], cases(), ids=ids)
 
 
 def test_an_unmoved_reason_fails_where_a_kind_moves_the_cell() -> None:

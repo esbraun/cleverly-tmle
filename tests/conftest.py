@@ -30,7 +30,7 @@ import cleverly
 from cleverly.estimators import CTMLE, TMLE
 from cleverly.estimators.ctmle import CTMLEStrategy
 from cleverly.learners import SuperLearner
-from tests import ci_timings, tiers
+from tests import ci_timings, memory_budget, tiers
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -104,6 +104,11 @@ def pytest_configure(config: pytest.Config) -> None:
     timings = os.environ.get(ci_timings.TIMINGS_ENV, "").strip()
     if timings:
         config.pluginmanager.register(TimingRecorder(Path(timings)), "cleverly-ci-timings")
+    # Registered last, so its hook wraps the timing one: a heavy test's wait for the memory lock
+    # is not counted as the test's own time.
+    config.pluginmanager.register(
+        memory_budget.Recorder(os.environ.get(memory_budget.ENV)), "cleverly-memory-budget"
+    )
 
 
 class _GroupSuffix:

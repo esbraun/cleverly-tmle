@@ -94,6 +94,24 @@ A stale table only unbalances the shards. The assignment depends on the tests ea
 collects, and the `tests` check fails when two shards of one row collected different tests, so no
 test is dropped or run twice.
 
+## Memory in the fast suite
+
+A CI shard runs four workers on a 16 GB runner, and every worker imports every test module while
+it collects. When the workers fill the runner, the longitudinal memory guard refuses the next
+guarded fit, or the runner dies with no log. `tests/memory_budget.py` keeps the suite inside it:
+
+- Load nothing large at import. Read a committed pilot through `tests.pilot_rows.Pilot`, and
+  build a table that fits an exact law on first use, not as a module constant.
+- A test may raise its worker's memory by at most 1.5 GiB over its start. The `tests` job records
+  every test's memory and fails when an unlisted test goes over, naming it. Read the rows in
+  blocks or load fewer columns. A test that cannot do so goes in `HEAVY` with its measured rise,
+  and the `HEAVY` tests on one machine take turns.
+- A module whose module-scoped fixture holds more than a few hundred MB is one `xdist_group`, so
+  one worker builds it once.
+
+To read a run's figures locally, set `CLEVERLY_MEMORY_REPORT` to a directory, run the tests, and
+run `python -m tests.memory_budget <directory>`.
+
 ## Choose affected studies
 
 A change affects a study when it can move that study's inputs, fits, or verdicts. Typical examples

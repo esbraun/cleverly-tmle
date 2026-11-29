@@ -79,6 +79,7 @@ IN_SCOPE: tuple[str, ...] = (
     "tests/docs_impact.py",
     "tests/ci_timings.py",
     "tests/tiers.py",
+    "tests/memory_budget.py",
     "uv.lock",
 )
 
@@ -736,6 +737,7 @@ AREAS: tuple[Area, ...] = (
             "scripts/ci_resources.sh",
             "tests/ci_timings.py",
             "tests/tiers.py",
+            "tests/memory_budget.py",
         ),
         (DEV + "pull-requests.md", DEV + "testing-strategy.md"),
     ),

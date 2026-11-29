@@ -5201,6 +5201,13 @@ class TestPropertyDifferential:
 
         return property_differential
 
+    @staticmethod
+    def _perturbation_cases(job: Any) -> list[Any]:
+        """The cases ``pytest_generate_tests`` gives the per-perturbation test of the job."""
+        names, cases, _ = job.CASES["test_the_rules_agree_with_the_study_on_each_perturbation"]
+        assert names == ("subject", "kind")
+        return cases()
+
     def test_the_differential_lists_every_committed_study(self) -> None:
         job = self._job()
         committed = {
@@ -5208,23 +5215,13 @@ class TestPropertyDifferential:
             for study in STUDIES
             if study.artifact("property-replicates.parquet").exists()
         }
-        parametrized = {
-            value.values[0]
-            for mark in job.test_the_rules_agree_with_the_study_on_each_perturbation.pytestmark
-            if mark.args[0] == ("subject", "kind")
-            for value in mark.args[1]
-        }
+        parametrized = {value.values[0] for value in self._perturbation_cases(job)}
         assert parametrized == committed | set(job.SYNTHETIC_MODULES)
         assert set(UNCOMMITTED_MODULES) <= set(job.SYNTHETIC_MODULES)
 
     def test_the_differential_runs_every_perturbation(self) -> None:
         job = self._job()
-        cases = [
-            value.values
-            for mark in job.test_the_rules_agree_with_the_study_on_each_perturbation.pytestmark
-            if mark.args[0] == ("subject", "kind")
-            for value in mark.args[1]
-        ]
+        cases = [value.values for value in self._perturbation_cases(job)]
         kinds = {kind for _, kind in cases}
         # Every subject runs every kind, each on the worker group that judges it.
         assert len(cases) == len(set(cases)) == len(job.SUBJECTS) * len(kinds)

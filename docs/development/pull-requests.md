@@ -146,7 +146,9 @@ A shard keeps each `xdist_group` whole (`tests/conftest.py`). The shards are bal
 seconds each group or test took on CI (`tests/ci-durations.json`). Set `CLEVERLY_TEST_SHARD=i/N` to
 run one locally. Each shard and each part prints the runner's memory, swap and disk before its
 tests, and the least headroom it had at the end. A runner that runs out of either dies with no
-log, so a shrinking margin in a job that passed is the warning.
+log, so a shrinking margin in a job that passed is the warning. Each `tests` shard also records
+every test's memory and fails when one test raises its worker's memory by more than its budget
+([Memory in the fast suite](testing-strategy.md#memory-in-the-fast-suite)).
 
 The `tests` and `property-differential` checks are summary jobs that report their shards or parts
 together. They run when a shard fails, but not when the run is cancelled. Otherwise a cancelled

@@ -37,11 +37,14 @@ from tests.studies.evidence.registry import ROOT, StudyRecord, registered
 STUDIES = registered()
 IDS = [study.slug for study in STUDIES]
 
-#: Shared machinery a study may import without naming it in its manifest. ``tests/ci_timings.py``
-#: and ``tests/tiers.py`` reach a study only through ``tests/conftest.py``: they schedule CI
-#: shards and choose a tier, and compute nothing a study publishes.
+#: Shared machinery a study may import without naming it in its manifest. ``tests/ci_timings.py``,
+#: ``tests/tiers.py`` and ``tests/memory_budget.py`` reach a study only through
+#: ``tests/conftest.py``: they schedule CI shards, choose a tier and watch each test's memory, and
+#: compute nothing a study publishes.
 FRAMEWORK_PREFIXES = ("tests/studies/evidence/",)
-FRAMEWORK_FILES = frozenset({"tests/parallel.py", "tests/ci_timings.py", "tests/tiers.py"})
+FRAMEWORK_FILES = frozenset(
+    {"tests/parallel.py", "tests/ci_timings.py", "tests/tiers.py", "tests/memory_budget.py"}
+)
 
 #: Ratchet: study slug -> modules its runner or properties import that its manifest omits.
 #:
