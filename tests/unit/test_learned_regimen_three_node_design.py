@@ -177,7 +177,7 @@ def test_the_declared_gates_are_read() -> None:
 #: The pilot labels and the draws each drew (``rows/X11/scripts/b2-pilot/pilot.py`` in the
 #: plans repository): draw ``i``'s sample seed is the first word of
 #: ``SeedSequence([label, i])``.
-PILOT_LABELS = {20271961: 400, 20271962: 400, 20271963: 1_600}
+PILOT_LABELS = {20271961: 400, 20271962: 400, 20271963: 1_600, 20271965: 100, 20271966: 1_600}
 
 
 def _other_studies() -> list[Any]:

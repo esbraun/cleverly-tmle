@@ -75,17 +75,13 @@ def test_each_static_value_is_exact_enumeration(arms: tuple[int, int, int]) -> N
     assert law.static_values()[arms] == pytest.approx(exact, abs=1e-10)
 
 
-def test_the_integrator_matches_quad_at_the_optimal_rules() -> None:
-    """At a rule sequence that reads ``W1``: adaptive quadrature with the integrator's own
-    breakpoints passed, to 1e-8."""
-    rules = law.OPTIMAL
+def _quad_value(rules: law.Rules) -> float:
     total = 0.0
     for w2 in law.W2_LEVELS:
         cuts = law.breakpoints(rules, w2)
 
         def integrand(w1: float, w2: float = w2) -> float:
-            terms = law._cell_terms(rules, np.array([w1]), w2)
-            return float(terms["q1"][0])
+            return float(law._cell_terms(rules, np.array([w1]), w2)["q1"][0])
 
         points = [float(c) for c in cuts if -1.0 < c < 1.0]
         total += (
@@ -94,7 +90,21 @@ def test_the_integrator_matches_quad_at_the_optimal_rules() -> None:
                 integrand, -1.0, 1.0, points=points or None, limit=400, epsabs=1e-11, epsrel=1e-11
             )[0]
         )
-    assert law.optimal_value().value == pytest.approx(total, abs=1e-8)
+    return total
+
+
+def test_the_integrator_matches_quad_at_the_optimal_rules() -> None:
+    """At a rule sequence that reads ``W1``: adaptive quadrature with the integrator's own
+    breakpoints passed, to 1e-8."""
+    assert law.optimal_value().value == pytest.approx(_quad_value(law.OPTIMAL), abs=1e-8)
+
+
+def test_the_integrator_matches_quad_at_a_fitted_fold_sequence(frame) -> None:
+    """The second ``W1``-reading triple of plan section 5: one fold's fitted sequence, whose
+    rules are polynomial and logistic boundaries rather than the law's own."""
+    train = np.arange(len(frame)) % law.N_FOLDS != 0
+    rules = law.fitted_rules(law.q_learning(frame, train, "declared").models, "fold")
+    assert law.rule_value(rules).value == pytest.approx(_quad_value(rules), abs=1e-8)
 
 
 def test_the_harness_checks_every_row(declared) -> None:
