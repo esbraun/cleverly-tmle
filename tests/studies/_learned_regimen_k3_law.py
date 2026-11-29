@@ -265,9 +265,34 @@ def _square_first(x: np.ndarray) -> np.ndarray:
     return x
 
 
+class OutcomeLogistic(LogisticRegression):
+    """Main-terms logistic that predicts the observed share when a fit sees one class.
+
+    With both classes it is ``LogisticRegression`` exactly. Only the ``fold_locality`` control
+    meets a one-class fit: it learns each fold's rules on about 320 validation rows, where a
+    node-3 stratum can hold 40 rows whose outcomes are all 1.
+    """
+
+    def fit(self, x: Any, y: Any, sample_weight: Any = None) -> OutcomeLogistic:
+        labels = np.unique(np.asarray(y))
+        if labels.size > 1:
+            self.constant_ = None
+            return super().fit(x, y, sample_weight=sample_weight)
+        self.constant_ = float(labels[0]) if labels.size else 0.0
+        self.classes_ = np.array([0.0, 1.0])
+        self.n_features_in_ = np.asarray(x).shape[1]
+        return self
+
+    def predict_proba(self, x: Any) -> np.ndarray:
+        if getattr(self, "constant_", None) is None:
+            return super().predict_proba(x)
+        p = np.full(np.asarray(x).shape[0], self.constant_)
+        return np.column_stack([1.0 - p, p])
+
+
 def outcome_learner() -> LogisticRegression:
     """The node-3 learner: main-terms logistic, fitted per stratum, a correct model."""
-    return LogisticRegression(C=1e6, max_iter=1000)
+    return OutcomeLogistic(C=1e6, max_iter=1000)
 
 
 def declared_pseudo() -> Pipeline:

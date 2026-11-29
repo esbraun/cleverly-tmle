@@ -80,10 +80,17 @@ from tests.studies.learned_regimen_ltmle_three_node import (
 base = law.base
 
 CALIBRATION_N = PRIMARY_N
-#: The draws of each property cell, sized on the pilot by the per-cell rules of
-#: ``test_learned_regimen_three_node_design``.
-CALIBRATION_REPLICATES = 9_200
-COVERAGE_REPLICATES = 2_400
+#: The ``interval_calibration`` draws: the smallest multiple of 400, at least 1,200, whose
+#: predictive probability that the positive's SE-ratio and coverage legs pass is at least 0.95 on
+#: the 2,000 pooled ``three_node`` pilot draws (guide/studies.md, Sizing: the arm-pooled rule,
+#: whose one arm here is the declared fit).
+CALIBRATION_REPLICATES = 7_200
+#: The ``conservative_coverage`` draws: the 400-draw pilot leaves the predictive rule unable to
+#: size the cell, so its count is the at-target one (bias 0 and coverage 0.95, with the control's
+#: pilot coverage), and the plug-in pass at that count is at least 0.90 (guide/studies.md, Sizing).
+COVERAGE_REPLICATES = 2_000
+#: The ``targeting_necessity`` draws of each label and the ``fold_locality`` draws (two fits
+#: each): the floor, at which each label's predictive pass is above 0.98 on its pilot.
 NECESSITY_REPLICATES = 1_200
 LOCALITY_REPLICATES = 1_200
 #: The plan's shrunken-SE control of the calibration family: the declared SE times 0.8.

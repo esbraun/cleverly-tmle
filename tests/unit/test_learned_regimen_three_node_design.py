@@ -177,7 +177,7 @@ def test_the_declared_gates_are_read() -> None:
 #: The pilot labels and the draws each drew (``rows/X11/scripts/b2-pilot/pilot.py`` in the
 #: plans repository): draw ``i``'s sample seed is the first word of
 #: ``SeedSequence([label, i])``.
-PILOT_LABELS = {20271961: 400, 20271962: 400}
+PILOT_LABELS = {20271961: 400, 20271962: 400, 20271963: 1_600}
 
 
 def _other_studies() -> list[Any]:
@@ -277,3 +277,121 @@ def test_no_pilot_seed_is_a_declared_seed() -> None:
         assert label not in records and label not in (study.SEED, study.RESAMPLING_SEED)
         drawn = {int(np.random.SeedSequence([label, i]).generate_state(2)[0]) for i in range(draws)}
         assert not drawn & declared, label
+
+
+# ---------------------------------------------------------------------------- the sizing
+
+#: The pilot's readings (``rows/X11/scripts/b2-pilot/readings.py`` on the 2,800 rows of
+#: ``pilot.jsonl``; no failed fit and no solver warning, rule L4 on every row). ``three_node``
+#: pools the 400 paired draws of label 20271961 with the 1,600 of 20271963; the paired families
+#: read their own pilots. Each bias is in its own arm's SD, each displacement in positive-arm SDs.
+PILOT = {
+    "three_node": ({"ratio": 1.01526, "bias": 0.003521, "coverage": 0.949}, 2_000),
+    "squared_w1_three_node": (
+        {"ratio": 0.980622, "bias": -0.045391, "coverage": 0.9525, "control_coverage": 0.89},
+        400,
+    ),
+}
+PILOT_CONTROLS = {"shrunken": (0.812208, 0.8845), "noise": (0.750938, 0.856)}
+PILOT_NECESSITY = {
+    "squared_w1_three_node": (
+        {"positive": -0.045391, "control": 4.646931, "displacement": 3.202189},
+        400,
+    ),
+    "three_node": ({"positive": 0.003521, "control": 1.060941, "displacement": 0.90485}, 2_000),
+}
+PILOT_LOCALITY = ({"positive": -0.011423, "control": 4.835062, "displacement": 6.280534}, 400)
+#: The mean seconds per fit, harness included (5 processes on 4 cores).
+PILOT_SECONDS = 5.63
+
+
+def _design() -> Any:
+    from tests.unit import test_learned_regimen_ltmle_design as rules
+
+    return rules
+
+
+def test_the_primary_count() -> None:
+    rules = _design()
+    reading, pilot = PILOT["three_node"]
+
+    def passes(replicates: int) -> float:
+        return rules.bias_pass(reading["bias"], replicates, pilot) * rules.floor_pass(
+            reading["coverage"], replicates, study.STUDY.margins.coverage_floor, pilot
+        )
+
+    assert study.PRIMARY_REPLICATES == rules._smallest(passes) == 1_200
+    assert passes(1_200) > 0.999
+
+
+def test_the_calibration_count() -> None:
+    """The predictive per-cell rule on the 2,000 pooled draws gives 7,200 (0.951); with the
+    readings as known it passes at 0.9998. On the first 400 draws alone no count reached 0.95, and
+    the at-target count (2,800) had a plug-in pass of 0.893, under 0.90, so the arm's pilot was
+    extended."""
+    rules = _design()
+    reading, pilot = PILOT["three_node"]
+    count = properties.CALIBRATION_REPLICATES
+    assert count == rules._smallest(lambda r: rules.calibration_pass(r, reading, pilot)) == 7_200
+    assert rules.calibration_pass(count, reading, pilot) == pytest.approx(0.951, abs=1e-3)
+    assert rules.calibration_pass(count, reading, None) > 0.999
+
+
+def test_the_controls_fail_at_the_declared_count() -> None:
+    rules = _design()
+    _, pilot = PILOT["three_node"]
+    for ratio, coverage in PILOT_CONTROLS.values():
+        assert rules.control_pass(ratio, properties.CALIBRATION_REPLICATES, pilot) > 0.999
+        assert ratio < study.STUDY.margins.calibration_se_ratio[0]
+        assert coverage < study.STUDY.margins.calibration_coverage[0]
+
+
+def test_the_coverage_count() -> None:
+    """At target (bias 0, coverage 0.95, the control at its pilot coverage) 2,000 is the smallest
+    count at 0.95; the plug-in pass there is 0.976, at least 0.90."""
+    rules = _design()
+    reading, _ = PILOT["squared_w1_three_node"]
+    floor = study.STUDY.margins.calibration_coverage[0]
+
+    def passes(replicates: int, bias: float, coverage: float) -> float:
+        return (
+            rules.bias_pass(bias, replicates, None)
+            * rules.floor_pass(coverage, replicates, floor, None)
+            * rules.ceiling_pass(reading["control_coverage"], replicates, floor, None)
+        )
+
+    count = properties.COVERAGE_REPLICATES
+    assert count == rules._smallest(lambda r: passes(r, 0.0, 0.95)) == 2_000
+    assert passes(count, reading["bias"], reading["coverage"]) == pytest.approx(0.976, abs=1e-3)
+
+
+def test_the_paired_counts() -> None:
+    rules = _design()
+    for label, (reading, pilot) in PILOT_NECESSITY.items():
+        count = rules._smallest(
+            lambda r, reading=reading, pilot=pilot: rules.paired_pass(reading, r, pilot)
+        )
+        assert properties.NECESSITY_REPLICATES == count == 1_200, label
+        assert rules.paired_pass(reading, 1_200, pilot) > 0.98, label
+    assert set(PILOT_NECESSITY) == set(study.NECESSITY_LABELS)
+    reading, pilot = PILOT_LOCALITY
+    assert (
+        properties.LOCALITY_REPLICATES
+        == rules._smallest(lambda r: rules.paired_pass(reading, r, pilot))
+        == 1_200
+    )
+    assert rules.paired_pass(reading, 1_200, pilot) > 0.99
+
+
+def test_the_budget() -> None:
+    """15,200 fits (``fold_locality`` fits twice per draw), about 24 CPU-hours at the pilot's
+    rate."""
+    fits = (
+        study.PRIMARY_REPLICATES
+        + properties.CALIBRATION_REPLICATES
+        + properties.COVERAGE_REPLICATES
+        + len(study.NECESSITY_LABELS) * properties.NECESSITY_REPLICATES
+        + 2 * properties.LOCALITY_REPLICATES
+    )
+    assert fits == 15_200
+    assert fits * PILOT_SECONDS / 3600 == pytest.approx(23.8, abs=0.1)
