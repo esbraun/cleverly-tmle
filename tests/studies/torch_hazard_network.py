@@ -34,10 +34,19 @@ reference and publishes an empty equivalence artifact. The policy is ``gated``, 
 any run. A green record adds no support row: ``G32.competing`` (the cross-fitted one-step
 competing-risks hazard row at four nodes) names no learner and already covers the fits, and the
 study joins the validation grid as the learner evidence of ``HazardNetwork``.
+
+**Driver smoke.** ``python -m tests.canonical.torch_hazard_network.regenerate --replicates 2
+--output <scratch> --jobs 1 --allow-failures``, on c497975f7 with this entry point added, ran
+the primary through the shared driver in 27 s of wall time, skipped the property phase as a
+smoke does (``properties.csv`` holds its header only), wrote the six artifacts and the
+manifest (with ``configuration["torch"]``) and exited 0, writing nothing into the record's
+directory.
 """
 
 from __future__ import annotations
 
+import importlib.metadata
+import importlib.util
 from functools import partial
 from typing import Any
 
@@ -168,6 +177,14 @@ CONFIGURATION = {
     "fold_seed": "stream_seed(record, 'fold_partition', 'primary', scenario, replicate)",
     "learner_seed": "stream_seed(record, 'learner_seed', 'primary', slot, scenario, replicate)",
     "threads": "cleverly.learners.get_thread_limit() = 1, and every BLAS thread variable 1",
+    # The network fits are bitwise reproducible only within one PyTorch version, and the
+    # manifest's library versions name no torch, so the configuration records it. The fast tier
+    # imports this module without the ``torch`` extra.
+    "torch": (
+        importlib.metadata.version("torch")
+        if importlib.util.find_spec("torch") is not None
+        else "not installed"
+    ),
 }
 
 

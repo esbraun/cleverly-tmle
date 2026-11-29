@@ -158,9 +158,16 @@ PROPERTY_REPLICATES = 2_800
 #: the 3,600 draws past 2,800 add about 2.8 CPU-h.
 ORACLE_REPLICATES = 6_400
 
-#: The ``learners`` draws that also fit the Super Learner comparison: the first this many. A
-#: reported arm sized for its cost (about 353 CPU seconds a fit on one thread), not for a verdict.
-SUPER_LEARNER_REPLICATES = 400
+#: The ``learners`` draws that also fit the Super Learner comparison: the first this many. The
+#: arm is the plan's reported comparison S, the shipped default beside the network on the same
+#: draws: a paired descriptive comparison of bias, SD, coverage and width that no gate or
+#: reading uses. It is sized for its cost (about 353 CPU seconds a fit on one thread, 19.6
+#: CPU-h at 200), not for a verdict; 200 draws give about +-0.05 on its SE ratio, +-0.015 on
+#: its coverage and +-0.07 SD on its bias, and the paired SD comparison is tighter. Its fit runs
+#: in the same payload as the gated ``network`` and main-terms fits of the draw, so a Super
+#: Learner exception would also cost that replicate's gated rows and count against
+#: :data:`FAILURE_BOUND`; the smoke and the timing fits were clean.
+SUPER_LEARNER_REPLICATES = 200
 
 #: The gated cells whose plug-in pass probability at :data:`PROPERTY_REPLICATES`, at their pilot
 #: SE ratio and standardized bias, is below the guide's 0.90

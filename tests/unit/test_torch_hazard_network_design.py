@@ -44,12 +44,20 @@ TARGETS = tuple(law.TARGETS)
 
 
 def test_the_record_is_declared_and_not_registered() -> None:
-    """A declaration: gated, no reference, no artifacts, absent from the registry."""
+    """A declaration: gated, no reference, no run's files, absent from the registry.
+
+    The directory holds the runner entry point only: no artifact, manifest or run log.
+    """
+    from tests.canonical.declared_run import RECORD_FILES
+    from tests.canonical.regenerate import ARTIFACT_NAMES
+
     record = study.STUDY
     assert record.publication_policy == "gated"
     assert record.reference is None and record.pending_reference is None
     assert record.slug not in {r.slug for r in registered()}
-    assert not record.artifacts.exists()
+    assert (record.artifacts / "regenerate.py").is_file()
+    written = {*ARTIFACT_NAMES, *RECORD_FILES, *record.property_artifacts}
+    assert not {name for name in written if (record.artifacts / name).exists()}
     assert properties.FAILURE_BOUND == 0.01
     assert record.failure_bound == {record.implementation: 0.01}
     assert record.n == law.N == properties.CALIBRATION_N == 2_000
@@ -1100,10 +1108,10 @@ def test_the_primary_reading() -> None:
 
 # --------------------------------------------------------------------------------- the cost
 
-#: The projected CPU-hours of the property phase and of the primary, from the smoke: 63.3 for the
-#: properties (39.3 of them the Super Learner's 400 fits and 5.1 the oracle's 6,400) and 14.7
+#: The projected CPU-hours of the property phase and of the primary, from the smoke: 43.6 for the
+#: properties (19.6 of them the Super Learner's 200 fits and 5.1 the oracle's 6,400) and 14.7
 #: for the primary's 2,400.
-PROJECTED_HOURS = {"properties": 63.27, "primary": 14.71}
+PROJECTED_HOURS = {"properties": 43.64, "primary": 14.71}
 
 
 def test_the_smoke_projection() -> None:
@@ -1157,7 +1165,7 @@ def _summary(
     for target in TARGETS:
         frames.append(_rows(f"{target}__network", family, "positive", target, 0.0, ratio, size))
         frames.append(
-            _rows(f"{target}__super_learner", family, DIAGNOSTIC_ROLE, target, 0.0, 1.0, 400)
+            _rows(f"{target}__super_learner", family, DIAGNOSTIC_ROLE, target, 0.0, 1.0, 200)
         )
         frames.append(
             _rows(f"{target}__oracle", family, DIAGNOSTIC_ROLE, target, 0.0, oracle_ratio, size)
