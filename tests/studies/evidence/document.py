@@ -508,8 +508,9 @@ def measured(row: Any) -> str:
     if family in _X76_REPORTED:
         # The reported fits of the X76 option studies: no verdict, so the row prints the
         # bias, the coverage and the SE ratio beside the exact-law limit where the law fixes
-        # one.  The trimmed share is a proportion with a placeholder SE, so it prints its mean.
-        if str(row.cell) == "trimmed_share":
+        # one.  A trimmed share (``trimmed_share``, or ``share_<fit>_node<k>`` per node) is a
+        # proportion with a placeholder SE, so it prints its mean.
+        if str(row.cell) == "trimmed_share" or str(row.cell).startswith("share_"):
             return (
                 f"mean share {render(float(row.mean_estimate))} against {render(float(row.truth))}"
             )
@@ -1196,6 +1197,9 @@ _BIAS_GATED = frozenset(
         "instrument_slow_outcome",
         "trim_point",
         "trim_necessity",
+        # X80: the bias positives and controls of ``option-ratio-trim-hazard``.
+        "hazard_trim_point",
+        "hazard_trim_necessity",
         "order_necessity",
         "order_double_robustness",
         "patience_bias",
@@ -1229,6 +1233,7 @@ _X76_REPORTED = frozenset(
         "instrument_parametric",
         "pooled_outcome",
         "trim_reported",
+        "hazard_trim_reported",
         "markov_reported",
         "reported_estimate",
     }

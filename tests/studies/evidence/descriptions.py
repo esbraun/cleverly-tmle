@@ -11057,9 +11057,9 @@ CELLS.update(
 )
 
 
-#: ``option-ratio-trim-hazard`` (X80): the hazard ``LTMLE`` with ``ratio_trim=``, declared and not
-#: yet registered.  The law and settings are those of ``tests/studies/_option_trim_hazard_law.py``,
-#: and the cells those of ``tests.studies.canonical_option_ratio_trim_hazard``, which this module
+#: ``option-ratio-trim-hazard`` (X80): the hazard ``LTMLE`` with ``ratio_trim=``, registered
+#: (support rows ``G65``).  The law and settings are those of
+#: ``tests/studies/_option_trim_hazard_law.py``, and the cells those of ``tests.studies.canonical_option_ratio_trim_hazard``, which this module
 #: cannot import.
 _TRIM_HAZARD_SLUG = "option-ratio-trim-hazard"
 _TRIM_HAZARD_LAW = (

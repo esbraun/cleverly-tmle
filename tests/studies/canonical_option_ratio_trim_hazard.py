@@ -39,8 +39,8 @@ mechanism from below.  The study reads every cell against its exact truth.
 **Publication policy** is ``reporting``.  The red-cell reading is declared in
 ``tests/canonical/option_ratio_trim_hazard/regenerate.py`` before any run.
 
-**Declared, not registered.**  The pilot and the run follow the design review; the record joins
-``registered()`` with the committed run.
+**Registered.**  The pilot and the declared run followed the design review; every gated row
+passes in the committed run, and the record backs the support rows ``G65``.
 """
 
 from __future__ import annotations

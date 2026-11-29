@@ -71,7 +71,7 @@ tier is the one the legend lists.
 | scale | the scaling and efficiency work of [X106](#x106-scaling-and-efficiency-of-the-shipped-tmle-paths). The owner put it ahead of every fix and feature not already in progress on 2026-11-14 |
 | fix | evidence for an option or an interval that already ships; see [Fixes](#fixes) |
 | 2 | survival targets, in this order: X91, X6. Most trial endpoints are times to an event |
-| 3 | gaps in shipped functionality, in this order: X54 parts (h), (j) and (k), X11, X81, X80, X75 |
+| 3 | gaps in shipped functionality, in this order: X54 parts (h), (j) and (k), X11, X81, X75 |
 | 4 | one engine for the Riesz representer of later targets |
 | 5 | further estimands, designs and nuisance learners, in this order: X5, X2, X7, X99, X94 |
 | 6 | compositions of advanced options. An item here starts when a user or a higher item needs it |
@@ -95,7 +95,6 @@ different pages and run in parallel.
 | --- | --- | --- | --- |
 | [X91](#x91-survival-targets-across-the-estimators) Survival targets across the estimators | 2 | the survival targets are delivered; open: the compositions its refusals name (separable effects with other options, generated outcomes for eliminated and separable fits, the separable replay) and the pending R `lmtp` comparator runs; part (e) refused | the delivered survival paths of `LTMLE` |
 | [X6](#x6-continuous-time-survival-and-competing-risks) Continuous-time survival and competing risks | 2 | published support; the one-step TMLE of a baseline treatment shipped as X91 part (g); the early-time standard error is open | the shipped `ContinuousSurvivalTMLE` |
-| [X80](#x80-ratio-trimming-on-the-hazard-path) Ratio trimming on the hazard path | 3 | source audit | the shipped `ratio_trim=` and `survival_model="hazard"` |
 | [X105](#x105-negative-controls-generated-outcomes-and-resampling-for-continuous-time-fits) Negative controls, generated outcomes and resampling for continuous-time fits | 6 | no new theory for the controls and generated outcomes; the resampling part needs the fold rule of X6 (d) | the shipped continuous-time refutation; X6 (d) for resampling |
 
 ### Longitudinal and sequential estimators
@@ -1520,13 +1519,6 @@ the estimate.
 The source covers one cause, discrete time and binary treatment with static or precomputed rules
 (Section 6). Competing risks and a visit process under part (c) are outside it and stay refused. A
 network learner never lifts a refusal that a hard stop or a missing condition imposes.
-
-### X80. Ratio trimming on the hazard path
-
-`LTMLE` refuses `ratio_trim=` beside `survival_model="hazard"` (R-d1). The `lmtp` trim acts on
-the per-node density ratios of the iterated-mean recursion. `lmtp` has no hazard model. The
-clever covariates of the hazard targeting read the cumulative inverse treatment and censoring
-probabilities, and no source read here defines a trim of them.
 
 ### X81. AdaptiveIPTW follow-ups
 

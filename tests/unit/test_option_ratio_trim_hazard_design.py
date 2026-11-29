@@ -297,7 +297,12 @@ class TestTheDeclaration:
 
     def test_the_seeds_are_the_study_s_own(self) -> None:
         mine = {study.SEED, study.RESAMPLING_SEED, pilot.PILOT_SEED}
-        seeds = {s for record in registered() for s in (record.seed, record.resampling_seed)}
+        seeds = {
+            s
+            for record in registered()
+            if record.slug != study.SLUG
+            for s in (record.seed, record.resampling_seed)
+        }
         assert not mine & seeds
         own = {
             "canonical_option_ratio_trim_hazard.py",
@@ -309,14 +314,13 @@ class TestTheDeclaration:
             numbers = set(re.findall(r"\d{8}", path.read_text(encoding="utf-8").replace("_", "")))
             assert not {str(seed) for seed in mine} & numbers, path
 
-    def test_declared_and_not_registered(self) -> None:
-        """The pilot and the run follow the design review; registration follows the run."""
-        assert study.SLUG not in {record.slug for record in registered()}
-        assert study.STUDY.artifacts.is_dir()
+    def test_registered_after_its_run(self) -> None:
+        """The pilot and the run followed the design review; registration followed the run."""
+        assert study.SLUG in {record.slug for record in registered()}
         written = {
             path.name for path in study.STUDY.artifacts.iterdir() if path.name != "__pycache__"
         }
-        assert written == {"README.md", "__init__.py", "regenerate.py"}
+        assert {"manifest.json", "properties.csv", "summary.csv", "run.log"} <= written
 
     def test_the_record_lists_every_study_specific_module(self) -> None:
         from tests.unit.test_study_provenance import _required_from

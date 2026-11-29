@@ -711,6 +711,9 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.canonical_option_outcome_by_arm import STUDY as OPTION_OUTCOME_BY_ARM
     from tests.studies.canonical_option_patience import STUDY as OPTION_PATIENCE
     from tests.studies.canonical_option_ratio_trim import STUDY as OPTION_RATIO_TRIM
+    from tests.studies.canonical_option_ratio_trim_hazard import (
+        STUDY as OPTION_RATIO_TRIM_HAZARD,
+    )
     from tests.studies.canonical_option_stopping_ltmle import STUDY as OPTION_STOPPING_LTMLE
     from tests.studies.canonical_option_stopping_point import STUDY as OPTION_STOPPING_POINT
     from tests.studies.canonical_option_treatment_adjustment import (
@@ -1019,4 +1022,5 @@ def registered() -> tuple[StudyRecord, ...]:
         BAND_T_REFERENCE,
         BAND_T_REFERENCE_HELD_OUT,
         FULL_REFIT_BOOTSTRAP,
+        OPTION_RATIO_TRIM_HAZARD,
     )

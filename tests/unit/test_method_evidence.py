@@ -2386,6 +2386,11 @@ SAME_DRAW_FAMILIES = {
     # shows that trimming leaves a remainder that double robustness otherwise removes, on the
     # draws whose correct-outcome fits the point cells measure.
     "option-ratio-trim": (frozenset({"trim_necessity", "trim_point"}),),
+    # ``option-ratio-trim-hazard`` (X80): every fit reads one draw of law LH per replicate, for
+    # the same reason, and the reported fits and trimmed shares read those draws too.
+    "option-ratio-trim-hazard": (
+        frozenset({"hazard_trim_necessity", "hazard_trim_point", "hazard_trim_reported"}),
+    ),
     # ``refuter-calibration-continuous-survival`` (X101): each subset power cell rescales the
     # subset statistic of one of the first 50 size trials by 1/2 or 2, so it reads the size
     # draws by construction (``trial_readings`` in the study module).  It controls the rule's

@@ -28,15 +28,13 @@ mutation control for both algorithms
 
 ## State of this directory
 
-Declared, not registered. The record, the 57 property cells, the exact limits, the red-cell
-reading (`regenerate.py`) and the planning replicate count are fixed, and the design review's
-findings are resolved in the declaration. The pilot (`option_ratio_trim_hazard_pilot.py`, 1,000
-draws of every fit) comes next, and the design test reads its summary to confirm or raise the
-replicate count. The rule is met by 4,600 when every pilot value sits at the 0.12 SD ceiling, but
-a spread between cells inside the ceiling can need more, so the count is capped at `R_MAX` =
-4,600 (`regenerate.py`). A count above the cap, or no count, is a finding before the run, with the
-same end as a value above the ceiling. The declared run follows. No run has written into this directory, and the
-record is not in `registered()`.
+Registered. The record, the 57 property cells, the exact limits, the red-cell reading
+(`regenerate.py`) and the planning replicate count were fixed before the run. The pilot
+(`option_ratio_trim_hazard_pilot.py`, 1,000 draws of every fit, summary
+`tests/studies/option_ratio_trim_hazard_pilot.csv`) kept the count at 1,200, below the cap
+`R_MAX` = 4,600 (`regenerate.py`), and the declared run at that count is committed here: all 17
+gated rows pass. The study backs the support rows `G65`, and
+`docs/technical-reference/method-evidence/option-ratio-trim-hazard.md` publishes it.
 
 The red-cell reading gates 17 rows: the 16 point and necessity cells and the primary truth row.
 Every one is a bias row, so a red row is never a finite-sample red and never ends as an owner

@@ -2073,6 +2073,10 @@ option-markov-order,order_necessity,bias discriminated,control_diffuse
 option-ratio-trim,trim_necessity,bias discriminated,pair_collapse
 option-ratio-trim,trim_necessity,bias equivalent,bias
 option-ratio-trim,trim_point,bias equivalent,bias
+option-ratio-trim-hazard,hazard_trim_necessity,bias discriminated,dilate/even
+option-ratio-trim-hazard,hazard_trim_necessity,bias equivalent,bias
+option-ratio-trim-hazard,hazard_trim_necessity,limit equivalent,bias
+option-ratio-trim-hazard,hazard_trim_point,bias equivalent,bias
 option-patience,greedy_late_confounder,paired difference equivalent,shift/1.5
 option-patience,late_confounder_stop,coverage floor,se_low
 option-patience,ordered_late_confounder,bias discriminated,control_diffuse

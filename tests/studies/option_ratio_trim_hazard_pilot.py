@@ -13,7 +13,7 @@ SE ratio, the coverage of the plug-in interval and the mean trimmed share of the
 node-1 entries.  The design test reads the summary
 (``tests/unit/test_option_ratio_trim_hazard_design.py``).
 
-The pilot has not run: it follows the design review.  Run
+The pilot ran after the design review and before the declared run.  To repeat it, run
 ``python -m tests.studies.option_ratio_trim_hazard_pilot run --start S --draws D --out FILE``
 once per block of draws, and ``python -m tests.studies.option_ratio_trim_hazard_pilot summarize
 FILE...`` to write the summary.  The per-draw rows are not committed.
