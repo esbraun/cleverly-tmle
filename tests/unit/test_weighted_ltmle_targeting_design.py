@@ -12,6 +12,10 @@ and their committed mean, -0.019501, enters the size.  The new draws are taken a
 the SD the RM18 design OW measured on 2,655 fresh draws and at the upper end of its 99%
 interval.  3,600 is the smallest multiple of 400 at which the control is discriminated with
 probability 0.95 or more across that interval.
+
+The registered draws are read a second time.  At the margin a two-look test at most about doubles
+the per-look false-discrimination rate of 0.005, to about 0.01.  The mutation is the registered
+design's own unconditional power, ``p_1200`` = 0.719, below the floor.
 """
 
 from __future__ import annotations
