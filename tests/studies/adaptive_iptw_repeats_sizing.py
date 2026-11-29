@@ -59,6 +59,8 @@ finished chunk), then merge the shards into the committed file and declare::
 from __future__ import annotations
 
 import argparse
+import os
+import tempfile
 import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -609,13 +611,26 @@ def fit_frames(frames: Sequence[int], n_jobs: int = 1) -> pd.DataFrame:
 
 
 def write_frames(rows: pd.DataFrame, path: Path = SIZING_REPLICATES) -> pd.DataFrame:
-    """Merge ``rows`` into the committed sizing replicates; a refitted frame replaces its rows."""
+    """Merge ``rows`` into the committed sizing replicates; a refitted frame replaces its rows.
+
+    The merged file is written beside ``path``, synced, and renamed over it, so a write that
+    stops part way leaves the previous file whole.
+    """
     if path.exists():
         kept = pd.read_parquet(path)
         rows = pd.concat([kept.loc[~kept["frame"].isin(rows["frame"])], rows], ignore_index=True)
     rows = rows.sort_values(["frame", "fit", "cell"], ignore_index=True)
     path.parent.mkdir(parents=True, exist_ok=True)
-    rows.to_parquet(path, index=False)
+    handle, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(handle, "wb") as file:
+            rows.to_parquet(file, index=False)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(name, path)
+    except BaseException:
+        Path(name).unlink(missing_ok=True)
+        raise
     return rows
 
 

@@ -18,6 +18,7 @@ from __future__ import annotations
 import functools
 import math
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -355,6 +356,30 @@ class TestSizing:
         sizing.write_frames(partial.assign(frame=50), third)
         with pytest.raises(ValueError, match="frames without 40 rows"):
             sizing.merge_shards([third], tmp_path / "partial.parquet")
+
+    def test_a_failed_write_leaves_the_previous_shard_readable(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        rows = synthetic_rows(4)
+        shard = tmp_path / "shard-1.parquet"
+        sizing.write_frames(rows.loc[rows["frame"] < 2], shard)
+        before = shard.read_bytes()
+
+        def cut_short(frame: pd.DataFrame, target: Any, **_: object) -> None:
+            """Stop part way through a write, to a path or to an open file."""
+            if isinstance(target, (str, Path)):
+                Path(target).write_bytes(b"PAR1 partial")
+            else:
+                target.write(b"PAR1 partial")
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(pd.DataFrame, "to_parquet", cut_short)
+        with pytest.raises(KeyboardInterrupt):
+            sizing.write_frames(rows.loc[rows["frame"] >= 2], shard)
+        monkeypatch.undo()
+        assert shard.read_bytes() == before
+        assert sorted(pd.read_parquet(shard)["frame"].unique()) == [0, 1]
+        assert [path.name for path in tmp_path.iterdir()] == [shard.name]
 
     def test_declare_refuses_a_stage_with_missing_frames(self) -> None:
         with pytest.raises(ValueError, match="stage 1 needs frames"):
