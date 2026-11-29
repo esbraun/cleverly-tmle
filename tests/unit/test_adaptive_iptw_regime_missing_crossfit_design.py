@@ -153,6 +153,11 @@ def sized_replicates() -> int:
     raise AssertionError(f"no replication count up to {R_CAP} passes the study's rows")
 
 
+#: The replications of the gate run whose in-sample ``rm_d`` reading the declaration used
+#: (``R_RAISED["rm"]`` then; the gate has since been re-run at its family-wise sizes).
+GATE_INSAMPLE_REPLICATES = 800
+
+
 class TestTheRecord:
     def test_the_study_is_registered_after_its_declared_run(self) -> None:
         """Registration came with the declared run's artifacts."""
@@ -321,7 +326,7 @@ class TestNecessity:
         """1.073 ± 0.027: the probe's ratio times the gate's in-sample reading, delta method."""
         scale = study.GATE_INSAMPLE_DISPLACEMENT
         scale_se = math.sqrt(
-            (study.GATE_INSAMPLE_PAIRED_VARIANCE + scale**2 / 2.0) / gate.R_RAISED["rm"]
+            (study.GATE_INSAMPLE_PAIRED_VARIANCE + scale**2 / 2.0) / GATE_INSAMPLE_REPLICATES
         )
         ratio = study.MEASURED_RATIO
         se = math.hypot(ratio * scale_se, scale * study.MEASURED_RATIO_SE)

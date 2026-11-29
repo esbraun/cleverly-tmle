@@ -1877,8 +1877,7 @@ class TestPublishedVerdicts:
             assert bool(targeting["property_passed"].iloc[0]) is bool(
                 targeting["passed"].all()
                 and _alternatives_hold(targeting)
-                and targeting[_displacement_column(study)].iloc[0]
-                >= targeting_displacement(study)
+                and targeting[_displacement_column(study)].iloc[0] >= targeting_displacement(study)
             )
 
         # The same joint clause for the learned-rule fold-locality pair: the mutation that
