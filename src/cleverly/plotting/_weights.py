@@ -245,6 +245,9 @@ def weights(
     'Weights over time'
     >>> plt.close(fig)
     """
+    from ._core import refuse_blip_projection
+
+    refuse_blip_projection(result, "weights")
     from .._refusal import RefusalReason
     from ..exceptions import CapabilityError, DataError
     from ..longitudinal.estimator import LongitudinalResult

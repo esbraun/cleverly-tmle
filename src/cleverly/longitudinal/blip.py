@@ -333,8 +333,13 @@ def _resolve_nodes(data: LongitudinalData, nodes: Any) -> tuple[int, ...]:
 
 
 def _resolve_references(data: LongitudinalData, declared: Mapping[Any, Any] | None) -> list[object]:
-    """The reference level of every node: the first level, or the declared one."""
-    references: list[object] = [data.treatment_levels[t - 1][0] for t in range(1, data.n_times + 1)]
+    """The reference level of every node: the first level, or the declared one.
+
+    A dose node, which can only come before the first declared node, has no reference.
+    """
+    references: list[object] = [
+        levels[0] if levels else None for levels in data.treatment_levels[: data.n_times]
+    ]
     for key, label in (declared or {}).items():
         if isinstance(key, str) and key in data.treatment_names:
             time = data.treatment_names.index(key) + 1
@@ -1576,19 +1581,27 @@ class BlipProjectionResult:
             for declared, fit in zip(self.config.nodes, self.node_fits, strict=True)
         }
 
-    def score_report(self) -> Any:
+    def score_report(self, tolerance: float | None = None) -> Any:
         """Every stacked node score of every node's fit, against its tolerance.
+
+        Parameters
+        ----------
+        tolerance : float or None
+            The bound each score is read against.  ``None`` reads the fit's own ``tol``, the
+            bound each targeting step stopped at.
 
         Returns
         -------
         dataframe
             One row per declared node, sub-node and working-model term: the stacked score,
-            the tolerance and whether the solve converged.
+            the tolerance, whether the solve converged and whether the score is within the
+            tolerance.
         """
         rows: dict[str, list[Any]] = {
-            key: [] for key in ("node", "sub_node", "term", "score", "tolerance", "converged")
+            key: []
+            for key in ("node", "sub_node", "term", "score", "tolerance", "converged", "passed")
         }
-        tolerance = float(self.estimator.tol)
+        tolerance = float(self.estimator.tol if tolerance is None else tolerance)
         for declared, fit in zip(self.config.nodes, self.node_fits, strict=True):
             (msm_fit,) = fit.msm_fits
             depth = len(msm_fit.nodes)
@@ -1601,6 +1614,9 @@ class BlipProjectionResult:
                     rows["score"].append(float(score))
                     rows["tolerance"].append(tolerance)
                     rows["converged"].append(bool(fluctuation.converged))
+                    rows["passed"].append(
+                        bool(fluctuation.converged) and abs(float(score)) <= tolerance
+                    )
         return self.data.frame_like(rows)
 
     def truncation_report(
@@ -1656,6 +1672,9 @@ class BlipProjectionResult:
                         "fitted_psi": float(self[name].psi),
                         "delta_from_fitted": value - float(self[name].psi),
                         "is_fitted_bound": pair == fitted,
+                        "fitted_lower_bound": fitted[0],
+                        "fitted_upper_bound": fitted[1],
+                        "inference_status": str(refit[name].inference),
                     }
                 )
         keys = list(rows[0]) if rows else ["lower_bound", "estimand", "psi"]

@@ -320,6 +320,9 @@ def overlap(
     'Predicted probability of A = 1'
     >>> plt.close(fig)
     """
+    from ._core import refuse_blip_projection
+
+    refuse_blip_projection(result, "overlap")
     from ..sensitivity.positivity import _refuse_unreportable
     from ._overlap_time import over_time
 

@@ -2627,7 +2627,9 @@ def classify_blip_fit(
 ) -> Classification | None:
     """Classify a blip projection fit before any learner is fitted.
 
-    A classifier failure never reaches the caller, as in :func:`classify_point_fit`.
+    Only the rows of the blip estimator are searched, so with none registered the reason names
+    no nearest row. A classifier failure never reaches the caller, as in
+    :func:`classify_point_fit`.
 
     Parameters
     ----------
@@ -2660,7 +2662,10 @@ def classify_blip_fit(
             covariate_features=covariate_features,
             pre_node_censoring=pre_node_censoring,
         )
-        classification = classify_key(key, learners)
+        # Only a row of the blip estimator is near: a row of another engine differs in nearly
+        # every option, and naming them would point the reader at keywords this fit lacks.
+        own = [row for row in registered_rows() if row.key.engine == key.engine]
+        classification = classify_key(key, learners, rows=own)
     except Exception as error:
         directory = recording_directory()
         if directory is not None:

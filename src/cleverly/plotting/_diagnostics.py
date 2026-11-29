@@ -496,6 +496,9 @@ def calibration(
     'Calibration of predicted probabilities'
     >>> plt.close(fig)
     """
+    from ._core import refuse_blip_projection
+
+    refuse_blip_projection(source, "calibration")
     if hasattr(source, "bins") and hasattr(source, "slope") and hasattr(source, "intercept"):
         return _curve(source, title or None, ax)
     over_time = _longitudinal_report(source)
@@ -921,6 +924,9 @@ def learners(
     'Learner risks and weights'
     >>> plt.close(fig)
     """
+    from ._core import refuse_blip_projection
+
+    refuse_blip_projection(source, "learners")
     role = None
     from ..longitudinal.estimator import LongitudinalResult
     from ..survival.diagnostics import ContinuousSurvivalNuisances

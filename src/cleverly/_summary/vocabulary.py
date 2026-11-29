@@ -5345,11 +5345,11 @@ BLIP_PROJECTION_RESTRICTION: Final = (
     "changes what they summarize, not whether the intervals cover it"
 )
 BLIP_PROJECTION_CONSTRUCTION: Final = (
-    "At each declared node, a pooled working-model TMLE on the units still followed at that "
-    "node: its history is the baseline, one cell per level of the node's treatment, and every "
-    "later treatment at its reference. The coefficients are the difference between each "
-    "level's cell and the reference cell. One outer split serves every node, so the "
-    "coefficients of all nodes share one covariance."
+    "At each declared node, one working-model TMLE over all the cells, on the units still "
+    "followed at that node: its history is the baseline, one cell per level of the node's "
+    "treatment, and every later treatment at its reference. The coefficients are the "
+    "difference between each level's cell and the reference cell. One outer split serves "
+    "every node, so the coefficients of all nodes share one covariance."
 )
 BLIP_NODE_FITS: Final = "Each node's own fit is result.node_fit(t)."
 
