@@ -62,6 +62,7 @@ from ..effect_modification import (
 from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
 from ..learners._fitting import clone_learner, fit_learner, seed_unset
 from ..learners.parametric import logistic_newton
+from .two_phase import refuse_design_estimator
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._planned_fits import PlannedFits
@@ -1556,6 +1557,7 @@ class EPEstimator:
         DataError
             If a row breaks the modifier schema, or a member is collinear on the rows.
         """
+        refuse_design_estimator(data)
         data_refusal = effect_modification_ep_refusal(data)
         if data_refusal is not None:
             raise CapabilityError.from_refusal(data_refusal)

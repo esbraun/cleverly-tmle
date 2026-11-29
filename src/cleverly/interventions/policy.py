@@ -4435,6 +4435,7 @@ class PolicySet:
         reference: str | None = None,
         n_jobs: int = 1,
         by_fold: Sequence[Sequence[object]] | None = None,
+        fit_mask: BoolArray | None = None,
     ) -> PolicySet:
         """Evaluate every policy with ratios estimated by classification.
 
@@ -4465,6 +4466,10 @@ class PolicySet:
             (``test_t_e7_each_fold_trains_at_its_own_tuner``).  The ratio
             is still evaluated at the doses ``policies`` assign.  ``None`` stacks
             ``policies`` in every fold.
+        fit_mask : ndarray of bool or None
+            The rows each classifier trains on, as
+            :func:`~cleverly.learners.density_ratio.classifier_ratio` reads it: the phase-two
+            rows of a two-phase cohort.  ``None`` trains on every row.
 
         Returns
         -------
@@ -4582,6 +4587,7 @@ class PolicySet:
                 groups=data.cluster,
                 n_jobs=n_jobs,
                 atoms=atoms,
+                fit_mask=fit_mask,
                 assigned_by_fold=(
                     None
                     if fold_columns is None

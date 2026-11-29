@@ -44,6 +44,7 @@ from .assessment import (
 )
 from .estimators.atmle_result import AdaptiveTMLEResult
 from .estimators.serialize import load
+from .estimators.two_phase import CaseControl
 from .exceptions import (
     CapabilityError,
     CleverlyError,
@@ -144,6 +145,7 @@ __all__ = [
     "AssessmentStatus",
     "BackdoorMeanContrast",
     "CapabilityError",
+    "CaseControl",
     "CausalResult",
     "CausalStudy",
     "CleverlyError",

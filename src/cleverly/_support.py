@@ -344,7 +344,7 @@ class SupportKey:
         The treatment kind and arm count, or ``vector`` for a vector with a dose. A
         longitudinal key holds the level count of each node, led by ``held`` when one baseline
         treatment is held over every node.
-    weighting : {"none", "fixed", "estimated"}
+    weighting : {"none", "fixed", "estimated", "two_phase", "case_control"}
         How the observation weights are read.
     splitting : tuple of str
         ``in_sample``, ``stacked``, ``fold_evaluated``, ``fold_targeted``,
@@ -566,7 +566,14 @@ def _positive_mass_clusters(data: Any) -> int | None:
 
 
 def _weighting(data: Any) -> str:
-    """``"estimated"``, ``"fixed"`` or ``"none"``, as the data declares its weights."""
+    """``"estimated"``, ``"fixed"`` or ``"none"``, as the data declares its weights.
+
+    A sampling design reads its own value, ``"two_phase"`` or ``"case_control"``.
+    """
+    if getattr(data, "two_phase", None) is not None:
+        return "two_phase"
+    if getattr(data, "case_control", None) is not None:
+        return "case_control"
     if not data.is_weighted:
         return "none"
     return "estimated" if data.weight_spec.estimated else "fixed"
@@ -1345,6 +1352,9 @@ def point_key(
         "missingness": _learner_type(estimator.missingness_learner),
         "intermediate": _learner_type(estimator.intermediate_learner),
     }
+    if getattr(data, "two_phase", None) is not None:
+        learners["sampling"] = _learner_type(getattr(estimator, "sampling_learner", None))
+        learners["phase_one"] = _learner_type(getattr(estimator, "phase_one_learner", None))
     return key, learners
 
 

@@ -65,6 +65,7 @@ from ._nuisance import (
     fit_nuisances,
     plan_nuisances,
 )
+from .two_phase import refuse_design_estimator
 
 __all__ = [
     "DOSE_RESPONSE_BAND_MEASURED",
@@ -1523,6 +1524,7 @@ class DoseResponseTMLE:
             strata=strata,
             treatment_kind=None if isinstance(data, CausalData) else "continuous",
         )
+        refuse_design_estimator(prepared)
         dose_response_preflight(prepared, self.curve)
         if self.cross_fit:
             engine._refuse_unbounded_cross_fitted_scale(prepared)
