@@ -139,7 +139,6 @@ The test fails on four states.
 | [`X8-drtmle-one-sided-bias`](../../roadmap.md#red-cell-owners) | 4 | DR-TMLE with baseline strata |
 | [`X8-drtmle-small-stratum`](../../roadmap.md#red-cell-owners) | 4 | DR-TMLE with baseline strata, DR-TMLE with baseline strata and fold-wise reduced regressions |
 | [`X16-plugin-variance`](../../roadmap.md#red-cell-owners) | 1 | C-TMLE candidate sequences |
-| [`F1-power-design`](../../roadmap.md#red-cell-owners) | 1 | ordinary known stochastic categorical longitudinal TMLE |
 | [`mtp-longitudinal-limits`](../../roadmap.md#red-cell-owners) | 1 | longitudinal modified treatment policies |
 | [`X54-cluster-floor`](../../roadmap.md#red-cell-owners) | 74 | the clustered interval floor of point TMLE and in-sample LTMLE |
 | [`X54-stacked-d5-redeclaration`](../../roadmap.md#red-cell-owners) | 1 | the clustered interval floor of point TMLE and in-sample LTMLE |
@@ -164,7 +163,7 @@ The test fails on four states.
 | [`X93-failure-worst-case`](../../roadmap.md#red-cell-owners) | 1 | kernel-smoothed dose-response CV-TMLE against npcausal ctseff |
 | [`X54-supplement-width`](../../roadmap.md#red-cell-owners) | 2 | the boundary-node supplement of LTMLE |
 | [`X54-training-floor`](../../roadmap.md#red-cell-owners) | 3 | the centred fold cluster variance at few clusters per fold |
-| total | 285 | 48 studies |
+| total | 284 | 47 studies |
 <!-- /generated -->
 
 ## The red rows
@@ -230,7 +229,6 @@ same text as the "measured" column of its study page.
 | [ordinary point modified treatment policies](point-modified-treatment-policies.md) | property | `interval_calibration/halve__correctly_specified` | positive | its own rule | coverage 0.9485 to 0.9713, SE ratio 1.0017 to 1.0886, empirical efficiency ratio 0.9202 to 1.0000, reported efficiency ratio 1.0003 to 1.0033 | [`mtp-point-calibration`](../../roadmap.md#red-cell-owners) |
 | [A point additive shift with a learned density](point-shift-learned-density.md) | truth | `cleverly-point-shift-learned-density/shift_law/in_sample_learned: ate_policy[+1.0 uncapped vs current practice]` | cleverly-point-shift-learned-density | its truth gate | bias -0.0023 to 0.0013, coverage 0.8967, SE ratio 0.8025 | [`X121-learned-density-finite-sample`](../../roadmap.md#red-cell-owners) |
 | [ordinary weighted end-of-study longitudinal TMLE](ordinary-weighted-end-of-study-longitudinal-tmle.md) | property | `interval_calibration/static__correctly_specified` | positive | its own rule | coverage 0.9241 to 0.9499, SE ratio 0.9263 to 0.9985, empirical efficiency ratio 0.9855 to 1.0615, reported efficiency ratio 0.9783 to 0.9899 | [`RM18-ordinary-weighted`](../../roadmap.md#red-cell-owners) |
-| [ordinary known stochastic categorical longitudinal TMLE](stochastic-categorical-longitudinal-tmle.md) | property | `power/mix__alternative` | positive | its own rule | rejection 0.5575, 0.5114 to 0.6029 | [`F1-power-design`](../../roadmap.md#red-cell-owners) |
 | [longitudinal modified treatment policies](longitudinal-modified-treatment-policies.md) | property | `interval_calibration/categorical_mtp__correctly_specified` | positive | its own rule | coverage 0.9283 to 0.9555, SE ratio 0.9432 to 1.0214, empirical efficiency ratio 1.0746 to 1.1643, reported efficiency ratio 1.0948 to 1.1006 | [`mtp-longitudinal-limits`](../../roadmap.md#red-cell-owners) |
 | [modified treatment policies at declared boundaries](mtp-boundaries.md) | property | `interval_calibration/p4_sdr__correctly_specified` | positive | its own rule | coverage 0.9222 to 0.9458, SE ratio 0.9087 to 0.9764 | [`X40-sdr-heavy-ratios`](../../roadmap.md#red-cell-owners) |
 | [boundary-binding price plans over follow-up lengths](mtp-pricing.md) | truth | `cleverly-mtp-pricing/pricing_ltmle_tau5/ate_regimen[price_down vs natural_prices]` | cleverly-mtp-pricing | its truth gate | bias -0.000974 to 0.0024, coverage 0.9200, SE ratio 0.9310 | [`mtp-pricing-calibration`](../../roadmap.md#red-cell-owners) |
@@ -487,6 +485,7 @@ row. A move to `gated` is a separate registry decision.
 | [Binding isotonic projection of a survival curve](isotonic-binding.md) | 6 | 0 |
 | [Asymmetric Wald intervals](asymmetric-wald-intervals.md) | 13 | 0 |
 | [ordinary continuous modified treatment policies](continuous-modified-treatment-policies.md) | 36 | 0 |
+| [ordinary known stochastic categorical longitudinal TMLE](stochastic-categorical-longitudinal-tmle.md) | 45 | 0 |
 | [vector modified treatment policies](vector-modified-treatment-policies.md) | 96 | 0 |
 | [censored continuous-treatment modified policies](mtp-pricing-censored.md) | 16 | 0 |
 | [tuned caps and their population and fold-average targets](mtp-tuning.md) | 26 | 0 |

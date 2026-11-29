@@ -166,7 +166,7 @@ shift-policies,neutral,10,10,0.004167,,,0,
 small-sample-wald,neutral,9,2,0.005,,,0,
 stacked-mar-arm-indexed-cvtmle,neutral,15,15,0.018,,,4,
 stacked-mar-natural-course-cvtmle,neutral,5,2,0.005,,crossfit_overfitting/stacked_mar_natural_course_cvtmle,0,
-stochastic-categorical-ltmle,neutral,6,5,0.005,,,1,
+stochastic-categorical-ltmle,neutral,6,0,0.0,,,1,
 stochastic-regimes,neutral,11,9,0.005,,,0,
 stratified-drtmle-foldwise,audited,12,12,0.037333,stratified_both_correct/ey[1][V=2],stratified_contraction/marginal_ate__treatment_correct_n2000,0,interval-audit.parquet
 structural-nested-mean,neutral,34,33,0.020375,,,0,
