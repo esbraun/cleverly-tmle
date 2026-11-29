@@ -450,7 +450,12 @@ def test_the_sizing_rule_sizes_the_matched_law_at_its_own_noise() -> None:
 
 
 def _synthetic_pilot(
-    directory: Any, *, old_net_shift: float, old_curve: float = 0.07, curve_noise: float = 0.0
+    directory: Any,
+    *,
+    old_net_shift: float,
+    old_curve: float = 0.07,
+    curve_noise: float = 0.0,
+    phase: str = "pilot",
 ) -> None:
     """50 pilot draws of H1 and H3 per size; H1's estimate carries ``old_net_shift P_n D0``."""
     rng = np.random.default_rng(11)
@@ -483,7 +488,7 @@ def _synthetic_pilot(
                         "arm": arm,
                         "replicate": rep,
                         "n": n,
-                        "phase": "pilot",
+                        "phase": phase,
                         "commit": "abc1234ff",
                         "contrasts": contrasts,
                     }
@@ -745,3 +750,14 @@ def test_the_ensemble_log_reads_codes_that_do_not_pair_the_copies() -> None:
     runner.check_ensembles("H3", [node1, paired])
     with pytest.raises(RuntimeError, match="do not pair"):
         runner.check_ensembles("H3", [node1, unpaired])
+
+
+def test_the_reader_reads_the_repilot_phase_and_refuses_the_other(tmp_path: Any) -> None:
+    """The grouped-harness re-run of the pilot is its own phase: the reader reads it when told,
+    and refuses its lines when asked for the void ``pilot`` phase (mutation control)."""
+    _synthetic_pilot(tmp_path, old_net_shift=-0.6, phase="repilot")
+    _synthetic_remedy(tmp_path, noise=0.0)
+    assert reader.pilot(tmp_path, "abc1234", "repilot")["sees the defect"]
+    assert set(reader.remedy_pilot(tmp_path, tmp_path, "abc1234", "def5678", "repilot")["R"])
+    with pytest.raises(SystemExit, match="repilot"):
+        reader.pilot(tmp_path, "abc1234")

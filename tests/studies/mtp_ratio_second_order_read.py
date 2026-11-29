@@ -2,12 +2,13 @@
 
 usage (from the cleverly-tmle root)::
 
-    python -m tests.studies.mtp_ratio_second_order_read pilot DIR COMMIT
+    python -m tests.studies.mtp_ratio_second_order_read pilot DIR COMMIT [PHASE]
     python -m tests.studies.mtp_ratio_second_order_read remedy PILOT_DIR REMEDY_DIR \
-        H1H3_COMMIT COMMIT
+        H1H3_COMMIT COMMIT [PHASE]
     python -m tests.studies.mtp_ratio_second_order_read full DIR COMMIT \
         R123_2000 R123_8000 R45_2000 R45_8000
 
+``PHASE`` is ``pilot`` (the default) or ``repilot``, the pilot re-run on the grouped harness.
 ``COMMIT`` is the cleverly-tmle commit (or a prefix of it) every line must have been written at.
 
 ``DIR`` holds the run's JSON lines, ``<arm>_n<N>*.jsonl`` (one file per lane or one per arm;
@@ -573,7 +574,7 @@ def size(
     return chosen
 
 
-def pilot(directory: Path, commit: str) -> dict[str, Any]:
+def pilot(directory: Path, commit: str, phase: str = "pilot") -> dict[str, Any]:
     """The pilot's reading: whether the law sees the defect, H3's check 0, and the sizing."""
     out: dict[str, Any] = {}
     ratios: dict[tuple[str, int], float] = {}
@@ -581,8 +582,8 @@ def pilot(directory: Path, commit: str) -> dict[str, Any]:
     detector: dict[str, tuple[float, float]] = {}
     small: dict[int, dict[str, Any]] = {}
     for n in SIZES:
-        h1 = load(directory, "pilot", "H1", n, PILOT_R, commit)
-        h3 = load(directory, "pilot", "H3", n, PILOT_R, commit)
+        h1 = load(directory, phase, "H1", n, PILOT_R, commit)
+        h3 = load(directory, phase, "H3", n, PILOT_R, commit)
         reps = sorted(h1)
         same_frames(h1, h3, f"pilot n={n}")
         if n == SIZES[0]:
@@ -683,7 +684,9 @@ def _remedy_stop(
     return out
 
 
-def remedy_pilot(pilot_dir: Path, remedy_dir: Path, old_commit: str, commit: str) -> dict[str, Any]:
+def remedy_pilot(
+    pilot_dir: Path, remedy_dir: Path, old_commit: str, commit: str, phase: str = "pilot"
+) -> dict[str, Any]:
     """Size the full run on the remedy's own noise: 50 pilot draws of H2, H4 and H5 at each size
     (``remedy_dir``, lines at ``commit``) with the H1 and H3 pilot (``pilot_dir``, lines at
     ``old_commit``), on the same frames.
@@ -697,7 +700,7 @@ def remedy_pilot(pilot_dir: Path, remedy_dir: Path, old_commit: str, commit: str
     :data:`STOP_SDS` pilot SDs on both contrasts stops the study, a recorded result (the remedy
     does not pass law H), with the law and the readings unchanged.
     """
-    base = pilot(pilot_dir, old_commit)
+    base = pilot(pilot_dir, old_commit, phase)
     ratios = {
         (k.split(" n=")[0], int(k.split(" n=")[1])): v for k, v in base["noise ratio"].items()
     }
@@ -706,11 +709,11 @@ def remedy_pilot(pilot_dir: Path, remedy_dir: Path, old_commit: str, commit: str
     gaps: dict[str, Any] = {}
     stop: dict[str, Any] = {}
     for n in SIZES:
-        h1 = load(pilot_dir, "pilot", "H1", n, PILOT_R, old_commit)
-        h3 = load(pilot_dir, "pilot", "H3", n, PILOT_R, old_commit)
+        h1 = load(pilot_dir, phase, "H1", n, PILOT_R, old_commit)
+        h3 = load(pilot_dir, phase, "H3", n, PILOT_R, old_commit)
         arms = {"H1": h1, "H3": h3}
         for arm in ("H2", "H4", "H5"):
-            arms[arm] = load(remedy_dir, "pilot", arm, n, PILOT_R, commit)
+            arms[arm] = load(remedy_dir, phase, arm, n, PILOT_R, commit)
             same_frames(arms[arm], h3, f"remedy pilot {arm}/H3 n={n}")
         reps = sorted(h3)
         for x_arm, o_arm, pair in (("H2", "H3", "H123"), ("H4", "H5", "H45")):
@@ -758,10 +761,10 @@ def remedy_pilot(pilot_dir: Path, remedy_dir: Path, old_commit: str, commit: str
 
 
 def main(argv: list[str]) -> None:
-    if argv[:1] == ["pilot"] and len(argv) == 3:
-        result = pilot(Path(argv[1]), argv[2])
-    elif argv[:1] == ["remedy"] and len(argv) == 5:
-        result = remedy_pilot(Path(argv[1]), Path(argv[2]), argv[3], argv[4])
+    if argv[:1] == ["pilot"] and len(argv) in (3, 4):
+        result = pilot(Path(argv[1]), argv[2], *argv[3:])
+    elif argv[:1] == ["remedy"] and len(argv) in (5, 6):
+        result = remedy_pilot(Path(argv[1]), Path(argv[2]), argv[3], argv[4], *argv[5:])
     elif argv[:1] == ["full"] and len(argv) == 7:
         values = [int(v) for v in argv[3:]]
         keys = [("H123", 2_000), ("H123", 8_000), ("H45", 2_000), ("H45", 8_000)]

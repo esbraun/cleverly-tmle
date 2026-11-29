@@ -62,7 +62,9 @@ from tests.studies.fractional_glm import QuasiBinomialGLM
 
 #: The study's seed root.
 ROOT = 2026112823
-PHASES = {"pilot": 1, "full": 2}
+#: ``repilot`` is the pilot re-run on the grouped harness (``ratio-fix-plan.md`` S3): fresh
+#: frames, since the ``pilot`` phase's were read under the harness that hid the unit groups.
+PHASES = {"pilot": 1, "full": 2, "repilot": 3}
 ARMS = ("H1", "H2", "H3", "H4", "H5")
 SIZES = (2_000, 8_000)
 
