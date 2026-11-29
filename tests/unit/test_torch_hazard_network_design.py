@@ -518,12 +518,12 @@ def test_the_pilot_is_on_its_own_seeds_and_declared_size(pilot_summary: pd.DataF
 #: The pilot (``tests/studies/torch_hazard_network_pilot.csv``): per arm and target, the bias
 #: over the SD, the SE ratio and its SE, and the Wald coverage.
 PILOT: dict[tuple[str, str], tuple[float, float, float, float]] = {
-    ("network", "rd_t2"): (0.447, 0.983, 0.032, 0.9275),
-    ("network", "rd_t4"): (0.511, 0.986, 0.031, 0.9125),
-    ("network", "risk0_t2"): (-0.130, 0.979, 0.035, 0.9425),
-    ("network", "risk0_t4"): (-0.170, 0.968, 0.033, 0.9475),
-    ("network", "risk1_t2"): (0.564, 1.061, 0.034, 0.9175),
-    ("network", "risk1_t4"): (0.605, 1.085, 0.041, 0.9175),
+    ("network", "rd_t2"): (0.094, 1.039, 0.036, 0.97),
+    ("network", "rd_t4"): (0.103, 1.009, 0.034, 0.9675),
+    ("network", "risk0_t2"): (-0.020, 1.044, 0.038, 0.965),
+    ("network", "risk0_t4"): (0.007, 1.004, 0.034, 0.95),
+    ("network", "risk1_t2"): (0.128, 1.069, 0.037, 0.965),
+    ("network", "risk1_t4"): (0.174, 1.084, 0.041, 0.96),
     ("oracle", "rd_t2"): (-0.017, 0.993, 0.017, 0.953),
     ("oracle", "rd_t4"): (-0.026, 0.976, 0.015, 0.9525),
     ("oracle", "risk0_t2"): (0.030, 1.014, 0.016, 0.948),
@@ -546,15 +546,16 @@ def test_the_pilot_is_the_pinned_one(pilot_summary: pd.DataFrame) -> None:
 
 
 #: The spread bound and the predictive SD of the network ratios on the pilot.
-POOLED = {"tau": 0.066, "predictive_sd": 0.069}
+POOLED = {"tau": 0.035, "predictive_sd": 0.041}
 
 
 def test_the_arm_pooled_rule_cannot_size_the_family(
     pilot_summary: pd.DataFrame, pilot_noise: pd.DataFrame
 ) -> None:
-    """At 400 pilot draws the predictive SD of the network ratio is about the band's half-width.
+    """At 400 pilot draws the predictive SD of the network ratio exceeds half the band's half-width.
 
-    So ``guide/studies.md`` "Sizing" sizes at target instead.
+    The family then passes with probability about 0.20 at the cap of 50,000, so
+    ``guide/studies.md`` "Sizing" sizes at target instead.
     """
     group = network_group(pilot_summary, pilot_noise)
     tau = sizing.heterogeneity_bound([group])
@@ -574,43 +575,40 @@ def test_the_property_replicates_follow_the_rule() -> None:
     assert family_pass_probability(2_800) == pytest.approx(0.954, abs=2e-3)
 
 
-#: Each cell's plug-in pass probability at the declared size, at its pilot SE ratio and bias.
+#: Each cell's plug-in pass probability at its stream's declared size (the ``network`` cells at
+#: :data:`~properties.PROPERTY_REPLICATES`, the ``oracle`` cells at
+#: :data:`~properties.ORACLE_REPLICATES`), at its pilot SE ratio and bias.
 PLUG_IN: dict[str, float] = {
-    "risk1_t2__network": 0.009,
-    "risk0_t2__network": 0.872,
-    "rd_t2__network": 0.011,
+    "risk1_t2__network": 0.006,
+    "risk0_t2__network": 0.228,
+    "rd_t2__network": 0.379,
     "risk1_t4__network": 0.000,
-    "risk0_t4__network": 0.567,
-    "rd_t4__network": 0.000,
-    "risk1_t2__oracle": 0.938,
-    "risk0_t2__oracle": 0.942,
-    "rd_t2__oracle": 0.985,
-    "risk1_t4__oracle": 0.974,
-    "risk0_t4__oracle": 0.985,
-    "rd_t4__oracle": 0.828,
+    "risk0_t4__network": 0.988,
+    "rd_t4__network": 0.973,
+    "risk1_t2__oracle": 1.000,
+    "risk0_t2__oracle": 1.000,
+    "rd_t2__oracle": 1.000,
+    "risk1_t4__oracle": 1.000,
+    "risk0_t4__oracle": 1.000,
+    "rd_t4__oracle": 0.997,
 }
-#: The same at the pilot SE ratio alone.
-PLUG_IN_RATIO_ONLY: dict[str, float] = {
-    **PLUG_IN,
-    "risk1_t2__network": 0.028,
-    "risk0_t2__network": 0.880,
-    "rd_t2__network": 0.928,
-    "risk1_t4__network": 0.000,
-    "risk0_t4__network": 0.625,
-    "rd_t4__network": 0.951,
-}
+#: The same at the pilot SE ratio alone. At the pilot's biases (at most 0.17 SD) no cell moves
+#: by 0.001: what holds the four departures below 0.90 is the SE ratio.
+PLUG_IN_RATIO_ONLY: dict[str, float] = dict(PLUG_IN)
 
 
 def test_the_plug_in_departures_are_declared(pilot_summary: pd.DataFrame) -> None:
-    """Every network cell falls below the guide's 0.90 floor; the declaration names them.
+    """Four network cells fall below the guide's 0.90 floor; the declaration names them.
 
     A cell's plug-in reads its pilot SE ratio and its pilot standardized bias, which lowers
     the Wald coverage; :data:`PLUG_IN_RATIO_ONLY` reads the ratio alone, as if unbiased.
     """
-    replicates = properties.PROPERTY_REPLICATES
     chances: dict[str, float] = {}
     ratio_only: dict[str, float] = {}
     for arm in ("network", "oracle"):
+        replicates = properties.GROUP_REPLICATES[
+            next(g for g, a in pilot.GROUP_ARMS.items() if arm in a)
+        ]
         for target in TARGETS:
             row = pilot_summary.loc[(arm, target)]
             ratio = np.array(float(row["se_ratio"]))
@@ -624,13 +622,59 @@ def test_the_plug_in_departures_are_declared(pilot_summary: pd.DataFrame) -> Non
         assert ratio_only[cell] == pytest.approx(PLUG_IN_RATIO_ONLY[cell], abs=5e-3)
     below = tuple(c for c in positive_cells() if chances[c] < 0.90)
     assert below == properties.PLUG_IN_DEPARTURES
-    # The arm1 targets' bias sits many of its own pilot SEs from zero.
-    for target in ("risk1_t2", "rd_t2", "risk1_t4", "rd_t4"):
-        row = pilot_summary.loc[("network", target)]
-        assert float(row["bias_over_sd"]) * math.sqrt(int(row["draws"])) > 8.0
-    # The oracle precondition holds on all six targets with probability about 0.69.
-    oracle = np.prod([chances[f"{t}__oracle"] for t in TARGETS])
-    assert oracle == pytest.approx(0.69, abs=0.01)
+    # The arm1 targets' bias sits 1.9 to 3.5 of its own pilot SEs from zero (it was 8.9 to 12.1
+    # at the earlier defaults of both learners); the arm0 targets' bias is within noise.
+    standardized = {
+        target: float(pilot_summary.loc[("network", target), "bias_over_sd"])
+        * math.sqrt(int(pilot_summary.loc[("network", target), "draws"]))
+        for target in TARGETS
+    }
+    expected = {
+        "risk1_t2": 2.55,
+        "risk0_t2": -0.40,
+        "rd_t2": 1.88,
+        "risk1_t4": 3.48,
+        "risk0_t4": 0.14,
+        "rd_t4": 2.06,
+    }
+    for target, value in expected.items():
+        assert standardized[target] == pytest.approx(value, abs=0.01)
+
+
+#: The oracle precondition's designed chance: half the study's failure bound.
+ORACLE_PRECONDITION = 1.0 - properties.FAILURE_BOUND / 2.0
+
+
+def test_the_oracle_replicates_follow_the_rule(pilot_summary: pd.DataFrame) -> None:
+    """6,400: the smallest multiple of 400 at which all six oracle rows pass with chance 0.995.
+
+    Read at each oracle row's pilot SE ratio and standardized bias. At the 2,800 of the
+    ``learners`` stream the precondition would hold with probability only 0.69.
+    """
+
+    def precondition(size: int) -> float:
+        return float(
+            np.prod(
+                [
+                    sizing.calibration_pass(
+                        MARGINS,
+                        size,
+                        np.array(float(pilot_summary.loc[("oracle", t), "se_ratio"])),
+                        bias=float(pilot_summary.loc[("oracle", t), "bias_over_sd"]),
+                    )
+                    for t in TARGETS
+                ]
+            )
+        )
+
+    size = sizing.BUDGET_STEP
+    while precondition(size) < ORACLE_PRECONDITION:
+        size += sizing.BUDGET_STEP
+    assert size == properties.ORACLE_REPLICATES == 6_400
+    assert properties.GROUP_REPLICATES["oracle"] == properties.ORACLE_REPLICATES
+    assert precondition(6_400) == pytest.approx(0.9970, abs=5e-4)
+    assert precondition(6_000) == pytest.approx(0.9949, abs=5e-4)
+    assert precondition(properties.PROPERTY_REPLICATES) == pytest.approx(0.69, abs=0.01)
 
 
 def test_a_single_cell_reproduces_the_guide_anchors() -> None:
@@ -658,24 +702,24 @@ def primary_pass_probability(replicates: int, bias: float = 0.0, ratio: float = 
 
 
 def test_the_primary_replicates_follow_the_rule(pilot_summary: pd.DataFrame) -> None:
-    """1,200 replications pass above 0.99 at target, and almost never at the pilot's bias.
+    """1,200 replications pass above 0.99 at target and 0.99 at the pilot's bias and ratio.
 
-    The pilot puts the ``rd_t4`` bias at +0.51 SD; even at that bias's one-sided 80% lower
-    bound (0.47 SD) the bias gate at 0.25 SD fails with certainty, so a run of this declaration
-    would read the primary red, a defect suspect (:func:`primary_reading`).
+    The pilot puts the ``rd_t4`` bias at +0.10 SD (its one-sided 80% lower bound 0.06 SD) and
+    its SE ratio at 1.009, so the bias gate at 0.25 SD holds with room. A bias of 0.3 SD, the
+    witness, would read the primary red, a defect suspect (:func:`primary_reading`).
     """
     replicates = study.PRIMARY_REPLICATES
     assert replicates == 1_200
     assert primary_pass_probability(replicates) > 0.99
     row = pilot_summary.loc[("network", study.PRIMARY_TARGET)]
     bias, ratio = float(row["bias_over_sd"]), float(row["se_ratio"])
-    assert bias == pytest.approx(0.511, abs=1e-3)
-    assert primary_pass_probability(replicates, bias, ratio) < 1e-6
+    assert bias == pytest.approx(0.103, abs=1e-3)
+    assert primary_pass_probability(replicates, bias, ratio) == pytest.approx(0.994, abs=2e-3)
     bound = abs(bias) - float(norm.ppf(sizing.PILOT_LEVEL)) / math.sqrt(int(row["draws"]))
-    assert bound == pytest.approx(0.469, abs=1e-3)
-    assert primary_pass_probability(replicates, bound, ratio) < 1e-6
-    # Witness: at 0.1 SD the primary would pass.
-    assert primary_pass_probability(replicates, 0.1, ratio) > 0.95
+    assert bound == pytest.approx(0.061, abs=1e-3)
+    assert primary_pass_probability(replicates, bound, ratio) > 0.99
+    # Witness: at 0.3 SD, about the earlier defaults' bias, the primary would fail.
+    assert primary_pass_probability(replicates, 0.3, ratio) < 0.05
 
 
 def test_the_primary_reading() -> None:
@@ -687,9 +731,10 @@ def test_the_primary_reading() -> None:
 
 # --------------------------------------------------------------------------------- the cost
 
-#: The projected CPU-hours of the property phase and of the primary, from the smoke: 54.9 for the
-#: properties (38.4 of them the Super Learner's 400 fits) and 5.3 for the primary.
-PROJECTED_HOURS = {"properties": 54.94, "primary": 5.35}
+#: The projected CPU-hours of the property phase and of the primary, from the smoke: 63.3 for the
+#: properties (39.3 of them the Super Learner's 400 fits and 5.1 the oracle's 6,400) and 7.4
+#: for the primary.
+PROJECTED_HOURS = {"properties": 63.27, "primary": 7.35}
 
 
 def test_the_smoke_projection() -> None:

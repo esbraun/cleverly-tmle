@@ -16,11 +16,14 @@ the covariance of the six SE ratios' pilot noise, from :data:`BOOTSTRAP` resampl
 draws, which the sizing rule's pilot group reads. The design test reads both
 (``tests/unit/test_torch_hazard_network_design.py``).
 
-The committed summaries were measured at the earlier defaults of both learners: a two-layer ReLU
-:class:`~cleverly.learners.torch.HazardNetwork` and a two-layer ReLU
-:class:`~cleverly.learners.torch.TorchMLPClassifier`, each at ``lr=1e-3`` and ``patience=20``.
-They do not describe the network arm of :data:`~tests.studies.torch_hazard_network.CONFIGURATION`
-until the pilot is re-run.
+The ``network`` and ``main_terms`` rows of the committed summaries were measured at the
+current defaults of both learners, those of
+:data:`~tests.studies.torch_hazard_network.CONFIGURATION`: a
+:class:`~cleverly.learners.torch.HazardNetwork` of four SiLU layers of 64 at ``lr=1e-3`` and
+``patience=20``, and :class:`~cleverly.learners.torch.TorchMLPClassifier` slots of two SiLU
+layers of 64 at ``lr=3e-3`` and ``patience=40``, on the ``src/`` of commit 3e2046010. The
+``main_terms`` fits reproduce those of the first pilot (at the earlier two-layer ReLU defaults)
+exactly. The ``oracle`` rows fit no network, so they are the first pilot's 2,000 draws, kept.
 
 Run ``python -m tests.studies.torch_hazard_network_pilot run --group GROUP --start S --draws D
 --out FILE`` per block, in this process on one thread, and ``python -m

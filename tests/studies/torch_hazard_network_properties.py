@@ -61,8 +61,9 @@ two clauses to a summary, so the reading is code, not prose. The primary of
 :mod:`tests.studies.torch_hazard_network` is read after the oracle, and a red primary is a
 defect suspect (:func:`primary_reading`).
 
-**Status of the sizing: held.** The pilot leaves every ``network`` cell below the plug-in floor
-(:data:`PLUG_IN_DEPARTURES`), so this declaration is held, not queued.
+**Status of the sizing: held.** The pilot, at the current defaults of both learners, leaves
+four of the six ``network`` cells below the plug-in floor (:data:`PLUG_IN_DEPARTURES`), so this
+declaration is held, not queued.
 """
 
 from __future__ import annotations
@@ -112,39 +113,48 @@ from tests.studies.torch_hazard_network import (
 CALIBRATION_N = law.N
 
 #: The replications of the ``learners`` draw stream (``test_the_property_replicates_follow_the_
-#: rule``). On the pilot (:mod:`tests.studies.torch_hazard_network_pilot`, 400 draws) the
-#: arm-pooled predictive rule of ``guide/studies.md`` "Sizing" cannot size the six ``network``
-#: cells at any count up to 50,000: the spread bound of their ratios is 0.066 and the
-#: predictive SD 0.069, about the band's half-width, and the family pass probability is 0.06
-#: at the cap. The guide's fallback sizes at target: 2,800 is the smallest multiple of 400 at
+#: rule``). On the pilot (:mod:`tests.studies.torch_hazard_network_pilot`, 400 draws at the
+#: current defaults) the arm-pooled predictive rule of ``guide/studies.md`` "Sizing" cannot
+#: size the six ``network`` cells at any count up to 50,000: the spread bound of their ratios
+#: is 0.035 and the predictive SD 0.041, more than half the band's half-width, and the family
+#: pass probability is 0.20 at the cap. The guide's fallback sizes at target: 2,800 is the smallest multiple of 400 at
 #: which the family passes with probability 0.95 at an SE ratio of 1 and no bias.
 PROPERTY_REPLICATES = 2_800
 
-#: The ``oracle`` stream's replications: the precondition is read at the same size as the
-#: cells it licenses.
-ORACLE_REPLICATES = PROPERTY_REPLICATES
+#: The ``oracle`` stream's replications (``test_the_oracle_replicates_follow_the_rule``): the
+#: smallest multiple of 400 at which the precondition holds on all six targets with probability
+#: at least 0.995, half the failure bound, at the oracle pilot's SE ratios and standardized
+#: biases (2,000 draws): 0.997 at 6,400, against 0.995 at 6,000 (just below) and 0.69 at the
+#: 2,800 of the ``learners`` stream. A red oracle makes every ``network`` row unreadable with no
+#: finite-sample exit, so the count holds that state's designed chance to 0.003 rather than
+#: adding a branch. The oracle rows are diagnostic and outside the gated family, so this count
+#: buys only the readability of the ``network`` rows; an oracle fit costs about 2.8 CPU-s, so
+#: the 3,600 draws past 2,800 add about 2.8 CPU-h.
+ORACLE_REPLICATES = 6_400
 
 #: The ``learners`` draws that also fit the Super Learner comparison: the first this many. A
-#: reported arm sized for its cost (about 346 CPU seconds a fit on one thread), not for a verdict.
+#: reported arm sized for its cost (about 353 CPU seconds a fit on one thread), not for a verdict.
 SUPER_LEARNER_REPLICATES = 400
 
 #: The gated cells whose plug-in pass probability at :data:`PROPERTY_REPLICATES`, at their pilot
 #: SE ratio and standardized bias, is below the guide's 0.90
-#: (``test_the_plug_in_departures_are_declared``): all six. The pilot's ``network`` arm carries
-#: a bias of +0.45 to +0.61 of its SD on the four targets that read ``arm1`` (each about ten of
-#: its own SEs from zero), so their Wald coverage is about 0.92 to 0.93 and their pass
-#: probability is at most 0.011; ``risk1_t4`` also has an SE ratio of 1.085 +- 0.041 and
-#: ``rd_t4`` a pilot coverage of 0.9125, below the band. The two ``arm0`` targets pass with
-#: probability 0.87 and 0.57 at their ratios. **The declaration is held, not queued, while
-#: this is not empty**: the pilot shows a gated cell outside its band, and the design waits on
-#: a decision recorded in the X94 row.
+#: (``test_the_plug_in_departures_are_declared``): four of six. The pilot ran at the current
+#: defaults of both learners (``HazardNetwork``: four SiLU layers of 64, ``lr=1e-3``,
+#: ``patience=20``; ``TorchMLPClassifier``: two SiLU layers of 64, ``lr=3e-3``,
+#: ``patience=40``). Its ``network`` arm now carries a bias of +0.09 to +0.17 of its SD on the
+#: four targets that read ``arm1`` (1.9 to 3.5 of its own SEs from zero; at the earlier
+#: defaults it was +0.45 to +0.61), so the bias no longer moves a pass probability; what holds
+#: these cells below the floor is an SE ratio above 1: ``risk1_t2`` 1.069 +- 0.037 (pass
+#: probability 0.006), ``risk1_t4`` 1.084 +- 0.041 (0.000), ``risk0_t2`` 1.044 +- 0.038 (0.23)
+#: and ``rd_t2`` 1.039 +- 0.036 (0.38), with pilot coverage 0.96 to 0.97. ``risk0_t4`` (1.004)
+#: and ``rd_t4`` (1.009) pass with probability 0.99 and 0.97. **The declaration is held, not
+#: queued, while this is not empty**: the pilot shows a gated cell outside its band, and the
+#: design waits on a decision recorded in the X94 row.
 PLUG_IN_DEPARTURES: tuple[str, ...] = (
     "risk1_t2__network",
     "risk0_t2__network",
     "rd_t2__network",
     "risk1_t4__network",
-    "risk0_t4__network",
-    "rd_t4__network",
 )
 
 #: The shrunken-SE control's factor.
@@ -188,17 +198,19 @@ PROPERTY_WITNESS = property_verdicts.SAMPLE_WITNESS
 #: The smoke of the declaration: CPU seconds per fit of each arm, measured on one thread
 #: (``cleverly.learners`` thread limit 1, every BLAS variable 1) at n = 2,000 by :func:`smoke`,
 #: three replicates per group (seeds 50,000 to 50,002 of every stream, outside the declared
-#: range), by ``time.process_time``, on the ``src/`` of commit 5d5f04259, which the
-#: declaration leaves unchanged. :func:`smoke_gate` passed. The largest fit took 16.9 s
-#: (``network``), 2.6 s (``main_terms``), 347 s (``super_learner``) and 3.6 s (``oracle``). The
-#: pilot's 400 ``network`` fits averaged 16.9 s and its 2,000 ``oracle`` fits 2.5 s.
+#: range), by ``time.process_time``, on the ``src/`` of commit 3e2046010, at the current
+#: defaults of both learners (``HazardNetwork``: four SiLU layers of 64; ``TorchMLPClassifier``:
+#: two SiLU layers of 64 at ``lr=3e-3`` and ``patience=40``). :func:`smoke_gate` passed. The
+#: largest fit took 22.4 s (``network``), 2.5 s (``main_terms``), 363 s (``super_learner``) and
+#: 3.7 s (``oracle``). The pilot's 400 ``network`` fits averaged 21.2 s (16.9 s at the earlier
+#: defaults) and its 2,000 ``oracle`` fits 2.5 s.
 SMOKE_REPLICATES = 3
 SMOKE_START = 50_000
 SMOKE_SECONDS: Mapping[str, float] = {
-    "network": 16.04,
-    "main_terms": 2.43,
-    "super_learner": 345.71,
-    "oracle": 2.78,
+    "network": 22.06,
+    "main_terms": 2.31,
+    "super_learner": 353.28,
+    "oracle": 2.85,
 }
 
 _Key = tuple[tuple[str, str, int, int, int, int, int, str]]
@@ -453,7 +465,7 @@ def smoke(
 
     The declaration's smoke: it runs the declared worker's fits one by one on seeds
     ``start .. start + replicates - 1`` of every stream, which a declared run that starts at 0
-    never reads while ``start`` is at least :data:`PROPERTY_REPLICATES`. Every arm of a group
+    never reads while ``start`` is at least every count of :data:`GROUP_REPLICATES`. Every arm of a group
     is fitted on every smoke draw, the Super Learner included. Each row carries the arm, the
     replicate, the CPU seconds of the fit, and per target the estimate, the SE and whether the
     interval covers the truth. :func:`smoke_gate` reads it.
