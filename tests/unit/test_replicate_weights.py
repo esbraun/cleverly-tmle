@@ -608,6 +608,20 @@ def test_t7_psu_level_calibration_keeps_the_df() -> None:
     assert np.linalg.matrix_rank(calibrated - 1.0) > 4
 
 
+def test_t7_jkn_without_strata_refuses_rather_than_guess_its_rscales() -> None:
+    """B1: one stratum would read (G-1)/G = 0.9375 for (n_h-1)/n_h = 0.5 here, about 1.9 times."""
+    psu, stratum, curve = _paired(L=8)
+    with pytest.raises(CapabilityError, match="derives each replicate's rscale") as raised:
+        _design(16, "JKn", degf=8)
+    assert raised.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+    # With strata= the derivation is Karim (3); with declared rscales no strata are needed.
+    derived = _resolve(_jkn(psu, stratum), "JKn", cluster=psu, strata=stratum)
+    declared = _resolve(_jkn(psu, stratum), "JKn", cluster=psu, degf=8, rscales=(0.5,) * 16)
+    truth = _paired_truth(psu, curve)
+    assert replicate_variance(curve, derived) == pytest.approx(truth, rel=1e-12)
+    assert replicate_variance(curve, declared) == pytest.approx(truth, rel=1e-12)
+
+
 def test_t7_jkn_without_strata_or_degf_refuses() -> None:
     with pytest.raises(CapabilityError, match="the PSUs minus the strata"):
         _design(4, "JKn")
@@ -827,27 +841,57 @@ def test_t12_subset_keeps_replicates_and_refuses_repeated_rows() -> None:
 # ---- T13: statuses ---------------------------------------------------------------------------
 
 
-def test_t13_no_few_cluster_status_and_reduced_regression_under_drtmle() -> None:
+def test_t13_no_few_cluster_status_on_a_replicate_fit() -> None:
     frame, design = _brr_frame(L=4, per=12)
-    data = _data(frame, replicates=design)
-    result = _fit(_tmle(), data)
+    result = _fit(_tmle(), _data(frame, replicates=design))
     assert all(estimate.inference != "few_cluster_plugin" for estimate in result.estimates.values())
     assert result["ate"].reference_df == 4
-    guarded = DRTMLE(
+
+
+def _guarded() -> DRTMLE:
+    from sklearn.linear_model import LinearRegression
+
+    return DRTMLE(
         outcome_learner=LogisticRegression(),
         treatment_learner=LogisticRegression(),
+        reduced_outcome_learner=LinearRegression(),
+        reduced_treatment_learner=LinearRegression(),
+        reduced_mechanism_residual_learner=LinearRegression(),
         cross_fit=False,
         random_state=0,
+        estimands=["ate", "ey1", "ey0"],
     )
-    assert guarded.guard
-    assert guarded._inference_status(data) == "reduced_regression_plugin"
-    known = _data(
-        frame.assign(p1=0.5, p0=0.5),
-        replicates=design,
-        treatment_probabilities={1: "p1", 0: "p0"},
-        mechanism_law="target",
+
+
+def test_t13_a_guarded_drtmle_fit_withholds_under_an_estimated_mechanism() -> None:
+    """B2: fit end to end, so a status map that drops the parameter status fails here."""
+    frame, design = _brr_frame(L=16, per=10)
+    estimated = _fit(_guarded(), _data(frame, replicates=design))
+    for name in ("ate", "ey1", "ey0"):
+        assert estimated[name].inference == "reduced_regression_plugin", name
+        assert not estimated[name].supplies_inference, name
+    known = _fit(
+        _guarded(),
+        _data(
+            frame.assign(p1=0.5, p0=0.5),
+            replicates=design,
+            treatment_probabilities={1: "p1", 0: "p0"},
+            mechanism_law="target",
+        ),
     )
-    assert guarded._inference_status(known) != "reduced_regression_plugin"
+    assert known["ate"].supplies_inference
+    assert known["ate"].reference_df == 16
+    assert known["ate"].replicate is not None
+
+
+def test_t13_a_constant_arm_cell_keeps_its_status() -> None:
+    frame, design = _brr_frame(L=16, per=10)
+    frame.loc[frame["a"] == 1, "y"] = 0
+    estimator = _tmle(outcome_by_arm=True)
+    result = _fit(estimator, _data(frame, replicates=design))
+    assert result["ate"].inference == "constant_arm_cell_plugin"
+    assert not result["ate"].supplies_inference
+    assert result["ate"].replicate is not None
 
 
 #: T13 (b): the seed of the BRR frame at which a ``scaled_var`` fit with ``step_bound=0.01``

@@ -157,6 +157,12 @@ _JKN_IDLE: Final[str] = (
     "replicate {r} deletes none. Pass rscales= from the agency's documentation."
 )
 
+_JKN_NEEDS_STRATA: Final[str] = (
+    "type='JKn' derives each replicate's rscale (n_h - 1)/n_h from the declared design strata, "
+    "and these replicates declare no strata=. Pass strata= naming the design-strata column, or "
+    "rscales= from the agency's documentation."
+)
+
 _OTHER_DEGF: Final[str] = (
     "type='other' has no structural degrees of freedom the package can count. Declare degf= "
     "from the design's documentation."
@@ -224,7 +230,8 @@ class ReplicateDesign:
         for every other type.
     rscales : sequence of float or None, default=None
         The per-replicate factors. ``"JKn"`` takes them, or derives :math:`(n_h-1)/n_h` from
-        the deletions and ``strata=``. ``"other"`` requires them. Refused for the other types.
+        the deletions and ``strata=``, and refuses a declaration with neither. ``"other"``
+        requires them. Refused for the other types.
     scale : float or None, default=None
         The overall factor of ``"other"``, which requires it. Refused for the other types.
     combined : bool, default=True
@@ -296,6 +303,7 @@ class ReplicateDesign:
             object.__setattr__(self, "rscales", scales)
         elif kind == "other":
             raise _refuse("type='other' needs rscales= from the design's documentation.")
+
         if kind == "other":
             if self.scale is None or not (np.isfinite(self.scale) and self.scale > 0.0):
                 raise _refuse(
@@ -315,6 +323,10 @@ class ReplicateDesign:
             raise _refuse(f"degf= must be a positive integer; got {self.degf!r}.")
         if kind in _STRATA_DF_TYPES and self.strata is None and self.degf is None:
             raise _refuse(_STRATA_OR_DEGF.format(type=kind))
+        if kind == "JKn" and self.strata is None and self.rscales is None:
+            # One stratum is a guess: a design of 2 PSUs per stratum would read (G-1)/G for
+            # (n_h-1)/n_h = 1/2 and inflate the variance by about 2 (plan 1.1: never guessed).
+            raise _refuse(_JKN_NEEDS_STRATA)
 
     @property
     def resolved_mse(self) -> bool:
@@ -632,14 +644,15 @@ def _group_strata(
 
 
 def jkn_rscales(
-    multipliers: FloatArray, groups: IntArray, strata: IntArray | None, weights: FloatArray
+    multipliers: FloatArray, groups: IntArray, strata: IntArray, weights: FloatArray
 ) -> FloatArray:
     r"""The JKn rscales :math:`(n_h-1)/n_h`, derived from the deletions.
 
     Each replicate must delete exactly one positive-weight group, and each such group must be
     deleted by exactly one replicate. The rscale of replicate :math:`r` is then
     :math:`(n_h-1)/n_h` for the stratum :math:`h` of the group it deletes, with :math:`n_h`
-    the positive-weight groups of that stratum. Without ``strata`` the design is one stratum.
+    the positive-weight groups of that stratum. A design without ``strata=`` declares its
+    rscales, so this is never called without strata.
 
     Parameters
     ----------
@@ -647,8 +660,8 @@ def jkn_rscales(
         ``(n, R)`` the multipliers.
     groups : ndarray of int
         ``(n,)`` the PSU groups.
-    strata : ndarray of int or None
-        ``(n,)`` the design strata, or ``None``.
+    strata : ndarray of int
+        ``(n,)`` the design strata.
     weights : ndarray
         ``(n,)`` the full-sample weights.
 
@@ -666,7 +679,7 @@ def jkn_rscales(
     positive = np.asarray(weights, dtype=float).reshape(-1) > 0.0
     codes = np.asarray(groups).reshape(-1)
     labels = np.unique(codes[positive])
-    layer = np.zeros(codes.size, dtype=np.int64) if strata is None else np.asarray(strata)
+    layer = np.asarray(strata)
     stratum_of = _group_strata(codes, layer, positive)
     assert stratum_of is not None
     zero = positive[:, None] & (np.asarray(multipliers) == 0.0)
@@ -825,6 +838,7 @@ def resolve_replicates(
 
     scale, rscales = _constants(design, R)
     if rscales is None:
+        assert codes_strata is not None  # a JKn design without strata= declares its rscales
         rscales = jkn_rscales(m, groups, codes_strata, w)
     _group_strata(groups, codes_strata, positive)
     return ReplicateWeights(
@@ -862,7 +876,7 @@ def replicate_df(rw: ReplicateWeights, rows: BoolArray | None = None) -> int:
     =========================  =================================================
     type                       df
     =========================  =================================================
-    BRR (and ``"other"``)      rank of the group-by-replicate zero indicator, minus 1
+    BRR                        rank of the group-by-replicate zero indicator, minus 1
     Fay, unadjusted            rank of the up-weighting indicator, minus 1
     JK1                        groups minus 1
     JKn, bootstrap             groups minus design strata
