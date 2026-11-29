@@ -650,6 +650,27 @@ def _scenario_aggregates(
     return out
 
 
+def targeting_displacement(record: StudyRecord) -> float:
+    """The least untargeted displacement a study's targeting-necessity pairs must reach.
+
+    A properties module names it ``TARGETING_DISPLACEMENT``.  One whose only necessity is a
+    :class:`~tests.studies.evidence.property_verdicts.Necessity` of the targeting family,
+    declared before this name was required (``adaptive_iptw_regime_missing_crossfit_properties``),
+    carries it as that object's ``threshold``, which is the value its verdicts applied.
+    """
+    properties = record.properties()
+    declared = getattr(properties, "TARGETING_DISPLACEMENT", None)
+    if declared is not None:
+        return float(declared)
+    necessity = getattr(properties, "NECESSITY", None)
+    if (
+        not isinstance(necessity, property_verdicts.Necessity)
+        or necessity.family != "targeting_necessity"
+    ):
+        raise AttributeError(f"{record.slug} declares no targeting displacement")
+    return float(necessity.threshold)
+
+
 def thresholds(record: StudyRecord) -> dict[str, float]:
     """Every *declared* number a study's prose may quote, under the name it is declared as.
 
@@ -749,7 +770,7 @@ def thresholds(record: StudyRecord) -> dict[str, float]:
             )
     displaced = set(record.property_cells) - record.bias_row_families
     if {"targeting_necessity", "stratum_targeting_necessity"} & displaced:
-        declared["margin:targeting_displacement"] = record.properties().TARGETING_DISPLACEMENT
+        declared["margin:targeting_displacement"] = targeting_displacement(record)
     if "fold_locality" in record.property_cells:
         declared["margin:fold_locality_displacement"] = (
             record.properties().FOLD_LOCALITY_DISPLACEMENT

@@ -200,11 +200,26 @@ group), the in-sample fit and an intermediate held at a value, each marked exper
 Two checks of hidden confounding run on this fit. The omitted-variable bound, the range the
 estimate could move to under left-out common causes of a stated strength, reads that strength as
 holding for every rule. Its range reaches further above the estimate than below it, because hidden
-causes could also make another rule the best one, and it has no confidence limits.
+causes could also make another rule the best one. Its one-sided confidence limits add to each
+end of the range the sampling uncertainty of the estimate and of that shift. A simulation study
+covers them when the treatment probabilities are known, as in a randomized trial, and the fit
+matches the one it measured, and otherwise the output labels them descriptive. The bound runs
+with every setting the fit takes, including a comparison with a fixed policy.
+
+When the treatment probabilities are estimated, `benchmark()` runs on this fit too. It reports the
+largest strength that leaving out the named covariates shows over every rule of the remaining
+covariates, and it assumes the worst alignment of the two strengths (`rho` of 1), since no single
+rule defines one. Because it takes a largest value, random error in the fitted models pushes it up:
+even a covariate unrelated to treatment shows a small positive strength. In the package's test
+a pure-noise covariate read 0.06 at 400 rows, as much as a real one
+(`tests/unit/test_optimal_rule_sensitivity.py`). Compare a benchmark with that floor before
+reading it as a real confounder.
+
 `simulated_confounding` learns the rule again in each simulated scenario, so the rule moves with
-the confounding. The
+the confounding, also with `strata=`, beside fixed rules and with an intermediate held at a value.
+The
 [refusals of the value of the optimal rule](../technical-reference/scope-and-refusals.md#not-written-yet)
-list the settings where neither runs.
+list the settings where it does not run.
 [The value of the optimal rule](../technical-reference/point-treatment-tmle.md#learned-rules)
 states the conditions.
 
@@ -275,11 +290,33 @@ the fit's own rules. The `placebo` test refits as the fit did: under random trea
 has the value of the mean outcome, which is what it reads against. The generated-outcome tests
 refuse, because a learned rule has no generated truth yet.
 
-The omitted-variable bound runs for this target. It gives a point bound under cross-fitting, and
-in sample it also gives its one-sided limits. `benchmark()`, the E-value and the missingness tilt
-read `unavailable`. The support report and `truncation_curve` run. With an intermediate held at
-a value, the `placebo` test, `simulated_confounding` and the omitted-variable bound refuse, because
-each would need its own check at that value.
+The omitted-variable bound runs for this target in every setting the fit takes: several splits,
+groups, more than two treatments, an intermediate held at a value, and a comparison of the rule with
+a fixed policy or with current practice. It gives its one-sided limits too, which add the
+sampling uncertainty of the estimate and of the shift to each end of the range. Under
+cross-fitting the shift they read scores each fold's rule only on the rows it was not learned
+from. A simulation study covers them only for fits set up like the ones it measured: ten folds
+(five with groups), at least 2,000 rows, the learners the study used, the default rule, no
+weights, and a hidden confounder no stronger than it tried
+([learned-rule omitted-variable bound limits](../technical-reference/method-evidence/learned-rule-ovb-limits.md)).
+Other fits print them as descriptive. The study does not check that your data follow its
+simulated laws.
+
+A benchmark refits without a covariate you did measure and reports how much its absence moves
+the fit, as a yardstick for how strong a left-out cause would have to be. `benchmark()` keeps every
+fold's rule fixed at every row in that refit, so it needs a covariate the rules do not use. A rule
+learned with `loss="ep"` uses only its `modifiers`, and every other rule uses every covariate. Leaving out a
+covariate the rules use would estimate something other than the value of these rules, so that
+request refuses
+([benchmarks of learned-rule values](../technical-reference/validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)).
+The E-value and the missingness tilt read `unavailable`. The support report and
+`truncation_curve` run.
+
+With an intermediate held at a value, `simulated_confounding` keeps the rules learned at that value, and the `placebo` test
+compares against the average outcome at that value of the intermediate, adjusted for the
+covariates, because shuffling the treatment leaves the intermediate's link to the outcome intact.
+That comparison value is itself estimated, so the test reports how far the shuffled estimates sit
+from it without a pass or fail.
 [X11](../roadmap.md#x11-learned-policy-follow-ups) and
 [F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions) hold the refused
 requests.

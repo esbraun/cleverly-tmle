@@ -146,8 +146,8 @@ def test_refit_plan_counts_the_fits_of_one_refit(kind: str) -> None:
     # An adaptive TMLE fit keeps no estimator and reruns its method instead.
     reruns = result.assessment_family == "augmented_trial"
     if not reruns and (estimator is None or type(estimator) in UNPREVIEWED):
-        # No refit to compare with: an effect curve, a dose-response fit and a
-        # variable-importance run keep no estimator, and an unpreviewed engine refits with
+        # No refit to compare with: an effect curve, a dose-response fit and an
+        # exposure-ranking run keep no estimator, and an unpreviewed engine refits with
         # nothing to price it.  Each refuses as a CapabilityError, never a crash.
         refused = _refusal(lambda: refit_plan(result))
         assert refused is not None and refused[0] is CapabilityError, (kind, refused)
@@ -175,8 +175,12 @@ def test_refit_plan_counts_the_fits_of_one_refit(kind: str) -> None:
     if plan.exact:
         assert realized == plan.total_candidate_fits, (dict(counts), plan.total_candidate_fits)
     else:
-        assert plan.total_fits == plan.total_candidate_fits
-        assert plan.min_fits <= realized <= plan.total_fits, (plan.min_fits, realized)
+        # A fitted policy's row counts calls of the user's ``fit``, which no base estimator
+        # makes (X75 part (e)), so the estimator rows alone hold one candidate per fit.
+        calls = sum(row.fits for row in plan.rows if row.role == "fitted policy")
+        assert plan.total_fits - calls == plan.total_candidate_fits
+        low, high = plan.min_fits - calls, plan.total_fits - calls
+        assert low <= realized <= high, (low, realized)
 
 
 def test_an_unseeded_fit_refits_its_recorded_draws() -> None:

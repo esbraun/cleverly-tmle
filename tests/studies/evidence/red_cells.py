@@ -398,17 +398,12 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "root_n_and_efficiency/n_8000",
         ),
     ),
-    "RM18-fixed-weights": (
-        *_keys(
-            "weighted-ltmle-crossfit",
-            "property",
-            "interval_calibration/static__correctly_specified",
-        ),
-        *_keys(
-            "weighted-ltmle-crossfit",
-            "paired",
-            "selected_censored_end_of_study/ey_regimen[never]",
-        ),
+    # Fix-7 C: the paired ``ey_regimen[never]`` row reads equivalent once lmtp's rows read the
+    # Hajek standard error, so only cleverly's own calibration cell is left.
+    "RM18-fixed-weights": _keys(
+        "weighted-ltmle-crossfit",
+        "property",
+        "interval_calibration/static__correctly_specified",
     ),
     "RM18-boundary": (
         # RM18-n500 read this cell's endpoint as a boundary resolution, as it read the
@@ -430,16 +425,12 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "interval_calibration/correctly_specified",
             "root_n_and_efficiency/n_500",
         ),
+        # Fix-7 C: the two paired rows this owner held read equivalent under the Hajek
+        # standard error and left it.
         *_keys(
             "weighted-ltmle-crossfit",
             "property",
             "double_robustness/static__both_wrong",
-        ),
-        *_keys(
-            "weighted-ltmle-crossfit",
-            "paired",
-            "selected_censored_end_of_study/ey_regimen[always]",
-            "selected_censored_end_of_study/ey_regimen[treat then continue if l2 positive]",
         ),
     ),
     # The standing record of ``reduced_crossfit="pooled"``, the R drtmle cvFolds construction:
@@ -460,14 +451,11 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "double_robustness/treatment_correct",
         ),
     ),
+    # The static calibration cell, red on its 2,400 draws and contracting at n = 32,000 (OW-A).
+    # The targeting family passes at R = 3,600, its size set from the control's exact-law
+    # displacement (Fix-7 B).
     "RM18-ordinary-weighted": _keys(
-        "weighted-ltmle",
-        "property",
-        "interval_calibration/static__correctly_specified",
-        "targeting_necessity/dynamic__targeted",
-        "targeting_necessity/dynamic__untargeted",
-        "targeting_necessity/static__targeted",
-        "targeting_necessity/static__untargeted",
+        "weighted-ltmle", "property", "interval_calibration/static__correctly_specified"
     ),
     # The coverage cell of a misspecified arm, red on one draw set under the shipped logit
     # interval of a bounded mean, which the declared run reads.
@@ -952,41 +940,6 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "misspecification_control/ht_x_contrast__main_terms",
         "misspecification_control/ice_x_contrast__main_terms",
     ),
-    # The sanity phase of the longitudinal refutation study: 200 replications cannot put the
-    # 99% coverage limit above the 0.90 floor, so the truth gate is under-resolved by design.
-    # The S1 (SDR) row also reads an SE ratio of 0.927, a possible mild SE shortfall that the
-    # owner reads as a signal, not as resolution alone.
-    # The point study's sanity phase is the same design at n = 2,000 (X82 SP). At 200
-    # replications the Gaussian row cannot resolve its coverage floor or bias margin, and the
-    # binary row cannot resolve its SE-ratio screen. The band-rank study's PJ1 sanity row
-    # (X82 SJ) covers 191 of 200, a 99% lower limit of 0.903 above the floor, and its bias
-    # interval crosses the margin. The sampled-refutation study's sanity row (X106 H) is the
-    # point study's T1 Gaussian fit again: its bias and SE-ratio intervals cross their margins
-    # at 200 replications, and the study's 1,000 I2-F trials of the same fit read 1.015.
-    "X82-short-study-sanity": (
-        *_keys(
-            "refuter-calibration-longitudinal",
-            "truth",
-            "cleverly-refute-longitudinal/end_of_study/ate",
-            "cleverly-refute-longitudinal/survival/ate",
-        ),
-        *_keys(
-            "refuter-calibration-point",
-            "truth",
-            "cleverly-refute-point/binomial/ate",
-            "cleverly-refute-point/gaussian/ate",
-        ),
-        *_keys(
-            "refuter-calibration-band",
-            "truth",
-            "cleverly-refute-band/point/ate",
-        ),
-        *_keys(
-            "refuter-sampled",
-            "truth",
-            "cleverly-refute-sampled/gaussian/ate",
-        ),
-    ),
     # The sanity phase of the continuous-time survival refutation study (X101): 200
     # replications of the default fit on the size law. Two rows cannot resolve the coverage
     # floor or the SE-ratio screen at that size; the cause-2 rows read a small bias.
@@ -1042,9 +995,6 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "truth",
         "cleverly-learned-rule-cvtmle/exceptional/ey_learned_rule[learned rule]",
         "cleverly-learned-rule-cvtmle/weak_blip/ey_learned_rule[learned rule]",
-    ),
-    "F1-power-design": (
-        *_keys("stochastic-categorical-ltmle", "property", "power/mix__alternative"),
     ),
     "mtp-longitudinal-limits": (
         *_keys(
@@ -1191,24 +1141,6 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "bias/ey1__flexible",
         ),
     ),
-    # X21. The ``rate`` mechanism of law P at n = 3,000 reads 0.155 against a predicted 0.086, and
-    # the necessity family takes its other 13 rows red through the family clause.  The clustered
-    # known-mechanism cell has an SE ratio of 1.030 and a 99% interval that ends 0.002 above the band.
-    "adaptive-iptw-finite-sample": (
-        *_keys(
-            "adaptive-iptw",
-            "property",
-            "bias/ate__rate",
-            "interval_calibration/ey0__known_clustered__correctly_specified",
-            *(
-                f"targeting_necessity/{label}__{arm}"
-                for label in ("p_ate", "p_ey0", "p_ey1", "pd_d", "pd_s", "cn_ey_obs", "rm_d")
-                for arm in ("targeted", "untargeted")
-            ),
-        ),
-    ),
-    # X21. The three-arm composite cell reads -0.153 on its 400 draws and -0.011 on 4,000 fresh ones.
-    "adaptive-iptw-composite-l3": _keys("adaptive-iptw", "property", "bias/ey_low__composite_l3"),
 }
 
 

@@ -728,14 +728,15 @@ class TestTheRefusals:
         fixed = fit(learned_rule=None, interventions=[_known_rule()])
         assert np.isfinite(fixed.estimates["ey_regime[w1]"].psi)
 
-    def test_the_bound_refuses_by_name_and_its_remedy_runs(self) -> None:
+    def test_the_bound_runs(self) -> None:
+        """X11 (n2): the combined representer averages every arm's one-hot density.
+
+        ``tests/unit/test_learned_rule_bound_settings.py`` (W4) checks it.
+        """
         result = _real()
-        assert not result.sensitivity.capability("omitted_confounding").available
-        with pytest.raises(CapabilityError, match=r"over 3 arms is not built.*X11 \(n2\)"):
-            omitted_variable_bounds(result, NAME, cf_y=0.05, cf_d=0.04)
-        fixed = fit(learned_rule=None, interventions=[_known_rule()])
-        bound = omitted_variable_bounds(fixed, "ey_regime[w1]", cf_y=0.05, cf_d=0.04)
-        assert bound.max_bias > 0.0
+        assert result.sensitivity.capability("omitted_confounding").available
+        bound = omitted_variable_bounds(result, NAME, cf_y=0.05, cf_d=0.04)
+        assert bound.lower < bound.psi < bound.upper and bound.max_bias > 0.0
 
     def test_a_frozen_rule_of_other_levels_refuses(self) -> None:
         result = _real()

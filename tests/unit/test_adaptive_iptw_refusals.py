@@ -1,10 +1,10 @@
 r"""Refusals of AdaptiveIPTW: the message, the type, the code and the absence of a learner fit.
 
-The ids follow the plan: R1, R2b, R3, R4, R8 to R13, R16, R17, R19, R20 and R21, and the range rule.
-R2, R5 to R7 and R18 are deleted, and their ids are not reused. Each refusal that runs before a
-learner leaves zero fits on a spy learner. The tests also pin the shared missing-treatment gate:
-``"adaptive_iptw"`` is in its method tuple and is exempt from the ``cross_fit`` branch, and the
-TMLE and DRTMLE texts of that gate stay what they were.
+The ids follow the plan: R1, R2b, R3, R4, R8 to R13, R16, R19, R20 and R21, and the range rule.
+R2, R5 to R7, R17 and R18 are deleted, and their ids are not reused. Each refusal that runs
+before a learner leaves zero fits on a spy learner. The tests also pin the shared
+missing-treatment gate: ``"adaptive_iptw"`` is in its method tuple and is exempt from the
+``cross_fit`` branch, and the TMLE and DRTMLE texts of that gate stay what they were.
 """
 
 from __future__ import annotations
@@ -315,31 +315,29 @@ class TestLongitudinalRefusal:
             effect.estimate(method="adaptive_iptw")
 
 
-# ------------------------------------------------------------------------------- R17, R19
+# ------------------------------------------------------------------------------------- R19
 
 
 class TestRegimeRefusals:
     def _regimes(self) -> list[Any]:
         return [Static(0, name="never"), Static(1, name="always")]
 
-    def test_r17_a_cross_fitted_regime_with_a_missing_outcome_is_refused(self) -> None:
+    def test_a_cross_fitted_regime_with_a_missing_outcome_fits_point_estimates(self) -> None:
+        """The calls R17 refused before X81 (b) now fit, with the plug-in status."""
         estimator = _estimator(interventions=self._regimes(), cross_fit=True, n_folds=3)
-        with pytest.raises(CapabilityError) as raised:
-            _fit(estimator, sweep._missing_frame(), delta="Delta")
-        _assert_refusal(
-            raised.value, module.R17, code=RefusalReason.IMPLEMENTATION_GAP, roadmap="X81"
-        )
-        _no_fits()
+        result = _fit(estimator, sweep._missing_frame(), delta="Delta").single()
+        assert {"ey_regime[never]", "ey_regime[always]"} <= set(result.estimates)
+        assert result.inference_status == "estimated_mechanism_plugin"
+        assert Counting.calls and CountingRegressor.calls
 
-    def test_r17_a_cross_fitted_regime_with_a_missing_treatment_is_refused(self) -> None:
+    def test_a_cross_fitted_regime_with_a_missing_treatment_fits_point_estimates(self) -> None:
         estimator = _estimator(interventions=self._regimes(), cross_fit=True, n_folds=3)
         frame = sweep._with_missing_treatment(sweep._linear_frame())
-        with pytest.raises(CapabilityError) as raised:
-            _fit(estimator, frame, covariates=["W1", "W2"], treatment_delta="DeltaA")
-        _assert_refusal(raised.value, module.R17)
-        _no_fits()
+        result = _fit(estimator, frame, covariates=["W1", "W2"], treatment_delta="DeltaA").single()
+        assert {"ey_regime[never]", "ey_regime[always]"} <= set(result.estimates)
+        assert result.inference_status == "estimated_mechanism_plugin"
 
-    def test_r17_the_same_regimes_fit_in_sample_and_the_cross_fitted_arm_fit_runs(self) -> None:
+    def test_the_same_regimes_fit_in_sample_and_the_cross_fitted_arm_fit_runs(self) -> None:
         frame = sweep._with_missing_treatment(sweep._linear_frame())
         in_sample = _fit(
             _estimator(interventions=self._regimes()),
@@ -355,6 +353,14 @@ class TestRegimeRefusals:
             treatment_delta="DeltaA",
         ).single()
         assert {"ey1", "ey0"} <= set(arms.estimates)
+
+    def test_r21_refuses_two_folds_for_a_regime_with_missing_data_before_a_fit(self) -> None:
+        """The fold-count rule still runs first on the key R17 used to refuse."""
+        estimator = _estimator(interventions=self._regimes(), cross_fit=True, n_folds=2)
+        with pytest.raises(MethodConfigurationError) as raised:
+            _fit(estimator, sweep._missing_frame(), delta="Delta")
+        _assert_refusal(raised.value, module.R21, code=RefusalReason.INVALID_DECLARATION)
+        _no_fits()
 
     def _stochastic(self) -> Stochastic:
         return Stochastic(
@@ -561,3 +567,80 @@ class TestRangeRuleRefusal:
                 treatment_learner=LogisticRegression(C=100),
                 regressor=LogisticRegression(),
             )
+
+
+# ------------------------------------------- Super Learner preflight under a missing treatment
+
+
+def _missing_treatment_frame(recorded_treated: int, n: int = 300) -> Any:
+    """A frame whose recorded rows hold ``recorded_treated`` rows of arm 1.
+
+    Every unrecorded row carries a NaN treatment: four treated rows and the last thirty.
+    """
+    import pandas as pd
+
+    rng = np.random.default_rng(31)
+    w1, w2 = rng.normal(size=n), rng.normal(size=n)
+    a = np.zeros(n)
+    a[: recorded_treated + 4] = 1.0
+    delta_a = np.ones(n)
+    delta_a[recorded_treated : recorded_treated + 4] = 0.0
+    delta_a[-30:] = 0.0
+    y = w1 + 0.5 * w2 + a + rng.normal(scale=0.5, size=n)
+    frame = pd.DataFrame({"Y": y, "A": a, "W1": w1, "W2": w2, "DeltaA": delta_a})
+    frame.loc[frame["DeltaA"] == 0.0, "A"] = np.nan
+    return frame
+
+
+def _classification_super_learner() -> Any:
+    from sklearn.tree import DecisionTreeClassifier
+
+    from cleverly import SuperLearner
+
+    return SuperLearner(
+        library=[LogisticRegression(max_iter=1000), DecisionTreeClassifier(max_depth=3)],
+        task="classification",
+        n_folds=3,
+        random_state=2,
+    )
+
+
+def _fit_missing_treatment(frame: Any) -> Any:
+    estimator = AdaptiveIPTW(
+        treatment_learner=_classification_super_learner(),
+        reduced_outcome_learner=LinearRegression(),
+        cross_fit=True,
+        n_folds=3,
+        simultaneous=False,
+        random_state=0,
+        estimands=["ey1", "ey0"],
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return estimator.fit(
+            frame, outcome="Y", treatment="A", covariates=["W1", "W2"], treatment_delta="DeltaA"
+        )
+
+
+class TestSuperLearnerPreflightReadsRecordedTreatments:
+    """The treatment role's inner-split question is asked of the rows whose treatment is recorded.
+
+    An unrecorded row's NaN treatment is not a class the mechanism trains on. Asked of every
+    row, ``np.unique`` returned NaN as a class with no member, and labelling it raised.
+    """
+
+    def test_a_missing_treatment_fits_with_a_classification_super_learner(self) -> None:
+        frame = _missing_treatment_frame(recorded_treated=150)
+        assert frame["A"].isna().any()
+        result = _fit_missing_treatment(frame).single()
+        assert all(np.isfinite(estimate.psi) for estimate in result.estimates.values())
+
+    def test_a_thin_recorded_arm_is_still_refused_by_its_label(self) -> None:
+        # Two recorded rows of arm 1 leave some training complement with at most one.
+        frame = _missing_treatment_frame(recorded_treated=2)
+        recorded = frame["DeltaA"] == 1.0
+        assert int((frame.loc[recorded, "A"] == 1.0).sum()) == 2
+        with pytest.raises(
+            DataError, match=r"cannot fit the treatment learner .* holds 1 row\(s\) in arm 1\. "
+        ):
+            _fit_missing_treatment(frame)

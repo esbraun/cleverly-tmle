@@ -90,7 +90,7 @@ from .._inference_status import (
     status_record,
     supplies_inference,
 )
-from .._planned_fits import FitCounter, PlanBuilder, PlannedFits
+from .._planned_fits import Count, FitCounter, PlanBuilder, PlannedFits
 from .._ratio_route import (
     REQUESTED,
     RatioRoute,
@@ -118,6 +118,7 @@ from .._typing import (
     BoolArray,
     CumulativeGBounds,
     FloatArray,
+    IntArray,
     IterateChoice,
     Learner,
     StoppingRule,
@@ -247,6 +248,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 from .._summary import Detail, Summary, check_detail
 from ..interventions.learned import _unweighted_member
 from ..interventions.policy import Support as DeclaredSupport
+from ..interventions.policy import declares_fitted, tuned_maps
 from ..learners._fitting import seed_unset, supports_sample_weight
 from ..learners.crossfit import (
     CrossFitPlan,
@@ -330,6 +332,7 @@ from .hazard import (
     target_hazard_msm,
     target_mtp,
     target_regimens,
+    trimmed_weights,
 )
 from .hazard_backward import (
     hazard_replay_refusal,
@@ -368,7 +371,9 @@ from .regimen import (
     Regimen,
     RegimenSpec,
     attach_policy_numerators,
-    declares_tuned,
+    declares_data_dependent,
+    declares_fold_average,
+    plan_fitted_nodes,
     plan_tuned_fits,
     refuse_regimen_rules,
     resolve_plans,
@@ -380,6 +385,7 @@ from .sdr import FoldMechanism, SDRCell, fit_cells_sdr, fit_fold_mechanisms
 from .separable import (
     SEPARABLE_COMBINATION_REFUSAL,
     SEPARABLE_ENGINE_REFUSAL,
+    SEPARABLE_RATIO_TRIM_REFUSAL,
     SeparablePlan,
     refuse_separable_companions,
     resolve_separable,
@@ -1998,8 +2004,8 @@ class _HazardBlock(NamedTuple):
 
 
 def _tuned_regimen(regimen: Any) -> bool:
-    """Whether ``regimen`` holds a data-tuned cap."""
-    return declares_tuned((regimen,))
+    """Whether ``regimen`` holds a data-tuned cap or a fitted policy."""
+    return declares_data_dependent((regimen,))
 
 
 @dataclass(frozen=True)
@@ -4160,8 +4166,53 @@ def _run_hazard(
     -------
     tuple
         The fits keyed by :func:`_fit_key`, and one projection per cause of a working-model
-        fit, empty without one.
+        fit, empty without one.  On a fit with ``ratio_trim=`` every fit carries its plan's
+        trim, whichever engine targeted it.  When the trim moves a weight, each regimen of a
+        fit without ``msm=`` is targeted by its own walk, so its fit equals the fit of that
+        regimen alone.
     """
+    if (
+        len(plans) > 1
+        and mechanism.ratio_trims
+        and not separable
+        and msm is None
+        and not any(plan.has_mtp for plan in plans)
+    ):
+        # Under a binding trim the remainder does not vanish, so a regimen's limit would
+        # depend on which other scores one set of hazards solves, and the trimmed static and
+        # policy targets are nearly collinear, which stalls a joint one-step walk.  Each
+        # regimen is then targeted by its own walk on its own copy of the initial hazards, as
+        # each modified treatment policy is below, so its fit is its fit alone.  A trim that
+        # moves no weight keeps the shared walk, bit for bit.
+        owner = path_slots(data, plans, capped=False).owner if is_multinode(data) else None
+        own = [_own_slots(levels, owner, r) for r in range(len(plans))]
+        if any(
+            trimmed_weights(data, [plan], slots, mechanism, g_bounds) is not None
+            for plan, slots in zip(plans, own, strict=True)
+        ):
+            apart: dict[str, RegimenFit] = {}
+            for r, (plan, slots) in enumerate(zip(plans, own, strict=True)):
+                alone, _ = _run_hazard(
+                    data,
+                    [plan],
+                    slots,
+                    mechanism,
+                    _own_hazards(initial, owner, r),
+                    horizons=horizons,
+                    g_bounds=g_bounds,
+                    alpha=alpha,
+                    algorithm=algorithm,
+                    max_iter=max_iter,
+                    tol=tol,
+                    step_size=step_size,
+                    node_bounds=node_bounds,
+                    stopping=stopping,
+                    step_bound=step_bound,
+                    step_search=step_search,
+                    iterate=iterate,
+                )
+                apart.update(alone)
+            return apart, ()
     pairs = [mechanism.cumulative_with_unbounded(data, level, g_bounds) for level in levels]
     node_scale = hazard_bounds(node_bounds, data.n_times, data.cause_labels or (None,))
     stop = None if stopping == "relative" else StopContext(data.cluster, 1.0)
@@ -4229,7 +4280,8 @@ def _run_hazard(
                 for (label, cause, horizon), fit in walk.items()
             }
         # Report order: regimen-outer, as the shared walk files its fits.
-        return {key: fit for plan in plans for key, fit in by_label[plan.label].items()}, ()
+        ordered = {key: fit for plan in plans for key, fit in by_label[plan.label].items()}
+        return _with_trims(ordered, mechanism), ()
     if is_multinode(data):
         unbounded, bounded = _observed_cumulative(data, mechanism, g_bounds)
     else:
@@ -4237,6 +4289,8 @@ def _run_hazard(
         observed = np.asarray(np.nan_to_num(data.treatment[:, 0], nan=0.0), dtype=np.int64)
         unbounded = np.stack([pair[0] for pair in pairs], axis=2)[rows, :, observed]
         bounded = np.stack([pair[1] for pair in pairs], axis=2)[rows, :, observed]
+    # Separable regimens refuse ratio_trim=, so only the shared walk and msm= read the trim.
+    trimmed = None if separable else trimmed_weights(data, plans, levels, mechanism, g_bounds)
     if separable:
         # The separable refusals refuse msm= beside a Separable regimen.
         assert msm is None
@@ -4273,11 +4327,13 @@ def _run_hazard(
             stopping=stopping,
             stop=stop,
             iterate=iterate,
+            trimmed=trimmed,
         )
-        return {
+        keyed = {
             _fit_key(label, cause, horizon, True): fit
             for (label, cause, horizon), fit in cells.items()
-        }, msm_fits
+        }
+        return _with_trims(keyed, mechanism), msm_fits
     fits = target_regimens(
         data,
         plans,
@@ -4296,10 +4352,49 @@ def _run_hazard(
         step_bound=step_bound,
         step_search=step_search,
         iterate=iterate,
+        trimmed=trimmed,
     )
-    return {
+    keyed = {
         _fit_key(label, cause, horizon, True): fit for (label, cause, horizon), fit in fits.items()
-    }, ()
+    }
+    return _with_trims(keyed, mechanism), ()
+
+
+def _own_slots(levels: Sequence[Plan], owner: IntArray | None, regimen: int) -> list[Plan]:
+    """The level plans, or on a design with several treatment nodes the regimen's own path slots.
+
+    ``owner`` is :attr:`~cleverly.longitudinal.hazard.PathSlots.owner`, ``None`` on a held
+    design, whose regimens all read every level.
+    """
+    if owner is None:
+        return list(levels)
+    return [levels[int(u)] for u in np.flatnonzero(owner == regimen)]
+
+
+def _own_hazards(initial: InitialHazards, owner: IntArray | None, regimen: int) -> InitialHazards:
+    """The initial hazards at the regimen's own path slots, or all of them on a held design.
+
+    A regimen's slots come from regressions fitted on the observed rows, so they hold the
+    values a fit of that regimen alone predicts.
+    """
+    if owner is None:
+        return initial
+    slots = np.flatnonzero(owner == regimen)
+    return replace(initial, hazards=np.asarray(initial.hazards[:, :, slots, :], dtype=float))
+
+
+def _with_trims(fits: dict[str, RegimenFit], mechanism: Mechanism) -> dict[str, RegimenFit]:
+    """The hazard fits, each with its plan's trim on a fit with ``ratio_trim=``.
+
+    Every other field is kept, so the ``node_ratio`` that a modified treatment policy's walk
+    and the backward pass file stays.
+    """
+    if not mechanism.ratio_trims:
+        return fits
+    return {
+        key: replace(fit, ratio_trim=mechanism.ratio_trims.get(fit.regimen.label))
+        for key, fit in fits.items()
+    }
 
 
 def _project_fits(
@@ -5860,7 +5955,6 @@ class _SequentialEstimator:
             isotonic=self.isotonic,
             msm=self.msm is not None,
             step_bound=getattr(self, "step_bound", None),
-            ratio_trim=self.ratio_trim,
         )
         if self.cluster_variance not in CLUSTER_VARIANCES:
             raise ValueError(
@@ -6395,7 +6489,7 @@ class _SequentialEstimator:
             density_bins=self.density_bins,
             undeclared_atoms=self._reads_density_ratio,
         )
-        if declares_tuned(regimens):
+        if declares_data_dependent(regimens):
             resolve_tuned_plans(regimens, prepared, self._draws(prepared)[0][0])
         else:
             resolve_plans(regimens, prepared, allow_set_dose=self._allow_set_dose)
@@ -6673,7 +6767,12 @@ class _SequentialEstimator:
                     regimen_kinds(plans, simulated_rules=self._simulated_rules)
                     | ({"separable"} if separable else set())
                 ),
-                tuned_cap=tuned_folds is not None,
+                # A fitted-only regimen tunes no cap: the key reads each kind apart.
+                tuned_cap=any(plan.tuning for plan in plans),
+                tuned_atoms=any(tuning.atoms for plan in plans for tuning in plan.tuning),
+                fitted_policy=declares_fitted(
+                    node for regimen in regimens for node in getattr(regimen, "plan", ())
+                ),
                 # Every plan of one fit shares its first cause (``resolve_separable``).
                 separable_first=separable[0].first + 1 if separable else None,
             )
@@ -6688,10 +6787,18 @@ class _SequentialEstimator:
             None if self.msm is None else evaluate_regimen_msm(self.msm, prepared, plans, horizons)
         )
         repeated = len(draws) > 1
+        # A tuned plan holds the maps of its split's folds (the classifier route stacks the
+        # map at each fold's tuner), so each further draw resolves its own (X75 part (g)).
+        draw_plans = [plans] + [
+            self._resolve_tilts(prepared, resolve_tuned_plans(regimens, prepared, folds))
+            if tuned_folds is not None
+            else plans
+            for folds, _ in draws[1:]
+        ]
         outcomes = [
             self._fit_draw(
                 prepared,
-                plans,
+                draw_plans[index],
                 folds,
                 seed,
                 # At one draw the learners keep ``random_state``, unchanged.  Each draw of a
@@ -6714,7 +6821,7 @@ class _SequentialEstimator:
                     separable=bool(separable),
                 ),
             )
-            for folds, seed in draws
+            for index, (folds, seed) in enumerate(draws)
         ]
         repeats = tuple(outcome.draw for outcome in outcomes)
         parameter_index = outcomes[0].parameter_index
@@ -7037,6 +7144,8 @@ class _SequentialEstimator:
         separable: tuple[SeparablePlan, ...] = ()
         if separable_specs:
             self._refuse_separable(prepared, learned)
+            if self.ratio_trim is not None:
+                raise CapabilityError.from_refusal(SEPARABLE_RATIO_TRIM_REFUSAL)
             separable = resolve_separable(prepared, separable_specs)
         regimens: tuple[Any, ...] = (
             (learned,)
@@ -7099,15 +7208,25 @@ class _SequentialEstimator:
             # The plan holds no rule until each training fold learns one, so the preflights
             # below read the four static plans whose followers the fold regressions need.
             plans: tuple[Plan, ...] | None = (learned_plan(learned, prepared),)
-        elif declares_tuned(regimens):
-            if self.repeats > 1:
+        elif declares_data_dependent(regimens):
+            if self.repeats > 1 and declares_fold_average(regimens):
+                # R75-4: the population target is one parameter, which each split estimates
+                # (X75 part (g)); a fold-average target is a parameter of its split.
                 raise CapabilityError(
-                    "repeats above 1 is not combined with a data-tuned policy cap: the cap "
-                    "is fitted on the training rows of one outer split, and the policy of a "
-                    "second draw would need its own fit.",
-                    reason=RefusalReason.IMPLEMENTATION_GAP,
-                    roadmap="X75",
-                    alternative="Fit the tuned policy with repeats=1.",
+                    "repeats above 1 is not combined with target='fold_average': each split "
+                    "defines its own fold-average parameter, so a median over splits "
+                    "estimates none of them.",
+                    reason=RefusalReason.DIFFERENT_ESTIMAND,
+                    alternative=(
+                        "Set repeats=1, or declare target='population' with a "
+                        "finite-dimensional tuner."
+                        if any(
+                            tuned_maps(node)
+                            for regimen in regimens
+                            for node in getattr(regimen, "plan", ())
+                        )
+                        else "Set repeats=1: a fitted policy has the fold-average target only."
+                    ),
                 )
             # A tuned cap is fitted before any learner, on each outer fold's training rows as
             # well as on every row at risk, so the split is drawn first (X40 part (e)).
@@ -7170,7 +7289,12 @@ class _SequentialEstimator:
                 # check are raised here (X70 part (a)).  With covariates after baseline the
                 # backward pass evaluates every node at the observed history and builds no path
                 # (part (b2)).
-                slots = path_slots(prepared, plans, max_memory_bytes=self.max_memory_bytes)
+                slots = path_slots(
+                    prepared,
+                    plans,
+                    max_memory_bytes=self.max_memory_bytes,
+                    trimmed=self.ratio_trim is not None,
+                )
                 if any(slots.draws):
                     policy_paths = slots.n_slots
             checked = branch_plans(plans[0]) if learned is not None else plans
@@ -7390,7 +7514,9 @@ class _SequentialEstimator:
             ),
         }
 
-    def _unpreviewed_checks(self, prepared: LongitudinalData) -> tuple[str, ...]:
+    def _unpreviewed_checks(
+        self, prepared: LongitudinalData, *, fitted: bool = False, tuned: bool = True
+    ) -> tuple[str, ...]:
         """The checks a preview of a learner-backed tuned cap leaves to the fit.
 
         :meth:`_preflight` with ``preview=True`` stops before the tuner's fit.  The fit then
@@ -7401,10 +7527,19 @@ class _SequentialEstimator:
         the profiler witness of ``tests/unit/test_planned_fits_parity.py`` finds, with the
         hazard paths and the pooled designs added where the fit reaches them.
 
+        A :class:`~cleverly.interventions.FittedPolicy` node adds the per-fold call of its
+        ``fit`` with R75-6, and the policy frame of each fold's training rows, which a preview
+        never builds; the tuner fits and the policies built from the tuned values are listed
+        only when a regimen has a tuned node.
+
         Parameters
         ----------
         prepared : LongitudinalData
             The prepared panel.
+        fitted : bool
+            Whether a regimen holds a fitted node.
+        tuned : bool
+            Whether a regimen holds a tuned node.
 
         Returns
         -------
@@ -7412,6 +7547,7 @@ class _SequentialEstimator:
             The qualified names, for :attr:`~cleverly.PlannedFits.unpreviewed`.
         """
         from .._planned_fits import qualified_names
+        from ..interventions.fitted import fit_policy
         from ..interventions.policy import (
             ModifiedPolicy,
             Piece,
@@ -7421,12 +7557,12 @@ class _SequentialEstimator:
             _per_row,
         )
         from ..interventions.tuning import fit_tuner
+        from .data import LongitudinalData as Panel
         from .regimen import _guarded, _resolve_tuned_plan
         from .sequential import _check_policy_arm_support, _require_regimen_followers
 
         cls = type(self)
-        checks: list[Any] = [
-            _resolve_tuned_plan,
+        tuner_checks: list[Any] = [
             _guarded,
             fit_tuner,
             Piece.__post_init__,
@@ -7435,6 +7571,10 @@ class _SequentialEstimator:
             _check_partition,
             _check_monotone,
             _per_row,
+        ]
+        checks: list[Any] = [
+            _resolve_tuned_plan,
+            *(tuner_checks if tuned else ()),
             cls._refuse_fold_average_compositions,
             cls._resolve_tilts,
             preflight_known_mechanisms,
@@ -7446,6 +7586,9 @@ class _SequentialEstimator:
             # A subclass's design refusal reads the resolved plans, which the preview does
             # not resolve under a learner-backed cap; the base check refuses nothing.
             checks.append(cls._refuse_design)
+        if fitted:
+            # A fitted node's per-fold call of its fit and R75-6 (X75 part (e)).
+            checks.extend((fit_policy, Panel.policy_frame))
         if self.survival_model == "hazard" and is_multinode(prepared):
             checks.append(path_slots)
         if self.survival_model == "hazard" and self.hazard_pooling == "pooled":
@@ -7475,7 +7618,14 @@ class _SequentialEstimator:
         plans: tuple[Any, ...]
         unresolved: tuple[Any, ...] = ()
         if state.plans is None:
-            builder.defer(*self._unpreviewed_checks(prepared))
+            nodes = [node for r in state.regimens for node in getattr(r, "plan", ())]
+            builder.defer(
+                *self._unpreviewed_checks(
+                    prepared,
+                    fitted=declares_fitted(nodes),
+                    tuned=any(tuned_maps(node) for node in nodes),
+                )
+            )
             declared = tuple(r for r in state.regimens if not _tuned_regimen(r))
             plans = tuple(resolve_plans(declared, prepared, allow_set_dose=self._allow_set_dose))
             unresolved = tuple(
@@ -7524,6 +7674,15 @@ class _SequentialEstimator:
                 "tuned cap fitted on every row at risk and per fold",
                 _tuner_label(state.regimens),
                 count,
+            )
+        if state.tuned_folds is not None and not nominal:
+            # A preview never calls a fitted node's fit; it counts the calls (X75 part (e)).
+            calls = plan_fitted_nodes(state.regimens, state.tuned_folds)
+            builder.add(
+                "fitted policy",
+                "fit called per fold at each fitted node",
+                "fitted policy",
+                Count(fits=calls),
             )
         if self.n_bootstrap:
             self._plan_bootstrap(state, plans, unresolved, builder)
@@ -7654,7 +7813,12 @@ class _SequentialEstimator:
             and not later_covariates(prepared)
             and state.plans is not None
         ):
-            levels = path_slots(prepared, state.plans, max_memory_bytes=self.max_memory_bytes).plans
+            levels = path_slots(
+                prepared,
+                state.plans,
+                max_memory_bytes=self.max_memory_bytes,
+                trimmed=self.ratio_trim is not None,
+            ).plans
         elif hazard and prepared.node_kind(1) == "categorical" and not is_multinode(prepared):
             levels = level_plans(prepared)
         if hazard:
@@ -8046,10 +8210,13 @@ class _SequentialEstimator:
                     targeting["tol"],
                 ),
             )
-            fits = {
-                _fit_key(label, cause, horizon, True): fit
-                for (label, cause, horizon), fit in walked.items()
-            }
+            fits = _with_trims(
+                {
+                    _fit_key(label, cause, horizon, True): fit
+                    for (label, cause, horizon), fit in walked.items()
+                },
+                mechanism,
+            )
             return _HazardBlock(mechanism, fits, initial, replay_recipe, plans, parametric, ())
         initial = fit_hazards(
             prepared,
@@ -8226,7 +8393,12 @@ class _SequentialEstimator:
             # A design with a treatment at several nodes: one internal static plan per
             # treatment path of every regimen (X70 part (a)), at which the mechanism and the
             # hazards are evaluated.
-            levels = path_slots(prepared, plans, max_memory_bytes=self.max_memory_bytes).plans
+            levels = path_slots(
+                prepared,
+                plans,
+                max_memory_bytes=self.max_memory_bytes,
+                trimmed=self.ratio_trim is not None,
+            ).plans
         elif hazard and prepared.node_kind(1) == "categorical" and not is_multinode(prepared):
             levels = level_plans(prepared)
         # A multi-node design with covariates after baseline keeps no level plan: its backward
@@ -9570,11 +9742,13 @@ class _SequentialEstimator:
         return next((key for key, applies in checks if applies), None)
 
     def _refuse_fold_average_compositions(self, plans: Sequence[Plan]) -> None:
-        """Refuse a fold-average target with a working model, the bootstrap, or a targeting option.
+        """Refuse a fold-average target with a working model or the bootstrap.
 
         Each outer fold's map is fitted on that fold's training rows, so the target depends
         on the split.  A working model would project
-        split-dependent targets, and each bootstrap resample refits every fold's map.
+        split-dependent targets, and each bootstrap resample refits every fold's map.  A
+        declared stopping rule, step bound and iterate apply to each fold's own walk (X75
+        part (f), :func:`~cleverly.longitudinal.sequential._fold_fluctuations`).
         """
         if not any(plan.fold_average for plan in plans):
             return
@@ -9587,6 +9761,8 @@ class _SequentialEstimator:
                 alternative=(
                     "Fit the fold-average target without msm=, or tune the map with a "
                     "finite-dimensional tuner and declare target='population'."
+                    if any(plan.tuning for plan in plans)
+                    else "Fit the fitted policy without msm=: it has the fold-average target only."
                 ),
             )
         if self.n_bootstrap:
@@ -9597,24 +9773,6 @@ class _SequentialEstimator:
                 alternative=(
                     "The fit reports the fold-average variance of Hubbard, Kherad-Pajouh and "
                     "van der Laan (2016), Theorem 1."
-                ),
-            )
-        options = {
-            "stopping": getattr(self, "stopping", "relative") != "relative",
-            "step_bound": getattr(self, "step_bound", None) is not None,
-            "iterate": getattr(self, "iterate", "last") != "last",
-        }
-        declared = [name for name, set_ in options.items() if set_]
-        if declared:
-            raise CapabilityError(
-                f"target='fold_average' is not combined with {', '.join(declared)}=: each "
-                "fold's map is targeted by its own intercept fluctuation, and that solve runs "
-                "the shipped rule only.",
-                reason=RefusalReason.IMPLEMENTATION_GAP,
-                roadmap="X75",
-                alternative=(
-                    "Fit the fold-average target with the default stopping rule, no step "
-                    "bound and the last iterate, or declare target='population'."
                 ),
             )
 
@@ -9994,9 +10152,12 @@ class LTMLE(_SequentialEstimator):
         trim moves a ratio reports no interval.  ``None`` trims nothing.  On a trimmed
         row of a plan with a policy node only the lower limit of ``g_bounds`` applies, so
         the trim reaches a continuous node's ratio.
-        ``survival_model="hazard"`` refuses it with
-        :class:`~cleverly.exceptions.CapabilityError`, because the hazard targeting has no
-        density-ratio matrix to trim.
+        With ``survival_model="hazard"`` the same threshold caps every per-node factor of the
+        hazard clever covariate, at the observed arm and at the regimen's other arms or
+        paths (:func:`~cleverly.longitudinal.ratio_trim.trimmed_level_weights`).  A
+        :class:`~cleverly.longitudinal.Separable` regimen refuses it with
+        :class:`~cleverly.exceptions.CapabilityError`: its weight has no single matrix of
+        per-node density ratios.
     hazard_pooling : {"node", "pooled"}
         ``"pooled"`` fits one censoring model over every node's at-risk rows, with the node
         time as a column (:mod:`cleverly.longitudinal.pooled_hazards`).  Under
@@ -10066,8 +10227,9 @@ class LTMLE(_SequentialEstimator):
         the budget.  With ``None`` it reads the memory available when the fit starts
         (:func:`~cleverly.utils.memory.available_memory`), and checks nothing where the
         platform does not report it, as on macOS.  The prediction counts the arrays the
-        estimator holds, calibrated with GLM, logistic and linear learners, and other
-        learners' own memory is not counted, so a fit with heavier learners can pass the
+        estimator holds, calibrated with GLM, logistic and linear learners, plus an allowance
+        for the default learner library as treatment learner on the binned density route.
+        Other learners' own memory is not counted, so a fit with heavier learners can pass the
         check and still run out of memory.  Outside the calibrated ranges, which the "Memory"
         section of ``docs/technical-reference/longitudinal-tmle.md`` lists, the prediction is
         an extrapolation and the refusal says so.  Its worker constants assume workers that
@@ -10364,8 +10526,9 @@ class SDR(_SequentialEstimator):
         :class:`~cleverly.exceptions.MethodConfigurationError`, when the prediction exceeds
         the budget.  ``None`` reads the memory available when the fit starts and checks
         nothing where the platform does not report it.  The prediction counts the arrays the
-        estimator holds, calibrated with GLM, logistic and linear learners, and other
-        learners' own memory is not counted.  Outside the calibrated ranges, which the
+        estimator holds, calibrated with GLM, logistic and linear learners, plus an allowance
+        for the default learner library as treatment learner on the binned density route;
+        other learners' own memory is not counted.  Outside the calibrated ranges, which the
         "Memory" section of ``docs/technical-reference/longitudinal-tmle.md`` lists, it is an
         extrapolation.  The hazard path limit that :class:`LTMLE` also applies does not arise
         here.

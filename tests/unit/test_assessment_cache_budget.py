@@ -825,6 +825,9 @@ _SAFE = {
     ("interventions/_rule_learners.py", "SeedSequence([int(seed)"): "list seed",
     ("estimators/ep.py", "SeedSequence(entropy)"): "list seed",
     ("estimators/atmle.py", "default_rng(random_state)"): "seed resolved by its only caller",
+    ("exposure_ranking.py", "default_rng(seed).standard_normal"): (
+        "multiplier_seed, validated as an integer by _check_adjustment"
+    ),
 }
 
 
@@ -935,6 +938,7 @@ _DIRECT_FITS = {
     "estimators/atmle.py": (1, "fit time"),
     "estimators/ep.py": (2, "fit time"),
     "estimators/tmle.py": (1, "fit time"),
+    "interventions/fitted.py": (1, "fit time: the user's fit, one call per outer fold"),
     "interventions/tuning.py": (2, "fit time"),
     "learners/screeners.py": (1, "fit time and refit rows, the screen inside a nuisance fit"),
     "learners/super_learner.py": (1, "inside fit_learner's own learner"),
@@ -964,7 +968,7 @@ _DIRECT_FITS = {
     "validation/_point_generated.py": (3, "refute, a refit"),
     "validation/refute.py": (5, "refute, a refit"),
     "validation/simulation.py": (1, "simulation studies, not an assessment"),
-    "variable_importance.py": (1, "fit time"),
+    "exposure_ranking.py": (1, "fit time"),
 }
 
 _FIT_CALL = re.compile(r"\.fit\(")

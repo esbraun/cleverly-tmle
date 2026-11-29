@@ -837,17 +837,19 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         "trimmed_ratio_plugin": StatusRecord(
             plain_reason=(
                 "Trimming the density ratios (ratio_trim=) leaves a bias of the size of the "
-                "outcome-model error at every sample size, and no result gives an interval for the "
-                "trimmed fit. ratio_trim=None fits the untrimmed estimator, which has one."
+                "error of the outcome regressions, or of the hazard models on a hazard fit, at "
+                "every sample size, and no result gives an interval for the trimmed fit. "
+                "ratio_trim=None fits the untrimmed estimator, which has one."
             ),
             reason=(
                 "A longitudinal fit that trims its per-node density ratios at a declared "
                 "quantile (ratio_trim=) reports no confidence interval, no p-value and no "
                 "standard error. The trim binds on a fixed share of the ratios at every "
-                "sample size, so the remainder keeps a term of the size of the "
-                "outcome-regression error, and no result read here gives an interval for the "
-                "trimmed fit. The point estimate stands. The plug-in standard error of the "
-                "efficient influence curve at the trimmed ratios remains as a diagnostic "
+                "sample size, so the remainder keeps a term of the size of the error of the "
+                "outcome regressions or, on a hazard fit, the hazard models, and no result read "
+                "here gives an interval for the trimmed fit. The point estimate stands. The "
+                "plug-in standard error of the efficient influence curve at the trimmed "
+                "ratios remains as a diagnostic "
                 "under plugin_std_error and plugin_interval; it is the standard error lmtp "
                 "reports. F30 in docs/roadmap.md reopens this when a paper supplies that "
                 "result."

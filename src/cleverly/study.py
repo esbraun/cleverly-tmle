@@ -7222,8 +7222,10 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         """Why ``adaptive_iptw`` does not fit this functional, or ``None`` where it does.
 
         The estimator reports arm means, the means of known regimes, the natural-course mean,
-        and the targets built from them. Every other axis, and ATT and ATC, belong to TMLE.
-        An intermediate variable needs an outcome regression, which the estimator does not fit.
+        and the targets built from them. Every other axis, and ATT and ATC, belong to TMLE,
+        except a trial pooled with external data, which belongs to ATMLE. Each is an API
+        redirection. An intermediate variable needs an outcome regression, which the
+        estimator does not fit.
 
         Parameters
         ----------
@@ -7257,11 +7259,24 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             return iptw_estimator.target_refusal(target)
         if axis in {"arm", "regime"} and target in TARGETS:
             return None
+        if axis == "effect_modification":
+            return iptw_estimator.axis_refusal("a conditional-contrast projection")
+        if axis == "dose_response":
+            return iptw_estimator.axis_refusal("a dose-response curve")
+        if axis == "trial":
+            return Refusal(
+                RefusalReason.API_REDIRECTION,
+                "AdaptiveIPTW estimates arm means, the means of known regimes, the "
+                "natural-course mean, and the targets built from them. For a trial pooled "
+                "with external data, use method='atmle', which estimates it.",
+                alternative="Fit method='atmle'.",
+            )
+        # An axis with no record of its own.  The test of every axis the functionals
+        # construct fails on this record, so a new axis needs a redirection above.
         return Refusal(
             RefusalReason.IMPLEMENTATION_GAP,
-            "no adaptive IPTW result was reviewed for this functional.",
+            f"AdaptiveIPTW has no record for the {axis!r} axis.",
             alternative="Fit method='tmle'.",
-            roadmap="X81",
         )
 
     def _sequential_methods(
@@ -7634,6 +7649,9 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             assert isinstance(self._study.data, CausalData)
             return self._effect_curve_estimator(normalized)._planned_fits(self._study.data)
         estimator = self._point_engine(normalized)
+        if self.functional.intermediate is not None:
+            # The study fits only the level its estimand reads (:meth:`_estimate_point`).
+            return estimator._planned_fit_levels(self._study.data, (self.functional.intermediate,))
         return cast("PlannedFits", estimator._planned_fits(self._study.data))
 
     def _checked_method(
@@ -7878,7 +7896,13 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         assert self._study is not None and isinstance(self._study.data, CausalData)
         functional = self.functional
         estimator = self._point_engine(method)
-        result_set = estimator.fit(self._study.data)
+        # A level of the intermediate is fitted alone: the request reads that level, and
+        # the other level's cells do not decide it (R6 of the X11 (f4, j4) plan).
+        result_set = (
+            estimator._fit_levels(self._study.data, (functional.intermediate,))
+            if functional.intermediate is not None
+            else estimator.fit(self._study.data)
+        )
         raw = (
             result_set[functional.intermediate]
             if functional.intermediate is not None

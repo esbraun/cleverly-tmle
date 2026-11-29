@@ -250,9 +250,11 @@ Long panels, many regimens and parallel workers also need memory. Before it fits
 `LTMLE`, `SDR` or `IPSI` estimates how much memory the whole fit will need and stops with an error
 if that is more than the memory the machine has free. Pass `max_memory_bytes=` to the estimator,
 or to `estimate()` on a study, to set the limit yourself, higher or lower. Where the system does not report its free memory, as on macOS, nothing
-is checked unless you pass it. The estimate counts the arrays the package holds with simple
-regression learners, so a fit that passes the check can still run out of memory with heavier
-learners. [Memory](../technical-reference/longitudinal-tmle.md#memory) gives the details.
+is checked unless you pass it.
+
+The estimate counts the arrays the package holds with simple regression learners, and the default
+learners' own memory when they model a continuous treatment, the usual case when you pass no
+learner. A fit with other heavy learners can still pass the check and run out of memory. [Memory](../technical-reference/longitudinal-tmle.md#memory) gives the details.
 
 ## Repeated outcomes
 

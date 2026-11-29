@@ -187,6 +187,7 @@ CURRENT: dict[str, str] = {
     "policy-point-mtp": "regenerated under the shipped intervals (Fix-9)",
     "dose-response-npcausal": "regenerated under the shipped intervals (Fix-9)",
     "canonical-stratified-incremental-msm": "regenerated under the shipped intervals (Fix-9)",
+    "stochastic-categorical-ltmle": "regenerated under the shipped intervals (Fix-7 part A)",
     "mtp-density-tails": "its rows were written under the shipped intervals (Fix-9)",
     # First run after the intervals shipped (X101 declared run at 927379cf).
     "refuter-calibration-continuous-survival": "run under the shipped intervals (X101 "
@@ -196,6 +197,13 @@ CURRENT: dict[str, str] = {
     "run at 2dd46004)",
     "parametric-gformula": "regenerated under the shipped intervals (rule-cell declared run at "
     "b778e4dd)",
+    "point-mtp-tuning": "run under the shipped intervals (X75 S2 declared run at 5d2b0b2)",
+    "mtp-tuning-extensions": "run under the shipped intervals (X75 S1 declared run at 7f21017)",
+    "learned-rule-ovb-limits": "run under the shipped intervals (X11 (n2) declared run at "
+    "80da1a41)",
+    # Regenerated in full at 0.2.9 with the sanity phase at 1,000 replications (Fix-7 part D).
+    "refuter-calibration-longitudinal": "regenerated under the shipped intervals (Fix-7 part D)",
+    "refuter-calibration-point": "regenerated under the shipped intervals (Fix-7 part D)",
 }
 
 #: Why a study holds no verdict the shipped intervals move, for each study whose screen row
@@ -219,6 +227,7 @@ BOUND_END_STUDIES = frozenset(
         "omitted-variable-bound-se",
         "omitted-variable-bound-plugin-se",
         "marginal-bound-limit-coverage",
+        "learned-rule-ovb-limits",
     }
 )
 

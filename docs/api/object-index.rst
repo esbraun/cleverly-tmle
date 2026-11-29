@@ -139,12 +139,12 @@ categorized API tables.
    cleverly.ValidationReport
    cleverly.Replayability
    cleverly.TruncationCurve
-   cleverly.VariableImportanceEntry
-   cleverly.VariableImportanceResult
-   cleverly.ImportanceFacts
+   cleverly.ExposureRankingEntry
+   cleverly.ExposureRankingResult
+   cleverly.ExposureRankingFacts
    cleverly.assessment.CandidateReports
-   cleverly.variable_importance
-   cleverly.variable_importance_plan
+   cleverly.rank_exposures
+   cleverly.rank_exposures_plan
    cleverly.load
    cleverly.SuperLearner
    cleverly.CleverlyError
@@ -158,6 +158,7 @@ categorized API tables.
    cleverly.ParameterSpaceWarning
    cleverly.PositivityWarning
    cleverly.SparseInfluenceWarning
+   cleverly.TuningEdgeWarning
    cleverly.VersionMismatchWarning
    cleverly.WeightingWarning
    cleverly.exceptions.Refusal
@@ -202,6 +203,7 @@ categorized API tables.
    cleverly.interventions.DoseQuantile
    cleverly.interventions.SupportBoundary
    cleverly.interventions.LinearQuantileRegression
+   cleverly.interventions.FittedPolicy
    cleverly.interventions.Piecewise
    cleverly.interventions.Piece
    cleverly.interventions.Support

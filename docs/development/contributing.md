@@ -40,7 +40,7 @@ install the same extra. Do not restate a tool version anywhere else.
 
 Runtime libraries are not pinned tightly, and their versions float between releases. Each
 library dependency has a floor and no upper bound. `uv.lock` records the versions most CI jobs
-install, and the Python 3.13 row of the `tests` job installs the newest releases instead. A test
+install, and the Python 3.13 `every` row of the `tests` job installs the newest releases instead. A test
 must tolerate the rounding changes a new library version can bring, such as a value that prints
 one last digit apart, and fail only when the evidence or the behavior really changes. The
 published study tables compare that way in `tests/unit/test_method_evidence.py`.
@@ -176,7 +176,8 @@ and give one entry for each parameter. The documentation job builds with `-W`, s
 docstring breaks the published site.
 
 An example runs in the fast tier. Pass explicit learners to every fit, because the default learner
-library costs 30 to 120 seconds per fit. `CLAUDE.md` gives the complete docstring rules.
+library costs 30 to 120 seconds per fit. `.claude/rules/docstrings.md` gives the complete docstring
+rules.
 
 ## Write a summary
 
@@ -261,7 +262,9 @@ and you answer each review finding yourself.
   counterfactual block can vanish at the truth. An exact-law check is blind to a term that
   disappears at the truth.
 
-`CLAUDE.md` holds the working agreements a coding agent needs, and `AGENTS.md` points at it.
+`CLAUDE.md` holds the working agreements a coding agent needs, and `AGENTS.md` points at it. The
+rules for documentation and docstrings are in `.claude/rules/`, which Claude Code loads only when
+a session reads a file they cover.
 
 ## Report a bug
 

@@ -3639,6 +3639,8 @@ SEARCH: Final = "Search"
 SEARCH_WORK: Final = "Search work"
 COVARIATES_SEARCHED: Final = "Covariates searched"
 ADJUSTMENT: Final = "Multiple testing"
+#: What a step-down max-T note adds before its label's reason when the label is experimental.
+ADJUSTMENT_EXPERIMENTAL: Final = "This claim is experimental."
 LOSS: Final = "Loss"
 BEST: Final = "Best candidate"
 ENSEMBLE_RISK: Final = "Ensemble CV risk"
@@ -3706,7 +3708,7 @@ BANDS_TITLE: Final = "Simultaneous {level} bands"
 SPREAD_TITLE: Final = "Spread across cross-fitting splits"
 SEARCH_TITLE: Final = "Collaborative treatment-model search"
 ENSEMBLE_TITLE: Final = "Super learner"
-IMPORTANCE_TITLE: Final = "Variable importance"
+EXPOSURE_RANKING_TITLE: Final = "Exposure ranking"
 OAT_TITLE: Final = "Outcome-adaptive treatment model"
 DERIVATIVE_TITLE: Final = "Collaborative TMLE, derivative form"
 REDUCED_TITLE: Final = "DR-TMLE extra regressions"
@@ -3928,6 +3930,7 @@ T1_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "stacked_interval": "note",
         "ordinary_tmle": "note",
         "multiple_testing": "note",
+        "multiple_testing_bh": "note",
         "separate_fits": "note",
         "learners_failed": "warning",
         "ensemble_risk": "note",
@@ -4016,10 +4019,16 @@ T1_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "ordinary TMLE."
         ),
         "multiple_testing": (
-            "The adjusted p-values control the false discovery rate over the {count} tests "
-            "({method}) if the tests are independent or positively dependent, which these "
-            "fits do not guarantee. The intervals and the unadjusted p-values are not "
-            "adjusted."
+            "The adjusted p-values control the family-wise error rate, the chance of any "
+            "false finding among the {count} tests. They use the correlation of the "
+            "candidates' fits, and they also bound the false discovery rate. The intervals and "
+            "the unadjusted p-values are each candidate's own."
+        ),
+        "multiple_testing_bh": (
+            "The adjusted p-values aim at a false discovery rate over the {count} tests "
+            "(Benjamini-Hochberg). No theorem guarantees that rate for two-sided tests that "
+            "share rows, and correlated two-sided tests can exceed it, so this claim is "
+            "experimental. adjustment='max_t' controls the family-wise error rate instead."
         ),
         "separate_fits": (
             "Each row comes from its own fit with that candidate as the treatment; the "
@@ -4158,6 +4167,7 @@ T4_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "learned_rule_reading": "note",
         "learned_rule_bound": "note",
         "optimal_rule_reading": "note",
+        "uniform_benchmark": "note",
         "optimal_rule_bound": "note",
         "observation_reads": "note",
         "bounded_rows": "note",
@@ -4393,15 +4403,41 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "The bound keeps the rules the fit learned fixed, so it reads confounding of the "
             "value of those fixed rules, not of the procedure that learned them."
         ),
+        "rule_limits": (
+            "Each one-sided limit adds the sampling uncertainty of the estimate and of the "
+            "bias to its end of the range."
+        ),
+        "rule_limits_fold": (
+            "The bias the limits read for the learned rules scores each fold's rule only on "
+            "the rows that rule was not learned from."
+        ),
+        "optimal_rule_limits_exact": (
+            "The limit on the side the best rule's value pushes reads the same largest bias "
+            "as the range, read exactly from the known treatment probabilities."
+        ),
+        "optimal_rule_limits_majorant": (
+            "The limit on the side the best rule's value pushes reads a doubly robust upper "
+            "bound on the largest bias of the range, because that largest bias has no "
+            "standard error when the treatment probabilities are estimated."
+        ),
         "optimal_rule_reading": (
             "Each cell learns the rule again from its altered data, so it reads confounding "
             "of the value of the best rule, and the rule itself moves with the confounding."
         ),
         "optimal_rule_bound": (
             "The bound reads the strengths as limits that hold for every rule, random rules "
-            "included. Its lower side is the bound of the value of the rules the fit learned, "
-            "and its upper side adds the largest bias any rule can carry, so the interval is "
-            "not symmetric."
+            "included. One side is the bound of the value of the rules the fit learned, and "
+            "the side the best rule's value pushes adds the largest bias any rule can carry, "
+            "so the interval is not symmetric."
+        ),
+        "optimal_rule_bound_natural_course": (
+            "The bound reads the strengths as limits that hold for every fixed rule and for "
+            "the average of the rules the fit learned, not for every random rule: compared "
+            "with current practice, a random rule could copy current practice, and then no limit "
+            "short of "
+            "the largest strength would hold. One side is the bound of the learned rules' "
+            "gap, and the side the best rule's value pushes adds the largest bias any fixed "
+            "rule can carry, so the interval is not symmetric."
         ),
         "observation_reads": (
             "The cells that move the treatment are valid only if whether a value is recorded "
@@ -4442,17 +4478,24 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "assume_consistent_mechanism=True the bound is a point bound, and no cited "
             "source gives its standard error. {alternative}"
         ),
-        "limits_withheld_learned_rule": (
-            "No one-sided limits or limit robustness value: the bound of a learned rule's "
-            "value is a point bound, because the estimate of the average squared weight "
-            "applies each fold's rule to rows that rule was learned on, and no standard "
-            "error is derived for that. {alternative}"
+        "limits_withheld_fold_norm": (
+            "No one-sided limits or limit robustness value: in at least one fold too few "
+            "held-out rows carry the bias scale the learned-rule limits read (the rows where "
+            "the rule differs from the comparator, or for a value the fold's rows in its "
+            "population), so that scale has no usable standard error. Both limits are "
+            "withheld as a pair. {alternative}"
         ),
-        "limits_withheld_optimal_rule": (
-            "No one-sided limits or limit robustness value: the bound of the value of the "
-            "best rule is a point bound. Its upper side reads the average of the largest "
-            "inverse treatment probability over arms, a maximum with no derived standard "
-            "error, and its lower side is the point bound of the learned rules' value. "
+        "limits_withheld_fold_precision": (
+            "No one-sided limits or limit robustness value: in at least one fold the "
+            "estimate of the bias scale the learned-rule limits read is too close to zero, "
+            "given its sampling error, for the square root the limits take. Both limits are "
+            "withheld as a pair. {alternative}"
+        ),
+        "limits_withheld_fold_mechanism": (
+            "No one-sided limits or limit robustness value: in at least one fold the "
+            "estimate of the bias scale the learned-rule limits read lies well below zero, "
+            "further than sampling error usually reaches. That points to a treatment model "
+            "the limits' derivation does not cover. Both limits are withheld as a pair. "
             "{alternative}"
         ),
         "limits_withheld_jackknife": (
@@ -4467,6 +4510,15 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "limits_descriptive": (
             "No validation study licenses the {what} for this kind of fit, so read it as "
             "descriptive."
+        ),
+        "uniform_benchmark": (
+            "The value of the best rule has a bound that holds for every rule, so this "
+            "treatment-side strength is the largest gain that leaving out {covariates} gives "
+            "over every rule of the remaining variables. No single rule defines the alignment, "
+            "so rho is one, the worst case. Error in the fitted mechanisms raises this maximum, "
+            "so in a finite sample even a covariate unrelated to treatment gets a positive "
+            "gain. The estimate without them is the value of the best rule learned without "
+            "them, over the default sieve of the remaining modifiers for an EP rule."
         ),
         "joint_strength": (
             "Here the treatment-side strength measures how much the left-out variables add "

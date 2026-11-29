@@ -32,7 +32,7 @@ from tests.unit.tutorial_semantics import (
 
 #: The refit cells the rule derives from this notebook today, in notebook order.  A change here is
 #: a change in what the fast gate skips, so it shows in the diff of the pull request that causes it.
-REFIT_CELLS = ("refutation",)
+REFIT_CELLS = ("refutation", "bootstrap")
 
 NOTEBOOK = EXAMPLES / "exact-event-times.ipynb"
 
@@ -162,8 +162,8 @@ def _check_deaths(namespace: dict[str, Any]) -> None:
 
 
 def _check_hook() -> None:
-    # "it reads experimental, and its studies have not run yet": when an X6 bootstrap study
-    # registers and a label changes, this fails and the page gains its bootstrap lesson.
+    # "It still reads experimental": the in-sample study ran, and the label waits on the theorem
+    # it rests on.  When a label changes, this fails and the lesson's reading changes with it.
     for cross_fitted in (False, True):
         support = continuous_bootstrap_support(kind="bootstrap", cross_fitted=cross_fitted)
         assert support.label == "experimental"
@@ -188,7 +188,43 @@ def check(namespace: dict[str, Any]) -> None:
     _check_probe()
 
 
+def _check_bootstrap(namespace: dict[str, Any]) -> None:
+    """The lesson "A second interval from resampled patients" under "Go deeper"."""
+    in_sample, result = namespace["in_sample"], namespace["result"]
+    # "None of the 500 refits failed".
+    assert in_sample.bootstrap_status == "ran"
+    assert in_sample.bootstrap.n_requested == 500 and in_sample.bootstrap.n_failed == 0
+    differences = [
+        in_sample[f"ate_regimen[offered vs not offered, {cause} @ t={month}]"]
+        for cause in ("readmission", "death")
+        for month in (1.5, 3)
+    ]
+    table = in_sample.to_frame().set_index("estimand")
+    for estimate in differences:
+        # The usual intervals read supported; "It still reads experimental".
+        assert estimate.support.label == "supported"
+        assert estimate.bootstrap.support.label == "experimental"
+        assert estimate.bootstrap.interval == "percentile"
+        assert len(in_sample.bootstrap.draws[estimate.name]) == 500
+        # "The two intervals nearly agree": each bootstrap limit within 0.015 of the usual one,
+        # and the bootstrap SE within a quarter of the usual one.
+        usual, resampled = estimate.ci, estimate.bootstrap.ci
+        assert max(abs(usual[0] - resampled[0]), abs(usual[1] - resampled[1])) < 0.015
+        ratio = table.loc[estimate.name, "bootstrap_std_err"] / estimate.std_error
+        assert 0.8 < ratio < 1.25
+    # A nonzero witness: the bootstrap interval is not the usual one under another name.  The
+    # stored gap is 0.012, at the readmission difference by month 1.5.
+    assert max(abs(e.ci[1] - e.bootstrap.ci[1]) for e in differences) > 0.005
+    # "The estimates differ slightly from the main fit's".
+    moved = abs(in_sample[READMISSION_3].psi - result[READMISSION_3].psi)
+    assert 0.0 < moved < 0.01
+    # "both keep the readmission difference by month 3 below zero".
+    readmission = differences[1]
+    assert readmission.ci[1] < 0 and readmission.bootstrap.ci[1] < 0
+
+
 def check_refits(namespace: dict[str, Any]) -> None:
+    _check_bootstrap(namespace)
     frame = namespace["refutation"].to_frame().set_index("test")
     assert frame.loc["placebo", "verdict"] == "passed"
     assert frame.loc["subset", "verdict"] == "failed"

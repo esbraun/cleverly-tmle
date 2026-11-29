@@ -359,9 +359,9 @@ _FAMILY_METHODS: dict[str, tuple[str, ...]] = {
     CONTINUOUS_SURVIVAL_FAMILY: ("tmle",),
     CONTINUOUS_LONGITUDINAL_FAMILY: ("tmle",),
     "dose_response": ("tmle",),
-    # Every candidate of a variable-importance run is a point fit by one shared estimator,
+    # Every candidate of an exposure-ranking run is a point fit by one shared estimator,
     # and the run admits the point methods that supply inference.
-    "variable_importance": ("tmle", "collaborative_tmle", "drtmle"),
+    "exposure_ranking": ("tmle", "collaborative_tmle", "drtmle"),
 }
 
 
@@ -1629,8 +1629,8 @@ class AssessmentItem:
         if self._report is _AbsentReport.TOKEN:
             return None
         payload = _unpack_cached(self._report)
-        # The row keeps the frame, which the cache packs; the caller gets the curve. A
-        # variable-importance row keeps each candidate's curve as it was returned.
+        # The row keeps the frame, which the cache packs; the caller gets the curve. An
+        # exposure-ranking row keeps each candidate's curve as it was returned.
         if self.name == "truncation_curve" and not isinstance(payload, CandidateReports):
             return TruncationCurve(payload)
         return payload
@@ -2303,8 +2303,8 @@ def replayability(result: Any) -> Replayability:
         # outcome regression at the observed dose. It keeps no estimator, data or node
         # predictions, so nothing refits, retargets or reruns.
         return Replayability(True, False, False, False, False, ("estimator configuration",))
-    if _family(result) == "variable_importance":
-        return _importance_replayability(result)
+    if _family(result) == "exposure_ranking":
+        return _exposure_ranking_replayability(result)
     if _family(result) == "structural":
         # A structural fit keeps its settings and its split. It reruns on a changed panel;
         # it stores no targeting state or representer to retarget or evaluate.
@@ -2395,8 +2395,8 @@ def _curve_replayability(curve: Any) -> Replayability:
     return Replayability(True, False, False, True, False, rerun_configuration=True)
 
 
-def _importance_replayability(result: Any) -> Replayability:
-    """What a variable-importance run can redo: what every candidate's fit can redo.
+def _exposure_ranking_replayability(result: Any) -> Replayability:
+    """What an exposure-ranking run can redo: what every candidate's fit can redo.
 
     A ``keep_fits=False`` run keeps no fit, so it redoes nothing.  The composed facades do
     not gate on this record: each candidate's own facade applies its own replay gate.
@@ -3977,6 +3977,48 @@ class DiagnosticsFacade(_CapabilityFacade):
 
         return _cached(self._result, "diagnostics.influence", (), {}, compute)
 
+    def tuning(self) -> tuple[Any, ...]:
+        """The record of each data-tuned cap the fit resolved (X75 plan 2.1, Diagnostics).
+
+        A direct call only, as :meth:`influence` is: the operation is not part of
+        :meth:`run_all` or the assessment battery.  The fit already warns with
+        :class:`~cleverly.exceptions.TuningEdgeWarning` when a map sits near condition A3
+        or A4.
+
+        Returns
+        -------
+        tuple of TuningRecord
+            One :class:`~cleverly.interventions.tuning.TuningRecord` per tuned map: the map
+            at :math:`\\theta_n` of a population target, and each fold's map of a
+            fold-average target, in the order of the declared policies, nodes and
+            components.
+
+        Raises
+        ------
+        CapabilityError
+            ``invalid_declaration`` when the fit resolved no data-tuned cap.
+        """
+        records: tuple[Any, ...] = ()
+        if _family(self._result) == "longitudinal":
+            plans = getattr(self._result.replay_recipe, "plans", None) or ()
+            records = tuple(
+                record
+                for plan in plans
+                for tuning in getattr(plan, "tuning", ())
+                for record in tuning.records
+            )
+        else:
+            nuisance = getattr(self._result, "nuisance", None)
+            policies = getattr(nuisance, "policies", None)
+            records = tuple(getattr(policies, "tuning", ()))
+        if not records:
+            raise CapabilityError(
+                "the fit resolved no data-tuned cap, so it has no tuning record",
+                reason=RefusalReason.INVALID_DECLARATION,
+                alternative="Declare a policy whose cap is DoseQuantile or SupportBoundary.",
+            )
+        return records
+
     def score_equations(self, *, tolerance: float | None = None) -> Any:
         """Whether targeting solved the score equations this fit relies on.
 
@@ -4248,8 +4290,8 @@ class DiagnosticsFacade(_CapabilityFacade):
         **kwargs
             Options forwarded to :func:`cleverly.validation.refute`. The answer is cached
             without ``checkpoint`` and ``progress``, so a repeated request returns the cached
-            answer without reading the checkpoint's draws or calling ``progress``. A
-            variable-importance run still records its candidates' names in the directory.
+            answer without reading the checkpoint's draws or calling ``progress``. An
+            exposure-ranking run still records its candidates' names in the directory.
 
         Returns
         -------
@@ -5500,11 +5542,11 @@ INTERPRETERS: dict[str, Callable[[Any, Any, Mapping[str, Any]], AssessmentItem]]
 
 @dataclass(frozen=True)
 class CandidateReports(Mapping[str, Any]):
-    """One operation's report for each candidate of a variable-importance run.
+    """One operation's report for each candidate of an exposure-ranking run.
 
     A read-only mapping from candidate to that candidate's own report, in candidate order.
     Each report is what ``result.fits[candidate]`` returns for the same call, with that
-    fit's own estimate and unadjusted interval, not the Benjamini-Hochberg adjusted test.
+    fit's own estimate and unadjusted interval, not the multiplicity-adjusted test.
 
     Parameters
     ----------
@@ -5572,7 +5614,7 @@ class CandidateReports(Mapping[str, Any]):
         )
 
 
-#: How a composed variable-importance row reads its candidates' statuses: the first status of
+#: How a composed exposure-ranking row reads its candidates' statuses: the first status of
 #: this order that any candidate reached.  A failure outranks a warning, a verdict outranks
 #: a descriptive reading, and any reading outranks an omission.
 _CANDIDATE_STATUS_ORDER: tuple[AssessmentStatus, ...] = (
@@ -5612,7 +5654,7 @@ def _interpreted(
 ) -> AssessmentItem:
     """The combined-report row of one operation's report.
 
-    A variable-importance report holds one report per candidate.  Each is read by the
+    An exposure-ranking report holds one report per candidate.  Each is read by the
     operation's interpreter against its own candidate's fit, and the rows are combined.
     """
     interpret = INTERPRETERS[operation]
@@ -6552,6 +6594,9 @@ class SensitivityFacade(_CapabilityFacade):
                 deterministic=False,
                 cost="expensive",
                 interpretation="estimate movement under a simulated common cause",
+                # AdaptiveIPTW declares the replay (``simulated_confounding_replay``), and
+                # the call's own rules refuse what it cannot replay.
+                methods=POINT_METHODS_WITH_IPTW if family == "point" else None,
                 available=simulated_refusal is None,
                 status=(
                     AssessmentStatus.PASSED
@@ -6846,7 +6891,8 @@ class SensitivityFacade(_CapabilityFacade):
         ``covariates``.  A fit with one covariate reads ``unavailable``, because the refit
         cannot drop the only covariate and no other value exists.  On a fit with two or
         more, the bare row keeps its declared ``covariates`` argument, and a request that
-        names every covariate reads ``unavailable``.
+        names every covariate reads ``unavailable``.  A named ``estimand`` reaches the
+        predicate too, which refuses a strata covariate on a learned-rule stratum value.
         """
         from .sensitivity.omitted_variable import _benchmark_covariates, benchmark_refusal
 
@@ -6854,7 +6900,9 @@ class SensitivityFacade(_CapabilityFacade):
             capability,
             "covariates",
             arguments.get("covariates"),
-            lambda covariates: benchmark_refusal(self._result, covariates),
+            lambda covariates: benchmark_refusal(
+                self._result, covariates, arguments.get("estimand")
+            ),
             tuple((name,) for name in _benchmark_covariates(self._result.data)),
         )
 
@@ -7291,12 +7339,14 @@ class SensitivityFacade(_CapabilityFacade):
             # The omitted-variable rows read the request, which can lift their refusal, and the
             # benchmark row reads its covariates, which a projection fit refuses or runs by
             # whether the declared basis reads them.
-            self._require(
-                operation,
-                kwargs
-                if operation in self._CONSISTENT_MECHANISM_OPERATIONS or operation == "benchmark"
-                else None,
-            )
+            request: Mapping[str, Any] | None = None
+            if operation in self._CONSISTENT_MECHANISM_OPERATIONS:
+                request = kwargs
+            elif operation == "benchmark":
+                # The row reads the covariates however they are passed: a positional one is
+                # benchmark's first argument after the result.
+                request = {"covariates": args[0], **kwargs} if args else kwargs
+            self._require(operation, request)
 
     def _with_default_parameter(
         self, operation: str, args: tuple[Any, ...], kwargs: dict[str, Any]

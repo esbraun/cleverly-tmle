@@ -20,7 +20,6 @@ import pytest
 from cleverly import _inference_status
 from cleverly._inference_status import CLUSTER_INTERVAL_FLOORS, FLOOR_FAMILY_NAMES
 from cleverly.exceptions import CapabilityError, DataError
-from tests.canonical import property_differential as differential
 from tests.studies import few_cluster_floor as floor
 from tests.studies import few_cluster_floor_ltmle as study_b
 from tests.studies import few_cluster_floor_ltmle_properties as properties_b
@@ -114,6 +113,8 @@ def test_the_red_owner_is_a_roadmap_owner():
 def test_the_differential_reads_a_declared_subset_of_whole_groups(study, properties):
     """B4: both registered studies are differential subjects at a declared size, on whole
     groups, under their slugs."""
+    from tests.canonical import property_differential as differential
+
     assert properties.__name__ not in differential.SYNTHETIC_MODULES
     module = study.STUDY.slug
     assert module in differential.SUBJECTS

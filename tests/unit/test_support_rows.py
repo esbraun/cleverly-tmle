@@ -100,9 +100,11 @@ X76_LONGITUDINAL_DEFAULTS: dict[str, Any] = {
 #: The longitudinal rows, by id prefix, whose study declares an X76 option.
 X76_LONGITUDINAL_ROW_OPTIONS: dict[str, dict[str, Any]] = {
     "G56": {"ratio_trim": True},
+    "G65": {"ratio_trim": True},
     "G57": {"markov_order": True},
     "G55.scaled_var": {"stopping": "scaled_var"},
     "G55.sample_size": {"stopping": "sample_size"},
+    "G41.ltmle_cross_fitted_stopping": {"stopping": "sample_size", "step_bound": "search"},
 }
 
 
@@ -522,6 +524,8 @@ class TestLongitudinalControls:
             ("ratio_trim", True),
             ("markov_order", True),
             ("tuned_cap", True),
+            ("tuned_atoms", True),
+            ("fitted_policy", True),
             ("stopping", "scaled_var"),
             ("stopping", "sample_size"),
             ("step_bound", "search"),

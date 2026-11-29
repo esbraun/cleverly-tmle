@@ -370,7 +370,9 @@ columns can drop.
 
 Outcome regressions need predictions on the outcome's mean scale. Binary treatment and censoring
 mechanisms need probability predictions. Continuous treatment policies use a conditional density
-model. `cleverly` validates learner task compatibility and sample-weight support.
+model. `cleverly` validates learner task compatibility and sample-weight support. A
+`SuperLearner` passed without `task=` takes the task of a classification slot, so in a
+treatment slot it fits class probabilities at any number of arms.
 
 ## Two fold layers
 

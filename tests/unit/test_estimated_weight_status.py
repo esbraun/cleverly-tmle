@@ -21,7 +21,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from cleverly import variable_importance
+from cleverly import rank_exposures
 from cleverly._inference_status import STATUS_RECORDS
 from cleverly._summary import vocabulary
 from cleverly._summary._estimates import plain_support_reason
@@ -173,10 +173,10 @@ class TestTheWeightTextAgreesWithTheStatus:
         assert "influence-curve" not in message
 
 
-class TestVariableImportanceNamesTheStatus:
+class TestRankExposuresNamesTheStatus:
     def test_the_frame_names_the_shown_status(self, frame: Any) -> None:
-        """A shown status does not refuse: the importance table carries the status column."""
-        entries = variable_importance(
+        """A shown status does not refuse: the ranking table carries the status column."""
+        entries = rank_exposures(
             frame,
             outcome="Y",
             candidates=["A"],
@@ -184,6 +184,8 @@ class TestVariableImportanceNamesTheStatus:
             estimator=DRTMLE(**linear_in_sample()),
             weights="w",
             weights_estimated=True,
+            # The step-down max-T refuses estimated weights; Benjamini-Hochberg runs.
+            adjustment="bh",
         )
         table = entries.to_frame()
         assert set(table["inference"]) == {STATUS}

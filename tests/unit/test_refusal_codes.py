@@ -355,6 +355,9 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     ): "low-level guard on a covariance_rule and cluster pair: every fit with "
     "variance='policy_weighted' refuses id= upstream with a coded CapabilityError, so only a "
     "direct call of make_estimate with a malformed pair reaches it",
+    ("src/cleverly/datasets/exact_times.py", "death_prevented has no restricted means"): "truth "
+    "function argument: the death-free risks have no restricted-mean truth, so asking for both "
+    "is a malformed argument of an exact-truth helper, and no estimator capability is involved",
     ("src/cleverly/datasets/longitudinal.py", "can only take a step function"): "data "
     "generator argument: a rule whose jump is not at split= is a malformed argument of a "
     "generator, and no estimator capability is involved",
@@ -756,8 +759,20 @@ def _forbidden_read() -> CleverlyError:
     return ForbiddenRead("D2")
 
 
+def _limit_refused() -> CleverlyError:
+    # The study harness's refusal of a primary draw, a DataError of its own whose constructor
+    # takes the scenario and the refused limits (tests/studies/_learned_rule_ovb_limits_law.py).
+    from tests.studies._learned_rule_ovb_limits_law import LimitRefused
+
+    return LimitRefused("S5", {"z0_lower": "fold_norm_precision"})
+
+
 #: How to build a class whose constructor takes more than the record's parts.
-_ERROR_BUILDERS = {"_EValueRefusal": _evalue_refusal, "ForbiddenRead": _forbidden_read}
+_ERROR_BUILDERS = {
+    "_EValueRefusal": _evalue_refusal,
+    "ForbiddenRead": _forbidden_read,
+    "LimitRefused": _limit_refused,
+}
 
 
 class TestTheErrors:

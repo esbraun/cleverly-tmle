@@ -1,0 +1,130 @@
+{
+  "arms": {
+    "fold_average_fitted": {
+      "controls": {},
+      "coverage": 0.95875,
+      "draws": 800,
+      "noise_sd": 0.32934325429527955,
+      "se_ratio": 1.028048552621551,
+      "seconds": 5.591393067014996,
+      "standardized_bias": 0.0021322986578055413
+    },
+    "fold_average_quantile_atoms": {
+      "controls": {
+        "population_truth_control": {
+          "coverage": 0.755,
+          "se_ratio": 0.6020069827771753
+        }
+      },
+      "coverage": 0.95125,
+      "draws": 800,
+      "noise_sd": 0.2538731673812009,
+      "se_ratio": 0.9872820309130093,
+      "seconds": 5.311352446957497,
+      "standardized_bias": 0.0007779778246531304
+    },
+    "fold_average_stopping": {
+      "controls": {},
+      "coverage": 0.965,
+      "draws": 800,
+      "noise_sd": 0.3096760177508461,
+      "se_ratio": 1.0491230075246112,
+      "seconds": 2.6448925405324983,
+      "standardized_bias": 0.002137345818758095
+    },
+    "population_quantile_atoms": {
+      "controls": {
+        "atom_normalisation_control": {
+          "coverage": 0.89125,
+          "se_ratio": 0.8142036259916465
+        },
+        "term_dropped_control": {
+          "coverage": 0.79,
+          "se_ratio": 0.6155960286531947
+        }
+      },
+      "coverage": 0.9425,
+      "draws": 800,
+      "noise_sd": 0.40799814522873284,
+      "se_ratio": 1.003642379197499,
+      "seconds": 1.818229903511251,
+      "standardized_bias": -0.09454103451816473
+    },
+    "population_quantile_in_jump": {
+      "controls": {
+        "continuity_form_control": {
+          "coverage": 0.99625,
+          "se_ratio": 1.4044428666435314
+        }
+      },
+      "coverage": 0.95375,
+      "draws": 800,
+      "noise_sd": 0.2792486357004329,
+      "se_ratio": 1.03346156520765,
+      "seconds": 1.8799008134300021,
+      "standardized_bias": -0.022494473333142417
+    },
+    "population_quantile_repeats": {
+      "controls": {},
+      "coverage": 0.945,
+      "draws": 800,
+      "noise_sd": 0.540070568177147,
+      "se_ratio": 0.9841579313142299,
+      "seconds": 6.407247875727491,
+      "standardized_bias": -0.06064181022615448
+    },
+    "population_regression_atoms": {
+      "controls": {
+        "atom_term_dropped_control": {
+          "coverage": 0.87125,
+          "se_ratio": 0.7520192181541396
+        },
+        "term_dropped_control": {
+          "coverage": 0.7775,
+          "se_ratio": 0.6291309139622925
+        }
+      },
+      "coverage": 0.9525,
+      "draws": 800,
+      "noise_sd": 0.4894753882039127,
+      "se_ratio": 1.0050953691886926,
+      "seconds": 1.9962626086774995,
+      "standardized_bias": 0.007950056648800757
+    }
+  },
+  "sizing": {
+    "R": 3600,
+    "arm_pooled": {
+      "R": null,
+      "family_wise": 0.802854271823987,
+      "mean": 1.012972976566749,
+      "per_cell": 0.9665570671806555,
+      "screened": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "suspect": true,
+      "tau": 0.02302554423328019
+    },
+    "extend": [
+      "population_quantile_in_jump",
+      "fold_average_fitted",
+      "fold_average_stopping"
+    ],
+    "plug_in": {
+      "fold_average_fitted": 0.7744045155916314,
+      "fold_average_quantile_atoms": 0.9755512652264,
+      "fold_average_stopping": 0.17903881791803558,
+      "population_quantile_atoms": 0.9958898757065937,
+      "population_quantile_in_jump": 0.6269762491754747,
+      "population_quantile_repeats": 0.9574662150711877,
+      "population_regression_atoms": 0.9946303433088082
+    },
+    "rule": "at_target"
+  }
+}

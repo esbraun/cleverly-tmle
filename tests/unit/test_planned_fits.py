@@ -53,6 +53,7 @@ from cleverly.interventions import (
     JointPolicy,
     LearnedRule,
     Shift,
+    Static,
     SupportBoundary,
 )
 from cleverly.msm import MSM
@@ -408,6 +409,12 @@ ROUTES: dict[
         _tuned(_NoWeightLinear),
         lambda: lawp.sample(240, 11),
         TUNED_COLUMNS,
+    ),
+    # X75 part (b): one tuner per stratum, in sample and on each fold's training rows.
+    "tuned_cap_learner_strata": (
+        _tuned(lambda: _tuner_learner("tuner")),
+        lambda: lawp.sample(240, 11).assign(S=lambda f: (f["W"] > 0).astype(int)),
+        {**TUNED_COLUMNS, "covariates": ["W", "S"], "strata": ["S"]},
     ),
     "bootstrap_no_binding_cap": (lambda: _plain(n_bootstrap=2), _linear_frame, COLUMNS),
     "bootstrap_repeats": (lambda: _plain(n_bootstrap=2, repeats=2), _linear_frame, COLUMNS),
@@ -793,6 +800,16 @@ VARIANT_ROUTES: dict[
     "iptw_missing_outcome": (
         AdaptiveIPTW,
         _iptw(estimands=("ate", "ey_obs")),
+        _missing_frame,
+        MISSING,
+        {},
+    ),
+    "iptw_regime_missing_cross_fit": (
+        AdaptiveIPTW,
+        _iptw(
+            estimands=None,
+            interventions=[Static(0, name="never"), Static(1, name="always")],
+        ),
         _missing_frame,
         MISSING,
         {},

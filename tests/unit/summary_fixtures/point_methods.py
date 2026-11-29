@@ -2,7 +2,7 @@
 
 One fixture per object a point-treatment fit returns besides its result: the method records
 of C-TMLE, DR-TMLE and adaptive IPTW, the cross-validated report, a result set, the
-inference objects, a variable-importance result and the super learner's diagnostics. Each
+inference objects, an exposure-ranking result and the super learner's diagnostics. Each
 note code T1 adds fires on at least one fixture (``tests/unit/test_point_method_summaries.py``
 checks that). Every fit is compact and uses explicit learners.
 
@@ -24,11 +24,11 @@ from sklearn.tree import DecisionTreeRegressor
 from cleverly.datasets import make_binary_outcome, make_cde, make_linear_ate, make_missing_outcome
 from cleverly.estimators import CTMLE, DRTMLE, TMLE
 from cleverly.estimators.iptw import AdaptiveIPTW
+from cleverly.exposure_ranking import rank_exposures
 from cleverly.inference.bootstrap import BootstrapResult
 from cleverly.inference.results import RepeatSpread
 from cleverly.learners import ParametricMechanism, ParametricOutcome, SuperLearner
 from cleverly.learners.super_learner import SuperLearnerDiagnostics
-from cleverly.variable_importance import variable_importance
 from tests.unit.summary_fixtures import Case
 from tests.unit.summary_fixtures import _point_readers as read
 
@@ -348,7 +348,7 @@ def spread_withheld() -> Any:
 
 
 @functools.cache
-def importance(keep_fits: bool = True) -> Any:
+def exposure_ranking(keep_fits: bool = True, adjustment: str = "max_t") -> Any:
     """Two candidate exposures fitted in sample by a flexible learner."""
     rng = np.random.default_rng(5)
     n = 180
@@ -357,7 +357,7 @@ def importance(keep_fits: bool = True) -> Any:
     x2 = rng.binomial(1, 0.5, size=n)
     y = 1.2 * x1 + 0.2 * w + rng.normal(scale=0.5, size=n)
     frame = pd.DataFrame({"Y": y, "X1": x1, "X2": x2, "W": w})
-    return variable_importance(
+    return rank_exposures(
         frame,
         outcome="Y",
         candidates=("X1", "X2"),
@@ -366,12 +366,18 @@ def importance(keep_fits: bool = True) -> Any:
             **_learners(outcome_learner=DecisionTreeRegressor(max_depth=3, random_state=0))
         ),
         keep_fits=keep_fits,
+        adjustment=adjustment,
     )
 
 
-def importance_without_fits() -> Any:
+def exposure_ranking_without_fits() -> Any:
     """The same run with ``keep_fits=False``: the fits' warnings are listed in the summary."""
-    return importance(keep_fits=False)
+    return exposure_ranking(keep_fits=False)
+
+
+def exposure_ranking_bh() -> Any:
+    """The same run under the Benjamini-Hochberg adjustment, whose note names its rate."""
+    return exposure_ranking(adjustment="bh")
 
 
 @functools.cache
@@ -429,9 +435,14 @@ FIXTURES: dict[str, Case] = {
     "spread": Case(spread, fidelity=read.read_spread),
     "spread_missing": Case(spread_missing, fidelity=read.read_spread),
     "spread_withheld": Case(spread_withheld, fidelity=read.read_spread),
-    "importance": Case(importance, names=("X1", "X2", "W"), fidelity=read.read_importance),
-    "importance without fits": Case(
-        importance_without_fits, names=("X1", "X2", "W"), fidelity=read.read_importance
+    "exposure ranking": Case(
+        exposure_ranking, names=("X1", "X2", "W"), fidelity=read.read_exposure_ranking
+    ),
+    "exposure ranking under bh": Case(
+        exposure_ranking_bh, names=("X1", "X2", "W"), fidelity=read.read_exposure_ranking
+    ),
+    "exposure ranking without fits": Case(
+        exposure_ranking_without_fits, names=("X1", "X2", "W"), fidelity=read.read_exposure_ranking
     ),
     "ensemble": Case(ensemble, fidelity=read.read_ensemble),
     "ensemble_failed": Case(

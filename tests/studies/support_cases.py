@@ -2490,6 +2490,40 @@ def _point_shift_learned_density_cases() -> tuple[RowCase, ...]:
     )
 
 
+def _point_mtp_tuning_cases() -> tuple[RowCase, ...]:
+    """The cases of ``point-mtp-tuning`` (X75 S2): one fit of each setting, up to the classifier.
+
+    The strata and fitted cells draw at their declared sizes (the fitted row pins the bins that
+    2,000 rows give); the others at 400.
+    """
+    cases = []
+    for row, cell, label, n in (
+        ("T-point-mtp-tuning", "base", "population_quantile_tau2", 400),
+        ("T-point-mtp-tuning.strata", "strata", "population_quantile_stratum0_tau2", 6000),
+        ("T-point-mtp-tuning.missing", "missing", "population_quantile_missing_tau2", 400),
+        (
+            "T-point-mtp-tuning.intermediate",
+            "intermediate",
+            "population_quantile_level0_tau2",
+            400,
+        ),
+        ("T-point-mtp-tuning.atoms", "atoms", "population_quantile_atoms_tau2", 400),
+        ("T-point-mtp-tuning.fitted", "fitted", "fold_average_fitted_tau2", 2000),
+    ):
+        cases.append(
+            _observed(
+                row,
+                "point-mtp-tuning",
+                f"interval_calibration/{label}__correctly_specified",
+                "canonical_point_mtp_tuning.py:273",
+                "canonical_point_mtp_tuning",
+                lambda study, cell=cell, n=n: study.sample(cell, n, 0),
+                lambda study, frame, cell=cell: study.fit(cell, frame),
+            )
+        )
+    return tuple(cases)
+
+
 def _learned_rule_ep_declared_cases() -> tuple[RowCase, ...]:
     """The cases of ``learned-rule-ep-declared`` (P1 PR 1): ``T51`` and ``T51.optimal``.
 
@@ -3188,6 +3222,8 @@ def _continuous_dose_cases() -> tuple[RowCase, ...]:
     for row, scenario in (
         ("G10.continuous", "boundaries_ltmle"),
         ("G24.mtp.in_sample", "boundaries_sdr"),
+        ("G10.continuous_atoms", "atom_ltmle"),
+        ("G24.mtp.in_sample_atoms", "atom_sdr"),
     ):
         cases.append(
             _seeded(
@@ -3305,6 +3341,25 @@ def _continuous_dose_cases() -> tuple[RowCase, ...]:
                 ),
             )
         )
+    extensions = "canonical_mtp_tuning_extensions"
+    for row, label in (
+        ("G41.ltmle_atoms", "population_quantile_atoms"),
+        ("G41.ltmle_cross_fitted_atoms", "fold_average_quantile_atoms"),
+        ("G41.ltmle_cross_fitted_fitted", "fold_average_fitted"),
+        ("G41.ltmle_cross_fitted_stopping", "fold_average_stopping"),
+        ("G41.ltmle_repeated_classifier", "population_quantile_repeats"),
+    ):
+        cases.append(
+            _observed(
+                row,
+                "mtp-tuning-extensions",
+                f"interval_calibration/{label}__correctly_specified",
+                f"{extensions}.py:500",
+                extensions,
+                lambda study, label=label: study.sample(label, 400, 0),
+                lambda study, frame, label=label: study.fit(frame, label),
+            )
+        )
     tuning_properties = "mtp_tuning_properties"
     for row, label in (
         ("G41.ltmle_cross_fitted", "population_dose_quantile_crossfit_tau2"),
@@ -3365,10 +3420,41 @@ def _adaptive_iptw_cases() -> tuple[RowCase, ...]:
         case("AI.points_clustered", "cl_known", "cl_estimated", 495),
         case("AI.points_stratified", "st_known", "st_estimated", 514),
         case("AI.points_regime", "pd_rate", "pd_regimes_estimated", 413),
-        case("AI.points_regime_missing", "rm", "rm", 559),
+        case("AI.points_regime_missing.in_sample", "rm", "rm", 559),
         case("AI.points_missing_treatment.cross_fit", "ma_crossfit", "ma_crossfit", 575),
         case("AI.points_missing_treatment.in_sample", "ma_insample", "ma_arms", 575),
         case("AI.points_missing_treatment.in_sample", "ma_insample", "ma_regime", 575),
+    )
+
+
+def _adaptive_iptw_regime_missing_crossfit_cases() -> tuple[RowCase, ...]:
+    """The cases of ``adaptive-iptw-regime-missing-crossfit`` (X81 (b)).
+
+    Each runs the study's own cross-fitted fit of one scene on a small draw of its law up to
+    the classifier: the saturated fit of law C ``l1`` with the rule and the tilt, and law MA
+    with the rule.
+    """
+    module = "adaptive_iptw_regime_missing_crossfit"
+    slug = "adaptive-iptw-regime-missing-crossfit"
+
+    def case(row: str, scene: str, fit: str, line: int) -> RowCase:
+        def draw(study: Any) -> Any:
+            declared = study.SCENES[scene]
+            return study.gate.draw_frame(declared.law, min(declared.n, 1_200), 0)
+
+        def run(study: Any, frame: Any) -> Any:
+            return study.FITS[fit](frame, study.SCENES[scene].n, 0)
+
+        return _observed(row, slug, fit, f"{module}.py:{line}", module, draw, run)
+
+    return (
+        case("AI.points_regime_missing.cross_fit", "rm_crossfit", "rm_cf", 152),
+        case(
+            "AI.points_regime_missing_treatment.cross_fit",
+            "ma_regime_crossfit",
+            "ma_regime_cf",
+            176,
+        ),
     )
 
 
@@ -3714,6 +3800,31 @@ def _x76_trim_cases() -> tuple[RowCase, ...]:
     )
 
 
+def _x80_trim_hazard_cases() -> tuple[RowCase, ...]:
+    """The cases of ``option-ratio-trim-hazard`` (X80): ``G65``.
+
+    Each runs the study's own trimmed fit with the correct hazards on a draw of law ``LH``.
+    """
+    module, slug = "_option_trim_hazard_law", "option-ratio-trim-hazard"
+
+    def case(row: str, setting: str) -> RowCase:
+        return _observed(
+            row,
+            slug,
+            setting,
+            f"{module}.py:474",
+            module,
+            lambda law: law.sample(400, 0),
+            lambda law, frame: law.fit(frame, law.SETTINGS[setting]),
+        )
+
+    return tuple(
+        case(f"G65.{targeting}.{splitting}", f"{targeting}_{cell}_right_trim95")
+        for targeting in ("iterative", "one_step")
+        for splitting, cell in (("in_sample", "in_sample"), ("cross_fitted", "stacked"))
+    )
+
+
 def _x76_markov_cases() -> tuple[RowCase, ...]:
     """The case of ``option-markov-order`` (X76 part (f)): ``G57``, the order-1 fit on ``LF1``."""
     module = "_option_markov_law"
@@ -3762,6 +3873,7 @@ CASES: tuple[RowCase, ...] = (
     *_learned_rule_ep_cases(),
     *_learned_rule_ep_declared_cases(),
     *_point_shift_learned_density_cases(),
+    *_point_mtp_tuning_cases(),
     *_fold_evaluated_strata_cases(),
     *_learned_rule_strata_cases(),
     *_learned_rule_stacked_cases(),
@@ -3788,6 +3900,7 @@ CASES: tuple[RowCase, ...] = (
     *_projection_method_cases(),
     *_continuous_dose_cases(),
     *_adaptive_iptw_cases(),
+    *_adaptive_iptw_regime_missing_crossfit_cases(),
     *_long_horizon_cases(),
     *_x76_stopping_point_cases(),
     *_x76_by_arm_cases(),
@@ -3796,6 +3909,7 @@ CASES: tuple[RowCase, ...] = (
     *_x35_known_score_cases(),
     *_x76_stopping_long_cases(),
     *_x76_trim_cases(),
+    *_x80_trim_hazard_cases(),
     *_x76_markov_cases(),
     *_x76_isotonic_cases(),
 )

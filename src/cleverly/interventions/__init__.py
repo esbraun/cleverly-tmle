@@ -20,6 +20,7 @@ from .base import (
     as_interventions,
     refuse_mixed_interventions,
 )
+from .fitted import FittedPolicy
 from .incremental import (
     Incremental,
     IncrementalSupport,
@@ -48,6 +49,7 @@ from .tuning import DoseQuantile, LinearQuantileRegression, SupportBoundary
 
 __all__ = [
     "POLICY_TYPES",
+    "FittedPolicy",
     "IPSISet",
     "Incremental",
     "IncrementalSupport",

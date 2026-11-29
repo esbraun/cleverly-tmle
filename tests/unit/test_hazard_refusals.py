@@ -24,7 +24,10 @@ import pandas as pd
 import pytest
 from sklearn.linear_model import LogisticRegression
 
+from cleverly import CausalStudy, RegimeContrast, TimeToEvent
+from cleverly._inference_status import TRIMMED_RATIO_STATUS
 from cleverly.assessment import assessment_capabilities
+from cleverly.datasets import make_point_survival
 from cleverly.exceptions import CapabilityError, MethodConfigurationError, RefusalReason
 from cleverly.interventions import DoseQuantile, ModifiedPolicy, Shift
 from cleverly.longitudinal import (
@@ -194,31 +197,35 @@ def test_h14_a_working_model_on_the_per_horizon_algorithm_is_refused() -> None:
 
 
 @pytest.mark.parametrize("targeting", ["iterative", "one_step"])
-def test_r_d1_a_ratio_trim_on_a_hazard_fit_is_refused(targeting: str) -> None:
-    """The hazard path has no trim, so a fit that stamped one would report an untrimmed curve.
+def test_r_d1_a_ratio_trim_on_a_hazard_fit_trims_the_curve(targeting: str) -> None:
+    """X80 closed R-d1: the hazard targeting now trims its clever covariates.
 
     Before the refusal, ``ratio_trim=0.5`` on ``make_point_survival(n=300, seed=3)`` gave a
-    curve bit-identical to ``ratio_trim=None`` and still stamped the trimmed-ratio status.
+    curve bit-identical to ``ratio_trim=None`` and still stamped the trimmed-ratio status.  The
+    same fit now moves the curve, and only the trimmed fit carries that status.
     """
-    message = (
-        "ratio_trim= with survival_model='hazard' is not built. lmtp's trim acts on the density "
-        "ratios of the iterated-mean recursion, and the hazard targeting has no trim of its "
-        "clever covariates. X80 in docs/roadmap.md tracks this. Fit ratio_trim= with "
-        "survival_model='iterated_mean', or fit survival_model='hazard' without ratio_trim= "
-        "and bound the treatment mechanism with g_bounds=."
+    frame, _ = make_point_survival(n=300, seed=3)
+    study = CausalStudy(
+        frame,
+        design=TimeToEvent(time="time", event="event", treatment="A", baseline=["W1", "W2"]),
     )
-    with pytest.raises(CapabilityError, match=re.escape(message)) as raised:
-        LTMLE(
-            {"a1": 1},
-            survival_model="hazard",
-            targeting=targeting,
-            ratio_trim=0.5,
-            **_refusing(),
-        )
-    assert raised.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-    assert raised.value.refusal.roadmap == "X80"
-    # The iterated-mean recursion keeps its trim.
-    assert LTMLE({"a1": 1}, ratio_trim=0.5, **_refusing()).ratio_trim == 0.5
+    question = study.identify(RegimeContrast(regimens={"a1": 1, "a0": 0}, reference="a0"))
+    settings: dict[str, Any] = {
+        "outcome_learner": LogisticRegression(max_iter=1000),
+        "treatment_learner": LogisticRegression(max_iter=1000),
+        "censoring_learner": LogisticRegression(max_iter=1000),
+        "survival_model": "hazard",
+        "targeting": targeting,
+        "cross_fit": False,
+        "simultaneous": False,
+    }
+    trimmed = question.estimate(ratio_trim=0.5, **settings)
+    plain = question.estimate(**settings)
+    assert trimmed.estimates.keys() == plain.estimates.keys()
+    moved = [trimmed.estimates[key].psi - plain.estimates[key].psi for key in plain.estimates]
+    assert np.max(np.abs(moved)) > 1e-4
+    assert trimmed.inference_status == TRIMMED_RATIO_STATUS
+    assert plain.inference_status != TRIMMED_RATIO_STATUS
 
 
 def test_h6_a_pseudo_learner_on_a_hazard_fit_without_later_covariates_is_refused() -> None:
@@ -271,6 +278,24 @@ def test_h16_a_tuned_cap_on_a_hazard_fit_is_refused() -> None:
         ).fit(frame, **columns)
     assert raised.value.refusal.reason is RefusalReason.API_REDIRECTION
     assert raised.value.refusal.roadmap is None
+
+
+def test_h16_a_fitted_policy_on_a_hazard_fit_is_refused() -> None:
+    """X75 R75-5: a fitted policy meets H16 with its own text, before any learner."""
+    from cleverly.interventions import FittedPolicy
+
+    frame, columns = _dose_frame()
+    message = (
+        "regimen 'up' holds a fitted policy, and survival_model='hazard' does not build the "
+        "fold-average parameter of a policy fitted on each fold. Use "
+        "survival_model='iterated_mean', which builds it."
+    )
+    fitted = FittedPolicy("up", fit=lambda _: Shift(0.5, cap=None), target="fold_average")
+    with pytest.raises(CapabilityError, match=re.escape(message)) as raised:
+        LTMLE({"up": fitted}, n_folds=2, survival_model="hazard", **_refusing()).fit(
+            frame, **columns
+        )
+    assert raised.value.refusal.reason is RefusalReason.API_REDIRECTION
 
 
 def test_h19_a_working_model_beside_a_policy_on_a_hazard_fit_is_refused() -> None:

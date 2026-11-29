@@ -264,6 +264,7 @@ from ..inference.multiplier import (
 )
 from ..inference.results import attach_bootstrap
 from ..interventions import (
+    FittedPolicy,
     Incremental,
     IPSISet,
     Policy,
@@ -307,6 +308,7 @@ from ..interventions.learned import (
 )
 from ..interventions.policy import (
     JointPolicy,
+    declares_fitted,
     preflight_point_policies,
     preflight_vector_policies,
     refuse_policy_declarations,
@@ -363,6 +365,7 @@ from ._nuisance import (
 from ._option_support import point_option_conditions
 from ._strata import (
     absent_arm_error,
+    absent_intermediate_cell,
     check_stratified_projection_rank,
     check_stratified_targets,
     embed_stratum_curve,
@@ -376,10 +379,12 @@ from ._strata import (
 from ._tuned_policies import (
     PointTunedPolicies,
     check_point_tunings,
+    declares_data_dependent,
     declares_tuned,
     expanded_branches,
     in_sample_policies,
     learner_backed_tuners,
+    plan_fitted_policies,
     plan_tuner_fits,
     refuse_tuned_compositions,
     resolve_point_policies,
@@ -788,6 +793,20 @@ def _refuse_mixed_tilts(policies: Sequence[object]) -> None:
         )
 
 
+def _check_tilt_treatment(policies: Sequence[object], data: CausalData) -> None:
+    """Refuse a risk-ratio tilt at a treatment that is not binary and coded 0 and 1."""
+    if not any(isinstance(item, RiskRatioTilt) for item in policies):
+        return
+    levels = [] if data.is_continuous_treatment else list(data.treatment_levels)
+    if data.is_continuous_treatment or sorted(float(level) for level in levels) != [0.0, 1.0]:
+        raise DataError(
+            f"RiskRatioTilt sets a binary treatment coded 0 and 1, but {data.treatment_name} "
+            + ("is continuous" if data.is_continuous_treatment else f"has levels {levels}")
+            + ". It is lmtp's ipsi(), which keeps a treated unit treated with probability "
+            "delta and otherwise sets it to 0"
+        )
+
+
 def _default_treatment_kind(policies: Sequence[object]) -> Literal["discrete", "continuous"]:
     """The treatment kind ``policies=`` declares when ``treatment_kind=`` is not passed.
 
@@ -954,6 +973,20 @@ def fold_evaluated_cluster_refusal(
             alternative=alternative,
         )
     )
+
+
+def _fit_defaults() -> dict[str, Any]:
+    """The keyword arguments of :meth:`TMLE.fit` at their defaults.
+
+    :meth:`TMLE._plan_draws`, :meth:`TMLE._fit_levels` and :meth:`TMLE._planned_fit_levels`
+    prepare a :class:`~cleverly.data.CausalData` as :meth:`TMLE.fit` prepares one passed with
+    no other argument.
+    """
+    return {
+        name: parameter.default
+        for name, parameter in inspect.signature(TMLE._planned_fits).parameters.items()
+        if parameter.kind is inspect.Parameter.KEYWORD_ONLY
+    }
 
 
 class TMLE:
@@ -1322,7 +1355,7 @@ class TMLE:
         knows what it did. It reads the estimator configuration and the prepared data
         and nothing fitted, so the status can be determined without learner results. Two
         callers ask it: ``_retarget_detailed`` stamps the estimates, and
-        ``variable_importance`` refuses before its first fit. An override that finds more
+        ``rank_exposures`` refuses before its first fit. An override that finds more
         than one status resolves them with
         :func:`~cleverly._inference_status.precedent_status`.
 
@@ -1463,7 +1496,7 @@ class TMLE:
         :func:`~cleverly.interventions.base.refuse_regime_densities` on the regimes. Each
         call site states why it runs this: ``_resolve_estimands_for_data`` before any
         learner, ``_retarget_detailed`` before every recomputation, and
-        :func:`cleverly.variable_importance` before its first fit.
+        :func:`cleverly.rank_exposures` before its first fit.
 
         Raises
         ------
@@ -2111,11 +2144,32 @@ class TMLE:
         resolved._warn_dose_clusters(prepared)
         return resolved._fit_prepared(prepared)
 
-    def _fit_prepared(self, prepared: CausalData) -> TMLEResultSet:
-        """:meth:`fit` on prepared data, by an estimator whose ``ratio`` is resolved."""
+    def _fit_levels(self, data: CausalData, levels: Sequence[float]) -> TMLEResultSet:
+        """:meth:`fit` on prepared data with an intermediate, at the levels ``levels`` only.
+
+        A study estimand at one level of the intermediate reads that level alone, so it is
+        answered there and does not meet the cells of the other level (R6 of the X11 (f4, j4)
+        plan).  The shared nuisances do not depend on the level, so the fit of one level
+        equals that level of the two-level fit.  ``data`` is prepared as :meth:`fit` prepares
+        a :class:`~cleverly.data.CausalData` passed with no other argument.
+        """
+        prepared = self._prepare_for_fit(data, **_fit_defaults())
+        resolved = self._resolved(prepared)
+        resolved._warn_dose_clusters(prepared)
+        return resolved._fit_prepared(prepared, levels)
+
+    def _fit_prepared(
+        self, prepared: CausalData, levels: Sequence[float] = (0.0, 1.0)
+    ) -> TMLEResultSet:
+        """:meth:`fit` on prepared data, by an estimator whose ``ratio`` is resolved.
+
+        ``levels`` are the levels of the intermediate the call reports; :meth:`fit` reports
+        both, and :meth:`_fit_levels` passes one.
+        """
         if not prepared.has_intermediate:
             return TMLEResultSet({None: self._fit_single(prepared, intermediate_value=None)})
-        estimands = self._intermediate_preflight(prepared)
+        levels = tuple(float(level) for level in levels)
+        estimands = self._intermediate_preflight(prepared, levels)
 
         # The controlled direct effect at z = 0 and at z = 1 are different parameters,
         # so they get one result each -- but they are estimated from *identical*
@@ -2125,7 +2179,6 @@ class TMLE:
         # is predicted onto differ. Fitting per level refits all four to obtain two
         # extra prediction vectors, so the levels are estimated in one pass and the
         # targeting step is run twice against the shared fits.
-        levels = (0.0, 1.0)
         if self._shares_nuisances_across_levels():
             shared = self._prepare_shared(prepared, levels, estimands)
             results: dict[float | None, TMLEResult] = {
@@ -2196,18 +2249,20 @@ class TMLE:
         engine._defers_learned_tuners = True
         return engine._plan_prepared(prepared)
 
+    def _planned_fit_levels(self, data: CausalData, levels: Sequence[float]) -> PlannedFits:
+        """:meth:`_planned_fits` of :meth:`_fit_levels`: the fits of the levels ``levels`` only."""
+        prepared = self._prepare_for_fit(data, **_fit_defaults())
+        engine = copy.copy(self._resolved(prepared))
+        engine._defers_learned_tuners = True
+        return engine._plan_prepared(prepared, levels)
+
     def _plan_draws(self, data: Any) -> tuple[tuple[Folds, int], ...]:
         """The outer draws :meth:`fit` realizes on ``data`` passed with no other argument.
 
         :class:`~cleverly.estimators.ep.EPEstimator` reads the first draw's folds, which its
         sieve-size cross-validation splits on.
         """
-        defaults = {
-            name: parameter.default
-            for name, parameter in inspect.signature(TMLE._planned_fits).parameters.items()
-            if parameter.kind is inspect.Parameter.KEYWORD_ONLY
-        }
-        prepared = self._prepare_for_fit(data, **defaults)
+        prepared = self._prepare_for_fit(data, **_fit_defaults())
         estimands = self._single_preflight(prepared, None).estimands
         _, draws, _ = self._draw_preflight(prepared, estimands)
         return tuple(draws)
@@ -2221,12 +2276,15 @@ class TMLE:
         return "one draw"
 
     def _plan_deferred(self, data: CausalData, builder: PlanBuilder) -> None:
-        """Name the checks that read a learner-backed tuner's fitted map, which the fit runs."""
+        """Name the checks that read a learner-backed tuner's fitted map, or a fitted
+        policy's returned policies, which the fit runs."""
         del data
-        if declares_tuned(self.policies) and learner_backed_tuners(self.policies):
+        learned = declares_tuned(self.policies) and learner_backed_tuners(self.policies)
+        fitted = declares_fitted(self.policies)
+        if learned or fitted:
             from ._tuned_policies import unpreviewed_point_checks
 
-            builder.defer(*unpreviewed_point_checks())
+            builder.defer(*unpreviewed_point_checks(fitted=fitted, tuned=learned))
 
     def _planned_fit_single(
         self, data: CausalData, *, intermediate_value: float | None = None
@@ -2243,21 +2301,22 @@ class TMLE:
         engine._plan_single(data, builder, state, intermediate_value)
         return builder.build(state)
 
-    def _plan_prepared(self, data: CausalData) -> PlannedFits:
-        """The record of :meth:`_planned_fits` on prepared data."""
+    def _plan_prepared(self, data: CausalData, levels: Sequence[float] = (0.0, 1.0)) -> PlannedFits:
+        """The record of :meth:`_planned_fits` on prepared data, at the levels ``levels``."""
         builder = PlanBuilder()
         state = self._plan_fold_state()
         self._plan_deferred(data, builder)
         if not data.has_intermediate:
             self._plan_single(data, builder, state, None)
             return builder.build(state)
-        estimands = self._intermediate_preflight(data)
+        levels = tuple(float(level) for level in levels)
+        estimands = self._intermediate_preflight(data, levels)
         self._plan_in_sample_tuners(data, builder)
-        builder.multiply("intermediate levels", 2)
+        builder.multiply("intermediate levels", len(levels))
         if not self._shares_nuisances_across_levels():
             # A variant that chooses its nuisances against a level's targeted loss refits
             # them per level (:meth:`_shares_nuisances_across_levels`).
-            for level in (0.0, 1.0):
+            for level in levels:
                 self._plan_single(data, builder, state, level)
             return builder.build(state)
         scaler = self._scaler(data)
@@ -2268,7 +2327,7 @@ class TMLE:
             self._plan_draw(
                 data, folds, seed, builder, state, flags={"fit_treatment": True}, config=shared
             )
-        for level in (0.0, 1.0):
+        for level in levels:
             level_estimands = self._single_preflight(data, level).estimands
             self._plan_in_sample_tuners(data, builder)
             config = self._config(data, level_estimands, scaler, draws[0][0])
@@ -2429,6 +2488,27 @@ class TMLE:
         maps need the fitted tuner.
         """
         if not self.policies:
+            return 0, ()
+        if declares_fitted(self.policies):
+            # X75 part (e): a preview never calls a fitted policy's fit.  It counts the
+            # calls and the tuner fits, and leaves the classifier fits and the checks of
+            # each returned policy to the fit (``PlannedFits.unpreviewed``).
+            check_point_tunings(self.policies, data, folds)
+            for policy in self.policies:
+                if isinstance(policy, FittedPolicy):
+                    builder.add(
+                        "fitted policy",
+                        f"fit called per fold, {scope}",
+                        f"fitted policy {policy.name}",
+                        plan_fitted_policies(policy, folds),
+                    )
+            if learner_backed_tuners(self.policies):
+                builder.add(
+                    "tuner",
+                    f"tuned cap fitted on every row and per fold, {scope}",
+                    self._plan_tuner_label(),
+                    plan_tuner_fits(self.policies, data, folds=folds, in_sample=True),
+                )
             return 0, ()
         if declares_tuned(self.policies) and learner_backed_tuners(self.policies):
             check_point_tunings(self.policies, data, folds)
@@ -2745,7 +2825,7 @@ class TMLE:
                 min_fits=count.fits * low // per,
             )
         if self.policies and self.ratio == "classifier":
-            if declares_tuned(self.policies):
+            if declares_data_dependent(self.policies):
                 classifier_fits = expanded_branches(self.policies, draws[0][0])
             else:
                 classifier_fits = classifier_branches(data, tuple(self.policies))
@@ -2762,7 +2842,7 @@ class TMLE:
             screen_treatment=self.screen_treatment,
             min_retain=self.min_retain,
             has_policies=bool(self.policies),
-            policies=() if declares_tuned(self.policies) else tuple(self.policies),
+            policies=() if declares_data_dependent(self.policies) else tuple(self.policies),
             classifier_fits=classifier_fits,
             policy_ratio=self._route,
             density_bins=self.density_bins,
@@ -2810,11 +2890,14 @@ class TMLE:
         atoms = declarations.pop("dose_atoms")
         return self._prepare(data, **declarations).with_dose_declarations(support, atoms)
 
-    def _intermediate_preflight(self, data: CausalData) -> tuple[str, ...]:
+    def _intermediate_preflight(
+        self, data: CausalData, levels: Sequence[float] = (0.0, 1.0)
+    ) -> tuple[str, ...]:
         """The checks of a fit with ``intermediate=`` before its shared nuisances, and its targets.
 
         :meth:`fit` and :meth:`_planned_fits` call it, so both refuse the same compositions
-        before any learner.
+        before any learner: the configuration refusals first, then an empty (arm, Z = z)
+        cell at each level in ``levels`` (:meth:`_refuse_absent_cells`).
         """
         if isinstance(self.learned_rule, FrozenLearnedRule):
             # Each level learns its own rules (X11 (j)), and this call reports every level, so
@@ -2833,7 +2916,92 @@ class TMLE:
         # The intermediate path otherwise fits shared nuisances before `_fit_single`.
         # Run the full preflight here as well, so every unsupported intermediate
         # composition fails before the shared nuisance learners are fitted.
-        return self._preflight_fit_configuration(data).estimands
+        estimands = self._preflight_fit_configuration(data).estimands
+        self._refuse_absent_cells(data, tuple(levels), estimands)
+        return estimands
+
+    def _intermediate_arms_read(
+        self, data: CausalData, estimands: Sequence[str]
+    ) -> tuple[float, ...]:
+        """The arms whose (arm, Z = z) cell a fit at a level reads in the whole sample.
+
+        Every arm by default: a learned or optimal rule compares every arm, an arm estimand
+        reports every arm, and the projection of a conditional contrast contrasts the arms at
+        ``Z = z``.  Fewer only when every resolved target reads fewer: known-regime values and
+        contrasts read the arms with positive density on some row (the regimes read ``W``
+        alone, so :meth:`RegimeSet.evaluate` gives them without a learner), and ``ey1`` and
+        ``ey0`` read arm 1 and arm 0, the codes their ``reads=`` declare.  The rule is on the
+        resolved targets, so a target it does not name reads every arm.
+        """
+        stems = set(estimands)
+        if stems and stems <= {"ey_regime", "ate_regime"} and self.interventions:
+            values = np.asarray(RegimeSet.evaluate(self.interventions, data).values)
+            return tuple(
+                float(arm)
+                for index, arm in enumerate(data.arm_codes)
+                if np.any(values[:, index, :] > 0.0)
+            )
+        single = {"ey0": 0.0, "ey1": 1.0}
+        if stems and stems <= set(single):
+            return tuple(single[stem] for stem in sorted(stems))
+        return tuple(float(arm) for arm in data.arm_codes)
+
+    def _refuse_absent_cells(
+        self,
+        data: CausalData,
+        levels: tuple[float, ...],
+        estimands: Sequence[str],
+    ) -> None:
+        """Refuse a level of the intermediate whose fit reads an empty (arm, Z = z) cell (R6).
+
+        Each level is a different parameter, and the value at level ``z`` is not identified
+        where the sample or a baseline stratum holds no positive-weight row with ``A = a`` and
+        ``Z = z`` (and an observed outcome with ``delta=``) for an arm ``a`` it reads
+        (:func:`~cleverly.estimators._strata.absent_intermediate_cell`).  A call that reports
+        both levels names the other level, when it passes, as a fit of its own.
+        """
+        if (
+            not data.has_intermediate
+            or data.treatment_kind == "vector"
+            or data.is_continuous_treatment
+        ):
+            # No level fit admits a treatment without arms; its own refusal names it.
+            return
+        arms = self._intermediate_arms_read(data, estimands)
+        regimes = set(estimands) <= {"ey_regime", "ate_regime"}
+
+        def remedy_for(other: float | None) -> Any:
+            def remedy(arm: float, code: int | None) -> str:
+                tail = (
+                    "collect rows in the empty cell"
+                    if code is None
+                    else "drop or merge the stratum, or collect rows in the empty cell"
+                )
+                if code is None and regimes:
+                    tail += f", or declare a regime that does not assign {data.arm_label(arm)}"
+                if other is None:
+                    return tail[0].upper() + tail[1:] + "."
+                return (
+                    "Estimate the other level alone, with the study estimand at "
+                    f"intermediate={other:g} or TMLE.refit(data, intermediate_value="
+                    f"{other:g}); or {tail}."
+                )
+
+            return remedy
+
+        for level in levels:
+            others = [
+                other
+                for other in (0.0, 1.0)
+                if len(levels) > 1
+                and other != level
+                and absent_intermediate_cell(data, other, arms, remedy=remedy_for(None)) is None
+            ]
+            error = absent_intermediate_cell(
+                data, level, arms, remedy=remedy_for(others[0] if others else None)
+            )
+            if error is not None:
+                raise error
 
     def _shares_nuisances_across_levels(self) -> bool:
         """Whether the two controlled direct effects can share one set of nuisance fits.
@@ -3971,7 +4139,11 @@ class TMLE:
         frozen = frozen_level_refusal(self.learned_rule, intermediate_value)
         if frozen is not None:
             raise CapabilityError.from_refusal(frozen)
-        return self._preflight_fit_configuration(data)
+        preflight = self._preflight_fit_configuration(data)
+        if intermediate_value is not None:
+            # A refit, a planned refit and the engine path fit one level (R6).
+            self._refuse_absent_cells(data, (float(intermediate_value),), preflight.estimands)
+        return preflight
 
     def _draw_preflight(
         self, data: CausalData, estimands: tuple[str, ...]
@@ -4228,7 +4400,7 @@ class TMLE:
         """Raise the sentence of :meth:`_fold_policy_refusal`, when the policy is refused.
 
         Two call sites run it first: ``_resolve_estimands_for_data``, before any learner of
-        a fit or a refit, and :func:`cleverly.variable_importance`, before it asks the
+        a fit or a refit, and :func:`cleverly.rank_exposures`, before it asks the
         status of a copied or modified estimator.
 
         Raises
@@ -4366,7 +4538,7 @@ class TMLE:
         """Raise the sentence of :meth:`_outcome_scale_refusal`, when the scale is refused.
 
         Two call sites run it: ``_resolve_estimands_for_data``, before any learner of a fit
-        or a refit, and :func:`cleverly.variable_importance`, on each candidate's prepared
+        or a refit, and :func:`cleverly.rank_exposures`, on each candidate's prepared
         data before it asks the status.
 
         Parameters
@@ -4968,11 +5140,17 @@ class TMLE:
                 for arm in data.arm_codes
             ]
         if fits_treatment and not _has_no_arms(data):
+            # The treatment mechanism trains on the rows whose treatment is recorded.
+            recorded = (
+                np.asarray(data.treatment_recorded, dtype=bool)
+                if data.has_missing_treatment
+                else everyone
+            )
             roles.append(
                 (
                     "treatment",
                     self._resolve_learner(self.treatment_learner, task="classification"),
-                    everyone,
+                    recorded,
                     np.asarray(data.treatment, dtype=float),
                     lambda value: f"row(s) in arm {data.arm_label(value)}",
                 )
@@ -5551,43 +5729,34 @@ class TMLE:
         a fold-average target is checked over every row when the fit evaluates it.
         """
         tuned = declares_tuned(self.policies)
-        if tuned:
+        if declares_data_dependent(self.policies):
             refuse_tuned_compositions(self, data)
         # The planned-fit preview stops before a tuner that fits a learner, so it leaves the
-        # checks that read the tuned map to the fit (``PlannedFits.unpreviewed``).
+        # checks that read the tuned map to the fit (``PlannedFits.unpreviewed``).  A fitted
+        # policy has no map before its per-fold fit calls, so the fit checks each returned
+        # policy then (:meth:`_tuned_policies`), and the policies declared beside it here.
         deferred = tuned and self._defers_learned_tuners and learner_backed_tuners(self.policies)
+        fixed = tuple(item for item in self.policies if not isinstance(item, FittedPolicy))
         if data.treatment_kind == "vector":
             # :meth:`_refuse_vector_compositions` admits joint policies only.  The
             # undeclared atoms (R-b4) and a declared component support are checked here,
             # before any learner (X40 parts (a) and (b)).
             # A tuned component is read at the tuner fitted on every row.
-            if self.policies and not deferred:
+            if fixed and not deferred:
                 preflight_vector_policies(
-                    in_sample_policies(self.policies, data) if tuned else tuple(self.policies),
+                    in_sample_policies(fixed, data) if tuned else fixed,
                     data,
                     ratio=self._route,
                     density_bins=self.density_bins,
                 )
             return
-        if self.policies and any(isinstance(item, RiskRatioTilt) for item in self.policies):
-            levels = [] if data.is_continuous_treatment else list(data.treatment_levels)
-            if data.is_continuous_treatment or sorted(float(level) for level in levels) != [
-                0.0,
-                1.0,
-            ]:
-                raise DataError(
-                    f"RiskRatioTilt sets a binary treatment coded 0 and 1, but "
-                    f"{data.treatment_name} "
-                    + ("is continuous" if data.is_continuous_treatment else f"has levels {levels}")
-                    + ". It is lmtp's ipsi(), which keeps a treated unit treated with "
-                    "probability delta and otherwise sets it to 0"
-                )
+        _check_tilt_treatment(self.policies, data)
         if data.is_continuous_treatment and self.policies:
             # The declared support, the declared atoms and the undeclared-atom check, all
             # before any learner (X40 parts (a) and (b)).
-            if not deferred:
+            if fixed and not deferred:
                 preflight_point_policies(
-                    in_sample_policies(self.policies, data) if tuned else tuple(self.policies),
+                    in_sample_policies(fixed, data) if tuned else fixed,
                     data,
                     ratio=self._route,
                     density_bins=self.density_bins,
@@ -5941,11 +6110,16 @@ class TMLE:
         )
         if tuned is not None:
             assert estimates.policies is not None
+            evaluated = estimates.policies
             estimates = replace(
                 estimates,
-                policies=tuned.finish(
-                    estimates.policies, estimates.outcome_probes, data, reference
-                ),
+                policies=tuned.finish(evaluated, estimates.outcome_probes, data, reference),
+                # With an intermediate, each level's tuning term reads the regression at
+                # that level (X75 part (d)); ``at_level`` swaps the level's set in.
+                policies_by_level={
+                    level: tuned.finish(evaluated, probes, data, reference)
+                    for level, probes in estimates.outcome_probes_by_level.items()
+                },
             )
         # Evaluated once and carried with the fits, so that every reuse -- retarget, and
         # so the truncation curve, the MNAR tilt, the omitted-variable bound -- targets
@@ -5987,14 +6161,22 @@ class TMLE:
         tuned = resolve_point_policies(self.policies, data, folds) if self.policies else None
         if tuned is not None:
             # Each fold's map, and each fold-average component, meets R-a1, R-b1 and R-b3
-            # before any learner, as the map at theta_n did in ``fit``.
-            preflight = (
-                preflight_vector_policies
-                if data.treatment_kind == "vector"
-                else preflight_point_policies
-            )
+            # before any learner, as the map at theta_n did in ``fit``.  A fitted policy's
+            # returned policies meet here every check a declared policy meets in
+            # ``_check_policies`` (X75 part (e)).
+            _refuse_mixed_tilts(tuned.expanded)
+            _check_tilt_treatment(tuned.expanded, data)
+            if data.treatment_kind == "vector":
+                preflight: Any = preflight_vector_policies
+            elif data.is_continuous_treatment:
+                preflight = preflight_point_policies
+            else:
+                preflight = None
             for fold_policies in (tuned.expanded, *(tuned.by_fold or ())):
-                preflight(fold_policies, data, ratio=self._route, density_bins=self.density_bins)
+                if preflight is not None:
+                    preflight(
+                        fold_policies, data, ratio=self._route, density_bins=self.density_bins
+                    )
         return tuned
 
     def _reads_fold_plug_in_rules(self) -> bool:
@@ -8259,6 +8441,10 @@ class TMLE:
         ``par`` and ``paf``, and a replicate that asked for them again failed, or
         published draws for names the fit never reported.
         """
+        if intermediate_value is not None:
+            # A resample that empties a cell the fit reads is a failed replicate, dropped and
+            # counted as every failed replicate is (``inference.bootstrap``), before any learner.
+            self._refuse_absent_cells(data, (float(intermediate_value),), estimands)
         scaler = self._scaler(data)
         draws = self._repeat_draws(data, estimands)
         fold_draws = [folds for folds, _ in draws]
