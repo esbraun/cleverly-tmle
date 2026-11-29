@@ -9,11 +9,14 @@ so the pilot shares no seed with any declared run whatever its size.
 The committed summary :data:`SUMMARY` holds one row per law and arm: the draws, the bias
 against the exact truth 0.5, the SD of the estimates, the bias over the SD, the mean reported
 SE, the SE ratio, its delta-method SE, the Wald coverage, the mean untargeted plug-in bias of
-the ``mlp`` fits, and the mean CPU seconds per fit. The design test reads it
+the ``mlp`` fits, and the mean CPU seconds per fit. Draws 400 and later of the ``mlp`` arm
+also carry the influence-curve diagnosis of :func:`ic_diagnostics`, summarized over those
+draws (``diagnosed``) by :func:`_diagnosis`. The design test reads it
 (``tests/unit/test_torch_mlp_learners_design.py``).
 
 Run ``python -m tests.studies.torch_mlp_learners_pilot run --arm ARM --start S --draws D --out
-FILE --jobs J`` per block (one thread per process), and ``python -m
+FILE --jobs J`` per block (one thread per process; the ``mlp`` extension ran draws 400 to 1,599
+in blocks of 200 with two processes), and ``python -m
 tests.studies.torch_mlp_learners_pilot summarize FILE...`` to write the summary. The per-draw
 rows are not committed.
 """
@@ -21,6 +24,7 @@ rows are not committed.
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import time
 import warnings
@@ -35,8 +39,9 @@ from tests.studies import _torch_mlp_law as law
 from tests.studies.evidence.seeds import stream_seed
 from tests.studies.torch_mlp_learners import STUDY
 
-#: The pilot draws per law: ``mlp`` about 400 (S1), ``oracle`` extended past the reviewer's 1,000.
-DRAWS = {"mlp": 400, "oracle": 4_000}
+#: The pilot draws per law: ``mlp`` 400 (S1) extended to 1,600 (plug-in pass probability below
+#: 0.90 on both laws at 400), ``oracle`` extended past the reviewer's 1,000.
+DRAWS = {"mlp": 1_600, "oracle": 4_000}
 SUMMARY = Path(__file__).with_name("torch_mlp_learners_pilot.csv")
 PILOT = "pilot"
 
@@ -63,6 +68,89 @@ def _initialize() -> None:
     set_thread_limit(1)
 
 
+#: The influence-curve standard errors of :func:`ic_diagnostics`: which nuisance is estimated
+#: (``n``) and which is the truth (``0``), in the order outcome, treatment, observation.
+IC_VARIANTS = {
+    "se_ic": "nnn",
+    "se_ic_truth": "000",
+    "se_ic_q_truth": "0nn",
+    "se_ic_g_truth": "n0n",
+    "se_ic_pi_truth": "nn0",
+}
+
+
+def ic_diagnostics(frame: pd.DataFrame, result: Any, target: law.Law) -> dict[str, float]:
+    """The fit's influence-curve SE rebuilt from its nuisances, and with nuisances swapped.
+
+    The efficient influence curve of the ATE, ``H (Y - Q(A, W)) + Q(1, W) - Q(0, W)`` with
+    ``H = Delta [A / (g pi1) - (1 - A) / ((1 - g) pi0)]``, is evaluated on the fit's sample at
+    its out-of-fold untargeted ``Qn``, ``gn`` (truncated at the fit's ``g_bounds``) and ``pin``
+    (floored at its ``missingness_bound``), and with each of them replaced by the law's truth
+    as :data:`IC_VARIANTS` lists. Each value is the curve's SD over ``sqrt(n)``. ``se_ic``
+    reproduces the reported SE up to the targeting step, so a gap between the reported SE and
+    the empirical SD that one swap closes is carried by that nuisance's error. The row also
+    holds each nuisance's root-mean-square error against the truth on the sample, and the mean
+    inverse weight ``1 / (g pi1) + 1 / ((1 - g) pi0)`` at the estimates and at the truth.
+    """
+    nuisance, config = result.nuisance, result.config
+    n = len(frame)
+    w = frame[list(law.COVARIATES)].to_numpy(dtype=float)
+    a = frame["A"].to_numpy(dtype=float)
+    control, treated = nuisance.outcome.levels
+    estimated_q = (
+        np.asarray(nuisance.scaler.unscale_levels(nuisance.outcome.arms[control]), dtype=float),
+        np.asarray(nuisance.scaler.unscale_levels(nuisance.outcome.arms[treated]), dtype=float),
+    )
+    true_q = (law.outcome_mean(np.zeros(n), w), law.outcome_mean(np.ones(n), w))
+    estimated_g = np.clip(nuisance.propensity.arm(1.0), *config.g_bounds)
+    true_g = law.propensity(w)
+    if target == "missing":
+        delta = frame["Delta"].to_numpy(dtype=float)
+        floor = config.missingness_bound
+        estimated_pi = (
+            np.maximum(nuisance.missingness[:, 0], floor),
+            np.maximum(nuisance.missingness[:, 1], floor),
+        )
+        true_pi = (law.observation(np.zeros(n), w), law.observation(np.ones(n), w))
+    else:
+        delta = np.ones(n)
+        estimated_pi = true_pi = (np.ones(n), np.ones(n))
+    y = np.where(delta == 1, frame["Y"].to_numpy(dtype=float), 0.0)
+
+    def curve_se(q: tuple[np.ndarray, ...], g: np.ndarray, pi: tuple[np.ndarray, ...]) -> float:
+        at_a = np.where(a == 1, q[1], q[0])
+        clever = delta * (a / (g * pi[1]) - (1 - a) / ((1 - g) * pi[0]))
+        return float(np.std(clever * (y - at_a) + q[1] - q[0], ddof=1) / math.sqrt(n))
+
+    choices = {
+        "n": (estimated_q, estimated_g, estimated_pi),
+        "0": (true_q, true_g, true_pi),
+    }
+    row = {
+        name: curve_se(
+            choices[code[0]][0],
+            choices[code[1]][1],
+            choices[code[2]][2],
+        )
+        for name, code in IC_VARIANTS.items()
+    }
+
+    def at_observed(pair: tuple[np.ndarray, ...]) -> np.ndarray:
+        return np.where(a == 1, pair[1], pair[0])
+
+    def weight(g: np.ndarray, pi: tuple[np.ndarray, ...]) -> float:
+        return float(np.mean(1 / (g * pi[1]) + 1 / ((1 - g) * pi[0])))
+
+    row["q_rmse"] = float(np.sqrt(np.mean((at_observed(estimated_q) - at_observed(true_q)) ** 2)))
+    row["g_rmse"] = float(np.sqrt(np.mean((estimated_g - true_g) ** 2)))
+    row["pi_rmse"] = float(
+        np.sqrt(np.mean((at_observed(estimated_pi) - at_observed(true_pi)) ** 2))
+    )
+    row["weight"] = weight(estimated_g, estimated_pi)
+    row["weight_truth"] = weight(true_g, true_pi)
+    return row
+
+
 def record(job: tuple[str, str, int]) -> dict[str, Any]:
     """One pilot fit."""
     arm, target, draw = job
@@ -82,6 +170,7 @@ def record(job: tuple[str, str, int]) -> dict[str, Any]:
         "covered": int(low <= law.TRUTH <= high),
         "initial_estimate": law.untargeted_ate(result) if arm == "mlp" else np.nan,
         "cpu_seconds": seconds,
+        **ic_diagnostics(frame, result, target),  # type: ignore[arg-type]
     }
 
 
@@ -95,6 +184,25 @@ def run(arm: str, start: int, draws: int, out: Path, jobs: int) -> None:
             if len(rows) % 20 == 0:
                 pd.DataFrame(rows).to_csv(out, index=False)
     pd.DataFrame(rows).to_csv(out, index=False)
+
+
+def _diagnosis(group: pd.DataFrame, sd: float) -> dict[str, float]:
+    """The :func:`ic_diagnostics` of the draws that carry them, as ratios to the empirical SD.
+
+    ``diagnosed`` counts those draws. Each ``<variant>_ratio`` is the mean of that
+    influence-curve SE over the SD of all the group's estimates, so ``se_ic_ratio`` tracks
+    the SE ratio and a swap that brings its ratio to that of ``se_ic_truth_ratio`` names the
+    nuisance that carries the gap. The error and weight columns are means over the same draws.
+    """
+    diagnosed = group.dropna(subset=["se_ic"]) if "se_ic" in group else group.iloc[:0]
+    out: dict[str, float] = {"diagnosed": float(len(diagnosed))}
+    for name in IC_VARIANTS:
+        out[f"{name}_ratio"] = (
+            float(diagnosed[name].mean()) / sd if len(diagnosed) else float("nan")
+        )
+    for name in ("q_rmse", "g_rmse", "pi_rmse", "weight", "weight_truth"):
+        out[name] = float(diagnosed[name].mean()) if len(diagnosed) else float("nan")
+    return out
 
 
 def summarize(rows: pd.DataFrame) -> pd.DataFrame:
@@ -125,6 +233,7 @@ def summarize(rows: pd.DataFrame) -> pd.DataFrame:
                 "coverage": float(group["covered"].mean()),
                 "initial_bias": float(group["initial_estimate"].mean()) - law.TRUTH,
                 "cpu_seconds": float(group["cpu_seconds"].mean()),
+                **_diagnosis(group, sd),
             }
         )
     return pd.DataFrame(out)

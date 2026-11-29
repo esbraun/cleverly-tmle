@@ -5,7 +5,8 @@ fixed before any run, and ``tests/unit/test_torch_mlp_learners_design.py`` recom
 that a rule produces.
 
 Every cell fits n = 2,000 (:data:`CALIBRATION_N`) on the law of
-:mod:`tests.studies._torch_mlp_law`, :data:`PROPERTY_REPLICATES` replications per draw stream.
+:mod:`tests.studies._torch_mlp_law`, :data:`PROPERTY_REPLICATES` replications per ``learners``
+stream and :data:`ORACLE_REPLICATES` per ``oracle`` stream.
 
 ``interval_calibration`` (gated)
     ``<law>__mlp``, for ``<law>`` in ``complete`` and ``missing``: the ``mlp`` arm, every
@@ -49,7 +50,8 @@ goes to diagnosis; the oracle by itself fails no gate. With both oracles green, 
 ``<law>__mlp`` row is a finite-sample red only when (i) the 99% interval of its SE ratio
 contains 1, (ii) its coverage interval contains 0.95, and (iii) the diagnosis finds no defect:
 the oracle on fresh seeds, then the networks' out-of-fold L2 error against ``Q0`` and ``g0`` on
-the same draws. It then registers a learner-named shortfall row for the measured configuration
+the same draws and the nuisance swaps of
+:func:`~tests.studies.torch_mlp_learners_pilot.ic_diagnostics`. It then registers a learner-named shortfall row for the measured configuration
 and an owner in the roadmap's Red-cell owners table. Any other red ``mlp`` row is a defect
 suspect and the row does not merge. A red derived control or main-terms control is a design or
 harness defect: diagnose, fix and redeclare. :func:`red_cell_readings` applies the oracle
@@ -57,8 +59,12 @@ precondition and the first two clauses to a summary, so the reading is code, not
 primary of :mod:`tests.studies.torch_mlp_learners` is read the same way after the oracle, and a
 red primary is a defect suspect (:func:`primary_reading`).
 
-**Status of the sizing.** The pilot leaves both ``mlp`` cells below the plug-in floor
-(:data:`PLUG_IN_DEPARTURES`), so this declaration is held, not queued.
+**Status of the sizing.** The extended pilot leaves ``missing__mlp`` below the plug-in floor
+(:data:`PLUG_IN_DEPARTURES`) with its departure diagnosed: a conservative SE carried by the
+outcome network's error, with no defect found. The guide gives a red row whose SE-ratio
+interval lies wholly above 1 no finite-sample reading. Such a row stays a defect suspect,
+whatever the pilot diagnosis says. This declaration keeps that reading unchanged and states
+its designed chance (0.53) for the design review.
 """
 
 from __future__ import annotations
@@ -103,23 +109,45 @@ from tests.studies.torch_mlp_learners import (
 #: The size of every property draw.
 CALIBRATION_N = law.N
 
-#: The replications of every draw stream (``test_the_property_replicates_follow_the_rule``).
+#: The replications of each ``learners`` stream (``test_the_property_replicates_follow_the_rule``).
 #: The gated family is the two ``mlp`` cells, their derived controls and the two main-terms
 #: gates; the oracle is not in it. On the pilot (:mod:`tests.studies.torch_mlp_learners_pilot`,
-#: 400 draws per law) the arm-pooled predictive rule of ``guide/studies.md`` "Sizing" cannot
-#: size the family at any count up to 50,000: the two ``mlp`` ratios (0.970 and 1.094) put the
-#: 80% bound of their spread at 0.34, so the predictive SD is far wider than the band. The
-#: guide's fallback sizes at target: 2,400 is the smallest multiple of 400 at which the family
-#: passes with probability 0.95 at an SE ratio of 1.
+#: 1,600 draws per law) the arm-pooled predictive rule of ``guide/studies.md`` "Sizing" still
+#: cannot size the family at any count up to 50,000: the two ``mlp`` ratios (0.995 and 1.038,
+#: each +- 0.019) put the 80% bound of their spread at 0.12, so the predictive SD is wider
+#: than the band's half-width of 0.07. The guide's fallback sizes at target: 2,400 is the
+#: smallest multiple of 400 at which the family passes with probability 0.95 at an SE ratio
+#: of 1.
 PROPERTY_REPLICATES = 2_400
+
+#: The replications of each ``oracle`` stream (``test_the_oracle_replicates_follow_the_rule``):
+#: the smallest multiple of 400 at which the precondition holds on both laws with probability
+#: at least 0.95 at the oracle pilot's SE ratios (1.004 and 1.015, 4,000 draws each): 0.956
+#: at 3,200, against 0.853 at 2,400. The oracle rows are diagnostic and outside the gated
+#: family, so this count buys only the readability of the ``mlp`` rows; an oracle fit costs
+#: about 0.05 CPU-s, so it adds 0.09 CPU-h. The ``learners`` streams keep the rule's 2,400.
+ORACLE_REPLICATES = 3_200
 
 #: The gated cells whose plug-in pass probability at :data:`PROPERTY_REPLICATES`, at their pilot
 #: SE ratio, is below the guide's 0.90 (``test_the_plug_in_departures_are_declared``):
-#: ``complete__mlp`` at 0.59 (ratio 0.970 +- 0.034) and ``missing__mlp`` at 0.00 (ratio
-#: 1.094 +- 0.042, 2.2 of its SEs above 1). **The declaration does not queue while this is not
-#: empty**: the guide asks for an extended pilot of the first and a diagnosis of the second
-#: before the declaration, and both wait on a decision recorded in the X94 row.
-PLUG_IN_DEPARTURES = ("complete__mlp", "missing__mlp")
+#: ``missing__mlp`` at 0.32 (ratio 1.038 +- 0.019; ``complete__mlp`` reads 0.97 at 0.995). The
+#: guide's two steps are done before this declaration. The pilot was extended from 400 to
+#: 1,600 draws per law: the first 400 read 1.094 +- 0.042 and the 1,200 new ones 1.021 +-
+#: 0.021, so the 400-draw departure was mostly noise. The ratio sits 2.0 of its SEs above 1,
+#: inside the band, and its 99% pilot interval (0.989 to 1.088) contains 1, so no departure
+#: outside the band is confirmed. The diagnosis on the same draws
+#: (:func:`~tests.studies.torch_mlp_learners_pilot.ic_diagnostics`, 1,200 draws per law)
+#: finds no defect. The influence curve rebuilt from the fit's own nuisances reproduces the
+#: reported SE (ratio 1.044), and the fitted mechanisms do not inflate the weights (mean
+#: inverse weight 5.94, against 6.03 at the truth). Replacing the outcome network by ``Q0``
+#: removes 84% of the gap to the all-truth curve (0.959, against 0.942), the treatment network
+#: 16% and the missingness network 2%. The reported SE is the curve's SD at an outcome fit
+#: whose RMSE against ``Q0`` is 0.26: a finite-sample property of the default network at
+#: n = 2,000, not of the variance formula, its weights or its truncation. The designed reading
+#: at this ratio (``test_the_designed_readings_at_the_pilot_ratio``) is ``green`` with
+#: probability 0.32, ``finite-sample candidate`` 0.15 and ``defect suspect`` 0.53. A larger
+#: count does not lower the last (0.55 at 3,200).
+PLUG_IN_DEPARTURES = ("missing__mlp",)
 
 #: The shrunken-SE control's factor.
 SHRUNKEN_SE_FACTOR = 0.70
@@ -145,6 +173,12 @@ POSITIVES = (MLP,)
 #: The draw groups: the learner arms share a draw, the oracle has its own.
 GROUPS: dict[str, tuple[law.Arm, ...]] = {"learners": ("mlp", "main_terms"), "oracle": ("oracle",)}
 
+#: The replications of each draw group.
+GROUP_REPLICATES: Mapping[str, int] = {
+    "learners": PROPERTY_REPLICATES,
+    "oracle": ORACLE_REPLICATES,
+}
+
 #: The calibration labels the derived controls come from.
 CALIBRATION_LABELS = law.LAWS
 
@@ -156,17 +190,17 @@ PROPERTY_WITNESS = property_verdicts.SAMPLE_WITNESS
 
 #: The smoke of the declaration: seconds per replicate of each draw group and law, measured on
 #: one thread (``cleverly.learners`` thread limit 1, every BLAS variable 1) at n = 2,000 by
-#: :func:`smoke`, three replicates per group (seeds 2,800 to 2,802 of every stream, outside the
-#: declared range), CPU seconds by ``time.process_time``. A ``learners`` replicate fits both
-#: the ``mlp`` and the ``main_terms`` arm, each timed alone. The smoke ran on the ``src/`` of
-#: commit 03d9d0151, which the commit that pins these numbers leaves unchanged (it changes
-#: ``tests/`` only). The largest ``mlp`` fit took 8.9 s on the complete law and 10.3 s on the
-#: missing law. :func:`smoke_gate` passed. The pilot's 400 ``mlp`` fits per law, on the same
-#: code, averaged 6.61 s and 8.51 s.
+#: :func:`smoke`, three replicates per group (seeds 3,200 to 3,202 of every stream, outside the
+#: declared range of both groups), CPU seconds by ``time.process_time``. A ``learners``
+#: replicate fits both the ``mlp`` and the ``main_terms`` arm, each timed alone. The smoke ran
+#: on the ``src/`` of commit 03d9d0151, which the commit that pins these numbers leaves
+#: unchanged (it changes ``tests/`` only). The largest ``mlp`` fit took 8.4 s on the complete
+#: law and 9.9 s on the missing law. :func:`smoke_gate` passed. The pilot's 1,600 ``mlp`` fits
+#: per law, on the same code, averaged 6.77 s and 8.68 s.
 SMOKE_REPLICATES = 3
 SMOKE_SECONDS: Mapping[str, Mapping[str, float]] = {
-    "complete": {"mlp": 6.94, "main_terms": 0.04, "oracle": 0.04},
-    "missing": {"mlp": 8.91, "main_terms": 0.06, "oracle": 0.06},
+    "complete": {"mlp": 7.34, "main_terms": 0.04, "oracle": 0.04},
+    "missing": {"mlp": 9.21, "main_terms": 0.05, "oracle": 0.06},
 }
 
 _Key = tuple[tuple[str, str, int, int, int, int, int, Any, str]]
@@ -231,9 +265,10 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
 
 
 def _payloads(record: StudyRecord, cap: int | None, start: int = 0) -> list[_Key]:
-    replicates = PROPERTY_REPLICATES if cap is None else min(cap, PROPERTY_REPLICATES)
     out: list[_Key] = []
     for group, arms in GROUPS.items():
+        declared = GROUP_REPLICATES[group]
+        replicates = declared if cap is None else min(cap, declared)
         for target in law.LAWS:
             label = f"{target}__{arms[0]}"
             for replicate in range(start, start + replicates):
@@ -244,7 +279,7 @@ def _payloads(record: StudyRecord, cap: int | None, start: int = 0) -> list[_Key
                             label,
                             replicate,
                             CALIBRATION_N,
-                            PROPERTY_REPLICATES,
+                            declared,
                             stream_seed(record, "property_sample", target, group, replicate),
                             stream_seed(record, "fold_partition", target, group, replicate),
                             target,
@@ -375,7 +410,7 @@ def primary_reading(passed: bool, precondition: Mapping[str, bool]) -> str:
     one, on any of its clauses (bias equivalence, coverage floor, SE sanity), reads
     ``"defect suspect"`` and goes to diagnosis under ``guide/studies.md`` "Red cells": the
     plan's finite-sample reading covers calibration rows only, and the design test puts the
-    primary's designed chance of a red at 0.002 at the pilot's bias of -0.07 SD and 0.016 at
+    primary's designed chance of a red at 1e-4 at the pilot's bias of -0.06 SD and 5e-4 at
     that bias's 80% bound.
     """
     if not all(precondition.values()):
@@ -391,9 +426,9 @@ def smoke(replicates: int, *, start: int = 0, record: StudyRecord = STUDY) -> pd
 
     The declaration's smoke: it runs the declared worker's fits one by one on seeds
     ``start .. start + replicates - 1`` of every stream, so it shares no seed with a declared
-    run that starts at 0 only if ``start`` is at least :data:`PROPERTY_REPLICATES`. Each row
-    carries the arm, the law, the seconds of the fit, the estimate, the SE and whether the
-    interval covers the truth. :func:`smoke_gate` reads it.
+    run that starts at 0 only if ``start`` is at least the largest of :data:`GROUP_REPLICATES`.
+    Each row carries the arm, the law, the seconds of the fit, the estimate, the SE and whether
+    the interval covers the truth. :func:`smoke_gate` reads it.
     """
     from cleverly.learners import get_thread_limit
 
@@ -442,13 +477,17 @@ def smoke_gate(rows: pd.DataFrame, replicates: int) -> list[str]:
     return failures
 
 
-def projected_cpu_hours(seconds: Mapping[str, Mapping[str, float]], replicates: int) -> float:
-    """The CPU-hours of the property phase at ``replicates`` per stream, from the smoke rates."""
-    per_stream = sum(
-        seconds[target][MLP] + seconds[target][MAIN_TERMS] + seconds[target][ORACLE]
+def projected_cpu_hours(
+    seconds: Mapping[str, Mapping[str, float]], replicates: Mapping[str, int]
+) -> float:
+    """The CPU-hours of the property phase at ``replicates`` per draw group, from the smoke."""
+    total = sum(
+        seconds[target][arm] * replicates[group]
+        for group, arms in GROUPS.items()
+        for arm in arms
         for target in law.LAWS
     )
-    return per_stream * replicates / 3_600.0
+    return total / 3_600.0
 
 
 __all__ = [

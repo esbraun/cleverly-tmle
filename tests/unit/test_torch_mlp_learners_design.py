@@ -4,11 +4,12 @@ Every number the declaration fixes is recomputed here or pinned beside the compu
 made it: the exact truth and its witnesses, the efficiency bounds that size the noise controls,
 the limit bias of the main-terms control from a fit at n = 1,000,000 and the targets it gates,
 the power of that gate, the pilot (``tests/studies/torch_mlp_learners_pilot.csv``), the
-replications by the guide's sizing rule and their family-wise pass probability, the plug-in
-departures that hold the declaration, the primary size and its pass probability at the pilot's
-bias, the oracle precondition and the primary's red reading, and the smoke's CPU projection. The verdict functions are
-checked on constructed rows, each against a mutation that must turn it. The tests that fit a
-network carry the ``torch`` marker.
+replications by the guide's sizing rule and their family-wise pass probability, the oracle
+streams' own count, the plug-in departure and its designed readings, the influence-curve
+diagnosis of that departure, the primary size and its pass probability at the pilot's bias,
+the oracle precondition and the primary's red reading, and the smoke's CPU projection. The
+verdict functions are checked on constructed rows, each against a mutation that must turn it.
+The tests that fit a network carry the ``torch`` marker.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from __future__ import annotations
 import math
 import warnings
 import zlib
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -68,7 +70,11 @@ def test_the_payloads_write_exactly_the_declared_cells() -> None:
 
 def test_the_streams_are_distinct_and_the_oracle_draws_its_own_samples() -> None:
     keys = [key[0] for key in properties._payloads(study.STUDY, None)]
-    assert len(keys) == 4 * properties.PROPERTY_REPLICATES
+    assert len(keys) == 2 * (properties.PROPERTY_REPLICATES + properties.ORACLE_REPLICATES)
+    for group, declared in properties.GROUP_REPLICATES.items():
+        ids = [key[2] for key in keys if key[-1] == group]
+        assert sorted(set(ids)) == list(range(declared))
+        assert {key[4] for key in keys if key[-1] == group} == {declared}
     samples = [key[5] for key in keys]
     folds = [key[6] for key in keys]
     assert len(set(samples)) == len(samples)
@@ -395,8 +401,8 @@ def test_the_pilot_is_on_its_own_seeds_and_declared_size(pilot_summary: pd.DataF
 #: The pilot (``tests/studies/torch_mlp_learners_pilot.csv``): per law and arm, the bias over
 #: the SD, the SE ratio and its SE, and the Wald coverage.
 PILOT = {
-    ("mlp", "complete"): (-0.071, 0.970, 0.034, 0.935),
-    ("mlp", "missing"): (-0.024, 1.094, 0.042, 0.9625),
+    ("mlp", "complete"): (-0.058, 0.995, 0.019, 0.94375),
+    ("mlp", "missing"): (-0.002, 1.038, 0.019, 0.954375),
     ("oracle", "complete"): (0.024, 1.004, 0.012, 0.954),
     ("oracle", "missing"): (0.022, 1.015, 0.011, 0.95875),
 }
@@ -412,19 +418,19 @@ def test_the_pilot_is_the_pinned_one(pilot_summary: pd.DataFrame) -> None:
 
 
 def test_the_arm_pooled_rule_cannot_size_the_family(pilot_summary: pd.DataFrame) -> None:
-    """At 400 pilot draws the predictive SD of the mlp ratio is far wider than the band.
+    """At 1,600 pilot draws the predictive SD of the mlp ratio is still wider than the band.
 
-    The 80% bound of the spread between the two cells is 0.34, against a band half-width of
-    0.07, and the pooled family pass probability stays near 0.02 even at the 50,000 cap. So
+    The 80% bound of the spread between the two cells is 0.12, against a band half-width of
+    0.07, and the pooled family pass probability stays below 0.4 even at the 50,000 cap. So
     ``guide/studies.md`` "Sizing" sizes at target instead.
     """
     groups = mlp_groups(pilot_summary)
     tau = sizing.heterogeneity_bound(groups)
-    assert tau == pytest.approx(0.344, abs=0.005)
+    assert tau == pytest.approx(0.119, abs=0.005)
     predictive = math.sqrt(groups[0].mean_variance + tau**2)
     half_band = (MARGINS.calibration_se_ratio[1] - MARGINS.calibration_se_ratio[0]) / 2.0
     assert predictive > half_band
-    assert family_pass_probability(sizing.MAXIMUM_REPLICATES, groups, tau) < 0.05
+    assert family_pass_probability(sizing.MAXIMUM_REPLICATES, groups, tau) < 0.4
 
 
 def test_the_property_replicates_follow_the_rule() -> None:
@@ -435,34 +441,199 @@ def test_the_property_replicates_follow_the_rule() -> None:
     assert family_pass_probability(2_400) == pytest.approx(0.9539, abs=5e-4)
 
 
-#: Each cell's plug-in pass probability at the declared size, at its pilot SE ratio.
+#: Each cell's plug-in pass probability at its declared size (2,400 for ``mlp``, 3,200 for the
+#: oracle), at its pilot SE ratio.
 PLUG_IN = {
-    "complete__mlp": 0.590,
-    "missing__mlp": 0.000,
-    "complete__oracle": 0.970,
-    "missing__oracle": 0.880,
+    "complete__mlp": 0.969,
+    "missing__mlp": 0.324,
+    "complete__oracle": 0.996,
+    "missing__oracle": 0.960,
 }
 
 
-def test_the_plug_in_departures_are_declared(pilot_summary: pd.DataFrame) -> None:
-    """Both mlp cells fall below the guide's 0.90 floor; the declaration names them."""
-    replicates = properties.PROPERTY_REPLICATES
-    ratios = {**pilot_ratios(pilot_summary), **pilot_ratios(pilot_summary, "oracle")}
-    chances = {
-        cell: float(sizing.calibration_pass(MARGINS, replicates, np.array(ratio)))
+def declared_size(cell: str) -> int:
+    group = "oracle" if cell.endswith(f"__{properties.ORACLE}") else "learners"
+    return properties.GROUP_REPLICATES[group]
+
+
+def plug_in_chances(summary: pd.DataFrame, size: int | None = None) -> dict[str, float]:
+    ratios = {**pilot_ratios(summary), **pilot_ratios(summary, "oracle")}
+    return {
+        cell: float(
+            sizing.calibration_pass(
+                MARGINS, size if size is not None else declared_size(cell), np.array(ratio)
+            )
+        )
         for cell, ratio in ratios.items()
     }
+
+
+def test_the_plug_in_departures_are_declared(pilot_summary: pd.DataFrame) -> None:
+    """After the extension only missing__mlp is below the guide's 0.90; it is not confirmed.
+
+    Its ratio sits about two of its SEs above 1, inside the band, and the 99% interval of the
+    pilot ratio contains 1, so no departure outside the band is confirmed.
+    """
+    chances = plug_in_chances(pilot_summary)
     for cell, chance in PLUG_IN.items():
         assert chances[cell] == pytest.approx(chance, abs=5e-3)
     below = tuple(c for c in positive_cells() if chances[c] < 0.90)
-    assert below == properties.PLUG_IN_DEPARTURES
-    # The missing-law ratio sits more than two of its own SEs above 1.
+    assert below == properties.PLUG_IN_DEPARTURES == ("missing__mlp",)
     row = pilot_summary.loc[("mlp", "missing")]
-    assert (float(row["se_ratio"]) - 1.0) / float(row["se_ratio_se"]) > 2.0
-    # The oracle precondition holds on both laws with probability about 0.85.
-    assert chances["complete__oracle"] * chances["missing__oracle"] == pytest.approx(
-        0.853, abs=5e-3
+    ratio, error = float(row["se_ratio"]), float(row["se_ratio_se"])
+    z = float(norm.ppf(0.995))
+    assert (ratio - 1.0) / error == pytest.approx(2.0, abs=0.05)
+    low, high = MARGINS.calibration_se_ratio
+    assert low < ratio < high
+    assert ratio - z * error < 1.0 < ratio + z * error
+
+
+def test_the_oracle_replicates_follow_the_rule(pilot_summary: pd.DataFrame) -> None:
+    """3,200: the smallest multiple of 400 at which both oracles pass with probability 0.95."""
+
+    def precondition(size: int) -> float:
+        chances = plug_in_chances(pilot_summary, size)
+        return chances["complete__oracle"] * chances["missing__oracle"]
+
+    size = sizing.BUDGET_STEP
+    while precondition(size) < 0.95:
+        size += sizing.BUDGET_STEP
+    assert size == properties.ORACLE_REPLICATES == 3_200
+    assert precondition(3_200) == pytest.approx(0.956, abs=2e-3)
+    assert precondition(properties.PROPERTY_REPLICATES) == pytest.approx(0.853, abs=5e-3)
+    assert int(pilot_summary.loc[("oracle", "missing"), "draws"]) == 4_000
+
+
+def reading_probabilities(replicates: int, ratio: float) -> dict[str, float]:
+    """The chance of each declared reading of one mlp cell at a true SE ratio ``ratio``.
+
+    The approximation of :func:`~tests.studies.repeated_sizing.calibration_pass`: the observed
+    ratio is normal about ``ratio`` with relative SD ``1 / sqrt(2 (R - 1))`` and a 99% half-width
+    of ``z`` of those, and the covered count is binomial at the Wald coverage, independent of
+    it. ``green`` passes both bands. ``finite-sample candidate`` is red with the ratio interval
+    containing 1 and the exact coverage interval containing 0.95 (:func:`mlp_reading`).
+    ``defect suspect`` is the rest.
+    """
+    z = float(norm.ppf(0.5 + MARGINS.confidence_level / 2.0))
+    spread = ratio / math.sqrt(2.0 * (replicates - 1))
+    half = z * spread
+
+    def between(low: float, high: float) -> float:
+        return max(float(norm.cdf((high - ratio) / spread) - norm.cdf((low - ratio) / spread)), 0)
+
+    low, high = MARGINS.calibration_se_ratio
+    band = between(low + half, high - half)
+    one = between(1.0 - half, 1.0 + half)
+    both = between(max(low + half, 1.0 - half), min(high - half, 1.0 + half))
+    counts = np.arange(replicates + 1)
+    bounds = [
+        clopper_pearson(int(c), replicates, confidence_level=MARGINS.confidence_level)
+        for c in counts
+    ]
+    lower = np.array([b.low for b in bounds])
+    upper = np.array([b.high for b in bounds])
+    floor, ceiling = MARGINS.calibration_coverage
+    nominal = 1.0 - MARGINS.alpha
+    inside = (lower >= floor) & (upper <= ceiling)
+    contains = (lower <= nominal) & (nominal <= upper)
+    mass = binom.pmf(counts, replicates, float(sizing.wald_coverage(MARGINS, np.array(ratio))))
+    green = band * float(mass[inside].sum())
+    candidate = one * float(mass[contains].sum()) - both * float(mass[inside & contains].sum())
+    return {
+        "green": green,
+        "finite-sample candidate": candidate,
+        "defect suspect": 1.0 - green - candidate,
+    }
+
+
+def test_the_designed_readings_at_the_pilot_ratio(pilot_summary: pd.DataFrame) -> None:
+    """missing__mlp at its pilot ratio reads defect suspect with probability about 0.53.
+
+    The declaration states this chance (:data:`~properties.PLUG_IN_DEPARTURES`) and keeps the
+    guide's reading. A larger count does not lower it, so the count stays at the rule's.
+    """
+    replicates = properties.PROPERTY_REPLICATES
+    ratio = float(pilot_summary.loc[("mlp", "missing"), "se_ratio"])
+    designed = reading_probabilities(replicates, ratio)
+    assert designed["green"] == pytest.approx(
+        float(sizing.calibration_pass(MARGINS, replicates, np.array(ratio))), abs=2e-3
     )
+    assert designed["green"] == pytest.approx(0.324, abs=5e-3)
+    assert designed["finite-sample candidate"] == pytest.approx(0.147, abs=5e-3)
+    assert designed["defect suspect"] == pytest.approx(0.529, abs=5e-3)
+    assert reading_probabilities(3_200, ratio)["defect suspect"] > designed["defect suspect"]
+    # Control: at target a red is rare and splits about evenly between the two readings.
+    target = reading_probabilities(replicates, 1.0)
+    assert target["green"] == pytest.approx(0.977, abs=2e-3)
+    assert target["defect suspect"] < 0.015
+    ratio = float(pilot_summary.loc[("mlp", "complete"), "se_ratio"])
+    assert reading_probabilities(replicates, ratio)["defect suspect"] < 0.02
+
+
+def test_the_diagnosis_names_the_outcome_network(pilot_summary: pd.DataFrame) -> None:
+    """On the 1,200 diagnosed draws of missing__mlp the outcome network carries the gap.
+
+    The rebuilt curve reproduces the reported SE, so the SE is the textbook influence-curve SE
+    at the fit's own nuisances. The fitted mechanisms do not raise the inverse weights. Of the
+    gap between the rebuilt curve and the all-truth curve, the outcome swap closes most, the
+    missingness swap almost none.
+    """
+    row = pilot_summary.loc[("mlp", "missing")]
+    assert int(row["diagnosed"]) == 1_200
+    assert float(row["se_ic_ratio"]) == pytest.approx(float(row["se_ratio"]), abs=0.01)
+    assert float(row["weight"]) < float(row["weight_truth"])
+    gap = float(row["se_ic_ratio"]) - float(row["se_ic_truth_ratio"])
+    assert gap == pytest.approx(0.102, abs=2e-3)
+    share = {
+        slot: (float(row["se_ic_ratio"]) - float(row[f"se_ic_{slot}_truth_ratio"])) / gap
+        for slot in ("q", "g", "pi")
+    }
+    assert share["q"] == pytest.approx(0.84, abs=0.01)
+    assert share["g"] == pytest.approx(0.16, abs=0.01)
+    assert share["pi"] < 0.03
+    assert float(row["q_rmse"]) == pytest.approx(0.260, abs=2e-3)
+    # The complete law has no observation network: its swap is the identity.
+    complete = pilot_summary.loc[("mlp", "complete")]
+    assert float(complete["se_ic_pi_truth_ratio"]) == float(complete["se_ic_ratio"])
+
+
+def test_the_rebuilt_curve_reproduces_the_reported_se_and_sees_a_wrong_outcome() -> None:
+    """:func:`pilot.ic_diagnostics` on an oracle fit of the missing law, and on a mutated one.
+
+    At correctly specified nuisances the rebuilt curve's SE equals the reported SE up to the
+    targeting step. Witness: noise added to the outcome fit raises the rebuilt SE, and the
+    outcome swap, which reads the truth in its place, is blind to the noise.
+    """
+    sample, fold, _ = pilot.pilot_seeds("missing", "oracle", 0)
+    frame = law.draw("missing", law.N, sample)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = law.fit(frame, "oracle", "missing", fold)
+    reported = float(result[law.ESTIMAND].std_error)
+    clean = pilot.ic_diagnostics(frame, result, "missing")
+    assert clean["se_ic"] == pytest.approx(reported, rel=2e-3)
+    assert clean["se_ic_truth"] == pytest.approx(reported, rel=0.03)
+    assert clean["q_rmse"] < 0.05 and clean["g_rmse"] < 0.05 and clean["pi_rmse"] < 0.05
+    nuisance = result.nuisance
+    rng = np.random.default_rng(0)
+    arms = {
+        level: np.clip(values + rng.normal(0.0, 0.04, len(values)), 0.0, 1.0)
+        for level, values in nuisance.outcome.arms.items()
+    }
+    outcome = SimpleNamespace(levels=nuisance.outcome.levels, arms=arms)
+    mutated = SimpleNamespace(
+        nuisance=SimpleNamespace(
+            outcome=outcome,
+            scaler=nuisance.scaler,
+            propensity=nuisance.propensity,
+            missingness=nuisance.missingness,
+        ),
+        config=result.config,
+    )
+    noisy = pilot.ic_diagnostics(frame, mutated, "missing")
+    assert noisy["q_rmse"] > 0.2
+    assert noisy["se_ic"] > 1.05 * clean["se_ic"]
+    assert noisy["se_ic_q_truth"] == pytest.approx(clean["se_ic_q_truth"], rel=1e-12)
 
 
 def test_a_single_cell_reproduces_the_guide_anchors() -> None:
@@ -492,18 +663,19 @@ def primary_pass_probability(replicates: int, bias: float = 0.0, ratio: float = 
 def test_the_primary_replicates_follow_the_rule(pilot_summary: pd.DataFrame) -> None:
     """1,200 replications: above 0.99 at target and at the pilot's bias and SE ratio.
 
-    At the pilot's -0.07 SD the primary passes with probability 0.998, and 0.984 at that
-    bias's one-sided 80% bound (0.113 SD), so the bias gate is not expected to be red for a
-    correct estimator. A primary red is a defect suspect (:func:`primary_reading`).
+    At the pilot's -0.06 SD the primary passes with probability 0.9999, and
+    0.9995 at that bias's one-sided 80% bound (0.079 SD), so the bias gate is not
+    expected to be red for a correct estimator. A primary red is a defect suspect
+    (:func:`primary_reading`).
     """
     replicates = study.PRIMARY_REPLICATES
     assert replicates == 1_200
     assert primary_pass_probability(replicates) > 0.99
     row = pilot_summary.loc[("mlp", "complete")]
     bias, ratio = float(row["bias_over_sd"]), float(row["se_ratio"])
-    assert primary_pass_probability(replicates, bias, ratio) == pytest.approx(0.998, abs=2e-3)
+    assert primary_pass_probability(replicates, bias, ratio) == pytest.approx(0.9999, abs=2e-4)
     bound = abs(bias) + float(norm.ppf(sizing.PILOT_LEVEL)) / math.sqrt(int(row["draws"]))
-    assert primary_pass_probability(replicates, -bound, ratio) == pytest.approx(0.984, abs=3e-3)
+    assert primary_pass_probability(replicates, -bound, ratio) == pytest.approx(0.9995, abs=3e-4)
     # Witness: at 0.2 SD the bias gate would fail most runs.
     assert primary_pass_probability(replicates, 0.2, ratio) < 0.25
 
@@ -519,13 +691,17 @@ def test_the_primary_reading() -> None:
 
 
 def test_the_smoke_projection() -> None:
-    """About 10.7 CPU-hours for the property phase and 2.3 for the primary."""
+    """About 11.2 CPU-hours for the property phase and 2.4 for the primary."""
     seconds = properties.SMOKE_SECONDS
     assert all(np.isfinite(v) and v > 0 for arms in seconds.values() for v in arms.values())
-    hours = properties.projected_cpu_hours(seconds, properties.PROPERTY_REPLICATES)
-    assert hours == pytest.approx(10.7, abs=0.1)
+    hours = properties.projected_cpu_hours(seconds, properties.GROUP_REPLICATES)
+    assert hours == pytest.approx(11.2, abs=0.1)
+    oracle = properties.projected_cpu_hours(seconds, {"learners": 0, "oracle": 3_200})
+    assert oracle == pytest.approx(0.09, abs=0.01)
     primary = seconds["complete"]["mlp"] * study.PRIMARY_REPLICATES / 3_600.0
-    assert primary == pytest.approx(2.31, abs=0.05)
+    assert primary == pytest.approx(2.45, abs=0.05)
+    # The smoke's seeds lie past every declared stream.
+    assert max(properties.GROUP_REPLICATES.values()) <= 3_200
 
 
 # ------------------------------------------------------------------------------ the verdicts
