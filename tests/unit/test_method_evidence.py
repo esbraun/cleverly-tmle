@@ -1479,16 +1479,26 @@ class TestPublishedVerdicts:
                     "share_dropped_control",
                     "interpolating_control",
                     "mar_variance_control",
+                    "atom_normalisation_control",
+                    "atom_term_dropped_control",
                 ):
+                    # ``mtp-tuning-extensions`` declares node 2's term with the continuous
+                    # sub-density mis-normalised, and the curve without the atom term.
                     expected = row.se_ratio_ci_upper < study.margins.calibration_se_ratio[0]
-                elif suffix == "inflated_se_control":
+                elif suffix in ("inflated_se_control", "continuity_form_control"):
+                    # ``mtp-tuning-extensions`` adds the continuity form of node 2's tuner
+                    # influence at a quantile on the atom, which must read above the band.
                     expected = row.se_ratio_ci_lower > study.margins.calibration_se_ratio[1]
                 elif suffix in (
                     "wrong_gamma_control",
                     "validation_rule_control",
                     "both_wrong_control",
                     "pre_fix_control",
+                    "pooled_tuner_truth_control",
+                    "respondent_truth_control",
                 ):
+                    # ``point-mtp-tuning``: a stratum row scored on the pooled tuner's truth,
+                    # and the missing-outcome row on the respondent tuner's, must miss.
                     # X82 SH: a smaller Gamma's end read against the declared truth must miss.
                     # X11 PR C (``learned-rule-learners``): a rule learned on the validation
                     # rows that evaluate it is optimistic and must miss its own value.
@@ -2134,6 +2144,9 @@ BIAS_GATED_PROPERTIES = frozenset(
         # X82 SG: the O1 bound with the masked sigma^2 inside the margin, the bound with the
         # observed-rows sigma^2 outside it.
         "response_mask_necessity",
+        # X11 (n2): each learned-rule limit end with its scale inside the margin, and the same
+        # end with a planted scale defect (a share, mask, comparator or upper scale) outside it.
+        "rule_bound_necessity",
         # X16's three-arm pair: the positive cell's bias inside the margin, the control's
         # outside it.
         "multi_arm",
@@ -2537,6 +2550,12 @@ SAME_DRAW_FAMILIES = {
 #: refused, so no cell establishes that any of them is valid.
 DIAGNOSTIC_PROPERTIES = frozenset(
     {
+        # X11 (n2) (``learned-rule-ovb-limits``): the one-sided coverage of the exact endpoint,
+        # the fold-norm gap on two laws outside the gated cells, and the upper-scale control at
+        # the reporting cell S9, each reported with no verdict.
+        "exact_endpoint_coverage",
+        "fold_norm_gap",
+        "reporting_necessity",
         # ``variable-importance`` (X125): the false discovery rows of every adjustment, the
         # error of the estimated correlation, and the rows read without adjustment for the
         # other candidates, each reported beside the gated FWER cells.
@@ -5229,12 +5248,14 @@ class TestPropertyDifferential:
         assert '="$(git diff' in job and "|| git diff" not in job
 
     def test_the_ci_job_runs_these_checks_on_one_interpreter(self) -> None:
-        """The ``tests`` matrix may skip this file on 3.11 and 3.13, never on all three."""
+        """This file is in the ``once`` tier, and a locked 3.13 row of ``tests`` runs that tier."""
+        from tests import tiers
+
+        assert tiers.tier_of(Path(__file__)) == "once"
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
         job = workflow.split("\n  tests:", 1)[1].split("\n  # ", 1)[0]
-        assert "matrix.python-version != '3.12'" in job
-        assert "--ignore=tests/unit/test_method_evidence.py" in job
-        assert 'python-version: "3.12"' in job
+        assert "CLEVERLY_TEST_TIER: ${{ matrix.tier }}" in job
+        assert 'python-version: "3.13", resolution: locked, tier: once' in job
 
     def test_each_binding_witness_names_what_exists(self) -> None:
         job = self._job()
@@ -5277,6 +5298,8 @@ class TestPropertyDifferential:
                 rule.clause(argument)
             if code == "same module as":
                 assert argument in job.SUBJECTS, argument
+            if code == "unperturbed input":
+                assert job.witness_frames(argument), argument
 
 
 def _comparator_label_findings(

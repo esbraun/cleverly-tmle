@@ -88,7 +88,7 @@ from .._inference_status import (
     status_record,
     supplies_inference,
 )
-from .._planned_fits import FitCounter, PlanBuilder, PlannedFits
+from .._planned_fits import Count, FitCounter, PlanBuilder, PlannedFits
 from .._ratio_route import (
     REQUESTED,
     RatioRoute,
@@ -246,6 +246,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 from .._summary import Detail, Summary, check_detail
 from ..interventions.learned import _unweighted_member
 from ..interventions.policy import Support as DeclaredSupport
+from ..interventions.policy import declares_fitted, tuned_maps
 from ..learners._fitting import seed_unset, supports_sample_weight
 from ..learners.crossfit import (
     CrossFitPlan,
@@ -368,7 +369,9 @@ from .regimen import (
     Regimen,
     RegimenSpec,
     attach_policy_numerators,
-    declares_tuned,
+    declares_data_dependent,
+    declares_fold_average,
+    plan_fitted_nodes,
     plan_tuned_fits,
     refuse_regimen_rules,
     resolve_plans,
@@ -1999,8 +2002,8 @@ class _HazardBlock(NamedTuple):
 
 
 def _tuned_regimen(regimen: Any) -> bool:
-    """Whether ``regimen`` holds a data-tuned cap."""
-    return declares_tuned((regimen,))
+    """Whether ``regimen`` holds a data-tuned cap or a fitted policy."""
+    return declares_data_dependent((regimen,))
 
 
 @dataclass(frozen=True)
@@ -6447,7 +6450,7 @@ class _SequentialEstimator:
             density_bins=self.density_bins,
             undeclared_atoms=self._reads_density_ratio,
         )
-        if declares_tuned(regimens):
+        if declares_data_dependent(regimens):
             resolve_tuned_plans(regimens, prepared, self._draws(prepared)[0][0])
         else:
             resolve_plans(regimens, prepared, allow_set_dose=self._allow_set_dose)
@@ -6725,7 +6728,12 @@ class _SequentialEstimator:
                     regimen_kinds(plans, simulated_rules=self._simulated_rules)
                     | ({"separable"} if separable else set())
                 ),
-                tuned_cap=tuned_folds is not None,
+                # A fitted-only regimen tunes no cap: the key reads each kind apart.
+                tuned_cap=any(plan.tuning for plan in plans),
+                tuned_atoms=any(tuning.atoms for plan in plans for tuning in plan.tuning),
+                fitted_policy=declares_fitted(
+                    node for regimen in regimens for node in getattr(regimen, "plan", ())
+                ),
                 # Every plan of one fit shares its first cause (``resolve_separable``).
                 separable_first=separable[0].first + 1 if separable else None,
             )
@@ -6740,10 +6748,18 @@ class _SequentialEstimator:
             None if self.msm is None else evaluate_regimen_msm(self.msm, prepared, plans, horizons)
         )
         repeated = len(draws) > 1
+        # A tuned plan holds the maps of its split's folds (the classifier route stacks the
+        # map at each fold's tuner), so each further draw resolves its own (X75 part (g)).
+        draw_plans = [plans] + [
+            self._resolve_tilts(prepared, resolve_tuned_plans(regimens, prepared, folds))
+            if tuned_folds is not None
+            else plans
+            for folds, _ in draws[1:]
+        ]
         outcomes = [
             self._fit_draw(
                 prepared,
-                plans,
+                draw_plans[index],
                 folds,
                 seed,
                 # At one draw the learners keep ``random_state``, unchanged.  Each draw of a
@@ -6766,7 +6782,7 @@ class _SequentialEstimator:
                     separable=bool(separable),
                 ),
             )
-            for folds, seed in draws
+            for index, (folds, seed) in enumerate(draws)
         ]
         repeats = tuple(outcome.draw for outcome in outcomes)
         parameter_index = outcomes[0].parameter_index
@@ -7152,15 +7168,25 @@ class _SequentialEstimator:
             # The plan holds no rule until each training fold learns one, so the preflights
             # below read the four static plans whose followers the fold regressions need.
             plans: tuple[Plan, ...] | None = (learned_plan(learned, prepared),)
-        elif declares_tuned(regimens):
-            if self.repeats > 1:
+        elif declares_data_dependent(regimens):
+            if self.repeats > 1 and declares_fold_average(regimens):
+                # R75-4: the population target is one parameter, which each split estimates
+                # (X75 part (g)); a fold-average target is a parameter of its split.
                 raise CapabilityError(
-                    "repeats above 1 is not combined with a data-tuned policy cap: the cap "
-                    "is fitted on the training rows of one outer split, and the policy of a "
-                    "second draw would need its own fit.",
-                    reason=RefusalReason.IMPLEMENTATION_GAP,
-                    roadmap="X75",
-                    alternative="Fit the tuned policy with repeats=1.",
+                    "repeats above 1 is not combined with target='fold_average': each split "
+                    "defines its own fold-average parameter, so a median over splits "
+                    "estimates none of them.",
+                    reason=RefusalReason.DIFFERENT_ESTIMAND,
+                    alternative=(
+                        "Set repeats=1, or declare target='population' with a "
+                        "finite-dimensional tuner."
+                        if any(
+                            tuned_maps(node)
+                            for regimen in regimens
+                            for node in getattr(regimen, "plan", ())
+                        )
+                        else "Set repeats=1: a fitted policy has the fold-average target only."
+                    ),
                 )
             # A tuned cap is fitted before any learner, on each outer fold's training rows as
             # well as on every row at risk, so the split is drawn first (X40 part (e)).
@@ -7448,7 +7474,9 @@ class _SequentialEstimator:
             ),
         }
 
-    def _unpreviewed_checks(self, prepared: LongitudinalData) -> tuple[str, ...]:
+    def _unpreviewed_checks(
+        self, prepared: LongitudinalData, *, fitted: bool = False, tuned: bool = True
+    ) -> tuple[str, ...]:
         """The checks a preview of a learner-backed tuned cap leaves to the fit.
 
         :meth:`_preflight` with ``preview=True`` stops before the tuner's fit.  The fit then
@@ -7459,10 +7487,19 @@ class _SequentialEstimator:
         the profiler witness of ``tests/unit/test_planned_fits_parity.py`` finds, with the
         hazard paths and the pooled designs added where the fit reaches them.
 
+        A :class:`~cleverly.interventions.FittedPolicy` node adds the per-fold call of its
+        ``fit`` with R75-6, and the policy frame of each fold's training rows, which a preview
+        never builds; the tuner fits and the policies built from the tuned values are listed
+        only when a regimen has a tuned node.
+
         Parameters
         ----------
         prepared : LongitudinalData
             The prepared panel.
+        fitted : bool
+            Whether a regimen holds a fitted node.
+        tuned : bool
+            Whether a regimen holds a tuned node.
 
         Returns
         -------
@@ -7470,6 +7507,7 @@ class _SequentialEstimator:
             The qualified names, for :attr:`~cleverly.PlannedFits.unpreviewed`.
         """
         from .._planned_fits import qualified_names
+        from ..interventions.fitted import fit_policy
         from ..interventions.policy import (
             ModifiedPolicy,
             Piece,
@@ -7479,12 +7517,12 @@ class _SequentialEstimator:
             _per_row,
         )
         from ..interventions.tuning import fit_tuner
+        from .data import LongitudinalData as Panel
         from .regimen import _guarded, _resolve_tuned_plan
         from .sequential import _check_policy_arm_support, _require_regimen_followers
 
         cls = type(self)
-        checks: list[Any] = [
-            _resolve_tuned_plan,
+        tuner_checks: list[Any] = [
             _guarded,
             fit_tuner,
             Piece.__post_init__,
@@ -7493,6 +7531,10 @@ class _SequentialEstimator:
             _check_partition,
             _check_monotone,
             _per_row,
+        ]
+        checks: list[Any] = [
+            _resolve_tuned_plan,
+            *(tuner_checks if tuned else ()),
             cls._refuse_fold_average_compositions,
             cls._resolve_tilts,
             preflight_known_mechanisms,
@@ -7504,6 +7546,9 @@ class _SequentialEstimator:
             # A subclass's design refusal reads the resolved plans, which the preview does
             # not resolve under a learner-backed cap; the base check refuses nothing.
             checks.append(cls._refuse_design)
+        if fitted:
+            # A fitted node's per-fold call of its fit and R75-6 (X75 part (e)).
+            checks.extend((fit_policy, Panel.policy_frame))
         if self.survival_model == "hazard" and is_multinode(prepared):
             checks.append(path_slots)
         if self.survival_model == "hazard" and self.hazard_pooling == "pooled":
@@ -7533,7 +7578,14 @@ class _SequentialEstimator:
         plans: tuple[Any, ...]
         unresolved: tuple[Any, ...] = ()
         if state.plans is None:
-            builder.defer(*self._unpreviewed_checks(prepared))
+            nodes = [node for r in state.regimens for node in getattr(r, "plan", ())]
+            builder.defer(
+                *self._unpreviewed_checks(
+                    prepared,
+                    fitted=declares_fitted(nodes),
+                    tuned=any(tuned_maps(node) for node in nodes),
+                )
+            )
             declared = tuple(r for r in state.regimens if not _tuned_regimen(r))
             plans = tuple(resolve_plans(declared, prepared, allow_set_dose=self._allow_set_dose))
             unresolved = tuple(
@@ -7582,6 +7634,15 @@ class _SequentialEstimator:
                 "tuned cap fitted on every row at risk and per fold",
                 _tuner_label(state.regimens),
                 count,
+            )
+        if state.tuned_folds is not None and not nominal:
+            # A preview never calls a fitted node's fit; it counts the calls (X75 part (e)).
+            calls = plan_fitted_nodes(state.regimens, state.tuned_folds)
+            builder.add(
+                "fitted policy",
+                "fit called per fold at each fitted node",
+                "fitted policy",
+                Count(fits=calls),
             )
         if self.n_bootstrap:
             self._plan_bootstrap(state, plans, unresolved, builder)
@@ -9636,11 +9697,13 @@ class _SequentialEstimator:
         return next((key for key, applies in checks if applies), None)
 
     def _refuse_fold_average_compositions(self, plans: Sequence[Plan]) -> None:
-        """Refuse a fold-average target with a working model, the bootstrap, or a targeting option.
+        """Refuse a fold-average target with a working model or the bootstrap.
 
         Each outer fold's map is fitted on that fold's training rows, so the target depends
         on the split.  A working model would project
-        split-dependent targets, and each bootstrap resample refits every fold's map.
+        split-dependent targets, and each bootstrap resample refits every fold's map.  A
+        declared stopping rule, step bound and iterate apply to each fold's own walk (X75
+        part (f), :func:`~cleverly.longitudinal.sequential._fold_fluctuations`).
         """
         if not any(plan.fold_average for plan in plans):
             return
@@ -9653,6 +9716,8 @@ class _SequentialEstimator:
                 alternative=(
                     "Fit the fold-average target without msm=, or tune the map with a "
                     "finite-dimensional tuner and declare target='population'."
+                    if any(plan.tuning for plan in plans)
+                    else "Fit the fitted policy without msm=: it has the fold-average target only."
                 ),
             )
         if self.n_bootstrap:
@@ -9663,24 +9728,6 @@ class _SequentialEstimator:
                 alternative=(
                     "The fit reports the fold-average variance of Hubbard, Kherad-Pajouh and "
                     "van der Laan (2016), Theorem 1."
-                ),
-            )
-        options = {
-            "stopping": getattr(self, "stopping", "relative") != "relative",
-            "step_bound": getattr(self, "step_bound", None) is not None,
-            "iterate": getattr(self, "iterate", "last") != "last",
-        }
-        declared = [name for name, set_ in options.items() if set_]
-        if declared:
-            raise CapabilityError(
-                f"target='fold_average' is not combined with {', '.join(declared)}=: each "
-                "fold's map is targeted by its own intercept fluctuation, and that solve runs "
-                "the shipped rule only.",
-                reason=RefusalReason.IMPLEMENTATION_GAP,
-                roadmap="X75",
-                alternative=(
-                    "Fit the fold-average target with the default stopping rule, no step "
-                    "bound and the last iterate, or declare target='population'."
                 ),
             )
 

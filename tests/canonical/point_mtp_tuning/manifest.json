@@ -1,0 +1,106 @@
+{
+  "schema_version": 2,
+  "study": "tuned caps and fitted policies at a point treatment",
+  "slug": "point-mtp-tuning",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-point-mtp-tuning",
+      "cleverly_version": "0.2.9",
+      "cleverly_commit": "5d2b0b20c9d68ec06cbdf908ee4687cd6d9fe731",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "83aef5d141eef81dab3f8d6ada2cd29b513f15373809fed8887810270d15ab60"
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 1000,
+    "n": 2000,
+    "seed": 20267521,
+    "resampling_seed": 2026752101,
+    "publication_policy": "reporting",
+    "truth_varies_by_replicate": true,
+    "failure_bound": {
+      "cleverly-point-mtp-tuning": 0.01
+    },
+    "scenarios": {
+      "population_quantile_tmle": [
+        "ey_policy[tuned]"
+      ]
+    },
+    "construction": "TMLE in sample; the fitted cell five cross-fitted folds",
+    "sample_sizes": "2,000 per cell; the strata cell 6,000, about 2,000 rows a stratum",
+    "density_bins": "oracle_bins(n): 320 at n = 2,000, index-only oracle design",
+    "g_bounds": "auto (the point default)",
+    "q_bounds": [
+      0.0,
+      1.0
+    ],
+    "outcome_learner": "QuasiBinomialGLM (correctly specified on [W, A], [W, S, A], [W, A, Z])",
+    "treatment_learner": "OracleDose (exact pooled-hazard bins; the atom's mass)",
+    "missingness_learner": "logistic on [W, A]",
+    "intermediate_learner": "logistic on [W, A]",
+    "plan": "Shift(1.0, cap=DoseQuantile(0.5, bandwidth='undersmoothed'), target='population')",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/canonical_point_mtp_tuning.py": "871b63dc801867776087fe204bdd1f074645ed7b6536f28e246a42320cc0c12e",
+    "tests/studies/point_mtp_tuning_properties.py": "11e2b72baa1844e689d8b2e5f25bd0860e04c13676531eb3d3a0a283c6be2224",
+    "tests/studies/mtp_study_tools.py": "b7bb5aefd466fbc69bd490ca2f8043c1b7654d209f0cdb54d5a3e8953cc903b9",
+    "tests/studies/mtp_tuning_properties.py": "30c852d8d908fa2a2253c2a43e6622f2c57b3f1f01553bf95bdf2c7471d6f525",
+    "tests/studies/canonical_mtp_tuning.py": "acef82e2fb8dae79d84a46a854cf40a1e755718d031d4dc8636da187a2cf06d6",
+    "tests/studies/mtp_pricing_properties.py": "dfe4d45fea7fbde4eeb25450f8c4f4bb43df97d7b4da3f77e54b783fae7caa77",
+    "tests/studies/mtp_pricing_common.py": "4e70917bb9ed2bb553fc4369d64b3556fc26ff7d6d051cc3fc3408d6b88d2323",
+    "tests/law_q_point_tuning.py": "7b513aabbd5444eff99c763f10f92be94b70028eb838ed25716ca0ceecd5d2ed",
+    "tests/law_q_point.py": "69ff826cc995695036eb0d03909ef5c3b44ce10eb324d2e771901ef01aa672e6",
+    "tests/law_q_atoms.py": "1d6c362f7ff1417e6e1e09a9a45701cc92b3bfda72c8f3ae53516502460149ce",
+    "tests/law_q_tuned.py": "f79cd1f308db26c789e57356bccd441b53c47e1ae0400e2672e174cc2211fd53",
+    "tests/studies/oracle_density_bins.py": "b5a894bca20ea595d14c4e862a3832539e4becec8bde956eae76e9b85e515724",
+    "tests/studies/fractional_glm.py": "aa9091c113f82c135a5479e2c16eb9ef3cf46b5e22f4d1188f21f60fb3f4dcbb",
+    "tests/studies/evidence/inference.py": "a7218e074c494502f360a31e68a0f64f0f447fd6f70967a559270b177b2df18d",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "0983217d38df582900a498db61afd9f6c63a2758ed190abf415c0c91d95fc3ab",
+    "tests/studies/evidence/property_verdicts.py": "63b518d7ce679a9c11159b428eef036c277e6733ac341f1590ec76ba5cf2b376",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "58bfae0bd99483523be6134a7133bcf1bcb4b062733adcf3a3961b5a79c88c8e",
+    "summary.csv": "fdef76144b606fac79b2daa294594084024c5f156509e43bd62f7e3fa882fcbb",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "0069dab14111e33b11564f65ffb59a0dfbbaa6a7faa299c585cb76ba80bd771d",
+    "property-replicates.parquet": "acb8f96bb645d8943609f21cd95985486f9fbb0cf01b75b8aaae8dfb2eb6af12",
+    "properties.csv": "90da3d8a87c2da2f4e8944ba85a5322b61ccb410b8c6a7b94793ed8d6c908a5c"
+  }
+}

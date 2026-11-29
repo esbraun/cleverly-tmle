@@ -186,7 +186,10 @@ def _joint_note(features: Sequence[str]) -> Note | None:
 
 
 def _learned_rule_note(
-    features: Sequence[str], optimal: bool = False, natural: bool = False
+    features: Sequence[str],
+    optimal: bool = False,
+    natural: bool = False,
+    limit_scale: str | None = None,
 ) -> Note | None:
     """How a bound of a rule's value reads, or ``None`` on any other bound.
 
@@ -194,15 +197,24 @@ def _learned_rule_note(
     the optimal rule (``optimal``, X11 (f3)) reads the strengths uniformly over every rule
     and is asymmetric.  Its contrast with the natural course reads them over fixed rules and
     the fold rules' average regime only, because over every random regime the short model's
-    own natural course would make the treatment share 1 (X11 (n2)).
+    own natural course would make the treatment share 1 (X11 (n2)).  With a ``limit_scale``
+    the note adds what the limits read: the fold-norm scale of a cross-fitted fit, and on the
+    value of the optimal rule the exact or majorant scale of its wide side.
     """
     if "learned_rule" not in features:
         return None
-    if optimal:
-        if natural:
-            return note("optimal_rule_bound", TEXTS["optimal_rule_bound_natural_course"])
-        return note("optimal_rule_bound", TEXTS["optimal_rule_bound"])
-    return note("learned_rule_bound", TEXTS["learned_rule_bound"])
+    key = "optimal_rule_bound" if optimal else "learned_rule_bound"
+    text = TEXTS["optimal_rule_bound_natural_course" if optimal and natural else key]
+    if limit_scale is not None:
+        parts = limit_scale.split("+")
+        text = f"{text} {TEXTS['rule_limits']}"
+        if "fold_norm_mean" in parts:
+            text = f"{text} {TEXTS['rule_limits_fold']}"
+        if "exact_known" in parts:
+            text = f"{text} {TEXTS['optimal_rule_limits_exact']}"
+        if "majorant" in parts:
+            text = f"{text} {TEXTS['optimal_rule_limits_majorant']}"
+    return note(key, text)
 
 
 def _sup_side_name(side: float) -> str:
@@ -243,12 +255,14 @@ def _limits_withheld(refusal: MechanismRefusal | None) -> Note:
         return note("limits_withheld", TEXTS["limits_withheld_zero"])
     if refusal.key == "consistent_mechanism":
         key = "limits_withheld_consistent"
-    elif refusal.key == "learned_rule":
-        key = "limits_withheld_learned_rule"
-    elif refusal.key == "optimal_rule":
-        key = "limits_withheld_optimal_rule"
     elif refusal.key == "jackknife":
         key = "limits_withheld_jackknife"
+    elif refusal.key == "fold_norm":
+        key = "limits_withheld_fold_norm"
+    elif refusal.key == "fold_norm_mechanism":
+        key = "limits_withheld_fold_mechanism"
+    elif refusal.key == "fold_norm_precision":
+        key = "limits_withheld_fold_precision"
     elif refusal.key == "configuration":
         key = "limits_withheld_configuration"
     elif refusal.key in _CORRECTION_KEYS:
@@ -416,11 +430,18 @@ def bounds_summary(bounds: SensitivityBounds, detail: Detail) -> Summary:
         notes.append(_limits_withheld(bounds.limit_refusal))
     elif bounds.limit_descriptive:
         notes.append(_descriptive("one-sided limits"))
+    elif bounds.rva_descriptive:
+        # The limits are licensed at the bound's strength, but the robustness value of the
+        # limits reads them at its own, larger strength (X11 (n2)).
+        notes.append(_descriptive(f"robustness value of the {level} limit"))
     joint = _joint_note(bounds.features)
     if joint is not None:
         notes.append(joint)
     learned = _learned_rule_note(
-        bounds.features, bounds.max_bias_upper is not None, bounds.natural_course
+        bounds.features,
+        bounds.max_bias_upper is not None,
+        bounds.natural_course,
+        bounds.limit_scale,
     )
     if learned is not None:
         notes.append(learned)
@@ -455,6 +476,11 @@ def bounds_summary(bounds: SensitivityBounds, detail: Detail) -> Summary:
             settings.append(f"Why the limits are withheld: {_formal(reason)}")
         if bounds.limit_reading is not None and derived:
             settings.append(f"Evidence for the limits: {_formal(bounds.limit_reading.sentence)}")
+        rva_reading = bounds.rva_reading
+        if rva_reading is not None and not rva_reading.licensed and derived:
+            settings.append(
+                f"Evidence for the robustness value of the limit: {_formal(rva_reading.sentence)}"
+            )
         sections = [
             SummarySection(V.SECTION_ASSUMPTIONS, tuple(assumptions)),
             SummarySection(V.SECTION_SETTINGS, tuple(settings)),
@@ -541,17 +567,16 @@ def robustness_summary(value: RobustnessValue, detail: Detail) -> Summary:
         notes.append(_limit_status_note(status, value.estimand, V.SPREAD_LABELS[limit_key]))
     if not derived:
         notes.append(_limits_withheld(value.refusal))
-        if value.refusal is not None and value.refusal.key == "learned_rule":
-            notes.append(note("learned_rule_bound", TEXTS["learned_rule_bound"]))
-        if value.refusal is not None and value.refusal.key == "optimal_rule":
-            key = (
-                "optimal_rule_bound_natural_course"
-                if value.get("natural_course")
-                else "optimal_rule_bound"
-            )
-            notes.append(note("optimal_rule_bound", TEXTS[key]))
     elif value.get("limit_licensed") is False:
         notes.append(_descriptive("limit robustness value"))
+    learned = _learned_rule_note(
+        ("learned_rule",) if value.get("learned_rule") else (),
+        value.get("side") is not None,
+        bool(value.get("natural_course")),
+        value.get("rule_limits"),
+    )
+    if learned is not None:
+        notes.append(learned)
     sections: list[SummarySection] = []
     if detail == "full":
         settings = [
@@ -644,7 +669,10 @@ def elements_summary(elements: SensitivityElements, detail: Detail) -> Summary:
     if joint is not None:
         notes.append(joint)
     learned = _learned_rule_note(
-        elements.features, elements.max_bias_upper is not None, elements.natural_course
+        elements.features,
+        elements.max_bias_upper is not None,
+        elements.natural_course,
+        elements.limit_scale,
     )
     if learned is not None:
         notes.append(learned)
@@ -760,6 +788,11 @@ def benchmark_summary(record: BenchmarkResult, detail: Detail) -> Summary:
     joint = _joint_note(record.features)
     if joint is not None:
         notes.append(joint)
+    if "optimal_rule" in record.features:
+        # The uniform benchmark of the value of the optimal rule (X11 (n2)).
+        notes.append(
+            note("uniform_benchmark", TEXTS["uniform_benchmark"].format(covariates=covariates))
+        )
     sections: list[SummarySection] = []
     if detail == "full":
         sections = [

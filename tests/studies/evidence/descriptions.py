@@ -13826,3 +13826,388 @@ def _adaptive_iptw_regime_missing_crossfit_text() -> None:
 
 
 _adaptive_iptw_regime_missing_crossfit_text()
+
+
+#: ``learned-rule-ovb-limits`` (X11 (n2)): the one-sided limits of the omitted-variable bound of
+#: a learned-rule value, of its strata, levels and contrasts, and of the value of the optimal
+#: rule. The laws and fits are those of ``tests/studies/_learned_rule_ovb_limits_law.py``; the
+#: cells are those of ``tests/studies/learned_rule_ovb_limits_properties.py``, which this module
+#: cannot import. ``tests/unit/test_method_evidence.py`` pins that every published key resolves.
+_LR_OVB_SLUG = "learned-rule-ovb-limits"
+_LR_OVB_RM30 = (
+    "the learned-rule law with the blip 0.1 + W1, a correct interaction logistic outcome learner "
+    "and an estimated logistic treatment mechanism, n = 2,000"
+)
+_LR_OVB_SCENARIOS = {
+    "S1": f"{_LR_OVB_RM30}, the fold-evaluated report over ten folds",
+    "S2": f"{_LR_OVB_RM30}, the stacked report over ten folds",
+    "S3": f"{_LR_OVB_RM30}, the mean over five splits of ten folds",
+    "S4": (
+        "the learned-rule strata law with a bounded outcome and three strata of S, a "
+        "quasi-binomial interaction outcome learner and an estimated logistic treatment "
+        "mechanism, five folds, n = 2,000"
+    ),
+    "S5": (
+        "the learned-rule law with a binary intermediate Z after A, correct interaction logistic "
+        "learners and an estimated logistic treatment mechanism, ten folds, n = 2,000"
+    ),
+    "S6": f"{_LR_OVB_RM30}, beside Static(0) and the natural course, ten folds",
+    "S7": (
+        "the learned-rule law with the blip 0.1 + W1, a correct interaction logistic outcome "
+        "learner and the known treatment mechanism, the value of the optimal rule, ten folds, "
+        "n = 2,000"
+    ),
+    "S8": "the three-arm learned-rule law with logistic learners, ten folds, n = 2,000",
+    "S9": f"{_LR_OVB_RM30}, the value of the optimal rule, ten folds",
+    "S10": f"{_LR_OVB_RM30}, the value of the optimal rule, in-sample fit",
+    "weak_blip": (
+        "the learned-rule law with the weak blip 0.15 W1, S1's fit, a diagnostic law outside "
+        "the gated cells"
+    ),
+    "exceptional": (
+        "the learned-rule law with a zero blip, an exceptional law, S1's fit, a diagnostic law "
+        "outside the gated cells"
+    ),
+}
+_LR_OVB_STRENGTH = "at cf_y 0.3, cf_d 0.2, rho 1"
+_LR_OVB_PARAMETERS = {
+    "value": "the learned-rule value",
+    "all": "the marginal learned-rule value of the stratified fit",
+    **{f"s{code}": f"the learned-rule value in stratum S = {code}" for code in (0, 1, 2)},
+    **{f"z{code}": f"the learned-rule value with Z held at {code}" for code in (0, 1)},
+    "static0": "the contrast of the learned rule with always 0",
+    "natural": "the contrast of the learned rule with the natural course",
+    "optimal": "the value of the optimal rule",
+}
+_LR_OVB_CELLS = {
+    "S1": ("value",),
+    "S2": ("value",),
+    "S3": ("value",),
+    "S4": ("s0", "s1", "s2", "all"),
+    "S5": ("z0", "z1"),
+    "S6": ("value", "static0", "natural"),
+    "S7": ("optimal",),
+    "S8": ("value",),
+    "S9": ("optimal",),
+    "S10": ("optimal",),
+}
+_LR_OVB_REPORTING = ("S8", "S9", "S10")
+_LR_OVB_CONTROLS = {
+    "stratum_share": (
+        "S4",
+        "the marginal value's fold-norm scale used in the stratum, without 1{S = s}/p_s",
+    ),
+    "level_mask": ("S5", "the representer without 1{Z = z}/q_z"),
+    "difference_known": ("S6", "the value's fold-norm scale used for the contrast with always 0"),
+    "difference_natural_course": (
+        "S6",
+        "the value's fold-norm scale used for the contrast with the natural course",
+    ),
+    "upper_scale": (
+        "S7",
+        "the learned-rule fold-norm scale used on the optimal value's upper side",
+    ),
+}
+#: The parameter labels each control pairs with.
+_LR_OVB_CONTROL_LABELS = {
+    "stratum_share": ("s0", "s1", "s2"),
+    "level_mask": ("z0", "z1"),
+    "difference_known": ("static0",),
+    "difference_natural_course": ("natural",),
+    "upper_scale": ("optimal",),
+}
+_LR_OVB_NO_VERDICT = "reported with no verdict: the estimate it bounds reads experimental"
+_LR_OVB_EXACT = (
+    "reported with no verdict; a row whose 99% lower bound is below 0.96 is diagnosed before it "
+    "is narrated"
+)
+
+
+def _lr_ovb_end(label: str, end: str) -> str:
+    return f"{end} omitted-variable bound on {_LR_OVB_PARAMETERS[label]}"
+
+
+IMPLEMENTATIONS["cleverly-learned-rule-ovb-limits"] = (
+    "`cleverly` learned-rule omitted-variable bound limits (X11 (n2))"
+)
+STUDY_SCENARIOS.update({(_LR_OVB_SLUG, key): words for key, words in _LR_OVB_SCENARIOS.items()})
+STUDY_ESTIMANDS.update(
+    {
+        (_LR_OVB_SLUG, f"{label}_{end}"): f"{_lr_ovb_end(label, end)}, {_LR_OVB_STRENGTH}"
+        for label in _LR_OVB_PARAMETERS
+        for end in ("lower", "upper")
+    }
+)
+PROPERTIES.update(
+    {
+        "rule_bound_necessity": (
+            "each share, mask, comparator and upper scale of the learned-rule bound is what puts "
+            "its limit at its target"
+        ),
+        "reporting_necessity": (
+            "the optimal value's upper scale at a cell whose estimate reads experimental, "
+            "reported with no verdict"
+        ),
+        "exact_endpoint_coverage": (
+            "the one-sided coverage of each reported limit against the exact endpoint "
+            "theta_n +/- S sigma_0 nu_n, reported with no verdict"
+        ),
+        "fold_norm_gap": (
+            "the fold-norm gap nu_bar_n / nu_n - 1 and the limits' one-sided coverage on laws "
+            "outside the gated cells, reported with no verdict"
+        ),
+    }
+)
+
+
+def _lr_ovb_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    """Every property cell of ``learned-rule-ovb-limits``, keyed as ``STUDY_CELLS`` is."""
+    table: dict[tuple[str, str, str], tuple[str, str]] = {}
+    for scenario, labels in _LR_OVB_CELLS.items():
+        reporting = scenario in _LR_OVB_REPORTING
+        for label in labels:
+            for end in ("lower", "upper"):
+                row = f"{scenario}_{label}_{end}"
+                bound = f"{_lr_ovb_end(label, end)}, {_LR_OVB_STRENGTH}"
+                table[(_LR_OVB_SLUG, "interval_calibration", f"{row}__declared")] = (
+                    f"{bound}: the declared fit, and the row reads its reported limit",
+                    _LR_OVB_NO_VERDICT
+                    if reporting
+                    else (
+                        "SE ratio and coverage intervals both inside their calibration bands, "
+                        "and the standardized bias inside +/- 0.25 SDs"
+                    ),
+                )
+                table[(_LR_OVB_SLUG, "interval_calibration", f"{row}__inflated_se_control")] = (
+                    f"{bound}: the reported standard error is multiplied by 1.5",
+                    _LR_OVB_NO_VERDICT
+                    if reporting
+                    else "the SE-ratio interval must fall above the calibration band",
+                )
+                table[(_LR_OVB_SLUG, "exact_endpoint_coverage", f"{row}__exact")] = (
+                    f"{bound}: the reported one-sided limit against the exact endpoint",
+                    _LR_OVB_EXACT,
+                )
+    for control, (scenario, words) in _LR_OVB_CONTROLS.items():
+        for label in _LR_OVB_CONTROL_LABELS[control]:
+            ends = ("upper",) if control == "upper_scale" else ("lower", "upper")
+            for end in ends:
+                for cell, family in ((scenario, "rule_bound_necessity"), ("S9", None)):
+                    if family is None and control != "upper_scale":
+                        continue
+                    family = family or "reporting_necessity"
+                    row = f"{cell}_{label}_{end}_{control}"
+                    bound = f"{_lr_ovb_end(label, end)}, at cf_y 0.5, cf_d 0.5, rho 1"
+                    gated = family == "rule_bound_necessity"
+                    table[(_LR_OVB_SLUG, family, f"{row}__declared")] = (
+                        f"{bound}: the package's scale",
+                        "bias interval inside the equivalence margin"
+                        if gated
+                        else _LR_OVB_NO_VERDICT,
+                    )
+                    table[(_LR_OVB_SLUG, family, f"{row}__control")] = (
+                        f"{bound}: {words}",
+                        (
+                            "bias interval must fall entirely outside the margin, and the least "
+                            "displacement over the pairs must reach 0.25 positive-arm SDs"
+                        )
+                        if gated
+                        else _LR_OVB_NO_VERDICT,
+                    )
+    for law in ("weak_blip", "exceptional"):
+        for end in ("lower", "upper"):
+            row = f"{law}_value_{end}"
+            bound = f"{_lr_ovb_end('value', end)}, {_LR_OVB_STRENGTH}, on {_LR_OVB_SCENARIOS[law]}"
+            table[(_LR_OVB_SLUG, "fold_norm_gap", f"{row}__fold_norm")] = (
+                f"{bound}: the reported one-sided limit against its fold-norm target",
+                "reported with no verdict, with the gap nu_bar_n / nu_n - 1",
+            )
+            table[(_LR_OVB_SLUG, "fold_norm_gap", f"{row}__exact")] = (
+                f"{bound}: the reported one-sided limit against the exact endpoint",
+                "reported with no verdict, with the gap nu_bar_n / nu_n - 1",
+            )
+    return table
+
+
+STUDY_CELLS.update(_lr_ovb_cells())
+
+
+#: ``point-mtp-tuning`` (X75 S2): ``Shift(1.0, cap=DoseQuantile(q))`` fitted by point ``TMLE``
+#: on the point law of ``tests/law_q_point_tuning.py``, with the X75 compositions.  The labels,
+#: fit sets and controls are those of ``tests/studies/canonical_point_mtp_tuning.py``.
+_PMT_SLUG = "point-mtp-tuning"
+IMPLEMENTATIONS["cleverly-point-mtp-tuning"] = (
+    "`cleverly` point TMLE under a shift with a tuned cap, and under a fitted policy"
+)
+STUDY_SCENARIOS[_PMT_SLUG, "population_quantile_tmle"] = (
+    "point law Q with a dose-quantile cap at q = 0.5, TMLE in sample, the oracle density"
+)
+STUDY_ESTIMANDS[_PMT_SLUG, "ey_policy[tuned]"] = (
+    "mean outcome under the plan add 1 to the dose where the result stays below the tuned cap"
+)
+_PMT_ARMS = {
+    "population_quantile_tau2": "the population target of the dose-quantile cap, in sample",
+    "population_quantile_stratum0_tau2": (
+        "the stratum S = 0 row of the dose-quantile cap tuned within each baseline stratum"
+    ),
+    "population_quantile_stratum1_tau2": (
+        "the stratum S = 1 row of the dose-quantile cap tuned within each baseline stratum"
+    ),
+    "population_quantile_stratum2_tau2": (
+        "the stratum S = 2 row of the dose-quantile cap tuned within each baseline stratum"
+    ),
+    "population_quantile_strata_marginal_tau2": (
+        "the marginal row of the dose-quantile cap tuned within each baseline stratum, at n = 6,000"
+    ),
+    "population_quantile_missing_tau2": (
+        "the population target of the dose-quantile cap, the outcome missing at random given "
+        "the dose"
+    ),
+    "population_quantile_level0_tau2": (
+        "the population target of the dose-quantile cap with the binary intermediate set to 0"
+    ),
+    "population_quantile_level1_tau2": (
+        "the population target of the dose-quantile cap with the binary intermediate set to 1"
+    ),
+    "population_quantile_atoms_tau2": (
+        "the population target of the dose-quantile cap at q = 0.8 on a dose with a declared atom"
+    ),
+    "fold_average_fitted_tau2": (
+        "the fold-average target of a fitted policy, five cross-fitted folds"
+    ),
+}
+_PMT_CONTROLS = {
+    "shrunken_se_control": (
+        "the reported standard errors are multiplied by a declared factor below one",
+        "the SE-ratio interval must fall below the calibration band",
+    ),
+    "noise_control": (
+        "a declared scale of independent noise is added to each estimate",
+        "the SE-ratio interval must fall below the calibration band",
+    ),
+    "term_dropped_control": (
+        "the reported standard error omits the tuning term of the curve",
+        "the SE-ratio interval must fall below the calibration band",
+    ),
+    "pooled_tuner_truth_control": (
+        "the stratum row is scored on its mean under a cap at the pooled dose quantile",
+        "the coverage interval must fall below the calibration band",
+    ),
+    "respondent_truth_control": (
+        "the rows are scored on the mean under a cap at the respondents' dose quantile",
+        "the coverage interval must fall below the calibration band",
+    ),
+}
+STUDY_CELLS.update(
+    {
+        **{
+            (_PMT_SLUG, "interval_calibration", f"{label}__correctly_specified"): (
+                f"{words}: both nuisances are correctly specified",
+                "SE ratio and coverage intervals both inside their calibration bands",
+            )
+            for label, words in _PMT_ARMS.items()
+        },
+        **{
+            (_PMT_SLUG, "interval_calibration", f"{label}__{control}"): (
+                f"{_PMT_ARMS[label]}: {tested}",
+                required,
+            )
+            for label in _PMT_ARMS
+            for control, (tested, required) in _PMT_CONTROLS.items()
+        },
+    }
+)
+
+
+#: ``mtp-tuning-extensions`` (X75 S1): tuned caps at a dose with declared atoms, a fitted policy,
+#: a declared stopping rule and repeated splits, on the two-node laws Q, QA and Q2A of
+#: ``tests/law_q_tuned.py`` and ``tests/law_q_tuned_atoms.py``.  The labels and controls are those
+#: of ``tests/studies/canonical_mtp_tuning_extensions.py``.
+_MTE_SLUG = "mtp-tuning-extensions"
+IMPLEMENTATIONS["cleverly-mtp-tuning-extensions"] = (
+    "`cleverly` LTMLE and SDR under tuned caps at a dose with atoms, fitted policies, stopping "
+    "rules and repeated splits"
+)
+STUDY_SCENARIOS.update(
+    {
+        (_MTE_SLUG, f"population_quantile_atoms_{estimator}"): (
+            "two-node law QA (atom 0 of mass 0.5 at node 2) with dose-quantile caps, "
+            f"{estimator.upper()}"
+        )
+        for estimator in ("ltmle", "sdr")
+    }
+)
+_MTE_ARMS = {
+    "population_quantile_atoms": (
+        "law QA, one fold, the population target of a dose-quantile cap at 0.75 that holds the atom"
+    ),
+    "population_quantile_in_jump": (
+        "law QA, one fold, the population target of a dose-quantile cap at 0.45, on the atom"
+    ),
+    "population_regression_atoms": (
+        "law Q2A (atoms 0 and 1), one fold, the population target of a linear quantile "
+        "regression cap on W"
+    ),
+    "fold_average_quantile_atoms": (
+        "law QA, five folds, the fold-average target of the dose-quantile cap at 0.75"
+    ),
+    "fold_average_fitted": (
+        "law Q, five folds, the fold-average target of a fitted policy at node 2"
+    ),
+    "fold_average_stopping": (
+        "law Q, five folds, the fold-average target under stopping='sample_size' with a "
+        "step bound of 0.1"
+    ),
+    "population_quantile_repeats": (
+        "law Q, five folds on the classifier route repeated three times, the population target"
+    ),
+}
+_MTE_CONTROLS = {
+    "shrunken_se_control": (
+        "the reported standard errors are multiplied by a declared factor below one",
+        "the SE-ratio interval must fall below the calibration band",
+    ),
+    "noise_control": (
+        "a declared scale of independent noise is added to each estimate",
+        "the SE-ratio interval must fall below the calibration band",
+    ),
+    "term_dropped_control": (
+        "the reported standard error omits the tuning term of the curve",
+        "the SE-ratio interval must fall below the calibration band",
+    ),
+    "atom_normalisation_control": (
+        "node 2's tuning term divides the continuous sub-density by the weight off the atom",
+        "the SE-ratio interval must fall below the calibration band",
+    ),
+    "atom_term_dropped_control": (
+        "the reported standard error omits the atom term of node 2's cap derivative",
+        "the SE-ratio interval must fall below the calibration band",
+    ),
+    "continuity_form_control": (
+        "the curve adds the continuity form of node 2's tuner influence at a quantile on the atom",
+        "the SE-ratio interval must fall above the calibration band",
+    ),
+    "population_truth_control": (
+        "the fold-average rows are scored on the population target",
+        "the SE-ratio interval must fall below the calibration band",
+    ),
+}
+STUDY_CELLS.update(
+    {
+        **{
+            (_MTE_SLUG, "interval_calibration", f"{label}__correctly_specified"): (
+                f"{words}: both nuisances are correctly specified",
+                "SE ratio and coverage intervals both inside their calibration bands",
+            )
+            for label, words in _MTE_ARMS.items()
+        },
+        **{
+            (_MTE_SLUG, "interval_calibration", f"{label}__{control}"): (
+                f"{_MTE_ARMS[label]}: {tested}",
+                required,
+            )
+            for label in _MTE_ARMS
+            for control, (tested, required) in _MTE_CONTROLS.items()
+        },
+    }
+)

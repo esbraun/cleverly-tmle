@@ -870,11 +870,77 @@ refusals. The registered study is
 mechanism-only cells read oracle bins that grow as $n^{2/3}$, 320 at n = 2,000, for the reason
 above. So they test the targeting with a nearly exact ratio and not the default density.
 
+### Data-tuned caps and fitted policies
+
+A `Shift` or `Scale` may take its cap from the at-risk dose law through a tuner, `DoseQuantile`
+or `SupportBoundary`, and declare `target="population"` or `target="fold_average"`. The module
+docstring of `cleverly.interventions.tuning` states the two parameters. The population target
+$\Psi = \Phi(\theta(P))$ adds the chain-rule term $\partial_t\Phi(\theta_0)' \mathrm{IF}_t$ of
+each tuned node to the curve. The fold-average target is the average
+$V^{-1}\sum_v \Phi(P_0, \theta_{n,v})$ of Hubbard, Kherad-Pajouh and van der Laan (2016),
+estimated by a TMLE per fold on the fold's held-out rows.
+
+**Atoms.** At a node with declared atoms, `dose_atoms={name: (...)}`, the at-risk dose law is
+$F = F_c + \sum_k p_k 1\{\cdot \ge a_k\}$. Along a smooth submodel the atoms keep their place
+and only their masses and the continuous part move. So the sample quantile has the influence
+function $-(1\{A \le \theta_0\} - q) 1\{r\} / (\pi f_c(\theta_0))$ when $\theta_0$ is a
+continuity point with $f_c(\theta_0) > 0$, where $f_c$ is the sub-density of the continuous part
+(Hjort and Pollard 1993, Sections 3A and 3B). It has influence function zero when $q$ falls inside
+a jump, where the cap is the atom with probability tending to one. When $q$ sits at a jump's edge
+(condition A3) the quantile is not pathwise differentiable. The kernel estimate of $f_c$ sums over
+the at-risk rows off the atoms and divides by the weight of every at-risk row.
+
+The atom-image rule R-b3 holds for the map at $\theta_n$ and for each fold map: an atom may move
+only onto a declared atom, and a draw on which the cap lets it move elsewhere is refused. The
+derivative of the mean in the cap then has two terms: the continuous Leibniz term, read at the
+sub-density, and an atom term where an atom $a_k$ moves onto $a_j$ once the cap passes
+$b_k = a_k + \delta$ (`Shift`) or $a_k f$ (`Scale`). For a `DoseQuantile` the boundary is
+constant, so the atom term is zero in a neighbourhood of $\theta_0$ when $\theta_0 \ne b_k$
+(condition A4), and the code reports it as exactly zero. For a `LinearQuantileRegression`
+boundary whose index has a density at $b_k$, the term is a surface integral over
+$\{c(H) = b_k\}$, estimated with a normal kernel at Silverman's bandwidth of the at-risk
+boundary. The quantile regression's Jacobian gains the atoms' index term, which Powell's box
+estimator already counts; Hjort and Pollard's Theorem 2.1 covers it, because it needs only the
+averaged expansion. A boundary whose index sits on an atom with positive probability, detected as
+more than $p$ at-risk atom rows on the fitted index, is refused (R75-3).
+
+A3 and A4 are properties of $P_0$ that no pre-fit check can see. `diagnostics.tuning()` reports,
+for each tuned map, the case it read, the distance of $q$ to the nearest jump edge in units of
+$\sqrt{q(1-q)/n_r}$, and the distance of $\theta_n$ to each $b_k$ in tuner standard errors. For a
+boundary it reports the at-risk share of rows whose index lies within one Powell bandwidth of an
+atom, without a warning. A distance below 2 raises `TuningEdgeWarning`, which changes no
+estimate and no label.
+
+**Fitted policies.** `FittedPolicy(name, fit=..., target="fold_average")` passes a fitting step in
+place of a policy. The fit calls `fit` once per outer fold on the training rows at risk at the
+node (the node's policy frame, the node's dose under its column name, and the outcome columns),
+and evaluates fold $v$'s held-out rows under fold $v$'s returned policy. Hubbard et al. (2016),
+Section 2 and Theorem 1, let the fitting step depend arbitrarily on the training rows, the
+outcome included, and give the fold-average variance $V^{-1}\sum_v \sigma_v^2$ when each fold's
+TMLE is asymptotically linear for its fixed policy and each fold's curve converges in
+$L_2(P_0)$. The second condition fails when a discrete choice has a tied best value, which no
+check can see. `fit` must return a fixed known policy (R75-6). The population target is refused
+(R75-1), because a callable declares no pathwise derivative of its fitting rule, and a fitted
+policy meets every refusal of the fold-average target (R75-5).
+
+**Targeting options.** On the fold-average target a declared `stopping`, `step_bound`,
+`step_search` or `iterate` applies to each fold's fluctuation. Scores are means over all $n$
+rows and a fold's column is zero off its fold, so the `sample_size` threshold $1/n$ on the
+all-rows score reads $|P_{n,v} S_v| \le 1/n_v$ on the fold. The interval adds the mean of the
+fold-average curve, the exact remaining score, to the half-width, as for any declared rule.
+
+**Repeated splits.** On the population target every split estimates the same $\Psi(P_0)$. The
+tuner reads every at-risk row, and the split changes only the nuisances, so `repeats=` takes the
+shipped median aggregate. Each repeat refits the tuner on its own split. The fold-average target
+with `repeats=` stays refused (R75-4), because each split defines its own parameter.
+
 ### Limits of the continuous-policy evidence
 
 The registered studies [`mtp-boundaries`](method-evidence/mtp-boundaries.md),
-[`mtp-pricing`](method-evidence/mtp-pricing.md), [`mtp-pricing-censored`](method-evidence/mtp-pricing-censored.md)
-and [`mtp-tuning`](method-evidence/mtp-tuning.md) test the continuous policies of this section.
+[`mtp-pricing`](method-evidence/mtp-pricing.md), [`mtp-pricing-censored`](method-evidence/mtp-pricing-censored.md),
+[`mtp-tuning`](method-evidence/mtp-tuning.md) and
+[`mtp-tuning-extensions`](method-evidence/mtp-tuning-extensions.md) test the continuous policies
+of this section.
 They publish these limits.
 
 | limit | what it means for use |
@@ -2669,8 +2735,11 @@ the method is called.
 
 A fit with `repeats` above 1 carries `repeated` in the `splitting` axis of its support key
 (`longitudinal_key` in `src/cleverly/_support.py`). No single-draw row matches that key, so every
-estimate reads `experimental` until a registered row names `repeated`. `survival_model="hazard"`
-and `isotonic=True` fit with `repeats` above 1 and read `experimental` for the same reason. Each
+estimate reads `experimental` unless a registered row names `repeated`. One row does:
+`G41.ltmle_repeated_classifier` covers a tuned cap on the population target over two continuous
+nodes on the classifier route ([`mtp-tuning-extensions`](method-evidence/mtp-tuning-extensions.md)).
+`survival_model="hazard"` and `isotonic=True` fit with `repeats` above 1 and read `experimental`
+for the same reason. Each
 draw projects its levels under `isotonic=True`, and the median of non-decreasing curves is
 non-decreasing. No source gives the projection of the limits of a median band, so that fit builds
 no simultaneous band and the summary says so.
@@ -2982,8 +3051,11 @@ carries these numbers as notes, and `variance="policy_weighted"` covers 0.971 on
 default classifier stack's intervals for a scale policy run narrow: an SE ratio of 0.955 to 0.972
 at n = 2,000 in [`mtp-density-tails`](method-evidence/mtp-density-tails.md), and 0.894 at
 n = 8,000 with correct outcome regressions. The stack's ratio is shrunk in the dose band just
-below the policy's cap, where the true ratio rises steeply. These intervals are labelled
-`experimental`.
+below the policy's cap, where the true ratio rises steeply. On a law whose dose is a skewed
+mixture, the same stack's intervals ran wide instead (SE ratio 1.11 at n = 8,000 on a scale
+policy), and a shift policy's curve also fell short of the efficient one, so the error's direction
+depends on the law ([`mtp-density-tails`](method-evidence/mtp-density-tails.md)).
+These intervals are labelled `experimental`.
 
 ### Choices that differ from LTMLE
 

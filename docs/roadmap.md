@@ -47,7 +47,7 @@ item names.
 | 1 | simultaneous bands that cover below their level | the remaining cells of `band-finite-sample`, and the band cell of `strata-boundary-mean` |
 | 2 | Wald intervals in small strata and sparse arms | `X8-drtmle-small-stratum` |
 | 3 | heavy inverse weights | `X40-sdr-heavy-ratios`, `mtp-pricing-calibration`. Done on 2026-11-14 by the policy-weighted variance option ([study](technical-reference/method-evidence/mtp-policy-variance.md)); both stay as standing records |
-| 4 | study-design faults, re-declared at each study's next regeneration | `RM18-boundary`, `X82-short-study-sanity`. The F1-power-design owner closed on 2026-11-29, when the re-declared power cell of the known-policy study passed ([study](technical-reference/method-evidence/stochastic-categorical-longitudinal-tmle.md)). The adaptive-iptw-composite-l3 owner closed on 2026-11-29, when the adaptive IPTW study, sized family-wise, passed its three-arm composite cell ([study](technical-reference/method-evidence/adaptive-iptw.md)) |
+| 4 | study-design faults, re-declared at each study's next regeneration | `RM18-boundary`. The F1-power-design owner closed on 2026-11-29, when the re-declared power cell of the known-policy study passed ([study](technical-reference/method-evidence/stochastic-categorical-longitudinal-tmle.md)). The adaptive-iptw-composite-l3 owner closed on 2026-11-29, when the adaptive IPTW study, sized family-wise, passed its three-arm composite cell ([study](technical-reference/method-evidence/adaptive-iptw.md)). The X82-short-study-sanity owner closed on 2026-11-29, when the sanity phases of the four refutation studies, re-declared at 1,000 replications, passed their six truth rows ([longitudinal](technical-reference/method-evidence/refuter-calibration-longitudinal.md), [point](technical-reference/method-evidence/refuter-calibration-point.md), [band-rank](technical-reference/method-evidence/refuter-calibration-band.md), [sampled](technical-reference/method-evidence/refuter-sampled.md)) |
 
 The `composite-high-arm`, `F4-calibration-draws`, `X8-logit-small-stratum` and
 `X8-identity-small-stratum` owners are not scheduled among the fixes, because the interval changes
@@ -71,7 +71,7 @@ tier is the one the legend lists.
 | scale | the scaling and efficiency work of [X106](#x106-scaling-and-efficiency-of-the-shipped-tmle-paths). The owner put it ahead of every fix and feature not already in progress on 2026-11-14 |
 | fix | evidence for an option or an interval that already ships; see [Fixes](#fixes) |
 | 2 | survival targets, in this order: X91, X6. Most trial endpoints are times to an event |
-| 3 | gaps in shipped functionality, in this order: X54 parts (h), (j) and (k), X11, X81, X75 |
+| 3 | gaps in shipped functionality, in this order: X54 parts (h), (j) and (k), X11, X81 |
 | 4 | one engine for the Riesz representer of later targets |
 | 5 | further estimands, designs and nuisance learners, in this order: X5, X2, X7, X99, X94 |
 | 6 | compositions of advanced options. An item here starts when a user or a higher item needs it |
@@ -100,7 +100,6 @@ different pages and run in parallel.
 
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
-| [X75](#x75-data-tuned-policies-beyond-the-shipped-tuned-caps) Data-tuned policies beyond the shipped tuned caps | 3 | published support for the shipped caps; source audit for the other tuned policies | the shipped data-tuned caps of modified treatment policies |
 | [X99](#x99-history-dependent-treatment-effects-by-targeted-estimation) History-dependent treatment effects by targeted estimation | 5 | source audit: no targeted estimator of these effects has been read here | the shipped `LTMLE` sequential regression; the shipped `StructuralNestedMean` defines the target |
 | [X60](#x60-settings-of-the-stacked-and-natural-course-contracts) Settings of the stacked and natural-course contracts | 6 | no new theory for part (a); natural extension for parts (b) to (d) | the shipped stacked and natural-course contracts; the shipped controlled direct effect for part (d) |
 | [X78](#x78-bounded-node-fits-under-a-working-model) Bounded node fits under a working model | 6 | the bounded form of a pooled fluctuation is not written | the shipped `node_bounds=` and `msm=` of `LTMLE` |
@@ -109,7 +108,7 @@ different pages and run in parallel.
 
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
-| [X11](#x11-learned-policy-follow-ups) Learned-policy follow-ups | 3 | natural extension for parts (i2), (j2), (n2) and part (b2) beyond two nodes; published support for part (f2b); source audit for parts (c2), (d2) and the other compositions of part (b2) | the shipped learned-rule value |
+| [X11](#x11-learned-policy-follow-ups) Learned-policy follow-ups | 3 | natural extension for parts (i2), (j2) and part (b2) beyond two nodes; published support for part (f2b); source audit for parts (c2), (d2) and the other compositions of part (b2) | the shipped learned-rule value |
 | [X28](#x28-fold-evaluated-cv-tmle-with-baseline-strata) Fold-evaluated CV-TMLE with baseline strata | 6 | [published support; finite-partition extension](technical-reference/natural-extension-verdicts.md); the regime means are implemented and read experimental | the shipped fold-evaluated estimate and the shipped stratified fluctuation |
 | [X64](#x64-intervention-and-policy-declarations) Intervention and policy declarations | 6 | natural extension for parts (a) to (d); no new theory for part (e) | the shipped intervention declarations |
 | [X57](#x57-joint-intervention-axes-and-tilt-compositions) Joint intervention axes and tilt compositions | 6 | [natural extension](technical-reference/hard-stop-review.md) | the shipped single-axis fits and the MNAR tilt |
@@ -471,8 +470,6 @@ The `F4-calibration-draws` owner holds one calibration cell that reads one draw 
 multi-arm missing-outcome DR-TMLE study. It is a standing record of a reading, and it gates no
 release.
 
-The `X82-short-study-sanity` owner holds the six truth rows of the sanity phases of the longitudinal, point, band-rank and sampled refutation studies. The phase cannot resolve the coverage floor at 200 replications. It is a standing record of a reading, and it gates no release.
-
 The `composite-high-arm` owner holds the `ey[high]` truth row of both implementations in the
 composite missing-data study. It is a standing record of a reading, and it gates no release.
 
@@ -616,7 +613,6 @@ measured the replacements, which closed the former owners `F3-difference-near-bo
 | `X20-bootstrap` | the `interval_calibration` cells `boot_ey_crossfit__correctly_specified`, `boot_ate_crossfit__correctly_specified` and `boot_ate_clustered__correctly_specified` of `full-refit-bootstrap-and-derived-contrasts` | the declared rule 3 keeps the `end_of_study/cross_fit` and `end_of_study/cluster` kinds without a support row that lists the `bootstrap` kind, so their percentile interval carries the label `experimental`. A diagnostic reading, not a registered result: on this cell the cross-fitted estimator is heavy-tailed. Its 4,000 committed estimates have excess kurtosis 6.7, and about 5% of them lie at the probability boundary, because `g_bounds=(1e-8, 1)` with saturated cell means leaves sparse training cells unbounded. A bootstrap resample holds about 63% unique units, so more replicates reach the boundary and the replicate spread exceeds the sampling spread (SE ratios 1.23 and 1.27). A probe that kept each unit's copies in one fold raised the SE ratio to about 1.65, so the split of copies across folds is not the cause. The cluster contrast covers 0.924 with a calibrated SE ratio (0.977), a finite-sample shortfall of the percentile interval at 60 clusters. The owner closes when a re-declared cell for the kind, with its law, size, nuisance bounds or resampling scheme declared before its run, passes a registered cell |
 | `X41-negative-control` | the three `misspecification_control/*_x_contrast__main_terms` cells of `sequential-baselines` (Hajek, Horvitz-Thompson and ICE) | none. The study declares the cells red before the run (`EXPECTED_RED` in `tests/studies/canonical_sequential_baselines.py`). A law whose nuisances are all wrong must fail the calibration rule, and `tests/unit/test_sequential_baselines_design.py` computes the power of that failure. The cells read a standardized bias of 1.7 to 2.0 and a coverage of 0.48 to 0.61, with an SE ratio near 1. A pass would mean the rule cannot detect a misspecified fit |
 | `adaptive-iptw-flexible-learner` | the three `bias/{ey0,ey1,ate}__flexible` cells of `adaptive-iptw`, declared `reporting` before the run | reading `flexible-learner limit`, declared in `PRE_ROUTED_GROUPS` of `tests/studies/canonical_adaptive_iptw.py` before the run. Law P is H1, so the validity term vanishes for the gradient-boosting mechanism. The bias comes from the learner's own error terms. The standardized biases are -0.733, 0.805 and 1.170, and the plug-in coverage is 0.893, 0.903 and 0.838. The key of a fit reads the mechanism learner family. A boosted fit matches no row and carries the `experimental` label. The owner closes when a published rate for a flexible mechanism bounds the first and third second-order terms of C3, or when a registered study shows a flexible mechanism that passes `bias_equivalent` at the declared margin. No margin, law or learner of the declared run changes, and the Fix-7 part E run reads the cells on 1,200 draws |
-| `X82-short-study-sanity` | the `end_of_study/ate` and `survival/ate` truth rows of `refuter-calibration-longitudinal`, the sanity phase of the S1 and L1 fits that the refutation rules read. The `gaussian/ate` and `binomial/ate` truth rows of `refuter-calibration-point`, the sanity phase of the T1 and T2 fits. The `point/ate` truth row of `refuter-calibration-band`, the sanity phase of the PJ1 fit. The `gaussian/ate` truth row of `refuter-sampled`, the sanity phase of the same T1 Gaussian fit | reading `under-resolved at its declared size`. The phase has 200 replications. At a true coverage of 0.95, 190 covers of 200 give a 99% lower limit of 0.8960, below the floor of 0.90. The measured coverages are 0.9150 and 0.9450, and both SE-ratio intervals contain 1. The `SDR` row reads an SE ratio of 0.9271, a possible mild shortfall of its standard error, so the owner treats it as a signal to recheck at a larger size. The end-of-study bias interval, -0.0303 to 0.0065, contains 0. No reading names a defect. No rule row reads these rows, and the 40 property cells pass. In the point study the phase also has 200 replications. The Gaussian row reads a coverage of 0.9400 with a lower limit of 0.8829, and its bias interval, -0.0035 to 0.0140, contains 0 and crosses the margin of 0.0119. The binary row reads a coverage of 0.9650, and its SE-ratio interval, 0.9118 to 1.2189, contains 1 and crosses the screen limit of 1.20. No reading names a defect, and the 27 property cells pass. In the band-rank study the phase also has 200 replications. The PJ1 row reads a coverage of 0.9550 with a lower limit of 0.9027, above the floor, so it is red on its bias leg: the bias interval, -0.0024 to 0.0078, contains 0 and crosses the margin of 0.0070. Its SE-ratio interval, 0.9052 to 1.1631, contains 1. No reading names a defect, and the four property cells pass. In the sampled-refutation study the phase also has 200 replications of the T1 Gaussian fit. Its bias interval, 0.0002 to 0.0149, crosses the margin of 0.0100, and its SE-ratio interval, 1.066 to 1.373, crosses the screen limit of 1.20, with a coverage of 0.9800. The same study's 1,000 I2-F trials fit that configuration on other seeds and read a bias of 0.0027 (Monte Carlo SE 0.0015), an SE ratio of 1.015 and a coverage of 0.950, so no reading names a defect, and the 39 gated property cells pass. It is a standing record of a reading, and it gates no release |
 | `X101-short-study-sanity` | the `cause1 @ t=2.32`, `cause2 @ t=1.12` and `cause2 @ t=2.32` risk-difference truth rows of `refuter-calibration-continuous-survival`, the sanity phase of the default `ContinuousSurvivalTMLE` fit that the refutation rules read | reading `under-resolved at its declared size`, with a small cause-2 bias as a signal. The phase has 200 replications. The `cause1 @ t=2.32` row reads a coverage of 0.9500 with a 99% lower limit of 0.8960, below the floor of 0.90, and an SE ratio of 1.0506 whose interval, 0.9369 to 1.2106, contains 1 and crosses the screen limit of 1.20. Its bias interval, -0.0068 to 0.0051, contains 0. The `cause2 @ t=1.12` row reads a coverage of 0.9400 with a lower limit of 0.8829, and its bias interval, -0.0018 to 0.0083, contains 0 and crosses the margin of 0.0069. The `cause2 @ t=2.32` row reads a coverage of 0.9600 with a lower limit of 0.9095, above the floor, and is red on its bias leg: the bias interval, 0.0014 to 0.0129, excludes 0 and crosses the margin of 0.0078, a bias of about 0.2 SE that the owner treats as a signal to recheck at a larger size. Every SE-ratio interval contains 1. No reading names a defect, no rule row reads these rows, and the 20 property cells pass. It is a standing record of a reading, and it gates no release |
 | `X92-paired-conservative` | the `interval_calibration/H_S_minus_S_B_toc_0.1__correctly_specified` cell of `targeting-curves`, the paired TOC(0.1) difference of two correlated scores, declared `reporting` before the run | reading `conservative, contracting`, declared before the run. With the true nuisances the oracle computation (`tests/studies/targeting_curves_oracle.csv`) read the half-sample SE ratio of this row at 1.063 at n = 2,000, 1.051 at 4,000 and 1.024 at 8,000. The run reads an SE ratio of 1.060 (99% interval 1.035 to 1.086) and coverage 0.963 (0.956 to 0.969). The row's one-sided gate, lower ends of 0.93 and 0.92, passes (`tests/unit/test_targeting_curves_design.py`). The owner closes when a re-declared cell at a size chosen before its run passes the two-sided band. Until then the cell stays published red under `reporting`, and the interval reads `supported` because it errs on the wide side |
 | `X93-upper-dose-calibration` | none since the regeneration on Fix-9's density; it owned the paired `dose_response[h=2,a=3.5]` row of `dose-response-npcausal`, declared before the run as the upper-dose red signature | reading `pre-registered upper-dose over-report`. On the first declared run every leg but calibration passed. The upper bound of the calibration excess was 0.0558, above the margin of 0.05. At dose 3.5 `cleverly`'s mean SE was 1.10 efficient SDs, its SE ratio 1.068 and its coverage 0.963, so its interval was too wide, not too narrow. The reflected pilot fits trace the excess to the pooled-hazard density of the dose. The owner asks for a dose density that does not over-report the SE at the upper dose. On the run regenerated with Fix-9's density, with the same declaration and seeds, the bound is 0.0447 and the leg passes on its complete cases; `cleverly`'s mean SE is 1.09 efficient SDs, its SE ratio 1.054 and its coverage 0.958. The row stays red only through the failure accounting's worst case, which `X93-failure-worst-case` owns. It closes when a re-declared comparison with that density passes the calibration leg at dose 3.5 |
@@ -1070,23 +1066,28 @@ Strata with `id=` keep the X28 cluster refusal, and strata with fold targeting k
 [X61](#x61-fold-targeting-and-fold-evaluation) part (b).
 
 The [omitted-variable bound](technical-reference/validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
-of a learned-rule value ships as a point bound. It holds the fold rules fixed, so the value is the
+of a learned-rule value ships with its limits. It holds the fold rules fixed, so the value is the
 regime functional of the stochastic regime that averages them, and it reads every fold's rule at
 every row, which the fit stores.
 
-The point bound runs in every setting the fit admits: the mean
+The bound runs in every setting the fit admits: the mean
 over splits, baseline strata, the stacked report, contrasts with a known regime or the natural
-course, more than two arms and an intermediate. Part (n2) is what remains of that part: the
-limits and the benchmark. The in-sample fit of part (a) has one rule, so its bound publishes
-limits. Its benchmark is well posed and not built, and part (n2) holds it too. The bound of the
-value of the optimal rule, whose lower side is the learned-rule bound, runs in the same settings
-and beside known regimes, and part (n2) also holds its limits and its benchmark. Its doubly
+course, more than two arms and an intermediate. Its limits read a fold-norm scale, each fold's
+rule scored on its own held-out rows, which is at least the point scale in the population. The
+[learned-rule-ovb-limits](technical-reference/method-evidence/learned-rule-ovb-limits.md) study
+licenses them on the configurations its cells ran, and its page lists the axes it leaves
+unkeyed.
+
+The benchmark ships. It refits the short model with every fold rule held fixed, and it runs when no
+rule reads a dropped covariate. The in-sample fit of part (a) has one rule, and its limits read the
+point scale. The bound of the value of the optimal rule, one of whose sides is the learned-rule
+bound, runs with its limits in the same settings and beside known regimes, and its benchmark reads
+gains uniform over every regime of the remaining covariates. Its doubly
 robust $\nu^2_{\sup}$ with an estimated mechanism is an [F27](#f27-learned-policy-value-outside-the-published-conditions) row.
 
 | part | the request that the contract refuses | step | readiness |
 | --- | --- | --- | --- |
 | (i2) the mean over splits with clusters | `repeats` above 1 with `id=` | a variance for the mean of cluster curves centred on different partitions, which lose about $2V - V/R - 1$ cluster degrees of freedom. No finite-sample correction is derived | natural extension |
-| (n2) the limits and the benchmark of the learned-rule bound | the one-sided limits and the confidence-limit robustness value of the omitted-variable bound on a learned-rule fit, and `benchmark()` there; on a fit of the value of the optimal rule, its limits and `benchmark()` | the estimate of $\nu^2$ applies $V - 1$ of the $V$ fold rules to rows they were learned on, so its curve needs a Donsker-type condition that C5 excludes, and a limit at the common limiting rule needs a margin rate that C3 does not give. A conservative scale built from each rule's own validation rows is at least $\nu^2$ and needs neither. The benchmark needs a short-model refit that holds all $V$ rules fixed at every row, which `FrozenLearnedRule` does not hold. On the in-sample fit of part (a) the one rule is the rule of every row, so a short model that keeps it fixed is well posed; that benchmark is not built either. The upper side of the bound of the optimal value reads a maximum over arms, which is not differentiable where two arms tie, so its limits need a majorant whose curve exists, and its benchmark needs gains that a witness relates to the uniform strengths | natural extension |
 
 ### X28. Fold-evaluated CV-TMLE with baseline strata
 
@@ -1441,25 +1442,9 @@ request checks in `sensitivity/` refuse each request before any refit.
 | (j) | a longitudinal node with more than two levels, or a vector node | the pairwise swap of point law (a) at each node, with a declared pair for each node, and a law for each component of a vector node |
 | (k) | a clustered longitudinal panel | the declared latent level of point law (b), shared by every node |
 | (l) | a kernel-smoothed dose-response curve (`DoseResponseTMLE`) | a declared law for a continuous dose in the latent tail, and a replay of each declared pair. The result keeps no estimator, so the replay also needs the fit's configuration kept |
+| (m) | a treatment axis on a dose with declared atoms (`dose_atoms=`), at a point treatment or a longitudinal node | a latent law that keeps each atom's recorded mass, such as a shift of the continuous part with a declared flip between atoms. Adding the scaled latent spreads each atom over a continuum, so the refit cannot read the declared atoms. `simulated_confounding` refuses it and names this item |
 
 Acceptance: the replay at zero strength reproduces the estimate; a nonzero witness for each part.
-
-### X75. Data-tuned policies beyond the shipped tuned caps
-
-The shipped data-tuned caps tune one cap at a continuous node on training rows. Each fit refuses
-the compositions in the table below before any learner. The refusals name this item.
-
-| part | request that stays refused | what it needs |
-| --- | --- | --- |
-| (a) | a tuned cap at a node with dose atoms | the mixed-law ratio at the cap, and the derivative term of the tuned cap at an atom |
-| (b) | a tuned cap with baseline strata | a cap fitted within each stratum, and the target that averages the stratum parameters |
-| (c) | a tuned cap with a missing treatment or a missing outcome | the observation weights in the tuning loss, and the influence curve with the tuned cap |
-| (d) | a tuned cap with an intermediate | the tuned cap in the controlled direct effect, and its derivative term |
-| (e) | a policy fitted to the analysis sample other than a declared tuned cap | a declared target for the fitted policy, and its derivative term |
-| (f) | a fold-average target with a declared stopping rule, step bound or best iterate | the declared rule in each fold's intercept fluctuation |
-
-Acceptance: a pre-fit refusal test for each request that stays refused until its part ships. Each
-part that ships needs an exact-law check with a nonzero witness for the derivative term.
 
 ### X78. Bounded node fits under a working model
 
@@ -2510,7 +2495,7 @@ The [learned-rule contract](technical-reference/point-treatment-tmle.md#learned-
 request below before any learner, except the exceptional-law row. The
 [boundary study](technical-reference/method-evidence/learned-rule-cvtmle-boundary.md) measures the
 exceptional-law row and the `weak_blip` row. F27 owns every red cell of the boundary study.
-[X11](#x11-learned-policy-follow-ups) parts (c), (c2), (i2), (j2) and (n2), and [X82](#x82-refutation-and-sensitivity-checks-for-every-estimator) part F, hold the
+[X11](#x11-learned-policy-follow-ups) parts (c), (c2), (i2) and (j2), and [X82](#x82-refutation-and-sensitivity-checks-for-every-estimator) part F, hold the
 compositions that moved.
 
 | kept claim | kind | missing argument |

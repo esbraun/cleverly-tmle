@@ -327,7 +327,9 @@ When your plan differs from the price study's, the nearest evidence is in anothe
 [boundary study](../technical-reference/method-evidence/mtp-boundaries.md) covers plans that run
 into a band that depends on the history, the
 [tuned-cap study](../technical-reference/method-evidence/mtp-tuning.md) a cap set from the data at
-two time points, and the
+two time points, the
+[tuned-cap extensions study](../technical-reference/method-evidence/mtp-tuning-extensions.md) that
+cap at a dose with atoms, a policy chosen on each fold, a stopping rule and repeated splits, and the
 [vector study](../technical-reference/method-evidence/vector-modified-treatment-policies.md) a
 dose recorded beside a yes-or-no treatment. The
 [longitudinal policy study](../technical-reference/method-evidence/longitudinal-modified-treatment-policies.md)

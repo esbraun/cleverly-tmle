@@ -288,7 +288,7 @@ PROPERTY_CELLS = {
 #: The primary phase: the S1 and L1 fits against their exact truths. It is a sanity row on
 #: each law; no verdict of this study reads it.
 SCENARIOS = {"end_of_study": ("ate",), "survival": ("ate",)}
-PRIMARY_REPLICATES = 200
+PRIMARY_REPLICATES = 1_000
 #: The cell each primary scenario fits.
 PRIMARY_CELL = {"end_of_study": "S1", "survival": "L1"}
 
