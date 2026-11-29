@@ -67,7 +67,7 @@ class RefutationProgress:
     resumed : int
         Finished draws loaded from the checkpoint rather than refitted.
     candidate : str or None
-        The candidate of a variable-importance run whose fit this is, or ``None``.
+        The candidate of an exposure-ranking run whose fit this is, or ``None``.
     """
 
     test: str
@@ -110,7 +110,7 @@ class RefutationCheckpoint:
     directory: str | os.PathLike[str]
 
     def child(self, name: str, *, record: bool = True) -> RefutationCheckpoint:
-        """The checkpoint of one candidate of a variable-importance run.
+        """The checkpoint of one candidate of an exposure-ranking run.
 
         Parameters
         ----------

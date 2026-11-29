@@ -1,4 +1,4 @@
-"""The step-down max-T adjustment of ``variable_importance`` and its support label (X125).
+"""The step-down max-T adjustment of ``rank_exposures`` and its support label (X125).
 
 The step-down is checked three ways. An identity test compares it with a brute-force loop on a
 fixed draw matrix. Exact-law and limit tests compare it with closed forms: the bivariate normal
@@ -21,27 +21,27 @@ import pytest
 from scipy import stats
 from sklearn.linear_model import LogisticRegression
 
-from cleverly import variable_importance, variable_importance_plan
+from cleverly import rank_exposures, rank_exposures_plan
 from cleverly._summary import vocabulary
 from cleverly._support import Support
 from cleverly.estimators import TMLE
 from cleverly.exceptions import CapabilityError, RefusalReason
-from cleverly.inference import make_estimate
-from cleverly.inference.cluster import influence_covariance
-from cleverly.variable_importance import (
+from cleverly.exposure_ranking import (
     BH_REASON,
     CORRELATION_TOLERANCE,
     MEASURED_N,
     MEASURED_ROWS,
     AdjustmentKey,
-    VariableImportanceResult,
+    ExposureRankingResult,
     _bh_adjust,
     _max_t_statistics,
     _null_draws,
     _row_correlation,
     _step_down,
-    variable_importance_support,
+    exposure_ranking_support,
 )
+from cleverly.inference import make_estimate
+from cleverly.inference.cluster import influence_covariance
 from tests.unit._natural_course_support import NeverFit, never_fit_learners
 
 # ------------------------------------------------------------------ the procedure
@@ -276,7 +276,7 @@ def _estimator(**overrides: Any) -> TMLE:
     return TMLE(**settings)
 
 
-def _run(frame: Any = None, **options: Any) -> VariableImportanceResult:
+def _run(frame: Any = None, **options: Any) -> ExposureRankingResult:
     settings: dict[str, Any] = {
         "outcome": "Y",
         "candidates": ("X1", "X2", "Z"),
@@ -286,16 +286,16 @@ def _run(frame: Any = None, **options: Any) -> VariableImportanceResult:
     settings.update(options)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return variable_importance(_frame() if frame is None else frame, **settings)
+        return rank_exposures(_frame() if frame is None else frame, **settings)
 
 
 @pytest.fixture(scope="module")
-def ranked() -> VariableImportanceResult:
+def ranked() -> ExposureRankingResult:
     return _run()
 
 
 class TestTheRun:
-    def test_it_records_the_adjustment(self, ranked: VariableImportanceResult) -> None:
+    def test_it_records_the_adjustment(self, ranked: ExposureRankingResult) -> None:
         assert (ranked.method, ranked.error_rate) == ("step-down max-T", "fwer")
         assert (ranked.multiplier_draws, ranked.multiplier_seed) == (10_000, 0)
         m = len(ranked)
@@ -303,7 +303,7 @@ class TestTheRun:
         assert not ranked.correlation.flags.writeable
 
     def test_the_adjusted_p_values_follow_the_procedure(
-        self, ranked: VariableImportanceResult
+        self, ranked: ExposureRankingResult
     ) -> None:
         # The draws are made in the order the rows were fitted: candidate by candidate, each
         # candidate's parameters in its fit's order.
@@ -335,7 +335,7 @@ class TestTheRun:
         )
         assert [e.adjusted_pvalue for e in ranked] == sorted(e.adjusted_pvalue for e in ranked)
 
-    def test_the_three_level_rows_are_correlated(self, ranked: VariableImportanceResult) -> None:
+    def test_the_three_level_rows_are_correlated(self, ranked: ExposureRankingResult) -> None:
         """A nonzero witness that the correlation enters: the two Z contrasts share an arm."""
         names = [(entry.candidate, entry.parameter) for entry in ranked]
         z = [index for index, (candidate, _) in enumerate(names) if candidate == "Z"]
@@ -355,7 +355,7 @@ class TestTheRun:
         }
         shipped = _run(frame, **options)
         assert shipped.correlation is not None and shipped.correlation[0, 1] > 0.75
-        module = importlib.import_module("cleverly.variable_importance")
+        module = importlib.import_module("cleverly.exposure_ranking")
         monkeypatch.setattr(
             module, "_row_correlation", lambda estimates, labels, cluster: np.eye(len(estimates))
         )
@@ -366,14 +366,12 @@ class TestTheRun:
         np.testing.assert_allclose([e.adjusted_pvalue for e in mutated], sidak, atol=0.01)
         assert mutated[0].adjusted_pvalue - shipped[0].adjusted_pvalue > 0.02
 
-    def test_keep_fits_false_gives_the_same_adjustment(
-        self, ranked: VariableImportanceResult
-    ) -> None:
+    def test_keep_fits_false_gives_the_same_adjustment(self, ranked: ExposureRankingResult) -> None:
         dropped = _run(keep_fits=False)
         assert [e.adjusted_pvalue for e in dropped] == [e.adjusted_pvalue for e in ranked]
         np.testing.assert_array_equal(dropped.correlation, ranked.correlation)
 
-    def test_the_seed_and_draws_are_read(self, ranked: VariableImportanceResult) -> None:
+    def test_the_seed_and_draws_are_read(self, ranked: ExposureRankingResult) -> None:
         other = _run(multiplier_seed=11, multiplier_draws=20_000)
         assert (other.multiplier_draws, other.multiplier_seed) == (20_000, 11)
         assert [e.adjusted_pvalue for e in other] != [e.adjusted_pvalue for e in ranked]
@@ -401,7 +399,7 @@ class TestTheRun:
 
 
 class TestTheSummary:
-    def test_max_t_names_the_family_wise_error_rate(self, ranked: VariableImportanceResult) -> None:
+    def test_max_t_names_the_family_wise_error_rate(self, ranked: ExposureRankingResult) -> None:
         summary = ranked.summary()
         assert dict(summary.facts)[vocabulary.ADJUSTMENT] == (
             "step-down max-T, 4 tests (family-wise error rate)"
@@ -420,14 +418,12 @@ class TestTheSummary:
 
 
 class TestTheResultChecksItsRecord:
-    def test_a_bh_result_with_a_correlation_is_refused(
-        self, ranked: VariableImportanceResult
-    ) -> None:
+    def test_a_bh_result_with_a_correlation_is_refused(self, ranked: ExposureRankingResult) -> None:
         with pytest.raises(ValueError, match="records no correlation"):
             replace(ranked, method="Benjamini-Hochberg", error_rate="fdr")
 
     def test_a_max_t_result_without_its_draws_is_refused(
-        self, ranked: VariableImportanceResult
+        self, ranked: ExposureRankingResult
     ) -> None:
         with pytest.raises(ValueError, match="draws and seed"):
             replace(ranked, multiplier_draws=None)
@@ -438,7 +434,7 @@ class TestTheResultChecksItsRecord:
 # ------------------------------------------------------------------ refusals
 
 
-@pytest.mark.parametrize("call", [variable_importance, variable_importance_plan])
+@pytest.mark.parametrize("call", [rank_exposures, rank_exposures_plan])
 class TestTheRefusals:
     """Each refusal the configuration decides is raised by the run and the plan alike."""
 
@@ -599,13 +595,13 @@ CROSS_FITTED_ROW = Support("supported", "Covered.", ("default-bands",), row="T02
 
 class TestTheSupportLabel:
     def test_the_covered_key_reads_supported(self) -> None:
-        in_sample = variable_importance_support(
+        in_sample = exposure_ranking_support(
             adjustment="max_t", key=MEASURED_KEY, entries=[BINARY_ROW, THREE_LEVEL_ROW]
         )
         assert (in_sample.label, in_sample.evidence) == ("supported", ("variable-importance",))
         cross = replace(MEASURED_KEY, cross_fitted=True, n_folds=5)
         assert (
-            variable_importance_support(
+            exposure_ranking_support(
                 adjustment="max_t", key=cross, entries=[CROSS_FITTED_ROW] * 12
             ).label
             == "supported"
@@ -630,32 +626,30 @@ class TestTheSupportLabel:
         self, change: dict[str, Any], phrase: str
     ) -> None:
         entries = [CROSS_FITTED_ROW if change.get("cross_fitted") else BINARY_ROW]
-        support = variable_importance_support(
+        support = exposure_ranking_support(
             adjustment="max_t", key=replace(MEASURED_KEY, **change), entries=entries
         )
         assert support.label == "experimental" and phrase in support.reason
 
     def test_the_row_count_and_the_entries_bound_the_key(self) -> None:
-        many = variable_importance_support(
+        many = exposure_ranking_support(
             adjustment="max_t", key=MEASURED_KEY, entries=[BINARY_ROW] * (MEASURED_ROWS + 1)
         )
         assert many.label == "experimental" and f"at most {MEASURED_ROWS}" in many.reason
-        weak = variable_importance_support(
+        weak = exposure_ranking_support(
             adjustment="max_t",
             key=MEASURED_KEY,
             entries=[BINARY_ROW, Support("experimental", "No row.")],
         )
         assert weak.label == "experimental" and "own estimate is experimental" in weak.reason
         cross = replace(MEASURED_KEY, cross_fitted=True, n_folds=5)
-        three = variable_importance_support(
+        three = exposure_ranking_support(
             adjustment="max_t", key=cross, entries=[CROSS_FITTED_ROW, THREE_LEVEL_ROW]
         )
         assert three.label == "experimental" and "cross-fitted binary" in three.reason
 
     def test_bh_is_always_experimental(self) -> None:
-        support = variable_importance_support(
-            adjustment="bh", key=MEASURED_KEY, entries=[BINARY_ROW]
-        )
+        support = exposure_ranking_support(adjustment="bh", key=MEASURED_KEY, entries=[BINARY_ROW])
         assert (support.label, support.reason) == ("experimental", BH_REASON)
 
     def test_the_learner_key_reads_the_exact_class(self) -> None:
@@ -663,7 +657,7 @@ class TestTheSupportLabel:
         # is not the measured learner even though it is a LogisticRegression instance.
         from sklearn.linear_model import LogisticRegressionCV
 
-        from cleverly.variable_importance import _logistic_learners
+        from cleverly.exposure_ranking import _logistic_learners
 
         plain = TMLE(outcome_learner=LogisticRegression(), treatment_learner=LogisticRegression())
         assert _logistic_learners(plain)
@@ -671,7 +665,7 @@ class TestTheSupportLabel:
         assert isinstance(tuned.outcome_learner, LogisticRegression)
         assert not _logistic_learners(tuned)
 
-    def test_a_run_reads_its_own_key(self, ranked: VariableImportanceResult) -> None:
+    def test_a_run_reads_its_own_key(self, ranked: ExposureRankingResult) -> None:
         key = ranked.adjustment_key
         assert (key.engine, key.estimand, key.n, key.cross_fitted) == ("TMLE", "ate", 600, False)
         assert key.logistic_learners and key.binary_outcome

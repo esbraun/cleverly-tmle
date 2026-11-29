@@ -1349,7 +1349,7 @@ def confounding(obj: Any, **kwargs: Any) -> Figure:
     TypeError
         When ``obj`` is none of these analyses.
     CapabilityError
-        When ``obj`` holds one report per candidate of a variable-importance run, or an
+        When ``obj`` holds one report per candidate of an exposure-ranking run, or an
         E-value has no curve to draw because its estimate's E-value is not above 1.
     ValueError
         When an E-value's stored values do not match its risk ratio, or ``max_strength`` is
@@ -1412,7 +1412,7 @@ def confounding(obj: Any, **kwargs: Any) -> Figure:
         return evalue_curves(obj, **kwargs)
     if isinstance(obj, CandidateReports):
         raise CapabilityError(
-            "confounding() draws the analysis of one estimate, and a variable-importance run "
+            "confounding() draws the analysis of one estimate, and an exposure-ranking run "
             f"holds one {obj.operation} report per candidate.",
             reason=RefusalReason.API_REDIRECTION,
             alternative=(

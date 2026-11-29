@@ -92,6 +92,7 @@ __all__ = [
     "SEPARABLE_COMBINATION_REFUSAL",
     "SEPARABLE_ENGINE_REFUSAL",
     "SEPARABLE_METHOD_REFUSAL",
+    "SEPARABLE_RATIO_TRIM_REFUSAL",
     "Separable",
     "SeparableInputs",
     "SeparablePlan",
@@ -151,6 +152,22 @@ SEPARABLE_METHOD_REFUSAL = Refusal(
     ),
 )
 
+
+#: The refusal of ``ratio_trim=`` beside a :class:`Separable` regimen, raised before any
+#: learner.  The separable weights read two treatment arms and a ratio of hazard factors, so
+#: no single matrix of per-node density ratios sets the trim's threshold.
+SEPARABLE_RATIO_TRIM_REFUSAL = Refusal(
+    RefusalReason.INVALID_DECLARATION,
+    "ratio_trim= trims each regimen's per-node density ratios at a quantile of their n x T "
+    "matrix, as lmtp's .trim does. A separable regimen's weight reads two treatment arms and "
+    "multiplies them by a ratio of survival and cause-specific hazard factors, so it has no "
+    "single matrix of per-node density ratios whose quantile would set the threshold, and no "
+    "result gives the remainder of a trimmed separable fit.",
+    alternative=(
+        "Fit the separable regimen without ratio_trim= and bound the treatment mechanism with "
+        "g_bounds=, or trim a static, rule or policy regimen."
+    ),
+)
 
 #: The refusal of a :class:`Separable` regimen beside a learned regimen or ``msm=``.  The
 #: estimand decides it, so the study's method table gives it before any fit.

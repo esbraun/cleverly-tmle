@@ -417,11 +417,6 @@ def test_w16_the_shipped_composition_leaves_the_estimate(
     assert "clever covariate off the trimmed product" in found
 
 
-def test_w16_the_hazard_model_refuses_ratio_trim() -> None:
-    with pytest.raises(CapabilityError, match="ratio_trim"):
-        LTMLE({"always": 1}, survival_model="hazard", ratio_trim=0.9)
-
-
 def test_w16_a_static_plan_with_a_binding_trim_is_unchanged(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

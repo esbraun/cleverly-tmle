@@ -163,13 +163,27 @@ def reference_artifacts(
         "truth",
         "estimate",
     )
-    if not np.allclose(rows["std_error"], rows["native_std_error"], rtol=0.0, atol=0.0):
-        raise RuntimeError("lmtp diagnostic native standard errors differ from the primary rows")
+    # The primary rows read the centred (Hajek) standard error, the convention of cleverly's own
+    # influence-curve variance; lmtp's uncentred native form is kept as a diagnostic (Fix-7
+    # part C).  Equality is exact: the runner writes the same value into both columns.
+    if not np.array_equal(rows["std_error"], rows["hajek_std_error"]):
+        raise RuntimeError("lmtp primary rows do not read the Hajek standard error")
+    z = 1.959963984540054
+    low = rows["estimate"] - z * rows["hajek_std_error"]
+    high = rows["estimate"] + z * rows["hajek_std_error"]
+    if not (
+        np.allclose(rows["ci_lower"], low, rtol=0.0, atol=1e-12)
+        and np.allclose(rows["ci_upper"], high, rtol=0.0, atol=1e-12)
+        and np.array_equal(
+            rows["covered"].to_numpy(dtype=int),
+            ((low <= rows["truth"]) & (rows["truth"] <= high)).to_numpy(dtype=int),
+        )
+    ):
+        raise RuntimeError("lmtp primary intervals are not built from the Hajek standard error")
     if not np.allclose(rows["native_std_error"], rows["ht_std_error"], rtol=1e-12, atol=0.0):
         raise RuntimeError("lmtp native standard errors differ from the HT formula")
     if np.allclose(rows["ht_std_error"], rows["hajek_std_error"], rtol=1e-12, atol=0.0):
         raise RuntimeError("lmtp HT and Hajek formulas have no nonzero witness")
-    z = 1.959963984540054
     frames = []
     for method, column in (
         ("native", "native_std_error"),

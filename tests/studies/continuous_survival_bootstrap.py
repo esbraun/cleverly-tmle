@@ -29,7 +29,8 @@ rule: the 99% interval of its SE ratio inside (0.93, 1.07) and its coverage inte
 (0.92, 0.98).  The shrunk-SE control multiplies each bootstrap SE by :data:`SHRUNKEN_SE_FACTOR`
 (0.85) and should leave the SE-ratio band below.  The table publishes each reading
 (``meets_rule``) and no verdict: the calibration rule and the control are reported and cannot stop
-the run, and the record has no ``scientific_failures`` hook.
+the run, and the record has no ``scientific_failures`` hook.  :func:`account_failures` therefore
+counts a lost fit against the failure bound only, as the cross-fitted record's does.
 
 **Paired readings** (``paired-wald.csv``, :func:`paired_wald`).  Per row, the percentile interval
 against the Wald interval of the same fits: the mean bootstrap SE over the mean Wald SE with a 99%
@@ -65,6 +66,7 @@ from cleverly.survival import ContinuousSurvivalTMLE
 from tests.parallel import STUDY_JOBS
 from tests.studies import continuous_survival as registered
 from tests.studies import continuous_survival_law as law
+from tests.studies.evidence import failures as evidence_failures
 from tests.studies.evidence import replication
 from tests.studies.evidence.inference import clopper_pearson
 from tests.studies.evidence.performance import se_ratio_interval
@@ -669,6 +671,20 @@ def targeting_readings(rows: pd.DataFrame) -> pd.DataFrame:
         .reset_index()
     )
     return registered.targeting_readings(rows).merge(refits, on="scenario", how="left")
+
+
+def account_failures(
+    failures: pd.DataFrame | None, artifacts: Mapping[str, pd.DataFrame]
+) -> pd.DataFrame:
+    """No reading of this record is gated, so a lost fit counts against the failure bound only.
+
+    Without this hook, a record whose extra artifacts carry no verdict reads one lost fit as
+    ``failures not accountable`` and stops the run, though nothing those tables publish can turn
+    red.  The 12 primary rows still read each lost fit through the failure bound and the
+    worst-case imputation of ``failure-accounting.csv``.
+    """
+    del failures, artifacts
+    return evidence_failures.audits({}, missing={})
 
 
 def extra_artifacts(rows: pd.DataFrame) -> dict[str, pd.DataFrame]:

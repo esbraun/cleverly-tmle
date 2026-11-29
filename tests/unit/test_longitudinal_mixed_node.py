@@ -570,6 +570,9 @@ _DISPATCHING: dict[tuple[str, str], str] = {
         "after refuse_multinode_time_varying: every node categorical (H22)"
     ),
     ("longitudinal/ratio_trim.py", "node_ratio_entries"): "mixed branch first",
+    ("longitudinal/ratio_trim.py", "_node_factor"): (
+        "fitted factors, hazard path only: after refuse_hazard_design (H22)"
+    ),
     ("longitudinal/regimen.py", "_resolve_mtp_node"): "mixed branch first",
     ("longitudinal/sdr.py", "node_factors"): "fitted factors",
     ("longitudinal/sequential.py", "Mechanism._cumulative_with_unbounded"): "fitted factors",

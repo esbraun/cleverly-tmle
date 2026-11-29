@@ -66,9 +66,9 @@ from tests.unit._inference_status_support import (
     assert_assessment_note,
     assert_evalue_unavailable,
     assert_keeps_inference,
+    assert_rank_exposures_refuses,
     assert_round_trips,
     assert_shows_interval,
-    assert_variable_importance_refuses,
     assert_withholds,
     at_or_below,
     restore,
@@ -296,11 +296,11 @@ class TestFewClustersShowALabelledTInterval:
     def test_the_evalue_is_available(self, few_frame: Any) -> None:
         assert fit(few_frame, **IN_SAMPLE).sensitivity.capability("evalue").available
 
-    def test_variable_importance_runs_and_names_the_status(self, few_frame: Any) -> None:
+    def test_rank_exposures_runs_and_names_the_status(self, few_frame: Any) -> None:
         """The status reads the prepared cluster labels, and a shown status does not refuse."""
-        from cleverly import variable_importance
+        from cleverly import rank_exposures
 
-        entries = variable_importance(
+        entries = rank_exposures(
             few_frame,
             outcome="Y",
             candidates=["A"],
@@ -338,9 +338,9 @@ class TestFewerThanThreeClustersReportNoInterval:
     def test_the_evalue_is_unavailable_with_the_reason(self, two_frame: Any) -> None:
         assert_evalue_unavailable(fit(two_frame, **IN_SAMPLE), NO_CLUSTER)
 
-    def test_variable_importance_refuses_before_it_fits(self, two_frame: Any) -> None:
+    def test_rank_exposures_refuses_before_it_fits(self, two_frame: Any) -> None:
         """The status reads the prepared cluster labels, so it refuses before a learner."""
-        assert_variable_importance_refuses(
+        assert_rank_exposures_refuses(
             NO_CLUSTER,
             two_frame,
             covariates=["W1", "W2"],
