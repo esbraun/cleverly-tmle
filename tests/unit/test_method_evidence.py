@@ -37,6 +37,7 @@ from tests.studies.evidence import (
     property_failures,
     property_verdicts,
     replication,
+    verification,
 )
 from tests.studies.evidence.claims import citation, load, quantities, thresholds, value
 from tests.studies.evidence.comparison import equivalence
@@ -56,6 +57,7 @@ from tests.studies.evidence.manifest import (
     COMPACT_BYTES,
     comparator_findings,
     csv_text,
+    read_row_columns,
     read_rows,
     row_file_exists,
     row_parts,
@@ -297,10 +299,39 @@ def _replication_rows(slug: str) -> pd.DataFrame:
     return _artifacts(slug)["replicates"]
 
 
+def _verified(study: StudyRecord) -> frozenset[tuple[str, str]] | None:
+    """The cells the fast tier recomputes, or ``None`` for every cell (:mod:`verification`)."""
+    if verification.budget_of(study) is None:
+        return None
+    return verification.verified_cells(study)
+
+
+def _verified_part(study: StudyRecord, frame: pd.DataFrame) -> pd.DataFrame:
+    """The rows of ``frame`` on the cells the fast tier recomputes."""
+    cells = _verified(study)
+    return frame if cells is None else verification.within(frame, cells)
+
+
 @_one_study_at_a_time
 def _property_rows(slug: str) -> pd.DataFrame:
-    """Load immutable property rows once per study and worker, as :func:`_artifacts` read them."""
-    return _artifacts(slug)["property_replicates"]
+    """Load immutable property rows once per study and worker, as :func:`_artifacts` read them.
+
+    A study with a verification budget is read on its verified cells alone.
+    """
+    study = STUDY_BY_SLUG[slug]
+    cells = _verified(study)
+    if cells is None:
+        return _artifacts(slug)["property_replicates"]
+    return verification.read_cells(study.artifact("property-replicates.parquet"), cells)
+
+
+def _property_columns(study: StudyRecord, columns: tuple[str, ...]) -> pd.DataFrame:
+    """Some columns of the study's property rows, read alone.
+
+    The rows of a study of tens of millions take gigabytes whole, and a check of the keys,
+    the replicate ids or the truths reads a few columns of them.
+    """
+    return read_row_columns(study.artifact("property-replicates.parquet"), columns)
 
 
 def _property_records(study: StudyRecord) -> pd.DataFrame | None:
@@ -344,7 +375,9 @@ def _property_summary(slug: str) -> pd.DataFrame:
     """
     study = STUDY_BY_SLUG[slug]
     return property_failures.correct_properties(
-        _complete_case_summary(slug), _property_accounting(study), module=study.properties()
+        _complete_case_summary(slug),
+        _verified_part(study, _property_accounting(study)),
+        module=study.properties(),
     )
 
 
@@ -997,15 +1030,18 @@ class TestPublishedVerdicts:
             "an accepted reference failure must not relax the subject's own paired verdict"
         )
 
+    @pytest.mark.verification
     def test_paper_property_verdicts_are_recomputed_from_the_replication_rows(
         self, study: StudyRecord
     ) -> None:
         if not study.property_cells:
             pytest.skip("study declares no property cell")
         published = property_verdicts.read_property_table(study)
+        budget = verification.budget_of(study)
+        joint = list(budget.joint_columns) if budget is not None else []
         pd.testing.assert_frame_equal(
-            published,
-            _property_summary(study.slug),
+            _verified_part(study, published).drop(columns=joint),
+            _property_summary(study.slug).drop(columns=joint),
             check_exact=False,
             check_dtype=False,
             rtol=1e-9,
@@ -1016,6 +1052,14 @@ class TestPublishedVerdicts:
             assert published["property_passed"].all(), published.loc[
                 ~published["property_passed"]
             ].to_string()
+
+    def test_a_budgeted_summary_publishes_every_declared_cell(self, study: StudyRecord) -> None:
+        """The fast tier recomputes a budgeted study on some cells; the summary holds them all."""
+        if study.slug not in verification.VERIFICATION_BUDGETS:
+            pytest.skip("the fast tier recomputes every cell of this study")
+        published = property_verdicts.read_property_table(study)
+        declared = {(cell.property, cell.cell) for cell in study.properties().declared_cells()}
+        assert set(zip(published["property"], published["cell"], strict=True)) == declared
 
     def test_the_exact_bound_flag_agrees_with_the_module_and_the_published_columns(
         self, study: StudyRecord
@@ -2682,6 +2726,7 @@ class TestNegativeControls:
                     f"corrupting {implementation}'s {label} implicated {other}"
                 )
 
+    @pytest.mark.verification
     def test_understated_standard_errors_fail_the_calibration_cell_alone(
         self, study: StudyRecord
     ) -> None:
@@ -2735,6 +2780,7 @@ class TestNegativeControls:
             "corrupting the calibration cell moved a verdict somewhere else"
         )
 
+    @pytest.mark.verification
     def test_a_collapsed_reported_error_fails_the_union_model_cells(
         self, study: StudyRecord
     ) -> None:
@@ -2794,6 +2840,7 @@ class TestNegativeControls:
             "corrupting the union-model cells moved a verdict somewhere else"
         )
 
+    @pytest.mark.verification
     def test_a_control_that_leaves_its_exact_limit_fails_alone(self, study: StudyRecord) -> None:
         """A control that reaches an exact limit answers to it, and a displaced one fails.
 
@@ -2901,13 +2948,14 @@ def _truth_findings(study: StudyRecord, rows: pd.DataFrame) -> list[str]:
     declared = {
         (cell.property, cell.cell): cell for cell in getattr(study.properties(), DECLARED_CELLS)()
     }
-    published = {tuple(key) for key in rows.groupby(["property", "cell"]).groups}
+    positions = rows.groupby(["property", "cell"]).indices
+    published = set(positions)
     if published != set(declared):
         return [f"{sorted(published ^ set(declared))} appear in one of the row file and the cells"]
     findings: list[str] = []
     varying = frozenset(getattr(study.properties(), "REPLICATE_TRUTH_CELLS", ()))
     for key, cell in declared.items():
-        selected = rows.loc[(rows["property"] == key[0]) & (rows["cell"] == key[1])]
+        selected = rows.iloc[positions[key]]
         if key[1] in varying:
             # The truth is a per-replication quantity: recompute it for the first, middle
             # and last replication from the study's own hook, and compare row by row.
@@ -2962,7 +3010,9 @@ class TestPropertyTruthsAreTheDeclaredLawsOwn:
     @pytest.mark.parametrize("study", TRUTH_BOUND, ids=TRUTH_BOUND_IDS)
     def test_each_committed_truth_is_the_declared_laws_integral(self, study: StudyRecord) -> None:
         assert TRUTH_BOUND, "no study exposes its declared cells, so this test checks nothing"
-        findings = _truth_findings(study, _property_rows(study.slug))
+        findings = _truth_findings(
+            study, _property_columns(study, ("property", "cell", "replicate", "truth"))
+        )
         assert findings == [], "\n".join(findings)
 
     @staticmethod
@@ -4833,19 +4883,23 @@ class TestPropertyFailures:
 
     def test_the_records_explain_every_gap_in_the_property_rows(self, study: StudyRecord) -> None:
         property_failures.reconcile(
-            _property_rows(study.slug),
+            _property_columns(
+                study,
+                ("property", "cell", "replicate", "requested_replicates", "failed_replicates"),
+            ),
             _property_records(study),
             derived=getattr(study.properties(), "DERIVED_CELLS", None),
         )
 
     def test_each_cell_is_stamped_with_its_record_count(self, study: StudyRecord) -> None:
         lost = property_failures.counts(_property_records(study))
-        stamps = _property_rows(study.slug).groupby(["property", "cell"], sort=True)[
-            "failed_replicates"
-        ]
+        stamps = _property_columns(study, ("property", "cell", "failed_replicates")).groupby(
+            ["property", "cell"], sort=True
+        )["failed_replicates"]
         for (family, cell), values in stamps:
             assert set(values) == {lost.get((family, cell), 0)}, (family, cell)
 
+    @pytest.mark.verification
     def test_the_property_failure_accounting_is_recomputed_from_the_rows_and_records(
         self, study: StudyRecord
     ) -> None:
@@ -4854,6 +4908,18 @@ class TestPropertyFailures:
         if records is None:
             assert committed.empty
             return
+        # A study with a verification budget is accounted on its verified cells, from the
+        # records that name one of them.
+        cells = _verified(study)
+        if cells is not None:
+            committed = verification.within(committed, cells)
+            records = records.loc[
+                records["scenarios"].map(
+                    lambda names: any(
+                        tuple(name.split("/", 1)) in cells for name in names.split(";")
+                    )
+                )
+            ].reset_index(drop=True)
         recomputed = property_failures.property_accounting(
             _property_rows(study.slug),
             records,
@@ -4869,6 +4935,7 @@ class TestPropertyFailures:
         recomputed = pd.read_csv(
             io.StringIO(recomputed.to_csv(index=False)), keep_default_na=False, na_values=[""]
         )
+        recomputed = _verified_part(study, recomputed)
         pd.testing.assert_frame_equal(
             committed, recomputed, check_dtype=False, check_exact=False, rtol=1e-12
         )
@@ -4881,6 +4948,7 @@ class TestPropertyFailures:
         """D3'f: the regeneration driver reads ``PROPERTY_WITNESS``, a draw-level statistic."""
         assert isinstance(study.properties().PROPERTY_WITNESS, replication.Witness)
 
+    @pytest.mark.verification
     def test_each_se_ratio_candidate_at_no_loss_reproduces_the_published_ratio(
         self, study: StudyRecord
     ) -> None:
@@ -4906,6 +4974,7 @@ class TestPropertyFailures:
                 wrong.append((row["property"], row["cell"], value, row["se_ratio"]))
         assert wrong == []
 
+    @pytest.mark.verification
     def test_each_paired_clause_reads_one_positive_and_one_control(
         self, study: StudyRecord
     ) -> None:
@@ -4941,10 +5010,11 @@ class TestPropertyFailures:
                     wrong.append((row["property"], row["cell"], roles))
         assert wrong == []
 
+    @pytest.mark.verification
     def test_each_shared_rule_reproduces_the_committed_verdicts(self, study: StudyRecord) -> None:
         """Each rule read on the complete-case summary gives every target's published verdict."""
         summary = (
-            pd.read_csv(study.artifact("properties.csv"))
+            _verified_part(study, pd.read_csv(study.artifact("properties.csv")))
             if _property_accounting(study).empty
             else _complete_case_summary(study.slug)
         )

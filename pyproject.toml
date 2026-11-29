@@ -125,6 +125,7 @@ testpaths = ["tests"]
 addopts = '-ra --strict-markers -m "not slow"'
 markers = [
     "slow: a tutorial notebook's refit cells, run by `pytest -m slow` and the CI slow-tests job",
+    "verification: a check that recomputes a study's property summary, run on every cell of each budgeted study by the CI verification workflow",
 ]
 # A passing test's `tmp_path` is removed when the test ends; a failing test's stays for
 # inspection. pytest otherwise keeps every one until the session ends, and a CI shard runs

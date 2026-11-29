@@ -190,6 +190,34 @@ def test_a_row_file_too_large_in_compact_form_is_published_in_whole_cells(
     assert sorted(item.name for item in tmp_path.iterdir()) == ["rows.parquet", "whole.parquet"]
 
 
+def test_a_few_columns_read_with_text_codes_group_as_the_whole_rows_do(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = _cells_frame(40, 500).sample(frac=1.0, random_state=3).reset_index(drop=True)
+    whole = tmp_path / "whole.parquet"
+    write_rows(frame, whole)
+    size = whole.stat().st_size
+    monkeypatch.setattr(manifest, "COMPACT_BYTES", 0)
+    monkeypatch.setattr(manifest, "PART_BYTES", size // 3)
+    monkeypatch.setattr(manifest, "PART_TARGET_BYTES", size // 5)
+    parted = tmp_path / "rows.parquet"
+    write_rows(frame.sort_values(["property", "cell"], kind="stable", ignore_index=True), parted)
+    assert len(manifest.row_parts(parted)) > 1
+    for path in (whole, parted):
+        rows = read_rows(path)
+        columns = manifest.read_row_columns(path, ["cell", "property", "estimate"])
+        assert isinstance(columns["cell"].dtype, pd.CategoricalDtype)
+        assert list(columns["cell"].cat.categories) == sorted(set(rows["cell"]))
+        pd.testing.assert_series_equal(
+            columns["cell"].astype(str), rows["cell"].astype(str), check_dtype=False
+        )
+        pd.testing.assert_series_equal(columns["estimate"], rows["estimate"])
+        expected = rows.groupby(["property", "cell"], sort=True).indices
+        found = columns.groupby(["property", "cell"], sort=True).indices
+        assert list(found) == list(expected)
+        assert all(np.array_equal(found[key], expected[key]) for key in expected)
+
+
 def test_a_cell_larger_than_a_part_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

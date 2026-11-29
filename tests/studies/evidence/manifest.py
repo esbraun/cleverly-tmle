@@ -19,7 +19,7 @@ import os
 import re
 import subprocess
 import tempfile
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import IO, Any
 
@@ -28,6 +28,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
+from pandas.api.types import union_categoricals
 
 from tests.studies.evidence.registry import ROOT, StudyRecord
 
@@ -382,6 +383,51 @@ def read_rows_table(table: pa.Table) -> pd.DataFrame:
     # study of millions of rows, and the evidence tests hold the frame for a whole study.
     pa.default_memory_pool().release_unused()
     return frame
+
+
+def read_row_columns(path: Path, columns: Sequence[str]) -> pd.DataFrame:
+    """Some columns of a row file, each text column as a ``Categorical`` of sorted categories.
+
+    A check that reads a few columns of a study of tens of millions of rows holds its text
+    keys as codes, a byte or two a row where the text took tens.  Grouping by a column gives
+    the groups :func:`read_rows` gives, in the same order.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        The row file, whole or in parts.
+    columns : Sequence of str
+        The columns to read.
+
+    Returns
+    -------
+    pandas.DataFrame
+        The columns, with a default index.
+    """
+    names = list(columns)
+    schema = row_schema(path)
+    texts = [
+        name
+        for name in names
+        if pa.types.is_string(schema.field(name).type)
+        or pa.types.is_large_string(schema.field(name).type)
+    ]
+    frames = [
+        pq.read_table(part, columns=names, read_dictionary=texts).to_pandas(split_blocks=True)
+        for part in row_parts(path)
+    ]
+    out: dict[str, pd.Series] = {}
+    for name in names:
+        pieces = [frame.pop(name) for frame in frames]
+        out[name] = (
+            pd.Series(union_categoricals(pieces, sort_categories=True))
+            if name in texts
+            else pd.concat(pieces, ignore_index=True)
+        )
+        # Each part's column goes as soon as the joined column holds it.
+        del pieces
+    pa.default_memory_pool().release_unused()
+    return pd.DataFrame(out, copy=False)
 
 
 def _read_parts(parts: list[Path], columns: list[str] | None) -> pd.DataFrame:

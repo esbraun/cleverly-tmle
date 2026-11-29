@@ -1270,3 +1270,33 @@ def test_cell_groups_select_what_a_mask_selects() -> None:
     for cell, group in groups.items():
         masked = rows.loc[(rows["property"] == "a") & (rows["cell"] == cell)]
         pd.testing.assert_frame_equal(group, masked)
+
+
+def test_a_study_s_row_files_are_read_on_their_first_lookup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A document or a claim that reads no replication row holds none."""
+    record = next(
+        study
+        for study in registered()
+        if study.artifact("property-replicates.parquet").exists()
+        and study.artifact("replicates.parquet").exists()
+    )
+    read: list[str] = []
+    original = claims.read_rows
+
+    def counted(path: Path, columns: list[str] | None = None) -> pd.DataFrame:
+        read.append(path.name)
+        return original(path, columns)
+
+    monkeypatch.setattr(claims, "read_rows", counted)
+    data = claims.load(record)
+    assert read == []
+    assert "property_replicates" in data and "replicates" in data
+    assert data.get("absent") is None
+    rows = data["property_replicates"]
+    assert read == ["property-replicates.parquet"]
+    assert data["property_replicates"] is rows
+    pd.testing.assert_frame_equal(rows, original(record.artifact("property-replicates.parquet")))
+    with pytest.raises(KeyError):
+        data["absent"]
