@@ -643,6 +643,12 @@ def test_lost_draws_are_misses_under_the_accounting(monkeypatch):
     accounting = property_failures.property_accounting(
         rows, records, summary, record=record, module=properties_b
     )
+    # Rows too large to pickle to each worker reach forked workers, with the same accounting.
+    monkeypatch.setattr(property_failures, "PARALLEL_ROW_BYTES", 0)
+    forked = property_failures.property_accounting(
+        rows, records, summary, record=record, module=properties_b, n_jobs=2
+    )
+    pd.testing.assert_frame_equal(forked, accounting)
     positive = study_b.cell_name(sizes, clusters, floor.REFERENCE_ARM)
     reference = summary.loc[summary["cell"] == positive].iloc[0]
     assert (reference["replicates"], reference["failed_replicates"]) == (budget - 2, 2)

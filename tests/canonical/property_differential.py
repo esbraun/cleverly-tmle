@@ -415,7 +415,8 @@ def declared_subset(module: ModuleType, rows: pd.DataFrame) -> pd.DataFrame:
 def synthetic_rows(module: ModuleType) -> pd.DataFrame:
     """Rows built from a module's declared cells, through its own ``generate_property_rows``.
 
-    The module's ``fit_properties`` is replaced by a function that returns, for each key, one
+    The module's ``fit_properties`` (or ``fit_property_rows``, which then builds the frame of
+    those rows) is replaced by a function that returns, for each key, one
     row per cell the key fills, at the declared budget.  Each row's truth is zero and its
     estimate a seeded normal draw with standard error ``n ** -0.5``, centred on zero in a
     positive cell and on :data:`SYNTHETIC_CONTROL_BIAS` standard errors in a control, or on
@@ -427,7 +428,8 @@ def synthetic_rows(module: ModuleType) -> pd.DataFrame:
     Parameters
     ----------
     module : module
-        A property module that declares ``declared_cells`` and fits through ``fit_properties``.
+        A property module that declares ``declared_cells`` and fits through ``fit_properties``
+        or ``fit_property_rows``.
         It may also declare ``synthetic_scale(cell)``, the standard deviation of a cell's
         estimates when the default ``n ** -0.5`` is not its efficiency bound over ``sqrt(n)``,
         ``synthetic_columns(cell, rng)``, the extra row columns of a cell, and
@@ -508,8 +510,26 @@ def synthetic_rows(module: ModuleType) -> pd.DataFrame:
             out.append(rows)
         return out
 
-    original = getattr(module, "fit_properties")  # noqa: B009
-    setattr(module, "fit_properties", fit_properties)  # noqa: B010
+    def fit_property_rows(
+        keys: Any, fit_one: Any, *, columns: Any, sort_by: Any, **options: Any
+    ) -> pd.DataFrame:
+        values = fit_properties(keys, fit_one, **options)
+        rows = pd.DataFrame([row for value in values for row in value])
+        rows = rows.reindex(columns=list(columns))
+        return rows if sort_by is None else rows.sort_values(list(sort_by), ignore_index=True)
+
+    # A module fits through one of the two loops; each is replaced while the rows are built.
+    replaced = {
+        name: getattr(module, name)
+        for name in ("fit_properties", "fit_property_rows")
+        if hasattr(module, name)
+    }
+    for name, fake in (
+        ("fit_properties", fit_properties),
+        ("fit_property_rows", fit_property_rows),
+    ):
+        if name in replaced:
+            setattr(module, name, fake)
     # A module that refuses a declared run while its pilot tables are placeholders
     # (``require_recorded_pilots``) fits nothing here, so the guard has nothing to protect.
     guard = getattr(module, "require_recorded_pilots", None)
@@ -519,7 +539,8 @@ def synthetic_rows(module: ModuleType) -> pd.DataFrame:
         sized = {} if budget is None else {"budget": budget}
         rows: pd.DataFrame = module.generate_property_rows(n_jobs=1, **sized)
     finally:
-        setattr(module, "fit_properties", original)  # noqa: B010
+        for name, original in replaced.items():
+            setattr(module, name, original)
         if guard is not None:
             setattr(module, "require_recorded_pilots", guard)  # noqa: B010
     return rows

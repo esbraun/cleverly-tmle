@@ -15,7 +15,9 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import subprocess
+import tempfile
 from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import IO, Any
@@ -74,6 +76,15 @@ def write_csv(frame: Any, path: Path, **options: Any) -> None:
 COMPACT_BYTES = 90_000_000
 
 
+#: A frame of more cells than this is written through its CSV text on disk
+#: (:func:`write_spooled_rows`), so the text, the frame read back and the table are never in
+#: memory whole beside it.
+SPOOL_CELLS = 20_000_000
+
+#: About how many bytes of read-back columns one pass over a spooled CSV text holds.
+SPOOL_PASS_BYTES = 1 << 30
+
+
 def write_rows(frame: pd.DataFrame, path: Path, dtype: Mapping[str, Any] | None = None) -> None:
     """Write one published row file as Parquet, as a function of the rows' CSV text.
 
@@ -82,7 +93,8 @@ def write_rows(frame: pd.DataFrame, path: Path, dtype: Mapping[str, Any] | None 
     whatever their in-memory dtypes.  The file holds no index and no pandas schema metadata,
     and zstd compresses it.  A file above :data:`COMPACT_BYTES` is rewritten in a compact
     form that decodes to the same table.  :func:`read_rows` returns the rows, and :func:`csv_text` returns
-    their CSV text.
+    their CSV text.  A frame of more than :data:`SPOOL_CELLS` cells goes through
+    :func:`spool_rows` and :func:`write_spooled_rows`, which write the same bytes.
 
     Parameters
     ----------
@@ -94,8 +106,88 @@ def write_rows(frame: pd.DataFrame, path: Path, dtype: Mapping[str, Any] | None 
         The column types the CSV text is read with, such as text for a column that can hold
         only missing values.  The default infers each type.
     """
+    if frame.size > SPOOL_CELLS:
+        write_spooled_rows(spool_rows(frame, path.parent), path, dtype)
+        return
     rows = pd.read_csv(io.BytesIO(csv_text(frame)), float_precision="round_trip", dtype=dtype)
-    table = pa.Table.from_pandas(rows, preserve_index=False).replace_schema_metadata(None)
+    _write_table(pa.Table.from_pandas(rows, preserve_index=False), path)
+
+
+def spool_rows(frame: pd.DataFrame, directory: Path) -> Path:
+    """Write the CSV text of ``frame`` (:func:`csv_text`) to a new file in ``directory``.
+
+    pandas writes the text in chunks, so it is never in memory whole.  The file is the input
+    of :func:`write_spooled_rows`, and a caller may drop ``frame`` in between.
+
+    Parameters
+    ----------
+    frame : pandas.DataFrame
+        The rows.
+    directory : pathlib.Path
+        Where the file goes, on disk rather than in a memory-backed temporary directory.
+
+    Returns
+    -------
+    pathlib.Path
+        The file.
+    """
+    handle, name = tempfile.mkstemp(prefix=".rows-", suffix=".csv", dir=directory)
+    os.close(handle)
+    frame.to_csv(name, index=False, lineterminator=NEWLINE)
+    return Path(name)
+
+
+def write_spooled_rows(spooled: Path, path: Path, dtype: Mapping[str, Any] | None = None) -> None:
+    """:func:`write_rows` for the frame whose CSV text :func:`spool_rows` wrote, then delete it.
+
+    The text is read back a few columns per pass (``usecols``).  The parser infers each
+    column alone, in row chunks whose length depends on the width of the whole text, so each
+    column is the one a read of every column gives.  Each column's Arrow array goes to a file
+    beside ``spooled`` and is memory-mapped back, so the table that Parquet takes is held in
+    file pages, not in the process's own memory.
+
+    Parameters
+    ----------
+    spooled : pathlib.Path
+        The CSV text, from :func:`spool_rows`.
+    path : pathlib.Path
+        The file to write.
+    dtype : mapping of str to type, optional
+        As :func:`write_rows` takes it.
+    """
+    try:
+        names = list(pd.read_csv(spooled, nrows=0).columns)
+        # A column read back takes about as many bytes as its text.
+        per_pass = max(1, SPOOL_PASS_BYTES * len(names) // max(1, spooled.stat().st_size))
+        with tempfile.TemporaryDirectory(prefix=".columns-", dir=spooled.parent) as scratch:
+            columns: list[pa.ChunkedArray] = []
+            for start in range(0, len(names), per_pass):
+                positions = list(range(start, min(start + per_pass, len(names))))
+                part = pd.read_csv(
+                    spooled, usecols=positions, float_precision="round_trip", dtype=dtype
+                )
+                table = pa.Table.from_pandas(part, preserve_index=False)
+                del part
+                for position in positions:
+                    column = table.column(position - start)
+                    file = Path(scratch) / f"{position}.arrow"
+                    schema = pa.schema([pa.field("value", column.type)])
+                    with pa.OSFile(str(file), "wb") as sink, pa.ipc.new_file(sink, schema) as out:
+                        for chunk in column.chunks:
+                            out.write_batch(pa.record_batch([chunk], schema=schema))
+                del table
+                pa.default_memory_pool().release_unused()
+            for position in range(len(names)):
+                mapped = pa.ipc.open_file(pa.memory_map(str(Path(scratch) / f"{position}.arrow")))
+                columns.append(mapped.read_all().column(0))
+            _write_table(pa.Table.from_arrays(columns, names=names), path)
+            del columns
+    finally:
+        spooled.unlink(missing_ok=True)
+
+
+def _write_table(table: pa.Table, path: Path) -> None:
+    table = table.replace_schema_metadata(None)
     pq.write_table(table, path, compression="zstd")
     if path.stat().st_size > COMPACT_BYTES:
         # GitHub refuses a file over 100 MB. The compact form stores the same table: floats

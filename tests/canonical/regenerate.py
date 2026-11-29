@@ -65,10 +65,12 @@ from tests.studies.evidence import failures, parity, property_failures, replicat
 from tests.studies.evidence.comparison import empty_equivalence, equivalence
 from tests.studies.evidence.manifest import (
     read_rows,
+    spool_rows,
     study_module_hashes,
     write_csv,
     write_manifest,
     write_rows,
+    write_spooled_rows,
 )
 from tests.studies.evidence.performance import independent_performance_tests, summarize
 from tests.studies.evidence.properties import REPLICATE_COLUMNS as PROPERTY_COLUMNS
@@ -2154,27 +2156,36 @@ def _property_artifacts(
         property_failures.reconcile(
             kept, kept_records, derived=getattr(properties, "DERIVED_CELLS", None)
         )
-        write_rows(rows, paths["property-replicates.parquet"])
-        if kept.empty:
-            # A study with no property cell takes its module's empty summary, which carries
-            # the verdict columns the gate reads; the set-aside frame has none.
-            summary = (
-                properties.summarize_properties(kept)
-                if aside.empty
-                else pd.DataFrame(columns=aside.columns)
-            )
-            accounting = aside_accounting.iloc[0:0]
-        else:
-            summary = properties.summarize_properties(kept)
-            accounting = property_failures.property_accounting(
-                kept,
-                kept_records,
-                summary,
-                record=record,
-                module=properties,
-                witnesses=witnesses,
-                n_jobs=arguments.jobs,
-            )
+        # The rows' CSV text goes to disk here, and becomes the Parquet file once the summary
+        # and the accounting are done with the rows: a study of tens of millions of rows
+        # cannot hold the frame and the table it writes at once.
+        spooled = spool_rows(rows, _spool_directory(out))
+        try:
+            if kept.empty:
+                # A study with no property cell takes its module's empty summary, which
+                # carries the verdict columns the gate reads; the set-aside frame has none.
+                summary = (
+                    properties.summarize_properties(kept)
+                    if aside.empty
+                    else pd.DataFrame(columns=aside.columns)
+                )
+                accounting = aside_accounting.iloc[0:0]
+            else:
+                summary = properties.summarize_properties(kept)
+                accounting = property_failures.property_accounting(
+                    kept,
+                    kept_records,
+                    summary,
+                    record=record,
+                    module=properties,
+                    witnesses=witnesses,
+                    n_jobs=arguments.jobs,
+                )
+            del rows, kept
+            replication.release_memory()
+            write_spooled_rows(spooled, paths["property-replicates.parquet"])
+        finally:
+            spooled.unlink(missing_ok=True)
         if not aside.empty:
             print(f"cells below two survivors, read as bound exceeded: {sorted(exhausted)}")
             summary = pd.concat([summary, aside], ignore_index=True)
@@ -2217,6 +2228,12 @@ def _property_artifacts(
     for name in record.property_artifacts:
         write_csv(pd.DataFrame(columns=["property", "cell"]), paths[name])
     return None, ()
+
+
+def _spool_directory(out: Path) -> Path:
+    """Where a row file's CSV text waits on disk: the run's scratch, else the output directory."""
+    root = replication.checkpoint_root()
+    return out if root is None else root.parent
 
 
 def _subject_directory(arguments: argparse.Namespace, here: Path) -> Path:

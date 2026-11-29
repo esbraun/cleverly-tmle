@@ -16,6 +16,7 @@ import pytest
 
 from tests.canonical import regenerate
 from tests.studies import canonical_tmle, fold_evaluated_cvtmle
+from tests.studies.evidence import manifest
 from tests.studies.evidence.manifest import read_rows, write_rows
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
 
@@ -91,6 +92,46 @@ def _stub_primary(monkeypatch: pytest.MonkeyPatch, tmp_path: Any, record: Any) -
         "write_manifest",
         lambda *args, **kwargs: pytest.fail("primary-only wrote a publishable manifest"),
     )
+
+
+@pytest.mark.filterwarnings("ignore::pandas.errors.DtypeWarning")
+@pytest.mark.parametrize("compact", [False, True])
+def test_a_large_row_file_written_through_its_spooled_text_has_the_same_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, compact: bool
+) -> None:
+    # 150,000 rows of 8 columns read in two parser chunks, and ``trigger`` is missing in all of
+    # the first and text in the second: the spooled path must infer each column in the chunks
+    # a read of the whole text uses.
+    n = 150_000
+    rng = np.random.default_rng(0)
+    frame = pd.DataFrame(
+        {
+            "property": "fam",
+            "cell": [f"cell_{index % 97}" for index in range(n)],
+            "replicate": np.arange(n),
+            "estimate": rng.normal(size=n),
+            "half_width": np.where(np.arange(n) % 5 == 0, np.nan, rng.random(n)),
+            "trigger": ["" if index < 140_000 else "constant_node" for index in range(n)],
+            "failed_refits": np.arange(n) % 2,
+            "jackknife_error": "",
+        }
+    )
+    if compact:
+        monkeypatch.setattr(manifest, "COMPACT_BYTES", 0)
+    whole = tmp_path / "whole.parquet"
+    write_rows(frame, whole, dtype={"jackknife_error": str})
+    monkeypatch.setattr(manifest, "SPOOL_CELLS", 0)
+    for pass_bytes in (1, 1 << 30):
+        monkeypatch.setattr(manifest, "SPOOL_PASS_BYTES", pass_bytes)
+        spooled = tmp_path / f"spooled-{pass_bytes}.parquet"
+        write_rows(frame, spooled, dtype={"jackknife_error": str})
+        assert spooled.read_bytes() == whole.read_bytes()
+    # The spooled text and the memory-mapped columns are gone.
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "spooled-1.parquet",
+        "spooled-1073741824.parquet",
+        "whole.parquet",
+    ]
 
 
 @pytest.mark.parametrize(

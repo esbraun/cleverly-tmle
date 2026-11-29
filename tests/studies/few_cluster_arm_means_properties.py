@@ -56,7 +56,7 @@ from tests.studies.evidence.property_verdicts import (
     finish,
 )
 from tests.studies.evidence.registry import ROOT
-from tests.studies.evidence.replication import fit_properties
+from tests.studies.evidence.replication import fit_property_rows
 
 STUDY = study.STUDY
 FAMILY: Final[str] = study.FAMILY
@@ -174,19 +174,19 @@ def generate_property_rows(
     fit_one = floor.timed(_fit_key) if timed else _fit_key
     if record_every:
         fit_one = floor.recording_every_error(fit_one)
-    outcomes = fit_properties(
+    timing = floor.TIMING_COLUMNS if timed else ()
+    # Built column by column as the keys finish: the declared run's millions of row
+    # dictionaries would not fit in the driver's memory.
+    return fit_property_rows(
         keys(budget, stream),
         fit_one,
+        columns=[*REPLICATE_COLUMNS, *floor.EXTRA_COLUMNS, *timing],
+        sort_by=["property", "cell", "replicate"],
         cells_of=_cells_of,
         cell_of=_cell_of,
         replicate_of=_replicate_of,
         n_jobs=n_jobs,
         draw=_draw,
-    )
-    rows = pd.DataFrame([row for outcome in outcomes for row in outcome])
-    timing = floor.TIMING_COLUMNS if timed else ()
-    return rows.reindex(columns=[*REPLICATE_COLUMNS, *floor.EXTRA_COLUMNS, *timing]).sort_values(
-        ["property", "cell", "replicate"], ignore_index=True
     )
 
 
