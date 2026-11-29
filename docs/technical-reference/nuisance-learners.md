@@ -32,8 +32,13 @@ that the global seed does move an unseeded SAGA fit.
 into `SuperLearner(task=task, n_folds=learner_folds, clip=(0.0, 1.0), random_state=seed, n_jobs=1)`
 over the default library. `learner_folds` is an estimator argument, 5 by default, and the
 adaptive TMLE passes its own count (`inner_folds` of `fit_adaptive_tmle`). A `SuperLearner` that
-the caller constructs keeps its own `n_folds`, 10 unless set. Several slots never reach that
-default.
+the caller constructs keeps its own `n_folds`, 10 unless set.
+
+A classification role gives its task to a `SuperLearner` with `task=None`, on a clone. Left to infer
+its task, that learner reads only a 0/1 target as classification. On a treatment with three or more
+arms, it would fit a regression ensemble with no class probabilities
+(`tests/unit/test_untasked_super_learner_roles.py`). A regression role leaves `task=None` to the
+target. Several slots never reach that default.
 
 | empty slot | what it fits | code |
 | --- | --- | --- |

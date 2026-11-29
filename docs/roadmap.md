@@ -1067,23 +1067,28 @@ Strata with `id=` keep the X28 cluster refusal, and strata with fold targeting k
 [X61](#x61-fold-targeting-and-fold-evaluation) part (b).
 
 The [omitted-variable bound](technical-reference/validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
-of a learned-rule value ships as a point bound. It holds the fold rules fixed, so the value is the
+of a learned-rule value ships with its limits. It holds the fold rules fixed, so the value is the
 regime functional of the stochastic regime that averages them, and it reads every fold's rule at
 every row, which the fit stores.
 
-The point bound runs in every setting the fit admits: the mean
+The bound runs in every setting the fit admits: the mean
 over splits, baseline strata, the stacked report, contrasts with a known regime or the natural
-course, more than two arms and an intermediate. Part (n2) is what remains of that part: the
-limits and the benchmark. The in-sample fit of part (a) has one rule, so its bound publishes
-limits. Its benchmark is well posed and not built, and part (n2) holds it too. The bound of the
-value of the optimal rule, whose lower side is the learned-rule bound, runs in the same settings
-and beside known regimes, and part (n2) also holds its limits and its benchmark. Its doubly
+course, more than two arms and an intermediate. Its limits read a fold-norm scale, each fold's
+rule scored on its own held-out rows, which is at least the point scale in the population. The
+[learned-rule-ovb-limits](technical-reference/method-evidence/learned-rule-ovb-limits.md) study
+licenses them on the configurations its cells ran, and its page lists the axes it leaves
+unkeyed. Part (n2) is what remains of that part: the benchmark.
+
+The in-sample fit of part (a) has one rule, and its limits read the point scale. Its benchmark is well
+posed and not built, and part (n2) holds it too. The bound of the value of the optimal rule, one
+of whose sides is the learned-rule bound, runs with its limits in the same settings and beside
+known regimes, and part (n2) also holds its benchmark. Its doubly
 robust $\nu^2_{\sup}$ with an estimated mechanism is an [F27](#f27-learned-policy-value-outside-the-published-conditions) row.
 
 | part | the request that the contract refuses | step | readiness |
 | --- | --- | --- | --- |
 | (i2) the mean over splits with clusters | `repeats` above 1 with `id=` | a variance for the mean of cluster curves centred on different partitions, which lose about $2V - V/R - 1$ cluster degrees of freedom. No finite-sample correction is derived | natural extension |
-| (n2) the limits and the benchmark of the learned-rule bound | the one-sided limits and the confidence-limit robustness value of the omitted-variable bound on a learned-rule fit, and `benchmark()` there; on a fit of the value of the optimal rule, its limits and `benchmark()` | the estimate of $\nu^2$ applies $V - 1$ of the $V$ fold rules to rows they were learned on, so its curve needs a Donsker-type condition that C5 excludes, and a limit at the common limiting rule needs a margin rate that C3 does not give. A conservative scale built from each rule's own validation rows is at least $\nu^2$ and needs neither. The benchmark needs a short-model refit that holds all $V$ rules fixed at every row, which `FrozenLearnedRule` does not hold. On the in-sample fit of part (a) the one rule is the rule of every row, so a short model that keeps it fixed is well posed; that benchmark is not built either. The upper side of the bound of the optimal value reads a maximum over arms, which is not differentiable where two arms tie, so its limits need a majorant whose curve exists, and its benchmark needs gains that a witness relates to the uniform strengths | natural extension |
+| (n2) the benchmark of the learned-rule bound | `benchmark()` on a learned-rule fit and on a fit of the value of the optimal rule | the benchmark needs a short-model refit that holds all $V$ rules fixed at every row, which `FrozenLearnedRule` does not hold. On the in-sample fit of part (a) the one rule is the rule of every row, so a short model that keeps it fixed is well posed; that benchmark is not built either. The benchmark of the optimal value needs gains that a witness relates to the uniform strengths | natural extension |
 
 ### X28. Fold-evaluated CV-TMLE with baseline strata
 
@@ -1511,11 +1516,6 @@ network learner never lifts a refusal that a hard stop or a missing condition im
 | (b) | a regime with missing data, cross-fitted | the composite indicator on the cross-fitted regime key. The base result is the in-sample key of the [contract page](technical-reference/adaptive-iptw.md#contract). The pooled reduced cross-fit term of [F21](#f21-other-missing-outcome-cv-tmle-variants) stays open |
 | (c) | `truncation_curve` | a retargeting of the IPTW propensity at each bound. The base result is Lemma 2 of WP302 for the loop at that bound |
 | (d) | `simulated_confounding` of a regime or an MSM | the frozen-regime replay of the ordinary TMLE, refitting the targeted propensity in each cell |
-
-One cost item changes no result. `fit_fold_mechanisms` in `estimators/_nuisance.py` fits `K * K`
-extra mechanism models, and `K` of them repeat a production fit. A cache keyed by the unordered
-pair of held-out folds, as DR-TMLE's foldwise fits use, would need `K (K - 1) / 2`: 45 in place
-of 100 at `K = 10`.
 
 Acceptance: a pre-fit refusal test for each request that stays refused; a registered study for
 each request that ships.

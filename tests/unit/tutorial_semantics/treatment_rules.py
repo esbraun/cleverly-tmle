@@ -313,8 +313,6 @@ def _check_rule_options(namespace: dict[str, Any]) -> None:
 
 
 def _check_rule_sensitivity(namespace: dict[str, Any]) -> None:
-    from cleverly.exceptions import CapabilityError
-
     robustness, bound = namespace["rule_robustness"], namespace["rule_bound"]
     value = namespace["value"]
     # "The robustness value, 0.079 ... cannot lower the value by 0.05".
@@ -324,10 +322,10 @@ def _check_rule_sensitivity(namespace: dict[str, Any]) -> None:
     assert round(bound.bias, 4) == 0.0185
     assert round(bound.lower, 4) == 0.6989 and round(bound.upper, 4) == 0.7359
     assert bound.lower < value.psi < bound.upper
-    # "with no 95% limits around them".
-    with pytest.raises(CapabilityError):
-        _ = bound.ci_lower
-    assert bound.limit_reading is None
+    # "Its one-sided 95% limits ... add the sampling uncertainty ... to each end" and "read them
+    # as a description".
+    assert bound.ci_lower < bound.lower and bound.ci_upper > bound.upper
+    assert bound.limit_descriptive
 
 
 def check(namespace: dict[str, Any]) -> None:
