@@ -1155,8 +1155,12 @@ def _group_score_load(
             omissions[group] = reason
             continue
 
+        design = _design_rows(result)
+        if design is not None:
+            # A two-phase fit's score reads the phase-two rows; the others carry weight zero.
+            loads = loads[design]
         columns = [
-            score_load_row(loads[:, index], name, result.data.n)
+            score_load_row(loads[:, index], name, loads.shape[0])
             for index, name in enumerate(fluctuation.names)
         ]
         # The most concentrated column over the rows that carry a load, so an arm-indexed
@@ -1248,6 +1252,9 @@ def group_clipping(
         return GroupClipping(pair, float("nan"), float("nan"), TARGETED_MECHANISM_CLIPPING)
     propensity = (result.nuisance if nuisance is None else nuisance).propensity
     clipped = propensity.truncate(pair).units
+    rows = _design_rows(result)
+    if rows is not None:
+        clipped = clipped[rows]
     return GroupClipping(pair, float(np.count_nonzero(clipped)), float(np.mean(clipped)))
 
 
@@ -1907,7 +1914,9 @@ def _clipped_fraction(result: TMLEResult, pair: tuple[float, float], mechanism: 
     cell and is reported that way.
     """
     if not mechanism:
-        return result.nuisance.propensity.truncate(pair).fraction
+        units = result.nuisance.propensity.truncate(pair).units
+        rows = _design_rows(result)
+        return float(np.mean(units if rows is None else units[rows]))
     lower, upper = pair
     # The intermediate entry must be the density for the level being targeted, not the
     # raw P(Z = 1 | A, W): at z = 0 the covariate divides by the complement, so reading

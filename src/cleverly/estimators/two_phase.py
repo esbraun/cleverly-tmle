@@ -1513,6 +1513,26 @@ def _with_design_state(
     return replace(result, repeats=(replace(repeat, nuisance=nuisance, inference=inference),))
 
 
+def _first_pass(engine: TMLE, data: CausalData) -> TMLEResult:
+    """The first pass, with its positivity warnings held back.
+
+    The second pass refits every nuisance at :math:`\\pi^*` and warns about its own
+    mechanism, which is the one the reported curves read; a first-pass warning would repeat
+    it at the untilted weights.  Every other warning is passed on.
+    """
+    import warnings
+
+    from ..exceptions import PositivityWarning
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        first = engine._fit_single(data, intermediate_value=None)
+    for item in caught:
+        if not issubclass(item.category, PositivityWarning):
+            warnings.warn_explicit(item.message, item.category, item.filename, item.lineno)
+    return first
+
+
 def fit_two_phase(estimator: TMLE, data: CausalData) -> TMLEResult:
     """Fit the augmented two-phase TMLE on a cohort ``CausalData``.
 
@@ -1568,9 +1588,7 @@ def fit_two_phase(estimator: TMLE, data: CausalData) -> TMLEResult:
     initial = np.where(free, np.clip(initial, lower, UPPER_BOUND), 1.0)
     user = record.user_weights
 
-    first = engine._fit_single(
-        data.with_weights(indicator * user / initial, estimated=False), intermediate_value=None
-    )
+    first = _first_pass(engine, data.with_weights(indicator * user / initial, estimated=False))
     entries = _entries(first.estimates)
     full = np.column_stack(
         [_full_data(_curve(first.estimates, entry), selected, initial) for entry in entries]

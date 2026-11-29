@@ -3067,6 +3067,28 @@ def _refuse_undeclared_atoms(
     )
 
 
+def recorded_dose_rows(data: CausalData) -> BoolArray:
+    """The rows whose treatment is recorded: every row, or phase two on a two-phase cohort.
+
+    A two-phase cohort records the dose on phase two only; the other rows hold a fill value
+    that no learner sees, so every dose check and dose warning reads the phase-two rows (X7).
+
+    Parameters
+    ----------
+    data : CausalData
+        The fit's data.
+
+    Returns
+    -------
+    ndarray of bool
+        ``(n,)`` the rows to read.
+    """
+    record = getattr(data, "two_phase", None)
+    if record is None:
+        return np.ones(data.n, dtype=bool)
+    return np.asarray(record.phase_two, dtype=bool)
+
+
 def preflight_point_policies(
     policies: Sequence[object],
     data: CausalData,
@@ -3114,12 +3136,7 @@ def preflight_point_policies(
     if not policies:
         return
     a = np.asarray(data.treatment, dtype=float).reshape(-1)
-    everyone = np.ones(a.size, dtype=bool)
-    two_phase = getattr(data, "two_phase", None)
-    if two_phase is not None:
-        # A two-phase cohort records the dose on phase two only; the other rows hold a fill
-        # value that no learner sees, so every dose check reads the phase-two rows (X7).
-        everyone = np.asarray(two_phase.phase_two, dtype=bool)
+    everyone = recorded_dose_rows(data)
     frame = lazy_frame(
         lambda: data.frame_like(
             {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
@@ -4401,7 +4418,7 @@ class PolicySet:
                 {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
             )
         )
-        everyone = np.ones(data.n, dtype=bool)
+        everyone = recorded_dose_rows(data)
         if data.is_continuous_treatment:
             if density is None:
                 raise ValueError("a continuous treatment's policies need its density")
@@ -4496,7 +4513,7 @@ class PolicySet:
                 {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
             )
         )
-        everyone = np.ones(data.n, dtype=bool)
+        everyone = recorded_dose_rows(data)
         if data.treatment_kind == "vector":
             return cls._evaluate_vector(
                 declared,
@@ -4533,10 +4550,10 @@ class PolicySet:
                     # that moves nobody, and a dose assigned outside the observed range.
                     # The natural course is meant to move nobody.
                     if not branch.identity:
-                        if not np.any(columns[-1] != a):
+                        if not np.any(columns[-1][everyone] != a[everyone]):
                             _warn(UNMOVED_WARNING, UserWarning, stacklevel=3)
                         label = str(getattr(policy, "name", ""))
-                        _warn_outside_support(label, branch.cap, columns[-1], a)
+                        _warn_outside_support(label, branch.cap, columns[-1][everyone], a[everyone])
         else:
             levels = tuple(data.arm_label(code) for code in data.arm_codes)
             observed_codes = a.astype(np.int64)
@@ -5506,8 +5523,10 @@ def _continuous_components(
         if branch.identity:
             continue
         if resolution is not None:
-            warn_if_flat(resolution, shifted[:, column], a)
-        _warn_outside_support(label, branch.cap, shifted[:, column], a)
+            # The density's segments are per row, so a row off ``rows`` is held at its own
+            # dose, which the flat share does not count.
+            warn_if_flat(resolution, np.where(rows, shifted[:, column], a), a)
+        _warn_outside_support(label, branch.cap, shifted[rows, column], a[rows])
     moved = np.asarray(shifted != a[:, None], dtype=bool)
     capped = np.column_stack([branch.held(a) for branch in branches])
     mixing = None if len(branches) == len(policies) else _mixing(len(policies), owners)

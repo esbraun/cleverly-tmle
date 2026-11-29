@@ -2294,6 +2294,9 @@ class CausalData:
         The frame uses the backend the data arrived in (pandas when it arrived as
         numpy arrays), which makes it easy to inspect exactly what the estimator
         saw after encoding and validation.
+
+        On a two-phase cohort the phase-two-only columns hold ``NaN`` outside phase two, as
+        they arrived: the fill values the container carries there are read by no fit.
         """
         payload: dict[str, Any] = {self.outcome_name: self.outcome}
         if self.is_vector_treatment:
@@ -2315,6 +2318,13 @@ class CausalData:
         if self.source is not None:
             payload[self.source_name or "S"] = self.source.astype(float)
         if self.two_phase is not None:
+            off = ~np.asarray(self.two_phase.phase_two, dtype=bool)
+            source = {name: enc.column for enc in self.encodings for name in enc.generated}
+            for key in list(payload):
+                if source.get(key, key) in self.two_phase.filled:
+                    values = np.array(payload[key], dtype=float, copy=True)
+                    values[off] = np.nan
+                    payload[key] = values
             payload.update(self.two_phase.columns())
         return frame_from_dict(payload, backend=self.backend)
 

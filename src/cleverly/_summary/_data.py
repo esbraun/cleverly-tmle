@@ -156,6 +156,10 @@ def share_fact(data: Any) -> tuple[str, str]:
     if data.is_continuous_treatment:
         dose = np.asarray(data.treatment, dtype=float)
         recorded = np.isfinite(dose)
+        record = getattr(data, "two_phase", None)
+        if record is not None:
+            # Off phase two the dose is a fill value, not a recorded dose (X7).
+            recorded &= np.asarray(record.phase_two, dtype=bool)
         mean = float(np.average(dose[recorded], weights=data.weights[recorded]))
         low, high = float(dose[recorded].min()), float(dose[recorded].max())
         return vocabulary.DOSE + weighted, f"mean {mean:.4g}, range [{low:.3g}, {high:.3g}]"

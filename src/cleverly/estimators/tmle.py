@@ -3300,6 +3300,10 @@ class TMLE:
                 )
                 if not levels
             }
+        if data.two_phase is not None:
+            # Off phase two the dose is a fill value that no learner sees (X7).
+            recorded = np.asarray(data.two_phase.phase_two, dtype=bool)
+            doses = {name: np.asarray(values)[recorded] for name, values in doses.items()}
         warn_isolated_clusters(doses)
 
     def _route_record(self) -> RatioRoute | None:
@@ -6681,7 +6685,11 @@ class TMLE:
         # predicate written here, so the warning counts the rows the targeting step really
         # truncates even when the bound pair is asymmetric.
         if nuisance.fits_treatment:
-            outside = nuisance.propensity.truncate(config.g_bounds).fraction
+            units = nuisance.propensity.truncate(config.g_bounds).units
+            if data.two_phase is not None:
+                # The other rows hold fill values and weight zero; no fit reads them (X7).
+                units = units[np.asarray(data.two_phase.phase_two, dtype=bool)]
+            outside = float(np.mean(units)) if units.size else 0.0
             kind = "a known" if nuisance.treatment_mechanism == "known" else "an estimated"
             if outside > _TRUNCATION_WARN_FRACTION:
                 _warn(
