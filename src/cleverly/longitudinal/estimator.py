@@ -3871,6 +3871,7 @@ def _run_recursion(
     parametric: bool = True,
     gformula: GFormulaSettings | None = None,
     node_bounds: dict[str | None, dict[int, NodeBound]] | None = None,
+    fold_first: bool = False,
 ) -> tuple[dict[str, RegimenFit], tuple[MSMRegimenFit, ...]]:
     """Run the backward recursion over every reported cell, and file the fits by key.
 
@@ -3943,6 +3944,9 @@ def _run_recursion(
         On a TMLE fit, the resolved bound of each bounded node, by cause (``None`` is the
         one cause of a fit without competing risks) and one-based node.  Only a TMLE fit
         reads it.
+    fold_first : bool
+        On a cross-fitted working-model fit, keep each fold's untargeted first-node values
+        (:attr:`~cleverly.longitudinal.msm.MSMRegimenFit.fold_first`).
 
     Returns
     -------
@@ -4051,7 +4055,10 @@ def _run_recursion(
     # risk sets, which are questions about a regimen and are the same questions whether or
     # not a working model summarises it.
     msm_fits = tuple(
-        fit_regimens_msm(data, plans, mechanism, msm, cause=cause, **recursion) for cause in causes
+        fit_regimens_msm(
+            data, plans, mechanism, msm, cause=cause, keep_first=fold_first, **recursion
+        )
+        for cause in causes
     )
     return {
         _fit_key(fit.regimen.label, fit.cause, fit.horizon, data.reports_curve): _with_node_ratio(
@@ -5756,6 +5763,10 @@ class _SequentialEstimator:
     _frozen_folds: tuple[Folds, ...] | None = None
     #: One seed per draw that a refit uses instead of the seeds of ``random_state``.
     _frozen_seeds: tuple[int, ...] | None = None
+    #: Whether a cross-fitted working-model fit keeps each fold's untargeted first-node
+    #: values (:attr:`~cleverly.longitudinal.msm.MSMRegimenFit.fold_first`), which
+    #: :class:`~cleverly.longitudinal.BlipProjection` regresses further back.
+    _fold_first: bool = False
 
     def __init__(
         self,
@@ -8507,6 +8518,7 @@ class _SequentialEstimator:
                     normalization=self._normalization(),
                     parametric=parametric,
                     gformula=self._gformula_settings(prepared),
+                    fold_first=self._fold_first,
                 )
         parametric = self._simulated_parametric(parametric, fits)
         status = self._draw_status(prepared, folds, parametric, mechanism)
