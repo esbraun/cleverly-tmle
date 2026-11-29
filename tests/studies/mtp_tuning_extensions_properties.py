@@ -605,7 +605,12 @@ def departure(ratio: float, draws: int) -> dict[str, Any]:
 
 def _pilot_arm(parts: Path | None, label: str, start: int, stop: int, n_jobs: int) -> pd.DataFrame:
     keys = [("interval_calibration", label, r, CALIBRATION_N, stop) for r in range(start, stop)]
-    run = f"pilot__{label}" if start == 0 else f"pilot_extension__{label}"
+    if start:
+        run = f"pilot_extension__{label}"
+    elif stop == PILOT_DRAWS:
+        run = f"pilot__{label}"
+    else:  # a smoke run keeps its own parts, so a later full pilot never resumes short
+        run = f"pilot_smoke_{stop}__{label}"
     return tools.run_in_parts(_pilot_rows, keys, label=run, root=parts, n_jobs=n_jobs)
 
 

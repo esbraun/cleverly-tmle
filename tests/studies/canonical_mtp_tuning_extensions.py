@@ -55,8 +55,8 @@ law or of the code, diagnosed the same way.  Publication policy is ``reporting``
 sd(D_Psi) = 0.4898, +-0.6%) and its pass probability is about 0.974 (0.957 for the family,
 0.980 at SE ratio 1).  A P3 red above the band is diagnosed on the committed replicates by its
 mean atom term and its mean SE x sqrt(n) against sd(D_Psi).  When both match the probe within
-their Monte Carlo error and coverage is at least consistent with 0.95, the red is the declared
-O(1/n) kernel drift: it is recorded for the owner under ``reporting``, with no code change and
+two Monte Carlo SEs and coverage is at least consistent with 0.95, the red is the declared
+O(1/n) atom-term drift: it is recorded for the owner under ``reporting``, with no code change and
 no rerun.  Any other P3 red is a defect suspect.
 
 **Sizing.**  At 800 pilot draws the arm-pooled rule cannot size seven cells, so the sizing
