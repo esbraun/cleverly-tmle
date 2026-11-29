@@ -17,9 +17,11 @@ the paired repeated-minus-single shift :math:`d_j` where that shift is resolved.
   frame.  On each frame the gate's four single-draw fits (``canonical_adaptive_iptw.FITS``,
   ``pd_arms`` to ``pd_regimes_one_step``) and the four ``pd_repeats`` fits run with one base
   seed, ``stream_seed(STUDY, "pilot_fit", "pd_repeats", r)``.
-- *Stages.*  Stage 1 is frames 0 to 3,999.  Stage 2, frames 4,000 to 11,999, runs only when stage
+- *Stages.*  Stage 1 is frames 0 to 3,999.  Stage 2, frames 4,000 to 23,999, runs only when stage
   1 ends with no ``R`` from ``per_arm_replicates`` and no other stop; the procedure then reruns
-  on all 12,000 frames.
+  on all 24,000 frames.  Stage 2 holds 20,000 frames so that, under every simulated truth, the
+  chance of ending with no ``R`` among the runs whose true ratios all lie in [0.95, 1.05] stays
+  below 0.05 with Monte Carlo margin (:data:`OPERATING_CHARACTERISTICS`).
 - *Readings.*  :math:`y_j` is the SE ratio (mean SE over the SD of the estimates) of single-draw
   cell :math:`j` over the gate frames and the fresh frames together, at pilot size
   :math:`P = 2{,}000 + F`.  :math:`d_j` is the repeated cell's SE ratio minus the single-draw
@@ -195,7 +197,7 @@ def distinct_cells(covariance: np.ndarray) -> np.ndarray:
 def representatives(z: np.ndarray, labels: np.ndarray) -> list[int]:
     """The row of each distinct cell whose reading lies farthest from 1."""
     return [
-        max(np.flatnonzero(labels == cell), key=lambda i: abs(z[i] - 1.0))
+        int(max(np.flatnonzero(labels == cell), key=lambda i: abs(z[i] - 1.0)))
         for cell in range(int(labels.max()) + 1)
     ]
 
@@ -388,32 +390,40 @@ def truth_sampler(reading: Gate, model: str, rng: np.random.Generator) -> Any:
     return draw
 
 
-def operating_characteristics(
-    reading: Gate, model: str, sims: int, *, seed: int | None = None
-) -> dict[str, float]:
-    """The declared procedure over ``sims`` simulated sizing runs under truth ``model``.
+#: The simulated sizing runs of each truth, in shards of :data:`OPERATING_SHARD_RUNS`.
+OPERATING_RUNS: Final[dict[str, int]] = {"flat": 4_000, "moment": 2_000, "tau80": 2_000}
+OPERATING_SHARD_RUNS: Final[int] = 1_000
+
+
+def operating_seed(model: str, shard: int) -> int:
+    """The seed of shard ``shard`` of truth ``model``: shard 0 is the truth's own stream."""
+    if shard == 0:
+        return stream_seed(STUDY, "sizing", "operating", model)
+    return stream_seed(STUDY, "sizing", "operating", model, "shard", shard)
+
+
+def simulate_runs(
+    reading: Gate, model: str, sims: int, seed: int, stages: tuple[int, int] = STAGES
+) -> pd.DataFrame:
+    """``sims`` simulated sizing runs under truth ``model``, one row each.
 
     Each run draws the true ratios, then each stage's fresh single-draw readings about them with
     the gate's joint covariance scaled to the stage, and the paired shift's noise at
-    :data:`PAIRED_SD_AT_400` scaled to the stage, shared inside each distinct cell.  Returns
-    P(no R), P(no R) among the runs whose true ratios all lie in [0.95, 1.05], P(stage 2), and
-    the mean of R.
+    :data:`PAIRED_SD_AT_400` scaled to the stage, shared inside each distinct cell.  A row holds
+    the declared ``R`` (missing when none), the rule's reason, the fresh frames used, and whether
+    every true ratio lies in [0.95, 1.05] (a sizeable run).
     """
-    rng = np.random.default_rng(
-        stream_seed(STUDY, "sizing", "operating", model) if seed is None else seed
-    )
+    rng = np.random.default_rng(seed)
     draw_truth = truth_sampler(reading, model, rng)
     values, vectors = np.linalg.eigh(reading.covariance)
     root = vectors * np.sqrt(np.clip(values, 0.0, None))
     x, labels, cells = reading.x, reading.labels, int(reading.labels.max()) + 1
-    declared: list[int] = []
-    reasons: dict[str, int] = {}
-    second = sizeable = sizeable_none = 0
+    out: list[dict[str, Any]] = []
     for _ in range(sims):
         true = draw_truth()
         total_y, total_d, fresh = GATE_PILOT * x, np.zeros(x.size), 0
         outcome = None
-        for frames in STAGES:
+        for frames in stages:
             single = true + np.sqrt(GATE_PILOT / frames) * (root @ rng.standard_normal(x.size))
             spread = PAIRED_SD_AT_400 * np.sqrt(400 / frames)
             noise = spread * rng.standard_normal(cells)[labels]
@@ -432,32 +442,103 @@ def operating_characteristics(
             if outcome.reason != "per_arm no R":
                 break
         assert outcome is not None
-        reasons[outcome.reason] = reasons.get(outcome.reason, 0) + 1
-        second += fresh > STAGES[0]
-        inside = bool(np.all(np.abs(true - 1.0) <= 0.05))
-        sizeable += inside
-        if outcome.replicates is not None:
-            declared.append(outcome.replicates)
-        elif inside:
-            sizeable_none += 1
+        out.append(
+            {
+                "R": outcome.replicates,
+                "reason": outcome.reason,
+                "fresh": fresh,
+                "sizeable": bool(np.all(np.abs(true - 1.0) <= 0.05)),
+            }
+        )
+    return pd.DataFrame(out)
+
+
+def summarize_runs(runs: pd.DataFrame) -> dict[str, float]:
+    """P(no R), P(no R | sizeable) with its SE and one-sided 95% upper bound, and the R law."""
+    none = runs["R"].isna()
+    sizeable = int(runs["sizeable"].sum())
+    events = int((none & runs["sizeable"]).sum())
+    rate = events / sizeable
+    error = float(np.sqrt(rate * (1.0 - rate) / sizeable))
+    declared = runs["R"].dropna()
     return {
-        "no_r": 1.0 - len(declared) / sims,
-        "no_r_sizeable": sizeable_none / max(sizeable, 1),
-        "second_stage": second / sims,
-        "mean_r": float(np.mean(declared)) if declared else float("nan"),
-        **{f"reason|{key}": count / sims for key, count in sorted(reasons.items())},
+        "runs": float(len(runs)),
+        "no_r": float(none.mean()),
+        "no_r_sizeable": rate,
+        "no_r_sizeable_se": error,
+        "no_r_sizeable_upper": rate + 1.645 * error,
+        "sizeable": float(sizeable),
+        "events": float(events),
+        "second_stage": float((runs["fresh"] > STAGES[0]).mean()),
+        "mean_r": float(declared.mean()),
+        "q95_r": float(np.percentile(declared, 95)),
+        "mean_frames": float(runs["fresh"].mean()),
     }
 
 
-#: :func:`operating_characteristics` at 500 simulated sizing runs per truth, on this study's
-#: streams (``python -m tests.studies.adaptive_iptw_repeats_sizing --operating 500``).  The
-#: design's prototype stream gives 0.018 / 0.010 (moment), 0.078 / 0.029 (tau80) and
-#: 0.196 / 0.039 (flat) for P(no R) / P(no R | sizeable); this port reproduces those figures
-#: exactly on that stream, so the gap below is Monte Carlo and bootstrap-covariance noise.
+def operating_characteristics(
+    reading: Gate, model: str, *, runs: int | None = None, n_jobs: int = 1
+) -> dict[str, float]:
+    """:func:`summarize_runs` over the declared shards of truth ``model``.
+
+    ``runs`` defaults to :data:`OPERATING_RUNS`; shard ``k`` runs at :func:`operating_seed`.
+    """
+    from joblib import Parallel, delayed
+
+    total = OPERATING_RUNS[model] if runs is None else runs
+    sizes = [
+        min(OPERATING_SHARD_RUNS, total - start) for start in range(0, total, OPERATING_SHARD_RUNS)
+    ]
+    shards = Parallel(n_jobs=n_jobs)(
+        delayed(simulate_runs)(reading, model, size, operating_seed(model, shard))
+        for shard, size in enumerate(sizes)
+    )
+    return summarize_runs(pd.concat(shards, ignore_index=True))
+
+
+#: :func:`operating_characteristics` at the declared stages and :data:`OPERATING_RUNS`
+#: (``python -m tests.studies.adaptive_iptw_repeats_sizing --operating --jobs 4``, about 25
+#: minutes on four cores).
 OPERATING_CHARACTERISTICS: Final[dict[str, dict[str, float]]] = {
-    "moment": {"no_r": 0.030, "no_r_sizeable": 0.018367, "second_stage": 0.082, "mean_r": 16094.0},
-    "tau80": {"no_r": 0.104, "no_r_sizeable": 0.033708, "second_stage": 0.212, "mean_r": 19908.9},
-    "flat": {"no_r": 0.226, "no_r_sizeable": 0.078125, "second_stage": 0.402, "mean_r": 22193.3},
+    "flat": {
+        "runs": 4000,
+        "no_r": 0.175,
+        "no_r_sizeable": 0.034516,
+        "no_r_sizeable_se": 0.003294,
+        "no_r_sizeable_upper": 0.039935,
+        "sizeable": 3071,
+        "events": 106,
+        "second_stage": 0.38075,
+        "mean_r": 21975.0,
+        "q95_r": 37200.0,
+        "mean_frames": 11615.0,
+    },
+    "moment": {
+        "runs": 2000,
+        "no_r": 0.0185,
+        "no_r_sizeable": 0.007154,
+        "no_r_sizeable_se": 0.001905,
+        "no_r_sizeable_upper": 0.010288,
+        "sizeable": 1957,
+        "events": 14,
+        "second_stage": 0.0905,
+        "mean_r": 15977.6,
+        "q95_r": 33200.0,
+        "mean_frames": 5810.0,
+    },
+    "tau80": {
+        "runs": 2000,
+        "no_r": 0.067,
+        "no_r_sizeable": 0.013296,
+        "no_r_sizeable_se": 0.002696,
+        "no_r_sizeable_upper": 0.017731,
+        "sizeable": 1805,
+        "events": 24,
+        "second_stage": 0.202,
+        "mean_r": 19585.4,
+        "q95_r": 36000.0,
+        "mean_frames": 8040.0,
+    },
 }
 #: The declared criterion: P(no R) below this under the moment truth, and P(no R) among the
 #: sizeable runs below it under every truth.
@@ -583,7 +664,7 @@ def declare(
     """The declared rule on the committed sizing replicates: ``(stage, outcome)``.
 
     Stage 1 reads frames 0 to 3,999.  When it ends with no ``R`` from ``per_arm_replicates``, the
-    rule reads all 12,000 frames as stage 2; before they exist the outcome's reason is
+    rule reads all 24,000 frames as stage 2; before they exist the outcome's reason is
     ``"per_arm no R"`` at stage 1, the cue to run stage 2.
 
     Raises
@@ -617,12 +698,14 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--frames", help="START:STOP, the fresh frames to fit")
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--declare", action="store_true", help="apply the declared rule")
-    parser.add_argument("--operating", type=int, help="simulate SIMS sizing runs per truth")
+    parser.add_argument(
+        "--operating", action="store_true", help="simulate the declared sizing runs per truth"
+    )
     args = parser.parse_args(argv)
     if args.operating:
         gate_reading = Gate.read()
         for truth in TRUTHS:
-            print(truth, operating_characteristics(gate_reading, truth, args.operating))
+            print(truth, operating_characteristics(gate_reading, truth, n_jobs=args.jobs))
     if args.frames:
         start, stop = (int(part) for part in args.frames.split(":"))
         write_frames(fit_frames(range(start, stop), n_jobs=args.jobs))

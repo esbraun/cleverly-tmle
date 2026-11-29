@@ -325,7 +325,8 @@ class TestRedReading:
         assert tools.Z * sd * math.sqrt(sizing.GATE_PILOT / RED_FLOOR_R) < RED_HALF_WIDTH
         smallest = tools.per_arm_replicates([1.0] * sizing.DISTINCT_CELLS, 10**9)["R"]
         assert smallest is not None and smallest >= RED_FLOOR_R
-        assert today().replicates is not None and today().replicates >= RED_FLOOR_R
+        declared = today().replicates
+        assert declared is not None and declared >= RED_FLOOR_R
 
     def test_the_declared_reading_names_every_family(self) -> None:
         assert set(study.RED_READING) == {
@@ -362,13 +363,15 @@ class TestBudget:
             )
             == study.SIZING_BUDGET_CPU_HOURS
         )
-        assert sizing.STAGES == study.SIZING_STAGES == (4_000, 8_000)
+        assert sizing.STAGES == study.SIZING_STAGES == (4_000, 20_000)
 
     def test_the_planning_budget(self) -> None:
+        stage_1, both = study.SIZING_STAGES[0], sum(study.SIZING_STAGES)
         assert (
-            study.budget_cpu_hours(study.PLANNING_R_CAL, study.SIZING_STAGES[0])
-            == study.PLANNING_BUDGET_CPU_HOURS
+            study.budget_cpu_hours(study.PLANNING_R_CAL, stage_1) == study.PLANNING_BUDGET_CPU_HOURS
         )
+        assert study.budget_cpu_hours(study.P95_R_CAL, stage_1) == study.P95_BUDGET_CPU_HOURS
+        assert study.budget_cpu_hours(40_000, both) == study.CEILING_BUDGET_CPU_HOURS
 
 
 class TestOperatingCharacteristics:
@@ -377,25 +380,37 @@ class TestOperatingCharacteristics:
         assert set(recorded) == set(sizing.TRUTHS)
         assert recorded["moment"]["no_r"] < sizing.CRITERION
 
-    @pytest.mark.parametrize(
-        "truth",
-        [
-            "moment",
-            "tau80",
-            pytest.param(
-                "flat",
-                marks=pytest.mark.xfail(
-                    strict=True,
-                    reason="on the study's streams the flat truth reads 0.078 among the sizeable "
-                    "runs, against 0.039 on the design's stream: the declared criterion is not "
-                    "met with Monte Carlo margin, and the declaration waits for its review",
-                ),
-            ),
-        ],
-    )
-    def test_every_truth_meets_the_criterion_among_sizeable_runs(self, truth: str) -> None:
-        """P(no R) below 0.05 among the runs whose true ratios all lie in [0.95, 1.05]."""
-        assert sizing.OPERATING_CHARACTERISTICS[truth]["no_r_sizeable"] < sizing.CRITERION
+    @pytest.mark.parametrize("truth", sizing.TRUTHS)
+    def test_every_truth_meets_the_criterion_with_margin(self, truth: str) -> None:
+        """The one-sided 95% upper bound of P(no R | sizeable) lies below 0.05."""
+        recorded = sizing.OPERATING_CHARACTERISTICS[truth]
+        assert recorded["runs"] == sizing.OPERATING_RUNS[truth]
+        rate = recorded["events"] / recorded["sizeable"]
+        assert rate == pytest.approx(recorded["no_r_sizeable"], abs=1e-6)
+        error = math.sqrt(rate * (1 - rate) / recorded["sizeable"])
+        assert rate + 1.645 * error == pytest.approx(recorded["no_r_sizeable_upper"], abs=1e-6)
+        assert recorded["no_r_sizeable_upper"] < sizing.CRITERION
+
+    def test_the_planning_count_is_the_moment_mean_rounded_up(self) -> None:
+        recorded = sizing.OPERATING_CHARACTERISTICS["moment"]
+        assert study.R_STEP * math.ceil(recorded["mean_r"] / study.R_STEP) == study.PLANNING_R_CAL
+        assert recorded["q95_r"] == study.P95_R_CAL
+
+    def test_the_first_runs_reproduce_the_record(self) -> None:
+        """The first runs of a recorded shard, recomputed from the module's own seed."""
+        runs = sizing.simulate_runs(reading(), "moment", 8, sizing.operating_seed("moment", 0))
+        assert runs["R"].fillna(0).tolist() == [
+            16_400,
+            12_400,
+            16_000,
+            11_200,
+            14_000,
+            0,
+            32_400,
+            33_600,
+        ]
+        assert runs["fresh"].tolist() == [4_000] * 5 + [24_000] * 2 + [4_000]
+        assert runs["sizeable"].all()
 
     def test_the_moment_tau_is_the_recorded_one(self) -> None:
         assert reading().moment_tau() == pytest.approx(0.016, abs=0.0005)

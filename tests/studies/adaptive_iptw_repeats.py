@@ -56,8 +56,9 @@ replications (the project's floor for a primary).
 ``reference=None`` and writes an empty equivalence artifact.
 
 **Budget.**  One and a half times the work, rounded up (:func:`budget_cpu_hours`): 15 CPU-hours
-for sizing stage 1, 29 more if stage 2 runs, and at the planning count and stage 1 alone 69
-CPU-hours in all.  The declaration commit fixes it from the ``R`` the rule returns.
+for sizing stage 1 (4,000 frames), 72 more if stage 2 (20,000 frames) runs.  At the planning
+count and stage 1 alone it is 68 CPU-hours in all, 120 at the simulated 95th percentile of ``R``,
+and 212 at the ceiling, both stages and ``R`` = 40,000.  The declaration commit fixes it from the ``R`` the rule returns.
 
 **Publication policy** is ``reporting``, as for the gate study.  :data:`RED_READING` is the
 reading of a red row, declared before any run.
@@ -94,9 +95,13 @@ N_P = gate.N_P
 N_VL = gate.N_VL
 
 #: The calibration family's count.  ``None`` until the sizing stage declares it at the
-#: declaration commit; the planning value of the design is :data:`PLANNING_R_CAL`.
+#: declaration commit; the planning value of the design is :data:`PLANNING_R_CAL`, the mean
+#: ``R`` of the simulated sizing runs under the moment truth rounded up to a multiple of 400
+#: (:data:`tests.studies.adaptive_iptw_repeats_sizing.OPERATING_CHARACTERISTICS`).
 R_CAL: int | None = None
-PLANNING_R_CAL = 16_400
+PLANNING_R_CAL = 16_000
+#: The 95th percentile of ``R`` over those runs.
+P95_R_CAL = 33_200
 #: The bias, control and spread scenes, and the fold seeds of the stability scene.
 R_BIAS = 800
 R_STABILITY = 400
@@ -130,10 +135,10 @@ SIZING_FRAME_SECONDS = (
     + GATE_FRAME_SECONDS
 )
 #: The fresh frames of sizing stage 1 and of stage 2.
-SIZING_STAGES = (4_000, 8_000)
+SIZING_STAGES = (4_000, 20_000)
 #: The sizing stage's budget, declared on its own before it runs: 1.5 times the work of each
 #: stage, rounded up.
-SIZING_BUDGET_CPU_HOURS = (15, 29)
+SIZING_BUDGET_CPU_HOURS = (15, 72)
 
 
 def work_cpu_hours(calibration_replicates: int) -> float:
@@ -163,8 +168,11 @@ def budget_cpu_hours(calibration_replicates: int, sizing_frames: int) -> int:
     return math.ceil(1.5 * (sizing + work_cpu_hours(calibration_replicates)))
 
 
-#: The planning budget, at sizing stage 1 and :data:`PLANNING_R_CAL`.
-PLANNING_BUDGET_CPU_HOURS = 69
+#: The planning budget, at sizing stage 1 and :data:`PLANNING_R_CAL`; the budget at sizing stage 1
+#: and :data:`P95_R_CAL`; and the ceiling, both sizing stages and ``R`` = 40,000.
+PLANNING_BUDGET_CPU_HOURS = 68
+P95_BUDGET_CPU_HOURS = 120
+CEILING_BUDGET_CPU_HOURS = 212
 
 PD_ARM_KEYS = gate.PD_ARM_KEYS
 PD_REGIME_KEYS = gate.PD_REGIME_KEYS
