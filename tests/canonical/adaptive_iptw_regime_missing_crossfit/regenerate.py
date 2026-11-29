@@ -6,8 +6,8 @@ describes the guard (a clean tree, ``HEAD`` equal to its upstream, every thread 
 run log and the copy into this directory.  A smoke passes ``--replicates`` other than the
 declared 1,000 and a scratch ``--output``; it skips the property phase.
 
-The study has no comparator, so no reference process runs.  The run costs about 0.7 CPU-hours
-with one thread (the design test's budget).
+The study has no comparator, so no reference process runs.  The run is about 0.5 CPU-hours of
+work with one thread; the declared budget is 0.8 CPU-hours.
 
 **Red-row reading** (declared before any run):
 :data:`tests.studies.adaptive_iptw_regime_missing_crossfit.RED_READING`.
