@@ -132,10 +132,14 @@ R = 1,000).
 The pre-read (declared before the pilot).  Each positive's pilot bias and each control's pilot
 offset must lie within 0.12 SD, and the rule's R at the pilot values must be the declared R,
 raised if the rule asks.  The joint floor of the controls is (iv), not 0.90 each.  Below the
-ceiling the rule only raises R, which loosens every equivalence check, and it is met by
-R = 4,600 with every bias and offset at 0.12 SD.  A bias or offset above the ceiling is a finding before the run: it takes the end of a
-red gated row (the D1 to D3 diagnosis, and the row returns to plan review) without a run, and
-neither R nor a tolerance moves to pass it.
+ceiling the rule only raises R, which loosens every equivalence check.  It is met by R = 4,600
+when every bias and offset is 0.12 SD.  A spread between cells inside the ceiling can need more,
+or leave the rule with no count up to 50,000: the pooled reading shares one heterogeneity bound
+across its groups, and under correlation one a spread between cells is not pilot noise.  So the
+rule's count is capped at ``R_MAX`` = 4,600.  A bias or offset above the ceiling, a rule count
+above ``R_MAX``, or no count, is a finding before the run: it takes the end of a red gated row
+(the D1 to D3 diagnosis, and the row returns to plan review) without a run, and neither R nor a
+tolerance moves to pass it.
 
 Budget.  Measured on a 2-replicate smoke on the 4-vCPU cloud machine: the 16 fits of one
 replicate take 6.8 CPU-seconds, so the property phase is about 2.3 CPU-hours at R = 1,200 and the
@@ -148,6 +152,9 @@ from tests.canonical.declared_run import run
 from tests.studies import _option_trim_hazard_law as law
 from tests.studies import canonical_option_ratio_trim_hazard, option_ratio_trim_hazard_properties
 
+#: The pre-read's cap on the pilot rule's count: a count above it, or none, is a finding
+#: before the run.
+R_MAX = 4_600
 #: D1: the tolerance at which an exact limit reproduces its declared value, by algorithm.
 D1_TOLERANCE = law.DECLARED_TOLERANCE
 #: D2: the fresh-seed draws of a red cell, and their size ``4n``.

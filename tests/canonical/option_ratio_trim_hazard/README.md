@@ -32,7 +32,10 @@ Declared, not registered. The record, the 57 property cells, the exact limits, t
 reading (`regenerate.py`) and the planning replicate count are fixed, and the design review's
 findings are resolved in the declaration. The pilot (`option_ratio_trim_hazard_pilot.py`, 1,000
 draws of every fit) comes next, and the design test reads its summary to confirm or raise the
-replicate count. The declared run follows. No run has written into this directory, and the
+replicate count. The rule is met by 4,600 when every pilot value sits at the 0.12 SD ceiling, but
+a spread between cells inside the ceiling can need more, so the count is capped at `R_MAX` =
+4,600 (`regenerate.py`). A count above the cap, or no count, is a finding before the run, with the
+same end as a value above the ceiling. The declared run follows. No run has written into this directory, and the
 record is not in `registered()`.
 
 The red-cell reading gates 17 rows: the 16 point and necessity cells and the primary truth row.

@@ -58,6 +58,8 @@ PRIMARIES_FLOOR = 1_000
 PLANNED_REPLICATES = 1_200
 #: The rule's count with every bias and offset at :data:`PILOT_BIAS_CEILING`.
 CEILING_REPLICATES = 4_600
+#: The pre-read's cap: a pilot rule count above it, or no count, is a finding before the run.
+R_MAX = regenerate.R_MAX
 #: The sizing group of the control-limit checks: a control's offset from its W-blind limit is
 #: not a positive's finite-sample bias about zero, so the pooled reading gives it its own mean.
 LIMIT_GROUP = "control_limit"
@@ -160,6 +162,20 @@ def replicate_rule(
         if cells and controls and joint >= FAMILY_PASS:
             return count, first
         count += sizing.PROPERTY_STEP
+        if count > sizing.MAXIMUM_REPLICATES:
+            raise ValueError(f"replicate_rule: no count up to {sizing.MAXIMUM_REPLICATES}")
+
+
+def capped_count(checks: dict[str, float], pilot_draws: int, gaps: dict[str, float]) -> int | None:
+    """The rule's count, or ``None`` when it exceeds :data:`R_MAX` or the rule has no count.
+
+    ``None`` is the declared finding before the run, the same end as a value above the ceiling.
+    """
+    try:
+        count, _ = replicate_rule(checks, pilot_draws, gaps)
+    except ValueError:
+        return None
+    return count if count <= R_MAX else None
 
 
 def equivalence_checks(
@@ -549,10 +565,10 @@ class TestTheSizes:
         )
         assert max(alone.values()) == PRIMARIES_FLOOR
 
-    def test_the_rule_is_met_up_to_the_pilot_ceiling(self) -> None:
-        """The declared exit: below the ceiling the rule raises R, and it is met by 4,600."""
+    def test_the_rule_is_met_at_the_uniform_ceiling(self) -> None:
+        """Every bias and offset at the ceiling needs 4,600, which is the cap."""
         count, _ = replicate_rule(planning_checks(PILOT_BIAS_CEILING), pilot.DRAWS, planning_gaps())
-        assert count == CEILING_REPLICATES
+        assert count == CEILING_REPLICATES == R_MAX
         assert MARGINS.standardized_bias > PILOT_BIAS_CEILING
 
     def test_the_pass_probabilities(self) -> None:
@@ -674,6 +690,90 @@ def pilot_offset(summary: pd.DataFrame, key: tuple[str, str]) -> float:
     return (float(row["bias"]) - properties.EXACT_BIAS[key]) / float(row["sd"])
 
 
+def pilot_inputs(summary: pd.DataFrame) -> tuple[dict[str, float], dict[str, float]]:
+    """The rule's 17 checks and 4 control gaps at a pilot summary's values, in pilot SDs."""
+    checks = equivalence_checks(
+        lambda key: float(reading(summary, *estimate_cells()[key])["bias_over_sd"]),
+        lambda key: pilot_offset(summary, key),
+    )
+    gaps = {
+        f"{f}/{c}": abs(properties.EXACT_BIAS[(f, c)])
+        / float(reading(summary, *estimate_cells()[(f, c)])["sd"])
+        for f, c in gated("control")
+    }
+    return checks, gaps
+
+
+def pilot_count(summary: pd.DataFrame) -> int | None:
+    """The rule's count at a pilot summary's values, capped at :data:`R_MAX` (:func:`capped_count`)."""
+    checks, gaps = pilot_inputs(summary)
+    return capped_count(checks, pilot.DRAWS, gaps)
+
+
+def synthetic_summary(value: Callable[[int], float]) -> pd.DataFrame:
+    """A pilot summary built in memory, never committed: gated cell ``i`` reads ``value(i)`` SDs.
+
+    A positive's bias, or a control's offset from its exact limit, is ``value(i)`` times the
+    cell's influence-curve SD; the primary reads its twin's.  Ungated rows read zero bias.
+    """
+    controls = sorted(gated("control"))
+    keys = sorted(gated("positive")) + controls
+    by_row = {estimate_cells()[key]: (i, key) for i, key in enumerate(keys)}
+    assert len(by_row) == len(keys)
+    rows = []
+    for setting in law.SETTINGS:
+        for regimen in law.MASS:
+            bias, scale = 0.0, 1.0
+            if (setting, regimen) in by_row:
+                i, key = by_row[(setting, regimen)]
+                scale = sd(key)
+                bias = value(i) * scale
+                if key in controls:
+                    bias += properties.EXACT_BIAS[key]
+            rows.append(
+                {"setting": setting, "regimen": regimen, "bias": bias, "sd": scale}
+                | {"bias_over_sd": bias / scale}
+            )
+    return pd.DataFrame(rows)
+
+
+class TestThePreReadCap:
+    """The pre-read's exit on synthetic pilot tables, before any pilot exists.
+
+    Values inside the ceiling can still need more than :data:`R_MAX`, or no count at all: the
+    pooled reading shares one heterogeneity bound, and a spread between cells feeds it.
+    """
+
+    def test_the_uniform_ceiling_reads_the_cap(self) -> None:
+        assert pilot_count(synthetic_summary(lambda i: PILOT_BIAS_CEILING)) == R_MAX
+
+    def test_the_planning_value_reads_the_declared_count(self) -> None:
+        assert pilot_count(synthetic_summary(lambda i: PLANNING_BIAS)) == PLANNED_REPLICATES
+
+    @pytest.mark.parametrize(
+        ("spread", "uncapped"),
+        [(0.04, 3_000), (0.05, 18_400), (0.06, None)],
+        ids=["inside_the_cap", "above_the_cap", "no_count"],
+    )
+    def test_a_spread_inside_the_ceiling_answers_to_the_cap(
+        self, spread: float, uncapped: int | None
+    ) -> None:
+        """Alternating signs inside the ceiling: ±0.04 SD needs 3,000, ±0.05 SD 18,400, ±0.06 none."""
+        table = synthetic_summary(lambda i: spread if i % 2 == 0 else -spread)
+        for key in gated("positive"):
+            assert abs(reading(table, *estimate_cells()[key])["bias_over_sd"]) <= PILOT_BIAS_CEILING
+        for key in gated("control"):
+            assert abs(pilot_offset(table, key)) <= PILOT_BIAS_CEILING
+        checks, gaps = pilot_inputs(table)
+        if uncapped is None:
+            with pytest.raises(ValueError, match="no size"):
+                replicate_rule(checks, pilot.DRAWS, gaps)
+        else:
+            assert replicate_rule(checks, pilot.DRAWS, gaps)[0] == uncapped
+        expected = uncapped if uncapped is not None and uncapped <= R_MAX else None
+        assert pilot_count(table) == expected
+
+
 class TestThePreRead:
     """Read once the pilot's summary is committed; skipped before."""
 
@@ -718,17 +818,12 @@ class TestThePreRead:
             assert row["trimmed_share"] == pytest.approx(limit_share, abs=0.02)
 
     def test_the_pilot_rule_keeps_the_declared_count(self, summary: pd.DataFrame) -> None:
-        """The declared R is the planning count, raised if the pilot's rule asks: never lowered."""
-        checks = equivalence_checks(
-            lambda key: float(reading(summary, *estimate_cells()[key])["bias_over_sd"]),
-            lambda key: pilot_offset(summary, key),
-        )
-        gaps = {
-            f"{f}/{c}": abs(properties.EXACT_BIAS[(f, c)])
-            / float(reading(summary, *estimate_cells()[(f, c)])["sd"])
-            for f, c in gated("control")
-        }
-        count, _ = replicate_rule(checks, pilot.DRAWS, gaps)
+        """The declared R is the planning count, raised if the pilot's rule asks: never lowered.
+
+        A count above :data:`R_MAX`, or none, is a finding before the run.
+        """
+        count = pilot_count(summary)
+        assert count is not None, "the pilot rule exceeds R_MAX or has no count: a finding"
         assert max(PLANNED_REPLICATES, count) == properties.REPLICATES
 
 
