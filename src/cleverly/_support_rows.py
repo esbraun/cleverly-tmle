@@ -2771,8 +2771,6 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
             "empirical efficiency ratio 0.9855 to 1.0615, reported efficiency ratio 0.9783 to"
             " 0.9899"
         ),
-        "RM18-ordinary-weighted: bias -0.0025 to 0.0019, margin 0.0075",
-        "RM18-ordinary-weighted: bias -0.0027 to 0.0075, margin 0.0172",
     ),
     "G04": (
         (
