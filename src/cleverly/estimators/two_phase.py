@@ -111,8 +111,32 @@ CLUSTER_REFUSAL: Final = _gap(
 )
 #: An estimator other than the point TMLE.
 ESTIMATOR_REFUSAL: Final = _gap(
-    "The two-phase correction needs the estimator's full-data influence curve as the weight "
-    "times the curve at the tilted law, which is tested for the point TMLE only."
+    "The two-phase and case-control corrections need the estimator's full-data influence "
+    "curve as the design weight times the curve at the tilted law, which is tested for the "
+    "point TMLE only."
+)
+#: Regimes and ``interventions=`` beside a sampling design.
+REGIME_REFUSAL: Final = _gap(
+    "No identity test covers a regime or intervention curve under a sampling design: the "
+    "two-phase and case-control curves are tested for the arm means, their contrasts, att, "
+    "atc and the modified treatment policies of a dose only."
+)
+#: A vector treatment beside a two-phase design, on the density route.
+VECTOR_REFUSAL: Final = _gap(
+    "No identity test covers a vector treatment under a two-phase design: its joint density "
+    "is fitted from component blocks that have no phase-two restriction tested yet."
+)
+#: A fold-targeted or weight-targeted fluctuation beside a sampling design.
+TARGETING_REFUSAL: Final = _gap(
+    "targeting_scheme='fold' centres the curve within folds with fold-specific shares, and "
+    "target_weights=True moves the weights into the clever covariate, so neither curve is "
+    "shown to be the globally normalised design weight times a curve at the tilted law."
+)
+#: A declared sampling probability below one on a row declared certain.
+CERTAIN_PROBABILITY_REFUSAL: Final = _invalid(
+    "A row declared certain has a declared sampling probability below 1. A unit sampled "
+    "with certainty has probability 1; correct the sampling_probability= column or the "
+    "certain= column."
 )
 #: An option whose curve is not the normalised weight times a curve at the tilted law.
 OPTION_REFUSAL: Final = _gap(
@@ -138,7 +162,9 @@ SAMPLE_LAW_REFUSAL: Final = _invalid(
 )
 #: A nuisance learner that takes no ``sample_weight``.
 SAMPLE_WEIGHT_REFUSAL: Final = _invalid(
-    "Rows outside phase 2 carry weight zero; a learner that ignores sample_weight would fit them."
+    "A sampling design reaches the learners only through their weights: rows outside phase 2 "
+    "carry weight zero and case-control rows carry the design weights, so a learner that "
+    "ignores sample_weight would fit the sample as drawn."
 )
 #: A sampling probability at its upper bound on a row not declared certain.
 UPPER_BOUND_REFUSAL: Final = _invalid(
@@ -205,6 +231,10 @@ DESIGN_REFUSALS: Final[Mapping[str, Refusal]] = {
     "classifier_route": CLASSIFIER_REFUSAL,
     "cluster": CLUSTER_REFUSAL,
     "estimator": ESTIMATOR_REFUSAL,
+    "regime": REGIME_REFUSAL,
+    "vector": VECTOR_REFUSAL,
+    "targeting": TARGETING_REFUSAL,
+    "certain_probability": CERTAIN_PROBABILITY_REFUSAL,
     "option": OPTION_REFUSAL,
     "bootstrap": BOOTSTRAP_REFUSAL,
     "second_coarsening": SECOND_COARSENING_REFUSAL,
@@ -629,9 +659,15 @@ def check_design_declaration(
     if case_control is not None:
         clash = [name for name in clash if name != case_control.matched_on]
     if clash:
+        hint = (
+            " For a case-cohort study whose cases are certain, copy the outcome into a "
+            "separate 0/1 column, list it in phase_one= and pass it as certain=."
+            if certain is not None and certain in clash
+            else ""
+        )
         raise DataError(
             f"the design columns {clash} are also outcome, treatment or adjustment columns; a "
-            "design column describes the sampling and is not analysed"
+            "design column describes the sampling and is not analysed." + hint
         )
     if len(set(phase_one)) != len(tuple(phase_one)):
         raise DataError(f"phase_one= contains duplicate columns: {list(phase_one)}")
@@ -787,6 +823,8 @@ def prepare_two_phase(
             )
     if declared is not None and np.any((declared == 1.0) & ~sure):
         _raise(UPPER_BOUND_REFUSAL)
+    if declared is not None and np.any(sure & (declared < 1.0)):
+        _raise(CERTAIN_PROBABILITY_REFUSAL)
     phase_two_only = [name for name in dict.fromkeys(roles) if name not in phase_one]
     holes = [name for name in phase_two_only if (_missing(frame, name) & selected).any()]
     if holes:
@@ -964,7 +1002,6 @@ def design_refusal(
         or estimator.repeats != 1
         or estimator.learned_rule is not None
         or estimator.natural_course is not None
-        or estimator.interventions
         or estimator.msm is not None
         or estimator.incremental
         or estimator.effect_modification is not None
@@ -974,16 +1011,19 @@ def design_refusal(
         or bool(_NATURAL_COURSE_NAMES & set(estimands))
     ):
         return OPTION_REFUSAL
+    if estimator.interventions:
+        return REGIME_REFUSAL
+    if estimator.targeting_scheme != "pooled" or estimator.target_weights:
+        return TARGETING_REFUSAL
     if data.two_phase is not None:
+        route = estimator.ratio if estimator.ratio is not None else estimator._route
         if data.treatment_kind == "vector" or data.is_vector_treatment:
+            return CLASSIFIER_REFUSAL if route == "classifier" else VECTOR_REFUSAL
+        if estimator.policies and not data.is_continuous_treatment and route == "classifier":
             return CLASSIFIER_REFUSAL
-        if estimator.policies and not data.is_continuous_treatment:
-            route = estimator.ratio if estimator.ratio is not None else estimator._route
-            if route == "classifier":
-                return CLASSIFIER_REFUSAL
-        for learner in (estimator.outcome_learner, estimator.treatment_learner):
-            if learner is not None and not supports_sample_weight(learner):
-                return SAMPLE_WEIGHT_REFUSAL
+    for learner in (estimator.outcome_learner, estimator.treatment_learner):
+        if learner is not None and not supports_sample_weight(learner):
+            return SAMPLE_WEIGHT_REFUSAL
     return None
 
 
