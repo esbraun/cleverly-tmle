@@ -48,6 +48,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 import cleverly
 from cleverly.estimators.serialize import dumps, loads
 from cleverly.exceptions import CapabilityError, LongitudinalError, RefusalReason
+from cleverly.learners.crossfit import Folds
 from cleverly.longitudinal import (
     LTMLE,
     DynamicRegimen,
@@ -57,8 +58,17 @@ from cleverly.longitudinal import (
     learned,
 )
 from cleverly.longitudinal.learned import LearnedRules, learned_plan
-from cleverly.longitudinal.sequential import fit_mechanism, untargeted_recursion
+from cleverly.longitudinal.sequential import (
+    _FILLER,
+    _fit_node_regression,
+    _single_arm_predictions,
+    fit_mechanism,
+    seed_carried,
+    untargeted_recursion,
+)
+from cleverly.utils.phases import phase
 from tests.studies._learned_regimen_k import Longhand, q_learning
+from tests.unit import test_longitudinal_learned_regimen as two_node
 
 LABEL = "ey_regimen[learned regimen]"
 TREATMENT = ["A1", "A2", "A3"]
@@ -261,6 +271,148 @@ def test_wk_l4_four_nodes_fit_and_match_the_longhand() -> None:
     assert [node.node for node in record.nodes] == [1, 2, 3, 4]
     assert np.isfinite(result[LABEL].psi) and result[LABEL].std_error > 0
     assert result[LABEL].support.label == "experimental"
+
+
+# --------------------------------------------------------------------------- W-K2
+
+# The two-node recursion before X11 (b2)(1), kept verbatim so the K-node one is held to it.
+# Names it reads: Folds, seed_carried, _single_arm_predictions, _fit_node_regression, _FILLER,
+# phase and learned._rule.
+_rule = learned._rule
+
+
+def _two_node_baseline(
+    data: Any,
+    plan: Any,
+    *,
+    scaler: Any,
+    outcome_learner: Any,
+    pseudo_learner: Any,
+    train: np.ndarray,
+    fold: int | None,
+    bounds: dict[int, Any] | None,
+    second_rule: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """``learned._learn_in_fold`` as it stood at two nodes (main 0950da67), verbatim.
+
+    One fold's backward plug-in Q-learning on its training rows.
+
+    ``second_rule`` replaces the learned second-node rule in the first node's target, for the
+    witness that the first-node rule reads the learned one.  ``None`` is the estimator.
+
+    Returns
+    -------
+    tuple of np.ndarray
+        The ``(n, 2)`` assignment, the ``(n, 2)`` blips at it, and the ``(n, 2)`` second-node
+        blips under each first-node arm.
+    """
+    inner = Folds.single(data.n)
+    bounds = {} if bounds is None else bounds
+    seed = seed_carried(data, scaler, horizon=2)
+    first_arm = np.asarray(data.node_codes(1), dtype=float)
+    # The second node's regressions run under the observed first-node arm, so every row
+    # uncensored after the first node is at risk there and is predicted.  The fit rows of arm
+    # ``a1`` are restricted to the training rows that took ``a1``: the regression is the
+    # stratified one of the static plan ``(a1, a2)``, and the prediction reaches every row.
+    observed = np.zeros_like(plan.values, dtype=float)
+    observed[:, 0] = first_arm
+    observed_plan = plan.with_assignment(observed)
+    at_risk = observed_plan.masks(data).at_risk(2)
+    rows = np.arange(data.n)
+    second = np.full((data.n, 2), np.nan)
+    first = np.full((data.n, 2), np.nan)
+    second_rules = np.zeros((data.n, 2))
+    for arm in (0, 1):
+        took = np.asarray(first_arm == arm)
+        with phase("outcome_learner_fit"):
+            arms = _single_arm_predictions(
+                data,
+                observed_plan,
+                seed,
+                2,
+                2,
+                outcome_learner=outcome_learner,
+                pseudo_learner=pseudo_learner,
+                folds=inner,
+                cause=None,
+                fit_rows=train & took,
+                outer_fold=fold,
+                n_jobs=1,
+                # The Q-learning clips to [0, 1], the scale every recursion runs on: a binary
+                # outcome, or a continuous one rescaled by q_bounds, so it agrees with the
+                # estimator's own clip there.
+                clip=(0.0, 1.0),
+                bound=bounds.get(2),
+            )
+        blip = np.where(at_risk, arms[:, 1] - arms[:, 0], np.nan)
+        rule = _rule(blip) if second_rule is None else np.asarray(second_rule, dtype=float)
+        second[:, arm] = blip
+        second_rules[:, arm] = rule
+        carried = np.where(at_risk, arms[rows, rule.astype(np.int64)], _FILLER)
+        values = np.zeros_like(plan.values, dtype=float)
+        values[:, 0] = float(arm)
+        values[:, 1] = rule
+        branch = plan.with_assignment(values)
+        node = _fit_node_regression(
+            data,
+            branch,
+            carried,
+            1,
+            2,
+            outcome_learner=outcome_learner,
+            pseudo_learner=pseudo_learner,
+            folds=inner,
+            cause=None,
+            masks=branch.masks(data),
+            fit_rows=train,
+            outer_fold=fold,
+            bound=bounds.get(1),
+        )
+        first[:, arm] = node.initial
+    first_blip = first[:, 1] - first[:, 0]
+    first_rule = _rule(first_blip)
+    chosen = first_rule.astype(np.int64)
+    assignment = np.column_stack([first_rule, second_rules[rows, chosen]])
+    blips = np.column_stack([first_blip, second[rows, chosen]])
+    return assignment, blips, second
+
+
+@pytest.mark.parametrize("bounded", [False, True])
+def test_wk2_two_nodes_learn_the_rules_they_learned_before(bounded: bool) -> None:
+    """At two nodes the K-node recursion returns the shipped one's arrays exactly."""
+    frame = two_node.panel()
+    result = two_node.fit(frame)
+    data = result.data
+    plan = learned_plan(LearnedRegimen(), data)
+    bounds = None
+    if bounded:
+        declared = {1: (0.45, 0.55), 2: (0.35, 0.65)}
+        estimator_ = LTMLE(LearnedRegimen(), **two_node.settings(node_bounds=declared))
+        resolved, _ = estimator_._resolve_node_bounds(data, result.scaler)
+        assert resolved is not None
+        bounds = resolved[None]
+    for fold in range(two_node.FOLDS):
+        common = {
+            "scaler": result.scaler,
+            "outcome_learner": two_node.logistic(),
+            "pseudo_learner": LinearRegression(),
+            "train": _training(result.folds, fold, data.n),
+            "fold": fold,
+            "bounds": bounds,
+        }
+        assignment, blips, (second,) = learned._learn_in_fold(
+            data, plan, keep_branch_blips=True, **common
+        )
+        old_assignment, old_blips, old_second = _two_node_baseline(data, plan, **common)
+        assert np.array_equal(assignment, old_assignment)
+        assert np.array_equal(blips, old_blips, equal_nan=True)
+        assert np.array_equal(second, old_second, equal_nan=True)
+        # The witness hook: later_rules at node 2 is the old second_rule.
+        ones = np.ones(data.n)
+        injected, _, _ = learned._learn_in_fold(data, plan, later_rules={2: ones}, **common)
+        assert np.array_equal(
+            injected, _two_node_baseline(data, plan, second_rule=ones, **common)[0]
+        )
 
 
 # --------------------------------------------------------------------------- W-K1
