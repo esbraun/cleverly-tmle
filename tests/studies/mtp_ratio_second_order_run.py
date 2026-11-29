@@ -311,15 +311,24 @@ def run(arm: str, phase: str, n: int, lane: int, lanes: int, total: int, path: s
     done: set[int] = set()
     if os.path.exists(path):
         with open(path) as handle:
-            for line in handle:
-                if not line.strip():
-                    continue
-                row = json.loads(line)
-                if (row["arm"], row["phase"], row["n"]) != (arm, phase, n):
-                    raise SystemExit(
-                        f"{path} holds a line of {row['arm']}, {row['phase']}, n = {row['n']}"
-                    )
-                done.add(row["replicate"])
+            lines = handle.read().split("\n")
+        if lines and lines[-1].strip():
+            # A lane killed mid-write leaves a partial last line: drop it, refit that replicate.
+            try:
+                json.loads(lines[-1])
+            except json.JSONDecodeError:
+                lines = lines[:-1]
+                with open(path, "w") as handle:
+                    handle.write("".join(line + "\n" for line in lines if line.strip()))
+        for line in lines:
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            if (row["arm"], row["phase"], row["n"]) != (arm, phase, n):
+                raise SystemExit(
+                    f"{path} holds a line of {row['arm']}, {row['phase']}, n = {row['n']}"
+                )
+            done.add(row["replicate"])
     with open(path, "a") as handle:
         for rep in range(lane, total, lanes):
             if rep in done:

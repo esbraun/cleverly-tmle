@@ -342,13 +342,85 @@ def test_an_oracle_outside_check_zero_stops_the_reading(tmp_path: Any) -> None:
 
 
 def test_the_sizing_rule_sizes_the_matched_law_at_its_own_noise() -> None:
-    """At the matched law's own noise (ratio 1) the H1-H3 pair needs 400 draws at both sizes,
-    and H4's net at 8,000, carrying 4c's +0.0325 gap, needs more; a noisier law raises R and a
-    quieter one cannot lower it."""
+    """At the matched law's own noise (ratio 1) and an old-default net distance like its own
+    (lower bounds 0.08 at 2,000, 0.02 at 8,000), the H1-H3 pair needs 400 draws at both sizes,
+    and H4's net at 8,000, carrying 4c's +0.0325 gap, needs more.  A noisier law raises R, a
+    quieter one cannot lower it, and an old default at the oracle's net leaves reading 5 no
+    slack."""
     unit = {(k, n): 1.0 for k in ("net", "curve", "efficiency") for n in runner.SIZES}
-    chosen = reader.size(unit)
+    matched = {2_000: 0.08, 8_000: 0.02}
+    chosen = reader.size(unit, matched)
     assert chosen["H123 n=2000"] == 400 and chosen["H123 n=8000"] == 400
     assert chosen["H45 n=8000"] == 800
-    loud = reader.size(dict.fromkeys(unit, 2.0))
-    assert loud["H123 n=2000"] > 400
-    assert reader.size(dict.fromkeys(unit, 0.5)) == chosen
+    loud = reader.size(dict.fromkeys(unit, 2.0), matched)
+    assert loud["H123 n=2000"] is None or loud["H123 n=2000"] > 400
+    assert reader.size(dict.fromkeys(unit, 0.5), matched) == chosen
+    near = reader.size(unit, {2_000: 0.0, 8_000: 0.0})
+    assert near["H123 n=2000"] is None or near["H123 n=2000"] > 400
+
+
+def _synthetic_pilot(directory: Any, *, old_net_shift: float) -> None:
+    """50 pilot draws of H1 and H3 per size; H1's estimate carries ``old_net_shift P_n D0``."""
+    rng = np.random.default_rng(11)
+    for n in runner.SIZES:
+        rows: dict[str, list[dict[str, Any]]] = {"H1": [], "H3": []}
+        for rep in range(reader.PILOT_R):
+            c1, c3 = {}, {}
+            for label in law.MOVING:
+                pn = rng.normal(0.0, 0.3 / np.sqrt(n))
+                rem = rng.normal(0.0, 1.5 / n)
+                row = {
+                    "se": 0.3 / np.sqrt(n),
+                    "truth": 0.02,
+                    "pn_d0": pn,
+                    "var_d0": 0.09,
+                    "ratio_max": 5.0,
+                    "ratio_ess": 1300.0,
+                }
+                c3[label] = dict(row, estimate=0.02 + pn + rem, curve_var=0.09)
+                c1[label] = dict(row, estimate=0.02 + pn + rem + old_net_shift * pn, curve_var=0.07)
+            for arm, contrasts in (("H1", c1), ("H3", c3)):
+                rows[arm].append(
+                    {
+                        "arm": arm,
+                        "replicate": rep,
+                        "n": n,
+                        "phase": "pilot",
+                        "commit": "abc1234ff",
+                        "contrasts": contrasts,
+                    }
+                )
+        for arm, lines in rows.items():
+            text = "".join(json.dumps(line) + "\n" for line in lines)
+            (directory / f"{arm}_n{n}.jsonl").write_text(text)
+
+
+def test_the_pilot_sees_a_defect_and_sizes_on_the_old_defaults_distance(tmp_path: Any) -> None:
+    _synthetic_pilot(tmp_path, old_net_shift=-0.6)
+    result = reader.pilot(tmp_path, "abc1234")
+    assert result["sees the defect"]  # curve 0.07 / 0.09 against 1.0
+    assert all(v > 0.0 for v in result["old default's net distance, lower bound"].values())
+    assert set(result["R"]) == {f"{p} n={n}" for p in ("H123", "H45") for n in runner.SIZES}
+
+
+def test_an_oracle_whose_only_miss_is_its_standard_error_does_not_stop(tmp_path: Any) -> None:
+    _synthetic_run(tmp_path)
+    path = tmp_path / "H3_n2000.jsonl"
+    lines = [json.loads(line) for line in path.read_text().splitlines()]
+    for line in lines:
+        line["contrasts"]["scale"]["se"] *= 0.8
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    result = reader.readings(tmp_path, COUNTS, "abc1234")
+    check = result["oracle stop"]["H3 scale n=2000"]
+    assert check["ok"] and check["se_ratio_99"][1] < 1.0
+
+
+def test_a_lane_refuses_a_file_of_another_run_and_drops_a_cut_line(tmp_path: Any) -> None:
+    path = tmp_path / "lane.jsonl"
+    done = {"arm": "H3", "phase": "pilot", "n": 2_000, "replicate": 0}
+    path.write_text(json.dumps(dict(done, arm="H1")) + "\n")
+    with pytest.raises(SystemExit, match="holds a line"):
+        runner.run("H3", "pilot", 2_000, 0, 1, 1, str(path))
+    path.write_text(json.dumps(done) + '\n{"arm": "H')
+    runner.run("H3", "pilot", 2_000, 0, 1, 1, str(path))  # replicate 0 is done: nothing to fit
+    assert [json.loads(line) for line in path.read_text().splitlines()] == [done]

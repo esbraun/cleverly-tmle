@@ -92,6 +92,8 @@ PILOT_R = 50
 #: The candidate R of each arm pair and size, smallest first (:func:`predict`).
 R_LADDER = (400, 800, 1_200, 1_600)
 SIZING_TARGET = 0.95
+#: Monte Carlo draws of reading 5's folded statistic in :func:`predict`.
+FIVE_DRAWS = 200_000
 #: Stage 4's check 0, the oracle stop: an oracle arm outside it stops the reading.
 ORACLE_VAR_R = 0.03
 ORACLE_MEAN_R = 0.05
@@ -154,6 +156,8 @@ def load(
                 raise SystemExit(f"{path}: a line of {row['arm']}, n = {row['n']}, {row['phase']}")
             if len(commit) < 7 or not str(row.get("commit", "")).startswith(commit):
                 raise SystemExit(f"{path}: a line written at {row.get('commit')}, not {commit}")
+            if row.get("commit") == "unknown":
+                raise SystemExit(f"{path}: a line written outside a git checkout")
             if row["replicate"] in rows:
                 raise SystemExit(f"{path}: replicate {row['replicate']} of {arm} seen twice")
             rows[row["replicate"]] = row
@@ -433,10 +437,13 @@ def predict(
     its ratio was 3.8 against a floor of 2.  The SE-ratio intervals are fixed-level 99% tests
     whose false-fail rate does not move with R, so they are not sized either.
 
-    Reading 5's gap, ``|net(X) - net(O)| - |net(H1) - net(O)|``, depends on how far the old
-    default sits from the oracle on law H, not on the matched law: ``old_gap[n]`` is the pilot's
-    lower bound on ``|net(H1) - net(H3)|`` (:func:`pilot`), and the gap is the matched
-    ``|net(X) - net(O)|`` minus it.  Without it the matched law's own gap is used.
+    Reading 5's statistic ``|u| - |v|``, with ``u = net(X) - net(O)`` and
+    ``v = net(H1) - net(O)``, is folded, so it is simulated rather than read off a normal:
+    ``u`` is normal at the matched gap with the matched X-minus-O noise, and ``v`` normal at a
+    distance ``D`` with the pilot analogue's H1-minus-O noise rescaled from 50 draws to ``r``,
+    the two independent.  ``D`` is ``old_gap[n]``, the pilot's one-SD lower bound on
+    ``|net(H1) - net(H3)|`` (:func:`pilot`), or 0 without it.  The pass probability rises with
+    ``D``, so a bound of 0 sizes as if the old default sat at the oracle's ``net``.
     """
     scale = np.sqrt(400.0 / r)
     m = MATCHED
@@ -444,14 +451,16 @@ def predict(
     def sd(key: str, stat: str, n: int) -> float:
         return m[f"sd {key}"] * max(ratios[(stat, n)], 1.0) * scale
 
-    def above(margin: float, gap: str | float, key: str, stat: str, n: int) -> float:
-        value = m[gap] if isinstance(gap, str) else gap
-        return float(norm.cdf((margin - value) / sd(key, stat, n)))
+    def above(margin: float, gap: str, key: str, stat: str, n: int) -> float:
+        return float(norm.cdf((margin - m[gap]) / sd(key, stat, n)))
 
-    def five(n: int) -> str | float:
-        if old_gap is None:
-            return f"gap five {n}"
-        return abs(m[f"gap net {n}"]) - old_gap[n]
+    def five(n: int) -> float:
+        rng = np.random.default_rng(BOOTSTRAP_SEED + n)
+        u = rng.normal(m[f"gap net {n}"], sd(f"net {n}", "net", n), FIVE_DRAWS)
+        spread = m[f"pilot sd net {n}"] * max(ratios[("net", n)], 1.0) * np.sqrt(PILOT_R / r)
+        z = rng.normal(0.0, 1.0, FIVE_DRAWS)
+        d = 0.0 if old_gap is None else old_gap[n]
+        return float(np.mean(np.abs(u) - np.abs(d + spread * z) <= COMPARATIVE_MARGIN))
 
     return {
         "1 H2 n=2000": above(DELTA, "gap net 2000", "net 2000", "net", 2_000),
@@ -467,8 +476,8 @@ def predict(
             m["gap efficiency 8000"],
             sd("efficiency 8000", "efficiency", 8_000),
         ),
-        "5 net n=2000": above(COMPARATIVE_MARGIN, five(2_000), "five 2000", "net", 2_000),
-        "5 net n=8000": above(COMPARATIVE_MARGIN, five(8_000), "five 8000", "net", 8_000),
+        "5 net n=2000": five(2_000),
+        "5 net n=8000": five(8_000),
         "1 H4 n=2000": above(DELTA, "gap net H4", "net H4", "net", 2_000),
         "1 H4 n=8000": above(DELTA, "gap net H4", "net 8000", "net", 8_000),
     }
@@ -521,17 +530,17 @@ def pilot(directory: Path, commit: str) -> dict[str, Any]:
                 "curve gap": s3["curve"] - s1["curve"],
                 "H3 check 0 (reported)": oracle_stop(g3, n, f"pilot H3 {tag}"),
             }
+            # A lower bound on |net(H1) - net(H3)|: the estimate less one bootstrap SD, at least
+            # 0, the smaller of the two contrasts', so the pilot credits reading 5 with no more
+            # slack than it shows.
+            distance = bootstrap(
+                [g1, g3],
+                lambda a, b, n=n: stats_of(a, n)["net"] - stats_of(b, n)["net"],
+                _offset(f"pilot old gap {label} {n}"),
+            )
+            bound = max(0.0, abs(s1["net"] - s3["net"]) - float(np.nanstd(distance, ddof=1)))
+            old_gap[n] = min(old_gap.get(n, np.inf), bound)
             if label == "scale":
-                # A lower bound on |net(H1) - net(H3)|: the estimate less one bootstrap SD, at
-                # least 0, so a pilot cannot credit reading 5 with more slack than it shows.
-                distance = bootstrap(
-                    [g1, g3],
-                    lambda a, b, n=n: stats_of(a, n)["net"] - stats_of(b, n)["net"],
-                    _offset(f"pilot old gap {n}"),
-                )
-                old_gap[n] = max(
-                    0.0, abs(s1["net"] - s3["net"]) - float(np.nanstd(distance, ddof=1))
-                )
                 if n == SIZES[0]:
                     out["sees the defect"] = s3["curve"] - s1["curve"] >= PILOT_GAP
                 for stat in ("net", "curve", "efficiency"):
