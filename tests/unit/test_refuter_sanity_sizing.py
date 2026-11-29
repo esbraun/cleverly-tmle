@@ -194,3 +194,21 @@ def test_every_truth_row_takes_one_reading() -> None:
     table = readings()
     assert len(table) == 6
     assert set(EVIDENCE_ROWS) <= set(table)
+
+
+#: The six readings the registration published (Fix-7 part D); the owner closed on these.
+PUBLISHED = {
+    ("refuter-calibration-band", "point", "ate"): "under-resolved",
+    ("refuter-calibration-longitudinal", "end_of_study", "ate"): "calibrated",
+    ("refuter-calibration-longitudinal", "survival", "ate"): "calibrated",
+    ("refuter-calibration-point", "binomial", "ate"): "under-resolved",
+    ("refuter-calibration-point", "gaussian", "ate"): "calibrated",
+    ("refuter-sampled", "gaussian", "ate"): "consistent",
+}
+
+
+def test_the_committed_readings_are_the_published_ones_and_none_is_a_suspect() -> None:
+    """A regeneration that moves a reading, or turns a row into a defect suspect, fails here."""
+    table = readings()
+    assert table == PUBLISHED
+    assert not set(table.values()) & SUSPECTS

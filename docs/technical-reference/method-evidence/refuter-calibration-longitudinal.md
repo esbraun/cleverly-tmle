@@ -127,11 +127,13 @@ scope is the configuration that its cells recorded in `cells.csv`.
 `tests/unit/test_refuter_calibration_longitudinal_registry.py` checks each scope against the
 passing cells of the committed run.
 
-Both primary truth rows pass at 1,000 replications, raised from 200 before the run. The
-end-of-study (S1) row covers 0.957 (lower limit 0.9377) with an SE ratio of 0.9969 (99% interval
-0.9386 to 1.0632). The survival (L1) row covers 0.951 (lower limit 0.9307) with an SE ratio of
-0.9974 (0.9415 to 1.0603). The SE ratio of 0.9271 that the S1 row read at 200 replications does not
-recur.
+Both primary truth rows pass at 1,000 replications, raised from 200 before the run. The end-of-study
+(S1) row covers 0.957 (lower limit 0.9377) with an SE ratio of 0.9969 (99% interval 0.9386 to
+1.0632). The survival (L1) row covers 0.951 (lower limit 0.9307) with an SE ratio of 0.9974 (0.9415
+to 1.0603). The 200 registered draws, which read an S1 SE ratio of 0.9271, sit unchanged inside the
+1,000, and the 800 new draws bring the ratio to 0.9969. That second look at the registered draws at
+most about doubles the row's false-pass rate at the floor, to about 0.01.
+
 `se_ratio_reading` in `tests/unit/test_refuter_sanity_sizing.py` applies the SE-ratio reading
 that was declared before the run. It reads both intervals as calibrated within the band
 [0.93, 1.07].

@@ -242,14 +242,16 @@ the committed trials.
 
 The primary truth row passes at 1,000 replications, raised from 200 before the run. Its bias
 interval, -0.0032 to 0.0043 in outcome units, lies inside the margin of 0.0115, coverage is 0.959
-(lower limit 0.9400), and the SE ratio is 1.0377 (99% interval 0.9846 to 1.0993). The SE ratio of
-1.197 that the row read at 200 replications does not recur.
+(lower limit 0.9400), and the SE ratio is 1.0377 (99% interval 0.9846 to 1.0993). The 200 registered
+draws, which read an SE ratio of 1.197, sit unchanged inside the 1,000, and the 800 new draws bring
+the ratio to 1.0377. That second look at the registered draws at most about doubles the row's
+false-pass rate at the floor, to about 0.01.
 
 The study's own 1,000 I2-F trials fit the same configuration on other seeds, with an SE ratio of
 1.015 and a 99% interval of 0.958 to 1.082. `se_ratio_reading` in
-`tests/unit/test_refuter_sanity_sizing.py` applies the SE-ratio reading that was declared before
-the run. It reads this row against the I2-F interval first. The two intervals overlap, so the
-reading is consistent.
+`tests/unit/test_refuter_sanity_sizing.py` applies the SE-ratio reading that was declared before the
+run. It reads this row against the I2-F interval, not against the calibration band. The two
+intervals overlap, so the reading is consistent.
 
 ## Measured values
 

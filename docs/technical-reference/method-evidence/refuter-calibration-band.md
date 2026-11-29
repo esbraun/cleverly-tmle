@@ -87,7 +87,8 @@ of the committed run.
 The primary truth row passes at 1,000 replications. The phase was raised from 200 before the run.
 The bias interval, -0.0018 to 0.0027 in outcome units, lies inside the margin of 0.0068. Coverage
 is 0.953 (lower limit 0.9330), and the SE ratio is 1.0336 (99% interval 0.9760 to 1.0986). The
-first 200 replications are the registered draws, read again.
+first 200 replications are the registered draws, read again inside the 1,000: a second look that
+at most about doubles the row's false-pass rate at the floor, to about 0.01.
 
 `se_ratio_reading` in `tests/unit/test_refuter_sanity_sizing.py` applies the SE-ratio reading that
 was declared before the run. It reads this interval as under-resolved: the interval contains 1 but

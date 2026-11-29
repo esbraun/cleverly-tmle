@@ -120,7 +120,10 @@ row covers 0.952 (lower limit 0.9318) with an SE ratio of 0.9886 (0.9345 to 1.04
 `se_ratio_reading` in `tests/unit/test_refuter_sanity_sizing.py` applies the SE-ratio reading that
 was declared before the run. It reads the binary interval as under-resolved, because it contains 1
 but leaves the band [0.93, 1.07]. It reads the Gaussian interval as calibrated within the band.
-Neither is a defect suspect, and the first 200 replications are the registered draws.
+Neither is a defect suspect.
+
+The first 200 replications are the registered draws, read again inside the 1,000: a second look that
+at most about doubles the row's false-pass rate at the floor, to about 0.01.
 
 ## Measured values
 
