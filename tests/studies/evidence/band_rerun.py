@@ -215,6 +215,11 @@ REGENERATED = {
         "Fix-9: regenerated in full on the refined conditional density, which moves its "
         "continuous MSM dose cells, at 58538bf plus the constant-arm band fix 9bb2e74",
     ),
+    "stochastic-categorical-ltmle": (
+        "d54dd2e193d4fcffede2be326b8ef5b64fc3fb07",
+        "Fix-7 part A: regenerated in full with the power cell re-declared at n = 10,000 on "
+        "fresh seeds, from a clean checkout of d54dd2e; the results were committed at 218292b",
+    ),
 }
 #: Each :data:`REGENERATED` study whose run used the plain driver form, and why its record
 #: holds.  That form writes the artifacts into the study directory before the manifest records

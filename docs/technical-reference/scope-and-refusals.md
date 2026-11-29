@@ -211,7 +211,6 @@ with `pytest.raises(match=re.escape(...))`.
 | R-c2 | `step_bound=` with `algorithm="one_step"` | `MethodConfigurationError`, `api_redirection` | `algorithm='one_step' already walks the universal least-favorable submodel in steps of step_size. step_bound= bounds the steps of algorithm='iterative'.` |
 | R-c3 | `step_search=False` without `step_bound=` | `MethodConfigurationError`, `invalid_declaration` | `step_search= chooses how a bounded step is taken, so it needs step_bound=` |
 | R-c4 | `step_bound=` with `survival_model="hazard"` and `targeting="one_step"`. `LTMLE` raises it when it validates its settings, after the malformed-value checks | `MethodConfigurationError`, `api_redirection` | `targeting='one_step' with survival_model='hazard' already walks the universal least-favorable submodel in steps of step_size. step_bound= bounds the steps of targeting='iterative'.` |
-| R-d1 | `ratio_trim=` with `survival_model="hazard"`. `LTMLE` raises it when it validates its settings, after the malformed-value checks | `CapabilityError`, `implementation_gap`, roadmap X80 | `ratio_trim= with survival_model='hazard' is not built. lmtp's trim acts on the density ratios of the iterated-mean recursion, and the hazard targeting has no trim of its clever covariates. X80 in docs/roadmap.md tracks this. Fit ratio_trim= with survival_model='iterated_mean', or fit survival_model='hazard' without ratio_trim= and bound the treatment mechanism with g_bounds=.` |
 | R-abc1 | `iterate="best"`, a declared `stopping=` or `step_bound=` with `fluctuation="linear"` | `MethodConfigurationError`, `invalid_declaration` | `fluctuation='linear' solves the score equation in one closed-form step, so it has no iterate, stopping rule or step bound to choose. Remove iterate=, stopping= and step_bound=, or use fluctuation='logistic'` |
 | R-abc2 | a non-default `stopping=`, `step_bound=`, `step_search=` or `iterate=` on `SDR`, `SDRMethod` | `MethodConfigurationError`, `invalid_declaration` | `the SDR estimator fits no fluctuation, so it has no logistic shrink, iteration limit or score tolerance. LTMLE takes stopping=, so pass the setting there.` The text names the keyword that was declared |
 | R-abc3 | the same settings on `IPSI`, `IPSIMethod` | `MethodConfigurationError`, `invalid_declaration` | `IPSI fits no fluctuation: Kennedy's estimator averages the influence function at the fitted nuisances, so it has no logistic shrink, iteration limit, score tolerance or submodel.` |
@@ -235,7 +234,6 @@ with `pytest.raises(match=re.escape(...))`.
 | R-h6 | a repeated name in `treatment_adjustment=` | `DataError` | `treatment_adjustment repeats {cols}` |
 
 [X78](../roadmap.md#x78-bounded-node-fits-under-a-working-model) tracks R-i3.
-[X80](../roadmap.md#x80-ratio-trimming-on-the-hazard-path) tracks R-d1.
 
 `TMLE.fit(treatment_covariates=)` raises R-h1, R-h4 and R-h6 with the argument named
 `treatment_covariates` in place of `treatment_adjustment`.
@@ -382,9 +380,13 @@ and the reason are checked in `tests/unit/test_support_key.py`.
 The longitudinal support rows read the fitting options of `_x33_options` in
 `src/cleverly/_support_rows.py`. The point-only rows `G56` of the
 [ratio-trim study](method-evidence/option-ratio-trim.md) cover `ratio_trim=` on `LTMLE` and
-`SDR` with linear outcome regressions, and the row `G57` of the
+`SDR` with linear outcome regressions. The point-only rows `G65` of the
+[hazard ratio-trim study](method-evidence/option-ratio-trim-hazard.md) cover it on the hazard
+`LTMLE`, for one cause, one baseline treatment and static or known-policy regimens. The row `G57` of the
 [Markov-order study](method-evidence/option-markov-order.md) covers a declared `markov_order` on
-`LTMLE`. The rows `G55` of the
+`LTMLE`.
+
+The rows `G55` of the
 [LTMLE stopping-rule study](method-evidence/option-stopping-ltmle.md) cover a declared stopping
 rule on the end-of-study Newton walk and on the held survival hazard walk, each with two static
 regimens. Any other longitudinal fit with a stopping rule carries the experimental label. The
@@ -881,6 +883,7 @@ refusal raise before any learner.
 | `targeting="iterative"` | `api_redirection` | the per-horizon algorithm restarts at each horizon and does not target the two factors apart; set `targeting="one_step"` |
 | `stopping=` other than `"relative"`, `iterate="best"`, `n_bootstrap=`, `node_bounds=` | `implementation_gap`, [X91](../roadmap.md#x91-survival-targets-across-the-estimators) | the factor-wise targeting has no form of these yet |
 | a learned regimen or a marginal structural model in the same fit | `implementation_gap` | fit the separable regimens in their own fit |
+| `ratio_trim=` | `CapabilityError`, `invalid_declaration` (`SEPARABLE_RATIO_TRIM_REFUSAL`, pinned in `tests/unit/test_longitudinal_ratio_trim_hazard.py`) | the separable weight reads two treatment arms and a ratio of hazard factors, so it has no single matrix of per-node density ratios whose quantile would set the threshold, and no result gives the remainder of a trimmed separable fit; fit without `ratio_trim=` and bound the mechanism with `g_bounds=` |
 | a rule, a stochastic policy, a shift or a tilt beside a `Separable` | `implementation_gap` | the factor-wise targeting reads every arm as one level of the baseline treatment |
 | two `Separable`s with different `first=` | `implementation_gap` | the initial hazards are fitted once, in one order; fit the two orders apart |
 | `eliminate=` | `different_estimand` | elimination removes the competing cause, so no component of the treatment acts on it |

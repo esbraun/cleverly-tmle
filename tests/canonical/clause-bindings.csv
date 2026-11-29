@@ -1659,7 +1659,7 @@ stochastic-categorical-ltmle,interval_calibration,se ratio in calibration band,s
 stochastic-categorical-ltmle,policy_necessity,bias discriminated,pair_collapse
 stochastic-categorical-ltmle,policy_necessity,bias equivalent,bias
 stochastic-categorical-ltmle,policy_necessity,least displacement over labels,control_concentrated
-stochastic-categorical-ltmle,power,rejection floor,none
+stochastic-categorical-ltmle,power,rejection floor,rejection/0.01
 stochastic-categorical-ltmle,randomizer_projection,bias equivalent,bias
 stochastic-categorical-ltmle,randomizer_projection,projection spread ratio under one,dilate/even
 stochastic-categorical-ltmle,root_n_and_efficiency,bias equivalent,bias
@@ -2073,6 +2073,10 @@ option-markov-order,order_necessity,bias discriminated,control_diffuse
 option-ratio-trim,trim_necessity,bias discriminated,pair_collapse
 option-ratio-trim,trim_necessity,bias equivalent,bias
 option-ratio-trim,trim_point,bias equivalent,bias
+option-ratio-trim-hazard,hazard_trim_necessity,bias discriminated,dilate/even
+option-ratio-trim-hazard,hazard_trim_necessity,bias equivalent,bias
+option-ratio-trim-hazard,hazard_trim_necessity,limit equivalent,bias
+option-ratio-trim-hazard,hazard_trim_point,bias equivalent,bias
 option-patience,greedy_late_confounder,paired difference equivalent,shift/1.5
 option-patience,late_confounder_stop,coverage floor,se_low
 option-patience,ordered_late_confounder,bias discriminated,control_diffuse
