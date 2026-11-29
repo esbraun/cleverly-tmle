@@ -60,11 +60,11 @@ The population model's untargeted SD (1.235 targeted SDs) and paired variance (0
 :math:`\hat g` as fixed, so they are conservative upper bounds.  The gate's committed in-sample
 ``rm_d`` rows give an SD ratio of 0.943 and a paired variance of 0.0042, and the cross-fitted
 probe gives :data:`MEASURED_SD_RATIO` and :data:`MEASURED_PAIRED_VARIANCE`.  The declared
-control ``b`` of 0.899 is therefore a lower bound (measured about 1.13).  The sizing rule reads
-the measured displacement beside the model's paired variance: the floor holds with 0.978 at
-``R = 800`` and 0.923 at 400, a bound because the variance is.  At the measured paired variance
-the point value gives 0.997, and the predictive probability, which carries the 0.027 SE of the
-displacement, gives 0.972.
+control ``b`` of 0.899 lies below the measured one (about 1.13); the consistent bound is 0.869.
+The sizing rule reads the measured displacement beside the model's paired variance: the floor
+holds with 0.978 at ``R = 800`` and 0.923 at 400, a bound because the variance is.  At the
+measured paired variance the point value gives 0.997, and the predictive probability, which
+carries the 0.027 SE of the displacement, gives 0.972.
 
 **A red displacement stays a defect suspect.**  With no defect, a red has predictive probability
 about 0.03 (0.028; 0.003 at the point value 1.073).  Near the floor the SD of the estimate is
@@ -73,10 +73,11 @@ not its lower bound 1.03, so a clause excusing a red whose interval reaches the 
 lower bound would fire.  It is still not declared, on merit.  Such a clause would excuse every
 red reading above about 0.97, and that is where a defect that removes a tenth of the
 displacement (a fold that drops the perturbation, say) reads: it would excuse such a defect's
-red with probability about 0.41, some fifteen times the 0.028 false-suspect rate it saves.  A
-defect suspect is diagnosed anyway (paired arms on fresh seeds); one with no defect found is a
-design red, rerun under a fresh declaration that records the corrected prediction, never an
-owner row.  So the cost of the strict reading is a cheap diagnosis 3% of the time.
+red with probability about 0.41, some fifteen times the at most 0.028 false-suspect rate it
+saves.  A defect suspect is diagnosed anyway (paired arms on fresh seeds); one with no defect
+found is a design red, rerun under a fresh declaration that records the corrected prediction,
+never an owner row.  The rerun changes only the law's perturbation, so that the corrected
+prediction clears the floor; the floor and ``R`` stay fixed.  So the cost of the strict reading is a cheap diagnosis 3% of the time.
 
 **The primary** is the saturated fit of ``rm_crossfit`` on its own seeds, point only, at 1,000
 replications (the project's floor for a primary).
@@ -283,7 +284,8 @@ RED_READING: dict[str, str] = {
         "a red has predictive probability about 0.03 (0.003 at the point value); the 99% "
         "interval of a red excludes the point prediction but not its lower bound 1.03. The "
         "suspect is diagnosed on paired arms with fresh seeds; with no defect found it is a "
-        "design red, rerun under a fresh declaration, never an owner row"
+        "design red, rerun under a fresh declaration that changes only the law's perturbation, with "
+        "the floor and R fixed, never an owner row"
     ),
     "control": (
         "a control that does not fail is a defect suspect in the instrument, never a "

@@ -235,7 +235,13 @@ class TestNecessity:
         row = necessity()
         assert row["displacement"] == pytest.approx(PLAN_DISPLACEMENT, abs=0.005)
         assert row["ratio"] == pytest.approx(PLAN_RATIO, abs=0.005)
+        # 0.899 comes from the first-order 1.110, so it is not a clean lower bound of the
+        # control's b; the consistent bound 0.869 (measured displacement over the model ratio)
+        # fails with the same probability, below.
         assert row["control_b"] == pytest.approx(0.899, abs=0.005)
+        consistent = study.MEASURED_DISPLACEMENT / row["ratio"]
+        assert consistent == pytest.approx(0.869, abs=0.005)
+        assert support.control_fail_probability(consistent, study.R_SCENE) >= 0.999
         assert abs(row["targeted_b"]) < 1e-9
 
     def test_the_model_sd_ratio_and_paired_variance_bound_the_measured_ones(self) -> None:
@@ -302,7 +308,7 @@ class TestNecessity:
         A clause excusing a red whose 99% interval reaches the prediction's lower bound would
         excuse every red reading in ``[low, 1)``.  A defect that removes a tenth of the
         displacement (one of the ten folds without the perturbation) reads there with
-        probability 0.41, against the 0.028 false-suspect rate the clause would save, so the
+        probability 0.41, against the at most 0.028 false-suspect rate the clause would save, so the
         strict reading's cost is a diagnosis 3% of the time and the clause's a missed defect.
         """
         z = float(norm.ppf(0.995))
@@ -326,6 +332,11 @@ class TestNecessity:
         reading = study.RED_READING["necessity"]
         assert "never a finite-sample red" in reading
         assert "about 0.03" in reading and "1.073 +/- 0.027" in reading
+        assert "never an owner row" in reading
+        assert "diagnosed on paired arms with fresh seeds" in reading
+        # A design red reruns on a changed law, not on more replications or a lower floor.
+        assert "changes only the law's perturbation" in reading
+        assert "the floor and R fixed" in reading
 
     def test_the_untargeted_error_has_the_perturbation_s_sign(self) -> None:
         """The perturbation raises the rule arm's fitted probability, so the mean falls.
