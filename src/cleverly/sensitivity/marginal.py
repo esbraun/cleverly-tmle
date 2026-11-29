@@ -417,6 +417,10 @@ def marginal_bound_refusal(result: Any) -> Refusal | None:
         return augmented_trial_refusal("marginal_sensitivity_bounds", "bound")
     data = result.data
     config = result.config
+    if getattr(data, "two_phase", None) is not None or getattr(data, "case_control", None):
+        from ..estimators.two_phase import BOUND_REFUSAL
+
+        return BOUND_REFUSAL
     if getattr(config, "continuous_treatment", False) or getattr(data, "policies", None):
         return Refusal(
             RefusalReason.DIFFERENT_ESTIMAND,

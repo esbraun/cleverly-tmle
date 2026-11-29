@@ -897,11 +897,36 @@ def _permuted_treatment(data: Any, rng: np.random.Generator) -> np.ndarray:
         # The rows of the component block move together, so the placebo keeps the joint
         # law of the components and breaks only their link to the covariates and outcome.
         return np.asarray(rng.permutation(data.treatment_components, axis=0), dtype=float)
+    two_phase = getattr(data, "two_phase", None)
+    case_control = getattr(data, "case_control", None)
+    if two_phase is not None or case_control is not None:
+        return _design_permuted_treatment(data, rng)
     if not data.has_missing_treatment:
         return np.asarray(rng.permutation(data.treatment), dtype=float)
     recorded = data.treatment_recorded
     permuted = np.asarray(data.treatment, dtype=float).copy()
     permuted[recorded] = rng.permutation(permuted[recorded])
+    return permuted
+
+
+def _design_permuted_treatment(data: Any, rng: np.random.Generator) -> np.ndarray:
+    """The placebo treatment of a sampling-design fit, permuted within the design's groups.
+
+    A two-phase fit permutes the recorded codes among the phase-two rows, the only rows
+    that recorded one, and keeps every other row's fill code.  A case-control fit permutes
+    within each outcome stratum (design I) or within each matched set (design II), so the
+    placebo keeps the case and control counts the design fixed.
+    """
+    permuted = np.asarray(data.treatment, dtype=float).copy()
+    if data.two_phase is not None:
+        groups = [np.flatnonzero(data.two_phase.phase_two)]
+    elif data.cluster is not None:
+        groups = [np.flatnonzero(data.cluster == label) for label in np.unique(data.cluster)]
+    else:
+        outcome = np.asarray(data.outcome, dtype=float)
+        groups = [np.flatnonzero(outcome == level) for level in (0.0, 1.0)]
+    for rows in groups:
+        permuted[rows] = rng.permutation(permuted[rows])
     return permuted
 
 
@@ -1921,6 +1946,39 @@ def _refuse_generated_budget(result: TMLEResult, request: _RefuteRequest) -> Ref
     )
 
 
+#: The refutation tests that draw a new outcome, which a sampling design refuses.
+_GENERATED_OUTCOME_TESTS = frozenset(
+    {"dummy_outcome", "simulated_outcome", "plasmode", "negative_control_outcome"}
+)
+#: The refutation tests that resample rows with fixed weights.
+_BOOTSTRAP_TESTS = frozenset({"bootstrap_stability", "bootstrap_measurement_error"})
+
+
+def _refuse_sampling_design(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
+    """Refuse a test that a two-phase or case-control fit has no adapter for (X7).
+
+    A generated outcome and the bootstrap tests are refused on either design, and the
+    placebo on a two-phase fit whose treatment is a phase-one column.
+    """
+    data = getattr(result, "data", None)
+    two_phase = getattr(data, "two_phase", None)
+    case_control = getattr(data, "case_control", None)
+    if two_phase is None and case_control is None:
+        return None
+    from ..estimators import two_phase as design
+
+    tests = set(request.tests)
+    if tests & _GENERATED_OUTCOME_TESTS:
+        if two_phase is not None:
+            return design.TWO_PHASE_GENERATED_REFUSAL
+        return design.CASE_CONTROL_GENERATED_REFUSAL
+    if tests & _BOOTSTRAP_TESTS:
+        return design.BOOTSTRAP_REFUSAL
+    if "placebo" in tests and two_phase is not None and two_phase.treatment_in_phase_one:
+        return design.PLACEBO_REFUSAL
+    return None
+
+
 def _refuse_sampling(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
     """Refuse a sampled request whose rule disagrees with the fit, or too few units."""
     return sampling_refusal(result, request.sample_limit, request.sampling)
@@ -1934,6 +1992,7 @@ _REQUEST_RULES: tuple[tuple[str, Callable[[TMLEResult, _RefuteRequest], Refusal 
     ("estimator", _refuse_missing_estimator),
     ("estimand", _refuse_unreported_estimand),
     ("structural_tests", _refuse_structural_tests),
+    ("sampling_design", _refuse_sampling_design),
     ("longitudinal_tests", _refuse_longitudinal_tests),
     ("placebo_mode", _refuse_placebo_mode),
     ("placebo_kernel", _refuse_placebo_kernel),
@@ -5329,6 +5388,19 @@ def _subset_draw(
     tuple
         The selected row positions, the number of sampling units, and the number drawn.
     """
+    case_control = getattr(data, "case_control", None)
+    if case_control is not None and data.cluster is None:
+        # Design I fixed the case and control counts, so a subset keeps their ratio: each
+        # stratum is drawn at the same rate.
+        outcome = np.asarray(data.outcome, dtype=float)
+        units = int(data.n)
+        drawn: list[np.ndarray] = []
+        for level in (0.0, 1.0):
+            rows = np.flatnonzero(outcome == level)
+            count = min(rows.size, max(10, int(fraction * rows.size)))
+            drawn.append(rng.choice(rows, size=count, replace=False))
+        index = np.sort(np.concatenate(drawn))
+        return index, units, int(index.size)
     if data.cluster is None:
         units = int(data.n)
         size = min(units, max(20, int(fraction * units)))

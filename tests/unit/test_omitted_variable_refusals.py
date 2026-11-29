@@ -435,6 +435,7 @@ class TestTheRuleTableIsOrderedAndEveryRuleIsReachable:
     def test_the_declared_order_is_the_one_the_rules_assume(self) -> None:
         assert [name for name, _ in _FIT_WIDE_BOUND_RULES] == [
             "longitudinal",
+            "sampling_design",
             "drtmle",
             "adaptive_iptw",
             "collaborative_tmle",

@@ -676,16 +676,28 @@ def _refuse_unreportable(result: Any) -> None:
         )
 
 
+def _design_rows(result: TMLEResult) -> np.ndarray | None:
+    """The phase-two rows of a two-phase fit, which recorded the treatment; else ``None``.
+
+    The other rows hold fill values and weight zero, and the learners never saw them, so
+    every overlap measure reads the phase-two rows only.
+    """
+    record = getattr(result.data, "two_phase", None)
+    return None if record is None else np.asarray(record.phase_two, dtype=bool)
+
+
 def _binary_positivity_report(result: TMLEResult) -> PositivityReport:
     """Overlap for a two-armed treatment, in terms of the single propensity ``g(W)``."""
     data = result.data
     bounds = result.config.g_bounds
     propensity = result.nuisance.propensity
-    raw = propensity.arm(1.0)
+    rows = _design_rows(result)
+    keep = slice(None) if rows is None else rows
+    raw = propensity.arm(1.0)[keep]
     # Each arm is the rows that recorded it.  A row with a missing treatment is in neither,
     # so the control arm is ``A == 0`` rather than the complement of the treated rows.
-    treated = data.treatment == 1.0
-    control = data.treatment == 0.0
+    treated = (data.treatment == 1.0)[keep]
+    control = (data.treatment == 0.0)[keep]
 
     quantiles: dict[str, dict[float, float]] = {
         "overall": {q: float(np.quantile(raw, q)) for q in _QUANTILES},
@@ -705,14 +717,15 @@ def _binary_positivity_report(result: TMLEResult) -> PositivityReport:
     # from a clip written here and a complement written beside it.  The two forms agree
     # only while the bound pair is symmetric.
     truncation = propensity.truncate(bounds)
-    bounded = truncation.values
+    bounded = truncation.values[keep]
+    row_weights = np.asarray(data.weights, dtype=float)[keep]
     ess: dict[str, dict[str, float]] = {}
     share: dict[str, dict[str, float]] = {}
     for arm, mask, weights in (
         ("treated", treated, 1.0 / bounded[:, propensity.column_for(1.0)]),
         ("control", control, 1.0 / bounded[:, propensity.column_for(0.0)]),
     ):
-        arm_weights = weights[mask] * data.weights[mask]
+        arm_weights = weights[mask] * row_weights[mask]
         ess[arm] = {
             "n": float(mask.sum()),
             "effective": _kish_ess(arm_weights),
@@ -723,7 +736,7 @@ def _binary_positivity_report(result: TMLEResult) -> PositivityReport:
             "top_5pct": top_weight_share(arm_weights, 0.05),
         }
 
-    clipped = truncation.units
+    clipped = truncation.units[keep]
     if propensity.simplex:
         # On the simplex the control denominator is the complement of ``g1``, so the most
         # extreme value is the nearer of ``g1`` to zero and to one.
@@ -732,7 +745,7 @@ def _binary_positivity_report(result: TMLEResult) -> PositivityReport:
     else:
         # Off the simplex each column is its own denominator and is clipped on its own, so
         # the most extreme value is the smallest untruncated cell of either column.
-        cells = np.asarray(propensity.values, dtype=float)[~truncation.clipped]
+        cells = np.asarray(propensity.values, dtype=float)[keep][~truncation.clipped[keep]]
         most_extreme = float(cells.min()) if cells.size else float("nan")
 
     group_score_load, group_omissions = _group_score_load(result)
@@ -750,7 +763,7 @@ def _binary_positivity_report(result: TMLEResult) -> PositivityReport:
             group: _max_abs_covariate(result, group) for group in result.fluctuations
         },
         bounds=bounds,
-        n=data.n,
+        n=data.n if rows is None else int(rows.sum()),
         mechanisms=_mechanism_overlap(result),
         composed_excluded=_composed_excluded(result),
         nuisance_bound=result.config.missingness_bound,
@@ -780,11 +793,15 @@ def _multi_arm_positivity_report(result: TMLEResult) -> PositivityReport:
     data = result.data
     bounds = result.config.g_bounds
     propensity = result.nuisance.propensity
-    raw = np.asarray(propensity.values, dtype=float)
+    rows = _design_rows(result)
+    keep = slice(None) if rows is None else rows
+    raw = np.asarray(propensity.values, dtype=float)[keep]
     labels = {arm: str(data.arm_label(arm)) for arm in propensity.arms}
 
     quantiles: dict[str, dict[float, float]] = {
-        f"g[{labels[arm]}]": {q: float(np.quantile(propensity.arm(arm), q)) for q in _QUANTILES}
+        f"g[{labels[arm]}]": {
+            q: float(np.quantile(propensity.arm(arm)[keep], q)) for q in _QUANTILES
+        }
         for arm in propensity.arms
     }
 
@@ -797,13 +814,14 @@ def _multi_arm_positivity_report(result: TMLEResult) -> PositivityReport:
     }
 
     truncation = propensity.truncate(bounds)
-    bounded = truncation.values
+    bounded = truncation.values[keep]
+    row_weights = np.asarray(data.weights, dtype=float)[keep]
     ess: dict[str, dict[str, float]] = {}
     share: dict[str, dict[str, float]] = {}
     for arm in propensity.arms:
-        mask = data.treatment == arm
+        mask = (data.treatment == arm)[keep]
         column = bounded[:, propensity.column_for(arm)]
-        arm_weights = (1.0 / column)[mask] * data.weights[mask]
+        arm_weights = (1.0 / column)[mask] * row_weights[mask]
         nominal = float(mask.sum())
         ess[labels[arm]] = {
             "n": nominal,
@@ -815,8 +833,8 @@ def _multi_arm_positivity_report(result: TMLEResult) -> PositivityReport:
             "top_5pct": top_weight_share(arm_weights, 0.05),
         }
 
-    clipped_cells = truncation.clipped
-    clipped_units = truncation.units
+    clipped_cells = truncation.clipped[keep]
+    clipped_units = truncation.units[keep]
     inside = raw[~clipped_cells]
     # Only the approach to zero matters per arm, so the "most extreme" untruncated value
     # is the smallest surviving probability rather than the two-sided minimum the binary
@@ -838,7 +856,7 @@ def _multi_arm_positivity_report(result: TMLEResult) -> PositivityReport:
             group: _max_abs_covariate(result, group) for group in result.fluctuations
         },
         bounds=bounds,
-        n=data.n,
+        n=data.n if rows is None else int(rows.sum()),
         mechanisms=_mechanism_overlap(result),
         composed_excluded=_composed_excluded(result),
         nuisance_bound=result.config.missingness_bound,
@@ -1090,8 +1108,16 @@ def _group_submodel(result: TMLEResult, group: str) -> Submodel:
 
 
 def _max_abs_covariate(result: TMLEResult, group: str) -> float:
-    """Largest absolute clever-covariate value for one targeted family."""
-    return _group_submodel(result, group).max_abs
+    """Largest absolute clever-covariate value for one targeted family.
+
+    On a two-phase fit, over the phase-two rows, the only rows the covariate weighs.
+    """
+    submodel = _group_submodel(result, group)
+    rows = _design_rows(result)
+    if rows is None:
+        return submodel.max_abs
+    values = np.asarray(submodel.observed, dtype=float)[rows]
+    return float(np.max(np.abs(values))) if values.size else 0.0
 
 
 def _group_score_load(

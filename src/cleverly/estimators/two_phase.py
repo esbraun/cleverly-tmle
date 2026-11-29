@@ -662,8 +662,9 @@ def _fill_value(values: np.ndarray, numeric: bool) -> Any:
     """The fixed value a phase-two-only column takes outside phase two.
 
     The column's lower phase-two median for a numeric column, which is a recorded value (so
-    a treatment column keeps a declared arm), and its first level for a categorical one.  The learners never see those rows, so the value cannot move a fit; a test swaps
-    this function to show it (``T-A7``).
+    a treatment column keeps a declared arm), and its first level for a categorical one.  The
+    learners never see those rows, so the value cannot move a fit; a test swaps this function
+    to show it (``T-A7``).
 
     Parameters
     ----------

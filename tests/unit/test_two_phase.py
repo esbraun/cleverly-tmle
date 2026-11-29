@@ -1,0 +1,797 @@
+"""The augmented two-phase TMLE (X7 part A).
+
+The law of :mod:`tests.unit._two_phase_support` is discrete: ``V = (W1, Y)`` is recorded on the
+cohort, ``(W2, A)`` on phase two, and the sampling reads the outcome.  T-A1 compares the reported
+curve with the Gateaux derivative of the observed-data functional, where the ``C = 0`` rows carry
+the nonzero witness ``G_0(V)``.  Every other test reads the fit's own equations, refusals and
+dispatch, each with a mutation that the check catches.
+"""
+
+from __future__ import annotations
+
+import functools
+import warnings
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
+from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.neighbors import KNeighborsClassifier
+
+from cleverly import CaseControl
+from cleverly.estimators import CTMLE, DRTMLE, TMLE, two_phase
+from cleverly.exceptions import CapabilityError, DataError, RefusalReason
+from tests.unit import _two_phase_support as law
+
+pytestmark = pytest.mark.filterwarnings("ignore")
+
+#: A reported curve may differ from the Gateaux derivative by the estimation error of the
+#: fluctuation, the sampling tilt and the cell means at n = 20,000.  Measured: 0.022 on the
+#: C = 0 rows, where the witness G_0 reaches 0.22 for the ATE.
+CURVE_FLOOR_OFF_PHASE = 0.06
+#: The same, relative to the largest curve value, over every row (measured 0.03).
+CURVE_FLOOR_RELATIVE = 0.05
+#: A mutation of the augmentation moves the C = 0 rows by at least |G_0|, about 0.22.
+MUTATION_FLOOR = 0.15
+
+
+def _oracle(**overrides: Any) -> TMLE:
+    return TMLE(
+        outcome_learner=law.OracleOutcomeLearner(),
+        treatment_learner=law.OracleTreatmentLearner(),
+        sampling_learner=law.OracleSamplingLearner(),
+        phase_one_learner=law.CellMean(),
+        cross_fit=False,
+        simultaneous=False,
+        random_state=0,
+        estimands=("ate", "ey1", "ey0"),
+        **overrides,
+    )
+
+
+def _glm(**overrides: Any) -> TMLE:
+    options: dict[str, Any] = {
+        "outcome_learner": LogisticRegression(max_iter=1000),
+        "treatment_learner": LogisticRegression(max_iter=1000),
+        "sampling_learner": LogisticRegression(max_iter=1000),
+        "phase_one_learner": LinearRegression(),
+        "cross_fit": False,
+        "random_state": 0,
+    }
+    options.update(overrides)
+    return TMLE(**options)
+
+
+def _flat() -> LogisticRegression:
+    """An unpenalised logistic regression, whose fit does not move with the weight scale."""
+    return LogisticRegression(penalty=None, max_iter=5000)
+
+
+def _design(**overrides: Any) -> dict[str, Any]:
+    return {
+        "outcome": "Y",
+        "treatment": "A",
+        "covariates": ["W1", "W2"],
+        "phase_two": "C",
+        "phase_one": ["W1", "Y"],
+        **overrides,
+    }
+
+
+@functools.cache
+def _oracle_frame() -> pd.DataFrame:
+    return law.cohort(20_000, 3)
+
+
+@functools.cache
+def _derivatives(estimand: str) -> np.ndarray:
+    cache: dict[Any, float] = {}
+    return np.array(
+        [
+            cache.setdefault(point, law.gateaux(estimand, point))
+            for point in law.row_points(_oracle_frame())
+        ]
+    )
+
+
+def _oracle_fit() -> Any:
+    return _oracle().fit(_oracle_frame(), **_design()).single()
+
+
+@functools.cache
+def _cached_oracle_fit() -> Any:
+    return _oracle_fit()
+
+
+@functools.cache
+def _glm_fit(cross_fit: bool = False) -> Any:
+    frame = law.cohort(2000, 5)
+    estimator = _glm(cross_fit=cross_fit, n_folds=3) if cross_fit else _glm()
+    return estimator.fit(frame, **_design()).single()
+
+
+def _assert_refusal(error: CapabilityError, refusal: Any) -> None:
+    """``error`` carries ``refusal``, whose sentence a facade may prefix with the operation."""
+    assert error.refusal.reason == refusal.reason
+    assert error.refusal.roadmap == refusal.roadmap
+    assert refusal.condition in error.refusal.condition
+
+
+def _off_phase(frame: pd.DataFrame) -> np.ndarray:
+    return frame["C"].to_numpy() == 0.0
+
+
+class TestExactLaw:
+    """T-A1: the reported curve is the observed-data EIF, with a witness on C = 0 rows."""
+
+    @pytest.mark.parametrize("estimand", ["ate", "ey1"])
+    def test_the_curve_is_the_gateaux_derivative(self, estimand: str) -> None:
+        result = _cached_oracle_fit()
+        curve = result[estimand].influence_curve
+        truth = _derivatives(estimand)
+        off = _off_phase(_oracle_frame())
+        # The witness: G_0 is far from zero on the rows outside phase two.
+        assert np.abs(truth[off]).max() > MUTATION_FLOOR
+        assert np.abs(curve - truth)[off].max() < CURVE_FLOOR_OFF_PHASE
+        assert np.abs(curve - truth).max() < CURVE_FLOOR_RELATIVE * np.abs(truth).max()
+
+    @pytest.mark.parametrize(
+        "mutation",
+        [
+            pytest.param(lambda fit, selected: -fit, id="sign"),
+            pytest.param(lambda fit, selected: np.zeros_like(fit), id="dropped"),
+            pytest.param(lambda fit, selected: fit * selected[:, None], id="zero_off_phase"),
+        ],
+    )
+    def test_a_mutated_augmentation_fails(
+        self, monkeypatch: pytest.MonkeyPatch, mutation: Any
+    ) -> None:
+        original = two_phase.augmented
+
+        def mutated(estimates: Any, basis: Any, fit: Any, selected: Any, sampling: Any) -> Any:
+            return original(estimates, basis, mutation(fit, selected), selected, sampling)
+
+        monkeypatch.setattr(two_phase, "augmented", mutated)
+        curve = _oracle_fit()["ate"].influence_curve
+        truth = _derivatives("ate")
+        off = _off_phase(_oracle_frame())
+        assert np.abs(curve - truth)[off].max() > MUTATION_FLOOR
+
+
+def _phase_one_sums(result: Any) -> np.ndarray:
+    state = result.nuisance.design
+    shift = np.where(state.phase_two, 1.0 / state.sampling, 0.0) - 1.0
+    free = ~state.certain
+    return np.array(
+        [
+            float(np.mean((shift * state.phase_one_fit[:, j])[free]))
+            / max(float(np.std(state.phase_one_fit[:, j])), 1e-12)
+            for j in range(state.phase_one_fit.shape[1])
+        ]
+    )
+
+
+#: The relative bound on each sampling equation once the tilt has settled (measured 6e-14
+#: on the GLM fit; one tilt step leaves 1e-5).
+SETTLED = 1e-9
+
+
+class TestEquations:
+    """T-A2: the estimating, sampling and phase-one equations are solved."""
+
+    def test_every_equation_is_solved(self) -> None:
+        result = _glm_fit()
+        state = result.nuisance.design
+        assert result.extra["two_phase"]["bound_share"] == 0.0
+        assert np.sum(np.where(state.phase_two, 1.0 / state.sampling, 0.0)) == pytest.approx(
+            result.data.n, abs=1e-8
+        )
+        assert np.all(np.abs(_phase_one_sums(result)) < SETTLED)
+        assert all(row.passed for row in result.diagnostics.score_equations().rows)
+        ratio = result.ratio("ey1", "ey0")
+        assert result["rr"].psi == pytest.approx(ratio.psi, rel=1e-12)
+        assert result["rr"].std_error == pytest.approx(ratio.std_error, rel=1e-9)
+
+    def test_case_cohort_tilts_only_the_selected_columns(self) -> None:
+        frame = law.case_cohort(2000, 9)
+        result = (
+            _glm().fit(frame, **_design(phase_one=["W1", "Y", "case"], certain="case")).single()
+        )
+        record = result.extra["two_phase"]
+        assert record["tilt_rank"] < record["basis_rank"] + 1
+        assert np.all(np.abs(_phase_one_sums(result)) < SETTLED)
+
+    @pytest.mark.parametrize("steps", [0, 1])
+    def test_a_short_tilt_leaves_the_phase_one_sums(
+        self, monkeypatch: pytest.MonkeyPatch, steps: int
+    ) -> None:
+        if steps == 0:
+            original = two_phase.sampling_tilt
+
+            def skipped(
+                selected: Any, initial: Any, fit: Any, free: Any, lower: Any, sigma: Any
+            ) -> Any:
+                _, record = original(selected, initial, fit, free, lower, sigma * 1e12)
+                return initial, record
+
+            monkeypatch.setattr(two_phase, "sampling_tilt", skipped)
+        else:
+            monkeypatch.setattr(two_phase, "MAX_TILT_STEPS", 1)
+        frame = law.cohort(2000, 5)
+        result = _glm().fit(frame, **_design()).single()
+        assert np.max(np.abs(_phase_one_sums(result))) > 100 * SETTLED
+
+
+class TestReductions:
+    """T-A3: a constant design reduces to the complete-case fit, a full one to the TMLE."""
+
+    def test_constant_probability_and_empty_v_is_the_complete_case_fit(self) -> None:
+        rng = np.random.default_rng(4)
+        full = law.population(3000, 4)
+        c = rng.binomial(1, 0.4, len(full)).astype(float)
+        frame = full.assign(
+            W2=np.where(c == 1.0, full["W2"], np.nan),
+            A=np.where(c == 1.0, full["A"], np.nan),
+            C=c,
+            pi=0.4,
+        )
+        result = (
+            _glm(simultaneous=False, outcome_learner=_flat(), treatment_learner=_flat())
+            .fit(frame, **_design(phase_one=[], sampling_probability="pi"))
+            .single()
+        )
+        complete = (
+            TMLE(
+                outcome_learner=_flat(),
+                treatment_learner=_flat(),
+                cross_fit=False,
+                simultaneous=False,
+                random_state=0,
+            )
+            .fit(full[c == 1.0], outcome="Y", treatment="A", covariates=["W1", "W2"])
+            .single()
+        )
+        n, kept = len(frame), int(c.sum())
+        for name in ("ate", "ey1", "ey0"):
+            assert result[name].psi == pytest.approx(complete[name].psi, abs=1e-8)
+            # The cohort curve averages over n rows, the complete-case one over the kept rows.
+            expected = complete[name].variance * (kept - 1) / kept * n / (n - 1)
+            assert result[name].variance == pytest.approx(expected, rel=1e-3)
+
+    def test_every_row_certain_is_the_ordinary_fit(self) -> None:
+        full = law.population(1500, 6)
+        frame = full.assign(C=1.0)
+        result = (
+            _glm(simultaneous=False, outcome_learner=_flat(), treatment_learner=_flat())
+            .fit(frame, **_design(certain="C", phase_one=["W1", "Y", "C"]))
+            .single()
+        )
+        ordinary = (
+            TMLE(
+                outcome_learner=_flat(),
+                treatment_learner=_flat(),
+                cross_fit=False,
+                simultaneous=False,
+                random_state=0,
+            )
+            .fit(full, outcome="Y", treatment="A", covariates=["W1", "W2"])
+            .single()
+        )
+        for name in ("ate", "ey1", "rr"):
+            assert result[name].psi == pytest.approx(ordinary[name].psi, abs=1e-10)
+            assert result[name].std_error == pytest.approx(ordinary[name].std_error, rel=1e-8)
+
+
+class _NoLearner(LogisticRegression):
+    """A learner that fails the test if any fit reaches it."""
+
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Any:
+        raise AssertionError("a learner ran before the refusal")
+
+
+class _NoWeights:
+    """A classifier whose fit takes no sample_weight."""
+
+    def fit(self, X: Any, y: Any) -> Any:
+        raise AssertionError("a learner ran before the refusal")
+
+    def predict_proba(self, X: Any) -> Any:  # pragma: no cover - never reached
+        raise AssertionError
+
+
+def _refusing(**overrides: Any) -> TMLE:
+    options: dict[str, Any] = {
+        "outcome_learner": _NoLearner(),
+        "treatment_learner": _NoLearner(),
+        "sampling_learner": _NoLearner(),
+        "phase_one_learner": _NoLearner(),
+        "cross_fit": False,
+        "random_state": 0,
+    }
+    options.update(overrides)
+    return TMLE(**options)
+
+
+def _cohort_with(**columns: Any) -> pd.DataFrame:
+    frame = law.cohort(400, 1)
+    for name, value in columns.items():
+        frame[name] = value
+    return frame
+
+
+#: Each refusal of Section 1 that the declaration decides: the estimator, the fit's
+#: arguments, and the refusal it raises.
+REFUSALS: dict[str, tuple[Any, dict[str, Any], Any]] = {
+    "cluster": (lambda: _refusing(), {"id": "W1"}, two_phase.CLUSTER_REFUSAL),
+    "drtmle": (
+        lambda: DRTMLE(
+            outcome_learner=_NoLearner(),
+            treatment_learner=_NoLearner(),
+            cross_fit=False,
+            random_state=0,
+        ),
+        {},
+        two_phase.ESTIMATOR_REFUSAL,
+    ),
+    "ctmle": (
+        lambda: CTMLE(
+            outcome_learner=_NoLearner(),
+            treatment_learner=_NoLearner(),
+            cross_fit=False,
+            random_state=0,
+        ),
+        {},
+        two_phase.ESTIMATOR_REFUSAL,
+    ),
+    "cv_evaluation": (
+        lambda: _refusing(cv_evaluation=True, cross_fit=True),
+        {},
+        two_phase.OPTION_REFUSAL,
+    ),
+    "repeats": (lambda: _refusing(repeats=2, cross_fit=True), {}, two_phase.OPTION_REFUSAL),
+    "strata": (lambda: _refusing(), {"strata": ["W1"]}, two_phase.OPTION_REFUSAL),
+    "bootstrap": (lambda: _refusing(n_bootstrap=20), {}, two_phase.BOOTSTRAP_REFUSAL),
+    "delta": (lambda: _refusing(), {"delta": "C"}, two_phase.SECOND_COARSENING_REFUSAL),
+    "sample_law": (
+        lambda: _refusing(),
+        {"treatment_probabilities": {0.0: "p0", 1.0: "p1"}, "mechanism_law": "sample"},
+        two_phase.SAMPLE_LAW_REFUSAL,
+    ),
+    "sample_weight": (
+        lambda: _refusing(outcome_learner=_NoWeights()),
+        {},
+        two_phase.SAMPLE_WEIGHT_REFUSAL,
+    ),
+    "declared_one": (
+        lambda: _refusing(),
+        {"sampling_probability": "one"},
+        two_phase.UPPER_BOUND_REFUSAL,
+    ),
+}
+
+
+class TestRefusals:
+    """T-A5: each refusal, with its code, before any learner."""
+
+    @pytest.mark.parametrize("case", sorted(REFUSALS))
+    def test_refused_before_any_learner(self, case: str) -> None:
+        build, arguments, refusal = REFUSALS[case]
+        frame = _cohort_with(p0=0.5, p1=0.5, one=1.0)
+        with pytest.raises(CapabilityError) as caught:
+            build().fit(frame, **_design(**arguments))
+        assert caught.value.refusal == refusal
+        if refusal.reason == RefusalReason.IMPLEMENTATION_GAP:
+            assert refusal.roadmap == "X7"
+
+    def test_a_fitted_probability_at_one_is_refused(self) -> None:
+        class AtOne(law.OracleSamplingLearner):
+            def predict_proba(self, X: Any) -> Any:
+                return np.column_stack([np.zeros(len(X)), np.ones(len(X))])
+
+        with pytest.raises(CapabilityError) as caught:
+            _glm(sampling_learner=AtOne()).fit(law.cohort(400, 1), **_design())
+        assert caught.value.refusal == two_phase.UPPER_BOUND_REFUSAL
+
+    def test_the_vector_classifier_route_is_refused(self) -> None:
+        from cleverly.interventions import JointPolicy, Shift
+
+        frame = law.cohort(400, 1)
+        dose = np.random.default_rng(0).normal(size=len(frame))
+        frame["D"] = np.where(frame["C"] == 1.0, dose, np.nan)
+        policies = [
+            JointPolicy("natural", components={}, policy_kind="known"),
+            JointPolicy("up", components={"D": Shift(0.5, cap=None)}, policy_kind="known"),
+        ]
+        estimator = _refusing(policies=policies, ratio="classifier")
+        arguments = _design(treatment=["A", "D"], continuous_treatment=["D"])
+        with pytest.raises(CapabilityError) as caught:
+            estimator.fit(frame, **arguments)
+        assert caught.value.refusal == two_phase.CLASSIFIER_REFUSAL
+        with pytest.raises(CapabilityError) as caught:
+            estimator._planned_fits(frame, **arguments)
+        assert caught.value.refusal == two_phase.CLASSIFIER_REFUSAL
+
+
+class TestData:
+    """T-A6: the phase-two columns may be missing off phase two, nowhere else."""
+
+    def test_phase_two_columns_missing_off_phase_two_fit(self) -> None:
+        result = _glm_fit()
+        assert np.isfinite(result["ate"].psi)
+
+    def test_a_missing_phase_one_value_is_refused(self) -> None:
+        frame = law.cohort(400, 1)
+        frame.loc[0, "W1"] = np.nan
+        with pytest.raises(DataError, match="phase-one column 'W1' has missing values"):
+            _refusing().fit(frame, **_design())
+
+    def test_a_missing_phase_two_value_on_phase_two_is_refused(self) -> None:
+        frame = law.cohort(400, 1)
+        row = int(np.flatnonzero(frame["C"].to_numpy() == 1.0)[0])
+        frame.loc[row, "W2"] = np.nan
+        with pytest.raises(DataError, match="missing values on phase-two rows"):
+            _refusing().fit(frame, **_design())
+
+    def test_a_certain_row_outside_phase_two_is_refused(self) -> None:
+        frame = law.cohort(400, 1)
+        frame["sure"] = (frame["Y"] == 1.0).astype(float)
+        with pytest.raises(DataError, match="a unit sampled with certainty is in phase two"):
+            _refusing().fit(frame, **_design(certain="sure", phase_one=["W1", "Y", "sure"]))
+
+
+def _fill_numbers(values: np.ndarray, numeric: bool) -> Any:
+    """The other recorded extreme: a fill a learner fitted on every row would read."""
+    return float(np.max(values)) if numeric else sorted(values.tolist(), key=str)[-1]
+
+
+def _reports(result: Any) -> dict[str, Any]:
+    diagnostics = result.diagnostics
+    positivity = diagnostics.support()
+    nuisance = diagnostics.nuisance_models()
+    return {
+        "estimates": {name: (e.psi, e.variance) for name, e in result.estimates.items()},
+        "curves": {name: e.influence_curve for name, e in result.estimates.items()},
+        "bands": None if result.simultaneous is None else result.simultaneous.bands,
+        "positivity": (
+            positivity.propensity_quantiles,
+            positivity.effective_sample_size,
+            positivity.clever_covariate_max,
+            positivity.truncated,
+        ),
+        "nuisance": [(model.name, model.metrics) for model in nuisance.models],
+        "scores": [(row.name, row.score) for row in diagnostics.score_equations().rows],
+        "influence": diagnostics.influence().to_frame().to_dict(),
+        "warnings": [record.category for record in result.fit_warnings],
+        "plots": {name: _drawn(name, result) for name in FILL_PLOTS},
+    }
+
+
+#: The plots the matrix draws on a two-phase fit (tests/unit/test_plotting_result_matrix.py).
+FILL_PLOTS = ("forest", "curve", "influence", "overlap", "balance", "calibration")
+
+
+def _drawn(name: str, result: Any) -> list[Any]:
+    """Every line's and collection's coordinates and every tick label, panel by panel."""
+    import matplotlib.pyplot as plt
+
+    from cleverly import plotting
+
+    figure = getattr(plotting, name)(result)
+    arrays: list[Any] = []
+    for axis in figure.axes:
+        arrays.extend(np.asarray(line.get_xydata()) for line in axis.lines)
+        for item in axis.collections:
+            segments = getattr(item, "get_segments", None)
+            drawn = segments() if segments is not None else item.get_offsets()
+            arrays.append([np.asarray(piece) for piece in drawn])
+        arrays.append([label.get_text() for label in axis.get_yticklabels()])
+    plt.close(figure)
+    return arrays
+
+
+def _assert_same(left: Any, right: Any) -> None:
+    if isinstance(left, dict):
+        assert left.keys() == right.keys()
+        for key in left:
+            _assert_same(left[key], right[key])
+    elif isinstance(left, (list, tuple)):
+        assert len(left) == len(right)
+        for a, b in zip(left, right, strict=True):
+            _assert_same(a, b)
+    elif isinstance(left, (float, np.floating, np.ndarray)):
+        np.testing.assert_allclose(left, right, rtol=1e-10, atol=1e-12, equal_nan=True)
+    else:
+        assert left == right
+
+
+FILL_LEARNERS: dict[str, dict[str, Any]] = {
+    "glm": {},
+    "booster": {
+        "outcome_learner": HistGradientBoostingClassifier(max_iter=20, random_state=0),
+        "treatment_learner": HistGradientBoostingClassifier(max_iter=20, random_state=0),
+        "phase_one_learner": HistGradientBoostingRegressor(max_iter=20, random_state=0),
+    },
+}
+
+
+class TestFillInvariance:
+    """T-A7: the fill values of the C = 0 rows reach no estimate, curve or diagnostic."""
+
+    @pytest.mark.parametrize("learners", sorted(FILL_LEARNERS))
+    def test_two_fills_agree(self, monkeypatch: pytest.MonkeyPatch, learners: str) -> None:
+        frame = law.cohort(1200, 8)
+        options = {"cross_fit": True, "n_folds": 3, **FILL_LEARNERS[learners]}
+        first = _reports(_glm(**options).fit(frame, **_design()).single())
+        monkeypatch.setattr(two_phase, "_fill_value", _fill_numbers)
+        second = _reports(_glm(**options).fit(frame, **_design()).single())
+        _assert_same(first, second)
+
+    def test_the_fill_is_a_witness(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """An ordinary fit at the same weights reads the fill, so the check above has teeth."""
+        frame = law.cohort(1200, 8)
+        result = _glm(cross_fit=True, n_folds=3).fit(frame, **_design()).single()
+        data = result.data
+        weights = np.asarray(data.weights, dtype=float)
+        filled = []
+        for fill in (0.0, 7.0):
+            plain = frame.assign(W2=frame["W2"].fillna(fill), A=frame["A"].fillna(0.0), w=weights)
+            fit = (
+                TMLE(
+                    outcome_learner=KNeighborsClassifier(5),
+                    treatment_learner=LogisticRegression(max_iter=1000),
+                    cross_fit=False,
+                    simultaneous=False,
+                    random_state=0,
+                )
+                .fit(plain, outcome="Y", treatment="A", covariates=["W1", "W2"], weights="w")
+                .single()
+            )
+            filled.append(fit.diagnostics.support().propensity_quantiles)
+        assert filled[0] != filled[1]
+
+
+class TestDeletion:
+    """T-A7b: the second pass equals the same fit on the phase-two rows alone."""
+
+    def test_phase_two_rows_alone(self) -> None:
+        frame = law.cohort(1500, 12)
+        result = (
+            _glm(simultaneous=False, outcome_learner=_flat(), treatment_learner=_flat())
+            .fit(frame, **_design())
+            .single()
+        )
+        state = result.nuisance.design
+        kept = frame[state.phase_two].assign(w=1.0 / state.sampling[state.phase_two])
+        alone = (
+            TMLE(
+                outcome_learner=_flat(),
+                treatment_learner=_flat(),
+                cross_fit=False,
+                simultaneous=False,
+                random_state=0,
+            )
+            .fit(kept, outcome="Y", treatment="A", covariates=["W1", "W2"], weights="w")
+            .single()
+        )
+        for name in ("ate", "att", "atc", "ey1", "ey0", "rr", "or"):
+            assert result[name].psi == pytest.approx(alone[name].psi, abs=1e-9)
+        assert result.diagnostics.support().n == len(kept)
+
+
+class TestCertainty:
+    """T-A8: the certainty stratum is outside the sampling model and the tilt."""
+
+    def test_case_cohort(self) -> None:
+        frame = law.case_cohort(2000, 9)
+        result = (
+            _glm().fit(frame, **_design(phase_one=["W1", "Y", "case"], certain="case")).single()
+        )
+        state = result.nuisance.design
+        cases = frame["Y"].to_numpy() == 1.0
+        assert np.all(state.initial[cases] == 1.0)
+        assert np.all(state.sampling[cases] == 1.0)
+        assert np.all((state.initial[~cases] > 0.0) & (state.initial[~cases] < 1.0))
+        assert result.extra["two_phase"]["n_certain"] == int(cases.sum())
+        # No G term on the certain rows: the reported curve is the second pass's curve,
+        # (C / pi*) D, which a refit with G zeroed reproduces there.
+        original = two_phase.augmented
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(
+                two_phase,
+                "augmented",
+                lambda e, b, fit, s, p: original(e, b, np.zeros_like(fit), s, p),
+            )
+            bare = (
+                _glm().fit(frame, **_design(phase_one=["W1", "Y", "case"], certain="case")).single()
+            )
+        np.testing.assert_allclose(
+            result["ate"].influence_curve[cases], bare["ate"].influence_curve[cases], atol=1e-12
+        )
+        assert not np.allclose(
+            result["ate"].influence_curve[~cases], bare["ate"].influence_curve[~cases]
+        )
+
+
+class TestFolds:
+    """T-A9: one fold partition of the cohort, stratified by C, read by every nuisance."""
+
+    def test_one_partition(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        seen: list[np.ndarray] = []
+        original = two_phase._design_engine
+
+        def recording(estimator: Any, folds: Any, seed: int) -> Any:
+            seen.append(np.asarray(folds.assignment))
+            return original(estimator, folds, seed)
+
+        monkeypatch.setattr(two_phase, "_design_engine", recording)
+        calls: list[np.ndarray] = []
+        from cleverly.estimators import _nuisance
+
+        cross = _nuisance.cross_fit_predictions
+
+        def watched(*args: Any, **kwargs: Any) -> Any:
+            calls.append(np.asarray(args[4].assignment))
+            return cross(*args, **kwargs)
+
+        monkeypatch.setattr(_nuisance, "cross_fit_predictions", watched)
+        frame = law.cohort(1200, 8)
+        result = _glm(cross_fit=True, n_folds=3).fit(frame, **_design()).single()
+        assignment = np.asarray(result.nuisance.folds.assignment)
+        assert len(seen) == 1 and np.array_equal(seen[0], assignment)
+        assert calls and all(np.array_equal(fold, assignment) for fold in calls)
+        selected = frame["C"].to_numpy() == 1.0
+        shares = [selected[assignment == k].mean() for k in range(3)]
+        assert max(shares) - min(shares) < 0.01
+
+
+class TestBands:
+    """T-A10: the band reads the augmented covariance."""
+
+    def test_the_band_moves_with_the_augmentation(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        result = _glm_fit()
+        assert result.simultaneous is not None
+        monkeypatch.setattr(two_phase, "augmented", lambda e, b, fit, s, p: (dict(e), 0.0))
+        unaugmented = _glm().fit(law.cohort(2000, 5), **_design()).single()
+        assert unaugmented.simultaneous is not None
+        width = np.diff(result.simultaneous.bands["ate"])[0]
+        other = np.diff(unaugmented.simultaneous.bands["ate"])[0]
+        assert abs(width - other) > 1e-3 * width
+        # The reported band's width follows the reported standard error.
+        assert result["ate"].std_error != pytest.approx(unaugmented["ate"].std_error, rel=1e-3)
+
+
+class TestRefits:
+    """T-A11: refits, retargets and the derived ratio go through the design."""
+
+    def test_refit_reproduces_the_fit(self) -> None:
+        result = _glm_fit(cross_fit=True)
+        again = result.estimator.refit(result.data, frozen_folds=(result.nuisance.folds,))
+        for name in result.estimates:
+            assert again[name].psi == pytest.approx(result[name].psi, abs=1e-10)
+            np.testing.assert_allclose(
+                again[name].influence_curve, result[name].influence_curve, atol=1e-10
+            )
+
+    def test_a_fixed_weight_refit_differs(self) -> None:
+        result = _glm_fit()
+        data = result.data
+        plain = type(data).__new__(type(data))
+        plain.__dict__.update(data.__dict__)
+        object.__setattr__(plain, "two_phase", None)
+        fixed = result.estimator.refit(plain)
+        off = ~np.asarray(data.two_phase.phase_two)
+        assert np.allclose(fixed["ate"].influence_curve[off], 0.0)
+        assert not np.allclose(result["ate"].influence_curve[off], 0.0)
+
+    def test_truncation_curve_at_the_fit_bound(self) -> None:
+        result = _glm_fit()
+        own = result.config.g_bounds
+        state = result.nuisance.design
+        retargeted, _, _ = two_phase.retarget_design(
+            result.estimator, result.data, result.nuisance, estimands=("ate",), g_bounds=own
+        )
+        assert retargeted["ate"].psi == pytest.approx(result["ate"].psi, abs=1e-10)
+        np.testing.assert_allclose(
+            retargeted["ate"].influence_curve, result["ate"].influence_curve, atol=1e-10
+        )
+        off = ~state.phase_two
+        assert not np.allclose(retargeted["ate"].influence_curve[off], 0.0)
+        table = result.diagnostics.truncation_curve().to_frame()
+        fitted = table[table["is_fitted_bound"] & (table["estimand"] == "ate")]
+        assert fitted["psi"].iloc[0] == pytest.approx(result["ate"].psi, abs=1e-10)
+        assert fitted["std_err"].iloc[0] == pytest.approx(result["ate"].std_error, rel=1e-9)
+
+    def test_refute_refits_go_through_the_design(self) -> None:
+        result = _glm_fit()
+        report = result.diagnostics.refute(
+            estimand="ate", tests=["placebo", "subset", "random_common_cause"], n_replicates=2
+        )
+        assert len(report.to_frame()) == 3
+
+    def test_placebo_with_the_treatment_in_v_is_refused(self) -> None:
+        frame = law.cohort(800, 2).assign(A=lambda f: f["A"].fillna(0.0))
+        result = _glm().fit(frame, **_design(phase_one=["W1", "Y", "A"])).single()
+        with pytest.raises(CapabilityError) as caught:
+            result.diagnostics.refute(estimand="ate", tests=["placebo"], n_replicates=2)
+        _assert_refusal(caught.value, two_phase.PLACEBO_REFUSAL)
+
+    @pytest.mark.parametrize(
+        ("test", "refusal"),
+        [
+            ("dummy_outcome", two_phase.TWO_PHASE_GENERATED_REFUSAL),
+            ("bootstrap_stability", two_phase.BOOTSTRAP_REFUSAL),
+        ],
+    )
+    def test_unadapted_refutations_are_refused(self, test: str, refusal: Any) -> None:
+        with pytest.raises(CapabilityError) as caught:
+            _glm_fit().diagnostics.refute(estimand="ate", tests=[test], n_replicates=2)
+        _assert_refusal(caught.value, refusal)
+
+    def test_the_bounds_are_refused(self) -> None:
+        with pytest.raises(CapabilityError) as caught:
+            _glm_fit().sensitivity.omitted_confounding("ate")
+        _assert_refusal(caught.value, two_phase.BOUND_REFUSAL)
+
+
+class TestPreview:
+    """T-A12: the planner raises the fit's refusals and counts every fit."""
+
+    @pytest.mark.parametrize("case", sorted(set(REFUSALS) - {"declared_one"}))
+    def test_preview_parity(self, case: str) -> None:
+        build, arguments, refusal = REFUSALS[case]
+        frame = _cohort_with(p0=0.5, p1=0.5, one=1.0)
+        with pytest.raises(CapabilityError) as caught:
+            build()._planned_fits(frame, **_design(**arguments))
+        assert caught.value.refusal == refusal
+
+    def test_both_passes_and_the_design_learners_are_counted(self) -> None:
+        frame = law.cohort(600, 2)
+        plan = _glm()._planned_fits(frame, **_design())
+        roles = {row.role for row in plan.rows}
+        assert {"sampling_learner", "phase_one_learner"} <= roles
+        ordinary = TMLE(
+            outcome_learner=LogisticRegression(max_iter=1000),
+            treatment_learner=LogisticRegression(max_iter=1000),
+            cross_fit=False,
+            random_state=0,
+        )._planned_fits(frame.fillna(0.0), outcome="Y", treatment="A", covariates=["W1", "W2"])
+        outcome = sum(row.fits for row in plan.rows if row.role == "outcome_learner")
+        single = sum(row.fits for row in ordinary.rows if row.role == "outcome_learner")
+        assert outcome == 2 * single
+
+
+class TestArms:
+    """T-A13: the arms are in the basis, so the ATE keeps its MOVER interval."""
+
+    def test_mover_and_arms(self) -> None:
+        result = _glm_fit()
+        ate = result["ate"]
+        assert ate.interval_scale == "mover"
+        assert ate.components is not None
+        minuend, subtrahend = ate.components
+        np.testing.assert_allclose(
+            minuend.influence_curve - subtrahend.influence_curve, ate.influence_curve, atol=1e-9
+        )
+
+    def test_arms_left_out_of_the_basis_fail(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            two_phase, "_entries", lambda estimates: [(name, None) for name in estimates]
+        )
+        with warnings.catch_warnings(), pytest.raises((CapabilityError, ValueError)):
+            warnings.simplefilter("ignore")
+            _glm(estimands=("ate",)).fit(law.cohort(2000, 5), **_design())
+
+    def test_evalue_reads_the_augmented_ratio(self) -> None:
+        result = _glm_fit()
+        value = result.sensitivity.evalue("rr")
+        assert value.point == pytest.approx(
+            float(result["rr"].psi + np.sqrt(result["rr"].psi * (result["rr"].psi - 1.0))),
+            rel=1e-9,
+        )
+
+
+def test_case_control_and_two_phase_are_exclusive() -> None:
+    with pytest.raises(DataError, match="two different sampling designs"):
+        _refusing().fit(law.cohort(200, 1), **_design(case_control=CaseControl(prevalence=0.3)))

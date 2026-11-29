@@ -102,7 +102,7 @@ point bound: its estimate of ``nu^2`` applies ``V - 1`` of the rules to rows the
 on, so no limit is derived here, and ``benchmark`` refuses because its refit would relearn the
 rules.  A frozen-rule replay refuses because it holds no fold rule.
 
-Scope of the refusals: :data:`_FIT_WIDE_BOUND_RULES` refuses the fits below, for five
+Scope of the refusals: :data:`_FIT_WIDE_BOUND_RULES` refuses the fits below, for six
 reasons.
 
 * A DR-TMLE fit and a collaborative TMLE fit break a premise.  The ``nu^2`` score of
@@ -116,6 +116,8 @@ reasons.
 * An ``ipsi`` fit is outside that theorem, because its estimand contains the treatment
   mechanism.
 * A longitudinal fit has no registered derivation.
+* A two-phase or case-control fit reports an augmented or stratum-centred curve, while the
+  bound reads nuisance ``R^2`` and the i.i.d.-row variance of an ordinary fit.
 * An arm-indexed fit that reports no counterfactual mean and no linear contrast has no
   parameter to bound.  A ratio-only fit, a population attributable risk or fraction, and
   a complete-outcome natural-course mean are such fits.
@@ -393,6 +395,16 @@ def _refuse_longitudinal(result: Any) -> Refusal | None:
     """
     if getattr(result, "assessment_family", None) != "point":
         return _LONGITUDINAL_BOUND_REFUSAL
+    return None
+
+
+def _refuse_sampling_design(result: Any) -> Refusal | None:
+    """Refuse a two-phase or case-control fit, whose curve is not the ordinary one (X7)."""
+    from ..estimators.two_phase import BOUND_REFUSAL
+
+    data = getattr(result, "data", None)
+    if getattr(data, "two_phase", None) is not None or getattr(data, "case_control", None):
+        return BOUND_REFUSAL
     return None
 
 
@@ -771,6 +783,7 @@ def _refuse_unbounded_parameters(result: Any) -> Refusal | None:
 #: respelling a message.
 _FIT_WIDE_BOUND_RULES: tuple[tuple[str, Callable[[Any], Refusal | None]], ...] = (
     ("longitudinal", _refuse_longitudinal),
+    ("sampling_design", _refuse_sampling_design),
     ("drtmle", _refuse_guarded_mechanism),
     ("adaptive_iptw", _refuse_adaptive_iptw),
     ("collaborative_tmle", _refuse_selected_mechanism),
@@ -3632,6 +3645,9 @@ def benchmark_refusal(result: TMLEResult, covariates: Any = None) -> Refusal | N
         form a malformed request.  :func:`benchmark` reports a malformed request itself,
         before any refusal.
     """
+    design = _refuse_sampling_design(result)
+    if design is not None:
+        return design
     if getattr(result.config, "parameter_axis", None) == "learned_rule":
         if reports_optimal_rule(result):
             return OPTIMAL_RULE_BENCHMARK_REFUSAL

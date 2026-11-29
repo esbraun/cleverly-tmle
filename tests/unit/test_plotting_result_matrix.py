@@ -422,6 +422,9 @@ FAMILIES: dict[str, Callable[[], Any]] = {
     # The known-score ATT and ATC on a declared mechanism (X35): the same result class, whose
     # ATT and ATC carry a different plug-in and influence curve.
     "point_tmle_known_score": sweep.fit_known_score,
+    # The sampling designs (X7): a cohort with a phase-two subsample, and a case-control sample.
+    "point_tmle_two_phase": sweep.fit_tmle_two_phase,
+    "point_tmle_case_control": sweep.fit_tmle_case_control,
     # X54 part (h): a t-tier clustered fit with an adaptive outcome learner, whose key carries
     # adaptive_nuisance. The qualifier moves the support label alone, so every plot of a point
     # fit draws or refuses as it does without it.
@@ -592,7 +595,26 @@ _MTP_EXPECTED: dict[str, dict[str, str]] = {
 
 #: The pinned outcome of each plot on each family: "draws", the roadmap id a refusal
 #: names, or the refusal's class and first five words.
+_DESIGN_EXPECTED: dict[str, str] = {
+    "forest": "draws",
+    "curve": "draws",
+    "influence": "draws",
+    "overlap": "draws",
+    "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+    "balance": "draws",
+    "learners": "draws",
+    "calibration": "draws",
+    "repeats": "ValueError: this fit has one cross-fitting",
+    "bootstrap": "ValueError: this fit holds no bootstrap",
+}
+
 EXPECTED: dict[str, dict[str, str]] = {
+    "point_tmle_two_phase": _DESIGN_EXPECTED,
+    # In sample with no design learner, so no nuisance model holds learner risks.
+    "point_tmle_case_control": {
+        **_DESIGN_EXPECTED,
+        "learners": "ValueError: no nuisance model here was",
+    },
     "point_tmle_floor_mixed": {
         "forest": "draws",
         "curve": "draws",
