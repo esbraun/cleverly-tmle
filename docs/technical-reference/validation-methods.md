@@ -1252,9 +1252,11 @@ adds the sampling uncertainty of the estimate and of the bias, and, under cross-
 bias the limits read scores each fold's rule on its held-out rows. A limit's printed reading never exceeds the
 estimate it adjusts: when the bounded estimate's support label is not `supported`, the reading is
 unlicensed with the sentence "a limit cannot read better than the estimate it adjusts"
-(`cap_by_estimate`). No registry row licenses these limits yet, so they read as descriptive.
-[X11](../roadmap.md#x11-learned-policy-follow-ups) part (n2) holds their coverage study and the
-benchmark.
+(`cap_by_estimate`). The registry licenses these limits only on the fits that
+[learned-rule omitted-variable bound limits](method-evidence/learned-rule-ovb-limits.md) measured,
+which [Omitted-variable limits and their coverage evidence](#omitted-variable-limits-and-their-coverage-evidence)
+lists. Any other fit reads them as descriptive.
+[X11](../roadmap.md#x11-learned-policy-follow-ups) part (n2) holds the benchmark.
 
 An in-sample fit ([one rule fitted on all rows](point-treatment-tmle.md#learned-rules))
 has one rule $d_n$, so $g^\star(a \mid w) = 1\{a = d_n(w)\}$ and the combined representer is the
@@ -1428,7 +1430,21 @@ percentile of the smallest arm event count over the cell's 1,600 primary draws.
 seeds. A fit outside a row prints its limits as descriptive.
 
 A fold-evaluated stratified fit adds the feature `fold_evaluated_strata`
-([X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata)), and no row covers it.
+([X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata)), and none of the rows
+above covers it.
+
+[Learned-rule omitted-variable bound limits](method-evidence/learned-rule-ovb-limits.md) registers
+eight more L2 rows, one for each feature rule its gated cells read: `learned_rule`,
+`learned_rule+stacked_report`, `learned_rule+split_mean`,
+`learned_rule+stratum+fold_evaluated_strata`, `learned_rule+fold_evaluated_strata`,
+`intermediate+learned_rule`, `learned_rule+rule_contrast` and `learned_rule+optimal_rule`. Each
+covers cross-fitted `TMLE` at $n \geq 2{,}000$ with the cell's fold count (ten, or five for the
+two strata rows), a binary treatment, the cell's estimand names, its declared outcome and
+treatment learners, and influence-curve inference. A binary outcome also needs at least 390 events,
+or 420 for `intermediate+learned_rule`. The `learned_rule+optimal_rule` row covers a known
+treatment mechanism only, and a limit whose estimate is not `supported` stays unlicensed under
+every row. `tests/unit/test_learned_rule_ovb_limits_registry.py` checks each row against a
+declared fit of its cells.
 A joined rule, such as `response+stratum`, has no row. `SensitivityBounds.limit_reading` holds the
 resolution, and `SensitivityBounds.limit_descriptive` is true for a descriptive limit. `to_dict()`
 adds `features`, `limit_rung`, `limit_licensed`, and `limit_sentence`. `robustness_value()` adds

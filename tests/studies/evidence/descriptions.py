@@ -13432,3 +13432,207 @@ STUDY_CELLS.update(
         },
     }
 )
+
+
+#: ``learned-rule-ovb-limits`` (X11 (n2)): the one-sided limits of the omitted-variable bound of
+#: a learned-rule value, of its strata, levels and contrasts, and of the value of the optimal
+#: rule. The laws and fits are those of ``tests/studies/_learned_rule_ovb_limits_law.py``; the
+#: cells are those of ``tests/studies/learned_rule_ovb_limits_properties.py``, which this module
+#: cannot import. ``tests/unit/test_method_evidence.py`` pins that every published key resolves.
+_LR_OVB_SLUG = "learned-rule-ovb-limits"
+_LR_OVB_RM30 = (
+    "the learned-rule law with the blip 0.1 + W1, a correct interaction logistic outcome learner "
+    "and an estimated logistic treatment mechanism, n = 2,000"
+)
+_LR_OVB_SCENARIOS = {
+    "S1": f"{_LR_OVB_RM30}, the fold-evaluated report over ten folds",
+    "S2": f"{_LR_OVB_RM30}, the stacked report over ten folds",
+    "S3": f"{_LR_OVB_RM30}, the mean over five splits of ten folds",
+    "S4": (
+        "the learned-rule strata law with a bounded outcome and three strata of S, a "
+        "quasi-binomial interaction outcome learner and an estimated logistic treatment "
+        "mechanism, five folds, n = 2,000"
+    ),
+    "S5": (
+        "the learned-rule law with a binary intermediate Z after A, correct interaction logistic "
+        "learners and an estimated logistic treatment mechanism, ten folds, n = 2,000"
+    ),
+    "S6": f"{_LR_OVB_RM30}, beside Static(0) and the natural course, ten folds",
+    "S7": (
+        "the learned-rule law with the blip 0.1 + W1, a correct interaction logistic outcome "
+        "learner and the known treatment mechanism, the value of the optimal rule, ten folds, "
+        "n = 2,000"
+    ),
+    "S8": "the three-arm learned-rule law with logistic learners, ten folds, n = 2,000",
+    "S9": f"{_LR_OVB_RM30}, the value of the optimal rule, ten folds",
+    "S10": f"{_LR_OVB_RM30}, the value of the optimal rule, in-sample fit",
+    "weak_blip": (
+        "the learned-rule law with the weak blip 0.15 W1, S1's fit, a diagnostic law outside "
+        "the gated cells"
+    ),
+    "exceptional": (
+        "the learned-rule law with a zero blip, an exceptional law, S1's fit, a diagnostic law "
+        "outside the gated cells"
+    ),
+}
+_LR_OVB_STRENGTH = "at cf_y 0.3, cf_d 0.2, rho 1"
+_LR_OVB_PARAMETERS = {
+    "value": "the learned-rule value",
+    "all": "the marginal learned-rule value of the stratified fit",
+    **{f"s{code}": f"the learned-rule value in stratum S = {code}" for code in (0, 1, 2)},
+    **{f"z{code}": f"the learned-rule value with Z held at {code}" for code in (0, 1)},
+    "static0": "the contrast of the learned rule with always 0",
+    "natural": "the contrast of the learned rule with the natural course",
+    "optimal": "the value of the optimal rule",
+}
+_LR_OVB_CELLS = {
+    "S1": ("value",),
+    "S2": ("value",),
+    "S3": ("value",),
+    "S4": ("s0", "s1", "s2", "all"),
+    "S5": ("z0", "z1"),
+    "S6": ("value", "static0", "natural"),
+    "S7": ("optimal",),
+    "S8": ("value",),
+    "S9": ("optimal",),
+    "S10": ("optimal",),
+}
+_LR_OVB_REPORTING = ("S8", "S9", "S10")
+_LR_OVB_CONTROLS = {
+    "stratum_share": (
+        "S4",
+        "the marginal value's fold-norm scale used in the stratum, without 1{S = s}/p_s",
+    ),
+    "level_mask": ("S5", "the representer without 1{Z = z}/q_z"),
+    "difference_known": ("S6", "the value's fold-norm scale used for the contrast with always 0"),
+    "difference_natural_course": (
+        "S6",
+        "the value's fold-norm scale used for the contrast with the natural course",
+    ),
+    "upper_scale": (
+        "S7",
+        "the learned-rule fold-norm scale used on the optimal value's upper side",
+    ),
+}
+#: The parameter labels each control pairs with.
+_LR_OVB_CONTROL_LABELS = {
+    "stratum_share": ("s0", "s1", "s2"),
+    "level_mask": ("z0", "z1"),
+    "difference_known": ("static0",),
+    "difference_natural_course": ("natural",),
+    "upper_scale": ("optimal",),
+}
+_LR_OVB_NO_VERDICT = "reported with no verdict: the estimate it bounds reads experimental"
+_LR_OVB_EXACT = (
+    "reported with no verdict; a row whose 99% lower bound is below 0.96 is diagnosed before it "
+    "is narrated"
+)
+
+
+def _lr_ovb_end(label: str, end: str) -> str:
+    return f"{end} omitted-variable bound on {_LR_OVB_PARAMETERS[label]}"
+
+
+IMPLEMENTATIONS["cleverly-learned-rule-ovb-limits"] = (
+    "`cleverly` learned-rule omitted-variable bound limits (X11 (n2))"
+)
+STUDY_SCENARIOS.update({(_LR_OVB_SLUG, key): words for key, words in _LR_OVB_SCENARIOS.items()})
+STUDY_ESTIMANDS.update(
+    {
+        (_LR_OVB_SLUG, f"{label}_{end}"): f"{_lr_ovb_end(label, end)}, {_LR_OVB_STRENGTH}"
+        for label in _LR_OVB_PARAMETERS
+        for end in ("lower", "upper")
+    }
+)
+PROPERTIES.update(
+    {
+        "rule_bound_necessity": (
+            "each share, mask, comparator and upper scale of the learned-rule bound is what puts "
+            "its limit at its target"
+        ),
+        "reporting_necessity": (
+            "the optimal value's upper scale at a cell whose estimate reads experimental, "
+            "reported with no verdict"
+        ),
+        "exact_endpoint_coverage": (
+            "the one-sided coverage of each reported limit against the exact endpoint "
+            "theta_n +/- S sigma_0 nu_n, reported with no verdict"
+        ),
+        "fold_norm_gap": (
+            "the fold-norm gap nu_bar_n / nu_n - 1 and the limits' one-sided coverage on laws "
+            "outside the gated cells, reported with no verdict"
+        ),
+    }
+)
+
+
+def _lr_ovb_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    """Every property cell of ``learned-rule-ovb-limits``, keyed as ``STUDY_CELLS`` is."""
+    table: dict[tuple[str, str, str], tuple[str, str]] = {}
+    for scenario, labels in _LR_OVB_CELLS.items():
+        reporting = scenario in _LR_OVB_REPORTING
+        for label in labels:
+            for end in ("lower", "upper"):
+                row = f"{scenario}_{label}_{end}"
+                bound = f"{_lr_ovb_end(label, end)}, {_LR_OVB_STRENGTH}"
+                table[(_LR_OVB_SLUG, "interval_calibration", f"{row}__declared")] = (
+                    f"{bound}: the declared fit, and the row reads its reported limit",
+                    _LR_OVB_NO_VERDICT
+                    if reporting
+                    else (
+                        "SE ratio and coverage intervals both inside their calibration bands, "
+                        "and the standardized bias inside +/- 0.25 SDs"
+                    ),
+                )
+                table[(_LR_OVB_SLUG, "interval_calibration", f"{row}__inflated_se_control")] = (
+                    f"{bound}: the reported standard error is multiplied by 1.5",
+                    _LR_OVB_NO_VERDICT
+                    if reporting
+                    else "the SE-ratio interval must fall above the calibration band",
+                )
+                table[(_LR_OVB_SLUG, "exact_endpoint_coverage", f"{row}__exact")] = (
+                    f"{bound}: the reported one-sided limit against the exact endpoint",
+                    _LR_OVB_EXACT,
+                )
+    for control, (scenario, words) in _LR_OVB_CONTROLS.items():
+        for label in _LR_OVB_CONTROL_LABELS[control]:
+            ends = ("upper",) if control == "upper_scale" else ("lower", "upper")
+            for end in ends:
+                for cell, family in ((scenario, "rule_bound_necessity"), ("S9", None)):
+                    if family is None and control != "upper_scale":
+                        continue
+                    family = family or "reporting_necessity"
+                    row = f"{cell}_{label}_{end}_{control}"
+                    bound = f"{_lr_ovb_end(label, end)}, at cf_y 0.5, cf_d 0.5, rho 1"
+                    gated = family == "rule_bound_necessity"
+                    table[(_LR_OVB_SLUG, family, f"{row}__declared")] = (
+                        f"{bound}: the package's scale",
+                        "bias interval inside the equivalence margin"
+                        if gated
+                        else _LR_OVB_NO_VERDICT,
+                    )
+                    table[(_LR_OVB_SLUG, family, f"{row}__control")] = (
+                        f"{bound}: {words}",
+                        (
+                            "bias interval must fall entirely outside the margin, and the least "
+                            "displacement over the pairs must reach 0.25 positive-arm SDs"
+                        )
+                        if gated
+                        else _LR_OVB_NO_VERDICT,
+                    )
+    for law in ("weak_blip", "exceptional"):
+        for end in ("lower", "upper"):
+            row = f"{law}_value_{end}"
+            bound = f"{_lr_ovb_end('value', end)}, {_LR_OVB_STRENGTH}, on {_LR_OVB_SCENARIOS[law]}"
+            table[(_LR_OVB_SLUG, "fold_norm_gap", f"{row}__fold_norm")] = (
+                f"{bound}: the reported one-sided limit against its fold-norm target",
+                "reported with no verdict, with the gap nu_bar_n / nu_n - 1",
+            )
+            table[(_LR_OVB_SLUG, "fold_norm_gap", f"{row}__exact")] = (
+                f"{bound}: the reported one-sided limit against the exact endpoint",
+                "reported with no verdict, with the gap nu_bar_n / nu_n - 1",
+            )
+    return table
+
+
+STUDY_CELLS.update(_lr_ovb_cells())

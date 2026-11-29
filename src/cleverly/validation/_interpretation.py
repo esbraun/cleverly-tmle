@@ -1615,6 +1615,178 @@ _SH_CELLS: Final[dict[str, tuple[str, str, tuple[str, ...], int | None, str]]] =
 }
 
 
+#: The outcome learner of the RM30 and intermediate laws of ``learned-rule-ovb-limits``: a
+#: logistic regression on the pairwise products of the covariates and the treatment.
+_LR_OUTCOME = (
+    "Pipeline(memory=None,steps=[('features', PolynomialFeatures(include_bias=False, "
+    "interaction_only=True)), ('model', LogisticRegression(C=1000000.0, max_iter=5000, "
+    "tol=1e-10))],transform_input=None,verbose=False)"
+)
+#: The same products under a quasi-binomial GLM, the outcome learner of the strata law.
+_LR_STRATA_OUTCOME = (
+    "Pipeline(memory=None,steps=[('features', PolynomialFeatures(include_bias=False, "
+    "interaction_only=True)), ('model', QuasiBinomialGLM())],transform_input=None,verbose=False)"
+)
+#: The treatment learner of every cell.
+_LR_TREATMENT = "LogisticRegression(C=1000000.0,max_iter=1000)"
+
+#: The theory line of every ``learned-rule-ovb-limits`` row.
+_LR_THEORY = (
+    "X11 plan (n2) rev 5, sections 2.3 and 2.7: the fold-norm scale, the exact known upper "
+    "scale and the delta method on a fixed-dimension stack. Measured, not proved: 4,000 draws "
+    "per cell at n = 2,000 whose SE ratio, coverage and standardized-bias intervals lie inside "
+    "the calibration bands."
+)
+
+#: The ``ovb_limit`` cells of ``learned-rule-ovb-limits``, one row per feature-joined rule of
+#: a gated cell (S1 to S7; S6's value reads S1's rule): rule, estimand kinds, outcome family,
+#: outcome learner, folds, known mechanism, smallest event count, the fit the sentence names,
+#: and the cell rows ``<scenario>_<parameter>``.  The event floor lies between the minimum and
+#: the 5th percentile of the smallest arm event count over each named cell's 4,000 property
+#: draws.  Min / p5: S1 363 / 396, S2 357 / 397, S3 371 / 397, S6 356 / 397, S7 361 / 397,
+#: S5 398 / 434.  ``tests/unit/test_learned_rule_ovb_limits_registry.py`` recomputes these
+#: bounds.  The reporting cells S8 to S10 add no row: their estimates read experimental.
+_LR_OVB_CELLS: Final[
+    dict[
+        str,
+        tuple[tuple[str, ...], str, str, str, bool, int | None, str, tuple[str, ...]],
+    ]
+] = {
+    "learned_rule": (
+        ("ey_learned_rule[learned rule]",),
+        "binomial",
+        _LR_OUTCOME,
+        "folds=10",
+        False,
+        390,
+        "the fold-evaluated value of a rule learned in each of 10 folds",
+        ("S1_value", "S6_value"),
+    ),
+    "learned_rule+stacked_report": (
+        ("ey_learned_rule[learned rule]",),
+        "binomial",
+        _LR_OUTCOME,
+        "folds=10",
+        False,
+        390,
+        "the stacked report (cv_evaluation=False) of a rule learned in each of 10 folds",
+        ("S2_value",),
+    ),
+    "learned_rule+split_mean": (
+        ("ey_learned_rule[learned rule]",),
+        "binomial",
+        _LR_OUTCOME,
+        "folds=10",
+        False,
+        390,
+        "the mean over five splits (repeats=5) of a rule learned in each of 10 folds",
+        ("S3_value",),
+    ),
+    "learned_rule+stratum+fold_evaluated_strata": (
+        tuple(f"ey_learned_rule[learned rule][S={code}]" for code in (0, 1, 2)),
+        "gaussian",
+        _LR_STRATA_OUTCOME,
+        "folds=5",
+        False,
+        None,
+        "each of three strata of a bounded outcome, with a rule learned in each of 5 folds",
+        ("S4_s0", "S4_s1", "S4_s2"),
+    ),
+    "learned_rule+fold_evaluated_strata": (
+        ("ey_learned_rule[learned rule]",),
+        "gaussian",
+        _LR_STRATA_OUTCOME,
+        "folds=5",
+        False,
+        None,
+        "the marginal value of a stratified fit of a bounded outcome, with a rule learned in "
+        "each of 5 folds",
+        ("S4_all",),
+    ),
+    "intermediate+learned_rule": (
+        ("ey_learned_rule[learned rule]",),
+        "binomial",
+        _LR_OUTCOME,
+        "folds=10",
+        False,
+        420,
+        "the value at each level of a binary intermediate Z, with a rule learned in each of 10 "
+        "folds; at Z = 0 about 5% of fits refuse their limits, and the coverage is that of the "
+        "fits that report them",
+        ("S5_z0", "S5_z1"),
+    ),
+    "learned_rule+rule_contrast": (
+        (
+            "ate_learned_rule[learned rule vs always 0]",
+            "ate_learned_rule[learned rule vs natural course]",
+        ),
+        "binomial",
+        _LR_OUTCOME,
+        "folds=10",
+        False,
+        390,
+        "the contrasts of a rule learned in each of 10 folds with always 0 and with the "
+        "natural course",
+        ("S6_static0", "S6_natural"),
+    ),
+    "learned_rule+optimal_rule": (
+        ("ey_optimal_rule[learned rule]",),
+        "binomial",
+        _LR_OUTCOME,
+        "folds=10",
+        True,
+        390,
+        "the value of the optimal rule with the treatment mechanism known, a rule learned in "
+        "each of 10 folds",
+        ("S7_optimal",),
+    ),
+}
+
+
+def _lr_rows() -> tuple[VerdictEvidence, ...]:
+    """The rows that the gated cells of ``learned-rule-ovb-limits`` license (X11 (n2))."""
+    rows: list[VerdictEvidence] = []
+    for rule, (kinds, family, outcome, folds, known, events, fit, cells) in _LR_OVB_CELLS.items():
+        rows.append(
+            VerdictEvidence(
+                instrument="ovb_limit",
+                rule=rule,
+                rung="L2",
+                theory=_LR_THEORY,
+                scope=CalibrationScope(
+                    methods=frozenset({"TMLE"}),
+                    estimand_kinds=frozenset(kinds),
+                    outcome_families=frozenset({family}),
+                    treatment_kinds=frozenset({"discrete"}),
+                    learners=frozenset({outcome, _LR_TREATMENT}),
+                    cross_fitting=frozenset({folds}),
+                    inference=frozenset({"influence_curve"}),
+                    known_mechanism=frozenset({known}),
+                    arms=frozenset({2}),
+                    nodes=frozenset({None}),
+                    n_min=2000,
+                    # Two covariates on the RM30 and intermediate laws, three on the strata law.
+                    covariates_per_row_max=0.0015 if family == "gaussian" else 0.001,
+                    min_event_count_min=events,
+                ),
+                sentence=(
+                    f"The 95% limits of this bound covered at the nominal level on {fit}, "
+                    "with logistic nuisances on a binary treatment at n = 2,000, cf_y 0.3, "
+                    "cf_d 0.2. Another law, learner or fold count is not covered."
+                ),
+                study=(
+                    "learned-rule-ovb-limits",
+                    *(
+                        f"interval_calibration/{cell}_{end}__declared"
+                        for cell in cells
+                        for end in ("lower", "upper")
+                    ),
+                ),
+            )
+        )
+    return tuple(rows)
+
+
 def _sh_rows() -> tuple[VerdictEvidence, ...]:
     """The rows that the passing cells of the X82 SH coverage study license."""
     return tuple(
@@ -1858,6 +2030,7 @@ VERDICT_EVIDENCE: tuple[VerdictEvidence, ...] = (
     *_band_rows(),
     *_continuous_survival_rows(),
     *_sg_rows(),
+    *_lr_rows(),
     *_sh_rows(),
     *_tilt_rows(),
 )

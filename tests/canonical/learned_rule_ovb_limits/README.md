@@ -4,7 +4,7 @@ This directory holds the gated repeated-sampling study of X11 part (n2). It meas
 confidence limits of the omitted-variable bound of a learned-rule value, of its strata, levels and
 contrasts, and of the value of the optimal rule: the fold-norm scale
 `nu_bar = sum_v omega_v nu_v` and, on the optimal value's upper side, the exact known scale or the
-majorant `M`. **Status: declared, not run, not registered.** No `ovb_limit` registry row cites it.
+majorant `M`. **Status: run and registered.** The declared run (commit 80da1a41) passed every gate, and eight `ovb_limit` registry rows, one per feature rule of the gated cells, cite it. [The method-evidence page](../../../docs/technical-reference/method-evidence/learned-rule-ovb-limits.md) reads the results.
 
 | part | declaration |
 | --- | --- |

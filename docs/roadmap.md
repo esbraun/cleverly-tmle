@@ -1094,8 +1094,9 @@ every row, which the fit stores.
 The bound runs in every setting the fit admits: the mean
 over splits, baseline strata, the stacked report, contrasts with a known regime or the natural
 course, more than two arms and an intermediate. Its limits read a fold-norm scale, each fold's
-rule scored on its own held-out rows, which is at least the point scale in the population. Part (n2) is what
-remains of that part: the benchmark, and the coverage study that would license the limits.
+rule scored on its own held-out rows, which is at least the point scale in the population. The
+[learned-rule-ovb-limits](technical-reference/method-evidence/learned-rule-ovb-limits.md) study
+licenses them at its laws. Part (n2) is what remains of that part: the benchmark.
 
 The in-sample fit of part (a) has one rule, and its limits read the point scale. Its benchmark is well
 posed and not built, and part (n2) holds it too. The bound of the value of the optimal rule, one
@@ -1106,7 +1107,7 @@ robust $\nu^2_{\sup}$ with an estimated mechanism is an [F27](#f27-learned-polic
 | part | the request that the contract refuses | step | readiness |
 | --- | --- | --- | --- |
 | (i2) the mean over splits with clusters | `repeats` above 1 with `id=` | a variance for the mean of cluster curves centred on different partitions, which lose about $2V - V/R - 1$ cluster degrees of freedom. No finite-sample correction is derived | natural extension |
-| (n2) the benchmark of the learned-rule bound, and its limits' study | `benchmark()` on a learned-rule fit and on a fit of the value of the optimal rule; a registry row for the limits | the benchmark needs a short-model refit that holds all $V$ rules fixed at every row, which `FrozenLearnedRule` does not hold. On the in-sample fit of part (a) the one rule is the rule of every row, so a short model that keeps it fixed is well posed; that benchmark is not built either. The benchmark of the optimal value needs gains that a witness relates to the uniform strengths. The limits ship, with the fold-norm scale and, on the optimal value, the exact known $\nu^2_{\sup}$ or a doubly robust majorant; no study measures their coverage yet, so they read as descriptive | natural extension |
+| (n2) the benchmark of the learned-rule bound | `benchmark()` on a learned-rule fit and on a fit of the value of the optimal rule | the benchmark needs a short-model refit that holds all $V$ rules fixed at every row, which `FrozenLearnedRule` does not hold. On the in-sample fit of part (a) the one rule is the rule of every row, so a short model that keeps it fixed is well posed; that benchmark is not built either. The benchmark of the optimal value needs gains that a witness relates to the uniform strengths | natural extension |
 
 ### X28. Fold-evaluated CV-TMLE with baseline strata
 

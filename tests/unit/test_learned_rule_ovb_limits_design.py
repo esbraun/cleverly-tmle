@@ -1216,8 +1216,11 @@ def test_no_seed_is_a_committed_pilots_or_another_studys_smoke_seed() -> None:
 def test_the_record_seeds_are_unused() -> None:
     from tests.studies.evidence.registry import registered
 
-    roots = {record.seed for record in registered()} | {
-        record.resampling_seed for record in registered() if record.resampling_seed is not None
+    # Every other registered study; this one is registered too, with its own roots.
+    others = [record for record in registered() if record.slug != study.STUDY.slug]
+    assert len(others) == len(registered()) - 1
+    roots = {record.seed for record in others} | {
+        record.resampling_seed for record in others if record.resampling_seed is not None
     }
     assert study.SEED not in roots and study.RESAMPLING_SEED not in roots
 
