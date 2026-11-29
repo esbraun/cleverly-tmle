@@ -195,6 +195,7 @@ def ensemble_log() -> Iterator[list[dict[str, Any]]]:
             log.append(
                 {
                     "width": int(np.asarray(X).shape[1]),
+                    "grouped": groups is not None,
                     "attempted": [str(v) for v in self.learner_names_] + failed,
                     "failed": failed,
                     "names": [str(v) for v in self.learner_names_],
@@ -212,14 +213,16 @@ def ensemble_log() -> Iterator[list[dict[str, Any]]]:
 
 
 def check_ensembles(arm: str, log: list[dict[str, Any]]) -> None:
-    """Refuse an H2 or H4 fit whose node-2 ensembles lack the dose candidates, and an H1 fit
-    whose node-2 ensembles hold them.  Reads the library the route resolved, including any
+    """Refuse a fit whose node-2 ensembles were fitted without unit groups, an H2 or H4 fit whose
+    node-2 ensembles lack the dose candidates, and an H1 fit whose node-2 ensembles hold them.  Reads the library the route resolved, including any
     member whose fit raised (``failed``), so one failed candidate fit does not stop a lane on
     every resume."""
     node2 = [e for e in log if e["width"] >= NODE2_WIDTH]
     with_candidates = [any(n.startswith(CANDIDATE_PREFIX) for n in e["attempted"]) for e in node2]
     if arm in {"H1", "H2", "H4"} and not node2:
         raise RuntimeError(f"{arm}: no node-2 ratio ensemble was fitted")
+    if not all(e.get("grouped", False) for e in node2):
+        raise RuntimeError(f"{arm}: a node-2 ratio ensemble was fitted without unit groups")
     if arm in {"H2", "H4"} and not all(with_candidates):
         raise RuntimeError(f"{arm}: a node-2 ratio ensemble lacks the dose candidates")
     if arm == "H1" and any(with_candidates):

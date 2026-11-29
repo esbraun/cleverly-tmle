@@ -179,9 +179,10 @@ def test_every_arm_shares_each_draw_and_the_phases_are_disjoint() -> None:
 
 
 def test_a_fit_refuses_the_wrong_ensembles() -> None:
-    old = {"width": 8, "attempted": ["lasso"], "failed": [], "names": ["lasso"]}
+    old = {"width": 8, "grouped": True, "attempted": ["lasso"], "failed": [], "names": ["lasso"]}
     new = {
         "width": 8,
+        "grouped": True,
         "attempted": ["lasso", "dose_second_order_c1"],
         "failed": ["dose_second_order_c1"],
     }
@@ -194,6 +195,8 @@ def test_a_fit_refuses_the_wrong_ensembles() -> None:
         runner.check_ensembles("H1", [new])
     with pytest.raises(RuntimeError, match="no node-2"):
         runner.check_ensembles("H4", [node1])
+    with pytest.raises(RuntimeError, match="without unit groups"):
+        runner.check_ensembles("H1", [node1, {**old, "grouped": False}])
 
 
 def test_the_pre_change_arm_is_the_old_default_library() -> None:
@@ -659,5 +662,5 @@ def test_the_ensemble_log_passes_unit_codes_to_the_super_learner() -> None:
     with runner.ensemble_log() as log:
         assert accepts_groups(ensemble)
         ensemble.fit(x, y, groups=units)
-    assert len(log) == 1
+    assert len(log) == 1 and log[0]["grouped"]
     assert seen and all(g is not None for g in seen)
