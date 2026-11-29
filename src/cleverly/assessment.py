@@ -593,6 +593,9 @@ ASSESSMENT_CAPABILITIES: tuple[AssessmentCapability, ...] = (
         cost="expensive",
         accepts_random_state=True,
         interpretation="behavior under placebo, noise, and subsampling perturbations",
+        # AdaptiveIPTW refits through its estimator (X82 part I), and the request gate
+        # reads ``refute_refusal``, so a test the call refuses is refused by name.
+        methods=POINT_METHODS_WITH_IPTW,
         requires_replay="refit_nuisances",
     ),
     _capability(
