@@ -1151,8 +1151,9 @@ def rank_exposures(
     Returns
     -------
     ExposureRankingResult
-        One entry per candidate and contrast, with its estimate and adjusted p-value, sorted by
-        adjusted p-value: the clearest evidence of an effect comes first, not the largest effect.
+        One entry per candidate and target parameter, with its estimate and adjusted p-value,
+        sorted by adjusted p-value: the clearest evidence of an effect comes first, not the
+        largest effect.
     """
     _check_protocol(protocol)
     prepared: dict[str, tuple[tuple[str, ...], CausalData | None]] = {}
