@@ -42,9 +42,9 @@ from cleverly.estimators.ctmle import (
 )
 from cleverly.estimators.serialize import dumps, loads
 from cleverly.exceptions import CapabilityError
+from cleverly.exposure_ranking import rank_exposures
 from cleverly.learners.crossfit import SplitPlan, make_folds, random_partition
 from cleverly.sensitivity.omitted_variable import fit_wide_bound_refusal, sensitivity_elements
-from cleverly.variable_importance import variable_importance
 from tests import discrete_law as law
 from tests.conftest import FAST_KWARGS, linear_ctmle, mean_one_weights
 
@@ -1221,23 +1221,23 @@ class TestTheAdmittedFitOnOtherSurfaces:
         assert admitted.inference_status == "influence_curve"
         assert admitted["ate"].std_error == admitted["ate"].plugin_std_error
 
-    def test_variable_importance_runs_when_the_candidate_is_each_adjustment_set(self) -> None:
+    def test_rank_exposures_runs_when_the_candidate_is_each_adjustment_set(self) -> None:
         """One exposure whose adjustment set is the declared candidate is admitted."""
         frame, _ = make_linear_ate(n=300, seed=21)
         estimator = CTMLE(**{**CTMLE_KWARGS, "strategy": "discrete", "candidates": [_W4]})
-        importance = variable_importance(
+        ranking = rank_exposures(
             frame, outcome="Y", candidates=["A"], covariates=list(_W4), estimator=estimator
         )
-        (entry,) = importance.entries
+        (entry,) = ranking.entries
         assert np.isfinite(entry.estimate.pvalue)
 
-    def test_variable_importance_refuses_an_exposure_whose_set_differs(self) -> None:
+    def test_rank_exposures_refuses_an_exposure_whose_set_differs(self) -> None:
         """Each exposure's adjustment set differs, so one of them meets the selector status."""
         frame, _ = make_linear_ate(n=300, seed=21)
         frame = frame.assign(B=(frame["W4"] > 0).astype(float))
         estimator = CTMLE(**{**CTMLE_KWARGS, "strategy": "discrete", "candidates": [_W4]})
         with pytest.raises(CapabilityError) as raised:
-            variable_importance(
+            rank_exposures(
                 frame,
                 outcome="Y",
                 candidates=["A", "B"],

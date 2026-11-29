@@ -1867,6 +1867,24 @@ sizes only the cluster sum is the delta-method variance of the row mean
   reviewed sources support a descriptive grid that reuses raw mechanism predictions and reruns the
   full recursion. They do not support a preferred bound, simultaneous curve inference,
   selected-bound inference, or a data-adaptive longitudinal bound.
+- Petersen, Porter, Gruber, Wang & van der Laan (2012), [*Diagnosing and responding to
+  violations in the positivity assumption*](https://doi.org/10.1177/0962280210386207),
+  *Statistical Methods in Medical Research* 21(1):31–54. Read first-hand in the author
+  manuscript (PMC4107929). Section 3.3 states that a doubly robust estimator stays consistent when
+  the outcome regression is consistent and the fitted mechanism converges to one that satisfies
+  positivity, and that bounding it to $[\gamma, 1 - \gamma]$ can improve finite-sample
+  performance. Section
+  3.2.1 that truncating weights leaves a bias that does not shrink with $n$ when the mechanism is
+  misspecified. It treats a point treatment and gives no inference for a truncated estimator. The
+  hazard ratio trim cites Section 3.3 for the point-treatment statement only.
+- Gruber, Phillips, Lee & van der Laan (2022), [*Data-adaptive selection of the propensity score
+  truncation level for inverse-probability-weighted and targeted maximum likelihood estimators of
+  marginal point treatment effects*](https://doi.org/10.1093/aje/kwac087), *American Journal of
+  Epidemiology* 191(9):1640–1651. Read first-hand in the published text; the web appendices were
+  not read. Its simulation study 1 finds that truncation at the 95th and 99th percentiles leaves
+  a bias that persists as $n$ grows for TMLE with a misspecified outcome regression, and not with
+  a correct one. Its own rule, a bound that shrinks with $n$, is stated for a point treatment, and
+  its discussion leaves the survival case open.
 - MSM study audit (2026-08-26): the same pinned `tmle3` `Param_MSM` supplies the Gaussian
   identity-link point projection after its arm-indicator coefficients and joint influence curves
   are mapped to the declared basis. Its documented custom-weight path needs a classed function to
@@ -2432,12 +2450,12 @@ sizes only the cluster sum is the delta-method variance of the row mean
   under Dependency*](https://doi.org/10.1214/aos/1013699998), DOI 10.1214/aos/1013699998.
   Theorem 1.2 needs positive regression dependence (PRDS). Two-sided tests of correlated
   estimates are PRDS only under special structures, such as $|Z|$ MTP2, so no theorem covers an
-  arbitrary correlation; the reason `adjustment="bh"` of `variable_importance` reads experimental.
+  arbitrary correlation; the reason `adjustment="bh"` of `rank_exposures` reads experimental.
 - van der Laan, Dudoit & Pollard (2004), [*Multiple Testing. Part II. Step-Down Procedures for
   Control of the Family-Wise Error Rate*](https://doi.org/10.2202/1544-6115.1041),
   DOI 10.2202/1544-6115.1041 (read as Berkeley working paper 139). Theorems 1, 3 and 6:
   asymptotic FWER control of a step-down on a consistent estimate of the null law, the
-  theorem of `variable_importance`'s step-down max-T.
+  theorem of `rank_exposures`'s step-down max-T.
 - Dobriban (2026), [*The Benjamini-Hochberg Procedure Can Fail to Control the FDR for
   Correlated Two-Sided Gaussian Tests*](https://arxiv.org/abs/2607.12208), arXiv:2607.12208.
   The counterexample to the false-discovery claim of Benjamini-Hochberg on correlated

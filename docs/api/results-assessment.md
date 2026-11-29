@@ -35,12 +35,12 @@ rows as a dataframe.
    cleverly.ValidationReport
    cleverly.Replayability
    cleverly.TruncationCurve
-   cleverly.VariableImportanceEntry
-   cleverly.VariableImportanceResult
-   cleverly.ImportanceFacts
+   cleverly.ExposureRankingEntry
+   cleverly.ExposureRankingResult
+   cleverly.ExposureRankingFacts
    cleverly.assessment.CandidateReports
-   cleverly.variable_importance
-   cleverly.variable_importance_plan
+   cleverly.rank_exposures
+   cleverly.rank_exposures_plan
    cleverly.load
    cleverly.effect_curves.EffectCurveResult
    cleverly.effect_curves.CurveBand
@@ -60,7 +60,7 @@ cross-validated fit fills that record's `folds` field with one `FoldFluctuation`
 validation fold.
 
 `DoseResponseResult.diagnostics.support()` returns a `DoseResponseSupportReport`, and
-`score_equations()` returns a `DoseResponseScoreReport`. On a `VariableImportanceResult`, each
+`score_equations()` returns a `DoseResponseScoreReport`. On an `ExposureRankingResult`, each
 `diagnostics` and `sensitivity` call runs on every candidate's fit and returns a
 `CandidateReports`, which maps each candidate to its own report.
 

@@ -20,7 +20,9 @@ verdict and no committed row.
   through the framework on synthetic rows;
 - the `R_p` formula with its floor, its cap and its non-finite refusal;
 - BD-P1 against the committed `equivalence.csv`, and the `hajek` substitution with a nonzero
-  witness;
+  witness. When BD-P1 ran, `equivalence.csv` read the `native` convention. Since Fix-7 part C it
+  reads the `hajek` one, so the test now compares that convention with it, and the committed
+  validation record keeps the `native` check that ran;
 - the BD-P and FW-B rules through the reading table, with a mutation of each clause;
 - the BD-P1 and pilot comparisons recomputed from their committed paired rows, and the BD-P2
   table rebuilt from a comparisons file;

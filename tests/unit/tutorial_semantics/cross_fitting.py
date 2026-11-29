@@ -33,6 +33,7 @@ from tests.unit.tutorial_semantics import (
 REFIT_CELLS = (
     "fold-check",
     "team-plasmode",
+    "team-bootstrap",
 )
 
 
@@ -293,7 +294,7 @@ def check(namespace: dict[str, Any]) -> None:
 
 
 def _check_team_uncertainty(namespace: dict[str, Any]) -> None:
-    """The team influence curve, the team bootstrap and the team robustness value."""
+    """The team influence curve and the team robustness value."""
     clustered = namespace["clustered"]
     team = clustered["ate"]
     # Influence: the printed shares are the figure's curve.  The top 2 of 200 teams carry 0.041
@@ -310,22 +311,6 @@ def _check_team_uncertainty(namespace: dict[str, Any]) -> None:
     kish = float(namespace["influence_row"]["kish"])
     assert 105 < kish < 115
     assert figure_title(namespace["influence_fig"]) == "Concentration of the uncertainty"
-
-    # Bootstrap: the same fit with 200 team resamples.  Its point and its influence-curve
-    # interval equal the team fit's; the bootstrap SE sits close to the team SE; cleverly marks
-    # the bootstrap interval experimental.
-    boot = namespace["team_bootstrap"]["ate"]
-    assert boot.psi == team.psi
-    assert boot.std_error == team.std_error and boot.ci == team.ci
-    frame = namespace["team_bootstrap"].to_frame().iloc[0]
-    assert frame["bootstrap_support"] == "experimental"
-    # "because no simulation study covers it for this kind of fit"
-    assert "No validation study covers the bootstrap interval" in str(
-        namespace["team_bootstrap"].summary()
-    )
-    assert 0.8 < frame["bootstrap_std_err"] / team.std_error < 1.0
-    assert team.ci[0] < frame["bootstrap_ci_lower"] < frame["bootstrap_ci_upper"] < team.ci[1]
-    assert figure_title(namespace["bootstrap_fig"]) == "Bootstrap replicates"
 
     # Team sensitivity: no attention row; the robustness value 0.115 is below the first fit's,
     # and its limit value is below it.
@@ -392,8 +377,29 @@ def _check_robustness(namespace: dict[str, Any]) -> None:
     assert abs(namespace["lower_end"](break_even)) < 1e-6
 
 
+def _check_team_bootstrap(namespace: dict[str, Any]) -> None:
+    """The team bootstrap, a refit cell the slow tier runs."""
+    team = namespace["clustered"]["ate"]
+    # Bootstrap: the same fit with 200 team resamples.  Its point and its influence-curve
+    # interval equal the team fit's; the bootstrap SE sits close to the team SE; cleverly marks
+    # the bootstrap interval experimental.
+    boot = namespace["team_bootstrap"]["ate"]
+    assert boot.psi == team.psi
+    assert boot.std_error == team.std_error and boot.ci == team.ci
+    frame = namespace["team_bootstrap"].to_frame().iloc[0]
+    assert frame["bootstrap_support"] == "experimental"
+    # "because no simulation study covers it for this kind of fit"
+    assert "No validation study covers the bootstrap interval" in str(
+        namespace["team_bootstrap"].summary()
+    )
+    assert 0.8 < frame["bootstrap_std_err"] / team.std_error < 1.0
+    assert team.ci[0] < frame["bootstrap_ci_lower"] < frame["bootstrap_ci_upper"] < team.ci[1]
+    assert figure_title(namespace["bootstrap_fig"]) == "Bootstrap replicates"
+
+
 def check_refits(namespace: dict[str, Any]) -> None:
-    """The refits: the fold check and the team plasmode."""
+    """The refits: the fold check, the team plasmode and the team bootstrap."""
+    _check_team_bootstrap(namespace)
     cross_fitted = namespace["cross_fitted"]
     original = cross_fitted["ate"].psi
     se = cross_fitted["ate"].std_error

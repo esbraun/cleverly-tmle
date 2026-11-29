@@ -259,7 +259,7 @@ def make_discharge_practices(
     See Also
     --------
     cleverly.datasets.discharge_practices_truth : The truths, without a draw.
-    cleverly.variable_importance : One fit for each candidate practice.
+    cleverly.rank_exposures : One fit for each candidate practice.
 
     Examples
     --------
@@ -301,7 +301,7 @@ def discharge_practices_protocol() -> StudyProtocol:
     --------
     cleverly.StudyProtocol : The record this function fills.
     cleverly.datasets.make_discharge_practices : The data this protocol describes.
-    cleverly.variable_importance : The ranking that records it.
+    cleverly.rank_exposures : The ranking that records it.
 
     Notes
     -----

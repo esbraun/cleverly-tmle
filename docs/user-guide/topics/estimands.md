@@ -11,7 +11,7 @@ under [treatments over time](treatments-over-time.md).
 | the value of a rule for whom to treat that the fit learns from the data, rather than one you fix in advance | [learned treatment rules](../learned-rules.md) |
 | what happens if each person's dose (a price, a discount) is shifted or scaled, if each person's odds of treatment are multiplied, which raises or lowers their chance, or the mean outcome at every dose | [dose shifts and odds changes](../policies.md) |
 | how the effect changes with a few baseline columns, such as age, or the effect within groups | [conditional effects](../conditional-effects.md) |
-| which of several candidate treatments or practices (exposures) has an effect you can detect | [rank candidate exposures](../variable-importance.md) |
+| which of several candidate treatments or practices (exposures) has an effect you can detect | [rank candidate exposures](../rank-exposures.md) |
 
 ```{toctree}
 :hidden:
@@ -21,5 +21,5 @@ Average effects and fixed plans </user-guide/estimands>
 Learned treatment rules </user-guide/learned-rules>
 Dose shifts and odds changes </user-guide/policies>
 Conditional effects </user-guide/conditional-effects>
-Rank candidate exposures </user-guide/variable-importance>
+Rank candidate exposures </user-guide/rank-exposures>
 ```

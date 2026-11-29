@@ -121,7 +121,7 @@ def universe() -> frozenset[str]:
     frozenset of str
         Tagged names: ``result:<class>`` for each public fit result class,
         ``method:<assessment family>/<fitted method>`` from the capability rows and, for
-        variable importance, whose facades compose its candidates' rows and declare none of
+        exposure ranking, whose facades compose its candidates' rows and declare none of
         their own, from the family's declared methods,
         ``engine:<engine>`` and ``<axis>:<value>`` from the registered support rows,
         ``family:<id>`` from the target family maps, the theory anchors, the regimen kinds and
@@ -144,7 +144,7 @@ def universe() -> frozenset[str]:
                 for row in ASSESSMENT_CAPABILITIES
                 for method in row.methods
             ),
-            *(f"method:variable_importance/{m}" for m in _FAMILY_METHODS["variable_importance"]),
+            *(f"method:exposure_ranking/{m}" for m in _FAMILY_METHODS["exposure_ranking"]),
             *(f"family:{family}" for family in families),
             *(value for row in rows for value in _key_values(row.key)),
             *(f"estimand:{name}" for name in TARGETS),

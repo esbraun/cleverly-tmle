@@ -31,6 +31,7 @@ from cleverly import CollaborativeTMLEMethod
 from cleverly.estimators import CTMLE, TMLE, CTMLEDerivativeFit, PropensityArrays, logistic_plugin
 from cleverly.estimators.serialize import dumps, loads
 from cleverly.exceptions import CapabilityError
+from cleverly.exposure_ranking import rank_exposures
 from cleverly.learners._l1_logistic import (
     L1ConvergenceError,
     L1Logistic,
@@ -42,7 +43,6 @@ from cleverly.learners._l1_logistic import (
 from cleverly.learners.crossfit import make_folds
 from cleverly.sensitivity.omitted_variable import benchmark, omitted_variable_bounds
 from cleverly.validation.nuisance import nuisance_diagnostics
-from cleverly.variable_importance import variable_importance
 from tests.studies.ctmle_derivative_laws import CLUSTERED, PRIMARY, THREE_ARM
 
 COVARIATES = ["W1", "W2", "W3", "W4"]
@@ -490,13 +490,13 @@ class TestReuse:
         with pytest.raises(CapabilityError, match="a propensity array entry was fitted"):
             benchmark(result, "W2", random_state=0)
 
-    def test_variable_importance_refuses_arrays(self, frame: pd.DataFrame) -> None:
+    def test_rank_exposures_refuses_arrays(self, frame: pd.DataFrame) -> None:
         g = PRIMARY.mechanism(frame[COVARIATES].to_numpy())[:, 1]
         estimator = CTMLE(
             **_settings(lambdas=None, treatment_candidates=[g, 0.5 + 0.8 * (g - 0.5)])
         )
         with pytest.raises(CapabilityError, match="Pass learners to refit"):
-            variable_importance(
+            rank_exposures(
                 frame,
                 outcome="Y",
                 candidates=["W1", "W2"],
@@ -504,9 +504,9 @@ class TestReuse:
                 estimator=estimator,
             )
 
-    def test_variable_importance_admits_the_lasso_source(self, frame: pd.DataFrame) -> None:
+    def test_rank_exposures_admits_the_lasso_source(self, frame: pd.DataFrame) -> None:
         binary = frame.assign(B=(frame["W1"] > 0).astype(float))
-        result = variable_importance(
+        result = rank_exposures(
             binary,
             outcome="Y",
             candidates=["A", "B"],
