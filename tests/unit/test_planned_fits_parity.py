@@ -46,7 +46,7 @@ from cleverly import (
 from cleverly.datasets import make_linear_ate
 from cleverly.estimators import DRTMLE, TMLE
 from cleverly.exceptions import CapabilityError, RefusalReason
-from cleverly.interventions import Shift, SupportBoundary
+from cleverly.interventions import FittedPolicy, Shift, SupportBoundary
 from cleverly.longitudinal import DynamicRegimen
 from tests import law_q_point as lawp
 from tests import law_q_tuned as lawq
@@ -428,6 +428,15 @@ class _Mechanism(LogisticRegression):
 _STOP = frozenset({_Outcome.fit.__code__, _Mechanism.fit.__code__})
 
 
+def _fitted_shift(frame: Any) -> Shift:
+    """A fitted policy's fit, whose call marks where the preview stops (X75 part (e))."""
+    column = "A" if "A" in frame.columns else "A1"
+    return Shift(1.0, cap=float(np.median(frame[column])))
+
+
+_OPEN = frozenset({_Tuner.fit.__code__, _fitted_shift.__code__})
+
+
 def _in_package(code: types.CodeType) -> bool:
     return code.co_filename.startswith(str(SOURCE))
 
@@ -436,7 +445,9 @@ def _window(run: Callable[[], Any]) -> tuple[list[types.CodeType], list[types.Co
     """The package functions ``run`` calls from the first tuner fit to the first nuisance fit.
 
     Also the package frames active when the window opens, innermost first: the tuner fit's
-    callers, which run their remaining code inside the window.
+    callers, which run their remaining code inside the window.  A caller that is still on
+    the stack when the window closes resumes only after the first nuisance fit, so it is
+    left out (a fitted policy's fit is called from the nuisance fit's own caller).
     """
     calls: list[types.CodeType] = []
     state: dict[str, Any] = {"on": False, "done": False, "stack": []}
@@ -446,14 +457,20 @@ def _window(run: Callable[[], Any]) -> tuple[list[types.CodeType], list[types.Co
         if event != "call":
             return
         code = frame.f_code
-        if code is _Tuner.fit.__code__ and not (state["on"] or state["done"]):
+        if code in _OPEN and not (state["on"] or state["done"]):
             state["on"] = True
             back = frame.f_back
             while back is not None:
-                state["stack"].append(back.f_code)
+                state["stack"].append(back)
                 back = back.f_back
         elif code in _STOP and state["on"]:
             state["on"], state["done"] = False, True
+            live = set()
+            back = frame.f_back
+            while back is not None:
+                live.add(id(back))
+                back = back.f_back
+            state["stack"] = [item for item in state["stack"] if id(item) not in live]
         elif state["on"] and _in_package(code):
             calls.append(code)
 
@@ -465,7 +482,7 @@ def _window(run: Callable[[], Any]) -> tuple[list[types.CodeType], list[types.Co
         finally:
             sys.setprofile(None)
     assert state["done"], "the window never closed: no tuner fit, or no nuisance fit after it"
-    return calls, state["stack"]
+    return calls, [item.f_code for item in state["stack"]]
 
 
 def _called(run: Callable[[], Any]) -> set[types.CodeType]:
@@ -540,10 +557,44 @@ def _point() -> tuple[Callable[[], Any], Callable[[], Any]]:
     )
 
 
-def _longitudinal(method: str | None) -> tuple[Callable[[], Any], Callable[[], Any]]:
+def _point_fitted() -> tuple[Callable[[], Any], Callable[[], Any]]:
+    frame = lawp.sample(240, 11)
+    columns = {
+        "outcome": "Y",
+        "treatment": "A",
+        "covariates": ["W"],
+        "treatment_kind": "continuous",
+    }
+
+    def engine() -> TMLE:
+        return TMLE(
+            outcome_learner=_Outcome(),
+            treatment_learner=_Mechanism(max_iter=1000),
+            policies=[
+                FittedPolicy("fitted", fit=_fitted_shift, target="fold_average"),
+                Shift(0.0, cap=None),
+            ],
+            density_bins=10,
+            q_bounds=(0.0, 1.0),
+            n_folds=3,
+            random_state=0,
+            simultaneous=False,
+        )
+
+    return (
+        lambda: engine().fit(frame, **columns),
+        lambda: engine()._planned_fits(frame, **columns),
+    )
+
+
+def _longitudinal(
+    method: str | None, *, fitted: bool = False
+) -> tuple[Callable[[], Any], Callable[[], Any]]:
     cap = SupportBoundary(_Tuner(loss="quantile", alpha=0.5, n_estimators=20), 0.5, features=("W",))
-    regimen = DynamicRegimen(
-        "t", (Shift(1.0, cap=cap, target="fold_average"), Shift(0.0, cap=None))
+    first: Any = (
+        FittedPolicy("fitted", fit=_fitted_shift, target="fold_average")
+        if fitted
+        else Shift(1.0, cap=cap, target="fold_average")
     )
     study = CausalStudy(
         lawq.sample(600, 11),
@@ -555,7 +606,13 @@ def _longitudinal(method: str | None) -> tuple[Callable[[], Any], Callable[[], A
             continuous_treatment=["A1", "A2"],
         ),
     )
-    effect = study.identify(RegimeMean({"t": regimen, "natural": Shift(0.0, cap=None)}))
+
+    def effect() -> Any:
+        # Built inside each run, as the point fixture builds its engine, so that a policy
+        # class's own checks count as previewed: a fitted policy's fold policy is rebuilt
+        # under its fold name and runs them again.
+        regimen = DynamicRegimen("t", (first, Shift(0.0, cap=None)))
+        return study.identify(RegimeMean({"t": regimen, "natural": Shift(0.0, cap=None)}))
 
     def settings() -> dict[str, Any]:
         return {
@@ -572,8 +629,8 @@ def _longitudinal(method: str | None) -> tuple[Callable[[], Any], Callable[[], A
         }
 
     return (
-        lambda: effect.estimate(method, **settings()),
-        lambda: effect.planned_fits(method, **settings()),
+        lambda: effect().estimate(method, **settings()),
+        lambda: effect().planned_fits(method, **settings()),
     )
 
 
@@ -615,8 +672,15 @@ PINNED: dict[str, frozenset[str]] = {
     },
 }
 
+PINNED["point fitted"] = frozenset({"fit_policy"})
+PINNED["longitudinal ltmle fitted"] = (
+    PINNED["longitudinal ltmle"] - _POLICY_CHECKS - {"_guarded"}
+) | {"fit_policy", "LongitudinalData.policy_frame"}
+
 FIXTURES: dict[str, Callable[[], tuple[Callable[[], Any], Callable[[], Any]]]] = {
     "point": _point,
+    "point fitted": _point_fitted,
+    "longitudinal ltmle fitted": lambda: _longitudinal(None, fitted=True),
     "longitudinal ltmle": lambda: _longitudinal(None),
     "longitudinal sdr": lambda: _longitudinal("sdr"),
 }

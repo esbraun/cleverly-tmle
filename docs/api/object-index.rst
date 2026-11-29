@@ -158,6 +158,7 @@ categorized API tables.
    cleverly.ParameterSpaceWarning
    cleverly.PositivityWarning
    cleverly.SparseInfluenceWarning
+   cleverly.TuningEdgeWarning
    cleverly.VersionMismatchWarning
    cleverly.WeightingWarning
    cleverly.exceptions.Refusal
@@ -202,6 +203,7 @@ categorized API tables.
    cleverly.interventions.DoseQuantile
    cleverly.interventions.SupportBoundary
    cleverly.interventions.LinearQuantileRegression
+   cleverly.interventions.FittedPolicy
    cleverly.interventions.Piecewise
    cleverly.interventions.Piece
    cleverly.interventions.Support

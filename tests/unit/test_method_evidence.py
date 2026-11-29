@@ -1479,16 +1479,26 @@ class TestPublishedVerdicts:
                     "share_dropped_control",
                     "interpolating_control",
                     "mar_variance_control",
+                    "atom_normalisation_control",
+                    "atom_term_dropped_control",
                 ):
+                    # ``mtp-tuning-extensions`` declares node 2's term with the continuous
+                    # sub-density mis-normalised, and the curve without the atom term.
                     expected = row.se_ratio_ci_upper < study.margins.calibration_se_ratio[0]
-                elif suffix == "inflated_se_control":
+                elif suffix in ("inflated_se_control", "continuity_form_control"):
+                    # ``mtp-tuning-extensions`` adds the continuity form of node 2's tuner
+                    # influence at a quantile on the atom, which must read above the band.
                     expected = row.se_ratio_ci_lower > study.margins.calibration_se_ratio[1]
                 elif suffix in (
                     "wrong_gamma_control",
                     "validation_rule_control",
                     "both_wrong_control",
                     "pre_fix_control",
+                    "pooled_tuner_truth_control",
+                    "respondent_truth_control",
                 ):
+                    # ``point-mtp-tuning``: a stratum row scored on the pooled tuner's truth,
+                    # and the missing-outcome row on the respondent tuner's, must miss.
                     # X82 SH: a smaller Gamma's end read against the declared truth must miss.
                     # X11 PR C (``learned-rule-learners``): a rule learned on the validation
                     # rows that evaluate it is optimistic and must miss its own value.

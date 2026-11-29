@@ -88,6 +88,7 @@ from tests.conftest import (
 from tests.unit import _known_mechanism_support as known_mechanism
 from tests.unit import _learned_rule_support as learned_rule_support
 from tests.unit import _mtp_route_kinds as mtp_route_kinds
+from tests.unit import _tuned_sweep_kinds as tuned_kinds
 from tests.unit._direct_effect_support import COVARIATES as CDE_COVARIATES
 from tests.unit._direct_effect_support import cde_frame
 from tests.unit._simulated_confounding_support import (
@@ -3610,6 +3611,28 @@ KINDS: dict[str, Kind] = {
         name: _kind(fit, *_MTP_ROWS[name.split("/")[1]])
         for name, fit in mtp_route_kinds.FITS.items()
     },
+    # X75: the compositions of data-tuned caps and fitted policies
+    # (tests.unit._tuned_sweep_kinds). A point fit on a dose refuses the g(W) truncation axis
+    # unless an outcome is missing, where the curve reads the response mechanism.
+    "shift+tuned": _kind(tuned_kinds.fit_shift_tuned, *_READ, "refute"),
+    "shift+tuned+strata": _kind(tuned_kinds.fit_shift_tuned_strata, *_READ, "refute"),
+    "shift+tuned+missing": _kind(tuned_kinds.fit_shift_tuned_missing, *_READ, *_POINT),
+    "cde+tuned": _kind(tuned_kinds.fit_cde_tuned, *_READ, *_POINT),
+    "shift+tuned+atoms": _kind(tuned_kinds.fit_shift_tuned_atoms, *_READ, "refute"),
+    "shift+fitted": _kind(tuned_kinds.fit_shift_fitted, *_READ, "refute"),
+    # The held atom keeps no policy mass below the cap, so 8% of the per-node ratios are
+    # zero and the curve trims above that share.
+    "ltmle_tuned_atoms": _kind(
+        tuned_kinds.fit_ltmle_tuned_atoms,
+        *_READ,
+        *_POINT,
+        arguments={"truncation_curve": {"bounds": (0.2, None)}},
+    ),
+    "ltmle_fitted": _kind(tuned_kinds.fit_ltmle_fitted, *_READ, *_POINT),
+    "ltmle_fold_average_stopping": _kind(
+        tuned_kinds.fit_ltmle_fold_average_stopping, *_READ, *_POINT
+    ),
+    "ltmle_tuned_repeats": _kind(tuned_kinds.fit_ltmle_tuned_repeats, *_READ, *_POINT),
     "continuous_survival+influence_curve": _kind(
         fit_continuous_survival_influence_curve, *_READ, *_POINT, "evalue"
     ),
@@ -4031,12 +4054,18 @@ _POINT_POLICY_KINDS = (
     "policy_means",
     "vector_policy",
     *(name for name in mtp_route_kinds.FITS if not name.startswith("mtp/panel/")),
+    "shift+tuned",
+    "shift+tuned+strata",
+    "shift+tuned+missing",
+    "cde+tuned",
+    "shift+tuned+atoms",
+    "shift+fitted",
 )
 
 #: The kinds whose tilt rows read ``available`` before RM23 while both tilt calls refuse.
 #: The regime, MSM, ratio and attributable kinds left this list when X82 part G gave
 #: them a tilt.
-DECLINED_TILT_KINDS = ("shift+missing", "incremental+missing")
+DECLINED_TILT_KINDS = ("shift+missing", "incremental+missing", "shift+tuned+missing")
 
 #: The kinds of the value of the optimal rule (X11 (f), (f3)).
 OPTIMAL_RULE_KINDS = tuple(kind for kind in KINDS if kind.startswith("optimal_rule"))
@@ -4147,6 +4176,16 @@ MUTATIONS: dict[str, Mutation] = {
                 "separable",
                 # Every policy fit reports its policy means first (X82 part C).
                 *mtp_route_kinds.FITS,
+                "shift+tuned",
+                "shift+tuned+strata",
+                "shift+tuned+missing",
+                "cde+tuned",
+                "shift+tuned+atoms",
+                "shift+fitted",
+                "ltmle_tuned_atoms",
+                "ltmle_fitted",
+                "ltmle_fold_average_stopping",
+                "ltmle_tuned_repeats",
                 # The default continuous-time request reads cif_regimen, a risk with no
                 # fixed null, so the placebo declines there (X101).
                 "continuous_survival",

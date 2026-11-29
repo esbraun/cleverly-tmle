@@ -1709,6 +1709,16 @@ sizes only the cluster sum is the delta-method variance of the row mean
   stochastic equicontinuity, condition (v). Theorem 7.3, p. 2188, does not cover a discontinuous
   simulator, so the primitive conditions come from Pakes & Pollard. Pages 2111–2112 and the
   proofs of Section 7 are not read.
+- Hjort & Pollard (1993), [*Asymptotics for minimisers of convex
+  processes*](https://arxiv.org/abs/1107.3806), Yale and Oslo technical report, posted as
+  arXiv:1107.3806 (2011). Read first-hand. Theorem 2.1, p. 3, gives the expansion of a minimiser
+  of a convex process and needs only the averaged expansion of the criterion. Section 3A needs a
+  distribution function with a positive derivative at the quantile, and Section 3B gives the
+  sample quantile's linear representation with $D(y) = 1\{y \le \mu_p\} - p$ and
+  $J = f(\mu_p)$. The tuned cap at a dose with declared atoms cites Sections 3A and 3B for the
+  quantile at a continuity point of the continuous part, and Theorem 2.1 for the quantile
+  regression whose index meets an atom. The report treats no dose law with atoms; the reduction to
+  the continuous part is the package's own.
 - van der Laan & Gruber (2012), *Targeted minimum loss based estimation of causal effects of
   multiple time point interventions*, DOI
   [10.1515/1557-4679.1370](https://doi.org/10.1515/1557-4679.1370). The intervention-specific

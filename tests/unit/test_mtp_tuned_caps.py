@@ -30,7 +30,7 @@ from sklearn.base import BaseEstimator, RegressorMixin
 from sklearn.ensemble import GradientBoostingRegressor
 from sklearn.linear_model import LinearRegression, LogisticRegression, QuantileRegressor
 
-from cleverly.exceptions import CapabilityError, DataError, RefusalReason
+from cleverly.exceptions import CapabilityError, DataError
 from cleverly.interventions import (
     DoseQuantile,
     LinearQuantileRegression,
@@ -212,7 +212,9 @@ R_E3 = (
     "policy '+1' tunes its map with the outcome. A map chosen to optimize the outcome is a "
     "learned policy, whose value needs a limiting-policy condition and its own contract "
     "(docs/roadmap.md X11). A data-tuned map in this release reads the treatment law only: a "
-    "dose quantile or a learned support boundary."
+    "dose quantile or a learned support boundary. A choice that reads the outcome can be "
+    "passed as FittedPolicy(name, fit=..., target='fold_average'), fitted on each fold's "
+    "training rows."
 )
 R_E4 = (
     "target='fold_average' builds each fold's map on that fold's training rows and "
@@ -298,6 +300,12 @@ def test_the_fold_average_refuses_the_full_refit_bootstrap(frame: Any) -> None:
         _fit(LTMLE, [_regimen("fold_average")], frame, n_folds=2, n_bootstrap=2, **_raising())
 
 
+def test_r75_4_the_fold_average_refuses_repeated_splits_before_any_learner(frame: Any) -> None:
+    with pytest.raises(CapabilityError, match="repeats above 1 is not combined with") as caught:
+        _fit(LTMLE, [_regimen("fold_average")], frame, n_folds=2, repeats=2, **_raising())
+    assert caught.value.refusal.reason.value == "different_estimand"
+
+
 def test_the_fold_average_refuses_a_working_model(frame: Any) -> None:
     from cleverly.msm import MSM
 
@@ -310,18 +318,155 @@ def test_the_fold_average_refuses_a_working_model(frame: Any) -> None:
         _fit(LTMLE, [_regimen("fold_average")], frame, n_folds=2, msm=model, **_raising())
 
 
-@pytest.mark.parametrize(
-    "option",
-    [{"stopping": "scaled_var"}, {"step_bound": 0.1}, {"iterate": "best"}],
-    ids=["stopping", "step_bound", "iterate"],
-)
-def test_the_fold_average_refuses_a_declared_targeting_option(
-    frame: Any, option: dict[str, Any]
+def _fold_average_fit(frame: pd.DataFrame, monkeypatch: Any = None, **option: Any) -> Any:
+    result = _fit(LTMLE, [_regimen("fold_average")], frame, n_folds=3, **option)
+    return result, result.fits["tuned, fold average"]
+
+
+def _fold_columns(result: Any, step: Any) -> np.ndarray:
+    """``(n, V)`` each fold's score contribution on every row, zero off the fold."""
+    owner = np.asarray(result.folds.assignment)
+    w = np.asarray(result.data.weights, dtype=float) * np.asarray(step.clever, dtype=float)
+    residual = np.where(step.trained_on, step.pseudo_outcome - step.targeted, 0.0)
+    return np.column_stack([np.where(owner == k, w * residual, 0.0) for k in range(3)])
+
+
+@pytest.mark.parametrize("rule", ["sample_size", "scaled_var"])
+def test_t75_f1_a_declared_rule_stops_each_fold_by_the_all_rows_threshold(
+    rule: str, frame: Any
 ) -> None:
-    (name,) = option
-    with pytest.raises(CapabilityError, match=f"is not combined with {name}=") as caught:
-        _fit(LTMLE, [_regimen("fold_average")], frame, n_folds=2, **option, **_raising())
-    assert caught.value.refusal.roadmap == "X75"
+    """T75-f1 (X75 part (f)).  Each fold's score is a mean over all ``n`` rows of a column
+    zero off the fold, so ``sample_size`` reads ``|P_{n,v} S_v| <= 1/n_v`` and
+    ``scaled_var`` reads the SD of the fold-masked column over the ``n`` units, longhand.
+    The interval widens by the mean of the fold-average curve."""
+    result, fit = _fold_average_fit(frame, stopping=rule)
+    n = result.data.n
+    owner = np.asarray(result.folds.assignment)
+    span = result.scaler.range
+    loose = 0
+    for step in fit.steps:
+        columns = _fold_columns(result, step) * span
+        for k, record in enumerate(step.fluctuation.folds):
+            score = float(np.mean(columns[:, k]))
+            assert float(record.score[0]) * span == pytest.approx(score, abs=1e-12)
+            if rule == "sample_size":
+                n_v = int(np.sum(owner == k))
+                assert abs(score * n / n_v) <= 1.0 / n_v + 1e-15
+            else:
+                sd = float(np.std(columns[:, k], ddof=1))
+                assert abs(score) <= sd / (np.sqrt(n) * min(np.log(n), 10.0)) + 1e-15
+            loose += abs(score) > 1e-10
+    assert loose > 0, "every fold solved its score exactly, so the rule was not exercised"
+    estimate = result["ey_regimen[tuned, fold average]"]
+    assert estimate.rule_widened
+    assert estimate.score == pytest.approx(float(np.mean(estimate.influence_curve)), abs=1e-15)
+
+
+def test_m75_f1_the_fold_rows_count_loosens_the_rule(monkeypatch: pytest.MonkeyPatch) -> None:
+    """M75-f1: thresholds at ``1/n_v`` against the all-rows scores loosen the rule ``V``-fold,
+    which stops a fold's bounded walk earlier.  The node's offset is off by a constant, so
+    each bounded step lowers the fold score by a known amount."""
+    from cleverly.fluctuation import _score
+    from cleverly.fluctuation._score import StopContext
+
+    n = 600
+    rng = np.random.default_rng(2)
+    rows = np.arange(n) % 3 == 0
+    node = {
+        "pseudo_outcome": rng.binomial(1, 0.6, size=n).astype(float),
+        "initial": np.full(n, 0.5),
+        "loss_weights": np.ones(n),
+        "fitted_on": rows,
+        "label": "r",
+        "time": 1,
+        "alpha": 0.9995,
+        "max_iter": 50,
+        "tol": 1e-10,
+    }
+    ruled = {"stopping": "sample_size", "stop": StopContext(None, 1.0), "step_bound": 0.02}
+    shipped = sequential._fluctuate_node(**node, **ruled)
+    thresholds = _score.rule_thresholds
+
+    def per_fold(contributions: Any, stop: Any, stopping: str) -> Any:
+        return thresholds(contributions, stop, stopping) * n / int(rows.sum())
+
+    monkeypatch.setattr(_score, "rule_thresholds", per_fold)
+    mutated = sequential._fluctuate_node(**node, **ruled)
+    assert shipped.converged and mutated.converged
+    assert mutated.n_iter < shipped.n_iter
+    assert abs(float(mutated.epsilon[0]) - float(shipped.epsilon[0])) > CAUGHT
+
+
+@pytest.mark.parametrize("iterate", ["last", "best"])
+def test_t75_f1_each_fold_walk_is_the_reference_walk(iterate: str, frame: Any) -> None:
+    """T75-f1: under ``step_bound`` each fold's coefficient is the ``tmle3`` constrained walk
+    from that fold's own rows (``tests/unit/test_step_bound.py``), and ``iterate="best"``
+    reports the walk's iterate of smallest score norm."""
+    from .test_step_bound import ALPHA, reference_walk
+
+    bound = 0.05
+    result, fit = _fold_average_fit(frame, step_bound=bound, step_search=False, iterate=iterate)
+    owner = np.asarray(result.folds.assignment)
+    moved = 0
+    for step in fit.steps:
+        y = np.asarray(step.pseudo_outcome, dtype=float)
+        w = np.asarray(result.data.weights, dtype=float) * np.asarray(step.clever, dtype=float)
+        p0 = np.asarray(step.initial, dtype=float)
+        for k, record in enumerate(step.fluctuation.folds):
+            mask = np.asarray(step.trained_on, dtype=bool) & (owner == k)
+            steps = 20 if iterate == "best" else record.n_iter
+            walk = reference_walk(y, p0, np.ones((y.size, 1)), w, bound, False, steps, mask=mask)
+            if not walk:
+                continue
+            if iterate == "last":
+                expected = walk[-1]["epsilon"]
+            else:
+                start = np.clip(p0, 1.0 - ALPHA, ALPHA)
+                states = [(np.zeros(1), start)] + [(r["epsilon"], r["p"]) for r in walk]
+                norms = [abs(float(np.mean(np.where(mask, w * (y - p), 0.0)))) for _, p in states]
+                expected = states[int(np.argmin(norms))][0]
+            np.testing.assert_allclose(record.epsilon, expected, atol=1e-10)
+            moved += 1
+    assert moved > 0
+
+
+@pytest.mark.parametrize("ratio", ["density", "classifier"])
+def test_t75_g1_each_repeat_is_a_single_split_fit_and_the_estimate_their_median(
+    ratio: str, frame: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T75-g1 (X75 part (g)): on the population target each draw of ``repeats=3`` is the
+    ``repeats=1`` fit at that draw's seed, refitted, and the estimate is their median.
+    M75-g1, the first split's tuned plans reused across splits, breaks it on the classifier
+    route, whose fold classifiers stack each fold's map."""
+    name = "ey_regimen[tuned]"
+    settings = {"n_folds": 3, "ratio": ratio}
+    result = _fit(LTMLE, [_regimen("population")], frame, repeats=3, **settings)
+    singles = [
+        _fit(LTMLE, [_regimen("population")], frame, random_state=draw.seed, **settings)
+        for draw in result.repeats
+    ]
+    for draw, single in zip(result.repeats, singles, strict=True):
+        assert draw.estimates[name].psi == pytest.approx(single[name].psi, abs=1e-12)
+    assert result[name].psi == pytest.approx(
+        float(np.median([single[name].psi for single in singles])), abs=1e-12
+    )
+    if ratio != "classifier":
+        return
+    resolve = estimator_module.resolve_tuned_plans
+    first: list[Any] = []
+
+    def reused(regimens: Any, data: Any, folds: Any) -> Any:
+        if not first:
+            first.append(resolve(regimens, data, folds))
+        return first[0]
+
+    monkeypatch.setattr(estimator_module, "resolve_tuned_plans", reused)
+    mutated = _fit(LTMLE, [_regimen("population")], frame, repeats=3, **settings)
+    gaps = [
+        abs(draw.estimates[name].psi - single[name].psi)
+        for draw, single in zip(mutated.repeats, singles, strict=True)
+    ]
+    assert max(gaps) > CAUGHT
 
 
 @pytest.mark.parametrize(
@@ -1298,7 +1443,7 @@ def test_the_scale_standard_error_is_the_oracle_standard_error(big_frame: Any) -
     assert abs(result.psi("ey_regimen[tuned]") - law.tuned_psi) < 4.0 * oracle
 
 
-# ------------------------------------------------------------------ declared atoms (M3)
+# ------------------------------------------------------------------ declared atoms (X75 (a))
 
 
 def _atom_frame(frame: pd.DataFrame, column: str = "A1") -> pd.DataFrame:
@@ -1309,34 +1454,22 @@ def _atom_frame(frame: pd.DataFrame, column: str = "A1") -> pd.DataFrame:
     return out
 
 
-def _atom_refusal(where: str) -> str:
-    return (
-        f"a data-tuned cap is not combined with declared dose atoms: {where} declares the "
-        "atom(s) 3. The cap is a quantile of the dose law. Where that law has an atom, the "
-        "quantile does not move with the law while its level stays inside the atom's jump, "
-        "and it is not pathwise differentiable at the jump's edge. The influence function of "
-        "the tuner and the derivative of the mean in the cap both need a density of the dose "
-        "at the cap, and this release does not derive them at an atom. X75 in "
-        "docs/roadmap.md tracks this. Declare the cap as a number, or tune the cap at a node "
-        "with no declared atoms."
-    )
-
-
 @pytest.mark.parametrize("estimator", [LTMLE, SDR])
 @pytest.mark.parametrize("target", ["population", "fold_average"])
-def test_m3_a_tuned_cap_at_a_declared_atom_is_refused_before_any_learner(
+def test_a_median_inside_an_atom_jump_ships_with_a_zero_tuning_term(
     estimator: type, target: str, frame: Any
 ) -> None:
-    """M3: the text names the missing derivation, and no learner is fitted."""
+    """X75 case A2 at a node: the median sits on the 41% atom, so the cap is the atom and
+    the tuner's influence is zero (``tests/unit/test_tuned_caps_atoms.py``, the witnesses)."""
     held = _atom_frame(frame)
     assert np.mean(held["A1"] == 3.0) > 0.4
-    with pytest.raises(CapabilityError) as caught, warnings.catch_warnings():
+    with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        estimator(
-            [_regimen(target)], **_settings(**_raising(), n_folds=2 if target[0] == "f" else 1)
+        result = estimator(
+            [_regimen(target)], **_settings(n_folds=2 if target[0] == "f" else 1)
         ).fit(held, dose_atoms={"A1": (3.0,)}, **COLUMNS)
-    assert str(caught.value) == _atom_refusal("the node 'A1'")
-    assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
+    label = "tuned" if target == "population" else "tuned, fold average"
+    assert np.isfinite(result.psi(f"ey_regimen[{label}]"))
 
 
 def test_m3_a_tuned_cap_at_a_node_without_atoms_ignores_another_node_atoms(frame: Any) -> None:

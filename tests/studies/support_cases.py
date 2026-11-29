@@ -2490,6 +2490,40 @@ def _point_shift_learned_density_cases() -> tuple[RowCase, ...]:
     )
 
 
+def _point_mtp_tuning_cases() -> tuple[RowCase, ...]:
+    """The cases of ``point-mtp-tuning`` (X75 S2): one fit of each setting, up to the classifier.
+
+    The strata and fitted cells draw at their declared sizes (the fitted row pins the bins that
+    2,000 rows give); the others at 400.
+    """
+    cases = []
+    for row, cell, label, n in (
+        ("T-point-mtp-tuning", "base", "population_quantile_tau2", 400),
+        ("T-point-mtp-tuning.strata", "strata", "population_quantile_stratum0_tau2", 6000),
+        ("T-point-mtp-tuning.missing", "missing", "population_quantile_missing_tau2", 400),
+        (
+            "T-point-mtp-tuning.intermediate",
+            "intermediate",
+            "population_quantile_level0_tau2",
+            400,
+        ),
+        ("T-point-mtp-tuning.atoms", "atoms", "population_quantile_atoms_tau2", 400),
+        ("T-point-mtp-tuning.fitted", "fitted", "fold_average_fitted_tau2", 2000),
+    ):
+        cases.append(
+            _observed(
+                row,
+                "point-mtp-tuning",
+                f"interval_calibration/{label}__correctly_specified",
+                "canonical_point_mtp_tuning.py:273",
+                "canonical_point_mtp_tuning",
+                lambda study, cell=cell, n=n: study.sample(cell, n, 0),
+                lambda study, frame, cell=cell: study.fit(cell, frame),
+            )
+        )
+    return tuple(cases)
+
+
 def _learned_rule_ep_declared_cases() -> tuple[RowCase, ...]:
     """The cases of ``learned-rule-ep-declared`` (P1 PR 1): ``T51`` and ``T51.optimal``.
 
@@ -3188,6 +3222,8 @@ def _continuous_dose_cases() -> tuple[RowCase, ...]:
     for row, scenario in (
         ("G10.continuous", "boundaries_ltmle"),
         ("G24.mtp.in_sample", "boundaries_sdr"),
+        ("G10.continuous_atoms", "atom_ltmle"),
+        ("G24.mtp.in_sample_atoms", "atom_sdr"),
     ):
         cases.append(
             _seeded(
@@ -3303,6 +3339,25 @@ def _continuous_dose_cases() -> tuple[RowCase, ...]:
                 lambda study, frame, estimator=estimator: study.fit(
                     frame, "dose_quantile", "population", estimator=estimator
                 ),
+            )
+        )
+    extensions = "canonical_mtp_tuning_extensions"
+    for row, label in (
+        ("G41.ltmle_atoms", "population_quantile_atoms"),
+        ("G41.ltmle_cross_fitted_atoms", "fold_average_quantile_atoms"),
+        ("G41.ltmle_cross_fitted_fitted", "fold_average_fitted"),
+        ("G41.ltmle_cross_fitted_stopping", "fold_average_stopping"),
+        ("G41.ltmle_repeated_classifier", "population_quantile_repeats"),
+    ):
+        cases.append(
+            _observed(
+                row,
+                "mtp-tuning-extensions",
+                f"interval_calibration/{label}__correctly_specified",
+                f"{extensions}.py:500",
+                extensions,
+                lambda study, label=label: study.sample(label, 400, 0),
+                lambda study, frame, label=label: study.fit(frame, label),
             )
         )
     tuning_properties = "mtp_tuning_properties"
@@ -3818,6 +3873,7 @@ CASES: tuple[RowCase, ...] = (
     *_learned_rule_ep_cases(),
     *_learned_rule_ep_declared_cases(),
     *_point_shift_learned_density_cases(),
+    *_point_mtp_tuning_cases(),
     *_fold_evaluated_strata_cases(),
     *_learned_rule_strata_cases(),
     *_learned_rule_stacked_cases(),
