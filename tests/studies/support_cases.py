@@ -3365,7 +3365,7 @@ def _adaptive_iptw_cases() -> tuple[RowCase, ...]:
         case("AI.points_clustered", "cl_known", "cl_estimated", 495),
         case("AI.points_stratified", "st_known", "st_estimated", 514),
         case("AI.points_regime", "pd_rate", "pd_regimes_estimated", 413),
-        case("AI.points_regime_missing", "rm", "rm", 559),
+        case("AI.points_regime_missing.in_sample", "rm", "rm", 559),
         case("AI.points_missing_treatment.cross_fit", "ma_crossfit", "ma_crossfit", 575),
         case("AI.points_missing_treatment.in_sample", "ma_insample", "ma_arms", 575),
         case("AI.points_missing_treatment.in_sample", "ma_insample", "ma_regime", 575),

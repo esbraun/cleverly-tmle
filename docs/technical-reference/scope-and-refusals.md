@@ -265,7 +265,6 @@ estimator. The ids follow the numbering of that test module.
 | R12 | longitudinal data, or `estimator_kwargs(longitudinal=True)` | `MethodConfigurationError`, `api_redirection` | use `SequentialIPW` (`method="ipw"`) |
 | R13 | a non-default `fluctuation`, `q_bounds`, `alpha`, `target_weights`, `step_size`, `targeting="one_step"`, `outcome_by_arm`, `iterate`, `stopping`, `step_bound`, `step_search`, `ratio` or `density_bins`; `outcome_learner=` together with `reduced_outcome_learner=` | `MethodConfigurationError`, `invalid_declaration` | the estimator fits no outcome regression, so the keyword does not apply |
 | R16 | `repeats` above 1 | `MethodConfigurationError`, `implementation_gap` | [X81](../roadmap.md#x81-adaptiveiptw-follow-ups) part (a) |
-| R17 | a regime with missing data and `cross_fit=True` | `CapabilityError`, `implementation_gap` | [X81](../roadmap.md#x81-adaptiveiptw-follow-ups) part (b). Pass `cross_fit=False` |
 | R19 | a classifier as the reduced learner of a stochastic regime | `MethodConfigurationError`, `invalid_declaration` | the regression target $g^*(a \mid W) Y$ is not binary |
 | R20 | a known treatment mechanism with a declared missing treatment | the shipped refusal, `invalid_declaration` | the known $P(A = a \mid W)$ cancels from the composite mechanism, so it adds nothing |
 | R21 | `cross_fit=True` with `n_folds` below 3 | `MethodConfigurationError`, `invalid_declaration` | the fold-wise reduced regression needs designs from models that left out two folds. Pass `n_folds=3` or more, or `cross_fit=False` |

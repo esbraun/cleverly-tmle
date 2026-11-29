@@ -1525,7 +1525,6 @@ probabilities, and no source read here defines a trim of them.
 | part | request | step |
 | --- | --- | --- |
 | (a) | `repeats > 1` | a repeat aggregate of the targeted propensity, with the median rule of the other estimators. No read source states one for this estimator |
-| (b) | a regime with missing data, cross-fitted | the composite indicator on the cross-fitted regime key. The base result is the in-sample key of the [contract page](technical-reference/adaptive-iptw.md#contract). The pooled reduced cross-fit term of [F21](#f21-other-missing-outcome-cv-tmle-variants) stays open |
 | (c) | `truncation_curve` | a retargeting of the IPTW propensity at each bound. The base result is Lemma 2 of WP302 for the loop at that bound |
 | (d) | `simulated_confounding` of a regime or an MSM | the frozen-regime replay of the ordinary TMLE, refitting the targeted propensity in each cell |
 
@@ -2429,7 +2428,7 @@ names this item. A C-TMLE selector fit takes `working_mechanism_plugin`, which
 holds.
 
 `AdaptiveIPTW` cross-fits the composite with a fold-wise reduced regression on leave-two-folds-out
-designs, so term [B] does not arise there. Its own open condition is continuity of the reduced fit
+designs, for the arm keys and the regime keys, so term [B] does not arise there. Its own open condition is continuity of the reduced fit
 in the pooled $\epsilon$ ([S5](technical-reference/adaptive-iptw.md#contract)). It reports point
 estimates only there. [X53](#x53-missing-outcome-cv-tmle-variants) part (c) holds the construction of
 the composite mechanism from out-of-fold factor fits. `AdaptiveIPTW` cites it for that mechanism

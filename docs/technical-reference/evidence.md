@@ -150,7 +150,7 @@ unit-test instruments and what each one cannot see.
 | instrument | what it checks | what it cannot see |
 | --- | --- | --- |
 | `tests/unit/test_adaptive_iptw_exact.py` | on exact finite laws, the shipped value, tilt steps and score equal values that the test computes from the law tables. A GLM reduced regression makes the refit and the one-step form differ from the targeted value | the truth at a fitted learner |
-| `tests/unit/test_adaptive_iptw_composite.py`, `_regimes.py` | the composite, regime and natural-course keys, with strata and clusters, equal test-side values, in sample and cross-fitted | a cross-fitted regime with missing data, which is refused |
+| `tests/unit/test_adaptive_iptw_composite.py`, `_regimes.py` | the composite, regime and natural-course keys, with strata and clusters, equal test-side values, in sample and cross-fitted, also a cross-fitted regime with missing data | the $\epsilon$-path condition of S5 |
 | `tests/unit/test_adaptive_iptw_status.py` | the status of each construction, the withheld accessors, and the validity identity with a nonzero term | the size of the validity term at a fitted nuisance |
 
 `AdaptiveTMLE` estimates the trial's effect from a trial pooled with external rows and has no row

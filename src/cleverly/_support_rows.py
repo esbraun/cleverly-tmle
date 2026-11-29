@@ -2887,7 +2887,7 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
         "adaptive-iptw-finite-sample: bias -0.000687 to 0.0037, margin 0.0043",
         "adaptive-iptw-finite-sample: bias -0.000669 to 0.0029, margin 0.0034",
     ),
-    "AI.points_regime_missing": (
+    "AI.points_regime_missing.in_sample": (
         "adaptive-iptw-finite-sample: bias -0.0025 to 0.0010, margin 0.0048",
     ),
 }
@@ -3473,7 +3473,7 @@ def _adaptive_iptw_rows() -> tuple[SupportRow, ...]:
             cells=[*_ai_bias("regime", regimes), *_ai_necessity("pd_d", "pd_s")],
         ),
         point_row(
-            "AI.points_regime_missing",
+            "AI.points_regime_missing.in_sample",
             _AI_SLUG,
             **points,
             families=("P5", "P6"),

@@ -1539,7 +1539,7 @@ _ADAPTIVE_IPTW: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, st
         "adaptive-iptw",
         "property",
         "targeting_necessity/rm_d__targeted",
-        "AI.points_regime_missing",
+        "AI.points_regime_missing.in_sample",
         ("point",),
         LIMIT,
         "adaptive-iptw-finite-sample: bias -0.0025 to 0.0010, margin 0.0048",

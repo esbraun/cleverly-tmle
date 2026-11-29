@@ -123,13 +123,13 @@ consequence for the interval.
 | --- | --- | --- | --- |
 | S1 | an indicator reduction to $1\{A = a\}$ for each arm | all arms | known mechanism only |
 | S2 | a fixed-dimension stack of the arm curves. Contrasts, ratios, `par` and `paf` follow by linearity and the delta method. Complete-data `ey_obs` is the sample mean with curve $Y - EY$ | all targets | known mechanism only |
-| S3 | the composite indicator $\Delta_A \Delta 1\{A = a\}$ with the composite mechanism, under the missing-at-random identification of the composite contract | arm keys, in sample and cross-fitted | none. The response factor is estimated |
+| S3 | the composite indicator $\Delta_A \Delta 1\{A = a\}$ with the composite mechanism, under the missing-at-random identification of the composite contract | arm keys and regime keys, in sample and cross-fitted | none. The response factor is estimated |
 | S4 | a known mechanism: Theorem 1 at $g_n = g_0$. The tilt is $O_P(n^{-1/2})$ and the remainders are $o_P(n^{-1/2})$ under C2 | complete data | yes |
 | S5 | cross-fitting. Theorem 1 assumes a Donsker class. With `cross_fit=True`, fold $k$ fits its own $Q_r$ on designs from mechanism models that never saw fold $k$, and one pooled $\epsilon$ tilts every fold | all keys with a point estimate | known mechanism only, with the $\epsilon$-path condition below open |
 | S6 | observation weights: Theorem 1 on the weight-tilted law, by the chain rule for a known weight. The curve is $(w / P_n w)(D - \psi - D_g)$. A declaration beside non-constant weights must be read as the tilted law's mechanism, `mechanism_law="target"`. Under `"sample"` the fit refuses before any learner, because its reduced regression would read the declared mechanism rather than the tilted one | all keys | known mechanism only |
 | S7 | clusters: the same result with independent clusters as the units and cluster-summed curves | all keys | known mechanism only, with the shipped few-cluster rules |
 | S8 | baseline strata: Theorem 1 inside each fixed stratum, then a stack | all keys | known mechanism only |
-| S9 | a deterministic regime $d$: $B = 1\{A = d(W)\}$ is a binary treatment with mechanism $g_d(W)$. Theorem 1 applies to $(W, B, Y)$ | in sample and cross-fitted on complete data. In sample with missing data | known mechanism, complete data |
+| S9 | a deterministic regime $d$: $B = 1\{A = d(W)\}$ is a binary treatment with mechanism $g_d(W)$. Theorem 1 applies to $(W, B, Y)$ | in sample and cross-fitted, also with missing data | known mechanism, complete data |
 | S10 | the natural-course mean: $\Delta$ is the treatment, $(A, W)$ is the covariate, and $\pi(A, W)$ is the mechanism | with `delta=`, in sample and cross-fitted | none. $\pi$ is estimated |
 | S11 | a known stochastic regime: one key per arm with $T = g^*(a \mid W) Y$, summed by linearity | as S9 | known mechanism, complete data |
 
@@ -347,6 +347,10 @@ record is Python property evidence, with comparator runs pending. The separate
 replicate by replicate, and every key with an agreement verdict passes. The gate study publishes 20 red cells under the `reporting` policy.
 Each one has an owner in the [red-cell ledger](method-evidence/red-cells.md).
 
+A cross-fitted regime with missing data fits point estimates, and no support row covers it yet.
+Its study `adaptive-iptw-regime-missing-crossfit` is declared and runs before it registers, so
+until then the fit carries the `experimental` label.
+
 A fit that a support row covers carries the `supported` label. Any other fit carries the
 `experimental` label, with the reason that no registered study covers its configuration. The
 [support label](method-evidence/adaptive-iptw.md#support-label) lists the rows.
@@ -356,8 +360,8 @@ A fit that a support row covers carries the `supported` label. Any other fit car
 | `tests/unit/test_adaptive_iptw_exact.py` | on exact finite laws, the shipped value, tilt steps and score equal values computed in the test from the law tables, for the arm keys, the one-step form, the weights, the bound and the constant design. A GLM reduced regression separates the refit from the one-step | the truth at a fitted learner |
 | `tests/unit/test_adaptive_iptw_composite.py` | the composite mechanism and its targeting equal the test-side product, in sample with wrong factors and cross-fitted, and the cross-fitted training designs are leave-two-folds-out | the $\epsilon$-path condition of S5 |
 | `tests/unit/test_adaptive_iptw_untrainable.py` | a pair of folds that holds every row of an arm, of a $\Delta$ value or of a $\Delta_A$ value is refused with zero learner fits | none |
-| `tests/unit/test_adaptive_iptw_foldwise.py` | fold $k$'s reduced regression ignores fold $k$'s treatment and outcome, at round 0 and on a design grid in every round with the $\epsilon$ history replayed, for the arm keys and for the natural-course key with $\Delta$. The shipped loop equals a test-side fold-wise loop, and an adaptive mechanism learner trains on leave-two-out designs. A pooled design fails each check | the $\epsilon$-path condition of S5 |
-| `tests/unit/test_adaptive_iptw_regimes.py` | the deterministic, stochastic and natural-course keys, the strata and the clusters equal test-side values | cross-fitted regimes with missing data, which are refused |
+| `tests/unit/test_adaptive_iptw_foldwise.py` | fold $k$'s reduced regression ignores fold $k$'s treatment and outcome, at round 0 and on a design grid in every round with the $\epsilon$ history replayed, for the arm keys, for the natural-course key with $\Delta$, and for the rule key with $\Delta$ or $\Delta_A$. The shipped loop equals a test-side fold-wise loop, and an adaptive mechanism learner trains on leave-two-out designs. A pooled design fails each check | the $\epsilon$-path condition of S5 |
+| `tests/unit/test_adaptive_iptw_regimes.py` | the deterministic, stochastic and natural-course keys, the strata and the clusters equal test-side values. Cross-fitted with a missing outcome and a missing treatment, the rule and the stochastic regime equal a test-side fold-wise loop, and dropping a factor, the response mask or the density weight, regressing $Y$ for $g^*(a \mid W) Y$, or a pooled design moves the value | the $\epsilon$-path condition of S5 |
 | `tests/unit/test_adaptive_iptw_status.py` | each status of a construction, the withheld accessors, and the validity identity with a nonzero term | the size of the term at a fitted nuisance |
 | `tests/unit/test_adaptive_iptw_refusals.py`, `_api.py`, `_surface.py`, `_support.py` | each refusal text and code, the keyword inventory, every public call, and the support key | coverage |
 

@@ -234,6 +234,22 @@ class TestExperimentalByDesign:
         assert result.inference_status == "estimated_weight_plugin"
         self._assert_experimental(result)
 
+    @pytest.mark.parametrize(
+        "fit",
+        [sweep.fit_iptw_regime_missing_crossfit, sweep.fit_iptw_regime_missing_treatment_crossfit],
+        ids=["missing_outcome", "missing_treatment"],
+    )
+    def test_a_cross_fitted_regime_with_missing_data(self, fit: Any) -> None:
+        """No registered cell covers it until ``adaptive-iptw-regime-missing-crossfit`` runs.
+
+        The in-sample fit of the same regimes matches its own row, so the splitting axis is
+        what leaves the cross-fitted fit experimental.
+        """
+        self._assert_experimental(fit())
+        in_sample = sweep.fit_iptw_regime_missing()
+        rows = {estimate.support.row for estimate in in_sample.estimates.values()}
+        assert rows == {"AI.points_regime_missing.in_sample"}
+
     def test_an_in_sample_natural_course_fit(self) -> None:
         self._assert_experimental(sweep.fit_iptw_natural_course())
 

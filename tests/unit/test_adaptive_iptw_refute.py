@@ -40,6 +40,7 @@ from cleverly.validation._interpretation import (
     fit_configuration,
     resolve,
 )
+from tests.unit import _capability_sweep_support as sweep
 
 #: The module, not the function that ``cleverly.validation`` re-exports under its name.
 refute_module = importlib.import_module("cleverly.validation.refute")
@@ -133,10 +134,10 @@ def known(data: tuple[pd.DataFrame, np.ndarray]) -> Any:
     return _direct(*data, known=True)
 
 
-def _refute(result: Any, test: str, **options: Any) -> Any:
+def _refute(result: Any, test: str, *, estimand: str = "ate", **options: Any) -> Any:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return refute(result, estimand="ate", tests=(test,), **options).tests[0]
+        return refute(result, estimand=estimand, tests=(test,), **options).tests[0]
 
 
 # ------------------------------------------------------------------------- placebo
@@ -336,6 +337,33 @@ class TestSubset:
         test = _refute(known, "subset")
         assert test.passed is None and np.isfinite(test.statistic)
         assert "the fit reports no interval" not in test.detail
+
+
+# ------------------------------------------- a cross-fitted regime with missing data
+
+
+class TestCrossFittedRegimeWithMissingData:
+    """X81 (b): the point tests refit the cross-fitted regime key with a missing outcome."""
+
+    @pytest.fixture(scope="class")
+    def fit(self) -> Any:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return sweep.fit_iptw_regime_missing_crossfit()
+
+    def test_the_capability_row_reads_available(self, fit: Any) -> None:
+        (row,) = (row for row in assessment_capabilities(fit) if row.operation == "refute")
+        assert row.available and row.refusal is None, row
+
+    def test_the_random_common_cause_refit_moves_the_regime_mean(self, fit: Any) -> None:
+        # The nonzero witness: each refit re-fits the logistic factors, which read the noise.
+        test = _refute(fit, "random_common_cause", estimand="ey_regime[rule]")
+        assert test.passed is None and abs(test.statistic) > 1e-6
+
+    def test_the_subset_reference_is_named_a_diagnostic(self, fit: Any) -> None:
+        test = _refute(fit, "subset", estimand="ey_regime[rule]")
+        assert test.passed is None and np.isfinite(test.statistic)
+        assert "the fit reports no interval" in test.detail
 
 
 # ------------------------------------------------------------------ negative control

@@ -334,7 +334,7 @@ and `fixed_basis`. These are the families that the cells fitted.
 | `AI.known_regimes.targeted`, `.one_step` | declared mechanism, regime targets | point, Wald | `interval_calibration/*known_regimes*` and `*one_step_known_regimes*` |
 | `AI.known_weighted`, `.known_clustered`, `.known_stratified` | declared mechanism with fixed weights, clusters or strata | point, Wald | `interval_calibration/*known_weighted*`, `*known_clustered*` and `*known_stratified*` |
 | `AI.points.*`, `AI.points_three_arm`, `AI.points_regime` | estimated mechanism, complete data | point | the `bias` cells, `root_n_points` and `targeting_necessity` |
-| `AI.points_missing_outcome.*`, `AI.points_composite_three_arm.*`, `AI.points_regime_missing` | estimated mechanism, missing outcome | point | the composite, natural-course and missing-data `bias` cells |
+| `AI.points_missing_outcome.*`, `AI.points_composite_three_arm.*`, `AI.points_regime_missing.in_sample` | estimated mechanism, missing outcome | point | the composite, natural-course and missing-data `bias` cells |
 | `AI.points_missing_treatment.*` | estimated mechanism, missing treatment | point | the missing-treatment `bias` cells |
 | `AI.points_weighted`, `.points_clustered`, `.points_stratified` | estimated mechanism with fixed weights, clusters or strata | point | the weighted, clustered and stratified `bias` cells |
 
@@ -371,7 +371,7 @@ The three flexible-learner cells are outside the configuration of every row.
 | a flexible mechanism learner is red | the `bias/flexible` cells show a bias of 0.7 to 1.2 SD with a gradient-boosting mechanism. The key reads the mechanism learner family, so a boosted or default fit is `experimental` |
 | the reduced regression is a fixed polynomial of $\operatorname{logit} g$ | the study fits no selecting reduced learner and no default super learner. A selecting learner is outside conditions (E) and (S), and the key labels its fit `experimental` |
 | the composite laws use the oracle factor learners declared as estimated | the cells measure the composite targeting and the fold-wise reduced regression. They do not measure a fitted response model |
-| the natural-course and regime cells | an in-sample natural-course fit and a cross-fitted regime with missing data have no cell. The estimator refuses the second one |
+| the natural-course and regime cells | an in-sample natural-course fit and a cross-fitted regime with missing data have no cell here. The second one has its own declared study, `adaptive-iptw-regime-missing-crossfit` |
 | one fold draw per replicate | `repeats > 1` is refused, so the study has no repeat aggregate |
 | `rr` and `or` | the known-mechanism cells read them on the log scale. No bias cell reads them |
 | strata, clusters and weights | the keys of the WT, CL and ST laws are covered. The regime and natural-course keys under weights, clusters and strata have exact-law witnesses and no dedicated cell |
