@@ -143,14 +143,24 @@ jobs:
       # interpreter of the `docs` and `property-differential` jobs. The cost is accepted: a
       # verdict that moved only under 3.11's scipy 1.17 would go unseen.
       - run: >-
-          pytest -q -n auto --dist loadgroup --durations=25
+          pytest -q -n auto --dist loadgroup --durations=25 -p tests.memory_report
           ${{ matrix.python-version != '3.12' && '--ignore=tests/unit/test_method_evidence.py' || '' }}
           --basetemp="$RUNNER_TEMP/pytest"
         env:
           CLEVERLY_TEST_SHARD: ${{ matrix.shard }}/${{ matrix.shards }}
+          CLEVERLY_MEMORY_REPORT: ${{ runner.temp }}/memory
       - name: Report the least headroom the runner had
         if: always()
         run: scripts/ci_resources.sh report
+      - name: Report the tests that used the most memory
+        if: always()
+        run: python -m tests.memory_report "$RUNNER_TEMP/memory" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: memory-${{ matrix.python-version }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/memory
+          if-no-files-found: ignore
 
   # One check for branch protection: green only when every shard of every interpreter passed.
   #
