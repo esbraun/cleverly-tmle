@@ -2081,6 +2081,45 @@ def test_a_report_built_without_the_group_table_still_lists_the_maxima() -> None
     assert "equation_concentration" not in report.summary().note_codes
 
 
+def test_the_group_load_of_a_missing_outcome_counts_every_row() -> None:
+    """An ordinary fit's score mask is the observed rows, but the load's total is ``data.n``.
+
+    With 30% of outcomes missing the loads hold the 564 observed rows; the ``all`` share
+    divides by the 800 rows of the fit, as ``validate_score_loads`` documents ``n_total``.
+    Only a two-phase fit counts its phase-two rows there (X7 review 2, M1).
+    """
+    rng = np.random.default_rng(3)
+    n = 800
+    w = rng.normal(size=n)
+    a = rng.binomial(1, 1 / (1 + np.exp(-w))).astype(float)
+    y = rng.binomial(1, 1 / (1 + np.exp(-(a + w)))).astype(float)
+    observed = (rng.random(n) >= 0.3).astype(float)
+    y[observed == 0] = np.nan
+    frame = pd.DataFrame({"W": w, "A": a, "Y": y, "D": observed})
+    result = (
+        TMLE(
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(),
+            cross_fit=False,
+            random_state=0,
+        )
+        .fit(frame, outcome="Y", treatment="A", covariates=["W"], delta="D")
+        .single()
+    )
+    loads = result.diagnostics.support().group_score_load
+    assert set(loads) == {"mean", "att", "atc"}
+    for row in loads.values():
+        assert row["n_total"] == result.data.n == n
+        assert row["n_targeted"] == int(observed.sum())
+        assert row["total_ratio"] == pytest.approx(row["effective"] / n, rel=1e-12)
+    mean = loads["mean"]
+    detail = result.validate()["support"].detail
+    assert (
+        f"{mean['effective']:.1f}/{int(observed.sum())} Kish-equivalent mask rows "
+        f"({mean['targeted_ratio']:.1%}; {mean['effective'] / n:.1%} all;"
+    ) in detail
+
+
 def test_the_truncation_verdict_keeps_the_requested_estimand() -> None:
     """A binding bound changes the procedure, not the parameter it estimates."""
     verdict = _positivity(0.06, 0.9).verdict()

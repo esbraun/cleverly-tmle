@@ -22,6 +22,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.neighbors import KNeighborsClassifier
 
 from cleverly import CaseControl
+from cleverly._summary import vocabulary
 from cleverly.estimators import DRTMLE, TMLE, two_phase
 from cleverly.exceptions import CapabilityError, DataError, RefusalReason
 from cleverly.interventions import Static
@@ -434,6 +435,11 @@ class TestReport:
             == f"case-control; 400 cases, 600 controls; prevalence {Q0:.3g} (SE 0.01)"
         )
         assert facts["Weights"].startswith("case-control design weights; effective sample size")
+
+    def test_the_weighted_population_note_names_the_design(self) -> None:
+        """Review 2, nit 3: the note names the source population and the design weights."""
+        text = _fit().summary().note("weighted_population").text
+        assert text == vocabulary.WEIGHTED_POPULATION_DESIGN["case_control"]
 
     def test_design_two(self) -> None:
         sample = law.matched_sample(60, 2, 5)

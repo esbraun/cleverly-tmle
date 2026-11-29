@@ -23,6 +23,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.neighbors import KNeighborsClassifier
 
 from cleverly import CaseControl
+from cleverly._summary import vocabulary
 from cleverly.estimators import CTMLE, DRTMLE, TMLE, two_phase
 from cleverly.exceptions import CapabilityError, DataError, RefusalReason
 from cleverly.interventions import Shift, Static
@@ -499,6 +500,12 @@ class TestRefusals:
         assert caught.value.refusal == refusal
         if refusal.reason == RefusalReason.IMPLEMENTATION_GAP:
             assert refusal.roadmap == "X7"
+
+    def test_the_targeting_refusal_names_its_remedy(self) -> None:
+        """Review 2, nit 2: the alternative names the pooled, unweighted targeting."""
+        alternative = two_phase.TARGETING_REFUSAL.alternative
+        assert "targeting_scheme='pooled'" in alternative
+        assert "target_weights=False" in alternative
 
     def test_a_fitted_probability_at_one_is_refused(self) -> None:
         class AtOne(law.OracleSamplingLearner):
@@ -1269,6 +1276,59 @@ class TestReport:
             .facts["Design"]
             .endswith(f", {record['n_certain']:,} certain; sampling probability declared")
         )
+
+    def test_the_group_load_and_the_capped_note_count_phase_two(self) -> None:
+        """Review 2, minor 1: the denominators are the phase-two rows, not the cohort.
+
+        Neither reads a fill value, so T-A7 cannot see them; only the count is wrong.
+        """
+        frame = law.mixed_cohort(1200, 8)
+        result = _glm(g_bounds=(0.2, 0.8)).fit(frame, **_design()).single()
+        n2 = result.extra["two_phase"]["n_phase_two"]
+        assert n2 < len(frame)
+        loads = result.diagnostics.support().group_score_load
+        assert loads
+        for load in loads.values():
+            assert load["n_total"] == n2
+            assert load["n_targeted"] <= n2
+            assert load["total_ratio"] == pytest.approx(load["effective"] / n2, rel=1e-12)
+        detail = result.validate()["support"].detail
+        assert " Kish-equivalent mask rows" in detail
+        assert f"/{len(frame)} Kish" not in detail
+        capped = result.summary().note("weights_capped").text
+        assert f" of {n2:,} rows" in capped
+        assert f" of {len(frame):,} rows" not in capped
+
+    def test_the_study_preview_reads_the_recorded_doses(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review 2, minor 1: the preview's dose fact reads phase two, not the fill.
+
+        The far fill puts a dose outside the recorded range on every C = 0 row, so a fact
+        over every row would print it as the range's end.
+        """
+        from cleverly import CausalStudy, PointTreatment
+
+        monkeypatch.setattr(two_phase, "_fill_value", _far_fill)
+        frame = law.dose_cohort(900, 4)
+        design = PointTreatment(
+            outcome="Y",
+            treatment="A",
+            adjustment=("W1", "W2"),
+            treatment_kind="continuous",
+            phase_two="C",
+            phase_one=("W1", "Y"),
+        )
+        facts = CausalStudy(frame, design=design).summary().facts
+        dose = frame["A"].to_numpy()[frame["C"].to_numpy() == 1.0]
+        assert facts["Dose (weighted)"] == (
+            f"mean {dose.mean():.4g}, range [{dose.min():.3g}, {dose.max():.3g}]"
+        )
+
+    def test_the_weighted_population_note_names_the_design(self) -> None:
+        """Review 2, nit 3: the note names the design weights and the cohort."""
+        text = _glm_fit().summary().note("weighted_population").text
+        assert text == vocabulary.WEIGHTED_POPULATION_DESIGN["two_phase"]
 
     def test_to_frame_writes_no_fill(self) -> None:
         frame = law.cohort(800, 2)
