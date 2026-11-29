@@ -16,9 +16,12 @@ Every cell fits n = 2,000 (:data:`CALIBRATION_N`) on the law of
     the SE times 0.70 and noise of one efficiency-bound unit; each must leave the band below.
     They check the instrument, not the learner.
     ``<law>__oracle``: the ``oracle`` arm (correctly specified parametric learners on the law's
-    own basis terms) on its own sample, fold and draw streams, under the same band rule. It
-    gates because it is the precondition of every ``mlp`` reading: a red oracle says the law,
-    the truth or the harness is wrong, and no ``mlp`` row is read until it is diagnosed.
+    own basis terms) on its own sample, fold and draw streams. It is the precondition of
+    every ``mlp`` reading (plan 5.1), not a gated cell: its rows carry the role
+    ``diagnostic``, so the gates read no verdict from them and the sizing does not count
+    them. :func:`oracle_precondition` reads each oracle row by the same band rule, and
+    :func:`red_cell_readings` reads it before any ``mlp`` row: a red oracle makes every
+    ``mlp`` row unreadable and sends the study to diagnosis.
 
 ``main_terms_control`` (gated where predicted)
     ``<law>__main_terms``: the ``main_terms`` arm on the same draws, folds and seeds as
@@ -39,15 +42,23 @@ network's ``random_state`` from ``stream_seed(record, "learner_seed", L, slot, r
 ``oracle`` draw uses the label ``"oracle"`` in place of ``"learners"``, so its samples are its
 own.
 
-**Red-cell reading (declared before the run).** A red ``<law>__mlp`` row is a finite-sample
-red only when (i) the 99% interval of its SE ratio contains 1, (ii) its coverage interval
-contains 0.95, and (iii) the diagnosis finds no defect: first the oracle cell of the same law,
-which must be green on its own seeds, then the networks' out-of-fold L2 error against ``Q0``
-and ``g0`` on the same draws. It then registers a learner-named shortfall row for the measured
-configuration and an owner in the roadmap's Red-cell owners table. Any other red ``mlp`` row is
-a defect suspect and the row does not merge. A red oracle, derived control or main-terms
-control is a design or harness defect: diagnose, fix and redeclare. :func:`red_cell_reading`
-applies the first two clauses to a summary row, so the reading is code, not prose.
+**Red-cell reading (declared before the run).** The oracle rows are read first
+(:func:`oracle_precondition`). A red oracle, on either law, says the law, the truth or the
+harness is wrong: every ``mlp`` row is then unreadable, whatever its colour, and the study
+goes to diagnosis; the oracle by itself fails no gate. With both oracles green, a red
+``<law>__mlp`` row is a finite-sample red only when (i) the 99% interval of its SE ratio
+contains 1, (ii) its coverage interval contains 0.95, and (iii) the diagnosis finds no defect:
+the oracle on fresh seeds, then the networks' out-of-fold L2 error against ``Q0`` and ``g0`` on
+the same draws. It then registers a learner-named shortfall row for the measured configuration
+and an owner in the roadmap's Red-cell owners table. Any other red ``mlp`` row is a defect
+suspect and the row does not merge. A red derived control or main-terms control is a design or
+harness defect: diagnose, fix and redeclare. :func:`red_cell_readings` applies the oracle
+precondition and the first two clauses to a summary, so the reading is code, not prose. The
+primary of :mod:`tests.studies.torch_mlp_learners` is read the same way after the oracle, and a
+red primary is a defect suspect (:func:`primary_reading`).
+
+**Status of the sizing.** The pilot leaves both ``mlp`` cells below the plug-in floor
+(:data:`PLUG_IN_DEPARTURES`), so this declaration is held, not queued.
 """
 
 from __future__ import annotations
@@ -92,9 +103,23 @@ from tests.studies.torch_mlp_learners import (
 #: The size of every property draw.
 CALIBRATION_N = law.N
 
-#: The replications of every draw stream: the arm-pooled rule at target over the gated family
-#: (``test_the_property_replicates_follow_the_arm_pooled_rule``).
-PROPERTY_REPLICATES = 2_800
+#: The replications of every draw stream (``test_the_property_replicates_follow_the_rule``).
+#: The gated family is the two ``mlp`` cells, their derived controls and the two main-terms
+#: gates; the oracle is not in it. On the pilot (:mod:`tests.studies.torch_mlp_learners_pilot`,
+#: 400 draws per law) the arm-pooled predictive rule of ``guide/studies.md`` "Sizing" cannot
+#: size the family at any count up to 50,000: the two ``mlp`` ratios (0.970 and 1.094) put the
+#: 80% bound of their spread at 0.34, so the predictive SD is far wider than the band. The
+#: guide's fallback sizes at target: 2,400 is the smallest multiple of 400 at which the family
+#: passes with probability 0.95 at an SE ratio of 1.
+PROPERTY_REPLICATES = 2_400
+
+#: The gated cells whose plug-in pass probability at :data:`PROPERTY_REPLICATES`, at their pilot
+#: SE ratio, is below the guide's 0.90 (``test_the_plug_in_departures_are_declared``):
+#: ``complete__mlp`` at 0.59 (ratio 0.970 +- 0.034) and ``missing__mlp`` at 0.00 (ratio
+#: 1.094 +- 0.042, 2.2 of its SEs above 1). **The declaration does not queue while this is not
+#: empty**: the guide asks for an extended pilot of the first and a diagnosis of the second
+#: before the declaration, and both wait on a decision recorded in the X94 row.
+PLUG_IN_DEPARTURES = ("complete__mlp", "missing__mlp")
 
 #: The shrunken-SE control's factor.
 SHRUNKEN_SE_FACTOR = 0.70
@@ -110,11 +135,12 @@ CONTROL_COVERAGE_CEILING = 0.85
 #: The main-terms targets the design test predicts at or above :data:`CONTROL_GATE_SD`.
 GATED_CONTROLS = ("complete", "missing")
 
-#: The positive suffixes of the calibration family.
+#: The arm suffixes. The gated calibration positive is ``mlp`` alone; the ``oracle`` rows are
+#: the precondition, with the role ``diagnostic``.
 MLP: Final = "mlp"
 ORACLE: Final = "oracle"
 MAIN_TERMS: Final = "main_terms"
-POSITIVES = (MLP, ORACLE)
+POSITIVES = (MLP,)
 
 #: The draw groups: the learner arms share a draw, the oracle has its own.
 GROUPS: dict[str, tuple[law.Arm, ...]] = {"learners": ("mlp", "main_terms"), "oracle": ("oracle",)}
@@ -132,12 +158,15 @@ PROPERTY_WITNESS = property_verdicts.SAMPLE_WITNESS
 #: one thread (``cleverly.learners`` thread limit 1, every BLAS variable 1) at n = 2,000 by
 #: :func:`smoke`, three replicates per group (seeds 2,800 to 2,802 of every stream, outside the
 #: declared range), CPU seconds by ``time.process_time``. A ``learners`` replicate fits both
-#: the ``mlp`` and the ``main_terms`` arm, each timed alone. The largest ``mlp`` fit took 8.7 s
-#: on the complete law and 9.7 s on the missing law. :func:`smoke_gate` passed.
+#: the ``mlp`` and the ``main_terms`` arm, each timed alone. The smoke ran on the ``src/`` of
+#: commit 03d9d0151, which the commit that pins these numbers leaves unchanged (it changes
+#: ``tests/`` only). The largest ``mlp`` fit took 8.9 s on the complete law and 10.3 s on the
+#: missing law. :func:`smoke_gate` passed. The pilot's 400 ``mlp`` fits per law, on the same
+#: code, averaged 6.61 s and 8.51 s.
 SMOKE_REPLICATES = 3
 SMOKE_SECONDS: Mapping[str, Mapping[str, float]] = {
-    "complete": {"mlp": 6.60, "main_terms": 0.04, "oracle": 0.04},
-    "missing": {"mlp": 8.44, "main_terms": 0.05, "oracle": 0.06},
+    "complete": {"mlp": 6.94, "main_terms": 0.04, "oracle": 0.04},
+    "missing": {"mlp": 8.91, "main_terms": 0.06, "oracle": 0.06},
 }
 
 _Key = tuple[tuple[str, str, int, int, int, int, int, Any, str]]
@@ -183,7 +212,7 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
     where = (replicate, n, requested)
     if group == "oracle":
         result = law.fit(frame, "oracle", target, fold_seed)
-        return [_row(family, label, "positive", where, result[law.ESTIMAND])]
+        return [_row(family, label, DIAGNOSTIC_ROLE, where, result[law.ESTIMAND])]
     if group != "learners":
         raise ValueError(f"unknown draw group {group!r}")
     seeds = learner_seeds(STUDY, target, replicate)
@@ -274,12 +303,40 @@ PROPERTY_RULES = (
 )
 
 
-def red_cell_reading(row: pd.Series) -> str:
-    """The declared reading of a red ``mlp`` calibration row of a summary.
+def oracle_precondition(summary: pd.DataFrame) -> dict[str, bool]:
+    """Whether each law's ``oracle`` row of a summary is green under the calibration band rule.
 
-    ``"finite-sample candidate"`` when the SE-ratio interval contains 1 and the coverage
-    interval contains 0.95, which then still needs the oracle and L2 diagnosis; otherwise
-    ``"defect suspect"``. A green row reads ``"green"``.
+    The rows carry the role ``diagnostic``, so :func:`summarize_properties` writes no verdict
+    for them; this reads their intervals against the same band as an ``mlp`` row: the 99%
+    SE-ratio interval inside ``margins.calibration_se_ratio`` and the exact 99% coverage
+    interval inside ``margins.calibration_coverage``.
+    """
+    low, high = STUDY.margins.calibration_se_ratio
+    floor, ceiling = STUDY.margins.calibration_coverage
+    out: dict[str, bool] = {}
+    for target in law.LAWS:
+        cell = f"{target}__{ORACLE}"
+        rows = summary.loc[summary["cell"] == cell]
+        if len(rows) != 1:
+            raise ValueError(f"the summary has {len(rows)} rows of {cell!r}, not one")
+        row = rows.iloc[0]
+        if str(row["role"]) != DIAGNOSTIC_ROLE:
+            raise ValueError(f"{cell!r} carries the role {row['role']!r}, not the precondition's")
+        out[target] = bool(
+            low <= float(row["se_ratio_ci_lower"])
+            and float(row["se_ratio_ci_upper"]) <= high
+            and floor <= float(row["coverage_ci_lower"])
+            and float(row["coverage_ci_upper"]) <= ceiling
+        )
+    return out
+
+
+def mlp_reading(row: pd.Series) -> str:
+    """The reading of one ``mlp`` calibration row once the oracle precondition holds.
+
+    ``"green"`` for a passed row. For a red row, ``"finite-sample candidate"`` when the SE-ratio
+    interval contains 1 and the coverage interval contains 0.95, which then still needs the
+    oracle-on-fresh-seeds and L2 diagnosis; otherwise ``"defect suspect"``.
     """
     if not str(row["cell"]).endswith(f"__{MLP}"):
         raise ValueError(f"the red-cell reading applies to the mlp rows, not {row['cell']!r}")
@@ -289,6 +346,41 @@ def red_cell_reading(row: pd.Series) -> str:
     nominal = 1.0 - STUDY.margins.alpha
     coverage = float(row["coverage_ci_lower"]) <= nominal <= float(row["coverage_ci_upper"])
     return "finite-sample candidate" if ratio and coverage else "defect suspect"
+
+
+#: The reading of every ``mlp`` row when an oracle row is red.
+UNREADABLE: Final = "unreadable: oracle red, diagnose"
+
+
+def red_cell_readings(summary: pd.DataFrame) -> dict[str, str]:
+    """The declared reading of each ``mlp`` calibration row of a summary, oracle first.
+
+    A red oracle on either law makes every ``mlp`` row :data:`UNREADABLE`; otherwise each
+    row reads :func:`mlp_reading`.
+    """
+    ready = all(oracle_precondition(summary).values())
+    out: dict[str, str] = {}
+    for target in law.LAWS:
+        cell = f"{target}__{MLP}"
+        row = summary.loc[summary["cell"] == cell].iloc[0]
+        out[cell] = mlp_reading(row) if ready else UNREADABLE
+    return out
+
+
+def primary_reading(passed: bool, precondition: Mapping[str, bool]) -> str:
+    """The declared reading of the primary row (``complete__mlp``, the framework's primary gates).
+
+    The primary is an ``mlp`` fit, so it is read after the oracle precondition: with a red
+    oracle it is :data:`UNREADABLE`. Otherwise a passed primary reads ``"green"`` and a red
+    one, on any of its clauses (bias equivalence, coverage floor, SE sanity), reads
+    ``"defect suspect"`` and goes to diagnosis under ``guide/studies.md`` "Red cells": the
+    plan's finite-sample reading covers calibration rows only, and the design test puts the
+    primary's designed chance of a red at 0.002 at the pilot's bias of -0.07 SD and 0.016 at
+    that bias's 80% bound.
+    """
+    if not all(precondition.values()):
+        return UNREADABLE
+    return "green" if passed else "defect suspect"
 
 
 # ------------------------------------------------------------------------------------ the smoke

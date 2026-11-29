@@ -17,9 +17,9 @@ primary is sized at 1,000 replications or more. ``tests/unit/test_torch_mlp_lear
 computes the size.
 
 **Properties** (:mod:`tests.studies.torch_mlp_learners_properties`): the gated calibration rows
-of the ``mlp`` arm on both laws with their shrunken-SE and noise controls, the gated calibration
-rows of the ``oracle`` arm on its own seeds, and the gated main-terms controls whose coverage must
-fall below 0.85.
+of the ``mlp`` arm on both laws with their shrunken-SE and noise controls, the gated main-terms
+controls whose coverage must fall below 0.85, and the ``oracle`` arm on its own seeds: an ungated
+precondition (role ``diagnostic``) read by code before any ``mlp`` row.
 
 No comparator fits a cross-fitted TMLE with these networks, so the record declares no reference
 and publishes an empty equivalence artifact. The policy is ``gated``, declared before any run.
