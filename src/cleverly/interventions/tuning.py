@@ -82,6 +82,9 @@ __all__ = [
     "FittedTuner",
     "LinearQuantileRegression",
     "SupportBoundary",
+    "atom_cap_derivative",
+    "atom_moves",
+    "atom_rows",
     "cap_derivative",
     "fit_tuner",
     "is_tuner",
@@ -536,14 +539,69 @@ def _linear_quantile(
     return np.asarray(solved.x[:p] - solved.x[p : 2 * p], dtype=float)
 
 
+def atom_rows(doses: FloatArray, atoms: Sequence[float]) -> BoolArray:
+    """``(n,)`` whether each dose sits on a declared atom.
+
+    Parameters
+    ----------
+    doses : ndarray
+        ``(n,)`` observed doses.
+    atoms : sequence of float
+        The declared atoms of the dose.
+
+    Returns
+    -------
+    ndarray
+        Exact matches, as the declared-atom checks read them.
+    """
+    a = np.asarray(doses, dtype=float).reshape(-1)
+    if not len(atoms):
+        return np.zeros(a.size, dtype=bool)
+    return np.asarray(np.isin(a, np.asarray(tuple(atoms), dtype=float)), dtype=bool)
+
+
+#: The relative tolerance at which an at-risk atom row lies on the fitted boundary (R75-3).
+#: HiGHS residuals of the check-loss program are about ``1e-9``.
+ON_BOUNDARY = 1e-7
+
+
+def _refuse_index_atom(
+    fitted: FittedTuner, design: FloatArray, residual: FloatArray, on_atom: BoolArray
+) -> None:
+    """R75-3: refuse a linear boundary that passes through an atom on more rows than it has
+    coefficients."""
+    a = residual + design @ fitted.theta
+    touching = on_atom & (np.abs(residual) <= ON_BOUNDARY * np.maximum(1.0, np.abs(a)))
+    p = int(fitted.theta.size)
+    if int(touching.sum()) <= p:
+        return
+    value = float(a[touching][0])
+    raise DataError(
+        f"the linear quantile regression of a tuned cap passes through the atom {value:g} on "
+        f"{int(touching.sum())} at-risk rows, more than its {p} coefficients. The boundary "
+        "then sits on the atom for a set of histories of positive probability, where the "
+        "quantile is not differentiable in the coefficients. Tune with DoseQuantile, declare "
+        "target='fold_average', or add a continuous feature to the boundary"
+    )
+
+
 def tuner_influence(
     fitted: FittedTuner,
     doses: FloatArray,
     frame: Callable[[], Any],
     at_risk: BoolArray,
     weights: FloatArray | None = None,
+    atoms: Sequence[float] = (),
 ) -> FloatArray:
     """``(n, p)`` the influence function of a finite-dimensional tuner at every row.
+
+    At a dose with declared atoms a dose quantile has three cases (X75 plan 2.1).  On an
+    atom (A2, the level inside the atom's jump) the quantile is locally constant and its
+    influence is zero.  At a continuity point (A1) the density is the continuous part's
+    sub-density :math:`f_c`: the kernel sum over the at-risk rows off the atoms, divided by
+    the weight of every at-risk row, with Silverman's scale of the doses off the atoms.  A
+    boundary keeps Powell's :math:`J`, which counts an atom row whose index lies within the
+    bandwidth, and refuses an index that sits on an atom (R75-3).
 
     Parameters
     ----------
@@ -557,12 +615,19 @@ def tuner_influence(
         ``(n,)`` the rows the tuner reads.
     weights : ndarray or None
         ``(n,)`` observation weights.
+    atoms : sequence of float
+        The declared atoms of the dose.
 
     Returns
     -------
     ndarray
         Zero off the at-risk rows.  Its weighted mean is :math:`\\hat\\theta - \\theta` to
         first order.
+
+    Raises
+    ------
+    DataError
+        R75-3, for a boundary that sits on an atom.
     """
     tuner = fitted.tuner
     if isinstance(tuner, SupportBoundary) and not tuner.finite_dimensional:
@@ -577,15 +642,24 @@ def tuner_influence(
     risk = np.asarray(at_risk, dtype=bool)
     w = _normalised(weights, n)
     share = float(np.sum(w[risk]) / np.sum(w))
+    on_atom = atom_rows(a, atoms)
     if isinstance(tuner, DoseQuantile):
         theta = float(fitted.theta[0])
-        h = kernel_bandwidth(a[risk], w[risk], rule=tuner.bandwidth)
-        density = float(np.sum(w[risk] * _normal((theta - a[risk]) / h)) / (h * np.sum(w[risk])))
+        if np.any(on_atom & (a == theta)):
+            # A2: the level sits inside the atom's jump, where the quantile does not move.
+            return np.zeros((n, 1))
+        continuous = risk & ~on_atom
+        h = kernel_bandwidth(a[continuous], w[continuous], rule=tuner.bandwidth)
+        density = float(
+            np.sum(w[continuous] * _normal((theta - a[continuous]) / h)) / (h * np.sum(w[risk]))
+        )
         below = (a <= theta).astype(float)
         out = np.where(risk, -(below - tuner.q) / (share * density), 0.0)
         return out.reshape(-1, 1)
     design = fitted.design(frame(), n)
     residual = a - design @ fitted.theta
+    if len(atoms):
+        _refuse_index_atom(fitted, design[risk], residual[risk], on_atom[risk])
     jacobian = powell_jacobian(design[risk], residual[risk], w[risk], rule=tuner.bandwidth)
     score = design * (tuner.q - (residual <= 0.0).astype(float))[:, None]
     out = np.linalg.solve(jacobian, score.T).T / share
@@ -641,8 +715,9 @@ def cap_derivative(
     slope: float,
     at_risk: BoolArray,
     rule: Bandwidth,
+    atoms: Sequence[float] = (),
 ) -> FloatArray:
-    """The kernel estimate of :math:`\\partial\\Phi / \\partial\\theta_t`.
+    """The kernel estimate of :math:`\\partial\\Phi / \\partial\\theta_t`, its continuous term.
 
     The estimate is :math:`P_n[w\\, W_{1:t-1} |e'| K_h(A_t - e_t)
     \\{m_t(c_t) - m_t(e_t)\\} \\partial c_t/\\partial\\theta_t]`.
@@ -671,6 +746,10 @@ def cap_derivative(
         ``(n,)`` the rows at risk at the node.
     rule : {"silverman", "undersmoothed"}
         The declared bandwidth rule.
+    atoms : sequence of float
+        The declared atoms of the dose.  Their rows carry no density, so they leave the
+        kernel average, which keeps its normalisation by every row; the mass an atom moves
+        is :func:`atom_cap_derivative`'s term.
 
     Returns
     -------
@@ -679,10 +758,112 @@ def cap_derivative(
     """
     risk = np.asarray(at_risk, dtype=bool)
     w = np.asarray(weights, dtype=float)
+    continuous = risk & ~atom_rows(dose, atoms)
     gap = np.asarray(dose, dtype=float) - np.asarray(edge, dtype=float)
-    h = kernel_bandwidth(gap[risk], w[risk], rule=rule)
-    kernel = _normal(gap / h) / h
+    h = kernel_bandwidth(gap[continuous], w[continuous], rule=rule)
+    kernel = np.where(continuous, _normal(gap / h) / h, 0.0)
     term = np.where(risk, w * prefix * slope * kernel * (high - low), 0.0)
+    return np.asarray(term @ gradient / w.size, dtype=float)
+
+
+def atom_moves(policy: Any, atoms: Sequence[float]) -> tuple[tuple[float, float], ...]:
+    """The declared atoms a tuned map can move onto another declared atom.
+
+    The map moves the atom :math:`a_k` to its image :math:`a_k + \\delta` (or
+    :math:`a_k f`) exactly when that image stays below the cap, so the cap crosses the
+    image :math:`b_k` where the atom's mass starts to move.  An atom whose image is not a
+    declared atom never moves at an identified law (R-b3), and has no term.
+
+    Parameters
+    ----------
+    policy : Shift or Scale
+        The tuned map.
+    atoms : sequence of float
+        The declared atoms of its dose.
+
+    Returns
+    -------
+    tuple of tuple of float
+        ``(a_k, b_k)`` pairs, with :math:`b_k` the image, itself a declared atom.
+    """
+    declared = {float(atom) for atom in atoms}
+    out = []
+    for atom in sorted(declared):
+        if hasattr(policy, "delta"):
+            image = atom + float(policy.delta)
+        else:
+            image = atom * float(policy.factor)
+        if image != atom and image in declared:
+            out.append((atom, image))
+    return tuple(out)
+
+
+def atom_cap_derivative(
+    *,
+    weights: FloatArray,
+    prefix: FloatArray,
+    dose: FloatArray,
+    boundary: FloatArray,
+    atom: float,
+    image: float,
+    moved: FloatArray,
+    held: FloatArray,
+    gradient: FloatArray,
+    at_risk: BoolArray,
+    rule: Bandwidth,
+) -> FloatArray:
+    """The atom term of :math:`\\partial\\Phi / \\partial\\theta_t` (X75 plan 2.1, term 2).
+
+    Raising the cap across :math:`b_k` moves the atom's mass from :math:`a_k` to its image
+    :math:`b_k`, so the term is the surface integral
+    :math:`E[W_{1:t-1} 1\\{A_t = a_k\\} \\{m_t(b_k) - m_t(a_k)\\} \\partial c_t/\\partial
+    \\theta_t \\mid c_t = b_k] f_{c_t}(b_k)`.  It is estimated by
+    :math:`P_n[w W_{1:t-1} 1\\{A_t = a_k\\} \\{m_t(b_k) - m_t(a_k)\\} K_h(c_t - b_k)/h\\,
+    \\partial c_t/\\partial\\theta_t]`, a normal kernel at Silverman's bandwidth of the
+    at-risk boundary.  A constant boundary (a dose quantile) has no density at
+    :math:`b_k`: its atom part of :math:`\\Phi` steps only at :math:`\\theta = b_k`, so the
+    term is identically zero away from it (condition A4) and is not estimated.
+
+    Parameters
+    ----------
+    weights : ndarray
+        ``(n,)`` observation weights, normalised to mean one.
+    prefix : ndarray
+        ``(n,)`` :math:`W_{1:t-1}`.
+    dose : ndarray
+        ``(n,)`` :math:`A_t`.
+    boundary : ndarray
+        ``(n,)`` :math:`c_t(H_t)`.
+    atom : float
+        :math:`a_k`.
+    image : float
+        :math:`b_k`, the declared atom the map moves :math:`a_k` onto.
+    moved : ndarray
+        ``(n,)`` :math:`m_t(b_k, H_t)`.
+    held : ndarray
+        ``(n,)`` :math:`m_t(a_k, H_t)`.
+    gradient : ndarray
+        ``(n, p)`` :math:`\\partial c_t / \\partial\\theta_t`.
+    at_risk : ndarray
+        ``(n,)`` the rows at risk at the node.
+    rule : {"silverman", "undersmoothed"}
+        The declared bandwidth rule.
+
+    Returns
+    -------
+    ndarray
+        ``(p,)``; zeros for a constant boundary.
+    """
+    risk = np.asarray(at_risk, dtype=bool)
+    w = np.asarray(weights, dtype=float)
+    c = np.asarray(boundary, dtype=float)
+    p = np.asarray(gradient).shape[1]
+    if np.ptp(c[risk]) == 0.0:
+        return np.zeros(p)
+    h = kernel_bandwidth(c[risk], w[risk], rule=rule)
+    on_atom = risk & (np.asarray(dose, dtype=float) == atom)
+    kernel = _normal((c - image) / h) / h
+    term = np.where(on_atom, w * prefix * kernel * (moved - held), 0.0)
     return np.asarray(term @ gradient / w.size, dtype=float)
 
 

@@ -68,10 +68,11 @@ from ..interventions.tuning import (
     DoseQuantile,
     FittedTuner,
     SupportBoundary,
+    atom_cap_derivative,
+    atom_moves,
     cap_derivative,
     fit_tuner,
     refuse_outcome_tuners,
-    tuned_cap_at_atoms,
     tuner_fit_inputs,
     tuner_influence,
 )
@@ -143,7 +144,7 @@ def refuse_tuned_compositions(estimator: Any, data: CausalData) -> None:
         R-e3 for a tuner that reads the outcome.  For ``cv_evaluation=True``,
         ``targeting_scheme="fold"``, baseline strata, a missing treatment or outcome, an
         intermediate, a treatment that is not one continuous dose or a vector with the tuned
-        component continuous, declared atoms on the tuned dose, two targets in one joint
+        component continuous, two targets in one joint
         policy, and, on the fold-average target, the bootstrap and repeated splits.
     """
     refuse_outcome_tuners(
@@ -211,8 +212,6 @@ def refuse_tuned_compositions(estimator: Any, data: CausalData) -> None:
             code=RefusalReason.INVALID_DECLARATION,
             alternative="Declare a numeric cap.",
         )
-    elif data.dose_atoms:
-        raise CapabilityError.from_refusal(tuned_cap_at_atoms("the treatment", data.dose_atoms))
     fold_average = any(_policy_target(policy) == "fold_average" for policy in estimator.policies)
     if fold_average and estimator.n_bootstrap:
         raise _composition(
@@ -234,7 +233,7 @@ def refuse_tuned_compositions(estimator: Any, data: CausalData) -> None:
 
 
 def _refuse_vector_tunings(policies: Sequence[object], data: CausalData) -> None:
-    """Refuse a tuned cap at a vector that is not on a continuous component without atoms."""
+    """Refuse a tuned cap at a vector that is not on a continuous component."""
     components = _components(data)
     names = [component.name for component in components]
     for policy in policies:
@@ -256,14 +255,6 @@ def _refuse_vector_tunings(policies: Sequence[object], data: CausalData) -> None
                     f"{[c.name for c in components if c.continuous]}. A tuned cap reads a "
                     "quantile of a dose's law, so it applies to a continuous component",
                     reason=RefusalReason.INVALID_DECLARATION,
-                )
-            atoms = data.component_atoms.get(component, ())
-            if atoms:
-                raise CapabilityError.from_refusal(
-                    tuned_cap_at_atoms(
-                        f"component {component!r} of the treatment {data.treatment_name!r}",
-                        atoms,
-                    )
                 )
 
 
@@ -311,6 +302,11 @@ class PointTuning:
         ``assigned`` the ``(n, d)`` vector the branch assigns at :math:`\theta_n`, or
         ``None`` at a dose.  The curve carries one derivative term per slot, weighted by the
         branch probability.
+    atoms : tuple of float
+        The declared atoms of the tuned dose, which leave the continuous kernel.
+    moves : tuple of tuple of float
+        ``(a_k, b_k)``: each atom the map moves onto the declared atom :math:`b_k`
+        (:func:`~cleverly.interventions.tuning.atom_moves`), with its own derivative term.
     """
 
     index: int
@@ -324,6 +320,36 @@ class PointTuning:
     key: str
     column: int | None = None
     slots: tuple[tuple[float, FloatArray | None], ...] = ((1.0, None),)
+    atoms: tuple[float, ...] = ()
+    moves: tuple[tuple[float, float], ...] = ()
+
+    def atom_keys(self, slot: int, move: int) -> tuple[str, str]:
+        """The probe keys of a slot's moved atom: at its image and at the atom.
+
+        Parameters
+        ----------
+        slot : int
+            The position in :attr:`slots`.
+        move : int
+            The position in :attr:`moves`.
+
+        Returns
+        -------
+        tuple of str
+            The keys of the image :math:`b_k` and of the atom :math:`a_k`.
+        """
+        stem = self.key if self.column is None else f"{self.key}:{slot}"
+        return f"{stem}:atom{move}:image", f"{stem}:atom{move}:atom"
+
+    def _at_value(self, slot: int, value: float) -> FloatArray:
+        n = self.boundary.shape[0]
+        _, assigned = self.slots[slot]
+        if assigned is None:
+            return np.full(n, float(value))
+        vector = np.array(assigned, dtype=float, copy=True)
+        assert self.column is not None
+        vector[:, self.column] = float(value)
+        return vector
 
     def keys(self, slot: int = 0) -> tuple[str, str]:
         """The probe keys of a slot's boundary and last moved dose.
@@ -410,6 +436,10 @@ class PointTunedPolicies:
             for slot in range(len(tuning.slots)):
                 high, low = tuning.keys(slot)
                 out[high], out[low] = tuning.probe_values(slot)
+                for move, (atom, image) in enumerate(tuning.moves):
+                    at_image, at_atom = tuning.atom_keys(slot, move)
+                    out[at_image] = tuning._at_value(slot, image)
+                    out[at_atom] = tuning._at_value(slot, atom)
         return out
 
     def finish(
@@ -469,7 +499,23 @@ class PointTunedPolicies:
                     slope=tuning.slope,
                     at_risk=everyone,
                     rule=tuning.fitted.tuner.bandwidth,
+                    atoms=tuning.atoms,
                 )
+                for move, (atom, image) in enumerate(tuning.moves):
+                    at_image, at_atom = tuning.atom_keys(slot, move)
+                    derivative = derivative + probability * atom_cap_derivative(
+                        weights=w,
+                        prefix=np.ones(data.n),
+                        dose=dose,
+                        boundary=tuning.boundary,
+                        atom=atom,
+                        image=image,
+                        moved=np.asarray(probes[at_image], dtype=float),
+                        held=np.asarray(probes[at_atom], dtype=float),
+                        gradient=tuning.gradient,
+                        at_risk=everyone,
+                        rule=tuning.fitted.tuner.bandwidth,
+                    )
             terms[:, tuning.index] += w * (tuning.influence @ derivative)
         names = tuple(str(getattr(policy, "name", "")) for policy in self.declared)
         code = 0.0
@@ -499,6 +545,14 @@ def _frame(data: CausalData) -> Any:
             {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
         )
     )
+
+
+def _atoms(data: CausalData, source: _Source) -> tuple[float, ...]:
+    """The declared atoms of the dose a tuned map moves: the treatment's, or its component's."""
+    if source.column is None:
+        return tuple(float(atom) for atom in data.dose_atoms)
+    name = data.component_names[source.column]
+    return tuple(float(atom) for atom in data.component_atoms.get(name, ()))
 
 
 def _named(policy: object, name: str) -> object:
@@ -829,13 +883,14 @@ def resolve_point_policies(
             zip(maps, sources, fitted, strict=True)
         ):
             boundary, edge, gradient, slope = tuned_cap_parts(tuned, fit, source.frame(), n)
+            atoms = _atoms(data, source)
             tunings.append(
                 PointTuning(
                     index=index,
                     policy=tuned,
                     fitted=fit,
                     influence=tuner_influence(
-                        fit, source.dose, source.frame, everyone, data.weights
+                        fit, source.dose, source.frame, everyone, data.weights, atoms
                     ),
                     boundary=boundary,
                     edge=edge,
@@ -847,6 +902,8 @@ def resolve_point_policies(
                         (probability, None if assigned is None else assigned[branch])
                         for branch, probability in slots
                     ),
+                    atoms=atoms,
+                    moves=atom_moves(tuned, atoms),
                 )
             )
     population_folds = bool(trains) and bool(tunings)

@@ -783,11 +783,13 @@ def test_the_point_scale_term_has_the_oracle_spread() -> None:
     assert abs(spread / oracle - 1.0) < 0.25
 
 
-# ------------------------------------------------------------------ declared atoms (M3)
+# ------------------------------------------------------------------ declared atoms (X75 (a))
 
 
-def test_m3_a_point_tuned_cap_with_declared_atoms_is_refused_before_any_learner() -> None:
-    """M3: the median sits on a 41% atom; the text names the missing derivation."""
+def test_a_point_median_inside_an_atom_jump_ships_with_a_zero_tuning_term() -> None:
+    """X75 case A2: the median sits on a 41% atom, so the cap is the atom and the tuner's
+    influence is zero; both targets fit (``tests/unit/test_tuned_caps_atoms.py`` holds
+    the witnesses)."""
     rng = np.random.default_rng(5)
     n = 1500
     w = rng.normal(size=n)
@@ -799,22 +801,15 @@ def test_m3_a_point_tuned_cap_with_declared_atoms_is_refused_before_any_learner(
             Shift(0.5, cap=DoseQuantile(0.5), target=target, name="tuned"),
             Shift(0.0, cap=None),
         ]
-        with pytest.raises(CapabilityError) as caught, warnings.catch_warnings():
+        with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            TMLE(policies=policies, n_folds=2, **_settings(**_raising())).fit(
-                held, dose_atoms=(3.0,), **COLUMNS
+            result = (
+                TMLE(policies=policies, n_folds=2, **_settings())
+                .fit(held, dose_atoms=(3.0,), **COLUMNS)
+                .single()
             )
-        assert str(caught.value) == (
-            "a data-tuned cap is not combined with declared dose atoms: the treatment declares "
-            "the atom(s) 3. The cap is a quantile of the dose law. Where that law has an atom, "
-            "the quantile does not move with the law while its level stays inside the atom's "
-            "jump, and it is not pathwise differentiable at the jump's edge. The influence "
-            "function of the tuner and the derivative of the mean in the cap both need a "
-            "density of the dose at the cap, and this release does not derive them at an atom. "
-            "X75 in docs/roadmap.md tracks this. Declare the cap as a number, or tune the cap "
-            "at a node with no declared atoms."
-        )
-        assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
+        if target == "population":
+            np.testing.assert_array_equal(result.nuisance.policies.curve_terms[:, 0], 0.0)
 
 
 # ------------------------------------------------------------------ m2: fold maps meet the pre-fit checks
