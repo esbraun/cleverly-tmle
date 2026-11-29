@@ -3271,21 +3271,24 @@ _MTP_ROWS: dict[str, tuple[str, ...]] = {
 KINDS: dict[str, Kind] = {
     "ordinary": _kind(fit_ordinary, "marginal_bounds", *_ARM),
     "tmle_known_sample_weights": _kind(fit_tmle_known_sample_weights, *_LIVE, *_BOUND),
-    # AdaptiveIPTW fits no outcome regression: the bound, tilt, refit and truncation rows
-    # refuse it by name, and the rows that read the treatment mechanism run. The E-value
-    # runs on the fit whose mechanism is declared, because it needs an interval.
-    "iptw": _kind(fit_iptw, *_READ),
-    "iptw_known": _kind(fit_iptw_known, *_READ, "evalue"),
-    "iptw_regime": _kind(fit_iptw_regime, *_READ),
-    "iptw_stochastic": _kind(fit_iptw_stochastic, *_READ),
-    "iptw_natural_course": _kind(fit_iptw_natural_course, "nuisance_models", "score_equations"),
-    "iptw_missing": _kind(fit_iptw_missing, *_READ),
-    "iptw_missing_treatment": _kind(fit_iptw_missing_treatment, *_READ),
-    "iptw_missing_treatment_crossfit": _kind(fit_iptw_missing_treatment_crossfit, *_READ),
-    "iptw_regime_missing": _kind(fit_iptw_regime_missing, *_READ),
-    "iptw_regime_missing_crossfit": _kind(fit_iptw_regime_missing_crossfit, *_READ),
+    # AdaptiveIPTW fits no outcome regression: the bound, tilt and truncation rows refuse
+    # it by name, and the rows that read the treatment mechanism run. Refute refits the
+    # estimator on every kind (X82 part I). The E-value runs on the fit whose mechanism is
+    # declared, because it needs an interval.
+    "iptw": _kind(fit_iptw, *_READ, "refute"),
+    "iptw_known": _kind(fit_iptw_known, *_READ, "refute", "evalue"),
+    "iptw_regime": _kind(fit_iptw_regime, *_READ, "refute"),
+    "iptw_stochastic": _kind(fit_iptw_stochastic, *_READ, "refute"),
+    "iptw_natural_course": _kind(
+        fit_iptw_natural_course, "nuisance_models", "score_equations", "refute"
+    ),
+    "iptw_missing": _kind(fit_iptw_missing, *_READ, "refute"),
+    "iptw_missing_treatment": _kind(fit_iptw_missing_treatment, *_READ, "refute"),
+    "iptw_missing_treatment_crossfit": _kind(fit_iptw_missing_treatment_crossfit, *_READ, "refute"),
+    "iptw_regime_missing": _kind(fit_iptw_regime_missing, *_READ, "refute"),
+    "iptw_regime_missing_crossfit": _kind(fit_iptw_regime_missing_crossfit, *_READ, "refute"),
     "iptw_regime_missing_treatment_crossfit": _kind(
-        fit_iptw_regime_missing_treatment_crossfit, *_READ
+        fit_iptw_regime_missing_treatment_crossfit, *_READ, "refute"
     ),
     "binary": _kind(fit_binary, "marginal_bounds", *_ARM),
     # A withheld interval (Fix-3 PR 3): the E-value, which needs an interval, refuses by the

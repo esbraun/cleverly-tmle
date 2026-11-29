@@ -372,6 +372,81 @@ class TestCrossFittedRegimeWithMissingData:
         assert "the fit reports no interval" in test.detail
 
 
+# ---------------------------------------------------------- the diagnostics facade
+
+
+def _fresh(fit: Any) -> Any:
+    """A copy of ``fit`` with an empty assessment cache, so no answer is a cached one."""
+    return replace(fit)
+
+
+class TestTheDiagnosticsFacade:
+    """X82 part I through ``fit.diagnostics``: the row and the call agree with ``refute()``.
+
+    The point ``refute`` row once listed the three TMLE methods alone, so the method gate
+    refused every AdaptiveIPTW fit while :func:`cleverly.validation.refute` ran on it.
+    """
+
+    @pytest.fixture(scope="class", params=["direct", "sweep_known"])
+    def fit(self, request: pytest.FixtureRequest, estimated: Any) -> Any:
+        if request.param == "direct":
+            return estimated
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return sweep.fit_iptw_known()
+
+    def test_the_row_reads_available(self, fit: Any) -> None:
+        row = _fresh(fit).diagnostics.capability("refute")
+        assert row.available and row.refusal is None, row
+        assert "adaptive_iptw" in row.methods
+        (declared,) = (item for item in assessment_capabilities(fit) if item.operation == "refute")
+        assert "adaptive_iptw" in declared.methods
+
+    def test_the_facade_call_equals_the_function(self, fit: Any) -> None:
+        options: dict[str, Any] = {
+            "estimand": "ate",
+            "tests": ("placebo", "random_common_cause", "subset"),
+            "n_replicates": 3,
+            "random_state": 7,
+        }
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            through_facade = _fresh(fit).diagnostics.refute(**options)
+            direct = refute(_fresh(fit), **options)
+        assert [test.name for test in through_facade.tests] == list(options["tests"])
+        for left, right in zip(through_facade.tests, direct.tests, strict=True):
+            assert left.name == right.name and left.passed == right.passed
+            np.testing.assert_array_equal(left.values, right.values)
+            np.testing.assert_array_equal(left.statistic, right.statistic)
+        # The nonzero witness: the placebo refits moved the estimate off the fit's own.
+        placebo = through_facade.tests[0]
+        assert np.all(np.isfinite(placebo.values))
+        assert np.max(np.abs(np.asarray(placebo.values) - fit["ate"].psi)) > 1e-6
+
+    def test_a_test_the_function_refuses_is_refused_by_the_row(self) -> None:
+        # The natural-course mean fits no treatment mechanism, so placebo has nothing to
+        # permute: the function refuses it, and the facade raises the same sentence.
+        from cleverly.exceptions import CapabilityError
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            fit = sweep.fit_iptw_natural_course()
+        request: dict[str, Any] = {"estimand": "ey_obs", "tests": ("placebo",), "n_replicates": 2}
+        with pytest.raises(CapabilityError) as from_function:
+            refute(_fresh(fit), **request)
+        with pytest.raises(CapabilityError) as from_facade:
+            _fresh(fit).diagnostics.refute(**request)
+        assert "does not support this operation" not in str(from_facade.value)
+        assert from_function.value.refusal.condition in str(from_facade.value)
+        # The tests the function runs on that fit run through the facade too.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            ran = _fresh(fit).diagnostics.refute(
+                estimand="ey_obs", tests=("subset",), n_replicates=2, random_state=1
+            )
+        assert np.isfinite(ran.tests[0].statistic)
+
+
 # ------------------------------------------------------------------ negative control
 
 
