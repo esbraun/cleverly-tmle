@@ -9,7 +9,7 @@ per ordered pair, and also refitted the production model inside slab ``k`` at fo
 
 * Off the diagonal, the shipped slabs equal the reference slabs bit for bit, for every
   mechanism, learner and data shape below.  On the diagonal, the shipped slab holds the
-  production array, which the reference's refit also equals bit for bit.
+  production array, which the reference's refit equals to rounding.
 * The diagonal is unread: writing ``NaN`` there leaves every estimate, curve, record field and
   score bit for bit the same.  Two deliberate mutations of the off-diagonal entries move an
   estimate, so the check has power.
@@ -326,8 +326,12 @@ def test_the_pair_cache_reproduces_the_per_fold_slabs(
         assert production is not None
         for k, rows in enumerate(_held(nuisance)):
             assert np.array_equal(new[k][rows], production[rows]), (field, k)
-            # The reference refitted the production model there, and got the production array.
-            assert np.array_equal(old[k][rows], production[rows]), (field, k)
+            # The reference refitted the production model there and gets the production array
+            # to rounding only: the screened learner's refit with missing outcomes moved in the
+            # last digit on a CI runner, where the shipped slabs, which copy the array, cannot.
+            np.testing.assert_allclose(
+                old[k][rows], production[rows], rtol=1e-12, atol=1e-15, err_msg=f"{field}, {k}"
+            )
     expected = {
         "complete": 1,
         "delta": 2,
