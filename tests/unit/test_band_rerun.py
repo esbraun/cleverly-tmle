@@ -700,7 +700,12 @@ def test_the_composite_gate_refuses_each_mutation(mutation: str) -> None:
 
 def test_a_sidecar_with_an_altered_file_is_refused(tmp_path: Path, plan: dict[str, Any]) -> None:
     """Mutation control on the blocked sidecar: its files are held to their recorded hashes."""
-    slug, entry = next(iter(plan["studies"].items()))
+    # A regenerated study's committed manifest is no longer the one the plan hashed.
+    slug, entry = next(
+        (slug, entry)
+        for slug, entry in plan["studies"].items()
+        if slug not in band_rerun.REGENERATED
+    )
     side = tmp_path / band_rerun.SIDECAR
     side.mkdir()
     for name in band_rerun.SIDECAR_FILES:

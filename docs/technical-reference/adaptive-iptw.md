@@ -341,8 +341,9 @@ The registered [adaptive IPTW study](method-evidence/adaptive-iptw.md) is the va
 `AdaptiveIPTW` in the [implementation validation grid](method-evidence/validation-grid.md). Its own
 record is Python property evidence, with comparator runs pending. The separate
 [pairing study](method-evidence/adaptive-iptw-pairing.md) runs the comparison against `drtmle`
-replicate by replicate, and every key with an agreement verdict passes. The gate study publishes 20 red cells under the `reporting` policy.
-Each one has an owner in the [red-cell ledger](method-evidence/red-cells.md).
+replicate by replicate, and every key with an agreement verdict passes. The gate study publishes
+3 red cells, those of a gradient-boosting mechanism, under the `reporting` policy. Each one has an
+owner in the [red-cell ledger](method-evidence/red-cells.md).
 
 A fit that a support row covers carries the `supported` label. Any other fit carries the
 `experimental` label, with the reason that no registered study covers its configuration. The

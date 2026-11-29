@@ -2869,27 +2869,6 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
             " 1.0033"
         ),
     ),
-    "AI.points.cross_fit": (
-        "adaptive-iptw-finite-sample: bias 0.000882 to 0.0046, margin 0.0044",
-        "adaptive-iptw-finite-sample: bias -0.0032 to -0.000466, margin 0.0033",
-        "adaptive-iptw-finite-sample: bias -0.000589 to 0.0024, margin 0.0035",
-    ),
-    "AI.points_composite_three_arm.cross_fit": (
-        "adaptive-iptw-composite-l3: bias -0.0075 to -0.000620, margin 0.0066",
-    ),
-    "AI.known_clustered": (
-        "adaptive-iptw-finite-sample: coverage 0.9394 to 0.9643, SE ratio 0.9902 to 1.0722",
-    ),
-    "AI.points_missing_outcome.cross_fit": (
-        "adaptive-iptw-finite-sample: bias -0.0031 to 0.0014, margin 0.0043",
-    ),
-    "AI.points_regime": (
-        "adaptive-iptw-finite-sample: bias -0.000687 to 0.0037, margin 0.0043",
-        "adaptive-iptw-finite-sample: bias -0.000669 to 0.0029, margin 0.0034",
-    ),
-    "AI.points_regime_missing": (
-        "adaptive-iptw-finite-sample: bias -0.0025 to 0.0010, margin 0.0048",
-    ),
 }
 
 

@@ -22,14 +22,15 @@ in `tests/studies/evidence/registry.py`, with the `reporting` publication policy
 `docs/technical-reference/method-evidence/adaptive-iptw.md`. The red cells have owners in
 `tests/studies/evidence/red_cells.py`. The support rows `AI.*` in
 `src/cleverly/_support_rows.py` cite the cells of the study. Each red cell that a row cites carries
-its disposition in `tests/studies/evidence/support_dispositions.py`. The diagnostic of the one red
-composite cell is `tests/diagnostics/adaptive_iptw_composite_l3/`.
+its disposition in `tests/studies/evidence/support_dispositions.py`. The diagnostic of the
+composite cell that was red at 400 draws is `tests/diagnostics/adaptive_iptw_composite_l3/`.
 
 The design test sets every count in `canonical_adaptive_iptw.py`. It fails when a constant
 differs from its computation. Fix-7 part E sized the bias and calibration families family-wise:
 each family passes together with probability 0.95, and every row still passes with 0.90 on its
-own. The committed artifacts are the run at the earlier counts (`R_CAL` 2,000, `R_BIAS` 400,
-`R_LADDER` 1,000, `R_RAISED` `p_rate` 600 and `rm` 800) until the regeneration installs.
+own. The committed artifacts are the run at these counts, from a clean checkout of `e4138ae`. The
+run before kept the earlier counts (`R_CAL` 2,000, `R_BIAS` 400, `R_LADDER` 1,000, `R_RAISED`
+`p_rate` 600 and `rm` 800), and its draws are the prefix of this one.
 
 | constant | value | rule |
 | --- | --- | --- |

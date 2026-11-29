@@ -1864,7 +1864,7 @@ class TestPublishedVerdicts:
             assert bool(targeting["property_passed"].iloc[0]) is bool(
                 targeting["passed"].all()
                 and _alternatives_hold(targeting)
-                and targeting["targeting_displacement"].iloc[0]
+                and targeting[_displacement_column(study)].iloc[0]
                 >= study.properties().TARGETING_DISPLACEMENT
             )
 
@@ -2083,6 +2083,22 @@ def _with_alternative(row: Any, endpoint: Any) -> bool:
     if alternative is None or pd.isna(alternative):
         return bool(endpoint)
     return bool(endpoint) and bool(alternative)
+
+
+def _displacement_column(study: StudyRecord) -> str:
+    """The summary column a study publishes its targeting-necessity displacement in.
+
+    A study that declares its family as a :class:`property_verdicts.Necessity` names the
+    column there (``adaptive-iptw`` writes ``untargeted_displacement``); the others write
+    ``targeting_displacement``.
+    """
+    for declared in vars(study.properties()).values():
+        if isinstance(declared, property_verdicts.Necessity) and declared.family in {
+            "targeting_necessity",
+            "stratum_targeting_necessity",
+        }:
+            return declared.column
+    return "targeting_displacement"
 
 
 def _alternatives_hold(frame: pd.DataFrame) -> bool:
