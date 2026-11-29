@@ -176,7 +176,19 @@ def check_path(paths: pd.DataFrame, bounds: tuple[float, float]) -> None:
         ]
     )
     np.testing.assert_allclose(inputs.path_weight()[0], summed, rtol=1e-14, atol=0.0)
-    np.testing.assert_allclose(result.fits["mix @ t=2"].hazard_clever, summed, rtol=1e-14)
+    fit = result.fits["mix @ t=2"]
+    np.testing.assert_allclose(fit.hazard_clever, summed, rtol=1e-14)
+    # The records: on the at-risk followers the cumulative mechanism and its bound are the
+    # ones the trimmed ratio implies, the iterated-mean twin's, at the moved cells too.
+    twin = _iterated({"mix": law.MIX}, g_bounds=bounds, ratio_trim=0.8)
+    twin_fit = twin.fit(paths, **law.PATH_COLUMNS).fits["mix @ t=2"]
+    followers = np.column_stack([risk[:, 0] & follow, risk[:, 1] & follow])
+    assert np.any(followers & trim.trimmed)
+    for mine, theirs in (
+        (fit.cumulative_unbounded, twin_fit.cumulative_unbounded),
+        (fit.cumulative, twin_fit.cumulative),
+    ):
+        np.testing.assert_allclose(mine[followers], theirs[followers], rtol=1e-14, atol=0.0)
 
 
 BINDING_PAIRS = [(1e-8, 1.0), (0.01, 0.9)]
@@ -518,6 +530,25 @@ class TestTheNoOp:
             assert trimmed[name].psi == estimate.psi
             assert np.array_equal(trimmed[name].influence_curve, estimate.influence_curve)
 
+    @pytest.mark.parametrize("engine", ["path_one_step", "mtp", "backward", "msm"])
+    def test_every_other_engine_no_op_returns_the_untrimmed_fit(self, engine: str) -> None:
+        """The engines the two checks above leave out, at a trim that moves no entry."""
+        frame = law.held_frame(levels=law.LEVELS)
+        paths = law.path_frame(levels=law.LEVELS)
+        settings: dict[str, Any] = {"ratio_trim": self.QUANTILE}
+        if engine == "path_one_step":
+            engine, settings["targeting"] = "path", "one_step"
+        trimmed = _engine(engine, frame, paths, **settings)
+        plain = _engine(engine, frame, paths, **(settings | {"ratio_trim": None}))
+        assert trimmed.repeats[0].mechanism.ratio_trims
+        assert all(fit.ratio_trim is not None for fit in trimmed.fits.values())
+        for trim in trimmed.repeats[0].mechanism.ratio_trims.values():
+            assert trim.trimmed_share == 0.0
+        assert trimmed.inference_status == "influence_curve"
+        for name, estimate in plain.estimates.items():
+            assert trimmed[name].psi == estimate.psi
+            assert np.array_equal(trimmed[name].influence_curve, estimate.influence_curve)
+
     def test_a_cap_at_a_counterfactual_arm_only_keeps_the_interval(self) -> None:
         """No unit with ``W = 0`` takes arm 1: always-treat's factor there is capped, unobserved."""
         frame = law.held_frame(levels=law.LEVELS)
@@ -653,6 +684,20 @@ class TestMutationControls:
         check_path(paths, (0.01, 0.9))
         mutant = mutated(*HELPER, "mass / composed * after", "mass / composed")
         monkeypatch.setattr(hazard_module, "trimmed_level_weights", mutant)
+        with pytest.raises(AssertionError):
+            check_path(paths, (0.01, 0.9))
+
+    def test_untrimmed_path_records_fail_the_slot_hand_check(
+        self, paths: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The path engine's records fall back to the untrimmed observed pair."""
+        mutant = mutated(
+            hazard_module,
+            "_trimmed_observed",
+            "moved = carried & trimmed.moved[regimen]",
+            "moved = carried & False & trimmed.moved[regimen]",
+        )
+        monkeypatch.setattr(hazard_module, "_trimmed_observed", mutant)
         with pytest.raises(AssertionError):
             check_path(paths, (0.01, 0.9))
 
