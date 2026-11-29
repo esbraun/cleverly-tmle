@@ -40,13 +40,17 @@ from tests.studies import canonical_stochastic_categorical_ltmle as study
 from tests.studies import stochastic_categorical_ltmle_properties as properties
 from tests.studies.default_band_properties import MINIMUM_CONTROL_POWER, control_power
 from tests.studies.evidence.properties import TRUTH_ABSOLUTE_FLOOR
+from tests.studies.evidence.property_verdicts import design_power, power_cell_pass_probability
 from tests.studies.evidence.registry import ROOT, Margins, registered
+from tests.studies.evidence.seeds import stream_seed
 
 pytestmark = pytest.mark.xdist_group("stochastic_categorical_ltmle_design")
 
 RUNNER = ROOT / "tests" / "canonical" / "stochastic_categorical_ltmle_runner.R"
 #: A record, not a check: the pre-declaration failure-only probe on streams 0 to 199 under the
 #: declared seeds found zero failures in every fit set (``_f1_failure200b.log`` beside the plan).
+#: The power fit set, re-declared at n = 10,000 on its own seed stream (Fix-7 part A), was probed
+#: again on its new streams 0 to 199 before the declaration and also found none.
 FAILURE_PROBE_200 = dict.fromkeys(
     (f"{family}/{label}" for family, label, *_ in properties.FIT_SETS), 0
 )
@@ -65,7 +69,7 @@ FIT_SET_SIZES = {
     ("interval_calibration", "policy_risk_h2"): (2_000, 4_000),
     ("interval_calibration", "msm_policy"): (2_000, 4_000),
     ("type_i_error", "sharp_null"): (4_000, 800),
-    ("power", "alternative"): (4_000, 800),
+    ("power", "alternative"): (10_000, 800),
     ("targeting_necessity", "targeted"): (2_000, 1_200),
     ("policy_necessity", "paired"): (2_000, 1_200),
     ("randomizer_projection", "paired"): (2_000, 1_200),
@@ -317,30 +321,37 @@ def test_every_policy_row_is_realised_exactly_by_the_declared_copies() -> None:
     assert re.search(r'^plans <- c\("low", "mix", "taper"\)', text, re.MULTILINE)
 
 
-def test_the_power_cell_reads_as_underpowered_at_its_declared_size() -> None:
-    """A post-run reading of the red ``power/mix__alternative`` cell, from pre-run constants.
+def test_the_power_cell_is_sized_to_its_floor_before_its_run() -> None:
+    """The power cell's size, declared from the exact law before its run (Fix-7 part A).
 
-    ``EFFICIENCY_SD["mix"]`` and ``NULL_N`` were committed before any run.  They give the exact
-    power of the cell's two-sided 5% Wald test.  The size was copied from the categorical study,
-    whose contrast is 0.125, and the exact power here is 0.5365.  The committed rejection
-    interval contains it, so the red verdict is the declared size and not a defect.
+    ``EFFICIENCY_SD["mix"]`` and the contrast give the exact power of the cell's two-sided 5%
+    Wald test.  The cell first shared ``NULL_N = 4,000`` with the type-I cell, a size copied
+    from the categorical study whose contrast is 0.125; here the contrast is -0.0488, so the
+    exact power was 0.5365 and the cell read red under ``F1-power-design``.  At ``POWER_N`` the
+    exact power is 0.9004 and the cell clears the floor with probability above 0.999 at its
+    800 replicates.  The old size is the mutation: it cannot clear the floor.
     """
-    from scipy.stats import norm
-
-    from tests.studies.evidence.registry import ROOT as root
-
     contrast = abs(study.TRUTH[properties.MIX])
-    spread = properties.EFFICIENCY_SD["mix"] / np.sqrt(properties.NULL_N)
-    critical = float(norm.ppf(0.975))
-    power = norm.cdf(contrast / spread - critical) + norm.cdf(-contrast / spread - critical)
-    assert power == pytest.approx(0.5365, abs=5e-5)
-    needed = ((critical + norm.ppf(0.80)) * properties.EFFICIENCY_SD["mix"] / contrast) ** 2
-    assert int(np.ceil(needed)) == 7_460
-    summary = pd.read_csv(root / "tests/canonical/stochastic_categorical_ltmle/properties.csv")
-    row = summary.loc[(summary["property"] == "power") & (summary["cell"] == "mix__alternative")]
-    assert len(row) == 1
-    assert (
-        float(row["rejection_ci_lower"].iloc[0])
-        <= power
-        <= float(row["rejection_ci_upper"].iloc[0])
+    sd = properties.EFFICIENCY_SD["mix"]
+    replicates = FIT_SET_SIZES[("power", "alternative")][1]
+    power = design_power(contrast, sd, properties.POWER_N)
+    assert power == pytest.approx(0.9004, abs=5e-4)
+    assert power_cell_pass_probability(power, replicates) >= 0.95
+    old = design_power(contrast, sd, properties.NULL_N)
+    assert old == pytest.approx(0.5365, abs=5e-5)
+    assert power_cell_pass_probability(old, replicates) < 0.05
+    # 8,000 would not be enough either, so 10,000 is the size the floor needs, not a round pick.
+    assert power_cell_pass_probability(design_power(contrast, sd, 8_000), replicates) < 0.5
+
+
+def test_the_power_cell_draws_a_stream_of_its_own() -> None:
+    """The re-declared cell shares no seed with the red run, and keeps its published name."""
+    new = properties._seed("power", "alternative", 0)
+    old = stream_seed(study.STUDY, "property_sample", "power", "alternative", 0)
+    assert new != old
+    assert properties._seed("type_i_error", "sharp_null", 0) == stream_seed(
+        study.STUDY, "property_sample", "type_i_error", "sharp_null", 0
     )
+    cells = {(cell.property, cell.cell): cell for cell in properties.declared_cells()}
+    assert cells[("power", "mix__alternative")].n == properties.POWER_N
+    assert cells[("type_i_error", "mix__sharp_null")].n == properties.NULL_N

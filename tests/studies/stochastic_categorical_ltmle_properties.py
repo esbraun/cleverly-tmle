@@ -124,6 +124,13 @@ CALIBRATION_REPLICATES = 4_000
 CALIBRATION_N = 2_000
 NULL_REPLICATES = 800
 NULL_N = 4_000
+#: The power cell's size, declared on its own (Fix-7 part A).  It shared ``NULL_N`` with the
+#: type-I cell, a size copied from ``canonical-categorical-ltmle`` whose contrast is 0.125; here the
+#: contrast is -0.0488, so 4,000 gave an exact power of 0.5365 against the floor of 0.80.  At
+#: 10,000 the exact power is 0.9004, and the cell's pass probability at 800 replicates is above
+#: 0.999.  The type-I cell keeps ``NULL_N``: the same Wald test rejects at 0.56 there, so it is
+#: not inert at either size.
+POWER_N = 10_000
 TARGETING_REPLICATES = 1_200
 TARGETING_N = 2_000
 POLICY_REPLICATES = 1_200
@@ -523,7 +530,7 @@ FIT_SETS: tuple[tuple[str, str, str, int, int, str], ...] = (
         "policy_msm",
     ),
     ("type_i_error", "sharp_null", "both_correct", NULL_N, NULL_REPLICATES, "policy_null"),
-    ("power", "alternative", "both_correct", NULL_N, NULL_REPLICATES, "policy"),
+    ("power", "alternative", "both_correct", POWER_N, NULL_REPLICATES, "policy"),
     (
         "targeting_necessity",
         "targeted",
@@ -545,8 +552,18 @@ FIT_SETS: tuple[tuple[str, str, str, int, int, str], ...] = (
 )
 
 
+#: A fit set re-declared at a new size draws from a stream of its own, so its sample shares no
+#: rows with the run it replaces (``law.sample`` draws ``rng.choice(size=n)``, so the old seed at
+#: n = 10,000 would repeat the red run's 4,000 rows).  The suffix enters the seed only; the label,
+#: and so the published cell name, is unchanged.
+SEED_SUFFIX: dict[tuple[str, str], str] = {("power", "alternative"): "n10000"}
+
+
 def _seed(family: str, label: str, replicate: int) -> int:
-    return stream_seed(STUDY, "property_sample", family, label, replicate)
+    suffix = SEED_SUFFIX.get((family, label))
+    if suffix is None:
+        return stream_seed(STUDY, "property_sample", family, label, replicate)
+    return stream_seed(STUDY, "property_sample", family, label, suffix, replicate)
 
 
 def declared_cells() -> tuple[PropertyCell, ...]:
@@ -641,7 +658,7 @@ def declared_cells() -> tuple[PropertyCell, ...]:
         "mix__alternative",
         "positive",
         "policy",
-        NULL_N,
+        POWER_N,
         NULL_REPLICATES,
         "alternative",
         MIX,
