@@ -5744,7 +5744,8 @@ def _continuous_dose_rows() -> list[SupportRow]:
                 missing=("complete",),
                 treatment=("continuous",) * nodes,
                 cells=[f"interval_calibration/up_learned_density_tau{nodes}__correctly_specified"],
-                density_learner_family="adaptive",
+                # SplineHazard: a correctly specified density on a fixed basis.
+                density_learner_family="parametric",
             )
         )
     tuned = "interval_calibration/{}__correctly_specified".format
@@ -6922,7 +6923,8 @@ def _hazard_mtp_rows() -> tuple[SupportRow, ...]:
             treatment=continuous,
             kinds=_LONG_BAND,
             cells=["gaussian_density", "untruncated_density"],
-            density_learner_family="adaptive",
+            # GaussianDoseHazard: a correctly specified Gaussian location model.
+            density_learner_family="parametric",
             limits=[
                 "A Gaussian dose over five visits, truncated to [0, 5.5] and shifted by one with "
                 "the cap at 5.5, its ratio from the binned density at oracle_bins(n) bins. The "

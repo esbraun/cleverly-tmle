@@ -255,10 +255,12 @@ ratio is on the density route and some treatment node is continuous or mixed
 `density_learner_signature` and the bin count, as the point fit does. Most of these rows give the
 method the exact dose density, so they declare `known`; out of fold that is the signature `known`
 on the 320 bins the studies fit at n = 2,000. The pricing rows `G40.tau2`,
-`G40.tau3` and `G40.tau5` and the hazard row `G61.density` fit a correctly specified density on
-the data, and read `adaptive`, since their learner classes are not among the parametric ones; any
-adaptive density learner therefore matches them, though they measured only those two learners. A
-fit that learns its density matches no exact-density row, and
+`G40.tau3` and `G40.tau5` and the hazard row `G61.density` fit a correctly specified density with
+finitely many parameters on the data, a logistic hazard on a fixed spline basis and a Gaussian
+location model, whose classes declare `cleverly_learner_family = "parametric"`. Those rows declare
+`parametric`, so an adaptive density learner reads experimental on them, and a parametric one
+matches them, its specification being the analyst's to judge. A fit that
+learns its density matches no exact-density row, and
 `tests/unit/test_support_rows.py` swaps the density on each kind of row to check that the fit
 leaves it.
 

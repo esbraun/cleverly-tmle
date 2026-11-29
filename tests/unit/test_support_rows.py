@@ -476,8 +476,8 @@ class TestLongitudinalControls:
             ("G10.continuous", "mtp-boundaries", "known", "parametric"),
             ("G24.mtp.in_sample", "longitudinal-sdr", "known", "adaptive"),
             ("G41.ltmle", "mtp-tuning", "known", "adaptive"),
-            ("G40.tau2", "mtp-pricing", "adaptive", "known"),
-            ("G61.density", "hazard-mtp", "adaptive", "parametric"),
+            ("G40.tau2", "mtp-pricing", "parametric", "adaptive"),
+            ("G61.density", "hazard-mtp", "parametric", "adaptive"),
             ("G35.density", "vector-mtp", "known", "adaptive"),
         ],
     )
