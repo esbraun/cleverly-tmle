@@ -328,6 +328,7 @@ from .hazard import (
     target_hazard_msm,
     target_mtp,
     target_regimens,
+    trimmed_weights,
 )
 from .hazard_backward import (
     hazard_replay_refusal,
@@ -378,6 +379,7 @@ from .sdr import FoldMechanism, SDRCell, fit_cells_sdr, fit_fold_mechanisms
 from .separable import (
     SEPARABLE_COMBINATION_REFUSAL,
     SEPARABLE_ENGINE_REFUSAL,
+    SEPARABLE_RATIO_TRIM_REFUSAL,
     SeparablePlan,
     refuse_separable_companions,
     resolve_separable,
@@ -4158,7 +4160,8 @@ def _run_hazard(
     -------
     tuple
         The fits keyed by :func:`_fit_key`, and one projection per cause of a working-model
-        fit, empty without one.
+        fit, empty without one.  On a fit with ``ratio_trim=`` every fit carries its plan's
+        trim, whichever engine targeted it.
     """
     pairs = [mechanism.cumulative_with_unbounded(data, level, g_bounds) for level in levels]
     node_scale = hazard_bounds(node_bounds, data.n_times, data.cause_labels or (None,))
@@ -4227,7 +4230,8 @@ def _run_hazard(
                 for (label, cause, horizon), fit in walk.items()
             }
         # Report order: regimen-outer, as the shared walk files its fits.
-        return {key: fit for plan in plans for key, fit in by_label[plan.label].items()}, ()
+        ordered = {key: fit for plan in plans for key, fit in by_label[plan.label].items()}
+        return _with_trims(ordered, mechanism), ()
     if is_multinode(data):
         unbounded, bounded = _observed_cumulative(data, mechanism, g_bounds)
     else:
@@ -4235,6 +4239,8 @@ def _run_hazard(
         observed = np.asarray(np.nan_to_num(data.treatment[:, 0], nan=0.0), dtype=np.int64)
         unbounded = np.stack([pair[0] for pair in pairs], axis=2)[rows, :, observed]
         bounded = np.stack([pair[1] for pair in pairs], axis=2)[rows, :, observed]
+    # Separable regimens refuse ratio_trim=, so only the shared walk and msm= read the trim.
+    trimmed = None if separable else trimmed_weights(data, plans, levels, mechanism, g_bounds)
     if separable:
         # The separable refusals refuse msm= beside a Separable regimen.
         assert msm is None
@@ -4271,11 +4277,13 @@ def _run_hazard(
             stopping=stopping,
             stop=stop,
             iterate=iterate,
+            trimmed=trimmed,
         )
-        return {
+        keyed = {
             _fit_key(label, cause, horizon, True): fit
             for (label, cause, horizon), fit in cells.items()
-        }, msm_fits
+        }
+        return _with_trims(keyed, mechanism), msm_fits
     fits = target_regimens(
         data,
         plans,
@@ -4294,10 +4302,26 @@ def _run_hazard(
         step_bound=step_bound,
         step_search=step_search,
         iterate=iterate,
+        trimmed=trimmed,
     )
-    return {
+    keyed = {
         _fit_key(label, cause, horizon, True): fit for (label, cause, horizon), fit in fits.items()
-    }, ()
+    }
+    return _with_trims(keyed, mechanism), ()
+
+
+def _with_trims(fits: dict[str, RegimenFit], mechanism: Mechanism) -> dict[str, RegimenFit]:
+    """The hazard fits, each with its plan's trim on a fit with ``ratio_trim=``.
+
+    Every other field is kept, so the ``node_ratio`` that a modified treatment policy's walk
+    and the backward pass file stays.
+    """
+    if not mechanism.ratio_trims:
+        return fits
+    return {
+        key: replace(fit, ratio_trim=mechanism.ratio_trims.get(fit.regimen.label))
+        for key, fit in fits.items()
+    }
 
 
 def _project_fits(
@@ -5821,7 +5845,6 @@ class _SequentialEstimator:
             isotonic=self.isotonic,
             msm=self.msm is not None,
             step_bound=getattr(self, "step_bound", None),
-            ratio_trim=self.ratio_trim,
         )
         if self.cluster_variance not in CLUSTER_VARIANCES:
             raise ValueError(
@@ -6997,6 +7020,8 @@ class _SequentialEstimator:
         separable: tuple[SeparablePlan, ...] = ()
         if separable_specs:
             self._refuse_separable(prepared, learned)
+            if self.ratio_trim is not None:
+                raise CapabilityError.from_refusal(SEPARABLE_RATIO_TRIM_REFUSAL)
             separable = resolve_separable(prepared, separable_specs)
         regimens: tuple[Any, ...] = (
             (learned,)
@@ -8006,10 +8031,13 @@ class _SequentialEstimator:
                     targeting["tol"],
                 ),
             )
-            fits = {
-                _fit_key(label, cause, horizon, True): fit
-                for (label, cause, horizon), fit in walked.items()
-            }
+            fits = _with_trims(
+                {
+                    _fit_key(label, cause, horizon, True): fit
+                    for (label, cause, horizon), fit in walked.items()
+                },
+                mechanism,
+            )
             return _HazardBlock(mechanism, fits, initial, replay_recipe, plans, parametric, ())
         initial = fit_hazards(
             prepared,
@@ -9949,9 +9977,12 @@ class LTMLE(_SequentialEstimator):
         trim moves a ratio reports no interval.  ``None`` trims nothing.  On a trimmed
         row of a plan with a policy node only the lower limit of ``g_bounds`` applies, so
         the trim reaches a continuous node's ratio.
-        ``survival_model="hazard"`` refuses it with
-        :class:`~cleverly.exceptions.CapabilityError`, because the hazard targeting has no
-        density-ratio matrix to trim.
+        With ``survival_model="hazard"`` the same threshold caps every per-node factor of the
+        hazard clever covariate, at the observed arm and at the regimen's other arms or
+        paths (:func:`~cleverly.longitudinal.ratio_trim.trimmed_level_weights`).  A
+        :class:`~cleverly.longitudinal.Separable` regimen refuses it with
+        :class:`~cleverly.exceptions.CapabilityError`: its weight has no single matrix of
+        per-node density ratios.
     hazard_pooling : {"node", "pooled"}
         ``"pooled"`` fits one censoring model over every node's at-risk rows, with the node
         time as a column (:mod:`cleverly.longitudinal.pooled_hazards`).  Under

@@ -30,9 +30,20 @@ On a row whose entries through ``t`` were never trimmed, ``g~_cum`` is the shipp
 ``upper < 1`` included.  A row with ``R~_t = 0`` has left the plan or the study by ``t``,
 and the masks give it a zero clever covariate.
 
-A trim that binds keeps a remainder term of the size of the outcome-regression error at every
-sample size, so a fit whose trim binds reports the ``"trimmed_ratio_plugin"`` status
-(:mod:`cleverly._inference_status`).
+On the hazard path (``survival_model="hazard"``) the clever covariate is a function of the arm
+or of the treatment path, read at the observed one by the score and at the regimen's ones by
+the submodel (:mod:`cleverly.longitudinal.hazard`).  :func:`trimmed_level_weights` caps every
+per-node factor :math:`e_{r,s} = q_{r,s} / (g_s c_s)` of that function at the regimen's
+:math:`Q_q`, read from the same matrix of observed entries, and composes the capped product with
+``g_bounds`` through :func:`bound_implied`, the composition
+:meth:`~cleverly.longitudinal.sequential.Mechanism.cumulative_with_unbounded` applies.  At the
+observed arm of a unit at risk the factors are the entries, so the trimmed hazard weight there
+is the iterated-mean one.  On a path slot the weight also carries the policy mass of the nodes
+after the node, as the untrimmed slot weight does.
+
+A trim that binds keeps a remainder term of the size of the error of the outcome regressions
+or, on a hazard fit, of the hazard models, at every sample size, so a fit whose trim binds
+reports the ``"trimmed_ratio_plugin"`` status (:mod:`cleverly._inference_status`).
 """
 
 from __future__ import annotations
@@ -43,15 +54,25 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from .._typing import BoolArray, FloatArray
+from .._typing import BoolArray, FloatArray, IntArray
 from ..exceptions import DataError
+from ..utils.bounds import bound
 from .data import LongitudinalData
 from .regimen import Plan
 
 if TYPE_CHECKING:
     from .sequential import Mechanism
 
-__all__ = ["RatioTrim", "check_ratio_trim", "node_ratio_entries", "trim_ratios"]
+__all__ = [
+    "RatioTrim",
+    "TrimmedWeights",
+    "bound_implied",
+    "check_ratio_trim",
+    "node_ratio_entries",
+    "path_densities",
+    "trim_ratios",
+    "trimmed_level_weights",
+]
 
 
 def check_ratio_trim(ratio_trim: float | None) -> None:
@@ -241,3 +262,229 @@ def trim_ratios(
             trimmed=trimmed,
         )
     return trims
+
+
+def bound_implied(
+    implied: FloatArray, touched: BoolArray, bounds: tuple[float, float], *, has_policy: bool
+) -> FloatArray:
+    """Compose a cumulative mechanism that a trimmed ratio implies with ``g_bounds``.
+
+    The one composition of the trim with the bounds, which the iterated-mean cumulative
+    product (:meth:`~cleverly.longitudinal.sequential.Mechanism.cumulative_with_unbounded`)
+    and the hazard weights (:func:`trimmed_level_weights`) share.
+
+    Parameters
+    ----------
+    implied : FloatArray
+        The implied cumulative mechanism, the raw prefix where the trim moved nothing.
+    touched : BoolArray
+        Where some per-node ratio through the node was trimmed, the same shape.
+    bounds : tuple of float
+        The ``g_bounds`` pair ``(lower, upper)``.
+    has_policy : bool
+        Whether the plan the ratio belongs to has a policy node.  On a touched cell of such
+        a plan only the lower bound applies: the implied mechanism holds the policy density
+        in its numerator, so it is no probability, and an upper bound of one would restore
+        the untrimmed weight.
+
+    Returns
+    -------
+    FloatArray
+        ``bound(implied, lower, upper)``, and ``max(implied, lower)`` on a touched cell of a
+        plan with a policy node.
+    """
+    lower, upper = bounds
+    limited = bound(implied, lower, upper)
+    if not has_policy:
+        return limited
+    return np.where(touched, np.maximum(implied, lower), limited)
+
+
+@dataclass(frozen=True)
+class TrimmedWeights:
+    r"""The trimmed clever weights of a hazard fit, by regimen, unit, node and slot.
+
+    A slot is a level of the baseline treatment, or a treatment path on a design with a
+    treatment at several nodes.
+
+    Parameters
+    ----------
+    weight : FloatArray
+        ``(R, n, T, L)`` :math:`\tilde w_{r,k}`, which replaces
+        :math:`q_r / \mathrm{bound}(g G_k)` in the clever covariate.
+    implied : FloatArray
+        ``(R, n, T, L)`` the implied cumulative mechanism :math:`\tilde c_{r,k}` before
+        ``g_bounds``, the raw prefix where :attr:`moved` is false.
+    bounded : FloatArray
+        ``(R, n, T, L)`` :attr:`implied` after :func:`bound_implied`.
+    moved : BoolArray
+        ``(R, n, T, L)`` the cells whose weight the trim set: a factor through the node lies
+        above the threshold and the capped product is positive.
+    owner : IntArray or None
+        ``(L,)`` the regimen that owns each path slot, ``None`` when every regimen reads every
+        level.
+    """
+
+    weight: FloatArray
+    implied: FloatArray
+    bounded: FloatArray
+    moved: BoolArray
+    owner: IntArray | None = None
+
+
+def trimmed_level_weights(
+    data: LongitudinalData,
+    plans: Sequence[Plan],
+    slots: Sequence[Plan],
+    mechanism: Mechanism,
+    g_bounds: tuple[float, float],
+    *,
+    q: FloatArray,
+    owner: IntArray | None = None,
+) -> TrimmedWeights:
+    r"""The trimmed hazard clever weight of every regimen at every level or path slot.
+
+    For regimen :math:`r` and slot :math:`u` the per-node factor is
+    :math:`e_{r,s}(u) = q_{r,s}(u_s \mid ar u_{s-1}, W) / (g_s(u_s) c_s(ar u_s))`, from the
+    unbounded mechanism at the slot, with :math:`q_{r,1} = q_r` and :math:`q_{r,s} = 1` after
+    the first node of a held design.  It is zero where the density or the mechanism is zero,
+    as an entry of :func:`node_ratio_entries` is.  With :math:`Q` the regimen's threshold, a
+    cell is touched when some :math:`e_{r,s} > Q`, :math:`s \le k`, and moved when it is
+    touched and :math:`P_k = \prod_{s \le k} \min(e_{r,s}, Q)` is positive.  On a moved cell
+    the implied cumulative is :math:`	ilde c_{r,k} = m_{r,k} / P_k`, with
+    :math:`m_{r,k} = \prod_{s \le k} q_{r,s}` the regimen's mass through the node, and the
+    weight is
+
+    .. math::
+
+                ilde w_{r,k}(u) = rac{m_{r,k}}{B_r(	ilde c_{r,k})}
+            \prod_{s > k} q_{r,s}(u_s \mid ar u_{s-1}, W),
+
+    with :math:`B_r` of :func:`bound_implied` at the regimen's own ``has_policy``.  The last
+    product is the policy mass of the later nodes, which the untrimmed slot weight
+    :math:`q_r(u) / (g G)_k(u)` carries too.  Every other cell keeps the untrimmed weight
+    :math:`q_r(u) / \mathrm{bound}((g G)_k(u))`, computed as the hazard targeting computes it.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared panel.
+    plans : sequence of Plan
+        The regimens' plans, in report order.  A regimen without a trim in
+        ``mechanism.ratio_trims`` keeps its untrimmed weight.
+    slots : sequence of Plan
+        One static plan per level (:func:`~cleverly.longitudinal.hazard.level_plans`) or per
+        path slot (:class:`~cleverly.longitudinal.hazard.PathSlots`), at which the mechanism
+        was evaluated.
+    mechanism : Mechanism
+        The fitted, unbounded mechanism, with the trims attached.
+    g_bounds : tuple of float
+        The cumulative bounds.
+    q : FloatArray
+        ``(R, n, L)`` the regimens' mass :math:`q_r(u \mid W)` at each slot, the whole path's
+        on a path slot.
+    owner : IntArray or None
+        ``(L,)`` the regimen that owns each path slot, ``None`` on a held design.
+
+    Returns
+    -------
+    TrimmedWeights
+        The weights, the implied cumulatives and the moved cells.
+    """
+    n, n_times = data.n, data.n_times
+    shape = (len(plans), n, n_times, len(slots))
+    weight = np.zeros(shape)
+    implied = np.zeros(shape)
+    bounded = np.zeros(shape)
+    moved = np.zeros(shape, dtype=bool)
+    for u, slot in enumerate(slots):
+        raw, limited = mechanism.cumulative_with_unbounded(data, slot, g_bounds)
+        inverse = 1.0 / np.asarray(limited, dtype=float)
+        denominator = np.column_stack(
+            [_node_factor(data, slot, mechanism, time) for time in range(1, n_times + 1)]
+        )
+        codes = np.asarray(slot.values, dtype=np.int64)
+        for r, plan in enumerate(plans):
+            implied[r, :, :, u] = raw
+            bounded[r, :, :, u] = limited
+            if owner is not None and int(owner[u]) != r:
+                continue
+            weight[r, :, :, u] = q[r][:, u][:, None] * inverse
+            trim = mechanism.ratio_trims.get(plan.label)
+            if trim is None:
+                continue
+            if owner is None:
+                density = np.ones((n, n_times))
+                density[:, 0] = q[r][:, u]
+            else:
+                density = path_densities(data, plan, codes)
+            positive = (density > 0.0) & (denominator > 0.0)
+            factor = np.where(positive, density / np.where(positive, denominator, 1.0), 0.0)
+            capped = np.cumprod(np.minimum(factor, trim.threshold), axis=1)
+            cell = np.logical_or.accumulate(factor > trim.threshold, axis=1) & (capped > 0.0)
+            if not cell.any():
+                continue
+            mass = np.cumprod(density, axis=1)
+            after = np.ones((n, n_times))
+            after[:, :-1] = np.flip(np.cumprod(np.flip(density[:, 1:], axis=1), axis=1), axis=1)
+            cumulative = np.where(cell, mass / np.where(cell, capped, 1.0), raw)
+            composed = bound_implied(cumulative, cell, g_bounds, has_policy=plan.has_policy)
+            implied[r, :, :, u] = cumulative
+            bounded[r, :, :, u] = composed
+            moved[r, :, :, u] = cell
+            weight[r, :, :, u] = np.where(cell, mass / composed * after, weight[r, :, :, u])
+    return TrimmedWeights(weight, implied, bounded, moved, owner)
+
+
+def path_densities(data: LongitudinalData, plan: Plan, codes: IntArray) -> FloatArray:
+    r"""``(n, T)`` the regimen's density :math:`q_{r,s}(u_s \mid \bar u_{s-1}, W)` of one path.
+
+    The path slots hold only the product over the nodes
+    (:class:`~cleverly.longitudinal.hazard.PathSlots`), so a trimmed fit recomputes each node's
+    factor as the slots were enumerated: the known policy at the slot's earlier codes
+    (:func:`~cleverly.longitudinal.regimen.counterfactual_policy_density`), the attached
+    density at a tilt node, and one at a static or rule node, where the slot's code is the
+    regimen's.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared panel of a design with a treatment at several nodes.
+    plan : Plan
+        The regimen's plan, the owner of the slot.
+    codes : IntArray
+        ``(n, T)`` the slot's dense codes.
+
+    Returns
+    -------
+    FloatArray
+        One column per node; its running product is the slot's mass.
+    """
+    from .regimen import DynamicRegimen, counterfactual_policy_density
+
+    density = np.ones((data.n, data.n_times))
+    regimen = plan.regimen
+    if not isinstance(regimen, DynamicRegimen):
+        return density
+    for time in range(1, data.n_times + 1):
+        if regimen.is_policy(time):
+            at = counterfactual_policy_density(regimen, data, time, codes.astype(float))
+        elif regimen.is_tilt(time):
+            at = np.asarray(plan.policy_at(time), dtype=float)
+        else:
+            continue
+        density[:, time - 1] = at[np.arange(data.n), codes[:, time - 1]]
+    return density
+
+
+def _node_factor(data: LongitudinalData, slot: Plan, mechanism: Mechanism, time: int) -> FloatArray:
+    """``(n,)`` the unbounded treatment and retention factor of node ``time`` at a slot.
+
+    The factor the cumulative product multiplies at the node, and the denominator of an entry
+    of :func:`node_ratio_entries`: the treatment probability, times the retention probability
+    on a panel with censoring.
+    """
+    treatment = np.asarray(mechanism.treatment[time - 1][slot.label], dtype=float)
+    if not data.censoring_names:
+        return treatment
+    return treatment * np.asarray(mechanism.censoring[time - 1][slot.label], dtype=float)

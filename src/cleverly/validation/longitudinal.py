@@ -271,7 +271,8 @@ class LongitudinalDiagnostics:
 
     ``share_trimmed`` is present on a fit with ``ratio_trim=``, as ``cause`` is present on a
     competing-risk fit only.  It is the share of the node's ``trained_on`` rows whose node
-    ratio the trim moved (:mod:`cleverly.longitudinal.ratio_trim`).
+    ratio the trim moved (:mod:`cleverly.longitudinal.ratio_trim`).  On a hazard fit these
+    are the rows at risk at the node with a nonzero clever weight.
 
     **On an SDR fit** the targeting columns ``epsilon`` and ``converged`` are absent,
     because the estimator fits no fluctuation.  Five columns take their place.
@@ -757,12 +758,16 @@ def _policy_shares(density: FloatArray, levels: Sequence[object], categorical: b
     )
 
 
-def _share_trimmed(fit: Any, step: Any) -> float | None:
-    """The share of the node's scored rows whose node ratio the trim moved, or ``None``."""
+def _share_trimmed(fit: Any, node: Any) -> float | None:
+    """The share of the node's scored rows whose node ratio the trim moved, or ``None``.
+
+    ``node`` is one of :attr:`~cleverly.longitudinal.RegimenFit.scored_nodes`: the followers
+    of an iterated-mean step, or on a hazard fit the rows at risk with a nonzero clever weight.
+    """
     trim = fit.ratio_trim
     if trim is None:
         return None
-    moved = trim.trimmed[step.trained_on, step.time - 1]
+    moved = trim.trimmed[node.trained_on, node.time - 1]
     return float(np.mean(moved)) if moved.size else float("nan")
 
 
@@ -855,7 +860,7 @@ def _longitudinal_stagewise(result: Any) -> LongitudinalDiagnostics:
                     ),
                     sdr=None if step is None else _sdr_node_row(step),
                     ipsi=None if step is None else _ipsi_node_row(result, fit, step),
-                    share_trimmed=None if step is None else _share_trimmed(fit, step),
+                    share_trimmed=_share_trimmed(fit, node),
                 )
             )
     draws = [repeat.fits for repeat in getattr(result, "repeats", ())] or [result.fits]
