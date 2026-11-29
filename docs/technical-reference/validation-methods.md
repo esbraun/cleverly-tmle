@@ -1474,11 +1474,11 @@ The uniform gains read the plug-in moments $\hat r_a$ and $\hat h^s_a$, so `nu2_
 reach them, and `"doubly_robust"`, which the bound itself refuses with an estimated mechanism, is
 read as `"plugin"` here: every value gives the same record. The supremum over regimes turns
 estimation error in $\hat r_a$ and $\hat h^s_a$, which two different fits produce, into a positive
-gain. So in a finite sample even a covariate unrelated to treatment gets one. On the support law
-at n = 400 an independent normal covariate reads 0.060 on the value, against 0.052 for `W2`, which
-moves $g$ (`test_an_unrelated_covariate_reads_a_positive_uniform_gain`); on three seeds it read
-0.03 to 0.06, and 0.012 to 0.017 at n = 3,200, shrinking roughly as $n^{-1/2}$. Read a small
-uniform gain against that floor.
+gain. So in a finite sample even a covariate unrelated to treatment gets one. On one draw of the
+support law at n = 400, an independent normal covariate reads a gain on the value between 0.01
+and 0.1 and above half the gain of `W2`, which moves $g$
+(`test_an_unrelated_covariate_reads_a_positive_uniform_gain`). Read a small uniform gain against
+that floor.
 
 A stratum value refuses a covariate of its strata, on the learned-rule value and on the value of
 the optimal rule alike. Within the stratum that covariate is constant, so it cannot confound the

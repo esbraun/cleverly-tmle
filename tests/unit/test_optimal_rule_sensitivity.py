@@ -2158,14 +2158,44 @@ class TestTheNaturalCourseGains:
         assert "short mechanism gives some arm probability 0" in str(caught.value)
 
 
+def _split_moments(result: Any, parameter: Any, *, splits: int | None = None) -> Any:
+    """The per-arm second moments of each split, averaged by hand over the first ``splits``.
+
+    Each split's moment is read from its own stored nuisance; ``splits=1`` reads only the
+    first split, the control of the average.
+    """
+    repeats = result.repeats if splits is None else result.repeats[:splits]
+    moments = []
+    for repeat in repeats:
+        data, nuisance, bounds = ov._bound_inputs(result, repeat, parameter.group)
+        scale = ov._sup_rule_nu2(
+            result,
+            data,
+            nuisance,
+            parameter,
+            bounds,
+            result.config.reference_arm,
+            data.weights,
+            ov._stratum_rows(result, parameter),
+        )
+        moments.append(np.asarray(scale.inverse, dtype=float))
+    return sum(moments) / len(moments)
+
+
 def _uniform_inputs(
-    result: Any, estimand: str, names: tuple[str, ...], seed: int | None
+    result: Any,
+    estimand: str,
+    names: tuple[str, ...],
+    seed: int | None,
+    *,
+    splits: int | None = None,
 ) -> dict[str, Any]:
     """The uniform benchmark's inputs rebuilt by hand from the two fits' stored nuisances.
 
-    The long per-arm second moment is regressed on the short design with a fresh
-    ``LinearRegression`` and the first split's folds; the stratum rows and share, the
-    comparator density and the natural-course flag are read off the long fit.
+    The per-arm second moments are averaged by hand over the splits of each fit, and the
+    long one is regressed on the short design with a fresh ``LinearRegression`` and the
+    first split's folds; the stratum rows and share, the comparator density and the
+    natural-course flag are read off the long fit.
     """
     from sklearn.linear_model import LinearRegression
 
@@ -2173,8 +2203,9 @@ def _uniform_inputs(
 
     parameter = ov.resolve_parameter(result, estimand)
     short = ov._learned_rule_refit(result, result.data.without_covariates(names), names, seed)
-    long_scale, inverse = ov._sup_moments(result, parameter)
-    _, short_inverse = ov._sup_moments(short, parameter)
+    long_scale, _ = ov._sup_moments(result, parameter)
+    inverse = _split_moments(result, parameter, splits=splits)
+    short_inverse = _split_moments(short, parameter, splits=splits)
     weights = np.asarray(result.data.weights, dtype=float)
     design = np.asarray(short.data.covariates, dtype=float)
     regressed = np.column_stack(
@@ -2269,12 +2300,22 @@ def _strata_fit() -> Any:
         return fit_optimal_rule_strata()
 
 
+@cache
+def _repeats_fit() -> Any:
+    from tests.unit._capability_sweep_support import fit_optimal_rule_repeats
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return fit_optimal_rule_repeats()
+
+
 #: Each fit-level case: the fit, its estimand, and the covariate the benchmark drops.
 _UNIFORM_CASES: dict[str, tuple[Any, str, tuple[str, ...]]] = {
     "value": (_with_static0, OPTIMAL, ("W2",)),
     "static0": (_with_static0, "ate_optimal_rule[learned rule vs always 0]", ("W2",)),
     "natural": (_natural_course_fit, "ate_optimal_rule[learned rule vs natural course]", ("W2",)),
     "stratum": (_strata_fit, "ey_optimal_rule[learned rule][W2=1.0]", ("W1",)),
+    "repeats": (_repeats_fit, OPTIMAL, ("W2",)),
 }
 
 
@@ -2292,12 +2333,13 @@ def _uniform_case(name: str) -> tuple[Any, dict[str, Any]]:
 
 
 class TestTheUniformBenchmarkOnAFit:
-    """M1 (PR 3 review): the fit-level inputs of the uniform benchmark, rebuilt by hand.
+    """M1 and r2-m1 (PR 3 reviews): the fit-level inputs of the uniform benchmark, by hand.
 
-    The record's second moments must equal ``uniform_gains`` on the long moment regressed on
-    the remaining covariates, the stratum scale, the stored comparator and the natural-course
-    flag, each read here from the stored nuisances. Each piece has a control: switched off,
-    it moves the moments, so a source that drops it fails the equality.
+    The record's second moments must equal ``uniform_gains`` on the long moment averaged
+    over the splits and regressed on the remaining covariates, the stratum scale, the stored
+    comparator and the natural-course flag, each read here from the stored nuisances. Each
+    piece has a control: switched off, it moves the moments, so a source that drops it fails
+    the equality.
     """
 
     @pytest.mark.parametrize("name", list(_UNIFORM_CASES))
@@ -2345,6 +2387,16 @@ class TestTheUniformBenchmarkOnAFit:
         record, inputs = _uniform_case(name)
         gains = _gains_from(inputs, **control)
         assert abs(gains.nu2_long - record.nu2_long) > 1e-3 * record.nu2_long
+
+    def test_the_moments_average_every_split(self) -> None:
+        """Control (r2-m1): the first split's moments alone move the record of two splits."""
+        record, _ = _uniform_case("repeats")
+        build, estimand, names = _UNIFORM_CASES["repeats"]
+        result = build()
+        assert len(result.repeats) == 2
+        first = _gains_from(_uniform_inputs(result, estimand, names, 3, splits=1))
+        assert abs(first.nu2_long - record.nu2_long) > 1e-3 * record.nu2_long
+        assert abs(first.nu2_short - record.nu2_short) > 1e-3 * record.nu2_short
 
 
 class TestTheReviewFixesOfTheUniformBenchmark:

@@ -499,10 +499,11 @@ _BISECTION_STEPS = 200
 #: Why the uniform benchmark refuses a short mechanism that gives an arm probability 0.
 ZERO_SHORT_PROBABILITY_REFUSAL = Refusal(
     RefusalReason.INVALID_DECLARATION,
-    "benchmark of the value of the optimal rule has no defined treatment gain here: without "
-    "the named covariates the short mechanism gives some arm probability 0 at some rows, so "
-    "the short second moment of a regime that offers that arm there is infinite, and the "
-    "short contrast of a rule with the natural course is undefined.",
+    "benchmark of the optimal rule's value or contrast has no defined treatment gain here: "
+    "without the named covariates the short mechanism gives some arm probability 0 at some "
+    "rows, so the short second moment of a value or contrast whose regime offers that arm "
+    "there is infinite, and the short contrast of a rule with the natural course is "
+    "undefined.",
     alternative=(
         "Fit with g_bounds whose lower bound is above 0, so that the short mechanism keeps "
         "every arm possible, or benchmark other covariates."

@@ -4374,9 +4374,9 @@ def benchmark(
         and passing that value back repeats the benchmark.
     nu_regressor : estimator or None
         The regressor of the fit's per-arm second moment on the remaining covariates, for
-        the benchmark of the value of the optimal rule only.  ``None`` uses the package's
-        default library for a continuous outcome.  It is a template, cloned for each fold of
-        the fit's first split.
+        the benchmark of the value of the optimal rule or its contrasts only.  ``None`` uses
+        the package's default library for a continuous outcome.  It is a template, cloned
+        for each fold of the fit's first split.
 
     Returns
     -------
@@ -4397,9 +4397,9 @@ def benchmark(
         If the result carries no fitted estimator, on every refusal
         :func:`sensitivity_elements` raises for the full fit or the short refit, and on
         the refusal of ``benchmark_refusal``.  The full fit and the covariates are
-        checked before the refit runs.  The contrast of the optimal rule with the natural
-        course also refuses when the short mechanism gives some arm probability 0, where its
-        gain is undefined.
+        checked before the refit runs.  The value of the optimal rule and each of its
+        contrasts also refuse when the short mechanism gives some arm probability 0, where
+        the short second moment is infinite and the gain is undefined.
     RuntimeError
         If the refit of a learned-rule fit evaluated other fold rules than the fit's, which
         is a defect in cleverly.
