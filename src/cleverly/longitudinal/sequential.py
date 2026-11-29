@@ -5977,6 +5977,11 @@ def _pooled_targeting(
                     alpha=alpha,
                     max_iter=max_iter,
                     tol=tol,
+                    stopping=stopping,
+                    stop=stop,
+                    step_bound=step_bound,
+                    step_search=step_search,
+                    iterate=iterate,
                     bound=None if node_bounds is None else node_bounds.get(time),
                 )
             else:
@@ -6022,6 +6027,11 @@ def _fold_fluctuations(
     alpha: float,
     max_iter: int,
     tol: float,
+    stopping: str = "relative",
+    stop: StopContext | None = None,
+    step_bound: float | None = None,
+    step_search: bool = True,
+    iterate: str = "last",
     bound: NodeBound | None = None,
 ) -> tuple[Fluctuation, tuple[float, ...]]:
     """One fluctuation per outer fold, each solved on that fold's own held-out rows.
@@ -6032,6 +6042,11 @@ def _fold_fluctuations(
     (Hubbard, Kherad-Pajouh and van der Laan 2016, Theorem 1).  The targeted predictions
     are stitched by row.  The returned fluctuation reports the mass-weighted mean
     coefficient, the pooled score, and each fold's solve under ``folds``.
+
+    A declared ``stopping`` rule, step bound and iterate apply to each fold's walk (X75
+    part (f)).  ``stop`` is the all-rows context of :func:`node_stop_context`: a fold's
+    score is a mean over all ``n`` rows of a column that is zero off the fold, so the
+    ``sample_size`` threshold ``1/n`` reads ``|P_{n,v} S_v| <= 1/n_v``, the rule per fold.
     """
     assert plan.folds is not None
     owner = np.asarray(plan.folds.assignment)
@@ -6054,6 +6069,11 @@ def _fold_fluctuations(
             max_iter=max_iter,
             tol=tol,
             arms=node.initial_by_arm,
+            stopping=stopping,
+            step_bound=step_bound,
+            step_search=step_search,
+            iterate=iterate,
+            stop=stop,
             bound=bound,
         )
         solves.append(solve)

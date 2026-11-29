@@ -366,6 +366,7 @@ from .regimen import (
     Regimen,
     RegimenSpec,
     attach_policy_numerators,
+    declares_fold_average,
     declares_tuned,
     plan_tuned_fits,
     refuse_regimen_rules,
@@ -6649,10 +6650,18 @@ class _SequentialEstimator:
             None if self.msm is None else evaluate_regimen_msm(self.msm, prepared, plans, horizons)
         )
         repeated = len(draws) > 1
+        # A tuned plan holds the maps of its split's folds (the classifier route stacks the
+        # map at each fold's tuner), so each further draw resolves its own (X75 part (g)).
+        draw_plans = [plans] + [
+            self._resolve_tilts(prepared, resolve_tuned_plans(regimens, prepared, folds))
+            if tuned_folds is not None
+            else plans
+            for folds, _ in draws[1:]
+        ]
         outcomes = [
             self._fit_draw(
                 prepared,
-                plans,
+                draw_plans[index],
                 folds,
                 seed,
                 # At one draw the learners keep ``random_state``, unchanged.  Each draw of a
@@ -6675,7 +6684,7 @@ class _SequentialEstimator:
                     separable=bool(separable),
                 ),
             )
-            for folds, seed in draws
+            for index, (folds, seed) in enumerate(draws)
         ]
         repeats = tuple(outcome.draw for outcome in outcomes)
         parameter_index = outcomes[0].parameter_index
@@ -7060,14 +7069,18 @@ class _SequentialEstimator:
             # below read the four static plans whose followers the fold regressions need.
             plans: tuple[Plan, ...] | None = (learned_plan(learned, prepared),)
         elif declares_tuned(regimens):
-            if self.repeats > 1:
+            if self.repeats > 1 and declares_fold_average(regimens):
+                # R75-4: the population target is one parameter, which each split estimates
+                # (X75 part (g)); a fold-average target is a parameter of its split.
                 raise CapabilityError(
-                    "repeats above 1 is not combined with a data-tuned policy cap: the cap "
-                    "is fitted on the training rows of one outer split, and the policy of a "
-                    "second draw would need its own fit.",
-                    reason=RefusalReason.IMPLEMENTATION_GAP,
-                    roadmap="X75",
-                    alternative="Fit the tuned policy with repeats=1.",
+                    "repeats above 1 is not combined with target='fold_average': each split "
+                    "defines its own fold-average parameter, so a median over splits "
+                    "estimates none of them.",
+                    reason=RefusalReason.DIFFERENT_ESTIMAND,
+                    alternative=(
+                        "Set repeats=1, or declare target='population' with a "
+                        "finite-dimensional tuner."
+                    ),
                 )
             # A tuned cap is fitted before any learner, on each outer fold's training rows as
             # well as on every row at risk, so the split is drawn first (X40 part (e)).
@@ -9525,11 +9538,13 @@ class _SequentialEstimator:
         return next((key for key, applies in checks if applies), None)
 
     def _refuse_fold_average_compositions(self, plans: Sequence[Plan]) -> None:
-        """Refuse a fold-average target with a working model, the bootstrap, or a targeting option.
+        """Refuse a fold-average target with a working model or the bootstrap.
 
         Each outer fold's map is fitted on that fold's training rows, so the target depends
         on the split.  A working model would project
-        split-dependent targets, and each bootstrap resample refits every fold's map.
+        split-dependent targets, and each bootstrap resample refits every fold's map.  A
+        declared stopping rule, step bound and iterate apply to each fold's own walk (X75
+        part (f), :func:`~cleverly.longitudinal.sequential._fold_fluctuations`).
         """
         if not any(plan.fold_average for plan in plans):
             return
@@ -9552,24 +9567,6 @@ class _SequentialEstimator:
                 alternative=(
                     "The fit reports the fold-average variance of Hubbard, Kherad-Pajouh and "
                     "van der Laan (2016), Theorem 1."
-                ),
-            )
-        options = {
-            "stopping": getattr(self, "stopping", "relative") != "relative",
-            "step_bound": getattr(self, "step_bound", None) is not None,
-            "iterate": getattr(self, "iterate", "last") != "last",
-        }
-        declared = [name for name, set_ in options.items() if set_]
-        if declared:
-            raise CapabilityError(
-                f"target='fold_average' is not combined with {', '.join(declared)}=: each "
-                "fold's map is targeted by its own intercept fluctuation, and that solve runs "
-                "the shipped rule only.",
-                reason=RefusalReason.IMPLEMENTATION_GAP,
-                roadmap="X75",
-                alternative=(
-                    "Fit the fold-average target with the default stopping rule, no step "
-                    "bound and the last iterate, or declare target='population'."
                 ),
             )
 

@@ -1390,6 +1390,25 @@ def declares_tuned(regimens: Sequence[RegimenSpec]) -> bool:
     return any(_tuned(regimen) for regimen in regimens)
 
 
+def declares_fold_average(regimens: Sequence[RegimenSpec]) -> bool:
+    """Whether any regimen's tuned maps declare ``target="fold_average"``.
+
+    Parameters
+    ----------
+    regimens : sequence of Regimen or DynamicRegimen
+        The resolved regimens.
+
+    Returns
+    -------
+    bool
+        ``True`` when some regimen is a fold-average parameter.
+    """
+    return any(
+        isinstance(regimen, DynamicRegimen) and _regimen_target(regimen) == "fold_average"
+        for regimen in regimens
+    )
+
+
 def _tuned(regimen: RegimenSpec) -> bool:
     return isinstance(regimen, DynamicRegimen) and any(tuned_maps(node) for node in regimen.plan)
 
