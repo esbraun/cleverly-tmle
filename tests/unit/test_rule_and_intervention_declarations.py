@@ -50,7 +50,7 @@ import pytest
 
 import cleverly.assessment as assessment_module
 import cleverly.interventions.base as base_module
-from cleverly import RegimeMean, variable_importance
+from cleverly import RegimeMean, rank_exposures
 from cleverly._declarations import declarations_pass
 from cleverly.assessment import POINT_REPLAY_DECLARATION, replayability
 from cleverly.data import CausalData
@@ -807,11 +807,11 @@ class TestAnUndeclaredResultReadsNoReplay:
             assert_replay_rows_available(copy)
 
     def test_a_live_configuration_meets_the_declaration_refusal(self) -> None:
-        """``variable_importance`` refuses an undeclared class by the declaration, as the
+        """``rank_exposures`` refuses an undeclared class by the declaration, as the
         fit does, before its first fit."""
         estimator = TMLE(estimands="ate", interventions=(BareTilt(),), **never_fit_learners())
         assert_refused(
-            lambda: variable_importance(
+            lambda: rank_exposures(
                 law.frame(), outcome="Y", candidates=["A"], covariates=["W"], estimator=estimator
             ),
             CapabilityError,
@@ -824,7 +824,7 @@ class TestAnUndeclaredResultReadsNoReplay:
 
         The estimator holds an undeclared class *and* cross-fits a continuous outcome on an
         undeclared scale. ``fit`` names the declaration first. Without the early
-        declaration call, ``variable_importance`` would reach the scale refusal first.
+        declaration call, ``rank_exposures`` would reach the scale refusal first.
         """
         frame, _ = make_linear_ate(n=400, seed=2)
         estimator = TMLE(
@@ -836,7 +836,7 @@ class TestAnUndeclaredResultReadsNoReplay:
         )
         columns = {"outcome": "Y", "covariates": ["W1", "W2"]}
         for call in (
-            lambda: variable_importance(frame, candidates=["A"], estimator=estimator, **columns),
+            lambda: rank_exposures(frame, candidates=["A"], estimator=estimator, **columns),
             lambda: estimator.fit(frame, treatment="A", **columns),
         ):
             assert_refused(call, CapabilityError, UNDECLARED_CLASS)

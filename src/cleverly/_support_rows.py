@@ -7403,9 +7403,9 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "the AI rows."
     ),
     "variable-importance": (
-        "It measures the step-down max-T adjustment of variable_importance, a joint claim over "
+        "It measures the step-down max-T adjustment of rank_exposures, a joint claim over "
         "separate candidate fits that no support key reads. "
-        "cleverly.variable_importance.variable_importance_support, not a support row, records the "
+        "cleverly.exposure_ranking.exposure_ranking_support, not a support row, records the "
         "configurations the study licenses."
     ),
 }

@@ -17,7 +17,7 @@ import pandas as pd
 import pytest
 from scipy import stats
 
-from cleverly.variable_importance import _bh_adjust, _null_draws, _step_down
+from cleverly.exposure_ranking import _bh_adjust, _null_draws, _step_down
 from tests.studies import variable_importance as study
 from tests.studies import variable_importance_law as law_module
 from tests.studies import variable_importance_properties as properties

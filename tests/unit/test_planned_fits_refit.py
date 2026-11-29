@@ -147,7 +147,7 @@ def test_refit_plan_counts_the_fits_of_one_refit(kind: str) -> None:
     reruns = result.assessment_family == "augmented_trial"
     if not reruns and (estimator is None or type(estimator) in UNPREVIEWED):
         # No refit to compare with: an effect curve, a dose-response fit and a
-        # variable-importance run keep no estimator, and an unpreviewed engine refits with
+        # exposure-ranking run keep no estimator, and an unpreviewed engine refits with
         # nothing to price it.  Each refuses as a CapabilityError, never a crash.
         refused = _refusal(lambda: refit_plan(result))
         assert refused is not None and refused[0] is CapabilityError, (kind, refused)

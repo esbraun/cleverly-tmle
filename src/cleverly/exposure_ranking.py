@@ -1,4 +1,4 @@
-"""Exposure-wise variable importance from explicitly repeated target parameters.
+"""Rank candidate exposures by their causal effects, from explicitly repeated target parameters.
 
 This is orchestration, not a new influence function: candidate ``X_j`` is assigned the
 treatment role in its own fit and the requested causal parameter is estimated while the
@@ -43,27 +43,27 @@ __all__ = [
     "MEASURED_ROWS",
     "MINIMUM_MULTIPLIER_DRAWS",
     "AdjustmentKey",
-    "ImportanceFacts",
-    "VariableImportanceEntry",
-    "VariableImportanceResult",
-    "variable_importance",
-    "variable_importance_plan",
-    "variable_importance_support",
+    "ExposureRankingEntry",
+    "ExposureRankingFacts",
+    "ExposureRankingResult",
+    "exposure_ranking_support",
+    "rank_exposures",
+    "rank_exposures_plan",
 ]
 
-#: Why a ``keep_fits=False`` run refuses :attr:`VariableImportanceResult.fits` and every
+#: Why a ``keep_fits=False`` run refuses :attr:`ExposureRankingResult.fits` and every
 #: diagnostic and sensitivity analysis, each of which runs on a candidate's fit.
 KEEP_FITS_REFUSAL = Refusal(
     RefusalReason.API_REDIRECTION,
-    "This variable-importance run used keep_fits=False, which keeps each candidate's "
+    "This exposure-ranking run used keep_fits=False, which keeps each candidate's "
     "estimates and drops its fit.",
-    alternative="Run variable_importance again with keep_fits=True.",
+    alternative="Run rank_exposures again with keep_fits=True.",
 )
 
 Adjustment = Literal["max_t", "bh"]
 ErrorRate = Literal["fwer", "fdr"]
 
-#: The multiplicity adjustments :func:`variable_importance` offers: the step-down max-T, which
+#: The multiplicity adjustments :func:`rank_exposures` offers: the step-down max-T, which
 #: controls the family-wise error rate, and Benjamini-Hochberg, whose false-discovery claim is
 #: experimental.
 ADJUSTMENTS: Final[tuple[Adjustment, ...]] = ("max_t", "bh")
@@ -76,16 +76,16 @@ MINIMUM_MULTIPLIER_DRAWS: Final[int] = 1_000
 #: it the matrix is numerically singular: two rows are, to working precision, one test.
 CORRELATION_TOLERANCE: Final[float] = 1e-8
 
-#: The study that measures the step-down max-T adjustment of :func:`variable_importance`.
-VARIABLE_IMPORTANCE_STUDY: Final[str] = "variable-importance"
+#: The study that measures the step-down max-T adjustment of :func:`rank_exposures`.
+EXPOSURE_RANKING_STUDY: Final[str] = "variable-importance"
 
-#: The sample size the variable-importance study declares. A run with fewer rows reads
+#: The sample size the ``variable-importance`` study declares. A run with fewer rows reads
 #: experimental: at n = 2,000 the design probe measured a family-wise error rate of 0.080 at
 #: level 0.05 on its law with correlated nulls tied to signals, from per-candidate tests that
 #: are liberal at that size.
 MEASURED_N: Final[int] = 4_000
 
-#: The most adjusted rows the variable-importance study measures.
+#: The most adjusted rows the ``variable-importance`` study measures.
 MEASURED_ROWS: Final[int] = 12
 
 #: The per-estimate support rows of the candidates the study measures: in sample, a binary
@@ -115,7 +115,7 @@ METHOD_NAMES: Final[Mapping[str, str]] = {
 
 @dataclass(frozen=True)
 class AdjustmentKey:
-    """The configuration of a variable-importance run that its adjustment label reads.
+    """The configuration of an exposure-ranking run that its adjustment label reads.
 
     Parameters
     ----------
@@ -157,10 +157,10 @@ class AdjustmentKey:
     binary_outcome: bool
 
 
-def variable_importance_support(
+def exposure_ranking_support(
     *, adjustment: str, key: AdjustmentKey, entries: Sequence[Support]
 ) -> Support:
-    """The support of a variable-importance run's multiplicity claim.
+    """The support of an exposure-ranking run's multiplicity claim.
 
     The step-down max-T claim reads ``supported`` when the ``variable-importance`` study
     measures the run's configuration: a :class:`~cleverly.estimators.TMLE` of the ATE of a
@@ -188,20 +188,20 @@ def variable_importance_support(
     Examples
     --------
     >>> from cleverly._support import Support
-    >>> from cleverly.variable_importance import AdjustmentKey, variable_importance_support
+    >>> from cleverly.exposure_ranking import AdjustmentKey, exposure_ranking_support
     >>> key = AdjustmentKey(
     ...     engine="TMLE", estimand="ate", adjust_for_other_candidates=True, clustered=False,
     ...     weighted=False, missing_outcome=False, n=4_000, cross_fitted=False, n_folds=10,
     ...     logistic_learners=True, binary_outcome=True,
     ... )
     >>> row = Support("supported", "Covered.", ("canonical-tmle",), row="T01.binary")
-    >>> variable_importance_support(adjustment="bh", key=key, entries=[row]).label
+    >>> exposure_ranking_support(adjustment="bh", key=key, entries=[row]).label
     'experimental'
     """
     if adjustment == "bh":
         return Support("experimental", BH_REASON)
     reasons: list[str] = []
-    study = f"The {VARIABLE_IMPORTANCE_STUDY} study"
+    study = f"The {EXPOSURE_RANKING_STUDY} study"
     if key.engine != "TMLE":
         reasons.append(f"{study} measures TMLE only, and this run fits {key.engine}.")
     if key.estimand != "ate":
@@ -231,14 +231,14 @@ def variable_importance_support(
         )
     if key.n < MEASURED_N:
         reasons.append(
-            f"The run has {key.n:,} rows, and the {VARIABLE_IMPORTANCE_STUDY} study measures "
+            f"The run has {key.n:,} rows, and the {EXPOSURE_RANKING_STUDY} study measures "
             f"n = {MEASURED_N:,}; "
             "at n = 2,000 its design probe found the per-candidate tests liberal enough to "
             "lift the family-wise error rate to 0.080 at level 0.05."
         )
     if len(entries) > MEASURED_ROWS:
         reasons.append(
-            f"The run adjusts {len(entries)} rows, and the {VARIABLE_IMPORTANCE_STUDY} study "
+            f"The run adjusts {len(entries)} rows, and the {EXPOSURE_RANKING_STUDY} study "
             f"measures at most {MEASURED_ROWS}."
         )
     measured = MEASURED_ENTRY_ROWS[key.cross_fitted]
@@ -258,12 +258,12 @@ def variable_importance_support(
     return Support(
         "supported",
         f"{study} measures the family-wise error rate of this configuration.",
-        (VARIABLE_IMPORTANCE_STUDY,),
+        (EXPOSURE_RANKING_STUDY,),
     )
 
 
 @dataclass(frozen=True)
-class VariableImportanceEntry:
+class ExposureRankingEntry:
     """One candidate exposure's target estimate and declared adjustment set.
 
     Parameters
@@ -278,7 +278,7 @@ class VariableImportanceEntry:
         The estimate and its influence curve.
     adjusted_pvalue : float or None
         Its p-value after the multiplicity adjustment. ``None`` on an entry whose estimate
-        supplies no inference. :func:`variable_importance` never builds such an entry,
+        supplies no inference. :func:`rank_exposures` never builds such an entry,
         because it refuses the estimator before its first fit.
     """
 
@@ -290,8 +290,8 @@ class VariableImportanceEntry:
 
 
 @dataclass(frozen=True)
-class ImportanceFacts:
-    """What a variable-importance summary reads from the candidates' fits.
+class ExposureRankingFacts:
+    """What an exposure-ranking summary reads from the candidates' fits.
 
     Kept on every result, so the summary does not need the fits themselves.
 
@@ -331,14 +331,14 @@ class ImportanceFacts:
 
 
 @dataclass(frozen=True)
-class VariableImportanceResult:
+class ExposureRankingResult:
     """Candidate-exposure estimates with multiplicity-adjusted null tests.
 
     Parameters
     ----------
-    entries : tuple of VariableImportanceEntry
+    entries : tuple of ExposureRankingEntry
         One entry per candidate and parameter.
-    facts : ImportanceFacts
+    facts : ExposureRankingFacts
         What the summary reads from the fits, kept whether or not the fits are.
     adjustment_key : AdjustmentKey
         The run's configuration, which :attr:`adjustment_support` reads.
@@ -379,8 +379,8 @@ class VariableImportanceResult:
     replayability : Replayability
     """
 
-    entries: tuple[VariableImportanceEntry, ...]
-    facts: ImportanceFacts
+    entries: tuple[ExposureRankingEntry, ...]
+    facts: ExposureRankingFacts
     adjustment_key: AdjustmentKey
     keep_fits: bool = True
     method: str = "step-down max-T"
@@ -399,7 +399,7 @@ class VariableImportanceResult:
     )
 
     #: The assessment family: each operation runs on every candidate's own fit.
-    assessment_family: ClassVar[str] = "variable_importance"
+    assessment_family: ClassVar[str] = "exposure_ranking"
 
     def __post_init__(self) -> None:
         kept = set(self.kept_fits)
@@ -429,12 +429,12 @@ class VariableImportanceResult:
     def adjustment_support(self) -> Support:
         """The support of the adjusted p-values' error-rate claim.
 
-        It reads :func:`variable_importance_support` on the run's configuration and on each
+        It reads :func:`exposure_ranking_support` on the run's configuration and on each
         row's own estimate. The step-down max-T claim reads ``supported`` only on the
         configuration the ``variable-importance`` study measures, and the Benjamini-Hochberg
         claim always reads ``experimental``.
         """
-        return variable_importance_support(
+        return exposure_ranking_support(
             adjustment="max_t" if self.error_rate == "fwer" else "bh",
             key=self.adjustment_key,
             entries=[entry.estimate.support for entry in self.entries],
@@ -468,7 +468,7 @@ class VariableImportanceResult:
         Each operation runs on every candidate's own fit and returns one report per
         candidate.  A ``keep_fits=False`` run refuses every one.
         """
-        from ._importance_assessment import CandidateDiagnostics
+        from ._exposure_ranking_assessment import CandidateDiagnostics
 
         return CandidateDiagnostics(self)
 
@@ -479,7 +479,7 @@ class VariableImportanceResult:
         Each analysis reads one candidate's own estimate and unadjusted interval, not the
         multiplicity-adjusted test.  A ``keep_fits=False`` run refuses every one.
         """
-        from ._importance_assessment import CandidateSensitivity
+        from ._exposure_ranking_assessment import CandidateSensitivity
 
         return CandidateSensitivity(self)
 
@@ -544,13 +544,13 @@ class VariableImportanceResult:
             random_state=random_state,
         )
 
-    def __getitem__(self, index: int) -> VariableImportanceEntry:
+    def __getitem__(self, index: int) -> ExposureRankingEntry:
         return self.entries[index]
 
     def __len__(self) -> int:
         return len(self.entries)
 
-    def __iter__(self) -> Iterator[VariableImportanceEntry]:
+    def __iter__(self) -> Iterator[ExposureRankingEntry]:
         return iter(self.entries)
 
     def to_frame(self) -> Any:
@@ -621,7 +621,7 @@ class VariableImportanceResult:
         if self.entries and self.entries[0].adjusted_pvalue is not None:
             top = self.entries[0]
             facts.append(("top", f"{top.candidate} adj. p={pvalue_text(top.adjusted_pvalue)}"))
-        return short_repr("VariableImportanceResult", facts)
+        return short_repr("ExposureRankingResult", facts)
 
     def _repr_html_(self) -> str:
         return self.summary().as_html()
@@ -632,7 +632,7 @@ def _check_protocol(protocol: object) -> None:
         raise TypeError("protocol must be a StudyProtocol or None")
 
 
-def _row_labels(entries: Sequence[VariableImportanceEntry]) -> list[str]:
+def _row_labels(entries: Sequence[ExposureRankingEntry]) -> list[str]:
     """One label per entry: the candidate, with the parameter when a candidate has several."""
     per_candidate: dict[str, int] = {}
     for entry in entries:
@@ -645,7 +645,7 @@ def _row_labels(entries: Sequence[VariableImportanceEntry]) -> list[str]:
     ]
 
 
-def _importance_summary(result: VariableImportanceResult, detail: Detail) -> Summary:
+def _importance_summary(result: ExposureRankingResult, detail: Detail) -> Summary:
     from ._summary import (
         Cell,
         Summary,
@@ -739,7 +739,7 @@ def _importance_summary(result: VariableImportanceResult, detail: Detail) -> Sum
             )
         )
     return Summary.build(
-        title=vocabulary.IMPORTANCE_TITLE,
+        title=vocabulary.EXPOSURE_RANKING_TITLE,
         header=header,
         tables=[table],
         notes=notes,
@@ -913,17 +913,17 @@ def _checked_candidates(
     multiplier_draws: int,
     multiplier_seed: int,
 ) -> Iterator[_Candidate]:
-    """Run every refusal of a variable-importance call and yield each candidate in turn.
+    """Run every refusal of an exposure-ranking call and yield each candidate in turn.
 
-    :func:`variable_importance` drains it before its first fit, and
-    :func:`variable_importance_plan` drains it before it prices a candidate, so both refuse
+    :func:`rank_exposures` drains it before its first fit, and
+    :func:`rank_exposures_plan` drains it before it prices a candidate, so both refuse
     identically and in the same order. The refusals of the step-down max-T that the
     configuration decides come after every candidate's own checks.
     """
     _check_adjustment(adjustment, multiplier_draws, multiplier_seed)
     if not is_dataframe(data):
         raise TypeError(
-            "variable_importance needs the original dataframe because each candidate "
+            "rank_exposures needs the original dataframe because each candidate "
             "takes a turn as treatment"
         )
     candidate_names = tuple(candidates)
@@ -993,7 +993,7 @@ def _checked_candidates(
             )
         if candidate in frame_view.columns and has_nulls(frame_view, candidate):
             raise DataError(
-                f"candidate {candidate!r} has missing values. variable_importance takes no "
+                f"candidate {candidate!r} has missing values. rank_exposures takes no "
                 "missing treatment: each candidate's refit reads the treatment law of every "
                 "row, which a missing treatment leaves unidentified. Drop those rows or "
                 "impute the candidate first."
@@ -1005,7 +1005,7 @@ def _checked_candidates(
         # The status reads the estimand the fit reports, not the template's own list.
         refuse_inference(
             engine()._inference_status(candidate_data),
-            operation="variable_importance()",
+            operation="rank_exposures()",
         )
         if id is not None:
             clusters = candidate_data.n_clusters
@@ -1027,7 +1027,7 @@ def _checked_candidates(
         )
 
 
-def variable_importance(
+def rank_exposures(
     data: Any,
     *,
     outcome: str,
@@ -1046,8 +1046,8 @@ def variable_importance(
     id: str | None = None,
     keep_fits: bool = True,
     protocol: StudyProtocol | None = None,
-) -> VariableImportanceResult:
-    """Estimate one causal importance parameter per candidate exposure.
+) -> ExposureRankingResult:
+    """Estimate one causal effect per candidate exposure, and rank the candidates.
 
     Each candidate is fitted as the treatment.  With
     ``adjust_for_other_candidates=True`` (the default), the other candidates join the
@@ -1078,7 +1078,7 @@ def variable_importance(
     ``adjustment="bh"`` applies Benjamini--Hochberg, whose false-discovery claim is
     experimental: no theorem covers two-sided tests that share rows, and correlated
     two-sided Gaussian tests can exceed its rate.
-    :attr:`VariableImportanceResult.adjustment_support` labels either claim.
+    :attr:`ExposureRankingResult.adjustment_support` labels either claim.
 
     The step-down max-T refuses, before the first fit, ``weights_estimated=True`` (the curves
     omit the weight-estimation term) and clustered data with fewer than 40 clusters (each
@@ -1150,7 +1150,7 @@ def variable_importance(
 
     Returns
     -------
-    VariableImportanceResult
+    ExposureRankingResult
         One entry per candidate, with its estimate and adjusted p-value.
     """
     _check_protocol(protocol)
@@ -1262,7 +1262,7 @@ def variable_importance(
     else:
         adjusted = _bh_adjust(pvalues)
     order = sorted(range(len(raw)), key=lambda index: float(adjusted[index]))
-    entries = [VariableImportanceEntry(*raw[index], float(adjusted[index])) for index in order]
+    entries = [ExposureRankingEntry(*raw[index], float(adjusted[index])) for index in order]
     if correlation is not None:
         correlation = correlation[np.ix_(order, order)].copy()
         correlation.setflags(write=False)
@@ -1279,7 +1279,7 @@ def variable_importance(
         logistic_learners=_logistic_learners(first_engine),
         binary_outcome=all(estimate.outcome_family == "binomial" for estimate in estimates),
     )
-    facts = ImportanceFacts(
+    facts = ExposureRankingFacts(
         candidates=tuple(prepared),
         first_fit=first_fit,
         outcome=outcome_name,
@@ -1288,7 +1288,7 @@ def variable_importance(
         fitted_method=fitted_method,
     )
     max_t = adjustment == "max_t"
-    return VariableImportanceResult(
+    return ExposureRankingResult(
         tuple(entries),
         facts,
         key,
@@ -1327,7 +1327,7 @@ def _candidate_scope(name: str, scope: str) -> str:
     return f"{scope}, candidate {name!r}"
 
 
-def variable_importance_plan(
+def rank_exposures_plan(
     data: Any,
     *,
     outcome: str,
@@ -1346,9 +1346,9 @@ def variable_importance_plan(
     id: str | None = None,
     protocol: StudyProtocol | None = None,
 ) -> PlannedFits:
-    """Count the model fits :func:`variable_importance` would make, without fitting any.
+    """Count the model fits :func:`rank_exposures` would make, without fitting any.
 
-    Takes the arguments of :func:`variable_importance` except ``keep_fits``, which does not
+    Takes the arguments of :func:`rank_exposures` except ``keep_fits``, which does not
     change the fits. It runs the same refusals in the same order, prepares each candidate's
     data as the run does, and counts the fits of each candidate's own TMLE fit. The
     multiplicity adjustment fits no model, so ``adjustment`` and the multiplier settings
@@ -1401,7 +1401,7 @@ def variable_importance_plan(
 
     See Also
     --------
-    variable_importance : The fits this counts.
+    rank_exposures : The fits this counts.
     cleverly.PlannedFits : The record returned.
     cleverly.IdentifiedEffect.planned_fits : The same preview for one estimate.
 
@@ -1410,7 +1410,7 @@ def variable_importance_plan(
     >>> import numpy as np
     >>> import pandas as pd
     >>> from sklearn.linear_model import LinearRegression, LogisticRegression
-    >>> from cleverly import variable_importance_plan
+    >>> from cleverly import rank_exposures_plan
     >>> from cleverly.estimators import TMLE
     >>> rng = np.random.default_rng(0)
     >>> frame = pd.DataFrame(
@@ -1421,7 +1421,7 @@ def variable_importance_plan(
     ...     }
     ... )
     >>> frame["Y"] = frame["X1"] + frame["W"] + rng.normal(size=200)
-    >>> plan = variable_importance_plan(
+    >>> plan = rank_exposures_plan(
     ...     frame,
     ...     outcome="Y",
     ...     candidates=["X1", "X2"],

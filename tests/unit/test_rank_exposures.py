@@ -1,4 +1,4 @@
-"""Exposure-wise orchestration and corrected multiplicity inference."""
+"""Exposure ranking: per-candidate orchestration and corrected multiplicity inference."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import polars as pl
 import pytest
 import sklearn.linear_model
 
-from cleverly import Replayability, StudyProtocol, variable_importance, variable_importance_plan
+from cleverly import Replayability, StudyProtocol, rank_exposures, rank_exposures_plan
 from cleverly._summary import vocabulary
 from cleverly.assessment import (
     AssessmentStatus,
@@ -21,7 +21,31 @@ from cleverly.assessment import (
 )
 from cleverly.estimators import TMLE
 from cleverly.exceptions import CapabilityError, RefusalReason
-from cleverly.variable_importance import KEEP_FITS_REFUSAL, _bh_adjust
+from cleverly.exposure_ranking import KEEP_FITS_REFUSAL, _bh_adjust
+
+
+def test_the_package_exports_the_exposure_ranking_names_only() -> None:
+    """X128 renamed the method; no name of the old ``variable_importance`` API survives."""
+    import cleverly
+
+    for name in (
+        "rank_exposures",
+        "rank_exposures_plan",
+        "ExposureRankingResult",
+        "ExposureRankingEntry",
+        "ExposureRankingFacts",
+    ):
+        assert name in cleverly.__all__
+        assert hasattr(cleverly, name)
+    for old in (
+        "variable_importance",
+        "variable_importance_plan",
+        "VariableImportanceResult",
+        "VariableImportanceEntry",
+        "ImportanceFacts",
+    ):
+        assert old not in cleverly.__all__
+        assert not hasattr(cleverly, old)
 
 
 def test_bh_adjustment_is_monotone_in_rank_and_uses_both_tails() -> None:
@@ -37,7 +61,7 @@ def test_each_candidate_gets_its_own_declared_fit() -> None:
     x2 = rng.binomial(1, 0.5, size=n)
     y = 1.2 * x1 + 0.2 * w + rng.normal(scale=0.5, size=n)
     frame = pd.DataFrame({"Y": y, "X1": x1, "X2": x2, "W": w})
-    result = variable_importance(
+    result = rank_exposures(
         frame,
         outcome="Y",
         candidates=("X1", "X2"),
@@ -69,7 +93,7 @@ def test_the_summary_preserves_a_polars_callers_backend() -> None:
             "W": rng.normal(size=n),
         }
     )
-    result = variable_importance(
+    result = rank_exposures(
         frame,
         outcome="Y",
         candidates=("X1", "X2"),
@@ -86,7 +110,7 @@ def test_the_summary_preserves_a_polars_callers_backend() -> None:
 
 
 def test_a_candidate_with_missing_values_is_refused_with_its_own_limit() -> None:
-    """variable_importance takes no treatment_delta=, so the refusal must not name it."""
+    """rank_exposures takes no treatment_delta=, so the refusal must not name it."""
     import pytest
 
     from cleverly.exceptions import DataError
@@ -102,8 +126,8 @@ def test_a_candidate_with_missing_values_is_refused_with_its_own_limit() -> None
     )
     frame["Y"] = frame["A"] + frame["W"] + rng.normal(size=n)
     frame.loc[:5, "A"] = np.nan
-    with pytest.raises(DataError, match="variable_importance takes no missing treatment") as info:
-        variable_importance(frame, outcome="Y", candidates=["A", "B"], covariates=["W"])
+    with pytest.raises(DataError, match="rank_exposures takes no missing treatment") as info:
+        rank_exposures(frame, outcome="Y", candidates=["A", "B"], covariates=["W"])
     assert "treatment_delta" not in str(info.value)
 
 
@@ -122,7 +146,7 @@ def _assessed_frame() -> pd.DataFrame:
 
 def _assessed(**settings: Any) -> Any:
     options: dict[str, Any] = {"covariates": ("W",), **settings}
-    return variable_importance(
+    return rank_exposures(
         _assessed_frame(),
         outcome="Y",
         candidates=("X1", "X2"),
@@ -347,7 +371,7 @@ def test_a_protocol_that_is_not_a_record_is_refused_before_any_fit() -> None:
     with pytest.raises(TypeError, match="StudyProtocol"):
         _assessed(protocol={"target_population": "Adults"})
     with pytest.raises(TypeError, match="StudyProtocol"):
-        variable_importance_plan(
+        rank_exposures_plan(
             _assessed_frame(),
             outcome="Y",
             candidates=("X1", "X2"),
@@ -370,10 +394,8 @@ def test_the_plan_takes_the_protocol_and_counts_the_same_fits() -> None:
             random_state=0,
         ),
     }
-    with_record = variable_importance_plan(
-        _assessed_frame(), protocol=_ranking_protocol(), **arguments
-    )
-    without = variable_importance_plan(_assessed_frame(), **arguments)
+    with_record = rank_exposures_plan(_assessed_frame(), protocol=_ranking_protocol(), **arguments)
+    without = rank_exposures_plan(_assessed_frame(), **arguments)
     assert with_record.total_fits == without.total_fits
 
 

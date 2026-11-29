@@ -359,9 +359,9 @@ _FAMILY_METHODS: dict[str, tuple[str, ...]] = {
     CONTINUOUS_SURVIVAL_FAMILY: ("tmle",),
     CONTINUOUS_LONGITUDINAL_FAMILY: ("tmle",),
     "dose_response": ("tmle",),
-    # Every candidate of a variable-importance run is a point fit by one shared estimator,
+    # Every candidate of an exposure-ranking run is a point fit by one shared estimator,
     # and the run admits the point methods that supply inference.
-    "variable_importance": ("tmle", "collaborative_tmle", "drtmle"),
+    "exposure_ranking": ("tmle", "collaborative_tmle", "drtmle"),
 }
 
 
@@ -1630,7 +1630,7 @@ class AssessmentItem:
             return None
         payload = _unpack_cached(self._report)
         # The row keeps the frame, which the cache packs; the caller gets the curve. A
-        # variable-importance row keeps each candidate's curve as it was returned.
+        # exposure-ranking row keeps each candidate's curve as it was returned.
         if self.name == "truncation_curve" and not isinstance(payload, CandidateReports):
             return TruncationCurve(payload)
         return payload
@@ -2303,7 +2303,7 @@ def replayability(result: Any) -> Replayability:
         # outcome regression at the observed dose. It keeps no estimator, data or node
         # predictions, so nothing refits, retargets or reruns.
         return Replayability(True, False, False, False, False, ("estimator configuration",))
-    if _family(result) == "variable_importance":
+    if _family(result) == "exposure_ranking":
         return _importance_replayability(result)
     if _family(result) == "structural":
         # A structural fit keeps its settings and its split. It reruns on a changed panel;
@@ -2396,7 +2396,7 @@ def _curve_replayability(curve: Any) -> Replayability:
 
 
 def _importance_replayability(result: Any) -> Replayability:
-    """What a variable-importance run can redo: what every candidate's fit can redo.
+    """What an exposure-ranking run can redo: what every candidate's fit can redo.
 
     A ``keep_fits=False`` run keeps no fit, so it redoes nothing.  The composed facades do
     not gate on this record: each candidate's own facade applies its own replay gate.
@@ -4249,7 +4249,7 @@ class DiagnosticsFacade(_CapabilityFacade):
             Options forwarded to :func:`cleverly.validation.refute`. The answer is cached
             without ``checkpoint`` and ``progress``, so a repeated request returns the cached
             answer without reading the checkpoint's draws or calling ``progress``. A
-            variable-importance run still records its candidates' names in the directory.
+            exposure-ranking run still records its candidates' names in the directory.
 
         Returns
         -------
@@ -5500,7 +5500,7 @@ INTERPRETERS: dict[str, Callable[[Any, Any, Mapping[str, Any]], AssessmentItem]]
 
 @dataclass(frozen=True)
 class CandidateReports(Mapping[str, Any]):
-    """One operation's report for each candidate of a variable-importance run.
+    """One operation's report for each candidate of an exposure-ranking run.
 
     A read-only mapping from candidate to that candidate's own report, in candidate order.
     Each report is what ``result.fits[candidate]`` returns for the same call, with that
@@ -5572,7 +5572,7 @@ class CandidateReports(Mapping[str, Any]):
         )
 
 
-#: How a composed variable-importance row reads its candidates' statuses: the first status of
+#: How a composed exposure-ranking row reads its candidates' statuses: the first status of
 #: this order that any candidate reached.  A failure outranks a warning, a verdict outranks
 #: a descriptive reading, and any reading outranks an omission.
 _CANDIDATE_STATUS_ORDER: tuple[AssessmentStatus, ...] = (
@@ -5612,7 +5612,7 @@ def _interpreted(
 ) -> AssessmentItem:
     """The combined-report row of one operation's report.
 
-    A variable-importance report holds one report per candidate.  Each is read by the
+    A exposure-ranking report holds one report per candidate.  Each is read by the
     operation's interpreter against its own candidate's fit, and the rows are combined.
     """
     interpret = INTERPRETERS[operation]

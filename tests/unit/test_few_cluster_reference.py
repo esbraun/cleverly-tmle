@@ -27,7 +27,7 @@ import pytest
 from scipy import stats
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
-from cleverly import variable_importance
+from cleverly import rank_exposures
 from cleverly._inference_status import (
     CLUSTER_INTERVAL_FLOORS,
     NO_T_REFERENCE_BANDS,
@@ -859,9 +859,9 @@ class TestTheConsumersReadTheReference:
         test = twelve["ate"].wald_test(null=0.05)
         assert test.pvalue == pytest.approx(2.0 * stats.t.sf(abs(test.statistic), 10), rel=1e-12)
 
-    def test_variable_importance(self) -> None:
+    def test_rank_exposures(self) -> None:
         frame = with_clusters(make_binary_outcome(n=400, seed=17)[0], 12)
-        result = variable_importance(
+        result = rank_exposures(
             frame,
             outcome="Y",
             candidates=["A"],
@@ -888,7 +888,7 @@ ALLOWED = {
     "longitudinal/gformula.py": "an inverse-CDF draw of a Gaussian covariate, not an interval",
     "sensitivity/simulated_confounding.py": "a latent perturbation threshold",
     "longitudinal/_memory_guard.py": "a measured worker-share ratio that happens to read 1.96",
-    "variable_importance.py": (
+    "exposure_ranking.py": (
         "the step-down max-T statistic, the normal quantile of each row's own p-value, which "
         "refuses a row on a t reference"
     ),

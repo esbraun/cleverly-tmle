@@ -1,6 +1,6 @@
 """The support label at the surfaces that read an estimate, each with a mutation control.
 
-An experimental fit shows its label in variable importance, the E-value row, the
+An experimental fit shows its label in an exposure ranking, the E-value row, the
 ``nuisance_models`` assessment item, the ``CoverageStudy`` summary, the bootstrap line, the
 band header and the positivity sweep. Each test has a control that drops the label at its
 source and fails the same assertion.
@@ -19,7 +19,7 @@ import cloudpickle
 import numpy as np
 import pytest
 
-from cleverly import _support, variable_importance
+from cleverly import _support, rank_exposures
 from cleverly import load as cleverly_load
 from cleverly._summary import vocabulary
 from cleverly._summary._estimates import plain_support_reason
@@ -98,7 +98,7 @@ class TestEValue:
             self.check(clustered_fit())
 
 
-class TestVariableImportance:
+class TestRankExposures:
     @staticmethod
     def importance() -> Any:
         frame = make_clustered(n=160, cluster_size=4, seed=5, family="binomial")[0]
@@ -106,7 +106,7 @@ class TestVariableImportance:
         covariates = [c for c in frame.columns if c.startswith("W")][:2]
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            return variable_importance(
+            return rank_exposures(
                 frame,
                 outcome="Y",
                 candidates=["A", "B"],

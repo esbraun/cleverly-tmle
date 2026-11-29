@@ -99,7 +99,7 @@ readmission, prevents it.
 
 | question you ask | what to ask for | where to read |
 | --- | --- | --- |
-| Which of several candidate exposures has an effect on the outcome you can detect, with p-values adjusted for testing many? | `variable_importance`; `variable_importance_plan` counts the model fits first | [rank candidate exposures](variable-importance.md); [method](../technical-reference/validation-methods.md#variable-importance) |
+| Which of several candidate exposures has an effect on the outcome you can detect, with p-values adjusted for testing many? | `rank_exposures`; `rank_exposures_plan` counts the model fits first | [rank candidate exposures](rank-exposures.md); [method](../technical-reference/validation-methods.md#exposure-ranking) |
 
 ## Plotting a result
 

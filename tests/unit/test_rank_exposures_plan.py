@@ -1,4 +1,4 @@
-"""``variable_importance_plan`` counts the fits ``variable_importance`` makes, and fits nothing.
+"""``rank_exposures_plan`` counts the fits ``rank_exposures`` makes, and fits nothing.
 
 The witness is part I's: counting learners and a class-wide ``fit`` patch, so the preview must
 fit nothing and each priced role must equal the realized count. Each candidate's rows are also
@@ -18,7 +18,7 @@ import pandas as pd
 import pytest
 from sklearn.linear_model import LinearRegression
 
-from cleverly import variable_importance, variable_importance_plan
+from cleverly import rank_exposures, rank_exposures_plan
 from cleverly._planned_fits import PlanBuilder, PlannedFits
 from cleverly.datasets import make_linear_ate
 from cleverly.estimators import CTMLE, DRTMLE, TMLE
@@ -26,9 +26,9 @@ from cleverly.exceptions import CapabilityError, DataError
 from tests.unit import _planned_fits_support as support
 from tests.unit.test_ctmle import _W4, CTMLE_KWARGS
 from tests.unit.test_planned_fits import PLAIN
-from tests.unit.test_variable_importance_retention import REFUSALS, _Counting
+from tests.unit.test_rank_exposures_retention import REFUSALS, _Counting
 
-module = importlib.import_module("cleverly.variable_importance")
+module = importlib.import_module("cleverly.exposure_ranking")
 planned_fits_module = importlib.import_module("cleverly._planned_fits")
 BOUNDS = (-30.0, 30.0)
 
@@ -162,8 +162,8 @@ def _run(
     frame, fresh = _arguments(case)
     seen = _per_candidate(monkeypatch)
     found = support.witness(
-        lambda: variable_importance_plan(frame, **fresh()),
-        lambda: variable_importance(frame, keep_fits=keep_fits, **fresh()),
+        lambda: rank_exposures_plan(frame, **fresh()),
+        lambda: rank_exposures(frame, keep_fits=keep_fits, **fresh()),
     )
     return found, seen
 
@@ -199,7 +199,7 @@ def test_a_multiplier_that_differs_between_candidates_is_named_not_listed(
     plan = found.plan
     per_candidate = {
         name: dict(
-            variable_importance_plan(
+            rank_exposures_plan(
                 _frame(levels=3), outcome="Y", candidates=(name,), covariates=("W", *others),
                 estimator=_tmle(),
             ).multipliers
@@ -232,8 +232,8 @@ def test_counting_one_candidate_is_caught(monkeypatch: pytest.MonkeyPatch) -> No
     frame, fresh = _arguments("in sample")
     with monkeypatch.context() as patch:
         patch.setattr(module, "_checked_candidates", first_only)
-        plan = variable_importance_plan(frame, **fresh())
-    found = support.witness(lambda: plan, lambda: variable_importance(frame, **fresh()))
+        plan = rank_exposures_plan(frame, **fresh())
+    found = support.witness(lambda: plan, lambda: rank_exposures(frame, **fresh()))
     with pytest.raises(AssertionError):
         support.check(found, plain=PLAIN_ROLES)
 
@@ -251,9 +251,9 @@ def test_scopes_that_collide_across_candidates_are_caught(
     seen = _per_candidate(monkeypatch)
     with monkeypatch.context() as patch:
         patch.setattr(PlanBuilder, "absorb", merged)
-        plan = variable_importance_plan(frame, **fresh())
+        plan = rank_exposures_plan(frame, **fresh())
     support.reset()
-    variable_importance(frame, **fresh())
+    rank_exposures(frame, **fresh())
     with pytest.raises(AssertionError):
         _check_candidates(plan, seen)
 
@@ -268,7 +268,7 @@ def test_multipliers_not_copied_are_caught(monkeypatch: pytest.MonkeyPatch) -> N
                 super().multiply(name, value)
 
     frame, fresh = _arguments("cross-fitted")
-    plan = variable_importance_plan(frame, **fresh())
+    plan = rank_exposures_plan(frame, **fresh())
     single = TMLE(
         outcome_learner=LinearRegression(), cross_fit=True, n_folds=3, q_bounds=BOUNDS,
         simultaneous=False, random_state=0,
@@ -277,7 +277,7 @@ def test_multipliers_not_copied_are_caught(monkeypatch: pytest.MonkeyPatch) -> N
     assert set(dict(single.multipliers)) <= set(dict(plan.multipliers))
     with monkeypatch.context() as patch:
         patch.setattr(planned_fits_module, "PlanBuilder", CandidatesOnly)
-        mutated = variable_importance_plan(frame, **fresh())
+        mutated = rank_exposures_plan(frame, **fresh())
     assert not set(dict(single.multipliers)) & set(dict(mutated.multipliers))
 
 
@@ -343,7 +343,7 @@ def test_the_preview_refuses_as_the_run_does_and_fits_nothing(case: str) -> None
         frame, settings = _ctmle_refusal()
         kind = CapabilityError
     messages = []
-    for call in (variable_importance_plan, variable_importance):
+    for call in (rank_exposures_plan, rank_exposures):
         _Counting.calls = 0
         support.reset()
         with support.class_wide(), pytest.raises(kind, match=re.escape(phrase)) as raised:
