@@ -198,6 +198,40 @@ _SHARED_FIELDS: tuple[str, ...] = (
     "markov_order",
 )
 
+#: The fields :meth:`LongitudinalData.from_node` slices from its node on: per-node arrays and
+#: per-node tuples.  The history fields of :data:`_FROM_NODE_HISTORY` are rebuilt, and every
+#: other field keeps the rule :meth:`LongitudinalData.subset` gives it.  A test checks that
+#: every per-node field of a container is listed here, so a new one without a rule fails.
+_FROM_NODE_FIELDS: tuple[str, ...] = (
+    "treatment",
+    "uncensored",
+    "event",
+    "cause_event",
+    "retained",
+    "repeated",
+    "component_values",
+    "treatment_names",
+    "treatment_levels",
+    "node_kinds",
+    "treatment_components",
+    "component_levels",
+    "censoring_names",
+    "event_names",
+    "dose_supports",
+    "dose_atoms",
+    "repeated_names",
+    "time_grid",
+    "known_mechanisms",
+)
+#: The fields :meth:`LongitudinalData.from_node` rebuilds: the history up to the node becomes
+#: the baseline, and the covariate blocks start after it.
+_FROM_NODE_HISTORY: tuple[str, ...] = (
+    "baseline",
+    "baseline_names",
+    "time_varying",
+    "time_varying_names",
+)
+
 
 @dataclass(frozen=True)
 class Repeated:
@@ -3612,6 +3646,172 @@ class LongitudinalData:
             else:
                 width += len(self.treatment_levels[t - 1]) - 1
         return width
+
+    def full_history_design(self, time: int, *, include_current: bool = False) -> FloatArray:
+        """:meth:`history_design` with the Markov window ignored: the whole observed past.
+
+        ``[W, L_1, ..., L_t]`` and one block per treatment from node 1, in the order and the
+        encoding of :meth:`history_design`.  Without :attr:`markov_order` the two are equal bit
+        for bit.  A regression whose target reads a column outside the window, such as a
+        function of the whole history :math:`H_t` regressed down to an earlier node, needs the
+        whole past even when the law is Markov: the window restricts the regimen outcome
+        regressions and the mechanisms (:func:`markov_restriction`), and no other mean.
+
+        Parameters
+        ----------
+        time : int
+            The node, counted from one.
+        include_current : bool
+            Add the block of the node's own decision, as :meth:`history_design` does.
+
+        Returns
+        -------
+        FloatArray
+            The design, one row per unit, with the observed treatments.
+        """
+        full = self if self.markov_order is None else replace(self, markov_order=None)
+        return full.history_design(time, include_current=include_current)
+
+    def full_history_names(self, time: int, *, include_current: bool = False) -> tuple[str, ...]:
+        """The column names of :meth:`full_history_design`, in its column order.
+
+        The covariates keep their names.  A treatment block is named ``{column}`` for a node
+        of two levels and ``{column}[{level}]`` for each drop-first indicator of a node of more.
+        A dose is ``{column}`` and the indicator of a declared atom ``{column}[atom={value}]``.
+        A mixed node names each component's block by the same rules.
+
+        Parameters
+        ----------
+        time : int
+            The node, counted from one.
+        include_current : bool
+            Name the block of the node's own decision as well.
+
+        Returns
+        -------
+        tuple of str
+            One name per column.
+        """
+
+        def categorical(name: str, levels: Sequence[object]) -> list[str]:
+            if len(levels) <= 2:
+                return [name]
+            return [f"{name}[{level}]" for level in list(levels)[1:]]
+
+        def dose(name: str, atoms: Sequence[float]) -> list[str]:
+            return [name, *(f"{name}[atom={float(atom):g}]" for atom in atoms)]
+
+        names = list(self.history_names(time))
+        last = time if include_current else time - 1
+        for node in range(1, last + 1):
+            if self.is_held_node(node):
+                continue
+            column = self.treatment_names[node - 1]
+            if self.node_kind(node) == "mixed":
+                atoms = self.component_atoms(node)
+                for component, levels in zip(
+                    self.component_names(node), self.component_levels[node - 1], strict=True
+                ):
+                    names.extend(
+                        categorical(component, levels)
+                        if levels
+                        else dose(component, atoms.get(component, ()))
+                    )
+            elif self.is_continuous_node(node):
+                names.extend(dose(column, self.node_atoms(node)))
+            else:
+                names.extend(categorical(column, self.treatment_levels[node - 1]))
+        return tuple(names)
+
+    def from_node(self, time: int) -> tuple[LongitudinalData, BoolArray]:
+        """The panel from node ``time`` on, with the history :math:`H_t` as its baseline.
+
+        The rows are the units still in the study at ``time``: uncensored through ``time - 1``
+        and, on a survival outcome, event-free through ``time - 1``.  The baseline is
+        :meth:`full_history_design` ``(time)``, named by :meth:`full_history_names`, so the
+        covariates through ``time`` and the observed earlier treatments are baseline columns.
+        Nodes ``time, ..., T`` are renumbered ``1, ..., T - time + 1``, the first covariate
+        block is empty, and a repeated outcome's earlier nodes arrive in the baseline through
+        their covariate blocks.  The observation weights, the clusters and the panel record
+        follow :meth:`subset`, which renormalises the weights to mean one over the rows kept.
+        :attr:`markov_order` is kept: the window of a later node then reads the whole of
+        :math:`H_t` through the baseline.
+
+        A working model over regimens on this panel is handed :math:`H_t` as its baseline
+        frame, which is what a history-adjusted projection at ``time`` reads
+        (:class:`~cleverly.longitudinal.BlipProjection`).
+
+        Parameters
+        ----------
+        time : int
+            The first node of the new panel, counted from one.
+
+        Returns
+        -------
+        tuple
+            The sub-panel, and the ``(n,)`` mask of the rows of this panel that it holds, in
+            order.
+
+        Raises
+        ------
+        DataError
+            When ``time`` is not a node, on a design whose treatment is held over the nodes,
+            or when fewer rows than a fit needs are still in the study at ``time``.
+        """
+        if not 1 <= time <= self.n_times:
+            raise DataError(f"time {time} is outside 1..{self.n_times}")
+        if self.treatment_held:
+            raise DataError(
+                "a held design has one decision at node 1, so a panel from a later node holds "
+                "no decision"
+            )
+        rows = self.uncensored_through(time - 1) & self.event_free_through(time - 1)
+        sub = self.subset(rows)
+        start = time - 1
+
+        def per_node(values: tuple[Any, ...]) -> tuple[Any, ...]:
+            return values[start:] if values else values
+
+        width = self.n_times
+        per_cause = len(self.event_names) > width and len(self.event_names) % width == 0
+        event_names = (
+            tuple(
+                name
+                for block in range(len(self.event_names) // width)
+                for name in self.event_names[block * width + start : (block + 1) * width]
+            )
+            if per_cause
+            else per_node(self.event_names)
+        )
+        panel = replace(
+            sub,
+            baseline=sub.full_history_design(time),
+            baseline_names=sub.full_history_names(time),
+            time_varying=(np.zeros((sub.n, 0)), *sub.time_varying[time:]),
+            time_varying_names=((), *sub.time_varying_names[time:]),
+            treatment=sub.treatment[:, start:],
+            uncensored=sub.uncensored[:, start:],
+            event=None if sub.event is None else sub.event[:, start:],
+            cause_event=None if sub.cause_event is None else sub.cause_event[:, start:, :],
+            retained=None if sub.retained is None else sub.retained[:, start:],
+            repeated=None if sub.repeated is None else sub.repeated[:, start:],
+            component_values=per_node(sub.component_values),
+            treatment_names=per_node(sub.treatment_names),
+            treatment_levels=per_node(sub.treatment_levels),
+            node_kinds=per_node(sub.node_kinds),
+            treatment_components=per_node(sub.treatment_components),
+            component_levels=per_node(sub.component_levels),
+            censoring_names=per_node(sub.censoring_names),
+            event_names=event_names,
+            dose_supports=per_node(sub.dose_supports),
+            dose_atoms=per_node(sub.dose_atoms),
+            repeated_names=per_node(sub.repeated_names),
+            time_grid=None if sub.time_grid is None else sub.time_grid[start:],
+            known_mechanisms=(
+                None if sub.known_mechanisms is None else sub.known_mechanisms.from_node(time)
+            ),
+        )
+        return panel, rows
 
     def encode_assignment(self, assignment: Any, label: str) -> FloatArray:
         """Encode one regimen's raw labels against each treatment node's level set.
