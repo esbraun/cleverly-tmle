@@ -46,7 +46,7 @@ from cleverly import (
     TimeToEvent,
     assessment,
 )
-from cleverly import _importance_assessment as importance_assessment
+from cleverly import _exposure_ranking_assessment as ranking_assessment
 from cleverly.assessment import (
     CURVE_OPERATIONS,
     AssessmentStatus,
@@ -1600,7 +1600,7 @@ def fit_dose_response_study() -> Any:
         )
 
 
-def _importance_frame() -> Any:
+def _exposure_ranking_frame() -> Any:
     """Two binary candidate exposures and one covariate; the outcome is binary."""
     rng = np.random.default_rng(0)
     n = 300
@@ -1611,14 +1611,14 @@ def _importance_frame() -> Any:
     return pd.DataFrame({"Y": y, "X1": x1, "X2": x2, "W": w})
 
 
-def _importance(estimator: Any, **settings: Any) -> Any:
-    from cleverly import variable_importance
+def _exposure_ranking(estimator: Any, **settings: Any) -> Any:
+    from cleverly import rank_exposures
 
     options: dict[str, Any] = {"covariates": ("W",), **settings}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return variable_importance(
-            _importance_frame(),
+        return rank_exposures(
+            _exposure_ranking_frame(),
             outcome="Y",
             candidates=("X1", "X2"),
             estimator=estimator,
@@ -1626,31 +1626,31 @@ def _importance(estimator: Any, **settings: Any) -> Any:
         )
 
 
-def fit_variable_importance() -> Any:
+def fit_exposure_ranking() -> Any:
     """Two candidates, each adjusting for ``W`` and the other candidate, by TMLE in sample."""
-    return _importance(TMLE(**linear_in_sample()))
+    return _exposure_ranking(TMLE(**linear_in_sample()))
 
 
-def fit_variable_importance_drtmle() -> Any:
-    """:func:`fit_variable_importance` by a three-fold DR-TMLE."""
-    return _importance(DRTMLE(**linear_drtmle(n_folds=3)))
+def fit_exposure_ranking_drtmle() -> Any:
+    """:func:`fit_exposure_ranking` by a three-fold DR-TMLE."""
+    return _exposure_ranking(DRTMLE(**linear_drtmle(n_folds=3)))
 
 
-def fit_variable_importance_ctmle() -> Any:
-    """:func:`fit_variable_importance` by C-TMLE0, the derivative strategy, which has inference."""
-    return _importance(linear_ctmle("derivative", lambdas=(0.01, 0.03)))
+def fit_exposure_ranking_ctmle() -> Any:
+    """:func:`fit_exposure_ranking` by C-TMLE0, the derivative strategy, which has inference."""
+    return _exposure_ranking(linear_ctmle("derivative", lambdas=(0.01, 0.03)))
 
 
-def fit_variable_importance_mixed() -> Any:
+def fit_exposure_ranking_mixed() -> Any:
     """``X2`` adjusts for ``W`` alone, so its benchmark refuses while ``X1``'s runs (M2)."""
-    return _importance(
+    return _exposure_ranking(
         TMLE(**linear_in_sample()), covariates=("W", "X2"), adjust_for_other_candidates=False
     )
 
 
-def fit_variable_importance_no_fits() -> Any:
-    """:func:`fit_variable_importance` with ``keep_fits=False``: every row refuses (K7)."""
-    return _importance(TMLE(**linear_in_sample()), keep_fits=False)
+def fit_exposure_ranking_no_fits() -> Any:
+    """:func:`fit_exposure_ranking` with ``keep_fits=False``: every row refuses (K7)."""
+    return _exposure_ranking(TMLE(**linear_in_sample()), keep_fits=False)
 
 
 def fit_four_arm() -> Any:
@@ -3116,7 +3116,7 @@ class Kind:
 
         :func:`dataclasses.replace` gives the copy an empty ``assessment_cache`` and no
         memoized facade, so no report or row computed on another copy can answer for it.
-        A curve's producing fit (with an EP fit's nuisance fit) and a variable-importance
+        A curve's producing fit (with an EP fit's nuisance fit) and an exposure-ranking
         run's candidate fits are copied the same way, since their facades read and fill those fits' own caches. The
         estimator, the data and the nuisances are shared, and no call the tests make
         writes to them. The fit runs on the first call, so a test that builds before it
@@ -3654,19 +3654,17 @@ KINDS: dict[str, Kind] = {
     # No refutation or sensitivity analysis is implemented for a dose-response curve.
     "dose_response": _kind(fit_dose_response, *_READ),
     "dose_response_study": _kind(fit_dose_response_study, *_READ),
-    # Variable importance: each row runs on every candidate's own fit, so a run answers the
+    # Exposure ranking: each row runs on every candidate's own fit, so a run answers the
     # rows its candidates' point fits answer.
-    "variable_importance": _kind(fit_variable_importance, "marginal_bounds", *_ARM),
-    "variable_importance_drtmle": _kind(
-        fit_variable_importance_drtmle, "corrections", "evalue", "marginal_bounds", *_LIVE
+    "exposure_ranking": _kind(fit_exposure_ranking, "marginal_bounds", *_ARM),
+    "exposure_ranking_drtmle": _kind(
+        fit_exposure_ranking_drtmle, "corrections", "evalue", "marginal_bounds", *_LIVE
     ),
-    "variable_importance_ctmle": _kind(fit_variable_importance_ctmle, "marginal_bounds", *_ARM),
+    "exposure_ranking_ctmle": _kind(fit_exposure_ranking_ctmle, "marginal_bounds", *_ARM),
     # X2 adjusts for one covariate, so its benchmark refuses and so does the run's row.
-    "variable_importance_mixed": _kind(
-        fit_variable_importance_mixed, "marginal_bounds", *_LIVE, *_BOUND
-    ),
+    "exposure_ranking_mixed": _kind(fit_exposure_ranking_mixed, "marginal_bounds", *_LIVE, *_BOUND),
     # keep_fits=False keeps no fit, so every row refuses with KEEP_FITS_REFUSAL.
-    "variable_importance_no_fits": _kind(fit_variable_importance_no_fits),
+    "exposure_ranking_no_fits": _kind(fit_exposure_ranking_no_fits),
 }
 
 
@@ -3680,10 +3678,10 @@ def _first_estimand(result: Any) -> Any:
     """The first estimate's name, or a continuous-time fit's first pair of the arms' risks.
 
     The E-value of a continuous-time fit reads the ratio of two arms' risks at one cause and
-    time, so it names the pair rather than one estimate. A variable-importance run names
+    time, so it names the pair rather than one estimate. An exposure-ranking run names
     the alias its candidates share, which its first entry carries.
     """
-    if getattr(result, "assessment_family", None) == "variable_importance":
+    if getattr(result, "assessment_family", None) == "exposure_ranking":
         return result.entries[0].parameter
     if getattr(result, "assessment_family", None) == "continuous_survival":
         index = result._risk_index()
@@ -3696,12 +3694,12 @@ def _first_estimand(result: Any) -> Any:
 
 
 def _benchmark_covariate(result: Any) -> list[str]:
-    """One covariate to benchmark: on a variable-importance run, one every candidate adjusts for.
+    """One covariate to benchmark: on an exposure-ranking run, one every candidate adjusts for.
 
     A curve, a dose-response fit and a structural fit declare no row that defers on
-    ``covariates``, so only the point and variable-importance fits reach this filler.
+    ``covariates``, so only the point and exposure-ranking fits reach this filler.
     """
-    if getattr(result, "assessment_family", None) == "variable_importance":
+    if getattr(result, "assessment_family", None) == "exposure_ranking":
         sets = [set(entry.adjustment_set) for entry in result.entries]
         first = result.entries[0].adjustment_set
         return [next(name for name in first if all(name in other for other in sets))]
@@ -3777,13 +3775,13 @@ def sweep_arguments(
 
     One replicate per refutation keeps the refits cheap. So does one bound for a
     point-treatment curve that refits at each bound, which a guarded DR-TMLE fit declares,
-    on a point fit or on a variable-importance run's candidates. The bound grid decides no
+    on a point fit or on an exposure-ranking run's candidates. The bound grid decides no
     refusal: the rows and the calls resolve the axis alone. ``kind_arguments`` is the
     kind's own (:attr:`Kind.arguments`), laid over these.
     """
     arguments: dict[str, dict[str, Any]] = {"refute": {"n_replicates": 1}}
     curve = result.diagnostics.capability("truncation_curve")
-    if curve.result_family in ("point", "variable_importance") and curve.execution == "refit":
+    if curve.result_family in ("point", "exposure_ranking") and curve.execution == "refit":
         arguments["truncation_curve"] = {"bounds": (0.05,)}
     for operation, values in kind_arguments.items():
         arguments[operation] = {**arguments.get(operation, {}), **values}
@@ -3894,11 +3892,11 @@ SEAMS: tuple[tuple[Any, str], ...] = (
     (DRTMLE, "_configured_for_refit"),
     (TMLE, "_refit_configuration_refusal"),
     # X104: the curve's replay record and the step that applies its fit-wide rules to the
-    # rows, and the variable-importance composition and its keep_fits=False rows.
+    # rows, and the exposure-ranking composition and its keep_fits=False rows.
     (assessment, "_curve_replayability"),
     (assessment, "_curve_fit_wide_rules"),
-    (importance_assessment, "compose_rows"),
-    (importance_assessment._CandidateFacade, "_without_fits"),
+    (ranking_assessment, "compose_rows"),
+    (ranking_assessment._CandidateFacade, "_without_fits"),
 )
 
 
@@ -3946,7 +3944,7 @@ def _rules_unapplied(result: Any, rows: Any) -> Any:
     return rows
 
 
-_COMPOSE_ROWS = importance_assessment.compose_rows
+_COMPOSE_ROWS = ranking_assessment.compose_rows
 
 
 def _first_candidate_row(operation: str, rows: Any) -> Any:
@@ -3957,7 +3955,7 @@ def _first_candidate_row(operation: str, rows: Any) -> Any:
 def _fits_assumed_kept(self: Any, operation: str) -> Any:
     """A keep_fits=False row that reads as if the fits were kept: available and cheap."""
     return assessment._capability(
-        operation, "variable_importance", artifacts=(), interpretation=operation
+        operation, "exposure_ranking", artifacts=(), interpretation=operation
     )
 
 
@@ -4204,7 +4202,7 @@ MUTATIONS: dict[str, Mutation] = {
                 "learned_rule_natural_course",
                 # X104: candidate X2 adjusts for one covariate, so its benchmark row reads
                 # available and its call refuses; the run's call refuses with it.
-                "variable_importance_mixed",
+                "exposure_ranking_mixed",
                 # P1 PR 3: the sweep's benchmark drops the modifier W1, which the basis
                 # reads, so the short model would project onto another basis.
                 "projection",
@@ -4265,18 +4263,18 @@ MUTATIONS: dict[str, Mutation] = {
         r"(calibration|risk_comparison|modifier_stability|stability|targeting_curve) declined: ",
     ),
     "M-vi-compose": Mutation(
-        "the variable-importance rows read only the first candidate's row",
-        lambda patch: patch.setattr(importance_assessment, "compose_rows", _first_candidate_row),
-        frozenset({"variable_importance_mixed"}),
+        "the exposure-ranking rows read only the first candidate's row",
+        lambda patch: patch.setattr(ranking_assessment, "compose_rows", _first_candidate_row),
+        frozenset({"exposure_ranking_mixed"}),
         r"benchmark declined: .*candidate X2: ",
     ),
     "M-vi-keep-fits": Mutation(
-        "the variable-importance rows ignore keep_fits=False",
+        "the exposure-ranking rows ignore keep_fits=False",
         lambda patch: patch.setattr(
-            importance_assessment._CandidateFacade, "_without_fits", _fits_assumed_kept
+            ranking_assessment._CandidateFacade, "_without_fits", _fits_assumed_kept
         ),
-        frozenset({"variable_importance_no_fits"}),
+        frozenset({"exposure_ranking_no_fits"}),
         # The validation battery invokes the rows it reads as available, so assess() raises.
-        r"assess raised CapabilityError: This variable-importance run used keep_fits=False",
+        r"assess raised CapabilityError: This exposure-ranking run used keep_fits=False",
     ),
 }

@@ -2400,7 +2400,7 @@ SAME_DRAW_FAMILIES = {
     ),
     "survival-node-bounds": (frozenset({"binding_witness", "interval_calibration"}),),
     # ``variable-importance`` (X125, design section 7): one property sample of a law is one
-    # ``variable_importance`` run, whose adjusted p-values every family reads. The FWER of a
+    # ``rank_exposures`` run, whose adjusted p-values every family reads. The FWER of a
     # complete null and its controls, the FWER and the power of a mixed law, and the
     # calibration rows beside them are separate claims on the same joint fit by design: the
     # step-down's claim is about the run's rows together. No clause reads two verdicts jointly.

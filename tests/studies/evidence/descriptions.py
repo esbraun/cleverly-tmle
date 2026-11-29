@@ -13233,7 +13233,7 @@ _mdt_cells[("cluster_warning", "GT__eager_control")] = (
 STUDY_CELLS.update({(_MDT_SLUG, family, key): words for (family, key), words in _mdt_cells.items()})
 
 #: ``variable-importance`` (X125): the step-down max-T adjustment of
-#: ``variable_importance`` on six laws of ten binary candidates and a three-level ``Z``, in sample
+#: ``rank_exposures`` on six laws of ten binary candidates and a three-level ``Z``, in sample
 #: and with five folds. Mirrored from ``tests/studies/variable_importance.py`` and its law module,
 #: which this module cannot import; ``tests/unit/test_variable_importance_design.py`` checks that
 #: every declared scenario, estimand, family and cell has an entry here.
@@ -13300,7 +13300,7 @@ def _vi_row_words(row: str) -> str:
 
 
 IMPLEMENTATIONS["cleverly-variable-importance"] = (
-    "`cleverly` `variable_importance` with the step-down max-T adjustment: one TMLE per "
+    "`cleverly` `rank_exposures` with the step-down max-T adjustment: one TMLE per "
     "candidate, LogisticRegression for both learners"
 )
 for _law, _law_words in _VI_LAWS.items():

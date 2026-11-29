@@ -530,7 +530,7 @@ NOT_FITS = {
     "RefutationResult": "a refutation report of a fit",
     "SimulatedConfoundingResult": "a simulated-confounding report; confounding() draws it",
     "StudyResult": "a simulation study; zipper() draws it",
-    "VariableImportanceResult": (
+    "ExposureRankingResult": (
         "one TMLEResult per candidate, each covered as a point fit; a keep_fits=False "
         "result keeps no fit to plot"
     ),
@@ -1594,7 +1594,7 @@ def test_the_evalue_figure_draws_on_every_kind_that_reports_one(kind: str) -> No
         arguments = sweep.sweep_arguments(result, sweep.KINDS[kind].arguments)
         value = result.sensitivity.evalue(**arguments.get("evalue", {}))
         if isinstance(value, CandidateReports):
-            assert kind.startswith("variable_importance")
+            assert kind.startswith("exposure_ranking")
             with pytest.raises(CapabilityError) as caught:
                 plotting.confounding(value)
             assert caught.value.refusal.reason is RefusalReason.API_REDIRECTION
@@ -1617,13 +1617,13 @@ def test_the_evalue_figure_draws_on_every_kind_that_reports_one(kind: str) -> No
 
 
 def test_the_evalue_kinds_reach_a_limit_at_the_null_and_a_run() -> None:
-    """The sweep keeps a kind whose limit E-value is 1 and a variable-importance run."""
-    assert {"constant_fold", "variable_importance"} <= set(_EVALUE_KINDS)
+    """The sweep keeps a kind whose limit E-value is 1 and an exposure-ranking run."""
+    assert {"constant_fold", "exposure_ranking"} <= set(_EVALUE_KINDS)
 
 
-@pytest.mark.parametrize("kind", ["variable_importance", "variable_importance_no_fits"])
+@pytest.mark.parametrize("kind", ["exposure_ranking", "exposure_ranking_no_fits"])
 @pytest.mark.parametrize("plot", ["calibration", "learners"])
-def test_a_variable_importance_run_redirects_its_nuisance_plots(kind: str, plot: str) -> None:
+def test_an_exposure_ranking_run_redirects_its_nuisance_plots(kind: str, plot: str) -> None:
     """X104: ``result.diagnostics`` now exists on a run, and these plots would read it.
 
     Each candidate is a point fit, so the plot refuses the run with a redirect to one
@@ -1631,17 +1631,17 @@ def test_a_variable_importance_run_redirects_its_nuisance_plots(kind: str, plot:
     no candidate fit to plot, so it raises the keep-fits record instead.
     """
     from cleverly.exceptions import RefusalReason
-    from cleverly.variable_importance import KEEP_FITS_REFUSAL
+    from cleverly.exposure_ranking import KEEP_FITS_REFUSAL
 
     result = sweep.KINDS[kind].build()
     with pytest.raises(CapabilityError) as caught:
         getattr(plotting, plot)(result)
     assert caught.value.refusal.reason is RefusalReason.API_REDIRECTION
-    if kind == "variable_importance_no_fits":
+    if kind == "exposure_ranking_no_fits":
         assert caught.value.refusal == KEEP_FITS_REFUSAL
     else:
         assert "result.fits[candidate]" in caught.value.refusal.alternative
-    if kind == "variable_importance":
+    if kind == "exposure_ranking":
         with pytest.raises(CapabilityError) as caught:
             getattr(plotting, plot)(result.diagnostics.nuisance_models())
         assert caught.value.refusal.reason is RefusalReason.API_REDIRECTION

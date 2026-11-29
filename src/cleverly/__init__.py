@@ -59,6 +59,13 @@ from .exceptions import (
     VersionMismatchWarning,
     WeightingWarning,
 )
+from .exposure_ranking import (
+    ExposureRankingEntry,
+    ExposureRankingFacts,
+    ExposureRankingResult,
+    rank_exposures,
+    rank_exposures_plan,
+)
 from .inference import ParameterEstimate
 from .learners import SplitPlan, SuperLearner
 from .longitudinal import Repeated
@@ -124,13 +131,6 @@ from .study import (
     TrialATE,
     TrialWithExternalData,
 )
-from .variable_importance import (
-    ImportanceFacts,
-    VariableImportanceEntry,
-    VariableImportanceResult,
-    variable_importance,
-    variable_importance_plan,
-)
 
 __all__ = [
     "ATC",
@@ -161,12 +161,14 @@ __all__ = [
     "Estimand",
     "EstimationMethod",
     "ExplicitAdjustmentProvider",
+    "ExposureRankingEntry",
+    "ExposureRankingFacts",
+    "ExposureRankingResult",
     "GComputationMethod",
     "IPSIMethod",
     "IPWMethod",
     "IdentificationProvider",
     "IdentifiedEffect",
-    "ImportanceFacts",
     "InSampleLearnerWarning",
     "IncrementalEffect",
     "IncrementalMean",
@@ -216,12 +218,10 @@ __all__ = [
     "TrialWithExternalData",
     "TruncationCurve",
     "ValidationReport",
-    "VariableImportanceEntry",
-    "VariableImportanceResult",
     "VersionMismatchWarning",
     "WeightingWarning",
     "__version__",
     "load",
-    "variable_importance",
-    "variable_importance_plan",
+    "rank_exposures",
+    "rank_exposures_plan",
 ]

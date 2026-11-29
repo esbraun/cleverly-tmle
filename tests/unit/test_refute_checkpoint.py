@@ -10,7 +10,7 @@ Every comparison goes through a bitwise field walk (``_refute_checkpoint_support
 - W3 a changed request refuses, naming the part.
 - W4 without the keywords the tests equal the loop G3 replaced, and nothing is written.
 - W5 the facade's cache ignores the two keywords, and a fully loaded resume stays pinned.
-- W6 the progress records, W7 a leftover temporary file, W8 variable importance, W9 the preview.
+- W6 the progress records, W7 a leftover temporary file, W8 exposure ranking, W9 the preview.
 """
 
 from __future__ import annotations
@@ -693,13 +693,13 @@ def test_w7_a_leftover_temporary_file_is_ignored(tmp_path: Path) -> None:
     assert support.walk(resumed) == support.walk(_uninterrupted("point dummy_outcome"))
 
 
-# ----------------------------------------------------------------- W8 variable importance
+# ----------------------------------------------------------------- W8 exposure ranking
 
 
 def test_w8_each_candidate_keeps_its_own_subdirectory(tmp_path: Path) -> None:
     from tests.unit._capability_sweep_support import KINDS
 
-    build = KINDS["variable_importance"].build
+    build = KINDS["exposure_ranking"].build
     arguments: dict[str, Any] = {
         "tests": ["bootstrap_stability"],
         "n_replicates": 3,
