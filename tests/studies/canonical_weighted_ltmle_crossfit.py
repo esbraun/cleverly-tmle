@@ -163,8 +163,11 @@ def reference_artifacts(
         "truth",
         "estimate",
     )
-    if not np.allclose(rows["std_error"], rows["native_std_error"], rtol=0.0, atol=0.0):
-        raise RuntimeError("lmtp diagnostic native standard errors differ from the primary rows")
+    # The primary rows read the centred (Hajek) standard error, the convention of cleverly's own
+    # influence-curve variance; lmtp's uncentred native form is kept as a diagnostic (Fix-7
+    # part C).  Equality is exact: the runner writes the same value into both columns.
+    if not np.array_equal(rows["std_error"], rows["hajek_std_error"]):
+        raise RuntimeError("lmtp primary rows do not read the Hajek standard error")
     if not np.allclose(rows["native_std_error"], rows["ht_std_error"], rtol=1e-12, atol=0.0):
         raise RuntimeError("lmtp native standard errors differ from the HT formula")
     if np.allclose(rows["ht_std_error"], rows["hajek_std_error"], rtol=1e-12, atol=0.0):
