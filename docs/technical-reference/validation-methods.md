@@ -726,7 +726,7 @@ through `targeting_curve`, are unavailable on a `drtmle` or `collaborative_tmle`
 their held-out rows rebuild a TMLE pseudo-outcome that those estimates do not solve
 (`_curve_fit_wide_rules` in `assessment.py`).
 
-The sensitivity operations route separately (`SENSITIVITY_ROUTES`), and `variable_importance()`
+The sensitivity operations route separately (`SENSITIVITY_ROUTES`), and `rank_exposures()`
 declares no rows of its own ([below](#the-status-contract)), so neither is in the table.
 `tests/unit/test_assessment_coverage_table.py` rebuilds the table from the declarations. The
 families' pages state their operations: `point` on
@@ -851,9 +851,9 @@ resolves the deferral for each request, so a supplied `estimand` makes the row a
 `ASSESSMENT_CAPABILITIES` in
 [`assessment.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/assessment.py)
 declares, for each operation and each result family, the answer, the required artifacts, the cost,
-and the execution class. The two costly classes are disjoint and are named separately. A
-variable-importance run declares no rows of its own: its facades compose each candidate's rows,
-as [variable importance](#variable-importance) states.
+and the execution class. The two costly classes are disjoint and are named separately. An
+exposure-ranking run declares no rows of its own: its facades compose each candidate's rows,
+as [exposure ranking](#exposure-ranking) states.
 
 A **refit**
 operation fits new nuisance models. A **retarget** operation re-solves the fluctuation against
@@ -3316,8 +3316,8 @@ recorded as a failed draw. Loading a stored draw marks the call as having fitted
 facade keeps the answer as it keeps a refitted one.
 
 The facade's cache keys, `run_all`'s included, leave out `checkpoint` and `progress`, so a
-repeated request returns the cached answer without reading the stored draws. A
-variable-importance run gives each candidate a subdirectory named by a digest of its name.
+repeated request returns the cached answer without reading the stored draws. An
+exposure-ranking run gives each candidate a subdirectory named by a digest of its name.
 `planned_refits(..., checkpoint=...)` reads the directory without writing, refuses as `refute()`
 would, and reports `stored` draws per test, counting only the rest; it ignores `progress`.
 `tests/unit/test_refute_checkpoint.py` holds the witnesses: resume equals uninterrupted for every
@@ -4298,11 +4298,11 @@ once failed that test, and
 [evidence.md](evidence.md#a-simulated-law-is-an-instrument-too-and-it-can-be-wrong-the-same-way)
 records what went wrong and what each generator now asserts about itself.
 
-### Variable importance
+### Exposure ranking
 
-`variable_importance` gives each candidate covariate the treatment role in its own fit, and
+`rank_exposures` gives each candidate covariate the treatment role in its own fit, and
 reports the target-relevant change with multiplicity-adjusted p-values
-([`variable_importance.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/variable_importance.py)).
+([`exposure_ranking.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/exposure_ranking.py)).
 It is an assessment of the fitted causal workflow. It is not a predictive feature-importance score,
 and it introduces no new influence function.
 
@@ -4315,14 +4315,14 @@ multiplicity adjustment counts rows. Before any fit, a `protocol=` that is not a
 is not a dataframe (`TypeError`), empty or repeated candidates (`ValueError`), and the outcome named
 as a candidate (`DataError`). The estimator's fold-policy and declaration refusals then run once.
 Each candidate in turn then meets the empty-adjustment and missing-value refusals (`DataError`;
-`tests/unit/test_variable_importance.py`), the discrete preparation's limit of 20 levels, which
+`tests/unit/test_rank_exposures.py`), the discrete preparation's limit of 20 levels, which
 refuses a continuous candidate, the outcome-scale refusal, so a cross-fitted fit of a continuous
 outcome needs a declared `q_bounds`, and the inference-status refusal below. Under
 `adjustment="max_t"` two refusals follow the candidate loop and still precede the first fit
 (`CapabilityError`, `INFERENCE_GAP`): `weights_estimated=True`, whose curves omit the
 weight-estimation term, and clustered data with fewer than `FEW_CLUSTER_THRESHOLD = 40` clusters,
 where each row's test reads a Student $t$ reference that the normal max-T does not
-(`tests/unit/test_variable_importance_max_t.py`).
+(`tests/unit/test_rank_exposures_max_t.py`).
 
 An estimator whose status withholds its interval is refused with `CapabilityError` before the
 first fit. That includes a selector-path or generated-design collaborative estimator, and a
@@ -4368,21 +4368,21 @@ correlation or draws. Its claim is experimental in every configuration. Benjamin
 (2001, Theorem 1.2) cover independent or positively regression-dependent (PRDS) statistics.
 Two-sided statistics of correlated estimates are PRDS only under special structures, such as
 $|Z|$ multivariate totally positive of order 2, and nothing in the fits guarantees one, so no
-theorem covers Benjamini-Hochberg at the arbitrary correlation `variable_importance` faces.
+theorem covers Benjamini-Hochberg at the arbitrary correlation `rank_exposures` faces.
 Correlated two-sided Gaussian tests can exceed its rate (Dobriban 2026).
 
 **The adjustment's support label.** `result.adjustment_support` returns a `Support` from
-`variable_importance_support`, which reads the run's `result.adjustment_key`, an `AdjustmentKey`
+`exposure_ranking_support`, which reads the run's `result.adjustment_key`, an `AdjustmentKey`
 of the engine, the estimand, the adjustment set, clustering, weights, missingness, $n$, the folds,
 `logistic_learners` (both learners `LogisticRegression`) and `binary_outcome`. `ADJUSTMENTS`
 lists the accepted `adjustment=` values, and `result.error_rate` is `"fwer"` under `"max_t"` and
 `"fdr"` under `"bh"`. It reads `experimental` under `"bh"`. Under `"max_t"` it reads
-`supported`, citing the `variable-importance` study, only when the run is a `TMLE` of the ATE on a
+`supported`, citing the `variable-importance` study (its registered id, from the function's earlier name), only when the run is a `TMLE` of the ATE on a
 binary outcome with `adjust_for_other_candidates=True`, no clusters, weights or missingness
 indicator, `LogisticRegression` for both learners, in sample or cross-fitted with 5 folds,
 $n \ge$ `MEASURED_N = 4,000`, at most `MEASURED_ROWS = 12` rows, and every row's own estimate
 supported by a measured per-estimate row (`T01.binary` or `T08` in sample, `T02.binary`
-cross-fitted). The [variable-importance study](method-evidence/variable-importance.md) measures
+cross-fitted). The [`variable-importance` study](method-evidence/variable-importance.md) measures
 those configurations on six laws of twelve rows at $n = 4{,}000$: the complete-null FWER inside
 $[\alpha/2, 1.5\alpha]$, the FWER with signals present at or below $1.5\alpha$, and the power of
 the strong rows, with controls that fail as they must. Each row's own `support` label is separate
@@ -4404,7 +4404,7 @@ The result keeps it as `result.protocol`, `summary(detail="full")` prints its fi
 description (or that none was recorded), and each candidate's fit stores its fingerprint in
 `provenance.protocol_fingerprint`, as a fit from a `CausalStudy` does. Each candidate's own
 summary still reports no protocol, because the fit has no identified effect to carry one
-(`tests/unit/test_variable_importance.py`).
+(`tests/unit/test_rank_exposures.py`).
 
 `result.diagnostics`, `result.sensitivity`, `result.validate()` and `result.assess()` run each
 operation on every candidate's own fit, through that fit's facade, and return a
@@ -4417,14 +4417,14 @@ first status of failed, warning, passed and completed that any candidate reached
 candidate that needs attention. `diagnostics.influence()` redirects to
 `result.fits[candidate].diagnostics.influence()`. A `keep_fits=False` run keeps no fit, so every
 row refuses with `KEEP_FITS_REFUSAL`, the record `result.fits` raises
-(`tests/unit/test_variable_importance.py`).
+(`tests/unit/test_rank_exposures.py`).
 
-`variable_importance_plan` takes the same arguments without `keep_fits` and returns the
+`rank_exposures_plan` takes the same arguments without `keep_fits` and returns the
 `PlannedFits` record of the run without fitting a learner. It runs the same refusal checks in the
 same order, prices each candidate's fit with the estimator's own preview on that candidate's
 prepared data, and suffixes each row's scope with the candidate. A multiplier whose value differs
 between candidates, such as the number of arms, is left out of the record's multipliers and named
-in a note (`tests/unit/test_variable_importance_plan.py`).
+in a note (`tests/unit/test_rank_exposures_plan.py`).
 
 ## How the library certifies itself
 

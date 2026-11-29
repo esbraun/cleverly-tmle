@@ -1,12 +1,12 @@
-"""Registered evidence for the step-down max-T adjustment of ``variable_importance`` (X125).
+"""Registered evidence for the step-down max-T adjustment of ``rank_exposures`` (X125).
 
 Registered. The record, the laws, the cells, the margins, the seeds and the sizing rule were
 fixed before the pilot (design rev 2; the sizing rule, rev 3), and the declared run at
 R = 12,000 is committed under ``tests/canonical/variable_importance``. The study licenses the
-configurations that ``cleverly.variable_importance.variable_importance_support`` names, and
+configurations that ``cleverly.exposure_ranking.exposure_ranking_support`` names, and
 ``cleverly._support_rows.EXEMPT_STUDIES`` records why it adds no support row.
 
-The claim. ``variable_importance(adjustment="max_t")`` controls the family-wise error rate
+The claim. ``rank_exposures(adjustment="max_t")`` controls the family-wise error rate
 (FWER) of its adjusted p-values asymptotically (van der Laan, Dudoit and Pollard 2004, the
 step-down paper, Theorems 1, 3 and 6, with a consistent estimate of the null law, the correlation of the
 studentized curves; Chernozhukov, Chetverikov and Kato 2013, Theorem 5.1, reading the same
@@ -54,7 +54,7 @@ from scipy import stats
 from scipy.optimize import brentq
 from sklearn.linear_model import LogisticRegression
 
-from cleverly import variable_importance
+from cleverly import rank_exposures
 from cleverly.estimators import TMLE
 from tests.parallel import STUDY_JOBS
 from tests.studies import variable_importance_law as law_module
@@ -81,7 +81,7 @@ LAW_NAMES: tuple[str, ...] = tuple(law_module.LAWS)
 GATED_LAWS: tuple[str, ...] = tuple(name for name, law in law_module.LAWS.items() if law.gated)
 #: The parameters every scenario reports, in fit order.
 ESTIMANDS: tuple[str, ...] = law_module.NAMES
-#: The candidate columns passed to ``variable_importance``.
+#: The candidate columns passed to ``rank_exposures``.
 CANDIDATES: tuple[str, ...] = law_module.CANDIDATES
 #: The fold count of the cross-fitted configuration.
 FOLDS = 5
@@ -196,8 +196,8 @@ def estimator(configuration: str) -> TMLE:
 
 
 def fit(frame: pd.DataFrame, configuration: str, *, adjust: bool = True) -> Any:
-    """One ``variable_importance`` run at the study's settings."""
-    return variable_importance(
+    """One ``rank_exposures`` run at the study's settings."""
+    return rank_exposures(
         frame,
         outcome="Y",
         candidates=list(CANDIDATES),
@@ -301,7 +301,7 @@ def check_identity(result: Any) -> dict[str, np.ndarray]:
     AssertionError
         When the max-T or the BH identity fails, which stops the run.
     """
-    from cleverly.variable_importance import _bh_adjust
+    from cleverly.exposure_ranking import _bh_adjust
 
     if result.error_rate != "fwer":
         raise AssertionError("the study fits the shipped default, adjustment='max_t'")
@@ -1025,11 +1025,11 @@ PROPERTY_CELLS = property_cells()
 
 
 STUDY = StudyRecord(
-    name="variable importance with step-down max-T adjustment",
+    name="exposure ranking with step-down max-T adjustment",
     slug=SLUG,
     artifacts=ROOT / "tests" / "canonical" / "variable_importance",
     document="docs/technical-reference/method-evidence/variable-importance.md",
-    anchor="variable-importance-with-step-down-max-t-adjustment",
+    anchor="exposure-ranking-with-step-down-max-t-adjustment",
     scenarios=dict.fromkeys(SCENARIOS, ESTIMANDS),
     replicates=PRIMARY_REPLICATES,
     n=N,
@@ -1052,7 +1052,7 @@ STUDY = StudyRecord(
 
 CONFIGURATION = {
     "fit": (
-        "variable_importance(frame, outcome='Y', candidates=X1..X10 and Z, covariates=['W'], "
+        "rank_exposures(frame, outcome='Y', candidates=X1..X10 and Z, covariates=['W'], "
         "adjust_for_other_candidates=True, keep_fits=False) with TMLE(outcome_learner and "
         "treatment_learner LogisticRegression(C=1e6, max_iter=2000), simultaneous=False, "
         "random_state=0), in sample or with n_folds=5, the adjustment at its shipped default "
