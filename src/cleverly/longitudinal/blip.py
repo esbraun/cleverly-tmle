@@ -1,0 +1,1834 @@
+r"""History-dependent treatment effects: the projection of each node's blip.
+
+:class:`BlipProjection` reports, for each declared node :math:`t` and each non-reference level
+:math:`a` of :math:`A_t`, the coefficients of the :math:`w`-weighted least-squares projection of
+the node-:math:`t` blip
+
+.. math::
+
+    \gamma_t(h, a) = E\big[Y(\bar A_{t-1}, a, \underline r) - Y(\bar A_{t-1}, r_t, \underline r)
+        \mid H_t = h\big]
+
+onto declared features :math:`\varphi_t(H_t)`:
+:math:`\beta_{t,a} = M_t^{-1} E^\ast[w_t\varphi_t\gamma_t(\cdot, a)]` with
+:math:`M_t = E^\ast[w_t\varphi_t\varphi_t^\top]`.  Treatment before :math:`t` is natural,
+every later node is held at its reference level, and censoring is prevented.  The target is
+defined whether or not the blip is linear in the features; where it is, it is the coefficient
+vector of the linear structural nested mean model, for every weight.
+
+**The estimator.**  Van der Laan, Petersen and Joffe (2005, Appendix 1, Theorem 1) reduce the
+history-adjusted parameter at node :math:`t` to an ordinary longitudinal working model with
+:math:`H_t` as its baseline.  The fit builds that panel
+(:meth:`~cleverly.longitudinal.LongitudinalData.from_node`) and runs the shipped pooled
+working-model TMLE of :mod:`cleverly.longitudinal.msm` on it: one cell per level of
+:math:`A_t`, each the regimen "that level at :math:`t`, the reference after", and the
+identity-link design :math:`\alpha^\top\varphi_t + \sum_{a \ne r_t} 1\{c = a\}\beta_a^\top
+\varphi_t` with the same weight :math:`w_t` in every cell.  Its normal equations decouple, so
+:math:`\beta_a` is the projection of the blip.  The regressions condition on the whole
+history, not on the features (Petersen et al. 2014, Section 3.4).  The coefficients are read
+from the targeted first-node values and the per-cell residual sums
+(:func:`~cleverly.longitudinal.msm.cell_terms`), and the influence curve is
+
+.. math::
+
+    M_t^{-1} w_t\varphi_t\big[\gamma^*_t - \varphi_t^\top\beta_{t,a}
+        + D^a_{\mathrm{post}} - D^{r_t}_{\mathrm{post}}\big],
+
+each node's residual weighted by the indicators and probabilities through that node.  The
+nodes share one outer split, so the stacked coefficients have one joint covariance.
+
+**What this version fits.**  End-of-study outcomes with censoring at or after each declared
+node.  A unit censored before a declared node leaves part of :math:`H_t` unobserved, and the
+pre-node targeting stage that handles it is not built yet; such a fit is refused before any
+learner.  Survival, competing-risk and repeated outcomes are refused the same way.
+``docs/technical-reference/blip-projections.md`` gives the derivation, the remainder, the
+refusals and the validation.
+"""
+
+from __future__ import annotations
+
+import copy
+import warnings
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from typing import Any, ClassVar
+
+import numpy as np
+
+from .._assessment_cache import AssessmentCache
+from .._inference_status import InferenceStatus, precedent_status
+from .._summary import Detail, Summary, check_detail
+from .._support import (
+    Classification,
+    SupportKey,
+    band_shape,
+    band_support,
+    classify_blip_fit,
+    record_fit,
+    support_for,
+)
+from .._typing import BoolArray, FloatArray, Learner
+from .._warnings import FitWarning, records_fit
+from .._warnings import suppressed as _suppressed
+from .._warnings import warn as _warn
+from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
+from ..inference.delta import Transform
+from ..inference.influence import ParameterEstimate, Scale, family_of, make_estimate
+from ..inference.multiplier import (
+    DEFAULT_BAND_REFERENCE,
+    DEFAULT_BAND_SCALE,
+    DEFAULT_KIND,
+    DEFAULT_N_REPLICATES,
+    SimultaneousBands,
+    band_member,
+    check_band_reference,
+    simultaneous_bands,
+)
+from ..inference.results import (
+    estimate_covariance,
+    estimate_curves,
+    reported_status,
+    smooth_contrast,
+    sole_estimate,
+)
+from ..learners.crossfit import Folds, _fresh_seed, check_integrity, random_partition
+from ..learners.library import _validate_learner
+from ..msm import _WEIGHTS_DECLARATION, MSM, check_projection_rank
+from ..provenance import Provenance, fingerprint_array
+from ..provenance import build as provenance_build
+from ._blip_features import _Node, _parse_blip_features, _phi
+from .data import LongitudinalData, Repeated
+from .estimator import (
+    DEFAULT_LTMLE_G_BOUNDS,
+    LTMLE,
+    LongitudinalResult,
+    _reference_df,
+    refuse_unsupported,
+)
+from .msm import cell_terms
+from .regimen import _same_label
+
+__all__ = [
+    "BLIP_LABEL",
+    "BlipConfig",
+    "BlipNode",
+    "BlipProjection",
+    "BlipProjectionResult",
+    "blip_projection",
+]
+
+#: What every estimate of a fit is valid for, beside its inference status.
+BLIP_LABEL = (
+    "the weighted least-squares projection of each node's blip onto the declared features, "
+    "with treatment natural before the node and every later node at its reference"
+)
+
+#: The roadmap item that tracks the parts of the projection this version does not build.
+_ROW = "X99"
+
+# ---------------------------------------------------------------------------- refusals
+
+_LINK_REFUSAL = Refusal(
+    RefusalReason.DIFFERENT_ESTIMAND,
+    "a logit or log working model over the two arm means is not a projection of the blip: "
+    "the arm-mean contrast of a nonlinear link is a contrast of two projections, each on its "
+    "own scale. BlipProjection fits the identity-link projection, whose contrast is the "
+    "projection of the blip (docs/technical-reference/blip-projections.md).",
+    alternative=(
+        "For a working model of the arm means on a link scale, fit LTMLE(regimens, "
+        "msm=MSM(..., link='logit')) on the cells you want."
+    ),
+)
+_MSM_REFUSAL = Refusal(
+    RefusalReason.API_REDIRECTION,
+    "BlipProjection builds its own two-cell working model at each node, with the same "
+    "features and the same weight in both cells, so it takes no working model and no "
+    "regimens.",
+    alternative=(
+        "Declare features= and weights=; for a working model over regimens fit "
+        "LTMLE(regimens, msm=MSM(...))."
+    ),
+)
+_HELD_REFUSAL = Refusal(
+    RefusalReason.API_REDIRECTION,
+    "a held design has one decision at node 1 and no later decision to hold at the reference, "
+    "so its only blip is the effect of the baseline decision given the baseline.",
+    alternative=(
+        "Fit LTMLE({'treat': 1, 'control': 0}, msm=MSM(design=..., design_kind='known')) with "
+        "the modifiers in the design."
+    ),
+)
+_CURVE_REFUSAL = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "BlipProjection fits an end-of-study outcome in this version. On a survival, competing-risk "
+    "or repeated outcome a cell is a (level, horizon) pair, and the horizon blocks of the "
+    "projection and the at-risk set they are taken over are not built yet.",
+    alternative="Fit LTMLE(regimens, msm=MSM(...)) on the sub-panel of LongitudinalData.from_node.",
+    roadmap=_ROW,
+)
+
+
+def _dose_refusal(time: int, node: int) -> Refusal:
+    """The refusal of a continuous or mixed node at or after a declared node."""
+    return Refusal(
+        RefusalReason.DIFFERENT_ESTIMAND,
+        f"the blip at node {time} holds node {node} at a fixed dose, and a static dose on a "
+        "continuous treatment is not pathwise differentiable (Díaz et al. 2023, Section 4), so "
+        "no regular estimator of the projection exists.",
+        alternative="Fit a modified treatment policy with LTMLE, or declare the node categorical.",
+    )
+
+
+def _pre_node_refusal(time: int, censored: int) -> Refusal:
+    """The temporary refusal of censoring before a declared node."""
+    return Refusal(
+        RefusalReason.IMPLEMENTATION_GAP,
+        f"{censored} unit(s) are censored before node {time}, so their history H_{time} is "
+        "partly unobserved. The projection is then taken over the law of H_t with censoring "
+        "prevented, and the pre-node targeting stage that estimates it is not built yet.",
+        alternative=(
+            f"Declare only nodes at or before the first censoring node, or fit "
+            f"LTMLE(regimens, msm=MSM(...)) on LongitudinalData.from_node({time})."
+        ),
+        roadmap=_ROW,
+    )
+
+
+def _invalid(condition: str, *, alternative: str | None = None) -> CapabilityError:
+    """An :attr:`~cleverly.exceptions.RefusalReason.INVALID_DECLARATION` refusal."""
+    return CapabilityError(
+        condition, reason=RefusalReason.INVALID_DECLARATION, alternative=alternative
+    )
+
+
+# ------------------------------------------------------------------- the declaration
+
+
+@dataclass(frozen=True)
+class BlipNode:
+    """The layout of one declared node.
+
+    Parameters
+    ----------
+    time : int
+        The node, counted from one.
+    treatment : str
+        The node's treatment column.
+    levels : tuple
+        The node's level labels in code order.
+    reference : object
+        The reference level :math:`r_t`.
+    features : tuple of str
+        The feature names of :math:`\\varphi_t`, the intercept first.
+    """
+
+    time: int
+    treatment: str
+    levels: tuple[object, ...]
+    reference: object
+    features: tuple[str, ...]
+
+    @property
+    def contrasts(self) -> tuple[object, ...]:
+        """The non-reference levels, in code order."""
+        return tuple(level for level in self.levels if not _same_label(level, self.reference))
+
+    @property
+    def p(self) -> int:
+        """The number of features."""
+        return len(self.features)
+
+
+@dataclass(frozen=True)
+class BlipConfig:
+    """The settings a fit ran with.
+
+    Parameters
+    ----------
+    nodes : tuple of BlipNode
+        The declared nodes, in time order.
+    references : tuple
+        The reference level of every node, in time order.
+    weights_kind : str or None
+        ``"known"`` with a declared projection weight, ``None`` with uniform weights.
+    n_folds : int
+        The number of outer folds.
+    g_bounds : tuple of float
+        The bounds of each cumulative mechanism probability.
+    q_bounds : tuple of float or None
+        The declared support of a continuous outcome.
+    alpha_sig : float
+        The significance level of the intervals.
+    family : str
+        The outcome family.
+    reads_covariates : bool
+        Whether a feature reads a time-varying covariate.
+    support_key : SupportKey or None
+        The support key the fit was classified under, read before any learner ran.
+    fit_seed : int or None
+        The seed of the outer split and of the default learners.
+    """
+
+    nodes: tuple[BlipNode, ...]
+    references: tuple[object, ...]
+    weights_kind: str | None
+    n_folds: int
+    g_bounds: tuple[float, float]
+    q_bounds: tuple[float, float] | None
+    alpha_sig: float
+    family: str
+    reads_covariates: bool
+    support_key: SupportKey | None = None
+    fit_seed: int | None = None
+
+
+def blip_name(node: BlipNode, level: object, feature: str) -> str:
+    """The reported name of one coefficient.
+
+    Parameters
+    ----------
+    node : BlipNode
+        The node.
+    level : object
+        A non-reference level label.
+    feature : str
+        The feature name, ``"intercept"`` for the constant.
+
+    Returns
+    -------
+    str
+        ``blip_projection[<treatment>:<level>:<feature>]``.
+    """
+    return f"blip_projection[{node.treatment}:{level}:{feature}]"
+
+
+def _resolve_nodes(data: LongitudinalData, nodes: Any) -> tuple[int, ...]:
+    """The declared nodes, counted from one, in time order."""
+    if nodes is None:
+        return tuple(range(1, data.n_times + 1))
+    if isinstance(nodes, (str, int, np.integer)):
+        nodes = [nodes]
+    times: list[int] = []
+    for key in nodes:
+        if isinstance(key, str):
+            if key not in data.treatment_names:
+                raise _invalid(
+                    f"nodes= names {key!r}, which is not a treatment column; the treatment "
+                    f"columns are {list(data.treatment_names)}"
+                )
+            times.append(data.treatment_names.index(key) + 1)
+        elif isinstance(key, (int, np.integer)) and not isinstance(key, bool):
+            if not 1 <= int(key) <= data.n_times:
+                raise _invalid(f"nodes= names node {int(key)}; the nodes are 1 to {data.n_times}")
+            times.append(int(key))
+        else:
+            raise _invalid(
+                f"a nodes= entry is a node counted from one or a treatment column; got {key!r}"
+            )
+    if len(set(times)) != len(times):
+        raise _invalid(f"nodes= names a node more than once: {list(nodes)}")
+    if not times:
+        raise _invalid("nodes= declares no node")
+    return tuple(sorted(times))
+
+
+def _resolve_references(data: LongitudinalData, declared: Mapping[Any, Any] | None) -> list[object]:
+    """The reference level of every node: the first level, or the declared one."""
+    references: list[object] = [data.treatment_levels[t - 1][0] for t in range(1, data.n_times + 1)]
+    for key, label in (declared or {}).items():
+        if isinstance(key, str) and key in data.treatment_names:
+            time = data.treatment_names.index(key) + 1
+        elif isinstance(key, (int, np.integer)) and not isinstance(key, bool):
+            time = int(key)
+            if not 1 <= time <= data.n_times:
+                raise _invalid(f"reference= names node {time}; the nodes are 1 to {data.n_times}")
+        else:
+            raise _invalid(
+                f"a reference= key is a node counted from one or a treatment column; got {key!r}"
+            )
+        levels = data.treatment_levels[time - 1]
+        match = [level for level in levels if _same_label(label, level)]
+        if not match:
+            raise _invalid(
+                f"reference= names level {label!r} at node {time}, which is not one of its "
+                f"levels {list(levels)}"
+            )
+        references[time - 1] = match[0]
+    return references
+
+
+def _check_weights(values: Any, time: int, n: int) -> FloatArray:
+    """A declared weight's values at one node, refused unless finite and non-negative."""
+    if hasattr(values, "to_numpy"):
+        values = values.to_numpy()
+    array = np.asarray(values, dtype=float).reshape(-1)
+    if array.shape[0] != n:
+        raise _invalid(
+            f"weights(node, frame) returned {array.shape[0]} value(s) at node {time}; it must "
+            f"return one per row of the frame ({n})"
+        )
+    if not np.all(np.isfinite(array)) or np.any(array < 0.0):
+        raise _invalid(
+            f"weights(node, frame) returned a negative or non-finite value at node {time}; "
+            "w_t(H_t) is a weight in a projection"
+        )
+    return array
+
+
+# --------------------------------------------------------------------- one node's fit
+
+
+@dataclass(frozen=True)
+class _NodePieces:
+    """What one node's stage-A fit gives the report."""
+
+    beta: FloatArray
+    alpha: FloatArray
+    curve: FloatArray
+    gram: FloatArray
+
+
+def _node_design(node: BlipNode, phi: FloatArray) -> tuple[tuple[str, ...], dict[str, FloatArray]]:
+    """The two-block design of one node: the reference projection, then one block per level.
+
+    Cell :math:`c` reads :math:`\\varphi` in the first block and in the block of its own level,
+    and zeros in every other level's block.  The reference cell reads the first block alone.
+    """
+    contrasts = node.contrasts
+    terms = (
+        *(f"reference:{feature}" for feature in node.features),
+        *(f"{level}:{feature}" for level in contrasts for feature in node.features),
+    )
+    designs: dict[str, FloatArray] = {}
+    for level in node.levels:
+        blocks = [phi]
+        for other in contrasts:
+            blocks.append(phi if _same_label(level, other) else np.zeros_like(phi))
+        designs[str(level)] = np.hstack(blocks)
+    return terms, designs
+
+
+def _read_node(
+    node: BlipNode,
+    fit: LongitudinalResult,
+    phi: FloatArray,
+    weight: FloatArray,
+) -> _NodePieces:
+    """The coefficients, the reference projection and the curve of one node's fit.
+
+    :math:`b = P_n w^{obs} w\\varphi\\gamma^*` and :math:`M = P_n w^{obs} w\\varphi\\varphi^\\top`
+    on the rows of the sub-panel; the curve is
+    :math:`M^{-1} w^{obs} w\\varphi(\\gamma^* - \\varphi^\\top\\beta + D^a - D^{r})`.
+    """
+    sub = fit.data
+    (msm_fit,) = fit.msm_fits
+    raw, residual = cell_terms(sub, [cell.steps for cell in msm_fit.fits], fit.scaler)
+    labels = [cell.label for cell in msm_fit.model.cells]
+    column = {label: index for index, label in enumerate(labels)}
+    reference = column[str(node.reference)]
+    observation = np.asarray(sub.weights, dtype=float)
+    n = sub.n
+    scaled = phi * (observation * weight)[:, None]
+    gram = scaled.T @ phi / n
+    alpha = np.linalg.solve(gram, scaled.T @ raw[:, reference] / n)
+    betas, curves = [], []
+    for level in node.contrasts:
+        k = column[str(level)]
+        effect = raw[:, k] - raw[:, reference]
+        beta = np.linalg.solve(gram, scaled.T @ effect / n)
+        bracket = effect - phi @ beta + residual[:, k] - residual[:, reference]
+        curves.append(np.linalg.solve(gram, (scaled * bracket[:, None]).T).T)
+        betas.append(beta)
+    return _NodePieces(
+        beta=np.column_stack(betas),
+        alpha=alpha,
+        curve=np.concatenate(curves, axis=1),
+        gram=gram,
+    )
+
+
+def _relayed(time: int, treatment: str, run: Callable[[], Any]) -> Any:
+    """Run one node's inner fit, and raise each warning it raised once, naming the node."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = run()
+    seen: set[tuple[type[Warning], str]] = set()
+    for item in caught:
+        key = (item.category, str(item.message))
+        if key in seen:
+            continue
+        seen.add(key)
+        _warn(f"node {time} ({treatment}) of BlipProjection: {item.message}", item.category)
+    return result
+
+
+# ----------------------------------------------------------------------- the estimator
+
+
+class BlipProjection:
+    """The projection of each node's blip onto declared history features, by TMLE.
+
+    For each declared node :math:`t` and each non-reference level :math:`a` of its
+    treatment, the estimator reports the coefficients :math:`\\beta_{t,a}` of the
+    :math:`w`-weighted least-squares projection of the blip
+    :math:`E[Y(\\bar A_{t-1}, a, \\underline r) - Y(\\bar A_{t-1}, r_t, \\underline r) \\mid
+    H_t]` onto the features :math:`\\varphi_t(H_t)`.  Treatment before :math:`t` is natural
+    and every later node is held at its reference level.  The target needs no blip model;
+    where the blip is linear in the features it is the structural nested mean model's
+    coefficient vector, for every weight.
+
+    Parameters
+    ----------
+    nodes : sequence of int or str, or None, default=None
+        The nodes to report, counted from one or named by treatment column.  ``None``
+        reports every decision node.
+    features : mapping or None, default=None
+        The features :math:`\\varphi_t` of each declared node, in the grammar of
+        :class:`~cleverly.longitudinal.StructuralNestedMean`'s ``blip_features``: a key is a
+        node or a treatment column, a value lists terms, and a term is a column name or a
+        tuple of names for a product.  A feature reads the baseline columns, the covariates
+        through its node and the treatments before it.  The intercept is always included.
+    weights : callable or None, default=None
+        The projection weight ``weights(node, frame) -> (n_t,)``, called once per declared
+        node with the node counted from one and ``frame`` the
+        :meth:`~cleverly.longitudinal.LongitudinalData.policy_frame` of the rows at risk at
+        the node: the baseline columns, the covariates through the node and the earlier
+        treatments, with no column of the node's own treatment or a later one.  ``None`` is
+        the uniform weight.  The same weight serves every cell of a node, which is what makes
+        the coefficient a projection of the blip.
+    weights_kind : {"known"} or None, default=None
+        The declaration of ``weights``.  A callable needs ``"known"``: a fixed function of
+        the history, chosen without reading the data.
+    reference : mapping or None, default=None
+        The reference level of a node, keyed by node or treatment column.  A node with no
+        key takes its first level.  Every node after a declared one is held at its reference.
+    horizons : None
+        The horizons of a curve outcome, which this version does not fit.
+    outcome_learner : learner or None, default=None
+        The regression at the last node of each sub-panel.  ``None`` fits a Super Learner.
+    pseudo_learner : learner or None, default=None
+        The regression of every earlier pseudo-outcome.  ``None`` takes ``outcome_learner``.
+    treatment_learner : learner or None, default=None
+        The treatment mechanism at each node after a declared one.
+    censoring_learner : learner or None, default=None
+        The censoring mechanism.
+    competing_learner : learner or None, default=None
+        The eliminated-cause mechanism, as :class:`~cleverly.longitudinal.LTMLE` reads it.
+    n_folds : int, default=10
+        The outer folds, drawn once over the full panel and shared by every node.  ``1``
+        fits in sample.
+    learner_folds : int, default=5
+        The inner folds of a default Super Learner.
+    g_bounds : tuple of float, default=(0.01, 1.0)
+        The bounds of each cumulative treatment-and-censoring probability.
+    q_bounds : tuple of float or None, default=None
+        The known support of a continuous outcome.
+    alpha : float, default=0.9995
+        The probability shrink before each fluctuation's logit.
+    max_iter : int, default=20
+        The targeting iterations of each node's stacked fluctuation.
+    tol : float, default=1e-10
+        The targeting tolerance of each node's stacked fluctuation.
+    alpha_sig : float, default=0.05
+        The significance level of the intervals.
+    simultaneous : bool, default=True
+        Whether to report simultaneous multiplier bands over every coefficient.
+    n_multiplier : int, default=10_000
+        The multiplier draws of the bands.
+    multiplier_kind : str, default="mammen"
+        The multiplier law.
+    band_scale : str, default="logit"
+        The scale of the band of a bounded estimate
+        (:func:`~cleverly.inference.simultaneous_bands`).
+    band_reference : str, default="normal"
+        ``"t"`` bands each estimate on its own Student t reference.
+    random_state : int or None, default=None
+        The seed of the split, the default learners and the bands.
+    run_id : str or None, default=None
+        A label for the provenance record.
+    n_jobs : int, default=1
+        Workers for the outer folds.
+    **refused : Any
+        ``link``, ``msm`` and ``regimens`` are refused with their reasons; any other
+        keyword is refused by name.
+
+    Raises
+    ------
+    CapabilityError
+        When a refused setting is passed, with the reason code of the refusal.
+
+    See Also
+    --------
+    blip_projection : The one-call form.
+    StructuralNestedMean : The linear structural nested mean model of the same blip.
+    LongitudinalData.from_node : The sub-panel each node is fitted on.
+
+    Examples
+    --------
+    >>> from cleverly.datasets import make_longitudinal
+    >>> from cleverly.learners import GLM
+    >>> from cleverly.longitudinal import BlipProjection
+    >>> frame, _ = make_longitudinal(n=300, seed=0, censoring=False)
+    >>> result = BlipProjection(
+    ...     features={2: ["L2"]},
+    ...     outcome_learner=GLM(family="binomial"),
+    ...     treatment_learner=GLM(family="binomial"),
+    ...     n_folds=2,
+    ...     random_state=0,
+    ... ).fit(
+    ...     frame,
+    ...     outcome="Y",
+    ...     treatment=["A1", "A2"],
+    ...     baseline=["W1", "W2"],
+    ...     time_varying=[[], ["L2"]],
+    ... )
+    >>> list(result)  # doctest: +NORMALIZE_WHITESPACE
+    ['blip_projection[A1:1.0:intercept]', 'blip_projection[A2:1.0:intercept]',
+     'blip_projection[A2:1.0:L2]']
+    """
+
+    #: The outer split that a refit uses instead of drawing one (:meth:`refit`).
+    _frozen_folds: Folds | None = None
+    #: The seed of a refit's split and default learners, in place of ``random_state``.
+    _frozen_seed: int | None = None
+
+    def __init__(
+        self,
+        nodes: Sequence[int | str] | None = None,
+        *,
+        features: Mapping[Any, Any] | None = None,
+        weights: Callable[[int, Any], Any] | None = None,
+        weights_kind: str | None = None,
+        reference: Mapping[Any, Any] | None = None,
+        horizons: Any = None,
+        outcome_learner: Learner | None = None,
+        pseudo_learner: Learner | None = None,
+        treatment_learner: Learner | None = None,
+        censoring_learner: Learner | None = None,
+        competing_learner: Learner | None = None,
+        n_folds: int = 10,
+        learner_folds: int = 5,
+        g_bounds: tuple[float, float] = DEFAULT_LTMLE_G_BOUNDS,
+        q_bounds: tuple[float, float] | None = None,
+        alpha: float = 0.9995,
+        max_iter: int = 20,
+        tol: float = 1e-10,
+        alpha_sig: float = 0.05,
+        simultaneous: bool = True,
+        n_multiplier: int = DEFAULT_N_REPLICATES,
+        multiplier_kind: str = DEFAULT_KIND,
+        band_scale: str = DEFAULT_BAND_SCALE,
+        band_reference: str = DEFAULT_BAND_REFERENCE,
+        random_state: int | None = None,
+        run_id: str | None = None,
+        n_jobs: int = 1,
+        **refused: Any,
+    ) -> None:
+        link = refused.pop("link", None)
+        if link is not None and link != "identity":
+            raise CapabilityError.from_refusal(_LINK_REFUSAL)
+        if refused.pop("msm", None) is not None or refused.pop("regimens", None) is not None:
+            raise CapabilityError.from_refusal(_MSM_REFUSAL)
+        refuse_unsupported(refused, where="BlipProjection")
+        if horizons is not None:
+            raise CapabilityError.from_refusal(_CURVE_REFUSAL)
+        if weights is not None:
+            if not callable(weights):
+                raise _invalid(
+                    "weights= is a callable weights(node, frame) -> (n,) of the history at the "
+                    f"node; got {type(weights).__name__}"
+                )
+            _WEIGHTS_DECLARATION.check(weights_kind)
+            _WEIGHTS_DECLARATION.refuse(weights_kind)
+        elif weights_kind is not None:
+            raise _invalid(
+                f"weights_kind={weights_kind!r} declares a weights= callable; none given"
+            )
+        for name, learner in (
+            ("outcome_learner", outcome_learner),
+            ("pseudo_learner", pseudo_learner),
+            ("treatment_learner", treatment_learner),
+            ("censoring_learner", censoring_learner),
+            ("competing_learner", competing_learner),
+        ):
+            _validate_learner(learner, name)
+        if not 0.0 < alpha_sig < 0.5:
+            raise ValueError(f"alpha_sig must lie in (0, 0.5); got {alpha_sig}")
+        if n_folds < 1:
+            raise ValueError(f"n_folds must be at least 1; got {n_folds}")
+        check_band_reference(band_reference)
+        self.nodes = nodes
+        self.features = features
+        self.weights = weights
+        self.weights_kind = weights_kind
+        self.reference = reference
+        self.horizons = horizons
+        self.outcome_learner = outcome_learner
+        self.pseudo_learner = pseudo_learner
+        self.treatment_learner = treatment_learner
+        self.censoring_learner = censoring_learner
+        self.competing_learner = competing_learner
+        self.n_folds = n_folds
+        self.learner_folds = learner_folds
+        self.g_bounds = g_bounds
+        self.q_bounds = q_bounds
+        self.alpha = alpha
+        self.max_iter = max_iter
+        self.tol = tol
+        self.alpha_sig = alpha_sig
+        self.simultaneous = simultaneous
+        self.n_multiplier = n_multiplier
+        self.multiplier_kind = multiplier_kind
+        self.band_scale = band_scale
+        self.band_reference = band_reference
+        self.random_state = random_state
+        self.run_id = run_id
+        self.n_jobs = n_jobs
+
+    # ------------------------------------------------------------------ fit
+
+    @records_fit
+    def fit(
+        self,
+        data: Any,
+        *,
+        outcome: str | Sequence[str] | Mapping[str, Sequence[str]] | Repeated | None = None,
+        treatment: str | Sequence[str] | None = None,
+        baseline: Sequence[str] | None = None,
+        time_varying: Sequence[Sequence[str]] | None = None,
+        censoring: Sequence[str] | None = None,
+        id: str | None = None,
+        weights: str | None = None,
+        weights_type: str = "probability",
+        weights_estimated: bool = False,
+        family: str = "auto",
+        continuous_treatment: Sequence[str] = (),
+        treatment_probabilities: Any = None,
+        censoring_probabilities: Any = None,
+        mechanism_law: Any = None,
+        eliminate: Sequence[str] = (),
+        **refused: Any,
+    ) -> BlipProjectionResult:
+        """Fit on a wide dataframe, or on an already-built :class:`LongitudinalData`.
+
+        The columns are read as :meth:`cleverly.longitudinal.LTMLE.fit` reads them.  Each
+        declared node is fitted on its sub-panel
+        (:meth:`~cleverly.longitudinal.LongitudinalData.from_node`) by the pooled
+        working-model TMLE, with every node's split the full split restricted to the rows
+        it holds.  Every refusal but one fires before any learner: a node whose cell's
+        followers all hold one outcome value is refused inside its backward pass.
+
+        Parameters
+        ----------
+        data : DataFrame or LongitudinalData
+            One wide frame, or a container that has already read the columns.
+        outcome : str or None
+            The end-of-study outcome column.
+        treatment : sequence of str or None
+            The treatment column of each node, in time order.
+        baseline : sequence of str or None
+            The covariates measured before any treatment.
+        time_varying : sequence of sequence of str or None
+            The covariates measured before the treatment of each node.
+        censoring : sequence of str or None
+            The censoring column of each node.
+        id : str or None
+            A cluster column: the folds hold whole clusters and the variance sums the curve
+            within a cluster.
+        weights : str or None
+            A column of known observation weights.
+        weights_type : str
+            How to read ``weights``.
+        weights_estimated : bool
+            Declare that the observation weights came out of a fitted model.
+        family : {"auto", "binomial", "gaussian"}
+            The outcome family.
+        continuous_treatment : sequence of str
+            The treatment columns that hold a dose.  A dose is history before the first
+            declared node and refused at or after it.
+        treatment_probabilities : Any
+            Declared treatment factors, as :meth:`LTMLE.fit` reads them.
+        censoring_probabilities : Any
+            Declared censoring factors, as :meth:`LTMLE.fit` reads them.
+        mechanism_law : {"target", "sample"} or None
+            How a declared factor is read beside non-constant observation weights.
+        eliminate : sequence of str
+            Competing causes to prevent, which this version refuses.
+        **refused : Any
+            A point-treatment keyword, refused by name.
+
+        Returns
+        -------
+        BlipProjectionResult
+            The coefficients of every declared node, with their joint covariance.
+        """
+        if eliminate:
+            raise CapabilityError.from_refusal(_CURVE_REFUSAL)
+        refuse_unsupported(refused, where="BlipProjection.fit")
+        from .estimator import _SequentialEstimator
+
+        prepared = _SequentialEstimator._prepare(
+            data,
+            outcome=outcome,
+            treatment=treatment,
+            baseline=baseline,
+            time_varying=time_varying,
+            censoring=censoring,
+            id=id,
+            weights=weights,
+            weights_type=weights_type,
+            weights_estimated=weights_estimated,
+            family=family,
+            continuous_treatment=continuous_treatment,
+            treatment_probabilities=treatment_probabilities,
+            censoring_probabilities=censoring_probabilities,
+            mechanism_law=mechanism_law,
+        )
+        nodes, layouts = self._declare(prepared)
+        reads_covariates = any(
+            factor.kind == "covariate"
+            for layout in layouts
+            for feature in layout.features
+            for factor in feature.factors
+        )
+        phis, node_weights = self._evaluate(prepared, nodes, layouts)
+        fit_seed = self._fit_seed()
+        folds = self._folds(prepared, fit_seed)
+        check_integrity(folds, cluster=prepared.cluster)
+        classification = classify_blip_fit(
+            self,
+            prepared,
+            source="BlipProjection.fit",
+            cross_fitted=not folds.is_single,
+            nodes=tuple(node.time for node in nodes),
+            covariate_features=reads_covariates,
+            pre_node_censoring=False,
+        )
+        node_fits: list[LongitudinalResult] = []
+        pieces: list[_NodePieces] = []
+        for node, phi, weight in zip(nodes, phis, node_weights, strict=True):
+            fit = self._fit_node(prepared, node, phi, weight, folds, fit_seed)
+            node_fits.append(fit)
+            pieces.append(_read_node(node, fit, phi, weight))
+        status = precedent_status(tuple(fit.inference_status for fit in node_fits))
+        estimates = self._estimates(prepared, nodes, pieces, status, classification)
+        config = BlipConfig(
+            nodes=nodes,
+            references=tuple(_resolve_references(prepared, self.reference)),
+            weights_kind=self.weights_kind,
+            n_folds=folds.n_folds,
+            g_bounds=tuple(self.g_bounds),  # type: ignore[arg-type]
+            q_bounds=self.q_bounds,
+            alpha_sig=self.alpha_sig,
+            family=prepared.family,
+            reads_covariates=reads_covariates,
+            support_key=None if classification is None else classification.key,
+            fit_seed=fit_seed,
+        )
+        result = BlipProjectionResult(
+            estimates=estimates,
+            data=prepared,
+            config=config,
+            folds=folds,
+            node_fits=tuple(node_fits),
+            coefficients=tuple(piece.beta for piece in pieces),
+            reference_projection=tuple(piece.alpha for piece in pieces),
+            provenance=self._provenance(prepared, folds),
+            simultaneous=self._bands(estimates, prepared, status, classification),
+            estimator=self._template(),
+            label=BLIP_LABEL,
+        )
+        record_fit(classification, result, source="BlipProjection.fit")
+        return result
+
+    # -------------------------------------------------------------- internals
+
+    def _declare(self, data: LongitudinalData) -> tuple[tuple[BlipNode, ...], tuple[_Node, ...]]:
+        """Run every declaration refusal of :meth:`fit` on the prepared panel, fitting nothing."""
+        if data.treatment_held:
+            raise CapabilityError.from_refusal(_HELD_REFUSAL)
+        if data.is_survival or data.is_competing or data.is_repeated:
+            raise CapabilityError.from_refusal(_CURVE_REFUSAL)
+        times = _resolve_nodes(data, self.nodes)
+        for later in range(times[0], data.n_times + 1):
+            if data.node_kind(later) != "categorical":
+                raise CapabilityError.from_refusal(_dose_refusal(times[0], later))
+        for key in self.features or {}:
+            time = data.treatment_names.index(key) + 1 if key in data.treatment_names else key
+            if time not in times:
+                raise _invalid(
+                    f"features= declares node {key!r}, which nodes= does not report; the "
+                    f"reported nodes are {list(times)}"
+                )
+        parsed = _parse_blip_features(data, self.features)
+        layouts = tuple(parsed[time - 1] for time in times)
+        for layout in layouts:
+            for feature in layout.features:
+                for factor in feature.factors:
+                    if factor.kind == "treatment" and data.node_kind(factor.node) == "mixed":
+                        raise _invalid(
+                            f"the feature {feature.name!r} of node {layout.time} reads the "
+                            f"mixed node {data.treatment_names[factor.node - 1]!r}, which has "
+                            "no single coding",
+                            alternative="Declare a feature on a baseline column or a "
+                            "categorical earlier node.",
+                        )
+        references = _resolve_references(data, self.reference)
+        nodes = tuple(
+            BlipNode(
+                time=time,
+                treatment=data.treatment_names[time - 1],
+                levels=tuple(data.treatment_levels[time - 1]),
+                reference=references[time - 1],
+                features=tuple(feature.name for feature in layout.features),
+            )
+            for time, layout in zip(times, layouts, strict=True)
+        )
+        for node in nodes:
+            if len({str(level) for level in node.levels}) != len(node.levels):
+                raise _invalid(
+                    f"two levels of node {node.time} print alike ({list(node.levels)}), so "
+                    "their cells cannot be named apart"
+                )
+            censored = int(np.count_nonzero(~data.uncensored_through(node.time - 1)))
+            if censored:
+                raise CapabilityError.from_refusal(_pre_node_refusal(node.time, censored))
+        return nodes, layouts
+
+    def _evaluate(
+        self,
+        data: LongitudinalData,
+        nodes: Sequence[BlipNode],
+        layouts: Sequence[_Node],
+    ) -> tuple[list[FloatArray], list[FloatArray]]:
+        """Each node's features and weight on its rows, with the rank check of :math:`M_t`."""
+        phis, weights = [], []
+        for node, layout in zip(nodes, layouts, strict=True):
+            rows = _rows_at(data, node.time)
+            phi = _phi(data, layout)[rows]
+            if self.weights is None:
+                weight = np.ones(int(rows.sum()))
+            else:
+                frame = data.policy_frame(node.time, rows=rows)
+                weight = _check_weights(self.weights(node.time, frame), node.time, int(rows.sum()))
+            observation = np.asarray(data.weights, dtype=float)[rows]
+            gram = (phi * (observation * weight)[:, None]).T @ phi / phi.shape[0]
+            try:
+                check_projection_rank(gram, node.features, axis=f"histories at node {node.time}")
+            except DataError as error:
+                raise _invalid(
+                    f"at node {node.time} ({node.treatment}), {error}",
+                    alternative="Drop a feature, or check that the weight is not zero on "
+                    "every row where a feature varies.",
+                ) from error
+            phis.append(phi)
+            weights.append(weight)
+        return phis, weights
+
+    def _fit_node(
+        self,
+        data: LongitudinalData,
+        node: BlipNode,
+        phi: FloatArray,
+        weight: FloatArray,
+        folds: Folds,
+        seed: int,
+    ) -> LongitudinalResult:
+        """Stage A of one node: the pooled working-model TMLE on the node's sub-panel."""
+        sub, rows = data.from_node(node.time)
+        references = _resolve_references(data, self.reference)
+        later = references[node.time :]
+        regimens = {str(level): [level, *later] for level in node.levels}
+        terms, designs = _node_design(node, phi)
+
+        def design(label: str, horizon: int, frame: Any) -> FloatArray:
+            del horizon, frame
+            return designs[label]
+
+        def projection_weight(label: str, horizon: int, frame: Any) -> FloatArray:
+            del label, horizon, frame
+            return weight
+
+        inner = LTMLE(
+            regimens,
+            msm=MSM(
+                design=design,
+                terms=terms,
+                weights=projection_weight,
+                design_kind="known",
+                weights_kind="known",
+            ),
+            outcome_learner=self.outcome_learner,
+            pseudo_learner=self.pseudo_learner,
+            treatment_learner=self.treatment_learner,
+            censoring_learner=self.censoring_learner,
+            competing_learner=self.competing_learner,
+            n_folds=folds.n_folds,
+            learner_folds=self.learner_folds,
+            g_bounds=self.g_bounds,
+            q_bounds=self.q_bounds,
+            alpha=self.alpha,
+            max_iter=self.max_iter,
+            tol=self.tol,
+            alpha_sig=self.alpha_sig,
+            simultaneous=False,
+            random_state=seed,
+            n_jobs=self.n_jobs,
+        )
+        restricted = (
+            Folds.single(sub.n)
+            if folds.is_single
+            else Folds(np.asarray(folds.assignment)[rows], folds.n_folds)
+        )
+        inner._frozen_folds = (restricted,)
+        inner._frozen_seeds = (seed,)
+        inner._fold_first = True
+        inner._record_support = False
+        try:
+            return _relayed(node.time, node.treatment, lambda: inner.fit(sub))
+        except CapabilityError as error:
+            if error.refusal.reason is not RefusalReason.INVALID_DECLARATION:
+                raise
+            raise CapabilityError.from_refusal(
+                replace(
+                    error.refusal,
+                    condition=f"at node {node.time} ({node.treatment}), {error.refusal.condition}",
+                )
+            ) from error
+
+    def _estimates(
+        self,
+        data: LongitudinalData,
+        nodes: Sequence[BlipNode],
+        pieces: Sequence[_NodePieces],
+        status: InferenceStatus,
+        classification: Classification | None,
+    ) -> dict[str, ParameterEstimate]:
+        df = _reference_df(data, status)
+        support = support_for(classification, status, df)
+        estimates: dict[str, ParameterEstimate] = {}
+        for node, piece in zip(nodes, pieces, strict=True):
+            rows = _rows_at(data, node.time)
+            for l, level in enumerate(node.contrasts):
+                for k, feature in enumerate(node.features):
+                    name = blip_name(node, level, feature)
+                    curve = np.zeros(data.n)
+                    curve[rows] = piece.curve[:, l * node.p + k]
+                    estimates[name] = make_estimate(
+                        name,
+                        float(piece.beta[k, l]),
+                        curve,
+                        n=data.n,
+                        cluster=data.cluster,
+                        scale="difference",
+                        alpha=self.alpha_sig,
+                        inference=status,
+                        reference_df=df,
+                        support=support,
+                        outcome_family=family_of(data),
+                        rule_widened=False,
+                    )
+        return estimates
+
+    def _bands(
+        self,
+        estimates: Mapping[str, ParameterEstimate],
+        data: LongitudinalData,
+        status: InferenceStatus,
+        classification: Classification | None,
+    ) -> SimultaneousBands | None:
+        """Joint multiplier bands over every reported coefficient."""
+        chosen = {name: estimate for name, estimate in estimates.items() if band_member(estimate)}
+        if not self.simultaneous or len(chosen) < 2:
+            return None
+        bands = simultaneous_bands(
+            chosen,
+            alpha=self.alpha_sig,
+            n_replicates=self.n_multiplier,
+            kind=self.multiplier_kind,  # type: ignore[arg-type]
+            random_state=self.random_state,
+            cluster=data.cluster,
+            band_scale=self.band_scale,  # type: ignore[arg-type]
+            band_reference=self.band_reference,  # type: ignore[arg-type]
+        )
+        return replace(
+            bands,
+            support=band_support(
+                classification,
+                status,
+                (estimate.support for estimate in chosen.values()),
+                options=(self.multiplier_kind, self.band_scale, self.band_reference),
+                draws=int(self.n_multiplier),
+                shape=band_shape(weighted=data.is_weighted, cluster=data.cluster),
+            ),
+        )
+
+    def _template(self) -> BlipProjection:
+        """The settings a result keeps: a copy that holds no frozen split or seed."""
+        template = copy.copy(self)
+        template._frozen_folds = None
+        template._frozen_seed = None
+        return template
+
+    def _fit_seed(self) -> int:
+        """The seed of the split and of the default learners of one fit."""
+        if self._frozen_seed is not None:
+            return int(self._frozen_seed)
+        return _fresh_seed() if self.random_state is None else int(self.random_state)
+
+    def _folds(self, data: LongitudinalData, seed: int) -> Folds:
+        if self._frozen_folds is not None:
+            if self._frozen_folds.n != data.n:
+                raise ValueError(
+                    f"a frozen split labels {self._frozen_folds.n} rows and the refit has {data.n}"
+                )
+            return self._frozen_folds
+        if self.n_folds <= 1:
+            return Folds.single(data.n)
+        return random_partition(data.n, self.n_folds, cluster=data.cluster, seed=seed)
+
+    def refit(
+        self,
+        data: LongitudinalData,
+        *,
+        random_state: int | None = None,
+        frozen_folds: Sequence[Folds] | None = None,
+        frozen_seeds: Sequence[int | None] | None = None,
+        g_bounds: tuple[float, float] | None = None,
+    ) -> BlipProjectionResult:
+        """Run the whole fit again on a prepared container, every node included.
+
+        The estimator is not modified: every setting applies to a copy, and the copy builds
+        no simultaneous band.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared container to fit, usually ``result.data``.
+        random_state : int or None
+            Seed of the refit's split and default learners.  ``None`` keeps this estimator's
+            own.
+        frozen_folds : sequence of Folds or None
+            The realized outer split, one entry.  ``None`` draws the split as usual.
+        frozen_seeds : sequence of int or None
+            One seed for the split and the learners, in place of ``random_state``.  Given the
+            original fit's :attr:`BlipConfig.fit_seed`, a refit draws the original split.
+        g_bounds : tuple of float or None
+            The cumulative mechanism bounds of the refit.  ``None`` keeps this estimator's.
+
+        Returns
+        -------
+        BlipProjectionResult
+            The result of the whole fit on ``data``.
+
+        Raises
+        ------
+        ValueError
+            When ``frozen_folds`` or ``frozen_seeds`` holds other than one entry.
+        """
+        settings = copy.copy(self)
+        settings.simultaneous = False
+        if random_state is not None:
+            settings.random_state = int(random_state)
+        if g_bounds is not None:
+            settings.g_bounds = tuple(g_bounds)  # type: ignore[assignment]
+        if frozen_folds is not None:
+            given = tuple(frozen_folds)
+            if len(given) != 1:
+                raise ValueError(
+                    f"a blip projection draws one split; frozen_folds holds {len(given)}"
+                )
+            settings._frozen_folds = given[0]
+        if frozen_seeds is not None:
+            seeds = tuple(frozen_seeds)
+            if len(seeds) != 1:
+                raise ValueError(
+                    f"a blip projection draws one split; frozen_seeds holds {len(seeds)}"
+                )
+            settings._frozen_seed = None if seeds[0] is None else int(seeds[0])
+        with _suppressed():
+            return settings.fit(data)
+
+    def _provenance(self, data: LongitudinalData, folds: Folds) -> Provenance:
+        return provenance_build(
+            n=data.n,
+            n_covariates=len(data.baseline_names)
+            + sum(len(names) for names in data.time_varying_names),
+            n_clusters=None if data.cluster is None else data.n_clusters,
+            data_fingerprint=fingerprint_array(
+                data.outcome,
+                data.treatment,
+                data.uncensored.astype(float),
+                data.baseline,
+                data.weights,
+                *data.time_varying,
+            ),
+            fold_fingerprint=fingerprint_array(folds.assignment),
+            random_state=self.random_state,
+            run_id=self.run_id,
+        )
+
+
+def _rows_at(data: LongitudinalData, time: int) -> BoolArray:
+    """The rows in the study at ``time``: those :meth:`LongitudinalData.from_node` keeps."""
+    return np.asarray(
+        data.uncensored_through(time - 1) & data.event_free_through(time - 1), dtype=bool
+    )
+
+
+# ------------------------------------------------------------------------ the result
+
+
+@dataclass
+class BlipProjectionResult:
+    """The projection coefficients of each declared node's blip, with their joint covariance.
+
+    Behaves as a mapping from parameter name to
+    :class:`~cleverly.inference.ParameterEstimate`.  The names are
+    ``blip_projection[<treatment>:<level>:<feature>]``, so a name of
+    :class:`~cleverly.longitudinal.StructuralNestedMeanResult` maps to one here by its prefix.
+
+    Parameters
+    ----------
+    estimates : dict of str to ParameterEstimate
+        The coefficients in report order: node, then level, then feature.
+    data : LongitudinalData
+        The prepared panel.
+    config : BlipConfig
+        The settings of the fit.
+    folds : Folds
+        The realized outer split, shared by every node.
+    node_fits : tuple of LongitudinalResult
+        Each declared node's working-model fit on its sub-panel, in node order.
+    coefficients : tuple of ndarray
+        Each node's ``(p_t, J_t - 1)`` coefficients: one row per feature and one column per
+        non-reference level.
+    reference_projection : tuple of ndarray
+        Each node's ``(p_t,)`` projection of the reference arm's conditional mean, a point
+        value with no interval.
+    provenance : Provenance
+        The runtime and data record.
+    estimator : BlipProjection
+        The settings the fit ran with, which a refit reuses.
+    label : str
+        What the intervals are valid for.
+    simultaneous : SimultaneousBands or None
+        Joint bands over every coefficient.
+    fit_warnings : tuple of FitWarning
+        The package warnings the fit raised, in first-seen order.
+
+    Attributes
+    ----------
+    assessment_cache : AssessmentCache
+        Saved diagnostic outputs.  Not a constructor argument, so every result owns its own.
+
+    See Also
+    --------
+    BlipProjection : The estimator.
+    StructuralNestedMeanResult : The structural model's coefficients of the same blip.
+    """
+
+    estimates: dict[str, ParameterEstimate]
+    data: LongitudinalData
+    config: BlipConfig
+    folds: Folds
+    node_fits: tuple[LongitudinalResult, ...]
+    coefficients: tuple[FloatArray, ...]
+    reference_projection: tuple[FloatArray, ...]
+    provenance: Provenance
+    estimator: BlipProjection
+    label: str
+    simultaneous: SimultaneousBands | None = None
+    fit_warnings: tuple[FitWarning, ...] = ()
+    assessment_cache: AssessmentCache = field(
+        default_factory=AssessmentCache, init=False, repr=False
+    )
+
+    #: The assessment family (:data:`cleverly.assessment.ASSESSMENT_CAPABILITIES`).
+    assessment_family: ClassVar[str] = "blip"
+    #: The method identity of the result.
+    fitted_method: ClassVar[str] = "tmle"
+
+    # ------------------------------------------------------------- mapping API
+
+    def __getitem__(self, name: str) -> ParameterEstimate:
+        try:
+            return self.estimates[name]
+        except KeyError:
+            raise KeyError(
+                f"{name!r} was not estimated; this fit reports {list(self.estimates)}"
+            ) from None
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.estimates)
+
+    def __len__(self) -> int:
+        return len(self.estimates)
+
+    def __contains__(self, name: object) -> bool:
+        return name in self.estimates
+
+    def keys(self) -> Any:
+        """The parameter names in report order.
+
+        Returns
+        -------
+        KeysView of str
+            The keys of ``estimates``.
+        """
+        return self.estimates.keys()
+
+    def values(self) -> Any:
+        """The estimates in report order.
+
+        Returns
+        -------
+        ValuesView of ParameterEstimate
+            The values of ``estimates``.
+        """
+        return self.estimates.values()
+
+    def items(self) -> Any:
+        """The ``(name, estimate)`` pairs in report order.
+
+        Returns
+        -------
+        ItemsView of (str, ParameterEstimate)
+            The items of ``estimates``.
+        """
+        return self.estimates.items()
+
+    # --------------------------------------------------------------- inference
+
+    @property
+    def estimate(self) -> ParameterEstimate:
+        """The sole estimate, refusing ambiguity on a multi-parameter result."""
+        return sole_estimate(self.estimates)
+
+    @property
+    def inference_status(self) -> InferenceStatus:
+        """The inference status of the fit."""
+        return reported_status(self.estimates)
+
+    @property
+    def n(self) -> int:
+        """The number of rows."""
+        return self.data.n
+
+    def psi(self, name: str | None = None) -> float:
+        """Return a point estimate by parameter name.
+
+        Parameters
+        ----------
+        name : str or None
+            The parameter name.  ``None`` is allowed when the fit reported one.
+
+        Returns
+        -------
+        float
+            The point estimate.
+        """
+        return self.estimate.psi if name is None else self[name].psi
+
+    @property
+    def influence_curves(self) -> dict[str, FloatArray]:
+        """The influence curves by parameter name, on all ``n`` rows."""
+        return estimate_curves(self.estimates)
+
+    def covariance(self, names: Sequence[str] | None = None) -> FloatArray:
+        """Return the joint covariance of selected coefficients, across nodes as well.
+
+        Parameters
+        ----------
+        names : sequence of str or None
+            Names in output order.  ``None`` selects every coefficient.
+
+        Returns
+        -------
+        ndarray
+            The covariance of the estimators, at the cluster level on a clustered fit.
+        """
+        return estimate_covariance(self.estimates, names, cluster=self.data.cluster)
+
+    def contrast(
+        self,
+        function: Callable[[FloatArray], float],
+        names: Sequence[str],
+        *,
+        name: str | None = None,
+        scale: Scale = "difference",
+        gradient: Callable[[FloatArray], FloatArray] | None = None,
+        transform: Transform | None = None,
+    ) -> ParameterEstimate:
+        """Return a smooth function of coefficients with joint delta-method inference.
+
+        Parameters
+        ----------
+        function : callable
+            A smooth scalar function of the selected estimates.
+        names : sequence of str
+            The names passed to ``function`` in order.
+        name : str or None
+            The name of the derived estimate.
+        scale : str
+            The reported scale.
+        gradient : callable or None
+            The analytic gradient.  ``None`` uses central differences.
+        transform : Transform or None
+            The map the interval is computed on.
+
+        Returns
+        -------
+        ParameterEstimate
+            The derived estimate, with the inference status of the selected estimates.
+        """
+        return smooth_contrast(
+            self.estimates,
+            function,
+            names,
+            n=self.n,
+            cluster=self.data.cluster,
+            alpha=self.config.alpha_sig,
+            name=name,
+            scale=scale,
+            gradient=gradient,
+            transform=transform,
+        )
+
+    def _node(self, node: int | str) -> int:
+        """The position of a declared node in :attr:`BlipConfig.nodes`."""
+        for position, declared in enumerate(self.config.nodes):
+            if node in (declared.time, declared.treatment):
+                return position
+        raise KeyError(
+            f"node {node!r} was not declared; this fit reports nodes "
+            f"{[declared.time for declared in self.config.nodes]}"
+        )
+
+    def blip(self, node: int | str, level: object = None) -> Any:
+        """One node's coefficients, one row per feature and level.
+
+        Parameters
+        ----------
+        node : int or str
+            The node counted from one, or its treatment column.
+        level : object or None
+            One non-reference level.  ``None`` gives every level.
+
+        Returns
+        -------
+        dataframe
+            Columns ``level``, ``feature``, ``name``, ``estimate``, ``std_error``,
+            ``ci_lower`` and ``ci_upper``, in the backend the data came from.
+        """
+        declared = self.config.nodes[self._node(node)]
+        levels = declared.contrasts
+        if level is not None:
+            levels = tuple(other for other in levels if _same_label(level, other))
+            if not levels:
+                raise KeyError(
+                    f"level {level!r} is not a non-reference level of node {declared.time}; "
+                    f"they are {list(declared.contrasts)}"
+                )
+        rows: dict[str, list[Any]] = {
+            key: [] for key in ("level", "feature", "name", "estimate", "std_error")
+        }
+        rows["ci_lower"], rows["ci_upper"] = [], []
+        for other in levels:
+            for feature in declared.features:
+                name = blip_name(declared, other, feature)
+                estimate = self.estimates[name]
+                low, high = estimate.ci
+                rows["level"].append(str(other))
+                rows["feature"].append(feature)
+                rows["name"].append(name)
+                rows["estimate"].append(float(estimate.psi))
+                rows["std_error"].append(float(estimate.std_error))
+                rows["ci_lower"].append(float(low))
+                rows["ci_upper"].append(float(high))
+        return self.data.frame_like(rows)
+
+    def node_fit(self, node: int | str) -> LongitudinalResult:
+        """One declared node's working-model fit on its sub-panel.
+
+        Its regimens are the node's cells, each a level at the node and the reference after.
+        The positivity, learner and calibration views of a longitudinal fit draw on it.
+
+        Parameters
+        ----------
+        node : int or str
+            The node counted from one, or its treatment column.
+
+        Returns
+        -------
+        LongitudinalResult
+            The fit.
+        """
+        return self.node_fits[self._node(node)]
+
+    # ----------------------------------------------------------------- reports
+
+    @property
+    def diagnostics(self) -> Any:
+        """The diagnostics facade: support, nuisance models, scores and the truncation curve."""
+        from ..assessment import DiagnosticsFacade
+
+        return DiagnosticsFacade(self)
+
+    @property
+    def sensitivity(self) -> Any:
+        """The sensitivity-analysis facade.
+
+        Every row refuses on a blip projection, with its reason code and the roadmap item that
+        tracks the derivation.
+        """
+        from ..assessment import SensitivityFacade
+
+        return SensitivityFacade(self)
+
+    @property
+    def replayability(self) -> Any:
+        """Which assessment operations survive from the stored artifacts."""
+        from ..assessment import replayability
+
+        return replayability(self)
+
+    def validate(self) -> Any:
+        """Run the inexpensive default battery without refitting.
+
+        Returns
+        -------
+        ValidationReport
+            One item per validated check, each stating its row's status.
+        """
+        from ..assessment import validate_result
+
+        return validate_result(self)
+
+    def assess(
+        self,
+        *,
+        include_refits: bool = False,
+        include_retargets: bool = False,
+        arguments: Mapping[str, Mapping[str, Any]] | None = None,
+        random_state: int | None = None,
+    ) -> Any:
+        """Run the applicable post-fit assessment battery.
+
+        Parameters
+        ----------
+        include_refits : bool
+            Run requested operations that refit nuisance models.
+        include_retargets : bool
+            Include moderate retargets.
+        arguments : mapping or None
+            Per-operation keyword arguments.
+        random_state : int or None
+            Common seed for stochastic refit operations.
+
+        Returns
+        -------
+        AssessmentReport
+            Validation, diagnostics, and sensitivity in one report.
+        """
+        from ..assessment import assess_result
+
+        return assess_result(
+            self,
+            include_refits=include_refits,
+            include_retargets=include_retargets,
+            arguments=arguments,
+            random_state=random_state,
+        )
+
+    def support_report(self) -> dict[str, Any]:
+        """Each node's positivity record and its smallest cumulative probability.
+
+        Returns
+        -------
+        dict
+            By reported node, the stage-A fit's longitudinal diagnostics and the smallest
+            bounded cumulative probability of each cell.
+        """
+        report: dict[str, Any] = {}
+        for declared, fit in zip(self.config.nodes, self.node_fits, strict=True):
+            report[f"node {declared.time} ({declared.treatment})"] = {
+                "diagnostics": fit.diagnostics.support(),
+                "smallest_cumulative": {
+                    cell.regimen.label: float(np.min(cell.cumulative[cell.cumulative > 0.0]))
+                    if np.any(cell.cumulative > 0.0)
+                    else float("nan")
+                    for cell in fit.msm_fits[0].fits
+                },
+            }
+        return report
+
+    def nuisance_report(self) -> dict[str, Any]:
+        """Each node's stage-A learner diagnostics.
+
+        Returns
+        -------
+        dict
+            By reported node, the nuisance-model report of its stage-A fit.
+        """
+        return {
+            f"node {declared.time} ({declared.treatment})": fit.diagnostics.nuisance_models()
+            for declared, fit in zip(self.config.nodes, self.node_fits, strict=True)
+        }
+
+    def score_report(self) -> Any:
+        """Every stacked node score of every node's fit, against its tolerance.
+
+        Returns
+        -------
+        dataframe
+            One row per declared node, sub-node and working-model term: the stacked score,
+            the tolerance and whether the solve converged.
+        """
+        rows: dict[str, list[Any]] = {
+            key: [] for key in ("node", "sub_node", "term", "score", "tolerance", "converged")
+        }
+        tolerance = float(self.estimator.tol)
+        for declared, fit in zip(self.config.nodes, self.node_fits, strict=True):
+            (msm_fit,) = fit.msm_fits
+            depth = len(msm_fit.nodes)
+            for index, fluctuation in enumerate(msm_fit.nodes):
+                scores = np.atleast_1d(np.asarray(fluctuation.score, dtype=float))
+                for term, score in zip(msm_fit.model.terms, scores, strict=False):
+                    rows["node"].append(declared.time)
+                    rows["sub_node"].append(depth - index)
+                    rows["term"].append(term)
+                    rows["score"].append(float(score))
+                    rows["tolerance"].append(tolerance)
+                    rows["converged"].append(bool(fluctuation.converged))
+        return self.data.frame_like(rows)
+
+    def truncation_report(
+        self, bounds: Sequence[Any], estimands: Sequence[str] | None = None
+    ) -> Any:
+        """The coefficients refitted at each cumulative mechanism bound.
+
+        Each bound refits every node on the fit's own split and seed; the row at the fit's own
+        bound reproduces the fit.
+
+        Parameters
+        ----------
+        bounds : sequence of float or (lower, upper) pairs
+            The bounds.  A scalar ``b`` is ``(b, upper)`` with the fit's own upper bound.
+        estimands : sequence of str or None
+            The coefficients to report.  ``None`` reports all.
+
+        Returns
+        -------
+        dataframe
+            One row per bound and coefficient: the bound, the estimate, the fitted estimate
+            and the move from it.
+        """
+        names = list(self.estimates) if estimands is None else list(estimands)
+        unknown = [name for name in names if name not in self.estimates]
+        if unknown or not names:
+            raise _invalid(
+                f"estimands {unknown or names!r} name no coefficient this fit reported; choose "
+                f"from {list(self.estimates)}"
+            )
+        fitted = tuple(float(value) for value in self.config.g_bounds)
+        rows: list[dict[str, Any]] = []
+        for bound in bounds:
+            pair = (
+                (float(bound[0]), float(bound[1]))
+                if isinstance(bound, (tuple, list))
+                else (float(bound), fitted[1])
+            )
+            refit = self.estimator.refit(
+                self.data,
+                frozen_folds=(self.folds,),
+                frozen_seeds=(self.config.fit_seed,),
+                g_bounds=pair,
+            )
+            for name in names:
+                value = float(refit[name].psi)
+                rows.append(
+                    {
+                        "lower_bound": pair[0],
+                        "upper_bound": pair[1],
+                        "estimand": name,
+                        "psi": value,
+                        "fitted_psi": float(self[name].psi),
+                        "delta_from_fitted": value - float(self[name].psi),
+                        "is_fitted_bound": pair == fitted,
+                    }
+                )
+        keys = list(rows[0]) if rows else ["lower_bound", "estimand", "psi"]
+        return self.data.frame_like({key: [row[key] for row in rows] for key in keys})
+
+    def save(self, path: Any) -> Any:
+        """Persist the fitted result to a trusted joblib artifact.
+
+        The artifact records :data:`cleverly.__version__`.  A load by a different version
+        warns with :class:`~cleverly.exceptions.VersionMismatchWarning`.
+
+        Parameters
+        ----------
+        path : path-like
+            Destination file.
+
+        Returns
+        -------
+        Path
+            The destination path.
+        """
+        from ..estimators.serialize import save as _save
+
+        return _save(self, path)
+
+    def to_frame(self) -> Any:
+        """One row per coefficient, in the backend the data came from.
+
+        Returns
+        -------
+        dataframe
+            The columns of a point-treatment report, plus ``node``, ``level``, ``feature``
+            and ``target``, what the interval is valid for.
+        """
+        rows = [estimate.to_dict() for estimate in self.estimates.values()]
+        keys = list(dict.fromkeys(key for row in rows for key in row))
+        payload: dict[str, list[Any]] = {
+            key: [row.get(key, np.nan) for row in rows] for key in keys
+        }
+        nodes, levels, features = [], [], []
+        for declared in self.config.nodes:
+            for level in declared.contrasts:
+                for feature in declared.features:
+                    nodes.append(declared.time)
+                    levels.append(str(level))
+                    features.append(feature)
+        payload["node"] = nodes
+        payload["level"] = levels
+        payload["feature"] = features
+        payload["target"] = [self.label for _ in self.estimates]
+        return self.data.frame_like(payload)
+
+    def plot(self, **kwargs: Any) -> Any:
+        """Draw the coefficients with their intervals, as :func:`cleverly.plotting.forest`.
+
+        Parameters
+        ----------
+        **kwargs : Any
+            Passed to :func:`cleverly.plotting.forest`.
+
+        Returns
+        -------
+        Figure
+            The forest plot.
+        """
+        from ..plotting import forest
+
+        return forest(self, **kwargs)
+
+    def summary(self, *, detail: Detail = "short") -> Summary:
+        """The coefficients, what each one means, the features and the target.
+
+        Parameters
+        ----------
+        detail : {"short", "full"}, default="short"
+            ``"full"`` adds the assumptions, the settings and the method.
+
+        Returns
+        -------
+        Summary
+            The summary. It prints as text and renders as HTML in a notebook.
+        """
+        from ._blip_summary import blip_summary
+
+        return blip_summary(self, check_detail(detail))
+
+    def __repr__(self) -> str:
+        from ._blip_summary import blip_repr
+
+        return blip_repr(self)
+
+    def _repr_html_(self) -> str:
+        return self.summary().as_html()
+
+
+# ---------------------------------------------------------------------- one-call form
+
+
+def blip_projection(
+    data: Any,
+    *,
+    outcome: str,
+    treatment: Sequence[str],
+    baseline: Sequence[str],
+    time_varying: Sequence[Sequence[str]] | None = None,
+    censoring: Sequence[str] | None = None,
+    id: str | None = None,
+    weights: str | None = None,
+    nodes: Sequence[int | str] | None = None,
+    **kwargs: Any,
+) -> BlipProjectionResult:
+    """One-call blip projection, mirroring :func:`cleverly.longitudinal.ltmle`.
+
+    Parameters
+    ----------
+    data : DataFrame or LongitudinalData
+        One wide frame, or a container that has already read the columns.
+    outcome : str
+        The end-of-study outcome column.
+    treatment : sequence of str
+        The treatment column of each node, in time order.
+    baseline : sequence of str
+        The covariates measured before any treatment.
+    time_varying : sequence of sequence of str or None
+        The covariates measured before the treatment of each node.
+    censoring : sequence of str or None
+        The censoring column of each node.
+    id : str or None
+        A cluster column.
+    weights : str or None
+        A column of known observation weights.
+    nodes : sequence of int or str, or None
+        The nodes to report, as :class:`BlipProjection` reads them.
+    **kwargs : Any
+        The remaining :class:`BlipProjection` settings.
+
+    Returns
+    -------
+    BlipProjectionResult
+        The coefficients of every declared node.
+
+    See Also
+    --------
+    BlipProjection : The estimator class and its settings.
+
+    Examples
+    --------
+    >>> from cleverly.datasets import make_longitudinal
+    >>> from cleverly.learners import GLM
+    >>> from cleverly.longitudinal import blip_projection
+    >>> frame, _ = make_longitudinal(n=300, seed=0, censoring=False)
+    >>> result = blip_projection(
+    ...     frame,
+    ...     outcome="Y",
+    ...     treatment=["A1", "A2"],
+    ...     baseline=["W1", "W2"],
+    ...     time_varying=[[], ["L2"]],
+    ...     nodes=[2],
+    ...     outcome_learner=GLM(family="binomial"),
+    ...     treatment_learner=GLM(family="binomial"),
+    ...     n_folds=2,
+    ...     random_state=0,
+    ... )
+    >>> list(result)
+    ['blip_projection[A2:1.0:intercept]']
+    """
+    return BlipProjection(nodes, **kwargs).fit(
+        data,
+        outcome=outcome,
+        treatment=treatment,
+        baseline=baseline,
+        time_varying=time_varying,
+        censoring=censoring,
+        id=id,
+        weights=weights,
+    )

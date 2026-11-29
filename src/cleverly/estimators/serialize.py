@@ -52,7 +52,11 @@ _GZIP_MAGIC = b"\x1f\x8b"
 
 def _check_result(result: Any, *, operation: str) -> None:
     from ..effect_curves import EffectCurveResult
-    from ..longitudinal import LongitudinalResult, StructuralNestedMeanResult
+    from ..longitudinal import (
+        BlipProjectionResult,
+        LongitudinalResult,
+        StructuralNestedMeanResult,
+    )
     from ..survival.result import ContinuousSurvivalResult
     from .atmle_result import AdaptiveTMLEResult
     from .base import TMLEResult
@@ -62,6 +66,7 @@ def _check_result(result: Any, *, operation: str) -> None:
         TMLEResult,
         LongitudinalResult,
         StructuralNestedMeanResult,
+        BlipProjectionResult,
         EffectCurveResult,
         DoseResponseResult,
         AdaptiveTMLEResult,

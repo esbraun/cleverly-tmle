@@ -5320,3 +5320,50 @@ DOSE_RESPONSE_ASSUMPTIONS: Final[tuple[str, ...]] = (
     "had some chance of every dose near each declared dose inside the declared range",
 )
 HEADER_LABELS = HEADER_LABELS | {DOSE_RANGE, DOSE_KERNEL, DOSE_COUNT, DOSE_BANDWIDTHS}
+
+# ----------------------------------------------------------------- blip projection (X99)
+
+BLIP_PROJECTION_TITLE: Final = "Blip projection estimates"
+BLIP_PROJECTION_METHOD: Final = "TMLE of the projection of each node's blip (working model)"
+BLIP_PROJECTION_QUESTION: Final = (
+    "how the effect on {Y} of each declared treatment time varies with the declared features"
+)
+BLIP_PROJECTION_MEANING: Final = (
+    "coefficient of {feature} in the best weighted linear summary of the effect on {Y} of "
+    "{change} at time {t}, with earlier treatments as observed and later treatments at their "
+    "reference"
+)
+BLIP_PROJECTION_INTERCEPT: Final = (
+    "intercept of the best weighted linear summary of the effect on {Y} of {change} at time "
+    "{t}, with earlier treatments as observed and later treatments at their reference"
+)
+BLIP_WEIGHT: Final = "weight"
+BLIP_WEIGHT_UNIFORM: Final = "uniform"
+BLIP_WEIGHT_KNOWN: Final = "declared"
+BLIP_PROJECTION_RESTRICTION: Final = (
+    "none: the coefficients summarize the blip whatever its true form, so a feature left out "
+    "changes what they summarize, not whether the intervals cover it"
+)
+BLIP_PROJECTION_CONSTRUCTION: Final = (
+    "At each declared node, a pooled working-model TMLE on the units still followed at that "
+    "node: its history is the baseline, one cell per level of the node's treatment, and every "
+    "later treatment at its reference. The coefficients are the difference between each "
+    "level's cell and the reference cell. One outer split serves every node, so the "
+    "coefficients of all nodes share one covariance."
+)
+BLIP_NODE_FITS: Final = "Each node's own fit is result.node_fit(t)."
+
+BLIP_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType({"blip_projection": "note"})
+NOTE_CODES = MappingProxyType({**NOTE_CODES, **BLIP_NOTE_CODES})
+
+BLIP_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "blip_projection": (
+            "Each coefficient summarizes the blip at its node by weighted least squares on the "
+            "declared features. The intervals do not assume that the blip is linear in them; "
+            "they cover the summary, which equals the structural blip coefficients when the "
+            "blip is linear."
+        ),
+    }
+)
+NOTE_TEXTS = MappingProxyType({**NOTE_TEXTS, **BLIP_NOTE_TEXTS})
