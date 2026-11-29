@@ -518,13 +518,38 @@ def test_the_count_of_a_filled_cache_is_at_most_twice_what_clearing_it_releases(
         gc.collect()
         cache = result.assessment_cache
         counted = cache.nbytes
+        start = tracemalloc.take_snapshot()
         before, _ = tracemalloc.get_traced_memory()
         cache.clear()
         gc.collect()
         after, _ = tracemalloc.get_traced_memory()
+        end = tracemalloc.take_snapshot()
     finally:
         tracemalloc.stop()
-    assert counted <= 2 * (before - after)
+    assert counted <= 2 * (before - after), _release_report(counted, start, end)
+
+
+def _release_report(counted: int, start: tracemalloc.Snapshot, end: tracemalloc.Snapshot) -> str:
+    """What clearing freed and what was allocated meanwhile, by site, for a failure message.
+
+    The check fails on 3.11 in CI alone (2026-11-29, a ratio of 2.01 where a local run of the
+    same locked versions gives 1.87). The traced totals cannot say whether the cache freed less
+    or something allocated during the window; the sites can.
+    """
+    diff = end.compare_to(start, "lineno")
+    freed = [d for d in diff if d.size_diff < 0]
+    grown = [d for d in diff if d.size_diff > 0]
+
+    def sites(stats: list[tracemalloc.StatisticDiff]) -> str:
+        return "; ".join(f"{d.size_diff:+d} {d.traceback[0]}" for d in stats[:8])
+
+    return (
+        f"counted {counted}, freed {-sum(d.size_diff for d in freed)}, "
+        f"allocated {sum(d.size_diff for d in grown)} on {sys.version.split()[0]} "
+        f"({sys.platform}, {sys.implementation.cache_tag}); "
+        f"freed at {sites(sorted(freed, key=lambda d: d.size_diff))}; "
+        f"allocated at {sites(sorted(grown, key=lambda d: -d.size_diff))}"
+    )
 
 
 def test_the_count_stops_at_a_result_and_counts_a_shared_array() -> None:
