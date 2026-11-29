@@ -249,7 +249,22 @@ method the exact density and declare `known`, so a fit that learns its density m
 and reads experimental, with the shift row as the nearest. A user who passes the true density may
 declare it the same way.
 
-A cross-fitted density-route fit does not read the family: the
+A longitudinal policy fit with the TMLE or SDR engine reads the density learner too when its
+ratio is on the density route and some treatment node is continuous or mixed
+(`longitudinal_key`). In sample it reads `density_learner_family`, and out of fold it reads
+`density_learner_signature` and the bin count, as the point fit does. Most of these rows give the
+method the exact dose density, so they declare `known`; out of fold that is the signature `known`
+on the 320 bins the studies fit at n = 2,000. The pricing rows `G40.tau2`,
+`G40.tau3` and `G40.tau5` and the hazard row `G61.density` fit a correctly specified density with
+finitely many parameters on the data, a logistic hazard on a fixed spline basis and a (truncated)
+Gaussian location model, whose classes declare `cleverly_learner_family = "parametric"`. Those rows declare
+`parametric`, so an adaptive density learner reads experimental on them, and a parametric one
+matches them, its specification being the analyst's to judge. A fit that
+learns its density matches no exact-density row, and
+`tests/unit/test_support_rows.py` swaps the density on each kind of row to check that the fit
+leaves it.
+
+A cross-fitted point density-route fit does not read the family: the
 [learned-density study](method-evidence/point-shift-learned-density.md) measured a cross-fitted
 additive shift whose density is a regularized `HistGradientBoostingClassifier` on 40 bins. Out
 of fold the key reads the density learner's class and every setting but its seed

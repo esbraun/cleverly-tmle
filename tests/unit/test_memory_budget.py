@@ -35,11 +35,15 @@ def test_the_listed_keys_are_the_ones_read() -> None:
         (f"{SINGLE}[x]", False),
         (f"{SINGLE}_too", False),
         # An ``@`` inside a parameter id is not a group suffix.
-        ("tests/unit/test_x.py::test_y[a@b]", False),
+        ("elsewhere/test_x.py::test_y[a@b]", False),
     ],
 )
 def test_a_listed_test_is_known_with_or_without_its_group(nodeid: str, listed: bool) -> None:
     assert budget.heavy(nodeid) is listed
+
+
+#: The other node ids name no real test: a path under ``tests/`` would read as a reference to
+#: one, which ``test_documentation_links.py`` checks.
 
 
 def _reading(nodeid: str, rise: int) -> budget.Reading:
@@ -49,19 +53,19 @@ def _reading(nodeid: str, rise: int) -> budget.Reading:
 def test_the_gate_fails_an_unlisted_test_over_the_limit_and_no_other() -> None:
     limit = budget.LIMIT_MIB
     readings = [
-        _reading("tests/unit/test_a.py::test_at_the_limit", limit),
-        _reading("tests/unit/test_a.py::test_over_the_limit", limit + 1),
+        _reading("elsewhere/test_a.py::test_at_the_limit", limit),
+        _reading("elsewhere/test_a.py::test_over_the_limit", limit + 1),
         _reading(SINGLE, 10 * limit),
         _reading(f"{FAMILY}any]@band_rerun", 10 * limit),
     ]
     assert [r.nodeid for r in budget.check(readings)] == [
-        "tests/unit/test_a.py::test_over_the_limit"
+        "elsewhere/test_a.py::test_over_the_limit"
     ]
 
 
 def test_the_readings_skip_a_line_a_dying_worker_cut_short(tmp_path: Path) -> None:
     (tmp_path / "gw0.tsv").write_text(
-        "1\ttests/unit/test_a.py::test_one\t100\t900\t120\n1\ttests/unit/test_a.py::test_t",
+        "1\telsewhere/test_a.py::test_one\t100\t900\t120\n1\telsewhere/test_a.py::test_t",
         encoding="utf-8",
     )
     (readings,) = budget.read(tmp_path)

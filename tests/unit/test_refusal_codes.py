@@ -323,6 +323,11 @@ _MALFORMED = "a malformed argument: a value or a type outside the argument's dom
 #: text. The value says why the raise reports a malformed argument and refuses no capability.
 BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     (
+        "src/cleverly/_support_rows.py",
+        "density_bins is read only with density_learner",
+    ): "long_row declaration check: a support row built at import with a bin count and no "
+    "density learner is a malformed row declaration, which no user argument reaches",
+    (
         "src/cleverly/survival/_longitudinal_nuisance.py",
         "the private weight seam fits one-member libraries only",
     ): "a private test seam that no public argument reaches; a caller cannot meet it",
