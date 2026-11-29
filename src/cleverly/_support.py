@@ -563,7 +563,9 @@ def _with_dependence(key: SupportKey, data: Any) -> SupportKey:
     A replicate fit reads ``"replicate"`` when the smallest design df over the whole design and
     each declared baseline stratum is at least
     :data:`~cleverly._inference_status.REPLICATE_DF_FLOOR`, and ``"replicate_below_floor"``
-    otherwise. Those are the rows the point estimates read (X2).
+    otherwise. Those are the rows the point estimates read before the fit; an estimate on a
+    smaller df of its own reads below the floor at :func:`support_for`
+    (:func:`replicate_below_floor`, X2).
     """
     if getattr(data, "replicates", None) is not None:
         tier = (
@@ -573,6 +575,36 @@ def _with_dependence(key: SupportKey, data: Any) -> SupportKey:
         )
         return replace(key, dependence=tier)
     return replace(key, dependence=_dependence(_positive_mass_clusters(data), interval_floor(key)))
+
+
+def replicate_below_floor(key: SupportKey, reference_df: float | None) -> bool:
+    """Whether one estimate of a replicate fit reads below :data:`REPLICATE_DF_FLOOR`.
+
+    The fit's key reads the design and each declared baseline stratum before the fit. An
+    estimate whose curve is zero on whole PSUs outside any declared stratum, such as an
+    indicator projection over a few PSUs, has a smaller design df of its own, and its
+    ``reference_df`` reads it (X2, plan 3.4).
+
+    Parameters
+    ----------
+    key : SupportKey
+        The fit's key.
+    reference_df : float or None
+        The estimate's t-reference df, or ``None`` when it shows no interval.
+
+    Returns
+    -------
+    bool
+        ``True`` when the key reads ``"replicate_below_floor"``, or reads ``"replicate"`` and
+        the estimate's own df is below the floor.
+    """
+    if key.dependence == "replicate_below_floor":
+        return True
+    return (
+        key.dependence == "replicate"
+        and reference_df is not None
+        and reference_df < REPLICATE_DF_FLOOR
+    )
 
 
 def replicate_design_df(data: Any) -> float:
@@ -607,9 +639,10 @@ def unbalanced_psu_folds(estimator: Any, data: Any) -> bool:
     """Whether a cross-fitted replicate fit's folds miss Karim's (C2) balance within strata.
 
     Two cases: no design ``strata=`` on a stratified type, or a declared split plan with
-    more folds than the smallest stratum's PSU groups, or with a stratum whose groups the
-    plan does not spread evenly over the folds. A generated split under ``strata=`` is drawn
-    balanced (:func:`~cleverly.learners.crossfit.psu_balanced_folds`) and takes no qualifier.
+    more folds than the smallest stratum's PSU groups, or with a stratum whose groups some
+    repeat of the plan does not spread evenly over the folds. A generated split under
+    ``strata=`` is drawn balanced (:func:`~cleverly.learners.crossfit.psu_balanced_folds`) and
+    takes no qualifier.
 
     Parameters
     ----------
@@ -631,7 +664,6 @@ def unbalanced_psu_folds(estimator: Any, data: Any) -> bool:
     plan = getattr(estimator, "split_plan", None)
     if plan is None:
         return False
-    assignment = np.asarray(plan.assignments[0])
     groups = np.asarray(data.cluster)
     live = np.asarray(rw.positive)
     folds = int(plan.n_folds)
@@ -639,10 +671,11 @@ def unbalanced_psu_folds(estimator: Any, data: Any) -> bool:
         members = np.unique(groups[live & (rw.strata == h)])
         if members.size < folds:
             return True
-        first = np.array([assignment[np.flatnonzero(groups == g)[0]] for g in members])
-        counts = np.bincount(first, minlength=folds)
-        if int(counts.max() - counts.min()) > 1:
-            return True
+        rows = np.array([np.flatnonzero(groups == g)[0] for g in members])
+        for drawn in plan.assignments:
+            counts = np.bincount(np.asarray(drawn)[rows], minlength=folds)
+            if int(counts.max() - counts.min()) > 1:
+                return True
     return False
 
 
@@ -797,9 +830,9 @@ SOFT_QUALIFIERS: Final[frozenset[str]] = frozenset({ADAPTIVE_NUISANCE, ADAPTIVE_
 
 #: The reason a replicate fit below :data:`REPLICATE_DF_FLOOR` reads experimental (X2).
 REPLICATE_BELOW_FLOOR_REASON: Final[str] = (
-    f"This fit's design has fewer than {REPLICATE_DF_FLOOR} degrees of freedom on the design or "
-    "on a declared baseline stratum, below the provisional floor the replicate-weight study, "
-    "not yet registered, is to measure."
+    f"This estimate reads fewer than {REPLICATE_DF_FLOOR} design degrees of freedom, on the "
+    "design, on a declared baseline stratum or on the PSUs its own curve reads, below the "
+    "provisional floor the replicate-weight study, not yet registered, is to measure."
 )
 
 #: The theory reason of an in-sample ``t``-tier fit with an adaptive nuisance learner.
@@ -2125,7 +2158,7 @@ def support_for(
         reasons.append(_sentence(condition.condition))
         if condition.roadmap is not None:
             evidence.append(condition.roadmap)
-    if classification.key.dependence == "replicate_below_floor":
+    if replicate_below_floor(classification.key, reference_df):
         reasons.append(REPLICATE_BELOW_FLOOR_REASON)
     if record is not None and record.interval == "shown":
         applied = {status}

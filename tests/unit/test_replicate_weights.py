@@ -818,16 +818,20 @@ def test_t9_a_declared_split_plan_is_read_for_balance_within_strata() -> None:
     piled = np.where(psu < 2, 0, psu % 2).tolist()  # stratum 0 holds both PSUs in fold 0
     three = (psu % 3).tolist()  # three folds over strata of two PSUs
 
-    def plan(assignment: list[int]) -> Any:
+    def plan(*assignments: list[int]) -> Any:
         # The qualifier reads the estimator's cross_fit and split_plan only; a hand-built plan
         # carries no generator record, which TMLE itself would refuse later.
         from types import SimpleNamespace
 
-        return SimpleNamespace(cross_fit=True, split_plan=SplitPlan([assignment]))
+        return SimpleNamespace(cross_fit=True, split_plan=SplitPlan(list(assignments)))
 
     assert not unbalanced_psu_folds(plan(balanced), data)
     assert unbalanced_psu_folds(plan(piled), data)
     assert unbalanced_psu_folds(plan(three), data)
+    # Review 2 minor 2: every repeat is read, not the first alone.
+    assert not unbalanced_psu_folds(plan(balanced, balanced), data)
+    assert unbalanced_psu_folds(plan(balanced, piled), data)
+    assert unbalanced_psu_folds(plan(piled, balanced), data)
     assert not unbalanced_psu_folds(_tmle(cross_fit=True), data)
 
 
@@ -975,6 +979,35 @@ def test_t11b_the_omitted_variable_bound_se_is_the_replicate_variance(
     mutated = omitted_variable.omitted_variable_bounds(brr_point, "ate")
     assert _relative(mutated.ci_lower, bounds.ci_lower) > 1e-3
     assert bounds.lower == pytest.approx(mutated.lower, rel=1e-12)
+
+
+def test_t11b_the_plugin_nu2_correction_reads_the_replicate_variance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review 2 minor 1: the stability check of the nu^2 correction, on a mechanism term."""
+    from cleverly.sensitivity import omitted_variable
+
+    frame, design = _brr_frame(L=16, per=10)
+    result = _fit(_tmle(g_bounds=(1e-6, 1 - 1e-6)), _data(frame, replicates=design))
+    seen: list[float] = []
+    original = omitted_variable.correction_refusal
+
+    def recording(nu2: float, correction: float, variance: float) -> Any:
+        seen.append(variance)
+        return original(nu2, correction, variance)
+
+    spy = _Spy()
+    monkeypatch.setattr(omitted_variable, "correction_refusal", recording)
+    monkeypatch.setattr(omitted_variable, "variance_operator", spy)
+    bounds = omitted_variable.omitted_variable_bounds(result, "ate", nu2_estimator="plugin")
+    assert bounds.limit_refusal is None and bounds.nu2_correction is not None
+    assert len(seen) == 1
+    rw = result.data.replicates
+    # The variance checked is the replicate variance of a curve the operator read, and that
+    # curve's cluster variance differs: a cluster fallback would match none of them.
+    matched = [c for c in spy.curves if replicate_variance(c, rw) == pytest.approx(seen[0])]
+    assert matched
+    _apart(matched[0], result)
 
 
 def test_t11b_the_score_assessment_and_the_tilt_read_the_replicate_variance(
@@ -1737,6 +1770,41 @@ def test_t20_the_support_tier_reads_each_baseline_stratum_df() -> None:
     for data, tier in ((small, "replicate_below_floor"), (whole, "replicate")):
         key = classify_point_fit(_tmle(), data, ("ate",), source="test").key
         assert key.dependence == tier
+
+
+def test_t20_an_estimate_on_few_psus_reads_below_the_floor_on_a_wide_design() -> None:
+    """Review 2 M1: an indicator projection over 6 of 64 PSUs has df 3 on a df-32 design."""
+    from cleverly._support import classify_point_fit, replicate_design_df
+    from cleverly.bases import Indicators, Modifiers
+    from cleverly.effect_modification import EffectModification
+
+    frame, design = _brr_frame(L=32, per=10)
+    frame["reg"] = (frame["st"] < 3).astype(int)
+    data = CausalData.from_frame(
+        frame,
+        outcome="y",
+        treatment="a",
+        covariates=["w1", "reg"],
+        weights="wt",
+        replicates=design,
+    )
+    projection = EffectModification(
+        Indicators("reg", levels=(0, 1), intercept=False),
+        Modifiers(["reg"], levels={"reg": (0, 1)}),
+        "difference",
+    )
+    estimator = _tmle(effect_modification=projection)
+    result = _fit(estimator, data)
+    assert replicate_design_df(data) == 32
+    key = classify_point_fit(estimator, data, tuple(result.estimates), source="test").key
+    assert key.dependence == "replicate"
+    narrow = result.estimates["cate_projection[reg[1]]"]
+    wide = result.estimates["cate_projection[reg[0]]"]
+    assert narrow.reference_df is not None and narrow.reference_df < REPLICATE_DF_FLOOR
+    assert wide.reference_df is not None and wide.reference_df >= REPLICATE_DF_FLOOR
+    # The old rule read the fit's key alone, so neither estimate named the floor.
+    assert REPLICATE_BELOW_FLOOR_REASON in narrow.support.reason
+    assert REPLICATE_BELOW_FLOOR_REASON not in wide.support.reason
 
 
 # ---- T20 and the registry --------------------------------------------------------------------

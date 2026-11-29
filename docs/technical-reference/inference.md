@@ -844,9 +844,11 @@ band draws from the refitted covariance through its symmetric square root. `band
 puts each critical value on the estimate's design df. A fit reports no default band, as a
 clustered fit with a t reference does.
 
-The support label reads experimental until the replicate study registers its rows: a fit at or
-above `REPLICATE_DF_FLOOR` reads the `"replicate"` dependence tier, and one below it
-`"replicate_below_floor"`, which names the floor in its reason.
+The support label reads experimental until the replicate study registers its rows: a fit whose
+design and declared baseline strata are at or above `REPLICATE_DF_FLOOR` reads the `"replicate"`
+dependence tier, and one below it `"replicate_below_floor"`, which names the floor in its reason.
+An estimate whose own design df is below the floor, such as an indicator projection over a few
+PSUs, names the floor too and reads experimental on a `"replicate"` fit (T20).
 
 ## Transformed parameters
 
