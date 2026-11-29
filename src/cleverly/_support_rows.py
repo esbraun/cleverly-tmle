@@ -4444,6 +4444,8 @@ def long_row(
     node_bounds: bool = False,
     hazard_pooling: str = "node",
     tuned_cap: bool = False,
+    tuned_atoms: bool = False,
+    fitted_policy: bool = False,
     ratio_trim: bool = False,
     markov_order: bool = False,
     dose_atoms: bool = False,
@@ -4508,6 +4510,10 @@ def long_row(
         How the row's fits pool the censoring and hazard regressions over the nodes.
     tuned_cap : bool, default False
         Whether the row's fits declare a policy cap tuned on the data.
+    tuned_atoms : bool, default False
+        Whether a tuned cap moves a dose with declared atoms.
+    fitted_policy : bool, default False
+        Whether a regimen has a :class:`~cleverly.interventions.FittedPolicy` node.
     ratio_trim : bool, default False
         Whether the row's fits declare ``ratio_trim=``.
     markov_order : bool, default False
@@ -4572,6 +4578,8 @@ def long_row(
                 markov_order=markov_order,
                 dose_atoms=dose_atoms,
                 tuned_cap=tuned_cap,
+                tuned_atoms=tuned_atoms,
+                fitted_policy=fitted_policy,
                 stopping=stopping,
                 step_bound=step_bound,
                 iterate=iterate,

@@ -1466,9 +1466,15 @@ class TestPublishedVerdicts:
                     "share_dropped_control",
                     "interpolating_control",
                     "mar_variance_control",
+                    "atom_normalisation_control",
+                    "atom_term_dropped_control",
                 ):
+                    # ``mtp-tuning-extensions`` declares node 2's term with the continuous
+                    # sub-density mis-normalised, and the curve without the atom term.
                     expected = row.se_ratio_ci_upper < study.margins.calibration_se_ratio[0]
-                elif suffix == "inflated_se_control":
+                elif suffix in ("inflated_se_control", "continuity_form_control"):
+                    # ``mtp-tuning-extensions`` adds the continuity form of node 2's tuner
+                    # influence at a quantile on the atom, which must read above the band.
                     expected = row.se_ratio_ci_lower > study.margins.calibration_se_ratio[1]
                 elif suffix in (
                     "wrong_gamma_control",

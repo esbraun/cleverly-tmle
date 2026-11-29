@@ -13711,3 +13711,97 @@ STUDY_CELLS.update(
         },
     }
 )
+
+
+#: ``mtp-tuning-extensions`` (X75 S1): tuned caps at a dose with declared atoms, a fitted policy,
+#: a declared stopping rule and repeated splits, on the two-node laws Q, QA and Q2A of
+#: ``tests/law_q_tuned.py`` and ``tests/law_q_tuned_atoms.py``.  The labels and controls are those
+#: of ``tests/studies/canonical_mtp_tuning_extensions.py``.
+_MTE_SLUG = "mtp-tuning-extensions"
+IMPLEMENTATIONS["cleverly-mtp-tuning-extensions"] = (
+    "`cleverly` LTMLE and SDR under tuned caps at a dose with atoms, fitted policies, stopping "
+    "rules and repeated splits"
+)
+STUDY_SCENARIOS.update(
+    {
+        (_MTE_SLUG, f"population_quantile_atoms_{estimator}"): (
+            "two-node law QA (atom 0 of mass 0.5 at node 2) with dose-quantile caps, "
+            f"{estimator.upper()}"
+        )
+        for estimator in ("ltmle", "sdr")
+    }
+)
+_MTE_ARMS = {
+    "population_quantile_atoms": (
+        "law QA, one fold, the population target of a dose-quantile cap at 0.75 that holds the atom"
+    ),
+    "population_quantile_in_jump": (
+        "law QA, one fold, the population target of a dose-quantile cap at 0.45, on the atom"
+    ),
+    "population_regression_atoms": (
+        "law Q2A (atoms 0 and 1), one fold, the population target of a linear quantile "
+        "regression cap on W"
+    ),
+    "fold_average_quantile_atoms": (
+        "law QA, five folds, the fold-average target of the dose-quantile cap at 0.75"
+    ),
+    "fold_average_fitted": (
+        "law Q, five folds, the fold-average target of a fitted policy at node 2"
+    ),
+    "fold_average_stopping": (
+        "law Q, five folds, the fold-average target under stopping='sample_size' with a "
+        "step bound of 0.1"
+    ),
+    "population_quantile_repeats": (
+        "law Q, five folds on the classifier route repeated three times, the population target"
+    ),
+}
+_MTE_CONTROLS = {
+    "shrunken_se_control": (
+        "the reported standard errors are multiplied by a declared factor below one",
+        "the SE-ratio interval must fall below the calibration band",
+    ),
+    "noise_control": (
+        "a declared scale of independent noise is added to each estimate",
+        "the SE-ratio interval must fall below the calibration band",
+    ),
+    "term_dropped_control": (
+        "the reported standard error omits the tuning term of the curve",
+        "the SE-ratio interval must fall below the calibration band",
+    ),
+    "atom_normalisation_control": (
+        "node 2's tuning term divides the continuous sub-density by the weight off the atom",
+        "the SE-ratio interval must fall below the calibration band",
+    ),
+    "atom_term_dropped_control": (
+        "the reported standard error omits the atom term of node 2's cap derivative",
+        "the SE-ratio interval must fall below the calibration band",
+    ),
+    "continuity_form_control": (
+        "the curve adds the continuity form of node 2's tuner influence at a quantile on the atom",
+        "the SE-ratio interval must fall above the calibration band",
+    ),
+    "population_truth_control": (
+        "the fold-average rows are scored on the population target",
+        "the SE-ratio interval must fall below the calibration band",
+    ),
+}
+STUDY_CELLS.update(
+    {
+        **{
+            (_MTE_SLUG, "interval_calibration", f"{label}__correctly_specified"): (
+                f"{words}: both nuisances are correctly specified",
+                "SE ratio and coverage intervals both inside their calibration bands",
+            )
+            for label, words in _MTE_ARMS.items()
+        },
+        **{
+            (_MTE_SLUG, "interval_calibration", f"{label}__{control}"): (
+                f"{_MTE_ARMS[label]}: {tested}",
+                required,
+            )
+            for label in _MTE_ARMS
+            for control, (tested, required) in _MTE_CONTROLS.items()
+        },
+    }
+)
