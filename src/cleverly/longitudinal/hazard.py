@@ -113,8 +113,11 @@ from ..fluctuation._score import (
     rule_ratio_at,
 )
 from ..fluctuation.iterative import TargetingFailure, _line_step, _Visited
+from ..learners._fitting import JointHazardLearner, clone_learner, misplaced_hazard_learner
 from ..learners.crossfit import Folds
+from ..learners.torch._core import NetworkDiagnostics
 from ..msm import ProjectionFit, solve_projection
+from ..utils.random import note_learner_fit
 from ._fit_cache import frozen
 from .data import LongitudinalData
 from .msm import MSMRegimenFit, RegimenMSM
@@ -151,6 +154,9 @@ __all__ = [
     "hazard_later_mtp_refusal",
     "hazard_msm_mtp_refusal",
     "hazard_mtp_replay_refusal",
+    "hazard_network_backward_refusal",
+    "hazard_network_design_reasons",
+    "hazard_network_pooling_refusal",
     "hazard_node_kind_refusal",
     "hazard_path_cap_refusal",
     "hazard_separable_mtp_refusal",
@@ -163,6 +169,8 @@ __all__ = [
     "path_slots",
     "project_curves",
     "refuse_hazard_design",
+    "refuse_hazard_network",
+    "refuse_hazard_network_design",
     "refuse_hazard_settings",
     "refuse_multinode_design",
     "refuse_multinode_time_varying",
@@ -529,6 +537,10 @@ class InitialHazards:
         several nodes, whose level axis holds treatment paths that an observed path need not
         follow.  ``None`` on a held categorical node, where the observed level of ``hazards``
         holds them.
+    network_diagnostics : tuple of NetworkDiagnostics
+        One training record per outer fold, in fold order, when a joint hazard learner such
+        as :class:`~cleverly.learners.torch.HazardNetwork` fitted the hazards (X94 (b)).
+        Empty on the classifier path, whose ``diagnostics`` hold the Super Learner records.
     """
 
     hazards: FloatArray
@@ -536,6 +548,7 @@ class InitialHazards:
     diagnostics: tuple[tuple[object, ...], ...] = ()
     slots: dict[str, FloatArray] = field(default_factory=dict)
     observed: FloatArray | None = None
+    network_diagnostics: tuple[NetworkDiagnostics, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1329,7 +1342,12 @@ def fit_hazards(
     levels : sequence of Plan
         One plan per treatment level, from :func:`level_plans`.
     learner : object
-        The hazard learner, a classifier.
+        The hazard learner: a classifier, or a
+        :class:`~cleverly.learners._fitting.JointHazardLearner` such as
+        :class:`~cleverly.learners.torch.HazardNetwork`, which fits every node and cause at
+        once, one fit per outer fold, on a baseline design (X94 (b)).  ``cause_order`` does
+        not apply to it, since a joint multinomial gives the same hazards in any order, and
+        ``"pooled"``, ``fit_rows`` and ``current_levels`` are refused beside it.
     folds : Folds
         The outer split.
     n_jobs : int
@@ -1369,6 +1387,17 @@ def fit_hazards(
     """
     at_risk, events = event_indicators(data)
     n_causes = events.shape[2]
+    if isinstance(learner, JointHazardLearner):
+        # One fit per outer fold on the baseline design (X94 (b)).  The preflight refuses
+        # every caller that passes the options below; the checks keep a direct call honest.
+        name = type(learner).__name__
+        if fit_rows is not None or current_levels:
+            option = "`fit_rows=`" if fit_rows is not None else "`current_levels=True`"
+            raise CapabilityError.from_refusal(hazard_network_backward_refusal(option, name))
+        if hazard_pooling == "pooled":
+            raise CapabilityError.from_refusal(hazard_network_pooling_refusal(name))
+        refuse_hazard_network_design(data, name)
+        return _fit_joint_hazards(data, levels, at_risk, events, learner, folds, slots, n_jobs)
     if hazard_pooling == "pooled":
         return _fit_pooled_hazards(
             data,
@@ -1477,6 +1506,247 @@ def fit_hazards(
     )
 
 
+def hazard_network_design_reasons(data: LongitudinalData) -> tuple[str, ...]:
+    """What makes ``data`` a design a joint hazard learner cannot fit, in words.
+
+    A joint hazard learner maps the baseline covariates and one baseline treatment to every
+    node's hazards, so every node must share one design.  A covariate block at node 1 is
+    measured before the decision and enters every node's design alike, as
+    :func:`~cleverly.longitudinal.hazard_backward.later_covariates` reads it.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared survival panel.
+
+    Returns
+    -------
+    tuple of str
+        One phrase per reason; empty when the design is a baseline design.
+    """
+    reasons = []
+    if not data.treatment_held and data.n_decisions > 1:
+        reasons.append(f"a treatment decision at each of {data.n_decisions} nodes")
+    later = [name for block in data.time_varying_names[1:] for name in block]
+    if later:
+        listed = ", ".join(repr(name) for name in later[:3]) + (", ..." if len(later) > 3 else "")
+        reasons.append(f"covariates measured after baseline ({listed})")
+    elif data.markov_order is not None and data.time_varying_names[0]:
+        reasons.append(
+            f"a node-1 covariate block that the Markov order {data.markov_order} window "
+            "leaves out of the later nodes"
+        )
+    return tuple(reasons)
+
+
+def refuse_hazard_network_design(data: LongitudinalData, name: str) -> None:
+    """Refuse a joint hazard learner on a design whose node designs differ (X94 (b)).
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared survival panel.
+    name : str
+        The learner's class name.
+
+    Raises
+    ------
+    CapabilityError
+        When :func:`hazard_network_design_reasons` names a reason.
+    """
+    reasons = hazard_network_design_reasons(data)
+    if reasons:
+        raise CapabilityError.from_refusal(
+            Refusal(
+                RefusalReason.API_REDIRECTION,
+                f"`{name}` maps the baseline covariates and the baseline treatment to every "
+                "node's hazards, so it needs one baseline treatment and no covariate measured "
+                f"after baseline. This design has {' and '.join(reasons)}.",
+                "Use a classifier hazard learner, such as `TorchMLPClassifier`, which fits "
+                "each node's design.",
+            )
+        )
+
+
+def hazard_network_pooling_refusal(name: str) -> Refusal:
+    """The refusal of ``hazard_pooling="pooled"`` beside a joint hazard learner (X94 (b)).
+
+    Parameters
+    ----------
+    name : str
+        The learner's class name.
+
+    Returns
+    -------
+    Refusal
+        An ``api_redirection``.
+    """
+    return Refusal(
+        RefusalReason.API_REDIRECTION,
+        '`hazard_pooling="pooled"` pools one classifier over the nodes. '
+        f"`{name}` already fits every node at once.",
+        'Leave `hazard_pooling` at `"node"`.',
+    )
+
+
+def hazard_network_backward_refusal(option: str, name: str) -> Refusal:
+    """The refusal of a per-fold, per-node hazard refit beside a joint hazard learner.
+
+    Parameters
+    ----------
+    option : str
+        What asks for the refit.
+    name : str
+        The learner's class name.
+
+    Returns
+    -------
+    Refusal
+        An ``api_redirection``.
+    """
+    return Refusal(
+        RefusalReason.API_REDIRECTION,
+        f"{option} refits the hazards on each fold's rows at each node's own design, which "
+        f"`{name}`'s one baseline fit does not provide.",
+        "Use a classifier hazard learner.",
+    )
+
+
+def refuse_hazard_network(
+    data: LongitudinalData,
+    *,
+    survival_model: str | None,
+    hazard_pooling: str,
+    learners: dict[str, object],
+) -> None:
+    """Refuse every composition of a joint hazard learner that is not a baseline hazard fit.
+
+    Run before any learner.  A joint hazard learner (such as
+    :class:`~cleverly.learners.torch.HazardNetwork`) is the hazard learner of
+    ``survival_model="hazard"`` only, beside ``hazard_pooling="node"``, on a design with one
+    baseline treatment and no covariate measured after baseline.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared panel.
+    survival_model : str or None
+        The estimator's survival model; ``None`` for an estimator without one.
+    hazard_pooling : str
+        The declared pooling.
+    learners : dict of str to object
+        The estimator's learners by keyword, ``outcome_learner`` first.
+
+    Raises
+    ------
+    CapabilityError
+        When the composition is refused.
+    """
+    joint = {
+        keyword: type(learner).__name__
+        for keyword, learner in learners.items()
+        if isinstance(learner, JointHazardLearner)
+    }
+    for keyword, name in joint.items():
+        if keyword != "outcome_learner" or survival_model != "hazard":
+            raise CapabilityError.from_refusal(misplaced_hazard_learner(name))
+    if "outcome_learner" in joint:
+        name = joint["outcome_learner"]
+        if hazard_pooling == "pooled":
+            raise CapabilityError.from_refusal(hazard_network_pooling_refusal(name))
+        refuse_hazard_network_design(data, name)
+
+
+def _fold_empty_cells(
+    at_risk: BoolArray, events: FloatArray, weights: FloatArray, rows: IntArray
+) -> BoolArray:
+    """``(T, J)`` the cells with no weighted event among the at-risk ``rows``.
+
+    The rule of the classifier path at each node and cause, read on one fold's training rows.
+    """
+    # ``events`` is zero off the risk set (:func:`event_indicators`).
+    del at_risk
+    weighted = events[rows] * weights[rows][:, None, None]
+    return np.asarray(~np.any(weighted > 0.0, axis=0), dtype=bool)
+
+
+def _fit_joint_hazards(
+    data: LongitudinalData,
+    levels: Sequence[Plan],
+    at_risk: BoolArray,
+    events: FloatArray,
+    learner: Learner,
+    folds: Folds,
+    slots: Sequence[MTPSlots],
+    n_jobs: int,
+) -> InitialHazards:
+    """Every node's hazards from one joint hazard learner per outer fold (X94 (b)).
+
+    Fold :math:`f` clones the learner and fits it on its training rows, with each cell that
+    holds no weighted event among those rows held at zero hazard.  Its predictions on the
+    rows it held out, at every level plan's design and every slot's, are stitched in, so
+    each row's hazards come from the fold that held it out; ``n_folds=1`` fits and predicts
+    every row.  A cell is listed in ``no_event_nodes`` only when no fold's training rows hold
+    its event, which on the single fold is the classifier path's full-sample rule.  The
+    folds run one after another, whatever ``n_jobs``: the network's own fit runs at the
+    package's thread limit.
+    """
+    del n_jobs  # the folds run in order; see the docstring
+    n, n_times, n_causes = events.shape
+    design = data.history_design(n_times, include_current=True)
+    for time in range(1, n_times):
+        # The preflight refuses a design whose nodes differ; this guards the layout.
+        if not np.array_equal(data.history_design(time, include_current=True), design):
+            raise RuntimeError(f"the node-{time} hazard design is not the baseline design")
+    predict = {
+        plan.label: data.history_design(n_times, treatment=plan.values, include_current=True)
+        for plan in levels
+    }
+    slot_keys = _slot_predictions(data, n_times, slots, design, predict)
+    out = {key: np.zeros((n, n_times, n_causes)) for key in predict}
+    weights = np.asarray(data.weights, dtype=float)
+    splits = [(np.arange(n), np.arange(n))] if folds.is_single else [(tr, te) for tr, te in folds]
+    empty_everywhere = np.ones((n_times, n_causes), dtype=bool)
+    records: list[NetworkDiagnostics] = []
+    for index, (train_rows, test_rows) in enumerate(splits):
+        empty = _fold_empty_cells(at_risk, events, weights, train_rows)
+        empty_everywhere &= empty
+        note_learner_fit()
+        model = clone_learner(learner)
+        model.fit_hazards(
+            design[train_rows], at_risk[train_rows], events[train_rows], weights[train_rows], empty
+        )
+        for key, matrix in predict.items():
+            out[key][test_rows] = np.asarray(
+                model.predict_hazards(matrix[test_rows]),
+                dtype=float,
+            ).reshape(test_rows.size, n_times, n_causes)
+        record = getattr(model, "training_record", None)
+        if record is not None:
+            fold = 0 if folds.is_single else index + 1
+            records.append(NetworkDiagnostics.of(fold, record, int(train_rows.size)))
+    hazards = (
+        np.stack([out[plan.label] for plan in levels], axis=2)
+        if levels
+        else np.zeros((n, n_times, 0, n_causes))
+    )
+    slot_hazards = {
+        label: np.stack([out[key] for key in keys], axis=2) for label, keys in slot_keys.items()
+    }
+    # Slot 0 of every policy is the observed treatment; a held categorical node reads its
+    # observed level from ``hazards``.
+    observed = slot_hazards[slots[0].label][:, :, 0, :] if slots else None
+    no_events = tuple(
+        (time + 1, cause)
+        for time in range(n_times)
+        for cause in range(n_causes)
+        if empty_everywhere[time, cause]
+    )
+    # One empty entry per (node, cause), as the nuisance report indexes the classifier path's.
+    diagnostics: tuple[tuple[object, ...], ...] = tuple(() for _ in range(n_times * n_causes))
+    return InitialHazards(hazards, no_events, diagnostics, slot_hazards, observed, tuple(records))
+
+
 def plan_hazards(
     data: LongitudinalData,
     *,
@@ -1491,7 +1761,8 @@ def plan_hazards(
 
     One cross-fitted classification per node and cause with an event on its rows, each
     training fold whose positive-weight rows hold one value fitting nothing; under
-    ``"pooled"`` one per cause with an event at some node.  The rows do not depend on the
+    ``"pooled"`` one per cause with an event at some node.  A joint hazard learner fits once
+    per outer fold, or once on the single fold.  The rows do not depend on the
     plans or the slots, which only add predictions.
 
     Parameters
@@ -1518,6 +1789,14 @@ def plan_hazards(
     """
     from .._planned_fits import Count
 
+    if isinstance(learner, JointHazardLearner):
+        # One fit per outer fold, or one on the single fold (X94 (b)).
+        from .._planned_fits import count_learner
+
+        out = Count()
+        for _ in range(1 if folds.is_single else folds.n_folds):
+            out.add(count_learner(learner, None, nominal=getattr(counter, "nominal", False)))
+        return out
     at_risk, events = event_indicators(data)
     n_causes = events.shape[2]
     order = range(n_causes) if cause_order is None else cause_order

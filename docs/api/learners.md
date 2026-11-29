@@ -32,7 +32,9 @@ thread limits. Learners follow the relevant scikit-learn fit and predict contrac
 `cleverly.learners.torch` holds learners backed by PyTorch, in the optional extra
 `cleverly[torch]`. The package imports without PyTorch; a learner needs it only when it is
 fitted. [Neural-network learners](../technical-reference/nuisance-learners.md#neural-network-learners)
-states what they fit and what their evidence covers.
+states what they fit and what their evidence covers. `HazardNetwork` is the hazard learner of
+`survival_model="hazard"` only
+([the hazard network](../technical-reference/longitudinal-tmle.md#the-hazard-network)).
 
 ```{eval-rst}
 .. autosummary::
@@ -40,6 +42,8 @@ states what they fit and what their evidence covers.
 
    cleverly.learners.torch.TorchMLPRegressor
    cleverly.learners.torch.TorchMLPClassifier
+   cleverly.learners.torch.HazardNetwork
+   cleverly.learners.torch.NetworkDiagnostics
 ```
 
 ## Bases of effect modifiers

@@ -39,6 +39,7 @@ from ..._typing import FloatArray
 from .._threads import get_thread_limit
 
 __all__ = [
+    "NetworkDiagnostics",
     "TrainingRecord",
     "fit_threads",
     "generator_for",
@@ -310,6 +311,66 @@ class TrainingRecord:
     best_epoch: int
     train_loss: tuple[float, ...]
     validation_loss: tuple[float, ...]
+
+
+@dataclass(frozen=True)
+class NetworkDiagnostics:
+    """The training record of one outer fold's network.
+
+    A fit whose initial hazards come from a :class:`~cleverly.learners.torch.HazardNetwork`
+    keeps one per outer fold, in fold order, on
+    :attr:`~cleverly.longitudinal.hazard.InitialHazards.network_diagnostics`; the nuisance
+    report and :func:`cleverly.plotting.learners` read them.
+
+    Parameters
+    ----------
+    fold : int
+        The outer fold, from one; ``0`` is the in-sample fit of ``n_folds=1``.
+    n_epochs : int
+        Epochs run.
+    best_epoch : int
+        The epoch whose weights were kept, from one.
+    train_loss : tuple of float
+        Weighted training loss after each epoch, per unit.
+    validation_loss : tuple of float
+        Weighted validation loss after each epoch; empty when nothing was held.
+    n_train : int
+        Rows the network trained on, the validation rows included.
+    """
+
+    fold: int
+    n_epochs: int
+    best_epoch: int
+    train_loss: tuple[float, ...]
+    validation_loss: tuple[float, ...]
+    n_train: int
+
+    @classmethod
+    def of(cls, fold: int, record: TrainingRecord, n_train: int) -> NetworkDiagnostics:
+        """The diagnostics of fold ``fold`` from its :class:`TrainingRecord`.
+
+        Parameters
+        ----------
+        fold : int
+            The outer fold, from one, or ``0`` for an in-sample fit.
+        record : TrainingRecord
+            The fold network's record.
+        n_train : int
+            Rows the network trained on.
+
+        Returns
+        -------
+        NetworkDiagnostics
+            The fold's diagnostics.
+        """
+        return cls(
+            fold,
+            record.n_epochs,
+            record.best_epoch,
+            record.train_loss,
+            record.validation_loss,
+            n_train,
+        )
 
 
 def train(

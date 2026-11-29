@@ -269,6 +269,70 @@ def node_learners(
     return fig
 
 
+def network_learners(report: Any) -> Figure:
+    """Each outer fold's hazard network: training and validation loss by epoch (X94 (b))."""
+    records = list(report.networks)
+    fig, axes = _core.new_figure(1, figsize=(6.4, 4.2))
+    axis = axes[0]
+    for index, record in enumerate(records):
+        color = _core.series_color(index % _core.MAX_SERIES)
+        name = "in sample" if record.fold == 0 else f"fold {record.fold}"
+        epochs = np.arange(1, len(record.train_loss) + 1)
+        (line,) = axis.plot(
+            epochs,
+            np.asarray(record.train_loss, dtype=float),
+            color=color,
+            linewidth=1.0,
+            linestyle="--",
+            gid="cleverly-network-train-loss",
+            label=f"{name}, training",
+        )
+        line.set_url(name)
+        if record.validation_loss:
+            held = np.asarray(record.validation_loss, dtype=float)
+            (line,) = axis.plot(
+                np.arange(1, held.size + 1),
+                held,
+                color=color,
+                linewidth=1.5,
+                gid="cleverly-network-validation-loss",
+                label=f"{name}, validation",
+            )
+            line.set_url(name)
+            best = record.best_epoch - 1
+            if 0 <= best < held.size:
+                axis.scatter(
+                    [record.best_epoch],
+                    [held[best]],
+                    s=46,
+                    color=color,
+                    edgecolor=_core.INK,
+                    linewidth=1.0,
+                    zorder=4,
+                    gid="cleverly-network-best-epoch",
+                    label="_nolegend_",
+                )
+    axis.set_xlabel("Epoch")
+    axis.set_ylabel("Negative log-likelihood per unit")
+    _panel_title(axis, "Hazard network")
+    _core.figure_header(
+        fig,
+        "Hazard network training",
+        "Training (dashed) and validation (solid) loss of each outer fold's network by epoch; "
+        "the dot marks the epoch whose weights were kept",
+        key_sources=[axis],
+    )
+    _core.add_notes(
+        fig,
+        [
+            "Descriptive: each loss is read on the fold's own training rows, the validation "
+            "rows a share of them; no held-out fold enters a loss.",
+            *_repeats(report),
+        ],
+    )
+    return fig
+
+
 def _loss_words(loss: str) -> str:
     from ._diagnostics import _loss_text
 

@@ -31,6 +31,7 @@ import numpy as np
 from .._summary import Detail, Summary, check_detail
 from .._typing import BoolArray, FloatArray
 from ..data.weighting import REPORTED_DRAW, effective_sample_size
+from ..learners.torch._core import NetworkDiagnostics
 from ..longitudinal.sequential import constant_target
 from ..utils.frames import emit_frame
 from ..utils.records import sentinel_equality
@@ -613,6 +614,10 @@ class LongitudinalNuisanceDiagnostics:
         read off every draw.  Empty on a fit with one draw.
     repeat_spread_omission : str or None
         Machine-readable reason no split-spread row is available.
+    networks : tuple of NetworkDiagnostics
+        One training record per outer fold of a hazard network fit
+        (:class:`~cleverly.learners.torch.HazardNetwork`), in fold order: epochs run, the
+        epoch kept, and the training and validation losses.  Empty on every other fit.
     """
 
     rows: tuple[LongitudinalNuisanceRow, ...]
@@ -622,6 +627,7 @@ class LongitudinalNuisanceDiagnostics:
     reported_repeat: int = REPORTED_DRAW
     repeat_spread: tuple[RepeatSpreadRow, ...] = ()
     repeat_spread_omission: str | None = None
+    networks: tuple[NetworkDiagnostics, ...] = ()
 
     def summary(self, detail: Detail = "short") -> Summary:
         """Return the printed summary of the check.
@@ -1561,6 +1567,9 @@ def _longitudinal_nuisances(result: Any) -> LongitudinalNuisanceDiagnostics:
         n_repeats=int(result.n_repeats),
         repeat_spread=spread_rows,
         repeat_spread_omission=spread_omission,
+        networks=(
+            () if result.initial_hazards is None else result.initial_hazards.network_diagnostics
+        ),
     )
 
 

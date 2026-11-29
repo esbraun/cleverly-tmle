@@ -729,6 +729,27 @@ scope limit, not a theoretical one: no source refuses a modified treatment polic
 declared mechanism there, and this fit does not build either. Each message names the supported
 route. The roadmap carries no row for H4 or for the `api_redirection` refusals.
 
+### Hazard network refusals
+
+[The hazard network](longitudinal-tmle.md#the-hazard-network) (`HazardNetwork`, roadmap X94 part
+(b)) is the hazard learner of a baseline hazard fit and nothing else. Each composition below is
+refused before any learner with `CapabilityError` and code `api_redirection`, except the direct
+calls, which raise `TypeError`. `tests/unit/test_hazard_network_composition.py` pins each message
+with learners that raise if they are fitted; it needs no PyTorch.
+
+| id | trigger | when | message |
+| --- | --- | --- | --- |
+| H32 | `HazardNetwork` in any slot but the hazard learner: a treatment, censoring, competing or pseudo learner of a longitudinal fit, any learner of a point fit, a `SuperLearner` candidate, or the outcome learner beside `survival_model="iterated_mean"`. A direct `fit` or `predict_proba` call raises `TypeError` with the same text | construction, or `fit` for a slot set after it and for the survival model | "`HazardNetwork` gives every node's cause-specific hazards from one fit, so it is a hazard learner only: pass it as `outcome_learner=` with `survival_model=\"hazard\"`. For a classifier in another slot use `TorchMLPClassifier`." |
+| H33 | a design with a covariate after baseline, a treatment at several nodes, or a node-1 covariate block that a `markov_order=` window leaves out of the later nodes | `fit` | "`HazardNetwork` maps the baseline covariates and the baseline treatment to every node's hazards, so it needs one baseline treatment and no covariate measured after baseline. This design has {what}. Use a classifier hazard learner, such as `TorchMLPClassifier`, which fits each node's design." `{what}` is "covariates measured after baseline ({names})", "a treatment decision at each of {k} nodes", or the window's block |
+| H34 | `hazard_pooling="pooled"` | `fit` | "`hazard_pooling=\"pooled\"` pools one classifier over the nodes. `HazardNetwork` already fits every node at once. Leave `hazard_pooling` at `\"node\"`." |
+| H35 | `fit_hazards(fit_rows=...)` or `fit_hazards(current_levels=True)`, the per-fold refits of the backward pass of a fit with a covariate after baseline | the call | "{option} refits the hazards on each fold's rows at each node's own design, which `HazardNetwork`'s one baseline fit does not provide. Use a classifier hazard learner." H33 refuses every estimator that would make the call first |
+
+The fit checks H32 in every slot, then H34, then H33, before its design-level hazard refusals. Any object
+with `fit_hazards` and `predict_hazards` methods is read as a joint hazard learner and meets the
+same refusals under its own class name. None is an implementation gap: a design with covariates
+after baseline is fitted by the classifier hazard learners
+([covariates after baseline on the hazard path](longitudinal-tmle.md#covariates-after-baseline-on-the-hazard-path)).
+
 ### The longitudinal memory guard
 
 `LTMLE`, `SDR` and `IPSI` predict the peak memory of the whole call before any learner, as

@@ -1693,6 +1693,8 @@ REGRESSION_COLUMNS: Final[Mapping[str, str]] = MappingProxyType(
 )
 LEARNER_TABLE: Final = "Super learner weights"
 SPREAD_TABLE: Final = "Spread between splits"
+#: The title of the per-fold training table of a hazard network fit (X94 (b)).
+NETWORK_TABLE: Final = "Hazard network training, by outer fold"
 
 #: The ``Predictions`` fact of the model check, by ``evaluation``.
 EVALUATION_WORDS: Final[Mapping[str, str]] = MappingProxyType(

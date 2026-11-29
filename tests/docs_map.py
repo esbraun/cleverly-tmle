@@ -311,6 +311,12 @@ AREAS: tuple[Area, ...] = (
         ),
     ),
     _area(
+        "hazard network",
+        (S + "learners/torch/hazard.py",),
+        (TR + "longitudinal-tmle.md", TR + "nuisance-learners.md"),
+        see=(API + "learners.md", TR + "scope-and-refusals.md"),
+    ),
+    _area(
         "cross-fitting",
         (S + "learners/crossfit.py", S + "estimators/_nuisance.py"),
         (TR + "cv-tmle.md",),

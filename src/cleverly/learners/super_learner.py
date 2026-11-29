@@ -855,5 +855,6 @@ def resolve_learner(
         )
     from .library import _validate_learner
 
-    _validate_learner(spec, "nuisance learner", optional=False)
+    # A joint hazard learner reaches here only from a slot its estimator checked.
+    _validate_learner(spec, "nuisance learner", optional=False, hazard_slot=True)
     return seed_unset(spec, random_state)

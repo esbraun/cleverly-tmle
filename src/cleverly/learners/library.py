@@ -23,7 +23,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 from .._typing import Learner
-from ._fitting import Task
+from ._fitting import JointHazardLearner, Task, misplaced_hazard_learner
 
 __all__ = ["default_library"]
 
@@ -109,10 +109,23 @@ def default_library(task: Task, *, random_state: int | None = None) -> list[Libr
     ]
 
 
-def _validate_learner(value: Any, name: str, *, optional: bool = True) -> None:
-    """Refuse non-estimator nuisance declarations at configuration time."""
+def _validate_learner(
+    value: Any, name: str, *, optional: bool = True, hazard_slot: bool = False
+) -> None:
+    """Refuse non-estimator nuisance declarations at configuration time.
+
+    A :class:`~cleverly.learners._fitting.JointHazardLearner` is accepted in a slot that can
+    be the hazard learner of ``survival_model="hazard"`` (``hazard_slot``), where the fit
+    checks the survival model before any learner runs, and refused in every other slot.
+    """
     if value is None and optional:
         return
+    if isinstance(value, JointHazardLearner):
+        if hazard_slot:
+            return
+        from ..exceptions import CapabilityError
+
+        raise CapabilityError.from_refusal(misplaced_hazard_learner(type(value).__name__))
     if isinstance(value, str):
         raise TypeError(
             f"{name} must be an sklearn-compatible estimator object, not {value!r}; "

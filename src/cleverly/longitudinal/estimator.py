@@ -323,6 +323,7 @@ from .hazard import (
     plan_hazards,
     project_curves,
     refuse_hazard_design,
+    refuse_hazard_network,
     refuse_hazard_settings,
     refuse_separable_mtp,
     target_hazard_msm,
@@ -5698,7 +5699,8 @@ class _SequentialEstimator:
         variance: str = "influence_curve",
         **refused: Any,
     ) -> None:
-        _validate_learner(outcome_learner, "outcome_learner")
+        # The hazard learner of survival_model="hazard"; the preflight checks the model.
+        _validate_learner(outcome_learner, "outcome_learner", hazard_slot=True)
         _validate_learner(pseudo_learner, "pseudo_learner")
         _validate_learner(treatment_learner, "treatment_learner")
         _validate_learner(censoring_learner, "censoring_learner")
@@ -7029,6 +7031,19 @@ class _SequentialEstimator:
                         "separates a cause from the regimen and horizon it is reported at. "
                         "Two parameters would then share a name; rename the cause"
                     )
+        # A joint hazard learner (X94 (b)) is the hazard learner of a baseline hazard fit only.
+        refuse_hazard_network(
+            prepared,
+            survival_model=getattr(self, "survival_model", None),
+            hazard_pooling=self.hazard_pooling,
+            learners={
+                "outcome_learner": self.outcome_learner,
+                "pseudo_learner": self.pseudo_learner,
+                "treatment_learner": self.treatment_learner,
+                "censoring_learner": self.censoring_learner,
+                "competing_learner": self.competing_learner,
+            },
+        )
         # Before any rule is evaluated and before any learner: a hazard fit and a projection
         # read only the design and the regimen declarations to refuse.
         refuse_hazard_design(

@@ -181,6 +181,8 @@ categorized API tables.
    cleverly.learners.get_thread_limit
    cleverly.learners.torch.TorchMLPRegressor
    cleverly.learners.torch.TorchMLPClassifier
+   cleverly.learners.torch.HazardNetwork
+   cleverly.learners.torch.NetworkDiagnostics
    cleverly.interventions.Intervention
    cleverly.interventions.Static
    cleverly.interventions.Rule

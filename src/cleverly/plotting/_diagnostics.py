@@ -817,6 +817,12 @@ def learners(
     panels per nuisance role that a Super Learner fitted: the ensemble weights stacked at
     each time point above, each candidate's cross-validated risk below.
 
+    A hazard fit whose hazards a :class:`~cleverly.learners.torch.HazardNetwork` fitted, with
+    no Super Learner in any role, draws each outer fold's training and validation loss by
+    epoch, with the epoch whose weights were kept marked. When a Super Learner fitted another
+    role, its panels are drawn instead, and the network's record stays in
+    ``nuisance_models().networks``.
+
     A continuous-time survival or longitudinal fit, or its ``diagnostics.nuisance_models()``,
     draws one panel per hazard (each cause, the visit intensity of a longitudinal fit, then
     censoring) and one for the treatment model: each
@@ -954,8 +960,16 @@ def learners(
     if over_time is not None:
         if ax is not None:
             raise ValueError("learners() draws two panels per role; ax= is not accepted")
-        from ._diagnostics_time import node_learners
+        from ._diagnostics_time import network_learners, node_learners
 
+        report = over_time[0]
+        if report.networks and not any(
+            row.model is not None and getattr(row.model, "learner_risks", None)
+            for row in report.rows
+        ):
+            # A hazard network fit with no Super Learner: the per-fold training record.
+            _selectors_unused(regimen, horizon, cause)
+            return network_learners(report)
         return node_learners(
             over_time[0], regimen=regimen, horizon=horizon, cause=cause, time_label=time_label
         )

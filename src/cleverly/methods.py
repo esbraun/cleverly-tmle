@@ -595,7 +595,9 @@ class ModelSpec:
             "censoring_learner",
             "competing_learner",
         ):
-            _validate_learner(getattr(self, name), name)
+            # The outcome learner can be the hazard learner of survival_model="hazard";
+            # the estimator checks the model before any learner runs.
+            _validate_learner(getattr(self, name), name, hazard_slot=name == "outcome_learner")
         if self.ratio not in (None, "density", "classifier"):
             raise MethodConfigurationError(
                 f"ratio must be None, 'density' or 'classifier'; got {self.ratio!r}"

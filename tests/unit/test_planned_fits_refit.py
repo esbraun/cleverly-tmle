@@ -91,16 +91,21 @@ def _torch_estimators() -> tuple[type, ...]:
 
     if importlib.util.find_spec("torch") is None:
         return ()
-    from cleverly.learners.torch import TorchMLPClassifier, TorchMLPRegressor
+    from cleverly.learners.torch import HazardNetwork, TorchMLPClassifier, TorchMLPRegressor
 
-    return (TorchMLPClassifier, TorchMLPRegressor)
+    return (TorchMLPClassifier, TorchMLPRegressor, HazardNetwork)
+
+
+def _fit_method(cls: type) -> str:
+    """The method one candidate fit calls: ``fit_hazards`` for a joint hazard learner (X94 (b))."""
+    return "fit_hazards" if "fit_hazards" in vars(cls) else "fit"
 
 
 @contextlib.contextmanager
 def _class_wide(counts: Counter[str]) -> Iterator[None]:
     """Count each outermost ``fit`` of a final estimator in ``counts``, by class."""
     classes = _final_estimators()
-    originals = {cls: vars(cls)["fit"] for cls in classes}
+    originals = {cls: vars(cls)[_fit_method(cls)] for cls in classes}
     depth = [0]
 
     def wrap(cls: type, original: Callable[..., Any]) -> Callable[..., Any]:
@@ -117,11 +122,11 @@ def _class_wide(counts: Counter[str]) -> Iterator[None]:
 
     try:
         for cls, original in originals.items():
-            cls.fit = wrap(cls, original)  # type: ignore[method-assign]
+            setattr(cls, _fit_method(cls), wrap(cls, original))
         yield
     finally:
         for cls, original in originals.items():
-            cls.fit = original  # type: ignore[method-assign]
+            setattr(cls, _fit_method(cls), original)
 
 
 def refit(result: Any) -> Any:

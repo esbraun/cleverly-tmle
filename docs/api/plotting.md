@@ -121,6 +121,9 @@ time point, or whose rows come from a trial and an external source.
   `calibration` draws each probability model at each time point. Both draw the outcome models of one
   plan, the first unless `regimen=` names one, and the models of one cause, the first unless
   `cause=` names one. `nodes=` and `horizon=` choose further.
+- A survival fit whose hazards come from a hazard network (`HazardNetwork`) and whose other models
+  hold no Super Learner draws, in `learners`, the network's training and validation loss by epoch
+  for each outer fold, with the best epoch marked.
 - A structural nested mean fit draws, in `overlap`, each time point's chance of each treatment
   level, with the margin from 0 and 1 that its positivity summary counts.
 - An adaptive fit with external data draws, in `overlap`, each trial patient's chance of

@@ -645,6 +645,36 @@ def _spread_table(check: LongitudinalNuisanceDiagnostics) -> SummaryTable | None
     return SummaryTable(columns, rows, title=vocabulary.SPREAD_TABLE)
 
 
+def _network_table(check: LongitudinalNuisanceDiagnostics) -> SummaryTable | None:
+    """One row per outer fold's hazard network: its rows, epochs and losses (X94 (b))."""
+    if not check.networks:
+        return None
+    rows = []
+    for record in check.networks:
+        best = record.best_epoch - 1
+        train = record.train_loss[best] if 0 <= best < len(record.train_loss) else math.nan
+        held = record.validation_loss[best] if 0 <= best < len(record.validation_loss) else math.nan
+        rows.append(
+            (
+                Cell(record.fold, "in sample" if record.fold == 0 else str(record.fold)),
+                Cell(record.n_train, count_text(record.n_train)),
+                Cell(record.n_epochs, str(record.n_epochs)),
+                Cell(record.best_epoch, str(record.best_epoch)),
+                _number(train, 4),
+                _number(held, 4),
+            )
+        )
+    columns = (
+        "fold",
+        "units trained",
+        "epochs run",
+        "best epoch",
+        "training loss",
+        "validation loss",
+    )
+    return SummaryTable(columns, tuple(rows), title=vocabulary.NETWORK_TABLE)
+
+
 def _omission_sentence(omission: Any) -> str:
     model = _role_words(omission.role)
     if omission.regimen is not None:
@@ -730,6 +760,9 @@ def models_summary(check: LongitudinalNuisanceDiagnostics, detail: Detail) -> Su
     spread = _spread_table(check)
     if spread is not None:
         tables.append(spread)
+    network = _network_table(check)
+    if network is not None:
+        tables.append(network)
     return Summary.build(
         title=vocabulary.LONGITUDINAL_MODELS_TITLE,
         header=header,

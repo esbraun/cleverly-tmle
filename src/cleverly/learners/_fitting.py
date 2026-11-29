@@ -11,12 +11,13 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Sequence
-from typing import Any, Literal
+from typing import Any, Literal, Protocol, runtime_checkable
 
 import numpy as np
 from sklearn.base import clone
 from sklearn.pipeline import Pipeline
 
+from .._refusal import Refusal, RefusalReason
 from .._typing import FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
 from ..exceptions import MethodConfigurationError
@@ -24,10 +25,12 @@ from ..utils.random import note_learner_fit
 from ._threads import thread_limit
 
 __all__ = [
+    "JointHazardLearner",
     "Task",
     "accepts_groups",
     "clone_learner",
     "fit_learner",
+    "misplaced_hazard_learner",
     "predict_mean",
     "predict_probabilities",
     "seed_unset",
@@ -35,6 +38,54 @@ __all__ = [
 ]
 
 Task = Literal["regression", "classification"]
+
+
+@runtime_checkable
+class JointHazardLearner(Protocol):
+    """A hazard learner that fits every node's cause-specific hazards in one fit (X94 (b)).
+
+    ``survival_model="hazard"`` fits one classifier per node and cause unless its hazard
+    learner satisfies this protocol, in which case
+    :func:`~cleverly.longitudinal.hazard.fit_hazards` fits one learner per outer fold on the
+    baseline design instead.  The check reads the two method names only, so it needs no
+    PyTorch.  :class:`~cleverly.learners.torch.HazardNetwork` is the shipped one.
+    """
+
+    def fit_hazards(
+        self,
+        design: FloatArray,
+        at_risk: Any,
+        events: FloatArray,
+        weights: FloatArray,
+        empty_cells: Any,
+    ) -> Any:
+        """Fit on ``(n, p)`` designs, ``(n, T)`` risk sets, ``(n, T, J)`` events and weights."""
+        ...  # pragma: no cover - protocol
+
+    def predict_hazards(self, design: FloatArray) -> FloatArray:
+        """The ``(n, T, J)`` cause-specific hazards at ``design``."""
+        ...  # pragma: no cover - protocol
+
+
+def misplaced_hazard_learner(name: str) -> Refusal:
+    """The refusal of a :class:`JointHazardLearner` outside the hazard learner slot.
+
+    Parameters
+    ----------
+    name : str
+        The learner's class name.
+
+    Returns
+    -------
+    Refusal
+        An ``api_redirection``: the learner belongs in the hazard learner slot.
+    """
+    return Refusal(
+        RefusalReason.API_REDIRECTION,
+        f"`{name}` gives every node's cause-specific hazards from one fit, so it is a hazard "
+        'learner only: pass it as `outcome_learner=` with `survival_model="hazard"`.',
+        "For a classifier in another slot use `TorchMLPClassifier`.",
+    )
 
 
 def clone_learner(estimator: Learner) -> Learner:

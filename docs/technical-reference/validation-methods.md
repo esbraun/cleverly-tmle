@@ -470,6 +470,13 @@ censoring factor alone, $P(C_t = 1 \mid H_t)$, against the censoring indicator. 
 row scores the prevented-cause factor, $P(D_t = 0 \mid H_t, C_t = 1)$, on the units that passed
 the censoring node, against the composite retention.
 
+On a fit whose hazards come from a [hazard network](longitudinal-tmle.md#the-hazard-network),
+`LongitudinalNuisanceDiagnostics.networks` holds one `NetworkDiagnostics` record per outer fold,
+or one for an in-sample fit: the units trained, the epochs run, the best epoch, and the training
+and validation loss by epoch. The models summary prints them as a table, and
+`cleverly.plotting.learners` draws the loss curves when no Super Learner row exists. On any other
+fit the field is empty.
+
 `LongitudinalNuisanceDiagnostics.omissions` holds typed `LongitudinalNuisanceOmission` records. Each
 record names `role`, `time`, and `reason`. An outcome or pseudo-outcome record also names
 `regimen`, `cause`, and `horizon`, and a fold-level record names its `folds`. The reasons are in

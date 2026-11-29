@@ -1509,7 +1509,10 @@ the estimate.
 
 Part (a) ships `TorchMLPRegressor` and `TorchMLPClassifier`
 ([neural-network learners](technical-reference/nuisance-learners.md#neural-network-learners)).
-Parts (b) and (c) remain.
+Part (b) ships `HazardNetwork`
+([the hazard network](technical-reference/longitudinal-tmle.md#the-hazard-network)); its study on
+a competing-risks law has not run, so a cross-fitted network fit reads the row of the same fit with
+any learner. Part (c) remains.
 
 The source covers one cause, discrete time and binary treatment with static or precomputed rules
 (Section 6). Competing risks and a visit process under part (c) are outside it and stay refused. A

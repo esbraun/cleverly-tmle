@@ -1208,7 +1208,7 @@ node, and $t$ is a reported horizon.
 | estimand | $\psi_{r,j}(t) = E \sum_a q_r(a \mid W) F_j(t \mid a, W)$, the estimand of the [held design](#one-baseline-treatment-held-over-the-nodes). Contrasts, ratios, the survival view, `rmst` and `rmtl` derive from it as on an iterated-mean fit. No parameter name changes |
 | identification | no unmeasured confounding of $A$ given $W$, censoring at random given $(A, W)$, and positivity. Moore and van der Laan (2009), Section 2. Cai and van der Laan (2020), Section 2 |
 | hazard | $\lambda_l(k \mid a, W) = P(\text{cause } l \text{ at } k \mid \text{uncensored through } k,\ \text{event-free before } k,\ A = a,\ W)$. Then $S(k) = \prod_{s \le k}(1 - \sum_l \lambda_l(s))$ and $F_j(t) = \sum_{k \le t} S(k - 1)\,\lambda_j(k)$ |
-| initial fit | the sequential pseudo-hazards of `survtmle` (`hazards_estimate.R`). Cause $j$ at node $k$ regresses its event on the rows at risk with no event of an earlier cause. Then $\lambda_j = \rho_j (1 - \sum_{i < j} \lambda_i)$. `outcome_learner` fits each node and cause, and the fit predicts every treatment level for every unit |
+| initial fit | the sequential pseudo-hazards of `survtmle` (`hazards_estimate.R`). Cause $j$ at node $k$ regresses its event on the rows at risk with no event of an earlier cause. Then $\lambda_j = \rho_j (1 - \sum_{i < j} \lambda_i)$. `outcome_learner` fits each node and cause, and the fit predicts every treatment level for every unit. A [hazard network](#the-hazard-network) fits every node and cause at once instead |
 | influence curve | $D_{r,j,t} = \sum_{k \le t} \sum_l h^{r,j,t}_l(k, A, W)\,R_k\,(dN_l(k) - \lambda_l(k \mid A, W)) + \sum_a q_r(a \mid W) F_j(t \mid a, W) - \psi_{r,j}(t)$. $R_k$ indicates a unit uncensored through $k$ and event-free before $k$ |
 | clever covariate | $h^{r,j,t}_l(k, a, W) = \frac{q_r(a \mid W)}{g(a \mid W)\,G_k(a, W)}\,1\{k \le t\}\bigl[1\{l = j\} - \frac{F_j(t \mid a, W) - F_j(k \mid a, W)}{S(k \mid a, W)}\bigr]$, with the retention $G_k = \prod_{s \le k} c_s$. Moore and van der Laan (2009), (11) to (16), at one cause. Rytgaard and van der Laan (2024), Section 3.1 |
 | submodel | the multinomial logistic fluctuation $\eta_l(\epsilon) = \eta_l + \sum_m \epsilon_m h^m_l$ of the softmax logits $\eta_l = \log(\lambda_l / \lambda_0)$. $\lambda_0$ is the probability of no event. In a full cell (a cell whose followers all have an event), $\lambda_0 = 0$ and the softmax runs over the causes alone, $\lambda_l = e^{\eta_l} / \sum_m e^{\eta_m}$. At one cause the submodel is (10) of Moore and van der Laan (2009) |
@@ -1486,10 +1486,63 @@ The [node-bounds study](method-evidence/survival-node-bounds.md) measures a per-
 with every node bounded, at one cause. Its `survtmle` 1.1.1 pairing is pending. A pairing can use
 one cause only, because with two causes `survtmle` uses a different scale.
 
+(the-hazard-network)=
+
+#### The hazard network
+
+`outcome_learner=HazardNetwork()` (`cleverly.learners.torch`, roadmap X94 part (b), the extra
+`cleverly[torch]`) replaces the per-node, per-cause regressions of the initial fit with one network
+per outer fold. A ReLU perceptron of the baseline design $(W, a)$ gives $T (J + 1)$ logits, and the
+softmax of the node-$k$ block over no event and the $J$ causes gives
+$\lambda_0(k \mid a, W), \ldots, \lambda_J(k \mid a, W)$. Its loss on a training fold is the
+discrete-time competing-risks negative log-likelihood over the at-risk cells,
+
+$$
+-\sum_i w_i \sum_k R_{ik} \Bigl[\sum_{l \ge 1} dN_{ilk} \log \lambda_l(k \mid A_i, W_i)
++ \Bigl(1 - \sum_l dN_{ilk}\Bigr) \log \lambda_0(k \mid A_i, W_i)\Bigr].
+$$
+
+At one cause it is the Logistic-Hazard likelihood of Kvamme and Borgan (2021), eq. (7). At every
+unbounded node it is the weighted multinomial likelihood whose softmax submodel the targeting
+fluctuates, so the network and the walk share one loss. The training is that of the
+[neural-network learners](nuisance-learners.md#neural-network-learners): AdamW, early stopping on a
+validation share of the fold's training units, and a seed that gives bitwise-equal fits on one
+machine and one PyTorch build.
+
+| item | what the fit does |
+| --- | --- |
+| design | the baseline covariates and the baseline treatment block, the design every node of a baseline design shares (`history_design` at the last node). The fit predicts it at every level plan, and at every slot of a modified treatment policy at a continuous or mixed baseline node |
+| folds | fold $f$ trains on its training rows and predicts the rows it holds out, so a unit's own events never reach its hazards. `n_folds=1` fits and predicts every row |
+| empty cells | a (node, cause) cell with no weighted event among a fold's training rows has its logit at $-\infty$ in that fold's network, so that fold's held-out rows get hazard zero there. A cell is listed in `InitialHazards.no_event_nodes` only when no fold's training rows hold its event, which on one fold is the classifier path's full-sample rule. The held cells of [a hazard cell with no event](#a-hazard-cell-with-no-event) then apply as on any fit |
+| cause order | a joint multinomial gives the same hazards in any cause order, so a `Separable` regimen's `first=` does not change them |
+| diagnostics | each fold's training record (`NetworkDiagnostics`: epochs run, the epoch kept, the training and validation losses) in `InitialHazards.network_diagnostics`. The per-(node, cause) Super Learner records stay empty. `result.diagnostics.nuisance_models()` scores the hazards at each node and cause as on any hazard fit and adds a table of the fold records, and `cleverly.plotting.learners` draws each fold's losses by epoch |
+| planned fits | `refit_plan` and `planned_fits` count one network fit per outer fold, or one with `n_folds=1` |
+
+Every targeting algorithm, bound and result method downstream of the initial hazards is unchanged:
+both algorithms, `node_bounds=`, a modified treatment policy at the baseline decision,
+separable effects, the replays, `SurvivalDRTMLE` and `SurvivalCTMLE`, which take the network as
+their `outcome_learner` as well. The network maps the baseline design to every node's hazards, so
+it is refused before any learner on a design with a covariate after baseline or a treatment at
+several nodes, beside `hazard_pooling="pooled"`, in any other learner slot, and with
+`survival_model="iterated_mean"`
+([hazard network refusals](scope-and-refusals.md#hazard-network-refusals)).
+
+The interval rests on the [conditions the interval inherits](#conditions-the-interval-inherits). Its
+remainder needs the product of the hazard error and the mechanism error to be $o_P(n^{-1/2})$. No
+theorem shows that this network, trained as the package trains it, converges fast enough; the
+rates of Farrell, Liang and Misra (2021) cover the exact empirical-risk minimizer over a growing
+ReLU class, not Adam with early stopping, and not a softmax hazard network. A cross-fitted fit needs
+no Donsker condition, and the support rows that cover a hazard fit name no learner, so it reads the
+row of the same fit with another learner. An in-sample fit carries the `in_sample_network`
+qualifier, which no row declares, so its interval is experimental. No registered study measures the
+network yet; roadmap X94 tracks it.
+
 #### Evidence
 
 | test module | what it checks |
 | --- | --- |
+| `tests/unit/test_torch_hazard_network.py` | the network's loss equals the walk loss and a closed form on a panel at unbounded nodes, and a loss without the risk set misses it; on a lookup-table law the fitted hazards come within 0.05 of the table, and a network blind to the treatment misses the treatment-by-node interaction; per-fold and full-sample empty cells, with a mutation that removes the fold mask; a held-out unit's events leave its hazards bitwise equal and move the other fold's; both algorithms on two causes, `node_bounds=`, a shift at a continuous baseline node, two cause orders, `SurvivalDRTMLE` and `SurvivalCTMLE`; the nuisance report, the plot, `refit_plan`, and the in-sample label. Run by the CI torch job |
+| `tests/unit/test_hazard_network_composition.py` | without PyTorch: every refusal before any learner; a stub joint learner that returns the classifier path's out-of-fold hazards reproduces that fit's estimates and influence curves to `rtol=1e-12` under both algorithms, and moved hazards move the estimates; the classifier path equals the composition of its per-node regressions |
 | `tests/unit/test_hazard_survival_law.py` | on the exact law of `tests/discrete_law_point_survival.py`, both algorithms: the saturated estimate equals the g-formula, the influence curve equals the Gateaux derivative, and targeting repairs a wrong hazard fit with the exact mechanism. The maximum-likelihood fallback alone also repairs it. Also every score solved, one set of hazards per one-step fit, the competing-risk identity, policies, weights, the replay, and the walk trace |
 | `tests/unit/test_hazard_survival_mutations.py` | M1 to M9, M11, M12 and M14: each deliberate mutation breaks the identity it should break. M14 reads the metric from the coefficients of each step. M4 (a sign flip under per-horizon targeting), M12 (the cause order) and M15 (the softmax clip) are positive controls |
 | `tests/unit/test_survival_monotone.py` | the W1 witness of the monotonicity table |

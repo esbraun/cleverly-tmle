@@ -376,6 +376,14 @@ install ([installation](../getting-started/installation.md)). Pass one in any sl
 no study measures that. [Neural-network learners](../technical-reference/nuisance-learners.md#neural-network-learners)
 gives the defaults and what the interval assumes.
 
+A survival fit can also learn every time point's event chances with one network.
+`HazardNetwork` in `cleverly.learners.torch` predicts, from the baseline covariates and the
+treatment, the chance of each kind of event at each time point among people still at risk. Pass it
+as `outcome_learner=` with `survival_model="hazard"`; it fits a treatment given once at baseline
+with covariates measured at baseline only, and refuses other designs and other slots. No study
+measures it yet. [The hazard network](../technical-reference/longitudinal-tmle.md#the-hazard-network)
+gives the loss, what it supports and what it refuses.
+
 Outcome regressions need predictions on the outcome's mean scale. Binary treatment and censoring
 mechanisms need probability predictions. Continuous treatment policies use a conditional density
 model. `cleverly` validates learner task compatibility and sample-weight support.

@@ -3683,11 +3683,36 @@ def fit_tmle_torch_mlp() -> Any:
     )
 
 
+def fit_ltmle_hazard_network() -> Any:
+    """A cross-fitted two-arm hazard fit whose hazards a ``HazardNetwork`` fits (X94 (b)).
+
+    ``make_point_survival(600, 3)`` as :func:`fit_hazard`, two outer folds and one small network
+    per fold: the kind asks the rows whether a hazard network fit answers them.
+    """
+    from cleverly.learners.torch import HazardNetwork
+
+    frame, _ = make_point_survival(n=600, seed=3, n_times=4)
+    study = CausalStudy(
+        frame,
+        design=TimeToEvent(time="time", event="event", treatment="A", baseline=["W1", "W2"]),
+    )
+    return study.identify(RegimeContrast(regimens={"a1": 1, "a0": 0}, reference="a0")).estimate(
+        outcome_learner=HazardNetwork(hidden=(8,), max_epochs=20, patience=5, random_state=0),
+        treatment_learner=LogisticRegression(max_iter=1000, random_state=0),
+        censoring_learner=LogisticRegression(max_iter=1000, random_state=0),
+        survival_model="hazard",
+        random_state=5,
+        simultaneous=False,
+        n_folds=2,
+    )
+
+
 #: The kinds that need the optional ``torch`` extra (X94), kept apart from :data:`KINDS` so the
 #: fast suite, which runs without torch, builds none of them. The torch CI job asks each one the
 #: sweep's rows, the plot matrix and the planned-fits count through :func:`torch_kind_params`.
 TORCH_KINDS: dict[str, Kind] = {
     "tmle_torch_mlp": _kind(fit_tmle_torch_mlp, *_ARM),
+    "ltmle_hazard_network": _kind(fit_ltmle_hazard_network, *_READ, *_POINT),
 }
 
 

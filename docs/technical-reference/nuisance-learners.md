@@ -191,12 +191,24 @@ cross-fitted fit needs no Donsker condition. An in-sample fit with a network in 
 a Super Learner's candidates, carries the `in_sample_network` support qualifier, which no row
 declares, so its interval is experimental.
 
+`HazardNetwork` (roadmap X94 part (b)) is a hazard learner only. It takes the same training
+settings and gives every node's cause-specific hazards from one network of the baseline design,
+one fit per outer fold, as `outcome_learner=` of `survival_model="hazard"` in `LTMLE`,
+`SurvivalDRTMLE` and `SurvivalCTMLE`
+([the hazard network](longitudinal-tmle.md#the-hazard-network)). It splits validation units, not
+(unit, node) cells, so a unit's nodes stay on one side. In any other slot, as a `SuperLearner`
+candidate, or with `survival_model="iterated_mean"`, it is refused before any learner, and its
+`fit` and `predict_proba` raise `TypeError` with the same text
+([hazard network refusals](scope-and-refusals.md#hazard-network-refusals)). An in-sample hazard
+fit with it reads experimental for the reason above.
+
 ## Other learners
 
 | learner | what it fits | where it is stated |
 | --- | --- | --- |
 | the covariate screen (`src/cleverly/learners/screeners.py`) | a lasso of the outcome on the treatment-model covariates with the treatment held fixed, which keeps the covariates the treatment mechanism then reads. R `tmle`'s `prescreenW.g` screens marginally instead | [covariate screening](point-treatment-tmle.md#covariate-screening) |
 | the L1 logistic path (`src/cleverly/learners/_l1_logistic.py`) | the propensity candidates of `strategy="lasso"` on a penalty path: the R `glmnet` binomial objective, and the ungrouped multinomial one, with standardized columns and an unpenalized intercept. A proximal Newton solver accepts a solution at a Karush-Kuhn-Tucker residual of at most $10^{-10}$ and otherwise raises `L1ConvergenceError`. No estimator stacks its score | [candidate sequences](collaborative-tmle.md#candidate-sequences) |
+| the hazard network (`cleverly.learners.torch.HazardNetwork`) | every node's discrete-time cause-specific hazards from one ReLU network of the baseline design and treatment, trained on the competing-risks likelihood over the at-risk cells | [the hazard network](longitudinal-tmle.md#the-hazard-network) |
 | hazard learners (`cleverly.survival`) | Cox models, selected by cross-validated partial likelihood, and stratified Nelson-Aalen estimators as a one-member library | [hazard learners](continuous-time-survival.md#hazard-learners) |
 | rule learners | each fold's treatment rule, fitted to a doubly robust pseudo-outcome by any learner the caller passes | [learned rules](point-treatment-tmle.md#learned-rules), "Rule learners" |
 | the EP learner | the efficient plug-in curve of a conditional effect | [the EP learner](conditional-effects.md#the-ep-learner), and [learned rules](point-treatment-tmle.md#learned-rules), "The EP rule learner" |
@@ -225,6 +237,8 @@ declares, so its interval is experimental.
 | weights reaching the learners | with linear and logistic learners, the plug-in from weighted nuisance fits is on target for the weighted population and the unweighted plug-in is not; R `tmle` agrees on the same samples | the gated [learned weighted point-treatment TMLE](method-evidence/learned-weighted-point-treatment-tmle.md) study |
 | the PyTorch perceptrons | a seed gives bitwise-equal fits and two seeds differ; the caller's random state and thread count are untouched; integer weights equal duplicated rows; the kept epoch is the validation minimum on a fixture that overfits; an interaction a linear model misses is learned | `tests/unit/test_torch_mlp.py`, run by the CI torch job |
 | network support labels | an in-sample fit with a network in a slot or a library reads no row, and the parametric and cross-fitted witnesses keep theirs; a row's `excluded_learners` keeps a learner-named row and its generic row from matching one fit | `tests/unit/test_torch_support_labels.py` |
+| the hazard network | the loss equals the targeting's walk loss; a lookup-table law is learned and a network blind to the treatment misses it; empty cells per fold with a mask mutation; out-of-fold predictions; the integrations, the nuisance report, the plot and the planned fits; an in-sample hazard network fit reads experimental and a cross-fitted one keeps its row | `tests/unit/test_torch_hazard_network.py`, run by the CI torch job |
+| where a hazard network goes | every refusal before any learner, without PyTorch; a stub joint learner with the classifier path's hazards reproduces that fit to `rtol=1e-12` | `tests/unit/test_hazard_network_composition.py` |
 | rule learners | interval calibration of the learned-rule value with the blip and weighted-classification learners | the gated [rule learners](method-evidence/learned-rule-learners.md) study |
 
 [Nuisance model quality](validation-methods.md#nuisance-model-quality) reports the loss,
