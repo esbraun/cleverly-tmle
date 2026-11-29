@@ -362,6 +362,8 @@ class OracleAtomHazard(BaseEstimator):
         The bin edges of node 2's rows off the atoms.
     """
 
+    #: The exact law's hazards: the support key reads this learner as a known density.
+    cleverly_density = "known"
     bin_design = "index"
 
     def __init__(

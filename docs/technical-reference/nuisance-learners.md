@@ -249,14 +249,16 @@ method the exact density and declare `known`, so a fit that learns its density m
 and reads experimental, with the shift row as the nearest. A user who passes the true density may
 declare it the same way.
 
-An in-sample longitudinal policy fit with the TMLE or SDR engine reads the same
-`density_learner_family` when its ratio is on the density route and some treatment node is
-continuous or mixed (`longitudinal_key`). Each in-sample density row at such a node declares the
-family its study fitted: `adaptive` for the longitudinal shift, pricing, tuning and hazard rows, and `known`
-for the vector-treatment rows, which give the method the exact density. A fit whose family differs
-from its row's matches no row and reads experimental, and a parametric learner never borrows an
-adaptive study's row. The test `test_an_in_sample_density_row_covers_only_its_density_family` in
-`tests/unit/test_support_rows.py` swaps the family on each kind of row and checks that the fit
+A longitudinal policy fit with the TMLE or SDR engine reads the density learner too when its
+ratio is on the density route and some treatment node is continuous or mixed
+(`longitudinal_key`). In sample it reads `density_learner_family`, and out of fold it reads
+`density_learner_signature` and the bin count, as the point fit does. Most of these rows give the
+method the exact dose density, so they declare `known`; out of fold that is the signature `known`
+on the study's bins (320 for `G24.mtp.cross_fitted`, 110 for the rest). The pricing rows `G40.tau2`,
+`G40.tau3` and `G40.tau5` and the hazard row `G61.density` fit a correctly specified density on
+the data, and read `adaptive`, since their learner classes are not among the parametric ones. A
+fit that learns its density with another learner therefore matches no exact-density row, and
+`tests/unit/test_support_rows.py` swaps the density on each kind of row to check that the fit
 leaves it.
 
 A cross-fitted point density-route fit does not read the family: the

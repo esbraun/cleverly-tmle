@@ -3262,7 +3262,7 @@ def _continuous_dose_cases() -> tuple[RowCase, ...]:
         )
     properties = "mtp_pricing_properties"
     for row, label in (
-        ("G10.continuous", "up_learned_density_tau2"),
+        ("G40.tau2", "up_learned_density_tau2"),
         ("G40.tau3", "up_learned_density_tau3"),
         ("G40.tau5", "up_learned_density_tau5"),
         ("G39.ltmle.tau3_cross_fitted", "crossfit_ltmle_learned_classifier_tau3"),
