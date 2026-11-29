@@ -68,6 +68,7 @@ from ..interventions.tuning import (
     DoseQuantile,
     FittedTuner,
     SupportBoundary,
+    TuningRecord,
     atom_cap_derivative,
     atom_moves,
     cap_derivative,
@@ -75,6 +76,8 @@ from ..interventions.tuning import (
     refuse_outcome_tuners,
     tuner_fit_inputs,
     tuner_influence,
+    tuning_record,
+    warn_tuning_edges,
 )
 
 if TYPE_CHECKING:
@@ -418,6 +421,9 @@ class PointTunedPolicies:
         when no population-target policy is cross-fitted.
     tunings : tuple of PointTuning
         The tuned maps of the population-target policies.
+    records : tuple of TuningRecord
+        The diagnostic record of every tuned map: the map at :math:`\\theta_n` of a
+        population target, and each fold's map of a fold-average target.
     """
 
     declared: tuple[object, ...]
@@ -427,6 +433,7 @@ class PointTunedPolicies:
     rows: BoolArray
     by_fold: tuple[tuple[object, ...], ...] | None
     tunings: tuple[PointTuning, ...]
+    records: tuple[TuningRecord, ...] = ()
 
     @property
     def probe_doses(self) -> dict[str, FloatArray]:
@@ -536,6 +543,7 @@ class PointTunedPolicies:
             mixing=None if identity else mixing,
             component_rows=None if bool(rows.all()) else np.asarray(rows, dtype=bool),
             curve_terms=terms if self.tunings else None,
+            tuning=self.records,
         )
 
 
@@ -836,6 +844,7 @@ def resolve_point_policies(
     masks: list[BoolArray] = []
     by_fold: list[list[object]] = [[] for _ in trains]
     tunings: list[PointTuning] = []
+    records: list[TuningRecord] = []
     for index, policy in enumerate(declared):
         name = str(getattr(policy, "name", ""))
         maps = tuned_maps(policy)
@@ -861,6 +870,23 @@ def resolve_point_policies(
         ]
         at_fold = [_at(policy, maps, [own[k] for own in fits]) for k in range(len(trains))]
         if _policy_target(policy) == "fold_average":
+            for (part, tuned, _), source, own in zip(maps, sources, fits, strict=True):
+                atoms = _atoms(data, source)
+                records.extend(
+                    tuning_record(
+                        fit,
+                        source.dose,
+                        source.frame,
+                        rows,
+                        data.weights,
+                        atoms,
+                        atom_moves(tuned, atoms),
+                        policy=f"{name}{FOLD_AVERAGE_SUFFIX}",
+                        component=part,
+                        fold=k + 1,
+                    )
+                    for k, (fit, rows) in enumerate(zip(own, trains, strict=True))
+                )
             start = len(expanded)
             for k, resolved in enumerate(at_fold):
                 component = _named(resolved, f"{name} [fold {k + 1}]")
@@ -879,11 +905,25 @@ def resolve_point_policies(
         for fold, resolved in zip(by_fold, at_fold, strict=True):
             fold.append(resolved)
         assigned = _assigned(main, data) if isinstance(policy, JointPolicy) else None
-        for position, ((_, tuned, slots), source, fit) in enumerate(
+        for position, ((component, tuned, slots), source, fit) in enumerate(
             zip(maps, sources, fitted, strict=True)
         ):
             boundary, edge, gradient, slope = tuned_cap_parts(tuned, fit, source.frame(), n)
             atoms = _atoms(data, source)
+            moves = atom_moves(tuned, atoms)
+            records.append(
+                tuning_record(
+                    fit,
+                    source.dose,
+                    source.frame,
+                    everyone,
+                    data.weights,
+                    atoms,
+                    moves,
+                    policy=name,
+                    component=component,
+                )
+            )
             tunings.append(
                 PointTuning(
                     index=index,
@@ -903,9 +943,10 @@ def resolve_point_policies(
                         for branch, probability in slots
                     ),
                     atoms=atoms,
-                    moves=atom_moves(tuned, atoms),
+                    moves=moves,
                 )
             )
+    warn_tuning_edges(records)
     population_folds = bool(trains) and bool(tunings)
     return PointTunedPolicies(
         declared=declared,
@@ -915,6 +956,7 @@ def resolve_point_policies(
         rows=np.column_stack(masks),
         by_fold=tuple(tuple(fold) for fold in by_fold) if population_folds else None,
         tunings=tuple(tunings),
+        records=tuple(records),
     )
 
 

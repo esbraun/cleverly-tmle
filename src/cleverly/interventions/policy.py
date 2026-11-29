@@ -4281,6 +4281,9 @@ class PolicySet:
         ``(n, S)`` the term each policy's curve adds on the scaled outcome scale, or
         ``None``.  A population-target policy with a tuned cap adds
         :math:`\\partial\\Phi_n' \\mathrm{IF}` (X40 part (e2)); every other policy adds zero.
+    tuning : tuple of TuningRecord
+        The record of each tuned map, read by ``result.diagnostics.tuning()``
+        (:class:`~cleverly.interventions.tuning.TuningRecord`).
 
     Attributes
     ----------
@@ -4310,6 +4313,7 @@ class PolicySet:
     joint: JointDensityParts | None = None
     component_rows: BoolArray | None = None
     curve_terms: FloatArray | None = None
+    tuning: tuple[Any, ...] = ()
 
     def __post_init__(self) -> None:
         s = len(self.names)

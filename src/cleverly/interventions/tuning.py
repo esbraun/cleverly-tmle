@@ -69,6 +69,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Literal, cast
 
 import numpy as np
@@ -82,6 +83,7 @@ __all__ = [
     "FittedTuner",
     "LinearQuantileRegression",
     "SupportBoundary",
+    "TuningRecord",
     "atom_cap_derivative",
     "atom_moves",
     "atom_rows",
@@ -90,6 +92,8 @@ __all__ = [
     "is_tuner",
     "kernel_bandwidth",
     "tuner_influence",
+    "tuning_record",
+    "warn_tuning_edges",
 ]
 
 #: The declared targets of a tuned map.
@@ -864,6 +868,247 @@ def atom_cap_derivative(
     kernel = _normal((c - image) / h) / h
     term = np.where(on_atom, w * prefix * kernel * (moved - held), 0.0)
     return np.asarray(term @ gradient / w.size, dtype=float)
+
+
+#: A distance below this many standard errors is near an edge (X75 plan 2.1, Diagnostics).
+EDGE_DISTANCE = 2.0
+
+
+@dataclass(frozen=True)
+class TuningRecord:
+    """The tuned-cap record of one tuned map, read on the rows its tuner was fitted on.
+
+    Parameters
+    ----------
+    policy : str
+        The reported name of the policy or regimen.
+    component : str or None
+        The tuned dose component of a joint policy, ``None`` for a dose.
+    node : int or None
+        The node of a longitudinal regimen, counted from one, ``None`` for a point fit.
+    fold : int or None
+        The outer fold of a fold-average map, counted from one, ``None`` for the map fitted
+        on every row.
+    tuner : {"dose_quantile", "boundary"}
+        The kind of tuner.
+    level : float
+        The declared level ``q``.
+    n_at_risk : int
+        The rows the tuner read, ``n_r``.
+    case : {"continuous", "atom", "boundary"}
+        For a dose quantile, ``"atom"`` when the fitted quantile sits on a declared atom
+        (case A2, influence zero) and ``"continuous"`` otherwise; ``"boundary"`` for a
+        boundary.
+    theta : float or None
+        The fitted quantile :math:`\\theta_n`, ``None`` for a boundary.
+    nearest_atom : float or None
+        The declared atom nearest :math:`\\theta_n`, ``None`` without atoms or for a
+        boundary.
+    below : float or None
+        :math:`F_n(a_k-)` at that atom, the weighted share of at-risk doses below it.
+    at : float or None
+        :math:`F_n(a_k)`.
+    edge_distance : float or None
+        :math:`\\min(|q - F_n(a_k-)|, |q - F_n(a_k)|)` in units of
+        :math:`\\sqrt{q(1-q)/n_r}`.  Below 2 is near condition A3.
+    image_distance : float or None
+        :math:`\\min_k |\\theta_n - b_k|` over the images of the atoms the map can move,
+        in units of the tuner standard error
+        :math:`\\sqrt{q(1-q)/n_r}/\\hat f_c(\\theta_n)`.  Below 2 is near condition A4.
+        ``None`` when no atom can move, or for a boundary.
+    atom_share : tuple of tuple of float
+        For a boundary, ``(a_k, share)``: the weighted share of at-risk rows whose
+        boundary lies within one Powell bandwidth of each declared atom.
+    image_share : tuple of tuple of float
+        For a boundary, ``(b_k, share)`` for the image of each atom the map can move.
+    conditions : tuple of str
+        The conditions near which the map sits: ``"A3"``, ``"A4"``, or none.
+    """
+
+    policy: str
+    component: str | None
+    node: int | None
+    fold: int | None
+    tuner: Literal["dose_quantile", "boundary"]
+    level: float
+    n_at_risk: int
+    case: Literal["continuous", "atom", "boundary"]
+    theta: float | None = None
+    nearest_atom: float | None = None
+    below: float | None = None
+    at: float | None = None
+    edge_distance: float | None = None
+    image_distance: float | None = None
+    atom_share: tuple[tuple[float, float], ...] = ()
+    image_share: tuple[tuple[float, float], ...] = ()
+    conditions: tuple[str, ...] = ()
+
+    @property
+    def where(self) -> str:
+        """The map, named for the reader."""
+        text = repr(self.policy)
+        if self.node is not None:
+            text += f" at node {self.node}"
+        if self.component is not None:
+            text += f", component {self.component!r}"
+        if self.fold is not None:
+            text += f", fold {self.fold}"
+        return text
+
+
+def tuning_record(
+    fitted: FittedTuner,
+    doses: FloatArray,
+    frame: Callable[[], Any],
+    at_risk: BoolArray,
+    weights: FloatArray | None = None,
+    atoms: Sequence[float] = (),
+    moves: Sequence[tuple[float, float]] = (),
+    *,
+    policy: str,
+    component: str | None = None,
+    node: int | None = None,
+    fold: int | None = None,
+) -> TuningRecord:
+    """The diagnostic record of one fitted tuner (X75 plan 2.1, Diagnostics).
+
+    Parameters
+    ----------
+    fitted : FittedTuner
+        The tuner fitted on ``at_risk``.
+    doses : ndarray
+        ``(n,)`` observed doses.
+    frame : callable
+        Returns the policy frame.
+    at_risk : ndarray
+        ``(n,)`` the rows the tuner read.
+    weights : ndarray or None
+        ``(n,)`` observation weights.
+    atoms : sequence of float
+        The declared atoms of the dose.
+    moves : sequence of tuple of float
+        The ``(a_k, b_k)`` pairs of :func:`atom_moves`.
+    policy : str
+        The reported name of the policy or regimen.
+    component : str or None
+        The tuned component of a joint policy.
+    node : int or None
+        The node of a regimen.
+    fold : int or None
+        The outer fold of a fold-average map.
+
+    Returns
+    -------
+    TuningRecord
+        The record.
+    """
+    a = np.asarray(doses, dtype=float).reshape(-1)
+    n = a.size
+    risk = np.asarray(at_risk, dtype=bool)
+    w = _normalised(weights, n)
+    total = float(np.sum(w[risk]))
+    n_r = int(risk.sum())
+    tuner = fitted.tuner
+    q = float(tuner.q)
+    se_level = float(np.sqrt(q * (1.0 - q) / max(n_r, 1)))
+    declared = sorted({float(atom) for atom in atoms})
+    make = partial(TuningRecord, policy, component, node, fold)
+    if isinstance(tuner, DoseQuantile):
+        theta = float(fitted.theta[0])
+        on_atom = atom_rows(a, declared)
+        case: Literal["continuous", "atom"] = (
+            "atom" if bool(np.any(risk & on_atom & (a == theta))) else "continuous"
+        )
+        if not declared:
+            return make(tuner="dose_quantile", level=q, n_at_risk=n_r, case=case, theta=theta)
+        nearest = min(declared, key=lambda atom: (abs(atom - theta), atom))
+        below = float(np.sum(w[risk & (a < nearest)]) / total)
+        at = float(np.sum(w[risk & (a <= nearest)]) / total)
+        edge = min(abs(q - below), abs(q - at)) / se_level
+        image = None
+        if moves:
+            gap = min(abs(theta - b) for _, b in moves)
+            if gap == 0.0:
+                image = 0.0
+            else:
+                continuous = risk & ~on_atom
+                h = kernel_bandwidth(a[continuous], w[continuous], rule=tuner.bandwidth)
+                density = float(
+                    np.sum(w[continuous] * _normal((theta - a[continuous]) / h)) / (h * total)
+                )
+                image = gap * density / se_level
+        conditions = tuple(
+            code
+            for code, distance in (("A3", edge), ("A4", image))
+            if distance is not None and distance < EDGE_DISTANCE
+        )
+        return make(
+            tuner="dose_quantile",
+            level=q,
+            n_at_risk=n_r,
+            case=case,
+            theta=theta,
+            nearest_atom=nearest,
+            below=below,
+            at=at,
+            edge_distance=edge,
+            image_distance=image,
+            conditions=conditions,
+        )
+    atom_share: tuple[tuple[float, float], ...] = ()
+    image_share: tuple[tuple[float, float], ...] = ()
+    if declared:
+        c = fitted.boundary(frame(), n)
+        h = kernel_bandwidth(a[risk] - c[risk], w[risk], rule=tuner.bandwidth, power=1.0 / 3.0)
+
+        def share(value: float) -> float:
+            return float(np.sum(w[risk & (np.abs(c - value) <= h)]) / total)
+
+        atom_share = tuple((atom, share(atom)) for atom in declared)
+        image_share = tuple((b, share(b)) for _, b in moves)
+    return make(
+        tuner="boundary",
+        level=q,
+        n_at_risk=n_r,
+        case="boundary",
+        atom_share=atom_share,
+        image_share=image_share,
+    )
+
+
+def warn_tuning_edges(records: Iterable[TuningRecord]) -> None:
+    """Raise :class:`~cleverly.exceptions.TuningEdgeWarning` for each map near A3 or A4.
+
+    Parameters
+    ----------
+    records : iterable of TuningRecord
+        The fit's records.
+    """
+    import warnings
+
+    from ..exceptions import TuningEdgeWarning
+
+    for record in records:
+        if "A3" in record.conditions:
+            warnings.warn(
+                f"the tuned cap of {record.where} sits {record.edge_distance:.2g} standard "
+                f"errors of its level q={record.level:g} from an edge of the jump of the atom "
+                f"{record.nearest_atom:g} (condition A3: no level at a jump's edge). There the "
+                "quantile is not differentiable and the interval may undercover. The estimate "
+                "is unchanged; result.diagnostics.tuning() reports the distances",
+                TuningEdgeWarning,
+                stacklevel=3,
+            )
+        if "A4" in record.conditions:
+            warnings.warn(
+                f"the tuned cap of {record.where} sits {record.image_distance:.2g} tuner "
+                "standard errors from the image of an atom it can move (condition A4: the cap "
+                "off every image). There a small change of the cap moves the atom's mass, a "
+                "jump the derivative term omits, and the interval may undercover. The "
+                "estimate is unchanged; result.diagnostics.tuning() reports the distances",
+                TuningEdgeWarning,
+                stacklevel=3,
+            )
 
 
 def check_target(policy_name: str, target: object, tuned: bool) -> None:

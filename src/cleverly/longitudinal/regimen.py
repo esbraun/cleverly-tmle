@@ -102,10 +102,13 @@ from ..interventions.tuning import (
     DoseQuantile,
     FittedTuner,
     SupportBoundary,
+    TuningRecord,
     atom_moves,
     fit_tuner,
     refuse_outcome_tuners,
     tuner_influence,
+    tuning_record,
+    warn_tuning_edges,
 )
 from ..learners.crossfit import Folds
 from ._fit_cache import cached
@@ -1343,6 +1346,9 @@ class NodeTuning:
         ``(a_k, b_k)``: each atom the map moves onto the declared atom :math:`b_k`
         (:func:`~cleverly.interventions.tuning.atom_moves`), with its own derivative term
         and its two probes.
+    records : tuple of TuningRecord
+        The diagnostic record of the map at :math:`\\theta_n`, or of each fold's map for a
+        fold-average target (:func:`~cleverly.interventions.tuning.tuning_record`).
     """
 
     time: int
@@ -1359,6 +1365,7 @@ class NodeTuning:
     slots: tuple[tuple[int, float], ...] = ((0, 1.0),)
     atoms: tuple[float, ...] = ()
     moves: tuple[tuple[float, float], ...] = ()
+    records: tuple[TuningRecord, ...] = ()
 
 
 #: What a fold-average plan appends to its regimen's label in every reported name.
@@ -1575,13 +1582,30 @@ def _resolve_tuned_plan(regimen: DynamicRegimen, data: LongitudinalData, folds: 
         fitted = _guarded(
             regimen, time, frame, partial(fit_tuner, tuner, doses, frame, reachable, weights)
         )
+        atoms = _tuned_atoms(data, time, component)
+        moves = atom_moves(tuned, atoms)
+        record = partial(tuning_record, policy=regimen.label, component=component, node=time)
         fold_fits: list[FittedTuner] = []
+        records: list[TuningRecord] = []
         if not folds.is_single:
             for k, (train, _) in enumerate(folds):
                 rows = np.zeros(data.n, dtype=bool)
                 rows[train] = True
                 fold_fit = fit_tuner(tuner, doses, frame, reachable & rows, weights)
                 fold_fits.append(fold_fit)
+                if target == "fold_average":
+                    records.append(
+                        record(
+                            fold_fit,
+                            doses,
+                            frame,
+                            reachable & rows,
+                            weights,
+                            atoms,
+                            moves,
+                            fold=k + 1,
+                        )
+                    )
                 by_fold[k][time] = with_resolved_component(
                     by_fold[k].get(time, node),
                     component,
@@ -1591,12 +1615,10 @@ def _resolve_tuned_plan(regimen: DynamicRegimen, data: LongitudinalData, folds: 
         in_sample[time] = with_resolved_component(
             in_sample.get(time, node), component, tuned, resolve_tuned_policy(tuned, fitted)
         )
-        atoms = _tuned_atoms(data, time, component)
-        influence = (
-            tuner_influence(fitted, doses, frame, reachable, weights, atoms)
-            if target == "population"
-            else None
-        )
+        influence = None
+        if target == "population":
+            influence = tuner_influence(fitted, doses, frame, reachable, weights, atoms)
+            records.append(record(fitted, doses, frame, reachable, weights, atoms, moves))
         boundary, edge, gradient, slope = tuned_cap_parts(tuned, fitted, frame(), data.n)
         tunings.append(
             NodeTuning(
@@ -1613,9 +1635,11 @@ def _resolve_tuned_plan(regimen: DynamicRegimen, data: LongitudinalData, folds: 
                 component=component,
                 slots=slots,
                 atoms=atoms,
-                moves=atom_moves(tuned, atoms),
+                moves=moves,
+                records=tuple(records),
             )
         )
+        warn_tuning_edges(records)
 
     def at(resolved: Mapping[int, RuleNode]) -> DynamicRegimen:
         plan = tuple(resolved.get(time, node) for time, node in enumerate(regimen.plan, start=1))
