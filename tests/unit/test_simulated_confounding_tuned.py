@@ -332,6 +332,12 @@ def test_t75_s1_a_missing_outcome_replays_under_its_declared_response() -> None:
         surface = simulated_confounding(
             result, estimand=alias, grid=_GRID, random_state=31, observation_reads=("W2",)
         )
+        for cell in surface.cells[1:]:
+            manual = result.estimator.refit(
+                _replacement(result, surface, cell.treatment_strength, cell.outcome_strength),
+                random_state=31,
+            )
+            assert cell.estimate == pytest.approx(manual[alias].psi, abs=1e-12)
     assert surface.complete
     assert surface.cells[0].estimate == result[alias].psi
     assert max(abs(cell.displacement) for cell in surface.cells) > 1e-3
