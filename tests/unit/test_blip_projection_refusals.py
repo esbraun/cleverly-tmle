@@ -1,0 +1,243 @@
+"""Every refusal of :class:`~cleverly.longitudinal.BlipProjection`, with its code and text (X99 B16).
+
+Every refusal but the pinned cell fires before any learner, which a learner that counts its
+fits shows. The pinned cell is found inside a node's backward pass and names the node.
+"""
+
+from __future__ import annotations
+
+import warnings
+from typing import Any, ClassVar
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from cleverly.datasets import make_longitudinal, make_longitudinal_survival
+from cleverly.exceptions import CapabilityError, RefusalReason
+from cleverly.learners import GLM
+from cleverly.longitudinal import BlipProjection
+from cleverly.msm import MSM
+
+COLUMNS: dict[str, Any] = {
+    "outcome": "Y",
+    "treatment": ["A1", "A2"],
+    "baseline": ["W1", "W2"],
+    "time_varying": [[], ["L2"]],
+}
+
+
+class Counting(GLM):
+    """A GLM that counts its fits, so a refusal can be shown to precede every learner."""
+
+    fits: ClassVar[int] = 0
+
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Counting:
+        Counting.fits += 1
+        super().fit(X, y, sample_weight=sample_weight)
+        return self
+
+
+@pytest.fixture(autouse=True)
+def _reset() -> None:
+    Counting.fits = 0
+
+
+def _frame(censoring: bool = False) -> pd.DataFrame:
+    frame, _ = make_longitudinal(n=600, seed=2, censoring=censoring)
+    return frame
+
+
+def _estimator(**settings: Any) -> BlipProjection:
+    return BlipProjection(
+        outcome_learner=Counting(family="binomial"),
+        treatment_learner=Counting(family="binomial"),
+        censoring_learner=Counting(family="binomial"),
+        n_folds=2,
+        random_state=0,
+        simultaneous=False,
+        **settings,
+    )
+
+
+def _refused(build: Any, reason: RefusalReason) -> CapabilityError:
+    with pytest.raises(CapabilityError) as caught, warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        build()
+    assert caught.value.refusal.reason is reason, caught.value.refusal
+    assert Counting.fits == 0, "a learner ran before the refusal"
+    return caught.value
+
+
+def test_a_nonlinear_link_is_a_different_estimand() -> None:
+    error = _refused(lambda: _estimator(link="logit"), RefusalReason.DIFFERENT_ESTIMAND)
+    assert str(error.refusal.condition).startswith(
+        "a logit or log working model over the two arm means is not a projection of the blip"
+    )
+    assert "msm=MSM(..., link='logit')" in str(error.refusal.alternative)
+
+
+def test_the_identity_link_is_the_estimator_itself() -> None:
+    assert _estimator(link="identity").weights is None
+
+
+@pytest.mark.parametrize(
+    "keyword",
+    [
+        {"msm": MSM(design=lambda *a: None, terms=("x",), design_kind="known")},
+        {"regimens": {"a": 1}},
+    ],
+    ids=["msm", "regimens"],
+)
+def test_a_working_model_or_regimens_redirect(keyword: dict[str, Any]) -> None:
+    error = _refused(lambda: _estimator(**keyword), RefusalReason.API_REDIRECTION)
+    assert str(error.refusal.condition).startswith(
+        "BlipProjection builds its own two-cell working model at each node"
+    )
+
+
+def test_a_dose_at_or_after_the_first_node_is_a_different_estimand() -> None:
+    frame = _frame().assign(A2=lambda f: f["A2"] + 0.3 * f["W2"])
+    error = _refused(
+        lambda: _estimator().fit(frame, continuous_treatment=["A2"], **COLUMNS),
+        RefusalReason.DIFFERENT_ESTIMAND,
+    )
+    assert str(error.refusal.condition).startswith(
+        "the blip at node 1 holds node 2 at a fixed dose, and a static dose on a continuous "
+        "treatment is not pathwise differentiable"
+    )
+
+
+def test_a_dose_before_the_first_declared_node_is_history() -> None:
+    frame = _frame().assign(A1=lambda f: f["A1"] + 0.3 * f["W2"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = _estimator(nodes=[2]).fit(frame, continuous_treatment=["A1"], **COLUMNS)
+    assert list(result) == ["blip_projection[A2:1.0:intercept]"]
+
+
+def test_a_held_design_redirects() -> None:
+    frame = _frame()
+    error = _refused(
+        lambda: _estimator().fit(
+            frame, outcome="Y", treatment="A1", baseline=["W1", "W2"], time_varying=[[], ["L2"]]
+        ),
+        RefusalReason.API_REDIRECTION,
+    )
+    assert str(error.refusal.condition).startswith("a held design has one decision at node 1")
+
+
+def test_a_survival_outcome_is_not_built_yet() -> None:
+    frame, _ = make_longitudinal_survival(n=200, seed=0)
+    error = _refused(
+        lambda: _estimator().fit(
+            frame,
+            outcome=["Y1", "Y2"],
+            treatment=["A1", "A2"],
+            baseline=["W1", "W2"],
+            time_varying=[[], ["L2"]],
+            censoring=["C1", "C2"],
+        ),
+        RefusalReason.IMPLEMENTATION_GAP,
+    )
+    assert error.refusal.roadmap == "X99"
+
+
+def test_horizons_and_eliminate_are_not_built_yet() -> None:
+    assert _refused(lambda: _estimator(horizons=[2]), RefusalReason.IMPLEMENTATION_GAP)
+    error = _refused(
+        lambda: _estimator().fit(_frame(), eliminate=["D"], **COLUMNS),
+        RefusalReason.IMPLEMENTATION_GAP,
+    )
+    assert error.refusal.roadmap == "X99"
+
+
+def test_censoring_before_a_declared_node_is_the_temporary_refusal() -> None:
+    frame = _frame(censoring=True)
+    error = _refused(
+        lambda: _estimator().fit(frame, censoring=["C1", "C2"], **COLUMNS),
+        RefusalReason.IMPLEMENTATION_GAP,
+    )
+    assert error.refusal.roadmap == "X99"
+    assert "censored before node 2" in str(error.refusal.condition)
+    # Node 1 alone sees its censoring after the node, which the projection already handles.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = _estimator(nodes=[1]).fit(frame, censoring=["C1", "C2"], **COLUMNS)
+    assert list(result) == ["blip_projection[A1:1.0:intercept]"]
+
+
+@pytest.mark.parametrize(
+    ("features", "words"),
+    [
+        ({1: ["A1"]}, "A1"),
+        ({1: ["L2"]}, "L2"),
+        ({2: ["A2"]}, "A2"),
+    ],
+    ids=["own treatment", "later covariate", "own treatment at node 2"],
+)
+def test_a_feature_after_the_node_is_refused(features: dict[int, list[str]], words: str) -> None:
+    error = _refused(
+        lambda: _estimator(features=features).fit(_frame(), **COLUMNS),
+        RefusalReason.INVALID_DECLARATION,
+    )
+    assert words in str(error)
+
+
+def test_features_of_an_unreported_node_are_refused() -> None:
+    error = _refused(
+        lambda: _estimator(nodes=[2], features={1: ["W1"]}).fit(_frame(), **COLUMNS),
+        RefusalReason.INVALID_DECLARATION,
+    )
+    assert "which nodes= does not report" in str(error)
+
+
+def test_a_weight_without_its_declaration_is_refused() -> None:
+    error = _refused(
+        lambda: _estimator(weights=lambda t, frame: np.ones(len(frame))),
+        RefusalReason.INVALID_DECLARATION,
+    )
+    assert "weights_kind" in str(error)
+    _refused(lambda: _estimator(weights=np.ones(3)), RefusalReason.INVALID_DECLARATION)
+
+
+def test_a_weight_that_is_negative_on_the_rows_is_refused() -> None:
+    error = _refused(
+        lambda: _estimator(weights=lambda t, frame: -np.ones(len(frame)), weights_kind="known").fit(
+            _frame(), **COLUMNS
+        ),
+        RefusalReason.INVALID_DECLARATION,
+    )
+    assert "negative or non-finite" in str(error)
+
+
+def test_a_singular_projection_names_the_node() -> None:
+    """``Z`` is zero wherever the weight is positive, so ``M_2`` is singular on the rows."""
+    frame = _frame().assign(Z=lambda f: f["L2"] * (f["W2"] <= 0.0))
+
+    def weight(time: int, history: Any) -> np.ndarray:
+        return (history["W2"].to_numpy(dtype=float) > 0.0).astype(float)
+
+    error = _refused(
+        lambda: _estimator(features={2: ["Z"]}, weights=weight, weights_kind="known").fit(
+            frame,
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=["W1", "W2"],
+            time_varying=[[], ["L2", "Z"]],
+        ),
+        RefusalReason.INVALID_DECLARATION,
+    )
+    assert str(error.refusal.condition).startswith("at node 2 (A2), ")
+
+
+def test_a_pinned_cell_is_refused_inside_the_pass_and_names_the_node() -> None:
+    """Every follower of level 1 at node 2 holds ``Y = 1``: the one refusal after a learner."""
+    frame = _frame()
+    frame.loc[frame["A2"] == 1.0, "Y"] = 1.0
+    with pytest.raises(CapabilityError) as caught, warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        _estimator(nodes=[2]).fit(frame, **COLUMNS)
+    assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+    assert str(caught.value.refusal.condition).startswith("at node 2 (A2), ")
+    assert Counting.fits > 0
