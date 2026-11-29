@@ -23,10 +23,10 @@ regression of ``u`` (``u(z, W) = E[b(a', z, M, W) | A = a*, W]``) in place of th
 Lemma 1, the pseudo-regressions fitted by the fold rule of
 :mod:`cleverly.estimators._mediation_nuisance`, and the ``q``, ``b`` and ``v`` tilts of
 :mod:`cleverly.estimators._mediation_targeting`.  Each block has its own three single-column
-tilts, with the clever covariate's magnitude in the regression weight, so a few rows with large
-density ratios cannot absorb a tilt.  The three blocks share one fold draw and one
-set of initial nuisances, so ``ide + iie = ite`` holds exactly and the joint covariance of every
-block and effect is the covariance of their influence curves.  ``g``, ``h`` and ``r`` are
+tilts, with the clever covariate's magnitude in the regression weight, so the rows with the
+largest density ratios carry less of a tilt's information.  The three blocks share one fold draw
+and one set of initial nuisances, so ``ide + iie = ite`` holds exactly and the joint covariance of
+every block and effect is the covariance of their influence curves.  ``g``, ``h`` and ``r`` are
 truncated below at the resolved ``g_bounds``.
 
 Evidence: the exact-law tests ``tests/unit/test_influence_gateaux_mediation.py`` (the EIF is the

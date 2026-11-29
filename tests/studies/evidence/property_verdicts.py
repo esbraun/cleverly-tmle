@@ -1314,8 +1314,9 @@ def coverage_witness_verdicts(summary: pd.DataFrame, *, family: str, margins: Ma
     A witness family pairs a shipped estimator with a deliberate mutation of one step, both
     read on the same draws and fits.  The ``positive`` row (the shipped arm) passes when its
     exact coverage interval lies inside ``margins.calibration_coverage``; the ``control`` row
-    (the mutation arm) passes when its interval does not.  The family's joint verdict needs
-    both.
+    (the mutation arm) passes when its interval does not and its coverage is below the shipped
+    arm's, so an arm that over-covers is not read as the mutation's failure.  The family's
+    joint verdict needs both rows.
 
     It is not a :data:`COVERAGE_CONTROLS` entry.  Those controls are directional: the interval
     must lie wholly below the band floor, so a study too small to resolve the direction cannot
@@ -1340,10 +1341,12 @@ def coverage_witness_verdicts(summary: pd.DataFrame, *, family: str, margins: Ma
     roles = set(summary.loc[mask, "role"])
     if roles != {"positive", "control"}:
         raise ValueError(f"{family} needs one positive and one control arm; got {sorted(roles)}")
+    shipped = float(summary.loc[mask & (summary["role"] == "positive"), "coverage"].iloc[0])
     for index in summary.index[mask]:
         inside = summary_interval(summary, index, "coverage").within(low, high)
         positive = summary.loc[index, "role"] == "positive"
-        summary.loc[index, "passed"] = bool(inside if positive else not inside)
+        below = float(summary.loc[index, "coverage"]) < shipped
+        summary.loc[index, "passed"] = bool(inside if positive else not inside and below)
     summary.loc[mask, "property_passed"] = bool(summary.loc[mask, "passed"].all())
 
 
@@ -1358,7 +1361,8 @@ def coverage_witness_rule(family: str) -> pf.FamilyRule:
     Returns
     -------
     FamilyRule
-        One S2 clause per arm, sharing the pair's joint verdict.
+        One S2 clause per arm, sharing the pair's joint verdict, and the control's clause that
+        its coverage lies below the shipped arm's.
     """
 
     def band(ctx: pf.Context) -> tuple[float, float]:
@@ -1367,6 +1371,30 @@ def coverage_witness_rule(family: str) -> pf.FamilyRule:
     def not_inside(ctx: pf.Context, row: pd.Series, iv: Interval) -> pf.Judged:
         low, high = band(ctx)
         return pf.Judged(max(low - iv.low, iv.high - high), not iv.within(low, high))
+
+    def shipped_row(ctx: pf.Context) -> pd.Series:
+        summary = ctx.summary
+        mask = (summary["property"] == family) & (summary["role"] == "positive")
+        return summary.loc[mask].iloc[0]
+
+    def shipped_cell(ctx: pf.Context, row: pd.Series) -> list[tuple[str, str]]:
+        return [(family, str(shipped_row(ctx)["cell"]))]
+
+    def compare(ctx: pf.Context, coverage: float) -> pf.Judged:
+        shipped = float(shipped_row(ctx)["coverage"])
+        return pf.Judged(shipped - coverage, bool(coverage < shipped))
+
+    def below_shipped(ctx: pf.Context, row: pd.Series) -> pf.Judged:
+        return compare(ctx, float(row["coverage"]))
+
+    def below_candidates(ctx: pf.Context, row: pd.Series) -> list[tuple[str, pf.Judged]]:
+        # Each split of the control's lost replicates, against the shipped arm's coverage.
+        survivors = int(row["replicates"])
+        hits = round(float(row["coverage"]) * survivors)
+        k = ctx.k(row)
+        return [
+            (f"j={j} covered", compare(ctx, (hits + j) / (survivors + k))) for j in range(k + 1)
+        ]
 
     return pf.FamilyRule(
         families=frozenset({family}),
@@ -1383,6 +1411,15 @@ def coverage_witness_rule(family: str) -> pf.FamilyRule:
                 statistic="S2",
                 judge=not_inside,
                 applies=pf.roles("control"),
+            ),
+            pf.Clause(
+                "mutation coverage below shipped coverage",
+                "S2",
+                pf.roles("control"),
+                below_shipped,
+                below_candidates,
+                imputation=pf.SUPPORT,
+                reads=shipped_cell,
             ),
         ),
         group="pair",

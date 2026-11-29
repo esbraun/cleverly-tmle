@@ -730,6 +730,9 @@ def _witness_summary(shipped: tuple[float, float], pooled: tuple[float, float]) 
             "role": [role for _, role, _ in rows],
             "coverage_ci_lower": [low for _, _, (low, _) in rows],
             "coverage_ci_upper": [high for _, _, (_, high) in rows],
+            "coverage": [(low + high) / 2.0 for _, _, (low, high) in rows],
+            "replicates": [study.WITNESS_REPLICATES] * 2,
+            "failed_replicates": [0.0, 0.0],
             "passed": [False, False],
             "property_passed": pd.Series([None, None], dtype=object),
         }
@@ -752,7 +755,17 @@ def test_the_witness_needs_the_shipped_arm_inside_and_the_mutation_arm_not() -> 
     # not inside the band either: the pair still passes.
     assert _witness(inside, (0.905, 0.925)) == (True, True, True)
     assert _witness(inside, straddling) == (True, False, False)
-    assert _witness(below, below) == (False, True, False)
+    assert _witness(below, (0.880, 0.900)) == (False, True, False)
+
+
+def test_a_mutation_arm_above_the_shipped_arm_fails() -> None:
+    """Plan 5.3: the mutation arm's coverage must also lie below the shipped arm's, so an arm
+    that over-covers is not read as the mutation's failure (implementation review 3)."""
+    inside = (0.940, 0.956)
+    assert _witness(inside, (0.982, 0.990)) == (True, False, False)
+    assert _witness(inside, (0.975, 0.985)) == (True, False, False)
+    # Not inside and below: the declared reading still passes.
+    assert _witness(inside, (0.896, 0.924)) == (True, True, True)
 
 
 def test_a_directional_or_swapped_witness_rule_fails_the_declared_pair(
@@ -766,7 +779,7 @@ def test_a_directional_or_swapped_witness_rule_fails_the_declared_pair(
     """
     inside, straddle, below = (0.940, 0.956), (0.905, 0.925), (0.896, 0.918)
     assert _witness(inside, straddle)[-1]
-    shipped = 'summary.loc[index, "passed"] = bool(inside if positive else not inside)'
+    shipped = 'summary.loc[index, "passed"] = bool(inside if positive else not inside and below)'
     directional = (
         'summary.loc[index, "passed"] = bool(\n'
         "            inside if positive"
@@ -785,7 +798,7 @@ def test_a_directional_or_swapped_witness_rule_fails_the_declared_pair(
         assert _witness(inside, straddle) == (True, False, False)
     with monkeypatch.context() as patch:
         swapped = shipped.replace(
-            "inside if positive else not inside", "not inside if positive else inside"
+            "inside if positive else not inside and below", "not inside if positive else inside"
         )
         mutate(
             patch,
@@ -795,7 +808,18 @@ def test_a_directional_or_swapped_witness_rule_fails_the_declared_pair(
             [(shipped, swapped)],
         )
         assert _witness(inside, below) == (False, False, False)
+    with monkeypatch.context() as patch:
+        # The comparison dropped: an over-covering mutation arm passes the pair.
+        mutate(
+            patch,
+            property_verdicts,
+            property_verdicts,
+            "coverage_witness_verdicts",
+            [("else not inside and below)", "else not inside)")],
+        )
+        assert _witness(inside, (0.982, 0.990)) == (True, True, True)
     assert _witness(inside, straddle)[-1]
+    assert not _witness(inside, (0.982, 0.990))[-1]
 
 
 def test_the_witness_rule_reads_each_arm_s_clause() -> None:
@@ -803,12 +827,27 @@ def test_the_witness_rule_reads_each_arm_s_clause() -> None:
     assert rule.families == {properties.WITNESS}
     assert rule.shared == "coverage_witness_verdicts"
     summary = _witness_summary((0.940, 0.956), (0.896, 0.924))
-    ctx = SimpleNamespace(margins=study.STUDY.margins)
-    for clause, index in zip(rule.clauses, (0, 1), strict=True):
+    ctx = SimpleNamespace(
+        margins=study.STUDY.margins,
+        summary=summary,
+        k=lambda row: int(row["failed_replicates"]),
+    )
+    for clause, index in zip(rule.clauses, (0, 1, 1), strict=True):
         row = summary.iloc[index]
         assert clause.applies(ctx, row)
         assert not rule.clauses[1 - index].applies(ctx, row)
         assert clause.read(ctx, row).passed  # type: ignore[arg-type]
+    below = rule.clause("mutation coverage below shipped coverage")
+    assert below.reads(ctx, summary.iloc[1]) == [(properties.WITNESS, "S_iie__shipped")]  # type: ignore[misc,arg-type]
+    above = summary.iloc[1].copy()
+    above[["coverage_ci_lower", "coverage_ci_upper", "coverage"]] = (0.982, 0.990, 0.986)
+    assert not below.read(ctx, above).passed  # type: ignore[arg-type]
+    assert rule.clauses[1].read(ctx, above).passed  # type: ignore[arg-type]
+    lost = summary.iloc[1].copy()
+    lost["replicates"], lost["failed_replicates"] = 3_990, 10.0
+    candidates = below.candidates(ctx, lost)  # type: ignore[misc,arg-type]
+    assert len(candidates) == 11
+    assert all(judged.passed for _, judged in candidates)
     shipped_outside = summary.iloc[0].copy()
     shipped_outside["coverage_ci_lower"] = 0.91
     assert not rule.clauses[0].read(ctx, shipped_outside).passed  # type: ignore[arg-type]
