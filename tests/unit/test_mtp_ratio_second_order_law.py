@@ -308,13 +308,57 @@ def test_reading_five_fails_a_remedy_farther_from_the_oracle_than_the_old_defaul
     assert any(k.startswith("1 H2/H3") for k in failed)
 
 
-def _scale_curve(directory: Any, arm: str, n: int, factor: float) -> None:
+def _scale_curve(
+    directory: Any, arm: str, n: int, factor: float, *, se: float = 1.0, noise: float = 0.0
+) -> None:
+    """Scale an arm's curves by ``factor`` and SEs by ``se`` at size ``n``, and add independent
+    estimate noise of SD ``noise`` times the SE."""
     path = directory / f"{arm}_n{n}.jsonl"
     lines = [json.loads(line) for line in path.read_text().splitlines()]
+    rng = np.random.default_rng(23)
     for line in lines:
         for value in line["contrasts"].values():
             value["curve_var"] *= factor
+            value["estimate"] += rng.normal(0.0, noise * value["se"])
+            value["se"] *= se
     path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+
+
+def test_a_new_default_equal_to_a_defective_old_one_fails_only_at_the_large_size(
+    tmp_path: Any,
+) -> None:
+    """H1 and H2 both with the defect (curve 0.8 of the oracle's, SE 0.9 of it): at 2,000 only,
+    every miss is reported and the decision passes; at 8,000 it fails through reading 3 alone
+    (reading 5 compares H2 with an H1 that is as defective)."""
+    for n, passes in ((2_000, True), (8_000, False)):
+        run = tmp_path / str(n)
+        run.mkdir()
+        _synthetic_run(run)
+        for arm in ("H1", "H2"):
+            _scale_curve(run, arm, n, 0.8, se=0.9)
+        result = reader.readings(run, COUNTS, "abc1234")
+        failed = {k for k, ok in result["pass"].items() if not ok}
+        assert result["decision"] is passes, failed
+        if not passes:
+            assert any("SE ratio" in k for k in failed) and any("curve" in k for k in failed)
+            assert all(k.startswith("3 H2/H3") and "n=8000" in k for k in failed)
+
+
+def test_h4s_net_is_reported_at_the_small_size_and_gated_at_the_large(tmp_path: Any) -> None:
+    for n, passes in ((2_000, True), (8_000, False)):
+        run = tmp_path / str(n)
+        run.mkdir()
+        _synthetic_run(run)
+        _scale_curve(run, "H4", n, 1.0, noise=0.5)
+        result = reader.readings(run, COUNTS, "abc1234")
+        failed = {k for k, ok in result["pass"].items() if not ok}
+        assert result["decision"] is passes, failed
+        if passes:
+            assert any(
+                k.startswith("1 H4/H5") and k.endswith("(reported)") for k in result["values"]
+            )
+        else:
+            assert any(k.startswith("1 H4/H5") and "n=8000" in k for k in failed)
 
 
 def test_reading_three_gates_at_the_large_size_only(tmp_path: Any) -> None:
@@ -392,7 +436,7 @@ def test_the_sizing_rule_sizes_the_matched_law_at_its_own_noise() -> None:
     assert near["H123 n=2000"] is None or near["H123 n=2000"] > 400
 
 
-def _synthetic_pilot(directory: Any, *, old_net_shift: float) -> None:
+def _synthetic_pilot(directory: Any, *, old_net_shift: float, old_curve: float = 0.07) -> None:
     """50 pilot draws of H1 and H3 per size; H1's estimate carries ``old_net_shift P_n D0``."""
     rng = np.random.default_rng(11)
     for n in runner.SIZES:
@@ -411,7 +455,9 @@ def _synthetic_pilot(directory: Any, *, old_net_shift: float) -> None:
                     "ratio_ess": 1300.0,
                 }
                 c3[label] = dict(row, estimate=0.02 + pn + rem, curve_var=0.09)
-                c1[label] = dict(row, estimate=0.02 + pn + rem + old_net_shift * pn, curve_var=0.07)
+                c1[label] = dict(
+                    row, estimate=0.02 + pn + rem + old_net_shift * pn, curve_var=old_curve
+                )
             for arm, contrasts in (("H1", c1), ("H3", c3)):
                 rows[arm].append(
                     {
@@ -432,7 +478,14 @@ def test_the_pilot_sees_a_defect_and_sizes_on_the_old_defaults_distance(tmp_path
     _synthetic_pilot(tmp_path, old_net_shift=-0.6)
     result = reader.pilot(tmp_path, "abc1234")
     assert result["sees the defect"]  # curve 0.07 / 0.09 against 1.0
-    assert result["old default fails reading 3's curve at 8000"]
+    assert all(
+        v > 0.0
+        for v in result["8000 detector: lower gap less the margin and the power allowance"].values()
+    )
+    blind = tmp_path / "blind"
+    blind.mkdir()
+    _synthetic_pilot(blind, old_net_shift=-0.6, old_curve=0.087)  # a gap of 0.033
+    assert not reader.pilot(blind, "abc1234")["sees the defect"]
     assert all(v > 0.0 for v in result["old default's net distance, lower bound"].values())
     assert set(result["R"]) == {f"{p} n={n}" for p in ("H123", "H45") for n in runner.SIZES}
 

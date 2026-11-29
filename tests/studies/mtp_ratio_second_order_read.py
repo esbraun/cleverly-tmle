@@ -3,7 +3,8 @@
 usage (from the cleverly-tmle root)::
 
     python -m tests.studies.mtp_ratio_second_order_read pilot DIR COMMIT
-    python -m tests.studies.mtp_ratio_second_order_read full DIR COMMIT R123_2000 R123_8000 R45_2000 R45_8000
+    python -m tests.studies.mtp_ratio_second_order_read full DIR COMMIT \
+        R123_2000 R123_8000 R45_2000 R45_8000
 
 ``COMMIT`` is the cleverly-tmle commit (or a prefix of it) every line must have been written at.
 
@@ -56,15 +57,16 @@ default.  Each bootstrap has its own seed offset.
 sizes, 2, 3 and 4 at 8,000, and 5 at both sizes; on H4, 1, 3 and 4 at 8,000.  The rest are
 reported.  A failure is written up and returned to Eric, not rerun.
 
-**Pilot** (50 draws of H1 and H3 at each size).  The law sees the defect when H1's median
-``curve`` on ``scale`` at 2,000 is at least 0.08 below H3's (``up`` and 8,000 are reported, with
-H3's check 0).  Since reading 3 gates at 8,000 only, the pilot also reports whether the old
-default would fail it there: H1's median ``curve`` on ``scale`` at 8,000 more than
-:data:`CURVE_MARGIN` from H3's.  If it would not, no gated curve reading detects the defect on
-this law, and the finding goes to Eric before the freeze.  The pilot then sizes the full run (:func:`size`): each arm pair and size gets the
-smallest R of 400, 800, 1,200 and 1,600 at which each of its margin readings passes with
-probability at least 0.95 under a working remedy (:func:`predict`), with the noise ratio
-measured at that size.
+**Pilot** (50 draws of H1 and H3 at each size).  Reading 3 gates at 8,000 only, so the law sees
+the defect when the old default would fail reading 3's curve there with power at least 0.90:
+for some contrast, ``|curve(H1) - curve(H3)|`` at 8,000 less its pilot bootstrap SD exceeds
+:data:`CURVE_MARGIN` by :data:`DETECTOR_Z` full-run SDs (the pilot SD rescaled from 50 draws to
+the R sized for H1-H3 at 8,000, or 1,600 if none is).  A law that does not is redesigned once
+and re-piloted.  Reported: the 2,000 check of rev 5 (``scale`` curve gap at least 0.08), H1's
+SE-ratio interval at 8,000, H1's remainder rate ratio, and H3's check 0.  The pilot then sizes
+the full run (:func:`size`): each arm pair and size gets the smallest R of 400, 800, 1,200 and
+1,600 at which each of its margin readings passes with probability at least 0.95 under a working
+remedy (:func:`predict`), with the noise ratio measured at that size.
 """
 
 from __future__ import annotations
@@ -91,6 +93,8 @@ EFFICIENCY_MARGIN = 0.10
 COMPARATIVE_MARGIN = 0.02
 STAGE4_MARGIN = 0.02
 PILOT_GAP = 0.08
+#: One-sided z of the 0.90 power the pilot's 8,000 detector asks of reading 3's curve on H1.
+DETECTOR_Z = 1.2815515655446004
 BOOTSTRAP = 2_000
 BOOTSTRAP_SEED = 20261128
 Z95 = 1.959963984540054
@@ -528,11 +532,15 @@ def pilot(directory: Path, commit: str) -> dict[str, Any]:
     out: dict[str, Any] = {}
     ratios: dict[tuple[str, int], float] = {}
     old_gap: dict[int, float] = {}
+    detector: dict[str, tuple[float, float]] = {}
+    small: dict[int, dict[str, Any]] = {}
     for n in SIZES:
         h1 = load(directory, "pilot", "H1", n, PILOT_R, commit)
         h3 = load(directory, "pilot", "H3", n, PILOT_R, commit)
         reps = sorted(h1)
         same_frames(h1, h3, f"pilot n={n}")
+        if n == SIZES[0]:
+            small = h1
         for label in CONTRASTS:
             g1 = _fields([h1[r] for r in reps], label)
             g3 = _fields([h3[r] for r in reps], label)
@@ -554,12 +562,25 @@ def pilot(directory: Path, commit: str) -> dict[str, Any]:
             )
             bound = max(0.0, abs(s1["net"] - s3["net"]) - float(np.nanstd(distance, ddof=1)))
             old_gap[n] = min(old_gap.get(n, np.inf), bound)
+            if n == SIZES[-1]:
+                curve_diff = bootstrap(
+                    [g1, g3],
+                    lambda a, b, n=n: stats_of(a, n)["curve"] - stats_of(b, n)["curve"],
+                    _offset(f"pilot detector {label}"),
+                )
+                detector[label] = (
+                    abs(s1["curve"] - s3["curve"]),
+                    float(np.nanstd(curve_diff, ddof=1)),
+                )
+                out[tag]["H1 SE ratio 99% (reported)"] = se_interval(g1, f"pilot H1 {tag}")
+                rows_small = [small[r] for r in sorted(small)]
+                out[tag]["H1 rate ratio (reported)"] = (
+                    stats_of(_fields(rows_small, label), SIZES[0])["var_R"] / s1["var_R"]
+                )
             if label == "scale":
                 if n == SIZES[0]:
-                    out["sees the defect"] = s3["curve"] - s1["curve"] >= PILOT_GAP
-                else:
-                    out["old default fails reading 3's curve at 8000"] = (
-                        abs(s3["curve"] - s1["curve"]) > CURVE_MARGIN
+                    out["2000 scale curve gap >= 0.08 (rev 5 check, reported)"] = (
+                        s3["curve"] - s1["curve"] >= PILOT_GAP
                     )
                 for stat in ("net", "curve", "efficiency"):
                     boot = bootstrap(
@@ -574,6 +595,13 @@ def pilot(directory: Path, commit: str) -> dict[str, Any]:
     out["old default's net distance, lower bound"] = old_gap
     out["prediction at 400"] = predict(ratios, 400, old_gap)
     out["R"] = size(ratios, old_gap)
+    r_large = out["R"][f"H123 n={SIZES[-1]}"] or R_LADDER[-1]
+    margins = {
+        label: gap - sd - CURVE_MARGIN - DETECTOR_Z * sd * np.sqrt(PILOT_R / r_large)
+        for label, (gap, sd) in detector.items()
+    }
+    out["8000 detector: lower gap less the margin and the power allowance"] = margins
+    out["sees the defect"] = max(margins.values()) > 0.0
     return out
 
 
