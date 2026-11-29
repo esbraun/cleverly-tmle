@@ -181,9 +181,9 @@ jobs:
     if: ${{ !cancelled() }}
     needs: tests
     runs-on: ubuntu-latest
+    # The shard and budget checks run first and each runs even when the step before it failed,
+    # so a run with a failing test still reports a broken partition or a unit past the budget.
     steps:
-      - name: Every shard passed
-        run: test "${{ needs.tests.result }}" = success
       # The shards are balanced from the set of units each collected, so they partition the
       # tests only when every shard of an interpreter collected the same set.
       - uses: actions/checkout@v4
@@ -203,7 +203,11 @@ jobs:
       # A unit runs on one worker, so it sets the floor of its shard. `tests/ci-budget.json`
       # caps it, and lists each unit allowed past the cap with an owner.
       - name: Every unit kept within the time budget
+        if: ${{ !cancelled() }}
         run: python3 tests/ci_timings.py budget timings
+      - name: Every shard passed
+        if: ${{ !cancelled() }}
+        run: test "${{ needs.tests.result }}" = success
 
   # The slow tier: every tutorial notebook runs whole, refit cells included, and each callback's
   # `check_refits` reads the results. The `tests` job above skips the refit cells, which were
@@ -308,9 +312,8 @@ jobs:
     if: ${{ !cancelled() }}
     needs: property-differential
     runs-on: ubuntu-latest
+    # Ordered as in `tests-verdict`: the checks first, the parts' result last.
     steps:
-      - name: Every part of the differential passed
-        run: test "${{ needs.property-differential.result }}" = success
       - uses: actions/checkout@v4
         with:
           sparse-checkout: |
@@ -322,12 +325,16 @@ jobs:
           pattern: timings-property-differential-*
           path: timings
       - name: Every group kept within the time budget
-        if: needs.property-differential.outputs.run == 'true'
+        if: ${{ !cancelled() && needs.property-differential.outputs.run == 'true' }}
         run: python3 tests/ci_timings.py budget timings
       - name: Every part assigned the groups the same way
+        if: ${{ !cancelled() }}
         run: >-
           python3 tests/ci_timings.py check timings
           ${{ needs.property-differential.outputs.run == 'true' && '--expect property-differential@3.13' || '--allow-empty' }}
+      - name: Every part of the differential passed
+        if: ${{ !cancelled() }}
+        run: test "${{ needs.property-differential.result }}" = success
 
   # One backend at a time, which the `tests` job above cannot check: it installs `.[dev]`,
   # which pulls pandas *and* polars, so the single-backend and neither-installed branches of
