@@ -451,14 +451,11 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "double_robustness/treatment_correct",
         ),
     ),
+    # The static calibration cell, red on its 2,400 draws and contracting at n = 32,000 (OW-A).
+    # The targeting family passes at R = 3,600, its size set from the control's exact-law
+    # displacement (Fix-7 B).
     "RM18-ordinary-weighted": _keys(
-        "weighted-ltmle",
-        "property",
-        "interval_calibration/static__correctly_specified",
-        "targeting_necessity/dynamic__targeted",
-        "targeting_necessity/dynamic__untargeted",
-        "targeting_necessity/static__targeted",
-        "targeting_necessity/static__untargeted",
+        "weighted-ltmle", "property", "interval_calibration/static__correctly_specified"
     ),
     # The coverage cell of a misspecified arm, red on one draw set under the shipped logit
     # interval of a bounded mean, which the declared run reads.

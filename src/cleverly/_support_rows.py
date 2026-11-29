@@ -2771,8 +2771,6 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
             "empirical efficiency ratio 0.9855 to 1.0615, reported efficiency ratio 0.9783 to"
             " 0.9899"
         ),
-        "RM18-ordinary-weighted: bias -0.0025 to 0.0019, margin 0.0075",
-        "RM18-ordinary-weighted: bias -0.0027 to 0.0075, margin 0.0172",
     ),
     "G04": (
         (
@@ -7376,6 +7374,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "cleverly.survival.longitudinal_result.continuous_longitudinal_support, not a support "
         "row, records the configurations the study licenses."
     ),
+    "continuous-survival-bootstrap": (
+        "It measures the full-refit bootstrap interval of an in-sample ContinuousSurvivalTMLE "
+        "fit, which no support key reads: the continuous-time fit has no node structure to "
+        "classify. cleverly.survival.result.continuous_bootstrap_support, not a support row, "
+        "labels every bootstrap interval of the engine."
+    ),
     "continuous-survival-variance": (
         "It measures the default switched variance of ContinuousSurvivalTMLE, which no support "
         "key reads: the continuous-time fit has no node structure to classify. "
@@ -7388,9 +7392,9 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "the AI rows."
     ),
     "variable-importance": (
-        "It measures the step-down max-T adjustment of variable_importance, a joint claim over "
+        "It measures the step-down max-T adjustment of rank_exposures, a joint claim over "
         "separate candidate fits that no support key reads. "
-        "cleverly.variable_importance.variable_importance_support, not a support row, records the "
+        "cleverly.exposure_ranking.exposure_ranking_support, not a support row, records the "
         "configurations the study licenses."
     ),
 }

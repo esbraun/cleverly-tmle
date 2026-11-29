@@ -11793,6 +11793,33 @@ for _time in ("1.12", "2.32", "1.29", "2.69"):
             "treatment"
         )
 
+#: ``continuous-survival-bootstrap`` (X6 part (d)): the full-refit bootstrap of the in-sample
+#: continuous-time TMLE, its percentile interval gated on the base law.  The names are those of
+#: ``tests/studies/continuous_survival_bootstrap.py``.
+_BOOTSTRAP_SLUG = "continuous-survival-bootstrap"
+IMPLEMENTATIONS["cleverly-continuous-survival-bootstrap"] = (
+    "`cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile "
+    "interval of 500 full refits on resamples of the units, every fold of a refit drawn on its "
+    "resample's distinct units, with the bootstrap standard error (the SD of the refits)"
+)
+STUDY_SCENARIOS[(_BOOTSTRAP_SLUG, "b1_in_sample")] = (
+    "the base continuous-time competing-risks law; the default Cox libraries and treatment "
+    "learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit"
+)
+for _time in ("1.12", "2.32"):
+    for _arm, _words in _CONTINUOUS_ARMS.items():
+        for _cause in (1, 2):
+            STUDY_ESTIMANDS[
+                (_BOOTSTRAP_SLUG, f"cif_regimen[{_arm}, cause{_cause} @ t={_time}]")
+            ] = f"risk of cause {_cause} by t = {_time} under {_words}"
+    for _cause in (1, 2):
+        STUDY_ESTIMANDS[
+            (_BOOTSTRAP_SLUG, f"ate_regimen[treated vs control, cause{_cause} @ t={_time}]")
+        ] = (
+            f"difference in the risk of cause {_cause} by t = {_time} between treatment and no "
+            "treatment"
+        )
+
 #: ``continuous-survival-causes`` (X6 part (b)): the continuous-time TMLE in its shipped default
 #: on the base law with one cause and with three.  The names are those of
 #: ``tests/studies/continuous_survival_causes.py``, its law module and its properties module.
@@ -13112,7 +13139,7 @@ _mdt_cells[("cluster_warning", "GT__eager_control")] = (
 STUDY_CELLS.update({(_MDT_SLUG, family, key): words for (family, key), words in _mdt_cells.items()})
 
 #: ``variable-importance`` (X125): the step-down max-T adjustment of
-#: ``variable_importance`` on six laws of ten binary candidates and a three-level ``Z``, in sample
+#: ``rank_exposures`` on six laws of ten binary candidates and a three-level ``Z``, in sample
 #: and with five folds. Mirrored from ``tests/studies/variable_importance.py`` and its law module,
 #: which this module cannot import; ``tests/unit/test_variable_importance_design.py`` checks that
 #: every declared scenario, estimand, family and cell has an entry here.
@@ -13179,7 +13206,7 @@ def _vi_row_words(row: str) -> str:
 
 
 IMPLEMENTATIONS["cleverly-variable-importance"] = (
-    "`cleverly` `variable_importance` with the step-down max-T adjustment: one TMLE per "
+    "`cleverly` `rank_exposures` with the step-down max-T adjustment: one TMLE per "
     "candidate, LogisticRegression for both learners"
 )
 for _law, _law_words in _VI_LAWS.items():
