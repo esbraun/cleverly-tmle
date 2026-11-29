@@ -94,9 +94,16 @@ ceiling, either calibration stage is owed or incomplete (every row of the stage'
 exactly its 4,000 or 16,000 draws and refusals), any confirmed calibration departure stands, a
 flagged consistent row has no entry in :data:`DIAGNOSED`, an entry is empty or stale, any cell
 (truth cells and extended pilots included) refuses more than 0.005 of its draws, or an extended
-robustness pilot is owed.  With within-law correlation 0.5 it passes about 0.99 of clean
-families, and 0.51, 0.20 and 0.04 with one row at a true SE ratio of 0.97, 0.96 or 0.95, where
-the run's family passes 0.972, 0.758, 0.461 and 0.178 (the design test simulates the rule).
+robustness pilot is owed.  Its pass is simulated with each row's coverage at the value its SE
+ratio implies, ``2 Phi(1.96 r) - 1``, plus binomial noise, within-law correlation 0.5 and a
+ratio-coverage correlation of 0.5 (:data:`CALIBRATION_READY_PASS`; the bracket over 0 to 0.7
+is in parentheses): it passes 0.978 (0.978 to 0.980) of clean families, and 0.39 (0.32 to
+0.43), 0.12 (0.07 to 0.15) and 0.018 (0.006 to 0.025) with ``S`` iie at a true SE ratio of
+0.97, 0.96 or 0.95, where the run's family passes 0.972, 0.758, 0.461 and 0.178.  These rates
+are optimistic for a bad row, since variation in the per-draw SE lowers coverage below
+``2 Phi(1.96 r) - 1``.  A clean family owes at least one 12,000-draw follow-up with
+probability about 0.33 (0.31 to 0.35; :data:`CALIBRATION_CLEAN_FOLLOWUP`), which the budget
+carries.
 
 The designed pass of calibration (the guide's designed chance of a red row), declared before
 the run: a row passes at R =
@@ -295,6 +302,12 @@ DIAGNOSED: dict[tuple[str, str, str], str] = {}
 #: The calibration family's designed pass at R = 4,000 and c = 0.572 when its 27 rows' true SE
 #: ratios are iid ``N(1, tau^2)``, by ``tau`` (``mediation_static_sizing.tau_family_pass``).
 CALIBRATION_DESIGNED_PASS = {0.0: 0.972, 0.01: 0.723, 0.015: 0.323, 0.02: 0.073, 0.03: 0.001}
+#: ``mediation_static_pilot.ready``'s calibration pass by ``S`` iie's true SE ratio, the other
+#: rows at 1, with coverage modelled as ``2 Phi(1.96 r) - 1`` plus binomial noise, within-law
+#: correlation 0.5 and ratio-coverage correlation 0.5; the design test simulates it.
+CALIBRATION_READY_PASS = {1.0: 0.978, 0.97: 0.388, 0.96: 0.120, 0.95: 0.018}
+#: The chance that a clean family owes at least one 12,000-draw follow-up, on the same model.
+CALIBRATION_CLEAN_FOLLOWUP = 0.33
 
 RATE_SIZES = (500, 2_000, 8_000)
 RATE_REPLICATES = 1_000

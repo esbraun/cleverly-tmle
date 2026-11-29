@@ -366,47 +366,75 @@ def test_the_two_stage_rule_follows_up_the_zone_and_confirms_beyond_the_family_b
     assert sizing.followup_laws(off) == [] and sizing.departures(off) == ["S0_r26"]
 
 
-def test_ready_passes_at_the_reviewed_rates_on_the_two_stage_rule() -> None:
-    """The two-stage rule's pass, simulated with within-law correlation 0.5 (review static-3)."""
+def simulate_ready(
+    truth: np.ndarray, rho: float, sims: int, seed: int = 20261329
+) -> tuple[float, float]:
+    """``(P(no confirmed departure), P(a follow-up is owed))`` of the two-stage rule.
+
+    Each row's SE-ratio and coverage readings are drawn around the truth and the coverage it
+    implies, ``2 Phi(1.96 r) - 1``, with binomial-scale noise; the errors have within-law
+    correlation 0.5 and within-row ratio-coverage correlation ``rho`` (the shared empirical SD
+    makes it about 0.7).  The readings go through
+    :func:`~tests.studies.mediation_static_sizing.calibration_decision` itself.
+    """
     labels = list(study.CALIBRATION_LABELS)
     laws = [
         next(n for n in ("S_cont", "Sv", "S0", "S") if label.startswith(f"{n}_"))
         for label in labels
     ]
     index = np.array([study.CALIBRATION_LAWS.index(name) for name in laws])
-    rng = np.random.default_rng(20261329)
+    rng = np.random.default_rng(seed)
     c = sizing.C_PLAN
-    first_sd, second_sd = math.sqrt(c / 4_000), math.sqrt(c / 16_000)
+    coverage = 2.0 * norm.cdf(1.96 * truth) - 1.0
 
-    def errors() -> np.ndarray:
-        shared = rng.normal(size=len(study.CALIBRATION_LAWS))[index]
-        return math.sqrt(0.5) * shared + math.sqrt(0.5) * rng.normal(size=len(labels))
+    def errors() -> tuple[np.ndarray, np.ndarray]:
+        def pair(size: int) -> tuple[np.ndarray, np.ndarray]:
+            one = rng.normal(size=size)
+            return one, rho * one + math.sqrt(1.0 - rho**2) * rng.normal(size=size)
 
-    def passes(truth: np.ndarray, sims: int = 20_000) -> float:
-        out = 0
-        for _ in range(sims):
-            one, more = first_sd * errors(), math.sqrt(c / 12_000) * errors()
-            first = truth + one
-            pooled = truth + (one + 3.0 * more) / 4.0
+        shared, own = pair(len(study.CALIBRATION_LAWS)), pair(len(labels))
+        return tuple(  # type: ignore[return-value]
+            math.sqrt(0.5) * shared[k][index] + math.sqrt(0.5) * own[k] for k in (0, 1)
+        )
 
-            def pilots(values: np.ndarray, sd: float, draws: int) -> list[sizing.CalibrationPilot]:
-                return [
-                    sizing.CalibrationPilot(laws[i], labels[i], float(v), sd, 0.95, draws, c)
-                    for i, v in enumerate(values)
-                ]
+    def pilots(ratios: np.ndarray, covers: np.ndarray, draws: int) -> list[sizing.CalibrationPilot]:
+        sd = math.sqrt(c / draws)
+        return [
+            sizing.CalibrationPilot(laws[i], labels[i], float(r), sd, float(q), draws, c)
+            for i, (r, q) in enumerate(zip(ratios, covers, strict=True))
+        ]
 
-            second = pilots(pooled, second_sd, 16_000)
-            confirmed, _ = sizing.calibration_decision(
-                pilots(first, first_sd, 4_000), lambda _, second=second: second
-            )
-            out += not confirmed
-        return out / sims
+    passed = followed = 0
+    binomial = math.sqrt(0.95 * 0.05)
+    for _ in range(sims):
+        (ratio_one, cover_one), (ratio_more, cover_more) = errors(), errors()
+        ratio_one, ratio_more = ratio_one * math.sqrt(c / 4_000), ratio_more * math.sqrt(c / 12_000)
+        cover_one, cover_more = (
+            cover_one * binomial / math.sqrt(4_000),
+            cover_more * binomial / math.sqrt(12_000),
+        )
+        first = pilots(truth + ratio_one, coverage + cover_one, 4_000)
+        second = pilots(
+            truth + (ratio_one + 3.0 * ratio_more) / 4.0,
+            coverage + (cover_one + 3.0 * cover_more) / 4.0,
+            16_000,
+        )
+        confirmed, followup = sizing.calibration_decision(first, lambda _, s=second: s)
+        passed += not confirmed
+        followed += bool(followup)
+    return passed / sims, followed / sims
 
-    iie = labels.index("S_iie")
-    for ratio, reviewed in ((1.0, 0.987), (0.97, 0.511), (0.96, 0.204), (0.95, 0.046)):
-        truth = np.ones(len(labels))
+
+def test_ready_passes_at_the_declared_rates_on_the_two_stage_rule() -> None:
+    """The two-stage rule's pass with coverage modelled, at ratio-coverage correlation 0.5."""
+    iie = list(study.CALIBRATION_LABELS).index("S_iie")
+    for ratio, declared in study.CALIBRATION_READY_PASS.items():
+        truth = np.ones(len(study.CALIBRATION_LABELS))
         truth[iie] = ratio
-        assert passes(truth) == pytest.approx(reviewed, abs=0.01)
+        passed, followed = simulate_ready(truth, 0.5, 20_000)
+        assert passed == pytest.approx(declared, abs=0.01)
+        if ratio == 1.0:
+            assert followed == pytest.approx(study.CALIBRATION_CLEAN_FOLLOWUP, abs=0.02)
 
 
 def _outcome(**changes: Any) -> dict[str, Any]:
@@ -618,8 +646,9 @@ def test_the_seeds_are_fresh_and_the_streams_distinct() -> None:
     }
     assert len(seeds) == 28
     # The pilots' bootstrap roots are distinct from each other.
-    tags = ("x5s-pilot-bootstrap", "x5s-calpilot-bootstrap", "x5s-calpilot-bootstrap-16k")
-    assert len({stream_seed(study.STUDY, tag, "S", "iie") for tag in tags}) == 3
+    tags = pilot.BOOTSTRAP_TAGS
+    assert len({stream_seed(study.STUDY, tag, "S", "iie") for tag in tags}) == len(tags) == 3
+    assert not set(tags) & set(study.STREAMS.values())
     assert study.SLUG not in {r.slug for r in registered()}
 
 

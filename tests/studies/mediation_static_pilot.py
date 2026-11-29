@@ -78,6 +78,9 @@ CALIBRATION_EXTENDED_CSV = Path(__file__).with_name(
 )
 #: The extended truth-cell pilot's draws per law (design review static-2, B1).
 CALIBRATION_PILOT_DRAWS = 4_000
+#: The bootstrap seed roots of the engine pilot's calibration rows and of the extended
+#: truth-cell pilot's stage 1 and stage 2, by stage.
+BOOTSTRAP_TAGS = ("x5s-pilot-bootstrap", "x5s-calpilot-bootstrap", "x5s-calpilot-bootstrap-16k")
 #: A followed-up law's pooled draws after the follow-up (design review static-3, B1).
 CALIBRATION_FOLLOWUP_DRAWS = 16_000
 CALIBRATION_LAWS = study.CALIBRATION_LAWS
@@ -329,7 +332,7 @@ def summarize(raws: list[Path], *, write: bool = True) -> tuple[pd.DataFrame, pd
                 )
                 row["refused_union"] = union
                 rows.append(row)
-        calibration += _calibration_rows(name, list(truth_fits.values()), "x5s-pilot-bootstrap")
+        calibration += _calibration_rows(name, list(truth_fits.values()), BOOTSTRAP_TAGS[0])
     table = pd.DataFrame(rows)
     calibration_table = pd.DataFrame(calibration)
     if write:
@@ -373,7 +376,7 @@ def summarize_calibration(raws: list[Path], *, write: bool = True) -> pd.DataFra
             fits = [
                 r["fits"].get("truth", {"error": "missing"}) for r in mine if r["replicate"] < top
             ]
-            tag = "x5s-calpilot-bootstrap" if stage == 1 else "x5s-calpilot-bootstrap-16k"
+            tag = BOOTSTRAP_TAGS[stage]
             rows += [{**row, "stage": stage} for row in _calibration_rows(name, fits, tag)]
     table = pd.DataFrame(rows)
     if write:
@@ -603,8 +606,10 @@ def _calibration_outcome(
     """The calibration screen's part of :func:`classify` (design reviews static-2 and -3, B1).
 
     Every declaration owes the extended truth-cell pilot (4,000 draws a law).  On it a row whose
-    family-wise interval excludes 1 is a departure to diagnose, and a law with a row whose
-    per-row 99% interval alone excludes 1 owes the follow-up, which re-reads all its rows on
+    family-wise interval excludes 1, or whose coverage is off beyond its family-wise band, is a
+    confirmed departure, and a law with a row in either zone (its per-row 99% SE-ratio interval
+    alone excludes 1, or its coverage lies between its per-row and family-wise bands) owes the
+    follow-up, which re-reads all its rows on
     16,000 pooled draws, where a family-wise departure is to diagnose and anything else is
     cleared.  A stage counts only when every row of its laws holds its full draws.  The
     calibration R is read from the final rows.
@@ -668,7 +673,7 @@ def _calibration_outcome(
 
 
 def _calibration_key(name: str) -> tuple[str, str, str]:
-    """A calibration row's :data:`~tests.studies.mediation_static.DIAGNOSED` key."""
+    """A calibration row's flag key, ``(law, "truth", label)``, in ``calibration_flags``."""
     by_length = sorted(CALIBRATION_LAWS, key=len, reverse=True)
     law_name = next(n for n in by_length if name.startswith(f"{n}_"))
     return (law_name, "truth", name.removeprefix(f"{law_name}_"))
