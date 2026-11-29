@@ -86,3 +86,14 @@ def test_the_runner_builds_the_primary_interval_from_the_hajek_form() -> None:
     assert "std_error = hajek_standard_error" in source
     assert "low <- estimate - z * hajek_standard_error" in source
     assert "native_std_error = standard_error" in source
+
+
+def test_the_hook_refuses_coverage_read_from_another_interval(tmp_path: Path) -> None:
+    # Row a's truth sits outside the Hajek interval but inside the native one, so ``covered = 1``
+    # is the native interval's reading on Hajek bounds.
+    rows = _rows("hajek")
+    rows.loc[0, "truth"] = 0.40 + Z * 0.028
+    with pytest.raises(RuntimeError, match="intervals"):
+        _hook(rows, tmp_path)
+    rows.loc[0, "covered"] = 0
+    _hook(rows, tmp_path)
