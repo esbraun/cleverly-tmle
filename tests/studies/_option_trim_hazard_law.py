@@ -75,9 +75,8 @@ MASS = {"always": (0.0, 1.0), "policy": (1.0 - POLICY_P, POLICY_P), "never": (1.
 #: The exact limit of the W-blind fit trimmed at ``TRIM`` minus the truth, by
 #: ``(targeting, regimen, causes, cause index)``.  A trimmed fit targets each regimen by its own
 #: walk, so the limit is the same whether the regimen is fitted alone or with the others.
-#: Recomputed by ``tests/unit/test_option_ratio_trim_hazard_witness.py`` at ``1e-8`` on the
-#: quadrature frame of :func:`limit_fit`; a one-step value is fixed to its walk's tolerance,
-#: about ``5e-8``, so another frame of the same law can move it by that much.
+#: Recomputed by ``tests/unit/test_option_ratio_trim_hazard_witness.py`` on the quadrature frame
+#: of :func:`limit_fit`, at :data:`DECLARED_TOLERANCE`.
 DECLARED_LIMIT = {
     ("iterative", "always", 1, 0): -0.042843707524240465,
     ("iterative", "policy", 1, 0): -0.032970002530486944,
@@ -98,6 +97,17 @@ DECLARED_LIMIT = {
     ("one_step", "never", 2, 0): 0.006059185625590088,
     ("one_step", "never", 2, 1): -0.008769976829572257,
 }
+
+#: How closely a recomputed limit must reproduce :data:`DECLARED_LIMIT`, by algorithm.  A
+#: per-horizon value is fixed by its score equations.  With W-blind hazards the trimmed score
+#: equations have a set of solutions, and a one-step walk stops at the point its discretized
+#: path reaches, so a one-step value is fixed to the walk's step discretization
+#: (``STEP_SIZE = 1e-2``), about ``1e-7``: a smaller step moves it by up to ``8.4e-8``, and a
+#: frame cut elsewhere changes the step history and moved it by ``5.1e-8``.  The tolerance and
+#: the quadrature move it by under ``1e-9``.  The per-horizon values, the remainder identity
+#: and a regimen's joint-equals-alone identity compare two readings of one targeted state and
+#: keep ``1e-8``.
+DECLARED_TOLERANCE = {"iterative": 1e-8, "one_step": 2e-7}
 
 
 # ------------------------------------------------------------------------------- the law
@@ -483,10 +493,17 @@ class LimitFit:
         return own[horizon - 1]
 
 
-def limit_fit(setting: Setting, nodes: int = QUADRATURE_NODES, *, quiet: bool = True) -> LimitFit:
+def limit_fit(
+    setting: Setting,
+    nodes: int = QUADRATURE_NODES,
+    *,
+    quiet: bool = True,
+    override: dict[str, float] | None = None,
+) -> LimitFit:
     """The setting's weighted fit on the quadrature law, trimmed at the law's quantile.
 
-    ``quiet`` is passed to :func:`fit`.
+    ``quiet`` is passed to :func:`fit`.  ``override`` replaces the threshold of the regimens it
+    names, ``inf`` for a trim that moves nothing; the frame stays cut at the law's thresholds.
     """
     hazard_module = importlib.import_module("cleverly.longitudinal.hazard")
     thresholds: dict[str, float] = {}
@@ -498,6 +515,7 @@ def limit_fit(setting: Setting, nodes: int = QUADRATURE_NODES, *, quiet: bool = 
             label: population_threshold(label, setting.trim, setting.causes) for label in MASS
         }
     frame = quadrature_frame(setting.causes, nodes, cut_points(thresholds))
+    thresholds.update(override or {})
     states: list[Any] = []
     targeting: list[tuple[str, ...]] = []
     original, target = hazard_module.influence, hazard_module._target

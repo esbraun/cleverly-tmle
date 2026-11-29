@@ -10,7 +10,9 @@ thresholds, so every fit returns its population limit:
 
 * with the correct node-wise logistic hazards the trimmed fit returns the truth to ``1e-8``;
 * with the W-blind hazards the trimmed fit misses it by more than ``0.01``, by the remainder
-  computed from the law's weights at ``1e-8``, and by the declared limit at ``1e-8``;
+  computed from the law's weights at ``1e-8``, and by the declared limit at ``1e-8`` per
+  horizon and ``2e-7`` in one step, whose value is fixed to its walk's step size
+  (:data:`tests.studies._option_trim_hazard_law.DECLARED_TOLERANCE`);
 * untrimmed, the W-blind fit returns the truth to ``1e-8`` (double robustness).
 
 Both algorithms, always-treat and the known policy, one cause and two.  Under a binding trim
@@ -32,6 +34,7 @@ from __future__ import annotations
 import functools
 import importlib
 import inspect
+import math
 import textwrap
 import warnings
 from typing import Any
@@ -77,7 +80,8 @@ def check_wrong_trimmed(setting: law.Setting, *, cache: bool = True) -> None:
         assert abs(value) > FLOOR
         assert value == pytest.approx(law.hazard_remainder(fitted, regimen, cause=index), abs=EXACT)
         key = (setting.targeting, regimen, setting.causes, index)
-        assert value == pytest.approx(law.DECLARED_LIMIT[key], abs=EXACT)
+        declared = law.DECLARED_TOLERANCE[setting.targeting]
+        assert value == pytest.approx(law.DECLARED_LIMIT[key], abs=declared)
 
 
 def mutated(owner: Any, name: str, old: str, new: str) -> Any:
@@ -174,7 +178,8 @@ class TestTheRegimensTogether:
             for index in range(causes):
                 value = miss(fitted, setting, regimen, index)
                 key = (targeting, regimen, causes, index)
-                assert value == pytest.approx(law.DECLARED_LIMIT[key], abs=EXACT)
+                declared = law.DECLARED_TOLERANCE[targeting]
+                assert value == pytest.approx(law.DECLARED_LIMIT[key], abs=declared)
                 assert value == pytest.approx(miss(alone, alone_setting, regimen, index), abs=EXACT)
                 remainder = law.hazard_remainder(fitted, regimen, cause=index)
                 assert value == pytest.approx(remainder, abs=EXACT)
@@ -185,6 +190,29 @@ class TestTheRegimensTogether:
         for regimen in law.MASS:
             for index in range(causes):
                 assert abs(miss(fitted, setting, regimen, index)) < EXACT
+
+
+@pytest.mark.parametrize("targeting", ALGORITHMS)
+def test_a_regimen_whose_trim_moves_nothing_keeps_the_fits_apart(targeting: str) -> None:
+    """Always-treat's trim moves a weight and the policy's moves none: each is its fit alone.
+
+    The policy's threshold is ``inf``.  The fit targets each regimen by its own walk when the
+    trim moves a weight of any regimen; were the switch to need every regimen's, this fit would
+    keep one walk over both, and always-treat's trimmed limit would move with the policy's
+    score at the treated arm the two share.  (Never-treat shares no arm with always-treat, so
+    one walk over those two moves neither.)  The policy alone is then its untrimmed fit, which
+    returns the truth.
+    """
+    override = {"policy": math.inf}
+    both = law.Setting(targeting, "wrong", law.TRIM, 1, ("always", "policy"))
+    joint = law.limit_fit(both, override=override)
+    for regimen in both.regimens:
+        setting = law.Setting(targeting, "wrong", law.TRIM, 1, (regimen,))
+        alone = law.limit_fit(setting, override=override)
+        value = miss(joint, both, regimen)
+        assert value == pytest.approx(miss(alone, setting, regimen), abs=EXACT)
+    assert abs(miss(joint, both, "always")) > FLOOR
+    assert abs(miss(joint, both, "policy")) < EXACT
 
 
 def _converges(fit: Any) -> Any:
