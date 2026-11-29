@@ -746,6 +746,30 @@ def test_t9_the_qualifier_attaches_only_where_balance_fails() -> None:
     assert not unbalanced_psu_folds(TMLE(cross_fit=False), unbalanced)
 
 
+def test_t9_a_declared_split_plan_is_read_for_balance_within_strata() -> None:
+    """M3: the split-plan case of unbalanced_psu_folds, on BRR with its design strata."""
+    from cleverly.learners.crossfit import SplitPlan
+
+    frame, design = _brr_frame(L=16, per=10)
+    data = _data(frame, replicates=ReplicateDesign(design.columns, "BRR", strata="st"))
+    psu = frame["psu"].to_numpy()
+    balanced = (psu % 2).tolist()
+    piled = np.where(psu < 2, 0, psu % 2).tolist()  # stratum 0 holds both PSUs in fold 0
+    three = (psu % 3).tolist()  # three folds over strata of two PSUs
+
+    def plan(assignment: list[int]) -> Any:
+        # The qualifier reads the estimator's cross_fit and split_plan only; a hand-built plan
+        # carries no generator record, which TMLE itself would refuse later.
+        from types import SimpleNamespace
+
+        return SimpleNamespace(cross_fit=True, split_plan=SplitPlan([assignment]))
+
+    assert not unbalanced_psu_folds(plan(balanced), data)
+    assert unbalanced_psu_folds(plan(piled), data)
+    assert unbalanced_psu_folds(plan(three), data)
+    assert not unbalanced_psu_folds(_tmle(cross_fit=True), data)
+
+
 # ---- T10, T11: end to end under (L) ----------------------------------------------------------
 
 
@@ -1534,6 +1558,124 @@ def test_t19_the_backstop_withholds_a_narrow_estimate() -> None:
 def test_t19_refit_limits_refuse_with_the_route() -> None:
     assert REFIT_LIMIT_REFUSAL.roadmap == "F28"
     assert "replicate_variance='linearized'" in (REFIT_LIMIT_REFUSAL.alternative or "")
+
+
+def _baseline_strata_frame(small: int, J: int = 32) -> pd.DataFrame:
+    frame = _point_frame(J=J, per=8, seed=5)
+    return frame.assign(bs=(frame["psu"] < small).astype(int))
+
+
+def _glm_refit() -> TMLE:
+    from cleverly.learners import GLM
+
+    return TMLE(
+        outcome_learner=GLM(family="binomial"),
+        treatment_learner=GLM(family="binomial"),
+        cross_fit=False,
+        random_state=0,
+        replicate_variance="refit",
+        estimands=["ate"],
+    )
+
+
+def _strata_data(frame: pd.DataFrame, design: ReplicateDesign) -> CausalData:
+    return CausalData.from_frame(
+        frame,
+        outcome="y",
+        treatment="a",
+        covariates=["w1", "bs"],
+        weights="wt",
+        strata=["bs"],
+        replicates=design,
+    )
+
+
+@pytest.mark.parametrize(
+    "design",
+    [
+        _jk1_design(32),
+        ReplicateDesign(
+            columns=tuple(f"jk{g}" for g in range(32)),
+            type="other",
+            scale=31 / 32,
+            rscales=(1.0,) * 32,
+            degf=40,
+        ),
+    ],
+    ids=["JK1", "other-degf40"],
+)
+def test_t19_a_baseline_stratum_below_the_floor_refuses_naming_it(
+    design: ReplicateDesign,
+) -> None:
+    """M3: 6 of 32 PSUs in one baseline stratum read df 5, whatever degf= declares."""
+    data = _strata_data(_baseline_strata_frame(6), design)
+    with pytest.raises(CapabilityError) as raised:
+        _fit(_glm_refit(), data)
+    assert raised.value.refusal.roadmap == "F28"
+    assert "baseline stratum" in raised.value.refusal.condition
+    assert "baseline stratum bs=1 with 5 degrees of freedom" in raised.value.refusal.condition
+
+
+def test_t19_a_subset_below_the_floor_refuses_and_the_floor_plus_one_runs() -> None:
+    frame = _point_frame(J=32, per=8, seed=5)
+    data = _data(frame, replicates=_jk1_design(32))
+    with pytest.raises(CapabilityError) as raised:
+        _fit(_glm_refit(), data.subset(np.flatnonzero(frame["psu"].to_numpy() < 6)))
+    assert "a design" in raised.value.refusal.condition
+    # A baseline stratum of 16 PSUs reads df 15, the floor itself, and fits.
+    result = _fit(_glm_refit(), _strata_data(_baseline_strata_frame(16), _jk1_design(32)))
+    assert result["ate"].replicate is not None and result["ate"].replicate.route == "refit"
+    assert result["ate"].supplies_inference
+
+
+def test_t19_drtmle_ep_and_a_continuous_treatment_refuse_the_refit_each_in_its_words() -> None:
+    from sklearn.linear_model import LinearRegression
+
+    from cleverly.estimators.ep import EP_INTERVAL_REFUSAL
+    from cleverly.methods import EPMethod, Inference
+
+    frame, design = _brr_frame(L=16, per=10)
+    data = _data(frame, replicates=design)
+    guarded = _guarded()
+    guarded.replicate_variance = "refit"
+    with pytest.raises(CapabilityError) as raised:
+        _fit(guarded, data)
+    assert "DR-TMLE reduced regressions" in raised.value.refusal.condition
+    continuous = CausalData.from_frame(
+        frame.assign(a=frame["w1"] * 0.5 + np.random.default_rng(0).normal(size=len(frame))),
+        outcome="y",
+        treatment="a",
+        covariates=["w1"],
+        weights="wt",
+        replicates=design,
+        treatment_kind="continuous",
+    )
+    estimator = TMLE(
+        outcome_learner=LogisticRegression(),
+        treatment_learner=LinearRegression(),
+        cross_fit=False,
+        random_state=0,
+        replicate_variance="refit",
+    )
+    with pytest.raises(CapabilityError) as raised:
+        _fit(estimator, continuous)
+    assert "continuous-treatment fit" in raised.value.refusal.condition
+    with pytest.raises(MethodConfigurationError) as raised_ep:
+        EPMethod(inference=Inference(replicate_variance="refit"))
+    assert raised_ep.value.refusal == EP_INTERVAL_REFUSAL
+
+
+def test_t20_the_support_tier_reads_each_baseline_stratum_df() -> None:
+    """M3: a baseline stratum of 6 PSUs puts a df-31 design below the floor."""
+    from cleverly._support import classify_point_fit, replicate_design_df
+
+    small = _strata_data(_baseline_strata_frame(6), _jk1_design(32))
+    whole = _data(_point_frame(J=32, per=8, seed=5), replicates=_jk1_design(32))
+    assert replicate_design_df(small) == 5
+    assert replicate_design_df(whole) == 31
+    for data, tier in ((small, "replicate_below_floor"), (whole, "replicate")):
+        key = classify_point_fit(_tmle(), data, ("ate",), source="test").key
+        assert key.dependence == tier
 
 
 # ---- T20 and the registry --------------------------------------------------------------------

@@ -798,7 +798,8 @@ SOFT_QUALIFIERS: Final[frozenset[str]] = frozenset({ADAPTIVE_NUISANCE, ADAPTIVE_
 #: The reason a replicate fit below :data:`REPLICATE_DF_FLOOR` reads experimental (X2).
 REPLICATE_BELOW_FLOOR_REASON: Final[str] = (
     f"This fit's design has fewer than {REPLICATE_DF_FLOOR} degrees of freedom on the design or "
-    "on a declared baseline stratum, below the fewest the registered replicate study measures."
+    "on a declared baseline stratum, below the provisional floor the replicate-weight study, "
+    "not yet registered, is to measure."
 )
 
 #: The theory reason of an in-sample ``t``-tier fit with an adaptive nuisance learner.

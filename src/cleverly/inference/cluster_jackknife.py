@@ -123,9 +123,9 @@ REFIT_LEARNER_REFUSAL: Final[str] = (
     "replicate_variance='refit' refits every nuisance under each replicate weight column and "
     "redoes the targeting. Its variance agrees with the linearized replicate variance to first "
     "order when each nuisance is a finite-dimensional model fitted by smooth estimating "
-    "equations: a GLM, a Super Learner of GLMs, or a declared known mechanism. {what} is not, "
-    "and no published result read here shows that refits of {what} under replicate weights "
-    "linearize."
+    "equations: a GLM, a Super Learner of GLMs, or a declared known mechanism. This fit's "
+    "refits would include {what}, and no published result read here shows that such refits "
+    "under replicate weights linearize."
 )
 
 #: The alternative every refit-route refusal names.

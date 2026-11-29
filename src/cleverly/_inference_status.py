@@ -1117,15 +1117,15 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         "replicate_refit_floor_plugin": StatusRecord(
             plain_reason=(
                 "This refitted replicate variance rests on fewer degrees of freedom than the "
-                "registered replicate-weight-tmle study measures, and at that size the "
+                "provisional floor the replicate-weight study is to measure, and at that size the "
                 "delete-one-PSU refit is the jackknife the registered few-cluster-floor-tmle "
                 "study refuses. The point estimate stands."
             ),
             reason=(
                 "A point TMLE fit with replicate_variance='refit' reports no confidence "
                 "interval, no p-value and no standard error for an estimate whose design "
-                "degrees of freedom are below the floor the registered replicate-weight-tmle "
-                "study measures (cleverly._inference_status.REPLICATE_DF_FLOOR), because below "
+                "degrees of freedom are below the provisional floor the replicate-weight study is "
+                "to measure (cleverly._inference_status.REPLICATE_DF_FLOOR), because below "
                 "it the refit of JK1 deletions is the delete-one-cluster jackknife that "
                 "few-cluster-floor-tmle finds not non-inferior at 6 clusters. The point "
                 "estimate stands. The linearized replicate variance remains as a diagnostic "
@@ -1398,8 +1398,9 @@ REPLICATE_REFIT_FLOOR_STATUS: Final = "replicate_refit_floor_plugin"
 
 #: The fewest design degrees of freedom at which a replicate fit reads the ``"replicate"``
 #: support tier, and below which ``replicate_variance="refit"`` on an in-sample ``TMLE`` is
-#: refused. It is the smallest df the registered ``replicate-weight-tmle`` study is declared to
-#: measure (15). If that study's df-15 cells fail and its df-31 cells pass, it becomes 31. Below
+#: refused. It is provisional: the smallest df the planned replicate-weight study (not yet
+#: registered) is to measure (15). If that study's df-15 cells fail and its df-31 cells pass, it
+#: becomes 31. Below
 #: it, the refit of JK1 deletions is the delete-one-cluster jackknife that
 #: ``few-cluster-floor-tmle`` refuses for an in-sample ``TMLE``.
 REPLICATE_DF_FLOOR: Final[int] = 15
