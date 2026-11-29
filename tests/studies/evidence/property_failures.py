@@ -2761,6 +2761,8 @@ def _account_in_forks(
     if jobs <= 1 or "fork" not in multiprocessing.get_all_start_methods():
         return map_parallel(_account_payload, [((ctx, item, bound),) for item in items])
     note_parallel()
+    # The memory the summary freed goes back to the system before the workers start.
+    release_memory()
     _FORKED = (ctx, items, bound)
     try:
         with warnings.catch_warnings():
