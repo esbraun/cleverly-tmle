@@ -41,6 +41,12 @@ NULL_REPLICATES = 800
 NULL_N = 4_000
 NECESSITY_REPLICATES = 1_200
 NECESSITY_N = 2_000
+#: A study whose ``targeting_necessity`` family is sized on its own (Fix-7 part B).  The ordinary
+#: study's static untargeted control has an exact-law bias of 0.341 of its SD against the 0.25
+#: margin, so 1,200 replicates discriminated it with probability 0.72, below the 0.80 power
+#: floor.  ``tests/unit/test_weighted_ltmle_targeting_design.py`` sizes it from the exact law,
+#: given the registered prefix.  The cross-fitted study keeps ``NECESSITY_REPLICATES``.
+TARGETING_REPLICATES = {"weighted-ltmle": 3_600}
 EFFICIENCY_RATIO_BAND = (0.90, 1.10)
 SHRUNKEN_SE_FACTOR = 0.70
 NECESSITY_DISPLACEMENT = 0.25
@@ -487,7 +493,7 @@ def _payloads(record: StudyRecord) -> list[tuple[str, str, int, int, int, int, s
                 "targeting_necessity",
                 "targeted",
                 NECESSITY_N,
-                NECESSITY_REPLICATES,
+                TARGETING_REPLICATES.get(record.slug, NECESSITY_REPLICATES),
                 "mechanism_correct",
             ),
             ("weight_necessity", "weighted", NECESSITY_N, NECESSITY_REPLICATES, "both_correct"),

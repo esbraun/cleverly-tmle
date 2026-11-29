@@ -30,14 +30,15 @@ its prose is still compared against its stored outputs.  Its module defines no `
 define ``UNPRINTED_DECIMALS``, and ``check_stored()`` for the committed outputs its readings rely
 on.  :func:`narrated_notebooks` lists every notebook the static narration check reads.
 
-**Refit cells run in the slow tier.**  A refutation or sensitivity cell refits the estimator
-many times, and those cells were most of the gate's cost.  :func:`refit_cells` derives them from
-the code: a cell that calls a name in :data:`REFIT_CALLS`, and any later cell that reads a name
-one of them binds.  The fast gate executes the other cells, compiles the refit cells without
-running them, and calls ``check(namespace)``.  The slow gate (``pytest -m slow``) executes every
-cell and then calls ``check`` and the module's ``check_refits(namespace)``.  So ``check`` must
-not read a refit-bound name, and a module defines ``check_refits`` exactly when its notebook has
-a refit cell.  No cell is tagged: the rule reads only the code that the execution stamp covers.
+**Refit cells run in the slow tier.**  A refutation, sensitivity or bootstrap cell refits the
+estimator many times, and those cells were most of the gate's cost.  :func:`refit_cells` derives
+them from the code: a cell that calls a name in :data:`REFIT_CALLS` or passes :data:`REFIT_KEYWORDS`
+to a call, and any later cell that reads a name one of them binds.  The fast gate executes the other
+cells, compiles the refit cells without running them, and calls ``check(namespace)``.  The slow gate
+(``pytest -m slow``) executes every cell and then calls ``check`` and the module's
+``check_refits(namespace)``.  So ``check`` must not read a refit-bound name, and a module defines
+``check_refits`` exactly when its notebook has a refit cell.  No cell is tagged: the rule reads only
+the code that the execution stamp covers.
 """
 
 from __future__ import annotations
@@ -63,6 +64,7 @@ __all__ = [
     "NOT_TUTORIALS",
     "PACKAGE",
     "REFIT_CALLS",
+    "REFIT_KEYWORDS",
     "STATIC_ONLY",
     "RefitNamespace",
     "assert_protocol_recorded",
@@ -223,6 +225,11 @@ def notebook_code(path: Path) -> list[tuple[str, str]]:
 #: (``stability``, the conditional effect curve's refits under other cross-fitting splits).
 REFIT_CALLS = frozenset({"benchmark", "refute", "simulated_confounding", "stability"})
 
+#: A call that passes any of these keywords, to any function or method, makes a cell a refit cell.
+#: ``n_bootstrap=`` refits the estimator once per bootstrap resample, whether it reaches
+#: ``estimate`` directly or through ``Inference``.
+REFIT_KEYWORDS = frozenset({"n_bootstrap"})
+
 
 def _called(tree: ast.AST) -> set[str]:
     """The function and method names that ``tree`` calls."""
@@ -235,6 +242,17 @@ def _called(tree: ast.AST) -> set[str]:
             elif isinstance(function, ast.Attribute):
                 names.add(function.attr)
     return names
+
+
+def _keywords(tree: ast.AST) -> set[str]:
+    """The keyword names that ``tree`` passes to a call."""
+    return {
+        keyword.arg
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        for keyword in node.keywords
+        if keyword.arg is not None
+    }
 
 
 def _root(node: ast.AST) -> str | None:
@@ -446,9 +464,12 @@ def _classify(path: Path) -> tuple[dict[str, str], dict[str, str]]:
         tree = ast.parse(code, filename=f"{path.name}:{cell_id}")
         calls_of_refits |= _aliases(tree)
         calls = sorted(_called(tree) & calls_of_refits)
+        keywords = sorted(_keywords(tree) & REFIT_KEYWORDS)
         reads = sorted(_loaded(tree) & set(bound_by))
         if calls:
             refits[cell_id] = f"calls {', '.join(calls)}"
+        elif keywords:
+            refits[cell_id] = f"passes {', '.join(f'{name}=' for name in keywords)}"
         elif reads:
             sources = ", ".join(f"{name!r} from {bound_by[name]!r}" for name in reads)
             refits[cell_id] = f"reads {sources}"
@@ -464,9 +485,10 @@ def refit_cells(path: Path) -> dict[str, str]:
     """Each refit cell of the notebook at ``path``, mapped to the reason it is one.
 
     A cell is a refit cell when it calls a name in :data:`REFIT_CALLS`, directly, as a method, or
-    under an imported alias.  A cell is also a refit cell when it reads a name that an earlier
-    refit cell bound and no later ordinary cell rebound.  The rule runs in cell order, so a cell
-    that only prints a refutation is a refit cell too.
+    under an imported alias, or when it passes a keyword in :data:`REFIT_KEYWORDS` to any call.  A
+    cell is also a refit cell when it reads a name that an earlier refit cell bound and no later
+    ordinary cell rebound.  The rule runs in cell order, so a cell that only prints a refutation is
+    a refit cell too.
 
     The rule reads names, not objects, and it reads each cell as straight-line code.  These
     cases escape it:

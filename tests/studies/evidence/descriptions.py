@@ -11059,6 +11059,127 @@ CELLS.update(
 )
 
 
+#: ``option-ratio-trim-hazard`` (X80): the hazard ``LTMLE`` with ``ratio_trim=``, registered
+#: (support rows ``G65``).  The law and settings are those of
+#: ``tests/studies/_option_trim_hazard_law.py``, and the cells those of ``tests.studies.canonical_option_ratio_trim_hazard``, which this module
+#: cannot import.
+_TRIM_HAZARD_SLUG = "option-ratio-trim-hazard"
+_TRIM_HAZARD_LAW = (
+    "law LH (W uniform, one binary treatment with weak support for always-treat at small W, "
+    "censoring and one cause at three nodes), the risk at node 3, n = 2,000"
+)
+STUDY_SCENARIOS[(_TRIM_HAZARD_SLUG, "LH")] = (
+    f"{_TRIM_HAZARD_LAW}: the per-horizon hazard LTMLE in sample with ratio_trim=0.95, the "
+    "correct node-wise logistic hazards and logistic mechanisms, always-treat; the point "
+    "estimate only"
+)
+_TRIM_HAZARD_ALGORITHMS = {"iterative": "per-horizon", "one_step": "one-step"}
+_TRIM_HAZARD_FOLDS = {"in_sample": "in sample", "stacked": "five-fold cross-fitted"}
+_TRIM_HAZARD_REGIMENS = {
+    "always": "always-treat",
+    "policy": "the known policy (treat with probability 0.7)",
+    "never": "never-treat",
+}
+_TRIM_HAZARD_FITS = {
+    ("right", "trim95"): "ratio_trim=0.95 and the correct node-wise logistic hazards",
+    ("wrong", "trim95"): "ratio_trim=0.95 and hazards that ignore W",
+    ("wrong", "untrimmed"): "no trim and hazards that ignore W",
+    ("right", "trim99"): "ratio_trim=0.99 and the correct node-wise logistic hazards",
+    ("wrong", "trim99"): "ratio_trim=0.99 and hazards that ignore W",
+    ("right", "untrimmed"): "no trim and the correct node-wise logistic hazards",
+}
+_TRIM_HAZARD_REPORTED = {
+    ("right", "trim95"): ("never",),
+    ("wrong", "trim95"): ("policy", "never"),
+    ("wrong", "untrimmed"): ("never",),
+    ("right", "trim99"): tuple(_TRIM_HAZARD_REGIMENS),
+    ("wrong", "trim99"): tuple(_TRIM_HAZARD_REGIMENS),
+    ("right", "untrimmed"): tuple(_TRIM_HAZARD_REGIMENS),
+}
+
+
+def _trim_hazard_fit(algorithm: str, fold: str, hazard: str, trim: str) -> str:
+    return (
+        f"{_TRIM_HAZARD_LAW}: the {_TRIM_HAZARD_ALGORITHMS[algorithm]} hazard LTMLE "
+        f"{_TRIM_HAZARD_FOLDS[fold]} with {_TRIM_HAZARD_FITS[(hazard, trim)]}"
+    )
+
+
+PROPERTIES.update(
+    {
+        "hazard_trim_point": (
+            "the trimmed hazard point estimate stays unbiased when every hazard model is correct"
+        ),
+        "hazard_trim_necessity": (
+            "the trim removes double robustness on the trimmed share: with hazards that ignore W "
+            "the trimmed fit is biased where the untrimmed fit is not"
+        ),
+        "hazard_trim_reported": (
+            "never-treat, the policy's W-blind trimmed fits, the fits trimmed at 0.99, the "
+            "untrimmed fits and the trimmed share at node 1, the only node the trim binds on "
+            "law LH, reported"
+        ),
+    }
+)
+CELLS.update(
+    {
+        **{
+            ("hazard_trim_point", f"{algorithm}_{fold}_{regimen}"): (
+                f"{_trim_hazard_fit(algorithm, fold, 'right', 'trim95')}, "
+                f"{_TRIM_HAZARD_REGIMENS[regimen]}",
+                "bias interval inside the equivalence margin",
+            )
+            for algorithm in _TRIM_HAZARD_ALGORITHMS
+            for fold in _TRIM_HAZARD_FOLDS
+            for regimen in ("always", "policy")
+        },
+        **{
+            ("hazard_trim_necessity", f"{algorithm}_{fold}_always_trimmed"): (
+                f"{_trim_hazard_fit(algorithm, fold, 'wrong', 'trim95')}, always-treat",
+                "the 99% interval of the standardized bias must lie wholly beyond the margin, "
+                "and its interval about the exact limit wholly inside it",
+            )
+            for algorithm in _TRIM_HAZARD_ALGORITHMS
+            for fold in _TRIM_HAZARD_FOLDS
+        },
+        **{
+            ("hazard_trim_necessity", f"{algorithm}_in_sample_{regimen}_untrimmed"): (
+                f"{_trim_hazard_fit(algorithm, 'in_sample', 'wrong', 'untrimmed')}, "
+                f"{_TRIM_HAZARD_REGIMENS[regimen]}",
+                "bias interval inside the equivalence margin",
+            )
+            for algorithm in _TRIM_HAZARD_ALGORITHMS
+            for regimen in ("always", "policy")
+        },
+        **{
+            ("hazard_trim_reported", f"{algorithm}_{fold}_{hazard}_{trim}_{regimen}"): (
+                f"{_trim_hazard_fit(algorithm, fold, hazard, trim)}, "
+                f"{_TRIM_HAZARD_REGIMENS[regimen]}, read against its exact-law limit",
+                _DIAGNOSTIC_REQUIRED,
+            )
+            for algorithm in _TRIM_HAZARD_ALGORITHMS
+            for (hazard, trim), regimens in _TRIM_HAZARD_REPORTED.items()
+            for fold in (_TRIM_HAZARD_FOLDS if trim == "trim95" else ("in_sample",))
+            for regimen in regimens
+        },
+        **{
+            ("hazard_trim_reported", f"share_iterative_{fold}_right_{trim}_{regimen}_node1"): (
+                f"{_TRIM_HAZARD_LAW}: the share of {_TRIM_HAZARD_REGIMENS[regimen]}'s positive "
+                f"node-1 factors that {quantile} caps in the per-horizon fit "
+                f"{_TRIM_HAZARD_FOLDS[fold]}, read against its population value",
+                _DIAGNOSTIC_REQUIRED,
+            )
+            for fold, trim, quantile in (
+                ("in_sample", "trim95", "ratio_trim=0.95"),
+                ("stacked", "trim95", "ratio_trim=0.95"),
+                ("in_sample", "trim99", "ratio_trim=0.99"),
+            )
+            for regimen in _TRIM_HAZARD_REGIMENS
+        },
+    }
+)
+
+
 #: ``option-markov-order`` (X76 part (f)): ``LTMLE`` on ``LongitudinalData.with_markov_order(k)``.
 #: The laws, settings and cells are those of ``tests/studies/_option_markov_law.py`` and its
 #: properties module.
@@ -11790,6 +11911,33 @@ for _time in ("1.12", "2.32", "1.29", "2.69"):
     for _cause in (1, 2):
         STUDY_ESTIMANDS[
             (_VARIANCE_SLUG, f"ate_regimen[treated vs control, cause{_cause} @ t={_time}]")
+        ] = (
+            f"difference in the risk of cause {_cause} by t = {_time} between treatment and no "
+            "treatment"
+        )
+
+#: ``continuous-survival-bootstrap`` (X6 part (d)): the full-refit bootstrap of the in-sample
+#: continuous-time TMLE, its percentile interval gated on the base law.  The names are those of
+#: ``tests/studies/continuous_survival_bootstrap.py``.
+_BOOTSTRAP_SLUG = "continuous-survival-bootstrap"
+IMPLEMENTATIONS["cleverly-continuous-survival-bootstrap"] = (
+    "`cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile "
+    "interval of 500 full refits on resamples of the units, every fold of a refit drawn on its "
+    "resample's distinct units, with the bootstrap standard error (the SD of the refits)"
+)
+STUDY_SCENARIOS[(_BOOTSTRAP_SLUG, "b1_in_sample")] = (
+    "the base continuous-time competing-risks law; the default Cox libraries and treatment "
+    "learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit"
+)
+for _time in ("1.12", "2.32"):
+    for _arm, _words in _CONTINUOUS_ARMS.items():
+        for _cause in (1, 2):
+            STUDY_ESTIMANDS[
+                (_BOOTSTRAP_SLUG, f"cif_regimen[{_arm}, cause{_cause} @ t={_time}]")
+            ] = f"risk of cause {_cause} by t = {_time} under {_words}"
+    for _cause in (1, 2):
+        STUDY_ESTIMANDS[
+            (_BOOTSTRAP_SLUG, f"ate_regimen[treated vs control, cause{_cause} @ t={_time}]")
         ] = (
             f"difference in the risk of cause {_cause} by t = {_time} between treatment and no "
             "treatment"
@@ -13114,7 +13262,7 @@ _mdt_cells[("cluster_warning", "GT__eager_control")] = (
 STUDY_CELLS.update({(_MDT_SLUG, family, key): words for (family, key), words in _mdt_cells.items()})
 
 #: ``variable-importance`` (X125): the step-down max-T adjustment of
-#: ``variable_importance`` on six laws of ten binary candidates and a three-level ``Z``, in sample
+#: ``rank_exposures`` on six laws of ten binary candidates and a three-level ``Z``, in sample
 #: and with five folds. Mirrored from ``tests/studies/variable_importance.py`` and its law module,
 #: which this module cannot import; ``tests/unit/test_variable_importance_design.py`` checks that
 #: every declared scenario, estimand, family and cell has an entry here.
@@ -13181,7 +13329,7 @@ def _vi_row_words(row: str) -> str:
 
 
 IMPLEMENTATIONS["cleverly-variable-importance"] = (
-    "`cleverly` `variable_importance` with the step-down max-T adjustment: one TMLE per "
+    "`cleverly` `rank_exposures` with the step-down max-T adjustment: one TMLE per "
     "candidate, LogisticRegression for both learners"
 )
 for _law, _law_words in _VI_LAWS.items():

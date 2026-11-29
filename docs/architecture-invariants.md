@@ -284,7 +284,7 @@ inherit them through `inference_status`.
 | --- | --- |
 | `smooth_contrast` | the status of its inputs, through `inference_status`. A mix of two fit statuses raises `ValueError`. A mix of a fit status and a parameter status takes the earlier one in `STATUS_RECORDS` |
 | `median_estimates` | the status of its repeats. Any mix raises `ValueError`, a parameter status included, because a median would report one draw's refusal under another draw's name |
-| `variable_importance` | none. Under either `keep_fits` setting, and in `variable_importance_plan`, which shares its checks, it raises the fold-policy refusal first. On each candidate's prepared data it raises the outcome-scale refusal, then asks the hook. Under `adjustment="max_t"` it then refuses `weights_estimated=True`, then fewer than 40 clusters. It refuses before the first fit. A cross-fitted run of a continuous outcome with no `q_bounds` meets the scale refusal first in two cases. With `delta=`, its fit would raise the arm-indexed refusal first. With a `CTMLE` template, the hook would give its collaborative status |
+| `rank_exposures` | none. Under either `keep_fits` setting, and in `rank_exposures_plan`, which shares its checks, it raises the fold-policy refusal first. On each candidate's prepared data it raises the outcome-scale refusal, then asks the hook. Under `adjustment="max_t"` it then refuses `weights_estimated=True`, then fewer than 40 clusters. It refuses before the first fit. A cross-fitted run of a continuous outcome with no `q_bounds` meets the scale refusal first in two cases. With `delta=`, its fit would raise the arm-indexed refusal first. With a `CTMLE` template, the hook would give its collaborative status |
 | a longitudinal estimator | `cluster_inference_status` on the prepared cluster labels and weights. The fit and the truncation-curve replay pass it through `_estimates` and `_msm_estimates` to each `make_estimate` call. The replay computes the status again from the data and folds of each draw, so the replay of each draw at the fitted bound equals that draw in every field that `_fitted_replay_matches` compares |
 | a longitudinal parameter | `_parameter_status` in `_estimates`: `constant_node_plugin` when `constant_nodes` of its fit, or of its reference fit for a contrast, is not empty and the fit's `boundary_reach` names a kind outside the supplement's reach. Inside the reach the estimate keeps the fit status and carries `node` (`boundary_loadings`). `_msm_estimates` never meets it, because `msm=` refuses a constant cell in the backward pass |
 | a longitudinal parameter, or a point-treatment projection coefficient, under `repeats` above 1 | `with_precedent_status` over the draws, then `median_estimates`. Each draw's estimate of a name takes `precedent_status` of that name's draws, so a `constant_node_plugin` in one draw reaches the report. `median_derived`, `median_covariance` and `median_bands` apply the same stamp before they combine draws. `result.repeats[r].estimates` keep their own statuses |
@@ -642,8 +642,8 @@ it needs in `requires_replay`, and the shared base applies that gate to every ro
 patch one row by name. `refute` read its slot only while running, and so reported `available=True`
 on a result that carries no estimator.
 
-A variable-importance run composes its facades from its candidates' own facades
-(`cleverly._importance_assessment`). Each row is composed from the candidates' rows for the same
+An exposure-ranking run composes its facades from its candidates' own facades
+(`cleverly._exposure_ranking_assessment`). Each row is composed from the candidates' rows for the same
 request, and each call runs on each candidate's facade, so every gate is the candidate fit's own.
 No gate runs at the level of the run, and the run's `replayability` is a summary that no row
 reads. Anything that reads a run's fits refuses a `keep_fits=False` run with
@@ -753,6 +753,14 @@ moved, that value is the untrimmed one, so a trim never changes a row it does no
 The support rows `G56` cover the trimmed point only, with `LinearRegression` outcome and
 pseudo-outcome regressions, because the trim removes double robustness on the trimmed share;
 their limit says so and that no interval is given (F30).
+
+The hazard path is the second reader. `trimmed_level_weights` in
+`cleverly.longitudinal.ratio_trim` caps every per-node factor of the hazard clever weight at the
+same threshold, at every arm and path slot, and composes the capped product with `g_bounds`
+through `bound_implied`, the composition `Mechanism.cumulative_with_unbounded` applies. So a
+hazard fit and an iterated-mean fit of one regimen read one threshold, and a weight the trim never
+moved is the untrimmed one. `tests/unit/test_longitudinal_ratio_trim_hazard.py` pins it. The
+support rows `G65` cover the trimmed hazard point estimate only, for the same reason.
 
 A Markov order (`markov_order=k`) restricts the nuisance designs only. Each mechanism and
 outcome design at node $t$ reads `W` and a window of the last nodes. The `history_frame` and

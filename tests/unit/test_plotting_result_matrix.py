@@ -489,6 +489,8 @@ FAMILIES: dict[str, Callable[[], Any]] = {
     # X70 (d) and (c): the hazard working model and the hazard modified treatment policy.
     "hazard_msm": sweep.fit_hazard_msm,
     "hazard_mtp": sweep.fit_hazard_mtp,
+    # X80: the hazard curve with a binding ratio_trim=, whose status supplies no inference.
+    "hazard_ratio_trim": sweep.fit_hazard_ratio_trim,
     # X70 (b1): the hazard path on a held design with covariates after baseline.
     "hazard_time_varying": sweep.fit_hazard_time_varying,
     # X70 (b2): the same backward pass with a treatment at several nodes.
@@ -528,7 +530,7 @@ NOT_FITS = {
     "RefutationResult": "a refutation report of a fit",
     "SimulatedConfoundingResult": "a simulated-confounding report; confounding() draws it",
     "StudyResult": "a simulation study; zipper() draws it",
-    "VariableImportanceResult": (
+    "ExposureRankingResult": (
         "one TMLEResult per candidate, each covered as a point fit; a keep_fits=False "
         "result keeps no fit to plot"
     ),
@@ -1295,6 +1297,19 @@ EXPECTED: dict[str, dict[str, str]] = {
         "repeats": "ValueError: this fit has one cross-fitting",
         "bootstrap": "ValueError: this fit holds no bootstrap",
     },
+    # The points draw; influence() refuses, because the trimmed status withholds the interval.
+    "hazard_ratio_trim": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "ValueError: ate_regimen[a1 vs a0 @ t=1]:",
+        "overlap": "draws",
+        "weights": "draws",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
     "hazard_time_varying": {
         "forest": "draws",
         "curve": "draws",
@@ -1579,7 +1594,7 @@ def test_the_evalue_figure_draws_on_every_kind_that_reports_one(kind: str) -> No
         arguments = sweep.sweep_arguments(result, sweep.KINDS[kind].arguments)
         value = result.sensitivity.evalue(**arguments.get("evalue", {}))
         if isinstance(value, CandidateReports):
-            assert kind.startswith("variable_importance")
+            assert kind.startswith("exposure_ranking")
             with pytest.raises(CapabilityError) as caught:
                 plotting.confounding(value)
             assert caught.value.refusal.reason is RefusalReason.API_REDIRECTION
@@ -1602,13 +1617,13 @@ def test_the_evalue_figure_draws_on_every_kind_that_reports_one(kind: str) -> No
 
 
 def test_the_evalue_kinds_reach_a_limit_at_the_null_and_a_run() -> None:
-    """The sweep keeps a kind whose limit E-value is 1 and a variable-importance run."""
-    assert {"constant_fold", "variable_importance"} <= set(_EVALUE_KINDS)
+    """The sweep keeps a kind whose limit E-value is 1 and an exposure-ranking run."""
+    assert {"constant_fold", "exposure_ranking"} <= set(_EVALUE_KINDS)
 
 
-@pytest.mark.parametrize("kind", ["variable_importance", "variable_importance_no_fits"])
+@pytest.mark.parametrize("kind", ["exposure_ranking", "exposure_ranking_no_fits"])
 @pytest.mark.parametrize("plot", ["calibration", "learners"])
-def test_a_variable_importance_run_redirects_its_nuisance_plots(kind: str, plot: str) -> None:
+def test_an_exposure_ranking_run_redirects_its_nuisance_plots(kind: str, plot: str) -> None:
     """X104: ``result.diagnostics`` now exists on a run, and these plots would read it.
 
     Each candidate is a point fit, so the plot refuses the run with a redirect to one
@@ -1616,17 +1631,17 @@ def test_a_variable_importance_run_redirects_its_nuisance_plots(kind: str, plot:
     no candidate fit to plot, so it raises the keep-fits record instead.
     """
     from cleverly.exceptions import RefusalReason
-    from cleverly.variable_importance import KEEP_FITS_REFUSAL
+    from cleverly.exposure_ranking import KEEP_FITS_REFUSAL
 
     result = sweep.KINDS[kind].build()
     with pytest.raises(CapabilityError) as caught:
         getattr(plotting, plot)(result)
     assert caught.value.refusal.reason is RefusalReason.API_REDIRECTION
-    if kind == "variable_importance_no_fits":
+    if kind == "exposure_ranking_no_fits":
         assert caught.value.refusal == KEEP_FITS_REFUSAL
     else:
         assert "result.fits[candidate]" in caught.value.refusal.alternative
-    if kind == "variable_importance":
+    if kind == "exposure_ranking":
         with pytest.raises(CapabilityError) as caught:
             getattr(plotting, plot)(result.diagnostics.nuisance_models())
         assert caught.value.refusal.reason is RefusalReason.API_REDIRECTION
@@ -1714,6 +1729,28 @@ def test_the_curve_draws_a_supplemented_interval_and_names_the_band_gap(fits: An
     assert name in gap[0]
     assert "risk_regimen[arm1 @ t=1]" not in gap[0]
     plt.close(fig)
+
+
+@_SHARED
+def test_a_trimmed_hazard_curve_draws_its_points_and_refuses_its_interval(fits: Any) -> None:
+    """X80: the trimmed status withholds every interval, so the plots draw points only."""
+    result = fits("hazard_ratio_trim")
+    assert result.inference_status == "trimmed_ratio_plugin"
+    assert all(not e.supplies_inference for e in result.estimates.values())
+    assert outcome("forest", result) == "draws"
+    assert outcome("curve", result) == "draws"
+    with (
+        pytest.raises(
+            ValueError,
+            match=r"Trimming the density ratios \(ratio_trim=\) leaves a bias of the size of the "
+            r"error of the outcome regressions, or of the hazard models on a hazard fit",
+        ),
+        warnings.catch_warnings(),
+    ):
+        warnings.simplefilter("ignore")
+        plotting.influence(result)
+    with pytest.raises(ValueError, match="this fit holds no multiplier band"):
+        plotting.curve(result, band="multiplier")
 
 
 @_SHARED
