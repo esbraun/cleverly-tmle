@@ -954,9 +954,17 @@ def test_the_path_cap_counts_the_trimmed_arrays(paths: pd.DataFrame) -> None:
         law.fit_path(paths, ratio_trim=None, max_memory_bytes=limit)
 
 
-def test_a_trimmed_hazard_fit_reads_experimental(frame: pd.DataFrame) -> None:
-    """No support row covers a hazard trim yet; the key names the option that differs."""
+def test_a_trimmed_held_fit_reads_its_support_row(frame: pd.DataFrame) -> None:
+    """The held three-node fit is a composition ``option-ratio-trim-hazard`` gates: ``G65``."""
     result = law.fit_held(frame)
     for estimate in result.estimates.values():
+        assert estimate.support.label == "supported"
+        assert "G65.iterative.in_sample" in estimate.support.reason
+
+
+def test_a_trimmed_path_fit_reads_experimental(paths: pd.DataFrame) -> None:
+    """No support row covers a trimmed fit with a treatment at several nodes."""
+    result = law.fit_path(paths)
+    for estimate in result.estimates.values():
         assert estimate.support.label == "experimental"
-        assert "ratio_trim=True" in estimate.support.reason
+        assert "G65" in estimate.support.reason and "treatment" in estimate.support.reason
