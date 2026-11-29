@@ -52,11 +52,14 @@ from cleverly.inference.replicate import (
     INTERIM_LONGITUDINAL_REFUSAL,
     REFIT_LIMIT_REFUSAL,
     REFIT_WITHOUT_REPLICATES_REFUSAL,
+    centring_bound,
     estimate_df,
     refit_estimates,
     replicate_band_units,
+    replicate_centring_warning,
     replicate_covariance,
     replicate_variance,
+    uncentred_estimates,
 )
 from cleverly.learners.crossfit import psu_balanced_folds
 
@@ -426,6 +429,43 @@ def test_t2_mutation_multiplier_on_normalized_weights() -> None:
     truth = _paired_truth(psu, curve)
     assert replicate_variance(curve, right) == pytest.approx(truth, rel=1e-12)
     assert _relative(replicate_variance(curve, wrong), truth) > MUTATION_FLOOR
+
+
+# ---- T2b: the centring dependence -------------------------------------------------------------
+
+
+def test_t2b_a_shifted_curve_moves_brr_as_the_identity_check_prints() -> None:
+    """``checks/identity.py``: a shift of 0.7 in D moves BRR from 0.0227416 to 0.0221074."""
+    rng = np.random.default_rng(3)
+    L = 4
+    psu = np.repeat(np.arange(2 * L), 5)
+    stratum = psu // 2
+    n = psu.size
+    w = rng.uniform(0.5, 3, n)
+    d = rng.normal(size=n) + stratum
+    psi = np.sum(w * d) / w.sum()
+    wt = n * w / w.sum()
+    curve = wt * (d - psi)
+    rw = _resolve(_brr(psu, stratum, L), "BRR")
+    assert replicate_variance(curve, rw) == pytest.approx(0.0227416, rel=5e-6)
+    assert replicate_variance(curve + 0.7 * wt, rw) == pytest.approx(0.0221074, rel=5e-6)
+
+
+def test_t2b_the_stamping_check_flags_a_shifted_curve() -> None:
+    """The mutation control is removing the check: the shifted curve must still warn."""
+    frame, design = _brr_frame(L=16, per=10)
+    result = _fit(_tmle(), _data(frame, replicates=design))
+    assert replicate_centring_warning(result) is None
+    ate = result["ate"]
+    shifted = replace(
+        result,
+        estimates={
+            **result.estimates,
+            "ate": replace(ate, influence_curve=ate.influence_curve + 0.05),
+        },
+    )
+    message = replicate_centring_warning(shifted)
+    assert message is not None and "'ate'" in message and "'ey1'" not in message
 
 
 # ---- T3: JK1 is the cluster influence-curve variance -----------------------------------------
@@ -808,6 +848,95 @@ def test_t13_no_few_cluster_status_and_reduced_regression_under_drtmle() -> None
         mechanism_law="target",
     )
     assert guarded._inference_status(known) != "reduced_regression_plugin"
+
+
+#: T13 (b): the seed of the BRR frame at which a ``scaled_var`` fit with ``step_bound=0.01``
+#: stops with both arm residuals within 10% of their thresholds and of opposite signs
+#: (column ratios -0.980 and 0.989). Searched once over seeds 0..599 of
+#: ``_brr_frame(L=31, per=10, seed)`` with ``LogisticRegression(C=0.05)``; 10 seeds qualified.
+_T13_SEED = 1
+
+
+def _t13_fit() -> Any:
+    frame, design = _brr_frame(L=31, per=10, seed=_T13_SEED)
+    estimator = TMLE(
+        outcome_learner=LogisticRegression(C=0.05),
+        treatment_learner=LogisticRegression(),
+        cross_fit=False,
+        random_state=0,
+        stopping="scaled_var",
+        step_bound=0.01,
+        estimands=["ate"],
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return estimator.fit(_data(frame, replicates=design)).single()
+
+
+@pytest.mark.parametrize(("factor", "warns"), [(0.95, False), (1.05, True)])
+def test_t13_the_bound_is_contrast_weighted_over_the_arm_thresholds(
+    factor: float, warns: bool
+) -> None:
+    """Solver-free: residuals at +f tau_1 and -f tau_0 give an ATE t0 of f (tau_1 + tau_0)."""
+    thresholds = np.array([0.02, 0.03])
+    rng = np.random.default_rng(5)
+    arm0 = rng.normal(size=200)
+    arm1 = rng.normal(size=200)
+    arm0 += -factor * thresholds[0] - arm0.mean()
+    arm1 += factor * thresholds[1] - arm1.mean()
+    gradients = {"ey0": {0: 1.0}, "ey1": {1: 1.0}, "ate": {1: 1.0, 0: -1.0}}
+    curves = {"ey0": arm0, "ey1": arm1, "ate": arm1 - arm0}
+    assert centring_bound(gradients["ate"], thresholds) == pytest.approx(0.05)
+    expected = ("ey0", "ey1", "ate") if warns else ()
+    assert uncentred_estimates(curves, gradients, thresholds) == expected
+    # A ratio is checked through the linear map of its log curve, (1/psi_1, -1/psi_0).
+    log_rr = {"rr": arm1 / 0.6 - arm0 / 0.4}
+    flagged = uncentred_estimates({**curves, **log_rr}, gradients, thresholds)
+    assert ("rr" in flagged) == warns
+
+
+def test_t13_an_opposite_sign_scaled_var_fit_raises_no_centring_warning() -> None:
+    result = _t13_fit()
+    fluctuation = result.repeats[0].fluctuations["mean"]
+    ratio = np.asarray(fluctuation.score) / np.asarray(fluctuation.thresholds)
+    assert fluctuation.converged
+    assert np.all(np.abs(ratio) >= 0.9) and np.sign(ratio[0]) != np.sign(ratio[1])
+    assert replicate_centring_warning(result) is None
+    assert not any("does not average" in item.message for item in result.fit_warnings)
+    ate = result["ate"]
+    from scipy.stats import t as student
+
+    low, high = ate.ci
+    t0 = abs(float(np.mean(ate.influence_curve)))
+    half = student.ppf(0.975, ate.reference_df) * ate.std_error + t0
+    assert ate.rule_widened and ate.reference_df == 31
+    assert (high - low) / 2 == pytest.approx(half, rel=1e-10)
+
+
+def test_t13_mutation_the_check_on_the_ate_curve_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Scaled to sd(IC_ate) alone, the check flags the opposite-sign fit it should pass."""
+    from cleverly.fluctuation._score import unit_influence
+
+    result = _t13_fit()
+    curve = result["ate"].influence_curve
+    influence, units = unit_influence(curve[:, None], result.data.cluster)
+    own = float(np.std(influence, ddof=1) / (np.sqrt(units) * min(np.log(units), 10.0)))
+    monkeypatch.setattr(replicate_module, "centring_bound", lambda gradient, thresholds: own)
+    message = replicate_centring_warning(result)
+    assert message is not None and "'ate'" in message
+
+
+def test_t13_the_default_solver_and_the_sweep_kinds_raise_no_centring_warning() -> None:
+    from tests.unit._capability_sweep_support import KINDS
+
+    frame, design = _brr_frame(L=31, per=10, seed=_T13_SEED)
+    assert replicate_centring_warning(_fit(_tmle(), _data(frame, replicates=design))) is None
+    kinds = [name for name in KINDS if name.startswith("replicate")]
+    assert kinds
+    for name in kinds:
+        result = KINDS[name].build()
+        assert replicate_centring_warning(result) is None, name
+        assert not any("does not average" in item.message for item in result.fit_warnings), name
 
 
 # ---- T14: the refusal surface ----------------------------------------------------------------

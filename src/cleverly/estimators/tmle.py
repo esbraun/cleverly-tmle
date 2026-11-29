@@ -271,6 +271,7 @@ from ..inference.replicate import (
     jackknife_beside_replicates,
     refit_estimates,
     refit_floor_refusal,
+    replicate_centring_warning,
     replicate_estimates,
 )
 from ..inference.replicate import FOLD_EVALUATION_REFUSAL as REPLICATE_FOLD_EVALUATION_REFUSAL
@@ -4101,6 +4102,9 @@ class TMLE:
             intermediate_value=intermediate_value,
             extra=extra if cv_detail is None else {**extra, "cv_tmle": cv_detail},
         )
+        centring = replicate_centring_warning(result)
+        if centring is not None:
+            _warn(centring, UserWarning, stacklevel=3)
 
         # A simultaneous band is a joint confidence statement, so a fit that supplies no inference
         # builds none.  Skipped rather than raised, because ``simultaneous`` defaults to ``True``:

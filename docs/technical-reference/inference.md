@@ -824,6 +824,16 @@ rule (GLM learners or a declared mechanism) and refuses cross-fitting, `n_bootst
 constructions the jackknife refuses, and a design df below `REPLICATE_DF_FLOOR`. A refit that
 raises gives `"replicate_refit_plugin"`.
 
+The operator does not re-centre a curve, so $t_0$ is the score the targeting left unsolved. A
+converged fit bounds it: with $\tau_j$ the threshold of score column $j$ (the declared rule's, or
+the tolerance times the column's score scale under `stopping="relative"`) and $\lambda$ the
+estimate's gradient in the column means, $|t_0|\le\tau=\sum_j|\lambda_j|\tau_j$. A ratio and a
+derived contrast take $\lambda$ from the exact linear map of their curves onto the columns'. The
+fit warns, naming the estimate, when $|t_0|>1.01\,\tau$, which means the stamped curve is not the
+estimate's (T2b and T13). A fit stopped at `max_iter`, a fold-targeted fit under a declared rule
+and a doubly-robust fit are not checked. Under a declared rule the remaining score still widens
+each interval, and that widening adds to the replicate half-width.
+
 `simultaneous_bands()` on replicate estimates draws $Z=B^\top\xi$ with $\xi\sim N(0,I_R)$, where
 $B_r=\sqrt{\text{scale}\cdot\text{rscale}_r}\,(t_r-c)$, so $Z$ has covariance $\hat\Sigma$. Two-point
 multipliers over $R$ rows are not Gaussian, so `multiplier_kind` is not read. Under `"refit"` the

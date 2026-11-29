@@ -72,21 +72,25 @@ __all__ = [
     "REFIT_WITHOUT_REPLICATES_REFUSAL",
     "REPLICATE_VARIANCES",
     "SECOND_MOMENT_REFUSAL",
+    "STOPPING_SLACK",
     "RefitCovariance",
     "ReplicateRoute",
     "ReplicateVariance",
     "baseline_refusal",
+    "centring_bound",
     "estimate_df",
     "jackknife_beside_replicates",
     "refit_estimates",
     "refit_fit",
     "refit_floor_refusal",
     "replicate_band_units",
+    "replicate_centring_warning",
     "replicate_covariance",
     "replicate_estimates",
     "replicate_statistics",
     "replicate_summary_line",
     "replicate_variance",
+    "uncentred_estimates",
     "variance_operator",
 ]
 
@@ -402,6 +406,165 @@ def estimate_df(rw: ReplicateWeights, curve: FloatArray | None = None) -> float:
     if rw.type == "bootstrap" and df > 0:
         return float(1.0 / (1.0 / df + 1.0 / (rw.n_replicates - 1)))
     return float(df)
+
+
+#: The slack of the stopping-rule check: :math:`|t_0|\le1.01\,\tau`, which leaves room for
+#: rounding in the per-column thresholds and in the first-order map of a ratio.
+STOPPING_SLACK: Final[float] = 1.01
+
+#: Relative residual below which an estimate's curve counts as an exact linear combination of
+#: the score-column curves, so its gradient over the columns is read off a least-squares fit.
+_LINEAR_RESIDUAL: Final[float] = 1e-8
+
+
+def centring_bound(gradient: Mapping[int, float], thresholds: FloatArray) -> float:
+    r"""The bound :math:`\tau=\sum_j|\lambda_j|\tau_j` the stopping rule puts on an estimate's
+    :math:`t_0`.
+
+    A fit that met its rule has :math:`|\bar\epsilon_j|\le\tau_j` on every score column
+    :math:`j`, and an estimate with gradient :math:`\lambda` in the column means has
+    :math:`t_0=\sum_j\lambda_j\bar\epsilon_j` to first order, so :math:`|t_0|\le\tau`.
+
+    Parameters
+    ----------
+    gradient : Mapping of int to float
+        :math:`\lambda_j` by score column.
+    thresholds : ndarray
+        :math:`\tau_j` by score column, in the outcome's units.
+
+    Returns
+    -------
+    float
+        :math:`\tau`.
+    """
+    return float(sum(abs(g) * float(thresholds[j]) for j, g in gradient.items()))
+
+
+def uncentred_estimates(
+    curves: Mapping[str, FloatArray],
+    gradients: Mapping[str, Mapping[int, float]],
+    thresholds: FloatArray,
+) -> tuple[str, ...]:
+    r"""The estimates whose :math:`|t_0|` exceeds the stopping rule's bound.
+
+    An estimate with a gradient in ``gradients`` is checked on it. Any other estimate whose
+    curve is an exact linear combination of the curves in ``gradients`` (a ratio's log curve,
+    a derived contrast) takes the gradient that combination implies, and one that is not is
+    left unchecked.
+
+    Parameters
+    ----------
+    curves : Mapping of str to ndarray
+        Each estimate's influence curve, as the replicate operator reads it.
+    gradients : Mapping of str to Mapping of int to float
+        The estimates whose gradient over the score columns is known.
+    thresholds : ndarray
+        :math:`\tau_j` by score column, in the outcome's units.
+
+    Returns
+    -------
+    tuple of str
+        The names with :math:`|t_0|>1.01\,\tau`, in the order of ``curves``.
+    """
+    curves = {
+        name: np.asarray(raw, dtype=float)
+        for name, raw in curves.items()
+        if np.all(np.isfinite(np.asarray(raw, dtype=float)))
+    }
+    known = [name for name in curves if name in gradients]
+    columns = len(thresholds)
+    basis = (
+        np.column_stack([np.asarray(curves[name], dtype=float) for name in known])
+        if known
+        else None
+    )
+    lifted = np.array(
+        [[gradients[name].get(j, 0.0) for j in range(columns)] for name in known], dtype=float
+    )
+    out = []
+    for name, raw in curves.items():
+        curve = np.asarray(raw, dtype=float)
+        if name in gradients:
+            gradient: Mapping[int, float] = gradients[name]
+        elif basis is not None:
+            beta, *_ = np.linalg.lstsq(basis, curve, rcond=None)
+            residual = np.linalg.norm(curve - basis @ beta)
+            if not residual <= _LINEAR_RESIDUAL * max(np.linalg.norm(curve), 1e-300):
+                continue
+            gradient = dict(enumerate(beta @ lifted))
+        else:
+            continue
+        if abs(float(np.mean(curve))) > STOPPING_SLACK * centring_bound(gradient, thresholds):
+            out.append(name)
+    return tuple(out)
+
+
+def replicate_centring_warning(result: Any) -> str | None:
+    r"""The fit warning of a replicate fit whose stamped curve is not the estimate's, or ``None``.
+
+    The replicate operator does not re-centre a curve: its :math:`t_0` is the score the
+    targeting left, which the stopping rule bounds. This reads that bound from the fit's own
+    per-column thresholds: the declared rule's ``thresholds``, or under
+    ``stopping="relative"`` the tolerance times each column's score scale. Only a single draw
+    of an in-sample or pooled targeting that converged is checked: a fit stopped at
+    ``max_iter`` already warns, a fold-targeted fit under a declared rule keeps its thresholds
+    per fold, and a doubly-robust curve carries terms the outcome columns do not.
+
+    Parameters
+    ----------
+    result : TMLEResult
+        A fit with ``replicates=``.
+
+    Returns
+    -------
+    str or None
+        The message naming each estimate over its bound.
+    """
+    from ..validation.score import _column_weights
+
+    if result.data.replicates is None or len(result.repeats) != 1:
+        return None
+    repeat = result.repeats[0]
+    span = float(repeat.nuisance.scaler.range)
+    tol = float(result.estimator.tol)
+    by_group: dict[str, dict[str, Mapping[int, float]]] = {}
+    for name in result.estimates:
+        mapped = _column_weights(result, name)
+        if mapped is not None:
+            by_group.setdefault(mapped[0], {})[name] = mapped[1]
+    flagged: list[str] = []
+    for group, gradients in by_group.items():
+        fluctuation = repeat.fluctuations.get(group)
+        if fluctuation is None or not fluctuation.converged or fluctuation.reduction is not None:
+            continue
+        if fluctuation.stopping == "relative":
+            if fluctuation.score_scale is None:
+                continue
+            thresholds = tol * span * np.asarray(fluctuation.score_scale, dtype=float)
+        elif fluctuation.thresholds is not None:
+            thresholds = np.asarray(fluctuation.thresholds, dtype=float)
+        else:
+            continue
+        # The group's own estimates, and every other estimate its curves span.
+        curves = {
+            name: estimate.influence_curve
+            for name, estimate in result.estimates.items()
+            if name in gradients or _column_weights(result, name) is None
+        }
+        flagged.extend(
+            name
+            for name in uncentred_estimates(curves, gradients, thresholds)
+            if name not in flagged
+        )
+    if not flagged:
+        return None
+    names = ", ".join(repr(name) for name in flagged)
+    return (
+        f"the influence curve of {names} does not average to the score the targeting left: its "
+        f"mean exceeds {STOPPING_SLACK:g} times the bound the stopping rule puts on it. The "
+        "replicate variance reads the curve uncentred, so it reads a curve that is not the "
+        "estimate's. This is a defect in how the curve was stamped; please report it."
+    )
 
 
 def _reference(df: float) -> float | int:
