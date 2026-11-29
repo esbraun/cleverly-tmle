@@ -821,6 +821,7 @@ def resolve_learner(
     n_folds: int = 5,
     random_state: int | None = None,
     fallback: Learner | None = None,
+    hazard_slot: bool = False,
 ) -> Learner:
     """Turn a learner specification into an estimator ready to be fitted per fold.
 
@@ -842,6 +843,11 @@ def resolve_learner(
     for the same reason every per-fold clone does.  Cloning a SuperLearner clones its whole
     library, so a nested member that refuses would otherwise escape here as a raw
     scikit-learn exception naming neither the library nor the remedy.
+
+    A :class:`~cleverly.learners._fitting.JointHazardLearner` is accepted only with
+    ``hazard_slot=True``, which the longitudinal estimators pass for their hazard learner,
+    whose preflight checks ``survival_model="hazard"``.  Every other caller refuses one here
+    with a ``CapabilityError``, before it fits.
     """
     if spec is None:
         spec = fallback
@@ -855,6 +861,7 @@ def resolve_learner(
         )
     from .library import _validate_learner
 
-    # A joint hazard learner reaches here only from a slot its estimator checked.
-    _validate_learner(spec, "nuisance learner", optional=False, hazard_slot=True)
+    # A joint hazard learner is accepted only where the caller resolves a hazard learner and
+    # its preflight has checked the survival model; every other caller refuses it here.
+    _validate_learner(spec, "nuisance learner", optional=False, hazard_slot=hazard_slot)
     return seed_unset(spec, random_state)

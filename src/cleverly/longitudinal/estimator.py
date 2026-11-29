@@ -6322,6 +6322,9 @@ class _SequentialEstimator:
             n_folds=self.learner_folds,
             random_state=seed,
             fallback=self.outcome_learner,
+            # A joint hazard learner reaches here only as the outcome learner's fallback, which
+            # the preflight refuses outside survival_model="hazard".
+            hazard_slot=self.pseudo_learner is None,
         )
 
     def _preflight_policies(self, prepared: LongitudinalData) -> None:
@@ -7338,6 +7341,7 @@ class _SequentialEstimator:
                 task=outcome_task,  # type: ignore[arg-type]
                 n_folds=self.learner_folds,
                 random_state=seed,
+                hazard_slot=True,
             ),
             "pseudo": self._pseudo_learner(seed),
             "treatment": resolve_learner(
@@ -8151,6 +8155,7 @@ class _SequentialEstimator:
             task=outcome_task,  # type: ignore[arg-type]
             n_folds=self.learner_folds,
             random_state=learner_seed,
+            hazard_slot=True,
         )
         pseudo_learner = self._pseudo_learner(learner_seed)
         # A learned regimen learns each fold's rule pair before the mechanism is fitted, because

@@ -41,7 +41,7 @@ from ..exceptions import (
     PositivityWarning,
 )
 from ..inference.multiplier import DEFAULT_BAND_SCALE, DEFAULT_KIND, DEFAULT_N_REPLICATES
-from ..learners._fitting import seed_unset
+from ..learners._fitting import JointHazardLearner, misplaced_hazard_learner, seed_unset
 from ..provenance import build as provenance_build
 from ..provenance import fingerprint_array, fold_fingerprint
 from ..utils.memory import available_memory, check_max_memory_bytes
@@ -598,6 +598,10 @@ class ContinuousSurvivalTMLE:
             raise ValueError("norm is 'covariance', 'variance' or 'euclidean'")
         if variance not in ("switched", "influence_curve"):
             raise ValueError("variance is 'switched' or 'influence_curve'")
+        if isinstance(treatment_learner, JointHazardLearner):
+            raise CapabilityError.from_refusal(
+                misplaced_hazard_learner(type(treatment_learner).__name__)
+            )
         if treatment_learner is not None and not cross_fit:
             raise _gap(
                 "A user treatment learner needs cross_fit=True: without cross-fitting every "

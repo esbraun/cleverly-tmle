@@ -6,6 +6,9 @@ design, one fit per outer fold. Each property that can hold by accident has a co
 - the loss is the weighted multinomial likelihood the targeting walks, checked against
   :func:`~cleverly.longitudinal.hazard.walk_loss` and a closed form; dropping the risk set from
   the loss breaks the match;
+- integer weights equal duplicated rows, and a loss that drops the weights, or a fit without
+  them, misses the duplicated fit;
+- a fitted network unpickles and predicts with PyTorch blocked;
 - on a lookup-table law the fitted hazards approach the table, and a network that cannot see
   the treatment misses its treatment-by-node interaction;
 - a cell empty in one fold's training rows has zero hazard on that fold's held-out rows only,
@@ -18,6 +21,7 @@ design, one fit per outer fold. Each property that can hold by accident has a co
 from __future__ import annotations
 
 import pickle
+import sys
 import warnings
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -233,7 +237,8 @@ def _table_panel(n: int, seed: int) -> tuple[np.ndarray, np.ndarray, np.ndarray,
 class TestTheLookupTableLaw:
     SETTINGS: ClassVar[dict[str, Any]] = {"hidden": (32, 32), "lr": 5e-3, "max_epochs": 200}
 
-    def _error(self, blind: bool) -> float:
+    def _errors(self, blind: bool) -> tuple[float, float]:
+        """The largest and the mean absolute error over the 24 (node, cause, a, w) cells."""
         design, at_risk, events, table = _table_panel(12_000, 0)
         fitted = design.copy()
         if blind:
@@ -246,14 +251,25 @@ class TestTheLookupTableLaw:
             grid[:, 1] = 0.0
         predicted = net.predict_hazards(grid)  # (4, 3, 2)
         truth = np.stack([table[:, a, w] for a in (0, 1) for w in (0, 1)])
-        return float(np.max(np.abs(predicted - truth)))
+        error = np.abs(predicted - truth)
+        return float(np.max(error)), float(np.mean(error))
 
     def test_the_fit_approaches_the_table(self) -> None:
-        # About three standard errors of the smallest cells, and a third of the blind miss.
-        assert self._error(blind=False) < 0.05
+        # Realised: largest 0.041, mean 0.014. The smallest cells (node 3 at hazard 0.30) hold
+        # about 1,125 units, one standard error 0.014, so 0.065 is under five of them; across
+        # seeds the largest error ran 0.022 to 0.041. Both bounds stay under half the blind
+        # control's errors (0.152 and 0.067).
+        largest, mean = self._errors(blind=False)
+        assert largest < 0.065
+        assert mean < 0.025
 
     def test_a_network_without_the_treatment_misses_the_interaction(self) -> None:
-        assert self._error(blind=True) > 0.1
+        # The mutation control of the bounds above. Realised: largest 0.152, mean 0.067, so a
+        # blind network fails the fit's bounds (0.065, 0.025) by more than twice, and these
+        # floors sit between the two.
+        largest, mean = self._errors(blind=True)
+        assert largest > 0.1
+        assert mean > 0.04
 
 
 # ------------------------------------------------------------------ the folds
@@ -263,7 +279,7 @@ class TestTheLookupTableLaw:
 def _no_fold_mask() -> Iterator[None]:
     """The mutation: no cell is held at zero in a fold's network."""
     original = hazard_module._fold_empty_cells
-    hazard_module._fold_empty_cells = lambda at_risk, events, weights, rows: np.zeros(
+    hazard_module._fold_empty_cells = lambda events, weights, rows: np.zeros(
         events.shape[1:], dtype=bool
     )
     try:
@@ -349,13 +365,21 @@ class TestTheLearner:
             restored.predict_hazards(design), first.predict_hazards(design)
         )
 
-    def test_a_zero_weight_moves_the_fit(self) -> None:
-        design, at_risk, events, _ = _table_panel(500, 1)
-        weights = np.ones(500)
-        weights[:250] = 0.0
-        plain = HazardNetwork(**SMALL).fit_hazards(design, at_risk, events, None, None)
-        weighted = HazardNetwork(**SMALL).fit_hazards(design, at_risk, events, weights, None)
-        assert not np.array_equal(plain.predict_hazards(design), weighted.predict_hazards(design))
+    def test_a_fitted_network_unpickles_and_predicts_without_torch(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        design, at_risk, events, _ = _table_panel(300, 1)
+        fitted = HazardNetwork(**SMALL).fit_hazards(design, at_risk, events, None, None)
+        expected = fitted.predict_hazards(design)
+        payload = pickle.dumps(fitted)
+        # PR A's block: a ``None`` entry makes every import of the name raise ImportError, so
+        # a tensor left on the fitted object or a torch import in the prediction fails here.
+        for name in [name for name in sys.modules if name == "torch" or name.startswith("torch.")]:
+            monkeypatch.setitem(sys.modules, name, None)
+        with pytest.raises(ImportError):
+            import torch as _blocked  # noqa: F401
+        restored = pickle.loads(payload)
+        np.testing.assert_array_equal(restored.predict_hazards(design), expected)
 
     def test_hazards_and_the_no_event_probability_sum_to_one(self) -> None:
         design, at_risk, events, _ = _table_panel(500, 1)
@@ -366,6 +390,74 @@ class TestTheLearner:
         assert np.all(hazards >= 0.0) and np.all(hazards.sum(axis=-1) < 1.0)
         np.testing.assert_array_equal(hazards[:, 1, 0], 0.0)
         assert np.all(hazards[:, 0, 0] > 0.0)
+
+
+# ------------------------------------------------------------------ weights
+
+
+def _weighted_panel() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """The lookup-table panel with a continuous column and integer weights 1, 2 and 3."""
+    design, at_risk, events, _ = _table_panel(300, 1)
+    noise = np.random.default_rng(3).uniform(-1.0, 1.0, size=300)
+    return np.column_stack([design, noise]), at_risk, events, np.tile([1.0, 2.0, 3.0], 100)
+
+
+class TestWeights:
+    # Full batches, nothing held for validation and a fixed number of epochs: each epoch is one
+    # gradient step on the weighted mean loss, which an integer weight and a duplicated row give
+    # alike, and the weighted standardisation is the duplicated sample's.
+    SETTINGS: ClassVar[dict[str, Any]] = {
+        "hidden": (8,),
+        "lr": 1e-2,
+        "max_epochs": 40,
+        "patience": 40,
+        "batch_size": 10_000,
+        "validation_fraction": 0.0,
+        "random_state": 0,
+    }
+
+    def _duplicated(self) -> np.ndarray:
+        design, at_risk, events, weights = _weighted_panel()
+        repeat = weights.astype(int)
+        net = HazardNetwork(**self.SETTINGS).fit_hazards(
+            np.repeat(design, repeat, 0),
+            np.repeat(at_risk, repeat, 0),
+            np.repeat(events, repeat, 0),
+            None,
+            None,
+        )
+        return net.predict_hazards(design)
+
+    def _weighted(self, weights: np.ndarray | None) -> np.ndarray:
+        design, at_risk, events, _ = _weighted_panel()
+        net = HazardNetwork(**self.SETTINGS).fit_hazards(design, at_risk, events, weights, None)
+        return net.predict_hazards(design)
+
+    def test_integer_weights_equal_duplicated_rows(self) -> None:
+        # Realised: 1e-8 apart, against 0.06 for each control below.
+        weights = _weighted_panel()[3]
+        np.testing.assert_allclose(self._weighted(weights), self._duplicated(), atol=1e-5)
+
+    def test_a_fit_without_the_weights_misses_the_duplicated_fit(self) -> None:
+        # The witness that the weights matter on this panel: one weight each.
+        assert np.max(np.abs(self._weighted(None) - self._duplicated())) > 1e-2
+
+    def test_a_loss_without_the_weights_misses_the_duplicated_fit(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The mutation: the standardisation still reads the weights, the loss does not.
+        from cleverly.learners.torch import hazard as network_module
+
+        original = network_module.train
+
+        def unweighted(
+            torch: Any, module: Any, loss: Any, tensors: Any, weights: Any, **kw: Any
+        ) -> Any:
+            return original(torch, module, loss, tensors, torch.ones_like(weights), **kw)
+
+        monkeypatch.setattr(network_module, "train", unweighted)
+        weights = _weighted_panel()[3]
+        assert np.max(np.abs(self._weighted(weights) - self._duplicated())) > 1e-2
 
 
 # ------------------------------------------------------------------ the estimators
@@ -388,6 +480,9 @@ class TestIntegration:
         assert np.all(np.isfinite([result.estimates[name].psi for name in result.estimates]))
 
     def test_two_cause_orders_give_the_same_initial_hazards(self, frame: pd.DataFrame) -> None:
+        # Equal by construction: the network never reads ``cause_order``, which only orders the
+        # classifier path's sequential regressions. What this checks is that a separable fit
+        # runs with the network under either order.
         fits = [
             _fit(
                 frame,
@@ -535,6 +630,35 @@ class TestReadings:
             assert len(lines) == 2
             record = result.initial_hazards.network_diagnostics[0]
             np.testing.assert_array_equal(lines[0].get_ydata(), record.validation_loss)
+        finally:
+            plt.close(fig)
+
+    def test_beside_a_super_learner_the_plot_draws_its_panels(self, frame: pd.DataFrame) -> None:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+
+        from cleverly.learners import SuperLearner
+        from cleverly.plotting import learners
+
+        library = [
+            ("logit", LogisticRegression(max_iter=1000)),
+            ("ridge", LogisticRegression(C=0.1, max_iter=1000)),
+        ]
+        mixed = _fit(
+            frame,
+            treatment_learner=SuperLearner(library=library, task="classification", n_folds=2),
+        )
+        report = mixed.diagnostics.nuisance_models()
+        # The fold records stay in the report, while the plot draws the Super Learner panels.
+        assert report.networks == mixed.initial_hazards.network_diagnostics
+        assert len(report.networks) == 2
+        fig = learners(mixed)
+        try:
+            assert not fig.texts or fig.texts[0].get_text() != "Hazard network training"
+            gids = {line.get_gid() for axis in fig.axes for line in axis.get_lines()}
+            assert "cleverly-network-validation-loss" not in gids
         finally:
             plt.close(fig)
 

@@ -1351,7 +1351,8 @@ def fit_hazards(
     folds : Folds
         The outer split.
     n_jobs : int
-        Worker count.
+        Worker count of the classifier path.  A joint hazard learner fits its folds one
+        after another, each at the package's thread limit.
     hazard_pooling : {"node", "pooled"}
         ``"pooled"`` fits each cause's :math:`\\rho_j` once over the eligible rows of every
         node, with the node's grid time as a numeric column, as ``survtmle``'s ``glm.ftime``
@@ -1397,7 +1398,7 @@ def fit_hazards(
         if hazard_pooling == "pooled":
             raise CapabilityError.from_refusal(hazard_network_pooling_refusal(name))
         refuse_hazard_network_design(data, name)
-        return _fit_joint_hazards(data, levels, at_risk, events, learner, folds, slots, n_jobs)
+        return _fit_joint_hazards(data, levels, at_risk, events, learner, folds, slots)
     if hazard_pooling == "pooled":
         return _fit_pooled_hazards(
             data,
@@ -1657,15 +1658,13 @@ def refuse_hazard_network(
         refuse_hazard_network_design(data, name)
 
 
-def _fold_empty_cells(
-    at_risk: BoolArray, events: FloatArray, weights: FloatArray, rows: IntArray
-) -> BoolArray:
+def _fold_empty_cells(events: FloatArray, weights: FloatArray, rows: IntArray) -> BoolArray:
     """``(T, J)`` the cells with no weighted event among the at-risk ``rows``.
 
     The rule of the classifier path at each node and cause, read on one fold's training rows.
+    ``events`` is zero off the risk set (:func:`event_indicators`), so the risk set needs no
+    separate mask.
     """
-    # ``events`` is zero off the risk set (:func:`event_indicators`).
-    del at_risk
     weighted = events[rows] * weights[rows][:, None, None]
     return np.asarray(~np.any(weighted > 0.0, axis=0), dtype=bool)
 
@@ -1678,7 +1677,6 @@ def _fit_joint_hazards(
     learner: Learner,
     folds: Folds,
     slots: Sequence[MTPSlots],
-    n_jobs: int,
 ) -> InitialHazards:
     """Every node's hazards from one joint hazard learner per outer fold (X94 (b)).
 
@@ -1688,10 +1686,9 @@ def _fit_joint_hazards(
     each row's hazards come from the fold that held it out; ``n_folds=1`` fits and predicts
     every row.  A cell is listed in ``no_event_nodes`` only when no fold's training rows hold
     its event, which on the single fold is the classifier path's full-sample rule.  The
-    folds run one after another, whatever ``n_jobs``: the network's own fit runs at the
-    package's thread limit.
+    folds run one after another, whatever the ``n_jobs`` of :func:`fit_hazards`: the
+    network's own fit runs at the package's thread limit.
     """
-    del n_jobs  # the folds run in order; see the docstring
     n, n_times, n_causes = events.shape
     design = data.history_design(n_times, include_current=True)
     for time in range(1, n_times):
@@ -1709,7 +1706,7 @@ def _fit_joint_hazards(
     empty_everywhere = np.ones((n_times, n_causes), dtype=bool)
     records: list[NetworkDiagnostics] = []
     for index, (train_rows, test_rows) in enumerate(splits):
-        empty = _fold_empty_cells(at_risk, events, weights, train_rows)
+        empty = _fold_empty_cells(events, weights, train_rows)
         empty_everywhere &= empty
         note_learner_fit()
         model = clone_learner(learner)

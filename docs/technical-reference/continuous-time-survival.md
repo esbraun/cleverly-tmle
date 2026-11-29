@@ -652,7 +652,7 @@ rebuilds the first four columns from the code.
 | `learner_folds` | `5` | the method | yes | the folds of each nuisance's model selection |
 | `hazard_library` | `None` | the method | yes | the cause hazard learners; see [hazard learners](#hazard-learners) |
 | `censoring_library` | `None` | the method | yes | the censoring hazard learners |
-| `treatment_learner` | `None` | the method | yes | the treatment model |
+| `treatment_learner` | `None` | the method | yes | the treatment model; a `HazardNetwork` is refused at construction ([hazard network refusals](scope-and-refusals.md#hazard-network-refusals), H32) |
 | `norm` | `"covariance"` | the method | yes | the inner product of the universal submodel (`"covariance"`, `"variance"`, `"euclidean"`) |
 | `g_bounds` | `"auto"` | the method | yes | the lower bound on $\pi(a \mid L)\, S_c(u^- \mid a, L)$ |
 | `max_iter` | `500` | the method | yes | the cap on accepted steps of the walk |

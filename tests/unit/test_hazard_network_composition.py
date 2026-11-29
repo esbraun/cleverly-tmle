@@ -9,7 +9,9 @@ that satisfies :class:`~cleverly.learners._fitting.JointHazardLearner`.
 - The seam: a stub joint learner that returns the classifier path's out-of-fold hazards
   reproduces that fit's estimates and influence curves, under both targeting algorithms. The
   witness that the stub is read at all: a stub that shifts its hazards moves the estimates.
-- The classifier path is pinned against a hand composition of its per-node fits.
+- Each fold's joint learner receives its training rows' weights.
+- The classifier path is pinned against a hand composition of its per-node fits, and against
+  values recorded on a fixed panel before the joint path existed.
 """
 
 from __future__ import annotations
@@ -29,10 +31,15 @@ from cleverly.estimators._nuisance import cross_fit_predictions
 from cleverly.exceptions import CapabilityError, RefusalReason
 from cleverly.learners import SuperLearner
 from cleverly.learners._fitting import JointHazardLearner
-from cleverly.learners.crossfit import Folds
+from cleverly.learners.crossfit import Folds, make_folds
 from cleverly.learners.torch import HazardNetwork
-from cleverly.longitudinal import LTMLE, SurvivalCTMLE, SurvivalDRTMLE
-from cleverly.longitudinal.hazard import event_indicators, fit_hazards
+from cleverly.longitudinal import LTMLE, LongitudinalData, SurvivalCTMLE, SurvivalDRTMLE
+from cleverly.longitudinal.hazard import (
+    event_indicators,
+    fit_hazards,
+    hazard_network_design_reasons,
+    level_plans,
+)
 
 NODES = 4
 REGIMENS = {"never": 0, "always": 1}
@@ -232,6 +239,27 @@ class TestRefusals:
             "design."
         )
 
+    def test_a_node_1_block_outside_a_markov_window(self, frame: pd.DataFrame) -> None:
+        panel = frame.assign(L1=np.random.default_rng(0).normal(size=len(frame)))
+        data = LongitudinalData.from_frame(panel, **COLUMNS, time_varying=[["L1"], [], [], []])
+        # The witness: without the window every node reads the node-1 block alike.
+        assert hazard_network_design_reasons(data) == ()
+        windowed = data.with_markov_order(0)
+        estimator = _ltmle(
+            outcome_learner=Counted(), treatment_learner=Refuse(), censoring_learner=Refuse()
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            error = _refused(lambda: estimator.fit(windowed))
+        assert error.refusal.reason is RefusalReason.API_REDIRECTION
+        assert str(error).replace("Counted", "HazardNetwork") == (
+            "`HazardNetwork` maps the baseline covariates and the baseline treatment to every "
+            "node's hazards, so it needs one baseline treatment and no covariate measured after "
+            "baseline. This design has a node-1 covariate block that the Markov order 0 window "
+            "leaves out of the later nodes. Use a classifier hazard learner, such as "
+            "`TorchMLPClassifier`, which fits each node's design."
+        )
+
     def test_a_treatment_at_several_nodes(self) -> None:
         from cleverly.datasets import make_longitudinal_survival
 
@@ -258,6 +286,23 @@ class TestRefusals:
     def test_the_survival_estimators_check_the_slot_too(self, estimator: Any) -> None:
         error = _refused(lambda: estimator({"a1": 1, "a0": 0}, treatment_learner=HazardNetwork()))
         assert str(error) == MISPLACED
+
+    def test_the_continuous_time_treatment_learner(self) -> None:
+        from cleverly.survival import ContinuousSurvivalTMLE
+
+        error = _refused(lambda: ContinuousSurvivalTMLE([1.0], treatment_learner=HazardNetwork()))
+        assert str(error) == MISPLACED
+
+    def test_any_other_caller_of_resolve_learner(self) -> None:
+        # Sensitivity analyses and other helpers resolve their learners here; only the
+        # longitudinal estimators' hazard learner passes ``hazard_slot=True``.
+        from cleverly.learners.super_learner import resolve_learner
+
+        error = _refused(lambda: resolve_learner(Counted(), task="classification"))
+        assert str(error).replace("Counted", "HazardNetwork") == MISPLACED
+        assert isinstance(
+            resolve_learner(Counted(), task="classification", hazard_slot=True), Counted
+        )
 
     def test_a_direct_fit_or_probability_call(self) -> None:
         network = HazardNetwork()
@@ -330,6 +375,31 @@ def test_the_stub_fits_once_per_outer_fold(frame: pd.DataFrame) -> None:
     assert sorted(calls) == sorted(int(np.sum(shipped.folds.assignment != f)) for f in range(2))
 
 
+def test_each_fold_s_learner_receives_its_training_rows_weights(frame: pd.DataFrame) -> None:
+    panel = frame.assign(wt=np.random.default_rng(1).uniform(0.5, 2.0, size=len(frame)))
+    data = LongitudinalData.from_frame(panel, **COLUMNS, weights="wt")
+    weights = np.asarray(data.weights, dtype=float)
+    assert np.ptp(weights) > 0.5
+    folds = make_folds(data.n, 3, random_state=0)
+    received: list[Any] = []
+
+    class Spy(TableHazards):
+        def fit_hazards(
+            self, design: Any, at_risk: Any, events: Any, weights: Any, empty_cells: Any
+        ) -> Any:
+            received.append(None if weights is None else np.asarray(weights, dtype=float).copy())
+            return super().fit_hazards(design, at_risk, events, weights, empty_cells)
+
+    fit_hazards(
+        data, level_plans(data), learner=Spy(np.full((data.n, NODES, 2, 2), 0.05)), folds=folds
+    )
+    expected = [weights[train] for train, _ in folds]
+    assert len(received) == len(expected) == 3
+    for got, want in zip(received, expected, strict=True):
+        assert got is not None
+        np.testing.assert_array_equal(got, want)
+
+
 # ------------------------------------------------------------------ the classifier path
 
 
@@ -374,3 +444,15 @@ def test_the_classifier_path_is_its_per_node_composition(frame: pd.DataFrame) ->
             taken = taken + expected[:, time - 1, :, cause]
             earlier = earlier | (events[:, time - 1, cause] > 0)
     np.testing.assert_array_equal(again.hazards, expected)
+    # The pin: values recorded at 142443ccc, before the joint path, with a solver tolerance at
+    # which the optimum, not the solver's path, sets the digits (1e-13 gives the same bits).
+    tight = fit_hazards(
+        data, levels, learner=LogisticRegression(tol=1e-10, max_iter=10_000), folds=result.folds
+    ).hazards
+    np.testing.assert_allclose(tight.sum(), 199.10712164551833, rtol=1e-8)
+    cells = [tight[7, 1, 1, 0], tight[123, 2, 0, 1], tight[399, 3, 1, 1], tight[50, 0, 1, 1]]
+    np.testing.assert_allclose(
+        cells,
+        [0.025689857990416114, 0.04938884400817919, 0.004117962024927077, 0.02084491463961086],
+        rtol=1e-8,
+    )
