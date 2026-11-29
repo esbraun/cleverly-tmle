@@ -183,8 +183,13 @@ def ensemble_log() -> Iterator[list[dict[str, Any]]]:
     log: list[dict[str, Any]] = []
     original = SuperLearner.fit
 
-    def logged(self: SuperLearner, X: Any, y: Any, *args: Any, **kwargs: Any) -> Any:
-        fitted = original(self, X, y, *args, **kwargs)
+    # The signature names ``groups``, as SuperLearner.fit does: the route hands unit codes only
+    # to a fit that names them (``accepts_groups``), so a ``*args, **kwargs`` wrapper would
+    # silently fit the ensemble on inner folds that split a unit's stacked copies.
+    def logged(
+        self: SuperLearner, X: Any, y: Any, sample_weight: Any = None, *, groups: Any = None
+    ) -> Any:
+        fitted = original(self, X, y, sample_weight, groups=groups)
         if len(np.unique(np.asarray(y))) == 2:
             failed = [str(v) for v in self.diagnostics_.failed]
             log.append(

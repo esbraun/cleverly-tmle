@@ -625,3 +625,39 @@ def test_the_remedy_pilot_refuses_other_frames_and_commits_and_stops_a_clear_fai
     path.write_text("".join(json.dumps(x) + "\n" for x in lines))
     with pytest.raises(SystemExit):
         reader.remedy_pilot(tmp_path, tmp_path, "abc1234", "def5678")
+
+
+def test_the_ensemble_log_passes_unit_codes_to_the_super_learner() -> None:
+    """The route hands ``groups`` only to a fit that names it; the logger must name it too."""
+    from sklearn.base import BaseEstimator, ClassifierMixin
+    from sklearn.linear_model import LogisticRegression
+
+    from cleverly.learners import SuperLearner
+    from cleverly.learners._fitting import accepts_groups
+
+    seen: list[Any] = []
+
+    class Recording(ClassifierMixin, BaseEstimator):
+        def fit(self, X: Any, y: Any, sample_weight: Any = None, groups: Any = None) -> Any:
+            seen.append(groups)
+            self.model_ = LogisticRegression().fit(X, y)
+            self.classes_ = self.model_.classes_
+            return self
+
+        def predict_proba(self, X: Any) -> Any:
+            return self.model_.predict_proba(X)
+
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(200, 2))
+    y = np.r_[np.zeros(100), np.ones(100)]
+    units = np.r_[np.arange(100), np.arange(100)]
+    ensemble = SuperLearner(
+        library=[("a", Recording()), ("b", LogisticRegression())],
+        task="classification",
+        n_folds=2,
+    )
+    with runner.ensemble_log() as log:
+        assert accepts_groups(ensemble)
+        ensemble.fit(x, y, groups=units)
+    assert len(log) == 1
+    assert seen and all(g is not None for g in seen)
