@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import inspect
+import io
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pytest
 
 from tests.canonical import regenerate
@@ -132,6 +134,90 @@ def test_a_large_row_file_written_through_its_spooled_text_has_the_same_bytes(
         "spooled-1073741824.parquet",
         "whole.parquet",
     ]
+
+
+def _cells_frame(cells: int, rows: int) -> pd.DataFrame:
+    rng = np.random.default_rng(1)
+    names = np.repeat([f"cell_{index:03d}" for index in range(cells)], rows)
+    return pd.DataFrame(
+        {
+            "property": np.where(np.arange(cells * rows) < cells * rows // 2, "a", "b"),
+            "cell": names,
+            "replicate": np.tile(np.arange(rows), cells),
+            "estimate": rng.normal(size=cells * rows),
+            "std_error": rng.random(cells * rows),
+        }
+    )
+
+
+def test_a_row_file_too_large_in_compact_form_is_published_in_whole_cells(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = _cells_frame(40, 500)
+    whole = tmp_path / "whole.parquet"
+    write_rows(frame, whole)
+    size = whole.stat().st_size
+    monkeypatch.setattr(manifest, "COMPACT_BYTES", 0)
+    monkeypatch.setattr(manifest, "PART_BYTES", size // 3)
+    monkeypatch.setattr(manifest, "PART_TARGET_BYTES", size // 5)
+    path = tmp_path / "rows.parquet"
+    write_rows(frame, path)
+    parts = manifest.row_parts(path)
+    assert not path.exists() and manifest.row_file_exists(path)
+    assert [part.name for part in parts] == [
+        f"rows.part-{number:03d}.parquet" for number in range(1, len(parts) + 1)
+    ]
+    assert len(parts) >= 4
+    assert all(part.stat().st_size <= size // 3 for part in parts)
+    # Each part holds whole cells, in the published order.
+    cells = [read_rows(part, columns=["property", "cell"]) for part in parts]
+    keys = [list(zip(part["property"], part["cell"], strict=True)) for part in cells]
+    assert not set(keys[0]) & {key for later in keys[1:] for key in later}
+    assert [key for part in keys for key in part] == list(
+        zip(frame["property"], frame["cell"], strict=True)
+    )
+    pd.testing.assert_frame_equal(read_rows(path), read_rows(whole))
+    pd.testing.assert_frame_equal(
+        read_rows(path, columns=["cell", "estimate"]),
+        read_rows(whole, columns=["cell", "estimate"]),
+    )
+    assert manifest.row_count(path) == len(frame)
+    assert list(manifest.hashes([path])) == [part.name for part in parts]
+    # Under the limit, the rewrite is one file again and the parts are gone.
+    monkeypatch.setattr(manifest, "PART_BYTES", 10 * size)
+    write_rows(frame, path)
+    assert manifest.row_parts(path) == [path]
+    assert sorted(item.name for item in tmp_path.iterdir()) == ["rows.parquet", "whole.parquet"]
+
+
+def test_a_cell_larger_than_a_part_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = _cells_frame(2, 5_000)
+    monkeypatch.setattr(manifest, "COMPACT_BYTES", 0)
+    monkeypatch.setattr(manifest, "PART_BYTES", 1_000)
+    with pytest.raises(ValueError, match="over the part limit"):
+        write_rows(frame, tmp_path / "rows.parquet")
+
+
+def test_a_row_file_below_the_part_limit_keeps_its_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The control: a compact file under the part limit is the same one file as before."""
+    frame = _cells_frame(40, 500)
+    monkeypatch.setattr(manifest, "COMPACT_BYTES", 0)
+    before = tmp_path / "before.parquet"
+    manifest._write_compact(
+        pa.Table.from_pandas(
+            pd.read_csv(io.BytesIO(manifest.csv_text(frame)), float_precision="round_trip"),
+            preserve_index=False,
+        ).replace_schema_metadata(None),
+        before,
+    )
+    path = tmp_path / "rows.parquet"
+    write_rows(frame, path)
+    assert manifest.row_parts(path) == [path]
+    assert path.read_bytes() == before.read_bytes()
 
 
 @pytest.mark.parametrize(

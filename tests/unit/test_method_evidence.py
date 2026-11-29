@@ -57,6 +57,8 @@ from tests.studies.evidence.manifest import (
     comparator_findings,
     csv_text,
     read_rows,
+    row_file_exists,
+    row_parts,
     write_rows,
 )
 from tests.studies.evidence.performance import independent_performance_tests, summarize
@@ -473,8 +475,13 @@ class TestArtifacts:
         witnesses = study.artifact(property_failures.PROPERTY_WITNESSES)
         if witnesses.exists():
             names.append(witnesses.name)
-        for name in names:
-            path = study.artifact(name)
+        # A row file in parts is checked part by part, each in its compact form.
+        files = [
+            (part.name, part, len(row_parts(study.artifact(name))) > 1)
+            for name in names
+            for part in row_parts(study.artifact(name))
+        ]
+        for name, path, in_parts in files:
             assert path.read_bytes()[:4] == b"PAR1", f"{name} is not Parquet"
             schema = pq.read_schema(path)
             assert schema.metadata is None, f"{name} carries pandas schema metadata"
@@ -486,7 +493,7 @@ class TestArtifacts:
             }
             assert codecs <= {"ZSTD"}, f"{name} uses {codecs}"
             dtype = property_failures.WITNESS_DTYPE if witnesses.name == name else None
-            if path.stat().st_size > COMPACT_BYTES:
+            if in_parts or path.stat().st_size > COMPACT_BYTES:
                 # A file this large holds millions of rows, and one rewrite holds the frame,
                 # its CSV text and the table at once, several gigabytes. The CSV reader infers
                 # each column alone, so the rewrite of one column at a time decodes to the same
@@ -514,12 +521,15 @@ class TestArtifacts:
 
     def test_the_manifest_hashes_every_published_result(self, study: StudyRecord) -> None:
         manifest = json.loads(study.artifact("manifest.json").read_text(encoding="utf-8"))
+        # A row file published in parts is hashed part by part.
         assert set(manifest["sha256"]) == {
-            "replicates.parquet",
+            part.name
+            for name in ("replicates.parquet", "property-replicates.parquet")
+            for part in row_parts(study.artifact(name))
+        } | {
             "summary.csv",
             "equivalence.csv",
             "performance-tests.csv",
-            "property-replicates.parquet",
             "properties.csv",
         } | set(study.extra_artifacts) | set(study.property_artifacts) | (
             # A compared study that declares exact parity gates publishes their tables (X59).
@@ -5082,7 +5092,7 @@ class TestPropertyDifferential:
         committed = {
             study.slug
             for study in STUDIES
-            if study.artifact("property-replicates.parquet").exists()
+            if row_file_exists(study.artifact("property-replicates.parquet"))
         }
         parametrized = {
             value.values[0]

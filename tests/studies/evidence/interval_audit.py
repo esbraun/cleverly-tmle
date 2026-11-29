@@ -48,12 +48,11 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-import pyarrow.parquet as pq
 from scipy import stats
 from scipy.special import expit, logit
 
 from tests.studies.evidence import properties as properties_module
-from tests.studies.evidence.manifest import read_rows, write_rows
+from tests.studies.evidence.manifest import read_rows, row_file_exists, row_schema, write_rows
 from tests.studies.evidence.registry import ROOT, StudyRecord, registered
 
 #: The audit file's name inside a study's artefact directory.
@@ -552,14 +551,14 @@ def _screen_groups(
     property group keeps their index, so a caller can write a recomputed column back.
     """
     path = record.artifacts / "replicates.parquet"
-    if path.exists():
+    if row_file_exists(path):
         rows = read_rows(path)
         rows = rows.loc[rows["implementation"] == record.implementation]
         for (scenario, estimand), group in rows.groupby(["scenario", "estimand"], sort=True):
             if str(estimand).split("[", 1)[0] in heads:
                 yield f"{scenario}/{estimand}", group, "truth"
     path = record.artifacts / "property-replicates.parquet"
-    if property_rows is None and path.exists():
+    if property_rows is None and row_file_exists(path):
         property_rows = read_rows(path)
     if property_rows is not None:
         rows = property_rows.loc[property_rows["role"] == "positive"]
@@ -655,7 +654,7 @@ WIDENED_SUFFIX = "__widened"
 def _stopping_rule_study(record: StudyRecord) -> bool:
     """Whether the study's property rows carry the residual of a declared stopping rule."""
     path = record.artifacts / "property-replicates.parquet"
-    return path.exists() and "residual" in pq.read_schema(path).names
+    return row_file_exists(path) and "residual" in row_schema(path).names
 
 
 def _screen_margin(key: str, group: Any, alpha: float, *, stopping_rule: bool) -> Any:
@@ -687,7 +686,7 @@ def _screen_margin(key: str, group: Any, alpha: float, *, stopping_rule: bool) -
 
 def _pointwise_joint_controls(record: StudyRecord) -> int:
     path = record.artifacts / "property-replicates.parquet"
-    if not path.exists():
+    if not row_file_exists(path):
         return 0
     cells = read_rows(path)["cell"].drop_duplicates()
     return int(cells.str.endswith("__pointwise_joint_control").sum())
@@ -731,7 +730,7 @@ def screen_row(record: StudyRecord, heads: frozenset[str] | None = None) -> dict
     flips: list[str] = []
     stopping_rule = _stopping_rule_study(record)
     path = record.artifacts / "property-replicates.parquet"
-    committed_rows = read_rows(path) if path.exists() else None
+    committed_rows = read_rows(path) if row_file_exists(path) else None
     property_rows = None if committed_rows is None else committed_rows.copy()
     crossings: list[str] = []
     families: set[str] = set()

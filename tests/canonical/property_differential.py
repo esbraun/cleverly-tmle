@@ -81,12 +81,17 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pyarrow as pa
-import pyarrow.parquet as pq
 import pytest
 from scipy.stats import norm
 
 from tests.studies.evidence import property_failures
-from tests.studies.evidence.manifest import read_rows
+from tests.studies.evidence.manifest import (
+    read_rows,
+    row_count,
+    row_file_exists,
+    row_parts,
+    row_schema,
+)
 from tests.studies.evidence.registry import StudyRecord, registered
 
 #: The bootstrap count of every differential summary (rev 3 R3-2).  At most the fast tier's
@@ -130,7 +135,7 @@ SUBJECTS = (
     *(
         slug
         for slug, record in _STUDIES.items()
-        if record.artifact("property-replicates.parquet").exists()
+        if row_file_exists(record.artifact("property-replicates.parquet"))
     ),
     *SYNTHETIC_MODULES,
 )
@@ -177,7 +182,7 @@ def kind_count(subject: str) -> int:
     path = _STUDIES[subject].artifact("property-replicates.parquet")
     numeric = [
         field.name
-        for field in pq.read_schema(path)
+        for field in row_schema(path)
         if pa.types.is_integer(field.type) or pa.types.is_floating(field.type)
     ]
     rows = read_rows(path, columns=["property", "cell", *numeric])
@@ -203,7 +208,7 @@ def estimated_cost(subject: str) -> int:
     if subject in SYNTHETIC_MODULES:
         return len(KINDS)
     path = _STUDIES[subject].artifact("property-replicates.parquet")
-    return max(1, pq.read_metadata(path).num_rows * kind_count(subject))
+    return max(1, row_count(path) * kind_count(subject))
 
 
 @functools.cache
@@ -567,7 +572,14 @@ def subject_rows(subject: str) -> pd.DataFrame:
     if subject in SYNTHETIC_MODULES:
         with reduced(record):
             return declared_subset(module, synthetic_rows(module))
-    return declared_subset(module, read_rows(record.artifact("property-replicates.parquet")))
+    path = record.artifact("property-replicates.parquet")
+    parts = row_parts(path)
+    if len(parts) > 1 and getattr(module, "DIFFERENTIAL_BUDGET", None) is not None:
+        # The subset keeps or drops each row alone, so a file in parts is read a part at a
+        # time: the declared run of few-cluster-arm-means holds tens of millions of rows.
+        kept = [declared_subset(module, read_rows(part)) for part in parts]
+        return pd.concat(kept, ignore_index=True)
+    return declared_subset(module, read_rows(path))
 
 
 def kinds(subject: str) -> tuple[str, ...]:

@@ -517,6 +517,12 @@ A frame of more than `SPOOL_CELLS` cells is written through its CSV text on disk
 bytes. The driver spools the property rows before their summary and writes the Parquet file after
 it, so the frame and the table are never in memory together.
 
+A compact file still larger than `PART_BYTES` is published as numbered parts instead, such as
+`property-replicates.part-001.parquet`. Each part holds whole `(property, cell)` runs in the
+published order, and the manifest hashes each part. `read_rows` reads the parts as one file.
+Code that opens a row file without `read_rows` goes through `row_parts`, `row_file_exists`,
+`row_schema` or `row_count`.
+
 The footer of a Parquet file names the `pyarrow` version that wrote it. Write row files with the `pyarrow` version that `uv.lock` pins. To tell whether a row file moved, compare its `csv_text` and not its bytes.
 
 A regeneration owns its declared core budget. Do not run the Python and R full-core phases concurrently. Do not run the fast tests

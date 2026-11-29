@@ -115,7 +115,7 @@ from scipy import stats
 from scipy.special import expit, logit
 
 from tests.studies.evidence import interval_audit
-from tests.studies.evidence.manifest import read_rows
+from tests.studies.evidence.manifest import read_rows, row_file_exists
 from tests.studies.evidence.registry import ROOT, StudyRecord, registered
 
 #: The screen, one row per registered study.
@@ -369,7 +369,7 @@ def mover_interval(
 
 def _groups(record: StudyRecord, property_rows: pd.DataFrame | None) -> Iterator[Group]:
     path = record.artifacts / "replicates.parquet"
-    if path.exists():
+    if row_file_exists(path):
         rows = read_rows(path)
         rows = rows.loc[rows["implementation"] == record.implementation]
         for (scenario, estimand), group in rows.groupby(["scenario", "estimand"], sort=True):
@@ -521,7 +521,7 @@ class _Study:
 
 def _load(record: StudyRecord) -> _Study:
     path = record.artifacts / "property-replicates.parquet"
-    committed = read_rows(path) if path.exists() else None
+    committed = read_rows(path) if row_file_exists(path) else None
     groups = list(_groups(record, committed))
     if interval_audit._stopping_rule_study(record):
         groups = [
