@@ -2771,27 +2771,10 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
             "empirical efficiency ratio 0.9855 to 1.0615, reported efficiency ratio 0.9783 to"
             " 0.9899"
         ),
-        "RM18-ordinary-weighted: bias -0.0025 to 0.0019, margin 0.0075",
-        "RM18-ordinary-weighted: bias -0.0027 to 0.0075, margin 0.0172",
     ),
     "G04": (
         (
-            "RM18-boundary: difference -0.000150 to 0.000202 within 0.0031, RMSE ratio bound "
-            "1.0162 vs 1.1000, coverage difference bound -0.0475 vs -0.0250, calibration "
-            "excess bound 0.1050 vs 0.0500, resolution 0.1121"
-        ),
-        (
-            "RM18-fixed-weights: difference -0.000350 to 0.000263 within 0.0047, RMSE ratio "
-            "bound 1.0245 vs 1.1000, coverage difference bound -0.0300 vs -0.0250, "
-            "calibration excess bound 0.0465 vs 0.0500, resolution 0.0662"
-        ),
-        (
-            "RM18-boundary: difference -0.000118 to 0.000400 within 0.0032, RMSE ratio bound "
-            "1.0175 vs 1.1000, coverage difference bound -0.0425 vs -0.0250, calibration "
-            "excess bound 0.0382 vs 0.0500, resolution 0.1119"
-        ),
-        (
-            "RM18-fixed-weights: coverage 0.9232 to 0.9492, SE ratio 0.9430 to 1.0203, "
+            "RM18-fixed-weights: coverage 0.9278 to 0.9529, SE ratio 0.9430 to 1.0203, "
             "empirical efficiency ratio 1.0195 to 1.1006, reported efficiency ratio 1.0333 to"
             " 1.0442"
         ),
@@ -2868,27 +2851,6 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
             "empirical efficiency ratio 0.9202 to 1.0000, reported efficiency ratio 1.0003 to"
             " 1.0033"
         ),
-    ),
-    "AI.points.cross_fit": (
-        "adaptive-iptw-finite-sample: bias 0.000882 to 0.0046, margin 0.0044",
-        "adaptive-iptw-finite-sample: bias -0.0032 to -0.000466, margin 0.0033",
-        "adaptive-iptw-finite-sample: bias -0.000589 to 0.0024, margin 0.0035",
-    ),
-    "AI.points_composite_three_arm.cross_fit": (
-        "adaptive-iptw-composite-l3: bias -0.0075 to -0.000620, margin 0.0066",
-    ),
-    "AI.known_clustered": (
-        "adaptive-iptw-finite-sample: coverage 0.9394 to 0.9643, SE ratio 0.9902 to 1.0722",
-    ),
-    "AI.points_missing_outcome.cross_fit": (
-        "adaptive-iptw-finite-sample: bias -0.0031 to 0.0014, margin 0.0043",
-    ),
-    "AI.points_regime": (
-        "adaptive-iptw-finite-sample: bias -0.000687 to 0.0037, margin 0.0043",
-        "adaptive-iptw-finite-sample: bias -0.000669 to 0.0029, margin 0.0034",
-    ),
-    "AI.points_regime_missing": (
-        "adaptive-iptw-finite-sample: bias -0.0025 to 0.0010, margin 0.0048",
     ),
 }
 
@@ -7137,6 +7099,55 @@ def _x76_trim_rows() -> tuple[SupportRow, ...]:
     return tuple(rows)
 
 
+#: The limit of every ``G65`` row (study ``option-ratio-trim-hazard``).
+_TRIM_HAZARD_LIMITS = (
+    "The trimmed point estimate is consistent when every node's hazard regression is. The trim "
+    "removes the double robustness on the trimmed share: with hazards that ignore W the "
+    "always-treat fit trimmed at 0.95 is biased by 3.1 SD, on its exact limit, where the "
+    "untrimmed fit is not (study option-ratio-trim-hazard, cells hazard_trim_necessity). "
+    "Measured only with node-wise logistic hazard regressions on a law where they are correct; "
+    "with any other hazard learner the claim holds only as far as that learner is consistent. "
+    "No interval is given (F30): the plug-in standard error is a diagnostic, 0.38 to 0.43 of the "
+    "spread of the trimmed estimate, with coverage 0.53 to 0.59.",
+    "Measured at n = 2,000 on a three-node single-cause law with one baseline treatment, for "
+    "the risk at node 3 under always-treat and a known policy that treats with probability "
+    "0.7. The trim binds at node 1 only on that law; the cap at a later node rests on the "
+    "hand-construction unit tests of tests/unit/test_longitudinal_ratio_trim_hazard.py and "
+    "their node-1-only mutation control. Rule regimens, competing risks, node_bounds=, pooled "
+    "hazards, a modified treatment policy, covariates after baseline and msm= are not "
+    "measured under a trim.",
+)
+
+
+def _x80_trim_hazard_rows() -> tuple[SupportRow, ...]:
+    """``ratio_trim=`` on the hazard ``LTMLE``: the point estimate (``G65``)."""
+    slug = ["option-ratio-trim-hazard"]
+    rows = []
+    for targeting in ("iterative", "one_step"):
+        for splitting, cell in (("in_sample", "in_sample"), ("cross_fitted", "stacked")):
+            rows.append(
+                long_row(
+                    f"G65.{targeting}.{splitting}",
+                    slug,
+                    outcome_kind="survival",
+                    regimens=("static", "stochastic"),
+                    held=True,
+                    treatment=("2",) * 3,
+                    splitting=(splitting,),
+                    survival_model="hazard",
+                    targeting=targeting,
+                    ratio_trim=True,
+                    kinds=frozenset({"point"}),
+                    cells=[
+                        f"hazard_trim_point/{targeting}_{cell}_always",
+                        f"hazard_trim_point/{targeting}_{cell}_policy",
+                    ],
+                    limits=list(_TRIM_HAZARD_LIMITS),
+                )
+            )
+    return tuple(rows)
+
+
 def _x76_markov_rows() -> tuple[SupportRow, ...]:
     """A Markov-order window on ``LTMLE`` (``G57``, study ``option-markov-order``)."""
     return (
@@ -7188,6 +7199,7 @@ LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
         *_hazard_time_varying_multinode_rows(),
         *_x76_stopping_long_rows(),
         *_x76_trim_rows(),
+        *_x80_trim_hazard_rows(),
         *_x76_markov_rows(),
     )
 )
@@ -7396,6 +7408,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "cleverly.survival.longitudinal_result.continuous_longitudinal_support, not a support "
         "row, records the configurations the study licenses."
     ),
+    "continuous-survival-bootstrap": (
+        "It measures the full-refit bootstrap interval of an in-sample ContinuousSurvivalTMLE "
+        "fit, which no support key reads: the continuous-time fit has no node structure to "
+        "classify. cleverly.survival.result.continuous_bootstrap_support, not a support row, "
+        "labels every bootstrap interval of the engine."
+    ),
     "continuous-survival-variance": (
         "It measures the default switched variance of ContinuousSurvivalTMLE, which no support "
         "key reads: the continuous-time fit has no node structure to classify. "
@@ -7408,9 +7426,9 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "the AI rows."
     ),
     "variable-importance": (
-        "It measures the step-down max-T adjustment of variable_importance, a joint claim over "
+        "It measures the step-down max-T adjustment of rank_exposures, a joint claim over "
         "separate candidate fits that no support key reads. "
-        "cleverly.variable_importance.variable_importance_support, not a support row, records the "
+        "cleverly.exposure_ranking.exposure_ranking_support, not a support row, records the "
         "configurations the study licenses."
     ),
 }

@@ -5,7 +5,7 @@ collaborative paths.  Two surfaces reached those accessors from the inside, so e
 ran the expensive part of its work and then raised a message naming an accessor the caller
 had never written.
 
-*   :func:`~cleverly.variable_importance` fitted one complete model per candidate and then
+*   :func:`~cleverly.rank_exposures` fitted one complete model per candidate and then
     read ``pvalue`` off every one of them, inside the Benjamini--Hochberg adjustment.  It
     now refuses before the first fit.  The nonzero control is a learner that raises when
     it is fitted: the refusal has to arrive without that learner being touched.
@@ -36,7 +36,7 @@ import pytest
 from sklearn.base import BaseEstimator
 from sklearn.linear_model import LogisticRegression
 
-from cleverly import variable_importance
+from cleverly import rank_exposures
 from cleverly._inference_status import STATUS_RECORDS
 from cleverly._summary import vocabulary
 from cleverly.assessment import AssessmentStatus
@@ -75,10 +75,10 @@ class Unfittable(BaseEstimator):
     """
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Unfittable:
-        raise AssertionError("variable_importance fitted a model before it refused")
+        raise AssertionError("rank_exposures fitted a model before it refused")
 
     def predict(self, X: Any) -> Any:  # pragma: no cover - never reached
-        raise AssertionError("variable_importance predicted before it refused")
+        raise AssertionError("rank_exposures predicted before it refused")
 
 
 @pytest.fixture(scope="module")
@@ -106,13 +106,13 @@ def ordinary_fit(missing_frame: Any) -> Any:
     )
 
 
-class TestVariableImportanceRefusesBeforeItFits:
+class TestRankExposuresRefusesBeforeItFits:
     """The multiplicity adjustment has no diagnostic form, so the entry point refuses."""
 
     @staticmethod
     def _call(estimator: Any) -> Any:
         frame, _ = make_instrument(n=300, seed=3)
-        return variable_importance(
+        return rank_exposures(
             frame,
             outcome="Y",
             candidates=["A"],
@@ -125,7 +125,7 @@ class TestVariableImportanceRefusesBeforeItFits:
         with pytest.raises(CapabilityError) as raised:
             self._call(linear_ctmle(strategy, estimands=("ate",), **SELECTOR_CONFIGS[strategy]))
         message = str(raised.value)
-        assert message.startswith("variable_importance() is not defined here.")
+        assert message.startswith("rank_exposures() is not defined here.")
         assert WORKING_MECHANISM.reason in message
         # The old message named an accessor no caller had written.
         assert ".pvalue" not in message
@@ -150,7 +150,7 @@ class TestVariableImportanceRefusesBeforeItFits:
         with pytest.raises(CapabilityError) as raised:
             self._call(linear_ctmle("oat", estimands=("ate",), oat_design="shared"))
         message = str(raised.value)
-        assert message.startswith("variable_importance() is not defined here.")
+        assert message.startswith("rank_exposures() is not defined here.")
         assert STATUS_RECORDS["generated_design_plugin"].reason in message
         assert WORKING_MECHANISM.reason not in message
 

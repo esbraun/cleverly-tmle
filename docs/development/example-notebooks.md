@@ -39,8 +39,9 @@ The TWINS notebook downloads its data, so the offline fast tier does not execute
 
 ### Refit cells and the slow tier
 
-A refit cell calls `refute`, `simulated_confounding`, `benchmark`, or a curve's `stability`. A
-cell that reads a name that a refit cell binds is also a refit cell. The function `refit_cells()` in
+A refit cell calls `refute`, `simulated_confounding`, `benchmark`, or a curve's `stability`, or
+passes `n_bootstrap=` to any call, such as `estimate` or `Inference`. A cell that reads a name that
+a refit cell binds is also a refit cell. The function `refit_cells()` in
 `tests/unit/tutorial_semantics/__init__.py` derives the set from the code. You do not tag a cell.
 
 | tier | what it does with a refit cell | which callback it calls |
@@ -261,7 +262,7 @@ where `base` is the protocol that `replace` received.
 | Do not pass a bare `HistGradientBoostingClassifier` as a treatment learner below 10,000 rows. Use a regularized or early-stopped booster, or a flexible parametric model, and check its calibration | scikit-learn stops the booster early only above 10,000 rows. Below that size, its default settings overfit the treatment model. The fitted propensities are then too extreme, so the standard error is too large and the default $\nu^2$ estimate can be negative |
 | Print a score check as pass or fail and the rounded ratio to its threshold. Never print a raw residual below 1e-8 | a residual below 1e-8 is machine noise. It changes between machines, and `--check` then fails |
 | Set every effective seed: the generator seed, `Runtime(random_state=...)`, and each learner's active `random_state` | a rerun must reproduce the stored outputs |
-| Set `n_jobs=1` in `Runtime` and where a learner still uses that parameter. Do not pass a deprecated parameter that the installed learner ignores | several notebooks execute on one machine at once, and deprecated settings add warning noise without limiting work |
+| Set `n_jobs=1` in `Runtime` and where a learner still uses that parameter. Do not pass a deprecated parameter that the installed learner ignores. A refit cell whose refits would pass the 5-minute rule below may run them on a fixed number of worker processes, such as `n_jobs=4` on `ContinuousSurvivalTMLE`, when the result is the same at any `n_jobs`; never `-1`. The bootstrap lesson of `exact-event-times` does, at about 7.5 CPU-minutes | several notebooks execute on one machine at once, and deprecated settings add warning noise without limiting work. A fixed count keeps the cost the same on every machine |
 | Fit every learner through `cleverly`, and do not call `set_thread_limit`. Wrap any other fit in `with thread_limit():` from `cleverly.learners` | `HistGradientBoosting*` has no `n_jobs`, and its OpenMP pool uses every core. `cleverly` fits each learner under `thread_limit()`, which holds OpenMP and BLAS to one thread by default |
 | Keep the cells other than refit cells under 60 seconds with `scripts/execute_notebook.py` | the fast tier runs those cells for every tutorial. The stored cell timestamps of `point-treatment-tmle.ipynb` span about 30 seconds |
 | Keep the refit cells of a notebook under 5 minutes in total | the slow tier runs every notebook in one CI job with a 45-minute limit. On 2026-10-23 the longest notebook took 3 minutes, and on 2026-10-25 the test step of the [slow-tests job](https://github.com/esbraun/cleverly-tmle/actions/runs/40228651998) took 17 minutes for all seventeen notebooks |
@@ -434,7 +435,7 @@ change.
 | Hazard targeting beyond a held baseline treatment | No tutorial fits it |
 | Collaborative TMLE of a risk curve | No tutorial fits it: collaborative-tmle fits a point treatment |
 | Drift-corrected survival TMLE | No tutorial fits it |
-| Continuous-time survival and competing risks | exact-event-times (risks of two competing events, their differences and ratio, the restricted mean time free of both events, the band, refutation, the E-value, and a one-event fit that counts deaths as dropouts); plots (risks, their difference, and the restricted mean time lost, with the overlap, weights and model figures) |
+| Continuous-time survival and competing risks | exact-event-times (risks of two competing events, their differences and ratio, the restricted mean time free of both events, the band, refutation, the E-value, the in-sample bootstrap interval, and a one-event fit that counts deaths as dropouts); plots (risks, their difference, and the restricted mean time lost, with the overlap, weights and model figures) |
 | Targeting and fitting options | randomized-pilot (`Targeting(step_bound=..., iterate="best")`). `stopping=`, `outcome_by_arm=`, `treatment_adjustment=` and greedy `patience=` are supported on their option-study rows, and `patience=` on a pre-ordered path carries the experimental label. All four stay on their reference sections |
 | Inference, diagnostics, and sensitivity | every tutorial |
 | Cluster-robust longitudinal variance (`cluster=` on `LongitudinalTreatment`) | discharge-to-readmission |

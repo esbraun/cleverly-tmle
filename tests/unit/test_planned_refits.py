@@ -5,7 +5,7 @@
 - W2 fits nothing: the preview records no fit and leaves the result as it was.
 - W3 refusal parity: a request ``refute()`` refuses before its first refit raises the same
   record through ``planned_refits``.
-- W4 seed spread, W6 no cache crossing, W7 variable importance, W8 shared preflight, W9 the
+- W4 seed spread, W6 no cache crossing, W7 exposure ranking, W8 shared preflight, W9 the
   replay copy and the longitudinal plasmode preparation.
 
 W5 (the structural preview) lives in ``test_planned_fits_refit.py`` with the other engines.
@@ -526,10 +526,10 @@ def test_w6_the_preview_and_refute_never_cross_in_the_cache() -> None:
     assert len(result.assessment_cache) == after
 
 
-def test_w7_the_variable_importance_frame_totals_its_candidates() -> None:
+def test_w7_the_exposure_ranking_frame_totals_its_candidates() -> None:
     from tests.unit._capability_sweep_support import KINDS
 
-    result = KINDS["variable_importance"].build()
+    result = KINDS["exposure_ranking"].build()
     reports = result.diagnostics.planned_refits(n_replicates=R, random_state=0)
     assert list(reports) == list(result.fits)
     frame = reports.to_frame()

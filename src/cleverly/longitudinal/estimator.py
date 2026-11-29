@@ -116,6 +116,7 @@ from .._typing import (
     BoolArray,
     CumulativeGBounds,
     FloatArray,
+    IntArray,
     IterateChoice,
     Learner,
     StoppingRule,
@@ -328,6 +329,7 @@ from .hazard import (
     target_hazard_msm,
     target_mtp,
     target_regimens,
+    trimmed_weights,
 )
 from .hazard_backward import (
     hazard_replay_refusal,
@@ -378,6 +380,7 @@ from .sdr import FoldMechanism, SDRCell, fit_cells_sdr, fit_fold_mechanisms
 from .separable import (
     SEPARABLE_COMBINATION_REFUSAL,
     SEPARABLE_ENGINE_REFUSAL,
+    SEPARABLE_RATIO_TRIM_REFUSAL,
     SeparablePlan,
     refuse_separable_companions,
     resolve_separable,
@@ -4158,8 +4161,53 @@ def _run_hazard(
     -------
     tuple
         The fits keyed by :func:`_fit_key`, and one projection per cause of a working-model
-        fit, empty without one.
+        fit, empty without one.  On a fit with ``ratio_trim=`` every fit carries its plan's
+        trim, whichever engine targeted it.  When the trim moves a weight, each regimen of a
+        fit without ``msm=`` is targeted by its own walk, so its fit equals the fit of that
+        regimen alone.
     """
+    if (
+        len(plans) > 1
+        and mechanism.ratio_trims
+        and not separable
+        and msm is None
+        and not any(plan.has_mtp for plan in plans)
+    ):
+        # Under a binding trim the remainder does not vanish, so a regimen's limit would
+        # depend on which other scores one set of hazards solves, and the trimmed static and
+        # policy targets are nearly collinear, which stalls a joint one-step walk.  Each
+        # regimen is then targeted by its own walk on its own copy of the initial hazards, as
+        # each modified treatment policy is below, so its fit is its fit alone.  A trim that
+        # moves no weight keeps the shared walk, bit for bit.
+        owner = path_slots(data, plans, capped=False).owner if is_multinode(data) else None
+        own = [_own_slots(levels, owner, r) for r in range(len(plans))]
+        if any(
+            trimmed_weights(data, [plan], slots, mechanism, g_bounds) is not None
+            for plan, slots in zip(plans, own, strict=True)
+        ):
+            apart: dict[str, RegimenFit] = {}
+            for r, (plan, slots) in enumerate(zip(plans, own, strict=True)):
+                alone, _ = _run_hazard(
+                    data,
+                    [plan],
+                    slots,
+                    mechanism,
+                    _own_hazards(initial, owner, r),
+                    horizons=horizons,
+                    g_bounds=g_bounds,
+                    alpha=alpha,
+                    algorithm=algorithm,
+                    max_iter=max_iter,
+                    tol=tol,
+                    step_size=step_size,
+                    node_bounds=node_bounds,
+                    stopping=stopping,
+                    step_bound=step_bound,
+                    step_search=step_search,
+                    iterate=iterate,
+                )
+                apart.update(alone)
+            return apart, ()
     pairs = [mechanism.cumulative_with_unbounded(data, level, g_bounds) for level in levels]
     node_scale = hazard_bounds(node_bounds, data.n_times, data.cause_labels or (None,))
     stop = None if stopping == "relative" else StopContext(data.cluster, 1.0)
@@ -4227,7 +4275,8 @@ def _run_hazard(
                 for (label, cause, horizon), fit in walk.items()
             }
         # Report order: regimen-outer, as the shared walk files its fits.
-        return {key: fit for plan in plans for key, fit in by_label[plan.label].items()}, ()
+        ordered = {key: fit for plan in plans for key, fit in by_label[plan.label].items()}
+        return _with_trims(ordered, mechanism), ()
     if is_multinode(data):
         unbounded, bounded = _observed_cumulative(data, mechanism, g_bounds)
     else:
@@ -4235,6 +4284,8 @@ def _run_hazard(
         observed = np.asarray(np.nan_to_num(data.treatment[:, 0], nan=0.0), dtype=np.int64)
         unbounded = np.stack([pair[0] for pair in pairs], axis=2)[rows, :, observed]
         bounded = np.stack([pair[1] for pair in pairs], axis=2)[rows, :, observed]
+    # Separable regimens refuse ratio_trim=, so only the shared walk and msm= read the trim.
+    trimmed = None if separable else trimmed_weights(data, plans, levels, mechanism, g_bounds)
     if separable:
         # The separable refusals refuse msm= beside a Separable regimen.
         assert msm is None
@@ -4271,11 +4322,13 @@ def _run_hazard(
             stopping=stopping,
             stop=stop,
             iterate=iterate,
+            trimmed=trimmed,
         )
-        return {
+        keyed = {
             _fit_key(label, cause, horizon, True): fit
             for (label, cause, horizon), fit in cells.items()
-        }, msm_fits
+        }
+        return _with_trims(keyed, mechanism), msm_fits
     fits = target_regimens(
         data,
         plans,
@@ -4294,10 +4347,49 @@ def _run_hazard(
         step_bound=step_bound,
         step_search=step_search,
         iterate=iterate,
+        trimmed=trimmed,
     )
-    return {
+    keyed = {
         _fit_key(label, cause, horizon, True): fit for (label, cause, horizon), fit in fits.items()
-    }, ()
+    }
+    return _with_trims(keyed, mechanism), ()
+
+
+def _own_slots(levels: Sequence[Plan], owner: IntArray | None, regimen: int) -> list[Plan]:
+    """The level plans, or on a design with several treatment nodes the regimen's own path slots.
+
+    ``owner`` is :attr:`~cleverly.longitudinal.hazard.PathSlots.owner`, ``None`` on a held
+    design, whose regimens all read every level.
+    """
+    if owner is None:
+        return list(levels)
+    return [levels[int(u)] for u in np.flatnonzero(owner == regimen)]
+
+
+def _own_hazards(initial: InitialHazards, owner: IntArray | None, regimen: int) -> InitialHazards:
+    """The initial hazards at the regimen's own path slots, or all of them on a held design.
+
+    A regimen's slots come from regressions fitted on the observed rows, so they hold the
+    values a fit of that regimen alone predicts.
+    """
+    if owner is None:
+        return initial
+    slots = np.flatnonzero(owner == regimen)
+    return replace(initial, hazards=np.asarray(initial.hazards[:, :, slots, :], dtype=float))
+
+
+def _with_trims(fits: dict[str, RegimenFit], mechanism: Mechanism) -> dict[str, RegimenFit]:
+    """The hazard fits, each with its plan's trim on a fit with ``ratio_trim=``.
+
+    Every other field is kept, so the ``node_ratio`` that a modified treatment policy's walk
+    and the backward pass file stays.
+    """
+    if not mechanism.ratio_trims:
+        return fits
+    return {
+        key: replace(fit, ratio_trim=mechanism.ratio_trims.get(fit.regimen.label))
+        for key, fit in fits.items()
+    }
 
 
 def _project_fits(
@@ -5821,7 +5913,6 @@ class _SequentialEstimator:
             isotonic=self.isotonic,
             msm=self.msm is not None,
             step_bound=getattr(self, "step_bound", None),
-            ratio_trim=self.ratio_trim,
         )
         if self.cluster_variance not in CLUSTER_VARIANCES:
             raise ValueError(
@@ -6997,6 +7088,8 @@ class _SequentialEstimator:
         separable: tuple[SeparablePlan, ...] = ()
         if separable_specs:
             self._refuse_separable(prepared, learned)
+            if self.ratio_trim is not None:
+                raise CapabilityError.from_refusal(SEPARABLE_RATIO_TRIM_REFUSAL)
             separable = resolve_separable(prepared, separable_specs)
         regimens: tuple[Any, ...] = (
             (learned,)
@@ -7130,7 +7223,12 @@ class _SequentialEstimator:
                 # check are raised here (X70 part (a)).  With covariates after baseline the
                 # backward pass evaluates every node at the observed history and builds no path
                 # (part (b2)).
-                slots = path_slots(prepared, plans, max_memory_bytes=self.max_memory_bytes)
+                slots = path_slots(
+                    prepared,
+                    plans,
+                    max_memory_bytes=self.max_memory_bytes,
+                    trimmed=self.ratio_trim is not None,
+                )
                 if any(slots.draws):
                     policy_paths = slots.n_slots
             checked = branch_plans(plans[0]) if learned is not None else plans
@@ -7614,7 +7712,12 @@ class _SequentialEstimator:
             and not later_covariates(prepared)
             and state.plans is not None
         ):
-            levels = path_slots(prepared, state.plans, max_memory_bytes=self.max_memory_bytes).plans
+            levels = path_slots(
+                prepared,
+                state.plans,
+                max_memory_bytes=self.max_memory_bytes,
+                trimmed=self.ratio_trim is not None,
+            ).plans
         elif hazard and prepared.node_kind(1) == "categorical" and not is_multinode(prepared):
             levels = level_plans(prepared)
         if hazard:
@@ -8006,10 +8109,13 @@ class _SequentialEstimator:
                     targeting["tol"],
                 ),
             )
-            fits = {
-                _fit_key(label, cause, horizon, True): fit
-                for (label, cause, horizon), fit in walked.items()
-            }
+            fits = _with_trims(
+                {
+                    _fit_key(label, cause, horizon, True): fit
+                    for (label, cause, horizon), fit in walked.items()
+                },
+                mechanism,
+            )
             return _HazardBlock(mechanism, fits, initial, replay_recipe, plans, parametric, ())
         initial = fit_hazards(
             prepared,
@@ -8186,7 +8292,12 @@ class _SequentialEstimator:
             # A design with a treatment at several nodes: one internal static plan per
             # treatment path of every regimen (X70 part (a)), at which the mechanism and the
             # hazards are evaluated.
-            levels = path_slots(prepared, plans, max_memory_bytes=self.max_memory_bytes).plans
+            levels = path_slots(
+                prepared,
+                plans,
+                max_memory_bytes=self.max_memory_bytes,
+                trimmed=self.ratio_trim is not None,
+            ).plans
         elif hazard and prepared.node_kind(1) == "categorical" and not is_multinode(prepared):
             levels = level_plans(prepared)
         # A multi-node design with covariates after baseline keeps no level plan: its backward
@@ -9949,9 +10060,12 @@ class LTMLE(_SequentialEstimator):
         trim moves a ratio reports no interval.  ``None`` trims nothing.  On a trimmed
         row of a plan with a policy node only the lower limit of ``g_bounds`` applies, so
         the trim reaches a continuous node's ratio.
-        ``survival_model="hazard"`` refuses it with
-        :class:`~cleverly.exceptions.CapabilityError`, because the hazard targeting has no
-        density-ratio matrix to trim.
+        With ``survival_model="hazard"`` the same threshold caps every per-node factor of the
+        hazard clever covariate, at the observed arm and at the regimen's other arms or
+        paths (:func:`~cleverly.longitudinal.ratio_trim.trimmed_level_weights`).  A
+        :class:`~cleverly.longitudinal.Separable` regimen refuses it with
+        :class:`~cleverly.exceptions.CapabilityError`: its weight has no single matrix of
+        per-node density ratios.
     hazard_pooling : {"node", "pooled"}
         ``"pooled"`` fits one censoring model over every node's at-risk rows, with the node
         time as a column (:mod:`cleverly.longitudinal.pooled_hazards`).  Under

@@ -1101,6 +1101,10 @@ X33_OPTIONS = {
         {"survival_model": "hazard"},
     ),
     "ratio_trim": ({"ratio_trim": 0.9}, {}),
+    "ratio_trim_hazard": (
+        {"survival_model": "hazard", "ratio_trim": 0.9},
+        {"survival_model": "hazard"},
+    ),
 }
 
 

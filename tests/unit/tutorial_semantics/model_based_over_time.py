@@ -30,7 +30,7 @@ from tests.unit.tutorial_semantics import (
 
 #: The refit cells the rule derives from this notebook today, in notebook order.  A change here is
 #: a change in what the fast gate skips, so it shows in the diff of the pull request that causes it.
-REFIT_CELLS = ("refute",)
+REFIT_CELLS = ("refute", "bootstrap")
 
 NOTEBOOK = EXAMPLES / "model-based-over-time.ipynb"
 
@@ -76,7 +76,6 @@ def check(namespace: dict[str, Any]) -> None:
     _check_sensitivity(namespace)
     _check_targeted(namespace)
     _check_blip_overlap(namespace)
-    _check_bootstrap(namespace)
     _check_probe_log(namespace)
     _check_prose_phrases()
 
@@ -421,7 +420,8 @@ def _check_prose_phrases() -> None:
 
 
 def check_refits(namespace: dict[str, Any]) -> None:
-    """Refutation: the three refits of the g-formula's gain of `always`."""
+    """Refutation: the three refits of the g-formula's gain of `always`, then the bootstrap."""
+    _check_bootstrap(namespace)
     result, refutation = namespace["result"], namespace["refutation"]
     assert refutation.estimand == CONTRAST
     tests = {test.name: test for test in refutation.tests}

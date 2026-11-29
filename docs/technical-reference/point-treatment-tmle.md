@@ -489,9 +489,10 @@ $c = 2$.
 The last row follows from the package `SuperLearner`. For a classification task, its inner split
 stratifies on the learner target (`src/cleverly/learners/super_learner.py`), and the fold resolver
 raises when a class has one member (`src/cleverly/learners/crossfit.py`). With two rows in each
-class, every inner training set holds both classes. A `SuperLearner` with `task=None` counts when
-it infers a classification task from its target. The default learner for a binary role is a
-classification `SuperLearner`, so the rule applies when you pass no learner.
+class, every inner training set holds both classes. A classification role passes its task to a
+`SuperLearner` with `task=None` (`resolve_learner`), so that learner counts too, at any number of
+arms. The default learner for a binary role is a classification `SuperLearner`, so the rule
+applies when you pass no learner.
 
 The preflight reads the resolved learner of each role and fits nothing. It cannot see a
 `SuperLearner` nested inside a user pipeline or another wrapper. That learner can still fail
@@ -1503,7 +1504,7 @@ rows.
 | replay and `refit` | carried. A refit of a known-mechanism fit reproduces it bit for bit |
 | `retarget`, the truncation curve, the MNAR tilt, and the omitted-variable bound | read the cached declared mechanism |
 | the omitted-variable `benchmark` | refused. A declared mechanism does not change when a covariate is dropped. Under `mechanism_law="sample"` it is refused too, because a refit without the covariates would still divide by the declaration that reads them |
-| `variable_importance` | not carried. Each candidate is a different treatment with no declaration |
+| `rank_exposures` | not carried. Each candidate is a different treatment with no declaration |
 
 A fit with `conditional_form="known_score"` (below) keeps that form in every reader that refits
 or re-solves through the estimator: the bootstrap, `refit`, `retarget`, the truncation curve, and
@@ -1513,7 +1514,7 @@ declared probability of the conditioning arm, the functional that form estimates
 the omitted-variable bound (with its contour, elements and robustness value) and the marginal
 sensitivity bound rebuild the ATT and ATC as the mean
 over the conditioning arm, so they refuse those two estimands of a known-score fit, and run on
-its other estimands. `variable_importance` fits each candidate treatment with the arm-mean form,
+its other estimands. `rank_exposures` fits each candidate treatment with the arm-mean form,
 because a candidate declares no mechanism. The figures read what the fit reports: the influence
 plot of the ATT draws the known-score curve, and the truncation-curve figure draws the carried
 sweep.

@@ -508,10 +508,15 @@ On these fits the bootstrap interval always reads
 `experimental`. With the default cross-fitting no theory yet shows that the bootstrap is valid,
 and for a fit without cross-fitting the conditions of the theory that would cover it have not
 yet been checked. [The full-refit bootstrap](../technical-reference/continuous-time-survival.md#the-full-refit-bootstrap)
-gives both reasons and the study planned to measure it.
+gives both reasons. A [simulation
+study](../technical-reference/method-evidence/continuous-survival-bootstrap.md) of fits without
+cross-fitting, on one simulated population of 1,000 patients with two events, found the
+percentile interval covering 94% to 95% of the time, as often as the usual interval of the same
+fits. The label waits on the theory, not on more simulation.
 
 :::{dropdown} Details: which bootstrap fits a study covers
-The registered study covers an in-sample, single-cause survival fit on the wide layout with one
+For the discrete-time fits of the earlier sections, the registered study covers an in-sample,
+single-cause survival fit on the wide layout with one
 treatment decision at each time point, static plans, and no weights, measured with correctly
 specified cell-mean models on finite binary laws at $n = 1000$. A `TimeToEvent` fit, whose one
 treatment is held over the time points, and a competing-risk fit print an experimental bootstrap. A fit with fewer clusters than its floor (groups such as care teams whose members' outcomes move

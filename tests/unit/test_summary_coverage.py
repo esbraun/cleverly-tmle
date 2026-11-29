@@ -35,7 +35,7 @@ SUMMARY_CLASSES = (
     "ParameterEstimate",
     "CVTargeting",
     "CTMLESelection",
-    "VariableImportanceResult",
+    "ExposureRankingResult",
     "LongitudinalResult",
     "StructuralNestedMeanResult",
     "AdaptiveTMLEResult",
@@ -163,7 +163,7 @@ def _repr_only() -> dict[str, Any]:
         "SensitivityFacade": point_tmle.single_ate().sensitivity,
         "DoseResponseSupportReport": dose.support(),
         "DoseResponseScoreReport": dose.score_equations(),
-        "CandidateReports": point_methods.importance().diagnostics.support(),
+        "CandidateReports": point_methods.exposure_ranking().diagnostics.support(),
         **conditional.curve_checks(),
     }
 

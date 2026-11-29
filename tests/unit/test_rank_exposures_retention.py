@@ -1,4 +1,4 @@
-"""``variable_importance(keep_fits=False)`` keeps the estimates and drops each candidate's fit.
+"""``rank_exposures(keep_fits=False)`` keeps the estimates and drops each candidate's fit.
 
 The two settings report the same numbers, the same summary and the same warnings; only what the
 result holds on to differs. Without kept fits no candidate's data or fit outlives its turn, so
@@ -23,11 +23,11 @@ import polars as pl
 import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
-from cleverly import variable_importance
+from cleverly import rank_exposures
 from cleverly.estimators import DRTMLE, TMLE
 from cleverly.estimators.base import TMLEResult
 from cleverly.exceptions import CapabilityError, DataError, RefusalReason
-from cleverly.variable_importance import ImportanceFacts, VariableImportanceResult
+from cleverly.exposure_ranking import ExposureRankingFacts, ExposureRankingResult
 
 
 def _estimator(**overrides: Any) -> TMLE:
@@ -69,7 +69,7 @@ def _one_candidate_warns() -> pd.DataFrame:
     return frame
 
 
-def _run(frame: Any, *, keep_fits: bool, **extra: Any) -> VariableImportanceResult:
+def _run(frame: Any, *, keep_fits: bool, **extra: Any) -> ExposureRankingResult:
     settings: dict[str, Any] = {
         "outcome": "Y",
         "candidates": ("X1", "X2", "X3"),
@@ -79,7 +79,7 @@ def _run(frame: Any, *, keep_fits: bool, **extra: Any) -> VariableImportanceResu
     settings.update(extra)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return variable_importance(frame, keep_fits=keep_fits, **settings)
+        return rank_exposures(frame, keep_fits=keep_fits, **settings)
 
 
 FIXTURES: dict[str, Callable[[], tuple[Any, dict[str, Any]]]] = {
@@ -111,7 +111,7 @@ FIXTURES: dict[str, Callable[[], tuple[Any, dict[str, Any]]]] = {
 }
 
 
-def _frame_bytes(result: VariableImportanceResult) -> list[tuple[str, Any]]:
+def _frame_bytes(result: ExposureRankingResult) -> list[tuple[str, Any]]:
     frame = result.to_frame()
     if isinstance(frame, pl.DataFrame):
         frame = frame.to_pandas()
@@ -122,7 +122,7 @@ def _frame_bytes(result: VariableImportanceResult) -> list[tuple[str, Any]]:
     ]
 
 
-def _entries(result: VariableImportanceResult) -> list[tuple[Any, ...]]:
+def _entries(result: ExposureRankingResult) -> list[tuple[Any, ...]]:
     return [
         (
             entry.candidate,
@@ -178,11 +178,11 @@ def test_the_fixtures_reach_what_they_are_named_for() -> None:
     assert _run(frame, keep_fits=True, **extra).facts.cautious == ("X2",)
 
 
-def _facts_from_fits(fits: Mapping[str, TMLEResult]) -> ImportanceFacts:
+def _facts_from_fits(fits: Mapping[str, TMLEResult]) -> ExposureRankingFacts:
     """The summary's reading of the fits before the facts were stored: the first fit's
     header, outcome and rows, and each fit whose summary warns, in candidate order."""
     first = next(iter(fits.values()))
-    return ImportanceFacts(
+    return ExposureRankingFacts(
         candidates=tuple(fits),
         first_fit=dict(first.summary().facts),
         outcome=first.data.outcome_name,
@@ -196,11 +196,11 @@ def _facts_from_fits(fits: Mapping[str, TMLEResult]) -> ImportanceFacts:
     )
 
 
-def _last_fit_facts(fits: Mapping[str, TMLEResult]) -> ImportanceFacts:
+def _last_fit_facts(fits: Mapping[str, TMLEResult]) -> ExposureRankingFacts:
     """A deliberate mutation: the header read from the last candidate's fit."""
     reversed_fits = dict(reversed(list(fits.items())))
     facts = _facts_from_fits(reversed_fits)
-    return ImportanceFacts(
+    return ExposureRankingFacts(
         tuple(fits),
         facts.first_fit,
         facts.outcome,
@@ -230,7 +230,7 @@ def _shown(
 ) -> tuple[list[tuple[str, str]], list[Any]]:
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        result = variable_importance(
+        result = rank_exposures(
             frame,
             outcome="Y",
             candidates=("X1", "X2"),
@@ -261,7 +261,7 @@ def test_a_second_preparation_that_shows_its_warnings_is_caught(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Deliberate mutation: without the mute, the re-built data warns a second time.
-    module = importlib.import_module("cleverly.variable_importance")
+    module = importlib.import_module("cleverly.exposure_ranking")
 
     @contextmanager
     def loud() -> Iterator[None]:
@@ -361,7 +361,7 @@ REFUSALS: dict[str, Callable[[], tuple[pd.DataFrame, dict[str, Any], type[Except
 }
 # The derivative-array refusal (a declared propensity array cannot follow a changed
 # treatment) is raised before the pre-pass, independent of keep_fits; its own test is
-# tests/unit/test_ctmle_derivative_strategy.py::test_variable_importance_refuses_arrays.
+# tests/unit/test_ctmle_derivative_strategy.py::test_rank_exposures_refuses_arrays.
 
 
 @pytest.mark.parametrize("case", list(REFUSALS))
@@ -379,7 +379,7 @@ def test_every_refusal_still_comes_before_the_first_fit(case: str) -> None:
         settings.update(extra)
         settings["estimator"].treatment_learner = _Counting(max_iter=1000)
         with pytest.raises(kind, match=re.escape(phrase)) as raised:
-            variable_importance(frame, keep_fits=keep_fits, **settings)
+            rank_exposures(frame, keep_fits=keep_fits, **settings)
         assert _Counting.calls == 0
         messages.append((type(raised.value), str(raised.value)))
     assert messages[0] == messages[1]
@@ -412,7 +412,7 @@ def test_muted_records_and_does_not_show() -> None:
 def _tracked(keep_fits: bool, keep: str | None = None) -> dict[str, list[Any]]:
     """Weak references to every prepared dataset and fit, and which were alive when each fit
     started and after the call returned. ``keep`` holds one kind alive on purpose."""
-    module = importlib.import_module("cleverly.variable_importance")
+    module = importlib.import_module("cleverly.exposure_ranking")
 
     prepared: list[weakref.ref[Any]] = []
     fitted: list[weakref.ref[Any]] = []

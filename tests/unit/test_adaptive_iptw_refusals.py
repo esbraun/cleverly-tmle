@@ -561,3 +561,80 @@ class TestRangeRuleRefusal:
                 treatment_learner=LogisticRegression(C=100),
                 regressor=LogisticRegression(),
             )
+
+
+# ------------------------------------------- Super Learner preflight under a missing treatment
+
+
+def _missing_treatment_frame(recorded_treated: int, n: int = 300) -> Any:
+    """A frame whose recorded rows hold ``recorded_treated`` rows of arm 1.
+
+    Every unrecorded row carries a NaN treatment: four treated rows and the last thirty.
+    """
+    import pandas as pd
+
+    rng = np.random.default_rng(31)
+    w1, w2 = rng.normal(size=n), rng.normal(size=n)
+    a = np.zeros(n)
+    a[: recorded_treated + 4] = 1.0
+    delta_a = np.ones(n)
+    delta_a[recorded_treated : recorded_treated + 4] = 0.0
+    delta_a[-30:] = 0.0
+    y = w1 + 0.5 * w2 + a + rng.normal(scale=0.5, size=n)
+    frame = pd.DataFrame({"Y": y, "A": a, "W1": w1, "W2": w2, "DeltaA": delta_a})
+    frame.loc[frame["DeltaA"] == 0.0, "A"] = np.nan
+    return frame
+
+
+def _classification_super_learner() -> Any:
+    from sklearn.tree import DecisionTreeClassifier
+
+    from cleverly import SuperLearner
+
+    return SuperLearner(
+        library=[LogisticRegression(max_iter=1000), DecisionTreeClassifier(max_depth=3)],
+        task="classification",
+        n_folds=3,
+        random_state=2,
+    )
+
+
+def _fit_missing_treatment(frame: Any) -> Any:
+    estimator = AdaptiveIPTW(
+        treatment_learner=_classification_super_learner(),
+        reduced_outcome_learner=LinearRegression(),
+        cross_fit=True,
+        n_folds=3,
+        simultaneous=False,
+        random_state=0,
+        estimands=["ey1", "ey0"],
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return estimator.fit(
+            frame, outcome="Y", treatment="A", covariates=["W1", "W2"], treatment_delta="DeltaA"
+        )
+
+
+class TestSuperLearnerPreflightReadsRecordedTreatments:
+    """The treatment role's inner-split question is asked of the rows whose treatment is recorded.
+
+    An unrecorded row's NaN treatment is not a class the mechanism trains on. Asked of every
+    row, ``np.unique`` returned NaN as a class with no member, and labelling it raised.
+    """
+
+    def test_a_missing_treatment_fits_with_a_classification_super_learner(self) -> None:
+        frame = _missing_treatment_frame(recorded_treated=150)
+        assert frame["A"].isna().any()
+        result = _fit_missing_treatment(frame).single()
+        assert all(np.isfinite(estimate.psi) for estimate in result.estimates.values())
+
+    def test_a_thin_recorded_arm_is_still_refused_by_its_label(self) -> None:
+        # Two recorded rows of arm 1 leave some training complement with at most one.
+        frame = _missing_treatment_frame(recorded_treated=2)
+        recorded = frame["DeltaA"] == 1.0
+        assert int((frame.loc[recorded, "A"] == 1.0).sum()) == 2
+        with pytest.raises(
+            DataError, match=r"cannot fit the treatment learner .* holds 1 row\(s\) in arm 1\. "
+        ):
+            _fit_missing_treatment(frame)

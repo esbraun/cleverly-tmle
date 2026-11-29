@@ -100,6 +100,7 @@ X76_LONGITUDINAL_DEFAULTS: dict[str, Any] = {
 #: The longitudinal rows, by id prefix, whose study declares an X76 option.
 X76_LONGITUDINAL_ROW_OPTIONS: dict[str, dict[str, Any]] = {
     "G56": {"ratio_trim": True},
+    "G65": {"ratio_trim": True},
     "G57": {"markov_order": True},
     "G55.scaled_var": {"stopping": "scaled_var"},
     "G55.sample_size": {"stopping": "sample_size"},
