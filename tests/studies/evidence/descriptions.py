@@ -13651,8 +13651,7 @@ _PMT_ARMS = {
         "the stratum S = 2 row of the dose-quantile cap tuned within each baseline stratum"
     ),
     "population_quantile_strata_marginal_tau2": (
-        "the marginal row of the dose-quantile cap tuned within each baseline stratum, at "
-        "n = 6,000"
+        "the marginal row of the dose-quantile cap tuned within each baseline stratum, at n = 6,000"
     ),
     "population_quantile_missing_tau2": (
         "the population target of the dose-quantile cap, the outcome missing at random given "
