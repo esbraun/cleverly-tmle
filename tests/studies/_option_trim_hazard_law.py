@@ -68,6 +68,8 @@ TOL = 1e-10
 MAX_ITER = 100
 STEP_SIZE = 1e-2
 QUADRATURE_NODES = 40
+#: The folds of a cross-fitted setting.
+N_FOLDS = 5
 #: The known policy's probability of treatment.
 POLICY_P = 0.7
 #: ``q_r(a | W)`` of each regimen, indexed by arm.
@@ -108,6 +110,20 @@ DECLARED_LIMIT = {
 #: and a regimen's joint-equals-alone identity compare two readings of one targeted state and
 #: keep ``1e-8``.
 DECLARED_TOLERANCE = {"iterative": 1e-8, "one_step": 2e-7}
+
+#: The exact limit of the one-cause W-blind fit trimmed at ``REPORTED_TRIM`` minus the truth,
+#: by ``(targeting, regimen)``: the reported cells of ``option-ratio-trim-hazard``, recomputed
+#: by ``tests/unit/test_option_ratio_trim_hazard_design.py`` at :data:`DECLARED_TOLERANCE`.
+REPORTED_LIMIT = {
+    ("iterative", "always"): -0.014836230681806895,
+    ("iterative", "policy"): -0.012071939789923103,
+    ("iterative", "never"): 0.0006882502346220037,
+    ("one_step", "always"): -0.014872452232399996,
+    ("one_step", "policy"): -0.012084346759349107,
+    ("one_step", "never"): 0.0006878218079746645,
+}
+#: The smallest exact limit of a gated control, in SDs of its estimate at n = 2,000.
+CONTROL_FLOOR_SD = 1.5
 
 
 # ------------------------------------------------------------------------------- the law
@@ -188,27 +204,42 @@ def _crossings(function: Any, level: float) -> list[float]:
     return roots
 
 
+def _node_survival(regimen: str, causes: int, x: float, node: int) -> float:
+    """``P(entry_k > x)`` under ``LH`` at node ``k`` of one regimen; zero off the risk set."""
+    total = 0.0
+    for arm in (0, 1):
+        if node == 1 and MASS[regimen][arm] == 0.0:
+            continue
+
+        def factor(w: Any, arm: int = arm) -> Any:
+            return factors(w, regimen, arm)[node - 1]
+
+        def density(w: float, arm: int = arm) -> float:
+            return float(_at_risk_mass(w, arm, causes, node))
+
+        edges = [0.0, *_crossings(factor, x), 1.0]
+        for left, right in itertools.pairwise(edges):
+            if float(factor(0.5 * (left + right))) > x:
+                total += float(quad(density, left, right, epsabs=1e-15, epsrel=1e-13, limit=200)[0])
+    return total
+
+
 def _entry_survival(regimen: str, causes: int, x: float) -> float:
     """``sum_k P(entry_k > x)`` under ``LH``, the entries of every node of one regimen."""
-    total = 0.0
-    for node in range(1, T + 1):
-        for arm in (0, 1):
-            if node == 1 and MASS[regimen][arm] == 0.0:
-                continue
+    return sum(_node_survival(regimen, causes, x, node) for node in range(1, T + 1))
 
-            def factor(w: Any, node: int = node, arm: int = arm) -> Any:
-                return factors(w, regimen, arm)[node - 1]
 
-            def density(w: float, node: int = node, arm: int = arm) -> float:
-                return float(_at_risk_mass(w, arm, causes, node))
+def trimmed_share(regimen: str, quantile: float, node: int, causes: int = 1) -> float:
+    """The population share of node ``node``'s positive entries above the regimen's threshold.
 
-            edges = [0.0, *_crossings(factor, x), 1.0]
-            for left, right in itertools.pairwise(edges):
-                if float(factor(0.5 * (left + right))) > x:
-                    total += float(
-                        quad(density, left, right, epsabs=1e-15, epsrel=1e-13, limit=200)[0]
-                    )
-    return total
+    The limit of ``trimmed[:, k].sum() / (entries[:, k] > 0).sum()`` of a fit's
+    :class:`~cleverly.longitudinal.ratio_trim.RatioTrim`; an entry is positive exactly when
+    the unit is at risk and uncensored at the node and the regimen gives its arm mass.
+    """
+    threshold = population_threshold(regimen, quantile, causes)
+    return _node_survival(regimen, causes, threshold, node) / _node_survival(
+        regimen, causes, 0.0, node
+    )
 
 
 @functools.cache
@@ -354,6 +385,8 @@ class Setting:
         One cause or two.
     regimens : tuple of str
         The regimens the fit targets, of :data:`MASS`.
+    cross_fit : bool
+        Cross-fit the learners over :data:`N_FOLDS` folds.
     """
 
     targeting: str
@@ -361,6 +394,40 @@ class Setting:
     trim: float | None
     causes: int = 1
     regimens: tuple[str, ...] = tuple(MASS)
+    cross_fit: bool = False
+
+
+def setting_name(targeting: str, cross_fit: bool, hazard: str, trim: float | None) -> str:
+    """``<targeting>_<fold>_<hazard>_<trim>``, the name of a study fit."""
+    fold = "stacked" if cross_fit else "in_sample"
+    label = "untrimmed" if trim is None else f"trim{round(100 * trim)}"
+    return f"{targeting}_{fold}_{hazard}_{label}"
+
+
+def _study_settings() -> dict[str, Setting]:
+    out: dict[str, Setting] = {}
+    for targeting in ("iterative", "one_step"):
+        rows = [
+            (False, "right", TRIM),
+            (True, "right", TRIM),
+            (False, "wrong", TRIM),
+            (True, "wrong", TRIM),
+            (False, "wrong", None),
+            (False, "right", REPORTED_TRIM),
+            (False, "wrong", REPORTED_TRIM),
+            (False, "right", None),
+        ]
+        for cross_fit, hazard, trim in rows:
+            name = setting_name(targeting, cross_fit, hazard, trim)
+            out[name] = Setting(targeting, hazard, trim, cross_fit=cross_fit)
+    return out
+
+
+#: The 16 fits of ``option-ratio-trim-hazard``, each targeting the three regimens on one cause:
+#: per horizon and in one step, in sample and 5-fold cross-fitted, the correct and the W-blind
+#: hazard learner, trimmed at :data:`TRIM`, at :data:`REPORTED_TRIM`, or untrimmed.  Only the
+#: fits at :data:`TRIM` are cross-fitted.
+SETTINGS: dict[str, Setting] = _study_settings()
 
 
 def regimens(labels: tuple[str, ...] = tuple(MASS)) -> dict[str, Any]:
@@ -388,7 +455,7 @@ def estimator(setting: Setting, **overrides: Any) -> Any:
         "outcome_learner": Logistic() if setting.hazard == "right" else WBlind(),
         "treatment_learner": Logistic(),
         "censoring_learner": Logistic(),
-        "n_folds": 1,
+        "n_folds": N_FOLDS if setting.cross_fit else 1,
         "simultaneous": False,
         "g_bounds": G_BOUNDS,
         "ratio_trim": setting.trim,
@@ -476,6 +543,10 @@ class LimitFit:
         The population thresholds of every regimen of a trimmed setting, empty otherwise.
     targeting : str
         The setting's algorithm.
+    curves : list of tuple
+        ``(horizons, curves, weights)`` of every call of :data:`states`, in the same order: the
+        call's horizons, its ``(R, J, H, n)`` weighted influence curves and the mean-one
+        observation weights they carry.
     """
 
     frame: pd.DataFrame
@@ -483,14 +554,34 @@ class LimitFit:
     states: list[Any]
     thresholds: dict[str, float]
     targeting: str
+    curves: list[Any]
 
-    def state(self, horizon: int, regimen: str) -> Any:
-        """The targeted state the reported value of ``regimen`` at ``horizon`` reads."""
-        own = [state for labels, state in self.states if regimen in labels]
+    def _call(self, horizon: int, regimen: str) -> int:
+        own = [index for index, (labels, _) in enumerate(self.states) if regimen in labels]
         if self.targeting == "one_step":
             return own[-1]
         assert len(own) == T
         return own[horizon - 1]
+
+    def state(self, horizon: int, regimen: str) -> Any:
+        """The targeted state the reported value of ``regimen`` at ``horizon`` reads."""
+        return self.states[self._call(horizon, regimen)][1]
+
+    def influence_sd(self, regimen: str, n: int, horizon: int = T, cause: int = 0) -> float:
+        """The SD at ``n`` of the reported value's influence curve under the law.
+
+        The curve is the fit's own, at its targeted hazards and its (trimmed) weights, so for a
+        trimmed fit it is the plug-in curve the package keeps, not its sampling spread.
+        """
+        index = self._call(horizon, regimen)
+        labels, _ = self.states[index]
+        horizons, curves, weights = self.curves[index]
+        curve = np.asarray(curves)[
+            list(labels).index(regimen), cause, list(horizons).index(horizon)
+        ]
+        weight = np.asarray(weights, dtype=float)
+        variance = float(np.mean(curve**2 / weight))
+        return float(np.sqrt(variance / n))
 
 
 def limit_fit(
@@ -517,12 +608,15 @@ def limit_fit(
     frame = quadrature_frame(setting.causes, nodes, cut_points(thresholds))
     thresholds.update(override or {})
     states: list[Any] = []
+    curves: list[Any] = []
     targeting: list[tuple[str, ...]] = []
     original, target = hazard_module.influence, hazard_module._target
 
     def recording(state: Any, inputs: Any, horizons: Any) -> Any:
         states.append((targeting[-1], state))
-        return original(state, inputs, horizons)
+        out = original(state, inputs, horizons)
+        curves.append((tuple(horizons), out[1], np.asarray(inputs.weights)))
+        return out
 
     def labelled(data: Any, labels: Any, *args: Any, **kwargs: Any) -> Any:
         targeting.append(tuple(labels))
@@ -534,7 +628,7 @@ def limit_fit(
             result = fit(frame, setting, weights="weight", quiet=quiet)
     finally:
         hazard_module.influence, hazard_module._target = original, target
-    return LimitFit(frame, result, states, thresholds, setting.targeting)
+    return LimitFit(frame, result, states, thresholds, setting.targeting, curves)
 
 
 def estimand(regimen: str, horizon: int = T, cause: str | None = None) -> str:
