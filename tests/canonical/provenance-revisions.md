@@ -303,6 +303,9 @@ Remove the row when you regenerate the study. No test parses this table.
 | `hazard-time-varying-multinode` | `tests/studies/canonical_hazard_time_varying_multinode.py` | `76817c19b8f1c61a4e32574ff8b0cf2a0f0ee425c50d204a245aec8ec321fdf1` | `7565d2819dc6e09282804f6e8f531dec846a54d3c56a7112d2675574c4a7bba3` | result-neutral: registration sets the record's `anchor` to the level-one heading of its evidence page, which the document generator fills, adds `G63_MULTINODE_FITS`, `G63_MULTINODE_BANDED` and `support_rows()`, which reads the registered rows, adds `multinode_rule` to the cells of `G63.multinode.in_sample`, and rewrites the module docstring and the comments on the support rows. No fit, draw, seed or summary reads `anchor`, the docstring or the support rows. Every other module the manifest hashes, `src/cleverly/longitudinal/hazard.py` and `src/cleverly/longitudinal/hazard_backward.py` among them, is byte-identical to the run at `10d19ab9` on this tree. Witness: on one machine, two replicates of each of the 12 property fit sets (78 committed property rows: both calibration fit labels, every robustness configuration and the untargeted arm, each rate rung and the iterated-mean fit set; the necessity and power cells read these fits) and the first three primary draws (63 rows) were refit at this tree, and every truth, estimate, standard error, final score, `covered`, `rejected` and `converged` is bitwise equal to the committed rows, as is every primary interval end and initial estimate. The lost replicate 14,254 of the `crossfit` calibration fit set refits to the same stalled walk, final relative score 0.008868 |
 | `point-shift-learned-density` | `tests/studies/point_shift_learned_density.py` | `52538065a7f3e53a92e81f411e48395127a1dcccce2b3d8fc20f5a9654c729fa` | `00611cf39b481a6768a9bdb76a192487b187f83dd65d7a08e9d8698ff51fee81` | result-neutral: registration narrowed `support_row()` (its options gain `density_learner`, the measured booster's signature, and `density_bins`), rewrote `ROW_LIMITS` and its docstring. Only the support-row registry and the design tests read them; no draw, fit, seed, cell or verdict does, so a regeneration would write the same rows |
 | `point-shift-learned-density` | `src/cleverly/_support.py` | `f84bfe58fa1d438dd85d3a14a674078ddfcf1ff264c831fc3e4fea7b9bb66722` | `91b04ab069814ae57f08db8672404cc99de5ea2125b56af8f997661ecf219996` | result-neutral: `point_key` adds the options `density_learner` and `density_bins` to a cross-fitted continuous density-route policy fit, from the new `density_learner_signature`. The key decides only the support label; no estimate, standard error, interval or study verdict reads it |
+| `continuous-survival-bootstrap` | `tests/studies/continuous_survival_bootstrap.py` | `f5918886c0e965176bda4d4687c9887a6249ac1836fd0a2613f0df9b4989f428` | `c5b6d99d3a1bd697712d3e1564a8bf6ced7fb2f30e82aa791214ff5cab8a734e` | result-neutral: the registration adds `account_failures`, which returns an empty audit frame, and two docstring sentences. No draw, fit, seed or published table reads it; only the accounting of a lost fit does, and "The recounted hook accounting of `continuous-survival-bootstrap`" records what it changed |
+| `continuous-survival-bootstrap` | `tests/studies/canonical_stratified_incremental_msm.py` | `c53a6365f91e03ab6876c36624e6034390a0510288f4eac0c5a186bf96b98f04` | `1f01201cc69d136589dc721ebdec747a50349db537aafdc9d7eb190a14818afd` | result-neutral: the merge of main renames the record's `anchor` string. The study imports the module only through `tests/studies/continuous_survival.py` and calls nothing in it |
+| `continuous-survival-bootstrap` | `tests/discrete_law.py` | `71a2e5d3c64d0018c2615e4f5b26568edc70ce6d9cce5f1495484f55a80675af` | `60f51afac1ae331d4243795d81360440232bcd11c9502403f320e09097c5e48e` | result-neutral: the merge of main adds the natural course beside the learned rule (`NATURAL_COURSE_LABEL` and its truth branch). The study imports the module only through `tests/studies/continuous_survival.py` and draws from its own continuous-time law |
 
 ## The two band-t-reference runs
 
@@ -1029,6 +1032,23 @@ the committed file is the accounting recomputed from the committed rows and `fai
 `failures.hook_accounting`: sha256 `cecc96fe…edaf21`, which the manifest now records. Each of
 the two rows reads one failing fit in place of 18 and stays red ("worst case fails"); every
 other row is unchanged. No fit was rerun, and no replicate, verdict or seed changed.
+
+## The recounted hook accounting of `continuous-survival-bootstrap`
+
+The declared run at `f43bf6af` wrote `failure-accounting.csv` with sha256 `d4a785b1…e8e3995d9`
+(recorded in `run.log`). Its last row, a hook row with the reason "failures not accountable",
+read the two lost fits (replicates 27 and 2,894, each a bootstrap withheld by the failure rule)
+against no audit. The module had lost `account_failures` with its calibration gate before the
+run (#744), and `failures.hook_accounting` reads a module with extra artifacts and no
+`account_failures` as not accountable. None of the record's four extra tables carries a verdict, so
+`account_failures` in `tests/studies/continuous_survival_bootstrap.py` now returns no audit, as the
+cross-fitted record's does, and a lost fit counts against the failure bound only. The committed
+file is the accounting recomputed by `failures.hook_accounting` from the committed `failures.csv`
+and extra artifacts: the hook row is gone, sha256 `45b6c03b…7d043dde2`, which the manifest now
+records. Every other row is byte for byte the run's. No fit was rerun, and no replicate, verdict
+or seed changed.
+
+The module edit is recorded in "Study module edits after a run".
 
 ## Shared seed roots recorded in study docstrings
 

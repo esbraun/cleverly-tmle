@@ -47,4 +47,3 @@ performance,cleverly-continuous-survival-bootstrap,b1_in_sample,"cif_regimen[tre
 performance,cleverly-continuous-survival-bootstrap,b1_in_sample,"cif_regimen[treated, cause2 @ t=2.32]",3200,2,0.000625,0.01,32,2,bias,0.0037420702197841376,0.0036675392966514613,j=0 at min,True,True,within bound,,,2,0,,
 performance,cleverly-continuous-survival-bootstrap,b1_in_sample,"cif_regimen[treated, cause2 @ t=2.32]",3200,2,0.000625,0.01,32,2,coverage,0.03953421705658833,0.038889208324367264,j=0 covered,True,True,within bound,,,2,0,,
 performance,cleverly-continuous-survival-bootstrap,b1_in_sample,"cif_regimen[treated, cause2 @ t=2.32]",3200,2,0.000625,0.01,32,2,se ratio,0.16636382817304918,0.15963851055275047,"SE at min, estimates j=0 at min",True,True,within bound,,,2,0,,
-hook,cleverly-continuous-survival-bootstrap,,,3200,2,,0.01,32,2,extra_artifacts,,,,False,False,failures not accountable,,,2,0,,
