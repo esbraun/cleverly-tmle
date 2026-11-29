@@ -469,6 +469,52 @@ class TestLongitudinalControls:
         moved = classify_key(replace(built.key, **{axis: value}), built.learners)
         assert moved.row is None or moved.row.id != row
 
+    @pytest.mark.parametrize(
+        ("row", "slug", "family", "other"),
+        [
+            ("G10.continuous", "longitudinal-mtp", "adaptive", "parametric"),
+            ("G24.mtp.in_sample", "longitudinal-sdr", "adaptive", "known"),
+            ("G41.ltmle", "mtp-tuning", "adaptive", "parametric"),
+            ("G61.density", "hazard-mtp", "adaptive", "parametric"),
+            ("G35.density", "vector-mtp", "known", "adaptive"),
+        ],
+    )
+    def test_an_in_sample_density_row_covers_only_its_density_family(
+        self, row: str, slug: str, family: str, other: str
+    ) -> None:
+        """As on the point key (X121): a row of one density family never covers another."""
+        built = self.observed(row, slug)
+        assert dict(built.key.options)["density_learner_family"] == family
+        assert classify_key(built.key, built.learners).row.id == row  # type: ignore[union-attr]
+        options = tuple(
+            (name, other if name == "density_learner_family" else value)
+            for name, value in built.key.options
+        )
+        moved = classify_key(replace(built.key, options=options), built.learners)
+        assert moved.row is None
+        # The nearest row may tie with a neighbour; if it is this row, only options differ.
+        assert moved.nearest is not None
+        assert moved.nearest[0] != row or moved.nearest[1] == ("options",), moved.nearest
+
+    def test_every_in_sample_density_row_at_a_dose_node_declares_its_family(self) -> None:
+        for row in LONGITUDINAL_ROWS:
+            options = dict(row.key.options)
+            guarded = (
+                options.get("ratio") == "density"
+                and row.key.splitting == ("in_sample",)
+                and row.key.engine in (("tmle",), ("sdr",))
+                and any(kind in ("continuous", "mixed") for kind in row.key.treatment)
+            )
+            assert guarded == ("density_learner_family" in options), row.id
+
+    def test_a_guarded_row_without_its_family_is_refused(self) -> None:
+        from cleverly._support_rows import long_row
+
+        with pytest.raises(ValueError, match="declares density_learner_family"):
+            long_row("X", ["s"], regimens=("mtp",), treatment=("continuous", "continuous"))
+        with pytest.raises(ValueError, match="declares density_learner_family"):
+            long_row("X", ["s"], density_learner_family="adaptive")
+
     def test_a_longitudinal_case_with_no_row_names_its_nearest_row(self) -> None:
         built = self.observed("G01")
         result = classify_key(replace(built.key, weighting="estimated"), built.learners)

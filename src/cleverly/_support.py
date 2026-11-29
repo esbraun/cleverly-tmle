@@ -1522,9 +1522,22 @@ def longitudinal_key(
             (data.node_kind(time), node) for time, node in enumerate(data.treatment_levels, 1)
         )
     )
+    engine = getattr(estimator, "_support_engine", None) or (str(estimator._estimator),)
+    ratio = _resolved_ratio(estimator, data)
+    # As on the point key (X121): the in-sample interval of the density route reads the
+    # fitted density ratio at each dose node, and a learned density adds error the
+    # influence-curve SE omits, so a row of a known density never covers a learned one.
+    density_family = (
+        (("density_learner_family", density_learner_family(estimator.treatment_learner)),)
+        if ratio == "density"
+        and not cross_fitted
+        and engine in (("tmle",), ("sdr",))
+        and any(kind in ("continuous", "mixed") for kind in levels)
+        else ()
+    )
     key = SupportKey(
         kind="longitudinal",
-        engine=getattr(estimator, "_support_engine", None) or (str(estimator._estimator),),
+        engine=engine,
         family=frozenset(
             (
                 outcome_kind,
@@ -1567,7 +1580,8 @@ def longitudinal_key(
         ),
         options=(
             ("normalization", _option(estimator._normalization())),
-            ("ratio", _option(_resolved_ratio(estimator, data))),
+            ("ratio", _option(ratio)),
+            *density_family,
             ("survival_model", _option(estimator.survival_model)),
             ("targeting", _option(estimator.targeting)),
             ("isotonic", _option(estimator.isotonic)),

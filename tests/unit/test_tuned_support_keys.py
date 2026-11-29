@@ -3,14 +3,17 @@
 ``mtp-tuning`` measured a tuned cap on a dose with no atoms (rows ``G41.ltmle`` and its
 neighbours).  A fit whose tuned cap moves a dose with declared atoms carries ``tuned_atoms``, and
 a fitted policy carries ``fitted_policy`` and not ``tuned_cap``, so neither reads one of those
-rows.  ``mtp-tuning-extensions`` measured both over time, so each reads only its own row; the
-point tuned cap on a dose with atoms was measured only with the oracle density, so the sweep's
-parametric density fit stays unmeasured.  Each key here is the one the fit itself builds.
+rows.  ``mtp-tuning-extensions`` measured both over time with an adaptive density learner, so a
+cross-fitted fitted policy reads its own row, and an in-sample fit reads its row only with a
+density learner of the measured family.  The sweep's fits learn the density with a logistic
+regression, so the in-sample ones, and the point tuned cap on a dose with atoms (measured only
+with the oracle density), stay unmeasured.  Each key here is the one the fit itself builds.
 """
 
 from __future__ import annotations
 
 import warnings
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -56,25 +59,40 @@ def test_each_kind_keys_its_own_options(kind: str) -> None:
         assert not absent & options, (kind, options)
 
 
-#: The one row each over-time composition reads, from ``mtp-tuning-extensions``.
-MEASURED: dict[str, str] = {
-    "ltmle_tuned_atoms": "G41.ltmle_atoms",
-    "ltmle_fitted": "G41.ltmle_cross_fitted_fitted",
+#: The one row each over-time composition reads, from ``mtp-tuning-extensions``, once its
+#: density learner is of the measured family (``None``: the fit's own family already is).
+MEASURED: dict[str, tuple[str, str | None]] = {
+    "ltmle_tuned_atoms": ("G41.ltmle_atoms", "adaptive"),
+    "ltmle_fitted": ("G41.ltmle_cross_fitted_fitted", None),
 }
 
 
-def test_an_unmeasured_composition_does_not_read_supported() -> None:
-    result, _ = _fit("shift+tuned+atoms")
+@pytest.mark.parametrize("kind", ["shift+tuned+atoms", "ltmle_tuned_atoms"])
+def test_an_unmeasured_composition_does_not_read_supported(kind: str) -> None:
+    result, _ = _fit(kind)
     labels = set(result.to_frame()["support"])
     assert "supported" not in labels, labels
 
 
+def _with_family(key: Any, family: str | None) -> Any:
+    if family is None:
+        return key
+    options = dict(key.options)
+    assert options["density_learner_family"] == "parametric", options
+    swapped = tuple(
+        (name, family if name == "density_learner_family" else value) for name, value in key.options
+    )
+    return replace(key, options=swapped)
+
+
 @pytest.mark.parametrize("kind", list(MEASURED))
 def test_a_measured_composition_reads_only_its_own_row(kind: str) -> None:
+    """Witness: the key of the measured family reads exactly the study's row."""
     _, keys = _fit(kind)
+    row_id, family = MEASURED[kind]
     for key in keys:
-        found = support.classify_key(key, {})
-        assert found.row is not None and found.row.id == MEASURED[kind], (kind, found.row)
+        found = support.classify_key(_with_family(key, family), {})
+        assert found.row is not None and found.row.id == row_id, (kind, found.row)
         assert found.row.evidence == ("mtp-tuning-extensions",), found.row.evidence
 
 

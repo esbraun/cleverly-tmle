@@ -4443,6 +4443,7 @@ def long_row(
     step_bound: str = "none",
     iterate: str = "last",
     later_covariates: bool = False,
+    density_learner_family: str | None = None,
     kinds: frozenset[Kind] = _LONG_WALD,
     cells: Sequence[str] = (),
     limits: Sequence[str] = (),
@@ -4521,6 +4522,11 @@ def long_row(
     later_covariates : bool, default False
         Whether the row's fits are hazard fits (``survival_model="hazard"``) with a covariate
         block at a node after the first, which run the backward pass of X70 parts (b1) and (b2).
+    density_learner_family : {"known", "parametric", "adaptive"} or None, default None
+        The family of the dose density learner the row's study fitted. An in-sample
+        ``tmle`` or ``sdr`` row of the density route at a continuous or mixed node must
+        declare it, since the fit key holds it there (:func:`cleverly._support.longitudinal_key`);
+        every other row leaves it ``None``.
     kinds : frozenset of str, default Wald
         What the row licenses.
     cells : sequence of str, default ()
@@ -4538,9 +4544,21 @@ def long_row(
     SupportRow
         The row.
     """
+    engines = (engine,) if isinstance(engine, str) else tuple(engine)
+    guarded = (
+        ratio == "density"
+        and splitting == ("in_sample",)
+        and engines in (("tmle",), ("sdr",))
+        and any(kind in ("continuous", "mixed") for kind in treatment)
+    )
+    if guarded != (density_learner_family is not None):
+        raise ValueError(
+            f"row {row_id}: an in-sample density-route row at a continuous or mixed node "
+            "declares density_learner_family, and no other row does"
+        )
     key = SupportKey(
         kind="longitudinal",
-        engine=(engine,) if isinstance(engine, str) else tuple(engine),
+        engine=engines,
         family=frozenset(
             (
                 outcome_kind,
@@ -4558,6 +4576,11 @@ def long_row(
         options=(
             ("normalization", normalization),
             ("ratio", ratio),
+            *(
+                (("density_learner_family", density_learner_family),)
+                if density_learner_family is not None
+                else ()
+            ),
             ("survival_model", survival_model),
             ("targeting", targeting),
             ("isotonic", isotonic),
@@ -4714,6 +4737,8 @@ def _long_rows() -> tuple[SupportRow, ...]:
                 # measures the band (BAND_CELLS).
                 kinds=_LONG_BAND if suffix == "continuous" else _LONG_WALD,
                 cells=["interval_calibration"],
+                # Each study's dose density is a learned adaptive classifier over bins.
+                density_learner_family="adaptive" if suffix == "continuous" else None,
             )
         )
     # A declared dose atom at any node is a key axis of its own (X75): only the B_atom law of
@@ -4727,6 +4752,7 @@ def _long_rows() -> tuple[SupportRow, ...]:
             treatment=("continuous", "continuous"),
             dose_atoms=True,
             cells=["interval_calibration"],
+            density_learner_family="adaptive",
         )
     )
     rows += [
@@ -5162,6 +5188,7 @@ def _long_rows() -> tuple[SupportRow, ...]:
             missing=("complete",),
             treatment=("continuous", "continuous"),
             cells=["mtp"],
+            density_learner_family="adaptive",
         ),
         # The atom_sdr scenario and p5_sdr cell of ``mtp-boundaries`` (X75: a declared atom is
         # a key axis).
@@ -5174,6 +5201,7 @@ def _long_rows() -> tuple[SupportRow, ...]:
             treatment=("continuous", "continuous"),
             dose_atoms=True,
             cells=["mtp"],
+            density_learner_family="adaptive",
         ),
         long_row(
             "G24.mtp.cross_fitted",
@@ -5447,6 +5475,8 @@ def _long_rows() -> tuple[SupportRow, ...]:
                 treatment=treatment,
                 ratio=ratio,
                 cells=cells,
+                # The density route fits the oracle density of each component.
+                density_learner_family="known" if ratio == "density" else None,
             )
         )
     rows += _continuous_dose_rows()
@@ -5685,6 +5715,7 @@ def _continuous_dose_rows() -> list[SupportRow]:
                 missing=("complete",),
                 treatment=("continuous",) * nodes,
                 cells=[f"interval_calibration/up_learned_density_tau{nodes}__correctly_specified"],
+                density_learner_family="adaptive",
             )
         )
     tuned = "interval_calibration/{}__correctly_specified".format
@@ -5733,6 +5764,9 @@ def _continuous_dose_rows() -> list[SupportRow]:
                 ratio=ratio,
                 tuned_cap=True,
                 cells=cells,
+                density_learner_family=(
+                    "adaptive" if splitting == ("in_sample",) and ratio == "density" else None
+                ),
             )
         )
     # X75 S1 (mtp-tuning-extensions): a tuned cap at a dose with declared atoms, a fitted
@@ -5790,6 +5824,11 @@ def _continuous_dose_rows() -> list[SupportRow]:
                 outcome=BOUNDED,
                 ratio=ext_ratio,
                 cells=[tuned(label) for label in ext_labels],
+                density_learner_family=(
+                    "adaptive"
+                    if ext_splitting == ("in_sample",) and ext_ratio == "density"
+                    else None
+                ),
                 **ext_options,
             )
         )
@@ -6850,6 +6889,7 @@ def _hazard_mtp_rows() -> tuple[SupportRow, ...]:
             treatment=continuous,
             kinds=_LONG_BAND,
             cells=["gaussian_density", "untruncated_density"],
+            density_learner_family="adaptive",
             limits=[
                 "A Gaussian dose over five visits, truncated to [0, 5.5] and shifted by one with "
                 "the cap at 5.5, its ratio from the binned density at oracle_bins(n) bins. The "
