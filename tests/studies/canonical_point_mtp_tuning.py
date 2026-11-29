@@ -23,10 +23,12 @@ are the property cells of :mod:`tests.studies.point_mtp_tuning_properties`.
 **Red-cell reading, declared before any run.**  A positive below the band on a cell whose
 term-dropped control reads its expected ratio points to an under-counted term (the atom's
 :math:`f_c` normalisation, the stratum share, the respondent weighting).  A stratum row failing
-alone points to the stratum normalisation (M75-b2) or a thin stratum, read against its pilot
-``c``.  A failing fitted cell points to the per-fold policy or the fold-average aggregate.  The
-row's thread diagnoses on the committed replicates and fixes code, never the band, under a
-fresh declaration.  Publication policy is ``reporting``.
+alone points to the stratum normalisation (M75-b2), read against its pilot ratio.  A failing
+fitted cell points to the per-fold policy or the fold-average aggregate.  A red positive whose
+SE-ratio 99% interval contains 1, whose coverage is consistent with 0.95, and in which the
+diagnosis finds no defect is read as a finite-sample red and stated as a limit of its support
+row.  The owner is row X75: its thread diagnoses on the committed replicates and fixes code,
+never the band, under a fresh declaration.  Publication policy is ``reporting``.
 """
 
 from __future__ import annotations

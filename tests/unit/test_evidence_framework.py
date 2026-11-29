@@ -268,6 +268,8 @@ def test_a_validation_rule_control_must_cover_below_the_band() -> None:
     assert COVERAGE_CONTROLS == {
         "wrong_gamma_control": "wrong-gamma coverage below band",
         "validation_rule_control": "validation-rule coverage below band",
+        "pooled_tuner_truth_control": "pooled-tuner-truth coverage below band",
+        "respondent_truth_control": "respondent-truth coverage below band",
     }
     summary = pd.DataFrame(
         {

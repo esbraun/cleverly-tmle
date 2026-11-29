@@ -106,9 +106,12 @@ for _label, (_cell, _) in LABELS.items():
 #: Each fit set's n.  The strata cell fits n = 6,000, so that each stratum row rests on about
 #: 1,800 to 2,300 rows, near the other cells' 2,000: at n = 2,000 (about 610 to 780 rows a
 #: stratum) the pilot read stratum SE ratios 1.017 to 1.051 and the marginal 1.038, and at
-#: n = 6,000 it read 0.985 to 1.019 (``POINT_PILOT``).  A thin stratum's kernel estimate of
-#: ``f(theta)`` is noisy, and the curve divides by it, which inflates the reported SE at small
-#: ``n``.  That is a property of the stratum's sample size, not of the stratum construction.
+#: n = 6,000 it read 0.985 to 1.019 (``POINT_PILOT``).  The excess is not in the tuning term:
+#: at n = 2,000 each row's term-dropped ratio over its expected ratio matched its full SE ratio.
+#: Nor is it in the stratum construction: a paired probe (300 draws, design review S1) read each
+#: stratum row equal to an unstratified fit on that stratum's rows alone (SE ratio 0.9995 to
+#: 0.9998, estimate correlation 1.000).  It is a small-sample property of fits on 610 to 780
+#: rows of the stratum laws, which the declared n moves to the other cells' size.
 CELL_N: dict[str, int] = {cell: 6_000 if cell == "strata" else CALIBRATION_N for cell in FIT_SETS}
 #: The committed pilot (plans ``rows/X75/s2-pilot.json``): each arm's SE ratio, noise SD and
 #: control readings, and the estimation-error correlations of the arms that share a fit.

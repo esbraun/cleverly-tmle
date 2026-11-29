@@ -1196,10 +1196,14 @@ SE_CONTROL_SIDES: dict[str, Literal["below", "above"]] = {
 #: standard error stays honest, so their coverage interval must lie wholly below the band floor,
 #: each with the name of its accounting clause.  X82 SH: a bound at a smaller ``Gamma`` read
 #: against the declared bound's truth.  X11 PR C: a learned rule fitted on the validation rows
-#: that then evaluate it, whose estimate is optimistic for its own value.
+#: that then evaluate it, whose estimate is optimistic for its own value.  X75 S2: a tuned
+#: stratum row scored on the stratum's mean under the pooled tuner's cap, and a missing-outcome
+#: row scored on the mean under the respondents' tuner's cap, each a fixed bias.
 COVERAGE_CONTROLS: dict[str, str] = {
     "wrong_gamma_control": "wrong-gamma coverage below band",
     "validation_rule_control": "validation-rule coverage below band",
+    "pooled_tuner_truth_control": "pooled-tuner-truth coverage below band",
+    "respondent_truth_control": "respondent-truth coverage below band",
 }
 
 

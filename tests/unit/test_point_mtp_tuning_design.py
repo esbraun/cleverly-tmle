@@ -342,3 +342,21 @@ def test_the_budget_is_recorded() -> None:
     assert set(properties.BUDGET["seconds"]) == set(study.CELLS)
     assert hours["python_total"] == pytest.approx(hours["calibration"] + hours["primary"])
     assert hours["python_total"] < 20.0
+
+
+def test_the_atom_cap_sits_far_from_the_atom_image() -> None:
+    """The plan's margin: the cap lies at least 8 tuner SEs below the atom's image, so no
+    replication's tuned cap reaches it (measured 27)."""
+    law = laws.ATOM_LAW
+    ((value, _),) = law.atoms
+    gap = (value + 1.0 - float(law.theta[0])) / law.tuner_se(N)
+    assert gap > 8.0
+
+
+def test_a_small_property_run_summarizes() -> None:
+    """Every declared control kind has a verdict rule: two replicates of every fit set run
+    through the rows, the derived controls and the summary (design review B1)."""
+    rows = _quiet(lambda: properties.generate_property_rows(n_jobs=1, budget=2))
+    assert set(rows["cell"]) == set(study.PROPERTY_CELLS["interval_calibration"])
+    summary = _quiet(lambda: properties.summarize_properties(rows))
+    assert set(summary["cell"]) >= set(study.PROPERTY_CELLS["interval_calibration"])
