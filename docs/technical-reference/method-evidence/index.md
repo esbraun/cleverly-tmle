@@ -134,6 +134,7 @@ stratified-dr-tmle-foldwise
 
 adaptive-iptw
 adaptive-iptw-pairing
+adaptive-iptw-regime-missing-crossfit
 adaptive-tmle-selective
 adaptive-tmle-trial
 ```
@@ -156,7 +157,9 @@ mtp-policy-variance
 mtp-pricing
 mtp-pricing-censored
 mtp-tuning
+mtp-tuning-extensions
 point-modified-treatment-policies
+point-mtp-tuning
 point-shift-learned-density
 repeated-outcome-ipsi
 stochastic-categorical-longitudinal-tmle

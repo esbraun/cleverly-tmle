@@ -218,6 +218,9 @@ def test_an_inflated_standard_error_control_must_rise_above_the_band() -> None:
         "share_dropped_control": "below",
         "interpolating_control": "below",
         "mar_variance_control": "below",
+        "atom_term_dropped_control": "below",
+        "atom_normalisation_control": "below",
+        "continuity_form_control": "above",
     }
     with pytest.raises(ValueError, match="unknown side"):
         se_ratio_leaves_band(Interval(1.0, 1.1), (0.93, 1.07), "beside")  # type: ignore[arg-type]
@@ -268,6 +271,8 @@ def test_a_validation_rule_control_must_cover_below_the_band() -> None:
     assert COVERAGE_CONTROLS == {
         "wrong_gamma_control": "wrong-gamma coverage below band",
         "validation_rule_control": "validation-rule coverage below band",
+        "pooled_tuner_truth_control": "pooled-tuner-truth coverage below band",
+        "respondent_truth_control": "respondent-truth coverage below band",
     }
     summary = pd.DataFrame(
         {

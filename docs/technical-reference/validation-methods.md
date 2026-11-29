@@ -932,7 +932,7 @@ matching capability row therefore carry one reason.
 | a longitudinal fit | any registered longitudinal derivation. See [F16](../roadmap.md#f16-longitudinal-sensitivity-bound-estimation) |
 | an `rr_tilt` parameter axis | an implementation. A risk-ratio tilt mean is a linear functional of the outcome regression and has a Riesz representer, so the bound is well posed here |
 | an `msm` axis with a continuous dose or a link other than `"identity"` | a representer. A continuous dose reads the treatment density at quadrature doses, and under another link the coefficient is not linear in the outcome regression |
-| a `policy` axis with a randomized, fold-tuned, or joint policy set | a combination of the component representers |
+| a `policy` axis with a randomized, fold-tuned, fitted (`FittedPolicy`), or joint policy set | a combination of the component representers |
 | a `policy` axis on a continuous dose, where an observed or a shifted dose is not a declared dose atom | a derived representer for a fitted dose density, and a guarantee for $\hat\nu^2$. On the binned density, read as a corrected log polygon, nothing keeps the doubly robust $\hat\nu^2$ positive |
 | a `learned_rule` fit of several splits, or of a `FrozenLearnedRule` | one set of fold rules to hold fixed. A fit of several splits has one set per split, and the median of their bounds estimates no defined parameter. A frozen rule holds one realized rule per row and no fold rule. The point bound of a learned-rule fit of one split is below |
 | an `ipsi` parameter axis | a bound that covers it. An incremental intervention tilts the treatment mechanism, so the mechanism is part of the estimand rather than a nuisance |
@@ -2659,6 +2659,7 @@ of the roadmap also has a part that waits on published theory, as the
 | a cell that moves the treatment of a fit with a missing outcome, and no `observation_reads=` | `implementation_gap` | the observation mechanism may read the treatment, and then the flip breaks missing at random. Outcome-axis cells run. See [F12](../roadmap.md#f12-missing-outcome-simulated-confounding-replay) |
 | a cell that moves a declared missing treatment, and no `observation_reads=` | `implementation_gap` | as the missing-outcome row. See [F12](../roadmap.md#f12-missing-outcome-simulated-confounding-replay) |
 | a cell that moves the treatment of a controlled direct effect | `implementation_gap` | a flip of the treatment makes the latent confound the intermediate and the outcome by an unnamed path. The intermediate and outcome axes run. See [F15](../roadmap.md#f15-controlled-direct-effect-simulated-confounding-replay) |
+| a cell that moves a dose with declared atoms (`dose_atoms=`), at a point treatment or a longitudinal node | `implementation_gap` | the scaled latent spreads each atom's recorded mass over a continuum, so the refit reads no mass at the declared atoms and cannot replay the declared design. Outcome-axis cells run, and refit a tuned cap or a fitted policy on each cell. See [X66](../roadmap.md#x66-simulated-confounding-beyond-x82-part-f) part (m) |
 | identification other than a backdoor mean contrast with explicit adjustment | `invalid_declaration` | the surface reads registered explicit-adjustment provenance |
 | ATT or ATC under C-TMLE or DR-TMLE | `implementation_gap` | `CTMLE` and `DRTMLE` refuse these functionals when they estimate, so no such fitted result exists |
 | a binary fit under an estimator class that does not declare `simulated_confounding_replay = True` | `implementation_gap` | the surface refits the stored estimator, and the declaration states that its `refit` refits every nuisance. The class itself must declare it, so a subclass does not inherit it. See [X82](../roadmap.md#x82-refutation-and-sensitivity-checks-for-every-estimator) part F, further replays (e) |
@@ -3466,7 +3467,7 @@ frame it reads: a bound that kept state between calls would give the refit a dif
 data set from the one the checks passed.
 
 The support check also runs with every row at the smallest and the largest pooled position. On a panel with up to four banded
-nodes, it runs at each combination of the two extremes across the nodes. A tuned regimen gets the
+nodes, it runs at each combination of the two extremes across the nodes. A regimen with a tuned cap or a fitted policy gets the
 per-draw check only. The banded placebo prints a verdict on the two configurations of the
 [band-rank placebo study](method-evidence/refuter-calibration-band.md). On any other fit it reads
 descriptively. Both rows name the study's own classifier learner, so a banded user fit with another
@@ -3731,7 +3732,7 @@ gives the policy requests that are refused, and the roadmap id of each.
 | request | refusal | roadmap |
 | --- | --- | --- |
 | a policy target on a fit with a missing treatment, in the held design | the held design reads the held arm as the natural arm. An unrecorded row has none | [X82](../roadmap.md#x82-refutation-and-sensitivity-checks-for-every-estimator) |
-| a cap that a tuner such as `DoseQuantile` resolves | the truth applies the declared map. A tuned cap has no map until a fit resolves it | [X82](../roadmap.md#x82-refutation-and-sensitivity-checks-for-every-estimator) |
+| a cap that a tuner such as `DoseQuantile` resolves, or a `FittedPolicy` | the truth applies the declared map. A tuned cap or a fitted policy has no map until a fit resolves it | [X82](../roadmap.md#x82-refutation-and-sensitivity-checks-for-every-estimator) |
 | `arm_effects` on a continuous treatment | a dose has no arms. The scalar `effect` gives the term `effect * dose` | none. Declare `effect` |
 | a risk-ratio tilt | the tilt reads the true mechanism, so only a plasmode can read it. That plasmode is not built | [X82](../roadmap.md#x82-refutation-and-sensitivity-checks-for-every-estimator) part E (c) |
 | a learned rule | no generated truth | [X82](../roadmap.md#x82-refutation-and-sensitivity-checks-for-every-estimator) |
@@ -3999,7 +4000,7 @@ The table gives the panels that the plasmode refuses, with roadmap id
 | a held baseline decision, or a node with no treatment decision | the draw draws one treatment at each node |
 | a declared known mechanism | the frozen model replaces the declared one |
 | a clustered or weighted panel | resampled rows do not carry the cluster or weight law |
-| a regimen with a tuned cap or an odds tilt | the truth has no frozen map for the node |
+| a regimen with a tuned cap, a fitted policy or an odds tilt | the truth has no frozen map for the node |
 | a treatment node with levels other than 0 and 1 | the outcome adds the effect once per treated node |
 
 #### Generated outcomes on the held history

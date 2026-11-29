@@ -534,7 +534,16 @@ Each stratum curve is $I(S=s) D_s / P_n(S=s)$. The table gives the construction 
 | arm means and contrasts, ATT, ATC, PAR, regimes, shifts, MSMs under every link, the natural-course mean in sample and stacked | the blocks in one pooled fluctuation |
 | incremental interventions (`incremental=`) | outcome blocks and treatment-mechanism blocks, alternating until both settle |
 | continuous-dose MSMs | as the MSMs above; a dose has no arm share |
+| a shift with a data-tuned cap | the blocks in one pooled fluctuation, with each stratum's tuner fitted on that stratum's rows and its tuning term added to the stratum curve |
 | `DRTMLE` at a non-empty `guard` | every equation and tilt in blocks, with every reduced regression fitted inside each stratum |
+
+A tuned cap inside strata estimates $\Phi_s(\theta_s)$, the mean under the cap tuned on the
+stratum's own dose law. Its tuning term is $\partial\Phi_s/\partial\theta_s'\,\mathrm{IF}_{\theta,s}$
+with the stratum's conditional quantile influence function, so the prefactor $I(S=s)/P_n(S=s)$
+enters once. The marginal row, labelled `ey_policy[<name>, stratum caps]`, is the
+$P_n(S=s)$-weighted mixture. It estimates the mean under the policy whose cap is each stratum's
+own quantile, which is not the parameter of the unstratified `DoseQuantile` fit, whose cap is the
+pooled quantile.
 
 The marginal estimate of an alternating group is the $P_n(S=s)$-weighted mixture of the stratum
 estimates. A linked MSM is the exception: its marginal coefficients come from their own
@@ -2811,6 +2820,21 @@ declared derivative of the inverse must equal $1 / d'(a)$ from a central differe
 `policy_kind="known"` declares that the map does not
 depend on the observed-data law, and a fit accepts no other value. A policy that fails these
 checks is refused before any nuisance fit.
+
+A cap may instead come from the data through a tuner, `Shift(delta, cap=DoseQuantile(q),
+target=...)` or `cap=SupportBoundary(...)`, with the two targets and the atom rules stated in
+[data-tuned caps and fitted policies](longitudinal-tmle.md#data-tuned-caps-and-fitted-policies).
+At a point treatment the tuned cap composes with `dose_atoms=`, `strata=` (above), a missing
+outcome and an intermediate. With `delta=` every dose is observed, so the tuner reads every row
+and its influence function is unchanged, and the derivative of the mean in the cap is the kernel
+average at the respondent outcome regression. A tuner fitted on the respondents alone would
+estimate the quantile of the respondent dose law, which differs from the dose law when response
+depends on the dose. With `intermediate=` the tuner reads the dose law, which $Z$ does not change,
+and each level $z$ carries its own term
+$\partial\Phi_z/\partial\theta'\,\mathrm{IF}_\theta$ with the outcome regression read at
+$(c(W), z, W)$. A `FittedPolicy` takes the fold-average target as at a longitudinal node: `fit`
+reads each outer fold's training covariates, treatment and outcome, and fold $v$'s held-out rows
+are evaluated under fold $v$'s returned policy.
 
 On a categorical treatment the ratio is the discrete formula
 $g^d(b \mid w) = \sum_a 1\{d(a, w) = b\}\, g(a \mid w)$, and a map must return a level of the

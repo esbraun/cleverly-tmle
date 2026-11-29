@@ -3977,6 +3977,48 @@ class DiagnosticsFacade(_CapabilityFacade):
 
         return _cached(self._result, "diagnostics.influence", (), {}, compute)
 
+    def tuning(self) -> tuple[Any, ...]:
+        """The record of each data-tuned cap the fit resolved (X75 plan 2.1, Diagnostics).
+
+        A direct call only, as :meth:`influence` is: the operation is not part of
+        :meth:`run_all` or the assessment battery.  The fit already warns with
+        :class:`~cleverly.exceptions.TuningEdgeWarning` when a map sits near condition A3
+        or A4.
+
+        Returns
+        -------
+        tuple of TuningRecord
+            One :class:`~cleverly.interventions.tuning.TuningRecord` per tuned map: the map
+            at :math:`\\theta_n` of a population target, and each fold's map of a
+            fold-average target, in the order of the declared policies, nodes and
+            components.
+
+        Raises
+        ------
+        CapabilityError
+            ``invalid_declaration`` when the fit resolved no data-tuned cap.
+        """
+        records: tuple[Any, ...] = ()
+        if _family(self._result) == "longitudinal":
+            plans = getattr(self._result.replay_recipe, "plans", None) or ()
+            records = tuple(
+                record
+                for plan in plans
+                for tuning in getattr(plan, "tuning", ())
+                for record in tuning.records
+            )
+        else:
+            nuisance = getattr(self._result, "nuisance", None)
+            policies = getattr(nuisance, "policies", None)
+            records = tuple(getattr(policies, "tuning", ()))
+        if not records:
+            raise CapabilityError(
+                "the fit resolved no data-tuned cap, so it has no tuning record",
+                reason=RefusalReason.INVALID_DECLARATION,
+                alternative="Declare a policy whose cap is DoseQuantile or SupportBoundary.",
+            )
+        return records
+
     def score_equations(self, *, tolerance: float | None = None) -> Any:
         """Whether targeting solved the score equations this fit relies on.
 

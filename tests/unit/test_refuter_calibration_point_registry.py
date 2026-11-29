@@ -66,11 +66,14 @@ def _control_events(name: str, column: str = "NC", trials: int = study.SIZE_TRIA
 
 
 def _method(name: str, recorded: str) -> str:
-    """The method axis of a cell. The run recorded a ``CTMLE`` by its class name, before the
-    axis named the strategy; the declared estimator gives the variant it ran."""
+    """The method axis of a cell, as the run recorded it, which the declared estimator must give.
+
+    The axis names a ``CTMLE`` cell's strategy (``CTMLE[greedy]``), so the recorded value and
+    the declared estimator's axis are compared whole.
+    """
     axis = method_axis(study.estimator(study.CELLS[name], seed=0))
-    assert axis.split("[")[0] == recorded
-    return axis
+    assert axis == recorded
+    return recorded
 
 
 def _cells() -> dict[str, CalibrationCell]:

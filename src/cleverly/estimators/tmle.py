@@ -260,6 +260,7 @@ from ..inference.multiplier import (
 )
 from ..inference.results import attach_bootstrap
 from ..interventions import (
+    FittedPolicy,
     Incremental,
     IPSISet,
     Policy,
@@ -303,6 +304,7 @@ from ..interventions.learned import (
 )
 from ..interventions.policy import (
     JointPolicy,
+    declares_fitted,
     preflight_point_policies,
     preflight_vector_policies,
     refuse_policy_declarations,
@@ -373,10 +375,12 @@ from ._strata import (
 from ._tuned_policies import (
     PointTunedPolicies,
     check_point_tunings,
+    declares_data_dependent,
     declares_tuned,
     expanded_branches,
     in_sample_policies,
     learner_backed_tuners,
+    plan_fitted_policies,
     plan_tuner_fits,
     refuse_tuned_compositions,
     resolve_point_policies,
@@ -782,6 +786,20 @@ def _refuse_mixed_tilts(policies: Sequence[object]) -> None:
                 "natural course a tilt fit contrasts against."
             ),
             roadmap="X57",
+        )
+
+
+def _check_tilt_treatment(policies: Sequence[object], data: CausalData) -> None:
+    """Refuse a risk-ratio tilt at a treatment that is not binary and coded 0 and 1."""
+    if not any(isinstance(item, RiskRatioTilt) for item in policies):
+        return
+    levels = [] if data.is_continuous_treatment else list(data.treatment_levels)
+    if data.is_continuous_treatment or sorted(float(level) for level in levels) != [0.0, 1.0]:
+        raise DataError(
+            f"RiskRatioTilt sets a binary treatment coded 0 and 1, but {data.treatment_name} "
+            + ("is continuous" if data.is_continuous_treatment else f"has levels {levels}")
+            + ". It is lmtp's ipsi(), which keeps a treated unit treated with probability "
+            "delta and otherwise sets it to 0"
         )
 
 
@@ -2253,12 +2271,15 @@ class TMLE:
         return "one draw"
 
     def _plan_deferred(self, data: CausalData, builder: PlanBuilder) -> None:
-        """Name the checks that read a learner-backed tuner's fitted map, which the fit runs."""
+        """Name the checks that read a learner-backed tuner's fitted map, or a fitted
+        policy's returned policies, which the fit runs."""
         del data
-        if declares_tuned(self.policies) and learner_backed_tuners(self.policies):
+        learned = declares_tuned(self.policies) and learner_backed_tuners(self.policies)
+        fitted = declares_fitted(self.policies)
+        if learned or fitted:
             from ._tuned_policies import unpreviewed_point_checks
 
-            builder.defer(*unpreviewed_point_checks())
+            builder.defer(*unpreviewed_point_checks(fitted=fitted, tuned=learned))
 
     def _planned_fit_single(
         self, data: CausalData, *, intermediate_value: float | None = None
@@ -2462,6 +2483,27 @@ class TMLE:
         maps need the fitted tuner.
         """
         if not self.policies:
+            return 0, ()
+        if declares_fitted(self.policies):
+            # X75 part (e): a preview never calls a fitted policy's fit.  It counts the
+            # calls and the tuner fits, and leaves the classifier fits and the checks of
+            # each returned policy to the fit (``PlannedFits.unpreviewed``).
+            check_point_tunings(self.policies, data, folds)
+            for policy in self.policies:
+                if isinstance(policy, FittedPolicy):
+                    builder.add(
+                        "fitted policy",
+                        f"fit called per fold, {scope}",
+                        f"fitted policy {policy.name}",
+                        plan_fitted_policies(policy, folds),
+                    )
+            if learner_backed_tuners(self.policies):
+                builder.add(
+                    "tuner",
+                    f"tuned cap fitted on every row and per fold, {scope}",
+                    self._plan_tuner_label(),
+                    plan_tuner_fits(self.policies, data, folds=folds, in_sample=True),
+                )
             return 0, ()
         if declares_tuned(self.policies) and learner_backed_tuners(self.policies):
             check_point_tunings(self.policies, data, folds)
@@ -2778,7 +2820,7 @@ class TMLE:
                 min_fits=count.fits * low // per,
             )
         if self.policies and self.ratio == "classifier":
-            if declares_tuned(self.policies):
+            if declares_data_dependent(self.policies):
                 classifier_fits = expanded_branches(self.policies, draws[0][0])
             else:
                 classifier_fits = classifier_branches(data, tuple(self.policies))
@@ -2795,7 +2837,7 @@ class TMLE:
             screen_treatment=self.screen_treatment,
             min_retain=self.min_retain,
             has_policies=bool(self.policies),
-            policies=() if declares_tuned(self.policies) else tuple(self.policies),
+            policies=() if declares_data_dependent(self.policies) else tuple(self.policies),
             classifier_fits=classifier_fits,
             policy_ratio=self._route,
             density_bins=self.density_bins,
@@ -5678,43 +5720,34 @@ class TMLE:
         a fold-average target is checked over every row when the fit evaluates it.
         """
         tuned = declares_tuned(self.policies)
-        if tuned:
+        if declares_data_dependent(self.policies):
             refuse_tuned_compositions(self, data)
         # The planned-fit preview stops before a tuner that fits a learner, so it leaves the
-        # checks that read the tuned map to the fit (``PlannedFits.unpreviewed``).
+        # checks that read the tuned map to the fit (``PlannedFits.unpreviewed``).  A fitted
+        # policy has no map before its per-fold fit calls, so the fit checks each returned
+        # policy then (:meth:`_tuned_policies`), and the policies declared beside it here.
         deferred = tuned and self._defers_learned_tuners and learner_backed_tuners(self.policies)
+        fixed = tuple(item for item in self.policies if not isinstance(item, FittedPolicy))
         if data.treatment_kind == "vector":
             # :meth:`_refuse_vector_compositions` admits joint policies only.  The
             # undeclared atoms (R-b4) and a declared component support are checked here,
             # before any learner (X40 parts (a) and (b)).
             # A tuned component is read at the tuner fitted on every row.
-            if self.policies and not deferred:
+            if fixed and not deferred:
                 preflight_vector_policies(
-                    in_sample_policies(self.policies, data) if tuned else tuple(self.policies),
+                    in_sample_policies(fixed, data) if tuned else fixed,
                     data,
                     ratio=self._route,
                     density_bins=self.density_bins,
                 )
             return
-        if self.policies and any(isinstance(item, RiskRatioTilt) for item in self.policies):
-            levels = [] if data.is_continuous_treatment else list(data.treatment_levels)
-            if data.is_continuous_treatment or sorted(float(level) for level in levels) != [
-                0.0,
-                1.0,
-            ]:
-                raise DataError(
-                    f"RiskRatioTilt sets a binary treatment coded 0 and 1, but "
-                    f"{data.treatment_name} "
-                    + ("is continuous" if data.is_continuous_treatment else f"has levels {levels}")
-                    + ". It is lmtp's ipsi(), which keeps a treated unit treated with "
-                    "probability delta and otherwise sets it to 0"
-                )
+        _check_tilt_treatment(self.policies, data)
         if data.is_continuous_treatment and self.policies:
             # The declared support, the declared atoms and the undeclared-atom check, all
             # before any learner (X40 parts (a) and (b)).
-            if not deferred:
+            if fixed and not deferred:
                 preflight_point_policies(
-                    in_sample_policies(self.policies, data) if tuned else tuple(self.policies),
+                    in_sample_policies(fixed, data) if tuned else fixed,
                     data,
                     ratio=self._route,
                     density_bins=self.density_bins,
@@ -6060,11 +6093,16 @@ class TMLE:
         )
         if tuned is not None:
             assert estimates.policies is not None
+            evaluated = estimates.policies
             estimates = replace(
                 estimates,
-                policies=tuned.finish(
-                    estimates.policies, estimates.outcome_probes, data, reference
-                ),
+                policies=tuned.finish(evaluated, estimates.outcome_probes, data, reference),
+                # With an intermediate, each level's tuning term reads the regression at
+                # that level (X75 part (d)); ``at_level`` swaps the level's set in.
+                policies_by_level={
+                    level: tuned.finish(evaluated, probes, data, reference)
+                    for level, probes in estimates.outcome_probes_by_level.items()
+                },
             )
         # Evaluated once and carried with the fits, so that every reuse -- retarget, and
         # so the truncation curve, the MNAR tilt, the omitted-variable bound -- targets
@@ -6106,14 +6144,22 @@ class TMLE:
         tuned = resolve_point_policies(self.policies, data, folds) if self.policies else None
         if tuned is not None:
             # Each fold's map, and each fold-average component, meets R-a1, R-b1 and R-b3
-            # before any learner, as the map at theta_n did in ``fit``.
-            preflight = (
-                preflight_vector_policies
-                if data.treatment_kind == "vector"
-                else preflight_point_policies
-            )
+            # before any learner, as the map at theta_n did in ``fit``.  A fitted policy's
+            # returned policies meet here every check a declared policy meets in
+            # ``_check_policies`` (X75 part (e)).
+            _refuse_mixed_tilts(tuned.expanded)
+            _check_tilt_treatment(tuned.expanded, data)
+            if data.treatment_kind == "vector":
+                preflight: Any = preflight_vector_policies
+            elif data.is_continuous_treatment:
+                preflight = preflight_point_policies
+            else:
+                preflight = None
             for fold_policies in (tuned.expanded, *(tuned.by_fold or ())):
-                preflight(fold_policies, data, ratio=self._route, density_bins=self.density_bins)
+                if preflight is not None:
+                    preflight(
+                        fold_policies, data, ratio=self._route, density_bins=self.density_bins
+                    )
         return tuned
 
     def _reads_fold_plug_in_rules(self) -> bool:

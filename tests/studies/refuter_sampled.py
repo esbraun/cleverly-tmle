@@ -237,7 +237,7 @@ PROPERTY_CELLS = {
 #: The primary phase: the I2-F fit's ATE against its exact truth, a sanity row on the law that
 #: no verdict of this study reads.
 SCENARIOS = {"gaussian": ("ate",)}
-PRIMARY_REPLICATES = 200
+PRIMARY_REPLICATES = 1_000
 N = 2_000
 PRIMARY_N = N
 
