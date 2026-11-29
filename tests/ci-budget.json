@@ -3,15 +3,15 @@
  "over_budget": {
   "few-cluster-floor-tmle": {
    "owner": "Speed up cleverly-tmle CI (follow-up: the study's property-verdict recomputation)",
-   "seconds": 2100
+   "seconds": 1650
   },
-  "longitudinal-repeated-sdr": {
-   "owner": "Speed up cleverly-tmle CI (follow-up: the study's negative-control recomputation)",
-   "seconds": 1600
+  "marginal_sensitivity": {
+   "owner": "Speed up cleverly-tmle CI (follow-up: the module is one xdist group; 1683 s on 3.11 and 1544 s on 3.12 locked, 537 s on 3.13 latest)",
+   "seconds": 1700
   },
   "omitted-variable-bound-plugin-se": {
    "owner": "Speed up cleverly-tmle CI (follow-up: the study's failure-accounting recomputation)",
-   "seconds": 1800
+   "seconds": 1550
   }
  },
  "unit_seconds": 1500
