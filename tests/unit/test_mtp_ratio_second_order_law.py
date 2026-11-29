@@ -436,7 +436,9 @@ def test_the_sizing_rule_sizes_the_matched_law_at_its_own_noise() -> None:
     assert near["H123 n=2000"] is None or near["H123 n=2000"] > 400
 
 
-def _synthetic_pilot(directory: Any, *, old_net_shift: float, old_curve: float = 0.07) -> None:
+def _synthetic_pilot(
+    directory: Any, *, old_net_shift: float, old_curve: float = 0.07, curve_noise: float = 0.0
+) -> None:
     """50 pilot draws of H1 and H3 per size; H1's estimate carries ``old_net_shift P_n D0``."""
     rng = np.random.default_rng(11)
     for n in runner.SIZES:
@@ -454,9 +456,13 @@ def _synthetic_pilot(directory: Any, *, old_net_shift: float, old_curve: float =
                     "ratio_max": 5.0,
                     "ratio_ess": 1300.0,
                 }
-                c3[label] = dict(row, estimate=0.02 + pn + rem, curve_var=0.09)
+                c3[label] = dict(
+                    row, estimate=0.02 + pn + rem, curve_var=0.09 + rng.normal(0.0, curve_noise)
+                )
                 c1[label] = dict(
-                    row, estimate=0.02 + pn + rem + old_net_shift * pn, curve_var=old_curve
+                    row,
+                    estimate=0.02 + pn + rem + old_net_shift * pn,
+                    curve_var=old_curve + rng.normal(0.0, curve_noise),
                 )
             for arm, contrasts in (("H1", c1), ("H3", c3)):
                 rows[arm].append(
@@ -486,6 +492,14 @@ def test_the_pilot_sees_a_defect_and_sizes_on_the_old_defaults_distance(tmp_path
     blind.mkdir()
     _synthetic_pilot(blind, old_net_shift=-0.6, old_curve=0.087)  # a gap of 0.033
     assert not reader.pilot(blind, "abc1234")["sees the defect"]
+    # Gaps of 0.054 and 0.067 with noisy curves: past the margin as points, but
+    # not with the noise allowance, so the law does not see the defect.
+    near = tmp_path / "near"
+    near.mkdir()
+    _synthetic_pilot(near, old_net_shift=-0.6, old_curve=0.0865, curve_noise=0.005)
+    noisy = reader.pilot(near, "abc1234")
+    assert not noisy["sees the defect"]
+    assert all(abs(noisy[f"{k} n=8000"]["curve gap"]) > 0.05 for k in law.MOVING)
     assert all(v > 0.0 for v in result["old default's net distance, lower bound"].values())
     assert set(result["R"]) == {f"{p} n={n}" for p in ("H123", "H45") for n in runner.SIZES}
 
