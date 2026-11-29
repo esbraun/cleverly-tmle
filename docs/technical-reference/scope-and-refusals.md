@@ -905,7 +905,10 @@ these refusals and shows that every one but the last fires before any learner.
 | a continuous or mixed node at or after the first declared node | `different_estimand` | a static dose on a continuous treatment is not pathwise differentiable (Díaz et al. 2023, Section 4) |
 | a treatment held over the nodes | `api_redirection` | a held design has one decision; fit `LTMLE` with an MSM over the two arms |
 | a feature that reads the node's treatment or later, or a later covariate | `invalid_declaration` | the parser's texts, shared with `StructuralNestedMean` |
-| `weights=` without `weights_kind="known"`, or a negative or non-finite weight | `invalid_declaration` | the projection weight must be a known function of the history |
+| a feature that reads a mixed node before the declared one | `invalid_declaration` | a vector node with a continuous component has no single coding; a mixed node no feature reads is history |
+| a malformed `nodes=` or `reference=` entry, a reference level the node does not hold, or a `reference=` key for a node before the first declared node | `invalid_declaration` | a node before the first declared one is history, held as observed, and has no reference |
+| two levels of a node whose printed names coincide | `invalid_declaration` | each cell is named by its level's printed name |
+| `weights=` without `weights_kind="known"`, `weights_kind=` without `weights=`, or a negative or non-finite weight | `invalid_declaration` | the projection weight must be a known function of the history |
 | $M_t$ singular on the rows at $t$ | `invalid_declaration` | the shipped rank check, naming the node |
 | censoring before a declared node | `implementation_gap` (X99) | the pre-node stage is not built yet |
 | a survival, competing-risk or repeated outcome, `horizons=`, `eliminate=` | `implementation_gap` (X99) | the horizon blocks and the at-risk projection are not built yet |

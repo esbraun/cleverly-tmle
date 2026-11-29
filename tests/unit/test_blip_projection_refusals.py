@@ -6,6 +6,7 @@ fits shows. The pinned cell is found inside a node's backward pass and names the
 
 from __future__ import annotations
 
+import dataclasses
 import warnings
 from typing import Any, ClassVar
 
@@ -241,3 +242,107 @@ def test_a_pinned_cell_is_refused_inside_the_pass_and_names_the_node() -> None:
     assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
     assert str(caught.value.refusal.condition).startswith("at node 2 (A2), ")
     assert Counting.fits > 0
+
+
+def _mixed_frame() -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Node 1 is the vector ``(A1, D1)`` with a continuous ``D1``: a mixed node."""
+    frame = _frame()
+    frame["D1"] = frame["W2"] + 0.1 * np.random.default_rng(0).normal(size=len(frame))
+    columns = {
+        **COLUMNS,
+        "treatment": [["A1", "D1"], "A2"],
+        "continuous_treatment": ["D1"],
+    }
+    return frame, columns
+
+
+def test_a_mixed_node_at_or_after_the_first_node_is_a_different_estimand() -> None:
+    frame, columns = _mixed_frame()
+    error = _refused(lambda: _estimator().fit(frame, **columns), RefusalReason.DIFFERENT_ESTIMAND)
+    assert str(error.refusal.condition).startswith("the blip at node 1 holds node 1 at a fixed")
+
+
+def test_a_mixed_node_before_the_first_declared_node_is_history() -> None:
+    frame, columns = _mixed_frame()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = _estimator(nodes=[2], features={2: ["W1"]}).fit(frame, **columns)
+    assert list(result) == ["blip_projection[A2:1.0:intercept]", "blip_projection[A2:1.0:W1]"]
+
+
+def test_a_feature_that_reads_a_mixed_node_is_refused() -> None:
+    frame, columns = _mixed_frame()
+    error = _refused(
+        lambda: _estimator(nodes=[2], features={2: ["A1+D1"]}).fit(frame, **columns),
+        RefusalReason.INVALID_DECLARATION,
+    )
+    assert str(error.refusal.condition) == (
+        "the feature 'A1+D1' of node 2 reads the mixed node 'A1+D1', which has no single coding"
+    )
+
+
+def test_levels_that_print_alike_are_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two levels with one printed name would share a cell label, so the fit refuses them.
+
+    The data layer sorts the levels of a column, which no column of two types survives, so
+    the prepared panel is edited to hold such a pair.
+    """
+    from cleverly.longitudinal import estimator as estimator_module
+
+    original = estimator_module._SequentialEstimator._prepare
+
+    def prepare(*args: Any, **kwargs: Any) -> Any:
+        data = original(*args, **kwargs)
+        levels = (*data.treatment_levels[:1], (0.0, "0.0"))
+        return dataclasses.replace(data, treatment_levels=levels)
+
+    monkeypatch.setattr(estimator_module._SequentialEstimator, "_prepare", staticmethod(prepare))
+    error = _refused(
+        lambda: _estimator(nodes=[2]).fit(_frame(), **COLUMNS), RefusalReason.INVALID_DECLARATION
+    )
+    assert str(error.refusal.condition).startswith("two levels of node 2 print alike")
+
+
+@pytest.mark.parametrize(
+    ("nodes", "words"),
+    [
+        (["A3"], "nodes= names 'A3', which is not a treatment column"),
+        ([3], "nodes= names node 3; the nodes are 1 to 2"),
+        ([True], "a nodes= entry is a node counted from one or a treatment column; got True"),
+        ([1, "A1"], "nodes= names a node more than once"),
+        ([], "nodes= declares no node"),
+    ],
+    ids=["unknown column", "out of range", "a bool", "twice", "empty"],
+)
+def test_a_malformed_nodes_entry_is_refused(nodes: list[Any], words: str) -> None:
+    error = _refused(
+        lambda: _estimator(nodes=nodes).fit(_frame(), **COLUMNS),
+        RefusalReason.INVALID_DECLARATION,
+    )
+    assert str(error.refusal.condition).startswith(words), error.refusal.condition
+
+
+@pytest.mark.parametrize(
+    ("reference", "words"),
+    [
+        ({3: 0.0}, "reference= names node 3; the nodes are 1 to 2"),
+        ({1.5: 0.0}, "a reference= key is a node counted from one or a treatment column"),
+        ({"A2": 7.0}, "reference= names level 7.0 at node 2, which is not one of its levels"),
+        ({"A1": 1.0}, "reference= names node 'A1', which comes before the first declared node 2"),
+        ({1: 1.0}, "reference= names node 1, which comes before the first declared node 2"),
+    ],
+    ids=["out of range", "a float key", "unknown level", "history by column", "history by node"],
+)
+def test_a_malformed_reference_is_refused(reference: dict[Any, Any], words: str) -> None:
+    error = _refused(
+        lambda: _estimator(nodes=[2], reference=reference).fit(_frame(), **COLUMNS),
+        RefusalReason.INVALID_DECLARATION,
+    )
+    assert str(error.refusal.condition).startswith(words), error.refusal.condition
+
+
+def test_a_weight_declaration_without_a_weight_is_refused() -> None:
+    error = _refused(lambda: _estimator(weights_kind="known"), RefusalReason.INVALID_DECLARATION)
+    assert str(error.refusal.condition) == (
+        "weights_kind='known' declares a weights= callable; none given"
+    )

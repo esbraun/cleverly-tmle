@@ -194,7 +194,9 @@ def _shifted_fit() -> BlipProjectionResult:
 
 def _largest_curve_mean(result: BlipProjectionResult) -> float:
     """``max |P_n IC|`` over every coefficient: zero when the residuals are the targeted ones."""
-    return max(float(abs(np.sum(estimate.influence_curve))) for estimate in result.estimates.values())
+    return max(
+        float(abs(np.sum(estimate.influence_curve))) for estimate in result.estimates.values()
+    )
 
 
 def test_b2_a_wrong_initial_fit_is_targeted_to_the_truth() -> None:
@@ -414,7 +416,7 @@ def test_m8b_the_wrong_default_reference_moves_both_level_blocks(
         module,
         module,
         "_resolve_references",
-        [("levels[0] if levels", "levels[-1] if levels")],
+        [("treatment_levels[time - 1][0] if", "treatment_levels[time - 1][-1] if")],
     )
     law = laws.law_k()
     result = fit(law)

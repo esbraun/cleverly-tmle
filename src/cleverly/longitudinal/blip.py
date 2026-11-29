@@ -248,7 +248,8 @@ class BlipConfig:
     nodes : tuple of BlipNode
         The declared nodes, in time order.
     references : tuple
-        The reference level of every node, in time order.
+        The reference level of every node, in time order; ``None`` at a node before the
+        first declared one, which is history.
     weights_kind : str or None
         ``"known"`` with a declared projection weight, ``None`` with uniform weights.
     n_folds : int
@@ -332,13 +333,18 @@ def _resolve_nodes(data: LongitudinalData, nodes: Any) -> tuple[int, ...]:
     return tuple(sorted(times))
 
 
-def _resolve_references(data: LongitudinalData, declared: Mapping[Any, Any] | None) -> list[object]:
-    """The reference level of every node: the first level, or the declared one.
+def _resolve_references(
+    data: LongitudinalData, declared: Mapping[Any, Any] | None, first: int
+) -> list[object]:
+    """The reference level of every node from ``first`` on: the first level, or the declared one.
 
-    A dose node, which can only come before the first declared node, has no reference.
+    A node before ``first``, the first declared node, is history and has no reference
+    (``None``), so a ``reference=`` key for it is refused rather than ignored.  Such a node
+    may be a dose or a mixed node, which has no levels.
     """
     references: list[object] = [
-        levels[0] if levels else None for levels in data.treatment_levels[: data.n_times]
+        data.treatment_levels[time - 1][0] if time >= first else None
+        for time in range(1, data.n_times + 1)
     ]
     for key, label in (declared or {}).items():
         if isinstance(key, str) and key in data.treatment_names:
@@ -350,6 +356,12 @@ def _resolve_references(data: LongitudinalData, declared: Mapping[Any, Any] | No
         else:
             raise _invalid(
                 f"a reference= key is a node counted from one or a treatment column; got {key!r}"
+            )
+        if time < first:
+            raise _invalid(
+                f"reference= names node {key!r}, which comes before the first declared node "
+                f"{first}; a node before it is history, held as observed, and has no reference",
+                alternative="Declare a reference only for a declared node or a later one.",
             )
         levels = data.treatment_levels[time - 1]
         match = [level for level in levels if _same_label(label, level)]
@@ -507,6 +519,7 @@ class BlipProjection:
     reference : mapping or None, default=None
         The reference level of a node, keyed by node or treatment column.  A node with no
         key takes its first level.  Every node after a declared one is held at its reference.
+        A node before the first declared node is history and takes no key.
     horizons : None
         The horizons of a curve outcome, which this version does not fit.
     outcome_learner : learner or None, default=None
@@ -811,15 +824,16 @@ class BlipProjection:
         )
         node_fits: list[LongitudinalResult] = []
         pieces: list[_NodePieces] = []
+        references = tuple(_resolve_references(prepared, self.reference, nodes[0].time))
         for node, phi, weight in zip(nodes, phis, node_weights, strict=True):
-            fit = self._fit_node(prepared, node, phi, weight, folds, fit_seed)
+            fit = self._fit_node(prepared, node, references, phi, weight, folds, fit_seed)
             node_fits.append(fit)
             pieces.append(_read_node(node, fit, phi, weight))
         status = precedent_status(tuple(fit.inference_status for fit in node_fits))
         estimates = self._estimates(prepared, nodes, pieces, status, classification)
         config = BlipConfig(
             nodes=nodes,
-            references=tuple(_resolve_references(prepared, self.reference)),
+            references=references,
             weights_kind=self.weights_kind,
             n_folds=folds.n_folds,
             g_bounds=tuple(self.g_bounds),  # type: ignore[arg-type]
@@ -867,18 +881,7 @@ class BlipProjection:
                 )
         parsed = _parse_blip_features(data, self.features)
         layouts = tuple(parsed[time - 1] for time in times)
-        for layout in layouts:
-            for feature in layout.features:
-                for factor in feature.factors:
-                    if factor.kind == "treatment" and data.node_kind(factor.node) == "mixed":
-                        raise _invalid(
-                            f"the feature {feature.name!r} of node {layout.time} reads the "
-                            f"mixed node {data.treatment_names[factor.node - 1]!r}, which has "
-                            "no single coding",
-                            alternative="Declare a feature on a baseline column or a "
-                            "categorical earlier node.",
-                        )
-        references = _resolve_references(data, self.reference)
+        references = _resolve_references(data, self.reference, times[0])
         nodes = tuple(
             BlipNode(
                 time=time,
@@ -934,6 +937,7 @@ class BlipProjection:
         self,
         data: LongitudinalData,
         node: BlipNode,
+        references: tuple[object, ...],
         phi: FloatArray,
         weight: FloatArray,
         folds: Folds,
@@ -941,7 +945,6 @@ class BlipProjection:
     ) -> LongitudinalResult:
         """Stage A of one node: the pooled working-model TMLE on the node's sub-panel."""
         sub, rows = data.from_node(node.time)
-        references = _resolve_references(data, self.reference)
         later = references[node.time :]
         regimens = {str(level): [level, *later] for level in node.levels}
         terms, designs = _node_design(node, phi)

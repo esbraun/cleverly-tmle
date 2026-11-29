@@ -113,8 +113,17 @@ class _Node:
 
 
 def _is_dose(data: LongitudinalData, time: int) -> bool:
-    """Whether node ``time`` holds one dose.  The fit refuses a mixed node before this runs."""
+    """Whether node ``time`` holds one dose."""
     return data.node_kind(time) == "continuous"
+
+
+def _is_mixed(data: LongitudinalData, time: int) -> bool:
+    """Whether node ``time`` is a vector with a continuous component.
+
+    ``StructuralNestedMean`` refuses such a node before it parses its features. A blip
+    projection may hold one before its first declared node, as history no feature reads.
+    """
+    return data.node_kind(time) == "mixed"
 
 
 def _level_labels(data: LongitudinalData, time: int) -> tuple[object, ...]:
@@ -154,6 +163,8 @@ def _treatment_components(data: LongitudinalData, time: int) -> tuple[str, ...]:
 def _node_levels(data: LongitudinalData, time: int) -> tuple[str, ...]:
     if _is_dose(data, time):
         return ("dose",)
+    if _is_mixed(data, time):
+        return ()
     return tuple(str(level) for level in _level_labels(data, time)[1:])
 
 
@@ -198,6 +209,13 @@ def _atoms(data: LongitudinalData, name: str, time: int) -> list[tuple[str, _Fac
                     f"the blip feature {name!r} of node {time} reads the treatment of node "
                     f"{node}. A blip reads the baseline columns, the covariates through node "
                     f"{time} and the treatments before node {time}"
+                )
+            if _is_mixed(data, node):
+                raise _invalid(
+                    f"the feature {name!r} of node {time} reads the mixed node {name!r}, "
+                    "which has no single coding",
+                    alternative="Declare a feature on a baseline column or a categorical "
+                    "earlier node.",
                 )
             labels = _treatment_components(data, node)
             return [(label, _Factor("treatment", node, c)) for c, label in enumerate(labels)]
@@ -263,7 +281,7 @@ def _parse_blip_features(
             time=time,
             treatment=data.treatment_names[time - 1],
             continuous=_is_dose(data, time),
-            n_levels=0 if _is_dose(data, time) else _n_levels(data, time),
+            n_levels=0 if _is_dose(data, time) or _is_mixed(data, time) else _n_levels(data, time),
             levels=_node_levels(data, time),
             features=_node_features(data, time, by_node.get(time, [])),
         )
