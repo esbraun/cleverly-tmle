@@ -13,11 +13,13 @@ a fold's learner, trained on the rows outside one or two folds, converges to the
 mechanism as the in-sample learner, and the reduced regression's limit is the regression on
 that mechanism.  So to first order the cross-fitted spec of fit (ii) is the in-sample ``rm``
 spec at the study's ``n``.  The cross-fitted displacement the design review measured is lower,
-about 1.07 against 1.110 (the Jensen term of the held-out ``1/g``), and the model's untargeted SD
-and paired variance treat ``g`` as fixed, so they are upper bounds;
+1.073 ± 0.027 against 1.110 (the Jensen term of the held-out ``1/g``), and the model's
+untargeted SD and paired variance treat ``g`` as fixed, so they are upper bounds.  The sizing
+rule reads the measured displacement beside the model's paired variance, and
 :class:`TestNecessity` reads the model beside the measured values
-(:data:`~tests.studies.adaptive_iptw_regime_missing_crossfit.MEASURED_DISPLACEMENT`).  The saturated factor learners of fit (i) and of law MA converge to the law,
-where the loop starts at its fixed point, so their ``b`` is 0 exactly.
+(:data:`~tests.studies.adaptive_iptw_regime_missing_crossfit.MEASURED_DISPLACEMENT`).  The
+saturated factor learners of fit (i) and of law MA converge to the law, where the loop starts at
+its fixed point, so their ``b`` is 0 exactly.
 """
 
 from __future__ import annotations
@@ -99,11 +101,34 @@ def row_probability(reader: gate.Reader, replicates: int) -> float:
 
 
 def displacement_probability(replicates: int) -> float:
-    """The chance the paired displacement reaches the floor, under independent arms (a floor)."""
-    row = necessity()
+    """The chance the paired displacement reaches the floor: a lower bound.
+
+    It reads the measured cross-fitted displacement beside the model's paired variance, an upper
+    bound of the measured one.
+    """
     return support.displacement_pass_probability(
-        row["displacement"], 1.0 + row["ratio"] ** 2, replicates, floor=study.NECESSITY_THRESHOLD
+        study.MEASURED_DISPLACEMENT,
+        necessity()["model_variance"],
+        replicates,
+        floor=study.NECESSITY_THRESHOLD,
     )
+
+
+def _estimate_sd(displacement: float, replicates: int) -> float:
+    """The SD of a displacement estimate at the measured paired variance."""
+    return math.sqrt((study.MEASURED_PAIRED_VARIANCE + displacement**2 / 2.0) / replicates)
+
+
+def predictive_red_probability(replicates: int) -> float:
+    """The chance of a red displacement with no defect, carrying the SE of the prediction."""
+    displacement = study.MEASURED_DISPLACEMENT
+    spread = math.hypot(_estimate_sd(displacement, replicates), study.MEASURED_DISPLACEMENT_SE)
+    return float(norm.cdf((study.NECESSITY_THRESHOLD - displacement) / spread))
+
+
+def prediction_lower_bound() -> float:
+    """The one-sided 95% lower bound of the measured displacement."""
+    return study.MEASURED_DISPLACEMENT - float(norm.ppf(0.95)) * study.MEASURED_DISPLACEMENT_SE
 
 
 def family_probability(replicates: int) -> float:
@@ -237,16 +262,70 @@ class TestNecessity:
         control_b = study.MEASURED_DISPLACEMENT / study.MEASURED_SD_RATIO
         assert support.control_fail_probability(control_b, study.R_SCENE) >= 0.999
 
-    def test_a_red_displacement_excludes_the_measured_prediction(self) -> None:
-        """Why a red displacement has no diagnose-first clause (``RED_READING["necessity"]``).
+    def test_the_measured_displacement_and_its_se_are_the_probe_s(self) -> None:
+        """1.073 ± 0.027: the probe's ratio times the gate's in-sample reading, delta method."""
+        scale = study.GATE_INSAMPLE_DISPLACEMENT
+        scale_se = math.sqrt(
+            (study.GATE_INSAMPLE_PAIRED_VARIANCE + scale**2 / 2.0) / gate.R_RAISED["rm"]
+        )
+        ratio = study.MEASURED_RATIO
+        se = math.hypot(ratio * scale_se, scale * study.MEASURED_RATIO_SE)
+        assert ratio * scale == pytest.approx(study.MEASURED_DISPLACEMENT, abs=0.001)
+        assert se == pytest.approx(study.MEASURED_DISPLACEMENT_SE, abs=0.001)
+        assert prediction_lower_bound() == pytest.approx(1.028, abs=0.001)
 
-        The 99% upper end of a displacement estimate rises with the estimate, so its value at
-        the floor bounds that of every red; it lies below the measured displacement.
+    def test_the_predictive_red_probability_is_about_three_percent(self) -> None:
+        """With the prediction's SE, a red with no defect has probability 0.028, not 0.003."""
+        assert predictive_red_probability(study.R_SCENE) == pytest.approx(0.028, abs=0.001)
+        assert 1.0 - predictive_red_probability(study.R_SCENE) >= STRICT_TARGET
+        point = 1.0 - support.displacement_pass_probability(
+            study.MEASURED_DISPLACEMENT,
+            study.MEASURED_PAIRED_VARIANCE,
+            study.R_SCENE,
+            floor=study.NECESSITY_THRESHOLD,
+        )
+        assert point == pytest.approx(0.003, abs=0.001)
+
+    def test_a_red_s_interval_excludes_the_point_prediction_only(self) -> None:
+        """The 99% upper end of an estimate rises with it, so its value at the floor bounds every
+        red's: it lies below the point prediction, and above the prediction's lower bound.
         """
         floor = study.NECESSITY_THRESHOLD
+        upper = floor + float(norm.ppf(0.995)) * _estimate_sd(floor, study.R_SCENE)
+        assert upper == pytest.approx(1.065, abs=0.001)
+        assert upper < study.MEASURED_DISPLACEMENT
+        assert upper > prediction_lower_bound()
+
+    def test_a_red_displacement_stays_a_defect_suspect(self) -> None:
+        """The strict reading, chosen over a diagnose-first clause (``RED_READING["necessity"]``).
+
+        A clause excusing a red whose 99% interval reaches the prediction's lower bound would
+        excuse every red reading in ``[low, 1)``.  A defect that removes a tenth of the
+        displacement (one of the ten folds without the perturbation) reads there with
+        probability 0.41, against the 0.028 false-suspect rate the clause would save, so the
+        strict reading's cost is a diagnosis 3% of the time and the clause's a missed defect.
+        """
         z = float(norm.ppf(0.995))
-        scale = math.sqrt((study.MEASURED_PAIRED_VARIANCE + floor**2 / 2.0) / study.R_SCENE)
-        assert floor + z * scale < study.MEASURED_DISPLACEMENT
+        bound = prediction_lower_bound()
+        replicates = study.R_SCENE
+        # The smallest red reading whose interval reaches the bound, by bisection.
+        low, high = 0.8, study.NECESSITY_THRESHOLD
+        for _ in range(60):
+            mid = (low + high) / 2.0
+            low, high = (
+                (low, mid) if mid + z * _estimate_sd(mid, replicates) >= bound else (mid, high)
+            )
+        assert high == pytest.approx(0.966, abs=0.001)
+        defect = 0.9 * study.MEASURED_DISPLACEMENT
+        sd = _estimate_sd(defect, replicates)
+        excused = norm.cdf((study.NECESSITY_THRESHOLD - defect) / sd) - norm.cdf(
+            (high - defect) / sd
+        )
+        assert excused == pytest.approx(0.41, abs=0.01)
+        assert excused > 10 * predictive_red_probability(replicates)
+        reading = study.RED_READING["necessity"]
+        assert "never a finite-sample red" in reading
+        assert "about 0.03" in reading and "1.073 +/- 0.027" in reading
 
     def test_the_untargeted_error_has_the_perturbation_s_sign(self) -> None:
         """The perturbation raises the rule arm's fitted probability, so the mean falls.
@@ -259,11 +338,10 @@ class TestNecessity:
     def test_the_displacement_and_the_control_reach_their_floors(self) -> None:
         row = necessity()
         assert row["displacement"] >= study.NECESSITY_THRESHOLD
+        assert displacement_probability(study.R_SCENE) == pytest.approx(0.978, abs=0.001)
         assert displacement_probability(study.R_SCENE) >= STRICT_TARGET
-        model = support.displacement_pass_probability(
-            row["displacement"], row["model_variance"], study.R_SCENE, floor=1.0
-        )
-        assert model >= displacement_probability(study.R_SCENE) - 1e-9
+        # The sizing rule reads the measured value, below the first-order one.
+        assert row["displacement"] > study.MEASURED_DISPLACEMENT
         assert support.control_fail_probability(row["control_b"], study.R_SCENE) >= 0.999
 
     def test_a_targeting_step_that_moved_nothing_would_be_found(self) -> None:
@@ -281,6 +359,12 @@ class TestSizing:
         smaller = study.R_SCENE - study.R_STEP
         assert family_probability(smaller) < FAMILY_TARGET
         assert family_probability(study.R_SCENE) >= 0.999
+
+    def test_one_step_less_fails_the_displacement_floor(self) -> None:
+        """At 400 the displacement reaches its floor with 0.923, so the floor also needs 800."""
+        smaller = study.R_SCENE - study.R_STEP
+        assert displacement_probability(smaller) == pytest.approx(0.923, abs=0.001)
+        assert displacement_probability(smaller) < STRICT_TARGET
 
     def test_the_budget_is_one_and_a_half_times_the_work(self) -> None:
         seconds = study.FIT_SECONDS
