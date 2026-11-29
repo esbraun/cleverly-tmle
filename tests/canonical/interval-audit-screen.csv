@@ -134,6 +134,7 @@ option-markov-order,neutral,4,4,0.004643,,,0,
 option-outcome-by-arm,neutral,5,5,0.010625,,,0,
 option-patience,declared,3,3,0.423125,late_confounder_stop/lc3_ordered,patience_witness/lc1_greedy,0,"late_confounder_stop/lc3_ordered reads an exclusion share in its covered column, not an interval; the selector path withholds its interval (the study module states it)"
 option-ratio-trim,neutral,7,7,0.009375,,trim_necessity/ltmle_untrimmed,0,
+option-ratio-trim-hazard,neutral,13,0,0.0,,,0,
 option-stopping-ltmle,neutral,4,4,0.0025,,,0,
 option-stopping-point,neutral,10,10,0.00439,,,0,
 option-treatment-adjustment,neutral,5,5,0.00625,,,0,

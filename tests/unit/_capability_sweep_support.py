@@ -2131,6 +2131,14 @@ def fit_hazard_one_step() -> Any:
     return _fit_point_survival(survival_model="hazard", targeting="one_step")
 
 
+def fit_hazard_ratio_trim() -> Any:
+    """The iterative hazard curve with a binding ``ratio_trim=0.5`` (X80).
+
+    The trimmed status supplies no inference, so every row that needs an interval refuses.
+    """
+    return _fit_point_survival(survival_model="hazard", targeting="iterative", ratio_trim=0.5)
+
+
 def _hazard_msm_design(label: Any, horizon: int, frame: Any) -> Any:
     """The working model ``logit m = b0 + b1 a + b2 t`` over the two arms' horizon cells."""
     n = len(frame)
@@ -3428,6 +3436,9 @@ KINDS: dict[str, Kind] = {
     ),
     "ltmle_hazard_one_step": _kind(fit_hazard_one_step, *_READ, *_POINT),
     "ltmle_hazard_msm": _kind(fit_hazard_msm, *_READ, *_POINT),
+    # A trimmed hazard curve on a baseline design (X80): its truncation replay sweeps
+    # g_bounds= at the fitted trim, and its refits repeat the trim.
+    "ltmle_hazard_ratio_trim": _kind(fit_hazard_ratio_trim, *_READ, *_POINT),
     # Each policy is targeted by its own weighted walk, which no truncation replay
     # rebuilds (H25), so the truncation row reads unavailable.
     "ltmle_hazard_mtp": _kind(fit_hazard_mtp, *_READ, "refute"),

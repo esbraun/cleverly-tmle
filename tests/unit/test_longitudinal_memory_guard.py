@@ -220,7 +220,7 @@ def test_the_prediction_bounds_the_traced_peak_and_a_dropped_term_breaks_it(
     kept = {k: v for k, v in _memory_guard.CONSTANTS[family].items() if k not in dropped}
     monkeypatch.setitem(_memory_guard.CONSTANTS, family, kept)
     if "TU" in dropped:
-        monkeypatch.setattr(hazard_module, "path_peak", lambda *args: 0.0)
+        monkeypatch.setattr(hazard_module, "path_peak", lambda *args, **kwargs: 0.0)
     mutated = _memory_guard.predicted_bytes(counts)
     assert mutated < predicted
     assert not _bound_holds(peak, mutated), mutated / peak

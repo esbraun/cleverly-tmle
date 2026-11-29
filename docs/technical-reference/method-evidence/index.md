@@ -264,6 +264,7 @@ option-markov-order
 option-outcome-by-arm
 option-patience
 option-ratio-trim
+option-ratio-trim-hazard
 option-stopping-ltmle
 option-stopping-point
 option-treatment-adjustment

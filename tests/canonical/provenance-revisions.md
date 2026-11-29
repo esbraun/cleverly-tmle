@@ -1076,3 +1076,18 @@ a run" now carries the post-edit hash of its module.
 | `tests/studies/small_sample_wald.py` | the "Seeds" paragraph says `SEED` is also `drtmle-foldwise-n1500`'s seed, and that this study re-seeds at its next run |
 | `tests/studies/drtmle_foldwise_n1500.py` | the comment on `SEED` says the root was fresh when declared, and that `small-sample-wald` declared it later the same day |
 | `tests/studies/ovb_limit_coverage.py` | the comment on `SEED` says `marginal-bound-limit-coverage` holds the same seed, and that this study re-seeds at its next run |
+
+## Registration edits of `option-ratio-trim-hazard` (X80)
+
+The X80 registration edited three Python modules that the study's manifest records in
+`study_module_sha256`, or that its pilot ran, after the declared run. Each edit is
+result-neutral, and no recorded hash is rewritten. The run read each share cell's truth from its
+own setting, so the committed truths are the law's; only the declared-truth map of the property
+module keyed the 0.95 and 0.99 shares by one name. No artifact holds an estimand name, and no
+draw, fit, seed, cell or verdict reads a docstring.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/option_ratio_trim_hazard_properties.py` | `share_name` carries the trim quantile, so the declared truths of the 0.95 and 0.99 share cells no longer overwrite one another |
+| `tests/studies/canonical_option_ratio_trim_hazard.py` | the module docstring says the study is registered |
+| `tests/studies/option_ratio_trim_hazard_pilot.py` | the module docstring says the pilot ran |

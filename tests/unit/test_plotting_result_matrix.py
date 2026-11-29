@@ -489,6 +489,8 @@ FAMILIES: dict[str, Callable[[], Any]] = {
     # X70 (d) and (c): the hazard working model and the hazard modified treatment policy.
     "hazard_msm": sweep.fit_hazard_msm,
     "hazard_mtp": sweep.fit_hazard_mtp,
+    # X80: the hazard curve with a binding ratio_trim=, whose status supplies no inference.
+    "hazard_ratio_trim": sweep.fit_hazard_ratio_trim,
     # X70 (b1): the hazard path on a held design with covariates after baseline.
     "hazard_time_varying": sweep.fit_hazard_time_varying,
     # X70 (b2): the same backward pass with a treatment at several nodes.
@@ -1295,6 +1297,19 @@ EXPECTED: dict[str, dict[str, str]] = {
         "repeats": "ValueError: this fit has one cross-fitting",
         "bootstrap": "ValueError: this fit holds no bootstrap",
     },
+    # The points draw; influence() refuses, because the trimmed status withholds the interval.
+    "hazard_ratio_trim": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "ValueError: ate_regimen[a1 vs a0 @ t=1]:",
+        "overlap": "draws",
+        "weights": "draws",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
     "hazard_time_varying": {
         "forest": "draws",
         "curve": "draws",
@@ -1714,6 +1729,28 @@ def test_the_curve_draws_a_supplemented_interval_and_names_the_band_gap(fits: An
     assert name in gap[0]
     assert "risk_regimen[arm1 @ t=1]" not in gap[0]
     plt.close(fig)
+
+
+@_SHARED
+def test_a_trimmed_hazard_curve_draws_its_points_and_refuses_its_interval(fits: Any) -> None:
+    """X80: the trimmed status withholds every interval, so the plots draw points only."""
+    result = fits("hazard_ratio_trim")
+    assert result.inference_status == "trimmed_ratio_plugin"
+    assert all(not e.supplies_inference for e in result.estimates.values())
+    assert outcome("forest", result) == "draws"
+    assert outcome("curve", result) == "draws"
+    with (
+        pytest.raises(
+            ValueError,
+            match=r"Trimming the density ratios \(ratio_trim=\) leaves a bias of the size of the "
+            r"error of the outcome regressions, or of the hazard models on a hazard fit",
+        ),
+        warnings.catch_warnings(),
+    ):
+        warnings.simplefilter("ignore")
+        plotting.influence(result)
+    with pytest.raises(ValueError, match="this fit holds no multiplier band"):
+        plotting.curve(result, band="multiplier")
 
 
 @_SHARED

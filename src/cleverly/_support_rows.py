@@ -7135,6 +7135,55 @@ def _x76_trim_rows() -> tuple[SupportRow, ...]:
     return tuple(rows)
 
 
+#: The limit of every ``G65`` row (study ``option-ratio-trim-hazard``).
+_TRIM_HAZARD_LIMITS = (
+    "The trimmed point estimate is consistent when every node's hazard regression is. The trim "
+    "removes the double robustness on the trimmed share: with hazards that ignore W the "
+    "always-treat fit trimmed at 0.95 is biased by 3.1 SD, on its exact limit, where the "
+    "untrimmed fit is not (study option-ratio-trim-hazard, cells hazard_trim_necessity). "
+    "Measured only with node-wise logistic hazard regressions on a law where they are correct; "
+    "with any other hazard learner the claim holds only as far as that learner is consistent. "
+    "No interval is given (F30): the plug-in standard error is a diagnostic, 0.38 to 0.43 of the "
+    "spread of the trimmed estimate, with coverage 0.53 to 0.59.",
+    "Measured at n = 2,000 on a three-node single-cause law with one baseline treatment, for "
+    "the risk at node 3 under always-treat and a known policy that treats with probability "
+    "0.7. The trim binds at node 1 only on that law; the cap at a later node rests on the "
+    "hand-construction unit tests of tests/unit/test_longitudinal_ratio_trim_hazard.py and "
+    "their node-1-only mutation control. Rule regimens, competing risks, node_bounds=, pooled "
+    "hazards, a modified treatment policy, covariates after baseline and msm= are not "
+    "measured under a trim.",
+)
+
+
+def _x80_trim_hazard_rows() -> tuple[SupportRow, ...]:
+    """``ratio_trim=`` on the hazard ``LTMLE``: the point estimate (``G65``)."""
+    slug = ["option-ratio-trim-hazard"]
+    rows = []
+    for targeting in ("iterative", "one_step"):
+        for splitting, cell in (("in_sample", "in_sample"), ("cross_fitted", "stacked")):
+            rows.append(
+                long_row(
+                    f"G65.{targeting}.{splitting}",
+                    slug,
+                    outcome_kind="survival",
+                    regimens=("static", "stochastic"),
+                    held=True,
+                    treatment=("2",) * 3,
+                    splitting=(splitting,),
+                    survival_model="hazard",
+                    targeting=targeting,
+                    ratio_trim=True,
+                    kinds=frozenset({"point"}),
+                    cells=[
+                        f"hazard_trim_point/{targeting}_{cell}_always",
+                        f"hazard_trim_point/{targeting}_{cell}_policy",
+                    ],
+                    limits=list(_TRIM_HAZARD_LIMITS),
+                )
+            )
+    return tuple(rows)
+
+
 def _x76_markov_rows() -> tuple[SupportRow, ...]:
     """A Markov-order window on ``LTMLE`` (``G57``, study ``option-markov-order``)."""
     return (
@@ -7186,6 +7235,7 @@ LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
         *_hazard_time_varying_multinode_rows(),
         *_x76_stopping_long_rows(),
         *_x76_trim_rows(),
+        *_x80_trim_hazard_rows(),
         *_x76_markov_rows(),
     )
 )
