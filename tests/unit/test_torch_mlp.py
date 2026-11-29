@@ -107,6 +107,33 @@ class TestContract:
         restored = pickle.loads(dumps(model))  # type: ignore[operator]
         assert np.array_equal(restored.predict_proba(x), model.predict_proba(x))
 
+    @pytest.mark.parametrize("learner", [TorchMLPRegressor, TorchMLPClassifier])
+    def test_the_defaults_are_the_tuned_configuration(self, learner: type) -> None:
+        # The configuration chosen on the development laws and stated in the docstrings and in
+        # docs/technical-reference/nuisance-learners.md; the torch-mlp-learners study measures it.
+        params = learner().get_params()
+        assert {key: params[key] for key in params if key != "random_state"} == {
+            "hidden": (64, 64),
+            "activation": "silu",
+            "lr": 3e-3,
+            "weight_decay": 1e-4,
+            "batch_size": 128,
+            "max_epochs": 500,
+            "patience": 40,
+            "validation_fraction": 0.2,
+        }
+
+    @pytest.mark.parametrize("learner", [TorchMLPRegressor, TorchMLPClassifier])
+    def test_predictions_use_the_fitted_activation(self, learner: type) -> None:
+        # Changing the parameter after a fit must not change the fitted network's forward pass.
+        x, y = _regression() if learner is TorchMLPRegressor else _classification()
+        model = learner(**SMALL, activation="silu", random_state=0).fit(x, y)
+        method = model.predict if learner is TorchMLPRegressor else model.predict_proba
+        before = method(x)
+        model.set_params(activation="relu")
+        assert model.activation_ == "silu"
+        assert np.array_equal(method(x), before)
+
     def test_fit_names_sample_weight(self) -> None:
         assert supports_sample_weight(TorchMLPRegressor())
         assert supports_sample_weight(TorchMLPClassifier())
@@ -127,10 +154,19 @@ class TestContract:
         assert model.predict_proba(x[:4]).shape == (4, 1)
         assert list(model.predict(x[:4])) == [1, 1, 1, 1]
 
+    @pytest.mark.parametrize("setting", [{"activation": "tanh"}, {"hidden": ()}, {"patience": 0}])
+    def test_one_class_checks_the_settings(self, setting: dict[str, object]) -> None:
+        # The one-class return trains nothing, but it still refuses a setting a fit would.
+        x, _ = _classification()
+        with pytest.raises(ValueError, match=next(iter(setting))):
+            TorchMLPClassifier(**setting).fit(x, np.ones(x.shape[0], dtype=int))  # type: ignore[arg-type]
+
     def test_refuses_bad_settings(self) -> None:
         x, y = _regression()
         with pytest.raises(ValueError, match="hidden"):
             TorchMLPRegressor(hidden=()).fit(x, y)
+        with pytest.raises(ValueError, match="activation"):
+            TorchMLPRegressor(activation="tanh").fit(x, y)
         with pytest.raises(ValueError, match="validation_fraction"):
             TorchMLPRegressor(validation_fraction=1.0).fit(x, y)
         with pytest.raises(ValueError, match="batch_size"):
@@ -237,13 +273,31 @@ class TestWeights:
         unweighted = validation_split(200, 0.2, np.random.default_rng(0))[1]
         assert np.any(weights[unweighted] == 0)
 
-    def test_zero_weight_validation_rows_no_longer_stop_the_fit_at_once(self) -> None:
+    def test_the_fit_holds_only_weighted_rows_for_validation(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from cleverly.learners.torch import mlp
+
+        held: list[np.ndarray] = []
+        original = mlp.validation_split
+
+        def spy(*args: object, **kwargs: object) -> tuple[np.ndarray, np.ndarray]:
+            split = original(*args, **kwargs)  # type: ignore[arg-type]
+            held.append(split[1])
+            return split
+
+        monkeypatch.setattr(mlp, "validation_split", spy)
         x, y = _regression(n=400, seed=3)
         weights = np.zeros(400)
-        weights[:40] = 1.0
+        weights[:100] = 1.0
         model = TorchMLPRegressor(hidden=(16,), max_epochs=40, patience=5, random_state=0)
         model.fit(x, y, sample_weight=weights)
-        assert np.all(np.asarray(model.training_record.validation_loss) > 0)
+        assert held[0].size == 20 and np.all(weights[held[0]] > 0)
+        losses = np.asarray(model.training_record.validation_loss)
+        assert losses.size > 0 and np.all(losses > 0)
+        # The control: the split that ignores the weights holds zero-weight rows on this law.
+        ignored = original(400, 0.2, np.random.default_rng(0))[1]
+        assert np.any(weights[ignored] == 0)
 
 
 class TestHeldOutRows:
@@ -311,8 +365,9 @@ class TestFit:
         linear_error = np.mean((linear.predict(x) - truth) ** 2)
         assert network_error < 0.2 * linear_error
 
+    @pytest.mark.parametrize(("activation", "kind"), [("silu", "SiLU"), ("relu", "ReLU")])
     def test_the_numpy_forward_pass_is_the_trained_module(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch, activation: str, kind: str
     ) -> None:
         from cleverly.learners.torch import mlp
 
@@ -325,8 +380,9 @@ class TestFit:
 
         monkeypatch.setattr(mlp, "train", keep)
         x, y = _classification(classes=3)
-        model = TorchMLPClassifier(**SMALL, random_state=0).fit(x, y)
+        model = TorchMLPClassifier(**SMALL, activation=activation, random_state=0).fit(x, y)
         module = captured[0]
+        assert {type(block).__name__ for block in module} == {"Linear", kind}  # type: ignore[attr-defined]
         scaled = torch.as_tensor((x - model.x_centre_) / model.x_scale_, dtype=torch.float32)
         with torch.no_grad():
             logits = module(scaled).double()  # type: ignore[operator]

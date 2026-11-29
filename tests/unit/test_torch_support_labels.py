@@ -107,6 +107,10 @@ class TestDetection:
         assert not is_network_learner(LogisticRegression())
         assert not is_network_learner(SuperLearner(library=[("logit", LogisticRegression())]))
         assert not is_network_learner(SuperLearner())
+        # A helper class of the torch module is not a learner.
+        from cleverly.learners.torch._core import TrainingRecord
+
+        assert not is_network_learner(TrainingRecord(1, 1, (0.0,), ()))
         assert not is_network_learner(GridSearchCV(LogisticRegression(), {"C": [1.0, 2.0]}))
         assert not is_network_learner(StackingClassifier([("logit", LogisticRegression())]))
 
