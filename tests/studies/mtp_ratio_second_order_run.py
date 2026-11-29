@@ -44,6 +44,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import subprocess
 import sys
 import time
 import warnings
@@ -141,6 +142,32 @@ def estimator(arm: str) -> LTMLE:
     )
 
 
+def _commit() -> str:
+    """The cleverly-tmle commit this driver runs at, recorded in every line."""
+    try:
+        return subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+            cwd=os.path.dirname(os.path.abspath(__file__)),
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):  # pragma: no cover - outside a checkout
+        return "unknown"
+
+
+def _candidate_c() -> list[float] | None:
+    """The new default's dose-candidate penalty levels, recorded in every line."""
+    try:
+        from cleverly.learners.library import DOSE_SECOND_ORDER_C
+    except ImportError:  # pragma: no cover - before the new default, or after a rename
+        return None
+    return [float(c) for c in DOSE_SECOND_ORDER_C]
+
+
+COMMIT = _commit()
+CANDIDATE_C = _candidate_c()
+
 #: The prefix of the new default's dose candidates' member names.
 CANDIDATE_PREFIX = "dose_second_order"
 #: A node-2 stacked design is ``[A2, W1, W2, W3, L2, A1]`` plus any step columns; node 1's is
@@ -159,9 +186,12 @@ def ensemble_log() -> Iterator[list[dict[str, Any]]]:
     def logged(self: SuperLearner, X: Any, y: Any, *args: Any, **kwargs: Any) -> Any:
         fitted = original(self, X, y, *args, **kwargs)
         if len(np.unique(np.asarray(y))) == 2:
+            failed = [str(v) for v in self.diagnostics_.failed]
             log.append(
                 {
                     "width": int(np.asarray(X).shape[1]),
+                    "attempted": [str(v) for v in self.learner_names_] + failed,
+                    "failed": failed,
                     "names": [str(v) for v in self.learner_names_],
                     "weights": [float(v) for v in np.asarray(self.coef_, dtype=float)],
                     "cv_risk": [float(v) for v in np.asarray(self.cv_risk_, dtype=float)],
@@ -176,6 +206,21 @@ def ensemble_log() -> Iterator[list[dict[str, Any]]]:
         SuperLearner.fit = original  # type: ignore[method-assign]
 
 
+def check_ensembles(arm: str, log: list[dict[str, Any]]) -> None:
+    """Refuse an H2 or H4 fit whose node-2 ensembles lack the dose candidates, and an H1 fit
+    whose node-2 ensembles hold them.  Reads the library the route resolved, including any
+    member whose fit raised (``failed``), so one failed candidate fit does not stop a lane on
+    every resume."""
+    node2 = [e for e in log if e["width"] >= NODE2_WIDTH]
+    with_candidates = [any(n.startswith(CANDIDATE_PREFIX) for n in e["attempted"]) for e in node2]
+    if arm in {"H1", "H2", "H4"} and not node2:
+        raise RuntimeError(f"{arm}: no node-2 ratio ensemble was fitted")
+    if arm in {"H2", "H4"} and not all(with_candidates):
+        raise RuntimeError(f"{arm}: a node-2 ratio ensemble lacks the dose candidates")
+    if arm == "H1" and any(with_candidates):
+        raise RuntimeError("H1: a node-2 ratio ensemble holds the dose candidates")
+
+
 def fit(arm: str, frame: pd.DataFrame) -> tuple[Any, list[dict[str, Any]]]:
     """One fit of an arm, and the ratio ensembles it fitted (:func:`ensemble_log`).
 
@@ -188,14 +233,7 @@ def fit(arm: str, frame: pd.DataFrame) -> tuple[Any, list[dict[str, Any]]]:
     route = result.config.ratio_route
     if route is None or route.route != "classifier":
         raise RuntimeError(f"{arm}: the ratio route resolved to {route!r}, not the classifier")
-    node2 = [e for e in log if e["width"] >= NODE2_WIDTH]
-    with_candidates = [any(n.startswith(CANDIDATE_PREFIX) for n in e["names"]) for e in node2]
-    if arm in {"H1", "H2", "H4"} and not node2:
-        raise RuntimeError(f"{arm}: no ratio ensemble was fitted")
-    if arm in {"H2", "H4"} and not all(with_candidates):
-        raise RuntimeError(f"{arm}: a ratio ensemble lacks the dose candidates")
-    if arm == "H1" and any(with_candidates):
-        raise RuntimeError("H1: a ratio ensemble holds the dose candidates")
+    check_ensembles(arm, log)
     return result, log
 
 
@@ -212,6 +250,8 @@ def record(
     out: dict[str, Any] = {
         "arm": arm,
         "phase": phase,
+        "commit": COMMIT,
+        "candidate_c": CANDIDATE_C,
         "replicate": rep,
         "n": len(frame),
         "contrasts": {},

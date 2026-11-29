@@ -2,12 +2,15 @@
 
 usage (from the cleverly-tmle root)::
 
-    python -m tests.studies.mtp_ratio_second_order_read pilot DIR
-    python -m tests.studies.mtp_ratio_second_order_read full DIR R123_2000 R123_8000 R45_2000 R45_8000
+    python -m tests.studies.mtp_ratio_second_order_read pilot DIR COMMIT
+    python -m tests.studies.mtp_ratio_second_order_read full DIR COMMIT R123_2000 R123_8000 R45_2000 R45_8000
+
+``COMMIT`` is the cleverly-tmle commit (or a prefix of it) every line must have been written at.
 
 ``DIR`` holds the run's JSON lines, ``<arm>_n<N>*.jsonl`` (one file per lane or one per arm;
 the reader pools them).  It refuses a line of another arm, size or phase, a replicate seen
-twice, and a replicate set other than ``0..R-1``: 50 in the pilot, and in the full run the
+twice, a line written at another commit, two paired arms fitted on different frames, and a
+replicate set other than ``0..R-1``: 50 in the pilot, and in the full run the
 declared R of the arm pair (H1, H2, H3 or H4, H5) at that size.  The readings are declared in
 ``rows/Fix-18/default-change-plan.md``, "Law H", and ``rows/Fix-18/lawh-study.md`` before any
 full-run draw; this module is their only implementation, so the decision is read by code.
@@ -23,8 +26,8 @@ estimate, ``D0`` the exact contrast EIF on the draw's frame, ``R = psi_hat - psi
 - ``efficiency``: ``n V / var(D0)``, ``var(D0)`` the mean over draws of its row variance.
 
 **Oracle stop** (Stage 4's check 0).  H3 and H5, at each size and contrast, need
-``var_R <= 0.03``, ``|mean R| / sqrt(V) <= 0.05`` and their SE-ratio interval to hold 1.  If any
-fails, nothing is read and the oracle is diagnosed.
+``var_R <= 0.03`` and ``|mean R| / sqrt(V) <= 0.05``; their SE-ratio interval is reported.  If
+any fails, nothing is read, and the oracle is diagnosed and reported to Eric before any rerun.
 
 **Readings** of a candidate X against its oracle O (H2 against H3; H4 against H5) at the same
 size, on both contrasts, paired by draw, with ``DELTA = 0.05``:
@@ -36,7 +39,8 @@ size, on both contrasts, paired by draw, with ``DELTA = 0.05``:
    ``var_R(X, 8,000)`` within 0.005 of ``var_R(O, 8,000)`` (H2; reported on H4);
 3. ``|curve(X) - curve(O)| <= 0.05`` and X's SE-ratio interval holds 1, at both sizes;
 4. ``|efficiency(X) - efficiency(O)| <= 0.10`` at 8,000 (a guard, like 1);
-5. (H2 only) against H1 and H3, paired: ``net(H2) - max(net(H1), net(H3)) <= 0.02``; the 99%
+5. (H2 only) against H1 and H3, paired: ``|net(H2) - net(H3)| - |net(H1) - net(H3)| <= 0.02``
+   (H2 no farther from the oracle than the old default); the 99%
    bootstrap upper bound of ``|se_ratio(H2) - se_ratio(H3)| - |se_ratio(H1) - se_ratio(H3)|``
    at most 0.02; and ``coverage(H2) >= coverage(H1) - 0.02``; at both sizes;
 6. reported only: ``var_R(X) - var_R(O)`` at 8,000 (Stage 4's check 1), coverage with its
@@ -49,11 +53,12 @@ remedy that adds variance.  Each bootstrap has its own seed offset.
 **Decision.**  The default change goes ahead when every gated reading passes: 1 to 5 on H2 and
 1, 3 and 4 on H4.  A failure is written up and returned to Eric, not rerun.
 
-**Pilot** (50 draws of H1 and H3 at 2,000).  The law sees the defect when H1's median ``curve``
-on ``scale`` is at least 0.08 below H3's (``up`` is reported).  The pilot then sizes the full
-run (:func:`size`): each arm pair and size gets the smallest R of 400, 800, 1,200 and 1,600 at
-which each of its margin readings passes with probability at least 0.95 under a working remedy
-(:func:`predict`).
+**Pilot** (50 draws of H1 and H3 at each size).  The law sees the defect when H1's median
+``curve`` on ``scale`` at 2,000 is at least 0.08 below H3's (``up`` and 8,000 are reported, with
+H3's check 0).  The pilot then sizes the full run (:func:`size`): each arm pair and size gets the
+smallest R of 400, 800, 1,200 and 1,600 at which each of its margin readings passes with
+probability at least 0.95 under a working remedy (:func:`predict`), with the noise ratio
+measured at that size.
 """
 
 from __future__ import annotations
@@ -68,6 +73,7 @@ from typing import Any
 import numpy as np
 from scipy.stats import beta, norm
 
+from tests.studies.mtp_ratio_second_order_run import NODE2_WIDTH as NODE2_PLAIN_WIDTH
 from tests.studies.mtp_ratio_second_order_run import SIZES
 
 CONTRASTS = ("up", "scale")
@@ -97,39 +103,46 @@ H4_NET_SMALL_GATED = False
 #: ``rows/Fix-18/lawh/matched_constants.py``).  ``gap``: the targeted candidate minus its oracle
 #: (4b - 4g at 2,000, 4a - 4e at 8,000; ``five``: reading 5's statistic with Stage 2/3 as H1;
 #: ``net H4``: 4c - Stage 1b).  ``sd``: the paired bootstrap SD of that difference at R = 400.
-#: ``pilot sd``: the bootstrap SD of H1 - O (Stage 2 - 4g) on replicates 0 to 49, the analogue of
-#: law H's pilot, whose own SD over this one gives the noise ratio.
+#: ``pilot sd``: the bootstrap SD of H1 - O (Stage 2 - 4g, Stage 3 - 4e) on a 50-draw block,
+#: averaged over the 8 disjoint blocks: the analogue of law H's pilot, whose own SD over this one
+#: gives the noise ratio.
 MATCHED: dict[str, float] = {
     "gap net 2000": -0.00669,
     "sd net 2000": 0.02420,
     "gap curve 2000": -0.01922,
     "sd curve 2000": 0.01210,
-    "gap five 2000": -0.00669,
-    "sd five 2000": 0.02421,
+    "gap five 2000": -0.09312,
+    "sd five 2000": 0.02944,
     "gap net 8000": -0.00845,
     "sd net 8000": 0.01334,
     "gap curve 8000": 0.00465,
     "sd curve 8000": 0.00774,
     "gap efficiency 8000": -0.00883,
     "sd efficiency 8000": 0.01377,
-    "gap five 8000": -0.00845,
-    "sd five 8000": 0.01255,
+    "gap five 8000": -0.02231,
+    "sd five 8000": 0.01966,
     "gap net H4": 0.03252,
     "sd net H4": 0.02239,
-    "pilot sd net": 0.10813,
-    "pilot sd curve": 0.02880,
-    "pilot sd efficiency": 0.06813,
+    "pilot sd net 2000": 0.09085,
+    "pilot sd curve 2000": 0.03216,
+    "pilot sd efficiency 2000": 0.07265,
+    "pilot sd net 8000": 0.07795,
+    "pilot sd curve 8000": 0.01384,
+    "pilot sd efficiency 8000": 0.07276,
 }
 
 
 # ---------------------------------------------------------------------------- loading
 
 
-def load(directory: Path, phase: str, arm: str, n: int, total: int) -> dict[int, dict[str, Any]]:
+def load(
+    directory: Path, phase: str, arm: str, n: int, total: int, commit: str
+) -> dict[int, dict[str, Any]]:
     """Every replicate of an arm at a size in a phase, keyed by replicate.
 
-    Refuses a line of another arm, size or phase, a replicate seen twice, and a replicate set
-    other than ``range(total)``, so a lost lane cannot shrink R silently.
+    Refuses a line of another arm, size or phase, a line written at another cleverly-tmle commit
+    (a prefix of the full hash is enough), a replicate seen twice, and a replicate set other than
+    ``range(total)``, so a lost lane cannot shrink R silently.
     """
     rows: dict[int, dict[str, Any]] = {}
     for path in sorted(directory.glob(f"{arm}_n{n}*.jsonl")):
@@ -139,6 +152,8 @@ def load(directory: Path, phase: str, arm: str, n: int, total: int) -> dict[int,
             row = json.loads(line)
             if (row["arm"], row["n"], row["phase"]) != (arm, n, phase):
                 raise SystemExit(f"{path}: a line of {row['arm']}, n = {row['n']}, {row['phase']}")
+            if not str(row.get("commit", "")).startswith(commit):
+                raise SystemExit(f"{path}: a line written at {row.get('commit')}, not {commit}")
             if row["replicate"] in rows:
                 raise SystemExit(f"{path}: replicate {row['replicate']} of {arm} seen twice")
             rows[row["replicate"]] = row
@@ -149,6 +164,16 @@ def load(directory: Path, phase: str, arm: str, n: int, total: int) -> dict[int,
             f"{arm} at n = {n}: not replicates 0..{total - 1} (missing {missing}, extra {extra})"
         )
     return rows
+
+
+def same_frames(x: dict[int, Any], o: dict[int, Any], tag: str) -> None:
+    """Refuse two arms whose replicate ``r`` was not fitted on the same frame: on one frame
+    ``P_n D0`` and ``var(D0)`` are the same numbers."""
+    for rep in set(x) & set(o):
+        for label in CONTRASTS:
+            a, b = x[rep]["contrasts"][label], o[rep]["contrasts"][label]
+            if abs(a["pn_d0"] - b["pn_d0"]) > 1e-12 or abs(a["var_d0"] - b["var_d0"]) > 1e-12:
+                raise SystemExit(f"{tag}: replicate {rep} was fitted on different frames")
 
 
 # ---------------------------------------------------------------------------- statistics
@@ -218,19 +243,22 @@ def se_interval(g: dict[str, np.ndarray], tag: str) -> tuple[float, float]:
 
 
 def oracle_stop(g: dict[str, np.ndarray], n: int, tag: str) -> dict[str, Any]:
-    """Stage 4's check 0 on an oracle arm; outside it the reading stops and reads nothing."""
+    """Stage 4's check 0 on an oracle arm; outside it the reading stops and reads nothing, and the
+    oracle is diagnosed and reported to Eric before anything is rerun."""
     s = stats_of(g, n)
     interval = se_interval(g, f"oracle {tag}")
-    ok = (
-        s["var_R"] <= ORACLE_VAR_R
-        and abs(s["mean_R"]) <= ORACLE_MEAN_R
-        and interval[0] <= 1.0 <= interval[1]
-    )
+    # The SE interval is reported, not gated: a 99% interval on H3 and H5, which correlate at
+    # 0.999, would stop a correct oracle 3 to 6% of the time (design review round 2, S3).
+    ok = s["var_R"] <= ORACLE_VAR_R and abs(s["mean_R"]) <= ORACLE_MEAN_R
     return {"ok": ok, "var_R": s["var_R"], "mean_R": s["mean_R"], "se_ratio_99": interval}
 
 
 def _candidate_weight(rows: list[dict[str, Any]]) -> float | None:
-    """The median, over draws and node-2 fits, of the dose candidates' total weight."""
+    """The median, over draws and the moving plans' node-2 fits, of the dose candidates' weight.
+
+    The natural plan's node-2 ensemble (width 6, no step columns) has nothing to learn and is
+    left out.
+    """
     weights = [
         sum(
             w
@@ -239,6 +267,7 @@ def _candidate_weight(rows: list[dict[str, Any]]) -> float | None:
         )
         for row in rows
         for fit in row.get("node2_ensembles", [])
+        if fit["width"] > NODE2_PLAIN_WIDTH  # the moving plans' designs carry step columns
     ]
     return float(np.median(weights)) if weights else None
 
@@ -246,7 +275,7 @@ def _candidate_weight(rows: list[dict[str, Any]]) -> float | None:
 # ---------------------------------------------------------------------------- the readings
 
 
-def readings(directory: Path, counts: dict[tuple[str, int], int]) -> dict[str, Any]:
+def readings(directory: Path, counts: dict[tuple[str, int], int], commit: str) -> dict[str, Any]:
     """Every declared reading of the full run, and the decision.
 
     ``counts[(pair, n)]`` is the declared R of the pair ``"H123"`` (H1, H2, H3) or ``"H45"`` at
@@ -254,10 +283,13 @@ def readings(directory: Path, counts: dict[tuple[str, int], int]) -> dict[str, A
     """
     group = {"H1": "H123", "H2": "H123", "H3": "H123", "H4": "H45", "H5": "H45"}
     data = {
-        (arm, n): load(directory, "full", arm, n, counts[(group[arm], n)])
+        (arm, n): load(directory, "full", arm, n, counts[(group[arm], n)], commit)
         for arm in group
         for n in SIZES
     }
+    for n in SIZES:
+        for arm, other in (("H1", "H3"), ("H2", "H3"), ("H4", "H5"), ("H5", "H3")):
+            same_frames(data[(arm, n)], data[(other, n)], f"{arm}/{other} n={n}")
     out: dict[str, Any] = {"oracle stop": {}, "pass": {}, "values": {}}
     for arm in ("H3", "H5"):
         for n in SIZES:
@@ -354,9 +386,14 @@ def readings(directory: Path, counts: dict[tuple[str, int], int]) -> dict[str, A
             s1, s2, s3 = stats_of(g1, n), stats_of(g2, n), stats_of(g3, n)
             tag = f"H2/H1 {label} n={n}"
             # The old default's net can sit below the oracle's (Cov(P_n D0, R) < 0), so H2 is held
-            # to the worse of the two, not to H1 alone (design review B1).
-            excess = s2["net"] - max(s1["net"], s3["net"])
-            record(f"5 {tag} net(H2)-max(net(H1), net(H3))", excess, excess <= COMPARATIVE_MARGIN)
+            # no farther from the oracle than H1, the form of the SE-ratio part below (design
+            # reviews B1 and round 2 S1); reading 1 guards an excess over the oracle.
+            farther = abs(s2["net"] - s3["net"]) - abs(s1["net"] - s3["net"])
+            record(
+                f"5 {tag} |net(H2)-net(H3)|-|net(H1)-net(H3)|",
+                farther,
+                farther <= COMPARATIVE_MARGIN,
+            )
 
             def closer(
                 a: dict[str, np.ndarray], b: dict[str, np.ndarray], c: dict[str, np.ndarray]
@@ -383,41 +420,45 @@ def _two_sided(margin: float, gap: float, sd: float) -> float:
     return float(norm.cdf((margin - gap) / sd) - norm.cdf((-margin - gap) / sd))
 
 
-def predict(ratios: dict[str, float], r: int) -> dict[str, float]:
+def predict(ratios: dict[tuple[str, int], float], r: int) -> dict[str, float]:
     """Predicted pass probability of each margin reading at ``r`` draws.
 
     A working remedy is X as the targeted candidate was on the matched law: its gaps and paired
-    noise at R = 400 come from :data:`MATCHED`, the noise scaled by ``ratios`` (law H's pilot SD
-    over the matched pilot analogue's, per statistic) and by ``sqrt(400 / r)``.  The 8,000 rows
-    use the noise ratio measured at 2,000.  ``up`` is predicted as ``scale``, the only contrast
-    of the matched law.  Reading 2 is not sized: on the matched law its ratio was 3.8 against a
-    floor of 2.  The SE-ratio intervals are fixed-level 99% tests whose false-fail rate does not
-    move with R, so they are not sized either.
+    noise at R = 400 come from :data:`MATCHED`, the noise scaled by ``sqrt(400 / r)`` and by
+    ``ratios[(statistic, n)]``, law H's pilot SD over the matched pilot analogue's at that size,
+    floored at 1 so a pilot that happens to look quiet cannot shrink R.  ``up`` is predicted as
+    ``scale``, the only contrast of the matched law.  Reading 2 is not sized: on the matched law
+    its ratio was 3.8 against a floor of 2.  The SE-ratio intervals are fixed-level 99% tests
+    whose false-fail rate does not move with R, so they are not sized either.
     """
     scale = np.sqrt(400.0 / r)
     m = MATCHED
 
-    def sd(key: str, stat: str) -> float:
-        return m[f"sd {key}"] * ratios[stat] * scale
+    def sd(key: str, stat: str, n: int) -> float:
+        return m[f"sd {key}"] * max(ratios[(stat, n)], 1.0) * scale
 
-    out = {
-        "1 H2 n=2000": float(norm.cdf((DELTA - m["gap net 2000"]) / sd("net 2000", "net"))),
-        "1 H2 n=8000": float(norm.cdf((DELTA - m["gap net 8000"]) / sd("net 8000", "net"))),
-        "3 curve n=2000": _two_sided(CURVE_MARGIN, m["gap curve 2000"], sd("curve 2000", "curve")),
-        "3 curve n=8000": _two_sided(CURVE_MARGIN, m["gap curve 8000"], sd("curve 8000", "curve")),
+    def above(margin: float, gap: str, key: str, stat: str, n: int) -> float:
+        return float(norm.cdf((margin - m[gap]) / sd(key, stat, n)))
+
+    return {
+        "1 H2 n=2000": above(DELTA, "gap net 2000", "net 2000", "net", 2_000),
+        "1 H2 n=8000": above(DELTA, "gap net 8000", "net 8000", "net", 8_000),
+        "3 curve n=2000": _two_sided(
+            CURVE_MARGIN, m["gap curve 2000"], sd("curve 2000", "curve", 2_000)
+        ),
+        "3 curve n=8000": _two_sided(
+            CURVE_MARGIN, m["gap curve 8000"], sd("curve 8000", "curve", 8_000)
+        ),
         "4 efficiency n=8000": _two_sided(
-            EFFICIENCY_MARGIN, m["gap efficiency 8000"], sd("efficiency 8000", "efficiency")
+            EFFICIENCY_MARGIN,
+            m["gap efficiency 8000"],
+            sd("efficiency 8000", "efficiency", 8_000),
         ),
-        "5 net n=2000": float(
-            norm.cdf((COMPARATIVE_MARGIN - m["gap five 2000"]) / sd("five 2000", "net"))
-        ),
-        "5 net n=8000": float(
-            norm.cdf((COMPARATIVE_MARGIN - m["gap five 8000"]) / sd("five 8000", "net"))
-        ),
-        "1 H4 n=2000": float(norm.cdf((DELTA - m["gap net H4"]) / sd("net H4", "net"))),
-        "1 H4 n=8000": float(norm.cdf((DELTA - m["gap net H4"]) / sd("net 8000", "net"))),
+        "5 net n=2000": above(COMPARATIVE_MARGIN, "gap five 2000", "five 2000", "net", 2_000),
+        "5 net n=8000": above(COMPARATIVE_MARGIN, "gap five 8000", "five 8000", "net", 8_000),
+        "1 H4 n=2000": above(DELTA, "gap net H4", "net H4", "net", 2_000),
+        "1 H4 n=8000": above(DELTA, "gap net H4", "net 8000", "net", 8_000),
     }
-    return out
 
 
 #: The readings each arm pair and size is sized on.
@@ -429,7 +470,7 @@ SIZED_ON: dict[tuple[str, int], tuple[str, ...]] = {
 }
 
 
-def size(ratios: dict[str, float]) -> dict[str, Any]:
+def size(ratios: dict[tuple[str, int], float]) -> dict[str, Any]:
     """The smallest R of :data:`R_LADDER` at which every sized reading of a pair and size passes
     with probability at least :data:`SIZING_TARGET`, or ``None`` when even the last does not."""
     chosen: dict[str, Any] = {}
@@ -444,40 +485,51 @@ def size(ratios: dict[str, float]) -> dict[str, Any]:
     return chosen
 
 
-def pilot(directory: Path) -> dict[str, Any]:
-    n = SIZES[0]
-    h1 = load(directory, "pilot", "H1", n, PILOT_R)
-    h3 = load(directory, "pilot", "H3", n, PILOT_R)
-    reps = sorted(h1)
-    out: dict[str, Any] = {"draws": len(reps)}
-    for label in CONTRASTS:
-        g1 = _fields([h1[r] for r in reps], label)
-        g3 = _fields([h3[r] for r in reps], label)
-        s1, s3 = stats_of(g1, n), stats_of(g3, n)
-        out[label] = {"H1": s1, "H3": s3, "curve gap": s3["curve"] - s1["curve"]}
-        if label == "scale":
-            out["sees the defect"] = s3["curve"] - s1["curve"] >= PILOT_GAP
-            ratios = {}
-            for stat in ("net", "curve", "efficiency"):
-                boot = bootstrap(
-                    [g1, g3],
-                    lambda a, b, k=stat: stats_of(a, n)[k] - stats_of(b, n)[k],
-                    _offset(f"pilot {stat}"),
-                )
-                ratios[stat] = float(np.nanstd(boot, ddof=1)) / MATCHED[f"pilot sd {stat}"]
-            out["noise ratio"] = ratios
-            out["prediction at 400"] = predict(ratios, 400)
-            out["R"] = size(ratios)
+def pilot(directory: Path, commit: str) -> dict[str, Any]:
+    """The pilot's reading: whether the law sees the defect, H3's check 0, and the sizing."""
+    out: dict[str, Any] = {}
+    ratios: dict[tuple[str, int], float] = {}
+    for n in SIZES:
+        h1 = load(directory, "pilot", "H1", n, PILOT_R, commit)
+        h3 = load(directory, "pilot", "H3", n, PILOT_R, commit)
+        reps = sorted(h1)
+        same_frames(h1, h3, f"pilot n={n}")
+        for label in CONTRASTS:
+            g1 = _fields([h1[r] for r in reps], label)
+            g3 = _fields([h3[r] for r in reps], label)
+            s1, s3 = stats_of(g1, n), stats_of(g3, n)
+            tag = f"{label} n={n}"
+            out[tag] = {
+                "H1": s1,
+                "H3": s3,
+                "curve gap": s3["curve"] - s1["curve"],
+                "H3 check 0 (reported)": oracle_stop(g3, n, f"pilot H3 {tag}"),
+            }
+            if label == "scale":
+                if n == SIZES[0]:
+                    out["sees the defect"] = s3["curve"] - s1["curve"] >= PILOT_GAP
+                for stat in ("net", "curve", "efficiency"):
+                    boot = bootstrap(
+                        [g1, g3],
+                        lambda a, b, k=stat, n=n: stats_of(a, n)[k] - stats_of(b, n)[k],
+                        _offset(f"pilot {stat} {n}"),
+                    )
+                    ratios[(stat, n)] = (
+                        float(np.nanstd(boot, ddof=1)) / MATCHED[f"pilot sd {stat} {n}"]
+                    )
+    out["noise ratio"] = {f"{k} n={n}": v for (k, n), v in ratios.items()}
+    out["prediction at 400"] = predict(ratios, 400)
+    out["R"] = size(ratios)
     return out
 
 
 def main(argv: list[str]) -> None:
-    if argv[:1] == ["pilot"] and len(argv) == 2:
-        result = pilot(Path(argv[1]))
-    elif argv[:1] == ["full"] and len(argv) == 6:
-        values = [int(v) for v in argv[2:]]
+    if argv[:1] == ["pilot"] and len(argv) == 3:
+        result = pilot(Path(argv[1]), argv[2])
+    elif argv[:1] == ["full"] and len(argv) == 7:
+        values = [int(v) for v in argv[3:]]
         keys = [("H123", 2_000), ("H123", 8_000), ("H45", 2_000), ("H45", 8_000)]
-        result = readings(Path(argv[1]), dict(zip(keys, values, strict=True)))
+        result = readings(Path(argv[1]), dict(zip(keys, values, strict=True)), argv[2])
     else:
         raise SystemExit(__doc__)
     print(json.dumps(result, indent=1, default=float))
