@@ -125,7 +125,7 @@ consequence for the interval.
 | S2 | a fixed-dimension stack of the arm curves. Contrasts, ratios, `par` and `paf` follow by linearity and the delta method. Complete-data `ey_obs` is the sample mean with curve $Y - EY$ | all targets | known mechanism only |
 | S3 | the composite indicator $\Delta_A \Delta 1\{A = a\}$ with the composite mechanism, under the missing-at-random identification of the composite contract | arm keys and regime keys, in sample and cross-fitted | none. The response factor is estimated |
 | S4 | a known mechanism: Theorem 1 at $g_n = g_0$. The tilt is $O_P(n^{-1/2})$ and the remainders are $o_P(n^{-1/2})$ under C2 | complete data | yes |
-| S5 | cross-fitting. Theorem 1 assumes a Donsker class. With `cross_fit=True`, fold $k$ fits its own $Q_r$ on designs from mechanism models that never saw fold $k$, and one pooled $\epsilon$ tilts every fold | all keys with a point estimate | known mechanism only, with the $\epsilon$-path condition below open |
+| S5 | cross-fitting. Theorem 1 assumes a Donsker class. With `cross_fit=True`, fold $k$ fits its own $Q_r$ on designs from mechanism models that never saw fold $k$, and one pooled $\epsilon$ tilts every fold | all keys with a point estimate | known mechanism only, with the $\epsilon$-path condition below open. With `repeats > 1` the interval is the median rule of [Repeated splits](#repeated-splits) |
 | S6 | observation weights: Theorem 1 on the weight-tilted law, by the chain rule for a known weight. The curve is $(w / P_n w)(D - \psi - D_g)$. A declaration beside non-constant weights must be read as the tilted law's mechanism, `mechanism_law="target"`. Under `"sample"` the fit refuses before any learner, because its reduced regression would read the declared mechanism rather than the tilted one | all keys | known mechanism only |
 | S7 | clusters: the same result with independent clusters as the units and cluster-summed curves | all keys | known mechanism only, with the shipped few-cluster rules |
 | S8 | baseline strata: Theorem 1 inside each fixed stratum, then a stack | all keys | known mechanism only |
@@ -195,6 +195,56 @@ The support key reads the family of each learner. A selecting reduced regression
 mechanism learner under an estimated mechanism, matches no support row. Such a fit carries the
 `experimental` label. The [support label](method-evidence/adaptive-iptw.md#support-label) defines
 the families.
+
+### Repeated splits
+
+With `cross_fit=True` and `repeats=R` above 1, each draw $r$ redraws the outer folds and the
+leave-two-out slabs, then fits and targets the whole construction of S5. Draw $r$ gives
+$\hat\psi_r$ and $\hat\sigma^2_r$. The report is $\tilde\psi = \operatorname{median}_r
+\hat\psi_r$ on each estimate's inference scale (log for a ratio), with $\tilde\sigma^2 =
+\operatorname{median}_r\{\hat\sigma^2_r + (\hat\psi_r - \tilde\psi)^2\}$. This is the rule of
+Chernozhukov et al. (2018), Definition 3.3 and equation (3.14), which `TMLE` and `DRTMLE` use for
+`repeats=`. A fit in sample refuses `repeats > 1`, because it has no split to redraw.
+
+The interval under H2 follows in three steps.
+
+1. *Each draw.* Under H2, Theorem 1 with S4 and S5 gives $\hat\psi_r - \psi_0 = (P_n - P_0) IC +
+   \rho_r$ with $\rho_r = o_P(n^{-1/2})$ for each fixed draw, under the same open $\epsilon$-path
+   condition. The curve $IC$ is evaluated at $(g_0, Q_{r,0})$, so it does not depend on the draw.
+2. *The median of a fixed number of draws.* The median is monotone and translation-equivariant,
+   so $\lvert \operatorname{median}_r(a + \rho_r) - a \rvert \le \max_r \lvert \rho_r \rvert$
+   for any real $a$. With $R$ fixed, $\max_r \lvert \rho_r \rvert = o_P(n^{-1/2})$, so
+   $\tilde\psi$ has the same expansion and the same curve. A ratio is a smooth transform within
+   each draw, and its median is taken on the log scale.
+3. *The variance.* $\hat\sigma^2_r \to \operatorname{Var}(IC)$ for each $r$ under C2, and
+   $(\hat\psi_r - \tilde\psi)^2 \le 4 \max_s \rho_s^2 = o_P(n^{-1})$. So $n\tilde\sigma^2$ has
+   the single-draw limit, and the Wald interval at $\tilde\sigma$ keeps the single-draw
+   asymptotic coverage. In a finite sample the displacement term only adds width.
+
+The argument is complete without a further source. Corollary 3.3 of Chernozhukov et al. (2018)
+states the same result under the double machine learning assumptions, without a proof. The
+H2 rule is unchanged: only a known complete-data mechanism gives an interval. An estimated
+mechanism, a composite key and the natural course keep the status
+`estimated_mechanism_plugin`, because each draw carries its own linear term
+$P_0[(Q_0 - Q_{r,0})(g^{(r)}_n - g_0)/g_0]$. The median of the draws is then consistent when each
+draw is, and `plugin_std_error` applies the same rule to the plug-in spreads as a diagnostic.
+
+A coordinatewise median keeps no identity across estimands: the median `ate` differs from the
+median `ey1` minus the median `ey0`. So a repeated fit refuses `covariance()`, `contrast()` and
+`ratio()`, as a repeated `TMLE` fit does. Request a contrast or a ratio as an estimand before the
+fit, and each draw targets it directly. The simultaneous band needs a joint covariance, so a
+repeated fit with `simultaneous=True` and more than one estimate is refused before any learner
+runs when the fit would report intervals. A fit with an estimated mechanism builds no band and
+runs.
+
+The treatment and missingness learners take each draw's seed, so their inner folds and any
+random fit vary with the draw. The reduced regression takes the estimator's `random_state`, as
+in `DRTMLE`, so that `retarget` and a refit reproduce each draw. `result.repeats` keeps each
+draw's result. `result.extra["adaptive_iptw"]` describes draw 0, and its `describe()` names the
+number of draws. `tests/unit/test_adaptive_iptw_repeats.py` pins each draw against its
+single-draw fit at the draw's seed, the median rule with nonzero displacement, the ratio scale,
+the refusals and the seeds. The [repeated-splits study](#validation) is declared and has not run,
+so a repeated fit carries the `experimental` label.
 
 ## When an interval is reported
 
@@ -303,11 +353,12 @@ only.
 
 A refused call raises `CapabilityError` with a `Refusal` record. The row `capability(operation)`
 agrees with the call. `tests/unit/test_adaptive_iptw_surface.py` calls every public method of the
-result on nine fits.
+result on thirteen fits, two of them over repeated splits.
 
 | surface | status |
 | --- | --- |
-| `estimate`, `estimates`, `influence_curves`, `covariance`, `contrast`, `to_frame`, `summary`, `save`, `load`, `inference_status` | supported |
+| `estimate`, `estimates`, `influence_curves`, `to_frame`, `summary`, `save`, `load`, `inference_status` | supported |
+| `covariance`, `contrast` | supported on one split. Refused on a fit with `repeats > 1`: a coordinatewise median keeps no identity across estimands ([Repeated splits](#repeated-splits)) |
 | `nuisance`, `fluctuations` | supported. The outcome accessors raise a named `CapabilityError`: the fit has no outcome regression |
 | `diagnostics.support`, `nuisance_models`, `score_equations` | supported. The outcome row reads "not fitted" |
 | `sensitivity.evalue` | supported on a fit that reports inference, including the risk ratio derived from an ATE or odds ratio on a binary outcome. Refused on a fit with an estimated mechanism |
@@ -354,6 +405,14 @@ rule and the stochastic regime with a missing outcome, and of the rule with a mi
 against exact truths, with a targeting-necessity control. It has no comparator, because `drtmle`
 has no regime key, and every one of its cells passes.
 
+The repeated-splits study `adaptive-iptw-repeats` (`tests/studies/adaptive_iptw_repeats.py`) is
+declared and has not run. It reads the twenty known-mechanism calibration cells of law PD at
+`repeats=5`, three bias cells with an estimated mechanism, a level-set-breaking control that must
+fail, and the spread of the five-draw report across fold seeds on one sample. A sizing stage on
+fresh frames sets the calibration count before the run. It has no comparator, because `drtmle`
+has no repeat aggregate. Until it registers, a fit with `repeats > 1` carries the `experimental`
+label.
+
 A fit that a support row covers carries the `supported` label. Any other fit carries the
 `experimental` label, with the reason that no registered study covers its configuration. The
 [support label](method-evidence/adaptive-iptw.md#support-label) of the gate study lists its rows,
@@ -367,6 +426,7 @@ of the cross-fitted regime study lists the two rows of the cross-fitted regimes 
 | `tests/unit/test_adaptive_iptw_untrainable.py` | a pair of folds that holds every row of an arm, of a $\Delta$ value or of a $\Delta_A$ value is refused with zero learner fits | none |
 | `tests/unit/test_adaptive_iptw_foldwise.py` | fold $k$'s reduced regression ignores fold $k$'s treatment and outcome, at round 0 and on a design grid in every round with the $\epsilon$ history replayed, for the arm keys, for the natural-course key with $\Delta$, and for the rule key with $\Delta$ or $\Delta_A$. The shipped loop equals a test-side fold-wise loop, and an adaptive mechanism learner trains on leave-two-out designs. A pooled design fails each check | the $\epsilon$-path condition of S5 |
 | `tests/unit/test_adaptive_iptw_regimes.py` | the deterministic, stochastic and natural-course keys, the strata and the clusters equal test-side values. Cross-fitted with a missing outcome and a missing treatment, the rule and the stochastic regime equal a test-side fold-wise loop, and dropping a factor, the response mask or the density weight, regressing $Y$ for $g^*(a \mid W) Y$, or a pooled design moves the value | the $\epsilon$-path condition of S5 |
+| `tests/unit/test_adaptive_iptw_repeats.py` | each draw of a repeated fit equals its `repeats=1` fit at the draw's seed, and `retarget` reproduces each draw. The report is the median with the displacement term, on the log scale for a ratio, and a mean or a rule without displacement fails. The status, the band preflight, the joint refusals and the seeds. A `repeats=1` fit equals its record from before `repeats` was admitted, bit for bit | the $\epsilon$-path condition of S5, and coverage |
 | `tests/unit/test_adaptive_iptw_status.py` | each status of a construction, the withheld accessors, and the validity identity with a nonzero term | the size of the term at a fitted nuisance |
 | `tests/unit/test_adaptive_iptw_refusals.py`, `_api.py`, `_surface.py`, `_support.py` | each refusal text and code, the keyword inventory, every public call, and the support key | coverage |
 

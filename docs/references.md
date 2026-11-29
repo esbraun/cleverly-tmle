@@ -259,7 +259,11 @@ previous reader had is not a citation; a page number is.
   to the projection coefficients of a repeated point-treatment `ConditionalContrast` fit
   ([repeated splits](technical-reference/conditional-effects.md#repeated-splits)).
   There the licence is the per-draw expansion of each single-draw estimator, and Corollary 3.3 is
-  the DML analogue.
+  the DML analogue. `AdaptiveIPTW` applies the scalar rule to a repeated cross-fitted fit
+  ([repeated splits](technical-reference/adaptive-iptw.md#repeated-splits)), where the licence is
+  the per-draw expansion under a known mechanism and the median's bound by the largest per-draw
+  remainder. The paper prints Corollary 3.3 without a proof (arXiv v6), so the package cites it
+  as a statement, not as a proof it reuses.
 
   The arXiv v7 manuscript, [arXiv:1608.00060](https://arxiv.org/abs/1608.00060), gives the split
   in Definitions 3.1 and 3.2, pages 23–24. Each says "Take a K-fold random partition" of the indices,
