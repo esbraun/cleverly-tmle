@@ -29,7 +29,7 @@ from tests.studies.evidence.inference import (
     percentile_interval,
     standardized_bias_verdict,
 )
-from tests.studies.evidence.replication import _Recorded, fit_properties
+from tests.studies.evidence.replication import _Recorded, fit_properties, release_memory
 from tests.studies.evidence.schema import reported_inference, reported_pvalue
 
 REPLICATE_COLUMNS = (
@@ -799,6 +799,30 @@ def _accounted_cell(group: pd.DataFrame, name: str) -> tuple[int, int]:
     return requested, failed
 
 
+def each_cell(rows: pd.DataFrame) -> Iterator[tuple[tuple[Any, Any], pd.DataFrame]]:
+    """``rows.groupby(["property", "cell"], sort=True)``, iterated without its copy of ``rows``.
+
+    Iterating a ``groupby`` takes a sorted copy of every row before it yields the first group,
+    which doubles the memory of a study of tens of millions of rows.  This yields the same
+    keys in the same order, and each group as the same rows with the same index, one copy of
+    one group at a time.
+
+    Parameters
+    ----------
+    rows : pandas.DataFrame
+        The replication rows.
+
+    Yields
+    ------
+    tuple
+        ``(property, cell)`` and the group's rows.
+    """
+    grouped = rows.groupby(["property", "cell"], sort=True).indices
+    release_memory()
+    for key, positions in grouped.items():
+        yield key, rows.iloc[positions]
+
+
 def require_accounted(rows: pd.DataFrame) -> None:
     """Refuse a property table whose lost replications its failure records do not explain.
 
@@ -823,7 +847,7 @@ def require_accounted(rows: pd.DataFrame) -> None:
     ValueError
         When a cell breaks any of the rules above.
     """
-    for (property_name, cell), group in rows.groupby(["property", "cell"], sort=True):
+    for (property_name, cell), group in each_cell(rows):
         _accounted_cell(group, f"{property_name}/{cell}")
 
 
@@ -967,7 +991,7 @@ def summarize_cells(
     """
     require_accounted(rows)
     records: list[dict[str, Any]] = []
-    for (property_name, cell), group in rows.groupby(["property", "cell"], sort=True):
+    for (property_name, cell), group in each_cell(rows):
         estimates = group["estimate"].to_numpy(dtype=float)
         replicates = len(group)
         if truth_varies:

@@ -7510,16 +7510,40 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
     "few-cluster-floor-tmle": (
         "It measures the clustered interval of point TMLE, DR-TMLE and in-sample LTMLE below the "
         "old floors to set CLUSTER_INTERVAL_FLOORS for the measured contrast, which the t-tier "
-        "rows read. Its red rows, held by X54-cluster-floor and X54-stacked-d5-redeclaration, are "
-        "cells below a family's floor, the primary's arm mean below the arm-mean floor, and the "
-        "five-covariate stacked control under redeclaration. No support row was declared before "
-        "the run, so the study licenses none and moves no label."
+        "rows read. Its red rows, held by X54-cluster-floor, are cells below a family's floor, "
+        "the primary's arm mean below the arm-mean floor, and the five-covariate stacked control "
+        "at 10 clusters, superseded as a study defect (exact-propensity bounds on a fitted "
+        "mechanism) and re-measured by few-cluster-floor-stacked. No support row was declared "
+        "before the run, so the study licenses none and moves no label."
     ),
     "few-cluster-floor-cross-fitted-ltmle": (
         "It measures the clustered interval of cross-fitted LTMLE below the old floor to set "
         "CLUSTER_INTERVAL_FLOORS for the measured contrast, which the t-tier rows read. It has "
         "no red row. No support row was declared before the run, so the study licenses none and "
         "moves no label; the cluster jackknife it compares stays experimental."
+    ),
+    "few-cluster-floor-stacked": (
+        "It re-measures the clustered interval of stacked cross-fitted TMLE at the package's "
+        "truncation bounds to set CLUSTER_INTERVAL_FLOORS['tmle_stacked'] for the measured "
+        "contrast, which the t-tier rows read, and admits the cluster jackknife from 10 "
+        "clusters. Its red rows, held by X54-cluster-floor, are cells below the floor. No "
+        "support row was declared before the run, so the study licenses none and moves no "
+        "label; the cluster jackknife stays experimental."
+    ),
+    "few-cluster-arm-means": (
+        "It measures the clustered intervals of the two arm means of point TMLE, DR-TMLE and "
+        "in-sample LTMLE to set ARM_MEAN_INTERVAL_FLOORS, which the t-tier rows read for an arm "
+        "mean. Its red rows, held by X54-estimand-floor, are cells below a family's arm-mean "
+        "floor, IID controls on an ATE law that cannot show the cluster effect, and transfer "
+        "checks below the shipped contrast floor. No support row was declared before the run, "
+        "so the study licenses none and moves no label."
+    ),
+    "few-cluster-arm-means-cross-fitted-ltmle": (
+        "It measures the clustered intervals of the always-treat and never-treat means of "
+        "cross-fitted LTMLE to set ARM_MEAN_INTERVAL_FLOORS['ltmle_cross_fitted'], which the "
+        "t-tier rows read for those means. Its red rows, held by X54-estimand-floor, are cells "
+        "below the arm-mean floor. No support row was declared before the run, so the study "
+        "licenses none and moves no label."
     ),
     "band-t-reference-held-out": (
         "It holds out one t band cell, the strata law at n = 1,000, to test the rule out of "

@@ -69,9 +69,12 @@ __all__ = [
     "JACKKNIFE_LEARNER_REFUSAL",
     "JACKKNIFE_TRUNCATION_REFUSAL",
     "SDR_JACKKNIFE_CONSTRUCTION",
+    "STACKED_JACKKNIFE_CLUSTERS",
+    "STACKED_JACKKNIFE_REFUSAL",
     "ClusterVariance",
     "JackknifeCovariance",
     "JackknifeVariance",
+    "jackknife_count_refusal",
     "jackknife_covariance",
     "jackknife_estimates",
     "jackknife_family_refusal",
@@ -129,8 +132,8 @@ JACKKNIFE_FOLD_REFUSAL: Final[str] = (
 #: roadmap item that reopens it. ``few-cluster-floor-tmle`` compares the jackknife interval with
 #: the influence-curve interval on the same draws (X54 part (c)). For in-sample ``TMLE`` the
 #: jackknife is not non-inferior at the family's floor of 6 clusters, so the option is refused
-#: (plan rule 5). For stacked ``TMLE`` it is admissible from 10 clusters, but the family's floor
-#: and control reading are being redeclared, and the option waits for that redeclaration.
+#: (plan rule 5). Stacked ``TMLE`` takes the option from :data:`STACKED_JACKKNIFE_CLUSTERS`
+#: (:func:`jackknife_count_refusal`).
 JACKKNIFE_FAMILY_REFUSALS: Final[Mapping[str, tuple[str, str]]] = MappingProxyType(
     {
         "tmle_in_sample": (
@@ -143,15 +146,49 @@ JACKKNIFE_FAMILY_REFUSALS: Final[Mapping[str, tuple[str, str]]] = MappingProxyTy
             "known.",
             "F28",
         ),
-        "tmle_stacked": (
-            "cluster_variance='jackknife' is not yet offered for a stacked cross-fitted TMLE. "
-            "The registered few-cluster-floor-tmle study admits it from 10 clusters, but the "
-            "family's interval floor is being redeclared (its five-covariate IID control is "
-            "red at 10 clusters), and the option waits for that redeclaration.",
-            "X54",
-        ),
     }
 )
+
+#: The fewest positive-mass clusters from which a stacked cross-fitted ``TMLE`` takes
+#: ``cluster_variance="jackknife"``: ``few-cluster-floor-stacked`` finds the jackknife admissible
+#: from 10 clusters on every stacked configuration, its five-covariate one included (X54 part
+#: (j)), and measures no count below.
+STACKED_JACKKNIFE_CLUSTERS: Final[int] = 10
+
+#: The refusal of a stacked ``TMLE`` jackknife below :data:`STACKED_JACKKNIFE_CLUSTERS`.
+#: ``{clusters}`` is the fit's positive-mass cluster count.
+STACKED_JACKKNIFE_REFUSAL: Final[str] = (
+    "cluster_variance='jackknife' on a stacked cross-fitted TMLE is measured from "
+    f"{STACKED_JACKKNIFE_CLUSTERS} positive-mass clusters: the registered "
+    "few-cluster-floor-stacked study finds it admissible there and measures no smaller count. "
+    "The data hold {clusters}."
+)
+
+
+def jackknife_count_refusal(family: str | None, clusters: int) -> Refusal | None:
+    """The refusal of the jackknife on ``family`` at ``clusters``, or ``None``.
+
+    Parameters
+    ----------
+    family : str or None
+        A floor family, or ``None``.
+    clusters : int
+        The fit's positive-mass cluster count.
+
+    Returns
+    -------
+    Refusal or None
+        Code ``inference_gap`` for a stacked ``TMLE`` fit below
+        :data:`STACKED_JACKKNIFE_CLUSTERS`, else ``None``.
+    """
+    if family != "tmle_stacked" or clusters >= STACKED_JACKKNIFE_CLUSTERS:
+        return None
+    return Refusal(
+        RefusalReason.INFERENCE_GAP,
+        STACKED_JACKKNIFE_REFUSAL.format(clusters=clusters),
+        alternative="Use the default cluster variance (cluster_variance='influence_curve').",
+        roadmap="F28",
+    )
 
 
 def jackknife_family_refusal(family: str | None) -> Refusal | None:

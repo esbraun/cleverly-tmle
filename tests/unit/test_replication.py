@@ -622,3 +622,130 @@ class TestFitProperties:
                 _properties(PROPERTY_KEYS[:2], _property_rows, label="properties/side")
         assert recorded.labels == ["properties", "properties/side"]
         assert recorded.failures is None
+
+
+#: The columns of :class:`TestRowColumns`: ``flag`` is missing in the first keys and a number
+#: after, ``note`` text in some rows and absent in the rest, ``dropped`` is never published.
+ROW_COLUMNS = ["property", "cell", "replicate", "estimate", "flag", "note", "count"]
+
+
+def _mixed_rows(position: int) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for cell in ("b", "a"):
+        row: dict[str, object] = {
+            "property": "fam",
+            "cell": cell,
+            "replicate": position // 2,
+            "estimate": position + 0.25,
+            "flag": None if position < 3 else float(position),
+            "count": position,
+            "dropped": "x",
+        }
+        if position % 3 == 0:
+            row["note"] = "" if position % 2 else f"note {position}"
+        rows.append(row)
+    return rows
+
+
+class TestRowColumns:
+    """The collector's frame is the one frame of every row in key order, sorted as published."""
+
+    @pytest.mark.parametrize("batch", [1, 3, 1_000])
+    @pytest.mark.parametrize(
+        "sort_by",
+        [None, ["property", "cell", "replicate"], ["cell"], ["note", "flag", "cell"]],
+    )
+    def test_the_frame_is_one_frame_of_every_row(
+        self, batch: int, sort_by: list[str] | None
+    ) -> None:
+        values = {position: _mixed_rows(position) for position in range(12)}
+        expected = pd.DataFrame([row for position in range(12) for row in values[position]])
+        expected = expected.reindex(columns=ROW_COLUMNS)
+        if sort_by is not None:
+            expected = expected.sort_values(sort_by, ignore_index=True)
+        collected = replication.RowColumns(ROW_COLUMNS, sort_by, batch=batch)
+        # Keys finish out of order, as the systematic prefix runs first.
+        for position in [5, 0, 11, 2, 1, 3, 10, 4, 9, 6, 8, 7]:
+            collected.add(position, values[position])
+        frame = collected.frame()
+        pd.testing.assert_frame_equal(frame, expected, check_exact=True)
+        assert list(frame.dtypes) == list(expected.dtypes)
+
+    def test_a_column_that_changes_type_between_batches_takes_the_whole_frame_s_type(self) -> None:
+        # Deliberate mutation control: joining the batches by ``pd.concat`` alone gives the
+        # first two ``flag`` pieces (all missing) object dtype and the column object, not float.
+        collected = replication.RowColumns(ROW_COLUMNS, None, batch=1)
+        for position in range(6):
+            collected.add(position, _mixed_rows(position))
+        pieces = [columns["flag"] for _, columns in collected._batches]
+        assert pd.concat(pieces, ignore_index=True).dtype == object
+        assert collected.frame()["flag"].dtype == np.float64
+
+    def test_a_row_mapping_a_tuple_value_and_no_rows(self) -> None:
+        collected = replication.RowColumns(["cell", "replicate"], ["cell"], rows_at=1)
+        collected.add(1, ("diagnostic", {"cell": "b", "replicate": 1}))
+        collected.add(0, ("diagnostic", [{"cell": "a", "replicate": 0}]))
+        assert collected.frame().to_dict("records") == [
+            {"cell": "a", "replicate": 0},
+            {"cell": "b", "replicate": 1},
+        ]
+        empty = replication.RowColumns(["cell", "replicate"], ["cell"]).frame()
+        expected = pd.DataFrame([]).reindex(columns=["cell", "replicate"]).sort_values(["cell"])
+        pd.testing.assert_frame_equal(empty, expected.reset_index(drop=True))
+        with pytest.raises(TypeError, match="not a frame"):
+            replication.RowColumns(["cell"]).add(0, pd.DataFrame({"cell": ["a"]}))
+
+
+def _property_frame(keys, fit_one, **options):  # type: ignore[no-untyped-def]
+    options.setdefault("n_jobs", 2)
+    options.setdefault("checkpoint", None)
+    options.setdefault("draw", _draw)
+    return replication.fit_property_rows(
+        keys,
+        fit_one,
+        columns=["property", "cell", "replicate", "estimate", "std_error"],
+        sort_by=["property", "cell", "replicate"],
+        cells_of=lambda key: PROPERTY_CELLS[key[0]],
+        cell_of=lambda key: key[0],
+        replicate_of=lambda key: key[1],
+        **options,
+    )
+
+
+def _published(values):  # type: ignore[no-untyped-def]
+    rows = pd.DataFrame([row for value in values for row in value])
+    return rows.reindex(
+        columns=["property", "cell", "replicate", "estimate", "std_error"]
+    ).sort_values(["property", "cell", "replicate"], ignore_index=True)
+
+
+class TestFitPropertyRows:
+    def test_the_frame_is_the_published_frame_of_fit_properties(self, tmp_path: Path) -> None:
+        fit = _property_singular_on({("a", 3), ("b", 24)})
+        with replication.recording("subject") as recorded:
+            values = _properties(PROPERTY_KEYS, fit)
+        with replication.recording("subject") as again:
+            frame = _property_frame(PROPERTY_KEYS, fit, checkpoint=tmp_path / "c")
+        pd.testing.assert_frame_equal(frame, _published(values), check_exact=True)
+        assert recorded.failures is not None and again.failures is not None
+        pd.testing.assert_frame_equal(again.failures, recorded.failures)
+        # A rerun reads every key from its checkpoint and builds the same frame.
+        with replication.recording("subject"):
+            resumed = _property_frame(PROPERTY_KEYS, fit, checkpoint=tmp_path / "c")
+        pd.testing.assert_frame_equal(resumed, frame, check_exact=True)
+
+    def test_a_killed_worker_collects_each_key_once(self, tmp_path: Path) -> None:
+        flags = tmp_path / "flags"
+        flags.mkdir()
+
+        def fit(key, drawn):  # type: ignore[no-untyped-def]
+            flag = flags / f"{key[0]}{key[1]}"
+            if key == ("a", 21) and not flag.exists():
+                flag.touch()
+                os._exit(1)
+            return _property_rows(key, drawn)
+
+        frame = _property_frame(PROPERTY_KEYS, fit, n_jobs=3, checkpoint=tmp_path / "c")
+        assert (flags / "a21").exists()
+        expected = _published(_properties(PROPERTY_KEYS, _property_rows))
+        pd.testing.assert_frame_equal(frame, expected, check_exact=True)
