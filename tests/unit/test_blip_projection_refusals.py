@@ -267,7 +267,19 @@ def test_a_mixed_node_before_the_first_declared_node_is_history() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         result = _estimator(nodes=[2], features={2: ["W1"]}).fit(frame, **columns)
+        # The same estimand with node 1 declared as baseline columns: both components of the
+        # mixed node, the continuous D1 included, enter the history.
+        declared = _estimator(nodes=[1], features={1: ["W1"]}).fit(
+            frame,
+            outcome="Y",
+            treatment=["A2"],
+            baseline=["W1", "W2", "A1", "D1"],
+            time_varying=[["L2"]],
+        )
     assert list(result) == ["blip_projection[A2:1.0:intercept]", "blip_projection[A2:1.0:W1]"]
+    for mine, theirs in zip(result.estimates.values(), declared.estimates.values(), strict=True):
+        np.testing.assert_allclose(mine.psi, theirs.psi, rtol=0, atol=1e-10)
+        np.testing.assert_allclose(mine.std_error, theirs.std_error, rtol=0, atol=1e-10)
 
 
 def test_a_feature_that_reads_a_mixed_node_is_refused() -> None:
@@ -277,7 +289,7 @@ def test_a_feature_that_reads_a_mixed_node_is_refused() -> None:
         RefusalReason.INVALID_DECLARATION,
     )
     assert str(error.refusal.condition) == (
-        "the feature 'A1+D1' of node 2 reads the mixed node 'A1+D1', which has no single coding"
+        "a feature of node 2 reads the mixed node 'A1+D1', which has no single coding"
     )
 
 
