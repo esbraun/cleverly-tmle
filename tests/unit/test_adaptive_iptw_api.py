@@ -282,7 +282,6 @@ def test_every_functional_axis_is_supported_or_redirected(study: CausalStudy, ax
 
 
 # ----------------------------------------------------------------------------- the record
-# ----------------------------------------------------------------------------- the record
 
 
 class TestResultRecord:
