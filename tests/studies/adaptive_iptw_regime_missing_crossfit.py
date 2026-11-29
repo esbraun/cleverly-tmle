@@ -1,7 +1,8 @@
 r"""Declared evidence for the cross-fitted ``AdaptiveIPTW`` regime with missing data (X81 (b)).
 
-**Status: declared, not yet run.**  The record is registered with the declared run's artifacts,
-and until then the composition reads ``experimental``: no support row covers it.
+**Status: registered.**  The declared run passed every primary and property row, and the
+support rows ``AI.points_regime_missing.cross_fit`` and
+``AI.points_regime_missing_treatment.cross_fit`` cite its cells.
 
 The subject is :class:`~cleverly.estimators.AdaptiveIPTW` with a known deterministic or
 stochastic regime, ``delta=`` (and ``treatment_delta=``) and ``cross_fit=True``.  The key is the
