@@ -86,8 +86,22 @@ def paired_rows(rows: pd.DataFrame, inference: pd.DataFrame) -> pd.DataFrame:
     hajek = inference.loc[
         inference["inference_method"] == "hajek", ["replicate", "estimand", "std_error"]
     ].rename(columns={"std_error": "hajek_std_error"})
+    native = inference.loc[
+        inference["inference_method"] == "native", ["replicate", "estimand", "std_error"]
+    ].rename(columns={"std_error": "native_std_error"})
     merged = means.merge(hajek.assign(implementation=COMPARATOR), how="left", validate="one_to_one")
+    merged = merged.merge(
+        native.assign(implementation=COMPARATOR), how="left", validate="one_to_one"
+    )
     comparator = merged["implementation"] == COMPARATOR
+    # The native convention is read from the diagnostic file, never from the primary rows: since
+    # Fix-7 part C the primary ``lmtp`` rows carry the Hajek standard error.
+    merged.loc[comparator, "std_error"] = merged.loc[comparator, "native_std_error"]
+    low = merged["estimate"] - CRITICAL * merged["std_error"]
+    high = merged["estimate"] + CRITICAL * merged["std_error"]
+    merged.loc[comparator, "covered"] = (
+        (low <= merged["truth"]) & (merged["truth"] <= high)
+    ).astype(int)[comparator]
     shared.require_finite(merged.loc[comparator], ("estimate", "std_error", "hajek_std_error"))
     shared.require_finite(merged.loc[~comparator])
     return merged.loc[:, list(PAIRED_COLUMNS)].sort_values(

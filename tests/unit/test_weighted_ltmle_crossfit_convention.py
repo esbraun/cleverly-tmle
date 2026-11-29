@@ -19,6 +19,7 @@ import pytest
 from tests.studies import canonical_weighted_ltmle_crossfit as study
 from tests.studies.evidence.registry import ROOT
 
+Z = 1.959963984540054
 RUNNER = ROOT / "tests" / "canonical" / "weighted_lmtp_ltmle" / "run_study.R"
 
 
@@ -35,11 +36,19 @@ def _rows(convention: str) -> pd.DataFrame:
             "estimand": ["a", "b", "c"],
             "truth": estimate,
             "estimate": estimate,
-            "std_error": hajek if convention == "hajek" else native,
+            "std_error": hajek if convention != "native" else native,
             "native_std_error": native,
             "ht_std_error": native,
             "hajek_std_error": hajek,
         }
+    ).assign(
+        ci_lower=lambda f: (
+            f["estimate"] - Z * (native if convention == "native_interval" else hajek)
+        ),
+        ci_upper=lambda f: (
+            f["estimate"] + Z * (native if convention == "native_interval" else hajek)
+        ),
+        covered=1,
     )
 
 
@@ -65,6 +74,11 @@ def test_the_hook_accepts_primary_rows_on_the_hajek_convention(tmp_path: Path) -
 def test_the_hook_refuses_primary_rows_on_the_native_convention(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError, match="Hajek"):
         _hook(_rows("native"), tmp_path)
+
+
+def test_the_hook_refuses_an_interval_built_from_another_column(tmp_path: Path) -> None:
+    with pytest.raises(RuntimeError, match="intervals"):
+        _hook(_rows("native_interval"), tmp_path)
 
 
 def test_the_runner_builds_the_primary_interval_from_the_hajek_form() -> None:
