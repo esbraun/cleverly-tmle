@@ -174,10 +174,16 @@ EQUIVALENCE_LEGS = (
 )
 
 
+#: The convention ``equivalence.csv`` registers.  It was ``native`` when BD-P1 ran; since
+#: Fix-7 part C the study's paired comparison reads the Hajek standard error.
+REGISTERED_CONVENTION = "hajek"
+
+
 def reproduces_committed(compared: pd.DataFrame) -> tuple[bool, float, int]:
-    """Whether the ``native`` comparison of the committed rows reproduces ``equivalence.csv``."""
+    """Whether the registered-convention comparison of the committed rows reproduces
+    ``equivalence.csv``."""
     committed = shared.read_rows(CROSSFIT.artifact("equivalence.csv")).set_index("estimand")
-    native = compared.loc[compared["convention"] == "native"].set_index("estimand")
+    native = compared.loc[compared["convention"] == REGISTERED_CONVENTION].set_index("estimand")
     largest = 0.0
     same = True
     for estimand in MEANS:
@@ -440,7 +446,10 @@ def run_part(part: str, output: Path, cap: int | None, jobs: int) -> None:
         check = (
             ("smoke run, no comparison with equivalence.csv", (True, 0.0, 0))
             if smoke
-            else ("native reproduces equivalence.csv", reproduces_committed(compared))
+            else (
+                f"{REGISTERED_CONVENTION} reproduces equivalence.csv",
+                reproduces_committed(compared),
+            )
         )
         validation = shared.validation_frame([shared.validation_row(part, *check)])
         shared.write_table(rows, rows_path)

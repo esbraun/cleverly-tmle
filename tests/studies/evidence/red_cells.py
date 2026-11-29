@@ -398,17 +398,12 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "root_n_and_efficiency/n_8000",
         ),
     ),
-    "RM18-fixed-weights": (
-        *_keys(
-            "weighted-ltmle-crossfit",
-            "property",
-            "interval_calibration/static__correctly_specified",
-        ),
-        *_keys(
-            "weighted-ltmle-crossfit",
-            "paired",
-            "selected_censored_end_of_study/ey_regimen[never]",
-        ),
+    # Fix-7 C: the paired ``ey_regimen[never]`` row reads equivalent once lmtp's rows read the
+    # Hajek standard error, so only cleverly's own calibration cell is left.
+    "RM18-fixed-weights": _keys(
+        "weighted-ltmle-crossfit",
+        "property",
+        "interval_calibration/static__correctly_specified",
     ),
     "RM18-boundary": (
         # RM18-n500 read this cell's endpoint as a boundary resolution, as it read the
@@ -430,16 +425,12 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "interval_calibration/correctly_specified",
             "root_n_and_efficiency/n_500",
         ),
+        # Fix-7 C: the two paired rows this owner held read equivalent under the Hajek
+        # standard error and left it.
         *_keys(
             "weighted-ltmle-crossfit",
             "property",
             "double_robustness/static__both_wrong",
-        ),
-        *_keys(
-            "weighted-ltmle-crossfit",
-            "paired",
-            "selected_censored_end_of_study/ey_regimen[always]",
-            "selected_censored_end_of_study/ey_regimen[treat then continue if l2 positive]",
         ),
     ),
     # The standing record of ``reduced_crossfit="pooled"``, the R drtmle cvFolds construction:

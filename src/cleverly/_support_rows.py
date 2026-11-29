@@ -2776,22 +2776,7 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
     ),
     "G04": (
         (
-            "RM18-boundary: difference -0.000150 to 0.000202 within 0.0031, RMSE ratio bound "
-            "1.0162 vs 1.1000, coverage difference bound -0.0475 vs -0.0250, calibration "
-            "excess bound 0.1050 vs 0.0500, resolution 0.1121"
-        ),
-        (
-            "RM18-fixed-weights: difference -0.000350 to 0.000263 within 0.0047, RMSE ratio "
-            "bound 1.0245 vs 1.1000, coverage difference bound -0.0300 vs -0.0250, "
-            "calibration excess bound 0.0465 vs 0.0500, resolution 0.0662"
-        ),
-        (
-            "RM18-boundary: difference -0.000118 to 0.000400 within 0.0032, RMSE ratio bound "
-            "1.0175 vs 1.1000, coverage difference bound -0.0425 vs -0.0250, calibration "
-            "excess bound 0.0382 vs 0.0500, resolution 0.1119"
-        ),
-        (
-            "RM18-fixed-weights: coverage 0.9232 to 0.9492, SE ratio 0.9430 to 1.0203, "
+            "RM18-fixed-weights: coverage 0.9278 to 0.9529, SE ratio 0.9430 to 1.0203, "
             "empirical efficiency ratio 1.0195 to 1.1006, reported efficiency ratio 1.0333 to"
             " 1.0442"
         ),

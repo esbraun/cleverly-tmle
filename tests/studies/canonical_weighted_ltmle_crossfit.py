@@ -184,7 +184,6 @@ def reference_artifacts(
         raise RuntimeError("lmtp native standard errors differ from the HT formula")
     if np.allclose(rows["ht_std_error"], rows["hajek_std_error"], rtol=1e-12, atol=0.0):
         raise RuntimeError("lmtp HT and Hajek formulas have no nonzero witness")
-    z = 1.959963984540054
     frames = []
     for method, column in (
         ("native", "native_std_error"),
