@@ -36,7 +36,7 @@ from cleverly.estimators import (
     TMLE,
 )
 from cleverly.estimators import _tuned_policies as tuned_module
-from cleverly.exceptions import CapabilityError, DataError, RefusalReason
+from cleverly.exceptions import CapabilityError, DataError
 from cleverly.interventions import (
     DoseQuantile,
     LinearQuantileRegression,

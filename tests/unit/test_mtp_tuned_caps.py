@@ -30,7 +30,7 @@ from sklearn.base import BaseEstimator, RegressorMixin
 from sklearn.ensemble import GradientBoostingRegressor
 from sklearn.linear_model import LinearRegression, LogisticRegression, QuantileRegressor
 
-from cleverly.exceptions import CapabilityError, DataError, RefusalReason
+from cleverly.exceptions import CapabilityError, DataError
 from cleverly.interventions import (
     DoseQuantile,
     LinearQuantileRegression,
@@ -1298,7 +1298,7 @@ def test_the_scale_standard_error_is_the_oracle_standard_error(big_frame: Any) -
     assert abs(result.psi("ey_regimen[tuned]") - law.tuned_psi) < 4.0 * oracle
 
 
-# ------------------------------------------------------------------ declared atoms (M3)
+# ------------------------------------------------------------------ declared atoms (X75 (a))
 
 
 def _atom_frame(frame: pd.DataFrame, column: str = "A1") -> pd.DataFrame:
@@ -1309,34 +1309,22 @@ def _atom_frame(frame: pd.DataFrame, column: str = "A1") -> pd.DataFrame:
     return out
 
 
-def _atom_refusal(where: str) -> str:
-    return (
-        f"a data-tuned cap is not combined with declared dose atoms: {where} declares the "
-        "atom(s) 3. The cap is a quantile of the dose law. Where that law has an atom, the "
-        "quantile does not move with the law while its level stays inside the atom's jump, "
-        "and it is not pathwise differentiable at the jump's edge. The influence function of "
-        "the tuner and the derivative of the mean in the cap both need a density of the dose "
-        "at the cap, and this release does not derive them at an atom. X75 in "
-        "docs/roadmap.md tracks this. Declare the cap as a number, or tune the cap at a node "
-        "with no declared atoms."
-    )
-
-
 @pytest.mark.parametrize("estimator", [LTMLE, SDR])
 @pytest.mark.parametrize("target", ["population", "fold_average"])
-def test_m3_a_tuned_cap_at_a_declared_atom_is_refused_before_any_learner(
+def test_a_median_inside_an_atom_jump_ships_with_a_zero_tuning_term(
     estimator: type, target: str, frame: Any
 ) -> None:
-    """M3: the text names the missing derivation, and no learner is fitted."""
+    """X75 case A2 at a node: the median sits on the 41% atom, so the cap is the atom and
+    the tuner's influence is zero (``tests/unit/test_tuned_caps_atoms.py``, the witnesses)."""
     held = _atom_frame(frame)
     assert np.mean(held["A1"] == 3.0) > 0.4
-    with pytest.raises(CapabilityError) as caught, warnings.catch_warnings():
+    with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        estimator(
-            [_regimen(target)], **_settings(**_raising(), n_folds=2 if target[0] == "f" else 1)
+        result = estimator(
+            [_regimen(target)], **_settings(n_folds=2 if target[0] == "f" else 1)
         ).fit(held, dose_atoms={"A1": (3.0,)}, **COLUMNS)
-    assert str(caught.value) == _atom_refusal("the node 'A1'")
-    assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
+    label = "tuned" if target == "population" else "tuned, fold average"
+    assert np.isfinite(result.psi(f"ey_regimen[{label}]"))
 
 
 def test_m3_a_tuned_cap_at_a_node_without_atoms_ignores_another_node_atoms(frame: Any) -> None:

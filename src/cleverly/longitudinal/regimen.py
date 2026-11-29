@@ -102,9 +102,9 @@ from ..interventions.tuning import (
     DoseQuantile,
     FittedTuner,
     SupportBoundary,
+    atom_moves,
     fit_tuner,
     refuse_outcome_tuners,
-    tuned_cap_at_atoms,
     tuner_influence,
 )
 from ..learners.crossfit import Folds
@@ -1337,6 +1337,12 @@ class NodeTuning:
         ``(branch, probability)`` of each branch of the node's policy in which this map
         sets the dose.  The curve carries one derivative term per slot, weighted by the
         branch probability.  ``((0, 1.0),)`` at a deterministic node.
+    atoms : tuple of float
+        The declared atoms of the tuned dose, which leave the continuous kernel.
+    moves : tuple of tuple of float
+        ``(a_k, b_k)``: each atom the map moves onto the declared atom :math:`b_k`
+        (:func:`~cleverly.interventions.tuning.atom_moves`), with its own derivative term
+        and its two probes.
     """
 
     time: int
@@ -1351,6 +1357,8 @@ class NodeTuning:
     at_risk: BoolArray
     component: str | None = None
     slots: tuple[tuple[int, float], ...] = ((0, 1.0),)
+    atoms: tuple[float, ...] = ()
+    moves: tuple[tuple[float, float], ...] = ()
 
 
 #: What a fold-average plan appends to its regimen's label in every reported name.
@@ -1426,8 +1434,8 @@ def resolve_tuned_plans(
     ------
     CapabilityError
         R-e3 for a tuner that reads an outcome column, R-e4 for the fold-average target on
-        one fold, a tuned cap at a node that does not hold one dose or a dose component, a
-        tuned cap at a dose with declared atoms, and the joint compositions of
+        one fold, a tuned cap at a node that does not hold one dose or a dose component, and
+        the joint compositions of
         :func:`~cleverly.interventions.policy.tuned_components`.
     """
     plans = []
@@ -1583,8 +1591,9 @@ def _resolve_tuned_plan(regimen: DynamicRegimen, data: LongitudinalData, folds: 
         in_sample[time] = with_resolved_component(
             in_sample.get(time, node), component, tuned, resolve_tuned_policy(tuned, fitted)
         )
+        atoms = _tuned_atoms(data, time, component)
         influence = (
-            tuner_influence(fitted, doses, frame, reachable, weights)
+            tuner_influence(fitted, doses, frame, reachable, weights, atoms)
             if target == "population"
             else None
         )
@@ -1603,6 +1612,8 @@ def _resolve_tuned_plan(regimen: DynamicRegimen, data: LongitudinalData, folds: 
                 at_risk=reachable,
                 component=component,
                 slots=slots,
+                atoms=atoms,
+                moves=atom_moves(tuned, atoms),
             )
         )
 
@@ -1620,6 +1631,13 @@ def _resolve_tuned_plan(regimen: DynamicRegimen, data: LongitudinalData, folds: 
             folds=None if folds.is_single else folds,
         )
     return _stitched_plan(regimen, fold_plans, folds, tuple(tunings))
+
+
+def _tuned_atoms(data: LongitudinalData, time: int, component: str | None) -> tuple[float, ...]:
+    """The declared atoms of a tuned dose: the node's, or its dose component's."""
+    if component is None:
+        return tuple(float(atom) for atom in data.node_atoms(time))
+    return tuple(float(atom) for atom in data.component_atoms(time).get(component, ()))
 
 
 def _tuner_source(
@@ -1647,11 +1665,6 @@ def _tuner_source(
                 "quantile of a dose's law, so it applies to a continuous component",
                 reason=RefusalReason.INVALID_DECLARATION,
             )
-        atoms = data.component_atoms(time).get(name, ())
-        if atoms:
-            raise CapabilityError.from_refusal(
-                tuned_cap_at_atoms(f"component {name!r} of {where}", atoms)
-            )
         natural = np.nan_to_num(data.node_values(time), nan=0.0)
         source = component_source(
             node,
@@ -1671,9 +1684,6 @@ def _tuner_source(
             "law, which has a density only at a dose",
             reason=RefusalReason.INVALID_DECLARATION,
         )
-    atoms = data.node_atoms(time)
-    if atoms:
-        raise CapabilityError.from_refusal(tuned_cap_at_atoms(where, atoms))
     doses = np.nan_to_num(data.node_codes(time), nan=0.0)
     return doses, lazy_frame(partial(data.policy_frame, time))
 
