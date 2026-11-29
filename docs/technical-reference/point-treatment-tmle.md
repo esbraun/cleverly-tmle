@@ -489,9 +489,10 @@ $c = 2$.
 The last row follows from the package `SuperLearner`. For a classification task, its inner split
 stratifies on the learner target (`src/cleverly/learners/super_learner.py`), and the fold resolver
 raises when a class has one member (`src/cleverly/learners/crossfit.py`). With two rows in each
-class, every inner training set holds both classes. A `SuperLearner` with `task=None` counts when
-it infers a classification task from its target. The default learner for a binary role is a
-classification `SuperLearner`, so the rule applies when you pass no learner.
+class, every inner training set holds both classes. A classification role passes its task to a
+`SuperLearner` with `task=None` (`resolve_learner`), so that learner counts too, at any number of
+arms. The default learner for a binary role is a classification `SuperLearner`, so the rule
+applies when you pass no learner.
 
 The preflight reads the resolved learner of each role and fits nothing. It cannot see a
 `SuperLearner` nested inside a user pipeline or another wrapper. That learner can still fail
