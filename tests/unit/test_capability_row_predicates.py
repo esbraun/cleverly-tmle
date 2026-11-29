@@ -119,6 +119,7 @@ TILT_RULE_OF: dict[str, str | None] = {
     "missing": None,
     "shift+missing": "continuous",
     "incremental+missing": "incremental",
+    "shift+tuned+missing": "continuous",
     "regime+missing": None,
     "msm+missing": None,
     "rr+missing": None,
