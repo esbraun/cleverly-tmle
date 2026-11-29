@@ -1,0 +1,21 @@
+=== adaptive-iptw-regime-missing-crossfit declared run
+command: /home/user/cleverly-tmle/.venv/bin/python tests/canonical/adaptive_iptw_regime_missing_crossfit/regenerate.py --output /root/x81-pr2-run-1 --jobs 4
+commit: a65c5fac269917d31b8899b1649390b204ff1663; upstream a65c5fac269917d31b8899b1649390b204ff1663
+clean tree: True
+cleverly 0.2.9 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 bb9eb63db07dc0b627f7b98803baea54f200738789af9d71a5472283fef5aafc
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-11-29T09:53:53+00:00
+finished: 2026-11-29T10:06:42+00:00
+wall seconds: 769.4
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: d7ac95c284934240626aa7760aeca76f467c10cdc69745f3e9d0edd505f26f22
+sha256 performance-tests.csv: c9b3a2600e34a524d7b4cc5a06ee29ae24e2b8fa7e98e41ec148e5ae7cb9f237
+sha256 properties.csv: 922736dee0784427f105ce7076a01dc74c235284912aa5cab8ecec3b49303e70
+sha256 property-replicates.parquet: 9528dcf3e15ae9e4f5dfb5b643d2f97ec39c8415eb1ea97dffcb59cab4f00a64
+sha256 replicates.parquet: 4756b61a29bdc2a9528a8551bd85ea1c5d389a3cdfdd3679ab4f829de6f66ac4
+sha256 summary.csv: 29e411a21cdf4293ca1a51c1c767e0b5da0bc27b29996ad58d13052c5a916eb5
+

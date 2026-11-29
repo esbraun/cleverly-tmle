@@ -3420,10 +3420,41 @@ def _adaptive_iptw_cases() -> tuple[RowCase, ...]:
         case("AI.points_clustered", "cl_known", "cl_estimated", 495),
         case("AI.points_stratified", "st_known", "st_estimated", 514),
         case("AI.points_regime", "pd_rate", "pd_regimes_estimated", 413),
-        case("AI.points_regime_missing", "rm", "rm", 559),
+        case("AI.points_regime_missing.in_sample", "rm", "rm", 559),
         case("AI.points_missing_treatment.cross_fit", "ma_crossfit", "ma_crossfit", 575),
         case("AI.points_missing_treatment.in_sample", "ma_insample", "ma_arms", 575),
         case("AI.points_missing_treatment.in_sample", "ma_insample", "ma_regime", 575),
+    )
+
+
+def _adaptive_iptw_regime_missing_crossfit_cases() -> tuple[RowCase, ...]:
+    """The cases of ``adaptive-iptw-regime-missing-crossfit`` (X81 (b)).
+
+    Each runs the study's own cross-fitted fit of one scene on a small draw of its law up to
+    the classifier: the saturated fit of law C ``l1`` with the rule and the tilt, and law MA
+    with the rule.
+    """
+    module = "adaptive_iptw_regime_missing_crossfit"
+    slug = "adaptive-iptw-regime-missing-crossfit"
+
+    def case(row: str, scene: str, fit: str, line: int) -> RowCase:
+        def draw(study: Any) -> Any:
+            declared = study.SCENES[scene]
+            return study.gate.draw_frame(declared.law, min(declared.n, 1_200), 0)
+
+        def run(study: Any, frame: Any) -> Any:
+            return study.FITS[fit](frame, study.SCENES[scene].n, 0)
+
+        return _observed(row, slug, fit, f"{module}.py:{line}", module, draw, run)
+
+    return (
+        case("AI.points_regime_missing.cross_fit", "rm_crossfit", "rm_cf", 152),
+        case(
+            "AI.points_regime_missing_treatment.cross_fit",
+            "ma_regime_crossfit",
+            "ma_regime_cf",
+            176,
+        ),
     )
 
 
@@ -3869,6 +3900,7 @@ CASES: tuple[RowCase, ...] = (
     *_projection_method_cases(),
     *_continuous_dose_cases(),
     *_adaptive_iptw_cases(),
+    *_adaptive_iptw_regime_missing_crossfit_cases(),
     *_long_horizon_cases(),
     *_x76_stopping_point_cases(),
     *_x76_by_arm_cases(),

@@ -155,13 +155,12 @@ The test fails on four states.
 | [`X20-bootstrap`](../../roadmap.md#red-cell-owners) | 3 | full-refit bootstrap and derived contrasts |
 | [`X41-negative-control`](../../roadmap.md#red-cell-owners) | 3 | sequential g-computation and IPW |
 | [`adaptive-iptw-flexible-learner`](../../roadmap.md#red-cell-owners) | 3 | adaptive-propensity IPTW |
-| [`X82-short-study-sanity`](../../roadmap.md#red-cell-owners) | 6 | longitudinal refutation verdict rules, point-treatment refutation verdict rules, band-rank placebo verdict rule, sampled refutation verdict rules |
 | [`X101-short-study-sanity`](../../roadmap.md#red-cell-owners) | 3 | continuous-time survival refutation verdict rules |
 | [`X92-paired-conservative`](../../roadmap.md#red-cell-owners) | 1 | Targeting curves (TOC, cumulative gain, AUTOC, Qini) |
 | [`X93-failure-worst-case`](../../roadmap.md#red-cell-owners) | 1 | kernel-smoothed dose-response CV-TMLE against npcausal ctseff |
 | [`X54-supplement-width`](../../roadmap.md#red-cell-owners) | 2 | the boundary-node supplement of LTMLE |
 | [`X54-training-floor`](../../roadmap.md#red-cell-owners) | 3 | the centred fold cluster variance at few clusters per fold |
-| total | 264 | 47 studies |
+| total | 258 | 43 studies |
 <!-- /generated -->
 
 ## The red rows
@@ -422,15 +421,9 @@ same text as the "measured" column of its study page.
 | [outcome-adaptive per-arm C-TMLE with strata and missing data (point estimates)](outcome-adaptive-per-arm-c-tmle-strata-missing.md) | property | `root_n_and_efficiency/n_8000` | positive | its own rule | bias 0.000447, coverage 0.8949 to 0.9449, SE ratio 0.8812 | [`F19`](../../roadmap.md#f19-outcome-adaptive-c-tmle-generated-design-inference) |
 | [omitted-variable bound plug-in standard error](omitted-variable-bound-plugin-standard-error.md) | property | `interval_calibration/multinomial_logistic_crossfit_ate_2v0_lower__correctly_specified` | positive | its own rule | coverage 0.9556 to 0.9657, SE ratio 1.0332 to 1.0723, failures 32 of 10000 (complete case fails) | [`X26-plugin-conservative`](../../roadmap.md#red-cell-owners) |
 | [omitted-variable bound plug-in standard error](omitted-variable-bound-plugin-standard-error.md) | property | `interval_calibration/multinomial_logistic_crossfit_att_2v0_lower__correctly_specified` | positive | failure accounting: worst case fails | coverage 0.9568 to 0.9667, SE ratio 1.0288 to 1.0683, failures 32 of 10000 (worst case fails) | [`X26-refusal-limited`](../../roadmap.md#red-cell-owners) |
-| [longitudinal refutation verdict rules](refuter-calibration-longitudinal.md) | truth | `cleverly-refute-longitudinal/end_of_study/ate` | cleverly-refute-longitudinal | its truth gate | bias -0.0303 to 0.0065, coverage 0.9150, SE ratio 0.9271 | [`X82-short-study-sanity`](../../roadmap.md#red-cell-owners) |
-| [longitudinal refutation verdict rules](refuter-calibration-longitudinal.md) | truth | `cleverly-refute-longitudinal/survival/ate` | cleverly-refute-longitudinal | its truth gate | bias -0.0068 to 0.0085, coverage 0.9450, SE ratio 0.9993 | [`X82-short-study-sanity`](../../roadmap.md#red-cell-owners) |
-| [point-treatment refutation verdict rules](refuter-calibration-point.md) | truth | `cleverly-refute-point/binomial/ate` | cleverly-refute-point | its truth gate | bias -0.0018 to 0.0031, coverage 0.9650, SE ratio 1.0462 | [`X82-short-study-sanity`](../../roadmap.md#red-cell-owners) |
-| [point-treatment refutation verdict rules](refuter-calibration-point.md) | truth | `cleverly-refute-point/gaussian/ate` | cleverly-refute-point | its truth gate | bias -0.0035 to 0.0140, coverage 0.9400, SE ratio 1.0087 | [`X82-short-study-sanity`](../../roadmap.md#red-cell-owners) |
-| [band-rank placebo verdict rule](refuter-calibration-band.md) | truth | `cleverly-refute-band/point/ate` | cleverly-refute-band | its truth gate | bias -0.0024 to 0.0078, coverage 0.9550, SE ratio 1.0145 | [`X82-short-study-sanity`](../../roadmap.md#red-cell-owners) |
 | [continuous-time survival refutation verdict rules](refuter-calibration-continuous-survival.md) | truth | `cleverly-refute-continuous-survival/size/ate_regimen[treated vs control, cause1 @ t=2.32]` | cleverly-refute-continuous-survival | its truth gate | bias -0.0068 to 0.0051, coverage 0.9500, SE ratio 1.0506 | [`X101-short-study-sanity`](../../roadmap.md#red-cell-owners) |
 | [continuous-time survival refutation verdict rules](refuter-calibration-continuous-survival.md) | truth | `cleverly-refute-continuous-survival/size/ate_regimen[treated vs control, cause2 @ t=1.12]` | cleverly-refute-continuous-survival | its truth gate | bias -0.0018 to 0.0083, coverage 0.9400, SE ratio 1.0131 | [`X101-short-study-sanity`](../../roadmap.md#red-cell-owners) |
 | [continuous-time survival refutation verdict rules](refuter-calibration-continuous-survival.md) | truth | `cleverly-refute-continuous-survival/size/ate_regimen[treated vs control, cause2 @ t=2.32]` | cleverly-refute-continuous-survival | its truth gate | bias 0.0014 to 0.0129, coverage 0.9600, SE ratio 1.0350 | [`X101-short-study-sanity`](../../roadmap.md#red-cell-owners) |
-| [sampled refutation verdict rules](refuter-sampled.md) | truth | `cleverly-refute-sampled/gaussian/ate` | cleverly-refute-sampled | its truth gate | bias 0.000158 to 0.0149, coverage 0.9800, SE ratio 1.1968 | [`X82-short-study-sanity`](../../roadmap.md#red-cell-owners) |
 | [default simultaneous bands across shipped fit shapes](default-simultaneous-bands.md) | property | `simultaneous_coverage/categorical_ltmle__simultaneous_band` | positive | its own rule | joint coverage 0.9191 to 0.9458 | [`band-finite-sample`](../../roadmap.md#red-cell-owners) |
 | [default simultaneous bands across shipped fit shapes](default-simultaneous-bands.md) | property | `simultaneous_coverage/cde_z0__simultaneous_band` | positive | its own rule | joint coverage 0.9119 to 0.9397 | [`band-finite-sample`](../../roadmap.md#red-cell-owners) |
 | [full-refit bootstrap and derived contrasts](full-refit-bootstrap-and-derived-contrasts.md) | property | `interval_calibration/boot_ate_clustered__correctly_specified` | positive | its own rule | coverage 0.9123 to 0.9342, SE ratio 0.9496 to 1.0065 | [`X20-bootstrap`](../../roadmap.md#red-cell-owners) |
@@ -484,6 +477,7 @@ row. A move to `gated` is a separate registry decision.
 | [policies at a held baseline treatment](point-treatment-survival-policies.md) | 60 | 0 |
 | [node bounds on survival fits](survival-node-bounds.md) | 51 | 0 |
 | [Adaptive-propensity IPTW against drtmle](adaptive-iptw-pairing.md) | 282 | 0 |
+| [Cross-fitted adaptive-propensity IPTW regimes with missing data](adaptive-iptw-regime-missing-crossfit.md) | 9 | 0 |
 | [TMLE on a declared known treatment mechanism](known-treatment-mechanism.md) | 57 | 0 |
 | [DR-TMLE on a declared known treatment mechanism](known-mechanism-dr-tmle.md) | 55 | 0 |
 | [known-score ATT and ATC on point TMLE](known-score-att.md) | 38 | 0 |
@@ -492,6 +486,10 @@ row. A move to `gated` is a separate registry decision.
 | [structural nested mean model](structural-nested-mean.md) | 340 | 0 |
 | [omitted-variable bound standard error](omitted-variable-bound-standard-error.md) | 14 | 0 |
 | [calibration-slope warning](calibration-slope-warning.md) | 13 | 0 |
+| [longitudinal refutation verdict rules](refuter-calibration-longitudinal.md) | 49 | 0 |
+| [point-treatment refutation verdict rules](refuter-calibration-point.md) | 29 | 0 |
+| [band-rank placebo verdict rule](refuter-calibration-band.md) | 5 | 0 |
+| [sampled refutation verdict rules](refuter-sampled.md) | 40 | 0 |
 | [held-out cell of the per-estimate t reference band](band-t-reference-held-out.md) | 10 | 0 |
 | [Ratio trimming on the hazard LTMLE](option-ratio-trim-hazard.md) | 17 | 0 |
 <!-- /generated -->

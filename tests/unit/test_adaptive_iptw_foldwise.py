@@ -13,6 +13,8 @@ a finite law (``X21-red-cell-diagnosis.md`` in the plans repository).
 * With the recorded ``epsilon`` history replayed, fold ``k``'s fitted reduced function on a
   fixed design grid does not move in any round when fold ``k``'s treatment and outcome change.
   The covariates ``W`` stay fixed, because they legitimately move ``g^{(-k)}``.
+* The same holds for the cross-fitted rule key with a missing outcome or a missing treatment,
+  whose fold 0 also changes its missingness flags.  A slab of production mechanisms fails it.
 * The shipped estimate and first step equal a test-side fold-wise loop on complete data.
 * With an adaptive mechanism learner, the training designs are leave-two-folds-out predictions,
   not the fold model's in-sample predictions at its own training rows.
@@ -31,8 +33,10 @@ from sklearn.linear_model import LinearRegression
 from sklearn.neighbors import KNeighborsClassifier
 
 from cleverly.estimators import AdaptiveIPTW
+from cleverly.estimators import _nuisance as nuisance_module
 from cleverly.estimators import iptw as iptw_module
 from cleverly.fluctuation import mechanism as mechanism_module
+from cleverly.interventions import Rule
 from tests.unit import _adaptive_iptw_support as s
 
 G = np.array([0.30, 0.55, 0.75])
@@ -237,6 +241,7 @@ def _replayed_run(
     *,
     estimands: tuple[str, ...] = ("ey1",),
     fit_kwargs: dict[str, Any] | None = None,
+    interventions: list[Any] | None = None,
 ) -> tuple[list[np.ndarray], list[np.ndarray]]:
     """One ``ey1`` fit for :data:`ROUNDS` rounds.  With ``replay``, each step takes that epsilon.
 
@@ -269,7 +274,8 @@ def _replayed_run(
         max_iter=ROUNDS,
         simultaneous=False,
         random_state=0,
-        estimands=list(estimands),
+        estimands=None if interventions else list(estimands),
+        interventions=interventions,
     )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -358,3 +364,117 @@ class TestNaturalCourseSlabIgnoresItsOwnFold:
             else:
                 # The nonzero witness: folds 1 and 2 train on fold 0's rows.
                 assert np.max(np.abs(old - new)) > 1e-3, (index // FOLDS, index % FOLDS)
+
+
+def _missing_frame(column: str, seed: int = 5) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The frame with ``column`` (``Delta`` or ``DeltaA``) missing at random, and its full data.
+
+    The full data keep every ``A`` and ``Y``, so a perturbation can flip a missingness flag of
+    fold 0 and reveal a value the observed frame hid.
+    """
+    full = _frame()
+    rng = np.random.default_rng(seed)
+    w = full["W"].to_numpy(dtype=int)
+    a = full["A"].to_numpy(dtype=int)
+    # The flag depends on A and W, so the response factor is not a function of W alone.
+    probability = np.array([[0.6, 0.85], [0.75, 0.55], [0.9, 0.7]])[w, a]
+    full[column] = rng.binomial(1, probability).astype(float)
+    return _observed(full, column), full
+
+
+def _observed(full: pd.DataFrame, column: str) -> pd.DataFrame:
+    hidden = "Y" if column == "Delta" else "A"
+    out = full.copy()
+    out.loc[out[column] == 0.0, hidden] = np.nan
+    return out
+
+
+class TestRegimeSlabIgnoresItsOwnFold:
+    """X81 (b): the cross-fitted rule key with a missing outcome or a missing treatment.
+
+    Fold 0's treatment, outcome and missingness flag all change. The response or recording
+    factor enters the rule key's composite mechanism, so a slab built from the production
+    factors puts fold 0's own flags back into fold 0's regression.
+    """
+
+    @staticmethod
+    def _rule() -> list[Any]:
+        return [
+            Rule(
+                lambda frame: (np.asarray(frame["W"]) != 0).astype(int),
+                name="d",
+                rule_kind="known",
+            )
+        ]
+
+    def _runs(
+        self, monkeypatch: pytest.MonkeyPatch, column: str
+    ) -> tuple[list[np.ndarray], list[np.ndarray]]:
+        frame, full = _missing_frame(column)
+        kwargs = {"delta": "Delta"} if column == "Delta" else {"treatment_delta": "DeltaA"}
+        log = s.SolveKeyLog()
+        with log, warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            AdaptiveIPTW(
+                treatment_learner=s.CellClassifier(),
+                missingness_learner=s.CellClassifier(),
+                reduced_outcome_learner=LinearRegression(),
+                cross_fit=True,
+                n_folds=FOLDS,
+                stratify_folds="none",
+                simultaneous=False,
+                random_state=0,
+                interventions=self._rule(),
+            ).fit(frame, outcome="Y", treatment="A", covariates=["W"], **kwargs)
+        assert log.names == ["d"] and log.assignment is not None
+        held = log.assignment == 0
+        before, steps = _replayed_run(
+            frame, monkeypatch, None, fit_kwargs=kwargs, interventions=self._rule()
+        )
+        assert len(steps) == ROUNDS and len(before) == FOLDS * (ROUNDS + 1)
+        moved = full.copy()
+        for name in ("A", "Y", column):
+            moved.loc[held, name] = 1.0 - moved.loc[held, name]
+        after, replayed = _replayed_run(
+            _observed(moved, column),
+            monkeypatch,
+            steps,
+            fit_kwargs=kwargs,
+            interventions=self._rule(),
+        )
+        assert len(after) == len(before)
+        assert all(np.array_equal(a, b) for a, b in zip(steps, replayed, strict=True))
+        return before, after
+
+    @pytest.mark.parametrize("column", ["Delta", "DeltaA"])
+    def test_fold_zero_s_function_ignores_fold_zero_in_every_round(
+        self, monkeypatch: pytest.MonkeyPatch, column: str
+    ) -> None:
+        before, after = self._runs(monkeypatch, column)
+        for index, (old, new) in enumerate(zip(before, after, strict=True)):
+            if index % FOLDS == 0:
+                assert np.max(np.abs(old - new)) < 1e-12, index // FOLDS
+            else:
+                # The nonzero witness: folds 1 and 2 train on fold 0's rows.
+                assert np.max(np.abs(old - new)) > 1e-3, (index // FOLDS, index % FOLDS)
+        # The steps move the functions, so the later rounds test more than round 0.
+        assert np.max(np.abs(before[FOLDS * ROUNDS] - before[0])) > 1e-4
+
+    @pytest.mark.parametrize("column", ["Delta", "DeltaA"])
+    def test_a_pooled_slab_lets_fold_zero_reach_its_own_regression(
+        self, monkeypatch: pytest.MonkeyPatch, column: str
+    ) -> None:
+        """The mutation: every fold reads the production mechanism, fitted with fold 0's rows."""
+        with pytest.MonkeyPatch.context() as pooled:
+            pooled.setattr(
+                nuisance_module.NuisanceEstimates,
+                "at_fold",
+                lambda self, fold: dataclasses.replace(self, fold_mechanisms=None),
+            )
+            before, after = self._runs(monkeypatch, column)
+        leaked = [
+            float(np.max(np.abs(old - new)))
+            for index, (old, new) in enumerate(zip(before, after, strict=True))
+            if index % FOLDS == 0
+        ]
+        assert max(leaked) > 1e-3

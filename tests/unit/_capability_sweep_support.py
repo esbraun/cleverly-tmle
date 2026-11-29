@@ -76,7 +76,7 @@ from cleverly.learners import make_folds
 from cleverly.longitudinal import LTMLE
 from cleverly.msm import MSM
 from cleverly.sensitivity import ConfounderStrengthGrid, omitted_variable
-from tests import discrete_law, discrete_law_mar, regimes
+from tests import discrete_law, discrete_law_composite, discrete_law_mar, regimes
 from tests.conftest import (
     IN_SAMPLE,
     SELECTOR_CONFIGS,
@@ -981,6 +981,37 @@ def fit_iptw_regime_missing() -> Any:
             treatment="A",
             covariates=("W",),
             delta="Delta",
+        )
+        .single()
+    )
+
+
+def fit_iptw_regime_missing_crossfit() -> Any:
+    """The regime fit with missing outcomes, cross-fitted on three folds (X81 (b))."""
+    return (
+        _iptw(interventions=regimes.interventions(), cross_fit=True, n_folds=3)
+        .fit(
+            discrete_law_mar.frame(),
+            outcome="Y",
+            treatment="A",
+            covariates=("W",),
+            delta="Delta",
+        )
+        .single()
+    )
+
+
+def fit_iptw_regime_missing_treatment_crossfit() -> Any:
+    """The regimes with a missing treatment and a missing outcome, cross-fitted (X81 (b))."""
+    return (
+        _iptw(interventions=regimes.interventions(), cross_fit=True, n_folds=3)
+        .fit(
+            discrete_law_composite.TWO.frame(),
+            outcome="Y",
+            treatment="A",
+            covariates=("W",),
+            delta="Delta",
+            treatment_delta="DeltaA",
         )
         .single()
     )
@@ -3220,6 +3251,10 @@ KINDS: dict[str, Kind] = {
     "iptw_missing_treatment": _kind(fit_iptw_missing_treatment, *_READ),
     "iptw_missing_treatment_crossfit": _kind(fit_iptw_missing_treatment_crossfit, *_READ),
     "iptw_regime_missing": _kind(fit_iptw_regime_missing, *_READ),
+    "iptw_regime_missing_crossfit": _kind(fit_iptw_regime_missing_crossfit, *_READ),
+    "iptw_regime_missing_treatment_crossfit": _kind(
+        fit_iptw_regime_missing_treatment_crossfit, *_READ
+    ),
     "binary": _kind(fit_binary, "marginal_bounds", *_ARM),
     # A withheld interval (Fix-3 PR 3): the E-value, which needs an interval, refuses by the
     # status; the plug-in bound rows and the benchmark answer.
