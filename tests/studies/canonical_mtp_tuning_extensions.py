@@ -73,6 +73,14 @@ extended pilot's ratio, with coverage consistent with 0.95, is that reading, rec
 owner under ``reporting`` with no code change and no rerun.  Like P3's exception, this
 departs from the letter of the guide's red-cell rule, which reads a red as finite-sample only
 when its interval contains 1; the row owner records the waiver in the plans repo.
+
+**The pilot** (``tests/studies/mtp_tuning_extensions_pilot/``, cleverly-tmle ``c94142a``).  At
+800 draws the arm-pooled rule returns no R (tau 0.023), so R = 3,600 by the at-target branch.
+Three arms read a plug-in pass probability below the cell target and were extended to 2,000
+draws: ``population_quantile_in_jump`` (SE ratio 1.034, 99% interval 0.991 to 1.078),
+``fold_average_fitted`` (0.999, 0.956 to 1.043) and ``fold_average_stopping`` (0.997, 0.953 to
+1.040).  None confirms a departure, so no arm carries a declared expected reading beyond P3's
+drift, and every red other than that drift is read by the rules above.
 """
 
 from __future__ import annotations
@@ -119,8 +127,8 @@ Q_BOUNDS = tuning.Q_BOUNDS
 FAILURE_BOUND = 0.01
 LABEL = tuning.LABEL
 
-#: Set by the declaration commit from the committed pilot; ``None`` refuses the property phase.
-DECLARED_REPLICATES: int | None = None
+#: The declared R, from the committed pilot's sizing (the at-target branch; see **Sizing**).
+DECLARED_REPLICATES: int | None = 3_600
 #: The plan's provisional R (X75 plan 5, sizing): 7 gated rows at a per-row target of
 #: ``0.95 ** (1 / 7)``, which is also the at-target count of
 #: :func:`~tests.studies.mtp_tuning_extensions_properties.at_target_count`, the count the

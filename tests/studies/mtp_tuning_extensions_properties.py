@@ -97,10 +97,20 @@ def declared_replicates() -> int:
     return study.DECLARED_REPLICATES
 
 
-#: Each label's noise scale, ``NOISE_FACTOR`` times its positive's SD times sqrt(n): the law's
-#: SD of the reported curve by quadrature where the design test has it, provisional elsewhere.
-#: The declaration commit replaces every entry with the pilot's ``noise_sd``.
-NOISE_SD: dict[str, float] = dict.fromkeys(CELLS, 0.5)
+#: The committed pilot (``tests/studies/mtp_tuning_extensions_pilot/``): every arm at 800 draws
+#: with its sizing, and the extension of the arms that sizing lists to 2,000 draws.
+PILOT_DIRECTORY = Path(__file__).with_name("mtp_tuning_extensions_pilot")
+PILOT: dict[str, Any] = json.loads(
+    (PILOT_DIRECTORY / "calibration-pilot.json").read_text(encoding="utf-8")
+)
+PILOT_EXTENSION: dict[str, Any] = json.loads(
+    (PILOT_DIRECTORY / "calibration-pilot-extension.json").read_text(encoding="utf-8")
+)
+#: Each label's noise scale: ``NOISE_FACTOR`` times the label's own pilot SD times
+#: ``sqrt(CALIBRATION_N)`` (``mtp-tuning``'s convention), from the 800-draw pilot.
+NOISE_SD: dict[str, float] = {
+    label: round(float(PILOT["arms"][label]["noise_sd"]), 3) for label in CELLS
+}
 
 
 # ---------------------------------------------------------------------------- the curve parts

@@ -420,3 +420,22 @@ def test_the_seeds_are_new() -> None:
         if seed is not None
     }
     assert not {study.SEED, study.RESAMPLING_SEED} & others
+
+
+def test_the_declaration_recomputes_from_the_committed_pilot() -> None:
+    """R, the extended arms and the absence of a confirmed departure follow from the pilot."""
+    arms = properties.PILOT["arms"]
+    assert set(arms) == set(study.CELLS)
+    assert all(arm["draws"] == properties.PILOT_DRAWS for arm in arms.values())
+    sizing = properties.sizing({label: arms[label]["se_ratio"] for label in study.CELLS})
+    assert sizing["rule"] == properties.PILOT["sizing"]["rule"] == "at_target"
+    assert sizing["R"] == properties.PILOT["sizing"]["R"] == study.DECLARED_REPLICATES == 3600
+    assert sizing["extend"] == properties.PILOT["sizing"]["extend"]
+    extended = properties.PILOT_EXTENSION["arms"]
+    assert sorted(extended) == sorted(sizing["extend"])
+    for arm in extended.values():
+        assert arm["draws"] == properties.EXTENDED_DRAWS
+        assert not properties.departure(arm["se_ratio"], arm["draws"])["confirmed"]
+    assert {
+        label: round(arms[label]["noise_sd"], 3) for label in study.CELLS
+    } == properties.NOISE_SD
