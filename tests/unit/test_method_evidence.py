@@ -1636,6 +1636,30 @@ class TestPublishedVerdicts:
                 f"{row.cell} publishes passed={row.passed} against its own witness ceiling"
             )
 
+        # ``variable-importance`` (X125): restated from the declaration in the study module's
+        # docstring.  The level is the cell's ``alpha`` token and the margin the study's DELTA.
+        fwer = published.loc[published["property"].isin({"fwer_calibration", "family_wise_error"})]
+        if not fwer.empty:
+            delta = study.runner().DELTA
+            for row in fwer.itertuples():
+                level = int(re.search(r"__alpha(\d+)", str(row.cell)).group(1)) / 100
+                ceiling = level * (1 + delta)
+                if row.role == property_verdicts.DIAGNOSTIC_ROLE:
+                    expected = True
+                elif row.role == "control":
+                    expected = row.rejection_ci_lower > ceiling
+                elif row.property == "fwer_calibration":
+                    expected = (
+                        level * (1 - delta) <= row.rejection_ci_lower
+                        and row.rejection_ci_upper <= ceiling
+                    )
+                else:
+                    expected = row.rejection_ci_upper <= ceiling
+                assert bool(row.passed) is bool(expected), (
+                    f"{row.cell} publishes passed={row.passed} against its own FWER interval "
+                    f"{row.rejection_ci_lower} to {row.rejection_ci_upper}"
+                )
+
         # ``mtp-policy-variance``: restated from the declaration in the driver's docstring
         # rather than read from the properties module.  The clause reads the 99% SE-ratio
         # interval: its lower end below 0.93 is red-narrow and above 1.25 red-wide, and the
@@ -2274,6 +2298,12 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # A percentile bootstrap interval, gated on its coverage floor alone.
         "bootstrap_coverage",
         "power",
+        # ``variable-importance`` (X125): the family-wise error rate's Clopper-Pearson
+        # interval, inside the band under a complete null, at or below the ceiling with
+        # signals present, and wholly above the ceiling for a control.  Checked row by row
+        # below.
+        "fwer_calibration",
+        "family_wise_error",
         "repeat_stability",
         "root_n_and_efficiency",
         "root_n_rate",
@@ -2369,6 +2399,16 @@ SAME_DRAW_FAMILIES = {
         frozenset({"double_robustness", "targeting_necessity"}),
     ),
     "survival-node-bounds": (frozenset({"binding_witness", "interval_calibration"}),),
+    # ``variable-importance`` (X125, design section 7): one property sample of a law is one
+    # ``variable_importance`` run, whose adjusted p-values every family reads. The FWER of a
+    # complete null and its controls, the FWER and the power of a mixed law, and the
+    # calibration rows beside them are separate claims on the same joint fit by design: the
+    # step-down's claim is about the run's rows together. No clause reads two verdicts jointly.
+    "variable-importance": (
+        frozenset({"family_wise_error", "fwer_calibration"}),
+        frozenset({"family_wise_error", "power"}),
+        frozenset({"family_wise_error", "interval_calibration", "power"}),
+    ),
     # X54 part (c): each ``few_cluster_candidate`` pair refits a candidate interval on the draws
     # of the ``few_cluster_reference`` cell at that count and files (A)'s copy beside it, so the
     # paired coverage gain compares the two on the same draws. The floor verdicts read the
@@ -2464,6 +2504,12 @@ SAME_DRAW_FAMILIES = {
 #: refused, so no cell establishes that any of them is valid.
 DIAGNOSTIC_PROPERTIES = frozenset(
     {
+        # ``variable-importance`` (X125): the false discovery rows of every adjustment, the
+        # error of the estimated correlation, and the rows read without adjustment for the
+        # other candidates, each reported beside the gated FWER cells.
+        "false_discovery",
+        "correlation_error",
+        "adjustment_witness",
         # ``mtp-policy-variance``: the learned-classifier Wald twin, SDR's default pseudo
         # learner and the option on the large twins at 400 draws, each reported with no verdict.
         "reporting_calibration",
@@ -2633,7 +2679,9 @@ class TestNegativeControls:
 
     @staticmethod
     def _lose_coverage(frame: pd.DataFrame, mask: pd.Series) -> None:
-        frame.loc[mask, "covered"] = 0
+        # The column's own zero: one study stores ``covered`` as bool and the rest as int64,
+        # and each refuses the other's literal.
+        frame.loc[mask, "covered"] = frame["covered"].dtype.type(0)
 
     @staticmethod
     def _inflate_standard_errors(frame: pd.DataFrame, mask: pd.Series) -> None:
@@ -2882,7 +2930,20 @@ DECLARED_CELLS = "declared_cells"
 #: ``test_every_bounded_law_study_declares_the_cells_it_ran``: a study that moved onto the
 #: bounded cross-fitted laws has to expose its cells, so a regeneration cannot publish a
 #: truth belonging to the law it replaced.
-TRUTH_BOUND = tuple(study for study in STUDIES if hasattr(study.properties(), DECLARED_CELLS))
+#: Studies whose ``declared_cells`` serve the property differential and whose truths are not
+#: a ``dgp.truth()`` integral, each with the test that binds its committed truths instead.
+TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
+    "variable-importance": (
+        "its FWER rows carry the level and its FDR rows q m0 / m, which no law integrates; "
+        "tests/unit/test_variable_importance_design.py::"
+        "test_every_committed_property_truth_is_its_law_s_own binds every published row"
+    ),
+}
+TRUTH_BOUND = tuple(
+    study
+    for study in STUDIES
+    if hasattr(study.properties(), DECLARED_CELLS) and study.slug not in TRUTH_BOUND_ELSEWHERE
+)
 TRUTH_BOUND_IDS = [study.slug for study in TRUTH_BOUND]
 
 #: The module whose presence in a study's manifest means its property cells are bounded.
@@ -4966,7 +5027,10 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
 )
 
 #: The property modules with no committed rows, which declare their cells but publish none.
-UNCOMMITTED_MODULES: tuple[str, ...] = ("tests.studies.mtp_density_tails_properties",)
+UNCOMMITTED_MODULES: tuple[str, ...] = (
+    "tests.studies.mtp_density_tails_properties",
+    "tests.studies.variable_importance_properties",
+)
 
 
 def _property_modules() -> list[Any]:

@@ -278,6 +278,7 @@ band-t-reference-held-out
 default-simultaneous-bands
 full-refit-bootstrap-and-derived-contrasts
 small-sample-wald-intervals
+variable-importance
 ```
 
 ```{toctree}

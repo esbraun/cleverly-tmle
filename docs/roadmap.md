@@ -87,7 +87,6 @@ different pages and run in parallel.
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
 | [X116](#x116-technical-reference-method-pages) Technical reference: method pages | docs | no new theory | X6 part (d) for the continuous-time bootstrap sentences |
-| [X125](#x125-registered-study-of-variable-importance) Registered study of variable importance | docs | a source read on multiplicity control across dependent candidate fits comes first | the shipped `variable_importance` |
 
 ### Survival and time to event
 
@@ -651,15 +650,6 @@ comparison is pending after it ran with three red cells.
 - (d) Dose-response, projection and DR-TMLE pages: the comparison result, retired labels,
   cross-links and an assessment table.
 
-
-### X125. Registered study of variable importance
-
-`variable_importance` fits the causal estimator once per candidate covariate and adjusts the
-p-values by Benjamini and Hochberg, a repeated-sampling multiplicity claim that no registered study
-measures. A source read on false-discovery control across candidate fits that share data comes
-first. Then a declared study with null, non-null and correlated null candidates measures the
-false-discovery rate, power and per-candidate coverage. Until it registers, the multiplicity claim
-reads experimental.
 
 ### X106. Scaling and efficiency of the shipped TMLE paths
 

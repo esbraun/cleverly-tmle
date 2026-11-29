@@ -348,7 +348,7 @@ def spread_withheld() -> Any:
 
 
 @functools.cache
-def importance(keep_fits: bool = True) -> Any:
+def importance(keep_fits: bool = True, adjustment: str = "max_t") -> Any:
     """Two candidate exposures fitted in sample by a flexible learner."""
     rng = np.random.default_rng(5)
     n = 180
@@ -366,12 +366,18 @@ def importance(keep_fits: bool = True) -> Any:
             **_learners(outcome_learner=DecisionTreeRegressor(max_depth=3, random_state=0))
         ),
         keep_fits=keep_fits,
+        adjustment=adjustment,
     )
 
 
 def importance_without_fits() -> Any:
     """The same run with ``keep_fits=False``: the fits' warnings are listed in the summary."""
     return importance(keep_fits=False)
+
+
+def importance_bh() -> Any:
+    """The same run under the Benjamini-Hochberg adjustment, whose note names its rate."""
+    return importance(adjustment="bh")
 
 
 @functools.cache
@@ -430,6 +436,9 @@ FIXTURES: dict[str, Case] = {
     "spread_missing": Case(spread_missing, fidelity=read.read_spread),
     "spread_withheld": Case(spread_withheld, fidelity=read.read_spread),
     "importance": Case(importance, names=("X1", "X2", "W"), fidelity=read.read_importance),
+    "importance under bh": Case(
+        importance_bh, names=("X1", "X2", "W"), fidelity=read.read_importance
+    ),
     "importance without fits": Case(
         importance_without_fits, names=("X1", "X2", "W"), fidelity=read.read_importance
     ),

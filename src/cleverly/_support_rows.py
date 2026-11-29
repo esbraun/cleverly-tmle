@@ -7452,6 +7452,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "cell, and licenses no configuration. The gate study adaptive-iptw is the evidence of "
         "the AI rows."
     ),
+    "variable-importance": (
+        "It measures the step-down max-T adjustment of variable_importance, a joint claim over "
+        "separate candidate fits that no support key reads. "
+        "cleverly.variable_importance.variable_importance_support, not a support row, records the "
+        "configurations the study licenses."
+    ),
 }
 
 #: The constructor options that stay out of a key, each with a file that states the option. An

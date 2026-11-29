@@ -588,6 +588,27 @@ def measured(row: Any) -> str:
             f"rejection {render(float(row.rejection_rate))}, "
             f"{_interval(row.rejection_ci_lower, row.rejection_ci_upper)}"
         )
+    if family in {"fwer_calibration", "family_wise_error"}:
+        # variable-importance (X125): the family-wise error rate with its Clopper-Pearson
+        # 99% interval, which the band, the ceiling or the control floor reads.
+        return (
+            f"FWER {render(float(row.rejection_rate))}, "
+            f"{_interval(row.rejection_ci_lower, row.rejection_ci_upper)}"
+        )
+    if family == "false_discovery":
+        # Reported: the false discovery rate (mean FDP) beside the reference q m0 / m, and the
+        # share of draws with any false discovery.
+        return (
+            f"FDR {render(float(row.mean_estimate))} against q m0 / m "
+            f"{render(float(row.truth))}, P(FDP > 0) {render(float(row.rejection_rate))}"
+        )
+    if family == "correlation_error":
+        return f"mean Frobenius distance {render(float(row.mean_estimate))}"
+    if family == "adjustment_witness":
+        return (
+            f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, "
+            f"coverage {render(float(row.coverage))}, SE ratio {render(float(row.se_ratio))}"
+        )
     if family in {"type_i_error", "power", property_verdicts.WARNING_RATE_FAMILY}:
         return (
             f"rejection {render(float(row.rejection_rate))}, "
