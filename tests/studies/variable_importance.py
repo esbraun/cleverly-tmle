@@ -1,11 +1,10 @@
 """Registered evidence for the step-down max-T adjustment of ``variable_importance`` (X125).
 
-Declared, not run. The record, the laws, the cells, the margins, the seeds and the sizing rule
-are fixed here before the pilot (design rev 2; the sizing rule, rev 3). The record is not in the register: a registered
-study must publish its artifacts, and the declared run has not happened. Until it lands,
-``cleverly.variable_importance.PENDING_REASON`` keeps every configuration's adjustment label
-experimental, and :data:`EXEMPT_REASON` waits for the registration commit, which adds it to
-``cleverly._support_rows.EXEMPT_STUDIES``.
+Registered. The record, the laws, the cells, the margins, the seeds and the sizing rule were
+fixed before the pilot (design rev 2; the sizing rule, rev 3), and the declared run at
+R = 12,000 is committed under ``tests/canonical/variable_importance``. The study licenses the
+configurations that ``cleverly.variable_importance.variable_importance_support`` names, and
+``cleverly._support_rows.EXEMPT_STUDIES`` records why it adds no support row.
 
 The claim. ``variable_importance(adjustment="max_t")`` controls the family-wise error rate
 (FWER) of its adjusted p-values asymptotically (van der Laan, Dudoit and Pollard 2004, the
@@ -178,14 +177,6 @@ REPLICATES_FILES: dict[tuple[str, str], str] = {
     for configuration in CONFIGURATIONS
     for law in LAW_NAMES
 }
-
-#: The registration commit adds this entry to ``cleverly._support_rows.EXEMPT_STUDIES``.
-EXEMPT_REASON = (
-    "It measures the step-down max-T adjustment of variable_importance, a joint claim over "
-    "separate candidate fits that no support key reads. "
-    "cleverly.variable_importance.variable_importance_support, not a support row, records the "
-    "configurations the study licenses."
-)
 
 
 def estimator(configuration: str) -> TMLE:
@@ -1056,6 +1047,7 @@ STUDY = StudyRecord(
     publication_policy="gated",
     property_cells=PROPERTY_CELLS,
     property_artifacts=tuple(REPLICATES_FILES.values()),
+    calibration_efficiency_ratio=False,
 )
 
 CONFIGURATION = {

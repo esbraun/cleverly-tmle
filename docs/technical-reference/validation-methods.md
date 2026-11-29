@@ -4382,10 +4382,11 @@ binary outcome with `adjust_for_other_candidates=True`, no clusters, weights or 
 indicator, `LogisticRegression` for both learners, in sample or cross-fitted with 5 folds,
 $n \ge$ `MEASURED_N = 4,000`, at most `MEASURED_ROWS = 12` rows, and every row's own estimate
 supported by a measured per-estimate row (`T01.binary` or `T08` in sample, `T02.binary`
-cross-fitted). Until that study has run, `PENDING_REASON` holds every configuration at
-`experimental`; the study is declared in `tests/studies/variable_importance.py` with its laws,
-cells, margins, seeds and sizing rule (`tests/unit/test_variable_importance_design.py`). Each
-row's own `support` label is separate and describes that row's estimate.
+cross-fitted). The [variable-importance study](method-evidence/variable-importance.md) measures
+those configurations on six laws of twelve rows at $n = 4{,}000$: the complete-null FWER inside
+$[\alpha/2, 1.5\alpha]$, the FWER with signals present at or below $1.5\alpha$, and the power of
+the strong rows, with controls that fail as they must. Each row's own `support` label is separate
+and describes that row's estimate.
 
 By default the result keeps every candidate's fit in `result.fits`. With `keep_fits=False` it keeps
 only the entries and what the summary reads, and releases each candidate's prepared data and fit

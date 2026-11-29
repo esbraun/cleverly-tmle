@@ -92,6 +92,9 @@ PROPERTY_WITNESS = property_verdicts.SAMPLE_WITNESS
 #: The run's property stream (design section 11).
 STREAM = "property_sample"
 CRITICAL = float(stats.norm.ppf(1.0 - STUDY.margins.alpha / 2.0))
+
+#: The factor the calibration rows' shrunken-SE control applies to each SE, published as a margin.
+SHRUNKEN_SE_FACTOR: Final[float] = study.SHRUNKEN_FACTOR
 #: Each calibration positive arm's derived controls.
 DERIVED_CELLS = calibration_derived(study.calibration_labels())
 #: Above this projected size the runner stops before the run (runner brief).

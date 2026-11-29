@@ -15,7 +15,6 @@ import re
 from typing import Any
 
 from cleverly.datasets import PRACTICES, discharge_practices_protocol, discharge_practices_truth
-from cleverly.variable_importance import PENDING_REASON
 from tests.documents import ROOT
 from tests.unit.tutorial_semantics import EXAMPLES, assert_protocol_recorded, covers
 
@@ -152,13 +151,12 @@ def _check_assessment(namespace: dict[str, Any]) -> None:
 
 
 def _check_multiplicity(namespace: dict[str, Any]) -> None:
-    # The default adjustment is the step-down max-T, and its claim reads experimental only
-    # because the study that measures it has not run: this run is the study's configuration.
+    # The default adjustment is the step-down max-T, and this run is the configuration the
+    # variable-importance study measures, so its claim reads supported.
     ranking = namespace["ranking"]
     assert (ranking.method, ranking.error_rate) == ("step-down max-T", "fwer")
     support = ranking.adjustment_support
-    assert support.label == "experimental"
-    assert support.reason == PENDING_REASON
+    assert (support.label, support.evidence) == ("supported", ("variable-importance",))
 
 
 def check(namespace: dict[str, Any]) -> None:

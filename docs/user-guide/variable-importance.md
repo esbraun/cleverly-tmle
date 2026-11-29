@@ -46,8 +46,8 @@ In this simulation exercise raises the chance of recovery, diet raises it a litt
 does nothing. Exercise comes first: it raises the chance of recovery by about 0.16 (95% interval
 0.09 to 0.23), with an adjusted p-value far below 0.05. Diet's small effect is not detected at this
 sample size (adjusted p-value 0.23), and smoking's estimate sits near zero. The summary marks the
-adjustment's claim experimental, for the reason [the adjusted p-values](#the-adjusted-p-values)
-gives.
+adjustment's claim experimental, because this example has 1,000 rows, for the reason
+[the adjusted p-values](#the-adjusted-p-values) gives.
 
 The [discharge practices example](../examples/ranking-exposures.ipynb) runs a full ranking, with
 its checks, on simulated data where one practice causes another.
@@ -117,13 +117,14 @@ list of candidates fixed, when each candidate's own test is correct. Because the
 a simulation, they carry a small random error, about 0.002 near 0.05 with 10,000 draws, and
 another `multiplier_seed` can move them by that much.
 
-`ranking.adjustment_support` labels that claim. It reads *experimental* for every run until the
-simulation study that measures the family-wise error rate has run; the study is declared and its
-settings are fixed in advance. After it runs, the label covers only runs like the study's own,
-which the [method reference](../technical-reference/validation-methods.md#variable-importance)
-lists. One of them matters for this example: a run with fewer than 4,000 rows keeps the label,
-because at 2,000 rows the per-candidate tests rejected a little too often in the study's design
-probe. The summary states the reason.
+`ranking.adjustment_support` labels that claim. A simulation study measured the family-wise
+error rate on six designs of twelve candidates with 4,000 rows each, and it stayed at or below its
+level in every one ([the study](../technical-reference/method-evidence/variable-importance.md)).
+The label reads *supported* only for runs like the study's own, which the
+[method reference](../technical-reference/validation-methods.md#variable-importance) lists. One
+of the conditions matters for this example: a run with fewer than 4,000 rows reads
+*experimental*, because at 2,000 rows the per-candidate tests rejected a little too often in the
+study's design probe. The summary states the reason.
 
 `adjustment="bh"` applies the Benjamini-Hochberg adjustment instead, which aims at the false
 discovery rate. Its claim always reads experimental: its proof needs tests that are independent or

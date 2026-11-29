@@ -87,7 +87,6 @@ different pages and run in parallel.
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
 | [X116](#x116-technical-reference-method-pages) Technical reference: method pages | docs | no new theory | X6 part (d) for the continuous-time bootstrap sentences |
-| [X125](#x125-registered-study-of-variable-importance) Registered study of variable importance | docs | a source read on multiplicity control across dependent candidate fits comes first | the shipped `variable_importance` |
 
 ### Survival and time to event
 
@@ -652,15 +651,6 @@ comparison is pending after it ran with three red cells.
 - (d) Dose-response, projection and DR-TMLE pages: the comparison result, retired labels,
   cross-links and an assessment table.
 
-
-### X125. Registered study of variable importance
-
-`variable_importance` fits the causal estimator once per candidate covariate and adjusts the
-p-values by default with a studentized step-down max-T, which controls the family-wise error rate
-asymptotically; Benjamini-Hochberg remains as `adjustment="bh"` and always reads experimental. The
-`variable-importance` study that measures the family-wise error rate, power and per-candidate
-coverage is declared in `tests/studies/variable_importance.py` and has not run. Until it
-registers, the max-T claim reads experimental.
 
 ### X106. Scaling and efficiency of the shipped TMLE paths
 

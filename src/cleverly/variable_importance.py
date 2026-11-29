@@ -42,7 +42,6 @@ __all__ = [
     "MEASURED_N",
     "MEASURED_ROWS",
     "MINIMUM_MULTIPLIER_DRAWS",
-    "PENDING_REASON",
     "AdjustmentKey",
     "ImportanceFacts",
     "VariableImportanceEntry",
@@ -99,13 +98,6 @@ MEASURED_ENTRY_ROWS: Final[Mapping[bool, frozenset[str]]] = {
 
 #: The fold count of the study's cross-fitted configuration.
 MEASURED_FOLDS: Final[int] = 5
-
-#: Why a configuration the study covers still reads experimental: the study is declared and
-#: its run has not landed. ``None`` once the run's verdicts are committed.
-PENDING_REASON: Final[str | None] = (
-    f"The {VARIABLE_IMPORTANCE_STUDY} study that measures this adjustment is declared and has "
-    "not run yet, so no study measures its family-wise error rate."
-)
 
 #: Why the Benjamini-Hochberg adjustment always reads experimental.
 BH_REASON: Final[str] = (
@@ -176,9 +168,8 @@ def variable_importance_support(
     ``delta=``, ``LogisticRegression`` for both learners, at least :data:`MEASURED_N` rows and
     at most :data:`MEASURED_ROWS` adjusted rows. In sample, each candidate is binary or has
     three levels; cross-fitted with :data:`MEASURED_FOLDS` folds, each candidate is binary.
-    Every row's own estimate must read ``supported`` too. While :data:`PENDING_REASON` is set,
-    the study has not run and every configuration reads ``experimental``. The
-    Benjamini-Hochberg claim always reads ``experimental``: no theorem covers it.
+    Every row's own estimate must read ``supported`` too. The Benjamini-Hochberg claim always
+    reads ``experimental``: no theorem covers it.
 
     Parameters
     ----------
@@ -262,8 +253,6 @@ def variable_importance_support(
                 else "binary and three-level candidates only."
             )
         )
-    if not reasons and PENDING_REASON is not None:
-        reasons.append(PENDING_REASON)
     if reasons:
         return Support("experimental", " ".join(reasons))
     return Support(

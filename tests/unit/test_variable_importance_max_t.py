@@ -33,7 +33,6 @@ from cleverly.variable_importance import (
     CORRELATION_TOLERANCE,
     MEASURED_N,
     MEASURED_ROWS,
-    PENDING_REASON,
     AdjustmentKey,
     VariableImportanceResult,
     _bh_adjust,
@@ -599,22 +598,7 @@ CROSS_FITTED_ROW = Support("supported", "Covered.", ("default-bands",), row="T02
 
 
 class TestTheSupportLabel:
-    @pytest.fixture
-    def landed(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The study's run landed: the pending reason is cleared."""
-        module = importlib.import_module("cleverly.variable_importance")
-
-        monkeypatch.setattr(module, "PENDING_REASON", None)
-
-    def test_the_covered_key_reads_experimental_until_the_run(self) -> None:
-        support = variable_importance_support(
-            adjustment="max_t", key=MEASURED_KEY, entries=[BINARY_ROW, THREE_LEVEL_ROW]
-        )
-        assert PENDING_REASON is not None
-        assert (support.label, support.reason) == ("experimental", PENDING_REASON)
-
-    @pytest.mark.usefixtures("landed")
-    def test_the_covered_key_reads_supported_once_the_run_lands(self) -> None:
+    def test_the_covered_key_reads_supported(self) -> None:
         in_sample = variable_importance_support(
             adjustment="max_t", key=MEASURED_KEY, entries=[BINARY_ROW, THREE_LEVEL_ROW]
         )
@@ -627,7 +611,6 @@ class TestTheSupportLabel:
             == "supported"
         )
 
-    @pytest.mark.usefixtures("landed")
     @pytest.mark.parametrize(
         ("change", "phrase"),
         [
@@ -651,9 +634,7 @@ class TestTheSupportLabel:
             adjustment="max_t", key=replace(MEASURED_KEY, **change), entries=entries
         )
         assert support.label == "experimental" and phrase in support.reason
-        assert PENDING_REASON is None or PENDING_REASON not in support.reason
 
-    @pytest.mark.usefixtures("landed")
     def test_the_row_count_and_the_entries_bound_the_key(self) -> None:
         many = variable_importance_support(
             adjustment="max_t", key=MEASURED_KEY, entries=[BINARY_ROW] * (MEASURED_ROWS + 1)
@@ -671,7 +652,6 @@ class TestTheSupportLabel:
         )
         assert three.label == "experimental" and "cross-fitted binary" in three.reason
 
-    @pytest.mark.usefixtures("landed")
     def test_bh_is_always_experimental(self) -> None:
         support = variable_importance_support(
             adjustment="bh", key=MEASURED_KEY, entries=[BINARY_ROW]
