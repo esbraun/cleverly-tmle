@@ -215,6 +215,11 @@ REGENERATED = {
         "Fix-9: regenerated in full on the refined conditional density, which moves its "
         "continuous MSM dose cells, at 58538bf plus the constant-arm band fix 9bb2e74",
     ),
+    # PENDING (Fix-7 part E): "adaptive-iptw" joins this table in the commit that installs its
+    # full regeneration, as (<run commit>, "Fix-7 part E: regenerated in full at the
+    # family-wise sizes R_BIAS 1,200, R_LADDER 1,400 and R_CAL 4,400, which add draws to every
+    # stream"). Its run commit is not known before the run, and an entry here before then would
+    # fail regenerated_findings against the committed composite manifest.
 }
 #: Each :data:`REGENERATED` study whose run used the plain driver form, and why its record
 #: holds.  That form writes the artifacts into the study directory before the manifest records

@@ -13,17 +13,24 @@ import pytest
 
 from tests.diagnostics.adaptive_iptw_composite_l3 import run
 from tests.studies import adaptive_iptw_properties as properties
-from tests.studies.evidence.registry import ROOT
 
 ROWS = pd.read_csv(run.HERE / "rows.csv.gz")
 CELL = "ey_low__composite_l3"
 
 
+#: The declared 400-draw reading of the cell, frozen from ``tests/canonical/adaptive_iptw/
+#: properties.csv`` at cleverly-tmle ``305c37c`` (``replicates`` 400).  The regeneration at the
+#: Fix-7 part E sizes keeps those 400 draws as the prefix of 1,200 and overwrites the file, so
+#: the reading this diagnostic explains is held here.
+DECLARED_STANDARDIZED_BIAS = -0.15289568256587535
+DECLARED_DRAWS = 400
+
+
 @pytest.fixture(scope="module")
 def declared() -> pd.Series:
-    path = ROOT / "tests" / "canonical" / "adaptive_iptw" / "properties.csv"
-    frame = pd.read_csv(path, float_precision="round_trip")
-    return frame[(frame["property"] == "bias") & (frame["cell"] == CELL)].iloc[0]
+    return pd.Series(
+        {"standardized_bias": DECLARED_STANDARDIZED_BIAS, "replicates": DECLARED_DRAWS}
+    )
 
 
 class TestFreshDraws:

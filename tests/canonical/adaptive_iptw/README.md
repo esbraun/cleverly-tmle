@@ -2,8 +2,8 @@
 
 This study fits `AdaptiveIPTW` on exact laws. It tests the targeted and one-step forms, the
 mechanism learners that the theory allows, and the cases where the theory predicts a bias. It is
-Python only. The R `drtmle` comparator is declared and pending (`STUDY.pending_reference`). The
-pairing study `adaptive-iptw-pairing` runs it (`tests/canonical/adaptive_iptw_pairing`).
+Python only. The R `drtmle` comparator is declared as `STUDY.pending_reference` and ran in the
+pairing study `adaptive-iptw-pairing` (`tests/canonical/adaptive_iptw_pairing`).
 
 | file | role |
 | --- | --- |
@@ -26,14 +26,17 @@ its disposition in `tests/studies/evidence/support_dispositions.py`. The diagnos
 composite cell is `tests/diagnostics/adaptive_iptw_composite_l3/`.
 
 The design test sets every count in `canonical_adaptive_iptw.py`. It fails when a constant
-differs from its computation.
+differs from its computation. Fix-7 part E sized the bias and calibration families family-wise:
+each family passes together with probability 0.95, and every row still passes with 0.90 on its
+own. The committed artifacts are the run at the earlier counts (`R_CAL` 2,000, `R_BIAS` 400,
+`R_LADDER` 1,000, `R_RAISED` `p_rate` 600 and `rm` 800) until the regeneration installs.
 
 | constant | value | rule |
 | --- | --- | --- |
-| `R_CAL` | 2,000 | Smallest multiple of 200 at which a calibrated cell passes with probability 0.90 (0.935). |
-| `R_BIAS` | 400 | Same rule for a bias row with `b = 0`. |
-| `R_RAISED` | `p_rate` 600, `rm` 800 | Smallest multiple of 200 that passes every row of the scene. |
-| `R_LADDER` | 1,000 | Every rung and the slope row pass. |
+| `R_CAL` | 4,400 | Smallest multiple of 400 at which the 31 calibration cells pass together with probability 0.95 at target (0.998) and each cell passes with 0.90 given its committed 2,000-draw reading, the prefix of the run (the clustered `ey0` cell, 0.926). |
+| `R_BIAS` | 1,200 | Smallest multiple of 400 at which the bias family passes with probability 0.95 (0.962 with `R_LADDER`). The family is the gated bias rows, the ladder rungs, the targeted necessity rows, their displacements and the slope. |
+| `R_RAISED` | none | No scene needs more than `R_BIAS`. |
+| `R_LADDER` | 1,400 | Smallest multiple of 200 at which the same family reaches 0.95 at `R_BIAS`. |
 | `R_VL` | 1,200 | The spread interval excludes 1 with probability 0.95 (0.961). |
 
 **Role rule** (item 2, rev 3.9). A row with `|b| <= 0.05` is positive. A row with `|b| >= 0.5` is
@@ -49,23 +52,22 @@ now shrinks each arm probability to uniform by `2 n^(-1/3)`. Each shrunk probabi
 function of the true one, so the level sets survive and `b` is below 1e-3 at every `n`. The
 VL1 `level_set_breaking` control measures the failure itself.
 
-**Expected red rows.** A correct run shows about 3.4 red rows by chance: 2.0 calibration rows and
-1.5 bias, ladder and necessity rows (`EXPECTED_CHANCE_REDS`). The probability that all 124
-verdicts are green is about 0.03. `RED_READING` in the runner module holds the reading of a
+**Expected red rows.** At target, a correct run shows about 0.04 red rows by chance: 0.00
+calibration rows and 0.04 bias, ladder and necessity rows (`EXPECTED_CHANCE_REDS`). Given the
+committed 2,000-draw readings, the calibration cells expect about 0.26 reds. `RED_READING` in the runner module holds the reading of a
 red row, and `regenerate.py` repeats it.
 
-**Calibration sensitivity.** The sizing assumes a true SE ratio of 1.0. At `R_CAL = 2,000` a
-row passes when the estimated ratio lies in about [0.971, 1.029]. A true ratio of 0.99 passes
-with probability 0.88, and 0.98 with probability 0.72. A red calibration row with a ratio 1% to
-2% from 1 is the expected outcome and reads by the calibration reading. `R_CAL` does not change.
+**Calibration sensitivity.** At `R_CAL = 4,400` a row passes when the estimated ratio lies in
+about [0.957, 1.043]. A true ratio of 0.98 passes with probability 0.99, and 0.97 with
+probability 0.90. The clustered `ey0` cell read 1.030 (0.990 to 1.072) at 2,000 draws. A pass
+there means equivalent within 7%, not calibrated at 1.
 
 **Duplicate verdicts.** A `targeting_necessity` targeted row reads the same estimates as the
 `bias` row of the same key, so the evidence page counts that verdict once.
 
 Two limits of the instruments. The necessity variance bound assumes independent arms. The
 exact paired variance is smaller (`rm_d`: probability 0.999 instead of 0.961). The pairing
-study declares the R comparator. Until then `pending_reason` records that the declared
-reference sources are a placeholder.
+study ran the R comparator, and `pending_reason` points to it.
 
 ## Edits after the run
 
@@ -87,7 +89,7 @@ Run a disposable smoke of the primary and property phases into a scratch directo
 python tests/canonical/adaptive_iptw/regenerate.py --replicates 20 --output /tmp/adaptive-iptw-smoke
 ```
 
-A `--replicates` count other than 2,000 runs the primary phase only. For the property phase,
+A `--replicates` count other than 4,400 (`R_CAL`) runs the primary phase only. For the property phase,
 call `adaptive_iptw_properties.generate_property_rows(n_jobs=1, budget=20)`.
 
 Run the declared study from a clean, pushed tree on one thread per library:
@@ -99,7 +101,7 @@ python tests/canonical/adaptive_iptw/regenerate.py --output /tmp/adaptive-iptw-r
 
 Resume a stopped run at the same commit with a new empty `--output`. The checkpoints sit in
 `~/.cache/cleverly/runs/adaptive-iptw/<key>`. A container that loses `~/.cache` restarts the
-run, which costs about 4 CPU-hours. After the run, refresh the document:
+run, which costs about 10 CPU-hours at the part E sizes (2.4 times the earlier run, by a timed smoke). After the run, refresh the document:
 
 ```bash
 python -m tests.studies.evidence.document --slug adaptive-iptw
