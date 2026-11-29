@@ -33,11 +33,12 @@ any fails, nothing is read, and the oracle is diagnosed and reported to Eric bef
 size, on both contrasts, paired by draw, with ``DELTA = 0.05``:
 
 1. ``net(X) - net(O) <= DELTA`` at both sizes (a guard: it has no power against the old default,
-   whose ``net`` sits below the oracle's; on H4 at 2,000 it is reported unless
-   :data:`H4_NET_SMALL_GATED`);
+   whose ``net`` sits below the oracle's; on H4 at 2,000 it is reported);
 2. ``var_R(X, 2,000) / var_R(X, 8,000) >= 2`` with the 99% bootstrap lower bound above 1, or
    ``var_R(X, 8,000)`` within 0.005 of ``var_R(O, 8,000)`` (H2; reported on H4);
-3. ``|curve(X) - curve(O)| <= 0.05`` and X's SE-ratio interval holds 1, at both sizes;
+3. ``|curve(X) - curve(O)| <= 0.05`` and X's SE-ratio interval holds 1, at 8,000 (at 2,000 both
+   are reported: the plan's rev 3 decision, set after the design review's H2 probes, disclosed
+   there);
 4. ``|efficiency(X) - efficiency(O)| <= 0.10`` at 8,000 (a guard, like 1);
 5. (H2 only) against H1 and H3, paired: ``|net(H2) - net(H3)| - |net(H1) - net(H3)| <= 0.02``
    (H2 no farther from the oracle than the old default); the 99%
@@ -47,15 +48,20 @@ size, on both contrasts, paired by draw, with ``DELTA = 0.05``:
    interval, ``ratio_max``, the ratio's effective sample size, and the median weight of the dose
    candidates in the node-2 ensembles of H1, H2 and H4.
 
-Readings 3 and 2 are the ones that detect the old default's defect; 1 and 4 guard against a
-remedy that adds variance.  Each bootstrap has its own seed offset.
+Reading 3 at 8,000 and reading 2 are the gated readings that detect the old default's defect;
+1 and 4 guard against a remedy that adds variance, and 5 holds the remedy no worse than the old
+default.  Each bootstrap has its own seed offset.
 
-**Decision.**  The default change goes ahead when every gated reading passes: 1 to 5 on H2 and
-1, 3 and 4 on H4.  A failure is written up and returned to Eric, not rerun.
+**Decision.**  The default change goes ahead when every gated reading passes: on H2, 1 at both
+sizes, 2, 3 and 4 at 8,000, and 5 at both sizes; on H4, 1, 3 and 4 at 8,000.  The rest are
+reported.  A failure is written up and returned to Eric, not rerun.
 
 **Pilot** (50 draws of H1 and H3 at each size).  The law sees the defect when H1's median
 ``curve`` on ``scale`` at 2,000 is at least 0.08 below H3's (``up`` and 8,000 are reported, with
-H3's check 0).  The pilot then sizes the full run (:func:`size`): each arm pair and size gets the
+H3's check 0).  Since reading 3 gates at 8,000 only, the pilot also reports whether the old
+default would fail it there: H1's median ``curve`` on ``scale`` at 8,000 more than
+:data:`CURVE_MARGIN` from H3's.  If it would not, no gated curve reading detects the defect on
+this law, and the finding goes to Eric before the freeze.  The pilot then sizes the full run (:func:`size`): each arm pair and size gets the
 smallest R of 400, 800, 1,200 and 1,600 at which each of its margin readings passes with
 probability at least 0.95 under a working remedy (:func:`predict`), with the noise ratio
 measured at that size.
@@ -97,8 +103,6 @@ FIVE_DRAWS = 200_000
 #: Stage 4's check 0, the oracle stop: an oracle arm outside it stops the reading.
 ORACLE_VAR_R = 0.03
 ORACLE_MEAN_R = 0.05
-#: Eric's choice: whether H4's ``net`` reading at 2,000 gates the decision or is reported.
-H4_NET_SMALL_GATED = False
 
 #: The matched (continuous) law's constants of the sizing rule, from Stage 2, 3 and 4's 400
 #: paired draws of ``scale at 2`` through this module's statistics (plans repo,
@@ -328,19 +332,28 @@ def readings(directory: Path, counts: dict[tuple[str, int], int], commit: str) -
                 var_r[n] = (gx, go)
                 tag = f"{x_arm}/{o_arm} {label} n={n}"
                 record(f"{tag} stats", {"X": sx, "O": so}, None)
-                gated = x_arm == "H2" or n != SIZES[0] or H4_NET_SMALL_GATED
+                # Reading 1 gates H2 at both sizes and H4 at 8,000; reading 3 gates at 8,000
+                # only (plan rev 3, "Decision"), and is reported at 2,000.
+                gated = x_arm == "H2" or n == SIZES[-1]
+                at_large = n == SIZES[-1]
+                note = "" if at_large else " (reported)"
                 record(
                     f"1 {tag} net(X)-net(O)" + ("" if gated else " (reported)"),
                     sx["net"] - so["net"],
                     sx["net"] - so["net"] <= DELTA if gated else None,
                 )
+                curve_gap = abs(sx["curve"] - so["curve"])
                 record(
-                    f"3 {tag} |curve(X)-curve(O)|",
-                    abs(sx["curve"] - so["curve"]),
-                    abs(sx["curve"] - so["curve"]) <= CURVE_MARGIN,
+                    f"3 {tag} |curve(X)-curve(O)|" + note,
+                    curve_gap,
+                    curve_gap <= CURVE_MARGIN if at_large else None,
                 )
                 interval = se_interval(gx, tag)
-                record(f"3 {tag} SE ratio 99%", interval, interval[0] <= 1.0 <= interval[1])
+                record(
+                    f"3 {tag} SE ratio 99%" + note,
+                    interval,
+                    interval[0] <= 1.0 <= interval[1] if at_large else None,
+                )
                 k = round(sx["coverage"] * sx["draws"])
                 record(
                     f"6 {tag} coverage(X) 99%",
@@ -411,8 +424,8 @@ def readings(directory: Path, counts: dict[tuple[str, int], int], commit: str) -
                 s2["coverage"] - s1["coverage"],
                 s2["coverage"] >= s1["coverage"] - COMPARATIVE_MARGIN,
             )
-    # Every gated reading recorded above is one the decision needs: 1 to 5 on H2, and 1, 3
-    # and 4 on H4 (H4's rate, and its net at 2,000 unless Eric gates it, are reported).
+    # Every gated reading recorded above is one the decision needs: on H2, 1 and 5 at both
+    # sizes, 2, and 3 and 4 at 8,000; on H4, 1, 3 and 4 at 8,000.
     out["decision"] = all(out["pass"].values())
     return out
 
@@ -485,9 +498,10 @@ def predict(
 
 #: The readings each arm pair and size is sized on.
 SIZED_ON: dict[tuple[str, int], tuple[str, ...]] = {
-    ("H123", 2_000): ("1 H2 n=2000", "3 curve n=2000", "5 net n=2000"),
+    ("H123", 2_000): ("1 H2 n=2000", "5 net n=2000"),
     ("H123", 8_000): ("1 H2 n=8000", "3 curve n=8000", "4 efficiency n=8000", "5 net n=8000"),
-    ("H45", 2_000): ("3 curve n=2000",) + (("1 H4 n=2000",) if H4_NET_SMALL_GATED else ()),
+    # Nothing of H4 is gated at 2,000, so it runs at the ladder's floor.
+    ("H45", 2_000): (),
     ("H45", 8_000): ("1 H4 n=8000", "3 curve n=8000", "4 efficiency n=8000"),
 }
 
@@ -543,6 +557,10 @@ def pilot(directory: Path, commit: str) -> dict[str, Any]:
             if label == "scale":
                 if n == SIZES[0]:
                     out["sees the defect"] = s3["curve"] - s1["curve"] >= PILOT_GAP
+                else:
+                    out["old default fails reading 3's curve at 8000"] = (
+                        abs(s3["curve"] - s1["curve"]) > CURVE_MARGIN
+                    )
                 for stat in ("net", "curve", "efficiency"):
                     boot = bootstrap(
                         [g1, g3],

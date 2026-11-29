@@ -308,6 +308,38 @@ def test_reading_five_fails_a_remedy_farther_from_the_oracle_than_the_old_defaul
     assert any(k.startswith("1 H2/H3") for k in failed)
 
 
+def _scale_curve(directory: Any, arm: str, n: int, factor: float) -> None:
+    path = directory / f"{arm}_n{n}.jsonl"
+    lines = [json.loads(line) for line in path.read_text().splitlines()]
+    for line in lines:
+        for value in line["contrasts"].values():
+            value["curve_var"] *= factor
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+
+
+def test_reading_three_gates_at_the_large_size_only(tmp_path: Any) -> None:
+    """Plan rev 3: a curve 0.2 below the oracle's at 2,000 is reported and the decision passes;
+    the same miss at 8,000 fails it.  The same holds for H4."""
+    small = tmp_path / "small"
+    small.mkdir()
+    _synthetic_run(small)
+    for arm in ("H2", "H4"):
+        _scale_curve(small, arm, 2_000, 0.8)
+    result = reader.readings(small, COUNTS, "abc1234")
+    assert result["decision"], [k for k, ok in result["pass"].items() if not ok]
+    reported = [k for k in result["values"] if k.startswith("3 ") and "n=2000" in k]
+    assert reported and all(k.endswith("(reported)") and k not in result["pass"] for k in reported)
+    for arm in ("H2", "H4"):
+        large = tmp_path / f"large_{arm}"
+        large.mkdir()
+        _synthetic_run(large)
+        _scale_curve(large, arm, 8_000, 0.8)
+        result = reader.readings(large, COUNTS, "abc1234")
+        assert not result["decision"]
+        failed = {k for k, ok in result["pass"].items() if not ok}
+        assert failed and all(k.startswith(f"3 {arm}/") and "n=8000" in k for k in failed)
+
+
 def test_reading_two_fails_a_remainder_that_does_not_shrink(tmp_path: Any) -> None:
     """H2's extra noise is first order (SD proportional to ``1 / sqrt(n)``), so its remainder
     share does not fall from 2,000 to 8,000 and sits far from the oracle's: reading 2 fails.
@@ -352,6 +384,7 @@ def test_the_sizing_rule_sizes_the_matched_law_at_its_own_noise() -> None:
     chosen = reader.size(unit, matched)
     assert chosen["H123 n=2000"] == 400 and chosen["H123 n=8000"] == 400
     assert chosen["H45 n=8000"] == 800
+    assert chosen["H45 n=2000"] == 400  # nothing of H4 is gated at 2,000
     loud = reader.size(dict.fromkeys(unit, 2.0), matched)
     assert loud["H123 n=2000"] is None or loud["H123 n=2000"] > 400
     assert reader.size(dict.fromkeys(unit, 0.5), matched) == chosen
@@ -399,6 +432,7 @@ def test_the_pilot_sees_a_defect_and_sizes_on_the_old_defaults_distance(tmp_path
     _synthetic_pilot(tmp_path, old_net_shift=-0.6)
     result = reader.pilot(tmp_path, "abc1234")
     assert result["sees the defect"]  # curve 0.07 / 0.09 against 1.0
+    assert result["old default fails reading 3's curve at 8000"]
     assert all(v > 0.0 for v in result["old default's net distance, lower bound"].values())
     assert set(result["R"]) == {f"{p} n={n}" for p in ("H123", "H45") for n in runner.SIZES}
 
