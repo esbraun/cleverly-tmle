@@ -40,15 +40,30 @@ a declaration commit sets :data:`DECLARED_REPLICATES` from the committed pilot.
 cell whose term-dropped control reads its expected ratio points to an under-counted term (the
 atom term, the density normalisation).  One above the band on P2 points to a nonzero A2
 influence.  A failing P5 points to the fold maps of a fitted policy and a failing P7 to the
-repeat aggregate.  P3's fitted atom term runs about 4% above the law's value at n = 2,000 (a
-240-fit probe), so its SE reads about 1.3% high and its pass probability is near 0.97.  P6 is a
-no-harm check: the per-fold rule acts but moves the estimate by at most 0.09 SE.  A red calibration row is a
-finite-sample red only when the 99% interval of its SE ratio contains 1, its coverage is
-consistent with 0.95 and the diagnosis finds no defect; it then goes to ``reporting`` with an
-owner.  Any other red row is a defect suspect, diagnosed on the committed replicates and fixed
-in code under a fresh declaration, never by moving a band.  A control that does not leave the
-band is a defect of the control's law or of the code, diagnosed the same way.  Publication
-policy is ``reporting``.
+repeat aggregate.  P6 is a no-harm check: the per-fold rule acts on some folds but moved the
+estimate by at most 0.09 SE in three probe fits, so the fast tier carries the rule's
+correctness.  A red calibration row is a finite-sample red only when the 99% interval of its SE
+ratio contains 1, its coverage is consistent with 0.95 and the diagnosis finds no defect; it
+then goes to ``reporting`` with an owner.  At R = 3,600 that interval's half-width (0.0325) is
+under half the band, so an SE-ratio red always excludes 1.  Any other red row is a defect
+suspect, diagnosed on the committed replicates and fixed in code under a fresh declaration,
+never by moving a band.  A control that does not leave the band is a defect of the control's
+law or of the code, diagnosed the same way.  Publication policy is ``reporting``.
+
+**P3's known drift.**  P3's fitted atom term runs about 4% above the law's value at n = 2,000
+(3.7% and 4.4% over a 240-fit probe), so its reported SE runs about 1.3% high (0.4963 against
+sd(D_Psi) = 0.4898, +-0.6%) and its pass probability is about 0.974 (0.957 for the family,
+0.980 at SE ratio 1).  A P3 red above the band is diagnosed on the committed replicates by its
+mean atom term and its mean SE x sqrt(n) against sd(D_Psi).  When both match the probe within
+their Monte Carlo error and coverage is at least consistent with 0.95, the red is the declared
+O(1/n) kernel drift: it is recorded for the owner under ``reporting``, with no code change and
+no rerun.  Any other P3 red is a defect suspect.
+
+**Sizing.**  At 800 pilot draws the arm-pooled rule cannot size seven cells, so the sizing
+(:func:`~tests.studies.mtp_tuning_extensions_properties.sizing`) takes the at-target branch:
+R = 3,600.  Each arm whose plug-in pass probability at 3,600 is below 0.90 is extended to 2,000
+draws; a departure is confirmed when the 99% interval of the extended SE ratio excludes 1, and is
+diagnosed before the declaration commit.  R stays at 3,600 whatever the extension shows.
 """
 
 from __future__ import annotations
@@ -99,8 +114,8 @@ LABEL = tuning.LABEL
 DECLARED_REPLICATES: int | None = None
 #: The plan's provisional R (X75 plan 5, sizing): 7 gated rows at a per-row target of
 #: ``0.95 ** (1 / 7)``, which is also the at-target count of
-#: :func:`~tests.studies.mtp_tuning_extensions_properties.at_target_count`.  The pilot confirms
-#: it, or replaces it through the arm-pooled rule if that rule can size the family.
+#: :func:`~tests.studies.mtp_tuning_extensions_properties.at_target_count`, the count the
+#: 800-draw pilot declares (the arm-pooled rule cannot size seven cells at that pilot size).
 PROVISIONAL_REPLICATES = 3_600
 
 #: The declared atoms of the node-2 dose on each law (:data:`tests.law_q_tuned_atoms.LAWS`).

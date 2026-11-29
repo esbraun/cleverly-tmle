@@ -560,15 +560,17 @@ def at_target_count(cells: int = len(CELLS)) -> int:
         replicates += tools.R_STEP
 
 
-def sizing(ratios: dict[str, float], draws: int) -> dict[str, Any]:
-    """The declared sizing of a full pilot: the arm-pooled rule, and its at-target fallback.
+def sizing(ratios: dict[str, float]) -> dict[str, Any]:
+    """The declared sizing of the full 800-draw pilot: the arm-pooled rule and its fallback.
 
-    Where the arm-pooled rule returns no ``R``, every cell is sized at :func:`at_target_count`
-    and each arm whose plug-in pass probability there (:func:`tools.cell_pass` at its pilot
-    ratio) is below ``CELL_TARGET`` is listed under ``extend``: its pilot is extended, and a
-    departure it confirms is diagnosed before the declaration commit.
+    Where the arm-pooled rule returns no ``R`` (always, at 800 draws and seven cells), every cell
+    is sized at :func:`at_target_count` and each arm whose plug-in pass probability there
+    (:func:`tools.cell_pass` at its pilot ratio) is below ``CELL_TARGET`` is listed under
+    ``extend``.  ``R`` is fixed here: an extension (:func:`extension_pilot`) decides only which
+    arms are diagnosed before the declaration commit, never ``R``.  The rule is read at
+    :data:`PILOT_DRAWS` only, since a larger pilot would switch it to the arm-pooled branch.
     """
-    pooled = tools.replicates_from_pilot(list(ratios.values()), draws)
+    pooled = tools.replicates_from_pilot(list(ratios.values()), PILOT_DRAWS)
     out: dict[str, Any] = {"arm_pooled": pooled}
     if pooled["R"] is not None:
         out["R"] = pooled["R"]
@@ -588,39 +590,86 @@ def sizing(ratios: dict[str, float], draws: int) -> dict[str, Any]:
     return out
 
 
+#: The extended pilot of a listed arm: 1,200 draws beyond the 800 (the R1 precedent).
+EXTENDED_DRAWS = 2_000
+
+
+def departure(ratio: float, draws: int) -> dict[str, Any]:
+    """The 99% interval ``ratio +- 2.576 sigma_P`` of an arm's pilot SE ratio at ``draws``, and
+    whether it confirms a departure from 1 (the X81 precedent): ``confirmed`` when it excludes 1.
+    """
+    half = float(tools.Z * tools.pilot_sigma(draws))
+    low, high = ratio - half, ratio + half
+    return {"se_ratio": ratio, "interval": (low, high), "confirmed": bool(low > 1.0 or high < 1.0)}
+
+
+def _pilot_arm(parts: Path | None, label: str, start: int, stop: int, n_jobs: int) -> pd.DataFrame:
+    keys = [("interval_calibration", label, r, CALIBRATION_N, stop) for r in range(start, stop)]
+    run = f"pilot__{label}" if start == 0 else f"pilot_extension__{label}"
+    return tools.run_in_parts(_pilot_rows, keys, label=run, root=parts, n_jobs=n_jobs)
+
+
 def calibration_pilot(
-    parts: Path, *, draws: int = PILOT_DRAWS, n_jobs: int = 1, labels: tuple[str, ...] = ()
+    parts: Path | None, *, draws: int = PILOT_DRAWS, n_jobs: int = 1, labels: tuple[str, ...] = ()
 ) -> dict[str, Any]:
-    """The pilot of every cell, read with each row's own truth, and the rule's R."""
+    """The pilot of every cell, read with each row's own truth, and the declared sizing.
+
+    The sizing is computed only for the full pilot (every cell at :data:`PILOT_DRAWS`); a
+    smaller or partial run is a smoke run.
+    """
     out: dict[str, Any] = {"arms": {}}
     for label in labels or tuple(CELLS):
-        keys = [("interval_calibration", label, r, CALIBRATION_N, draws) for r in range(draws)]
-        rows = tools.run_in_parts(
-            _pilot_rows, keys, label=f"pilot__{label}", root=parts, n_jobs=n_jobs
+        out["arms"][label] = arm_summary(_pilot_arm(parts, label, 0, draws, n_jobs), label)
+    if set(out["arms"]) == set(CELLS) and draws == PILOT_DRAWS:
+        out["sizing"] = sizing({label: out["arms"][label]["se_ratio"] for label in CELLS})
+    return out
+
+
+def extension_pilot(parts: Path, labels: tuple[str, ...], *, n_jobs: int = 1) -> dict[str, Any]:
+    """Extend each listed arm's pilot to :data:`EXTENDED_DRAWS` and read its departure.
+
+    The first 800 draws are the committed pilot's (its parts are reused); the rest are new
+    draws of the same seed stream.  A confirmed departure is diagnosed before the declaration
+    commit; ``R`` stays at the sizing's value whatever the extension shows.
+    """
+    if not labels:
+        raise ValueError("an extension names the arms the sizing listed under 'extend'")
+    out: dict[str, Any] = {"draws": EXTENDED_DRAWS, "arms": {}}
+    for label in labels:
+        rows = pd.concat(
+            [
+                _pilot_arm(parts, label, 0, PILOT_DRAWS, n_jobs),
+                _pilot_arm(parts, label, PILOT_DRAWS, EXTENDED_DRAWS, n_jobs),
+            ],
+            ignore_index=True,
         )
-        out["arms"][label] = arm_summary(rows, label)
-    if set(out["arms"]) == set(CELLS):
-        ratios = {label: out["arms"][label]["se_ratio"] for label in CELLS}
-        out["sizing"] = sizing(ratios, draws)
+        summary = arm_summary(rows, label)
+        out["arms"][label] = {**summary, **departure(summary["se_ratio"], summary["draws"])}
     return out
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("pilot", choices=("calibration",))
+    parser.add_argument("pilot", choices=("calibration", "extension"))
     parser.add_argument("--parts", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=1)
-    parser.add_argument("--draws", type=int, default=None)
+    parser.add_argument("--draws", type=int, default=None, help="calibration smoke runs only")
     parser.add_argument("--labels", nargs="*", default=())
     arguments = parser.parse_args(argv)
-    result = calibration_pilot(
-        arguments.parts,
-        draws=arguments.draws or PILOT_DRAWS,
-        n_jobs=arguments.jobs,
-        labels=tuple(arguments.labels),
-    )
+    labels = tuple(arguments.labels)
+    if arguments.pilot == "extension":
+        result = extension_pilot(arguments.parts, labels, n_jobs=arguments.jobs)
+        name = "calibration-pilot-extension.json"
+    else:
+        result = calibration_pilot(
+            arguments.parts,
+            draws=arguments.draws or PILOT_DRAWS,
+            n_jobs=arguments.jobs,
+            labels=labels,
+        )
+        name = "calibration-pilot.json" if "sizing" in result else "calibration-pilot-smoke.json"
     text = json.dumps(result, indent=2, sort_keys=True, default=float)
-    (arguments.parts / f"{arguments.pilot}-pilot.json").write_text(text + "\n", encoding="utf-8")
+    (arguments.parts / name).write_text(text + "\n", encoding="utf-8")
     print(text)
 
 

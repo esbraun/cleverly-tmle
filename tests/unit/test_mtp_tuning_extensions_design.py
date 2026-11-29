@@ -384,12 +384,24 @@ def test_the_pilot_sizing_falls_back_to_the_at_target_count() -> None:
     listed for an extended pilot."""
     assert properties.at_target_count() == study.PROVISIONAL_REPLICATES == 3600
     labels = list(study.CELLS)
-    exact = properties.sizing(dict.fromkeys(labels, 1.0), properties.PILOT_DRAWS)
+    exact = properties.sizing(dict.fromkeys(labels, 1.0))
     assert exact["arm_pooled"]["R"] is None
     assert exact["rule"] == "at_target" and exact["R"] == 3600
     assert exact["extend"] == []
-    off = properties.sizing({**dict.fromkeys(labels, 1.0), labels[0]: 1.04}, properties.PILOT_DRAWS)
+    off = properties.sizing({**dict.fromkeys(labels, 1.0), labels[0]: 1.04})
     assert off["R"] == 3600 and off["extend"] == [labels[0]]
+
+
+def test_an_extension_confirms_a_departure_by_its_99_percent_interval() -> None:
+    """A listed arm is extended to 2,000 draws; a departure is confirmed when the 99% interval
+    of its pilot SE ratio, half-width 2.576 x 1.069 / sqrt(4000) = 0.0436, excludes 1."""
+    assert properties.EXTENDED_DRAWS == 2000
+    assert properties.departure(1.0, 2000)["interval"][1] - 1.0 == pytest.approx(0.0436, abs=2e-4)
+    assert not properties.departure(1.04, 2000)["confirmed"]
+    assert properties.departure(1.05, 2000)["confirmed"]
+    assert properties.departure(0.95, 2000)["confirmed"]
+    with pytest.raises(ValueError, match="names the arms"):
+        properties.extension_pilot(Path("."), ())
 
 
 def test_the_study_is_declared_and_not_registered() -> None:

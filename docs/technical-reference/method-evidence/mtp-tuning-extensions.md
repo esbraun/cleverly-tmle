@@ -80,12 +80,15 @@ catch both defects exactly (`tests/unit/test_tuned_caps_atoms.py`).
 
 The bandwidth of every kernel follows the rule of `mtp-tuning`. Silverman's bandwidth leaves a
 relative kernel bias of about 1.9% in node 1's density on both atom laws, so their caps are
-undersmoothed, where every bias is at most 0.5%. An 800-draw pilot of every cell sets the declared
-count and the noise scale of each noise control. At that pilot size the arm-pooled rule cannot
-size seven cells even when every pilot ratio is 1, so the count falls back to the at-target one:
-3,600 replications, at which a cell with SE ratio 1 passes with probability 0.997 and all seven
-pass together with 0.980. An arm whose plug-in pass probability at 3,600 falls below 0.90, a
-pilot ratio about 0.02 or more from 1, has its pilot extended before the declaration.
+undersmoothed, where every bias is at most 0.5%.
+
+An 800-draw pilot of every cell sets the declared count and the noise scale of each noise
+control. At that pilot size the arm-pooled rule cannot size seven cells even when every pilot
+ratio is 1, so the count falls back to the at-target one: 3,600 replications, at which a cell
+with SE ratio 1 passes with probability 0.997 and all seven pass together with 0.980. An arm whose plug-in pass probability at 3,600 falls below 0.90, a
+pilot ratio about 0.02 or more from 1, has its pilot extended to 2,000 draws. A departure is
+confirmed when the 99% interval of the extended ratio excludes 1, and it is diagnosed before the
+declaration. The count stays at 3,600 whatever the extension shows.
 
 A fit that refuses counts as a lost replication and is never dropped. On law Q2A the chance that
 one fit's boundary reaches 2, which the atom-image rule refuses, is far below one in ten times the
@@ -96,13 +99,20 @@ term-dropped control reads its expected ratio points to an under-counted term. O
 on the jump cell points to a nonzero influence there. A failing fitted or repeats cell points to
 the fold maps or the repeat aggregate. A red row is a finite-sample red only when the 99% interval
 of its SE ratio contains 1, its coverage is consistent with 0.95, and the diagnosis finds no
-defect.
+defect. At 3,600 replications that interval is narrower than half the band, so an SE-ratio red
+always excludes 1 and is a defect suspect, with one declared exception.
 
-Two cells carry a known expectation. On the regression cell a 240-fit probe reads the fitted atom
-term about 4% above the law's value, which puts the reported SE about 1.3% high and that cell's
-pass probability near 0.97, so a reading slightly above 1 there is expected. The stopping cell is
-a no-harm check. The per-fold rule acts on some folds but moves the estimate by at most 0.09 SE,
-so the cell cannot tell an applied rule from a skipped one.
+The exception is the regression cell. A 240-fit probe reads its fitted atom term about 4% above
+the law's value, which puts the reported SE about 1.3% high and the cell's pass probability near
+0.97 (0.957 for all seven cells together). A red there is diagnosed by its mean atom term and its
+mean SE against the SD of $D_\Psi$. When both match the probe and coverage is consistent with
+0.95 or above, the red is recorded as this known drift, with no code change and no rerun.
+
+The stopping cell is a no-harm check. The per-fold rule acts on some folds but moved the estimate
+by at most 0.09 SE in three probe fits, so the cell cannot tell an applied rule from a skipped
+one. The fast tier carries the rule itself, in the per-fold threshold test of
+`tests/unit/test_mtp_tuned_caps.py` and the fold-average stopping sweep of
+`tests/unit/_tuned_sweep_kinds.py`.
 
 ## Limits
 
