@@ -1320,9 +1320,8 @@ def point_key(
 
         declared = tuple(getattr(estimator, "policies", None) or ())
         if declares_tuned(declared):
-            # A cap tuned on the data adds a derivative term to the curve. No point study fits
-            # one (the tuned-cap study, mtp-tuning, is longitudinal), so a row of declared caps
-            # never covers it.
+            # A cap tuned on the data adds a derivative term to the curve, so a row of declared
+            # caps never covers it. Only the point-mtp-tuning rows (X75) do.
             options["tuned_cap"] = True
             atoms = data.component_atoms if data.treatment_components is not None else {}
             if any(

@@ -121,8 +121,9 @@ A tuned cap needs `target=`, and the fit refuses one without it. `target="popula
 the mean under the cap that the whole population would give, and the interval includes the error
 of estimating that cap. It needs an outcome model that is accurate near the cap.
 `target="fold_average"` averages the means under each fold's own cap. The [tuned-cap study](../technical-reference/method-evidence/mtp-tuning.md) checks the
-population target over two decisions. A tuned cap at one decision rests on exact-law tests only
-(`tests/unit/test_point_tuned_caps.py`).
+population target over two decisions. The [point tuned-cap study](../technical-reference/method-evidence/point-mtp-tuning.md)
+checks a tuned cap at one decision, alone and with each of the settings below, and a fitted
+policy on the fold-average target.
 
 A tuned cap also works with `strata=`, a missing outcome, an intermediate and a dose with
 declared atoms. Under `strata=` each stratum gets its own cap, and the marginal row is labelled

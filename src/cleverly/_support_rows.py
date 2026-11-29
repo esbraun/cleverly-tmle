@@ -650,6 +650,77 @@ def _t_rows() -> tuple[SupportRow, ...]:
             learners={"treatment": HistGradientBoostingClassifier},
         )
     )
+    # X75 S2 (point-mtp-tuning): a dose-quantile cap tuned on the data at a point treatment,
+    # one setting at a time, each on the density route with the law's exact density.
+    tuned_point = "interval_calibration/{}__correctly_specified".format
+    tuned_options = {"ratio": "density", "density_learner_family": "known", "tuned_cap": True}
+    tuned_limit = (
+        "Measured at n = 2,000 on one point law with a Beta outcome, the oracle density and a "
+        "DoseQuantile cap on the population target. Other tuners, a learned density and two "
+        "settings together are not covered."
+    )
+    for row_id, cells, extra in (
+        ("T-point-mtp-tuning", ["population_quantile_tau2"], {}),
+        (
+            "T-point-mtp-tuning.strata",
+            [
+                "population_quantile_stratum0_tau2",
+                "population_quantile_stratum1_tau2",
+                "population_quantile_stratum2_tau2",
+                "population_quantile_strata_marginal_tau2",
+            ],
+            {"qualifiers": ("strata",)},
+        ),
+        (
+            "T-point-mtp-tuning.missing",
+            ["population_quantile_missing_tau2"],
+            {"missing": ("outcome",)},
+        ),
+        (
+            "T-point-mtp-tuning.intermediate",
+            ["population_quantile_level0_tau2", "population_quantile_level1_tau2"],
+            {"missing": ("intermediate",)},
+        ),
+        (
+            "T-point-mtp-tuning.atoms",
+            ["population_quantile_atoms_tau2"],
+            {"options": tuned_options | {"tuned_atoms": True}},
+        ),
+    ):
+        rows.append(
+            point_row(
+                row_id,
+                ["point-mtp-tuning"],
+                families=("P7",),
+                outcome=("gaussian", "bounded"),
+                treatment=("continuous",),
+                **({"options": tuned_options} | extra),
+                cells=[tuned_point(label) for label in cells],
+                limits=[tuned_limit],
+            )
+        )
+    rows.append(
+        point_row(
+            "T-point-mtp-tuning.fitted",
+            ["point-mtp-tuning"],
+            families=("P7",),
+            outcome=("gaussian", "bounded"),
+            treatment=("continuous",),
+            splitting=("stacked",),
+            options={
+                "ratio": "density",
+                "density_learner": "known",
+                "density_bins": 320,
+                "fitted_policy": True,
+            },
+            cells=[tuned_point("fold_average_fitted_tau2")],
+            limits=[
+                "Measured at n = 2,000 on one point law with a Beta outcome, the oracle density "
+                "on 320 bins and five cross-fitted folds, for a FittedPolicy that chooses one "
+                "capped shift on each fold. Other fitted rules are not covered."
+            ],
+        )
+    )
     rows.append(
         point_row(
             "T23",

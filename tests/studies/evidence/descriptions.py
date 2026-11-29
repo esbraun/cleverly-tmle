@@ -13624,3 +13624,91 @@ STUDY_CELLS.update(
         },
     }
 )
+
+
+#: ``point-mtp-tuning`` (X75 S2): ``Shift(1.0, cap=DoseQuantile(q))`` fitted by point ``TMLE``
+#: on the point law of ``tests/law_q_point_tuning.py``, with the X75 compositions.  The labels,
+#: fit sets and controls are those of ``tests/studies/canonical_point_mtp_tuning.py``.
+_PMT_SLUG = "point-mtp-tuning"
+IMPLEMENTATIONS["cleverly-point-mtp-tuning"] = (
+    "`cleverly` point TMLE under a shift with a tuned cap, and under a fitted policy"
+)
+STUDY_SCENARIOS[_PMT_SLUG, "population_quantile_tmle"] = (
+    "point law Q with a dose-quantile cap at q = 0.5, TMLE in sample, the oracle density"
+)
+STUDY_ESTIMANDS[_PMT_SLUG, "ey_policy[tuned]"] = (
+    "mean outcome under the plan add 1 to the dose where the result stays below the tuned cap"
+)
+_PMT_ARMS = {
+    "population_quantile_tau2": "the population target of the dose-quantile cap, in sample",
+    "population_quantile_stratum0_tau2": (
+        "the stratum S = 0 row of the dose-quantile cap tuned within each baseline stratum"
+    ),
+    "population_quantile_stratum1_tau2": (
+        "the stratum S = 1 row of the dose-quantile cap tuned within each baseline stratum"
+    ),
+    "population_quantile_stratum2_tau2": (
+        "the stratum S = 2 row of the dose-quantile cap tuned within each baseline stratum"
+    ),
+    "population_quantile_strata_marginal_tau2": (
+        "the marginal row of the dose-quantile cap tuned within each baseline stratum, at "
+        "n = 6,000"
+    ),
+    "population_quantile_missing_tau2": (
+        "the population target of the dose-quantile cap, the outcome missing at random given "
+        "the dose"
+    ),
+    "population_quantile_level0_tau2": (
+        "the population target of the dose-quantile cap with the binary intermediate set to 0"
+    ),
+    "population_quantile_level1_tau2": (
+        "the population target of the dose-quantile cap with the binary intermediate set to 1"
+    ),
+    "population_quantile_atoms_tau2": (
+        "the population target of the dose-quantile cap at q = 0.8 on a dose with a declared atom"
+    ),
+    "fold_average_fitted_tau2": (
+        "the fold-average target of a fitted policy, five cross-fitted folds"
+    ),
+}
+_PMT_CONTROLS = {
+    "shrunken_se_control": (
+        "the reported standard errors are multiplied by a declared factor below one",
+        "the SE-ratio interval must fall below the calibration band",
+    ),
+    "noise_control": (
+        "a declared scale of independent noise is added to each estimate",
+        "the SE-ratio interval must fall below the calibration band",
+    ),
+    "term_dropped_control": (
+        "the reported standard error omits the tuning term of the curve",
+        "the SE-ratio interval must fall below the calibration band",
+    ),
+    "pooled_tuner_truth_control": (
+        "the stratum row is scored on its mean under a cap at the pooled dose quantile",
+        "the coverage interval must fall below the calibration band",
+    ),
+    "respondent_truth_control": (
+        "the rows are scored on the mean under a cap at the respondents' dose quantile",
+        "the coverage interval must fall below the calibration band",
+    ),
+}
+STUDY_CELLS.update(
+    {
+        **{
+            (_PMT_SLUG, "interval_calibration", f"{label}__correctly_specified"): (
+                f"{words}: both nuisances are correctly specified",
+                "SE ratio and coverage intervals both inside their calibration bands",
+            )
+            for label, words in _PMT_ARMS.items()
+        },
+        **{
+            (_PMT_SLUG, "interval_calibration", f"{label}__{control}"): (
+                f"{_PMT_ARMS[label]}: {tested}",
+                required,
+            )
+            for label in _PMT_ARMS
+            for control, (tested, required) in _PMT_CONTROLS.items()
+        },
+    }
+)

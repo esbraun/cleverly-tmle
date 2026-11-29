@@ -718,6 +718,7 @@ def registered() -> tuple[StudyRecord, ...]:
     )
     from tests.studies.canonical_parametric_gformula import STUDY as PARAMETRIC_GFORMULA
     from tests.studies.canonical_point_msm import STUDY as CANONICAL_POINT_MSM
+    from tests.studies.canonical_point_mtp_tuning import STUDY as POINT_MTP_TUNING
     from tests.studies.canonical_point_survival import STUDY as POINT_SURVIVAL
     from tests.studies.canonical_point_survival_crossfit import (
         STUDY as POINT_SURVIVAL_CROSSFIT,
@@ -948,6 +949,7 @@ def registered() -> tuple[StudyRecord, ...]:
         MTP_PRICING,
         MTP_PRICING_CENSORED,
         MTP_TUNING,
+        POINT_MTP_TUNING,
         MTP_POLICY_VARIANCE,
         LONGITUDINAL_SDR,
         LONGITUDINAL_IPSI,

@@ -447,7 +447,7 @@ def declared_cells() -> tuple[PropertyCell, ...]:
                 PropertyCell(
                     property="interval_calibration",
                     cell=f"{label}__{name}",
-                    dgp=DeclaredLaw(label),
+                    dgp=DeclaredLaw(label, name if name in SUBSTITUTION_CONTROLS else None),
                     outcome_learner=lambda: None,
                     treatment_learner=lambda: None,
                     n=CELL_N[cell],
@@ -460,6 +460,10 @@ def declared_cells() -> tuple[PropertyCell, ...]:
     return tuple(cells)
 
 
+#: The controls that score a row on another parameter's truth (:func:`substituted_truth`).
+SUBSTITUTION_CONTROLS = frozenset({"pooled_tuner_truth_control", "respondent_truth_control"})
+
+
 class DeclaredLaw:
     """One direction of the point law, read at one row.
 
@@ -467,15 +471,23 @@ class DeclaredLaw:
     ----------
     label : str
         The calibration label.
+    control : str or None, default None
+        A truth-substitution control, whose row is scored on :func:`substituted_truth`.
     """
 
-    def __init__(self, label: str) -> None:
+    def __init__(self, label: str, control: str | None = None) -> None:
         self.label = label
+        self.control = control
         self.name = f"point_Q_{LABELS[label][0]}"
 
     def truth(self) -> dict[str, float]:
         """The row's truth; the fitted row's rows carry their own."""
-        return {LABELS[self.label][1]: truth(self.label)}
+        value = (
+            truth(self.label)
+            if self.control is None
+            else substituted_truth(self.label, self.control)
+        )
+        return {LABELS[self.label][1]: value}
 
 
 #: The cells whose committed truth varies by replication: Q6's positive and shared controls.

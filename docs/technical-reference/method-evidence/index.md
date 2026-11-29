@@ -156,6 +156,7 @@ mtp-pricing
 mtp-pricing-censored
 mtp-tuning
 point-modified-treatment-policies
+point-mtp-tuning
 point-shift-learned-density
 repeated-outcome-ipsi
 stochastic-categorical-longitudinal-tmle

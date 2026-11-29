@@ -494,6 +494,7 @@ row. A move to `gated` is a separate registry decision.
 | [vector modified treatment policies](vector-modified-treatment-policies.md) | 96 | 0 |
 | [censored continuous-treatment modified policies](mtp-pricing-censored.md) | 16 | 0 |
 | [tuned caps and their population and fold-average targets](mtp-tuning.md) | 26 | 0 |
+| [tuned caps and fitted policies at a point treatment](point-mtp-tuning.md) | 43 | 0 |
 | [cross-fitted end-of-study longitudinal TMLE](cross-fitted-end-of-study-longitudinal-tmle.md) | 47 | 0 |
 | [ordinary survival-curve longitudinal TMLE](ordinary-survival-curve-longitudinal-tmle.md) | 78 | 0 |
 | [long-horizon longitudinal TMLE](long-horizon-longitudinal-tmle.md) | 159 | 0 |

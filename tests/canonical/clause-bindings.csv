@@ -1393,6 +1393,13 @@ point-msm,targeting_necessity,bias equivalent,bias
 point-msm,targeting_necessity,least displacement over labels,control_concentrated
 point-msm,type_i_error,coverage floor,coverage/0.5
 point-msm,type_i_error,rejection ceiling,rejection/0.1
+point-mtp-tuning,interval_calibration,coverage in calibration band,bias
+point-mtp-tuning,interval_calibration,noise se ratio below band,se_high
+point-mtp-tuning,interval_calibration,pooled-tuner-truth coverage below band,coverage/0.925
+point-mtp-tuning,interval_calibration,respondent-truth coverage below band,coverage/0.925
+point-mtp-tuning,interval_calibration,se ratio below band,se_high
+point-mtp-tuning,interval_calibration,se ratio in calibration band,se/0.05
+point-mtp-tuning,interval_calibration,term dropped se ratio below band,se_high
 point-shift-learned-density,interval_calibration,coverage in calibration band,shift/0.7
 point-shift-learned-density,interval_calibration,noise se ratio below band,se_high
 point-shift-learned-density,interval_calibration,se ratio below band,se_high
