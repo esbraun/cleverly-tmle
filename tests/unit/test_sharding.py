@@ -59,25 +59,37 @@ def test_an_empty_value_means_no_sharding() -> None:
     assert sharding.parse_shard("2/3") == (2, 3)
 
 
-def test_the_ci_job_shards_each_interpreter_and_keeps_the_old_check_names() -> None:
+def test_the_ci_job_shards_each_tier_and_keeps_the_old_check_name() -> None:
     from tests.conftest import ROOT
 
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
     job = workflow.split("\n  tests:", 1)[1].split("\n  # ", 1)[0]
     assert "CLEVERLY_TEST_SHARD: ${{ matrix.shard }}/${{ matrix.shards }}" in job
-    rows = re.findall(r'\{python-version: "(3\.\d+)", shard: (\d+), shards: (\d+)\}', job)
-    listed: dict[str, list[tuple[int, int]]] = {}
-    for version, shard, count in rows:
-        listed.setdefault(version, []).append((int(shard), int(count)))
-    # 3.12 also runs the study evidence checks, about as much work again (ci.yml says why).
-    expected = {"3.11": 6, "3.12": 8, "3.13": 6}
-    assert {version: len(shards) for version, shards in listed.items()} == expected
-    for version, shards in listed.items():
-        count = expected[version]
-        assert shards == [(index, count) for index in range(1, count + 1)], version
+    assert "CLEVERLY_TEST_TIER: ${{ matrix.tier }}" in job
+    assert "resolution: ${{ matrix.resolution }}" in job
+    rows = re.findall(
+        r'\{python-version: "(3\.\d+)", resolution: (\w+), tier: (\w+), '
+        r"shard: (\d+), shards: (\d+)\}",
+        job,
+    )
+    listed: dict[tuple[str, str, str], list[tuple[int, int]]] = {}
+    for version, resolution, tier, shard, count in rows:
+        listed.setdefault((version, resolution, tier), []).append((int(shard), int(count)))
+    # The library tier on every supported interpreter, the newest on the newest releases; the
+    # once tier on the default interpreter, locked (ci.yml says why).
+    assert set(listed) == {
+        ("3.11", "locked", "every"),
+        ("3.12", "locked", "every"),
+        ("3.13", "latest", "every"),
+        ("3.13", "locked", "once"),
+    }
+    for key, shards in listed.items():
+        count = shards[0][1]
+        assert shards == [(index, count) for index in range(1, count + 1)], key
     verdict = workflow.split("\n  tests-verdict:", 1)[1].split("\n  # ", 1)[0]
     assert "name: tests\n" in verdict
     assert "needs: tests" in verdict
+    assert "ci_timings.py check" in verdict
 
 
 def test_the_balance_partitions_the_units_and_evens_the_measured_work() -> None:
@@ -175,3 +187,37 @@ def test_a_unit_is_the_group_else_the_bare_test_id() -> None:
     assert scheduling_unit(grouped) == "g"  # type: ignore[arg-type]
     assert scheduling_unit(bare) == "t.py::b[x@y]"  # type: ignore[arg-type]
     assert scheduling_unit(suffixed) == "t.py::c"  # type: ignore[arg-type]
+
+
+def test_the_budget_fails_a_slow_unit_unless_an_owner_allows_it(tmp_path: Path) -> None:
+    import json
+
+    from tests import ci_timings
+
+    budget = tmp_path / "budget.json"
+    records = tmp_path / "timings"
+    records.mkdir()
+    allowed = {"allowed": {"seconds": 100, "owner": "someone"}}
+    budget.write_text(json.dumps({"unit_seconds": 50, "growth": 2.0, "over_budget": allowed}))
+    record = {"python": "3.13.1", "shard": "1/2", "units": {"quick": 10.0, "allowed": 150.0}}
+    (records / "w0.json").write_text(json.dumps(record))
+    assert ci_timings.check_budget([records], budget) == []
+    # Units sum over a shard's workers; the allowance cannot grow past twice its record.
+    (records / "w1.json").write_text(json.dumps({**record, "units": {"allowed": 60.0}}))
+    (problem,) = ci_timings.check_budget([records], budget)
+    assert "allowed took 210 s" in problem and "someone" in problem
+    (records / "w1.json").write_text(json.dumps({**record, "units": {"slow": 51.0}}))
+    (problem,) = ci_timings.check_budget([records], budget)
+    assert problem.startswith("slow took 51 s")
+
+
+def test_the_committed_budget_names_an_owner_for_each_allowance() -> None:
+    import json
+
+    from tests import ci_timings
+
+    budget = json.loads(ci_timings.BUDGET.read_text(encoding="utf-8"))
+    assert 0 < budget["unit_seconds"] <= 1800 and budget["growth"] <= 2.0
+    for unit, entry in budget["over_budget"].items():
+        assert entry["owner"].strip(), unit
+        assert entry["seconds"] > budget["unit_seconds"], unit

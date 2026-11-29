@@ -77,6 +77,8 @@ IN_SCOPE: tuple[str, ...] = (
     "tests/unit/test_documentation_*.py",
     "tests/docs_map.py",
     "tests/docs_impact.py",
+    "tests/ci_timings.py",
+    "tests/tiers.py",
     "uv.lock",
 )
 
@@ -727,9 +729,14 @@ AREAS: tuple[Area, ...] = (
     _area("nox sessions", ("noxfile.py",), (DEV + "contributing.md",)),
     _area(
         "CI",
-        (".github/workflows/ci.yml", ".github/actions/*", "scripts/ci_resources.sh"),
-        (DEV + "pull-requests.md",),
-        see=(DEV + "testing-strategy.md",),
+        (
+            ".github/workflows/ci.yml",
+            ".github/actions/*",
+            "scripts/ci_resources.sh",
+            "tests/ci_timings.py",
+            "tests/tiers.py",
+        ),
+        (DEV + "pull-requests.md", DEV + "testing-strategy.md"),
     ),
     _area(
         "pull request workflows and template",

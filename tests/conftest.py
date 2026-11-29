@@ -30,7 +30,7 @@ import cleverly
 from cleverly.estimators import CTMLE, TMLE
 from cleverly.estimators.ctmle import CTMLEStrategy
 from cleverly.learners import SuperLearner
-from tests import ci_timings
+from tests import ci_timings, tiers
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -166,7 +166,21 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         items[position] = item
         if slug(item):
             item.add_marker(pytest.mark.xdist_group(slug(item)))
+    _keep_this_tier(config, items)
     _keep_this_shard(config, items)
+
+
+def _keep_this_tier(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Deselect the tests of the other tier (``CLEVERLY_TEST_TIER``, ``tests.tiers``)."""
+    tier = os.environ.get(tiers.TIER_ENV, "").strip()
+    if not tier:
+        return
+    if tier not in tiers.TIERS:
+        raise ValueError(f"{tiers.TIER_ENV}={tier!r} is none of {tiers.TIERS}")
+    kept = [item for item in items if tiers.tier_of(item.path) == tier]
+    if len(kept) < len(items):
+        config.hook.pytest_deselected(items=[i for i in items if tiers.tier_of(i.path) != tier])
+        items[:] = kept
 
 
 # CI splits one pytest run across runners: `CLEVERLY_TEST_SHARD=i/N` keeps the i-th of N shards. A
@@ -222,7 +236,8 @@ def _keep_this_shard(config: pytest.Config, items: list[pytest.Item]) -> None:
         assignment = ci_timings.balance(units, count, *table)
     timings = os.environ.get(ci_timings.TIMINGS_ENV, "").strip()
     if timings:
-        ci_timings.write_assignment(Path(timings), "tests", f"{index}/{count}", units)
+        tier = os.environ.get(tiers.TIER_ENV, "").strip() or "all"
+        ci_timings.write_assignment(Path(timings), f"tests-{tier}", f"{index}/{count}", units)
     kept: list[pytest.Item] = []
     dropped: list[pytest.Item] = []
     for item, unit in zip(items, units, strict=True):
@@ -266,6 +281,7 @@ class TimingRecorder:
         payload = {
             "python": platform.python_version(),
             "shard": shard,
+            "tier": os.environ.get(tiers.TIER_ENV, "").strip() or "all",
             "units": {unit: round(seconds, 3) for unit, seconds in sorted(self.seconds.items())},
         }
         (self.directory / name).write_text(json.dumps(payload, indent=0), encoding="utf-8")

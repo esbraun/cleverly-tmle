@@ -49,9 +49,12 @@ TABLE = ROOT / "tests" / "ci-durations.json"
 #: A directory to write this run's durations into. Unset, nothing is recorded.
 TIMINGS_ENV = "CLEVERLY_TEST_TIMINGS"
 
+#: The committed time budget: the limits and the units allowed past them, each with an owner.
+BUDGET = ROOT / "tests" / "ci-budget.json"
+
 #: Units below this many seconds are left out of :data:`TABLE` and cost its ``default``.
 #: Tens of thousands of sub-second tests would otherwise make the table megabytes long.
-LISTED_SECONDS = 2.0
+LISTED_SECONDS = 5.0
 
 
 def load_table(path: Path | None = None) -> tuple[dict[str, float], float] | None:
@@ -139,6 +142,51 @@ def check_assignments(directories: Iterable[Path], *, allow_empty: bool = False)
     return problems
 
 
+def _recorded(directories: Iterable[Path]) -> dict[tuple[str, str], dict[str, float]]:
+    """Seconds per unit, summed over each shard's workers, by interpreter and ``tier shard``."""
+    out: dict[tuple[str, str], dict[str, float]] = {}
+    for directory in directories:
+        for path in sorted(directory.rglob("*.json")):
+            if path.name.startswith("assignment-"):
+                continue
+            record = json.loads(path.read_text(encoding="utf-8"))
+            shard = f"{record.get('tier', 'all')} {record.get('shard', '')}"
+            key = (str(record.get("python", "")), shard)
+            units = out.setdefault(key, {})
+            for unit, seconds in record["units"].items():
+                units[unit] = units.get(unit, 0.0) + float(seconds)
+    return out
+
+
+def check_budget(directories: Iterable[Path], budget_path: Path | None = None) -> list[str]:
+    """Units that broke the committed budget (:data:`BUDGET`).
+
+    A unit runs on one worker, so it is the floor of its shard's time. A unit past
+    ``unit_seconds`` fails unless ``over_budget`` lists it with an owner, and a listed unit fails
+    when it passes ``growth`` times its recorded seconds, so an allowance cannot grow silently.
+    """
+    budget = json.loads((BUDGET if budget_path is None else budget_path).read_text("utf-8"))
+    limit = float(budget["unit_seconds"])
+    growth = float(budget["growth"])
+    allowed: dict[str, dict[str, Any]] = budget["over_budget"]
+    problems = []
+    for (python, shard), units in sorted(_recorded(directories).items()):
+        for unit, seconds in sorted(units.items()):
+            entry = allowed.get(unit)
+            if entry is None and seconds > limit:
+                problems.append(
+                    f"{unit} took {seconds:.0f} s on {python} shard {shard}, past the {limit:.0f} s "
+                    "a unit may take: make it faster, split it, or list it in "
+                    "tests/ci-budget.json with an owner"
+                )
+            elif entry is not None and seconds > growth * float(entry["seconds"]):
+                problems.append(
+                    f"{unit} took {seconds:.0f} s on {python} shard {shard}, past {growth:g} times "
+                    f"its allowance of {entry['seconds']} s (owner: {entry['owner']})"
+                )
+    return problems
+
+
 def merge(directories: Iterable[Path], python: str | None = None) -> dict[str, Any]:
     """Merge recorded files into a table: the units of at least :data:`LISTED_SECONDS`.
 
@@ -174,7 +222,7 @@ def merge(directories: Iterable[Path], python: str | None = None) -> dict[str, A
 
 
 def main(argv: list[str] | None = None) -> int:
-    """``merge`` artifacts into the table, or ``check`` the shards' digests."""
+    """``merge`` artifacts into the table, ``check`` the shards' digests or the ``budget``."""
     parser = argparse.ArgumentParser(prog="python -m tests.ci_timings")
     sub = parser.add_subparsers(dest="command", required=True)
     merging = sub.add_parser("merge", help="merge downloaded timing artifacts into the table")
@@ -184,12 +232,21 @@ def main(argv: list[str] | None = None) -> int:
     checking = sub.add_parser("check", help="fail when two shards collected different units")
     checking.add_argument("directories", nargs="+", type=Path)
     checking.add_argument("--allow-empty", action="store_true")
+    budgeting = sub.add_parser("budget", help="fail when a unit broke the committed budget")
+    budgeting.add_argument("directories", nargs="+", type=Path)
     args = parser.parse_args(argv)
     if args.command == "merge":
         table = merge(args.directories, args.python)
         args.out.write_text(json.dumps(table, indent=1, sort_keys=True) + "\n", encoding="utf-8")
         print(f"{len(table['units'])} units listed, default {table['default']} s -> {args.out}")
         return 0
+    if args.command == "budget":
+        problems = check_budget(args.directories)
+        for problem in problems:
+            print(problem, file=sys.stderr)
+        if not problems:
+            print("every unit kept within the budget")
+        return 1 if problems else 0
     problems = check_assignments(args.directories, allow_empty=args.allow_empty)
     for problem in problems:
         print(problem, file=sys.stderr)
