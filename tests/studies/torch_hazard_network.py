@@ -1,9 +1,11 @@
 """Declared evidence for cross-fitted hazard ``LTMLE`` with the hazard network (X94 part (b), S-b).
 
-**Status: declared, not run, held.** The pilot, at the current defaults of both learners,
-leaves four of the six gated ``network`` cells below the plug-in floor
-(:data:`tests.studies.torch_hazard_network_properties.PLUG_IN_DEPARTURES`), so the declaration
-is held pending a decision in the X94 row. It is not in
+**Status: declared, not run; queueable after design review.** The pilot, at the current
+defaults of both learners, leaves four of the six gated ``network`` cells below the plug-in floor
+(:data:`tests.studies.torch_hazard_network_properties.PLUG_IN_DEPARTURES`) on a conservative
+SE, and its diagnosis finds no defect, so the declaration gives the six calibration cells the
+conservative reading of ``guide/studies.md`` "Red cells"
+(:func:`tests.studies.torch_hazard_network_properties.network_reading`). It is not in
 :func:`tests.studies.evidence.registry.registered`, it has no committed artifacts, and no grid
 row reads it. The registration change adds it to the registry with its first declared run.
 

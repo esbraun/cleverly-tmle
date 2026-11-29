@@ -45,25 +45,51 @@ its folds from ``stream_seed(record, "fold_partition", "learners", r)`` and each
 ``oracle`` draw uses the label ``"oracle"`` in place of ``"learners"``, so its samples are its
 own.
 
-**Red-cell reading (declared before the run).** The six oracle rows are read first
-(:func:`oracle_precondition`). A red oracle row says the law, a truth or the harness is wrong:
-every ``network`` row is then unreadable, whatever its colour, and the study goes to diagnosis;
-the oracle by itself fails no gate. With every oracle row green, a red ``<target>__network`` row
-is a finite-sample red only when (i) the 99% interval of its SE ratio contains 1, (ii) its
-coverage interval contains 0.95, and (iii) the diagnosis finds no defect: the oracle on fresh
-seeds, then the networks' out-of-fold error against the true hazards, ``g0`` and the censoring
-on the same draws. It then registers a learner-named shortfall row for the measured
-configuration and an owner in the roadmap's Red-cell owners table (plan Q2). Any other red
-``network`` row is a defect suspect and the row does not merge. A red derived control or
-main-terms control is a design or harness defect: diagnose, fix and redeclare. The Super Learner
-rows have no reading. :func:`red_cell_readings` applies the oracle precondition and the first
-two clauses to a summary, so the reading is code, not prose. The primary of
+**Red-cell reading (declared before the run).** The declaration follows the reading of
+``guide/studies.md`` "Red cells" as adopted on 2026-11-29, conservative reading included, and
+applies it to the six calibration cells of the ``network`` arm alike. The six oracle rows are
+read first (:func:`oracle_precondition`). A red oracle row says the law, a truth or the harness
+is wrong: every ``network`` row is then unreadable, whatever its colour, and the study goes to
+diagnosis; the oracle by itself fails no gate. With every oracle row green, a red
+``<target>__network`` row reads by its 99% SE-ratio interval ``[low, high]`` and its exact 99%
+coverage interval (:func:`network_reading`):
+
+- *finite-sample red* when (i) ``low <= 1 <= high``, (ii) the coverage interval's upper end is
+  at or above 0.95, and (iii) the diagnosis finds no defect: the oracle on fresh seeds, then
+  the networks' out-of-fold error against the true hazards, ``g0`` and the censoring on the
+  same draws and the nuisance swaps of
+  :func:`~tests.studies.torch_hazard_network_pilot.ic_diagnostics`. It then registers a
+  learner-named shortfall row for the measured configuration and an owner in the roadmap's
+  Red-cell owners table (plan Q2). Clause (ii) is one-sided, so over-coverage alone does not
+  make a row a defect suspect.
+- *conservative* when ``1 < low <= 1.07`` (:data:`CONSERVATIVE_CEILING`) and the coverage
+  interval's lower end is at or above 0.92 (:data:`CONSERVATIVE_COVERAGE_FLOOR`). The rule
+  fails to reject only: at :data:`PROPERTY_REPLICATES` and each cell's pilot dispersion it
+  reads a true ratio of 1.10 as conservative 67% to 75% of the time
+  (``test_the_conservative_reading_still_sees_a_gross_or_an_anti_conservative_se``). So it is
+  published as "conservative, by up to about 10%", never as calibrated: a learner-named
+  conservative-SE shortfall row with the owner row X94 (:data:`CONSERVATIVE_OWNER`), and no
+  green calibration row in the grid.
+- *defect suspect* otherwise: a whole interval above 1.07, an interval wholly below 1 (the
+  anti-conservative side keeps the full band test), a conservative interval whose coverage is
+  below the floor, or a candidate interval that under-covers. The row does not merge.
+
+The guide allows the conservative branch only when a pilot diagnosis places a departure on the
+conservative side with no defect found; the diagnosis of the four cells of
+:data:`PLUG_IN_DEPARTURES` does. A red derived control or main-terms control is a design or
+harness defect: diagnose, fix and redeclare. The Super Learner rows have no reading.
+:func:`red_cell_readings` applies the oracle precondition and the interval clauses to a
+summary, so the reading is code, not prose. The primary of
 :mod:`tests.studies.torch_hazard_network` is read after the oracle, and a red primary is a
 defect suspect (:func:`primary_reading`).
 
-**Status of the sizing: held.** The pilot, at the current defaults of both learners, leaves
-four of the six ``network`` cells below the plug-in floor (:data:`PLUG_IN_DEPARTURES`), so this
-declaration is held, not queued.
+**Status of the sizing: queueable after design review.** The pilot, at the current defaults of
+both learners, leaves four of the six ``network`` cells below the plug-in floor
+(:data:`PLUG_IN_DEPARTURES`) with their departure diagnosed: a conservative SE carried by the
+finite-sample error of the fitted nuisances, with no defect found. Under the reading above
+their designed readings at :data:`PROPERTY_REPLICATES`, the pilot's ratios and their
+dispersions put the chance of a defect suspect at most 0.047 on any cell
+(``test_the_designed_readings_at_the_pilot_ratio``).
 """
 
 from __future__ import annotations
@@ -141,15 +167,40 @@ SUPER_LEARNER_REPLICATES = 400
 #: (``test_the_plug_in_departures_are_declared``): four of six. The pilot ran at the current
 #: defaults of both learners (``HazardNetwork``: four SiLU layers of 64, ``lr=1e-3``,
 #: ``patience=20``; ``TorchMLPClassifier``: two SiLU layers of 64, ``lr=3e-3``,
-#: ``patience=40``). Its ``network`` arm now carries a bias of +0.09 to +0.17 of its SD on the
+#: ``patience=40``). Its ``network`` arm carries a bias of +0.09 to +0.17 of its SD on the
 #: four targets that read ``arm1`` (1.9 to 3.5 of its own SEs from zero; at the earlier
 #: defaults it was +0.45 to +0.61), so the bias no longer moves a pass probability; what holds
 #: these cells below the floor is an SE ratio above 1: ``risk1_t2`` 1.069 +- 0.037 (pass
 #: probability 0.006), ``risk1_t4`` 1.084 +- 0.041 (0.000), ``risk0_t2`` 1.044 +- 0.038 (0.23)
 #: and ``rd_t2`` 1.039 +- 0.036 (0.38), with pilot coverage 0.96 to 0.97. ``risk0_t4`` (1.004)
-#: and ``rd_t4`` (1.009) pass with probability 0.99 and 0.97. **The declaration is held, not
-#: queued, while this is not empty**: the pilot shows a gated cell outside its band, and the
-#: design waits on a decision recorded in the X94 row.
+#: and ``rd_t4`` (1.009) pass with probability 0.99 and 0.97.
+#:
+#: The diagnosis on the same 400 draws
+#: (:func:`~tests.studies.torch_hazard_network_pilot.ic_diagnostics`, every draw refitted on its
+#: seeds, which reproduces the pilot's estimates and SEs) finds no defect
+#: (``test_the_diagnosis_places_the_excess_on_the_fitted_mechanisms``). The efficient influence
+#: curve rebuilt from each fit's own out-of-fold hazards, ``g`` and censoring reproduces the
+#: reported SE (per draw 0.3% to 0.7% above it on average, median below 0.5%: the targeting
+#: step, which on a few draws with a poor initial hazard fit moves the curve by up to 22%), and
+#: the fit's stored clever covariates equal ``1{A = a} / (g G_k)`` rebuilt from its mechanism to
+#: rounding. The curve at the truth sits at the efficiency bound over the empirical SD (1.024
+#: and 1.035 on the ``arm1`` targets, 0.94 to 0.97 on the others), and the fitted nuisances
+#: raise it by 4% to 7% on every target (``risk1_t4``: 1.091 against 1.035). Replacing the
+#: treatment network by ``g0`` closes 47% to 81% of that gap, the hazard network by the true
+#: hazards 29% to 52% (the larger share on ``risk1_t4`` alone), and the censoring network by the
+#: truth none (-8% to +8%); the swaps do not add. The fitted mechanisms raise the mean inverse
+#: weight at ``t = 4`` by 1% to 2%. The reported SE is the curve's SD at nuisance fits whose
+#: treatment RMSE against ``g0`` is 0.073 and hazard RMSE 0.05 to 0.06: a finite-sample property
+#: of the default networks at n = 2,000, as in S-a, not of the variance formula, its weights,
+#: its truncation or its clever covariate. This is the diagnosis the guide requires before a
+#: declaration may give its calibration cells the conservative reading
+#: (:func:`network_reading`), and the declaration gives it to all six ``network`` cells alike.
+#: Under it the designed readings at this count, the pilot's ratios, biases and dispersions
+#: (``test_the_designed_readings_at_the_pilot_ratio``) put ``conservative`` at 0.99
+#: (``risk1_t2``), 0.71 (``risk0_t2``), 0.60 (``rd_t2``) and 0.95 (``risk1_t4``), and the
+#: chance of a defect suspect at most 0.047 on any cell (``risk1_t4``, whose observed ratio
+#: would have to clear 1.07 by its own 99% half-width). The declaration is queueable after
+#: design review; the listed cells keep the count of the at-target rule.
 PLUG_IN_DEPARTURES: tuple[str, ...] = (
     "risk1_t2__network",
     "risk0_t2__network",
@@ -404,21 +455,60 @@ def oracle_precondition(summary: pd.DataFrame) -> dict[str, bool]:
     return out
 
 
+#: The conservative reading's ceiling: the lower end of a red row's SE-ratio interval must be at
+#: or below the calibration band's upper edge, 1.07. A whole interval above it says the SE is
+#: more than 7% too large, outside the band, and stays a defect suspect.
+CONSERVATIVE_CEILING: Final = STUDY.margins.calibration_se_ratio[1]
+
+#: The conservative reading's coverage floor: the lower end of the exact 99% coverage interval
+#: must be at or above the calibration band's own floor, 0.92. A conservative SE is expected to
+#: over-cover, so the clause is a floor only; it is the floor a green row reads, so a row the
+#: reading calls conservative is never one whose coverage the band itself would call low. A
+#: conservative ratio with coverage below it is not what a too-large SE produces (a bias or a
+#: broken interval is), so that row stays a defect suspect.
+CONSERVATIVE_COVERAGE_FLOOR: Final = STUDY.margins.calibration_coverage[0]
+
+#: The reading of a red row whose SE is conservative by up to about 10%: a shortfall reading,
+#: not a calibration. It registers a learner-named conservative-SE shortfall row with the owner
+#: row :data:`CONSERVATIVE_OWNER` in the roadmap's Red-cell owners table, and the grid claims no
+#: calibration from it.
+CONSERVATIVE: Final = "conservative"
+CONSERVATIVE_OWNER: Final = "X94"
+
+
 def network_reading(row: pd.Series) -> str:
     """The reading of one ``network`` calibration row once the oracle precondition holds.
 
-    ``"green"`` for a passed row. For a red row, ``"finite-sample candidate"`` when the SE-ratio
-    interval contains 1 and the coverage interval contains 0.95, which then still needs the
-    oracle-on-fresh-seeds and nuisance-error diagnosis; otherwise ``"defect suspect"``.
+    The reading of ``guide/studies.md`` "Red cells" as adopted on 2026-11-29, applied to the
+    six ``network`` cells alike. ``"green"`` for a passed row. A red row reads, by its 99%
+    SE-ratio interval ``[low, high]`` and its exact 99% coverage interval:
+
+    - ``"finite-sample candidate"`` when ``low <= 1 <= high`` and the coverage interval's upper
+      end is at or above 0.95. The coverage clause is one-sided, so over-coverage alone does
+      not make a row a defect suspect. The row then still needs the oracle-on-fresh-seeds and
+      nuisance-error diagnosis.
+    - :data:`CONSERVATIVE` when ``1 < low <= CONSERVATIVE_CEILING`` and the coverage interval's
+      lower end is at or above :data:`CONSERVATIVE_COVERAGE_FLOOR`. It is published as
+      "conservative, by up to about 10%", never as calibrated, with an owner row of
+      :data:`CONSERVATIVE_OWNER`.
+    - ``"defect suspect"`` otherwise: a whole interval above the ceiling, an interval wholly
+      below 1 (the anti-conservative side keeps the full band test), a conservative interval
+      whose coverage is below the floor, and a candidate interval that under-covers.
     """
     if not str(row["cell"]).endswith(f"__{NETWORK}"):
         raise ValueError(f"the red-cell reading applies to the network rows, not {row['cell']!r}")
     if bool(row["passed"]):
         return "green"
-    ratio = float(row["se_ratio_ci_lower"]) <= 1.0 <= float(row["se_ratio_ci_upper"])
+    low, high = float(row["se_ratio_ci_lower"]), float(row["se_ratio_ci_upper"])
     nominal = 1.0 - STUDY.margins.alpha
-    coverage = float(row["coverage_ci_lower"]) <= nominal <= float(row["coverage_ci_upper"])
-    return "finite-sample candidate" if ratio and coverage else "defect suspect"
+    if low <= 1.0 <= high and float(row["coverage_ci_upper"]) >= nominal:
+        return "finite-sample candidate"
+    if (
+        1.0 < low <= CONSERVATIVE_CEILING
+        and float(row["coverage_ci_lower"]) >= CONSERVATIVE_COVERAGE_FLOOR
+    ):
+        return CONSERVATIVE
+    return "defect suspect"
 
 
 #: The reading of every ``network`` row when an oracle row is red.

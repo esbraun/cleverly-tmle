@@ -6,10 +6,13 @@ controls and their witness from the observed-data influence curve, the limit bia
 main-terms control from a fit at n = 200,000 and the targets it gates, the power of that gate,
 the pilot (``tests/studies/torch_hazard_network_pilot.csv`` and its noise covariance), the
 replications by the guide's sizing rule and their family-wise pass probability, the plug-in
-departures that hold the declaration, the primary size and its pass probability at the pilot's
-bias, the oracle precondition and the primary's red reading, and the smoke's CPU projection.
-The verdict functions are checked on constructed rows, each against a mutation that must turn
-it. The tests that fit a network carry the ``torch`` marker.
+departures, their influence-curve diagnosis on the pilot draws
+(``tests/studies/torch_hazard_network_pilot_diagnosis.csv.gz``) and its witnesses, the
+designed chance of each red-cell reading under the guide's conservative reading at the pilot's
+ratios and at witness ratios, the primary size and its pass probability at the pilot's bias,
+the oracle precondition and the primary's red reading, and the smoke's CPU projection. The
+verdict functions are checked on constructed rows, each against a mutation that must turn it.
+The tests that fit a network carry the ``torch`` marker.
 """
 
 from __future__ import annotations
@@ -641,6 +644,360 @@ def test_the_plug_in_departures_are_declared(pilot_summary: pd.DataFrame) -> Non
         assert standardized[target] == pytest.approx(value, abs=0.01)
 
 
+# --------------------------------------------------------------------- the red-cell reading
+
+
+def dispersion(summary: pd.DataFrame, cell: str) -> float:
+    """The pilot's SE-ratio SE over the house approximation ``ratio / sqrt(2 (draws - 1))``.
+
+    The harness interval is a joint bootstrap of the estimates and the SEs, so it carries the
+    estimates' kurtosis and the SE's own spread; the pilot's delta-method SE measures both.
+    """
+    target, arm = cell.split("__")
+    row = summary.loc[(arm, target)]
+    house = float(row["se_ratio"]) / math.sqrt(2.0 * (int(row["draws"]) - 1))
+    return float(row["se_ratio_se"]) / house
+
+
+#: Each network cell's pilot dispersion (:func:`dispersion`).
+DISPERSION = {
+    "risk1_t2__network": 0.965,
+    "risk0_t2__network": 1.021,
+    "rd_t2__network": 0.972,
+    "risk1_t4__network": 1.081,
+    "risk0_t4__network": 0.957,
+    "rd_t4__network": 0.953,
+}
+
+
+def test_the_pilot_dispersion_is_the_pinned_one(pilot_summary: pd.DataFrame) -> None:
+    assert set(DISPERSION) == set(positive_cells())
+    for cell, factor in DISPERSION.items():
+        assert dispersion(pilot_summary, cell) == pytest.approx(factor, abs=1e-3)
+
+
+def reading_probabilities(
+    replicates: int, ratio: float, factor: float = 1.0, bias: float = 0.0
+) -> dict[str, float]:
+    """The chance of each declared reading of one network cell at a true SE ratio ``ratio``.
+
+    The approximation of :func:`~tests.studies.repeated_sizing.calibration_pass`: the observed
+    ratio is normal about ``ratio`` with relative SD ``factor / sqrt(2 (R - 1))`` (``factor``
+    is the pilot dispersion of :func:`dispersion`, 1 for the house approximation) and a 99%
+    half-width of ``z`` of those, and the covered count is binomial at the Wald coverage of
+    ``ratio`` and the standardized ``bias``, independent of it. The readings are those of
+    :func:`properties.network_reading`: ``green`` passes both bands; ``finite-sample
+    candidate`` is red with the ratio interval containing 1 and the exact coverage interval's
+    upper end at or above 0.95; ``conservative`` is red with the ratio interval's lower end
+    above 1 and at or below 1.07, and the coverage interval's lower end at or above the floor.
+    ``defect suspect`` is the rest.
+    """
+    z = float(norm.ppf(0.5 + MARGINS.confidence_level / 2.0))
+    spread = factor * ratio / math.sqrt(2.0 * (replicates - 1))
+    half = z * spread
+
+    def between(low: float, high: float) -> float:
+        return max(float(norm.cdf((high - ratio) / spread) - norm.cdf((low - ratio) / spread)), 0)
+
+    low, high = MARGINS.calibration_se_ratio
+    band = between(low + half, high - half)
+    one = between(1.0 - half, 1.0 + half)
+    both = between(max(low + half, 1.0 - half), min(high - half, 1.0 + half))
+    counts = np.arange(replicates + 1)
+    bounds = [
+        clopper_pearson(int(c), replicates, confidence_level=MARGINS.confidence_level)
+        for c in counts
+    ]
+    lower = np.array([b.low for b in bounds])
+    upper = np.array([b.high for b in bounds])
+    floor, ceiling = MARGINS.calibration_coverage
+    nominal = 1.0 - MARGINS.alpha
+    inside = (lower >= floor) & (upper <= ceiling)
+    reaches = upper >= nominal
+    floored = lower >= properties.CONSERVATIVE_COVERAGE_FLOOR
+    ceiling_ratio = properties.CONSERVATIVE_CEILING
+    above = between(1.0 + half, ceiling_ratio + half)
+    above_band = between(max(1.0 + half, low + half), min(high - half, ceiling_ratio + half))
+    coverage = float(sizing.wald_coverage(MARGINS, np.array(ratio), bias))
+    mass = binom.pmf(counts, replicates, coverage)
+    green = band * float(mass[inside].sum())
+    candidate = one * float(mass[reaches].sum()) - both * float(mass[inside & reaches].sum())
+    conservative = above * float(mass[floored].sum()) - above_band * float(
+        mass[inside & floored].sum()
+    )
+    return {
+        "green": green,
+        "finite-sample candidate": candidate,
+        properties.CONSERVATIVE: conservative,
+        "defect suspect": 1.0 - green - candidate - conservative,
+    }
+
+
+def designed_readings(summary: pd.DataFrame, cell: str) -> dict[str, float]:
+    """One network cell's readings at 2,800, its pilot ratio, bias and dispersion."""
+    target = cell.split("__")[0]
+    row = summary.loc[("network", target)]
+    return reading_probabilities(
+        properties.PROPERTY_REPLICATES,
+        float(row["se_ratio"]),
+        dispersion(summary, cell),
+        float(row["bias_over_sd"]),
+    )
+
+
+#: The designed readings of each network cell at 2,800, its pilot ratio, bias and dispersion:
+#: green, finite-sample candidate, conservative, defect suspect.
+READINGS: dict[str, tuple[float, float, float, float]] = {
+    "risk1_t2__network": (0.007, 0.002, 0.988, 0.004),
+    "risk0_t2__network": (0.217, 0.077, 0.706, 0.000),
+    "rd_t2__network": (0.404, 0.000, 0.596, 0.000),
+    "risk1_t4__network": (0.000, 0.002, 0.951, 0.047),
+    "risk0_t4__network": (0.994, 0.000, 0.006, 0.001),
+    "rd_t4__network": (0.984, 0.000, 0.016, 0.000),
+}
+
+
+def test_the_designed_readings_at_the_pilot_ratio(pilot_summary: pd.DataFrame) -> None:
+    """The six network cells at their pilot ratio, bias and dispersion, under the reading.
+
+    The four departures read ``conservative`` 0.60 to 0.99 of the time, and no cell's
+    ``defect suspect`` share reaches 0.10: the largest is 0.047, ``risk1_t4`` at 1.084, whose
+    observed ratio would have to pass 1.07 by more than its own 99% half-width. Every cell's
+    house-approximation ``green`` share is its plug-in pass probability. At target, red is rare
+    and a defect suspect rarer still.
+    """
+    replicates = properties.PROPERTY_REPLICATES
+    assert set(READINGS) == set(positive_cells())
+    for cell, expected in READINGS.items():
+        designed = designed_readings(pilot_summary, cell)
+        names = ("green", "finite-sample candidate", properties.CONSERVATIVE, "defect suspect")
+        for name, value in zip(names, expected, strict=True):
+            assert designed[name] == pytest.approx(value, abs=2e-3), (cell, name)
+        assert all(v >= -1e-12 for v in designed.values())
+        assert designed["defect suspect"] < 0.10
+        target = cell.split("__")[0]
+        row = pilot_summary.loc[("network", target)]
+        house = reading_probabilities(
+            replicates, float(row["se_ratio"]), bias=float(row["bias_over_sd"])
+        )
+        assert house["green"] == pytest.approx(PLUG_IN[cell], abs=5e-3)
+        at_target = reading_probabilities(replicates, 1.0, DISPERSION[cell])
+        assert at_target["green"] > 0.97
+        assert at_target["defect suspect"] < 0.01
+    worst = max(READINGS, key=lambda c: READINGS[c][3])
+    assert worst == "risk1_t4__network"
+    for cell in properties.PLUG_IN_DEPARTURES:
+        assert READINGS[cell][2] > 0.5
+
+
+def test_the_family_reads_without_a_defect_suspect(pilot_summary: pd.DataFrame) -> None:
+    """At the pilot ratios the family is almost never all green, and rarely a defect suspect.
+
+    The six network cells all read green with probability below 1e-6 at their pilot ratios
+    (0.954 at target, ``test_the_property_replicates_follow_the_rule``); none reads a defect
+    suspect, with the gates and the derived controls passing, with probability 0.94. The cells
+    share draws, so each product is an approximation.
+    """
+    cells = [designed_readings(pilot_summary, c) for c in positive_cells()]
+    green = float(np.prod([c["green"] for c in cells]))
+    readable = float(np.prod([1.0 - c["defect suspect"] for c in cells]))
+    ratios = np.array(list(pilot_ratios(pilot_summary).values()))
+    gates = gates_probability(properties.PROPERTY_REPLICATES, ratios)
+    assert green < 1e-6
+    assert readable == pytest.approx(0.948, abs=3e-3)
+    assert readable * gates == pytest.approx(FAMILY_READABLE, abs=3e-3)
+
+
+#: The designed chance that no network cell reads a defect suspect and every gate and derived
+#: control passes, at the pilot ratios.
+FAMILY_READABLE = 0.948
+
+
+#: The chance of reading a true SE ratio of 1.10 as conservative at 2,800, per cell.
+TENTH: dict[str, float] = {
+    "risk1_t2__network": 0.678,
+    "risk0_t2__network": 0.718,
+    "rd_t2__network": 0.683,
+    "risk1_t4__network": 0.754,
+    "risk0_t4__network": 0.671,
+    "rd_t4__network": 0.668,
+}
+
+
+def test_the_conservative_reading_still_sees_a_gross_or_an_anti_conservative_se() -> None:
+    """Witnesses: the reading fails to reject only near the band, never below 1.
+
+    At 2,800 and each cell's pilot dispersion a true ratio of 1.15 reads defect suspect, 1.10
+    conservative 67% to 75% of the time (:data:`TENTH`), which is why the reading is published
+    as "conservative, by up to about 10%", 1.05 mostly conservative, and 0.90 defect suspect
+    as before.
+    """
+    replicates = properties.PROPERTY_REPLICATES
+    assert set(TENTH) == set(DISPERSION)
+    for cell, factor in DISPERSION.items():
+        assert reading_probabilities(replicates, 1.15, factor)["defect suspect"] > 0.98
+        assert reading_probabilities(replicates, 1.10, factor)[properties.CONSERVATIVE] == (
+            pytest.approx(TENTH[cell], abs=5e-3)
+        )
+        assert reading_probabilities(replicates, 1.05, factor)[properties.CONSERVATIVE] > 0.75
+        low = reading_probabilities(replicates, 0.90, factor)
+        assert low["defect suspect"] > 0.999
+        assert low[properties.CONSERVATIVE] == 0.0
+    # A conservative ratio with a bias that pulls its coverage under the floor: a defect suspect.
+    biased = reading_probabilities(replicates, 1.05, 1.0, bias=1.2)
+    assert biased[properties.CONSERVATIVE] < 0.01
+    assert biased["defect suspect"] > 0.99
+
+
+def _red(low: float, high: float, coverage: tuple[float, float]) -> pd.Series:
+    return pd.Series(
+        {
+            "cell": "risk1_t4__network",
+            "passed": False,
+            "se_ratio_ci_lower": low,
+            "se_ratio_ci_upper": high,
+            "coverage_ci_lower": coverage[0],
+            "coverage_ci_upper": coverage[1],
+        }
+    )
+
+
+def test_each_branch_of_the_network_reading() -> None:
+    """:func:`properties.network_reading` on one constructed red row per branch, with mutations."""
+    nominal = (0.94, 0.96)
+    over = (0.955, 0.985)
+    assert properties.network_reading(_red(0.98, 1.05, nominal)) == "finite-sample candidate"
+    # The candidate's coverage clause is one-sided: over-coverage stays a candidate,
+    # under-coverage does not.
+    assert properties.network_reading(_red(0.98, 1.08, over)) == "finite-sample candidate"
+    assert properties.network_reading(_red(0.98, 1.08, (0.90, 0.945))) == "defect suspect"
+    assert properties.network_reading(_red(1.01, 1.08, over)) == properties.CONSERVATIVE
+    assert properties.network_reading(_red(1.07, 1.14, over)) == properties.CONSERVATIVE
+    # The whole interval above 1.07: a defect suspect.
+    assert properties.network_reading(_red(1.071, 1.14, over)) == "defect suspect"
+    # A conservative interval whose coverage is below the floor: a defect suspect.
+    floor = properties.CONSERVATIVE_COVERAGE_FLOOR
+    assert floor == MARGINS.calibration_coverage[0] == 0.92
+    assert properties.CONSERVATIVE_CEILING == MARGINS.calibration_se_ratio[1] == 1.07
+    assert properties.network_reading(_red(1.01, 1.08, (0.915, 0.95))) == "defect suspect"
+    assert properties.network_reading(_red(1.01, 1.08, (floor, 0.95))) == properties.CONSERVATIVE
+    # The whole interval below 1, outside the finite-sample rule: a defect suspect.
+    assert properties.network_reading(_red(0.90, 0.99, nominal)) == "defect suspect"
+    assert properties.network_reading(_red(0.90, 0.99, over)) == "defect suspect"
+    assert properties.CONSERVATIVE_OWNER == "X94"
+    passed = _red(0.98, 1.05, nominal)
+    passed["passed"] = True
+    assert properties.network_reading(passed) == "green"
+    with pytest.raises(ValueError, match="network rows"):
+        properties.network_reading(_red(1.01, 1.08, over).replace("risk1_t4__network", "x"))
+
+
+@pytest.fixture(scope="module")
+def diagnosed() -> pd.DataFrame:
+    return pd.read_csv(pilot.DIAGNOSIS)
+
+
+#: Per target, from :data:`pilot.DIAGNOSIS`: the rebuilt curve over the SD, the all-truth curve
+#: over the SD, and the share of their gap closed by the hazard, treatment and censoring swaps.
+DIAGNOSIS: dict[str, tuple[float, float, float, float, float]] = {
+    "risk1_t2": (1.072, 1.024, 0.39, 0.67, 0.03),
+    "risk0_t2": (1.049, 0.972, 0.29, 0.81, -0.07),
+    "rd_t2": (1.043, 0.968, 0.36, 0.72, -0.04),
+    "risk1_t4": (1.091, 1.035, 0.52, 0.47, 0.08),
+    "risk0_t4": (1.008, 0.935, 0.32, 0.79, -0.08),
+    "rd_t4": (1.014, 0.939, 0.44, 0.62, -0.03),
+}
+
+
+def test_the_diagnosis_places_the_excess_on_the_fitted_mechanisms(
+    diagnosed: pd.DataFrame, pilot_summary: pd.DataFrame
+) -> None:
+    """On all 400 pilot draws the conservative SE is the curve's SD at the fitted nuisances.
+
+    The refits reproduce the pilot's estimates and SEs, so the diagnosis is paired with the
+    summary. The curve rebuilt from each fit's own out-of-fold nuisances reproduces the
+    reported SE (per draw 0.3% to 0.7% above it on average, the targeting step, whose median is
+    below 0.5%), and the fit's clever covariates equal ``1{A = a} / (g G_k)`` rebuilt from its
+    own mechanism. The all-truth curve sits at the efficiency bound over the SD, and the fitted
+    nuisances raise the curve 4% to 7% above it. Of that gap the treatment swap closes the
+    largest share on five targets and the hazard swap on ``risk1_t4``; the censoring swap
+    closes none. No swap points at the variance formula, its weights or its clever covariate.
+    """
+    summary = pilot.diagnosis(diagnosed).set_index("target")
+    bound = law.efficiency_sd()
+    for target, (rebuilt, truth, hazards, treatment, censoring) in DIAGNOSIS.items():
+        row = summary.loc[target]
+        assert int(row["diagnosed"]) == 400
+        assert float(row["se_ratio"]) == pytest.approx(
+            float(pilot_summary.loc[("network", target), "se_ratio"]), abs=1e-4
+        )
+        assert 0.0 < float(row["rebuild_gap"]) < 0.007
+        assert 0.0 < float(row["rebuild_gap_median"]) < 0.005
+        assert float(row["clever_error_max"]) < 1e-12
+        assert float(row["se_ic_ratio"]) == pytest.approx(rebuilt, abs=2e-3)
+        assert float(row["se_ic_truth_ratio"]) == pytest.approx(truth, abs=2e-3)
+        sd = float(diagnosed.loc[diagnosed["target"] == target, "estimate"].std(ddof=1))
+        assert float(row["se_ic_truth_ratio"]) == pytest.approx(
+            bound[target] / math.sqrt(law.N) / sd, abs=5e-3
+        )
+        gap = float(row["se_ic_ratio"]) - float(row["se_ic_truth_ratio"])
+        assert 0.04 < gap < 0.08
+        share = {
+            slot: (float(row["se_ic_ratio"]) - float(row[f"se_ic_{slot}_truth_ratio"])) / gap
+            for slot in ("h", "g", "c")
+        }
+        assert share["h"] == pytest.approx(hazards, abs=0.01)
+        assert share["g"] == pytest.approx(treatment, abs=0.01)
+        assert share["c"] == pytest.approx(censoring, abs=0.01)
+        assert abs(share["c"]) < 0.1
+        assert float(row["weight"]) / float(row["weight_truth"]) == pytest.approx(1.015, abs=5e-3)
+    assert float(summary["g_rmse"].iloc[0]) == pytest.approx(0.073, abs=1e-3)
+    assert float(summary.loc["risk1_t4", "h_rmse"]) == pytest.approx(0.058, abs=1e-3)
+
+
+def test_the_rebuilt_curve_reproduces_the_reported_se_and_sees_a_wrong_clever_covariate() -> None:
+    """:func:`pilot.ic_diagnostics` on an oracle fit, and on mutated nuisances.
+
+    At the fit's own nuisances the rebuilt curve's SE equals the reported SE up to the
+    targeting step, and the fit's stored clever covariates equal their rebuild. Witnesses: a
+    clever covariate without the censoring factor reads the SE about 6% low on every target
+    and is caught by :func:`pilot.clever_error`; noise in the hazards raises their error
+    against the truth, and the hazard swap, which reads the truth in their place, is blind to
+    it.
+    """
+    sample, fold, _ = pilot.pilot_seeds("oracle", 0)
+    frame = law.draw(law.N, sample)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = law.fit(frame, "oracle", fold)
+    clean = pilot.ic_diagnostics(frame, result)
+    for target, (name, _, _) in law.TARGETS.items():
+        reported = float(result[name].std_error)
+        assert clean[target]["se_ic"] == pytest.approx(reported, rel=2e-3)
+        assert clean[target]["ic_corr"] > 0.999
+        assert clean[target]["se_ic_truth"] == pytest.approx(reported, rel=0.05)
+        assert clean[target]["clever_error"] < 1e-12
+    fitted = pilot.fitted_nuisances(result)
+    uncensored = pilot.Nuisances(
+        fitted.hazards, fitted.treatment, {a: np.ones_like(k) for a, k in fitted.kept.items()}
+    )
+    dropped = pilot.ic_diagnostics(frame, result, uncensored)
+    rng = np.random.default_rng(0)
+    noisy_hazards = {
+        a: np.clip(h * np.exp(rng.normal(0.0, 0.5, h.shape)), 0.0, 0.45)
+        for a, h in fitted.hazards.items()
+    }
+    noisy = pilot.ic_diagnostics(
+        frame, result, pilot.Nuisances(noisy_hazards, fitted.treatment, fitted.kept)
+    )
+    for target in TARGETS:
+        assert dropped[target]["se_ic"] < 0.95 * clean[target]["se_ic"]
+        assert dropped[target]["clever_error"] > 0.4
+        assert noisy[target]["h_rmse"] > 1.5 * clean[target]["h_rmse"]
+        assert noisy[target]["se_ic_h_truth"] == clean[target]["se_ic_h_truth"]
+        assert noisy[target]["se_ic_truth"] == clean[target]["se_ic_truth"]
+
+
 #: The oracle precondition's designed chance: half the study's failure bound.
 ORACLE_PRECONDITION = 1.0 - properties.FAILURE_BOUND / 2.0
 
@@ -853,6 +1210,32 @@ def test_the_oracle_is_a_precondition_and_not_a_gate() -> None:
     one.loc[index, "se_ratio_ci_upper"] = 1.08
     assert properties.oracle_precondition(one)["rd_t2"] is False
     assert set(properties.red_cell_readings(one).values()) == {properties.UNREADABLE}
+
+
+def test_constructed_studies_read_by_their_se_ratio() -> None:
+    """A synthetic ratio of 1.15 reads defect suspect, 0.90 as well, 1.05 conservative."""
+    cells = [f"{t}__network" for t in TARGETS]
+    assert properties.red_cell_readings(_summary(ratio=1.15)) == dict.fromkeys(
+        cells, "defect suspect"
+    )
+    assert properties.red_cell_readings(_summary(ratio=0.90)) == dict.fromkeys(
+        cells, "defect suspect"
+    )
+    conservative = _summary(ratio=1.05)
+    assert not conservative.loc[conservative["role"] == "positive", "passed"].any()
+    assert properties.red_cell_readings(conservative) == dict.fromkeys(
+        cells, properties.CONSERVATIVE
+    )
+    # Mutation: the same conservative row with its coverage pulled below the floor.
+    index = conservative.index[conservative["cell"] == "risk1_t4__network"][0]
+    conservative.loc[index, "coverage_ci_lower"] = 0.91
+    readings = properties.red_cell_readings(conservative)
+    assert readings["risk1_t4__network"] == "defect suspect"
+    assert readings["risk1_t2__network"] == properties.CONSERVATIVE
+    # A red oracle still makes the conservative rows unreadable.
+    assert set(properties.red_cell_readings(_summary(ratio=1.05, oracle_ratio=0.85)).values()) == {
+        properties.UNREADABLE
+    }
 
 
 def test_the_oracle_worker_writes_the_precondition_role() -> None:
