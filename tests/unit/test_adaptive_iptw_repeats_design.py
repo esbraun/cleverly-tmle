@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import functools
 import math
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -335,6 +336,25 @@ class TestSizing:
         rows = synthetic_rows(small_stages[0] + 100)
         with pytest.raises(ValueError, match="stage 2 needs frames 400 to 1199; 700 of them"):
             sizing.declare(rows)
+
+    def test_a_shard_resumes_from_its_file_and_shards_merge_once(self, tmp_path: Path) -> None:
+        rows = synthetic_rows(30)
+        first, second = tmp_path / "shard-1.parquet", tmp_path / "shard-2.parquet"
+        sizing.write_frames(rows.loc[rows["frame"] < 12], first)
+        assert sizing.pending_frames(range(20), first) == list(range(12, 20))
+        assert sizing.pending_frames(range(20), tmp_path / "absent.parquet") == list(range(20))
+        sizing.write_frames(rows.loc[rows["frame"].between(12, 29)], second)
+        merged = sizing.merge_shards([first, second], tmp_path / "merged.parquet")
+        assert sorted(merged["frame"].unique()) == list(range(30))
+        assert list(merged.columns) == list(sizing.SIZING_COLUMNS)
+        sizing.write_frames(rows.loc[rows["frame"] == 12], first)
+        with pytest.raises(ValueError, match="two shards hold frames"):
+            sizing.merge_shards([first, second], tmp_path / "again.parquet")
+        partial = rows.loc[rows["frame"] == 5].iloc[:-1]
+        third = tmp_path / "shard-3.parquet"
+        sizing.write_frames(partial.assign(frame=50), third)
+        with pytest.raises(ValueError, match="frames without 40 rows"):
+            sizing.merge_shards([third], tmp_path / "partial.parquet")
 
     def test_declare_refuses_a_stage_with_missing_frames(self) -> None:
         with pytest.raises(ValueError, match="stage 1 needs frames"):

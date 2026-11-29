@@ -46,9 +46,13 @@ the paired repeated-minus-single shift :math:`d_j` where that shift is resolved.
    :math:`z_j \pm 2.576\,\sigma_P` excludes 1, and the family when the mean of the twenty
    :math:`z_j` departs from 1 by ``OFF_MEAN`` or more.  Each is diagnosed before the declaration.
 
-Run a stage in shards, then declare::
+Run a stage in shards, each into its own file (a rerun of the same command resumes from the last
+finished chunk), then merge the shards into the committed file and declare::
 
-    python -m tests.studies.adaptive_iptw_repeats_sizing --frames 0:1000 --jobs 4
+    python -m tests.studies.adaptive_iptw_repeats_sizing --frames 0:1000 --jobs 4 \
+        --output tests/canonical/adaptive_iptw_repeats/sizing-shard-1.parquet
+    python -m tests.studies.adaptive_iptw_repeats_sizing --merge \
+        tests/canonical/adaptive_iptw_repeats/sizing-shard-*.parquet
     python -m tests.studies.adaptive_iptw_repeats_sizing --declare
 """
 
@@ -708,10 +712,67 @@ def declare(
     )
 
 
+def pending_frames(frames: Sequence[int], path: Path) -> list[int]:
+    """The frames of ``frames`` that ``path`` does not yet hold, so a stopped shard resumes."""
+    if not path.exists():
+        return list(frames)
+    done = set(pd.read_parquet(path, columns=["frame"])["frame"].unique())
+    return [frame for frame in frames if frame not in done]
+
+
+def fit_shard(
+    frames: Sequence[int], path: Path, *, n_jobs: int = 1, chunk: int = 20
+) -> pd.DataFrame:
+    """Fit the pending ``frames`` in chunks, merging each finished chunk into ``path``.
+
+    A chunk is written before the next one starts, so a shard that stops loses at most one
+    chunk, and a rerun of the same command fits only the frames ``path`` lacks.
+    """
+    pending = pending_frames(frames, path)
+    for start in range(0, len(pending), chunk):
+        part = pending[start : start + chunk]
+        write_frames(fit_frames(part, n_jobs=n_jobs), path)
+        print(f"frames {part[0]}..{part[-1]} written to {path}", flush=True)
+    return pd.read_parquet(path)
+
+
+def merge_shards(paths: Sequence[Path], path: Path = SIZING_REPLICATES) -> pd.DataFrame:
+    """Merge shard files into the committed sizing replicates.
+
+    Raises
+    ------
+    ValueError
+        When two shards hold the same frame, or a frame lacks one of its forty rows.
+    """
+    shards = [pd.read_parquet(shard) for shard in paths]
+    frames = [set(shard["frame"].unique()) for shard in shards]
+    for i, left in enumerate(frames):
+        for right in frames[i + 1 :]:
+            if left & right:
+                raise ValueError(f"two shards hold frames {sorted(left & right)[:5]}")
+    rows = pd.concat(shards, ignore_index=True)
+    counts = rows.groupby("frame").size()
+    if (counts != 2 * len(CELLS)).any():
+        raise ValueError(
+            f"frames without {2 * len(CELLS)} rows: {list(counts.index[counts != 2 * len(CELLS)])[:5]}"
+        )
+    return write_frames(rows.loc[:, list(SIZING_COLUMNS)], path)
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--frames", help="START:STOP, the fresh frames to fit")
     parser.add_argument("--jobs", type=int, default=1)
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=SIZING_REPLICATES,
+        help="the parquet file --frames writes and resumes from (default: the committed file)",
+    )
+    parser.add_argument("--chunk", type=int, default=20, help="frames per checkpoint")
+    parser.add_argument(
+        "--merge", type=Path, nargs="+", help="merge shard files into the committed file"
+    )
     parser.add_argument("--declare", action="store_true", help="apply the declared rule")
     parser.add_argument(
         "--operating", action="store_true", help="simulate the declared sizing runs per truth"
@@ -723,7 +784,11 @@ def main(argv: Sequence[str] | None = None) -> None:
             print(truth, operating_characteristics(gate_reading, truth, n_jobs=args.jobs))
     if args.frames:
         start, stop = (int(part) for part in args.frames.split(":"))
-        write_frames(fit_frames(range(start, stop), n_jobs=args.jobs))
+        rows = fit_shard(range(start, stop), args.output, n_jobs=args.jobs, chunk=args.chunk)
+        print(f"{rows['frame'].nunique()} frames in {args.output}")
+    if args.merge:
+        rows = merge_shards(args.merge)
+        print(f"{rows['frame'].nunique()} frames merged into {SIZING_REPLICATES}")
     if args.declare:
         stage, outcome = declare()
         print(f"stage {stage}: R {outcome.replicates} ({outcome.reason})")
