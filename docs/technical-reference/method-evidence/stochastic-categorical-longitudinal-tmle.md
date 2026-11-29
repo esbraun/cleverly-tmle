@@ -117,12 +117,12 @@ floor of 0.80 and contains the exact power. Its bias is inside the margin and it
 0.955. The `type_i_error` cell keeps n = 4,000.
 
 The study was declared `gated`. Its first run put the power cell at n = 4,000, a size copied from
-the categorical study, where the contrast is 0.125. There the exact power was 0.5365, and the cell
+the categorical study, where the contrast is 0.125. At that size this study's exact power was 0.5365, and the cell
 rejected at 0.5575, red. By its declared red-cell route the study was re-registered under
 `reporting` with an owner row for that cell.
 
-The power cell was then re-declared at n = 10,000 on
-a fresh seed stream from its exact power, before its run, and the study was regenerated in full.
+From its exact power there, the power cell was then re-declared at n = 10,000 on
+a fresh seed stream, before its run, and the study was regenerated in full.
 The cell passed and the owner closed. The study stays `reporting` until a later regeneration
 returns it to `gated`.
 
