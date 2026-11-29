@@ -5,13 +5,11 @@ name: verification
 # rest. This workflow recomputes those studies on every cell, by running the tests marked
 # `verification` with `CLEVERLY_VERIFY_ALL_CELLS=1`; `tests/conftest.py` deselects the marked
 # tests of every other study, which the fast tier already recomputes whole. It is its own
-# workflow rather than a job of `ci.yml` because it also runs on a weekly schedule, and one
-# summary of the largest study takes about 40 minutes and 9 GB.
+# workflow rather than a job of `ci.yml` because it runs only when a change can move a budgeted
+# study's verdicts (or by hand), and one summary of the largest study takes about 40 minutes
+# and 9 GB.
 on:
   pull_request:
-  schedule:
-    # Mondays at 05:17 UTC.
-    - cron: "17 5 * * 1"
   workflow_dispatch:
 
 permissions:

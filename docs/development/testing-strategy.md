@@ -66,8 +66,8 @@ summary publishes every declared cell.
 
 These tests carry the `verification` marker. The `verification` workflow
 (`.github/workflows/verification.yml`) runs them on every cell of each budgeted study, with
-`CLEVERLY_VERIFY_ALL_CELLS=1`. It runs weekly, and on a pull request that touches a budgeted
-study's artifacts or modules or the shared evidence code. To run it locally, use this command:
+`CLEVERLY_VERIFY_ALL_CELLS=1`. It runs on a pull request that touches a budgeted study's
+artifacts or modules or the shared evidence code, and by hand (`workflow_dispatch`). To run it locally, use this command:
 
 ```bash
 CLEVERLY_VERIFY_ALL_CELLS=1 pytest -q -n 0 -m verification \
