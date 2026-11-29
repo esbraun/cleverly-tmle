@@ -521,7 +521,8 @@ A compact file still larger than `PART_BYTES` is published as numbered parts ins
 `property-replicates.part-001.parquet`. Each part holds whole `(property, cell)` runs in the
 published order, and the manifest hashes each part. `read_rows` reads the parts as one file.
 Code that opens a row file without `read_rows` goes through `row_parts`, `row_file_exists`,
-`row_schema` or `row_count`.
+`row_schema` or `row_count`. A fast-tier check that reads a few columns of a large study calls
+`read_row_columns`, which holds each text column as codes.
 
 The footer of a Parquet file names the `pyarrow` version that wrote it. Write row files with the `pyarrow` version that `uv.lock` pins. To tell whether a row file moved, compare its `csv_text` and not its bytes.
 

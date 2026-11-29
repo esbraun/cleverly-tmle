@@ -56,6 +56,7 @@ from tests.studies.evidence.manifest import (
     COMPACT_BYTES,
     comparator_findings,
     csv_text,
+    read_row_columns,
     read_rows,
     row_file_exists,
     row_parts,
@@ -301,6 +302,15 @@ def _replication_rows(slug: str) -> pd.DataFrame:
 def _property_rows(slug: str) -> pd.DataFrame:
     """Load immutable property rows once per study and worker, as :func:`_artifacts` read them."""
     return _artifacts(slug)["property_replicates"]
+
+
+def _property_columns(study: StudyRecord, columns: tuple[str, ...]) -> pd.DataFrame:
+    """Some columns of the study's property rows, read alone.
+
+    The rows of a study of tens of millions take gigabytes whole, and a check of the keys,
+    the replicate ids or the truths reads a few columns of them.
+    """
+    return read_row_columns(study.artifact("property-replicates.parquet"), columns)
 
 
 def _property_records(study: StudyRecord) -> pd.DataFrame | None:
@@ -2901,13 +2911,14 @@ def _truth_findings(study: StudyRecord, rows: pd.DataFrame) -> list[str]:
     declared = {
         (cell.property, cell.cell): cell for cell in getattr(study.properties(), DECLARED_CELLS)()
     }
-    published = {tuple(key) for key in rows.groupby(["property", "cell"]).groups}
+    positions = rows.groupby(["property", "cell"]).indices
+    published = set(positions)
     if published != set(declared):
         return [f"{sorted(published ^ set(declared))} appear in one of the row file and the cells"]
     findings: list[str] = []
     varying = frozenset(getattr(study.properties(), "REPLICATE_TRUTH_CELLS", ()))
     for key, cell in declared.items():
-        selected = rows.loc[(rows["property"] == key[0]) & (rows["cell"] == key[1])]
+        selected = rows.iloc[positions[key]]
         if key[1] in varying:
             # The truth is a per-replication quantity: recompute it for the first, middle
             # and last replication from the study's own hook, and compare row by row.
@@ -2962,7 +2973,9 @@ class TestPropertyTruthsAreTheDeclaredLawsOwn:
     @pytest.mark.parametrize("study", TRUTH_BOUND, ids=TRUTH_BOUND_IDS)
     def test_each_committed_truth_is_the_declared_laws_integral(self, study: StudyRecord) -> None:
         assert TRUTH_BOUND, "no study exposes its declared cells, so this test checks nothing"
-        findings = _truth_findings(study, _property_rows(study.slug))
+        findings = _truth_findings(
+            study, _property_columns(study, ("property", "cell", "replicate", "truth"))
+        )
         assert findings == [], "\n".join(findings)
 
     @staticmethod
@@ -4833,16 +4846,19 @@ class TestPropertyFailures:
 
     def test_the_records_explain_every_gap_in_the_property_rows(self, study: StudyRecord) -> None:
         property_failures.reconcile(
-            _property_rows(study.slug),
+            _property_columns(
+                study,
+                ("property", "cell", "replicate", "requested_replicates", "failed_replicates"),
+            ),
             _property_records(study),
             derived=getattr(study.properties(), "DERIVED_CELLS", None),
         )
 
     def test_each_cell_is_stamped_with_its_record_count(self, study: StudyRecord) -> None:
         lost = property_failures.counts(_property_records(study))
-        stamps = _property_rows(study.slug).groupby(["property", "cell"], sort=True)[
-            "failed_replicates"
-        ]
+        stamps = _property_columns(study, ("property", "cell", "failed_replicates")).groupby(
+            ["property", "cell"], sort=True
+        )["failed_replicates"]
         for (family, cell), values in stamps:
             assert set(values) == {lost.get((family, cell), 0)}, (family, cell)
 

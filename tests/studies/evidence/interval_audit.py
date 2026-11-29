@@ -52,7 +52,13 @@ from scipy import stats
 from scipy.special import expit, logit
 
 from tests.studies.evidence import properties as properties_module
-from tests.studies.evidence.manifest import read_rows, row_file_exists, row_schema, write_rows
+from tests.studies.evidence.manifest import (
+    read_row_columns,
+    read_rows,
+    row_file_exists,
+    row_schema,
+    write_rows,
+)
 from tests.studies.evidence.registry import ROOT, StudyRecord, registered
 
 #: The audit file's name inside a study's artefact directory.
@@ -562,8 +568,10 @@ def _screen_groups(
         property_rows = read_rows(path)
     if property_rows is not None:
         rows = property_rows.loc[property_rows["role"] == "positive"]
-        for (prop, cell), group in rows.groupby(["property", "cell"], sort=True):
-            yield f"{prop}/{cell}", group, "property"
+        # Positions, not the groupby's iteration, which copies every row before the first group.
+        grouped = rows.groupby(["property", "cell"], sort=True).indices
+        for (prop, cell), positions in grouped.items():
+            yield f"{prop}/{cell}", rows.iloc[positions], "property"
 
 
 def _crosses(before: tuple[float, float], after: tuple[float, float], margins: Any) -> bool:
@@ -688,8 +696,26 @@ def _pointwise_joint_controls(record: StudyRecord) -> int:
     path = record.artifacts / "property-replicates.parquet"
     if not row_file_exists(path):
         return 0
-    cells = read_rows(path)["cell"].drop_duplicates()
+    cells = read_rows(path, columns=["cell"])["cell"].drop_duplicates()
     return int(cells.str.endswith("__pointwise_joint_control").sum())
+
+
+#: The property columns the screen reads: a group's keys, its interval and its margin.
+SCREEN_READS = frozenset(
+    {
+        "property",
+        "cell",
+        "role",
+        "estimate",
+        "truth",
+        "std_error",
+        "covered",
+        "residual",
+        "inference_scale",
+        "ci_lower",
+        "ci_upper",
+    }
+)
 
 
 def screen_row(record: StudyRecord, heads: frozenset[str] | None = None) -> dict[str, Any]:
@@ -730,8 +756,13 @@ def screen_row(record: StudyRecord, heads: frozenset[str] | None = None) -> dict
     flips: list[str] = []
     stopping_rule = _stopping_rule_study(record)
     path = record.artifacts / "property-replicates.parquet"
-    committed_rows = read_rows(path) if row_file_exists(path) else None
-    property_rows = None if committed_rows is None else committed_rows.copy()
+    # The screen reads a few columns; the whole rows are read only for a moved verdict.
+    committed_rows = (
+        read_row_columns(path, [name for name in row_schema(path).names if name in SCREEN_READS])
+        if row_file_exists(path)
+        else None
+    )
+    recomputed: list[tuple[Any, np.ndarray]] = []
     crossings: list[str] = []
     families: set[str] = set()
     for key, group, kind in _screen_groups(record, heads, committed_rows):
@@ -769,13 +800,15 @@ def screen_row(record: StudyRecord, heads: frozenset[str] | None = None) -> dict
             if (before[0] >= floor) != (after[0] >= floor):
                 flips.append(key)
         else:
-            assert property_rows is not None
-            property_rows.loc[group.index[finite], "covered"] = covered
+            recomputed.append((group.index[finite], covered))
             if _crosses(before, after, margins):
                 crossings.append(key)
                 families.add(str(group["property"].iloc[0]))
     if families:
-        assert committed_rows is not None and property_rows is not None
+        committed_rows = read_rows(path)
+        property_rows = committed_rows.copy()
+        for index, covered in recomputed:
+            property_rows.loc[index, "covered"] = covered
         flips.extend(_moved_verdicts(record, committed_rows, property_rows, sorted(families)))
     if slug in AUDITS:
         disposition, reason = "audited", AUDIT_FILE
