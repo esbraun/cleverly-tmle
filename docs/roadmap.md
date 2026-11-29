@@ -1448,6 +1448,7 @@ request checks in `sensitivity/` refuse each request before any refit.
 | (j) | a longitudinal node with more than two levels, or a vector node | the pairwise swap of point law (a) at each node, with a declared pair for each node, and a law for each component of a vector node |
 | (k) | a clustered longitudinal panel | the declared latent level of point law (b), shared by every node |
 | (l) | a kernel-smoothed dose-response curve (`DoseResponseTMLE`) | a declared law for a continuous dose in the latent tail, and a replay of each declared pair. The result keeps no estimator, so the replay also needs the fit's configuration kept |
+| (m) | a treatment axis on a dose with declared atoms (`dose_atoms=`), at a point treatment or a longitudinal node | a latent law that keeps each atom's recorded mass, such as a shift of the continuous part with a declared flip between atoms. Adding the scaled latent spreads each atom over a continuum, so the refit cannot read the declared atoms. `simulated_confounding` refuses it and names this item |
 
 Acceptance: the replay at zero strength reproduces the estimate; a nonzero witness for each part.
 

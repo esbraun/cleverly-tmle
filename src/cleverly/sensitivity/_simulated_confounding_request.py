@@ -206,6 +206,19 @@ _INTERMEDIATE_REFUSAL = Refusal(
     ),
     roadmap="F15",
 )
+#: A dose with declared atoms: the latent shift spreads each atom's mass over a continuum.
+_DOSE_ATOM_REFUSAL = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "simulated_confounding adds the scaled latent to a continuous dose, which spreads the "
+    "recorded mass of each declared dose atom over a continuum. The refit then reads a dose "
+    "with no mass at the declared atoms, so it cannot replay the declared design. "
+    "docs/roadmap.md X66 part (m) tracks a law that keeps each atom's mass.",
+    alternative=(
+        "Keep every treatment strength at zero for outcome-axis cells, or call evalue(result) "
+        "for unmeasured confounding on the same fit."
+    ),
+    roadmap="X66",
+)
 
 
 def _refuse_longitudinal(result: Any) -> Refusal | None:
@@ -1238,6 +1251,8 @@ def _validate_request(
         raise ValueError("binomial outcome strengths must be between 0 and 0.5")
     level, rho = _latent_level(data, grid, latent_level, latent_rho)
     _check_intermediate_axis(result, grid)
+    if result.data.dose_atoms and _moved_treatment_columns(result.data, grid):
+        raise CapabilityError.from_refusal(_DOSE_ATOM_REFUSAL)
     reads = _observation_reads(data, grid, observation_reads)
     law, bounds = _bounded_outcome_law(result, bounded_outcome_law)
     request = _validated_parameter(result, estimand, benchmark_covariates)

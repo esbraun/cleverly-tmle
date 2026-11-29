@@ -128,6 +128,15 @@ _NODE_LAW_REFUSAL = Refusal(
     alternative=NO_ALTERNATIVE,
     roadmap="X66",
 )
+_DOSE_ATOM_REFUSAL = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "simulated_confounding adds the scaled latent to a continuous dose node, which spreads the "
+    "recorded mass of each declared dose atom over a continuum. The refit then reads a node "
+    "with no mass at the declared atoms, so it cannot replay the declared design. "
+    "docs/roadmap.md X66 part (m) tracks a law that keeps each atom's mass.",
+    alternative=NO_ALTERNATIVE,
+    roadmap="X66",
+)
 _CLUSTERED_REFUSAL = Refusal(
     RefusalReason.IMPLEMENTATION_GAP,
     "simulated_confounding holds the time-fixed latent for an unclustered panel. A clustered "
@@ -431,6 +440,9 @@ def validate_longitudinal_request(
     held = bool(data.treatment_held)
     nodes, points = _grid_points(data, grid, held)
     kinds = _node_kinds(data)[: len(nodes)]
+    atoms = tuple(data.dose_atoms) or ((),) * len(nodes)
+    if any(atoms[time] and value for point in points for time, value in enumerate(point)):
+        raise CapabilityError.from_refusal(_DOSE_ATOM_REFUSAL)
     for point in points:
         for kind, value in zip(kinds, point, strict=True):
             if kind == "binary" and not 0.0 <= value <= 0.5:

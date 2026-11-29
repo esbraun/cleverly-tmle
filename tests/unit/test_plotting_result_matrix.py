@@ -70,6 +70,7 @@ from cleverly.learners import GLM
 from cleverly.longitudinal import LTMLE, StructuralNestedMean
 from tests.unit import _capability_sweep_support as sweep
 from tests.unit import _mtp_route_kinds as mtp_route_kinds
+from tests.unit import _tuned_sweep_kinds as tuned_kinds
 from tests.unit.test_plotting_core import assert_short_title
 
 #: The tests that share the module's fits run on one worker, which fits each family once.
@@ -499,6 +500,8 @@ FAMILIES: dict[str, Callable[[], Any]] = {
     "sequential_gcomp": sweep.fit_gcomp,
     # The modified-treatment-policy fits of each shape on each density-ratio route.
     **mtp_route_kinds.FITS,
+    # X75: data-tuned caps and fitted policies in each composition the row ships.
+    **tuned_kinds.FITS,
     # X54 (c): the delete-one-cluster jackknife variance, which ships for LTMLE only (the
     # registered measurement refuses it for point TMLE). The interval plots read the jackknife
     # interval, and influence() says its curve is not the reported variance.
@@ -586,6 +589,28 @@ _MTP_EXPECTED: dict[str, dict[str, str]] = {
         "repeats": "ValueError: this fit has one cross-fitting",
         "bootstrap": "ValueError: this fit holds no bootstrap",
     },
+}
+
+#: The X75 kinds: a point fit reads as the shift shape, and its response or intermediate
+#: classifier has a calibration plot; a panel fit's linear learners report no probability, and
+#: the repeated fit has a repeats plot.
+_TUNED_PANEL = {
+    **_MTP_EXPECTED["panel"],
+    "calibration": "CapabilityError: no nuisance model here reports",
+}
+_TUNED_EXPECTED: dict[str, dict[str, str]] = {
+    **dict.fromkeys(
+        ("shift+tuned", "shift+tuned+strata", "shift+tuned+atoms", "shift+fitted"),
+        _MTP_EXPECTED["shift"],
+    ),
+    **{
+        key: {**_MTP_EXPECTED["shift"], "calibration": "draws"}
+        for key in ("shift+tuned+missing", "cde+tuned")
+    },
+    **dict.fromkeys(
+        ("ltmle_tuned_atoms", "ltmle_fitted", "ltmle_fold_average_stopping"), _TUNED_PANEL
+    ),
+    "ltmle_tuned_repeats": {**_TUNED_PANEL, "repeats": "draws"},
 }
 
 #: The pinned outcome of each plot on each family: "draws", the roadmap id a refusal
@@ -1345,6 +1370,7 @@ EXPECTED: dict[str, dict[str, str]] = {
         "bootstrap": "ValueError: this fit holds no bootstrap",
     },
     **{name: _MTP_EXPECTED[name.split("/")[1]] for name in mtp_route_kinds.FITS},
+    **{name: _TUNED_EXPECTED[name] for name in tuned_kinds.FITS},
 }
 
 
