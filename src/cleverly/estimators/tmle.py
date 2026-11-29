@@ -5089,11 +5089,17 @@ class TMLE:
                 for arm in data.arm_codes
             ]
         if fits_treatment and not _has_no_arms(data):
+            # The treatment mechanism trains on the rows whose treatment is recorded.
+            recorded = (
+                np.asarray(data.treatment_recorded, dtype=bool)
+                if data.has_missing_treatment
+                else everyone
+            )
             roles.append(
                 (
                     "treatment",
                     self._resolve_learner(self.treatment_learner, task="classification"),
-                    everyone,
+                    recorded,
                     np.asarray(data.treatment, dtype=float),
                     lambda value: f"row(s) in arm {data.arm_label(value)}",
                 )
