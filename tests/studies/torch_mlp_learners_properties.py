@@ -1,6 +1,7 @@
 """Repeated-sampling properties of cross-fitted ``TMLE`` with the PyTorch perceptrons (S-a).
 
-**Status: declared, not run** (:mod:`tests.studies.torch_mlp_learners`). Every number below is
+**Status: declared, not run; queueable pending owner approval of the conservative reading**
+(:mod:`tests.studies.torch_mlp_learners`; see "Red-cell reading" below). Every number below is
 fixed before any run, and ``tests/unit/test_torch_mlp_learners_design.py`` recomputes each one
 that a rule produces.
 
@@ -48,24 +49,44 @@ own.
 (:func:`oracle_precondition`). A red oracle, on either law, says the law, the truth or the
 harness is wrong: every ``mlp`` row is then unreadable, whatever its colour, and the study
 goes to diagnosis; the oracle by itself fails no gate. With both oracles green, a red
-``<law>__mlp`` row is a finite-sample red only when (i) the 99% interval of its SE ratio
-contains 1, (ii) its coverage interval contains 0.95, and (iii) the diagnosis finds no defect:
-the oracle on fresh seeds, then the networks' out-of-fold L2 error against ``Q0`` and ``g0`` on
-the same draws and the nuisance swaps of
-:func:`~tests.studies.torch_mlp_learners_pilot.ic_diagnostics`. It then registers a learner-named shortfall row for the measured configuration
-and an owner in the roadmap's Red-cell owners table. Any other red ``mlp`` row is a defect
-suspect and the row does not merge. A red derived control or main-terms control is a design or
-harness defect: diagnose, fix and redeclare. :func:`red_cell_readings` applies the oracle
-precondition and the first two clauses to a summary, so the reading is code, not prose. The
-primary of :mod:`tests.studies.torch_mlp_learners` is read the same way after the oracle, and a
-red primary is a defect suspect (:func:`primary_reading`).
+``<law>__mlp`` row (either law alike) reads by its 99% SE-ratio interval ``[low, high]`` and
+its exact 99% coverage interval (:func:`mlp_reading`):
+
+- *finite-sample red* when (i) ``low <= 1 <= high``, (ii) the coverage interval's upper end is
+  at or above 0.95, and (iii) the diagnosis finds no defect: the oracle on fresh seeds, then
+  the networks' out-of-fold L2 error against ``Q0`` and ``g0`` on the same draws and the
+  nuisance swaps of :func:`~tests.studies.torch_mlp_learners_pilot.ic_diagnostics`. It then
+  registers a learner-named shortfall row for the measured configuration and an owner in the
+  roadmap's Red-cell owners table. Clause (ii) is one-sided, so over-coverage alone does not
+  make a row a defect suspect.
+- *conservative* when ``1 < low <= 1.07`` (:data:`CONSERVATIVE_CEILING`) and the coverage
+  interval's lower end is at or above 0.92 (:data:`CONSERVATIVE_COVERAGE_FLOOR`). The rule
+  fails to reject only: it reads a true ratio of 1.10 as conservative 73% of the time. So it
+  is published as "conservative, by up to about 10%", never as calibrated: a learner-named
+  conservative-SE shortfall row with the owner row X94 (:data:`CONSERVATIVE_OWNER`), and no
+  green calibration row in the grid.
+- *defect suspect* otherwise: a whole interval above 1.07, an interval wholly below 1 (the
+  anti-conservative side keeps the full band test), a conservative interval whose coverage is
+  below the floor, or a candidate interval that under-covers. The row does not merge.
+
+The conservative branch is a deviation from ``guide/studies.md`` "Red cells" ("any other red
+row is a defect suspect"), proposed because the pilot diagnosis and theory both place the
+``missing__mlp`` departure on the conservative side with no defect (:data:`PLUG_IN_DEPARTURES`).
+It needs the owner's approval, recorded as a deviation or as a guide change, before the
+declaration queues. A red derived control or main-terms control is a design or harness
+defect: diagnose, fix and redeclare. :func:`red_cell_readings` applies the oracle precondition
+and the interval clauses to a summary, so the reading is code, not prose. The primary of
+:mod:`tests.studies.torch_mlp_learners` is read the same way after the oracle, and a red
+primary is a defect suspect (:func:`primary_reading`).
 
 **Status of the sizing.** The extended pilot leaves ``missing__mlp`` below the plug-in floor
 (:data:`PLUG_IN_DEPARTURES`) with its departure diagnosed: a conservative SE carried by the
 outcome network's error, with no defect found. The guide gives a red row whose SE-ratio
-interval lies wholly above 1 no finite-sample reading. Such a row stays a defect suspect,
-whatever the pilot diagnosis says. This declaration keeps that reading unchanged and states
-its designed chance (0.56 at the pilot's dispersion) for the design review.
+interval lies wholly above 1 no finite-sample reading, so the guide's reading alone would call
+the cell a defect suspect whenever the reading above calls it conservative. Under that reading
+its designed readings at the pilot's ratio and dispersion are ``green`` 0.35,
+``finite-sample candidate`` 0.12, ``conservative`` 0.53 and ``defect suspect`` below 1e-5
+(``test_the_designed_readings_at_the_pilot_ratio``).
 """
 
 from __future__ import annotations
@@ -151,10 +172,12 @@ ORACLE_REPLICATES = 4_800
 #: removes 84% of the gap to the all-truth curve (0.959, against 0.942), the treatment network
 #: 16% and the missingness network 2%. The reported SE is the curve's SD at an outcome fit
 #: whose RMSE against ``Q0`` is 0.26: a finite-sample property of the default network at
-#: n = 2,000, not of the variance formula, its weights or its truncation. The designed reading
-#: at this ratio and the pilot's dispersion (``test_the_designed_readings_at_the_pilot_ratio``)
-#: is ``green`` with probability 0.35, ``finite-sample candidate`` 0.09 and ``defect suspect``
-#: 0.56. A larger count does not lower the last (0.59 at 3,200).
+#: n = 2,000, not of the variance formula, its weights or its truncation. The guide's reading
+#: alone would call every conservative outcome a defect suspect, and a larger count
+#: would not lower that share (it rises toward 1 as the interval narrows). Under the
+#: conservative reading of :func:`mlp_reading` (``test_the_designed_readings_at_the_pilot_ratio``)
+#: it reads ``green`` 0.35, ``finite-sample candidate`` 0.12, ``conservative`` 0.53 and
+#: ``defect suspect`` below 1e-5.
 PLUG_IN_DEPARTURES = ("missing__mlp",)
 
 #: The shrunken-SE control's factor.
@@ -377,21 +400,59 @@ def oracle_precondition(summary: pd.DataFrame) -> dict[str, bool]:
     return out
 
 
+#: The conservative reading's ceiling: the lower end of a red row's SE-ratio interval must be at
+#: or below the calibration band's upper edge, 1.07. A whole interval above it says the SE is
+#: more than 7% too large, outside the band, and stays a defect suspect.
+CONSERVATIVE_CEILING: Final = STUDY.margins.calibration_se_ratio[1]
+
+#: The conservative reading's coverage floor: the lower end of the exact 99% coverage interval
+#: must be at or above the calibration band's own floor, 0.92. A conservative SE is expected to
+#: over-cover, so the clause is a floor only; it is the floor a green row reads, so a row the
+#: reading calls conservative is never one whose coverage the band itself would call low. A
+#: conservative ratio with coverage below it is not what a too-large SE produces (a bias or a
+#: broken interval is), so that row stays a defect suspect.
+CONSERVATIVE_COVERAGE_FLOOR: Final = STUDY.margins.calibration_coverage[0]
+
+#: The reading of a red row whose SE is conservative by up to about 10%: a shortfall reading,
+#: not a calibration. It registers a learner-named conservative-SE shortfall row with the owner
+#: row :data:`CONSERVATIVE_OWNER` in the roadmap's Red-cell owners table, and the grid claims no
+#: calibration from it.
+CONSERVATIVE: Final = "conservative"
+CONSERVATIVE_OWNER: Final = "X94"
+
+
 def mlp_reading(row: pd.Series) -> str:
     """The reading of one ``mlp`` calibration row once the oracle precondition holds.
 
-    ``"green"`` for a passed row. For a red row, ``"finite-sample candidate"`` when the SE-ratio
-    interval contains 1 and the coverage interval contains 0.95, which then still needs the
-    oracle-on-fresh-seeds and L2 diagnosis; otherwise ``"defect suspect"``.
+    ``"green"`` for a passed row. A red row reads, by its 99% SE-ratio interval
+    ``[low, high]`` and its exact 99% coverage interval:
+
+    - ``"finite-sample candidate"`` when ``low <= 1 <= high`` and the coverage interval's upper
+      end is at or above 0.95. The coverage clause is one-sided, so over-coverage alone does
+      not make a row a defect suspect. The row then still needs the oracle-on-fresh-seeds and
+      L2 diagnosis.
+    - :data:`CONSERVATIVE` when ``1 < low <= CONSERVATIVE_CEILING`` and the coverage interval's
+      lower end is at or above :data:`CONSERVATIVE_COVERAGE_FLOOR`. It is published as
+      "conservative, by up to about 10%", never as calibrated, with an owner row of
+      :data:`CONSERVATIVE_OWNER`.
+    - ``"defect suspect"`` otherwise: a whole interval above the ceiling, an interval wholly
+      below 1 (the anti-conservative side keeps the full band test), a conservative interval
+      whose coverage is below the floor, and a candidate interval that under-covers.
     """
     if not str(row["cell"]).endswith(f"__{MLP}"):
         raise ValueError(f"the red-cell reading applies to the mlp rows, not {row['cell']!r}")
     if bool(row["passed"]):
         return "green"
-    ratio = float(row["se_ratio_ci_lower"]) <= 1.0 <= float(row["se_ratio_ci_upper"])
+    low, high = float(row["se_ratio_ci_lower"]), float(row["se_ratio_ci_upper"])
     nominal = 1.0 - STUDY.margins.alpha
-    coverage = float(row["coverage_ci_lower"]) <= nominal <= float(row["coverage_ci_upper"])
-    return "finite-sample candidate" if ratio and coverage else "defect suspect"
+    if low <= 1.0 <= high and float(row["coverage_ci_upper"]) >= nominal:
+        return "finite-sample candidate"
+    if (
+        1.0 < low <= CONSERVATIVE_CEILING
+        and float(row["coverage_ci_lower"]) >= CONSERVATIVE_COVERAGE_FLOOR
+    ):
+        return CONSERVATIVE
+    return "defect suspect"
 
 
 #: The reading of every ``mlp`` row when an oracle row is red.

@@ -720,9 +720,11 @@ def reading_probabilities(replicates: int, ratio: float, factor: float = 1.0) ->
     ratio is normal about ``ratio`` with relative SD ``factor / sqrt(2 (R - 1))`` (``factor``
     is the pilot dispersion of :func:`dispersion`, 1 for the house approximation) and a 99%
     half-width of ``z`` of those, and the covered count is binomial at the Wald coverage,
-    independent of it. ``green`` passes both bands. ``finite-sample candidate`` is red with the ratio interval
-    containing 1 and the exact coverage interval containing 0.95 (:func:`mlp_reading`).
-    ``defect suspect`` is the rest.
+    independent of it. The readings are those of :func:`properties.mlp_reading`: ``green``
+    passes both bands; ``finite-sample candidate`` is red with the ratio interval containing 1
+    and the exact coverage interval's upper end at or above 0.95; ``conservative`` is red with
+    the ratio interval's lower end above 1 and at or below 1.07, and the coverage interval's
+    lower end at or above the floor. ``defect suspect`` is the rest.
     """
     z = float(norm.ppf(0.5 + MARGINS.confidence_level / 2.0))
     spread = factor * ratio / math.sqrt(2.0 * (replicates - 1))
@@ -745,25 +747,33 @@ def reading_probabilities(replicates: int, ratio: float, factor: float = 1.0) ->
     floor, ceiling = MARGINS.calibration_coverage
     nominal = 1.0 - MARGINS.alpha
     inside = (lower >= floor) & (upper <= ceiling)
-    contains = (lower <= nominal) & (nominal <= upper)
+    reaches = upper >= nominal
+    floored = lower >= properties.CONSERVATIVE_COVERAGE_FLOOR
+    ceiling_ratio = properties.CONSERVATIVE_CEILING
+    above = between(1.0 + half, ceiling_ratio + half)
+    above_band = between(max(1.0 + half, low + half), min(high - half, ceiling_ratio + half))
     mass = binom.pmf(counts, replicates, float(sizing.wald_coverage(MARGINS, np.array(ratio))))
     green = band * float(mass[inside].sum())
-    candidate = one * float(mass[contains].sum()) - both * float(mass[inside & contains].sum())
+    candidate = one * float(mass[reaches].sum()) - both * float(mass[inside & reaches].sum())
+    conservative = above * float(mass[floored].sum()) - above_band * float(
+        mass[inside & floored].sum()
+    )
     return {
         "green": green,
         "finite-sample candidate": candidate,
-        "defect suspect": 1.0 - green - candidate,
+        properties.CONSERVATIVE: conservative,
+        "defect suspect": 1.0 - green - candidate - conservative,
     }
 
 
 def test_the_designed_readings_at_the_pilot_ratio(pilot_summary: pd.DataFrame) -> None:
-    """missing__mlp at its pilot ratio and dispersion reads defect suspect with chance 0.56.
+    """Both mlp cells at their pilot ratio and dispersion, under the conservative reading.
 
-    The declaration states this chance (:data:`~properties.PLUG_IN_DEPARTURES`) and keeps the
-    guide's reading. A larger count does not lower it (0.59 at 3,200), so the count stays at
-    the rule's. At 2,800 an interval that contains 1 almost always lies inside the band, so
-    the finite-sample branch is nearly empty: 0.09 at the pilot dispersion, 0.03 under the
-    house approximation.
+    missing__mlp at 1.038 reads ``green`` 0.35, ``finite-sample candidate`` 0.12,
+    ``conservative`` 0.53 and ``defect suspect`` below 1e-5: the two-sided coverage clause of
+    the candidate branch would have left over-coverage a share of defect suspect, and the
+    one-sided clause removes it. complete__mlp at 0.995 reads ``green`` 0.97 and almost never
+    ``conservative``.
     """
     replicates = properties.PROPERTY_REPLICATES
     ratio = float(pilot_summary.loc[("mlp", "missing"), "se_ratio"])
@@ -773,21 +783,104 @@ def test_the_designed_readings_at_the_pilot_ratio(pilot_summary: pd.DataFrame) -
         float(sizing.calibration_pass(MARGINS, replicates, np.array(ratio))), abs=2e-3
     )
     assert house["green"] == pytest.approx(0.387, abs=5e-3)
-    assert house["finite-sample candidate"] == pytest.approx(0.031, abs=5e-3)
-    assert house["defect suspect"] == pytest.approx(0.582, abs=5e-3)
+    assert house["finite-sample candidate"] == pytest.approx(0.042, abs=5e-3)
+    assert house[properties.CONSERVATIVE] == pytest.approx(0.571, abs=5e-3)
+    assert house["defect suspect"] < 1e-5
     designed = reading_probabilities(replicates, ratio, factor)
     assert designed["green"] == pytest.approx(0.352, abs=5e-3)
-    assert designed["finite-sample candidate"] == pytest.approx(0.089, abs=5e-3)
-    assert designed["defect suspect"] == pytest.approx(0.559, abs=5e-3)
-    later = reading_probabilities(3_200, ratio, factor)["defect suspect"]
-    assert later == pytest.approx(0.590, abs=5e-3)
-    # Control: at target a red is rare.
-    target = reading_probabilities(replicates, 1.0, factor)
-    assert target["green"] == pytest.approx(0.986, abs=2e-3)
-    assert target["defect suspect"] < 0.015
+    assert designed["finite-sample candidate"] == pytest.approx(0.121, abs=5e-3)
+    assert designed[properties.CONSERVATIVE] == pytest.approx(0.527, abs=5e-3)
+    assert designed["defect suspect"] < 1e-5
+    assert all(v >= -1e-12 for v in designed.values())
     ratio = float(pilot_summary.loc[("mlp", "complete"), "se_ratio"])
     factor = dispersion(pilot_summary, "complete__mlp")
-    assert reading_probabilities(replicates, ratio, factor)["defect suspect"] < 0.02
+    complete = reading_probabilities(replicates, ratio, factor)
+    assert complete["green"] == pytest.approx(0.973, abs=3e-3)
+    assert complete["finite-sample candidate"] == pytest.approx(0.012, abs=3e-3)
+    assert complete[properties.CONSERVATIVE] == pytest.approx(0.002, abs=1e-3)
+    assert complete["defect suspect"] == pytest.approx(0.013, abs=3e-3)
+    # Control: at target a red is rare.
+    target = reading_probabilities(replicates, 1.0, factor)
+    assert target["defect suspect"] < 0.015
+
+
+def test_the_conservative_reading_still_sees_a_gross_or_an_anti_conservative_se() -> None:
+    """Witnesses: the reading fails to reject only near the band, never below 1.
+
+    A true ratio of 1.15 reads defect suspect, 1.10 mostly conservative, which is why the
+    reading is published as "conservative, by up to about 10%", and 0.90 reads defect suspect
+    as before.
+    """
+    replicates = properties.PROPERTY_REPLICATES
+    factor = DISPERSION["missing__mlp"]
+    assert reading_probabilities(replicates, 1.15, factor)["defect suspect"] > 0.98
+    assert reading_probabilities(replicates, 1.10, factor)[properties.CONSERVATIVE] == (
+        pytest.approx(0.73, abs=0.02)
+    )
+    assert reading_probabilities(replicates, 1.12, factor)["defect suspect"] > 0.7
+    low = reading_probabilities(replicates, 0.90, factor)
+    assert low["defect suspect"] > 0.999
+    assert low[properties.CONSERVATIVE] == 0.0
+
+
+def _red(low: float, high: float, coverage: tuple[float, float]) -> pd.Series:
+    return pd.Series(
+        {
+            "cell": "missing__mlp",
+            "passed": False,
+            "se_ratio_ci_lower": low,
+            "se_ratio_ci_upper": high,
+            "coverage_ci_lower": coverage[0],
+            "coverage_ci_upper": coverage[1],
+        }
+    )
+
+
+def test_each_branch_of_the_mlp_reading() -> None:
+    """:func:`properties.mlp_reading` on one constructed red row per branch, with mutations."""
+    nominal = (0.94, 0.96)
+    over = (0.955, 0.985)
+    assert properties.mlp_reading(_red(0.98, 1.05, nominal)) == "finite-sample candidate"
+    # The candidate's coverage clause is one-sided: over-coverage stays a candidate,
+    # under-coverage does not.
+    assert properties.mlp_reading(_red(0.98, 1.08, over)) == "finite-sample candidate"
+    assert properties.mlp_reading(_red(0.98, 1.08, (0.90, 0.945))) == "defect suspect"
+    assert properties.mlp_reading(_red(1.01, 1.08, over)) == properties.CONSERVATIVE
+    assert properties.mlp_reading(_red(1.07, 1.14, over)) == properties.CONSERVATIVE
+    # The whole interval above 1.07: a defect suspect.
+    assert properties.mlp_reading(_red(1.071, 1.14, over)) == "defect suspect"
+    # A conservative interval whose coverage is below the floor: a defect suspect.
+    floor = properties.CONSERVATIVE_COVERAGE_FLOOR
+    assert floor == MARGINS.calibration_coverage[0] == 0.92
+    assert properties.mlp_reading(_red(1.01, 1.08, (0.915, 0.95))) == "defect suspect"
+    assert properties.mlp_reading(_red(1.01, 1.08, (floor, 0.95))) == properties.CONSERVATIVE
+    # The whole interval below 1, outside the finite-sample rule: a defect suspect.
+    assert properties.mlp_reading(_red(0.90, 0.99, nominal)) == "defect suspect"
+    assert properties.mlp_reading(_red(0.90, 0.99, over)) == "defect suspect"
+    assert properties.CONSERVATIVE_OWNER == "X94"
+
+
+def test_constructed_studies_read_by_their_se_ratio() -> None:
+    """A synthetic ratio of 1.15 reads defect suspect, 0.90 as before, 1.05 conservative."""
+    assert properties.red_cell_readings(_summary(ratio=1.15)) == dict.fromkeys(
+        ("complete__mlp", "missing__mlp"), "defect suspect"
+    )
+    assert properties.red_cell_readings(_summary(ratio=0.90)) == dict.fromkeys(
+        ("complete__mlp", "missing__mlp"), "defect suspect"
+    )
+    conservative = _summary(ratio=1.05)
+    assert not conservative.loc[conservative["role"] == "positive", "passed"].any()
+    assert properties.red_cell_readings(conservative) == dict.fromkeys(
+        ("complete__mlp", "missing__mlp"), properties.CONSERVATIVE
+    )
+    # Mutation: the same conservative row with its coverage pulled below the floor.
+    index = conservative.index[conservative["cell"] == "missing__mlp"][0]
+    conservative.loc[index, "coverage_ci_lower"] = 0.91
+    assert properties.red_cell_readings(conservative)["missing__mlp"] == "defect suspect"
+    # A red oracle still makes the conservative rows unreadable.
+    assert set(properties.red_cell_readings(_summary(ratio=1.05, oracle_ratio=0.85)).values()) == {
+        properties.UNREADABLE
+    }
 
 
 def test_the_diagnosis_names_the_outcome_network(pilot_summary: pd.DataFrame) -> None:
