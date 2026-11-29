@@ -7,8 +7,8 @@ bytes that ran.
 
 The convention checked here: a registered study's manifest must list every ``tests`` module that
 its runner module and its properties module import, directly or transitively within ``tests/``.
-The shared evidence framework under ``tests/studies/evidence/`` and ``tests/parallel.py`` are
-excluded, and the walk does not descend into them, because ``CLAUDE.md`` treats edits there as
+The shared evidence framework under ``tests/studies/evidence/``, ``tests/parallel.py`` and the CI
+tier and timing modules (``tests/tiers.py``, ``tests/ci_timings.py``) are excluded, and the walk does not descend into them, because ``CLAUDE.md`` treats edits there as
 free refactors.  The exclusion is a convention, not a claim that the framework never feeds a
 result: ``tests/studies/evidence/pairing.py``, for one, pairs the rows a study publishes.
 Package ``__init__.py`` files are not modules a study computes with and are not required either.
@@ -39,7 +39,9 @@ IDS = [study.slug for study in STUDIES]
 
 #: Shared machinery a study may import without naming it in its manifest.
 FRAMEWORK_PREFIXES = ("tests/studies/evidence/",)
-FRAMEWORK_FILES = frozenset({"tests/parallel.py"})
+#: ``tests/tiers.py`` and ``tests/ci_timings.py`` reach every study through ``tests/conftest.py``;
+#: they choose which tests CI runs and time them, and compute no row.
+FRAMEWORK_FILES = frozenset({"tests/parallel.py", "tests/tiers.py", "tests/ci_timings.py"})
 
 #: Ratchet: study slug -> modules its runner or properties import that its manifest omits.
 #:
