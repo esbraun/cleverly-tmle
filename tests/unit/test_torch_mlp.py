@@ -207,6 +207,44 @@ class TestWeights:
         assert not np.allclose(kept.x_centre_, 0.0)
         np.testing.assert_allclose(kept.predict(x), dropped.predict(x), rtol=1e-4, atol=1e-5)
 
+    def test_the_batches_of_an_epoch_give_the_weighted_mean_loss(self) -> None:
+        from cleverly.learners.torch._core import mini_batch_loss
+
+        rng = np.random.default_rng(0)
+        losses = torch.as_tensor(rng.exponential(size=1001))
+        weights = torch.as_tensor(rng.exponential(size=1001) * (rng.random(1001) > 0.3))
+        mean_weight = float(weights.sum()) / 1001
+        order = torch.as_tensor(rng.permutation(1001))
+        total = 0.0
+        for start in range(0, 1001, 64):
+            rows = order[start : start + 64]
+            total += float(mini_batch_loss(losses[rows], weights[rows], mean_weight)) * rows.numel()
+        expected = float((losses * weights).sum() / weights.sum())
+        assert total / 1001 == pytest.approx(expected, rel=1e-12)
+        # The control: each batch normalized by its own weight sum is biased on the same batches.
+        own = sum(
+            float((losses[rows] * weights[rows]).sum() / weights[rows].sum()) * rows.numel()
+            for rows in (order[start : start + 64] for start in range(0, 1001, 64))
+        )
+        assert own / 1001 != pytest.approx(expected, rel=1e-6)
+
+    def test_validation_rows_carry_weight(self) -> None:
+        weights = np.r_[np.zeros(80), np.ones(120)]
+        train_rows, held = validation_split(200, 0.2, np.random.default_rng(0), weights=weights)
+        assert held.size == 24 and np.all(weights[held] > 0)
+        assert np.all(weights[train_rows[train_rows < 80]] == 0) and train_rows.size == 176
+        # The control: the unweighted split holds zero-weight rows on this seed.
+        unweighted = validation_split(200, 0.2, np.random.default_rng(0))[1]
+        assert np.any(weights[unweighted] == 0)
+
+    def test_zero_weight_validation_rows_no_longer_stop_the_fit_at_once(self) -> None:
+        x, y = _regression(n=400, seed=3)
+        weights = np.zeros(400)
+        weights[:40] = 1.0
+        model = TorchMLPRegressor(hidden=(16,), max_epochs=40, patience=5, random_state=0)
+        model.fit(x, y, sample_weight=weights)
+        assert np.all(np.asarray(model.training_record.validation_loss) > 0)
+
 
 class TestHeldOutRows:
     def test_a_held_out_target_moves_no_fold_fit(self) -> None:

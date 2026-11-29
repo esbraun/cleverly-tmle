@@ -43,6 +43,7 @@ __all__ = [
     "fit_threads",
     "generator_for",
     "linear_layer",
+    "mini_batch_loss",
     "require_torch",
     "resolve_seed",
     "standardize",
@@ -213,6 +214,7 @@ def validation_split(
     rng: np.random.Generator,
     *,
     strata: FloatArray | None = None,
+    weights: FloatArray | None = None,
     minimum: int = 10,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Split ``range(n)`` into training and validation positions.
@@ -227,6 +229,10 @@ def validation_split(
         The fit's generator.
     strata : FloatArray or None
         Labels to stratify on (a classifier's target), or ``None``.
+    weights : FloatArray or None
+        Observation weights. Only rows of positive weight are held, so a validation loss always
+        reads some weight and the training rows keep the rest of it; ``None`` treats every row
+        as positive.
     minimum : int
         Fewest validation rows worth holding; below it nothing is held and the fit runs to
         ``max_epochs``.
@@ -238,15 +244,16 @@ def validation_split(
         is held.
     """
     every = np.arange(n)
-    if fraction <= 0.0 or int(np.floor(fraction * n)) < minimum:
+    positive = every if weights is None else every[np.asarray(weights) > 0]
+    if fraction <= 0.0 or int(np.floor(fraction * positive.size)) < minimum:
         return every, every[:0]
     if strata is None:
-        order = rng.permutation(n)
-        held = order[: int(np.floor(fraction * n))]
+        order = rng.permutation(positive)
+        held = order[: int(np.floor(fraction * positive.size))]
     else:
         held_parts = []
-        for label in np.unique(strata):
-            members = every[strata == label]
+        for label in np.unique(strata[positive]):
+            members = positive[strata[positive] == label]
             count = int(np.floor(fraction * members.size))
             # A class seen once or twice stays in training, so the fit still sees every class.
             if members.size - count < 1:
@@ -256,6 +263,30 @@ def validation_split(
     mask = np.zeros(n, dtype=bool)
     mask[held] = True
     return every[~mask], every[mask]
+
+
+def mini_batch_loss(losses: Any, weights: Any, mean_weight: float) -> Any:
+    """The loss of one mini-batch: its weighted sum over the mean training weight and its rows.
+
+    Every batch shares the normalizer ``mean_weight * rows``, so the batches of an epoch,
+    averaged with their row counts, give the weighted mean training loss exactly, and the
+    expected loss of a random batch is that mean. A batch of zero weights has loss zero.
+
+    Parameters
+    ----------
+    losses : torch.Tensor
+        ``(b,)`` per-row losses.
+    weights : torch.Tensor
+        ``(b,)`` observation weights of the batch.
+    mean_weight : float
+        The mean weight of the training rows, positive.
+
+    Returns
+    -------
+    torch.Tensor
+        The scalar batch loss.
+    """
+    return (losses * weights).sum() / (mean_weight * losses.numel())
 
 
 @dataclass(frozen=True)
@@ -342,11 +373,13 @@ def train(
     # Each mini-batch loss is then an unbiased estimate of the weighted mean training loss, and
     # a batch whose weights are all zero contributes nothing instead of dividing by zero.
     train_weights = weights[train_index]
-    mean_weight = float(train_weights.sum()) / max(int(train_index.numel()), 1)
+    if not float(train_weights.sum()) > 0.0:
+        raise ValueError("the training rows carry no weight; pass weights with a positive sum")
+    mean_weight = float(train_weights.sum()) / int(train_index.numel())
 
     def batch_loss(rows: Any) -> Any:
         batch = [tensor[rows] for tensor in tensors]
-        return (loss(module, batch) * weights[rows]).sum() / (mean_weight * rows.numel())
+        return mini_batch_loss(loss(module, batch), weights[rows], mean_weight)
 
     def weighted(rows: Any) -> float:
         total = float(weights[rows].sum())

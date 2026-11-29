@@ -899,7 +899,9 @@ def is_network_learner(learner: Any) -> bool:
             return any(walk(item) for item in value)
         if isinstance(value, dict):
             return any(walk(item) for item in value.values())
-        if any(cls.__module__.startswith("cleverly.learners.torch") for cls in type(value).__mro__):
+        if hasattr(value, "fit") and any(
+            cls.__module__.startswith("cleverly.learners.torch") for cls in type(value).__mro__
+        ):
             return True
         if type(value).__module__.startswith(("numpy", "pandas", "polars")):
             return False

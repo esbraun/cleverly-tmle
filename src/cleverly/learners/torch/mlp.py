@@ -111,7 +111,7 @@ class _MLPBase(BaseEstimator):  # numpydoc ignore=PR01
         centre, scale = standardize(matrix, weights)
         scaled = (matrix - centre) / scale
         train_rows, validation_rows = validation_split(
-            matrix.shape[0], float(self.validation_fraction), rng, strata=strata
+            matrix.shape[0], float(self.validation_fraction), rng, strata=strata, weights=weights
         )
         with fit_threads(torch):
             generator = generator_for(torch, seed)
