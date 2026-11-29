@@ -29,7 +29,7 @@ largest of 0.017.  The study page states this limit.  ``low`` runs through the s
 **Properties.** ``tests.studies.stochastic_categorical_ltmle_properties`` declares every
 family.
 
-Publication policy is ``gated``.  The red-cell route is declared before any run: a red primary
+Publication policy was declared ``gated``.  The red-cell route is declared before any run: a red primary
 or paired cell blocks the merge and gets a diagnosis.  A red property cell that reads as a
 finite-sample limit is re-registered under ``publication_policy="reporting"`` with an owner row
 in "Red-cell owners" before any re-run.  A replication that raises is never redrawn.  The
@@ -54,7 +54,8 @@ unchanged.  Nothing else in the study changes.  The cell is read against the exa
 a red cell there is a defect suspect and gets a diagnosis, not another re-sizing.  The study stays
 ``reporting`` for this run, so the manifest's policy still matches the record, and it is listed
 under "reporting without red" once ``F1-power-design`` closes.  A return to ``gated`` waits for a
-later regeneration.
+later regeneration.  In the run at ``d54dd2e`` the cell rejected at 0.91125 (99% interval 0.882
+to 0.935, which contains the exact power) and passed, so ``F1-power-design`` closed.
 """
 
 from __future__ import annotations

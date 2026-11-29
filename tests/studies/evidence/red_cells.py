@@ -816,9 +816,6 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "cleverly-learned-rule-cvtmle/exceptional/ey_learned_rule[learned rule]",
         "cleverly-learned-rule-cvtmle/weak_blip/ey_learned_rule[learned rule]",
     ),
-    "F1-power-design": (
-        *_keys("stochastic-categorical-ltmle", "property", "power/mix__alternative"),
-    ),
     "mtp-longitudinal-limits": (
         *_keys(
             "longitudinal-mtp",
