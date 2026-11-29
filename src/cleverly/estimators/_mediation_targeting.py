@@ -138,8 +138,9 @@ def solve_tilt(
     reduced = columns @ basis
     mask = np.ones(y.shape[0], dtype=bool)
     # The Newton stop reads the reduced scores over the total weight.  An original column's
-    # score is at most sqrt(r) times the largest reduced score, so this absolute stop meets
-    # the relative rule on the column with the smallest scale.
+    # score is at most sqrt(r) times the largest reduced score, so on its gradient exit this
+    # absolute stop meets the relative rule on the column with the smallest scale.  The
+    # step-size exit does not; the fit's relative check refuses that case.
     scales = score_scale(columns, weights, mask)
     positive = scales[scales > 0.0]
     floor = float(positive.min()) if positive.size else 1.0
@@ -300,6 +301,23 @@ def _apply(
     return _Tilted(q=q, b=b)
 
 
+def _untilted(
+    offset: FloatArray, columns: FloatArray, y: FloatArray, weights: FloatArray, *, tol: float
+) -> TiltSolve:
+    """A tilt held at zero, with its score at the offset."""
+    del tol
+    mask = np.ones(y.shape[0], dtype=bool)
+    score = score_columns(y, expit(offset), columns, weights, mask)
+    return TiltSolve(
+        coefficients=np.zeros(columns.shape[1]),
+        converged=False,
+        failure=None,
+        kept=0,
+        score=score,
+        relative=relative_score(score, score_scale(columns, weights, mask)),
+    )
+
+
 def _pseudo_outcome(tilted: _Tilted, treated: int, has_z: bool) -> FloatArray:
     r""":math:`\tilde Y = \sum_z \tilde b(a', z, M, W) \tilde q(z \mid a', W)`."""
     if not has_z:
@@ -319,6 +337,7 @@ def target_static(
     bound: float,
     alpha: float,
     tol: float,
+    targeted: bool = True,
 ) -> StaticTargeting:
     """Target every block and return the estimates and influence curves.
 
@@ -338,12 +357,16 @@ def target_static(
         The shrink bound of every offset (``Targeting.submodel_alpha``).
     tol : float
         The tolerance of every inner solve.
+    targeted : bool
+        ``False`` holds every tilt at zero, which gives the untargeted plug-in on the same
+        folds and initial models; the validation study's plug-in arm reads it.
 
     Returns
     -------
     StaticTargeting
         The estimates, influence curves and solved tilts.
     """
+    solve = solve_tilt if targeted else _untilted
     n, n_arms = data.n, data.n_arms
     weights = np.asarray(data.weights, dtype=float)
     treatment = np.asarray(data.treatment, dtype=float)
@@ -356,7 +379,7 @@ def target_static(
     beta_q = np.zeros(len(blocks))
     if has_z:
         offset = logit(shrink_probabilities(view.q[np.arange(n), treatment.astype(int)], alpha))
-        tilts["q"] = solve_tilt(offset, pooled.z_columns(treatment), z_obs, weights, tol=tol)
+        tilts["q"] = solve(offset, pooled.z_columns(treatment), z_obs, weights, tol=tol)
         beta_q = tilts["q"].coefficients
     q_tilde = _apply(pooled, beta_q, np.zeros(len(blocks)), alpha, n_arms).q
     index = treatment.astype(int)
@@ -364,7 +387,7 @@ def target_static(
     b_obs = view.b[np.arange(n), index, level]
     offset = logit(shrink_probabilities(b_obs, alpha))
     observed_columns = pooled.observed_outcome_columns(treatment, z_obs, q_tilde)
-    tilts["b"] = solve_tilt(offset, observed_columns, outcome, weights, tol=tol)
+    tilts["b"] = solve(offset, observed_columns, outcome, weights, tol=tol)
     beta_b = tilts["b"].coefficients
     tilted = _apply(pooled, beta_q, beta_b, alpha, n_arms)
     # Each fold's pseudo-outcome is built from that fold's initial models and the pooled
@@ -408,7 +431,7 @@ def target_static(
             predictions.append(np.clip(predict_mean(model, at_control, "regression"), 0.0, 1.0))
         v_initial = shrink_probabilities(out_of_fold(nuisance.folds, predictions), alpha)
         column = ((treatment == control) / pooled.g[:, control])[:, None]
-        tilts[f"v[{k}]"] = solve_tilt(logit(v_initial), column, pseudo, weights, tol=tol)
+        tilts[f"v[{k}]"] = solve(logit(v_initial), column, pseudo, weights, tol=tol)
         e = tilts[f"v[{k}]"].coefficients[0]
         v_star = expit(logit(v_initial) + e / pooled.g[:, control])
         theta = float(np.average(v_star, weights=weights))

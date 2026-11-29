@@ -1,0 +1,467 @@
+"""The engine pilot of ``mediation-static`` (plan X5 5.1 and 8, PR 1 step 5).
+
+A pilot, not a result.  On each of :data:`PILOT_DRAWS` draws of ``S`` and of ``S0`` it fits
+the truth cell (the study's learners) and every robustness cell of
+:data:`~tests.studies.mediation_static.CELLS`, the ``q3`` fit also giving the Lemma-1 ``u``
+arm, all on the same draw and the same folds; on each draw of ``Sv`` and ``S_cont`` it fits
+the truth cell.  Every fit records each block's and effect's estimate and reported SE, or its
+refusal.  :func:`summarize` writes two tables beside this module:
+
+- :data:`PILOT_CSV`, one row per law, cell and effect: the kept and refused draws, the own SD,
+  the mean error over the own SD with its 99% interval, the own SD over the efficient SD, the
+  mean minus the truth cell's on the same draws with its 99% interval, and the mean CPU seconds
+  of a fit;
+- :data:`CALIBRATION_CSV`, one row per calibration label: the truth cell's SE ratio, its
+  bootstrap SD and the constant ``c = R_p SD^2`` it implies, and the coverage.
+
+:mod:`tests.studies.mediation_static_sizing` reads both (``classify``).  The ``extended`` mode
+runs the fixed path's extended pilot of named cells on its own stream, 4,000 draws each.
+
+Every pilot draw comes from ``stream_seed(STUDY, "x5s-pilot", law, "pilot", r)``, and an
+extended draw from ``"x5s-extpilot"`` with the cell in place of ``"pilot"``; the fit seed is
+the same labels under ``"<stream>-fit"``, shared by every cell of a draw.  The run appends one
+JSON line per draw, so a stopped run resumes; a cut-short line is skipped and its draw run
+again.  ``--shard i --shards k`` runs the draws whose index is ``i`` modulo ``k``::
+
+    OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \\
+    NUMEXPR_NUM_THREADS=1 python -m tests.studies.mediation_static_pilot run \\
+        --raw <scratch dir> --jobs <cores> [--shard i --shards k] [--draws R]
+    python -m tests.studies.mediation_static_pilot summarize --raw <dir> [<dir> ...]
+    python -m tests.studies.mediation_static_pilot classify
+    python -m tests.studies.mediation_static_pilot extended --raw <dir> --jobs <cores> \\
+        --cells S:h1+r1,S0:g1
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import time
+import warnings
+from multiprocessing import Pool
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from tests.studies import _mediation_static_law as law
+from tests.studies import mediation_static as study
+from tests.studies import mediation_static_sizing as sizing
+from tests.studies.evidence.seeds import stream_seed
+
+PILOT_DRAWS = sizing.PILOT_DRAWS
+EXTENDED_DRAWS = sizing.EXTENDED_DRAWS
+ROBUSTNESS_LAWS = ("S", "S0")
+TRUTH_ONLY_LAWS = ("Sv", "S_cont")
+PILOT_CSV = Path(__file__).with_name("mediation_static_pilot.csv")
+CALIBRATION_CSV = Path(__file__).with_name("mediation_static_pilot_calibration.csv")
+BOOTSTRAP_REPLICATES = 2_000
+THREAD_VARIABLES = (
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "VECLIB_MAXIMUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+)
+
+
+def pilot_cells(name: str) -> tuple[str, ...]:
+    """The cells fitted on each pilot draw of ``name``, the truth cell first."""
+    if name in TRUTH_ONLY_LAWS:
+        return ("truth",)
+    return ("truth", *(c for c in study.CELLS[name] if c not in study.SHARED_FITS))
+
+
+def seeds(stream: str, name: str, tag: str, replicate: int) -> tuple[int, int]:
+    """The sample and fit seed of one pilot draw."""
+    sample = stream_seed(study.STUDY, stream, name, tag, replicate)
+    fit = stream_seed(study.STUDY, f"{stream}-fit", name, tag, replicate) % (2**31)
+    return sample, fit
+
+
+def _labels(name: str, cell: str) -> dict[str, str]:
+    """Each short label a fit records and the engine's name for it."""
+    out = dict(zip(study.BLOCK_LABELS, law.block_names(), strict=True))
+    out.update({effect: effect for effect in law.effect_names(law.LAWS[name])})
+    if name == "S" and cell == "truth":
+        out.update({ratio: ratio for ratio in law.RATIOS})
+    return out
+
+
+def _readings(result: Any, name: str, cell: str) -> dict[str, list[float]]:
+    readings = {}
+    blocks = law.block_names()
+    for label, engine_name in _labels(name, cell).items():
+        if label in law.RATIOS:
+            i, j = law.RATIOS[label]
+            estimate = result.ratio(blocks[i], blocks[j])
+        else:
+            estimate = result[engine_name]
+        readings[label] = [float(estimate.psi), float(estimate.std_error)]
+    return readings
+
+
+def fit_cells(name: str, cells: tuple[str, ...], frame: pd.DataFrame, seed: int) -> dict[str, Any]:
+    """Fit every cell on one draw; a refusal is recorded, never raised."""
+    model = law.LAWS[name]
+    data = law.mediation_data(model, frame)
+    out: dict[str, Any] = {}
+    for cell in cells:
+        start = time.process_time()
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                estimator = law.engine(model, cell, seed=seed)
+                result = estimator.fit(data)
+            out[cell] = {"readings": _readings(result, name, cell)}
+            for shared, parent in study.SHARED_FITS.items():
+                if parent == cell:
+                    out[shared] = _lemma1(result, estimator, name)
+        except Exception as error:
+            out[cell] = {"error": f"{type(error).__name__}: {error}"[:300]}
+        out[cell]["seconds"] = time.process_time() - start
+    return out
+
+
+def _lemma1(result: Any, estimator: Any, name: str) -> dict[str, Any]:
+    start = time.process_time()
+    try:
+        blocks, relative = law.lemma1_blocks(result, estimator)
+        if not relative <= estimator.tol:
+            raise RuntimeError(f"Lemma-1 tilts unsolved (relative {relative:.3g})")
+        values = dict(zip(study.BLOCK_LABELS, blocks, strict=True))
+        values.update(zip(law.effect_names(law.LAWS[name]), law.effects(blocks), strict=True))
+        readings = {label: [float(v), float("nan")] for label, v in values.items()}
+        return {"readings": readings, "seconds": time.process_time() - start}
+    except Exception as error:
+        return {"error": f"{type(error).__name__}: {error}"[:300], "seconds": 0.0}
+
+
+def tasks(draws: int, shard: int, shards: int) -> list[tuple[str, str, int]]:
+    """``(mode, law, replicate)`` of every engine-pilot draw of this shard."""
+    every = [
+        ("pilot", name, replicate)
+        for replicate in range(draws)
+        for name in (*ROBUSTNESS_LAWS, *TRUTH_ONLY_LAWS)
+    ]
+    return [task for index, task in enumerate(every) if index % shards == shard]
+
+
+def one(task: tuple[str, str, int]) -> dict[str, Any]:
+    """Fit one engine-pilot draw."""
+    _, name, replicate = task
+    sample, fit = seeds(study.STREAMS["pilot"], name, "pilot", replicate)
+    frame = law.LAWS[name].draw(law.N, sample)
+    return {
+        "mode": "pilot",
+        "law": name,
+        "replicate": replicate,
+        "fits": fit_cells(name, pilot_cells(name), frame, fit),
+    }
+
+
+def one_extended(task: tuple[str, str, str, int]) -> dict[str, Any]:
+    """Fit one extended-pilot draw of one cell."""
+    _, name, cell, replicate = task
+    parent = study.SHARED_FITS.get(cell, cell)
+    sample, fit = seeds(study.STREAMS["extended_pilot"], name, parent, replicate)
+    frame = law.LAWS[name].draw(law.N, sample)
+    return {
+        "mode": "extended",
+        "law": name,
+        "cell": parent,
+        "replicate": replicate,
+        "fits": fit_cells(name, (parent,), frame, fit),
+    }
+
+
+def read_raw(raws: list[Path]) -> dict[tuple[Any, ...], dict[str, Any]]:
+    """Every complete line under ``raws``, keyed by mode, law, cell and replicate."""
+    out: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for raw in raws:
+        for path in sorted(raw.glob("*.jsonl")):
+            for line in path.read_text().splitlines():
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                key = (record["mode"], record["law"], record.get("cell", ""), record["replicate"])
+                out[key] = record
+    return out
+
+
+def _check_threads() -> None:
+    for variable in THREAD_VARIABLES:
+        if os.environ.get(variable) != "1":
+            raise SystemExit(f"set {variable}=1 before the pilot")
+
+
+def run(raw: Path, jobs: int, todo: list[Any], worker: Any, tag: str) -> None:
+    """Fit every task not yet in ``raw``, appending each line as it finishes."""
+    _check_threads()
+    raw.mkdir(parents=True, exist_ok=True)
+    done = read_raw([raw])
+    keyed = []
+    for task in todo:
+        key = (task[0], task[1], task[2] if len(task) == 4 else "", task[-1])
+        if key not in done:
+            keyed.append(task)
+    target = raw / f"{tag}.jsonl"
+    with Pool(jobs) as pool, target.open("a") as handle:
+        for record in pool.imap_unordered(worker, keyed):
+            handle.write(json.dumps(record) + "\n")
+            handle.flush()
+
+
+# ----------------------------------------------------------------------- the tables
+
+
+def _efficient(name: str, label: str) -> float:
+    key = f"{name}_{label}"
+    return study.efficient_sd(key) if key in study.EFFICIENCY_BOUNDS else float("nan")
+
+
+def summarize(raws: list[Path], *, write: bool = True) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The robustness and calibration tables of the engine pilot."""
+    records = [r for r in read_raw(raws).values() if r["mode"] == "pilot"]
+    rows = []
+    calibration = []
+    for name in (*ROBUSTNESS_LAWS, *TRUTH_ONLY_LAWS):
+        mine = sorted((r for r in records if r["law"] == name), key=lambda r: r["replicate"])
+        if not mine:
+            continue
+        truths = study.truths(name)
+        cells = list(pilot_cells(name)) + [
+            s for s, p in study.SHARED_FITS.items() if p in pilot_cells(name)
+        ]
+        truth_fits = {r["replicate"]: r["fits"].get("truth", {}) for r in mine}
+        for cell in cells:
+            fits = {r["replicate"]: r["fits"].get(cell, {"error": "missing"}) for r in mine}
+            kept = {k: v for k, v in fits.items() if "readings" in v}
+            seconds = [v["seconds"] for v in fits.values() if "seconds" in v]
+            effects = law.effect_names(law.LAWS[name])
+            for effect in effects:
+                values = np.array([v["readings"][effect][0] for v in kept.values()])
+                rows.append(
+                    _robustness_row(
+                        name, cell, effect, fits, kept, values, truths, truth_fits, seconds
+                    )
+                )
+        truth_kept = [v for v in truth_fits.values() if "readings" in v]
+        for label in truth_kept[0]["readings"] if truth_kept else ():
+            estimates = np.array([v["readings"][label][0] for v in truth_kept])
+            errors = np.array([v["readings"][label][1] for v in truth_kept])
+            calibration.append(_calibration_row(name, label, estimates, errors, truths[label]))
+    table = pd.DataFrame(rows)
+    calibration_table = pd.DataFrame(calibration)
+    if write:
+        table.to_csv(PILOT_CSV, index=False, float_format="%.6f")
+        calibration_table.to_csv(CALIBRATION_CSV, index=False, float_format="%.6f")
+    return table, calibration_table
+
+
+def _robustness_row(
+    name: str,
+    cell: str,
+    effect: str,
+    fits: dict[int, Any],
+    kept: dict[int, Any],
+    values: np.ndarray,
+    truths: dict[str, float],
+    truth_fits: dict[int, Any],
+    seconds: list[float],
+) -> dict[str, Any]:
+    draws = len(values)
+    own = float(np.std(values, ddof=1)) if draws > 1 else float("nan")
+    mean = (float(np.mean(values)) - truths[effect]) / own if draws > 1 else float("nan")
+    half = sizing.Z99 / np.sqrt(draws) if draws else float("nan")
+    paired = [
+        kept[k]["readings"][effect][0] - truth_fits[k]["readings"][effect][0]
+        for k in kept
+        if "readings" in truth_fits.get(k, {})
+    ]
+    if cell != "truth" and len(paired) > 1:
+        difference = float(np.mean(paired)) / own
+        spread = float(np.std(paired, ddof=1)) / own / np.sqrt(len(paired))
+    else:
+        difference, spread = float("nan"), float("nan")
+    efficient = _efficient(name, effect)
+    limit = study.LIMITS.get(name, {}).get(cell)
+    index = law.effect_names(law.LAWS[name]).index(effect)
+    return {
+        "law": name,
+        "cell": cell,
+        "effect": effect,
+        "draws": draws,
+        "refused": len(fits) - draws,
+        "share": (len(fits) - draws) / len(fits) if fits else float("nan"),
+        "own_sd": own,
+        "mean": mean,
+        "mean_low": mean - half,
+        "mean_high": mean + half,
+        "own_over_efficient": own / efficient,
+        "limit": 0.0 if limit is None else limit[index],
+        "difference": difference,
+        "difference_low": difference - sizing.Z99 * spread,
+        "difference_high": difference + sizing.Z99 * spread,
+        "seconds": float(np.mean(seconds)) if seconds else float("nan"),
+    }
+
+
+def _calibration_row(
+    name: str, label: str, estimates: np.ndarray, errors: np.ndarray, truth: float
+) -> dict[str, Any]:
+    draws = len(estimates)
+    ratio = float(np.mean(errors)) / float(np.std(estimates, ddof=1))
+    rng = np.random.default_rng(stream_seed(study.STUDY, "x5s-pilot-bootstrap", name, label))
+    boot = np.empty(BOOTSTRAP_REPLICATES)
+    for b in range(BOOTSTRAP_REPLICATES):
+        pick = rng.integers(0, draws, size=draws)
+        spread = np.std(estimates[pick], ddof=1)
+        boot[b] = np.mean(errors[pick]) / spread if spread > 0 else np.nan
+    boot_sd = float(np.nanstd(boot, ddof=1))
+    covered = np.abs(estimates - truth) <= 1.959964 * errors
+    return {
+        "law": name,
+        "label": label,
+        "draws": draws,
+        "se_ratio": ratio,
+        "se_ratio_bootstrap_sd": boot_sd,
+        "c": draws * boot_sd**2,
+        "coverage": float(np.mean(covered)),
+    }
+
+
+def summarize_extended(raws: list[Path]) -> pd.DataFrame:
+    """Each extended-pilot cell's effect rows: draws, refusals and own-SD mean."""
+    records = [r for r in read_raw(raws).values() if r["mode"] == "extended"]
+    rows = []
+    for name, parent in sorted({(r["law"], r["cell"]) for r in records}):
+        mine = [r for r in records if r["law"] == name and r["cell"] == parent]
+        truths = study.truths(name)
+        arms = [parent] + [s for s, p in study.SHARED_FITS.items() if p == parent]
+        for cell in arms:
+            fits = {r["replicate"]: r["fits"].get(cell, {"error": "missing"}) for r in mine}
+            kept = {k: v for k, v in fits.items() if "readings" in v}
+            for effect in law.effect_names(law.LAWS[name]):
+                values = np.array([v["readings"][effect][0] for v in kept.values()])
+                own = float(np.std(values, ddof=1))
+                rows.append(
+                    {
+                        "law": name,
+                        "cell": cell,
+                        "effect": effect,
+                        "draws": len(values),
+                        "refused": len(fits) - len(values),
+                        "mean": (float(np.mean(values)) - truths[effect]) / own,
+                    }
+                )
+    return pd.DataFrame(rows)
+
+
+# ----------------------------------------------------------------------- classification
+
+
+def classify(
+    table: pd.DataFrame | None = None,
+    calibration: pd.DataFrame | None = None,
+    *,
+    extended: pd.DataFrame | None = None,
+) -> dict[str, Any]:
+    """Every cell's kind, the consistent family's R and the calibration R (plan 5.1).
+
+    ``extended`` is the summary of the extended pilots, when the fixed path owes them.
+    """
+    table = pd.read_csv(PILOT_CSV) if table is None else table
+    calibration = pd.read_csv(CALIBRATION_CSV) if calibration is None else calibration
+    consistent, flags, demoted, refused = [], [], [], {}
+    for row in table.itertuples(index=False):
+        refused[f"{row.law}/{row.cell}"] = (int(row.refused), int(row.draws + row.refused))
+        key = (row.law, row.cell, row.effect)
+        if row.cell in study.CONSISTENT.get(row.law, ()):
+            pilot = sizing.PilotRow(
+                key,
+                float(row.mean),
+                int(row.draws),
+                (float(row.difference_low), float(row.difference_high)),
+            )
+            consistent.append(pilot)
+            if sizing.flagged(pilot):
+                flags.append(key)
+        elif study.MUST_FAIL.get(row.law, {}).get(row.cell) == row.effect:
+            if not sizing.must_fail_holds(
+                float(row.limit), float(row.own_over_efficient), float(row.mean), int(row.draws)
+            ):
+                demoted.append((row.law, row.cell))
+    share = sizing.share_of(refused)
+    means = None
+    if extended is not None:
+        means = {(r.law, r.cell, r.effect): float(r.mean) for r in extended.itertuples(index=False)}
+    cells = sum(len(study.CONSISTENT[name]) for name in ROBUSTNESS_LAWS)
+    family = sizing.size_family(consistent, cells, share, study.R_MAX, extended_means=means)
+    c = max(sizing.C_PLAN, float(calibration["c"].max())) if len(calibration) else sizing.C_PLAN
+    return {
+        "share": share,
+        "over_limit": sorted(
+            k for k, (f, t) in refused.items() if t and f / t > sizing.SHARE_LIMIT
+        ),
+        "flagged": flags,
+        "demoted": demoted,
+        "family": family,
+        "calibration_c": c,
+        "calibration_replicates": sizing.calibration_replicates(c, len(study.CALIBRATION_LABELS)),
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("mode", choices=("run", "extended", "summarize", "classify", "count"))
+    parser.add_argument("--raw", type=Path, nargs="*", default=[])
+    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
+    parser.add_argument("--shard", type=int, default=0)
+    parser.add_argument("--shards", type=int, default=1)
+    parser.add_argument("--draws", type=int, default=None)
+    parser.add_argument("--cells", default="")
+    arguments = parser.parse_args()
+    if arguments.mode == "run":
+        draws = PILOT_DRAWS if arguments.draws is None else arguments.draws
+        todo = tasks(draws, arguments.shard, arguments.shards)
+        run(
+            arguments.raw[0],
+            arguments.jobs,
+            todo,
+            one,
+            f"pilot_{arguments.shard}_of_{arguments.shards}",
+        )
+    elif arguments.mode == "extended":
+        draws = EXTENDED_DRAWS if arguments.draws is None else arguments.draws
+        cells = [item.split(":", 1) for item in arguments.cells.split(",") if item]
+        todo = [
+            ("extended", name, study.SHARED_FITS.get(cell, cell), replicate)
+            for name, cell in cells
+            for replicate in range(draws)
+            if replicate % arguments.shards == arguments.shard
+        ]
+        run(
+            arguments.raw[0],
+            arguments.jobs,
+            todo,
+            one_extended,
+            f"extended_{arguments.shard}_of_{arguments.shards}",
+        )
+    elif arguments.mode == "summarize":
+        table, calibration = summarize(arguments.raw)
+        print(table.to_string(index=False))
+        print(calibration.to_string(index=False))
+    elif arguments.mode == "classify":
+        print(classify())
+    else:
+        print(len(read_raw(arguments.raw)))
+
+
+if __name__ == "__main__":
+    main()

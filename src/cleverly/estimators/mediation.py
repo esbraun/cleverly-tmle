@@ -786,7 +786,7 @@ class MediationTMLE:
 
         It runs the checks :meth:`fit` runs before its first learner and draws the folds as
         the fit draws them.  Each fold fits ``g``, ``h`` and ``b``, with a confounder also
-        ``q``, ``r`` and one ``u`` regression, and one ``v`` regression per block.
+        ``q``, ``r`` and a ``u`` regression per treated level, and one ``v`` regression per block.
 
         Parameters
         ----------
