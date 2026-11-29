@@ -130,6 +130,7 @@ states their contracts.
 | `bootstrap_interval` | `bootstrap_interval` | `'percentile'` | over time, exact times | the bootstrap interval: percentiles of the replicates, or bias-corrected and accelerated (`"bca"`) |
 | `variance` | `variance` | `None` | over time, exact times | the variance behind the intervals; `None` is the fit's own. [How every method reports uncertainty](../technical-reference/inference.md) lists the choices |
 | `cluster_variance` | `cluster_variance` | `'influence_curve'` | point, over time | the variance of a clustered fit: from each row's contribution, or refit once per left-out cluster (`"jackknife"`). Only longitudinal TMLE takes `"jackknife"`; a point fit refuses it for now |
+| `replicate_variance` | `replicate_variance` | `'linearized'` | point | the variance of a fit on a replicate-weight design (`replicates=`): the replicate columns applied to each row's contribution, or one refit per replicate column (`"refit"`, in-sample TMLE with GLM learners and at least 15 design degrees of freedom). [Replicate-weight designs](data-design.md#replicate-weight-designs) says when to choose each |
 
 With `simultaneous=None` a fit with several estimates adds the band. Over time, where they fit only
 an event outcome, DR-TMLE reports an interval for each estimate and no band, and collaborative TMLE

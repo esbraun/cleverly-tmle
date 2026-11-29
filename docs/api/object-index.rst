@@ -11,6 +11,7 @@ categorized API tables.
    cleverly.CausalStudy
    cleverly.StudyProtocol
    cleverly.PointTreatment
+   cleverly.ReplicateDesign
    cleverly.TrialWithExternalData
    cleverly.LongitudinalTreatment
    cleverly.Repeated
