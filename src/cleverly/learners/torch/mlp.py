@@ -102,6 +102,10 @@ class _MLPBase(BaseEstimator):  # numpydoc ignore=PR01
         layers = _check_hidden(self.hidden)
         if not 0.0 <= float(self.validation_fraction) < 1.0:
             raise ValueError("validation_fraction must be in [0, 1)")
+        for name in ("batch_size", "max_epochs", "patience"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value < 1:
+                raise ValueError(f"{name} must be a positive integer; got {value!r}")
         seed = resolve_seed(self.random_state)
         rng = np.random.default_rng(seed)
         centre, scale = standardize(matrix, weights)

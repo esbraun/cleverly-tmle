@@ -338,10 +338,22 @@ def train(
     train_index = torch.as_tensor(train_rows, dtype=torch.long)
     validation_index = torch.as_tensor(validation_rows, dtype=torch.long)
 
-    def weighted(rows: Any) -> Any:
+    # One normalizer for every batch: the mean training weight times the batch's row count.
+    # Each mini-batch loss is then an unbiased estimate of the weighted mean training loss, and
+    # a batch whose weights are all zero contributes nothing instead of dividing by zero.
+    train_weights = weights[train_index]
+    mean_weight = float(train_weights.sum()) / max(int(train_index.numel()), 1)
+
+    def batch_loss(rows: Any) -> Any:
         batch = [tensor[rows] for tensor in tensors]
-        w = weights[rows]
-        return (loss(module, batch) * w).sum() / w.sum().clamp_min(1e-300)
+        return (loss(module, batch) * weights[rows]).sum() / (mean_weight * rows.numel())
+
+    def weighted(rows: Any) -> float:
+        total = float(weights[rows].sum())
+        if total <= 0.0:
+            return 0.0
+        batch = [tensor[rows] for tensor in tensors]
+        return float((loss(module, batch) * weights[rows]).sum()) / total
 
     train_history: list[float] = []
     validation_history: list[float] = []
@@ -355,18 +367,20 @@ def train(
         order = train_index[torch.randperm(train_index.numel(), generator=generator)]
         for start in range(0, order.numel(), batch_size):
             rows = order[start : start + batch_size]
+            if not bool((weights[rows] > 0).any()):
+                continue
             optimizer.zero_grad(set_to_none=True)
-            value = weighted(rows)
+            value = batch_loss(rows)
             value.backward()
             optimizer.step()
         module.eval()
         with torch.no_grad():
-            train_history.append(float(weighted(train_index)))
+            train_history.append(weighted(train_index))
             if validation_index.numel() == 0:
                 continue
-            current = float(weighted(validation_index))
+            current = weighted(validation_index)
         validation_history.append(current)
-        if current < best - 1e-12:
+        if current < best:
             best = current
             best_epoch = epoch
             best_state = {key: value.detach().clone() for key, value in module.state_dict().items()}

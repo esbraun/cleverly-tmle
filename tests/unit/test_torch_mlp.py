@@ -133,6 +133,10 @@ class TestContract:
             TorchMLPRegressor(hidden=()).fit(x, y)
         with pytest.raises(ValueError, match="validation_fraction"):
             TorchMLPRegressor(validation_fraction=1.0).fit(x, y)
+        with pytest.raises(ValueError, match="batch_size"):
+            TorchMLPRegressor(batch_size=0).fit(x, y)
+        with pytest.raises(ValueError, match="max_epochs"):
+            TorchMLPRegressor(max_epochs=0).fit(x, y)
         with pytest.raises(ValueError, match="sample_weight"):
             TorchMLPRegressor().fit(x, y, sample_weight=-np.ones(x.shape[0]))
 
@@ -165,6 +169,74 @@ class TestWeights:
         weights[:30] = 0.0
         tilted = TorchMLPRegressor(**settings).fit(x, y, sample_weight=weights)
         assert np.max(np.abs(plain.predict(x) - tilted.predict(x))) > 1e-3
+
+    @pytest.mark.parametrize("seed", [0, 1, 2])
+    @pytest.mark.parametrize("kind", ["regressor", "classifier"])
+    def test_zero_weights_and_a_one_row_batch_train(self, seed: int, kind: str) -> None:
+        # 1,601 rows leave a one-row last batch; with 30% zero weights some batch holds only
+        # zero weights. Each batch shares one normalizer, so such a batch adds nothing, where a
+        # per-batch weight sum of zero gave NaN weights (review B1).
+        x, y = (
+            _regression(n=1601, seed=seed) if kind == "regressor" else _classification(1601, seed)
+        )
+        weights = np.ones(x.shape[0])
+        weights[np.random.default_rng(seed).random(x.shape[0]) < 0.3] = 0.0
+        learner = TorchMLPRegressor if kind == "regressor" else TorchMLPClassifier
+        model = learner(hidden=(16,), max_epochs=20, patience=50, random_state=seed)
+        model.fit(x, y, sample_weight=weights)
+        output = model.predict(x) if kind == "regressor" else model.predict_proba(x)
+        assert np.all(np.isfinite(output))
+        assert np.all(np.isfinite(model.training_record.validation_loss))
+        losses = model.training_record.train_loss
+        assert losses[-1] < losses[0]
+
+    def test_an_all_zero_batch_adds_no_step(self) -> None:
+        # The control: rows whose weight is zero, kept in the fit, leave the weights where a fit
+        # without them puts them, on full batches and no validation split.
+        x, y = _regression(n=60)
+        settings = {
+            "hidden": (8,),
+            "max_epochs": 10,
+            "batch_size": 1000,
+            "validation_fraction": 0.0,
+            "random_state": 0,
+        }
+        weights = np.r_[np.ones(40), np.zeros(20)]
+        kept = TorchMLPRegressor(**settings).fit(x, y, sample_weight=weights)
+        dropped = TorchMLPRegressor(**settings).fit(x[:40], y[:40])
+        assert not np.allclose(kept.x_centre_, 0.0)
+        np.testing.assert_allclose(kept.predict(x), dropped.predict(x), rtol=1e-4, atol=1e-5)
+
+
+class TestHeldOutRows:
+    def test_a_held_out_target_moves_no_fold_fit(self) -> None:
+        from cleverly.estimators._nuisance import cross_fit_predictions
+        from cleverly.learners import make_folds
+
+        x, y = _regression(n=300)
+        folds = make_folds(300, 3, random_state=0)
+        held = next(iter(folds))[1]
+        flipped = y.copy()
+        flipped[held[0]] = flipped[held[0]] + 25.0
+
+        def fit(target: np.ndarray) -> np.ndarray:
+            predictions, _ = cross_fit_predictions(
+                TorchMLPRegressor(**SMALL, random_state=0),
+                x,
+                target,
+                np.ones(300),
+                folds,
+                task="regression",
+                predict_designs={"x": x},
+            )
+            return predictions["x"]
+
+        base, moved = fit(y), fit(flipped)
+        # The fold that holds the row out predicts it, and its held-out rows, unchanged.
+        assert np.array_equal(base[held], moved[held])
+        # Witness: the other folds trained on the row, so their predictions move.
+        others = np.setdiff1d(np.arange(300), held)
+        assert not np.array_equal(base[others], moved[others])
 
 
 class TestEarlyStopping:
@@ -201,12 +273,77 @@ class TestFit:
         linear_error = np.mean((linear.predict(x) - truth) ** 2)
         assert network_error < 0.2 * linear_error
 
+    def test_the_numpy_forward_pass_is_the_trained_module(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from cleverly.learners.torch import mlp
+
+        captured: list[object] = []
+        original = mlp.train
+
+        def keep(*args: object, **kwargs: object) -> object:
+            captured.append(args[1])
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(mlp, "train", keep)
+        x, y = _classification(classes=3)
+        model = TorchMLPClassifier(**SMALL, random_state=0).fit(x, y)
+        module = captured[0]
+        scaled = torch.as_tensor((x - model.x_centre_) / model.x_scale_, dtype=torch.float32)
+        with torch.no_grad():
+            logits = module(scaled).double()  # type: ignore[operator]
+        expected = torch.softmax(logits, dim=1).numpy()
+        np.testing.assert_allclose(model.predict_proba(x), expected, rtol=1e-5, atol=1e-6)
+
+    def test_ltmle_with_a_network_censoring_learner(self) -> None:
+        from sklearn.linear_model import LinearRegression, LogisticRegression
+
+        from cleverly.longitudinal import LTMLE
+
+        frame, roles = _longitudinal_panel()
+        fit = LTMLE(
+            {"always": 1, "never": 0},
+            n_folds=2,
+            outcome_learner=LogisticRegression(),
+            pseudo_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            censoring_learner=TorchMLPClassifier(**SMALL, random_state=0),
+            random_state=0,
+        ).fit(frame, **roles)
+        assert all(np.isfinite(estimate.psi) for estimate in fit.estimates.values())
+
     def test_a_super_learner_candidate(self) -> None:
         x, y = _classification(n=600)
         library = [("mlp", TorchMLPClassifier(**SMALL, random_state=0)), ("logit", _logit())]
         ensemble = SuperLearner(library=library, random_state=0)
         ensemble.fit(x, y)
         assert "mlp" in ensemble.diagnostics_.names
+
+
+def _longitudinal_panel(n: int = 400, nodes: int = 2) -> tuple[object, dict[str, object]]:
+    import pandas as pd
+
+    rng = np.random.default_rng(0)
+    frame: dict[str, object] = {"W1": rng.uniform(-1, 1, n), "W2": rng.uniform(-1, 1, n)}
+    alive = np.ones(n, dtype=bool)
+    for t in range(1, nodes + 1):
+        kept = rng.random(n) > 0.1
+        frame[f"L{t}"] = np.where(alive, rng.normal(size=n), np.nan)
+        frame[f"A{t}"] = np.where(alive, rng.binomial(1, 0.5, n), np.nan)
+        frame[f"C{t}"] = np.where(alive, kept.astype(float), np.nan)
+        observed = alive & kept
+        event = rng.random(n) < 0.15
+        frame[f"Y{t}"] = np.where(observed, event.astype(float), np.nan)
+        alive = observed & ~event
+    times = range(1, nodes + 1)
+    roles = {
+        "treatment": [f"A{t}" for t in times],
+        "baseline": ["W1", "W2"],
+        "censoring": [f"C{t}" for t in times],
+        "time_varying": [[f"L{t}"] for t in times],
+        "outcome": [f"Y{t}" for t in times],
+    }
+    return pd.DataFrame(frame), roles
 
 
 def _logit() -> object:

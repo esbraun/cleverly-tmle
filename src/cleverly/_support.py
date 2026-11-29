@@ -21,6 +21,7 @@ inside the function, so the estimate classes can import this module without a cy
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 import os
 import sys
@@ -898,11 +899,16 @@ def is_network_learner(learner: Any) -> bool:
             return any(walk(item) for item in value)
         if isinstance(value, dict):
             return any(walk(item) for item in value.values())
-        if type(value).__module__.startswith("cleverly.learners.torch"):
+        if any(cls.__module__.startswith("cleverly.learners.torch") for cls in type(value).__mro__):
             return True
+        if type(value).__module__.startswith(("numpy", "pandas", "polars")):
+            return False
         members: list[Any] = []
         for attribute in ("library", "steps"):
-            members.append(getattr(value, attribute, None))
+            with contextlib.suppress(Exception):
+                members.append(getattr(value, attribute, None))
+        if dataclasses.is_dataclass(value) and not isinstance(value, type):
+            members.extend(getattr(value, item.name, None) for item in dataclasses.fields(value))
         get_params = getattr(value, "get_params", None)
         if callable(get_params) and not isinstance(value, type):
             # A learner whose parameters cannot be read shows nothing more to walk.
@@ -913,9 +919,16 @@ def is_network_learner(learner: Any) -> bool:
     return walk(learner)
 
 
-def _network_qualifiers(key: SupportKey, learners: Sequence[Any]) -> frozenset[str]:
-    """``in_sample_network`` for an in-sample fit with a network learner (X94), else nothing."""
-    if "in_sample" in key.splitting and any(is_network_learner(item) for item in learners):
+def _network_qualifiers(key: SupportKey, estimator: Any) -> frozenset[str]:
+    """``in_sample_network`` for an in-sample fit with a network learner (X94), else nothing.
+
+    Every attribute the estimator holds is read, so a network in any slot counts: the reduced
+    regressions of DR-TMLE, a rule's learner, a density or ratio classifier. A network the fit
+    holds but does not use (a treatment learner beside declared probabilities) counts too, which
+    errs toward the experimental label.
+    """
+    held = list(vars(estimator).values()) if hasattr(estimator, "__dict__") else []
+    if "in_sample" in key.splitting and any(is_network_learner(item) for item in held):
         return frozenset({IN_SAMPLE_NETWORK})
     return frozenset()
 
@@ -1404,9 +1417,9 @@ def point_key(
     )
     key = _with_dependence(key, data)
     # X54 part (h): the clustered evidence of every row fits parametric nuisances.
-    used = _point_nuisance_learners(estimator, data)
-    adaptive = _adaptive_qualifiers(key, used, data)
-    key = replace(key, qualifiers=key.qualifiers | adaptive | _network_qualifiers(key, used))
+    adaptive = _adaptive_qualifiers(key, _point_nuisance_learners(estimator, data), data)
+    network = _network_qualifiers(key, estimator)
+    key = replace(key, qualifiers=key.qualifiers | adaptive | network)
     learners = {
         "outcome": _learner_type(estimator.outcome_learner),
         "treatment": _learner_type(estimator.treatment_learner),
@@ -1620,10 +1633,7 @@ def longitudinal_key(
     # The learners are chosen by column name; the key holds node positions.
     used = _longitudinal_nuisance_learners(estimator, data, known_factors)
     adaptive = _adaptive_qualifiers(key, used, data)
-    competing = (
-        [getattr(estimator, "competing_learner", None)] if getattr(data, "eliminated", ()) else []
-    )
-    network = _network_qualifiers(key, [*used, *competing])
+    network = _network_qualifiers(key, estimator)
     key = replace(key, qualifiers=key.qualifiers | adaptive | network)
     learners = {
         "outcome": _learner_type(estimator.outcome_learner),
@@ -1696,6 +1706,7 @@ def structural_key(
         options=(("covariate_features", bool(covariate_features)),),
     )
     key = _with_dependence(key, data)
+    key = replace(key, qualifiers=key.qualifiers | _network_qualifiers(key, estimator))
     learners = {
         "outcome": _learner_type(estimator.outcome_learner),
         "treatment": _learner_type(estimator.treatment_learner),

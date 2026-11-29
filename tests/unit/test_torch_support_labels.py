@@ -139,6 +139,22 @@ class TestPointLabels:
         assert network.row is not None and plain.row is not None
         assert network.row.id == plain.row.id
 
+    def test_a_network_reduced_regression_of_dr_tmle_matches_no_row(self) -> None:
+        from cleverly.estimators import DRTMLE
+
+        plain = _point(DRTMLE(cross_fit=False, reduced_outcome_learner=LinearRegression()))
+        fit = _point(DRTMLE(cross_fit=False, reduced_outcome_learner=TorchMLPRegressor()))
+        assert IN_SAMPLE_NETWORK not in plain.key.qualifiers
+        assert IN_SAMPLE_NETWORK in fit.key.qualifiers
+        assert fit.row is None
+
+    def test_a_subclass_of_a_network_counts(self) -> None:
+        class Mine(TorchMLPClassifier):
+            pass
+
+        Mine.__module__ = "user.models"
+        assert is_network_learner(Mine())
+
 
 class TestLongitudinalLabels:
     def test_an_in_sample_network_censoring_learner_leaves_the_plain_fit_s_row(self) -> None:
@@ -192,7 +208,9 @@ class TestExclusion:
         for named in (row for row in rows if row.learners):
             classes = {cls for cls in named.learners.values() if cls is not None}  # type: ignore[union-attr]
             for other in rows:
-                if other is named or other.key != named.key:
+                if other is named or not (
+                    named.key.is_covered_by(other.key) or other.key.is_covered_by(named.key)
+                ):
                     continue
                 conflicting = other.learners is not None and any(
                     named.learners.get(role) is not cls  # type: ignore[union-attr]

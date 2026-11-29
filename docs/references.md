@@ -2382,6 +2382,21 @@ sizes only the cluster sum is the delta-method variance of the row mean
   does not copy its dtype check, categorical probability reuse, or shared simulation seed. The
   source locator is an implementation reference and not acceptance evidence.
 
+## Neural-network learners
+
+- Farrell, Liang & Misra (2021), [*Deep neural networks for estimation and inference*](https://doi.org/10.3982/ECTA16901),
+  *Econometrica* 89(1):181–213, DOI 10.3982/ECTA16901. Read first-hand in the journal text
+  (pages 188–195 and 199, 210) and arXiv:1809.09953v3. Theorem 1 bounds the $L_2$ error of the
+  exact empirical-risk minimizer over a ReLU network class of growing width and depth, for
+  least-squares and logistic losses; Theorem 3 turns it into the conditions of the average
+  treatment effect and the policy value. The proof uses the minimizer's optimality, so it does
+  not cover a network trained by Adam with early stopping, which is what
+  `cleverly.learners.torch` fits.
+- Kvamme & Borgan (2021), [*Continuous and discrete-time survival prediction with neural networks*](https://doi.org/10.1007/s10985-021-09532-6),
+  *Lifetime Data Analysis* 27:710–736, DOI 10.1007/s10985-021-09532-6. Read first-hand. Section
+  2.2 and Section 4.1 train each network with a held-out validation set and stop when its loss
+  rises, the early stopping the package's perceptrons use.
+
 ## Simulation studies
 
 - Morris, White & Crowther (2019), [*Using simulation studies to evaluate statistical
