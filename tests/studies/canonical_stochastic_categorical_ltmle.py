@@ -45,8 +45,16 @@ property gate but one: ``power/mix__alternative`` rejected at 0.5575 (99% interv
 its reported standard error at n = 4,000 is about 0.0237.  The cell is underpowered at its
 declared size: n = 4,000 was copied from the categorical study, whose contrast is 0.125, and
 the exact power here is 0.5365.  The cell reads as a finite-sample limit of that size, so by
-the declared route the study is re-registered under ``reporting`` with the owner row
-``F1-power-design``, and the run repeats with no other change.
+the declared route the study was re-registered under ``reporting`` with the owner row
+``F1-power-design``.
+
+**Fix-7 re-declaration.**  The power cell is re-declared at ``POWER_N = 10,000`` from its exact
+power there, 0.9004, on a fresh seed stream (suffix ``"n10000"``), with its label and cell name
+unchanged.  Nothing else in the study changes.  The cell is read against the exact power 0.900:
+a red cell there is a defect suspect and gets a diagnosis, not another re-sizing.  The study stays
+``reporting`` for this run, so the manifest's policy still matches the record, and it is listed
+under "reporting without red" once ``F1-power-design`` closes.  A return to ``gated`` waits for a
+later regeneration.
 """
 
 from __future__ import annotations

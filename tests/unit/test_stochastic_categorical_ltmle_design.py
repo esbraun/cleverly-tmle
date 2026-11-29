@@ -50,7 +50,8 @@ RUNNER = ROOT / "tests" / "canonical" / "stochastic_categorical_ltmle_runner.R"
 #: A record, not a check: the pre-declaration failure-only probe on streams 0 to 199 under the
 #: declared seeds found zero failures in every fit set (``_f1_failure200b.log`` beside the plan).
 #: The power fit set, re-declared at n = 10,000 on its own seed stream (Fix-7 part A), was probed
-#: again on its new streams 0 to 199 before the declaration and also found none.
+#: again on its new streams 0 to 199 before the run and also found none (0 of 200,
+#: ``rows/Fix-7/a-failure-probe.txt`` in the plans repository).
 FAILURE_PROBE_200 = dict.fromkeys(
     (f"{family}/{label}" for family, label, *_ in properties.FIT_SETS), 0
 )

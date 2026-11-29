@@ -128,8 +128,8 @@ NULL_N = 4_000
 #: type-I cell, a size copied from ``canonical-categorical-ltmle`` whose contrast is 0.125; here the
 #: contrast is -0.0488, so 4,000 gave an exact power of 0.5365 against the floor of 0.80.  At
 #: 10,000 the exact power is 0.9004, and the cell's pass probability at 800 replicates is above
-#: 0.999.  The type-I cell keeps ``NULL_N``: the same Wald test rejects at 0.56 there, so it is
-#: not inert at either size.
+#: 0.999.  The type-I cell keeps ``NULL_N``: the same Wald test rejected at 0.5575 there in the run
+#: the manifest baseline records, so it is not inert at either size.
 POWER_N = 10_000
 TARGETING_REPLICATES = 1_200
 TARGETING_N = 2_000
