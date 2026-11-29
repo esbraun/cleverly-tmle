@@ -4506,8 +4506,10 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "The value of the best rule has a bound that holds for every rule, so this "
             "treatment-side strength is the largest gain that leaving out {covariates} gives "
             "over every rule of the remaining variables. No single rule defines the alignment, "
-            "so rho is one, the worst case. The estimate without them is the value of the best "
-            "rule learned without them."
+            "so rho is one, the worst case. Error in the fitted mechanisms raises this maximum, "
+            "so in a finite sample even a covariate unrelated to treatment gets a positive "
+            "gain. The estimate without them is the value of the best rule learned without "
+            "them, over the default sieve of the remaining modifiers for an EP rule."
         ),
         "joint_strength": (
             "Here the treatment-side strength measures how much the left-out variables add "

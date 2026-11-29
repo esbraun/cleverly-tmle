@@ -1099,7 +1099,8 @@ class TestLearnedRuleContours:
         data = contour_data(optimal_fit, OPTIMAL, bound=side, grid_size=11, grid_bounds=(0.6, 0.6))
         assert data.bound == side
         assert uniform.rho == 1.0 and uniform.cf_d > 0.0  # a nonzero treatment gain
-        # Its second moments sit at the worst regime of W2, which neither side's scale is.
+        # Its second moments sit at the worst regime of the remaining covariate W2, which
+        # neither side's scale is.
         assert not math.isclose(uniform.nu2_long, data.nu2, rel_tol=1e-3)
         fig = data.plot(benchmarks=uniform, null=null)
         (point,) = [line.get_xydata()[0] for line in _by_gid(fig.axes[0], "cleverly-benchmark")]

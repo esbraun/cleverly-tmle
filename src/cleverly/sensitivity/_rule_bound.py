@@ -52,9 +52,9 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 __all__ = [
     "FOLD_DISAGREEMENT_MIN",
     "FOLD_T_MIN",
-    "NATURAL_COURSE_BENCHMARK_REFUSAL",
     "NATURAL_COURSE_CODE",
     "UNIFORM_FLOOR",
+    "ZERO_SHORT_PROBABILITY_REFUSAL",
     "UniformGains",
     "c6nu_failure",
     "combined_rule_regimes",
@@ -496,15 +496,16 @@ UNIFORM_FLOOR = 1e-12
 #: width of :math:`10^{-13}` long before.
 _BISECTION_STEPS = 200
 
-#: Why the uniform benchmark of a contrast with the natural course refuses.
-NATURAL_COURSE_BENCHMARK_REFUSAL = Refusal(
+#: Why the uniform benchmark refuses a short mechanism that gives an arm probability 0.
+ZERO_SHORT_PROBABILITY_REFUSAL = Refusal(
     RefusalReason.INVALID_DECLARATION,
-    "benchmark of the natural-course contrast has no defined treatment gain here: without "
+    "benchmark of the value of the optimal rule has no defined treatment gain here: without "
     "the named covariates the short mechanism gives some arm probability 0 at some rows, so "
-    "the short contrast of a rule with the natural course is undefined.",
+    "the short second moment of a regime that offers that arm there is infinite, and the "
+    "short contrast of a rule with the natural course is undefined.",
     alternative=(
-        "Benchmark the value of the optimal rule (ey_optimal_rule) or its contrast with a "
-        "known regime."
+        "Fit with g_bounds whose lower bound is above 0, so that the short mechanism keeps "
+        "every arm possible, or benchmark other covariates."
     ),
 )
 
@@ -520,7 +521,9 @@ class UniformGains:
         :math:`\lambda^\star - 1`.
     regime : FloatArray
         ``(n, K)`` the maximizing regime :math:`\pi^\star`, a density over the arms at each
-        row: one-hot at a vertex, interior where every coefficient is negative.
+        row. For a value it is one-hot at a vertex or interior where every coefficient is
+        negative; for a contrast it can lie on any face of the simplex, and for the natural
+        course it is a deterministic rule.
     nu2_long : float
         :math:`\nu^2_{L,\pi^\star}`.
     nu2_short : float
@@ -570,10 +573,13 @@ def _contrast_maximum(c: FloatArray, comparator: FloatArray) -> tuple[FloatArray
     The quadratic is indefinite in general, so every face of the simplex is searched.  On the
     face of the arms :math:`S` the stationary point under :math:`\sum_S \pi(a) = 1` is
     :math:`\pi(a) = K(a) + \mu / (2 c_a)` with
-    :math:`\mu / 2 = (1 - \sum_S K(a)) / \sum_S (1 / c_a)`, kept where it is feasible.  A face
-    with a zero coefficient or a zero sum has no isolated stationary point and is skipped.  The
-    vertices and :math:`\pi = K`, whose value is 0, are candidates too, so the maximum is at
-    least 0.
+    :math:`\mu / 2 = (1 - \sum_S K(a)) / \sum_S (1 / c_a)`, kept where it is feasible.  On a
+    face that holds an arm with :math:`c_a = 0` that arm's stationarity forces :math:`\mu = 0`,
+    so the other arms of the face sit at :math:`K` and the zero arms take the rest of the mass,
+    with value :math:`\sum_{a \notin S} c_a K(a)^2`.  A face whose sum :math:`\sum_S 1/c_a` is
+    0 has no isolated stationary point, and its value along the affine set of them recurs on a
+    lower face, so it is skipped.  The vertices and :math:`\pi = K`, whose value is 0, are
+    candidates too, so the maximum is at least 0.
     """
     k = np.asarray(comparator, dtype=float)
     n, n_arms = c.shape
@@ -588,6 +594,20 @@ def _contrast_maximum(c: FloatArray, comparator: FloatArray) -> tuple[FloatArray
         regime[better, arm] = 1.0
     for face in _faces(n_arms):
         inside = c[:, face]
+        zero = inside == 0.0
+        slack = np.any(zero, axis=1)
+        if np.any(slack):
+            candidate = np.sum((c * k**2)[:, ~face], axis=1)
+            better = slack & (candidate > value)
+            if np.any(better):
+                point = np.where(zero, 0.0, k[:, face])
+                first = np.argmax(zero, axis=1)
+                rows = np.arange(n)
+                point[rows, first] += 1.0 - point.sum(axis=1)
+                value[better] = candidate[better]
+                regime[better] = 0.0
+                chosen = np.flatnonzero(better)
+                regime[np.ix_(chosen, np.flatnonzero(face))] = point[better]
         usable = np.all(inside != 0.0, axis=1)
         with np.errstate(divide="ignore", invalid="ignore"):
             inverse = np.where(usable[:, None], 1.0 / np.where(usable[:, None], inside, 1.0), 0.0)
@@ -658,6 +678,7 @@ def _bisect(objective: Any, high: float, floor: float) -> tuple[float, float]:
     """
     low = 0.0
     if objective(0.0) <= floor:
+        # A guard: F(0) is the largest long moment over regimes, positive on every fit.
         return 0.0, 0.0
     for _ in range(_BISECTION_STEPS):
         if high - low <= 1e-13 * max(high, 1.0):
@@ -725,20 +746,24 @@ def uniform_gains(
     Raises
     ------
     CapabilityError
-        For the natural course, when some :math:`\hat h^s_a` is not finite, which a short
-        mechanism with some arm probability 0 gives, or when :math:`m \le T`
-        (:data:`NATURAL_COURSE_BENCHMARK_REFUSAL`).
+        When some :math:`\hat h^s_a` is not finite, which a short mechanism with some arm
+        probability 0 gives, on every target, and for the natural course when
+        :math:`m \le T` (:data:`ZERO_SHORT_PROBABILITY_REFUSAL`).  With every
+        :math:`\hat h^s_a` finite, :math:`m > T` holds, so that check is a guard.
     """
     r = np.asarray(long, dtype=float)
     h = np.asarray(short, dtype=float)
     w = np.asarray(weights, dtype=float)
     k = None if comparator is None else np.asarray(comparator, dtype=float)
     floor = UNIFORM_FLOOR * float(np.average(r.sum(axis=1), weights=w))
+    if not np.all(np.isfinite(h)):
+        raise CapabilityError.from_refusal(ZERO_SHORT_PROBABILITY_REFUSAL)
     if natural is not None:
         t = np.asarray(natural, dtype=float)
         total = float(np.average(t, weights=w))
-        if not np.all(np.isfinite(h)) or float(np.average(h.min(axis=1), weights=w)) <= total:
-            raise CapabilityError.from_refusal(NATURAL_COURSE_BENCHMARK_REFUSAL)
+        if float(np.average(h.min(axis=1), weights=w)) <= total:
+            # A guard: each finite h_a is at least t, with equality only at an infinite other.
+            raise CapabilityError.from_refusal(ZERO_SHORT_PROBABILITY_REFUSAL)
 
         def inner(lam: float) -> tuple[FloatArray, FloatArray]:
             return _natural_maximum(r - lam * h)

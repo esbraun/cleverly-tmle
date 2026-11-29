@@ -693,6 +693,22 @@ def fit_learned_rule_arms3(**overrides: Any) -> Any:
     return fit_arms(**overrides)
 
 
+def fit_optimal_rule_ep_sieve() -> Any:
+    """The optimal value with an EP rule that declares a sieve (PR 3 review, M2).
+
+    The benchmark's short refit gives the remaining modifiers the default sieve, so the row
+    and the call agree.
+    """
+    from cleverly.bases import Additive, BSpline, Indicators, Sieve
+
+    sieve = Sieve(Additive(BSpline(["W1"], 4), Indicators("W2")), size=3)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", InSampleLearnerWarning)
+        return learned_rule_support.fit(
+            learned_rule=_ep_rule(sieve=sieve), estimands=["ey_optimal_rule"]
+        )
+
+
 def fit_optimal_rule_repeats() -> Any:
     """The optimal-value fit over two splits (``repeats=2``)."""
     return _optimal_rule(repeats=2)
@@ -3355,6 +3371,9 @@ KINDS: dict[str, Kind] = {
     ),
     "optimal_rule+arms3": _kind(
         fit_optimal_rule_arms3, *_READ, *_PLUGIN_BOUND, "benchmark", arguments=_UNIFORM
+    ),
+    "optimal_rule+ep_sieve": _kind(
+        fit_optimal_rule_ep_sieve, *_READ, *_PLUGIN_BOUND, "benchmark", arguments=_UNIFORM
     ),
     "weighted": _kind(fit_weighted, "marginal_bounds", *_ARM),
     "stratified": _kind(fit_stratified, "marginal_bounds", *_ARM),

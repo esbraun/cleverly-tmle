@@ -6846,7 +6846,8 @@ class SensitivityFacade(_CapabilityFacade):
         ``covariates``.  A fit with one covariate reads ``unavailable``, because the refit
         cannot drop the only covariate and no other value exists.  On a fit with two or
         more, the bare row keeps its declared ``covariates`` argument, and a request that
-        names every covariate reads ``unavailable``.
+        names every covariate reads ``unavailable``.  A named ``estimand`` reaches the
+        predicate too, which refuses a strata covariate on a learned-rule stratum value.
         """
         from .sensitivity.omitted_variable import _benchmark_covariates, benchmark_refusal
 
@@ -6854,7 +6855,9 @@ class SensitivityFacade(_CapabilityFacade):
             capability,
             "covariates",
             arguments.get("covariates"),
-            lambda covariates: benchmark_refusal(self._result, covariates),
+            lambda covariates: benchmark_refusal(
+                self._result, covariates, arguments.get("estimand")
+            ),
             tuple((name,) for name in _benchmark_covariates(self._result.data)),
         )
 

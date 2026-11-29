@@ -1447,20 +1447,43 @@ whose top every $c_a \le 0$.
 | a contrast with a known regime $K$ | $\max_\pi \sum_a c_a(\pi(a) - K(a))^2$, by the closed-form stationary point on each of the $2^{K_{\rm arms}} - 1$ faces of the simplex, plus the vertices. $F \ge 0$ everywhere, because $\pi = K$ gives 0, so a root finder that needs a sign change fails and the predicate form is required | every regime of $W_{-j}$ other than $K$ |
 | the contrast with the natural course | $\max_a c_a$, plus the constant $\lambda - 1$ in $F$ | the deterministic rules of $W_{-j}$: over stochastic regimes $\lambda^\star = \infty$, because $\pi = g_s$ has a short representer of 0. The bracket is $(\bar\lambda m - 1)/(m - 1)$, with $\bar\lambda = \max(\hat\lambda_{\rm hi}, 1)$ and $m = P_n[1/\max_a \hat g_s(a \mid W_{-j})]$ |
 
-The natural-course ratio is $(\nu^2_{L,d} - 1)/(\nu^2_{s,d} - 1)$, and its bracket holds for every
-deterministic $d$ because $(\bar\lambda x - 1)/(x - 1)$ is nonincreasing in $x \ge m$ when
-$\bar\lambda \ge 1$. When the short mechanism gives some arm probability 0 at some rows, which needs
-`g_bounds` with lower bound 0, that ratio is undefined and the call refuses with
-`invalid_declaration`. In each setting $1/g(a)$ becomes the setting's per-arm second moment, in the
+The natural-course ratio is $(\nu^2_{L,d} - T)/(\nu^2_{s,d} - T)$, with $T = P_n t$ the natural
+course's term ($T = 1$ off strata, and $t = 1\{S = s\}/p_s^2$ in a stratum). Its bracket
+$(\bar\lambda m - T)/(m - T)$ holds for every deterministic $d$ because $(\bar\lambda x - T)/(x - T)$
+is nonincreasing in $x \ge m$ when $\bar\lambda \ge 1$. When the short mechanism gives some arm
+probability 0 at some rows, which needs `g_bounds` with lower bound 0, the short second moment of a
+regime that offers that arm there is infinite, so the call refuses with `invalid_declaration` on
+every target (`ZERO_SHORT_PROBABILITY_REFUSAL`). A contrast's inner maximum on a face that holds an
+arm with $c_a = 0$ puts the other arms of the face at $K$ and the slack mass on that arm. In each setting $1/g(a)$ becomes the setting's per-arm second moment, in the
 long and the short model alike: $1/(g(a)\, q(z \mid a, W))$ at a level of an intermediate, and
 $1\{S = s\}/(g(a)\, p_s^2)$ in a stratum.
 
-$\hat r_a$ is a cross-fitted regression of the long fit's per-arm second moment on $W_{-j}$, on
-the folds of the fit's first split, with the learner `nu_regressor=` (the default learner library
-when it is `None`). Reading $1/g(a \mid W)$ with $W$-measurable $\pi$ would overstate the gain,
-because those regimes are not defined in the short model. The short model refits the value of the
-optimal rule without $W_j$, which relearns the rule. That is well posed here, because the target is
-defined on any covariate set.
+$\hat r_a$ is a regression of the long fit's per-arm second moment on $W_{-j}$, with the learner
+`nu_regressor=` (the default learner library when it is `None`). It is cross-fitted on the folds of
+the fit's first split, and fitted on every row of the in-sample fit, whose one fold holds them all.
+Reading $1/g(a \mid W)$ with $W$-measurable $\pi$ would overstate the gain, because those regimes
+are not defined in the short model. The short model refits the value of the optimal rule without
+$W_j$, which relearns the rule. That is well posed here, because the target is defined on any
+covariate set.
+
+An EP rule keeps its other modifiers. A declared sieve is a basis of the declared
+modifiers, so the short rule takes the default sieve of the remaining ones; the rule enters only
+`psi_short` and, through the targeting step, $\sigma^2_s$, and never the treatment gain.
+
+The uniform gains read the plug-in moments $\hat r_a$ and $\hat h^s_a$, so `nu2_estimator` does not
+reach them, and `"doubly_robust"`, which the bound itself refuses with an estimated mechanism, is
+read as `"plugin"` here: every value gives the same record. The supremum over regimes turns
+estimation error in $\hat r_a$ and $\hat h^s_a$, which two different fits produce, into a positive
+gain. So in a finite sample even a covariate unrelated to treatment gets one. On the support law
+at n = 400 an independent normal covariate reads 0.060 on the value, against 0.052 for `W2`, which
+moves $g$ (`test_an_unrelated_covariate_reads_a_positive_uniform_gain`); on three seeds it read
+0.03 to 0.06, and 0.012 to 0.017 at n = 3,200, shrinking roughly as $n^{-1/2}$. Read a small
+uniform gain against that floor.
+
+A stratum value refuses a covariate of its strata, on the learned-rule value and on the value of
+the optimal rule alike. Within the stratum that covariate is constant, so it cannot confound the
+stratum's value, and the short model would pool its regressions across the strata. The call and
+the row read the request's `estimand`, and the marginal value benchmarks the covariate.
 
 | `BenchmarkResult` field | uniform benchmark |
 | --- | --- |
@@ -1493,9 +1516,19 @@ brute-force search over the simplex:
   stochastic regimes each miss. Over stochastic regimes the ratio passes 100 as $\pi$
   approaches $g_s$. A zero short
   probability refuses at $m = 1$ and $m > 1$.
-- On fits, the benchmark runs with an estimated mechanism and prints the note, the facade passes
-  `nu_regressor`, a `nu_regressor` off the optimal value raises `ValueError`, and a known
-  mechanism refuses.
+- A stratum law with $T = 2$ matches enumeration and holds its bracket, and $T$ read as 1 misses
+  it. A zero short probability refuses the value and a static contrast too. A face with a zero
+  coefficient holds the maximum 0.64 that skipping it misses.
+- On fits, the record's second moments equal `uniform_gains` on inputs rebuilt by hand from the
+  stored nuisances, to a relative $10^{-12}$, for the value, the contrast with `Static(0)`, the
+  natural course and a stratum value. The long moment read unregressed, the comparator dropped,
+  the natural-course flag dropped and the stratum share omitted each move the moments, and the same
+  four mutations of the source fail the check.
+- The benchmark prints the note, the facade passes `nu_regressor`, a `nu_regressor` off the
+  optimal value raises `ValueError`, and a known mechanism refuses. A declared EP sieve benchmarks
+  with the default sieve of `W1`, and its row reads available. A strata covariate refuses on a
+  stratum value, row and call, and runs on the marginal value. Every `nu2_estimator` gives the same
+  record.
 
 #### Omitted-variable limits and their coverage evidence
 
@@ -1588,7 +1621,7 @@ before every refusal.
 | 3 | a `nu2_estimator` outside the three accepted values | `ValueError` |
 | 4 | a fit that the table above refuses | `CapabilityError` with that table's sentence |
 | 5 | an estimand that the bound does not cover, or that the fit did not report | `CapabilityError` from `resolve_parameter` |
-| 6 | every covariate of the fit, or on a learned-rule fit a covariate that a rule reads | `CapabilityError` from `benchmark_refusal`. The short model would adjust for nothing, and no estimator here fits without a covariate. A rule that reads a dropped covariate would leave the short model another target ([benchmarks of learned-rule values](#omitted-variable-bounds-robustness-value-benchmark-and-contours)) |
+| 6 | every covariate of the fit, or on a learned-rule fit a covariate that a rule reads or, on a stratum value, a covariate of the strata | `CapabilityError` from `benchmark_refusal`. The short model would adjust for nothing, and no estimator here fits without a covariate. A rule that reads a dropped covariate would leave the short model another target ([benchmarks of learned-rule values](#omitted-variable-bounds-robustness-value-benchmark-and-contours)) |
 | 7 | `nu_regressor=` on an estimand other than the value of the optimal rule or its contrast | `ValueError` |
 
 Name an encoded categorical covariate by its column. The refit then drops the whole block of

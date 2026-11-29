@@ -4155,7 +4155,9 @@ def _benchmark_names(result: TMLEResult, covariates: Any) -> tuple[str, ...]:
     return names
 
 
-def benchmark_refusal(result: TMLEResult, covariates: Any = None) -> Refusal | None:
+def benchmark_refusal(
+    result: TMLEResult, covariates: Any = None, estimand: str | None = None
+) -> Refusal | None:
     """Return the refusal a :func:`benchmark` request meets for its ``covariates``.
 
     :func:`benchmark` raises the sentence this function returns, and the ``benchmark``
@@ -4172,6 +4174,9 @@ def benchmark_refusal(result: TMLEResult, covariates: Any = None) -> Refusal | N
     covariates : str, sequence of str, or None
         The requested covariate names.  ``None`` stands for the omitted argument, which
         no value can lift on a fit with one covariate.
+    estimand : str or None
+        The requested estimand, or ``None`` when the request names none.  On a learned-rule
+        fit a stratum value refuses a covariate of its strata.
 
     Returns
     -------
@@ -4196,6 +4201,10 @@ def benchmark_refusal(result: TMLEResult, covariates: Any = None) -> Refusal | N
         read = () if rule is None else rule_inputs(rule, [n for n in fitted if n in named])
         if read:
             return learned_rule_benchmark_refusal(read)
+    if getattr(result.config, "parameter_axis", None) == "learned_rule":
+        stratum = _stratum_benchmark_refusal(result, covariates, estimand)
+        if stratum is not None:
+            return stratum
     if result.data.known_treatment is not None:
         return Refusal(
             RefusalReason.INVALID_DECLARATION,
@@ -4230,6 +4239,36 @@ def benchmark_refusal(result: TMLEResult, covariates: Any = None) -> Refusal | N
             "adjusts for two or more."
         ),
         roadmap="X82",
+    )
+
+
+def _stratum_benchmark_refusal(
+    result: TMLEResult, covariates: Any, estimand: str | None
+) -> Refusal | None:
+    """Why a learned-rule benchmark of a strata covariate on a stratum value is refused."""
+    if estimand is None or covariates is None or not result.data.has_strata:
+        return None
+    try:
+        parameter = resolve_parameter(result, estimand)
+        named = _benchmark_names(result, covariates)
+    except (CapabilityError, DataError):
+        return None
+    if parameter.stratum is None:
+        return None
+    strata = tuple(name for name in named if name in tuple(result.data.strata_names))
+    if not strata:
+        return None
+    listed = ", ".join(repr(name) for name in strata)
+    return Refusal(
+        RefusalReason.INVALID_DECLARATION,
+        f"benchmark refits the model without {listed}, which this fit's strata read, and "
+        f"{estimand!r} is a value within one stratum, where that covariate is constant. Left "
+        "out, it cannot confound that value, and the short model would pool its regressions "
+        "across the strata, so the gains would describe another population.",
+        alternative=(
+            "Benchmark it on the marginal value, or benchmark covariates that are not strata "
+            "on the stratum value."
+        ),
     )
 
 
@@ -4381,13 +4420,21 @@ def benchmark(
     # refit under it, and report it.  Same convention as ``cleverly.validation.refute``.
     seed = resolve_assessment_seed(result, random_state)
 
-    long_elements = _median_elements(result, estimand, nu2_estimator)
-    refusal = benchmark_refusal(result, names)
+    axis = result.config.parameter_axis
+    # The uniform benchmark reads plug-in second moments and sigma^2 alone from the elements,
+    # so nu2_estimator does not reach it, and "doubly_robust" is read as "plugin" there.
+    optimal = axis == "learned_rule" and reports_optimal_rule(result)
+    moments = "plugin" if optimal and nu2_estimator == "doubly_robust" else nu2_estimator
+    long_elements = _median_elements(result, estimand, moments)
+    refusal = benchmark_refusal(result, names, estimand)
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
-    axis = result.config.parameter_axis
     parameter = resolve_parameter(result, estimand)
     uniform = axis == "learned_rule" and parameter.stem in _OPTIMAL_STEMS
+    if not uniform:
+        moments = nu2_estimator
+        if optimal and nu2_estimator == "doubly_robust":
+            long_elements = _median_elements(result, estimand, nu2_estimator)
     if nu_regressor is not None and not uniform:
         raise ValueError(
             "nu_regressor= is the regressor of the uniform benchmark of the value of the "
@@ -4409,7 +4456,7 @@ def benchmark(
             raise CapabilityError.from_refusal(_axis_benchmark_refusal(axis, names)) from error
         if _axis_target_moved(result, short_result):
             raise CapabilityError.from_refusal(_axis_benchmark_refusal(axis, names))
-    short_elements = _median_elements(short_result, estimand, nu2_estimator)
+    short_elements = _median_elements(short_result, estimand, moments)
     if uniform:
         return _uniform_benchmark(
             result,
@@ -4512,24 +4559,15 @@ def _short_optimal_estimator(estimator: Any, names: tuple[str, ...]) -> Any:
 
     The EP rule of the optimal value reads every adjustment covariate as a modifier, so the
     short rule reads the remaining ones.  A declared sieve is a basis of the declared
-    modifiers, and no basis of the remaining ones is declared, so it is refused.
+    modifiers, which no basis of the remaining ones replaces, so the short rule takes the
+    default sieve of the remaining modifiers.  The treatment gain reads the short mechanism,
+    which no rule enters; the short rule enters ``psi_short``, which the uniform benchmark
+    reports and does not read, and the short outcome variance only through its targeting
+    step.
     """
     rule = estimator.learned_rule
     if rule.loss != "ep":
         return estimator
-    if rule.sieve is not None:
-        raise CapabilityError.from_refusal(
-            Refusal(
-                RefusalReason.INVALID_DECLARATION,
-                f"benchmark refits the value of the optimal rule without {list(names)}, and "
-                "this fit's EP rule declares a sieve, a basis of modifiers that include "
-                "them, so the short fit has no declared basis.",
-                alternative=(
-                    "Fit LearnedRule(loss='ep', sieve=None), whose default sieve the short "
-                    "fit builds over the remaining modifiers."
-                ),
-            )
-        )
     modifiers = rule.modifiers
     kept = tuple(column for column in modifiers.columns if column not in names)
     short_modifiers = type(modifiers)(
@@ -4539,7 +4577,7 @@ def _short_optimal_estimator(estimator: Any, names: tuple[str, ...]) -> Any:
         outside=modifiers.outside,
     )
     short = copy.copy(estimator)
-    short.learned_rule = replace(rule, modifiers=short_modifiers)
+    short.learned_rule = replace(rule, modifiers=short_modifiers, sieve=None)
     return short
 
 
