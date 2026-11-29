@@ -1194,6 +1194,15 @@ IPSI_SCORE_EQUATIONS_REFUSAL = Refusal(
 )
 
 
+def _recorded_rows(data: Any) -> Any:
+    """The phase-two rows of a two-phase cohort, the only rows with a recorded treatment.
+
+    ``None`` on any other data, where every row is read.
+    """
+    record = getattr(data, "two_phase", None)
+    return None if record is None else np.asarray(record.phase_two, dtype=bool)
+
+
 def _family(result: Any) -> str:
     family = getattr(result, "assessment_family", None)
     if not isinstance(family, str) or not family:
@@ -3862,6 +3871,7 @@ class DiagnosticsFacade(_CapabilityFacade):
                     mechanisms=mechanisms,
                     folds=nuisance.folds,
                     declared_support=declared_support_bounds(self._result.data),
+                    rows=_recorded_rows(self._result.data),
                     **score_arguments("mtp"),
                 )
             if nuisance.incremental is not None:

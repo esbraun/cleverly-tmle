@@ -3115,6 +3115,11 @@ def preflight_point_policies(
         return
     a = np.asarray(data.treatment, dtype=float).reshape(-1)
     everyone = np.ones(a.size, dtype=bool)
+    two_phase = getattr(data, "two_phase", None)
+    if two_phase is not None:
+        # A two-phase cohort records the dose on phase two only; the other rows hold a fill
+        # value that no learner sees, so every dose check reads the phase-two rows (X7).
+        everyone = np.asarray(two_phase.phase_two, dtype=bool)
     frame = lazy_frame(
         lambda: data.frame_like(
             {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
@@ -3126,10 +3131,11 @@ def preflight_point_policies(
         check_observed_support(a, frame, everyone, data.treatment_support, node=node)
     bins: int | None = None
     if ratio == "density":
-        continuous = int(np.sum(_atom_index(a, atoms) < 0)) if atoms else a.size
+        recorded = a[everyone]
+        continuous = int(np.sum(_atom_index(recorded, atoms) < 0)) if atoms else recorded.size
         bins = density_bins if density_bins is not None else default_density_bins(continuous)
     _refuse_undeclared_atoms(
-        a,
+        a[everyone],
         atoms=atoms,
         moved=any(policy_moves_dose(policy) for policy in policies),
         bins=bins,
@@ -5902,6 +5908,7 @@ def check_policy_support(
     n_repeats: int = 1,
     folds: Folds | None = None,
     declared_support: tuple[FloatArray, FloatArray] | None = None,
+    rows: BoolArray | None = None,
 ) -> dict[str, PolicySupport]:
     """Per-policy overlap, in the vocabulary :mod:`cleverly.interventions.support` uses.
 
@@ -5948,13 +5955,19 @@ def check_policy_support(
         ``(lower, upper)``, the declared support on every row, from
         :func:`declared_support_bounds`.  ``None`` when the fit declared none.
 
+    rows : ndarray of bool or None
+        The rows the report reads, ``None`` for every row.  A two-phase cohort passes its
+        phase-two rows, whose treatment was recorded; the other rows hold fill values.
+
     Returns
     -------
     dict of str to PolicySupport
         One record per policy, keyed by its report label.
     """
     a = np.asarray(treatment, dtype=float).reshape(-1)
-    rows = np.arange(a.size)
+    keep = np.ones(a.size, dtype=bool) if rows is None else np.asarray(rows, dtype=bool)
+    kept = int(keep.sum())
+    positions = np.arange(a.size)
     g: FloatArray | None = None
     joint = None if policies.joint is None else policies.joint.joint()
     if joint is not None:
@@ -5965,7 +5978,7 @@ def check_policy_support(
         observed_density = density.density_at(a)
     elif propensity is not None:
         g = np.asarray(propensity, dtype=float)
-        observed_density = g[rows, a.astype(np.int64)]
+        observed_density = g[positions, a.astype(np.int64)]
     else:
         # The classifier route fits no density, so there is no estimated density to read.
         observed_density = np.full(a.size, np.nan)
@@ -5981,29 +5994,33 @@ def check_policy_support(
         )
     else:
         score_loads, load_omission = {}, "randomized_policy_components"
-    held_out = [rows] if folds is None else [test for _, test in folds]
+    held_out = [positions] if folds is None else [test for _, test in folds]
+    held_out = [test[keep[test]] for test in held_out]
+    observed_density = observed_density[keep]
+    denominator = denominator[keep]
     weights = policies.weights
     policy_ratio = policies.policy_ratio
     out: dict[str, PolicySupport] = {}
     for index, name in enumerate(policies.names):
-        ratio = np.asarray(policy_ratio[:, index], dtype=float)
+        full_ratio = np.asarray(policy_ratio[:, index], dtype=float)
+        ratio = full_ratio[keep]
         weight = ratio / denominator
         finite = weight[np.isfinite(weight)]
         ess = effective_sample_size(finite, on_degenerate=0.0)
         mine = [int(c) for c in np.flatnonzero(weights[index] > 0.0)]
-        moved = float(sum(weights[index, c] * np.mean(policies.moved[:, c]) for c in mine))
+        moved = float(sum(weights[index, c] * np.mean(policies.moved[:, c][keep]) for c in mine))
         capped = (
             None
             if policies.capped is None
-            else float(sum(weights[index, c] * np.mean(policies.capped[:, c]) for c in mine))
+            else float(sum(weights[index, c] * np.mean(policies.capped[:, c][keep]) for c in mine))
         )
         measured = joint is not None or density is not None or g is not None
         if joint is not None:
-            assigned = [joint[:, c + 1] for c in mine]
+            assigned = [joint[:, c + 1][keep] for c in mine]
         elif density is not None:
-            assigned = [density.density_at(policies.shifted[:, c]) for c in mine]
+            assigned = [density.density_at(policies.shifted[:, c])[keep] for c in mine]
         elif g is not None:
-            assigned = [g[rows, policies.shifted[:, c].astype(np.int64)] for c in mine]
+            assigned = [g[positions, policies.shifted[:, c].astype(np.int64)][keep] for c in mine]
         else:
             # The classifier route fits no density, so no zero can be read at all.
             assigned = []
@@ -6014,10 +6031,10 @@ def check_policy_support(
             for c in mine:
                 dose = np.asarray(policies.shifted[:, c], dtype=float)
                 with np.errstate(invalid="ignore"):
-                    outside += int(np.sum(~((dose >= lower) & (dose <= upper))))
+                    outside += int(np.sum(~((dose >= lower) & (dose <= upper)) & keep))
         atom_mass = (
             {
-                float(atom): float(np.mean(np.asarray(density.atom_probabilities)[:, k]))
+                float(atom): float(np.mean(np.asarray(density.atom_probabilities)[keep, k]))
                 for k, atom in enumerate(density.atoms)
             }
             if isinstance(density, MixedDensity)
@@ -6030,14 +6047,14 @@ def check_policy_support(
             ratio_quantiles={q: float(np.quantile(finite, q)) for q in _QUANTILES},
             max_ratio=float(finite.max()) if finite.size else 0.0,
             effective_sample_size=ess,
-            ess_ratio=ess / a.size if a.size else 0.0,
+            ess_ratio=ess / kept if kept else 0.0,
             moved_fraction=moved,
             capped_fraction=capped,
             unsupported=(
                 int(sum(np.sum(values <= 0.0) for values in assigned)) if measured else None
             ),
             mean_ratio=float(np.mean(ratio)),
-            fold_mean_ratio=tuple(float(np.mean(ratio[test])) for test in held_out),
+            fold_mean_ratio=tuple(float(np.mean(full_ratio[test])) for test in held_out),
             min_mechanism=float(denominator.min()) if at_observed else None,
             score_load=score_loads.get(name),
             score_load_omission=load_omission,

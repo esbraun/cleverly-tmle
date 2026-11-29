@@ -1781,6 +1781,26 @@ def plan_design(
 # ------------------------------------------------------------------ the case-control engine
 
 
+def prevalence_direction(case: BoolArray) -> FloatArray:
+    """The centred case indicator at unit ``ddof=1`` variance, the prevalence term's direction.
+
+    Centred so that it is orthogonal to every stratum-centred curve and leaves each curve's
+    mean, the reported score, unchanged.
+
+    Parameters
+    ----------
+    case : ndarray of bool
+        ``(n,)`` the case rows.
+
+    Returns
+    -------
+    ndarray
+        ``(n,)`` the direction :math:`u`.
+    """
+    direction = case.astype(float) - float(case.mean())
+    return np.asarray(direction / float(np.std(direction, ddof=1)), dtype=float)
+
+
 def case_control_estimates(
     estimates: Mapping[str, ParameterEstimate], data: CausalData
 ) -> dict[str, ParameterEstimate]:
@@ -1818,8 +1838,7 @@ def case_control_estimates(
     scale_case = math.sqrt(n1 / (n1 - 1)) * math.sqrt((n - 1) / n)
     scale_control = math.sqrt(n0 / (n0 - 1)) * math.sqrt((n - 1) / n)
     sigma = record.prevalence_se
-    direction = case.astype(float) - n1 / n
-    direction = direction / float(np.std(direction, ddof=1))
+    direction = prevalence_direction(case)
     weights = np.asarray(data.weights, dtype=float)
 
     def map_curve(curve: FloatArray) -> FloatArray:
