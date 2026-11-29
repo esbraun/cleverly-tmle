@@ -43,7 +43,7 @@ fit's units. The zero-row equivalence artifact records the absence of a comparat
 | relative size | `refuter_size_relative`, each sampled cell against its full cell: the 90% Wald interval of the difference of rejection rates lies inside $\pm 0.05$ |
 | power | `refuter_power`, the I2 cells' strong defects: at least 38 detections of 50 |
 | mutation | `refuter_mutation`, I2-T, I1-T and C-T: the subset `rho` recomputed with the full fit's SE and unit count, which is what an implementation that sliced the full fit would read, must fail both the absolute count and the relative test |
-| primary phase | 200 replications of the I2-F ATE against its exact truth, as a sanity check of the fit |
+| primary phase | 1,000 replications of the I2-F ATE against its exact truth, as a sanity check of the fit |
 | Monte Carlo inference | exact 99% intervals around every rate, and 99% intervals around every primary endpoint |
 
 The X106 part H comparison plan fixed the laws, the cells, the gates, the seeds and the red-cell
@@ -62,7 +62,7 @@ The primary phase checks the fit that the rules read. It does not calibrate a ru
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| the point refutation study's linear Gaussian law at n = 2,000; TMLE at five folds, refuted on its whole data | `ate` | average treatment effect | `cleverly` fit that the sampled refutation rules read | 0.000158 to 0.0149 | 0.9800 | 1.1968 | **fail** |
+| the point refutation study's linear Gaussian law at n = 2,000; TMLE at five folds, refuted on its whole data | `ate` | average treatment effect | `cleverly` fit that the sampled refutation rules read | -0.0032 to 0.0043 | 0.9590 | 1.0377 | pass |
 <!-- /generated -->
 
 ## Theory properties
@@ -240,13 +240,16 @@ Every I2 trial printed a verdict for each rule, and no I1 or clustered trial pri
 `tests/unit/test_refuter_sampled_registry.py` recomputes every gated verdict and that scope from
 the committed trials.
 
-The primary truth row is red. Its bias interval, 0.0002 to 0.0149 in outcome units, crosses the
-margin of 0.0100, and its SE-ratio interval, 1.066 to 1.373, crosses the screen limit of 1.20.
-Coverage is 0.98. The study's own 1,000 I2-F trials fit the same configuration on other seeds:
-they read a bias of 0.0027 with a Monte Carlo SE of 0.0015, an SE ratio of 1.015 and a coverage
-of 0.950, and the point study's sanity row reads an SE ratio of 1.009. The 200-replication row is
-therefore read as under-resolved, not as a defect of the fit, and no gated reading uses it. The
-[red-cell ledger](red-cells.md) names the owner.
+The primary truth row passes at 1,000 replications, raised from 200 before the run. Its bias
+interval, -0.0032 to 0.0043 in outcome units, lies inside the margin of 0.0115, coverage is 0.959
+(lower limit 0.9400), and the SE ratio is 1.0377 (99% interval 0.9846 to 1.0993). The SE ratio of
+1.197 that the row read at 200 replications does not recur.
+
+The study's own 1,000 I2-F trials fit the same configuration on other seeds, with an SE ratio of
+1.015 and a 99% interval of 0.958 to 1.082. `se_ratio_reading` in
+`tests/unit/test_refuter_sanity_sizing.py` applies the SE-ratio reading that was declared before
+the run. It reads this row against the I2-F interval first. The two intervals overlap, so the
+reading is consistent.
 
 ## Measured values
 
@@ -255,18 +258,18 @@ from the committed results and checked at the precision printed.
 
 | quantity | value | source |
 | --- | --- | --- |
-| `replicates` | 200 | primary replications |
+| `replicates` | 1000 | primary replications |
 | `n` | 2000 | observations per primary replication |
 | `independent_tests_total` | 1 | primary tests against truth |
-| `independent_tests_passed` | 0 | of those, passing |
+| `independent_tests_passed` | 1 | of those, passing |
 | `paired_tests_total` | 0 | external comparisons declared |
 | `paired_tests_passed` | 0 | external comparisons passing |
 | `property_cells_total` | 39 | repeated-sampling property cells |
 | `property_cells_passed` | 39 | cells whose own and family verdicts pass |
-| `max_standardized_bias` | 0.1878 | largest absolute primary bias in empirical standard deviations |
-| `min_coverage` | 0.9800 | lowest measured primary-study coverage |
-| `min_se_ratio_ci_lower` | 1.0658 | lowest bootstrap primary SE-ratio endpoint |
-| `max_se_ratio_ci_upper` | 1.3730 | highest bootstrap primary SE-ratio endpoint |
+| `max_standardized_bias` | 0.0125 | largest absolute primary bias in empirical standard deviations |
+| `min_coverage` | 0.9590 | lowest measured primary-study coverage |
+| `min_se_ratio_ci_lower` | 0.9846 | lowest bootstrap primary SE-ratio endpoint |
+| `max_se_ratio_ci_upper` | 1.0993 | highest bootstrap primary SE-ratio endpoint |
 | `margin:confidence_level` | 0.9900 | confidence level of every Monte Carlo interval |
 | `margin:alpha` | 0.0500 | nominal size of the reported intervals, and the level of the rule |
 | `margin:nominal_coverage` | 0.9500 | nominal coverage those intervals claim |
@@ -291,7 +294,7 @@ from the committed results and checked at the precision printed.
 | `margin:root_n_slope_upper` | -0.3750 | accepted root-n slope band, upper limit |
 | `margin:excluded_slope` | -0.2500 | slower rate a root-n interval must exclude |
 | `margin:subject_failure_bound` | 0.0100 | declared share of replications a cell may lose to a recordable fitting failure |
-| `margin:subject_failures_allowed` | 2 | the same bound, in primary replications |
+| `margin:subject_failures_allowed` | 10 | the same bound, in primary replications |
 
 ## Limitations
 
@@ -303,7 +306,7 @@ from the committed results and checked at the precision printed.
 | One law and one fit | The study reads the T1 configuration only. Other estimators rest on the exactness argument and on the verdict rows at their own sampled configuration |
 | Gross miscalibration only | A size reading of 1,000 trials does not certify the size to two decimals. A rule of true size 0.06 fails the absolute count with probability about 0.30 across nine readings |
 | A sample loses power | A sampled verdict has the power of a fit at $n = m$, not at $n$. The weak defects show the gap |
-| The primary phase is under-resolved | 200 replications cannot put the 99% bias and SE-ratio intervals inside their margins. The truth row is red with an owner, and no rule row reads it |
+| The primary phase is a sanity check | Its truth row passes and agrees with the I2-F trials, but no rule row reads it |
 
 ## Reproduction
 

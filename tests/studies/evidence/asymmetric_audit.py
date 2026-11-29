@@ -196,6 +196,9 @@ CURRENT: dict[str, str] = {
     "run at 2dd46004)",
     "parametric-gformula": "regenerated under the shipped intervals (rule-cell declared run at "
     "b778e4dd)",
+    # Regenerated in full at 0.2.9 with the sanity phase at 1,000 replications (Fix-7 part D).
+    "refuter-calibration-longitudinal": "regenerated under the shipped intervals (Fix-7 part D)",
+    "refuter-calibration-point": "regenerated under the shipped intervals (Fix-7 part D)",
 }
 
 #: Why a study holds no verdict the shipped intervals move, for each study whose screen row
