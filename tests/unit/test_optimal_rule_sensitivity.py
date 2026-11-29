@@ -56,7 +56,6 @@ from cleverly.interventions import LearnedRule, NaturalCourse, Rule, Static, Sto
 from cleverly.interventions.learned import (
     OPTIMAL_RULE_BENCHMARK_REFUSAL,
     OPTIMAL_RULE_DOUBLY_ROBUST_NU2,
-    OPTIMAL_RULE_LIMITS,
     OPTIMAL_RULE_TARGET,
     fold_rules,
     freeze_learned_rule,
@@ -452,17 +451,24 @@ class TestTheLowerSideIsTheLearnedRuleBound:
             )["rv"]
         )
 
-    def test_the_in_sample_optimal_bound_withholds_the_limits_the_learned_bound_publishes(
-        self,
-    ) -> None:
-        learned, optimal = _pair("in_sample")
-        assert np.isfinite(ov.omitted_variable_bounds(learned, support.NAME).ci_lower)
+    def test_the_in_sample_note_names_one_rule_and_the_majorant(self) -> None:
+        """M2: the in-sample fit has one rule, so its note names no held-out fold rows."""
+        from cleverly._summary.vocabulary import NOTE_TEXTS
+
+        _, optimal = _pair("in_sample")
         bounds = ov.omitted_variable_bounds(optimal, OPTIMAL)
-        with pytest.raises(
-            CapabilityError,
-            match=re.escape("reads nu^2_sup, the largest second moment over regimes"),
-        ):
-            _ = bounds.ci_lower
+        assert bounds.limit_scale == "majorant"
+        note = bounds.summary().note("optimal_rule_bound").text
+        assert NOTE_TEXTS["optimal_rule_limits_majorant"] in note
+        assert NOTE_TEXTS["rule_limits_fold"] not in note
+
+    def test_the_in_sample_lower_limit_is_the_learned_rule_limit(self) -> None:
+        learned, optimal = _pair("in_sample")
+        kwargs = {"cf_y": 0.05, "cf_d": 0.04, "rho": 0.9}
+        reference = ov.omitted_variable_bounds(learned, support.NAME, **kwargs)
+        bounds = ov.omitted_variable_bounds(optimal, OPTIMAL, **kwargs)
+        assert bounds.ci_lower == pytest.approx(reference.ci_lower, rel=1e-10)
+        assert bounds.ci_upper > reference.ci_upper
 
 
 # --------------------------------------------------------------------------- W-ovb4
@@ -530,7 +536,7 @@ class TestTheUpperScaleReadsTheFitsMechanism:
         result = _missing_outcome_fit()
         nuisance, config = result.repeats[0].nuisance, result.config
         bounds = g_bounds_for("regime", config.g_bounds, config.g_bounds_conditional)
-        value, _ = ov._sup_rule_nu2(
+        value = ov._sup_rule_nu2(
             result,
             result.data,
             nuisance,
@@ -539,7 +545,7 @@ class TestTheUpperScaleReadsTheFitsMechanism:
             config.reference_arm,
             result.data.weights,
             None,
-        )
+        ).value
         g = nuisance.bounded_propensity(bounds)
         recorded = nuisance.bounded_missingness(config.missingness_bound)
         assert recorded is not None
@@ -908,16 +914,16 @@ class TestTheBoundRefusals:
         assert "treatment_probabilities=" in (OPTIMAL_RULE_DOUBLY_ROBUST_NU2.alternative or "")
 
     @pytest.mark.parametrize("name", list(PAIRS))
-    def test_every_limit_refuses(self, name: str) -> None:
+    def test_every_limit_runs_outside_the_point_bound(self, name: str) -> None:
         _, result = _pair(name)
         bounds = ov.omitted_variable_bounds(result, OPTIMAL)
-        assert bounds.limit_refusal is not None and bounds.limit_refusal.key == "optimal_rule"
-        assert bounds.limit_refusal.text == OPTIMAL_RULE_LIMITS
-        for accessor in ("ci_lower", "ci_upper", "robustness_value_ci", "plugin_interval_lower"):
-            with pytest.raises(CapabilityError, match="nu\\^2_sup") as caught:
-                getattr(bounds, accessor)
-            assert caught.value.refusal.roadmap == "X11"
-        assert "rva" not in ov.robustness_value(result, OPTIMAL)
+        assert bounds.limit_refusal is None
+        assert bounds.ci_lower < bounds.lower and bounds.ci_upper > bounds.upper
+        assert bounds.robustness_value_ci is not None
+        upper = "exact_known" if name == "known_g" else "majorant"
+        lower = None if name == "in_sample" else "fold_norm_mean"
+        assert bounds.limit_scale == "+".join(item for item in (lower, upper) if item)
+        assert "rva" in ov.robustness_value(result, OPTIMAL)
 
     def test_benchmark_refuses(self) -> None:
         _, result = _pair("rows")
@@ -938,8 +944,14 @@ class TestTheBoundReports:
         bounds = ov.omitted_variable_bounds(result, OPTIMAL)
         codes = [n.code for n in bounds.summary().notes]
         assert "optimal_rule_bound" in codes and "learned_rule_bound" not in codes
-        withheld = next(n for n in bounds.summary().notes if n.code == "limits_withheld")
-        assert "best rule is a point bound" in withheld.text
+        assert "limits_withheld" not in codes
+        from cleverly._summary.vocabulary import NOTE_TEXTS
+
+        note = bounds.summary().note("optimal_rule_bound").text
+        # The known mechanism makes the wide side's limit scale the point scale itself.
+        assert NOTE_TEXTS["optimal_rule_limits_exact"] in note
+        assert NOTE_TEXTS["rule_limits_fold"] in note
+        assert NOTE_TEXTS["optimal_rule_limits_majorant"] not in note
         settings = bounds.summary(detail="full").section("Settings").lines
         assert any(
             "nu^2_sup the largest second moment over regimes in the parameter's setting" in line

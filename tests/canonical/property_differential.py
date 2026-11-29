@@ -63,7 +63,6 @@ Usage::
 from __future__ import annotations
 
 import argparse
-import contextlib
 import dataclasses
 import functools
 import importlib
@@ -73,7 +72,7 @@ import os
 import sys
 import time
 import zlib
-from collections.abc import Iterator
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -89,9 +88,8 @@ from tests.studies.evidence import property_failures
 from tests.studies.evidence.manifest import read_rows
 from tests.studies.evidence.registry import StudyRecord, registered
 
-#: The bootstrap count of every differential summary (rev 3 R3-2).  At most the fast tier's
-#: ``CONTROL_BOOTSTRAP`` of 2,000.
-DIFFERENTIAL_BOOTSTRAP = 200
+#: The bootstrap count of every differential summary (rev 3 R3-2).
+DIFFERENTIAL_BOOTSTRAP = property_failures.DIFFERENTIAL_BOOTSTRAP
 
 #: The property modules that run on :func:`synthetic_rows`: each module with no committed rows
 #: (``mtp_density_tails_properties``, ``variable_importance_properties``), and ``longitudinal_sdr_properties``, whose committed rows
@@ -337,40 +335,9 @@ def subject_of(subject: str) -> tuple[ModuleType, StudyRecord]:
     return record.properties(), record
 
 
-@contextlib.contextmanager
-def reduced(record: StudyRecord) -> Iterator[StudyRecord]:
-    """Replace the record by a copy with :data:`DIFFERENTIAL_BOOTSTRAP` bootstrap replicates.
-
-    Every attribute of a loaded ``tests.studies`` module that *is* the record is replaced, so a
-    shared helper that imported the record reads the copy too.  The seeds do not read the
-    margins (:func:`~tests.studies.evidence.seeds.stream_seed`), so every draw keeps its seed.
-
-    Parameters
-    ----------
-    record : StudyRecord
-        The study record.
-
-    Yields
-    ------
-    StudyRecord
-        The reduced copy.
-    """
-    margins = dataclasses.replace(record.margins, bootstrap_replicates=DIFFERENTIAL_BOOTSTRAP)
-    cheap = dataclasses.replace(record, margins=margins)
-    patched = [
-        (module, name)
-        for key, module in list(sys.modules.items())
-        if key.startswith("tests.studies") and module is not None
-        for name, value in list(vars(module).items())
-        if value is record
-    ]
-    for module, name in patched:
-        setattr(module, name, cheap)
-    try:
-        yield cheap
-    finally:
-        for module, name in patched:
-            setattr(module, name, record)
+#: A copy of the record with :data:`DIFFERENTIAL_BOOTSTRAP` bootstrap replicates, patched into
+#: every loaded study module (:func:`~tests.studies.evidence.property_failures.reduced`).
+reduced = property_failures.reduced
 
 
 @functools.cache
@@ -582,6 +549,10 @@ class Judgement:
         ``problem`` is empty when the row agrees with the reason, ``"refuted"`` when the
         clause fails and the other passes, and ``"other does not apply"`` when only the clause
         applies.  :func:`implied_by` reads it.
+    inputs : frozenset of tuple
+        For each ``unperturbed input`` reason of the subject, the clause's complete-case
+        reading on each row it applies to, as ``(property, clause, cell, slack, passed)``,
+        the slack as its ``repr``.  :func:`unperturbed_input` reads it.
     """
 
     wrong: pd.DataFrame
@@ -589,6 +560,7 @@ class Judgement:
     decisive: frozenset[tuple[str, str]]
     moved: bool
     implied: frozenset[tuple[str, str, str, str, str, str]] = frozenset()
+    inputs: frozenset[tuple[str, str, str, str, bool]] = frozenset()
 
 
 @functools.cache
@@ -619,8 +591,28 @@ def judge(subject: str, kind: str) -> Judgement:
         wrong = property_failures.differential(summary, ctx, module=module)
         used, decisive = property_failures.clause_binding(summary, ctx, module=module)
         implied = _implied_rows(subject, module, summary, ctx)
+        inputs = frozenset(
+            reading
+            for family, clause_name, _ in _reasons_of(subject, "unperturbed input")
+            for reading in property_failures.clause_readings(
+                module, family, clause_name, summary, ctx
+            )
+        )
     red = ~(summary["passed"].astype(bool) & summary["property_passed"].astype(bool))
-    return Judgement(wrong, frozenset(used), frozenset(decisive), bool(red.any()), implied)
+    return Judgement(wrong, frozenset(used), frozenset(decisive), bool(red.any()), implied, inputs)
+
+
+@functools.cache
+def _reasons_of(subject: str, reason: str) -> tuple[tuple[str, str, str], ...]:
+    """The ``(property, clause, argument)`` of each reason of one code that a subject states."""
+    if not REASONS.exists():
+        return ()
+    return tuple(
+        (family, clause, argument)
+        for name, family, clause, why in read_reasons(REASONS).itertuples(index=False, name=None)
+        for code, _, argument in [why.partition(": ")]
+        if name == subject and code == reason
+    )
 
 
 @functools.cache
@@ -990,14 +982,102 @@ def implied_by(
     return problems
 
 
+def witness_frames(argument: str) -> list[pd.DataFrame]:
+    """The rows an ``unperturbed input`` reason names, from its ``module:function`` argument.
+
+    Parameters
+    ----------
+    argument : str
+        ``package.module:function``; the function takes no argument and returns a sequence of
+        replication-row frames of the subject's property module.
+
+    Returns
+    -------
+    list of pandas.DataFrame
+        The frames.
+    """
+    name, _, function = argument.partition(":")
+    if not function:
+        raise ValueError(f"{argument!r} is not module:function")
+    return list(getattr(importlib.import_module(name), function)())
+
+
+def unperturbed_input(
+    subject: str, family: str, clause_name: str, argument: str, *, shard: int | None = None
+) -> list[str]:
+    """Check that no kind moves a clause's reading, and that rows built for it bind it.
+
+    A clause can read an input that no kind perturbs, such as a share of rows keyed on a text
+    column (the withheld limits of ``learned-rule-ovb-limits``) over a row count that no kind
+    changes.  It then never decides a verdict under a perturbation, although its threshold is
+    live.  The check reads the clause's complete-case reading on every row it applies to under
+    every kind of :func:`kinds`, which must equal the reading on the committed rows.  The
+    binding search reads the targeted and composed kinds besides, and writes a witness for a
+    pair that any of them decides, which :data:`REASONS` then may not hold.  The threshold is
+    bound by ``argument``, a ``module:function`` whose frames make the clause pass on one and
+    alone decide a failure on another, with the rule agreeing with the study on each
+    (:func:`~tests.studies.evidence.property_failures.decides_both_ways`).
+
+    Parameters
+    ----------
+    subject : str
+        A :data:`SUBJECTS` entry.
+    family : str
+        The property.
+    clause_name : str
+        The clause.
+    argument : str
+        The ``module:function`` of the frames (:func:`witness_frames`).
+    shard : int or None
+        Read only the kinds that :func:`shard_of` gives this shard, and the frames on shard 0.
+        None reads every kind and the frames.
+
+    Returns
+    -------
+    list of str
+        The failed conditions.  Empty when the reason holds.
+    """
+    if (family, clause_name, argument) not in _reasons_of(subject, "unperturbed input"):
+        raise ValueError(
+            f"{subject}: ({family}, {clause_name}, unperturbed input: {argument}) is not a "
+            f"reason of {REASONS.name}; judge() reads only the stated reasons"
+        )
+    problems: list[str] = []
+
+    def readings(kind: str) -> set[tuple[str, str, str, str, bool]]:
+        return {item for item in judge(subject, kind).inputs if item[:2] == (family, clause_name)}
+
+    committed = readings("none")
+    if not committed:
+        problems.append(f"{clause_name} applies to no row")
+    for kind in kinds(subject):
+        if shard is not None and shard_of(subject, kind) != shard:
+            continue
+        if readings(kind) != committed:
+            problems.append(f"{kind} moves {clause_name}")
+    if shard in (None, 0):
+        module, record = subject_of(subject)
+        with reduced(record) as cheap:
+            problems.extend(
+                property_failures.decides_both_ways(
+                    module, cheap, witness_frames(argument), family, clause_name
+                )
+            )
+    return problems
+
+
 #: Each reason a pair can carry in :data:`REASONS`, as ``code`` or ``code: argument``, and the
 #: function that verifies it.
-REASON_CHECKS = {
+REASON_CHECKS: dict[str, Callable[..., list[str]]] = {
     "fixed at size": fixed_at_size,
     "same module as": same_module,
     "implied by": implied_by,
     "unmoved and bound by": unmoved,
+    "unperturbed input": unperturbed_input,
 }
+
+#: The reasons that read every kind of their subject, so they run once per shard of it.
+SHARDED_REASONS = frozenset({"implied by", "unperturbed input"})
 
 
 def candidates_at_no_loss(subject: str) -> tuple[int, int, list[tuple[Any, ...]]]:
@@ -1179,15 +1259,16 @@ def _witness_group(row: tuple[str, ...]) -> str:
 
 
 def _reasons() -> list[Any]:
-    # A reason judges ``none`` on the group that judges ``none``.  An ``implied by`` reason
-    # reads a sweep of kinds besides, and each shard of its subject reads the kinds it judges.
+    # A reason judges ``none`` on the group that judges ``none``.  An ``implied by`` or an
+    # ``unperturbed input`` reason reads more kinds, and each shard of its subject reads the
+    # kinds it judges.
     rows = _table(REASONS, REASON_COLUMNS)
     if rows is None:
         return [pytest.param(None, None)]
     cases: list[Any] = []
     for row in rows:
         subject = row[0]
-        if row[3].partition(": ")[0] == "implied by":
+        if row[3].partition(": ")[0] in SHARDED_REASONS:
             for shard in range(shards(subject)):
                 cases.extend(_param(row, shard, group=group_name(subject, shard)))
         else:
@@ -1223,8 +1304,8 @@ def test_each_binding_witness_decides_its_clause(witness: tuple[str, ...] | None
 def test_each_stated_reason_holds(reason: tuple[str, ...] | None, shard: int | None) -> None:
     """A pair without a witness of its subject carries a reason, and the reason is checked.
 
-    An ``implied by`` reason runs once per shard of its subject, each case reading the sweep
-    kinds of its shard, so that the shards read every kind between them.
+    An ``implied by`` or ``unperturbed input`` reason runs once per shard of its subject, each
+    case reading the kinds of its shard, so that the shards read every kind between them.
     """
     assert reason is not None, f"{REASONS} does not exist"
     subject, family, clause, why = reason
@@ -1232,6 +1313,8 @@ def test_each_stated_reason_holds(reason: tuple[str, ...] | None, shard: int | N
     assert (family, clause) not in judge(subject, "none").decisive
     if code == "implied by":
         assert implied_by(subject, family, clause, argument, shard=shard) == []
+    elif code == "unperturbed input":
+        assert unperturbed_input(subject, family, clause, argument, shard=shard) == []
     else:
         assert REASON_CHECKS[code](subject, family, clause, argument) == []
 
@@ -1249,6 +1332,41 @@ def test_an_unmoved_reason_fails_where_a_kind_moves_the_cell() -> None:
         "gap-disabled helper misses the C clause",
     )
     assert any(problem.endswith("moves C__n_20000") for problem in problems), problems
+
+
+def test_an_unperturbed_reason_fails_where_a_kind_moves_the_clause(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Mutation control of :func:`unperturbed_input`'s committed-rows half (r4 review m2).
+
+    On the synthetic ``longitudinal_sdr_properties`` rows, ``coverage/0.5`` moves the
+    coverage clause of ``interval_calibration`` and leaves the bias clause of
+    ``root_n_and_efficiency`` where it was. The kinds are cut to that one and the frames'
+    check is stubbed, so the case reads only the readings ``judge`` stores.
+    """
+    subject = "tests.studies.longitudinal_sdr_properties"
+    witness = "tests.example:frames"
+    moved = ("interval_calibration", "coverage in calibration band")
+    kept = ("root_n_and_efficiency", "bias equivalent")
+    table = tmp_path / REASONS.name
+    pd.DataFrame(
+        [[subject, *pair, f"unperturbed input: {witness}"] for pair in (moved, kept)],
+        columns=list(REASON_COLUMNS),
+    ).to_csv(table, index=False)
+    monkeypatch.setattr(sys.modules[__name__], "REASONS", table)
+    monkeypatch.setattr(sys.modules[__name__], "kinds", lambda name: ("coverage/0.5",))
+    monkeypatch.setattr(sys.modules[__name__], "witness_frames", lambda argument: [])
+    monkeypatch.setattr(property_failures, "decides_both_ways", lambda *arguments: [])
+    for cached in (judge, _reasons_of, _implied_reasons):
+        cached.cache_clear()
+    try:
+        assert unperturbed_input(subject, *moved, witness) == [f"coverage/0.5 moves {moved[1]}"]
+        assert unperturbed_input(subject, *kept, witness) == []
+        with pytest.raises(ValueError, match="is not a reason"):
+            unperturbed_input(subject, "power", "rejection floor", witness)
+    finally:
+        for cached in (judge, _reasons_of, _implied_reasons):
+            cached.cache_clear()
 
 
 # ---- the binding search ------------------------------------------------------------------------

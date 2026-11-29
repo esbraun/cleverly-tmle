@@ -811,8 +811,8 @@ class TestTheStudyRefusesTheSameRows:
 class TestTheAssessmentRows:
     """The rows of the sensitivity analyses that a learned-rule fit reads.
 
-    The omitted-variable point bound and its robustness value, elements and contour run on the
-    fit's frozen fold rules (X11 part (n)). The benchmark, the E-value and the missingness
+    The omitted-variable bound with its limits, and its robustness value, elements and contour,
+    run on the fit's frozen fold rules (X11 parts (n) and (n2)). The benchmark, the E-value and the missingness
     analyses read unavailable, and each call refuses with the same sentence. Simulated
     confounding and the other refutations run, because their replay holds the realized fold
     rules (X82 part F4).  The summarize rows and ``truncation_curve`` run; the capability sweep

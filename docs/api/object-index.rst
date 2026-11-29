@@ -139,12 +139,12 @@ categorized API tables.
    cleverly.ValidationReport
    cleverly.Replayability
    cleverly.TruncationCurve
-   cleverly.VariableImportanceEntry
-   cleverly.VariableImportanceResult
-   cleverly.ImportanceFacts
+   cleverly.ExposureRankingEntry
+   cleverly.ExposureRankingResult
+   cleverly.ExposureRankingFacts
    cleverly.assessment.CandidateReports
-   cleverly.variable_importance
-   cleverly.variable_importance_plan
+   cleverly.rank_exposures
+   cleverly.rank_exposures_plan
    cleverly.load
    cleverly.SuperLearner
    cleverly.CleverlyError

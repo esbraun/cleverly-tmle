@@ -489,9 +489,10 @@ $c = 2$.
 The last row follows from the package `SuperLearner`. For a classification task, its inner split
 stratifies on the learner target (`src/cleverly/learners/super_learner.py`), and the fold resolver
 raises when a class has one member (`src/cleverly/learners/crossfit.py`). With two rows in each
-class, every inner training set holds both classes. A `SuperLearner` with `task=None` counts when
-it infers a classification task from its target. The default learner for a binary role is a
-classification `SuperLearner`, so the rule applies when you pass no learner.
+class, every inner training set holds both classes. A classification role passes its task to a
+`SuperLearner` with `task=None` (`resolve_learner`), so that learner counts too, at any number of
+arms. The default learner for a binary role is a classification `SuperLearner`, so the rule
+applies when you pass no learner.
 
 The preflight reads the resolved learner of each role and fits nothing. It cannot see a
 `SuperLearner` nested inside a user pipeline or another wrapper. That learner can still fail
@@ -1512,7 +1513,7 @@ rows.
 | replay and `refit` | carried. A refit of a known-mechanism fit reproduces it bit for bit |
 | `retarget`, the truncation curve, the MNAR tilt, and the omitted-variable bound | read the cached declared mechanism |
 | the omitted-variable `benchmark` | refused. A declared mechanism does not change when a covariate is dropped. Under `mechanism_law="sample"` it is refused too, because a refit without the covariates would still divide by the declaration that reads them |
-| `variable_importance` | not carried. Each candidate is a different treatment with no declaration |
+| `rank_exposures` | not carried. Each candidate is a different treatment with no declaration |
 
 A fit with `conditional_form="known_score"` (below) keeps that form in every reader that refits
 or re-solves through the estimator: the bootstrap, `refit`, `retarget`, the truncation curve, and
@@ -1522,7 +1523,7 @@ declared probability of the conditioning arm, the functional that form estimates
 the omitted-variable bound (with its contour, elements and robustness value) and the marginal
 sensitivity bound rebuild the ATT and ATC as the mean
 over the conditioning arm, so they refuse those two estimands of a known-score fit, and run on
-its other estimands. `variable_importance` fits each candidate treatment with the arm-mean form,
+its other estimands. `rank_exposures` fits each candidate treatment with the arm-mean form,
 because a candidate declares no mechanism. The figures read what the fit reports: the influence
 plot of the ATT draws the known-score curve, and the truncation-curve figure draws the carried
 sweep.
@@ -1646,6 +1647,12 @@ The conditions come from JCI, Theorem 6 and Corollary 3. The data cannot confirm
 C3 fails at an exceptional law, where the effect is zero for a share of units and the learner is
 consistent. The fold rules then have no fixed limit, and the interval can under-cover. Two
 registered studies measure the interval. The table gives their readings.
+
+The omitted-variable bound's limits need three more conditions of their own, stated with the bound
+([the bound of a learned-rule value](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)).
+C3ν: the Lemma 3 score of each fold's rule converges in $L^2$ to the score of a fixed rule. C4ν:
+$\lVert\hat g_v - g_0\rVert^2 = o_P(n^{-1/2})$ in each fold. C6ν: each fold norm $\nu_v^2$ stays
+away from 0.
 
 | study | laws | reading |
 | --- | --- | --- |
@@ -1984,7 +1991,7 @@ learner, and its remedy names the stacked report or fewer strata, as for an arm 
 | the stacked report, `cv_evaluation=False` | admitted, experimental. Stratum $s$ targets $\sum_v (W_{v,s}/W_s)\Psi_{s,d_{nv}}(P_0)$ ([the stacked report](#learned-rules)) |
 | `id=` | refused before any learner under either report, [X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata): the clustered stratum variance and its $t$ reference are unchecked |
 | `targeting_scheme="fold"` | refused before any learner, [X61](../roadmap.md#x61-fold-targeting-and-fold-evaluation) part (b), as for every stratified fit |
-| the omitted-variable bound | runs as a point bound. A stratum value reads the combined representer restricted to its stratum, $1\{S = s\} g^\star / (g\, p_s)$, and the marginal value the unrestricted one. Its limits refuse, [X11](../roadmap.md#x11-learned-policy-follow-ups) part (n2) |
+| the omitted-variable bound | runs, with its limits. A stratum value reads the combined representer restricted to its stratum, $1\{S = s\} g^\star / (g\, p_s)$, and the marginal value the unrestricted one. Its limits' curve adds the stratum share's term |
 | `freeze_learned_rule`, the frozen-rule replay, `simulated_confounding`, the `refute` tests that hold the rules, `placebo` | admitted on one split, for the marginal and for each stratum. The placebo of a stratum reads against the stratum's outcome mean $E[Y \mid S = s]$, the value of every rule inside the stratum under the placebo law |
 
 `tests/unit/test_learned_rule_strata.py` checks the construction on an exact discrete law whose
@@ -2061,7 +2068,7 @@ $\tilde\psi^{s}_{0n}$.
 | `repeats` above 1 with `id=` | refused, row 8 of the table below |
 | `strata=` | admitted, experimental. Stratum $s$ targets $\sum_v (W_{v,s}/W_s)\,\Psi_{s,d_{nv}}(P_0)$, with $W_{v,s}$ the weight mass of fold $v$ in the stratum, and the shipped stratified fluctuation solves each stratum's pooled score under that weighting |
 | `strata=` with `id=` | refused, row 7 of the table below, as under fold evaluation |
-| the omitted-variable bound | runs as a point bound. Its combined representer averages the fold rules with the weights $W_v/W$. Its limits refuse, [X11](../roadmap.md#x11-learned-policy-follow-ups) part (n2) |
+| the omitted-variable bound | runs, with its limits. Its combined representer averages the fold rules with the weights $W_v/W$, and the limits' curve carries the estimated fold weights |
 
 The stacked report motivates its own use with clusters. When cluster sizes depend on the outcome,
 the fold-evaluated point carries a ratio bias of order $V/J$, and the stacked point a smaller one:
@@ -2233,7 +2240,7 @@ the record describes it.
 | `simultaneous=True`, the default | no band over a known value or a contrast, [X11](../roadmap.md#x11-learned-policy-follow-ups) (c2). The fit skips the band and `summary()` says why, as for a Student $t$ reference, and `simultaneous_bands()` called on those estimates raises `CapabilityError` (`inference_gap`). The stratified band of the learned-rule value alone still runs when only `ey_learned_rule` is requested |
 | `policies=`, `incremental=` or `msm=` | refused, X11 (c2), row 2 of the table below |
 | `repeats` above 1 with `id=`, and `strata=` with `id=` | refused, rows 8 and 7 |
-| the omitted-variable bound | the bound of each value runs, the learned-rule value as a point bound and each known value as a regime bound. The bound of a contrast runs as a point bound, with representer $(g^\star - K)/g$ |
+| the omitted-variable bound | the bound of each value runs, the learned-rule value with its limits and each known value as a regime bound. The bound of a contrast runs, with its limits, and representer $(g^\star - K)/g$ |
 
 `tests/unit/test_learned_rule_contrast.py` holds the witnesses. At unequal folds with a
 misspecified outcome regression, the contrast's point, variance and curve equal the difference
@@ -2307,7 +2314,7 @@ above.
 | `intermediate=` beside a natural course | refused (`different_estimand`). The learned value holds the intermediate at a level and the natural course does not hold it |
 | `ey_natural_course` without a declared natural course | refused as a declaration error |
 | fold-evaluated `strata=` | refused with the stratified fold-evaluated refusal, [X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata) |
-| the omitted-variable bound | `ey_natural_course` refuses, since it has no confounding to bound. Its contrast runs as a point bound, with representer $g^\star/g - 1$ |
+| the omitted-variable bound | `ey_natural_course` refuses, since it has no confounding to bound. Its contrast runs, with its limits, and representer $g^\star/g - 1$ |
 | `simulated_confounding` | the contrast replays: the frozen rule (or, for the optimal rule, the relearned rule) beside the natural course, whose cell is the perturbed outcome mean. `ey_natural_course` refuses (`invalid_declaration`): it is $E[Y]$, which no simulated common cause moves |
 
 `tests/unit/test_learned_rule_natural_course.py` and `tests/unit/test_learned_rule_contrast_study.py`
@@ -2351,7 +2358,7 @@ assigns that arm.
 | the plug-in rule under the fold-evaluated report on rows, at three arms | admitted, experimental. The key's treatment reads `arms3` in place of `binary`. The [three-arm study](method-evidence/learned-rule-arms.md) registered row `T45` for it, and the row was withdrawn when the study's conservative coverage cell failed under the shipped logit interval |
 | the plug-in rule under the stacked report or in sample, fold targeting, known weights, `id=`, `strata=`, `repeats` above 1 on rows, and known regimes beside the rule; and every fit over four or more arms | admitted, experimental. The key's treatment reads `arms3` or `arms4` and above, and no row declares these compositions |
 | `LearnedRule(loss="blip")` or `loss="weighted_classification"` | refused, row 4 of the table below, [X11](../roadmap.md#x11-learned-policy-follow-ups) (d2). Both pseudo-outcomes compare two arms. The remedy is the plug-in rule `LearnedRule()`, or a fixed rule `TMLE(interventions=[Rule(..., rule_kind="known")])` |
-| the omitted-variable bound | runs as a point bound, with the combined representer averaging the fold rules' one-hot densities over every arm. Its limits refuse, X11 (n2) |
+| the omitted-variable bound | runs, with its limits, and the combined representer averages the fold rules' one-hot densities over every arm |
 | `simulated_confounding` and the `refute` tests that hold the rules | run, with each row's realized arm held fixed. Over more than two arms `simulated_confounding` swaps one declared `arm_pair`, as for any multi-arm fit |
 
 `tests/unit/test_learned_rule_arms.py` holds the witnesses. At two arms six configurations
@@ -2441,7 +2448,7 @@ estimator, which is valid there, is a different estimator, and
 | `intermediate=` with the plug-in rule, and `OptimalRuleValue(intermediate=z)` | with known $g$ under the fold-evaluated report, supported, row `T57.intermediate`; otherwise experimental. Each level targets $\Psi^z_{d_0^z}$ |
 | `ey_learned_rule` or `ate_learned_rule` beside it, or `ate_optimal_rule` without it | refused as a declaration, row 2: the names would read one estimate as two targets |
 | strata with `id=`, a rule learner with `intermediate=`, and every other row of the table below | refused as for the learned-rule value with the same setting, with the same text |
-| the omitted-variable bound | an asymmetric point bound in every setting of the learned-rule bound and beside known regimes, with the strengths read uniformly over every regime; for the contrast with the natural course, over every deterministic rule and the fold rules' average regime only. One side is the learned-rule bound, and the side the rule's value pushes (the lower side of comparator minus rule) reads the largest second moment over regimes at each row, $\nu^2_{\sup} = E[\max_a 1/g(a \mid W)]$ for the plain value ([the point bound of the value of the optimal rule](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)). The limits and `benchmark()` refuse |
+| the omitted-variable bound | an asymmetric bound in every setting of the learned-rule bound and beside known regimes, with the strengths read uniformly over every regime; for the contrast with the natural course, over every deterministic rule and the fold rules' average regime only. One side is the learned-rule bound, and the side the rule's value pushes (the lower side of comparator minus rule) reads the largest second moment over regimes at each row, $\nu^2_{\sup} = E[\max_a 1/g(a \mid W)]$ for the plain value ([the bound of the value of the optimal rule](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)). Its limits run: the learned-rule side reads the learned-rule limits, and the other side the exact known $\nu^2_{\sup}$ or, with an estimated mechanism, a doubly robust majorant of it. `benchmark()` refuses |
 | `simulated_confounding` | each cell relearns the rule on the fit's folds and repeat seeds, so it reads the optimal value of its perturbed law ([the simulated common-cause surface](validation-methods.md#simulated-common-cause-stress-surface)). Beside known regimes or a natural course the comparators stay at their stored densities; with strata the rule is relearned once per fold for every stratum; at a level of the intermediate the level's rules are relearned. The E-value and the missingness tilt keep their F27 rows. The `refute` tests run as on the learned-rule value |
 
 Every composition decomposes the error as above, under the setting's law:
@@ -2615,7 +2622,7 @@ the other level as a fit of its own when it passes. `tests/unit/test_learned_rul
 | missing outcomes, `delta=` | refused, row 5, [F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions) |
 | `strata=` under `cv_evaluation=True` | refused, the [X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata) refusal of an intermediate variable beside fold-evaluated strata. The remedy is the stacked report |
 | `LearnedRuleValue(intermediate=z)` beside `PointTreatment(intermediate=...)` | runs: the method layer fits the engine's level-$z$ result, the same numbers bit for bit. A learned-rule estimand without `intermediate=` on such a design, or with it on a design without one, refuses as a declaration error. `OptimalRuleValue(intermediate=z)` runs the same way |
-| the omitted-variable bound of every name of the fit | runs as a point bound. At level $z$ the representer is $1\{Z = z\} g^\star_z(A \mid W) / (g(A \mid W)\, q(z \mid A, W))$. Its limits refuse, X11 (n2) |
+| the omitted-variable bound of every name of the fit | runs, with its limits. At level $z$ the representer is $1\{Z = z\} g^\star_z(A \mid W) / (g(A \mid W)\, q(z \mid A, W))$ |
 | `simulated_confounding` and the E-value | a method-layer fit (`LearnedRuleValue(intermediate=z)`) replays the rules frozen at the level, and `OptimalRuleValue(intermediate=z)` relearns them, with every cell holding $Z = z$; a treatment strength keeps the F15 refusal. An engine fit records no identification metadata for `simulated_confounding`. The E-value keeps its F27 row |
 | `refute`, and a `FrozenLearnedRule` replay | run at the level the rules were frozen from. A replay at another level, or `TMLE.fit` with `intermediate=` and a frozen rule, refuses, because each level learns its own rules. The placebo permutes $A$ alone, so every rule's value at $z$ is $E_W E(Y \mid Z = z, W)$, not $E[Y]$; the placebo of a level, a known-regime value beside it or a stratum alias reads against a TMLE of that value with $Z$ as the treatment, and the reading is descriptive ([refutation operations](validation-methods.md#refutation-operations)). The placebo of a contrast beside a known regime runs against 0. `random_common_cause` and `subset` run |
 
@@ -2730,12 +2737,19 @@ the stochastic regime that averages the $V$ rules with the report's fold weights
 reads its representer from `fold_rules`
 ([omitted-variable bounds](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)).
 
-The bound of a cross-fitted fit is a point bound: its limits and `benchmark()` refuse. The
-in-sample fit's bound publishes its limits ([one rule fitted on all rows](#learned-rules)),
-and its `benchmark()` refuses too. Its one rule is every row's rule, so a short model that holds
-it fixed is well posed, and that benchmark is not built.
+Each limit adds to its end of the bound the sampling uncertainty of the estimate and of the bias.
+Under cross-fitting the bias it reads is a fold-norm scale, each fold's rule scored only on the
+rows it was not learned from, and a limit is clamped at the end of its point bound. The limits
+are refused (C6ν) when fewer than 10 effective held-out units carry a fold norm, or when a fold
+norm estimate is not more than two standard errors above 0. The units are the rows where the rule
+differs from a contrast's comparator, or a value's rows in its population, and they are clusters
+on a clustered fit
+([the fold-norm scale](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)). The in-sample fit's limits read
+the point scale ([one rule fitted on all rows](#learned-rules)). `benchmark()` refuses on both.
+The in-sample fit's one rule is every row's rule, so a short model that holds it fixed is well
+posed, and that benchmark is not built.
 
-The point bound runs in every setting the fit admits. The bound of a fit of several splits reads
+The bound and its limits run in every setting the fit admits. The bound of a fit of several splits reads
 the mean of every split's regime as one draw and is centred at the reported mean. The stacked
 report weights each fold's rule by its fold's share $W_v/W$ of the weight mass. A stratum value
 restricts the representer to its stratum, a fit over more than two arms averages the rules over
@@ -2743,14 +2757,16 @@ every arm, and at a level of an intermediate the representer divides by the leve
 A contrast with a known regime or the natural course reads the difference of the two
 representers.
 
-[X11](../roadmap.md#x11-learned-policy-follow-ups) part (n2) holds the limits and
-the benchmark. A `FrozenLearnedRule` replay refuses, because it holds no fold rule.
+[X11](../roadmap.md#x11-learned-policy-follow-ups) part (n2) holds the benchmark and the
+limits' coverage study. A `FrozenLearnedRule` replay refuses, because it holds no fold rule.
 
-A fit of the value of the optimal rule gets an asymmetric point bound in the same settings: its
-lower side is the learned-rule bound above, and its upper side adds the bound over every rule,
-with $\nu^2_{\sup} = E[\max_a 1/g(a \mid W)]$
-([the point bound of the value of the optimal rule](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)).
-Its limits refuse, the in-sample fit's included, and so does `benchmark()`. Beside known regimes
+A fit of the value of the optimal rule gets an asymmetric bound in the same settings: one side is
+the learned-rule bound above, and the side the rule's value pushes adds the bound over every rule,
+with $\nu^2_{\sup} = E[\max_a 1/g(a \mid W)]$ for the plain value
+([the bound of the value of the optimal rule](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)).
+Its limits read the learned-rule limits on one side, and on the other the exact $\nu^2_{\sup}$ when
+the mechanism is known or a doubly robust majorant of it when it is estimated. `benchmark()`
+refuses. Beside known regimes
 the contrast `ate_optimal_rule` gets the same asymmetric bound. The doubly robust estimate of
 $\nu^2_{\sup}$ runs only with a known treatment mechanism and no intermediate, and refuses
 otherwise ([F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions)). Its `simulated_confounding` relearns the rule in every cell on the fit's folds and repeat seeds, at any

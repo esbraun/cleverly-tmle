@@ -991,7 +991,7 @@ def test_sample_operations() -> None:
     """Plan section 6: one call for each operation the earlier tests do not reach.
 
     The benchmark refuses: a refit without the covariates would still divide by the
-    declaration that reads them.  ``variable_importance`` takes no declaration, so the
+    declaration that reads them.  ``rank_exposures`` takes no declaration, so the
     reading never reaches it.
     """
     from cleverly import ConditionalContrast

@@ -3708,7 +3708,7 @@ BANDS_TITLE: Final = "Simultaneous {level} bands"
 SPREAD_TITLE: Final = "Spread across cross-fitting splits"
 SEARCH_TITLE: Final = "Collaborative treatment-model search"
 ENSEMBLE_TITLE: Final = "Super learner"
-IMPORTANCE_TITLE: Final = "Variable importance"
+EXPOSURE_RANKING_TITLE: Final = "Exposure ranking"
 OAT_TITLE: Final = "Outcome-adaptive treatment model"
 DERIVATIVE_TITLE: Final = "Collaborative TMLE, derivative form"
 REDUCED_TITLE: Final = "DR-TMLE extra regressions"
@@ -4402,6 +4402,23 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "The bound keeps the rules the fit learned fixed, so it reads confounding of the "
             "value of those fixed rules, not of the procedure that learned them."
         ),
+        "rule_limits": (
+            "Each one-sided limit adds the sampling uncertainty of the estimate and of the "
+            "bias to its end of the range."
+        ),
+        "rule_limits_fold": (
+            "The bias the limits read for the learned rules scores each fold's rule only on "
+            "the rows that rule was not learned from."
+        ),
+        "optimal_rule_limits_exact": (
+            "The limit on the side the best rule's value pushes reads the same largest bias "
+            "as the range, read exactly from the known treatment probabilities."
+        ),
+        "optimal_rule_limits_majorant": (
+            "The limit on the side the best rule's value pushes reads a doubly robust upper "
+            "bound on the largest bias of the range, because that largest bias has no "
+            "standard error when the treatment probabilities are estimated."
+        ),
         "optimal_rule_reading": (
             "Each cell learns the rule again from its altered data, so it reads confounding "
             "of the value of the best rule, and the rule itself moves with the confounding."
@@ -4460,18 +4477,24 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "assume_consistent_mechanism=True the bound is a point bound, and no cited "
             "source gives its standard error. {alternative}"
         ),
-        "limits_withheld_learned_rule": (
-            "No one-sided limits or limit robustness value: the bound of a learned rule's "
-            "value is a point bound, because the estimate of the average squared weight "
-            "applies each fold's rule to rows that rule was learned on, and no standard "
-            "error is derived for that. {alternative}"
+        "limits_withheld_fold_norm": (
+            "No one-sided limits or limit robustness value: in at least one fold too few "
+            "held-out rows carry the bias scale the learned-rule limits read (the rows where "
+            "the rule differs from the comparator, or for a value the fold's rows in its "
+            "population), so that scale has no usable standard error. Both limits are "
+            "withheld as a pair. {alternative}"
         ),
-        "limits_withheld_optimal_rule": (
-            "No one-sided limits or limit robustness value: the bound of the value of the "
-            "best rule is a point bound. The side the best rule's value pushes reads the "
-            "average of the largest inverse treatment probability over arms, a maximum with "
-            "no derived standard error, and the other side is the point bound of the learned "
-            "rules' value. "
+        "limits_withheld_fold_precision": (
+            "No one-sided limits or limit robustness value: in at least one fold the "
+            "estimate of the bias scale the learned-rule limits read is too close to zero, "
+            "given its sampling error, for the square root the limits take. Both limits are "
+            "withheld as a pair. {alternative}"
+        ),
+        "limits_withheld_fold_mechanism": (
+            "No one-sided limits or limit robustness value: in at least one fold the "
+            "estimate of the bias scale the learned-rule limits read lies well below zero, "
+            "further than sampling error usually reaches. That points to a treatment model "
+            "the limits' derivation does not cover. Both limits are withheld as a pair. "
             "{alternative}"
         ),
         "limits_withheld_jackknife": (

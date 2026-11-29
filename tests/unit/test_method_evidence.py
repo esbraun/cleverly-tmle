@@ -102,6 +102,12 @@ GATED_OFF_GRID: dict[str, str] = {
         "(ship-rule.csv, floors.csv), not from a property family. It declares no property cell "
         "and no comparator, so the switched variance has no grid row of its own"
     ),
+    "continuous-survival-bootstrap": (
+        "its 12 percentile rows at the median and upper quartile gated the declared run of "
+        "f43bf6af by the primary rule; its calibration rule, shrunk-SE control, paired Wald "
+        "readings and first quartile are reported tables with no verdict, not a property family. "
+        "It declares no property cell and no comparator, so the bootstrap has no grid row"
+    ),
     "continuous-time-longitudinal": (
         "its 48 primary rows, its mechanism_correct rows, the plug-in control and its "
         "calibration rows with their shrunk-SE controls gated the declared run of 8cead461 "
@@ -1874,7 +1880,7 @@ class TestPublishedVerdicts:
             assert bool(targeting["property_passed"].iloc[0]) is bool(
                 targeting["passed"].all()
                 and _alternatives_hold(targeting)
-                and targeting["targeting_displacement"].iloc[0]
+                and targeting[_displacement_column(study)].iloc[0]
                 >= study.properties().TARGETING_DISPLACEMENT
             )
 
@@ -2095,6 +2101,22 @@ def _with_alternative(row: Any, endpoint: Any) -> bool:
     return bool(endpoint) and bool(alternative)
 
 
+def _displacement_column(study: StudyRecord) -> str:
+    """The summary column a study publishes its targeting-necessity displacement in.
+
+    A study that declares its family as a :class:`property_verdicts.Necessity` names the
+    column there (``adaptive-iptw`` writes ``untargeted_displacement``); the others write
+    ``targeting_displacement``.
+    """
+    for declared in vars(study.properties()).values():
+        if isinstance(declared, property_verdicts.Necessity) and declared.family in {
+            "targeting_necessity",
+            "stratum_targeting_necessity",
+        }:
+            return declared.column
+    return "targeting_displacement"
+
+
 def _alternatives_hold(frame: pd.DataFrame) -> bool:
     """Whether every control row that declares an alternative target recovers it."""
     if "alternative_bias_equivalent" not in frame:
@@ -2116,6 +2138,9 @@ BIAS_GATED_PROPERTIES = frozenset(
         # X82 SG: the O1 bound with the masked sigma^2 inside the margin, the bound with the
         # observed-rows sigma^2 outside it.
         "response_mask_necessity",
+        # X11 (n2): each learned-rule limit end with its scale inside the margin, and the same
+        # end with a planted scale defect (a share, mask, comparator or upper scale) outside it.
+        "rule_bound_necessity",
         # X16's three-arm pair: the positive cell's bias inside the margin, the control's
         # outside it.
         "multi_arm",
@@ -2163,6 +2188,9 @@ BIAS_GATED_PROPERTIES = frozenset(
         # outside it (``option-treatment-adjustment``).
         "trim_point",
         "trim_necessity",
+        # X80: the same pair on the hazard path (``option-ratio-trim-hazard``).
+        "hazard_trim_point",
+        "hazard_trim_necessity",
         "order_necessity",
         "order_double_robustness",
         "patience_bias",
@@ -2407,7 +2435,7 @@ SAME_DRAW_FAMILIES = {
     ),
     "survival-node-bounds": (frozenset({"binding_witness", "interval_calibration"}),),
     # ``variable-importance`` (X125, design section 7): one property sample of a law is one
-    # ``variable_importance`` run, whose adjusted p-values every family reads. The FWER of a
+    # ``rank_exposures`` run, whose adjusted p-values every family reads. The FWER of a
     # complete null and its controls, the FWER and the power of a mixed law, and the
     # calibration rows beside them are separate claims on the same joint fit by design: the
     # step-down's claim is about the run's rows together. No clause reads two verdicts jointly.
@@ -2436,6 +2464,9 @@ SAME_DRAW_FAMILIES = {
     # shows that trimming leaves a remainder that double robustness otherwise removes, on the
     # draws whose correct-outcome fits the point cells measure.
     "option-ratio-trim": (frozenset({"trim_necessity", "trim_point"}),),
+    # ``option-ratio-trim-hazard`` (X80): every fit reads one draw of law LH per replicate, for
+    # the same reason.
+    "option-ratio-trim-hazard": (frozenset({"hazard_trim_necessity", "hazard_trim_point"}),),
     # ``refuter-calibration-continuous-survival`` (X101): each subset power cell rescales the
     # subset statistic of one of the first 50 size trials by 1/2 or 2, so it reads the size
     # draws by construction (``trial_readings`` in the study module).  It controls the rule's
@@ -2508,6 +2539,12 @@ SAME_DRAW_FAMILIES = {
 #: refused, so no cell establishes that any of them is valid.
 DIAGNOSTIC_PROPERTIES = frozenset(
     {
+        # X11 (n2) (``learned-rule-ovb-limits``): the one-sided coverage of the exact endpoint,
+        # the fold-norm gap on two laws outside the gated cells, and the upper-scale control at
+        # the reporting cell S9, each reported with no verdict.
+        "exact_endpoint_coverage",
+        "fold_norm_gap",
+        "reporting_necessity",
         # ``variable-importance`` (X125): the false discovery rows of every adjustment, the
         # error of the estimated correlation, and the rows read without adjustment for the
         # other candidates, each reported beside the gated FWER cells.
@@ -2619,6 +2656,7 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         "contrast_residual",
         "step_bound",
         "trim_reported",
+        "hazard_trim_reported",
         "markov_reported",
         "reported_estimate",
         "reported_stop",
@@ -5241,6 +5279,8 @@ class TestPropertyDifferential:
                 rule.clause(argument)
             if code == "same module as":
                 assert argument in job.SUBJECTS, argument
+            if code == "unperturbed input":
+                assert job.witness_frames(argument), argument
 
 
 def _comparator_label_findings(

@@ -50,7 +50,15 @@ from .._typing import BoolArray, FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
 from ..exceptions import DataError
 from ..utils.parallel import map_parallel
-from ._fitting import Task, as_target, fit_learner, infer_task, predict_mean, seed_unset
+from ._fitting import (
+    Task,
+    as_target,
+    clone_learner,
+    fit_learner,
+    infer_task,
+    predict_mean,
+    seed_unset,
+)
 from .crossfit import Folds, make_folds
 from .library import _resolve_library
 
@@ -188,8 +196,10 @@ class SuperLearner(BaseEstimator):
         omitted, the concrete default library is histogram gradient boosting, a
         random forest, and a task-appropriate lasso model.
     task : {"classification", "regression"} or None
-        ``"classification"`` for a 0/1 target, ``"regression"`` otherwise;
-        ``None`` infers it from ``y`` at fit time.
+        ``"classification"`` for a class target (0/1, or three or more class codes,
+        fitted one-vs-rest), ``"regression"`` otherwise. ``None`` infers it from ``y`` at
+        fit time, and reads only a 0/1 target as classification. An estimator's classification role
+        sets ``"classification"`` on a clone (:func:`resolve_learner`).
     meta_learner : {"auto", "cc_ls", "nnls", "nnloglik", "discrete"}
         How to combine candidates.  See the module docstring.  ``"auto"`` picks
         ``"nnloglik"`` for a classification task and ``"cc_ls"`` otherwise.
@@ -834,6 +844,12 @@ def resolve_learner(
     turn seeds its candidates. An explicit seed is kept, and ``random_state=None`` leaves the
     learner as it is.
 
+    A classification role gives its task to an explicit SuperLearner with ``task=None``, on a
+    clone. The ensemble would otherwise infer its task from the target, and
+    :func:`~cleverly.learners._fitting.infer_task` reads only a 0/1 target as classification,
+    so a treatment with three or more arms would fit a regression ensemble with no
+    ``predict_proba``. A regression role leaves ``task=None`` to the target.
+
     A free function rather than a method so that the C-TMLE candidate search -- and
     anything else that needs the same learner the estimator would have built -- does
     not have to reach into a private method on the estimator to get one.
@@ -856,4 +872,9 @@ def resolve_learner(
     from .library import _validate_learner
 
     _validate_learner(spec, "nuisance learner", optional=False)
+    if isinstance(spec, SuperLearner) and spec.task is None and task == "classification":
+        # The role knows its task; the target need not show it. infer_task reads only a 0/1
+        # target as classification, so arm codes {0, 1, 2} would fit a regression ensemble
+        # with no predict_proba. A 0/1 target infers classification anyway.
+        spec = clone_learner(spec).set_params(task=task)
     return seed_unset(spec, random_state)

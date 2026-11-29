@@ -211,7 +211,7 @@ from ..utils.phases import (
 from ._fit_cache import cached
 from .data import LongitudinalData, RegimenMasks
 from .pooled_hazards import PooledCensoring, fit_pooled_censoring
-from .ratio_trim import RatioTrim
+from .ratio_trim import RatioTrim, bound_implied
 from .regimen import DynamicRegimen, Plan, Regimen, RegimenSpec
 
 if TYPE_CHECKING:
@@ -508,12 +508,8 @@ class Mechanism:
             return raw, bounded
         density = plan.intervention_density(data)
         implied = trim.implied_cumulative(np.cumprod(density, axis=1, dtype=np.float64), raw)
-        lower, upper = bounds
-        limited = bound(implied, lower, upper)
-        if not plan.has_policy:
-            return implied, limited
         touched = np.logical_or.accumulate(trim.trimmed, axis=1)
-        return implied, np.where(touched, np.maximum(implied, lower), limited)
+        return implied, bound_implied(implied, touched, bounds, has_policy=plan.has_policy)
 
     def _cumulative_with_unbounded(
         self,

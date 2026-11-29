@@ -1123,7 +1123,8 @@ class TestWidenedConsumers:
             monkeypatch,
             omitted_module,
             omitted_module,
-            "_limit",
+            # The margin is applied where each limit is read and clamped; _limit wraps it.
+            "_clamped_limit",
             [("margin=max(margins),", "margin=0.0,")],
         )
         with pytest.raises(AssertionError):

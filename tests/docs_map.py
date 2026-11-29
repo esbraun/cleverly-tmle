@@ -120,7 +120,7 @@ PUBLISHED: tuple[str, ...] = (
             "exceptions",
             "msm",
             "targeting_curves",
-            "variable_importance",
+            "exposure_ranking",
         )
     ),
 )
@@ -612,13 +612,13 @@ AREAS: tuple[Area, ...] = (
         (UG + "assessment.md",),
     ),
     _area(
-        "variable importance",
+        "exposure ranking",
         (
-            S + "variable_importance.py",
-            S + "_importance_assessment.py",
+            S + "exposure_ranking.py",
+            S + "_exposure_ranking_assessment.py",
             "tests/studies/variable_importance*.py",
         ),
-        (TR + "validation-methods.md", UG + "variable-importance.md"),
+        (TR + "validation-methods.md", UG + "rank-exposures.md"),
         see=(
             UG + "methods-learners.md",
             API + "results-assessment.md",

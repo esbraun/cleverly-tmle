@@ -23,6 +23,7 @@ studies declare neither, so each has a page and no grid row:
 - [CV-TMLE of the fold-local learned-rule value at exceptional and weak-blip laws](learned-rule-cvtmle-boundary.md): no property cell and no comparator in its record; published under the `reporting` policy.
 - [collaborative TMLE of a risk curve](survival-ctmle.md): no property cell and no comparator in its record; published under the `reporting` policy.
 - [continuous-time survival switched variance](continuous-survival-variance.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
+- [continuous-time survival full-refit bootstrap](continuous-survival-bootstrap.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
 - [continuous-time longitudinal TMLE](continuous-time-longitudinal.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
 - [Adaptive TMLE with external data](adaptive-tmle-trial.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
 - [Adaptive TMLE under selective enrollment](adaptive-tmle-selective.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
@@ -228,6 +229,7 @@ structural-nested-mean
 :caption: Survival and competing risks
 :maxdepth: 1
 
+continuous-survival-bootstrap
 continuous-survival-causes
 continuous-survival-functionals
 continuous-survival-variance
@@ -264,6 +266,7 @@ option-markov-order
 option-outcome-by-arm
 option-patience
 option-ratio-trim
+option-ratio-trim-hazard
 option-stopping-ltmle
 option-stopping-point
 option-treatment-adjustment
@@ -288,6 +291,7 @@ variable-importance
 
 calibration-slope-warning
 evalue-limit-coverage
+learned-rule-ovb-limits
 marginal-bound-limit-coverage
 missingness-tilt
 omitted-variable-bound-plugin-standard-error

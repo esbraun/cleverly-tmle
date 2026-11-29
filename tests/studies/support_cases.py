@@ -3769,6 +3769,31 @@ def _x76_trim_cases() -> tuple[RowCase, ...]:
     )
 
 
+def _x80_trim_hazard_cases() -> tuple[RowCase, ...]:
+    """The cases of ``option-ratio-trim-hazard`` (X80): ``G65``.
+
+    Each runs the study's own trimmed fit with the correct hazards on a draw of law ``LH``.
+    """
+    module, slug = "_option_trim_hazard_law", "option-ratio-trim-hazard"
+
+    def case(row: str, setting: str) -> RowCase:
+        return _observed(
+            row,
+            slug,
+            setting,
+            f"{module}.py:474",
+            module,
+            lambda law: law.sample(400, 0),
+            lambda law, frame: law.fit(frame, law.SETTINGS[setting]),
+        )
+
+    return tuple(
+        case(f"G65.{targeting}.{splitting}", f"{targeting}_{cell}_right_trim95")
+        for targeting in ("iterative", "one_step")
+        for splitting, cell in (("in_sample", "in_sample"), ("cross_fitted", "stacked"))
+    )
+
+
 def _x76_markov_cases() -> tuple[RowCase, ...]:
     """The case of ``option-markov-order`` (X76 part (f)): ``G57``, the order-1 fit on ``LF1``."""
     module = "_option_markov_law"
@@ -3852,6 +3877,7 @@ CASES: tuple[RowCase, ...] = (
     *_x35_known_score_cases(),
     *_x76_stopping_long_cases(),
     *_x76_trim_cases(),
+    *_x80_trim_hazard_cases(),
     *_x76_markov_cases(),
     *_x76_isotonic_cases(),
 )

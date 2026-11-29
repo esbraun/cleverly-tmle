@@ -1283,7 +1283,8 @@ class AdaptiveIPTW(TMLE):
     ) -> list[PlanItem]:
         """The leave-two-folds-out mechanisms and the reduced regression of every key.
 
-        A cross-fitted fit refits each estimated mechanism ``K`` times over the ``K`` folds
+        A cross-fitted fit refits each estimated mechanism once per unordered pair of outer
+        folds, ``K (K - 1) / 2`` times
         (:func:`~cleverly.estimators._nuisance.fit_fold_mechanisms`).  Each key fits its
         reduced regression once, then once more per update, up to ``max_iter`` updates, so
         that row is an upper bound whose minimum is one fit per key.
@@ -1310,42 +1311,41 @@ class AdaptiveIPTW(TMLE):
                 if data.has_missing_treatment
                 else np.ones(data.n, dtype=bool)
             )
-            for fold in range(folds.n_folds):
-                without = assignment != fold
-                if not natural and data.known_treatment is None:
-                    treatment.add(
-                        counter.cross(
-                            mechanism,
-                            data.treatment,
-                            folds,
-                            task="classification",
-                            fit_mask=recorded & without,
+            response = np.asarray(data.observed, dtype=float)
+            for first in range(folds.n_folds - 1):
+                for second in range(first + 1, folds.n_folds):
+                    pair = (assignment != first) & (assignment != second)
+                    if not natural and data.known_treatment is None:
+                        treatment.add(
+                            counter.one(
+                                mechanism,
+                                data.treatment,
+                                np.flatnonzero(recorded & pair),
+                                task="classification",
+                            )
                         )
-                    )
-                if data.has_missing_treatment:
-                    observation.add(
-                        counter.cross(
-                            observing,
-                            recorded.astype(float),
-                            folds,
-                            task="classification",
-                            fit_mask=without,
+                    if data.has_missing_treatment:
+                        observation.add(
+                            counter.one(
+                                observing,
+                                recorded.astype(float),
+                                np.flatnonzero(pair),
+                                task="classification",
+                            )
                         )
-                    )
-                if data.has_missing_outcome:
-                    observation.add(
-                        counter.cross(
-                            observing,
-                            np.asarray(data.observed, dtype=float),
-                            folds,
-                            task="classification",
-                            fit_mask=recorded & without,
+                    if data.has_missing_outcome:
+                        observation.add(
+                            counter.one(
+                                observing,
+                                response,
+                                np.flatnonzero(recorded & pair),
+                                task="classification",
+                            )
                         )
-                    )
             items.append(
                 PlanItem(
                     "treatment_learner",
-                    "leave-two-folds-out treatment mechanism, per outer fold",
+                    "leave-two-folds-out treatment mechanism, per pair of outer folds",
                     learner_name(self.treatment_learner),
                     treatment,
                 )
@@ -1353,7 +1353,7 @@ class AdaptiveIPTW(TMLE):
             items.append(
                 PlanItem(
                     "missingness_learner",
-                    "leave-two-folds-out observation mechanisms, per outer fold",
+                    "leave-two-folds-out observation mechanisms, per pair of outer folds",
                     learner_name(
                         self.missingness_learner
                         if self.missingness_learner is not None

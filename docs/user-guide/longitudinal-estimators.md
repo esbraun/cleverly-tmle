@@ -334,7 +334,8 @@ R `lmtp`. Through a study, pass `Targeting(ratio_trim=q)`. The cap tames extreme
 published result gives an interval for the capped fit. A fit whose cap moves any weight therefore
 reports its point estimate with a diagnostic standard error, under the status
 `trimmed_ratio_plugin`. `RegimenFit.trimmed_share` gives the share of weights the cap moved.
-`IPSI` and a fit with `survival_model="hazard"` refuse the option.
+With `survival_model="hazard"` the cap applies to the weight of every hazard update, and the
+fit reports the same status. `IPSI` refuses the option, and so does a separable-effects regimen.
 
 `LongitudinalTreatment(markov_order=k)` lets each model at node `t` read the baseline covariates
 and only the last `k + 1` nodes of history. It assumes that the earlier history adds nothing to those

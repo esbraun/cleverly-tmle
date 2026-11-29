@@ -474,6 +474,13 @@ def measured(row: Any) -> str:
         return measured
     if family in {"non_h1", "witness"}:
         return f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}"
+    if family in {"exact_endpoint_coverage", "fold_norm_gap"}:
+        # ``learned-rule-ovb-limits`` (X11 (n2)): the reported limit's one-sided coverage of the
+        # row's target, reported with no verdict; the gap rows add the fold-norm gap.
+        measured = f"one-sided coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}"
+        if family == "fold_norm_gap":
+            measured += f", gap {render(float(row.mean_fold_norm_gap))}"
+        return measured
     if family in {"root_n_rate", "instrument_slow_outcome_rate"}:
         return f"slope {_interval(row.slope_ci_lower, row.slope_ci_upper)}"
     if family in _ISOTONIC_FAMILIES and pd.isna(getattr(row, "exceeds_share", None)):
@@ -508,8 +515,9 @@ def measured(row: Any) -> str:
     if family in _X76_REPORTED:
         # The reported fits of the X76 option studies: no verdict, so the row prints the
         # bias, the coverage and the SE ratio beside the exact-law limit where the law fixes
-        # one.  The trimmed share is a proportion with a placeholder SE, so it prints its mean.
-        if str(row.cell) == "trimmed_share":
+        # one.  A trimmed share (``trimmed_share``, or ``share_<fit>_node<k>`` per node) is a
+        # proportion with a placeholder SE, so it prints its mean.
+        if str(row.cell) == "trimmed_share" or str(row.cell).startswith("share_"):
             return (
                 f"mean share {render(float(row.mean_estimate))} against {render(float(row.truth))}"
             )
@@ -1171,6 +1179,9 @@ _TAIL_FAMILIES = frozenset({"heldout_coverage", "owner_coverage", "reported", "c
 #: ``tests/unit/test_method_evidence.py`` applies; a family missing from both fails there.
 _BIAS_GATED = frozenset(
     {
+        # ``learned-rule-ovb-limits`` (X11 (n2)): each limit end against its scale defect.
+        "rule_bound_necessity",
+        "reporting_necessity",
         "categorical_probability_necessity",
         "cde_robustness",
         "double_robustness",
@@ -1217,6 +1228,9 @@ _BIAS_GATED = frozenset(
         "instrument_slow_outcome",
         "trim_point",
         "trim_necessity",
+        # X80: the bias positives and controls of ``option-ratio-trim-hazard``.
+        "hazard_trim_point",
+        "hazard_trim_necessity",
         "order_necessity",
         "order_double_robustness",
         "patience_bias",
@@ -1250,6 +1264,7 @@ _X76_REPORTED = frozenset(
         "instrument_parametric",
         "pooled_outcome",
         "trim_reported",
+        "hazard_trim_reported",
         "markov_reported",
         "reported_estimate",
     }
