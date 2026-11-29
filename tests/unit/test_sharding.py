@@ -25,6 +25,7 @@ def test_the_hook_keeps_groups_whole_and_the_shards_partition_the_items(
 ) -> None:
     from types import SimpleNamespace
 
+    from tests import ci_timings
     from tests.conftest import _keep_this_shard
 
     def make(nodeid: str, group: str | None) -> SimpleNamespace:
@@ -32,6 +33,9 @@ def test_the_hook_keeps_groups_whole_and_the_shards_partition_the_items(
         return SimpleNamespace(nodeid=nodeid, get_closest_marker=lambda _name, m=marker: m)
 
     items = [make(f"t::{i}", f"g{i % 7}" if i % 2 else None) for i in range(200)]
+    # Under CI the variable names the run's timings directory, and the hook would add this
+    # test's three fake shards to it, which the verdict job reads as a fourth row of shards.
+    monkeypatch.delenv(ci_timings.TIMINGS_ENV, raising=False)
     seen: list[str] = []
     for index in (1, 2, 3):
         monkeypatch.setenv(sharding.SHARD_ENV, f"{index}/3")
