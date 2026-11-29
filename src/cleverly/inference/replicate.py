@@ -1,0 +1,980 @@
+r"""The replicate-weight variances of a survey design (roadmap X2).
+
+A fit on data with ``replicates=`` (:mod:`cleverly.data.replicates`) keeps every point estimate
+and replaces each estimate's variance with one of two replicate variances.
+
+**Linearized, the default** (``replicate_variance="linearized"``). Each estimate stores its
+influence curve :math:`\mathrm{IC}_i=\tilde w_iD_i`. With the multipliers
+:math:`m_{ri}=w_{ri}/w_i`,
+
+.. math::
+
+    t_r=\frac1n\sum_i m_{ri}\,\mathrm{IC}_i,\qquad t_0=\frac1n\sum_i\mathrm{IC}_i,\qquad
+    \hat\Sigma_{\text{rep}}=\text{scale}\sum_r\text{rscale}_r\,(t_r-c)(t_r-c)^\top,
+
+with :math:`c=t_0` under ``mse=True`` and :math:`c` the mean of the :math:`t_r` with positive
+rscale otherwise, as R ``survey``'s ``svrVar`` computes it. :math:`t_r-t_0` is the change in the
+weighted total of the fixed values :math:`D_i` when replicate :math:`r`'s weights replace the
+full-sample weights, the replicate of Kolenikov's (2010) eq. (2) linearized statistic. It carries
+no denominator of its own, so one formula serves every target, and it is linear in the curve,
+so a contrast, a ratio, a transform and a band all read it exactly. For BRR, Fay, JK1 and JKn on
+uncalibrated weights it equals the with-replacement stratified variance of the curve over PSU
+totals (Krewski and Rao 1981, p. 1013; Kolenikov 2010, Section 3.4), which on a cross-fitted
+curve is Karim's (2026) eq. (3).
+
+**Refit, opt-in** (``replicate_variance="refit"``). The whole estimator is refitted once per
+replicate column under that column's weights, and the variance is the same quadratic form over
+the refitted estimates :math:`\hat\theta_r` on each estimate's inference scale, centred at the
+full-sample estimate or at the replicates' mean. A one-step expansion of the stacked estimating
+equations of a GLM-nuisance TMLE gives :math:`\hat\theta_r-\hat\theta=\ell_r+\rho_r`, with
+:math:`\ell_r` the replicate of the linearized total of the stack's own influence curve,
+nuisance-estimation terms included, and :math:`\rho_r` of relative order :math:`J^{-1}`
+(deletion types) or :math:`J^{-1/2}` (BRR, Fay, bootstrap). A refit that raises, or whose
+estimate takes a parameter status, leaves the variance undefined, and the estimate takes
+``"replicate_refit_plugin"``; no replicate is dropped, because dropping one breaks the balance
+of BRR and Fay and the one-deletion-per-PSU structure of the jackknife.
+
+**The reference.** Every interval takes a Student t with the estimate's design df
+(:func:`estimate_df`): the structural df of :func:`~cleverly.data.replicates.replicate_df` over
+the groups that hold the estimate's non-zero curve rows, and for the bootstrap the
+Satterthwaite combination :math:`(1/\text{df}+1/(R-1))^{-1}` with the Monte Carlo df.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from typing import Any, Final, Literal, cast
+
+import numpy as np
+
+from .._inference_status import (
+    FEW_CLUSTER_ESTIMAND_STATUS,
+    OUT_OF_RANGE_STATUS,
+    PARAMETER_STATUSES,
+    REPLICATE_DF_FLOOR,
+    REPLICATE_REFIT_FLOOR_STATUS,
+    REPLICATE_REFIT_STATUS,
+    supplies_inference,
+)
+from .._refusal import Refusal, RefusalReason
+from .._typing import BoolArray, FloatArray
+from ..data.replicates import ReplicateWeights, replicate_df
+
+__all__ = [
+    "BOOTSTRAP_REFUSAL",
+    "CLUSTER_STATUSES",
+    "CROSS_FIT_REFIT_REFUSAL",
+    "FOLD_EVALUATION_REFUSAL",
+    "INTERIM_LONGITUDINAL_REFUSAL",
+    "POLICY_WEIGHTED_REFUSAL",
+    "REFIT_LIMIT_REFUSAL",
+    "REFIT_WITHOUT_REPLICATES_REFUSAL",
+    "REPLICATE_VARIANCES",
+    "SECOND_MOMENT_REFUSAL",
+    "RefitCovariance",
+    "ReplicateRoute",
+    "ReplicateVariance",
+    "baseline_refusal",
+    "estimate_df",
+    "jackknife_beside_replicates",
+    "refit_estimates",
+    "refit_fit",
+    "refit_floor_refusal",
+    "replicate_band_units",
+    "replicate_covariance",
+    "replicate_estimates",
+    "replicate_statistics",
+    "replicate_summary_line",
+    "replicate_variance",
+    "variance_operator",
+]
+
+#: The two replicate variances.
+ReplicateRoute = Literal["linearized", "refit"]
+
+#: The accepted values of ``replicate_variance=``.
+REPLICATE_VARIANCES: Final[tuple[str, ...]] = ("linearized", "refit")
+
+#: The cluster-count statuses, which speak of the cluster variance a replicate fit no longer
+#: reports, so the stamping maps them back to ``"influence_curve"``.
+CLUSTER_STATUSES: Final = frozenset(
+    {"few_cluster_plugin", "few_cluster_estimand_plugin", "no_cluster_variance_plugin"}
+)
+
+#: The status of an estimate whose design df is below 1.
+_NO_DF_STATUS: Final = "no_cluster_variance_plugin"
+
+#: The alternative of every refusal of the refit route.
+_LINEARIZED_ALTERNATIVE: Final[str] = "Use the default replicate_variance='linearized'."
+
+#: ``replicate_variance="refit"`` under cross-fitting.
+CROSS_FIT_REFIT_REFUSAL: Final[Refusal] = Refusal(
+    RefusalReason.INFERENCE_GAP,
+    "replicate_variance='refit' holds the drawn split fixed, and a replicate that zeroes every "
+    "PSU a fold trains on changes the estimator it is meant to resample. GLM nuisances need no "
+    "cross-fitting.",
+    alternative=(
+        "Fit in sample (cross_fit=False), or use the default replicate_variance='linearized'."
+    ),
+)
+
+#: ``n_bootstrap`` beside a replicate design.
+BOOTSTRAP_REFUSAL: Final[Refusal] = Refusal(
+    RefusalReason.INVALID_DECLARATION,
+    "n_bootstrap resamples rows or clusters independently, which ignores the strata the "
+    "replicate weights encode, and the fit would report two variances for one interval.",
+    alternative="Use the replicate variance alone (n_bootstrap=0).",
+)
+
+#: The fold-evaluated estimate beside a replicate design.
+FOLD_EVALUATION_REFUSAL: Final[Refusal] = Refusal(
+    RefusalReason.INFERENCE_GAP,
+    "The fold-evaluated estimate averages fold plug-ins whose curves are uncentred within each "
+    "fold (cluster.cross_validated_variance), and no replicate form of that variance is derived "
+    "here.",
+    alternative=(
+        "Use the default stacked report, cv_evaluation=False, which the replicate variance covers."
+    ),
+)
+
+#: ``variance="policy_weighted"`` beside a replicate design.
+POLICY_WEIGHTED_REFUSAL: Final[Refusal] = Refusal(
+    RefusalReason.INFERENCE_GAP,
+    "variance='policy_weighted' raises the curve variance to a policy-weighted second moment "
+    "that is not a total of the curve, and no replicate form of it is derived here.",
+    alternative="Use variance='influence_curve'.",
+)
+
+#: The stacked cross-fitted natural-course mean beside a replicate design.
+SECOND_MOMENT_REFUSAL: Final[Refusal] = Refusal(
+    RefusalReason.INFERENCE_GAP,
+    "This estimate reports the uncentred second moment of its curve, which has no replicate "
+    "form here.",
+    alternative="Fit it in sample (cross_fit=False).",
+)
+
+#: The interim refusal of PR 1: the longitudinal engines take replicate designs in PR 2.
+INTERIM_LONGITUDINAL_REFUSAL: Final[Refusal] = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "replicates= reaches the point-treatment TMLE estimators. LTMLE, SDR, IPSI and the binned "
+    "survival route read it once their replicate wiring lands, and until then a fit would "
+    "report the cluster variance of the PSU groups in place of the replicate variance.",
+    alternative=(
+        "Fit a point-treatment TMLE with the same design, or pass id= with the PSU and no "
+        "replicates= for the cluster-robust variance."
+    ),
+    roadmap="X2",
+)
+
+#: ``replicate_variance="refit"`` on data that declare no replicate design.
+REFIT_WITHOUT_REPLICATES_REFUSAL: Final[Refusal] = Refusal(
+    RefusalReason.INVALID_DECLARATION,
+    "replicate_variance='refit' refits once per replicate weight column, and these data "
+    "declare no replicates=, so the setting would change nothing.",
+    alternative="Declare replicates= on the design or the data, or drop replicate_variance.",
+)
+
+#: Why the refit route reports no sensitivity limit, truncation curve or tilt limit.
+REFIT_LIMIT_REFUSAL: Final[Refusal] = Refusal(
+    RefusalReason.INFERENCE_GAP,
+    "this fit reports the refitted replicate variance (replicate_variance='refit'), and the "
+    "limits of this operation read the variance of re-targeted or bias-adjusted points, which "
+    "would need one refit per replicate column at every point.",
+    alternative="Refit with the default replicate_variance='linearized' for the limits.",
+    roadmap="F28",
+)
+
+
+def baseline_refusal(engine: str) -> Refusal:
+    """The refusal of ``replicates=`` on a non-TMLE engine.
+
+    Parameters
+    ----------
+    engine : str
+        The engine's name, such as ``"GComputationMethod"``.
+
+    Returns
+    -------
+    Refusal
+        Code ``api_redirection``.
+    """
+    return Refusal(
+        RefusalReason.API_REDIRECTION,
+        f"replicates= is read by the TMLE estimators. {engine} is a baseline or an auxiliary "
+        "of them, and no new work extends it (decision 2026-11-14).",
+        alternative="Fit TMLE, LTMLE, SDR or IPSI with the same design.",
+    )
+
+
+def jackknife_beside_replicates(floor: int = REPLICATE_DF_FLOOR) -> Refusal:
+    """The refusal of ``cluster_variance="jackknife"`` beside a replicate design.
+
+    Parameters
+    ----------
+    floor : int, default=REPLICATE_DF_FLOOR
+        The df floor of the refit route on an in-sample TMLE.
+
+    Returns
+    -------
+    Refusal
+        Code ``invalid_declaration``.
+    """
+    return Refusal(
+        RefusalReason.INVALID_DECLARATION,
+        "cluster_variance='jackknife' and replicates= both replace the influence-curve "
+        "variance, so the fit would report two variances for one interval. For a JK1 or JKn "
+        "replicate design, replicate_variance='refit' refits once per deleted PSU with the "
+        "design's stratum rescaling; for an in-sample TMLE it needs an estimate df of at least "
+        f"{floor} on the design and on every declared baseline stratum.",
+    )
+
+
+def refit_floor_refusal(where: str, df: float, floor: int = REPLICATE_DF_FLOOR) -> Refusal:
+    """The preflight refusal of the refit route below :data:`REPLICATE_DF_FLOOR`.
+
+    Parameters
+    ----------
+    where : str
+        ``"a design"`` or ``"baseline stratum {name}"``.
+    df : float
+        The estimate df there.
+    floor : int, default=REPLICATE_DF_FLOOR
+        The floor.
+
+    Returns
+    -------
+    Refusal
+        Code ``inference_gap``, reopened by F28.
+    """
+    return Refusal(
+        RefusalReason.INFERENCE_GAP,
+        "replicate_variance='refit' is refused for an in-sample TMLE on "
+        f"{where} with {df:g} degrees of freedom. It is the delete-one-PSU jackknife refit when "
+        "the replicates are JK1 deletions, and the registered few-cluster-floor-tmle study finds "
+        "that jackknife not non-inferior at 6 clusters. The registered replicate-weight-tmle "
+        f"study measures the refit at {floor} or more degrees of freedom.",
+        alternative=_LINEARIZED_ALTERNATIVE,
+        roadmap="F28",
+    )
+
+
+def replicate_statistics(curves: FloatArray, rw: ReplicateWeights) -> tuple[FloatArray, FloatArray]:
+    r"""The replicate totals :math:`t_r` and the full-sample total :math:`t_0` of each curve.
+
+    Parameters
+    ----------
+    curves : ndarray
+        ``(n,)`` or ``(n, k)`` influence curves.
+    rw : ReplicateWeights
+        The design.
+
+    Returns
+    -------
+    tuple of ndarray
+        ``(R, k)`` :math:`t_r=\frac1n\sum_im_{ri}\mathrm{IC}_i` and ``(k,)``
+        :math:`t_0=\frac1n\sum_i\mathrm{IC}_i`.
+    """
+    values = np.asarray(curves, dtype=float)
+    if values.ndim == 1:
+        values = values[:, None]
+    n = values.shape[0]
+    if n != rw.multipliers.shape[0]:
+        raise ValueError(
+            f"the curve has {n} rows and the replicate design {rw.multipliers.shape[0]}"
+        )
+    return rw.multipliers.T @ values / n, values.sum(axis=0) / n
+
+
+def _centre(values: FloatArray, full: FloatArray, rw: ReplicateWeights) -> FloatArray:
+    """The deviations of ``values`` from the design's centre."""
+    if rw.mse:
+        return values - full[None, :]
+    live = rw.rscales > 0.0
+    return values - values[live].mean(axis=0)[None, :]
+
+
+def _quadratic(deviations: FloatArray, rw: ReplicateWeights) -> FloatArray:
+    """``scale * sum_r rscale_r d_r d_r^T``."""
+    weighted = deviations * rw.rscales[:, None]
+    return np.asarray(rw.scale * (weighted.T @ deviations), dtype=float)
+
+
+def replicate_covariance(curves: FloatArray, rw: ReplicateWeights) -> FloatArray:
+    r"""The linearized replicate covariance :math:`\hat\Sigma_{\text{rep}}` of ``curves``.
+
+    Parameters
+    ----------
+    curves : ndarray
+        ``(n, k)`` influence curves, or ``(n,)``.
+    rw : ReplicateWeights
+        The design.
+
+    Returns
+    -------
+    ndarray
+        ``(k, k)``.
+    """
+    totals, full = replicate_statistics(curves, rw)
+    return _quadratic(_centre(totals, full, rw), rw)
+
+
+def replicate_variance(curve: FloatArray, rw: ReplicateWeights) -> float:
+    """The linearized replicate variance of one curve.
+
+    Parameters
+    ----------
+    curve : ndarray
+        ``(n,)`` an influence curve.
+    rw : ReplicateWeights
+        The design.
+
+    Returns
+    -------
+    float
+        :func:`replicate_covariance`'s one entry.
+
+    Examples
+    --------
+    On JK1 deletions of whole PSUs the replicate variance of a mean-zero curve is its
+    cluster-robust variance:
+
+    >>> import numpy as np
+    >>> from cleverly.data.replicates import ReplicateDesign, resolve_replicates
+    >>> from cleverly.inference import influence_variance
+    >>> from cleverly.inference.replicate import replicate_variance
+    >>> groups = np.repeat(np.arange(5), 2)
+    >>> columns = np.column_stack([(groups != g) * 1.25 for g in range(5)])
+    >>> rw = resolve_replicates(
+    ...     columns, np.ones(10), ReplicateDesign(columns=tuple("abcde"), type="JK1"), None
+    ... )
+    >>> curve = np.array([1.0, 2.0, -1.0, 0.5, -2.0, 1.5, 0.0, -0.5, -1.0, -0.5])
+    >>> bool(np.isclose(replicate_variance(curve, rw), influence_variance(curve, groups)))
+    True
+    """
+    return float(replicate_covariance(curve, rw)[0, 0])
+
+
+def replicate_band_units(curves: FloatArray, rw: ReplicateWeights) -> FloatArray:
+    r"""The ``(R, k)`` rows :math:`B_r=\sqrt{\text{scale}\cdot\text{rscale}_r}(t_r-c)`.
+
+    :math:`B^\top B=\hat\Sigma_{\text{rep}}`, so :math:`B^\top\xi` with
+    :math:`\xi\sim N(0,I_R)` is Gaussian with the replicate covariance, which a simultaneous
+    band draws.
+
+    Parameters
+    ----------
+    curves : ndarray
+        ``(n, k)`` influence curves.
+    rw : ReplicateWeights
+        The design.
+
+    Returns
+    -------
+    ndarray
+        ``(R, k)``.
+    """
+    totals, full = replicate_statistics(curves, rw)
+    factor = np.sqrt(rw.scale * rw.rscales)[:, None]
+    return np.asarray(factor * _centre(totals, full, rw), dtype=float)
+
+
+def estimate_df(rw: ReplicateWeights, curve: FloatArray | None = None) -> float:
+    r"""The design df of an estimate: the one df its interval, support tier and floor read.
+
+    :func:`~cleverly.data.replicates.replicate_df` over the groups that hold the curve's
+    non-zero rows, and for the bootstrap :math:`(1/\text{df}+1/(R-1))^{-1}`, unrounded.
+
+    Parameters
+    ----------
+    rw : ReplicateWeights
+        The design.
+    curve : ndarray or None, default=None
+        The estimate's influence curve, or ``None`` for every row.
+
+    Returns
+    -------
+    float
+        The df; an integer value for every type but the bootstrap.
+    """
+    rows = None if curve is None else np.asarray(curve, dtype=float).reshape(-1) != 0.0
+    df = replicate_df(rw, rows)
+    if rw.type == "bootstrap" and df > 0:
+        return float(1.0 / (1.0 / df + 1.0 / (rw.n_replicates - 1)))
+    return float(df)
+
+
+def _reference(df: float) -> float | int:
+    """The t reference stored for a df: an ``int`` when it is whole."""
+    return int(df) if float(df).is_integer() else float(df)
+
+
+@dataclass(frozen=True, eq=False)
+class RefitCovariance:
+    r"""The refitted replicate covariance of one fit's reported estimates.
+
+    Parameters
+    ----------
+    names : tuple of str
+        The reported estimates, in row order.
+    matrix : ndarray
+        ``(k, k)`` the replicate quadratic form of the refitted values, each on its inference
+        scale; ``nan`` where a refit failed.
+    values : ndarray
+        ``(R, k)`` the refitted values.
+    full : ndarray
+        ``(k,)`` the full-sample values, the centre under ``mse=True``.
+    failures : tuple of tuple
+        ``(replicate, what)`` for each refit that raised.
+    """
+
+    names: tuple[str, ...]
+    matrix: FloatArray
+    values: FloatArray
+    full: FloatArray
+    failures: tuple[tuple[int, str], ...] = ()
+
+    def quadratic(self, gradient: FloatArray) -> float:
+        r""":math:`\lambda^\top\hat\Sigma\lambda`, ``nan`` when an entry it reads is not finite.
+
+        Parameters
+        ----------
+        gradient : ndarray
+            ``(k,)`` in the order of :attr:`names`.
+
+        Returns
+        -------
+        float
+            The refitted replicate variance of the functional.
+        """
+        weights = np.asarray(gradient, dtype=float).reshape(-1)
+        used = weights != 0.0
+        block = self.matrix[np.ix_(used, used)]
+        if not np.all(np.isfinite(block)):
+            return float("nan")
+        return float(weights[used] @ block @ weights[used])
+
+    def same_as(self, other: RefitCovariance) -> bool:
+        """Whether ``other`` is this fit's covariance.
+
+        Parameters
+        ----------
+        other : RefitCovariance
+            Another estimate's covariance.
+
+        Returns
+        -------
+        bool
+            ``True`` when the names and the matrix agree.
+        """
+        return other is self or (
+            other.names == self.names
+            and bool(np.array_equal(other.matrix, self.matrix, equal_nan=True))
+        )
+
+
+@dataclass(frozen=True)
+class ReplicateVariance:
+    r"""The replicate variance of one estimate, and the facts behind it.
+
+    Parameters
+    ----------
+    design : ReplicateWeights
+        The fit's design, shared by every estimate.
+    route : {"linearized", "refit"}
+        Which replicate variance.
+    influence_variance : float
+        The cluster-robust variance of the curve over the PSU groups, kept as a diagnostic.
+    df : float
+        The estimate's design df (:func:`estimate_df`).
+    covariance : RefitCovariance or None, default=None
+        The fit's refitted covariance, under ``"refit"``.
+    gradient : ndarray or None, default=None
+        ``(k,)`` the estimate's gradient over :attr:`covariance`'s estimates, under ``"refit"``.
+    failed_replicates : tuple of int, default=()
+        The replicate columns whose refit raised or withheld an estimate the gradient reads.
+
+    Attributes
+    ----------
+    refit_variance : float
+    failures : tuple of tuple
+    """
+
+    design: ReplicateWeights
+    route: ReplicateRoute
+    influence_variance: float
+    df: float
+    covariance: RefitCovariance | None = None
+    gradient: FloatArray | None = None
+    failed_replicates: tuple[int, ...] = field(default=())
+
+    @property
+    def refit_variance(self) -> float:
+        r""":math:`\lambda^\top\hat\Sigma\lambda` under refit, ``nan`` when a refit failed."""
+        if self.covariance is None or self.gradient is None or self.failed_replicates:
+            return float("nan")
+        return self.covariance.quadratic(self.gradient)
+
+    @property
+    def failures(self) -> tuple[tuple[int, str], ...]:
+        """``(replicate, what)`` for each failed refit this estimate reads."""
+        recorded = {} if self.covariance is None else dict(self.covariance.failures)
+        return tuple(
+            (code, recorded.get(code, "withheld its interval"))
+            for code in sorted(set(self.failed_replicates))
+        )
+
+
+def _plugin_variance(estimate: Any) -> float:
+    """The curve's own variance, before any supplement, as the diagnostic record keeps it."""
+    return float(estimate.variance if estimate.node is None else estimate.node.influence_variance)
+
+
+def _own_status(estimate: Any) -> str:
+    """The estimate's status with the cluster-count statuses mapped to the curve's."""
+    status = str(estimate.inference)
+    return "influence_curve" if status in CLUSTER_STATUSES else status
+
+
+def with_linearized(
+    estimate: Any,
+    rw: ReplicateWeights,
+    *,
+    support_of: Callable[[str, Any], Any] | None = None,
+) -> Any:
+    """``estimate`` with its linearized replicate variance and design-df reference.
+
+    Parameters
+    ----------
+    estimate : ParameterEstimate
+        A centred estimate of a replicate fit.
+    rw : ReplicateWeights
+        The design.
+    support_of : callable or None, default=None
+        The support of the fit at a status and a reference, or ``None`` to keep the
+        estimate's.
+
+    Returns
+    -------
+    ParameterEstimate
+        The estimate with :attr:`~cleverly.inference.ParameterEstimate.replicate` set, its
+        variance the replicate variance (plus the boundary-node supplement), the cluster-count
+        statuses mapped to the curve's, and ``reference_df`` its design df. A df below 1 takes
+        ``"no_cluster_variance_plugin"``, which :func:`replicate_estimates` gives the whole fit.
+    """
+    curve = np.asarray(estimate.influence_curve, dtype=float)
+    df = estimate_df(rw, curve)
+    status = _own_status(estimate)
+    if supplies_inference(status) and df < 1.0:
+        status = _NO_DF_STATUS
+    variance = replicate_variance(curve, rw)
+    if estimate.node is not None:
+        variance += estimate.node.node_variance
+    record = ReplicateVariance(
+        design=rw,
+        route="linearized",
+        influence_variance=_plugin_variance(estimate),
+        df=df,
+    )
+    reference = _reference(df) if supplies_inference(status) else None
+    return replace(
+        estimate,
+        replicate=record,
+        variance=float(variance),
+        inference=status,
+        reference_df=reference,
+        support=estimate.support if support_of is None else support_of(status, reference),
+    )
+
+
+def replicate_estimates(
+    estimates: Mapping[str, Any],
+    rw: ReplicateWeights,
+    *,
+    support_of: Callable[[str, Any], Any] | None = None,
+) -> dict[str, Any]:
+    """Every centred estimate of a fit with its linearized replicate variance.
+
+    Parameters
+    ----------
+    estimates : Mapping of str to ParameterEstimate
+        The fit's estimates.
+    rw : ReplicateWeights
+        The design.
+    support_of : callable or None, default=None
+        The support of the fit at a status and a reference.
+
+    Returns
+    -------
+    dict of str to ParameterEstimate
+        Each estimate through :func:`with_linearized`. Parameter statuses are kept.
+
+    Raises
+    ------
+    CapabilityError
+        For an estimate under the ``"second_moment"`` or ``"policy_weighted"`` rule, which
+        has no replicate form.
+    """
+    from ..exceptions import CapabilityError
+
+    out: dict[str, Any] = {}
+    for name, estimate in estimates.items():
+        if estimate.covariance_rule == "second_moment":
+            raise CapabilityError.from_refusal(SECOND_MOMENT_REFUSAL)
+        if estimate.covariance_rule == "policy_weighted":
+            raise CapabilityError.from_refusal(POLICY_WEIGHTED_REFUSAL)
+        out[name] = with_linearized(estimate, rw, support_of=support_of)
+    if any(item.inference == _NO_DF_STATUS for item in out.values()):
+        # A design df below 1 is a fit status, as the cluster count it replaces is: a report
+        # holds one fit status, so every estimate that showed an interval withholds it.
+        out = {
+            name: (
+                replace(
+                    item,
+                    inference=_NO_DF_STATUS,
+                    reference_df=None,
+                    support=item.support if support_of is None else support_of(_NO_DF_STATUS, None),
+                )
+                if item.inference not in PARAMETER_STATUSES and supplies_inference(item.inference)
+                else item
+            )
+            for name, item in out.items()
+        }
+    return out
+
+
+def refit_withheld(status: str) -> bool:
+    """Whether a refit's estimate under ``status`` leaves the refit variance undefined.
+
+    The jackknife's rule (:func:`~cleverly.inference.cluster_jackknife.refit_withheld`): a
+    parameter status other than ``"out_of_range_plugin"`` and
+    ``"few_cluster_estimand_plugin"``.
+
+    Parameters
+    ----------
+    status : str
+        The refit estimate's status.
+
+    Returns
+    -------
+    bool
+        ``True`` when the refit's value does not count.
+    """
+    return status in PARAMETER_STATUSES and status not in (
+        OUT_OF_RANGE_STATUS,
+        FEW_CLUSTER_ESTIMAND_STATUS,
+    )
+
+
+def refit_estimates(
+    estimates: Mapping[str, Any],
+    refits: Sequence[tuple[int, Mapping[str, Any] | None, str]],
+    rw: ReplicateWeights,
+    *,
+    support_of: Callable[[str, Any], Any] | None = None,
+    floor: float | None = REPLICATE_DF_FLOOR,
+) -> dict[str, Any]:
+    """Each reported estimate with its refitted replicate variance, or withheld.
+
+    Parameters
+    ----------
+    estimates : Mapping of str to ParameterEstimate
+        The full-sample estimates.
+    refits : sequence of tuple
+        One ``(replicate, estimates, what)`` per replicate column: the refit's estimates, or
+        ``None`` with ``what`` naming the error when the refit raised.
+    rw : ReplicateWeights
+        The design.
+    support_of : callable or None, default=None
+        The support of the fit at a status and a reference.
+    floor : float or None, default=REPLICATE_DF_FLOOR
+        The df below which an estimate takes ``"replicate_refit_floor_plugin"``, the
+        backstop of the in-sample TMLE floor. ``None`` applies no floor.
+
+    Returns
+    -------
+    dict of str to ParameterEstimate
+        Every estimate carries :class:`ReplicateVariance`. One that supplies inference and
+        reads only finite refits stores its refitted variance and takes its design df. One
+        whose refit failed takes ``"replicate_refit_plugin"``, and one below ``floor`` takes
+        ``"replicate_refit_floor_plugin"``; both keep the curve's replicate variance as the
+        plug-in diagnostic.
+    """
+    linear = {name: with_linearized(item, rw) for name, item in estimates.items()}
+    names = tuple(name for name, item in linear.items() if item.supplies_inference)
+    values = np.full((len(refits), len(names)), np.nan)
+    full = np.array([float(linear[name].inference_value) for name in names])
+    failed: dict[str, list[int]] = {name: [] for name in names}
+    raised: list[tuple[int, str]] = []
+    for row, (code, refit, what) in enumerate(refits):
+        if refit is None:
+            raised.append((int(code), what))
+            for name in names:
+                failed[name].append(int(code))
+            continue
+        for column, name in enumerate(names):
+            item = refit.get(name)
+            value = None if item is None else float(item.inference_value)
+            if (
+                item is None
+                or refit_withheld(item.inference)
+                or value is None
+                or not np.isfinite(value)
+            ):
+                failed[name].append(int(code))
+                continue
+            values[row, column] = value
+    matrix = np.full((len(names), len(names)), np.nan)
+    complete = [column for column, name in enumerate(names) if not failed[name]]
+    if complete and len(refits) == rw.n_replicates:
+        block = values[:, complete]
+        matrix[np.ix_(complete, complete)] = _quadratic(_centre(block, full[complete], rw), rw)
+    shared = RefitCovariance(
+        names=names, matrix=matrix, values=values, full=full, failures=tuple(raised)
+    )
+    out: dict[str, Any] = {}
+    for name, item in linear.items():
+        if name not in names:
+            out[name] = replace(item, replicate=replace(item.replicate, route="refit"))
+            continue
+        gradient = np.zeros(len(names))
+        gradient[names.index(name)] = 1.0
+        record = replace(
+            item.replicate,
+            route="refit",
+            covariance=shared,
+            gradient=gradient,
+            failed_replicates=tuple(failed[name]),
+        )
+        out[name] = with_refit(item, record, support_of=support_of, floor=floor)
+    return out
+
+
+def with_refit(
+    estimate: Any,
+    record: ReplicateVariance,
+    *,
+    support_of: Callable[[str, Any], Any] | None = None,
+    floor: float | None = REPLICATE_DF_FLOOR,
+) -> Any:
+    """``estimate`` carrying a refit record: its variance, or a withheld refit status.
+
+    Parameters
+    ----------
+    estimate : ParameterEstimate
+        An estimate that supplies inference, its variance the linearized one.
+    record : ReplicateVariance
+        Its refit record.
+    support_of : callable or None, default=None
+        The support of the fit at a status and a reference.
+    floor : float or None, default=REPLICATE_DF_FLOOR
+        The backstop floor, or ``None``.
+
+    Returns
+    -------
+    ParameterEstimate
+        The estimate with the refitted variance (plus the boundary-node supplement), or with
+        ``"replicate_refit_plugin"`` when a refit failed, or ``"replicate_refit_floor_plugin"``
+        when its df is below ``floor``.
+    """
+    status: str | None = None
+    if record.failed_replicates:
+        status = REPLICATE_REFIT_STATUS
+    elif floor is not None and record.df < floor:
+        status = REPLICATE_REFIT_FLOOR_STATUS
+    if status is not None:
+        return replace(
+            estimate,
+            replicate=record,
+            inference=status,
+            reference_df=None,
+            support=estimate.support if support_of is None else support_of(status, None),
+        )
+    variance = record.refit_variance
+    if estimate.node is not None:
+        variance += estimate.node.node_variance
+    return replace(
+        estimate,
+        replicate=record,
+        variance=float(variance),
+        support=(
+            estimate.support
+            if support_of is None
+            else support_of(str(estimate.inference), estimate.reference_df)
+        ),
+    )
+
+
+def refit_fit(result: Any) -> bool:
+    """Whether ``result`` reports the refitted replicate variance.
+
+    Parameters
+    ----------
+    result : object
+        A fitted result.
+
+    Returns
+    -------
+    bool
+        ``True`` when an estimate carries a refit record.
+    """
+    estimates = getattr(result, "estimates", None) or {}
+    return any(
+        getattr(item, "replicate", None) is not None and item.replicate.route == "refit"
+        for item in estimates.values()
+    )
+
+
+_TYPE_LABELS: Final[Mapping[str, str]] = {
+    "BRR": "BRR",
+    "Fay": "Fay's BRR",
+    "JK1": "the delete-one-PSU jackknife (JK1)",
+    "JKn": "the stratified delete-one-PSU jackknife (JKn)",
+    "bootstrap": "the Rao-Wu bootstrap",
+    "other": "a declared replicate design",
+}
+
+
+def replicate_summary_line(estimates: Mapping[str, Any]) -> str | None:
+    """The Method details line of a replicate fit, or ``None``.
+
+    Parameters
+    ----------
+    estimates : Mapping of str to ParameterEstimate
+        The fit's estimates.
+
+    Returns
+    -------
+    str or None
+        The line, naming the type, the replicate count, the centring, the design df and the
+        route, and any replicate whose refit failed.
+    """
+    records = [item.replicate for item in estimates.values() if item.replicate is not None]
+    if not records:
+        return None
+    rw = records[0].design
+    dfs = sorted({record.df for record in records})
+    df_text = f"{dfs[0]:g}" if len(dfs) == 1 else f"{dfs[0]:g} to {dfs[-1]:g}"
+    centre = "full-sample centring" if rw.mse else "centring at the replicates' mean"
+    kind = _TYPE_LABELS[rw.type] + (f" (rho={rw.rho:g})" if rw.rho is not None else "")
+    if records[0].route == "refit":
+        how = (
+            f"each standard error is read from {rw.n_replicates} refits, one per replicate "
+            "weight column, each refitting every model"
+        )
+    else:
+        how = (
+            "each standard error replicates the estimate's influence curve under every "
+            "replicate weight column"
+        )
+    line = (
+        f"Variance: replicate weights, {kind} with {rw.n_replicates} replicates ({centre}), "
+        f"design df {df_text}; {how}; intervals use t at the design df."
+    )
+    failed = sorted({code for record in records for code in record.failed_replicates})
+    if failed:
+        line += (
+            f" The refits under replicate column(s) "
+            f"{', '.join(rw.columns[code] for code in failed)} failed, so the estimates that "
+            "read them show no interval."
+        )
+    return line
+
+
+@dataclass(frozen=True)
+class VarianceOperator:
+    """The variance a reader of a fitted curve applies: the replicate or the cluster form.
+
+    Parameters
+    ----------
+    cluster : ndarray of int or None
+        The fit's clusters.
+    weights : ndarray of float or None
+        The fit's weights, for the cluster reference.
+    replicates : ReplicateWeights or None
+        The fit's replicate design, which takes precedence.
+    """
+
+    cluster: Any
+    weights: Any
+    replicates: ReplicateWeights | None
+
+    def variance(self, curve: FloatArray) -> float:
+        """The variance of one curve.
+
+        Parameters
+        ----------
+        curve : ndarray
+            ``(n,)`` an influence curve.
+
+        Returns
+        -------
+        float
+            The replicate variance, or the cluster-robust one.
+        """
+        if self.replicates is not None:
+            return replicate_variance(curve, self.replicates)
+        from .cluster import influence_variance
+
+        return float(influence_variance(curve, self.cluster))
+
+    def covariance(self, curves: FloatArray) -> FloatArray:
+        """The covariance of several curves.
+
+        Parameters
+        ----------
+        curves : ndarray
+            ``(n, k)``.
+
+        Returns
+        -------
+        ndarray
+            ``(k, k)``.
+        """
+        if self.replicates is not None:
+            return replicate_covariance(curves, self.replicates)
+        from .cluster import influence_covariance
+
+        return np.asarray(influence_covariance(curves, cluster=self.cluster), dtype=float)
+
+    def reference_df(self, rows: BoolArray | None = None) -> float | int | None:
+        """The t reference of an estimate that reads ``rows``.
+
+        Parameters
+        ----------
+        rows : ndarray of bool or None, default=None
+            The rows the estimate reads, or ``None`` for every row.
+
+        Returns
+        -------
+        float, int or None
+            The design df under replicates, the cluster reference otherwise.
+        """
+        if self.replicates is not None:
+            curve = None if rows is None else np.asarray(rows, dtype=float)
+            return _reference(estimate_df(self.replicates, curve))
+        if self.cluster is None:
+            return None
+        from .cluster import cluster_reference_df
+
+        return cluster_reference_df(self.cluster, self.weights, rows=rows)
+
+
+def variance_operator(data: Any) -> VarianceOperator:
+    """The variance operator of ``data``: its replicate design, or its clusters.
+
+    Parameters
+    ----------
+    data : CausalData
+        The fitted data.
+
+    Returns
+    -------
+    VarianceOperator
+        Dispatches to the linearized replicate variance when ``data.replicates`` is set.
+    """
+    return VarianceOperator(
+        cluster=getattr(data, "cluster", None),
+        weights=getattr(data, "weights", None) if getattr(data, "is_weighted", False) else None,
+        replicates=cast("ReplicateWeights | None", getattr(data, "replicates", None)),
+    )

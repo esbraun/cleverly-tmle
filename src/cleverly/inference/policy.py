@@ -51,10 +51,16 @@ __all__ = [
 #: ``variance="policy_weighted"``, the predictable variation under ``variance="switched"``
 #: (:mod:`cleverly.inference.switched`), the curve's plus the boundary-node supplement
 #: (:mod:`cleverly.inference.node_variance`), or the delete-one-cluster jackknife variance
-#: (:mod:`cleverly.inference.cluster_jackknife`).  The one definition: the switched record and
+#: (:mod:`cleverly.inference.cluster_jackknife`), or a replicate-weight variance
+#: (:mod:`cleverly.inference.replicate`).  The one definition: the switched record and
 #: ``ParameterEstimate.variance_source`` read it from here.
 VarianceSource = Literal[
-    "influence_curve", "policy_weighted", "predictable_variation", "boundary_node", "jackknife"
+    "influence_curve",
+    "policy_weighted",
+    "predictable_variation",
+    "boundary_node",
+    "jackknife",
+    "replicate",
 ]
 
 #: A policy-weighted variance at or below this multiple of the influence-curve variance is

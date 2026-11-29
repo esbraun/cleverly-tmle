@@ -39,6 +39,15 @@ from .inference.multiplier import (
     BandScale,
     MultiplierKind,
 )
+from .inference.replicate import (
+    BOOTSTRAP_REFUSAL,
+    INTERIM_LONGITUDINAL_REFUSAL,
+    POLICY_WEIGHTED_REFUSAL,
+    REPLICATE_VARIANCES,
+    ReplicateRoute,
+    baseline_refusal,
+    jackknife_beside_replicates,
+)
 from .learners.crossfit import SplitPlan, _cross_fit_policy_refusal
 from .learners.library import _validate_learner
 from .longitudinal.pooled_hazards import check_hazard_pooling
@@ -907,6 +916,13 @@ class Inference:
         point-treatment engines refuse it, each with its own reason
         (:mod:`cleverly.inference.cluster_jackknife`), and SDR, IPSI and the baselines refuse
         it.
+    replicate_variance : {"linearized", "refit"}, default="linearized"
+        The variance of a fit on data with replicate weight columns (``replicates=``,
+        :mod:`cleverly.data.replicates`). ``"linearized"`` replicates each estimate's influence
+        curve under every replicate weight column. ``"refit"`` refits the whole estimator
+        once per column (:mod:`cleverly.inference.replicate`); a point-treatment ``TMLE`` takes
+        it in sample with GLM nuisances at or above the design-df floor, and every other
+        engine refuses it. A fit without ``replicates=`` reads the default.
 
     See Also
     --------
@@ -947,6 +963,7 @@ class Inference:
     bootstrap_interval: Literal["percentile", "bca"] = "percentile"
     variance: Literal["influence_curve", "policy_weighted", "switched"] | None = None
     cluster_variance: ClusterVariance = "influence_curve"
+    replicate_variance: ReplicateRoute = "linearized"
 
     def __post_init__(self) -> None:
         if self.bootstrap_interval not in ("percentile", "bca"):
@@ -967,6 +984,20 @@ class Inference:
                 f"{self.cluster_variance!r}",
                 reason=RefusalReason.INVALID_DECLARATION,
             )
+        if self.replicate_variance not in REPLICATE_VARIANCES:
+            raise MethodConfigurationError(
+                f"replicate_variance must be one of {list(REPLICATE_VARIANCES)}; got "
+                f"{self.replicate_variance!r}",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+        if self.replicate_variance == "refit":
+            # Each replaces the variance the refit route replaces (X2).
+            if self.cluster_variance == "jackknife":
+                raise MethodConfigurationError.from_refusal(jackknife_beside_replicates())
+            if self.n_bootstrap:
+                raise MethodConfigurationError.from_refusal(BOOTSTRAP_REFUSAL)
+            if self.variance == "policy_weighted":
+                raise MethodConfigurationError.from_refusal(POLICY_WEIGHTED_REFUSAL)
         if self.bootstrap_interval != "percentile" and not self.n_bootstrap:
             raise MethodConfigurationError(
                 f"bootstrap_interval={self.bootstrap_interval!r} names an interval of the "
@@ -1168,6 +1199,7 @@ SHORTCUTS: dict[str, dict[str, str]] = {
         "bootstrap_interval": "bootstrap_interval",
         "variance": "variance",
         "cluster_variance": "cluster_variance",
+        "replicate_variance": "replicate_variance",
     },
     "runtime": {
         "random_state": "random_state",
@@ -1402,6 +1434,12 @@ def _refuse_jackknife(method: TMLEMethod, refusal: Refusal) -> None:
         raise MethodConfigurationError.from_refusal(refusal)
 
 
+def _refuse_replicate_refit(method: TMLEMethod, refusal: Refusal) -> None:
+    """Refuse ``replicate_variance="refit"`` on an engine that takes no replicate refit."""
+    if method.inference.replicate_variance != "linearized":
+        raise MethodConfigurationError.from_refusal(refusal)
+
+
 def _refuse_baseline_inference(method: TMLEMethod) -> None:
     """Refuse the interval settings the sequential baselines do not read.
 
@@ -1409,6 +1447,7 @@ def _refuse_baseline_inference(method: TMLEMethod) -> None:
     subclass that skips the construction check cannot drop a declaration silently.
     """
     _refuse_jackknife(method, _BASELINE_JACKKNIFE)
+    _refuse_replicate_refit(method, baseline_refusal(type(method).__name__))
     if method.inference.variance == "policy_weighted":
         raise MethodConfigurationError.from_refusal(BASELINE_POLICY_VARIANCE_REFUSAL)
     if method.inference.bootstrap_interval != "percentile":
@@ -1662,6 +1701,9 @@ class TMLEMethod:
                     "longitudinal TMLE cannot apply point-treatment option(s): "
                     f"{refused}. Remove them or use a PointTreatment design."
                 )
+            if inference.replicate_variance != "linearized":
+                # The longitudinal engines read replicate designs in PR 2 of X2.
+                raise MethodConfigurationError.from_refusal(INTERIM_LONGITUDINAL_REFUSAL)
             if not cross.enabled:
                 common["n_folds"] = 1
             common.update(
@@ -1762,6 +1804,7 @@ class TMLEMethod:
                 "n_bootstrap": inference.n_bootstrap,
                 "bootstrap_resampling": inference.bootstrap_resampling,
                 "cluster_variance": inference.cluster_variance,
+                "replicate_variance": inference.replicate_variance,
             }
         )
         return common

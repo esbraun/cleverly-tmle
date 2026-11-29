@@ -43,6 +43,7 @@ from .inference.cluster import cluster_inference_status, cluster_reference_df, f
 from .inference.delta import reference_quantile
 from .inference.influence import ParameterEstimate, family_of, make_estimate
 from .inference.multiplier import MultiplierKind, multiplier_critical_value
+from .inference.replicate import replicate_estimates
 from .inference.results import estimate_covariance
 from .utils.frames import as_frame, backend_of, frame_from_dict, is_dataframe
 
@@ -98,7 +99,7 @@ class HeterogeneityTest:
         The tested terms.
     scale : {"difference", "log_ratio"}
         The scale of the projected contrast.
-    reference_df : int or None
+    reference_df : float or None
         The degrees of freedom :math:`\nu = J - 2` of the covariance, which the Hotelling
         reference reads, or ``None`` for the chi-square reference.
     residual_margin : float
@@ -113,7 +114,7 @@ class HeterogeneityTest:
     p_value: float
     terms: tuple[str, ...]
     scale: str
-    reference_df: int | None = None
+    reference_df: float | None = None
     residual_margin: float = 0.0
 
     def __str__(self) -> str:
@@ -196,20 +197,26 @@ def heterogeneity_test(
         )
     selected = tuple(names[j] for j in keep)
     df = len(keep)
-    # The coefficients' own t reference, J - 2 below the few-cluster threshold, which the fit
-    # stamped on each estimate; None reads the asymptotic reference.
+    # The coefficients' own t reference, J - 2 below the few-cluster threshold or a replicate
+    # design's df, which the fit stamped on each estimate; None reads the asymptotic reference.
     stamped = [estimates[name].reference_df for name in selected]
     reference_df = min((d for d in stamped if d is not None), default=None)
-    if cluster is not None and reference_df is not None and df > reference_df:
+    replicate = any(estimates[name].replicate is not None for name in selected)
+    if (cluster is not None or replicate) and reference_df is not None and df > reference_df:
+        source = (
+            f"a replicate design with {reference_df:g} degrees of freedom"
+            if replicate
+            else f"{reference_df + 2} clusters"
+        )
         raise CapabilityError(
-            f"the test reads the joint covariance of {df} coefficients from "
-            f"{reference_df + 2} clusters; the Hotelling reference on {reference_df} degrees "
-            f"of freedom needs at most {reference_df} tested terms, and with more there is no "
-            "reference law",
+            f"the test reads the joint covariance of {df} coefficients from {source}; the "
+            f"Hotelling reference on {reference_df:g} degrees of freedom needs at most "
+            f"{reference_df:g} tested terms, and with more there is no reference law",
             reason=RefusalReason.INFERENCE_GAP,
             alternative=(
-                "Declare a basis with at most J - 2 non-constant terms for J clusters, or read "
-                "each coefficient's own interval."
+                "Declare a basis with at most as many non-constant terms as the design's "
+                "degrees of freedom (J - 2 for J clusters), or read each coefficient's own "
+                "interval."
             ),
         )
     if covariance is None:
@@ -327,7 +334,7 @@ class ProjectionCurve:
         ``(n, p)`` influence curves of the coefficients, which a band reads.
     cluster : ndarray or None
         Cluster codes of the fit, or ``None``.
-    reference_df : int or None
+    reference_df : float or None
         Degrees of freedom of the t reference the coefficients' intervals read, or ``None``
         for the normal reference.
     rule_widened : bool
@@ -362,7 +369,7 @@ class ProjectionCurve:
     covariance: FloatArray
     influence: FloatArray
     cluster: IntArray | None = None
-    reference_df: int | None = None
+    reference_df: float | None = None
     rule_widened: bool = False
     outcome_family: str | None = None
     covariance_rule: str = "centered"
@@ -2020,6 +2027,9 @@ def score_assessment(
         }
         if extra is not None:
             estimates[extra[0]] = estimate(*extra, paired_support)
+        if data.replicates is not None:
+            # A replicate design replaces the clustered variance of every centred curve.
+            estimates = replicate_estimates(estimates, data.replicates)
         return ScoreAssessment(
             column=name,
             scale=scale,

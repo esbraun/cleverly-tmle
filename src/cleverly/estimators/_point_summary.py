@@ -67,6 +67,7 @@ from ..inference.multiplier import (
     known_regime_estimates,
     out_of_range,
 )
+from ..inference.replicate import replicate_summary_line
 from ..targets import TARGETS
 from ._method_summary import method_facts
 
@@ -946,6 +947,9 @@ def _settings(result: TMLEResult, clipping: _Clipping) -> SummarySection:
         jackknife = jackknife_summary_line(result.estimates)
         if jackknife is not None:
             lines.append(jackknife)
+        replicate = replicate_summary_line(result.estimates)
+        if replicate is not None:
+            lines.append(replicate)
     if config.treatment_mechanism == "known":
         lines.append("Treatment probabilities are the declared known values; no limit moved one.")
         if getattr(config, "conditional_form", "arm_mean") == "known_score":

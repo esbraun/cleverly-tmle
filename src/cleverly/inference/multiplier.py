@@ -824,6 +824,18 @@ def simultaneous_bands(
     n = items[0][1].n
     ic = np.column_stack([estimate.influence_curve for _, estimate in items])
     se = np.array([_critical_std_error(estimate) for _, estimate in items])
+    units = _replicate_units(items)
+    if units is not None:
+        return _replicate_bands(
+            items,
+            units,
+            se,
+            alpha=alpha,
+            n_replicates=n_replicates,
+            random_state=random_state,
+            band_scale=band_scale,
+            band_reference=band_reference,
+        )
     critical = multiplier_critical_value(
         ic,
         se,
@@ -854,6 +866,107 @@ def simultaneous_bands(
         alpha=alpha,
         n_replicates=n_replicates,
         kind=kind,
+    )
+
+
+def _replicate_units(items: Sequence[tuple[str, ParameterEstimate]]) -> FloatArray | None:
+    r"""A square root :math:`B` of the replicate covariance of the band's estimates, or ``None``.
+
+    Under ``replicate_variance="linearized"`` it is
+    :func:`~cleverly.inference.replicate.replicate_band_units` of the curves, the ``(R, k)``
+    rows with :math:`B^\top B=\hat\Sigma_{\text{rep}}`. Under ``"refit"`` it is the
+    symmetric square root of :math:`G\hat\Sigma_{\text{refit}}G^\top`, with :math:`G` the
+    estimates' gradients over the refitted ones, which a rank-deficient matrix also has.
+    ``None`` when no estimate carries a replicate variance.
+
+    Raises
+    ------
+    CapabilityError
+        When the estimates mix a replicate variance with another, or read different fits.
+    """
+    from .replicate import replicate_band_units
+    from .results import shared_replicates
+
+    names = [name for name, _ in items]
+    record = shared_replicates(dict(items), names)
+    if record is None:
+        return None
+    if record.covariance is None:
+        curves = np.column_stack([estimate.influence_curve for _, estimate in items])
+        return replicate_band_units(curves, record.design)
+    rows = []
+    for _, estimate in items:
+        # shared_replicates checked that every estimate carries this fit's refit record.
+        assert estimate.replicate is not None and estimate.replicate.gradient is not None
+        rows.append(np.asarray(estimate.replicate.gradient, dtype=float))
+    gradients = np.vstack(rows)
+    covariance = gradients @ record.covariance.matrix @ gradients.T
+    eigenvalues, eigenvectors = np.linalg.eigh((covariance + covariance.T) / 2.0)
+    root = eigenvectors * np.sqrt(np.clip(eigenvalues, 0.0, None))
+    return np.asarray(root.T, dtype=float)
+
+
+def _replicate_bands(
+    items: Sequence[tuple[str, ParameterEstimate]],
+    units: FloatArray,
+    se: FloatArray,
+    *,
+    alpha: float,
+    n_replicates: int,
+    random_state: int | None,
+    band_scale: str,
+    band_reference: str,
+) -> SimultaneousBands:
+    r"""The band of a replicate fit: max-t over :math:`Z=B^\top\xi`, :math:`\xi\sim N(0,I)`.
+
+    :math:`Z` is Gaussian with the replicate covariance, as the stack's normal limit needs, so
+    the two-point multiplier kinds, which are not Gaussian over the :math:`R` rows of
+    :math:`B`, are not read. ``band_reference="t"`` puts each estimate's critical value on
+    its own design df.
+    """
+    usable = np.isfinite(se) & (se > 0)
+    if len(items) == 1 or not usable.any():
+        from scipy import stats
+
+        critical = float(stats.norm.ppf(1.0 - alpha / 2.0)) if usable.any() else float("nan")
+    else:
+        if random_state is None:
+            note_fresh_entropy()
+        rng = np.random.default_rng(random_state)
+        draws = rng.standard_normal((n_replicates, units.shape[0])) @ units
+        statistics = (np.abs(draws[:, usable]) / se[usable]).max(axis=1)
+        critical = float(np.quantile(statistics, 1.0 - alpha))
+    if band_reference == "normal":
+        bands, scales = _band_endpoints(items, critical, band_scale)
+        return SimultaneousBands(
+            critical_value=critical,
+            bands=bands,
+            alpha=alpha,
+            n_replicates=n_replicates,
+            kind="normal",
+            band_scale=band_scale,
+            scales=scales,
+        )
+    nus = [float(estimate.replicate.df) for _, estimate in items if estimate.replicate is not None]
+    values = [_t_quantile(critical, nu) for nu in nus]
+    bands = {}
+    scales = {}
+    for item, value in zip(items, values, strict=True):
+        band, scale = _band_endpoints([item], float(value), band_scale)
+        bands.update(band)
+        scales.update(scale)
+    names = [name for name, _ in items]
+    return SimultaneousBands(
+        critical_value=critical,
+        bands=bands,
+        alpha=alpha,
+        n_replicates=n_replicates,
+        kind="normal",
+        band_scale=band_scale,
+        scales=scales,
+        reference="t",
+        reference_df=dict(zip(names, nus, strict=True)),
+        critical_values={name: float(v) for name, v in zip(names, values, strict=True)},
     )
 
 
@@ -1057,7 +1170,9 @@ def _checked_items(
         if str(estimate.inference) == OUT_OF_RANGE_STATUS:
             continue
         refuse_inference(estimate.inference, operation="simultaneous_bands()")
-    if any(estimate.reference_df is not None for _, estimate in items):
+    if any(
+        estimate.reference_df is not None and estimate.replicate is None for _, estimate in items
+    ):
         raise CapabilityError.from_refusal(T_REFERENCE_BAND_REFUSAL)
     if known_regime_estimates(name for name, _ in items):
         raise CapabilityError.from_refusal(KNOWN_REGIME_BAND_REFUSAL)
