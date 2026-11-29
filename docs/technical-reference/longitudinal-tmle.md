@@ -2056,13 +2056,13 @@ rows in each fold. The variance matches the pooled-centred identity. At the test
 observed values are 0.21 and 0.15 for the moved folds, 0.10 for the mutation, 0.28 to 0.49 for
 the treat-all share, and a 0.4% gap to the fold-centred variance.
 
-`tests/unit/test_longitudinal_learned_regimen_k.py` checks the construction at three and four
-nodes on a censored panel whose node-3 effect reads both earlier arms. Each fold's stored
-sequence and every branch blip equal a scikit-learn-only longhand Q-learning
+`tests/unit/test_longitudinal_learned_regimen_k.py` checks the construction on censored panels
+whose node-3 effect reads both earlier arms. At three and four nodes each fold's stored sequence
+and every branch blip equal a scikit-learn-only longhand Q-learning
 (`tests/studies/_learned_regimen_k.py`) on its training rows, and at two nodes the rules equal
-the two-node code they replace, array for array. Stubbed known rules give the known
-`DynamicRegimen` fit bit for bit, and fold-specific rules give a longhand of the $K$ pooled
-fluctuations to $10^{-8}$. Each node's pooled score is solved at each row's own rule and not at
+the two-node code they replace, array for array. The remaining checks run at three nodes.
+Stubbed known rules give the known `DynamicRegimen` fit bit for bit, and fold-specific rules
+give a longhand of the three pooled fluctuations to $10^{-8}$. Each node's pooled score is solved at each row's own rule and not at
 another fold's, the node-3 rule changes when either earlier arm changes, and each earlier rule
 changes when a later rule is replaced. Mutations of the prefix index, the node-$K$ strata, the
 carried value, the record's at-risk rows and the targeting horizon each fail a check.
@@ -3744,7 +3744,7 @@ times the measured resident footprint of the parent and every worker. The lowest
 A learned regimen at $K$ nodes counts each of its $2^K$ branch plans as a full recursion, with no
 simultaneous band, which it never builds. The count is an upper bound that over-predicts by more
 as $K$ grows: at one worker the prediction read 3.54 to 3.86 times the traced peak of a two-node
-fit at 20,000 to 100,000 units, and 2.88 to 10.80 at three and four nodes and 2,000 to 20,000 units
+fit at 20,000 to 100,000 units, and about 3 to 11 at three and four nodes and 2,000 to 20,000 units
 (`tests/unit/test_longitudinal_learned_regimen_k.py`, which checks at least 1.35 and that the guard
 receives the $2^K$ plans). From three nodes the plan count is outside the calibrated range, and
 the `outside_range` note names it. Because 3.5 does not bound these fits, their refusal states no

@@ -255,13 +255,16 @@ def test_wk_l4_each_fold_is_a_longhand_q_learning_refit_at_three_nodes(
         assert all(0.15 < share < 0.85 for share in node.treated_shares), node
     rules = _relearned(result)
     for fold in range(FOLDS):
+        # A censored row's blips are nan, and nan != nan, so the shares read the rows at risk.
         third = rules.branch_blips[fold][1]
+        risk3 = ~np.isnan(third[:, 0])
         # Columns: (a1, a2) = (0, 0), (0, 1), (1, 0), (1, 1).
-        flips_a1 = np.nanmean(np.sign(third[:, 0]) != np.sign(third[:, 2]))
-        flips_a2 = np.nanmean(np.sign(third[:, 0]) != np.sign(third[:, 1]))
+        flips_a1 = np.mean(np.sign(third[risk3, 0]) != np.sign(third[risk3, 2]))
+        flips_a2 = np.mean(np.sign(third[risk3, 0]) != np.sign(third[risk3, 1]))
         second = rules.branch_blips[fold][0]
-        flips_second = np.nanmean(np.sign(second[:, 0]) != np.sign(second[:, 1]))
-        assert min(flips_a1, flips_a2, flips_second) > 0.05, (fold, flips_a1, flips_a2)
+        risk2 = ~np.isnan(second[:, 0])
+        flips_second = np.mean(np.sign(second[risk2, 0]) != np.sign(second[risk2, 1]))
+        assert min(flips_a1, flips_a2, flips_second) > 0.1, (fold, flips_a1, flips_a2)
 
 
 def test_wk_l4_four_nodes_fit_and_match_the_longhand() -> None:
@@ -833,6 +836,33 @@ def test_wk10_setting_refusals_hold_at_three_nodes(
     _refused(lambda: fit(frame, **overrides), needle)
 
 
+def test_wk10_a_selector_below_the_last_node_refuses_at_three_nodes(frame: pd.DataFrame) -> None:
+    from sklearn.linear_model import LassoCV
+
+    _refused(
+        lambda: fit(frame, pseudo_learner=LassoCV()),
+        "the regression below the last node of a LearnedRegimen (pseudo_learner) is LassoCV,",
+        "cross-validated risk",
+    )
+
+
+def test_wk10_one_step_weights_and_clusters_refuse_at_three_nodes(frame: pd.DataFrame) -> None:
+    _refused(
+        lambda: fit(frame, survival_model="hazard", targeting="one_step", pseudo_learner=None),
+        "one-step",
+    )
+    weighted = frame.assign(w=1.0 + (frame["W2"] > 0))
+    _refused(
+        lambda: LTMLE(LearnedRegimen(), **settings()).fit(weighted, weights="w", **COLUMNS),
+        "Omit weights=",
+    )
+    clustered = frame.assign(cluster=np.arange(len(frame)) // 2)
+    _refused(
+        lambda: LTMLE(LearnedRegimen(), **settings()).fit(clustered, id="cluster", **COLUMNS),
+        "Omit id=",
+    )
+
+
 def test_wk10_msm_refuses_at_three_nodes(frame: pd.DataFrame) -> None:
     from cleverly.msm import MSM
 
@@ -857,6 +887,53 @@ def test_wk10_one_node_refuses_with_the_point_treatment_alternative(frame: pd.Da
         "two or more decision nodes, and this design has 1",
         "TMLE(learned_rule=LearnedRule())",
     )
+
+
+def test_declared_node_bounds_reach_every_q_learning_regression_at_three_nodes(
+    result: LongitudinalResult,
+) -> None:
+    """A binding bound at each node narrows that node's blips to its width, under every prefix."""
+    data = result.data
+    # Widest at the last node: a later node that read an earlier node's bound would keep its
+    # blips inside that narrower width, which the check below refuses.
+    declared = {1: (0.45, 0.55), 2: (0.4, 0.6), 3: (0.35, 0.65)}
+    estimator_ = LTMLE(LearnedRegimen(), **settings(node_bounds=declared))
+    resolved, _ = estimator_._resolve_node_bounds(data, result.scaler)
+    assert resolved is not None
+    plan = learned_plan(LearnedRegimen(), data)
+    common = _common(result, 0)
+    common.pop("bounds")
+    _, free_blips, free_branch = learned._learn_in_fold(
+        data, plan, bounds=None, keep_branch_blips=True, **common
+    )
+    _, blips, branch = learned._learn_in_fold(
+        data, plan, bounds=resolved[None], keep_branch_blips=True, **common
+    )
+    widths = {1: 0.1, 2: 0.2, 3: 0.3}
+    pairs = [(1, blips[:, 0], free_blips[:, 0])] + [
+        (node, branch[node - 2], free_branch[node - 2]) for node in (2, 3)
+    ]
+    for node, bounded, free in pairs:
+        assert np.nanmax(np.abs(bounded)) <= widths[node] + 1e-12, node
+        # Premise: the bound binds at this node.
+        assert np.nanmax(np.abs(free)) > widths[node] + 0.05, node
+        if node > 1:
+            # Measured 0.18 at node 2 and 0.30 at node 3: wider than the earlier node's bound.
+            assert np.nanmax(np.abs(bounded)) > widths[node - 1] + 0.02, node
+
+
+def test_the_estimator_path_keeps_no_branch_blips(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``LTMLE`` learns its rules without keeping every prefix's blips (they cost memory)."""
+    seen: list[Any] = []
+    shipped = learned.learn_fold_rules
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        seen.append(shipped(*args, **kwargs))
+        return seen[-1]
+
+    monkeypatch.setattr(estimator, "learn_fold_rules", spy)
+    fit(panel(n=600))
+    assert seen and seen[0].branch_blips == ()
 
 
 # --------------------------------------------------------------------------- W-K11
@@ -891,8 +968,8 @@ def _guarded(regimens: Any, frame: pd.DataFrame, columns: dict[str, Any], **kw: 
 def test_wk11_the_guard_counts_every_branch_plan_and_bounds_the_peak(nodes: int, n: int) -> None:
     """The guard counts the 2^K branch plans and no band, and its prediction bounds the peak.
 
-    Measured on this branch: the prediction reads 2.88 to 10.80 times the traced peak, and a
-    mutation counting one plan reads 0.70 to 1.20, under the 1.35 bound.
+    Measured on this branch: the prediction reads 2.88 to 10.84 times the traced peak. A mutation
+    counting one plan still reads up to 1.48, above the 1.35 bound, so the test pins the count.
     """
     from cleverly.longitudinal import _memory_guard as guard
 
@@ -930,7 +1007,7 @@ def test_wk11_a_learned_refusal_states_no_factor_and_no_band(nodes: int) -> None
     ) in " ".join(text.split())
     assert "up to 3.5 times" not in text
     assert "simultaneous band" not in text
-    assert "fewer regimens" not in text
+    assert "fewer regimens" not in text and "fewer horizons" not in text
 
 
 def test_wk11_a_static_refusal_keeps_the_factor() -> None:

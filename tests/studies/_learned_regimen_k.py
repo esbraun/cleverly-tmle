@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import itertools
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -36,12 +36,16 @@ class Longhand:
     branch_rules : tuple of numpy.ndarray
         Node ``k``'s rule codes under every arm prefix, for ``k = 1..K`` (node 1 has one
         column).
+    models : dict
+        ``models[k, prefix, arm]``: the fitted regression of node ``k`` under the arm prefix
+        ``prefix`` (a tuple of ``k - 1`` codes) and arm ``arm``, on ``history[k - 1]``.
     """
 
     rules: np.ndarray
     blips: np.ndarray
     branch_blips: tuple[np.ndarray, ...]
     branch_rules: tuple[np.ndarray, ...]
+    models: dict[tuple[int, tuple[int, ...], int], Any] = field(default_factory=dict)
 
 
 def prefix_index(codes: np.ndarray) -> np.ndarray:
@@ -88,6 +92,7 @@ def q_learning(
     y = np.nan_to_num(frame[outcome].to_numpy(dtype=float))
     rows = np.arange(n)
     carried: dict[tuple[int, ...], np.ndarray] = {}
+    models: dict[tuple[int, tuple[int, ...], int], Any] = {}
     node_rules: dict[int, np.ndarray] = {}
     node_blips: dict[int, np.ndarray] = {}
     for time in range(horizon, 0, -1):
@@ -109,6 +114,7 @@ def q_learning(
                     target = carried[(*prefix, arm)]
                     model = pseudo_model().fit(x[fit], target[fit])
                     predictions.append(np.clip(model.predict(x), 0.0, 1.0))
+                models[time, tuple(int(code) for code in prefix), arm] = model
             blip = np.where(at_risk, predictions[1] - predictions[0], np.nan)
             rule = (
                 np.where(np.nan_to_num(blip) > 0, 1.0, 0.0)
@@ -131,4 +137,5 @@ def q_learning(
         blips=chosen_blips,
         branch_blips=tuple(node_blips[time] for time in range(2, horizon + 1)),
         branch_rules=tuple(node_rules[time] for time in range(1, horizon + 1)),
+        models=models,
     )

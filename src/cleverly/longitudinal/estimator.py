@@ -8306,7 +8306,7 @@ class _SequentialEstimator:
             random_state=learner_seed,
         )
         pseudo_learner = self._pseudo_learner(learner_seed)
-        # A learned regimen learns each fold's rule pair before the mechanism is fitted, because
+        # A learned regimen learns each fold's rule sequence before the mechanism is fitted, because
         # the mechanism is evaluated at each row's own learned rule (X11 (b)).
         rules: LearnedRules | None = None
         learned_record: LearnedRegimenRecord | None = None
