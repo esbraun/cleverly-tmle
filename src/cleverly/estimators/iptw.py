@@ -248,15 +248,6 @@ R16 = Refusal(
     roadmap="X81",
 )
 
-R17 = Refusal(
-    RefusalReason.IMPLEMENTATION_GAP,
-    "AdaptiveIPTW does not cross-fit a regime with missing data. No registered study cell "
-    "measures that composition.",
-    alternative="Pass cross_fit=False (CrossFitting(enabled=False) on a method). The in-sample "
-    "fit reports point estimates.",
-    roadmap="X81",
-)
-
 R21 = Refusal(
     RefusalReason.INVALID_DECLARATION,
     "A cross-fitted AdaptiveIPTW trains fold k's reduced regression on designs from models that "
@@ -1121,12 +1112,6 @@ class AdaptiveIPTW(TMLE):
             raise CapabilityError.from_refusal(R4)
         if data.known_treatment is not None and not divides_by_declaration(data):
             raise CapabilityError.from_refusal(KNOWN_SAMPLE_ADAPTIVE_IPTW_REFUSAL)
-        if (
-            self.interventions
-            and self.cross_fit
-            and (data.has_missing_outcome or data.has_missing_treatment)
-        ):
-            raise CapabilityError.from_refusal(R17)
         if self.interventions:
             self._check_regime_learner(data)
         if self.cross_fit and int(self.n_folds) < 3:

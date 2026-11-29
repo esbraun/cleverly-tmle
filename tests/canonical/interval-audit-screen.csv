@@ -1,6 +1,7 @@
 study,disposition,candidate_groups,moved_groups,max_coverage_change,flips,crossings,pointwise_joint_controls,reason
 adaptive-iptw,neutral,88,75,0.015,,bias/ate_medium__rate_reduced;bias/ey_high__insample_composite_l3;bias/paf__natural_course,0,
 adaptive-iptw-pairing,neutral,53,42,0.006,,,0,
+adaptive-iptw-regime-missing-crossfit,neutral,7,7,0.00375,,bias/ate_s_vs_d__regime_missing_crossfit,0,
 adaptive-tmle-selective,neutral,0,0,0.0,,,0,
 adaptive-tmle-trial,neutral,0,0,0.0,,,0,
 asymmetric-wald,neutral,4,2,0.02625,,,0,

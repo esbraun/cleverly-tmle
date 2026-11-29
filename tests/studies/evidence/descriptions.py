@@ -587,6 +587,8 @@ ARMS: dict[str, str] = {
     "pd_s": "mean under the stochastic rule",
     "cn_ey_obs": "observed outcome mean under the natural course",
     "rm_d": "mean under the deterministic rule, with a missing outcome",
+    # ``adaptive-iptw-regime-missing-crossfit`` (X81 (b)).
+    "rm_cf_d": "mean under the deterministic rule, with a missing outcome, cross-fitted",
 }
 
 #: The labels of ``sequential-baselines``: an estimator, a law and a target.  Mirrored from
@@ -13772,6 +13774,58 @@ STUDY_CELLS.update(
         },
     }
 )
+
+
+#: ``adaptive-iptw-regime-missing-crossfit`` (X81 (b)): the rule ``1{W != 0}`` and the tilt
+#: ``(0.2, 0.8, 0.8)`` of the gate's composite laws, cross-fitted on ten folds with every
+#: response and recording factor estimated. The laws are those of
+#: ``tests/studies/canonical_adaptive_iptw.py``.
+def _adaptive_iptw_regime_missing_crossfit_text() -> None:
+    slug = "adaptive-iptw-regime-missing-crossfit"
+    rule = "the rule 1{W != 0}"
+    tilt = "the tilt (0.2, 0.8, 0.8)"
+    STUDY_SCENARIOS[(slug, "regime_missing_crossfit")] = (
+        "the binary composite law C l1 with a missing outcome at n = 3,000; the cross-fitted "
+        f"targeted fit of {rule} and {tilt} on ten folds with saturated cell-frequency treatment "
+        "and response factors"
+    )
+    STUDY_ESTIMANDS.update(
+        {
+            (slug, "ey_regime[d]"): f"mean under {rule}",
+            (slug, "ey_regime[s]"): f"mean under {tilt}",
+            (slug, "ate_regime[s vs d]"): f"difference in means, {tilt} versus {rule}",
+        }
+    )
+    positive = "bias interval inside the equivalence margin"
+    for config, words in (
+        (
+            "regime_missing_crossfit",
+            "the regime fit with a missing outcome on law C l1, cross-fitted on ten folds with "
+            "saturated treatment and response factors, at n = 3,000",
+        ),
+        (
+            "regime_missing_treatment_crossfit",
+            "the rule fit with a missing treatment and a missing outcome on law MA, cross-fitted "
+            "on ten folds with saturated factors, at n = 7,000",
+        ),
+    ):
+        if ("bias", config) in CELLS:
+            raise ValueError(f"{('bias', config)} is already described")
+        CELLS[("bias", config)] = (words, positive)
+    STUDY_ARM_CELLS[(slug, "targeting_necessity", "rm_cf_d", "targeted")] = (
+        f"the targeted mean under {rule} on law C l1 with a missing outcome, cross-fitted on ten "
+        "folds, with the treatment factor's logit moved by 2 n^(-1/3) (2 d(W) - 1)",
+        positive,
+    )
+    STUDY_ARM_CELLS[(slug, "targeting_necessity", "rm_cf_d", "untargeted")] = (
+        "the Horvitz-Thompson mean of the same cross-fitted fit at the estimated composite "
+        "mechanism, before the targeting step, on the same draws",
+        "the displacement from the targeted estimate must reach one standard deviation of the "
+        "targeted estimate, and the bias interval must fall entirely outside the margin",
+    )
+
+
+_adaptive_iptw_regime_missing_crossfit_text()
 
 
 #: ``learned-rule-ovb-limits`` (X11 (n2)): the one-sided limits of the omitted-variable bound of

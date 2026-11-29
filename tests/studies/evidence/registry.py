@@ -593,6 +593,9 @@ def registered() -> tuple[StudyRecord, ...]:
     Imported lazily so the framework modules stay importable without pulling in a study's
     estimator configuration, and so a study module can import the framework.
     """
+    from tests.studies.adaptive_iptw_regime_missing_crossfit import (
+        STUDY as ADAPTIVE_IPTW_REGIME_MISSING_CROSSFIT,
+    )
     from tests.studies.adaptive_tmle_selective import STUDY as ADAPTIVE_TMLE_SELECTIVE
     from tests.studies.adaptive_tmle_trial import STUDY as ADAPTIVE_TMLE_TRIAL
     from tests.studies.asymmetric_wald import STUDY as ASYMMETRIC_WALD
@@ -991,6 +994,7 @@ def registered() -> tuple[StudyRecord, ...]:
         SURVIVAL_NODE_BOUNDS,
         ADAPTIVE_IPTW,
         ADAPTIVE_IPTW_PAIRING,
+        ADAPTIVE_IPTW_REGIME_MISSING_CROSSFIT,
         ADAPTIVE_TMLE_TRIAL,
         ADAPTIVE_TMLE_SELECTIVE,
         KNOWN_MECHANISM,

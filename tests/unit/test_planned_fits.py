@@ -53,6 +53,7 @@ from cleverly.interventions import (
     JointPolicy,
     LearnedRule,
     Shift,
+    Static,
     SupportBoundary,
 )
 from cleverly.msm import MSM
@@ -793,6 +794,16 @@ VARIANT_ROUTES: dict[
     "iptw_missing_outcome": (
         AdaptiveIPTW,
         _iptw(estimands=("ate", "ey_obs")),
+        _missing_frame,
+        MISSING,
+        {},
+    ),
+    "iptw_regime_missing_cross_fit": (
+        AdaptiveIPTW,
+        _iptw(
+            estimands=None,
+            interventions=[Static(0, name="never"), Static(1, name="always")],
+        ),
         _missing_frame,
         MISSING,
         {},

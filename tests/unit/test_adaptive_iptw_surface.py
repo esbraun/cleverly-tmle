@@ -3,8 +3,9 @@ r"""Every public call on an AdaptiveIPTW result returns a value or refuses by na
 Each fit of :mod:`tests.unit._capability_sweep_support` is built once: an arm fit with an
 estimated and with a known mechanism, a deterministic regime fit, a stochastic regime fit, the
 natural course, a composite fit with a missing outcome, a missing treatment in sample and
-cross-fitted, and a regime fit with missing outcomes. The test calls every public method of the
-result, of ``result.diagnostics`` and of ``result.sensitivity`` with no arguments, and ``assess()``.
+cross-fitted, and a regime fit with missing outcomes, in sample and cross-fitted, also with a
+missing treatment. The test calls every public method of the result, of ``result.diagnostics``
+and of ``result.sensitivity`` with no arguments, and ``assess()``.
 A call returns a value or raises :class:`~cleverly.exceptions.CapabilityError`. The calls never
 raise ``AttributeError``, ``RuntimeError``, ``ValueError`` or ``NotImplementedError``, and the
 row ``capability(operation)`` agrees with the call in both directions.
@@ -35,6 +36,8 @@ FITS: dict[str, Callable[[], Any]] = {
     "missing_treatment": sweep.fit_iptw_missing_treatment,
     "missing_treatment_crossfit": sweep.fit_iptw_missing_treatment_crossfit,
     "regime_missing": sweep.fit_iptw_regime_missing,
+    "regime_missing_crossfit": sweep.fit_iptw_regime_missing_crossfit,
+    "regime_missing_treatment_crossfit": sweep.fit_iptw_regime_missing_treatment_crossfit,
 }
 
 #: Methods whose no-argument call raises ``ValueError`` on any fit with several estimates.
