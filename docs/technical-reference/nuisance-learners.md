@@ -249,6 +249,16 @@ method the exact density and declare `known`, so a fit that learns its density m
 and reads experimental, with the shift row as the nearest. A user who passes the true density may
 declare it the same way.
 
+An in-sample longitudinal policy fit with the TMLE or SDR engine reads the same
+`density_learner_family` when its ratio is on the density route and some treatment node is
+continuous or mixed (`longitudinal_key`). Each in-sample density row at such a node declares the
+family its study fitted: `adaptive` for the longitudinal shift, tuning and hazard rows, and `known`
+for the vector-treatment rows, which give the method the exact density. A fit whose family differs
+from its row's matches no row and reads experimental, and a parametric learner never borrows an
+adaptive study's row. The test `test_an_in_sample_density_row_covers_only_its_density_family` in
+`tests/unit/test_support_rows.py` swaps the family on each kind of row and checks that the fit
+leaves it.
+
 A cross-fitted density-route fit does not read the family: the
 [learned-density study](method-evidence/point-shift-learned-density.md) measured a cross-fitted
 additive shift whose density is a regularized `HistGradientBoostingClassifier` on 40 bins. Out
