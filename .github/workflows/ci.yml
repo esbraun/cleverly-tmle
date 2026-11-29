@@ -143,7 +143,7 @@ jobs:
       # interpreter of the `docs` and `property-differential` jobs. The cost is accepted: a
       # verdict that moved only under 3.11's scipy 1.17 would go unseen.
       - run: >-
-          pytest -q -n auto --dist loadgroup --durations=25 -p tests.memory_report
+          python -m pytest -q -n auto --dist loadgroup --durations=25 -p tests.memory_report
           ${{ matrix.python-version != '3.12' && '--ignore=tests/unit/test_method_evidence.py' || '' }}
           --basetemp="$RUNNER_TEMP/pytest"
         env:
