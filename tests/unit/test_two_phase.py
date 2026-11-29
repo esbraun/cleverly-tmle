@@ -9,6 +9,7 @@ dispatch, each with a mutation that the check catches.
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import functools
 import warnings
@@ -24,20 +25,23 @@ from sklearn.neighbors import KNeighborsClassifier
 from cleverly import CaseControl
 from cleverly.estimators import CTMLE, DRTMLE, TMLE, two_phase
 from cleverly.exceptions import CapabilityError, DataError, RefusalReason
-from cleverly.interventions import Shift
+from cleverly.interventions import Shift, Static
 from cleverly.learners import Folds
 from tests.unit import _two_phase_support as law
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
 #: A reported curve may differ from the Gateaux derivative by the estimation error of the
-#: fluctuation, the sampling tilt and the cell means at n = 20,000.  Measured: 0.022 on the
-#: C = 0 rows, where the witness G_0 reaches 0.22 for the ATE.
+#: fluctuation, the sampling tilt and the cell means at n = 20,000.  Measured: at most 0.037
+#: on the C = 0 rows over the cells (0.022 for the plain ATE, whose witness G_0 reaches 0.22).
 CURVE_FLOOR_OFF_PHASE = 0.06
-#: The same, relative to the largest curve value, over every row (measured 0.03).
+#: The same, relative to the largest curve value, over every row (measured at most 0.042).
 CURVE_FLOOR_RELATIVE = 0.05
 #: A mutation of the augmentation moves the C = 0 rows by at least |G_0|, about 0.22.
 MUTATION_FLOOR = 0.15
+#: The smallest witness a cell may carry: twice the floor its curve is held to off phase two
+#: (|G_0| reaches 0.14 for the ATC, the smallest of the cells).
+WITNESS_FLOOR = 2.0 * CURVE_FLOOR_OFF_PHASE
 
 
 def _oracle(**overrides: Any) -> TMLE:
@@ -49,8 +53,7 @@ def _oracle(**overrides: Any) -> TMLE:
         cross_fit=False,
         simultaneous=False,
         random_state=0,
-        estimands=("ate", "ey1", "ey0"),
-        **overrides,
+        **{"estimands": ("ate", "ey1", "ey0"), **overrides},
     )
 
 
@@ -89,23 +92,52 @@ def _oracle_frame() -> pd.DataFrame:
 
 
 @functools.cache
-def _derivatives(estimand: str) -> np.ndarray:
+def _weighted_frame() -> pd.DataFrame:
+    """The oracle cohort with the user weight ``u(W)``, recorded on phase two only."""
+    frame = _oracle_frame().copy()
+    u = law.user_weight(frame["W1"], frame["W2"].fillna(0.0))
+    frame["u"] = np.where(frame["C"] == 1.0, u, np.nan)
+    return frame
+
+
+@functools.cache
+def _derivatives(estimand: str, weighted: bool = False) -> np.ndarray:
     cache: dict[Any, float] = {}
     return np.array(
         [
-            cache.setdefault(point, law.gateaux(estimand, point))
+            cache.setdefault(point, law.gateaux(estimand, point, weighted=weighted))
             for point in law.row_points(_oracle_frame())
         ]
     )
 
 
-def _oracle_fit() -> Any:
-    return _oracle().fit(_oracle_frame(), **_design()).single()
+#: The T-A1 cells beside the plain fit: the frame, the estimator options and fit arguments.
+ORACLE_CELLS: dict[str, tuple[Any, dict[str, Any], dict[str, Any]]] = {
+    "plain": (_oracle_frame, {}, {}),
+    # Review 1, minor 10: the treated and control populations, outside the arm-mean basis.
+    "treated": (_oracle_frame, {"estimands": ("att", "atc")}, {}),
+    # Review 1, M3: a user weight beside the design, so G regresses (u / u_bar) D_w.
+    "weighted": (_weighted_frame, {}, {"weights": "u"}),
+    # Review 1, minor 10: the declared target law, read by the known-mechanism path.
+    "target_law": (
+        lambda: _oracle_frame().assign(
+            p1=lambda f: np.where(f["C"] == 1.0, law.propensity(f["W1"], f["W2"]), 0.5),
+            p0=lambda f: 1.0 - f["p1"],
+        ),
+        {},
+        {"treatment_probabilities": {0.0: "p0", 1.0: "p1"}, "mechanism_law": "target"},
+    ),
+}
+
+
+def _oracle_fit(cell: str = "plain") -> Any:
+    frame, options, arguments = ORACLE_CELLS[cell]
+    return _oracle(**options).fit(frame(), **_design(**arguments)).single()
 
 
 @functools.cache
-def _cached_oracle_fit() -> Any:
-    return _oracle_fit()
+def _cached_oracle_fit(cell: str = "plain") -> Any:
+    return _oracle_fit(cell)
 
 
 @functools.cache
@@ -129,14 +161,27 @@ def _off_phase(frame: pd.DataFrame) -> np.ndarray:
 class TestExactLaw:
     """T-A1: the reported curve is the observed-data EIF, with a witness on C = 0 rows."""
 
-    @pytest.mark.parametrize("estimand", ["ate", "ey1"])
-    def test_the_curve_is_the_gateaux_derivative(self, estimand: str) -> None:
-        result = _cached_oracle_fit()
+    @pytest.mark.parametrize(
+        ("cell", "estimand"),
+        [
+            ("plain", "ate"),
+            ("plain", "ey1"),
+            ("treated", "att"),
+            ("treated", "atc"),
+            ("weighted", "ate"),
+            ("weighted", "ey1"),
+            ("weighted", "ey0"),
+            ("target_law", "ate"),
+            ("target_law", "ey0"),
+        ],
+    )
+    def test_the_curve_is_the_gateaux_derivative(self, cell: str, estimand: str) -> None:
+        result = _cached_oracle_fit(cell)
         curve = result[estimand].influence_curve
-        truth = _derivatives(estimand)
+        truth = _derivatives(estimand, weighted=cell == "weighted")
         off = _off_phase(_oracle_frame())
         # The witness: G_0 is far from zero on the rows outside phase two.
-        assert np.abs(truth[off]).max() > MUTATION_FLOOR
+        assert np.abs(truth[off]).max() > WITNESS_FLOOR
         assert np.abs(curve - truth)[off].max() < CURVE_FLOOR_OFF_PHASE
         assert np.abs(curve - truth).max() < CURVE_FLOOR_RELATIVE * np.abs(truth).max()
 
@@ -159,6 +204,28 @@ class TestExactLaw:
         monkeypatch.setattr(two_phase, "augmented", mutated)
         curve = _oracle_fit()["ate"].influence_curve
         truth = _derivatives("ate")
+        off = _off_phase(_oracle_frame())
+        assert np.abs(curve - truth)[off].max() > MUTATION_FLOOR
+
+    @pytest.mark.parametrize("estimand", ["ey1", "ey0"])
+    def test_a_g_on_the_whole_weight_fails(
+        self, monkeypatch: pytest.MonkeyPatch, estimand: str
+    ) -> None:
+        """Review 1, M3: G must regress (u / u_bar) D_w, so ``_full_data`` divides by pi only.
+
+        Dividing by the whole pass weight ``C u / pi_n`` regresses ``D_w`` instead, which
+        breaks the chain rule of plan Section 2.1 (measured 0.19 and 0.20 off phase two).
+        """
+        u = _weighted_frame()["u"].fillna(1.0).to_numpy()
+
+        def whole_weight(curve: Any, selected: Any, sampling: Any) -> Any:
+            factor = np.where(selected, u / sampling, 0.0)
+            factor = factor / factor.mean()
+            return np.where(selected, curve / np.where(selected, factor, 1.0), 0.0)
+
+        monkeypatch.setattr(two_phase, "_full_data", whole_weight)
+        curve = _oracle_fit("weighted")[estimand].influence_curve
+        truth = _derivatives(estimand, weighted=True)
         off = _off_phase(_oracle_frame())
         assert np.abs(curve - truth)[off].max() > MUTATION_FLOOR
 
@@ -287,29 +354,12 @@ class TestReductions:
             assert result[name].std_error == pytest.approx(ordinary[name].std_error, rel=1e-8)
 
 
-class _NoLearner(LogisticRegression):
-    """A learner that fails the test if any fit reaches it."""
-
-    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Any:
-        raise AssertionError("a learner ran before the refusal")
-
-
-class _NoWeights:
-    """A classifier whose fit takes no sample_weight."""
-
-    def fit(self, X: Any, y: Any) -> Any:
-        raise AssertionError("a learner ran before the refusal")
-
-    def predict_proba(self, X: Any) -> Any:  # pragma: no cover - never reached
-        raise AssertionError
-
-
 def _refusing(**overrides: Any) -> TMLE:
     options: dict[str, Any] = {
-        "outcome_learner": _NoLearner(),
-        "treatment_learner": _NoLearner(),
-        "sampling_learner": _NoLearner(),
-        "phase_one_learner": _NoLearner(),
+        "outcome_learner": law.NoLearner(),
+        "treatment_learner": law.NoLearner(),
+        "sampling_learner": law.NoLearner(),
+        "phase_one_learner": law.NoLearner(),
         "cross_fit": False,
         "random_state": 0,
     }
@@ -317,11 +367,34 @@ def _refusing(**overrides: Any) -> TMLE:
     return TMLE(**options)
 
 
-def _cohort_with(**columns: Any) -> pd.DataFrame:
+def _refusal_frame() -> pd.DataFrame:
+    """A small cohort with every column a refusal case reads.
+
+    ``p0`` and ``p1`` declare a mechanism, ``one`` a sampling probability at its bound,
+    ``half`` one below 1 on the certain rows ``sure``, ``D`` a phase-two dose and ``A3`` a
+    three-level phase-two treatment.
+    """
     frame = law.cohort(400, 1)
-    for name, value in columns.items():
-        frame[name] = value
+    selected = frame["C"].to_numpy() == 1.0
+    rng = np.random.default_rng(0)
+    frame["p0"], frame["p1"], frame["one"], frame["half"] = 0.5, 0.5, 1.0, 0.5
+    frame["sure"] = (selected & (frame["Y"].to_numpy() == 1.0)).astype(float)
+    frame["D"] = np.where(selected, rng.normal(size=len(frame)), np.nan)
+    frame["A3"] = np.where(selected, rng.integers(0, 3, len(frame)).astype(float), np.nan)
     return frame
+
+
+def _joint_policies() -> list[Any]:
+    from cleverly.interventions import JointPolicy
+
+    return [
+        JointPolicy("natural", components={}, policy_kind="known"),
+        JointPolicy("up", components={"D": Shift(0.5, cap=None)}, policy_kind="known"),
+    ]
+
+
+#: The fit arguments of a vector treatment, a binary arm beside a phase-two dose.
+VECTOR = {"treatment": ["A", "D"], "continuous_treatment": ["D"]}
 
 
 #: Each refusal of Section 1 that the declaration decides: the estimator, the fit's
@@ -330,8 +403,8 @@ REFUSALS: dict[str, tuple[Any, dict[str, Any], Any]] = {
     "cluster": (lambda: _refusing(), {"id": "W1"}, two_phase.CLUSTER_REFUSAL),
     "drtmle": (
         lambda: DRTMLE(
-            outcome_learner=_NoLearner(),
-            treatment_learner=_NoLearner(),
+            outcome_learner=law.NoLearner(),
+            treatment_learner=law.NoLearner(),
             cross_fit=False,
             random_state=0,
         ),
@@ -340,8 +413,8 @@ REFUSALS: dict[str, tuple[Any, dict[str, Any], Any]] = {
     ),
     "ctmle": (
         lambda: CTMLE(
-            outcome_learner=_NoLearner(),
-            treatment_learner=_NoLearner(),
+            outcome_learner=law.NoLearner(),
+            treatment_learner=law.NoLearner(),
             cross_fit=False,
             random_state=0,
         ),
@@ -363,7 +436,7 @@ REFUSALS: dict[str, tuple[Any, dict[str, Any], Any]] = {
         two_phase.SAMPLE_LAW_REFUSAL,
     ),
     "sample_weight": (
-        lambda: _refusing(outcome_learner=_NoWeights()),
+        lambda: _refusing(outcome_learner=law.NoWeights()),
         {},
         two_phase.SAMPLE_WEIGHT_REFUSAL,
     ),
@@ -371,6 +444,45 @@ REFUSALS: dict[str, tuple[Any, dict[str, Any], Any]] = {
         lambda: _refusing(),
         {"sampling_probability": "one"},
         two_phase.UPPER_BOUND_REFUSAL,
+    ),
+    # Review 1, minor 6: a declared probability below 1 on a row declared certain.
+    "certain_below_one": (
+        lambda: _refusing(),
+        {"sampling_probability": "half", "certain": "sure", "phase_one": ["W1", "Y", "sure"]},
+        two_phase.CERTAIN_PROBABILITY_REFUSAL,
+    ),
+    # Review 1, M4: the fold-targeted and weight-targeted fluctuations.
+    "fold_targeting": (
+        lambda: _refusing(targeting_scheme="fold", cross_fit=True),
+        {},
+        two_phase.TARGETING_REFUSAL,
+    ),
+    "target_weights": (
+        lambda: _refusing(target_weights=True),
+        {},
+        two_phase.TARGETING_REFUSAL,
+    ),
+    # Review 1, minor 7: each composition gets the refusal that describes it.
+    "regimes": (
+        lambda: _refusing(interventions=[Static(0, name="never"), Static(1, name="always")]),
+        {},
+        two_phase.REGIME_REFUSAL,
+    ),
+    "vector_density": (
+        lambda: _refusing(policies=_joint_policies(), ratio="density"),
+        VECTOR,
+        two_phase.VECTOR_REFUSAL,
+    ),
+    "vector_classifier": (
+        lambda: _refusing(policies=_joint_policies(), ratio="classifier"),
+        VECTOR,
+        two_phase.CLASSIFIER_REFUSAL,
+    ),
+    # Review 1, minor 8: a policy on a discrete multi-valued treatment, classifier route.
+    "discrete_classifier": (
+        lambda: _refusing(policies=[Shift(1.0, cap=2.0)], ratio="classifier"),
+        {"treatment": "A3", "treatment_kind": "discrete"},
+        two_phase.CLASSIFIER_REFUSAL,
     ),
 }
 
@@ -381,7 +493,7 @@ class TestRefusals:
     @pytest.mark.parametrize("case", sorted(REFUSALS))
     def test_refused_before_any_learner(self, case: str) -> None:
         build, arguments, refusal = REFUSALS[case]
-        frame = _cohort_with(p0=0.5, p1=0.5, one=1.0)
+        frame = _refusal_frame()
         with pytest.raises(CapabilityError) as caught:
             build().fit(frame, **_design(**arguments))
         assert caught.value.refusal == refusal
@@ -396,25 +508,6 @@ class TestRefusals:
         with pytest.raises(CapabilityError) as caught:
             _glm(sampling_learner=AtOne()).fit(law.cohort(400, 1), **_design())
         assert caught.value.refusal == two_phase.UPPER_BOUND_REFUSAL
-
-    def test_the_vector_classifier_route_is_refused(self) -> None:
-        from cleverly.interventions import JointPolicy, Shift
-
-        frame = law.cohort(400, 1)
-        dose = np.random.default_rng(0).normal(size=len(frame))
-        frame["D"] = np.where(frame["C"] == 1.0, dose, np.nan)
-        policies = [
-            JointPolicy("natural", components={}, policy_kind="known"),
-            JointPolicy("up", components={"D": Shift(0.5, cap=None)}, policy_kind="known"),
-        ]
-        estimator = _refusing(policies=policies, ratio="classifier")
-        arguments = _design(treatment=["A", "D"], continuous_treatment=["D"])
-        with pytest.raises(CapabilityError) as caught:
-            estimator.fit(frame, **arguments)
-        assert caught.value.refusal == two_phase.CLASSIFIER_REFUSAL
-        with pytest.raises(CapabilityError) as caught:
-            estimator._planned_fits(frame, **arguments)
-        assert caught.value.refusal == two_phase.CLASSIFIER_REFUSAL
 
 
 class TestData:
@@ -444,9 +537,36 @@ class TestData:
             _refusing().fit(frame, **_design(certain="sure", phase_one=["W1", "Y", "sure"]))
 
 
-def _fill_numbers(values: np.ndarray, numeric: bool) -> Any:
-    """The other recorded extreme: a fill a learner fitted on every row would read."""
-    return float(np.max(values)) if numeric else sorted(values.tolist(), key=str)[-1]
+#: The shipped fill, before any test swaps it.
+_SHIPPED_FILL = two_phase._fill_value
+
+
+def _far_fill(values: np.ndarray, numeric: bool) -> Any:
+    """A fill that any learner fitted on every row would read.
+
+    A numeric column with more than two values takes ``max + 10 * range``, outside the
+    recorded range, so a scaler, a bin edge or a split moves.  A binary column, such as the
+    treatment, takes the recorded value that the shipped fill does not, so it stays a declared
+    arm.  A categorical column takes its last level.
+    """
+    if not numeric:
+        return sorted(values.tolist(), key=str)[-1]
+    recorded = np.unique(np.asarray(values, dtype=float))
+    if recorded.size > 2:
+        return float(recorded.max() + 10.0 * (recorded.max() - recorded.min()))
+    shipped = _SHIPPED_FILL(values, numeric)
+    return float(next(value for value in recorded[::-1] if value != shipped))
+
+
+def _readers(result: Any) -> dict[str, Any]:
+    """What a user reads beyond the estimates: warnings, validation, summary, truncation."""
+    validation = result.validate()
+    return {
+        "warnings": [(record.category, str(record.message)) for record in result.fit_warnings],
+        "validate": [(item.name, item.status, item.detail) for item in validation.items],
+        "summary": str(result.summary(detail="full")),
+        "truncation": result.diagnostics.truncation_curve().to_frame().to_dict(),
+    }
 
 
 def _dose_reports(result: Any) -> dict[str, Any]:
@@ -461,7 +581,8 @@ def _dose_reports(result: Any) -> dict[str, Any]:
         "nuisance": [(model.name, model.metrics) for model in diagnostics.nuisance_models().models],
         "scores": [(row.name, row.score) for row in diagnostics.score_equations().rows],
         "influence": diagnostics.influence().to_frame().to_dict(),
-        "warnings": [record.category for record in result.fit_warnings],
+        "warnings": [(record.category, str(record.message)) for record in result.fit_warnings],
+        "summary": str(result.summary(detail="full")),
         "plots": {name: _drawn(name, result) for name in ("forest", "influence")},
     }
 
@@ -474,17 +595,27 @@ def _reports(result: Any) -> dict[str, Any]:
         "estimates": {name: (e.psi, e.variance) for name, e in result.estimates.items()},
         "curves": {name: e.influence_curve for name, e in result.estimates.items()},
         "bands": None if result.simultaneous is None else result.simultaneous.bands,
-        "positivity": (
-            positivity.propensity_quantiles,
-            positivity.effective_sample_size,
-            positivity.clever_covariate_max,
-            positivity.truncated,
-        ),
+        "positivity": dataclasses.asdict(positivity),
         "nuisance": [(model.name, model.metrics) for model in nuisance.models],
+        "nuisance_predictions": _predictions(result),
         "scores": [(row.name, row.score) for row in diagnostics.score_equations().rows],
         "influence": diagnostics.influence().to_frame().to_dict(),
-        "warnings": [record.category for record in result.fit_warnings],
         "plots": {name: _drawn(name, result) for name in FILL_PLOTS},
+        **_readers(result),
+    }
+
+
+def _predictions(result: Any) -> dict[str, np.ndarray]:
+    """The second pass's propensity and outcome predictions on the phase-two rows."""
+    selected = result.nuisance.design.phase_two
+    outcome = result.nuisance.outcome
+    return {
+        "propensity": np.asarray(result.nuisance.propensity.values)[selected],
+        "outcome_observed": np.asarray(outcome.observed)[selected],
+        **{
+            f"outcome_{level}": np.asarray(values)[selected]
+            for level, values in outcome.arms.items()
+        },
     }
 
 
@@ -537,14 +668,20 @@ FILL_LEARNERS: dict[str, dict[str, Any]] = {
 
 
 class TestFillInvariance:
-    """T-A7: the fill values of the C = 0 rows reach no estimate, curve or diagnostic."""
+    """T-A7: the fill values of the C = 0 rows reach no estimate, curve or diagnostic.
+
+    The law's phase-two covariate is continuous and the second fill is outside its range, so a
+    learner handed every row (``train = recorded`` in ``fit_nuisances``) moves the booster's
+    and the default library's fits, and a reader of the propensity on every row (the
+    positivity warning, the truncated fraction, the group score load) moves its report.
+    """
 
     @pytest.mark.parametrize("learners", sorted(FILL_LEARNERS))
     def test_two_fills_agree(self, monkeypatch: pytest.MonkeyPatch, learners: str) -> None:
-        frame = law.cohort(1200, 8)
+        frame = law.mixed_cohort(1200, 8)
         options = {"cross_fit": True, "n_folds": 3, **FILL_LEARNERS[learners]}
         first = _reports(_glm(**options).fit(frame, **_design()).single())
-        monkeypatch.setattr(two_phase, "_fill_value", _fill_numbers)
+        monkeypatch.setattr(two_phase, "_fill_value", _far_fill)
         second = _reports(_glm(**options).fit(frame, **_design()).single())
         _assert_same(first, second)
 
@@ -554,13 +691,13 @@ class TestFillInvariance:
         In sample, so the two fits cost about 40 seconds rather than two minutes; the Super
         Learner's own inner folds still see only the rows the fit hands it.
         """
-        frame = law.cohort(300, 8)
+        frame = law.mixed_cohort(300, 8)
 
         def fit() -> Any:
             return TMLE(cross_fit=False, random_state=0).fit(frame, **_design()).single()
 
         first = _reports(fit())
-        monkeypatch.setattr(two_phase, "_fill_value", _fill_numbers)
+        monkeypatch.setattr(two_phase, "_fill_value", _far_fill)
         _assert_same(first, _reports(fit()))
 
     @pytest.mark.parametrize("ratio", ["density", "classifier"])
@@ -578,8 +715,23 @@ class TestFillInvariance:
             return _glm(cross_fit=cross_fit, n_folds=3, **options).fit(frame, **_design()).single()
 
         first = _dose_reports(fit())
-        monkeypatch.setattr(two_phase, "_fill_value", _fill_numbers)
+        monkeypatch.setattr(two_phase, "_fill_value", _far_fill)
         _assert_same(first, _dose_reports(fit()))
+
+    def test_one_positivity_warning(self) -> None:
+        """The warning reads the second pass, whose mechanism the curves use, and only it."""
+        from cleverly.exceptions import PositivityWarning
+
+        frame = law.mixed_cohort(1200, 8)
+        with warnings.catch_warnings(record=True) as emitted:
+            warnings.simplefilter("always")
+            result = _glm(g_bounds=(0.4, 0.6)).fit(frame, **_design()).single()
+        # The result's record keeps one of each message, so count what the fit emitted.
+        caught = [item for item in emitted if issubclass(item.category, PositivityWarning)]
+        assert len(caught) == 1
+        units = result.nuisance.propensity.truncate(result.config.g_bounds).units
+        share = float(np.mean(units[result.nuisance.design.phase_two]))
+        assert f"{share:.1%}" in str(caught[0].message)
 
     def test_the_fill_is_a_witness(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """An ordinary fit at the same weights reads the fill, so the check above has teeth."""
@@ -715,6 +867,12 @@ class TestCurveIdentity:
         ).single()
 
 
+#: The booster's gradients and hessians scale with the weights, which the cohort normalises
+#: over n rows and the phase-two fit over its own, so its predictions agree to rounding
+#: (measured 5e-9).  Handing the learners every row moves them by about 1e-3.
+BOOSTER_ROUNDING = 1e-6
+
+
 class TestDeletion:
     """T-A7b: the second pass equals the same fit on the phase-two rows alone."""
 
@@ -741,6 +899,43 @@ class TestDeletion:
         for name in ("ate", "att", "atc", "ey1", "ey0", "rr", "or"):
             assert result[name].psi == pytest.approx(alone[name].psi, abs=1e-9)
         assert result.diagnostics.support().n == len(kept)
+
+    def test_the_nuisance_predictions(self) -> None:
+        """A booster bins and splits on every row it is given, so it sees a row it is handed.
+
+        On the continuous ``W2`` the second pass's propensity and outcome predictions equal the
+        same booster fitted on the phase-two rows alone.  Handing the learners every row
+        (``train = recorded`` in ``fit_nuisances``) moves them.
+        """
+        frame = law.mixed_cohort(1200, 12)
+        boosters = FILL_LEARNERS["booster"]
+        result = _glm(simultaneous=False, **boosters).fit(frame, **_design()).single()
+        state = result.nuisance.design
+        kept = frame[state.phase_two].assign(w=1.0 / state.sampling[state.phase_two])
+        alone = (
+            TMLE(
+                outcome_learner=boosters["outcome_learner"],
+                treatment_learner=boosters["treatment_learner"],
+                cross_fit=False,
+                simultaneous=False,
+                random_state=0,
+            )
+            .fit(kept, outcome="Y", treatment="A", covariates=["W1", "W2"], weights="w")
+            .single()
+        )
+        ours = _predictions(result)
+        theirs = {
+            "propensity": np.asarray(alone.nuisance.propensity.values),
+            "outcome_observed": np.asarray(alone.nuisance.outcome.observed),
+            **{
+                f"outcome_{level}": np.asarray(values)
+                for level, values in alone.nuisance.outcome.arms.items()
+            },
+        }
+        assert ours.keys() == theirs.keys()
+        for name, values in ours.items():
+            np.testing.assert_allclose(values, theirs[name], rtol=0.0, atol=BOOSTER_ROUNDING)
+        assert result["ate"].psi == pytest.approx(alone["ate"].psi, abs=BOOSTER_ROUNDING)
 
 
 class TestCertainty:
@@ -775,6 +970,29 @@ class TestCertainty:
         assert not np.allclose(
             result["ate"].influence_curve[~cases], bare["ate"].influence_curve[~cases]
         )
+
+    def test_the_sampling_model_trains_on_the_rows_not_certain(self) -> None:
+        """Review 1, minor 3: the model of pi is fitted on the free rows only.
+
+        A fit on every row (``fit_mask=None`` in ``_fit_sampling``) mixes the certain rows,
+        all sampled, into the model of the others.
+        """
+        seen: list[tuple[int, float]] = []
+
+        class Recording(LogisticRegression):
+            def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Any:
+                seen.append((len(X), float(np.mean(y))))
+                return super().fit(X, y, sample_weight=sample_weight)
+
+        frame = law.case_cohort(2000, 9)
+        _glm(sampling_learner=Recording(max_iter=1000)).fit(
+            frame, **_design(phase_one=["W1", "Y", "case"], certain="case")
+        )
+        free = frame["case"].to_numpy() == 0.0
+        assert seen
+        for rows, share in seen:
+            assert rows == int(free.sum())
+            assert share == pytest.approx(float(frame["C"].to_numpy()[free].mean()), abs=1e-12)
 
 
 class TestFolds:
@@ -825,6 +1043,14 @@ class TestBands:
         assert result["ate"].std_error != pytest.approx(unaugmented["ate"].std_error, rel=1e-3)
 
 
+def _without_design(data: Any) -> Any:
+    """``data`` at the second pass's weights, with the two-phase record dropped."""
+    plain = type(data).__new__(type(data))
+    plain.__dict__.update(data.__dict__)
+    object.__setattr__(plain, "two_phase", None)
+    return plain
+
+
 class TestRefits:
     """T-A11: refits, retargets and the derived ratio go through the design."""
 
@@ -840,10 +1066,7 @@ class TestRefits:
     def test_a_fixed_weight_refit_differs(self) -> None:
         result = _glm_fit()
         data = result.data
-        plain = type(data).__new__(type(data))
-        plain.__dict__.update(data.__dict__)
-        object.__setattr__(plain, "two_phase", None)
-        fixed = result.estimator.refit(plain)
+        fixed = result.estimator.refit(_without_design(data))
         off = ~np.asarray(data.two_phase.phase_two)
         assert np.allclose(fixed["ate"].influence_curve[off], 0.0)
         assert not np.allclose(result["ate"].influence_curve[off], 0.0)
@@ -866,12 +1089,59 @@ class TestRefits:
         assert fitted["psi"].iloc[0] == pytest.approx(result["ate"].psi, abs=1e-10)
         assert fitted["std_err"].iloc[0] == pytest.approx(result["ate"].std_error, rel=1e-9)
 
-    def test_refute_refits_go_through_the_design(self) -> None:
+    def test_refute_refits_go_through_the_design(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Review 1, minor 9: every refute replicate is a two-phase fit, augmented off phase 2.
+
+        A spy on ``fit_two_phase`` counts the refits and keeps each one's curve; each must be
+        nonzero on the C = 0 rows of its own data.  A fixed-weight refit, the control, is zero
+        there, so the check can fail.
+        """
         result = _glm_fit()
-        report = result.diagnostics.refute(
-            estimand="ate", tests=["placebo", "subset", "random_common_cause"], n_replicates=2
-        )
+        refits: list[tuple[np.ndarray, np.ndarray]] = []
+        original = two_phase.fit_two_phase
+
+        def spy(estimator: Any, data: Any) -> Any:
+            fitted = original(estimator, data)
+            off = ~np.asarray(data.two_phase.phase_two)
+            refits.append((np.asarray(fitted.estimates["ate"].influence_curve), off))
+            return fitted
+
+        monkeypatch.setattr(two_phase, "fit_two_phase", spy)
+        tests = ["placebo", "subset", "random_common_cause"]
+        report = result.diagnostics.refute(estimand="ate", tests=tests, n_replicates=2)
         assert len(report.to_frame()) == 3
+        assert len(refits) >= len(tests) * 2
+        for curve, off in refits:
+            assert off.any() and not np.allclose(curve[off], 0.0)
+        monkeypatch.undo()
+        fixed = result.estimator.refit(_without_design(result.data))
+        off = ~np.asarray(result.data.two_phase.phase_two)
+        assert np.allclose(fixed["ate"].influence_curve[off], 0.0)
+
+    def test_truncation_curve_at_a_second_bound(self) -> None:
+        """Review 1, minor 9: a bound that truncates is a pass-2 refit with G and pi* held.
+
+        The refit is the ordinary fit at the second pass's weights ``C u / pi*`` and the new
+        bound, augmented with the fit's own basis, phase-one fit and ``pi*``.  Without the
+        augmentation the curve is zero off phase two and the standard error moves.
+        """
+        result = _glm_fit()
+        state = result.nuisance.design
+        bound = 0.3
+        table = result.diagnostics.truncation_curve([bound], estimands=["ate"]).to_frame()
+        row = table[np.isclose(table["bound"], bound) & (table["estimand"] == "ate")]
+        assert row["truncated_fraction"].iloc[0] > 0.0
+        engine = copy.copy(result.estimator)
+        engine.g_bounds = (bound, 1.0 - bound)
+        refit = engine.refit(_without_design(result.data))
+        rebuilt, _ = two_phase.augmented(
+            refit.estimates, state.basis, state.phase_one_fit, state.phase_two, state.sampling
+        )
+        assert row["psi"].iloc[0] == pytest.approx(rebuilt["ate"].psi, abs=1e-10)
+        assert row["std_err"].iloc[0] == pytest.approx(rebuilt["ate"].std_error, rel=1e-9)
+        assert (
+            abs(refit["ate"].std_error - rebuilt["ate"].std_error) > 1e-3 * refit["ate"].std_error
+        )
 
     def test_placebo_with_the_treatment_in_v_is_refused(self) -> None:
         frame = law.cohort(800, 2).assign(A=lambda f: f["A"].fillna(0.0))
@@ -904,7 +1174,7 @@ class TestPreview:
     @pytest.mark.parametrize("case", sorted(set(REFUSALS) - {"declared_one"}))
     def test_preview_parity(self, case: str) -> None:
         build, arguments, refusal = REFUSALS[case]
-        frame = _cohort_with(p0=0.5, p1=0.5, one=1.0)
+        frame = _refusal_frame()
         with pytest.raises(CapabilityError) as caught:
             build()._planned_fits(frame, **_design(**arguments))
         assert caught.value.refusal == refusal
@@ -953,6 +1223,64 @@ class TestArms:
             float(result["rr"].psi + np.sqrt(result["rr"].psi * (result["rr"].psi - 1.0))),
             rel=1e-9,
         )
+
+    def test_evalue_of_the_ate_retargets_through_the_design(self) -> None:
+        """Review 1, minor 2: ``evalue("ate")`` retargets the arms to ``rr``.
+
+        The full retarget at the fit's bound reproduces the fit, so its risk ratio is the
+        reported ``rr``, which is ``ratio("ey1", "ey0")`` (T-A2).  A retarget that skips the
+        augmentation, or targets the caller's estimands rather than the fit's, moves it.
+        """
+        result = _glm_fit()
+        ratio = result.ratio("ey1", "ey0")
+        assert result["rr"].psi == pytest.approx(ratio.psi, rel=1e-12)
+        derived, reported = result.sensitivity.evalue("ate"), result.sensitivity.evalue("rr")
+        assert derived.point == pytest.approx(reported.point, rel=1e-10)
+        assert derived.limit == pytest.approx(reported.limit, rel=1e-10)
+
+
+class TestReport:
+    """Review 1, minor 11: the result states its design, and hides no fill as data."""
+
+    def test_the_design_line_and_the_weights(self) -> None:
+        result = _glm_fit()
+        record = result.extra["two_phase"]
+        facts = result.summary().facts
+        assert facts["Design"] == (
+            f"two-phase; cohort {record['n']:,}, phase two {record['n_phase_two']:,}; "
+            "sampling probability fitted"
+        )
+        assert facts["Weights"].startswith("C / pi* (two-phase design); effective sample size")
+
+    def test_the_certain_count_and_a_declared_probability(self) -> None:
+        frame = law.case_cohort(2000, 9).assign(pi=lambda f: np.where(f["case"] == 1.0, 1.0, 0.3))
+        result = (
+            _glm()
+            .fit(
+                frame,
+                **_design(phase_one=["W1", "Y", "case"], certain="case", sampling_probability="pi"),
+            )
+            .single()
+        )
+        record = result.extra["two_phase"]
+        assert record["n_certain"] == int(frame["case"].sum())
+        assert (
+            result.summary()
+            .facts["Design"]
+            .endswith(f", {record['n_certain']:,} certain; sampling probability declared")
+        )
+
+    def test_to_frame_writes_no_fill(self) -> None:
+        frame = law.cohort(800, 2)
+        result = _glm().fit(frame, **_design()).single()
+        written = result.data.to_frame()
+        off = _off_phase(frame)
+        for name in ("W2", "A"):
+            column = written[name].to_numpy(dtype=float)
+            assert np.all(np.isnan(column[off]))
+            np.testing.assert_array_equal(column[~off], frame[name].to_numpy()[~off])
+        for name in ("W1", "Y"):
+            assert not written[name].isna().any()
 
 
 def test_case_control_and_two_phase_are_exclusive() -> None:

@@ -593,8 +593,7 @@ _MTP_EXPECTED: dict[str, dict[str, str]] = {
     },
 }
 
-#: The pinned outcome of each plot on each family: "draws", the roadmap id a refusal
-#: names, or the refusal's class and first five words.
+#: The plots of a two-phase or case-control fit (X7), which the two design families share.
 _DESIGN_EXPECTED: dict[str, str] = {
     "forest": "draws",
     "curve": "draws",
@@ -608,6 +607,8 @@ _DESIGN_EXPECTED: dict[str, str] = {
     "bootstrap": "ValueError: this fit holds no bootstrap",
 }
 
+#: The pinned outcome of each plot on each family: "draws", the roadmap id a refusal
+#: names, or the refusal's class and first five words.
 EXPECTED: dict[str, dict[str, str]] = {
     "point_tmle_two_phase": _DESIGN_EXPECTED,
     # In sample with no design learner, so no nuisance model holds learner risks.

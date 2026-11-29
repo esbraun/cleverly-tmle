@@ -9,7 +9,9 @@ fit with the same fit at fixed weights and checks the curve map that separates t
 from __future__ import annotations
 
 import copy
+import dataclasses
 import functools
+import itertools
 import math
 from typing import Any
 
@@ -17,10 +19,12 @@ import numpy as np
 import pandas as pd
 import pytest
 from sklearn.linear_model import LogisticRegression
+from sklearn.neighbors import KNeighborsClassifier
 
 from cleverly import CaseControl
-from cleverly.estimators import TMLE, two_phase
-from cleverly.exceptions import CapabilityError, DataError
+from cleverly.estimators import DRTMLE, TMLE, two_phase
+from cleverly.exceptions import CapabilityError, DataError, RefusalReason
+from cleverly.interventions import Static
 from tests.unit import _two_phase_support as law
 
 pytestmark = pytest.mark.filterwarnings("ignore")
@@ -129,6 +133,72 @@ class TestStratifiedVariance:
         ) / (n * (n - 1))
         assert abs(dropped - result[name].variance) > 1e-6 * result[name].variance
 
+    @pytest.mark.parametrize("shift", [0.3, -0.2])
+    def test_a_nonzero_score_is_kept(self, shift: float) -> None:
+        """Review 1, minor 1: a targeted curve's mean is about 1e-15, so the score check above
+        cannot see the restored mean.  A curve shifted off zero mean keeps its score, and its
+        variance does not move.
+        """
+        result, fixed = _fit(), _fixed()
+        moved = dataclasses.replace(
+            fixed["ey1"], influence_curve=np.asarray(fixed["ey1"].influence_curve) + shift
+        )
+        mapped = two_phase.case_control_estimates({"ey1": moved}, result.data)["ey1"]
+        assert mapped.score == pytest.approx(shift, abs=1e-12)
+        assert float(np.mean(mapped.influence_curve)) == pytest.approx(shift, abs=1e-12)
+        assert mapped.variance == pytest.approx(result["ey1"].variance, rel=1e-10)
+
+    @pytest.mark.parametrize("name", ["ey1", "ey0"])
+    def test_the_expectation_of_the_stratified_variance(self, name: str) -> None:
+        """Review 1, minor 4: ``E[V-hat]`` is the variance of the mean under design I.
+
+        For the design-weighted population curve ``D`` of an arm mean on the enumerable law,
+        the mean of ``n1`` cases and ``n0`` controls drawn within strata has variance
+        ``sum_y n_y Var(D | Y = y) / n^2``, enumerated.  ``V-hat``, which the fit reports
+        (``test_in_sample``), averages to it over 4000 stratified draws; the i.i.d.-row
+        variance adds the between-stratum term, which is as large as the within one for an
+        arm mean (the ATE's is 1e-3 of it), and misses.
+        """
+        n1, n0 = 400, 600
+        n = n1 + n0
+        weight = {1: n * Q0 / n1, 0: n * (1.0 - Q0) / n0}
+        cells = law.full_law()
+        arm = 1 if name == "ey1" else 0
+        psi = sum(p * float(law.outcome_mean(arm, w1, w2)) for (w1, w2, _, _), p in cells.items())
+
+        def eif(w1: int, w2: int, a: int, y: int) -> float:
+            g = float(law.propensity(w1, w2))
+            share = g if arm else 1.0 - g
+            q = float(law.outcome_mean(arm, w1, w2))
+            return (a == arm) / share * (y - q) + q - psi
+
+        strata = {}
+        for y, count in ((1, n1), (0, n0)):
+            keys = [cell for cell in cells if cell[3] == y]
+            mass = np.array([cells[cell] for cell in keys])
+            values = np.array([weight[y] * eif(*cell) for cell in keys])
+            strata[y] = (values, mass / mass.sum(), count)
+        truth = (
+            sum(
+                count * float(np.sum(p * (v - np.sum(p * v)) ** 2))
+                for v, p, count in strata.values()
+            )
+            / n**2
+        )
+        rng = np.random.default_rng(3)
+        replicates = 4000
+        drawn = {
+            y: v[rng.choice(v.size, size=(replicates, count), p=p)]
+            for y, (v, p, count) in strata.items()
+        }
+        rows = np.concatenate([drawn[1], drawn[0]], axis=1)
+        case = np.r_[np.ones(n1, dtype=bool), np.zeros(n0, dtype=bool)]
+        stratified = np.array([_stratified_variance(row, case) for row in rows])
+        iid = rows.var(axis=1, ddof=1) / n
+        error = float(stratified.std(ddof=1)) / np.sqrt(replicates)
+        assert abs(float(stratified.mean()) - truth) < 4.0 * error
+        assert abs(float(iid.mean()) - truth) > 20.0 * error
+
     def test_the_ate_keeps_its_mover_interval(self) -> None:
         ate = _fit()["ate"]
         assert ate.interval_scale == "mover"
@@ -212,6 +282,56 @@ class TestPrevalence:
         share = {1: n1 / (n1 + n0), 0: n0 / (n1 + n0)}
         assert abs(0.3 + mean(0.3) - population) > 1e-3
 
+    def test_the_derivative_for_a_shift_on_a_discrete_dose(self) -> None:
+        """Review 1, minor 4: the MTP mean family, ``d/dpsi P0 D_q0(psi) = -1`` too.
+
+        A three-level dose ``A`` in ``{0, 1, 2}`` under ``d(a) = min(a + 1, 2)``, enumerated.
+        The curve is ``r (y - Q(a, w)) + Q(d(a), w) - psi`` with ``r`` the ratio of the
+        post-intervention dose law to the observed one.
+        """
+        doses = (0, 1, 2)
+
+        def dose_law(w1: int, w2: int) -> np.ndarray:
+            scores = np.array([0.0, 0.3 + 0.5 * w1, -0.2 + 0.6 * w2])
+            return np.exp(scores) / np.exp(scores).sum()
+
+        def mean_y(a: int, w1: int, w2: int) -> float:
+            return float(1.0 / (1.0 + np.exp(-(-1.0 + 0.6 * a + 0.7 * w1 + 0.8 * w2))))
+
+        def shifted(a: int) -> int:
+            return min(a + 1, 2)
+
+        cells: dict[tuple[int, int, int, int], float] = {}
+        for w1, w2, a, y in itertools.product((0, 1), (0, 1), doses, (0, 1)):
+            pw = 0.5 * (0.3 + 0.4 * w1 if w2 else 0.7 - 0.4 * w1)
+            q = mean_y(a, w1, w2)
+            cells[(w1, w2, a, y)] = pw * dose_law(w1, w2)[a] * (q if y else 1.0 - q)
+        prevalence = sum(p for (_, _, _, y), p in cells.items() if y == 1)
+        given = {y: sum(p for (_, _, _, yy), p in cells.items() if yy == y) for y in (0, 1)}
+        n1, n0 = 400, 600
+        outcome = np.r_[np.ones(n1), np.zeros(n0)]
+        weights = two_phase.CaseControlRecord(CaseControl(prevalence=prevalence)).weights(
+            outcome, None
+        )
+        share = {1: n1 / (n1 + n0) * weights[0], 0: n0 / (n1 + n0) * weights[-1]}
+
+        def curve(cell: tuple[int, int, int, int], psi: float) -> float:
+            w1, w2, a, y = cell
+            g = dose_law(w1, w2)
+            moved_to = sum(g[b] for b in doses if shifted(b) == a)
+            return moved_to / g[a] * (y - mean_y(a, w1, w2)) + mean_y(shifted(a), w1, w2) - psi
+
+        def mean(psi: float) -> float:
+            return sum(share[c[3]] * p / given[c[3]] * curve(c, psi) for c, p in cells.items())
+
+        step = 1e-4
+        derivative = (mean(0.3 + step) - mean(0.3 - step)) / (2 * step)
+        assert derivative == pytest.approx(-1.0, abs=1e-9)
+        policy_mean = sum(p * mean_y(shifted(a), w1, w2) for (w1, w2, a, _), p in cells.items())
+        assert 0.3 + mean(0.3) == pytest.approx(policy_mean, abs=1e-12)
+        share = {1: n1 / (n1 + n0), 0: n0 / (n1 + n0)}
+        assert abs(0.3 + mean(0.3) - policy_mean) > 1e-3
+
     def test_the_variance_matches_a_monte_carlo_over_the_prevalence(self) -> None:
         """Refit at draws of the prevalence: the spread of the estimate is sigma^2 a0^2.
 
@@ -292,6 +412,37 @@ class TestPrevalence:
         expected = lower + math.sqrt(lower * (lower - 1.0)) if lower > 1.0 else 1.0
         assert value.limit == pytest.approx(expected, rel=1e-9)
 
+    def test_evalue_of_the_ate_retargets_through_the_design(self) -> None:
+        """Review 1, minor 2: ``evalue("ate")`` retargets to ``rr`` and rebuilds its curve.
+
+        The retarget at the fit's bound reproduces the fit's ``rr``, prevalence term included,
+        so both E-values agree; a retarget that skips the case-control rebuild moves the limit.
+        """
+        result = _fit(self.SE)
+        derived, reported = result.sensitivity.evalue("ate"), result.sensitivity.evalue("rr")
+        assert derived.point == pytest.approx(reported.point, rel=1e-10)
+        assert derived.limit == pytest.approx(reported.limit, rel=1e-10)
+
+
+class TestReport:
+    """Review 1, minor 11: the summary states the design and names the design weights."""
+
+    def test_design_one(self) -> None:
+        facts = _fit(0.01).summary().facts
+        assert (
+            facts["Design"]
+            == f"case-control; 400 cases, 600 controls; prevalence {Q0:.3g} (SE 0.01)"
+        )
+        assert facts["Weights"].startswith("case-control design weights; effective sample size")
+
+    def test_design_two(self) -> None:
+        sample = law.matched_sample(60, 2, 5)
+        declaration = CaseControl(
+            matched_set="set", matched_on="W1", prevalence_given_match=law.prevalence_given_w1()
+        )
+        result = _estimator().fit(sample, **ROLES, case_control=declaration).single()
+        assert result.summary().facts["Design"] == "matched case-control; 60 sets, 60 cases"
+
 
 class TestMatched:
     """T-B4: design II takes the matched set as its unit."""
@@ -310,8 +461,55 @@ class TestMatched:
         assert result.extra["case_control"]["n_sets"] == 300
 
 
+def _refusing(**overrides: Any) -> TMLE:
+    return _estimator(
+        **{"outcome_learner": law.NoLearner(), "treatment_learner": law.NoLearner(), **overrides}
+    )
+
+
+#: The estimator-level refusals that a case-control fit shares with a two-phase one (review
+#: 1, M4 and minors 5 and 7): the estimator, and the refusal its fit and its preview raise.
+REFUSALS: dict[str, tuple[Any, Any]] = {
+    "drtmle": (
+        lambda: DRTMLE(
+            outcome_learner=law.NoLearner(),
+            treatment_learner=law.NoLearner(),
+            cross_fit=False,
+            random_state=0,
+        ),
+        two_phase.ESTIMATOR_REFUSAL,
+    ),
+    "fold_targeting": (
+        lambda: _refusing(targeting_scheme="fold", cross_fit=True),
+        two_phase.TARGETING_REFUSAL,
+    ),
+    "target_weights": (lambda: _refusing(target_weights=True), two_phase.TARGETING_REFUSAL),
+    "regimes": (
+        lambda: _refusing(interventions=[Static(0, name="never"), Static(1, name="always")]),
+        two_phase.REGIME_REFUSAL,
+    ),
+    # A learner that ignores sample_weight would fit the sample as drawn, not the population.
+    "sample_weight": (
+        lambda: _refusing(outcome_learner=KNeighborsClassifier(15)),
+        two_phase.SAMPLE_WEIGHT_REFUSAL,
+    ),
+}
+
+
 class TestRefusals:
     """The case-control rows of Section 1, before any learner."""
+
+    @pytest.mark.parametrize("case", sorted(REFUSALS))
+    @pytest.mark.parametrize("preview", [False, True])
+    def test_shared_with_two_phase(self, case: str, preview: bool) -> None:
+        build, refusal = REFUSALS[case]
+        estimator = build()
+        run = estimator._planned_fits if preview else estimator.fit
+        with pytest.raises(CapabilityError) as caught:
+            run(_sample(), **ROLES, case_control=CaseControl(prevalence=Q0))
+        assert caught.value.refusal == refusal
+        if refusal.reason == RefusalReason.IMPLEMENTATION_GAP:
+            assert refusal.roadmap == "X7"
 
     def test_weights(self) -> None:
         frame = _sample().assign(w=1.0)

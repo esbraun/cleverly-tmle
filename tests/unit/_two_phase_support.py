@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 from scipy.special import expit
 from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
+from sklearn.linear_model import LogisticRegression
 
 #: The cells of the full-data law, as ``(w1, w2, a, y)``.
 CELLS: tuple[tuple[int, int, int, int], ...] = tuple(itertools.product((0, 1), repeat=4))
@@ -148,6 +149,23 @@ def prevalence_given_w1() -> dict[float, float]:
     return out
 
 
+class NoLearner(LogisticRegression):
+    """A learner that fails the test if any fit reaches it."""
+
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Any:
+        raise AssertionError("a learner ran before the refusal")
+
+
+class NoWeights:
+    """A classifier whose fit takes no sample_weight."""
+
+    def fit(self, X: Any, y: Any) -> Any:
+        raise AssertionError("a learner ran before the refusal")
+
+    def predict_proba(self, X: Any) -> Any:  # pragma: no cover - never reached
+        raise AssertionError
+
+
 class OracleOutcomeLearner(ClassifierMixin, BaseEstimator):
     """``P(Y = 1 | A, W)`` of the law, read off the design ``[A, W1, W2]``."""
 
@@ -214,11 +232,18 @@ class CellMean(RegressorMixin, BaseEstimator):
         return np.array([self.means_.get(tuple(row), self.overall_) for row in design])
 
 
-def observed_functional(law: dict[Any, float], estimand: str) -> float:
+def user_weight(w1: Any, w2: Any) -> Any:
+    """A user weight ``u(W)`` that reads the phase-two covariate, for the weighted T-A1 cell."""
+    return 1.0 + 0.4 * np.asarray(w1, dtype=float) + 2.0 * np.asarray(w2, dtype=float)
+
+
+def observed_functional(law: dict[Any, float], estimand: str, *, weighted: bool = False) -> float:
     """The identified functional of an observed two-phase law, by enumeration.
 
     ``law`` maps ``(w1, y, 1, w2, a)`` and ``(w1, y, 0)`` to probabilities (a signed measure
-    near a law is allowed).  The full-data law is ``p(v) p(w2, a | v, C = 1)``.
+    near a law is allowed).  The full-data law is ``p(v) p(w2, a | v, C = 1)``.  With
+    ``weighted``, the functional is that of the full-data law tilted by :func:`user_weight`
+    and normalised by its mean, which is what a fit with ``weights=`` estimates.
     """
     joint: dict[tuple[int, int, int, int], float] = {}
     for w1, y in itertools.product((0, 1), repeat=2):
@@ -229,20 +254,23 @@ def observed_functional(law: dict[Any, float], estimand: str) -> float:
         pv = selected + law[(w1, y, 0)]
         for (w2, a), mass in observed.items():
             joint[(w1, w2, a, y)] = pv * mass / selected
-    value = 0.0
+    if weighted:
+        joint = {cell: mass * float(user_weight(cell[0], cell[1])) for cell, mass in joint.items()}
+    total = sum(joint.values())
+    numerator = denominator = 0.0
     for w1, w2 in itertools.product((0, 1), repeat=2):
-        pw = sum(joint[(w1, w2, a, y)] for a in (0, 1) for y in (0, 1))
-        arm = {}
+        pw = sum(joint[(w1, w2, a, y)] for a in (0, 1) for y in (0, 1)) / total
+        arm, share = {}, {}
         for a in (0, 1):
             cell = joint[(w1, w2, a, 1)] + joint[(w1, w2, a, 0)]
             arm[a] = joint[(w1, w2, a, 1)] / cell
-        if estimand == "ate":
-            value += pw * (arm[1] - arm[0])
-        elif estimand == "ey1":
-            value += pw * arm[1]
-        else:
-            value += pw * arm[0]
-    return value
+            share[a] = cell / total / pw
+        # The population each estimand averages over: everyone, the treated or the controls.
+        mass = {"att": pw * share[1], "atc": pw * share[0]}.get(estimand, pw)
+        effect = {"ey1": arm[1], "ey0": arm[0]}.get(estimand, arm[1] - arm[0])
+        numerator += mass * effect
+        denominator += mass
+    return numerator / denominator
 
 
 def observed_law() -> dict[Any, float]:
@@ -255,14 +283,14 @@ def observed_law() -> dict[Any, float]:
     return out
 
 
-def gateaux(estimand: str, point: Any, step: float = 1e-6) -> float:
+def gateaux(estimand: str, point: Any, step: float = 1e-6, *, weighted: bool = False) -> float:
     """The Gateaux derivative of :func:`observed_functional` toward the point mass at ``point``."""
     base = observed_law()
 
     def at(epsilon: float) -> float:
         moved = {key: (1.0 - epsilon) * value for key, value in base.items()}
         moved[point] = moved[point] + epsilon
-        return observed_functional(moved, estimand)
+        return observed_functional(moved, estimand, weighted=weighted)
 
     return (at(step) - at(-step)) / (2.0 * step)
 
@@ -289,6 +317,29 @@ def dose_cohort(n: int, seed: int) -> pd.DataFrame:
     w2 = rng.normal(size=n)
     a = 0.5 * w1 + 0.4 * w2 + rng.normal(size=n)
     y = rng.binomial(1, expit(-0.8 + 0.6 * a + 0.5 * w1 + 0.4 * w2)).astype(float)
+    c = rng.binomial(1, sampling(w1, y)).astype(float)
+    return pd.DataFrame(
+        {
+            "W1": w1,
+            "W2": np.where(c == 1.0, w2, np.nan),
+            "A": np.where(c == 1.0, a, np.nan),
+            "Y": y,
+            "C": c,
+        }
+    )
+
+
+def mixed_cohort(n: int, seed: int) -> pd.DataFrame:
+    """A cohort whose phase-two covariate ``W2`` is continuous, with a binary ``A``.
+
+    A learner that scales, bins or splits on ``W2`` reads every row it is given, so a fill
+    value outside ``W2``'s range moves any fit that sees the ``C = 0`` rows (T-A7).
+    """
+    rng = np.random.default_rng(seed)
+    w1 = rng.binomial(1, 0.5, n).astype(float)
+    w2 = rng.normal(size=n)
+    a = rng.binomial(1, expit(-0.3 + 0.8 * w1 + 0.6 * w2)).astype(float)
+    y = rng.binomial(1, expit(-1.0 + a + 0.7 * w1 + 0.8 * w2)).astype(float)
     c = rng.binomial(1, sampling(w1, y)).astype(float)
     return pd.DataFrame(
         {
