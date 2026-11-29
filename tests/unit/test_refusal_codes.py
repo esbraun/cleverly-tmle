@@ -323,6 +323,13 @@ _MALFORMED = "a malformed argument: a value or a type outside the argument's dom
 #: text. The value says why the raise reports a malformed argument and refuses no capability.
 BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     (
+        "src/cleverly/inference/influence.py",
+        "the replicate variance replaces the centred curve variance only",
+    ): "make_estimate internal invariant: only the survival engines pass the switched rule or "
+    "a predictable variance, and no survival or longitudinal fit reaches make_estimate with a "
+    "replicate design (the designs refuse replicates= with a coded implementation_gap, "
+    "INTERIM_LONGITUDINAL_REFUSAL, before any fit)",
+    (
         "src/cleverly/survival/_longitudinal_nuisance.py",
         "the private weight seam fits one-member libraries only",
     ): "a private test seam that no public argument reaches; a caller cannot meet it",
