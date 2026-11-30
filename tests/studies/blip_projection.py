@@ -39,7 +39,7 @@ scene                     n       R      fits, rows and reading
 ``s_cf``                  4,000   4,400  law S, the same learners: 7 + 1
 ``snm_s``                 4,000   4,400  S-cf's draws: ``StructuralNestedMean`` (7 diagnostic) and its
                                          paired difference to S-cf's fit (7, reported)
-``v_cf``                  4,000   4,400  law V (survival, the risk at node 3): 5 + 1
+``v_cf``                  16,000  4,400  law V (survival, the risk at node 3; :data:`N_V`): 5 + 1
 ``n_sl``                  4,000   4,400  law N, the study Super Learner, five folds: 5 + 1
 ``d_q``                   4,000   4,400  law P, intercept-only outcome, right mechanisms: 1 robustness
                                          row (node 2's intercept) and 4 bias rows
@@ -122,6 +122,14 @@ N = 4_000
 N_FOLDS = 10
 R_CAL = sizing.R_CAL
 R_ROBUST = 4_400
+#: V-cf's sample size (2026-11-30, the V-cf joint stop).  At n = 4,000 V-cf's joint Wald row
+#: covered 0.927 on 2,000 extended-pilot draws, a confirmed step-3 leg.  Law V's exact
+#: efficient curve shows a finite-sample term, not a defect: the mean reported SE is 1.031-1.044
+#: of the exact efficient SD (never below it) and the empirical SD 1.032-1.078, with about 8 of
+#: the 64 node-3 history cells holding fewer than 10 followers.  At n = 16,000 (2,000 draws on
+#: the ``vdiag`` stream) the SE is 1.007-1.010 of it, the SE ratio 0.980-1.031 and the joint
+#: coverage 0.946.  Plan 5.4 allows a design change, not a larger R.
+N_V = 16_000
 R_CONTROL = 1_000
 #: C-untargeted (intercept-only outcome, no fluctuation) misses by -0.79, +0.71 and +1.04
 #: efficient SDs at node 2; 2,000 replicates clear the 0.10 SD margin on each row with
@@ -831,7 +839,7 @@ SCENES: dict[str, Scene] = {
         Scene("k_cf", "K", N, R_CAL, ("k_cf",), "K-cf"),
         Scene("s_cf", "S", N, R_CAL, ("s_cf",), "S-cf"),
         Scene("snm_s", "S", N, R_CAL, ("snm_s", "s_cf"), "SNM-S", stream="s_cf"),
-        Scene("v_cf", "V", N, R_CAL, ("v_cf",), "V-cf"),
+        Scene("v_cf", "V", N_V, R_CAL, ("v_cf",), "V-cf"),
         Scene("n_sl", "N", N, R_CAL, ("n_sl",), "N-sl"),
         Scene("d_q", "P", N, R_ROBUST, ("d_q",), "D-Q"),
         Scene("d_g", "P", N, R_ROBUST, ("d_g",), "D-g"),

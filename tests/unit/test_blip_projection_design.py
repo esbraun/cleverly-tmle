@@ -568,7 +568,9 @@ def test_the_replicate_counts() -> None:
         assert study.SCENES[scene].replicates == 1_000
     assert study.SCENES["c_untargeted"].replicates == 2_000
     assert study.STUDY.replicates == study.PRIMARY_REPLICATES == 4_400
-    assert {s.n for s in study.SCENES.values() if not s.reporting} == {study.N}
+    assert {s.n for s in study.SCENES.values() if not s.reporting} == {study.N, study.N_V}
+    assert [name for name, s in study.SCENES.items() if s.n == study.N_V] == ["v_cf"]
+    assert study.N_V == 16_000
 
 
 def test_every_stream_is_its_own() -> None:
