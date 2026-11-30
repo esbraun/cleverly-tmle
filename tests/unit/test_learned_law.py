@@ -960,3 +960,44 @@ def test_a_target_that_closes_over_the_rows_is_refused_before_any_refit(
     alias = next(iter(follows.estimates))
     assert row_order_refusal(follows, alias) is None
     assert np.isfinite(_known(covariates="empirical").fit(follows).truth(alias).value)
+
+
+def test_a_crossing_reading_is_reported_not_shown_inside(
+    continuous: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Deliberate mutation of the band readings (plan review 14, m4): a bias interval that
+    # crosses the band's upper edge must read "not shown inside" in the report, never "outside",
+    # and an interval wholly beyond it must read "outside".
+    from dataclasses import replace
+
+    from cleverly.validation import _learned_plasmode, refute
+
+    def moved(shift: float) -> Any:
+        def readings(*args: Any, **kwargs: Any) -> Any:
+            shown = band_readings(*args, **kwargs)
+            first = shown[0]
+            edge = first.band[1]
+            return (
+                replace(first, lower=edge - 0.01 + shift, upper=edge + 0.01 + shift, inside=False),
+                *shown[1:],
+            )
+
+        return readings
+
+    for shift, place in ((0.0, "not shown inside"), (0.5, "outside")):
+        monkeypatch.setattr(_learned_plasmode, "band_readings", moved(shift))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            test = refute(
+                continuous,
+                estimand="ate",
+                tests=("learned_plasmode",),
+                learned_law=_known(),
+                n_replicates=10,
+                random_state=3,
+            ).tests[0]
+        label = test.detail.split("; ")[0]
+        assert label.startswith("known: standardized bias"), test.detail
+        assert f"] {place} [" in label
+        if place == "not shown inside":
+            assert "] outside [" not in label

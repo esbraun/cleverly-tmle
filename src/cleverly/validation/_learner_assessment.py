@@ -821,7 +821,9 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
     would_show = (
         "A drift at f = 1/2 whose interval lies beyond 0.1 SE says the vanishing part of the "
         "remainder is at least 0.1 SE at this n for any power-law rate up to n^-1: the "
-        "nuisances are consistent but slow for this n."
+        "nuisances are consistent but slow for this n. The flag reads this data set's drift, "
+        "whose sign can differ from the trend across data sets, and a short SE makes it flag "
+        "more readily."
     )
     if plan_only:
         unseeded = _fit_seed(result) is None
@@ -956,7 +958,8 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
         + f"At a rate n^-1/2 the remainder at this n would be about "
         f"{values['extrapolated_remainder_b_half']:+.2f} SE; this extrapolation overstates it "
         "for a faster rate and understates it for a slower one, and never sets the flag. "
-        "The interval is conditional on the data and folds."
+        "The interval is conditional on the data and folds: it reads this data set's drift, "
+        "whose sign can differ from the trend across data sets."
     )
     detail: list[str] = []
     if hw > DRIFT_TARGET_WIDTH:
@@ -1193,7 +1196,11 @@ def _opt_in_check(name: str, refits: int, reading: str) -> LearnerCheck:
                 "coverage against the law's known truth."
             ),
             reading=reading,
-            would_show="A failed reading shows a problem of this pipeline on a realistic law.",
+            would_show=(
+                "A reading wholly outside its band is strong evidence of a problem of this "
+                "pipeline on a law like the data; a reading not shown inside its band is common "
+                "for a valid pipeline."
+            ),
             cannot_show=(
                 "The reading is the pipeline's behaviour on a law built from the data, not on "
                 "the law that produced it."

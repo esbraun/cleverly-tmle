@@ -63,8 +63,8 @@ SCOPE_SENTENCE: Final = (
     "unmeasured confounding is generated. A reading whose interval lies wholly outside its "
     "band is strong evidence of a problem on a law like your data; a reading not shown "
     "inside its band is common even for a valid pipeline. A misspecified pipeline can read "
-    "much less biased here than on the real law, so neither a pass nor the size of a bias "
-    "reading bounds its bias."
+    "much less biased here than on the real law, and a standard error that is too small can "
+    "read less short, so neither a pass nor the size of a reading bounds the pipeline's error."
 )
 
 #: What the two-sample tests cannot see.

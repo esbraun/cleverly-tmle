@@ -908,7 +908,7 @@ def test_every_band_sentence_is_stated_for_the_side_the_reading_fell_on() -> Non
     rows = [
         row
         for row in _interpretation.VERDICT_EVIDENCE
-        if row.instrument in ("generated_outcome", "plasmode")
+        if row.instrument in ("generated_outcome", "plasmode", "learned_plasmode")
     ]
     assert {(row.instrument, row.rule) for row in rows} >= {
         (instrument, rule)
@@ -927,3 +927,40 @@ def test_every_band_sentence_is_stated_for_the_side_the_reading_fell_on() -> Non
         assert "lies outside" in flipped and "lies inside" not in flipped
         crossed = _band_sentence(row.sentence, crossing)
         assert "is not shown inside" in crossed and "lies" not in crossed.split("inside")[0][-12:]
+
+
+def test_a_crossing_generated_reading_is_reported_not_shown_inside(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Deliberate mutation of the band readings (plan review 14, m4): the generated-outcome and
+    # plasmode report reads a crossing interval as "not shown inside", and one wholly beyond
+    # the band as "outside".
+    import sys
+
+    from cleverly.validation._readings import band_readings
+
+    module = sys.modules["cleverly.validation.refute"]
+
+    def moved(shift: float) -> Any:
+        def readings(*args: Any, **kwargs: Any) -> Any:
+            shown = band_readings(*args, **kwargs)
+            first = shown[0]
+            edge = first.band[1]
+            return (
+                replace(first, lower=edge - 0.01 + shift, upper=edge + 0.01 + shift, inside=False),
+                *shown[1:],
+            )
+
+        return readings
+
+    for shift, place in ((0.0, "not shown inside"), (0.5, "outside")):
+        monkeypatch.setattr(module, "band_readings", moved(shift))
+        test = refute(
+            _eligible_result(),
+            tests=("simulated_outcome",),
+            simulated_outcome=GaussianAdjustmentOutcome(),
+            n_replicates=10,
+            random_state=12,
+        )["simulated_outcome"]
+        first = test.detail.split("; ")[0]
+        assert f"] {place} [" in first, test.detail
