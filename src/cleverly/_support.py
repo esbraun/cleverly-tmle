@@ -1336,6 +1336,11 @@ def point_key(
         # a row of one route never covers the other. No key reads the sampling or phase-one
         # learner (X129: no row certifies a nuisance learner).
         options["sampling"] = two_phase.route
+    case_control = getattr(data, "case_control", None)
+    if case_control is not None:
+        # A prevalence declared with a standard error adds its term to the curve, which no
+        # case-control cell measured, so a row of an exact prevalence never covers it.
+        options["prevalence"] = "estimated" if case_control.prevalence_se > 0.0 else "declared"
 
     key = SupportKey(
         kind="point",

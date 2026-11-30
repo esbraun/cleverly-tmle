@@ -721,9 +721,9 @@ key records whether $\pi$ was declared or fitted. It records no learner.
 contrasts of a binary treatment, and for a shift of a continuous dose on the density route with
 a known density, each with $\pi$ declared or fitted. The rows `T-case-control.design-i` and
 `.design-ii` cover an in-sample fit of the arm means and their contrasts of a binary treatment in
-each design. The key does not read `prevalence_se`, so a design-I fit with an estimated prevalence
-matches its row, whose limit states that the study declared the prevalence exactly. Every other
-admitted fit reads experimental.
+each design at a prevalence declared exactly: the key records whether `prevalence_se` is 0, and a
+design-I fit with an estimated prevalence reads experimental. Every other admitted fit reads
+experimental.
 
 **Refusals.** Each composition below raises `CapabilityError` before any learner, with the text of
 `two_phase.DESIGN_REFUSALS`. An `implementation_gap` names

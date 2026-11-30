@@ -266,7 +266,9 @@ def support_rows() -> tuple[Any, ...]:
     """The support rows a passing reading adds, declared before any run.
 
     Built from the primary's keys: the case-control weighting with a binary outcome and
-    treatment, independent rows in design I and clustered sets in design II
+    treatment, a prevalence declared exactly (``prevalence="declared"``, added at registration so
+    that no row claims ``prevalence_se > 0``, which no cell measured), independent rows in design
+    I and clustered sets in design II
     (``test_case_control_known_prevalence_design`` checks that the primary arms match and the
     control arms do not).
     """
@@ -281,6 +283,7 @@ def support_rows() -> tuple[Any, ...]:
             treatment=("binary",),
             weighting="case_control",
             dependence=dependence,
+            options={"prevalence": "declared"},
             cells=[cell for cell in CALIBRATION_LABELS if any(d in cell for d in designs)],
             limits=[ROW_LIMITS],
         )

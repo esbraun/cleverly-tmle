@@ -165,8 +165,8 @@ a second-order bias because the misweighting is a function of $M$, which both mo
 
 The readings do not show the items in this list.
 
-- An estimated prevalence (`prevalence_se > 0`). The support key does not read it, so such a
-  fit matches the rows, whose limit states that the study declared the prevalence exactly.
+- An estimated prevalence (`prevalence_se > 0`). The support key records whether the prevalence
+  was declared exactly, and both rows hold the exact value, so such a fit reads `experimental`.
 - Other laws, sizes or learners. The [reporting record at 500 cases](case-control-known-prevalence-small.md)
   publishes the primary reading at the smaller size.
 - A cross-fitted fit. The design admits it, but no cell measured it, so it reads
@@ -263,7 +263,7 @@ from the committed results and checked at the precision printed.
 | limitation | what it means for use |
 | --- | --- |
 | There is no cross-implementation evidence | No package fits this estimator with this variance. The rows rest on accuracy against the known truth and on the property cells |
-| The prevalence is declared exactly | Every fit declared $q_0$ or $q_0(1 \mid m)$ with `prevalence_se = 0`. An estimated prevalence adds a term to the curve that no cell measured, and the support key does not read it, so a design-I fit with `prevalence_se > 0` matches `T-case-control.design-i` on this evidence |
+| The prevalence is declared exactly | Every fit declared $q_0$ or $q_0(1 \mid m)$ with `prevalence_se = 0`. An estimated prevalence adds a term to the curve that no cell measured. The rows key the exact value, so a design-I fit with `prevalence_se > 0` reads `experimental` |
 | One population and one size | The study fits one logistic population at 2,000 cases. The support key holds neither, so another case-control fit with the same keys reads `supported` on this evidence |
 | Correct models | The outcome and treatment models were correct for the law. The rows name no learner, and a fit with other models matches them on this evidence alone |
 | In-sample fits only | A cross-fitted case-control fit is admitted and reads `experimental`, since the rows key in-sample fitting. Clustered rows and the other compositions of [X7](../../roadmap.md#x7-two-phase-and-outcome-dependent-sampling) refuse |

@@ -17,6 +17,7 @@ import pandas as pd
 import pytest
 from scipy.stats import norm
 
+from cleverly import CaseControl
 from cleverly._support import point_key
 from cleverly.exceptions import DataError
 from tests.studies import _case_control_known_prevalence_law as law
@@ -212,6 +213,32 @@ def test_the_own_weights_are_the_library_weights() -> None:
             law.PREVALENCE * (1 - law.PREVALENCE_GIVEN_MATCH[m]) / law.PREVALENCE_GIVEN_MATCH[m]
         )
         assert weight == pytest.approx(law.matched_control_weight(m), rel=1e-8)
+
+
+def test_an_estimated_prevalence_reads_experimental_and_a_declared_one_supported() -> None:
+    """No cell measured ``prevalence_se > 0``, so the key keeps such a fit off the rows."""
+    frame = law.draw("design_i_j1", 300, 14)
+    roles = law.arguments("case_control", "design_i_j1")
+    declared = law.fit("case_control", "design_i_j1", frame, 7)
+    estimated = (
+        law.estimator(7)
+        .fit(
+            frame,
+            **{**roles, "case_control": CaseControl(prevalence=law.PREVALENCE, prevalence_se=0.01)},
+        )
+        .single()
+    )
+    keys = {
+        name: point_key(result.estimator, result.data, tuple(result.estimates))
+        for name, result in (("declared", declared), ("estimated", estimated))
+    }
+    assert dict(keys["declared"][0].options)["prevalence"] == "declared"
+    assert dict(keys["estimated"][0].options)["prevalence"] == "estimated"
+    rows = study.support_rows()
+    assert rows[0].matches(*keys["declared"])
+    assert not any(row.matches(*keys["estimated"]) for row in rows)
+    assert all(e.support.label == "supported" for e in declared.estimates.values())
+    assert all(e.support.label == "experimental" for e in estimated.estimates.values())
 
 
 def test_the_registered_rows_are_the_declared_rows() -> None:

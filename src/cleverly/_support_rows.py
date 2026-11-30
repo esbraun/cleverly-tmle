@@ -4313,7 +4313,8 @@ def _case_control_rows() -> tuple[SupportRow, ...]:
     """The case-control TMLE at a known prevalence (``T-case-control``, X7 S2).
 
     Design I (independent rows) and design II (matched sets, clustered), each keyed on the
-    case-control weighting with a binary outcome and treatment.
+    case-control weighting with a binary outcome and treatment and on a prevalence declared
+    exactly (``prevalence="declared"``): a fit with ``prevalence_se`` above 0 reads experimental.
     ``tests/unit/test_case_control_known_prevalence_design.py`` checks these rows against the
     study's declared ``support_rows``.
     """
@@ -4328,6 +4329,7 @@ def _case_control_rows() -> tuple[SupportRow, ...]:
             treatment=("binary",),
             weighting="case_control",
             dependence=dependence,
+            options={"prevalence": "declared"},
             cells=[f"case_control_{design}_{t}" for design in designs for t in targets],
             limits=[_CASE_CONTROL_LIMITS],
         )
