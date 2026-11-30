@@ -350,6 +350,9 @@ def measured(row: Any) -> str:
         The endpoint, named and rendered as a published table cell prints it.
     """
     family = str(row.property)
+    riesz = _riesz_measured(row, family)
+    if riesz is not None:
+        return riesz
     # ``correction_necessity`` names two kinds of cell.  The DR-TMLE kind reads a score, and the
     # kind with a corrected and an uncorrected arm reads the bias of the pair.
     if family in _BIAS_GATED or (family == "correction_necessity" and not _reads_score(row)):
@@ -1131,6 +1134,76 @@ def measured(row: Any) -> str:
             f"SE ratio {render(float(row.se_ratio))}"
         )
     return f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
+
+
+#: The R1 ``riesz_tmle`` families (``riesz-point``, ``riesz-regimen``, ``riesz-weak-overlap``)
+#: whose endpoints no other family prints. Their ``interval_calibration`` and ``reported`` rows
+#: are recognised by the control-variate ratio only those studies publish.
+_RIESZ_FAMILIES = frozenset(
+    {
+        "union_bias",
+        "regimen_bias",
+        "coverage_floor",
+        "oracle_condition",
+        "paired_separation",
+        "c1_edges",
+        "direct_analytic_se",
+        "unsolved_fits",
+        "diagnostic_response",
+    }
+)
+
+
+def _riesz_measured(row: Any, family: str) -> str | None:
+    """The endpoint of an R1 ``riesz_tmle`` cell, or ``None`` for any other study's row."""
+    cv_ratio = getattr(row, "cv_ratio", float("nan"))
+    if family not in _RIESZ_FAMILIES and not (
+        family in {"interval_calibration", "reported"} and pd.notna(cv_ratio)
+    ):
+        return None
+    def coverage() -> str:
+        return f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}"
+
+    if family in {"union_bias", "regimen_bias"}:
+        return (
+            f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, "
+            f"margin {render(float(row.bias_margin))}"
+        )
+    if family == "coverage_floor":
+        return coverage()
+    if family == "interval_calibration":
+        # The verdict reads the control-variate leg (R1 plan 5.1); the empirical ratio is
+        # printed beside it.
+        return (
+            f"control-variate SE ratio {_interval(row.cv_ci_lower, row.cv_ci_upper)}, "
+            f"{coverage()}, empirical SE ratio {render(float(row.se_ratio))}"
+        )
+    if family == "oracle_condition":
+        return (
+            f"variance ratio {render(float(row.mean))}, mean {render(float(row.upper))} SEs"
+        )
+    if family == "paired_separation":
+        return (
+            f"|bias| {_interval(row.raw_bias_lower, row.raw_bias_upper)}, "
+            f"threshold {render(float(row.tau))}, exact limit {render(float(row.limit))}"
+        )
+    if family == "c1_edges":
+        return f"low edge {render(float(row.mean))}, high edge {render(float(row.upper))}"
+    if family == "direct_analytic_se":
+        return f"mean SE ratio {render(float(row.mean))}"
+    if family == "unsolved_fits":
+        return f"unsolved share {render(float(row.mean))}"
+    if family == "diagnostic_response":
+        return (
+            f"firing rate {render(float(row.firing_rate))}, 99% interval "
+            f"{_interval(row.firing_ci_lower, row.firing_ci_upper)}, study statistics "
+            f"{render(float(row.study_firing_rate))}"
+        )
+    # ``reported``: bias, coverage and SE ratio, with no verdict.
+    return (
+        f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, {coverage()}, "
+        f"SE ratio {render(float(row.se_ratio))}"
+    )
 
 
 def _has_exact_efficiency(row: Any) -> bool:
