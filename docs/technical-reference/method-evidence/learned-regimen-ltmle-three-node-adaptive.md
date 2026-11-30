@@ -148,9 +148,12 @@ Everything else is measured from the committed results and checked at the precis
 | `properties[interval_calibration/adaptive_three_node__noise_control]:se_ratio` | 0.7339 | noise control SE ratio |
 | `bound:adaptive_three_node_standard_error` | 0.0180 | the SD at the three-node study's limit sequence over the root of n |
 | `margin:confidence_level` | 0.9900 | confidence level of every Monte Carlo interval |
-| `margin:nominal_coverage` | 0.9500 | nominal coverage the intervals claim |
+| `margin:alpha` | 0.0500 | nominal size of the reported intervals |
+| `margin:nominal_coverage` | 0.9500 | nominal coverage those intervals claim |
+| `margin:bootstrap_replicates` | 10000 | resamples behind every bootstrap interval |
 | `margin:standardized_bias` | 0.2500 | bias equivalence margin, in error SDs |
 | `margin:coverage_floor` | 0.9000 | validity floor the primary coverage lower endpoint must clear |
+| `margin:over_coverage_ceiling` | 0.9900 | above this, coverage is conservative rather than invalid |
 | `margin:se_ratio_sanity_lower` | 0.8000 | SE-ratio screen, lower limit |
 | `margin:se_ratio_sanity_upper` | 1.2000 | SE-ratio screen, upper limit |
 | `margin:calibration_se_ratio_lower` | 0.9300 | calibration-cell SE-ratio band, lower limit |
@@ -158,6 +161,16 @@ Everything else is measured from the committed results and checked at the precis
 | `margin:calibration_coverage_lower` | 0.9200 | calibration-cell coverage band, lower limit |
 | `margin:calibration_coverage_upper` | 0.9800 | calibration-cell coverage band, upper limit |
 | `margin:shrunken_se_factor` | 0.8000 | factor the shrunken-SE control applies to each SE |
+| `margin:type_i_ceiling` | 0.1000 | largest size a one-sided type-I bound may establish |
+| `margin:paired_difference` | 0.1500 | paired similarity margin, in pooled empirical SDs |
+| `margin:rmse_noninferiority` | 1.1000 | largest external-comparison RMSE ratio bound |
+| `margin:coverage_noninferiority` | -0.0250 | smallest external-comparison coverage difference bound |
+| `margin:calibration_noninferiority` | 0.0500 | largest external-comparison calibration excess bound |
+| `margin:minimum_power` | 0.8000 | rejection lower bound a power control must clear |
+| `margin:root_n_slope` | -0.5000 | contraction rate root-n asymptotics predict |
+| `margin:root_n_slope_lower` | -0.6250 | accepted root-n slope band, lower limit |
+| `margin:root_n_slope_upper` | -0.3750 | accepted root-n slope band, upper limit |
+| `margin:excluded_slope` | -0.2500 | slower rate a root-n interval must exclude |
 | `margin:subject_failure_bound` | 0.0100 | the failed-fit bound of the committed run |
 | `margin:subject_failures_allowed` | 12 | failed primary fits that bound allows |
 
