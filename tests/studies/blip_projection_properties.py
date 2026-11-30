@@ -875,6 +875,61 @@ def run_paired_is(output: Path, *, n_jobs: int = STUDY_JOBS) -> pd.DataFrame:
     return readings
 
 
+def _size_row(scene: str, n: int, replicate: int) -> list[dict[str, Any]]:
+    from tests.studies.evidence.seeds import stream_seed
+
+    spec = study.SCENES[scene]
+    label = f"{scene}_n{n}"
+    frame = laws.draw(spec.law, n, stream_seed(STUDY, "vdiag_sample", label, replicate))
+    seed = stream_seed(STUDY, "vdiag_fit", label, replicate)
+    results = {scene: study.run_fit(study.FITS[scene], spec.law, frame, seed)}
+    readers = PLAN.readers_of(scene, "pilot")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return [
+            _row(reader, results, "", replicate=replicate, n=n, requested=0) for reader in readers
+        ]
+
+
+def run_size_diagnostic(
+    scene: str, n: int, draws: int, output: Path, *, n_jobs: int = STUDY_JOBS
+) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, Any]]:
+    """A calibration cell's coefficient and joint rows at another ``n``: a diagnostic only.
+
+    Each draw is ``stream_seed(STUDY, "vdiag_sample", f"{scene}_n{n}", r)`` and its folds the
+    ``"vdiag_fit"`` label, a stream no declared stage reads.  Written to
+    ``output/<scene>-n<n>-*``; the readings are :func:`pilot_readings`'.
+    """
+    from joblib import Parallel, delayed
+
+    output.mkdir(parents=True, exist_ok=True)
+    started = time.perf_counter()
+    values = Parallel(n_jobs=n_jobs)(
+        delayed(_size_row)(scene, n, replicate) for replicate in range(draws)
+    )
+    seconds = time.perf_counter() - started
+    rows = pd.DataFrame([row for value in values for row in value])
+    rows.insert(0, "stage", "vdiag")
+    stem = f"{scene}-n{n}"
+    _write_rows(rows, output / f"{stem}-rows.csv.gz")
+    readings, cells, stops = pilot_readings(rows)
+    readings.to_csv(output / f"{stem}-rows-read.csv", index=False)
+    cells.to_csv(output / f"{stem}-cells.csv", index=False)
+    _write_run(
+        output,
+        stem,
+        {
+            "stage": "vdiag",
+            "scene": scene,
+            "n": n,
+            "draws": draws,
+            "jobs": n_jobs,
+            "seconds": round(seconds, 1),
+        },
+    )
+    return readings, cells, stops
+
+
 _THREAD_VARIABLES = (
     "OMP_NUM_THREADS",
     "OPENBLAS_NUM_THREADS",
@@ -892,6 +947,12 @@ def _main(argv: Sequence[str] | None = None) -> None:
     group.add_argument(
         "--paired-is", action="store_true", help="fit P-cf on P-is's extended-pilot draws"
     )
+    group.add_argument(
+        "--size-diagnostic",
+        nargs=3,
+        metavar=("SCENE", "N", "DRAWS"),
+        help="fit a calibration cell at another n on the vdiag stream",
+    )
     parser.add_argument("--scenes", nargs="*", default=None)
     parser.add_argument("--jobs", type=int, default=STUDY_JOBS)
     parser.add_argument("--output", type=Path)
@@ -905,13 +966,19 @@ def _main(argv: Sequence[str] | None = None) -> None:
         unset = [name for name in _THREAD_VARIABLES if os.environ.get(name) != "1"]
         if unset:
             raise SystemExit(f"set {', '.join(unset)} to 1 before a pilot")
-        if args.paired_is:
+        if args.size_diagnostic:
+            scene, n, draws = args.size_diagnostic
+            readings, cells, stops = run_size_diagnostic(
+                scene, int(n), int(draws), args.output, n_jobs=args.jobs
+            )
+        elif args.paired_is:
             with pd.option_context("display.width", 250, "display.max_columns", 30):
                 print(run_paired_is(args.output, n_jobs=args.jobs).to_string())
             return
-        readings, cells, stops = run_pilot(
-            args.pilot, args.output, scenes=args.scenes, n_jobs=args.jobs
-        )
+        else:
+            readings, cells, stops = run_pilot(
+                args.pilot, args.output, scenes=args.scenes, n_jobs=args.jobs
+            )
     with pd.option_context("display.width", 250, "display.max_columns", 30):
         print(readings.to_string())
         print(cells.to_string())
