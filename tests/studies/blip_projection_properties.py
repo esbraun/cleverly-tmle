@@ -40,8 +40,10 @@ replicate, judged at :data:`FAILURE_BOUND`.
 --output DIR --scenes ...`` fits every row of the named scenes on the ``pilot`` stream (400 draws
 each), except that a calibration cell's pilot fits only its coefficient and joint rows; any
 declared scene may be piloted (review M4), and P-cf's pilot is the primary's, which fits P-cf's
-configuration on its own seed.  ``--pilot extpilot`` fits the calibration cells on the
-``extpilot`` stream (2,000).  ``--paired-is --output DIR`` then fits P-cf's fit on P-is's
+configuration on its own seed.  ``--pilot extpilot`` fits the calibration cells, and the robustness cells D-*
+when named (re-review 2 minor 4), on the ``extpilot`` stream (2,000).  ``--replicates FIRST
+STOP`` keeps a pilot to the replicates ``FIRST <= r < STOP``, so a pilot splits across runners;
+``--read`` of every part's rows file reads the whole.  ``--paired-is --output DIR`` then fits P-cf's fit on P-is's
 extended-pilot draws in ``DIR`` (review M1, :func:`run_paired_is`).  A run checkpoints every key
 under ``DIR/checkpoints`` and resumes when rerun into the same ``DIR``; it writes
 ``<stage>-rows.csv.gz`` (with a ``stage`` column), ``<stage>-failures.csv``,
@@ -794,10 +796,32 @@ def _write_rows(rows: pd.DataFrame, path: Path) -> None:
     rows.to_csv(path, index=False, compression={"method": "gzip", "mtime": 0})
 
 
+def pilot_keys(
+    stage: str, scenes: Sequence[str], replicates: tuple[int, int] | None = None
+) -> list[_Key]:
+    """The keys of a pilot stage's ``scenes``, kept to ``first <= r < stop`` when given."""
+    keys = PLAN.payloads(stage=stage, scenes=scenes)
+    if replicates is None:
+        return keys
+    first, stop = replicates
+    if not 0 <= first < stop:
+        raise ValueError(f"--replicates needs 0 <= FIRST < STOP, got {first} {stop}")
+    return [key for key in keys if first <= key[1] < stop]
+
+
 def run_pilot(
-    stage: str, output: Path, *, scenes: Sequence[str] | None = None, n_jobs: int = STUDY_JOBS
+    stage: str,
+    output: Path,
+    *,
+    scenes: Sequence[str] | None = None,
+    n_jobs: int = STUDY_JOBS,
+    replicates: tuple[int, int] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, Any]]:
     """Fit a pilot stage into ``output``, resuming from its checkpoints, and read it.
+
+    ``replicates`` ``(first, stop)`` keeps the replicates ``first <= r < stop`` of each scene,
+    so a pilot splits across runners by replicate range; ``--read`` of every part's rows file
+    then reads the whole pilot, and refuses a replicate two parts both fitted.
 
     The written rows carry a ``stage`` column, and :func:`pilot_readings` refuses a
     ``(cell, replicate)`` read twice (review minor 4).  ``output`` names the run: rows of
@@ -806,7 +830,7 @@ def run_pilot(
     """
     chosen = _pilot_scenes(stage, scenes)
     output.mkdir(parents=True, exist_ok=True)
-    keys = PLAN.payloads(stage=stage, scenes=chosen)
+    keys = pilot_keys(stage, chosen, replicates)
     started = time.perf_counter()
     with recording(STUDY.implementation, witness=PROPERTY_WITNESS) as recorded:
         rows = PLAN.fit(
@@ -828,6 +852,7 @@ def run_pilot(
             "stage": stage,
             "scenes": list(chosen),
             "keys": len(keys),
+            "replicates": None if replicates is None else list(replicates),
             "failed_keys": 0 if failures is None else len(failures),
             "jobs": n_jobs,
             "seconds": round(seconds, 1),
@@ -955,6 +980,14 @@ def _main(argv: Sequence[str] | None = None) -> None:
         help="fit a calibration cell at another n on the vdiag stream",
     )
     parser.add_argument("--scenes", nargs="*", default=None)
+    parser.add_argument(
+        "--replicates",
+        nargs=2,
+        type=int,
+        metavar=("FIRST", "STOP"),
+        default=None,
+        help="with --pilot, fit only replicates FIRST <= r < STOP of each scene",
+    )
     parser.add_argument("--jobs", type=int, default=STUDY_JOBS)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
@@ -986,7 +1019,11 @@ def _main(argv: Sequence[str] | None = None) -> None:
             return
         else:
             readings, cells, stops = run_pilot(
-                args.pilot, args.output, scenes=args.scenes, n_jobs=args.jobs
+                args.pilot,
+                args.output,
+                scenes=args.scenes,
+                n_jobs=args.jobs,
+                replicates=None if args.replicates is None else tuple(args.replicates),
             )
     with pd.option_context("display.width", 250, "display.max_columns", 30):
         print(readings.to_string())

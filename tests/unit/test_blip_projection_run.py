@@ -70,6 +70,14 @@ def test_a_pilot_draws_every_declared_scene_and_the_extension_only_calibration()
         properties._pilot_scenes("extpilot", ["c_pre"])
     with pytest.raises(ValueError, match="no pilot stage"):
         properties._pilot_scenes("property", None)
+    # A pilot split across runners by replicate range covers each replicate once.
+    parts = [(0, 700), (700, 1400), (1400, 2000)]
+    split = [properties.pilot_keys("extpilot", ["n_sl"], part) for part in parts]
+    whole = properties.pilot_keys("extpilot", ["n_sl"])
+    assert sorted(key for part in split for key in part) == sorted(whole)
+    assert len(whole) == sizing.R_EXTENDED
+    with pytest.raises(ValueError, match="FIRST < STOP"):
+        properties.pilot_keys("pilot", ["n_sl"], (5, 5))
 
 
 def test_the_paired_diagnostic_fits_p_cf_on_p_is_draws() -> None:
