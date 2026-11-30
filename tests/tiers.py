@@ -119,6 +119,7 @@ ONCE: frozenset[str] = frozenset(
         "few_cluster_adaptive_design",
         "few_cluster_arm_means_design",
         "few_cluster_arm_means_ltmle_design",
+        "few_cluster_confirm",
         "few_cluster_floor_design",
         "few_cluster_floor_stacked_design",
         "few_cluster_fold_variance_design",

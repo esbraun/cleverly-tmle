@@ -1,6 +1,10 @@
 {
  "growth": 1.5,
  "over_budget": {
+  "few-cluster-arm-means": {
+   "owner": "Measure few-cluster floors for other estimates (follow-up: the study's property-verdict recomputation)",
+   "seconds": 1700
+  },
   "few-cluster-floor-tmle": {
    "owner": "Speed up cleverly-tmle CI (follow-up: the study's property-verdict recomputation)",
    "seconds": 1650
@@ -8,6 +12,10 @@
   "omitted-variable-bound-plugin-se": {
    "owner": "Speed up cleverly-tmle CI (follow-up: the study's failure-accounting recomputation)",
    "seconds": 1550
+  },
+  "tests/unit/test_interval_audit.py::test_each_screen_row_recomputes_from_the_committed_rows[few-cluster-arm-means]": {
+   "owner": "Measure few-cluster floors for other estimates (follow-up: the study's interval-screen recomputation)",
+   "seconds": 1600
   }
  },
  "unit_seconds": 1500
