@@ -232,6 +232,9 @@ def draw_scenario(scenario: str, n: int, replicate: int) -> tuple[pd.DataFrame, 
 class KnownPropensity(BaseEstimator, ClassifierMixin):
     """Returns ``expit(sum_j c_j W_j)`` whatever it was trained on."""
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def __init__(self, coefficients: tuple[float, ...] = ()) -> None:
         self.coefficients = coefficients
 
@@ -251,6 +254,9 @@ class KnownPropensity(BaseEstimator, ClassifierMixin):
 class KnownOutcome(BaseEstimator, ClassifierMixin):
     """Returns ``expit(0.5 A + 0.5 W1 - 0.25)`` from the ``[A, W]`` outcome design."""
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> KnownOutcome:
         self.classes_ = np.array([0.0, 1.0])
         return self
@@ -263,6 +269,9 @@ class KnownOutcome(BaseEstimator, ClassifierMixin):
 
 class ScaledLogistic(BaseEstimator, ClassifierMixin):
     """An unpenalized logistic model on ``columns`` whose fitted logit is multiplied by ``scale``."""
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def __init__(self, columns: tuple[int, ...] = (), scale: float = 1.0) -> None:
         self.columns = columns

@@ -280,22 +280,29 @@ reads whether the class is `donsker` (`donsker()`), and the stacked-score sites 
 it is `parametric` (`learner_family`): the cluster jackknife, `AdaptiveIPTW` and the `G29` rows,
 whose interval comes from finite-dimensional estimating equations.
 
-The package applies these conditions to the support label of every estimator only on a clustered
-fit on the $t$ tier, from its interval floor to 39 positive-mass clusters. There, an in-sample fit
-with a data-adaptive learner is experimental by the Donsker argument, with its interval shown. A
-cross-fitted fit is experimental unless every adaptive learner is the default library and the fit
-lies inside the ground that `few-cluster-adaptive-learners` measured (`adaptive_nuisance_shortfall`
-and `_adaptive_qualifiers` in `src/cleverly/_support.py`; [few clusters](inference.md#few-clusters)
-states the rule).
+The support label applies the Donsker condition to every in-sample fit, on every dependence tier
+(X129, B2). A point or longitudinal key whose splitting is in sample, and one of whose learners
+does not read `donsker`, carries the soft qualifier `in_sample_adaptive`. The fit keeps its row,
+its point estimate keeps the row's label, and each interval kind reads experimental with its
+interval shown. The reason names the remedy: cross-fit, which on a point fit with a continuous
+outcome also needs `q_bounds`, or declare `cleverly_learner_family = "donsker"` on a class the
+analyst has shown to be Donsker. The learners read are the outcome and treatment learners, the
+missingness and intermediate learners a fit uses, and the reduced regressions a `DRTMLE` or
+`AdaptiveIPTW` fit sets explicitly (`_in_sample_learners` and `_adaptive_qualifiers` in
+`src/cleverly/_support.py`). C-TMLE needs no gate: its selector strategies report no interval,
+and its per-arm interval already requires the exact parametric nuisances.
 
-Some fits read the learner at any cluster count. `AdaptiveIPTW` ([adaptive IPTW](adaptive-iptw.md#contract))
-reads `learner_family` in its support key, and the learned rule fitted on all rows
+Below 40 positive-mass clusters, on the $t$ tier, any data-adaptive outcome or treatment learner
+makes the interval experimental, cross-fitted or not ([few clusters](inference.md#few-clusters)
+states the rule). There the few-cluster reason replaces the in-sample one.
+
+Some fits read the learner in their key. `AdaptiveIPTW` ([adaptive IPTW](adaptive-iptw.md#contract))
+records only whether its mechanism is known or estimated. The learned rule fitted on all rows
 ([learned rules](point-treatment-tmle.md#learned-rules), "One rule fitted on all rows") reads
-`donsker` or `adaptive` for each learner, the Donsker condition C5a. An adaptive learner there
-matches no support row, so the fit reads experimental. Only the `G29` rows name learner classes
+`donsker` or `adaptive` for each learner, the Donsker condition C5a, and an adaptive learner there
+matches no support row. Only the `G29` rows name learner classes
 (`SupportRow.stacked_score_learners`), because their stacked score needs the parametric class.
-Every other fit keeps its row's label whatever learner it uses, and each row's `limits` name the
-learner its study measured.
+Every other row names no learner, and its `limits` state what its study measured, for information.
 
 An in-sample point policy fit of a continuous dose on the density route reads
 `density_learner_family`: `known` when the treatment learner returns the law's exact density, as

@@ -362,6 +362,9 @@ def outcome(causes: int) -> Any:
 class WBlind(BaseEstimator, ClassifierMixin):
     """The wrong hazard learner: :class:`Logistic` without the first design column, ``W``."""
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> WBlind:
         self.model_ = Logistic().fit(np.asarray(design, dtype=float)[:, 1:], target, sample_weight)
         self.classes_ = self.model_.classes_

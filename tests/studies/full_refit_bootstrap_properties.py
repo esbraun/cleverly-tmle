@@ -82,6 +82,9 @@ class MarkovCellMeans(end_law.CellMeans):
         or ``[W, L_1..L_t, A_1..A_t]``.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(self, role: str = "outcome") -> None:
         self.role = role
 
