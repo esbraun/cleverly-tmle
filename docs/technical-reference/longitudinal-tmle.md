@@ -3051,7 +3051,8 @@ carries these numbers as notes, and `variance="policy_weighted"` covers 0.971 on
 that curve is first order in the fitted ratio's error. A scale policy's ratio rises steeply just
 below its cap, so a classifier whose ratio is shrunk there reports a narrow interval. In
 [`mtp-density-tails`](method-evidence/mtp-density-tails.md) the registered classifier's SE ratio
-is 0.955 to 0.972 at n = 2,000. These intervals are labelled `experimental`.
+is 0.955 to 0.972 at n = 2,000. These intervals are labelled `experimental`, a limit of the
+route. The default ratio library is not gated or labelled by any study.
 
 ### Choices that differ from LTMLE
 
