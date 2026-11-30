@@ -485,7 +485,7 @@ class TestScopeContainment:
         row, base = self._row(), _fit_configuration()
         adaptive = replace(base, in_sample_adaptive=True)
         assert row.scope.mismatches(adaptive) == ["in-sample learner outside the Donsker classes"]
-        assert "an in-sample fit with a learner outside the Donsker classes" in (
+        assert "a learner outside the Donsker classes, fitted in sample" in (
             interpretation.plain_mismatches(row.scope, adaptive)
         )
 
@@ -518,10 +518,8 @@ class TestScopeContainment:
         rows = [row for row in interpretation.VERDICT_EVIDENCE if not row.scope.coarsened]
         assert rows
         for row in rows:
-            assert "missing or censored outcomes" in row.scope.mismatches(configurations["missing"])
-            assert "missing or censored outcomes" not in row.scope.mismatches(
-                configurations["full"]
-            )
+            assert "missing or censored data" in row.scope.mismatches(configurations["missing"])
+            assert "missing or censored data" not in row.scope.mismatches(configurations["full"])
 
     def test_a_row_at_one_replicate_count_covers_no_other(
         self, monkeypatch: pytest.MonkeyPatch
