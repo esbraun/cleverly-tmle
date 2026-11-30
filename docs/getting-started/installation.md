@@ -17,9 +17,18 @@ threadpoolctl. It holds no data-frame library, so the quickstart and the example
 | `polars` | polars tables |
 | `plot` | matplotlib, for `cleverly.plotting` |
 | `all` | the three above |
+| `torch` | PyTorch, for the neural-network learners of `cleverly.learners.torch` |
 
 ```bash
 python -m pip install "cleverly[all]"
+```
+
+The `torch` extra is not part of `all`, because the default PyTorch wheel on Linux carries the
+CUDA runtime, several gigabytes. For the CPU build, install it first:
+
+```bash
+python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+python -m pip install "cleverly[torch]"
 ```
 
 Without a data-frame library, the dataset generators raise an `ImportError` that names

@@ -33,6 +33,7 @@ import sys
 import warnings
 import weakref
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -2758,6 +2759,12 @@ def _account_in_forks(
     payload would hold them again in every worker.  The items, the function and its order are
     those of :func:`map_parallel`, so the rows and the merged warnings are the same.  Without
     ``fork``, or with one worker, the items run here.
+
+    The workers are a :class:`~concurrent.futures.ProcessPoolExecutor`, not a
+    ``multiprocessing.Pool``. When the kernel kills a worker for memory, a ``Pool`` replaces it
+    and waits forever for the lost item, which held a CI shard until the job's 90-minute limit
+    (2026-11-29). The executor raises ``BrokenProcessPool`` instead, so the test fails at once
+    and names the cause.
     """
     global _FORKED
     jobs = min(effective_n_jobs(n_jobs), len(items))
@@ -2771,8 +2778,10 @@ def _account_in_forks(
         with warnings.catch_warnings():
             # The workers run _account_forked alone, and take no lock another thread holds.
             warnings.filterwarnings("ignore", "This process", DeprecationWarning)
-            with multiprocessing.get_context("fork").Pool(jobs) as pool:
-                outcomes = pool.map(_account_forked, range(len(items)), chunksize=1)
+            with ProcessPoolExecutor(
+                max_workers=jobs, mp_context=multiprocessing.get_context("fork")
+            ) as pool:
+                outcomes = list(pool.map(_account_forked, range(len(items))))
     finally:
         _FORKED = None
     values = []

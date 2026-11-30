@@ -3831,6 +3831,66 @@ KINDS: dict[str, Kind] = {
 }
 
 
+def fit_tmle_torch_mlp() -> Any:
+    """A cross-fitted ATE fit whose outcome and treatment learners are PyTorch perceptrons (X94).
+
+    Small networks and few epochs: the kind asks the rows whether a torch learner refits, not
+    how well it learns.
+    """
+    from cleverly.learners.torch import TorchMLPClassifier, TorchMLPRegressor
+
+    small = {"hidden": (8,), "max_epochs": 20, "patience": 5, "random_state": 0}
+    frame = _linear_frame()
+    return (
+        TMLE(
+            outcome_learner=TorchMLPRegressor(**small),
+            treatment_learner=TorchMLPClassifier(**small),
+            n_folds=2,
+            q_bounds=(float(frame["Y"].min()) - 1.0, float(frame["Y"].max()) + 1.0),
+            simultaneous=False,
+            random_state=0,
+        )
+        .fit(frame, outcome="Y", treatment="A")
+        .single()
+    )
+
+
+#: The kinds that need the optional ``torch`` extra (X94), kept apart from :data:`KINDS` so the
+#: fast suite, which runs without torch, builds none of them. The torch CI job asks each one the
+#: sweep's rows, the plot matrix and the planned-fits count through :func:`torch_kind_params`.
+TORCH_KINDS: dict[str, Kind] = {
+    "tmle_torch_mlp": _kind(fit_tmle_torch_mlp, *_ARM),
+}
+
+
+def torch_kind_params() -> list[Any]:
+    """The :data:`TORCH_KINDS` names as pytest parameters with the ``torch`` marker.
+
+    A parameter is skipped when torch is missing, unless ``CLEVERLY_REQUIRE_TORCH=1`` (the torch
+    CI job), where it runs and fails.
+
+    Returns
+    -------
+    list
+        One ``pytest.param`` per torch kind.
+    """
+    import importlib.util
+    import os
+
+    import pytest
+
+    missing = importlib.util.find_spec("torch") is None
+    required = os.environ.get("CLEVERLY_REQUIRE_TORCH") == "1"
+    marks = [pytest.mark.torch]
+    if missing and not required:
+        marks.append(pytest.mark.skip(reason="needs the optional torch extra"))
+    return [pytest.param(name, marks=marks) for name in TORCH_KINDS]
+
+
+#: Every kind, torch kinds included, for the tests that take :func:`torch_kind_params`.
+ALL_KINDS: dict[str, Kind] = {**KINDS, **TORCH_KINDS}
+
+
 # ------------------------------------------------------------------------- the sweep
 
 #: A kind with no arguments of its own.
@@ -4298,6 +4358,14 @@ MUTATIONS: dict[str, Mutation] = {
                 # The default continuous-time request reads cif_regimen, a risk with no
                 # fixed null, so the placebo declines there (X101).
                 "continuous_survival",
+                # AdaptiveIPTW fits that report a regime, natural-course or policy mean
+                # first: the mean has no fixed null, so the placebo declines there.
+                "iptw_stochastic",
+                "iptw_regime",
+                "iptw_natural_course",
+                "iptw_regime_missing",
+                "iptw_regime_missing_crossfit",
+                "iptw_regime_missing_treatment_crossfit",
                 "continuous_survival+restricted",
                 "continuous_survival+influence_curve",
                 "continuous_survival+bootstrap",
