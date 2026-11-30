@@ -184,9 +184,12 @@ PILOT_ROUTE: Final[dict[str, str]] = {
         "a power_fallback cell runs at its sized count with its G0 gate kept as a gate; the "
         "declaration and the report state its designed predictive pass and the family's "
         "false-red chance with it, and its red G0 row is read by RED_READING's power_fallback "
-        "clause; a fallback cell whose designed pass is below POWER_FALLBACK_FLOOR has its G0 "
-        "rows reporting-only from the start (G0_REPORTING_ONLY): they gate on G1 and G2 alone, "
-        "and the family's false red is stated without them"
+        "clause; in a fallback cell, each counted arm whose own designed pass is below "
+        "POWER_FALLBACK_FLOOR (and that arm's identity rows) has its G0 row reporting-only from "
+        "the start (G0_REPORTING_ONLY): only G0's inside-the-band requirement is waived, and "
+        "the row is still red, a defect suspect, when its SE-ratio interval lies wholly outside "
+        "[oracle (1 - a), oracle (1 + a)] or wholly outside [0.93, 1.07]; the arm runs at its "
+        "cell's count, and the family's false red is stated without those arms' G0"
     ),
     "shards": (
         "if the sized counts carry a shard past ONE_RUNNER_WORK_CEILING (the first sizing stage "
@@ -226,11 +229,13 @@ SHARD_PLAN: Final[dict[str, int]] = {
 #: and the design test recomputes them from the committed files.
 POWER_FALLBACK_PASSES: Final[dict[str, float]] = {}
 STATED_FAMILY_FALSE_RED: Final[float | None] = None
-#: The floor on a fallback cell's designed pass (design review 4, N2). Below it the cell's G0
-#: rows are reporting-only from the start: a gate whose red is likely carries no evidence.
+#: The floor on a fallback arm's own designed pass (design reviews 4 and 5, N2 and S1). Below
+#: it the arm's G0 row is reporting-only from the start: a band test whose red is likely carries
+#: no evidence. Its defect clause (:func:`g0_defect`) still gates.
 POWER_FALLBACK_FLOOR: Final[float] = 0.5
-#: Each cell whose G0 rows are reporting-only, with its designed pass. Empty before the pilot;
-#: the commit that reads the pilot fills it, and the design test recomputes it.
+#: Each reporting-only positive, keyed ``cell__arm``, with its arm's designed pass
+#: (:func:`reporting_only_arms`). Empty before the pilot; the commit that reads the pilot fills
+#: it, and the design test recomputes it.
 G0_REPORTING_ONLY: Final[dict[str, float]] = {}
 #: Whether the committed pilot has been read into this declaration. A declared run refuses
 #: while it is ``False``; the commit that reads the pilot sets the levers, R and this flag.
@@ -1375,17 +1380,70 @@ def cell_pass(
     kurtosis: float = 3.5,
     influence_sds: Mapping[str, float] | None = None,
     centre_ses: Mapping[str, float] | None = None,
+    skip: Collection[str] = (),
 ) -> float:
     """A gated cell's predictive G0 pass: the product over its counted arms at their centres.
+
+    An arm in ``skip`` (``cell__arm``, reporting-only) has no band gate and does not enter it.
 
     The arms share draws, so the product is a lower bound on the joint pass.
     """
     product = 1.0
     for arm in sized_arms(cell):
-        spread = math.nan if influence_sds is None else influence_sds.get(arm, math.nan)
-        se_c = 0.0 if centre_ses is None else centre_ses.get(arm, 0.0)
-        product *= g0_pass_at(centres[arm], arm_sd(cell, arm, replicates, kurtosis, spread), se_c)
+        if cell_name(cell.name, arm) in skip:
+            continue
+        product *= arm_pass(cell, arm, replicates, centres, kurtosis, influence_sds, centre_ses)
     return product
+
+
+def arm_pass(
+    cell: Cell,
+    arm: str,
+    replicates: int,
+    centres: Mapping[str, float],
+    kurtosis: float = 3.5,
+    influence_sds: Mapping[str, float] | None = None,
+    centre_ses: Mapping[str, float] | None = None,
+) -> float:
+    """One counted arm's predictive G0 pass at its centre."""
+    spread = math.nan if influence_sds is None else influence_sds.get(arm, math.nan)
+    se_c = 0.0 if centre_ses is None else centre_ses.get(arm, 0.0)
+    return g0_pass_at(centres[arm], arm_sd(cell, arm, replicates, kurtosis, spread), se_c)
+
+
+def reporting_only_arms(
+    names: Collection[str],
+    replicates: Mapping[str, int],
+    centres: Mapping[str, Mapping[str, float]],
+    kurtosis: Mapping[str, float] | float = 3.5,
+    influence_sds: Mapping[str, Mapping[str, float]] | None = None,
+    centre_ses: Mapping[str, Mapping[str, float]] | None = None,
+) -> dict[str, float]:
+    """The reporting-only positives of the fallback cells ``names``, with their designed pass.
+
+    Per arm (design review 5, S1): a counted arm whose own pass is below
+    :data:`POWER_FALLBACK_FLOOR`, and the identity rows of that arm. A well-powered arm of the
+    same cell keeps its G0 gate.
+    """
+    out: dict[str, float] = {}
+    for name in names:
+        cell = CELLS[name]
+        for arm in sized_arms(cell):
+            designed = arm_pass(
+                cell,
+                arm,
+                replicates[name],
+                centres[name],
+                _kurtosis_of(kurtosis, name),
+                _of(influence_sds, name),
+                _of(centre_ses, name),
+            )
+            if designed >= POWER_FALLBACK_FLOOR:
+                continue
+            for other in cell.arm_names(POSITIVE):
+                if other == arm or identical_to(cell, other) == arm:
+                    out[cell_name(name, other)] = designed
+    return out
 
 
 def _kurtosis_of(kurtosis: Mapping[str, float] | float, name: str) -> float:
@@ -1406,12 +1464,10 @@ def family_false_red(
 ) -> float:
     """The predictive chance a correct estimator turns at least one gated cell red on G0.
 
-    A cell in ``reporting_only`` has no G0 gate and does not enter it.
+    An arm in ``reporting_only`` (``cell__arm``) has no band gate and does not enter it.
     """
     product = 1.0
     for name in GATED_CELLS:
-        if name in reporting_only:
-            continue
         product *= cell_pass(
             CELLS[name],
             replicates[name],
@@ -1419,6 +1475,7 @@ def family_false_red(
             _kurtosis_of(kurtosis, name),
             _of(influence_sds, name),
             _of(centre_ses, name),
+            skip=reporting_only,
         )
     return 1.0 - product
 
@@ -1580,6 +1637,13 @@ RED_READING: Final[dict[str, str]] = {
         "or below that band stays a defect suspect, and the df_floor clause reads the row as "
         "it reads any other"
     ),
+    "reporting_only": (
+        "a reporting-only positive (G0_REPORTING_ONLY) is red, and a defect suspect, when its "
+        "SE-ratio interval lies wholly outside [oracle (1 - a), oracle (1 + a)] or wholly "
+        "outside [0.93, 1.07] (g0_defect), or when G1 or G2 fails; an interval that is not "
+        "inside the band but meets both is reported with its designed pass, and the df_floor "
+        "clause reads the row's intervals as it reads any other"
+    ),
     "df_floor": (
         "a red df-15 row that is a calibration failure (its SE-ratio interval wholly below 0.93, "
         "or wholly below the reference's lower 99% bound oracle (1 - a) - 2.576 se_oracle, or "
@@ -1652,16 +1716,31 @@ def power_shortfall_red(
     )
 
 
+def g0_defect(row: Mapping[str, Any], oracle: float, allowance: float) -> bool:
+    """Whether a row's SE-ratio interval lies wholly outside the allowance band or the G0 band.
+
+    The defect clause that a reporting-only positive keeps as its gate (design review 5, S1).
+    An unknown oracle (``nan``) reads the G0 band alone.
+    """
+    low, high = float(row["se_ratio_ci_lower"]), float(row["se_ratio_ci_upper"])
+    band_low, band_high = Margins().calibration_se_ratio
+    return bool(
+        high < oracle * (1.0 - allowance)
+        or low > oracle * (1.0 + allowance)
+        or high < band_low
+        or low > band_high
+    )
+
+
 def calibration_failure(
     row: Mapping[str, Any], oracle: float, allowance: float, oracle_se: float
 ) -> bool:
-    """Whether a red row fails calibration in the df-floor clause's sense, not G0's power.
+    """Whether a row fails calibration in the df-floor clause's sense, not G0's power.
 
-    A green row is never a calibration failure. A row of a ``power_fallback`` cell is read as
-    any other (design review 4, S1): each condition lies beyond a shortfall inside the allowance.
+    It reads the row's intervals, never its verdict (design review 5, S1), so a reporting-only
+    or a fallback row is read as any other; each condition lies beyond a shortfall inside the
+    allowance, and a row inside the G0 band with G1's coverage is never one.
     """
-    if bool(row["passed"]):
-        return False
     high = float(row["se_ratio_ci_upper"])
     lower_bound = oracle * (1.0 - allowance) - stats.norm.ppf(0.995) * oracle_se
     return bool(

@@ -574,8 +574,16 @@ def test_the_route_extends_on_the_se_falls_back_on_power_and_diagnoses_a_factor(
     wide = {**ses, "A31m": dict.fromkeys(ses["A31m"], 0.008)}
     widened: pilot.Sizing = (sizing[0], centres, wide, {}, sizing[4])
     assert pilot.statuses(widened, table, below)["A31m"][0] == "extend"
-    # At the cap with its SE wide, the designed pass falls under the floor: reporting-only.
-    assert pilot.statuses(widened, table, at_cap)["A31m"][0] == "reporting_only"
+    # At the cap with its SE wide, the cell falls back, and its arms whose own designed pass is
+    # under the floor report only (design review 5, S1).
+    assert pilot.statuses(widened, table, at_cap)["A31m"][0] == "power_fallback"
+    low = {**centres, "A31m": dict.fromkeys(centres["A31m"], 0.938)}
+    lowered: pilot.Sizing = (sizing[0], low, wide, {}, sizing[4])
+    status = pilot.statuses(lowered, table, at_cap)
+    assert status["A31m"][0] == "power_fallback"
+    reported = pilot.reporting_only(lowered, status)
+    assert reported and set(reported) <= {f"A31m__{arm}" for arm in centres["A31m"]}
+    assert all(value < study.POWER_FALLBACK_FLOOR for value in reported.values())
     # The centre SEs at their plan and every factor inside its allowance: a power shortfall.
     assert pilot.statuses(sizing, table, below)["A31m"][0] == "power_fallback"
     assert pilot.statuses(sizing, table, below)["B15"][0] == "sized"
@@ -807,8 +815,12 @@ def test_the_df_floor_reads_only_a_red_calibration_failure() -> None:
     )
     assert study.calibration_failure({**red, "se_ratio_ci_upper": 0.929}, oracle, allowance, se)
     assert study.calibration_failure({**red, "coverage_ci_lower": 0.899}, oracle, allowance, se)
-    green = {**red, "passed": True, "coverage_ci_lower": 0.899}
-    assert not study.calibration_failure(green, oracle, allowance, se)
+    # It reads the intervals, not the verdict (design review 5, S1): a row inside the band with
+    # G1's coverage is never a failure, whatever its ``passed``.
+    inside = {"se_ratio_ci_lower": 0.94, "se_ratio_ci_upper": 1.01, "coverage_ci_lower": 0.91}
+    assert not study.calibration_failure({**inside, "passed": False}, oracle, allowance, se)
+    reporting = {**red, "se_ratio_ci_upper": 0.929, "passed": True}  # a reporting-only row
+    assert study.calibration_failure(reporting, oracle, allowance, se)
     # Design review 4, S1: a power_fallback cell's row is read as any other's here.
     assert "power_fallback" not in study.RED_READING["df_floor"]
     assert "refit_misspecified" in study.RED_READING
@@ -851,46 +863,77 @@ def test_a_power_fallback_red_is_a_power_shortfall_not_a_defect_suspect() -> Non
     assert study.G0_REPORTING_ONLY == {}
 
 
-def test_a_reporting_only_cell_gates_its_positives_on_g1_and_g2_alone(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Design review 4, N2: below the floor a fallback cell's G0 reports and does not gate."""
+def _positive_rows(se: float, draws: int, seed: int) -> pd.DataFrame:
     cell = study.CELLS["A15"]
-    rng = np.random.default_rng(11)
-    rows = pd.DataFrame(
+    rng = np.random.default_rng(seed)
+    return pd.DataFrame(
         [
             study._row(
                 cell,
                 "linearized_brr",
                 study.POSITIVE,
                 replicate,
-                400,
+                draws,
                 psi=study.TRUTHS[study.TARGET] + rng.normal(0.0, 0.05),
-                se=0.065,  # an SE ratio about 1.3: G0 red, coverage high
+                se=se,
                 df=15.0,
             )
-            for replicate in range(400)
+            for replicate in range(draws)
         ]
     )
 
-    def verdict() -> pd.Series:
-        summary = properties.summarize_properties(rows)
-        return summary.loc[summary["cell"] == "A15__linearized_brr"].iloc[0]
 
-    gated = verdict()
-    assert not bool(gated["passed"]) and gated["g0_gated"] == 1.0
-    assert gated["se_ratio_ci_lower"] > 1.07 and gated["coverage_ci_lower"] >= 0.90
-    monkeypatch.setattr(study, "G0_REPORTING_ONLY", {"A15": 0.4})
-    reported = verdict()
-    assert bool(reported["passed"]) and reported["g0_gated"] == 0.0
-    # The family's false red is stated without a reporting-only cell.
+def test_a_reporting_only_arm_keeps_its_defect_clause_as_a_gate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Design reviews 4 and 5: below the floor an arm waives only G0's inside-the-band test.
+
+    An interval wholly outside the allowance band or [0.93, 1.07] stays red, a defect suspect;
+    one that crosses the band's edge inside the allowance band reads green while reporting-only.
+    """
+    oracle, allowance = 0.972, study.FIT_ALLOWANCES["in_sample"]
+    monkeypatch.setattr(study, "committed_oracle", lambda: {("L15", "BRR"): (oracle, 0.002)})
+    label = "A15__linearized_brr"
+
+    def verdict(rows: pd.DataFrame) -> pd.Series:
+        summary = properties.summarize_properties(rows)
+        return summary.loc[summary["cell"] == label].iloc[0]
+
+    high = _positive_rows(0.065, 400, 11)  # an SE ratio about 1.3
+    edge = _positive_rows(0.047, 1_000, 12)  # about 0.94, crossing 0.93
+    gated_high, gated_edge = verdict(high), verdict(edge)
+    assert gated_high["se_ratio_ci_lower"] > 1.07 and gated_high["coverage_ci_lower"] >= 0.90
+    assert gated_edge["se_ratio_ci_lower"] < 0.93 < gated_edge["se_ratio_ci_upper"]
+    assert gated_edge["se_ratio_ci_upper"] >= oracle * (1 - allowance)
+    assert gated_edge["coverage_ci_lower"] >= 0.90 and bool(gated_edge["bias_equivalent"])
+    assert not bool(gated_high["passed"]) and not bool(gated_edge["passed"])
+    assert gated_high["g0_gated"] == 1.0
+    monkeypatch.setattr(study, "G0_REPORTING_ONLY", {label: 0.4})
+    reported_high, reported_edge = verdict(high), verdict(edge)
+    assert reported_high["g0_gated"] == 0.0
+    # Wholly above 1.07 and the allowance band: still red, a defect suspect.
+    assert not bool(reported_high["passed"])
+    assert study.g0_defect(reported_high, oracle, allowance)
+    # Inside the allowance band, across 0.93: green while reporting-only.
+    assert bool(reported_edge["passed"])
+    assert not study.g0_defect(reported_edge, oracle, allowance)
+    # Wholly below the allowance band, though not below 0.93: a defect suspect.
+    assert study.g0_defect(
+        {"se_ratio_ci_lower": 0.931, "se_ratio_ci_upper": 0.946}, oracle, allowance
+    )
+    assert "defect suspect" in study.RED_READING["reporting_only"]
+    # The floor is per arm: only the weak arm leaves the family's false red.
     ses = study.planned_centre_ses()
     sized = study.SIZED_REPLICATES
     whole = study.family_false_red(sized, study.PLANNED_CENTRES, centre_ses=ses)
     without = study.family_false_red(
-        sized, study.PLANNED_CENTRES, centre_ses=ses, reporting_only=["A15"]
+        sized, study.PLANNED_CENTRES, centre_ses=ses, reporting_only=[label]
     )
     assert without < whole
+    weak = {**study.PLANNED_CENTRES, "A15": {**study.PLANNED_CENTRES["A15"]}}
+    weak["A15"]["linearized_bootstrap"] = 0.935
+    arms = study.reporting_only_arms(["A15"], sized, weak, centre_ses=ses)
+    assert set(arms) == {"A15__linearized_bootstrap"}  # (R) BRR at 0.978 keeps its gate
 
 
 #: The frozen-nuisance mutation's state: ``record`` keeps each learner fit of a full-sample fit
@@ -1035,11 +1078,14 @@ def _check_the_committed_pilot() -> None:
     assert sized == study.SIZED_REPLICATES
     status = pilot.statuses(result, centres, plan)
     states = {name: state for name, (state, _) in status.items()}
-    assert set(states.values()) <= {"sized", "power_fallback", "reporting_only"}, states
+    assert set(states.values()) <= {"sized", "power_fallback"}, states
     fallback = {name for name, state in states.items() if state == "power_fallback"}
-    reporting = {name for name, state in states.items() if state == "reporting_only"}
     assert fallback == set(study.POWER_FALLBACK_PASSES)
-    assert reporting == set(study.G0_REPORTING_ONLY)
+    reporting = pilot.reporting_only(result, status)
+    assert set(reporting) == set(study.G0_REPORTING_ONLY)
+    for label, designed in reporting.items():
+        assert designed == pytest.approx(study.G0_REPORTING_ONLY[label], abs=5e-4), label
+        assert designed < study.POWER_FALLBACK_FLOOR, label
     for name in study.GATED_CELLS:
         cell = study.CELLS[name]
         passing = study.cell_pass(
@@ -1047,10 +1093,6 @@ def _check_the_committed_pilot() -> None:
         )
         if name in fallback:
             assert passing == pytest.approx(study.POWER_FALLBACK_PASSES[name], abs=5e-4), name
-            assert passing >= study.POWER_FALLBACK_FLOOR, name
-        elif name in reporting:
-            assert passing == pytest.approx(study.G0_REPORTING_ONLY[name], abs=5e-4), name
-            assert passing < study.POWER_FALLBACK_FLOOR, name
         else:
             assert passing >= study.CELL_TARGET, name
     false_red = study.family_false_red(

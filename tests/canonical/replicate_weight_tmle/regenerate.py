@@ -46,8 +46,12 @@ The reference holds no fit of the arm, so an arm's own defect cannot move it.
   by the clause above is a power-shortfall red: it is reported with its designed predictive
   pass and is not a defect suspect. An interval wholly outside the allowance band stays a
   defect suspect, and the df-floor clause reads the row as any other. The gate stays a gate
-  (design reviews 3 and 4, S1). A fallback cell whose designed pass is below 0.5 has its G0
-  rows reporting-only from the start (``G0_REPORTING_ONLY``, design review 4, N2).
+  (design reviews 3 and 4, S1). In a fallback cell, each arm whose own designed pass is below
+  0.5 (with its identity rows) is reporting-only from the start (``G0_REPORTING_ONLY``, keyed
+  by arm, design reviews 4 and 5). Only the inside-the-band requirement is waived: the row is
+  still red, and a defect suspect, when its interval lies wholly outside the allowance band or
+  wholly outside [0.93, 1.07], or when G1 or G2 fails, and the df-floor clause reads its
+  intervals as it reads any other row's.
 * A red df-15 row that is a calibration failure (SE-ratio interval wholly below 0.93 or wholly
   below the reference's lower 99% bound ``oracle (1 - a) - 2.576 se_oracle``, or the coverage
   interval's lower end below 0.90), with green df-31 and df-63 rows of the same arm, sets
