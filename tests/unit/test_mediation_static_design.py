@@ -270,8 +270,11 @@ def test_the_lemma_1_arm_fits_its_own_class() -> None:
     limit (the weighted conditional mean, :class:`law.GroupMean`, to 1e-6).  Two mutations
     move ``ide`` by more than 0.2 efficient SD and fail the ``q3+L1u`` limit pin: the
     pseudo-learner's class, and the arm's class built from the true-nuisance feature (the true
-    ``q`` in place of the cell's ``q3``, plan review 13).  A cell with a wrong nuisance other than a
-    perturbed ``q`` is refused.
+    ``q`` in place of the cell's ``q3``, plan review 13).  The block-blind and z-swapped
+    classes move the effects too little for the pin to see, so they have their own controls:
+    they break the ``GroupMean`` equality (here) and the feature-level residual check
+    (:func:`test_the_lemma_1_class_is_per_block_and_per_z`).  A cell with a wrong nuisance
+    other than a perturbed ``q`` is refused.
     """
     name = "S"
     result, estimator = _fit(name, "q3")
@@ -297,6 +300,46 @@ def test_the_lemma_1_arm_fits_its_own_class() -> None:
     for cell in ("g1+q3", "q3+p1", "b1"):
         with pytest.raises(ValueError, match="perturbed q"):
             law.lemma1_q_version(cell)
+    # The block-blind (a* := a') and z-swapped mutations each break the exact grid mean.
+    exact = law.lemma1_blocks(result, estimator, name, "q3")[0]
+    mutations = {
+        "block_blind": lambda t, c, z, b: law.Lemma1Regression(name, t, t, z, b, "q3"),
+        "swap_z": lambda t, c, z, b: law.Lemma1Regression(name, t, c, 1 - z, b, "q3"),
+    }
+    for kind, learner in mutations.items():
+        blocks = law.lemma1_blocks(result, estimator, name, "q3", learner=learner)[0]
+        assert np.max(np.abs(blocks - exact)) > 5e-6, kind
+
+
+@pytest.mark.parametrize("z", [0, 1])
+def test_the_lemma_1_class_is_per_block_and_per_z(z: int) -> None:
+    """Impl review 7, m3: the feature-level residual check of the Lemma-1 class.
+
+    On the grid's ``W`` cells, weighted by their mass, each block's declared class reproduces its
+    own feature at level ``z`` to 1e-9.  The block-blind class (the ``(a', a')`` feature for the
+    ``(1, 0)`` block) leaves a residual above 0.05, and the z-swapped class (the feature at
+    ``1 - z``) above 0.2, on every block.
+    """
+    name = "S"
+    model = law.LAWS[name]
+    frame = law.grid(model)
+    cells, inverse = np.unique(
+        frame[list(law.COVARIATES)].to_numpy(dtype=float), axis=0, return_inverse=True
+    )
+    mass = np.bincount(inverse.reshape(-1), frame["weight"].to_numpy())
+    design = np.column_stack([np.ones(len(cells)), cells])
+
+    def residual(block: tuple[int, int], target_z: int, fitted: law.Lemma1Regression) -> float:
+        feature = law.lemma1_features(model, design, *block, target_z, law.BOUND, "q3")[:, 0]
+        return float(np.max(np.abs(fitted.fit(design, feature, mass).predict(design) - feature)))
+
+    for block in law.BLOCKS:
+        own = law.Lemma1Regression(name, *block, z, law.BOUND, "q3")
+        assert residual(block, z, own) < 1e-9
+        swapped = law.Lemma1Regression(name, *block, 1 - z, law.BOUND, "q3")
+        assert residual(block, z, swapped) > 0.2, block
+    blind = law.Lemma1Regression(name, 1, 1, z, law.BOUND, "q3")
+    assert residual((1, 0), z, blind) > 0.05
 
 
 def test_the_perturbed_g_stays_inside_the_bound() -> None:
@@ -994,6 +1037,38 @@ def test_every_property_group_fits_the_correctly_specified_learners(
     assert seen == expected
 
 
+@pytest.mark.parametrize("name", ["S", "S0"])
+def test_a_robustness_cell_replaces_only_its_declared_versions(name: str) -> None:
+    """Impl review 7, m4: every untagged role of every cell keeps the correctly specified class.
+
+    Each tagged role is its declared wrong version: a perturbed oracle of that version, a
+    declared GLM, the intercept (``p1``) or main-effects least squares (``p2``).
+    """
+    model = law.LAWS[name]
+    correct = law.learners(model, "truth")
+    for cell in (c for c in study.CELLS[name] if c not in study.SHARED_FITS):
+        out = law.learners(model, cell)
+        assert set(out) == set(correct)
+        tagged = {law.ROLE_KEYWORDS[law.VERSION_ROLES[tag]]: tag for tag in law.tags(cell)}
+        for keyword, learner in out.items():
+            if keyword not in tagged:
+                assert type(learner) is type(correct[keyword]), (cell, keyword)
+                assert learner.get_params() == correct[keyword].get_params(), (cell, keyword)
+                if hasattr(learner, "law"):
+                    assert learner.law == name
+                continue
+            tag = tagged[keyword]
+            if tag in law.PERTURBATIONS:
+                assert isinstance(learner, law.Oracle) and learner.version == tag
+                assert learner.law == name
+            elif tag in law.WRONG_GLMS:
+                assert learner is law.WRONG_GLMS[tag]
+            elif tag == "p1":
+                assert isinstance(learner, law.Intercept)
+            else:
+                assert tag == "p2" and isinstance(learner, LinearRegression)
+
+
 def test_the_true_logit_recovers_the_identity_recalibration() -> None:
     """A nonzero witness of the correct arm: on draws from the true ``h``, ``(a, b) ~ (0, 1)``.
 
@@ -1144,6 +1219,11 @@ def test_the_pseudo_feature_cache_changes_no_value() -> None:
     again = law._cached_pseudo_features("S", X[::-1])
     assert np.array_equal(first, law.true_pseudo_features(model, X[:200]))
     assert np.array_equal(again, law.true_pseudo_features(model, X[::-1]))
+    # Impl review 7, n2: every engine starts from an empty cache, so a worker never holds
+    # earlier draws' rows.
+    assert law._PSEUDO_CACHE["S"]
+    law.engine(model, "truth", seed=0)
+    assert not law._PSEUDO_CACHE
 
 
 def test_a_consistent_row_is_flagged_by_its_interval_or_its_difference() -> None:

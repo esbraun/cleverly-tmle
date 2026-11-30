@@ -565,7 +565,9 @@ def true_pseudo_features(law: Law, X: Any, km: int = 20) -> np.ndarray:
 
 
 #: Each feature map's values by design row, so that a fit computes each row once.  A key is a
-#: law's name for :func:`true_pseudo_features`, or a :class:`Lemma1Regression`'s own key.
+#: law's name for :func:`true_pseudo_features`, or a :class:`Lemma1Regression`'s own key.  W is
+#: continuous, so no row recurs across draws: :func:`engine` clears the cache before every fit,
+#: and a key that would pass :data:`_PSEUDO_CACHE_ROWS` (above one grid) is cleared first.
 _PSEUDO_CACHE: dict[Any, dict[bytes, np.ndarray]] = {}
 _PSEUDO_CACHE_ROWS = 200_000
 
@@ -706,9 +708,10 @@ class Lemma1Regression(RegressorMixin, BaseEstimator):
     """The correctly specified class of the Lemma-1 ``u`` arm (M19, plan 5.3).
 
     Least squares, weighted, on 1 and the conditional mean of the arm's target at the cell's
-    nuisance limits (:func:`lemma1_features`) for one block ``(a', a*)`` and one level ``z``.  The arm's target lies
-    outside the span of :class:`TruePseudoRegression`, so the pseudo-learner's class would read a
-    class error, not the Lemma-1 difference the arm exists to show.
+    nuisance limits (:func:`lemma1_features`) for one block ``(a', a*)`` and one level ``z``.
+    The arm's target lies outside the span of :class:`TruePseudoRegression`, so the
+    pseudo-learner's class would read a class error, not the Lemma-1 difference the arm exists
+    to show.
 
     Parameters
     ----------
@@ -930,7 +933,12 @@ def mediation_data(law: Law, frame: pd.DataFrame) -> MediationData:
 
 
 def engine(law: Law, cell: str, *, seed: int, population: bool = False) -> MediationTMLE:
-    """The declared estimator of ``cell``: cross-fitted on a sample, in sample on the grid."""
+    """The declared estimator of ``cell``: cross-fitted on a sample, in sample on the grid.
+
+    It clears the feature cache, so a worker holds only the rows of the fit it is about to run
+    and of that fit's second arms.
+    """
+    _PSEUDO_CACHE.clear()
     return MediationTMLE(
         functional="interventional" if law.has_z else "natural",
         cross_fit=not population,

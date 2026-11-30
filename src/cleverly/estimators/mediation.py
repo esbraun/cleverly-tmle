@@ -114,11 +114,12 @@ def mediation_support(*, functional: str, outcome: str, cross_fitted: bool, arms
     (:data:`MEDIATION_MEASURED`), it is cross-fitted and it has two arms.  No study is
     registered yet, so every fit reads ``experimental``.
 
-    The label does not read the learners: a cross-fitted fit reads ``supported`` whatever
-    learners fill its slots, the default Super Learner included.  The claim is conditional on
-    them.  The study validates the interval with correctly specified nuisances, and the interval
-    holds under the rate conditions of Theorem 3 of Díaz et al. (2021), which you check for your
-    own learners.  The library does not check the pseudo-regressions or those conditions.
+    The label does not read the learners: once a study is registered, a cross-fitted fit reads
+    ``supported`` whatever learners fill its slots, the default Super Learner included.  The
+    claim is conditional on them.  The study validates the interval with correctly specified
+    nuisances, and the interval holds under the rate conditions of Theorem 3 of Díaz et al.
+    (2021), which you check for your own learners.  The library does not check the
+    pseudo-regressions or those conditions.
 
     Parameters
     ----------

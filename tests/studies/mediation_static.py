@@ -10,7 +10,10 @@ cross-fitted on ten folds at n = 2000.  The laws, learners and wrong versions ar
 correctly specified: the correct GLMs for ``g``, ``q`` and ``b``; for ``h`` and ``r`` a logistic
 regression on the true logit (:class:`~tests.studies._mediation_static_law.TrueLogit`); and for
 ``u`` and ``v`` per-arm least squares on the law's true pseudo-regressions
-(:class:`~tests.studies._mediation_static_law.TruePseudoRegression`).  The truth cell, every
+(:class:`~tests.studies._mediation_static_law.TruePseudoRegression`).  The ``q3+L1u`` arm's ``u``
+is its own class: per block ``(a', a*)`` and ``z``, least squares on 1 and the Lemma-1 target's
+conditional mean at the cell's nuisance limits
+(:class:`~tests.studies._mediation_static_law.Lemma1Regression`).  The truth cell, every
 family and the correct versions of the robustness cells use this set; a robustness cell replaces
 only its declared wrong versions.  [1] Theorem 3 covers nuisances consistent at a parametric
 rate, and the study's claim does not cover adaptive nuisance fits, so it has no default-library
@@ -142,7 +145,10 @@ the repeat run.  For each family:
   under ``reporting`` with an owner row; a defect suspect blocks the family's interval for that
   law until diagnosed.  Law ``S`` at n = 8000 is a reading.
 - ``root_n_and_efficiency`` claims root-n behaviour and SE calibration, not attainment of the
-  nonparametric bound (SE/eff about 0.97 to 0.99 on review 9's paired draws).  A red rung means the reported SE is not near the efficient SD at that n.  The gated
+  nonparametric bound (SE/eff about 0.97 to 0.99 on review 9's paired draws, drawn with
+  correctly specified ``h`` and ``r`` and the static-1 per-arm spline ``u`` and ``v``; the run
+  fits the class of 5.3).  A red rung means the reported SE is not near the efficient SD at
+  that n.  The gated
   arm's paired draws exist only at n = 2000 and 8000, so the ``__n_500`` rows' prediction is
   the engine pilot's n = 500 rung (``mediation_static_pilot.RUNG_CSV``), which the declaration
   commit quotes.  At n = 500 alone, with 2000 and 8000 green, a red rung is read as a
@@ -256,8 +262,9 @@ SHARED_FITS = {"q3+L1u": "q3"}
 #: The large-n limit of each robustness cell, ``(direct, indirect, total)`` minus the truth in
 #: efficient SD at n = 2000 (plan 5.3, appendix A.2), under the weighted per-block submodel and
 #: the correctly specified pseudo-regression class fitted on the grid (rev 8.6): the projection
-#: onto the true pseudo-regressions' span, which is the exact conditional mean in every consistent
-#: cell.  The Lemma-1 arm fits its own class.  Every cell not listed is 0.00.  The design test
+#: onto the true pseudo-regressions' span, which is the exact conditional mean whenever the
+#: cell's ``b`` and ``q`` are correct (a consistent ``b`` or ``q3`` cell's limit is 0 by
+#: robustness, not because the fit is exact).  The Lemma-1 arm fits its own class.  Every cell not listed is 0.00.  The design test
 #: recomputes each on the law's quadrature with the engine.
 LIMITS = {
     "S": {
@@ -399,7 +406,9 @@ S_READING_LABELS = labels("S")
 S_READING = "n_8000"
 #: Each ``calibration_reading`` cell's prediction, ``(SE ratio, coverage)``, declared before the
 #: run (plan 5.1, 5.6): the correctly specified arm of review 9's paired draws at n = 8000
-#: (``rows/X5/scripts/review9/paired_read.txt``, 600 draws, its ``param`` columns).
+#: (``rows/X5/scripts/review9/paired_read.txt``, 600 draws, its ``param`` columns), drawn with
+#: correctly specified ``h`` and ``r`` and the static-1 per-arm spline ``u`` and ``v``; the run
+#: fits the class of 5.3.
 READING_PREDICTIONS: dict[str, tuple[float, float]] = {
     "S_theta11__n_8000": (0.985, 0.943),
     "S_theta10__n_8000": (1.004, 0.935),
@@ -608,6 +617,10 @@ CONFIGURATION = {
         "b": "unpenalized logistic GLM with the A x M2 product (quasi-binomial for S_cont)",
         "h, r": "logistic regression on the true logit, expit(a + b logit truth), fitted per fold",
         "u, v": "per-arm least squares on the law's true pseudo-regressions u and v of (A, W)",
+        "u of q3+L1u": (
+            "per block (a', a*) and z, least squares on 1 and the Lemma-1 target's conditional "
+            "mean at the cell's nuisance limits"
+        ),
     },
     "wrong_versions": {
         **{tag: f"perturbed oracle: logit shift {tag}" for tag in law.PERTURBATIONS},

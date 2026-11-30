@@ -468,7 +468,8 @@ def differential_cells() -> frozenset[str]:
     Law ``S``'s calibration rows with their derived controls, one consistent and one must-fail
     robustness cell and a reading cell, the ``b3`` cells and so every ``targeting_necessity``
     pair, the witness pair, the rate ladder with ``S``'s n = 8000 readings, and the null and
-    power rows: every rule and reading family the study publishes, at a size the differential can afford.
+    power rows: every rule and reading family the study publishes, at a size the differential
+    can afford.
     """
     robustness = {"S": (study.CONSISTENT["S"][0], next(iter(study.MUST_FAIL["S"])))}
     reading = {"S": study.READING["S"][0]}

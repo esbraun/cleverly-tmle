@@ -7,7 +7,7 @@ arm, all on the same draw and the same folds; on each draw of ``Sv`` and ``S_con
 the truth cell.  Every fit uses the study's correctly specified learners, with a robustness
 cell's declared wrong versions in place of their correct ones (plan 5.3).  On each draw index it
 also fits the gated rate ladder's n = 500 rung: law ``S``'s truth cell at n = 500 (tag
-``"truth_correct_n500"``, about 1,000 fits at a quarter of an n = 2000 fit each), whose reading
+``"truth_n500"``, about 1,000 fits at a quarter of an n = 2000 fit each), whose reading
 gives the prediction of the run's ``__n_500`` rows (plan 5.3), since the gated arm's paired
 draws exist only at n = 2000 and 8000.  Every fit records each block's and effect's estimate
 and reported SE, or its refusal.  :func:`summarize` writes three tables beside this module:
@@ -25,8 +25,8 @@ and reported SE, or its refusal.  :func:`summarize` writes three tables beside t
 runs the fixed path's extended pilot of named cells on its own stream, 4,000 draws each.
 
 The ``calibration`` mode runs the extended truth-cell pilot, which every declaration owes: the
-truth cell of all four laws, replicates 0 to 3,999 of the stream ``"x5s-calpilot"``, 16,000 fits and about 4.1 CPU-h (plan
-5.1). ``calibration-followup --laws ...`` runs replicates 4,000 to 15,999 of the same stream on
+truth cell of all four laws, replicates 0 to 3,999 of the stream ``"x5s-calpilot"``, 16,000
+fits and about 4.1 CPU-h (plan 5.1). ``calibration-followup --laws ...`` runs replicates 4,000 to 15,999 of the same stream on
 the laws that :func:`~tests.studies.mediation_static_sizing.followup_laws` names, so those
 laws are re-read on 16,000 pooled draws (12,000 fits a law, about 3.1 CPU-h a law at the rate
 of plan 5.3).  ``summarize-calibration`` writes both stages to
@@ -90,7 +90,7 @@ RUNG_CSV = Path(__file__).with_name("mediation_static_pilot_rung500.csv")
 #: The rung's size, law and tag on the engine pilot's stream.
 RUNG_N = min(study.RATE_SIZES)
 RUNG_LAW = "S"
-RUNG_TAG = "truth_correct_n500"
+RUNG_TAG = "truth_n500"
 #: The extended truth-cell pilot's draws per law (design review static-2, B1).
 CALIBRATION_PILOT_DRAWS = 4_000
 #: The bootstrap seed roots of the engine pilot's calibration rows and of the extended

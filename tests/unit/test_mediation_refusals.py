@@ -184,7 +184,7 @@ def test_a_prepared_container_of_other_roles_refuses() -> None:
 def test_a_measured_fit_reads_supported_with_the_claim_conditional_on_its_learners(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Plan X5 3.3: the label reads no learner, and its text states the nuisance condition."""
+    """Plan X5 3.4: the label reads no learner, and its text states the nuisance condition."""
     from cleverly.estimators import mediation
 
     keywords = {"functional": "interventional", "outcome": "binary", "arms": 2}
