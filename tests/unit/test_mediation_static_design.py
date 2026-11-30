@@ -1071,6 +1071,41 @@ def test_the_seeds_are_fresh_and_the_streams_distinct() -> None:
     assert study.SLUG not in {r.slug for r in registered()}
 
 
+def test_no_pilot_draw_reuses_a_static_1_seed() -> None:
+    """Plan 5.3: the fresh pilot runs under :data:`PILOT_SEED_ROOT`, not static-1's labels.
+
+    Every sample and fit seed of every pilot mode, law and replicate differs from the seed that
+    static-1's unrooted labels give the same law and replicate; so do the bootstrap roots.
+    """
+    assert study.PILOT_SEED_ROOT == "static-2"
+
+    def static_1(stream: str, name: str, tag: str, replicate: int) -> tuple[int, int]:
+        sample = stream_seed(study.STUDY, stream, name, tag, replicate)
+        fit = stream_seed(study.STUDY, f"{stream}-fit", name, tag, replicate) % (2**31)
+        return sample, fit
+
+    draws = [
+        (study.STREAMS["pilot"], name, "pilot")
+        for name in (*pilot.ROBUSTNESS_LAWS, *pilot.TRUTH_ONLY_LAWS)
+    ]
+    draws.append((study.STREAMS["pilot"], pilot.RUNG_LAW, pilot.RUNG_TAG))
+    draws += [(study.STREAMS["extended_pilot"], "S", cell) for cell in study.CELLS["S"][:3]]
+    draws += [
+        (study.STREAMS["calibration_pilot"], name, "truth") for name in study.CALIBRATION_LAWS
+    ]
+    for stream, name, tag in draws:
+        for replicate in (0, 1, 999, 3_999, 15_999):
+            fresh, old = (
+                pilot.seeds(stream, name, tag, replicate),
+                static_1(stream, name, tag, replicate),
+            )
+            assert fresh[0] != old[0] and fresh[1] != old[1], (stream, name, tag, replicate)
+    for tag in pilot.BOOTSTRAP_TAGS:
+        assert stream_seed(study.STUDY, pilot.rooted(tag), "S", "iie") != stream_seed(
+            study.STUDY, tag, "S", "iie"
+        )
+
+
 def test_the_property_phase_refuses_until_the_family_is_sized() -> None:
     if study.CONSISTENT_REPLICATES is not None:
         assert sizing.R_FLOOR <= study.CONSISTENT_REPLICATES <= study.R_MAX

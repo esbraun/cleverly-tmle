@@ -34,11 +34,14 @@ of plan 5.3).  ``summarize-calibration`` writes both stages to
 for the 16,000 of a followed-up law), which ``classify`` reads in place of the engine pilot's
 calibration rows, and only when every row holds its full count of draws and refusals.
 
-Every pilot draw comes from ``stream_seed(STUDY, "x5s-pilot", law, "pilot", r)``, and an
-extended draw from ``"x5s-extpilot"`` with the cell in place of ``"pilot"``; the fit seed is
-the same labels under ``"<stream>-fit"``, shared by every cell of a draw.  The run appends one
-JSON line per draw, so a stopped run resumes; a cut-short line is skipped and its draw run
-again.  ``--shard i --shards k`` runs the draws whose index is ``i`` modulo ``k``::
+Every pilot draw comes from ``stream_seed(STUDY, "x5s-pilot/<root>", law, "pilot", r)``, an
+extended draw from ``"x5s-extpilot/<root>"`` with the cell in place of ``"pilot"``, and a
+calibration-pilot draw from ``"x5s-calpilot/<root>"``; the fit seed is the same labels under
+``"<stream>-fit/<root>"``, shared by every cell of a draw, and each bootstrap tag is read under
+the root too. The root is the declared :data:`~tests.studies.mediation_static.PILOT_SEED_ROOT`,
+fresh against static-1's draws. The run appends one JSON line per draw, so a stopped run
+resumes; a cut-short line is skipped and its draw run again. ``--shard i --shards k`` runs the
+draws whose index is ``i`` modulo ``k``::
 
     OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \\
     NUMEXPR_NUM_THREADS=1 python -m tests.studies.mediation_static_pilot run \\
@@ -118,10 +121,15 @@ def pilot_cells(name: str) -> tuple[str, ...]:
     return ("truth", *(c for c in study.CELLS[name] if c not in study.SHARED_FITS))
 
 
+def rooted(label: str) -> str:
+    """A pilot stream or bootstrap label under the declared fresh seed root."""
+    return f"{label}/{study.PILOT_SEED_ROOT}"
+
+
 def seeds(stream: str, name: str, tag: str, replicate: int) -> tuple[int, int]:
-    """The sample and fit seed of one pilot draw."""
-    sample = stream_seed(study.STUDY, stream, name, tag, replicate)
-    fit = stream_seed(study.STUDY, f"{stream}-fit", name, tag, replicate) % (2**31)
+    """The sample and fit seed of one pilot draw, under the fresh seed root."""
+    sample = stream_seed(study.STUDY, rooted(stream), name, tag, replicate)
+    fit = stream_seed(study.STUDY, rooted(f"{stream}-fit"), name, tag, replicate) % (2**31)
     return sample, fit
 
 
@@ -503,7 +511,7 @@ def _calibration_row(
 ) -> dict[str, Any]:
     draws = len(estimates)
     ratio = float(np.mean(errors)) / float(np.std(estimates, ddof=1))
-    rng = np.random.default_rng(stream_seed(study.STUDY, tag, name, label))
+    rng = np.random.default_rng(stream_seed(study.STUDY, rooted(tag), name, label))
     boot = np.empty(BOOTSTRAP_REPLICATES)
     for b in range(BOOTSTRAP_REPLICATES):
         pick = rng.integers(0, draws, size=draws)

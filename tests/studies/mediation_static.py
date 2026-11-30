@@ -89,6 +89,8 @@ every row ``c`` up to about 1.21; a pilot row's ``c`` above that raises R
 (:func:`~tests.studies.mediation_static_sizing.calibration_decision`) reads the gated arm on an
 extended truth-cell pilot, which every declaration runs: the truth cell of the four laws with
 the correctly specified ``h`` and ``r``, 4,000 draws each, on its own stream (``x5s-calpilot``).
+Every pilot stream runs under the declared fresh seed root :data:`PILOT_SEED_ROOT`
+(``"static-2"``), since static-1 drew from the same stream names.
 Rows are read one at a time, never pooled.  With the family-wise bound at 3.56 SD over the 27
 rows:
 
@@ -361,6 +363,11 @@ NECESSITY_CELL = "b3"
 PRIMARY_REPLICATES = 1_200
 PRIMARY_LAWS = ("S", "S0")
 
+#: The fresh pilot's seed root (plan 5.3, "Seed streams"): design review static-1 already drew
+#: from the pilot streams' names, so every pilot stream label, its ``-fit`` stream and every
+#: pilot bootstrap tag is read under ``"<label>/<root>"``.  A later fresh pilot declares a new
+#: root here, in its declaration commit.
+PILOT_SEED_ROOT = "static-2"
 #: The named seed streams of plan 5.3.  The plan's ``x5s-controls`` is not used: a second
 #: estimator on its parent's draws (the Lemma-1 ``u``, the plug-in, the pooled submodel) draws
 #: nothing, and the derived calibration controls take the harness's own noise stream
