@@ -20,6 +20,15 @@ a Super Learner's cross-validation. The cluster codes reach only a `fit` that na
 (`fit_learner`, `supports_sample_weight` and `accepts_groups` in
 `src/cleverly/learners/_fitting.py`).
 
+The classifier ratio route stacks each unit's observed and policy rows, and its inner folds must
+keep a unit's copies together. So after each fit it refuses, with a `DataError`, a fitted Super
+Learner anywhere inside the classifier that received no codes, as behind a wrapper whose `fit`
+takes `*args, **kwargs`. Every Super Learner fit records whether it received codes
+(`SuperLearner.grouped_`). A classifier that cross-validates internally and whose `fit` takes no
+`groups`, such as a bare `LogisticRegressionCV`, is fitted with a `UserWarning`, since its own
+folds split a unit's copies (`_require_grouped` and `_warn_ungrouped_cv` in
+`src/cleverly/learners/density_ratio.py`; tests in `tests/unit/test_ratio_dose_candidates.py`).
+
 When an estimator carries a seed, every `random_state` of the learner that is `None`, at any depth
 of `get_params(deep=True)`, takes that seed on a clone, and an explicit seed is kept
 (`seed_unset` in `src/cleverly/learners/_fitting.py`). A seeded fit is then a function of its data

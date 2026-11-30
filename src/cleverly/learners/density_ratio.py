@@ -165,6 +165,19 @@ def classifier_ratio(
     list of ndarray
         One ``(n,)`` ratio per entry of ``evaluate_at``, each row predicted by the fold that
         held the row's unit out.
+
+    Raises
+    ------
+    DataError
+        When a fitted :class:`~cleverly.learners.SuperLearner` inside the classifier received
+        no unit codes, as behind a wrapper whose ``fit`` does not name ``groups``: its inner
+        folds then split a unit's observed and policy copies.
+
+    Warns
+    -----
+    UserWarning
+        When the classifier, outside a Super Learner, cross-validates internally and its
+        ``fit`` does not take ``groups``, so its folds split a unit's copies.
     """
     h = np.asarray(covariates, dtype=float)
     if h.ndim == 1:
@@ -174,6 +187,7 @@ def classifier_ratio(
     if dose_columns == (0,) and not atom_columns and declared:
         atom_columns = (tuple(range(1, 1 + len(declared))),)
     learner = ratio_library(learner, dose_columns, atom_columns)
+    _warn_ungrouped_cv(learner)
     raw = _treatment_block(observed, n, None, "observed")
     width = raw.shape[1]
     if steps is not None and omits_policy_steps(learner):
@@ -226,6 +240,7 @@ def classifier_ratio(
         # stacked design, and every treatment column.
         screened = learner_for_rows(learner, keep, design.shape[1], covariates_last=True)
         model = fit_learner(screened, design, target, weight, groups=unit, warn_unweighted=False)
+        _require_grouped(model)
         return _Fitted(model, fold, keep, retained)
 
     def ratio_at(fitted: _Fitted, rows: IntArray) -> list[FloatArray]:
@@ -355,6 +370,69 @@ def plan_classifier_ratio(
         unit = np.concatenate([units[keep], units[keep]]) if routed else None
         out.add(count_learner(learner, target, groups=unit, seed_fixed=seed_fixed))
     return out
+
+
+def _super_learners(model: Any, depth: int = 0) -> list[Any]:
+    """Every fitted :class:`~cleverly.learners.SuperLearner` reachable from ``model``.
+
+    The walk reads a pipeline's steps, a Super Learner's fitted candidates and one-vs-rest
+    members, and the estimator-valued attributes of any other wrapper, to a bounded depth.
+    """
+    from sklearn.base import BaseEstimator
+    from sklearn.pipeline import Pipeline
+
+    from .super_learner import SuperLearner
+
+    if depth > 6:
+        return []
+    if isinstance(model, SuperLearner):
+        found = [model]
+        inner = [*getattr(model, "fitted_learners_", []), *getattr(model, "one_vs_rest_", [])]
+        for member in inner:
+            found.extend(_super_learners(member, depth + 1))
+        return found
+    if isinstance(model, Pipeline):
+        return [sl for _, step in model.steps for sl in _super_learners(step, depth + 1)]
+    if not isinstance(model, BaseEstimator):
+        return []
+    found = []
+    for value in vars(model).values():
+        values = value if isinstance(value, (list, tuple)) else [value]
+        for item in values:
+            if isinstance(item, BaseEstimator):
+                found.extend(_super_learners(item, depth + 1))
+    return found
+
+
+def _require_grouped(model: Any) -> None:
+    """Refuse a fitted classifier holding a Super Learner that received no unit codes."""
+    # A wrapper's unfitted template carries no fitted state and is not read.
+    fitted = [sl for sl in _super_learners(model) if hasattr(sl, "task_")]
+    if any(not getattr(sl, "grouped_", False) for sl in fitted):
+        raise DataError(
+            "a Super Learner inside the ratio classifier was fitted without unit groups, so its "
+            "inner folds split a unit's observed and policy copies; pass a learner whose fit "
+            "names `groups` and forwards them (a `*args, **kwargs` wrapper hides them)"
+        )
+
+
+def _warn_ungrouped_cv(learner: Learner) -> None:
+    """Warn when the classifier itself cross-validates internally and takes no groups."""
+    from .._planned_fits import internal_cv
+    from .._warnings import warn
+    from ._fitting import accepts_groups
+    from .super_learner import SuperLearner
+
+    if isinstance(learner, SuperLearner):
+        return
+    if internal_cv(learner) is not None and not accepts_groups(learner):
+        warn(
+            f"{type(learner).__name__} cross-validates internally and its fit takes no "
+            "`groups`, so its inner folds split a unit's observed and policy copies on the "
+            "stacked ratio design",
+            UserWarning,
+            stacklevel=3,
+        )
 
 
 def _with_atoms(block: FloatArray, atoms: tuple[float, ...]) -> FloatArray:

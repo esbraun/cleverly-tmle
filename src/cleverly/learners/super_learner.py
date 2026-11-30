@@ -233,6 +233,9 @@ class SuperLearner(BaseEstimator):
     cv_predictions_ : ndarray
         ``(n, n_candidates)`` matrix of out-of-fold predictions.  The validation
         module reuses it to assess calibration without refitting.
+    grouped_ : bool
+        Whether the last fit received ``groups``, so its inner folds kept every cluster
+        whole.  The classifier ratio route refuses a fit that ends without it.
 
     See Also
     --------
@@ -331,6 +334,7 @@ class SuperLearner(BaseEstimator):
             This object, fitted, as scikit-learn expects.
         """
         self._clear_fitted_state()
+        self.grouped_ = groups is not None
         x = np.asarray(X, dtype=float)
         if x.ndim == 1:
             x = x.reshape(-1, 1)
