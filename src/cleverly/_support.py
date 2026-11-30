@@ -1103,7 +1103,9 @@ def _point_nuisance_learners(estimator: Any, data: Any) -> list[Any]:
         missingness = getattr(estimator, "missingness_learner", None)
         used.append(treatment if missingness is None else missingness)
     if getattr(data, "has_intermediate", False):
-        used.append(getattr(estimator, "intermediate_learner", None))
+        # The intermediate's mechanism falls back to the treatment learner, as the fit does.
+        intermediate = getattr(estimator, "intermediate_learner", None)
+        used.append(treatment if intermediate is None else intermediate)
     return used
 
 

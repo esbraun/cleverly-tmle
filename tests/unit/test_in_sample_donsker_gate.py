@@ -356,3 +356,25 @@ def test_no_registered_study_label_moves() -> None:
         assert adaptive and all(learner is None for learner in adaptive), (
             f"{case.row} ({case.slug}) reads {adaptive}"
         )
+
+
+def test_an_unset_intermediate_learner_reads_the_treatment_learner() -> None:
+    """Witness (X129 PR 4): the intermediate's mechanism falls back to the treatment learner,
+    as ``TMLE`` resolves it, so an unset one beside a logistic treatment learner is Donsker.
+    Read raw, ``None`` is the default library and reads adaptive."""
+    from types import SimpleNamespace
+
+    treatment = LogisticRegression()
+    estimator = SimpleNamespace(
+        outcome_learner=LinearRegression(), treatment_learner=treatment, intermediate_learner=None
+    )
+    data = SimpleNamespace(
+        known_treatment=None,
+        has_missing_outcome=False,
+        has_missing_treatment=False,
+        has_intermediate=True,
+    )
+    used = _support._point_nuisance_learners(estimator, data)
+    assert used[-1] is treatment
+    assert all(_support.donsker(learner) for learner in used)
+    assert not _support.donsker(None), "control: the raw None would read adaptive"
