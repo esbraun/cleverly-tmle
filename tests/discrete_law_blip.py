@@ -437,6 +437,7 @@ def _base(
     censoring: bool,
     linear: bool = False,
     three_levels: bool = False,
+    pre_censoring: bool = False,
 ) -> tuple[Var, ...]:
     def l2(h: Path) -> Distribution:
         if linear:
@@ -467,6 +468,9 @@ def _base(
     def c3(h: Path) -> Distribution:
         return bern(expit(2.4 - 0.5 * h["L3"] - 0.3 * h["A3"]))
 
+    def c1(h: Path) -> Distribution:
+        return bern(expit(2.0 - 2.0 * h["W"] + 1.5 * h["A1"]))
+
     def kept(h: Path) -> Distribution:
         del h
         return [(1.0, 1.0)]
@@ -474,7 +478,7 @@ def _base(
     return (
         Var("W", "W", 0, lambda h: bern(0.5)),
         Var("A1", "A", 1, lambda h: bern(expit(-0.3 + 0.6 * h["W"]))),
-        Var("C1", "C", 1, kept),
+        Var("C1", "C", 1, c1 if pre_censoring else kept),
         Var("L2", "L", 2, l2),
         Var("A2", "A", 2, a2),
         Var("C2", "C", 2, c2 if censoring else kept),
@@ -541,6 +545,11 @@ def law_p2() -> Law:
     return replace(law_p(), name="P2", features={2: (*FEATURES[2], "L2*A1")})
 
 
+def law_q() -> Law:
+    """Q: P plus informative censoring at node 1, so nodes 2 and 3 run the pre-node stage."""
+    return Law("Q", _base(censoring=True, pre_censoring=True), _outcome_p, FEATURES)
+
+
 def law_k() -> Law:
     """K: P with a three-level node 2 (multinomial logistic), reference level 0."""
     return Law(
@@ -556,12 +565,64 @@ def law_s() -> Law:
     return Law("S", _base(censoring=False, linear=True), _outcome_s, FEATURES)
 
 
+def law_mk4() -> Law:
+    r"""Mk4: four nodes, every conditional Markov of order one, informative censoring at 1-3.
+
+    :math:`L_1 \mid W`; :math:`L_{s+1} \mid (W, L_s, A_s)`; :math:`A_s \mid (W, L_s,
+    A_{s-1})`; :math:`C_s \mid (W, L_s, A_s)` for :math:`s \le 3`; :math:`Y \mid (W, L_4,
+    A_3, A_4)`.  Node 4 is declared with features :math:`(1, L_1)`, which the order-one window
+    at node 3 does not hold.
+    """
+    variables: list[Var] = [
+        Var("W", "W", 0, lambda h: bern(0.5)),
+        Var("L1", "L", 1, lambda h: bern(expit(-0.3 + 0.6 * h["W"]))),
+    ]
+
+    def covariate(s: int) -> Callable[[Path], Distribution]:
+        def law(h: Path) -> Distribution:
+            return bern(expit(-2.95 + 3.5 * h[f"L{s - 1}"] + 0.5 * h[f"A{s - 1}"] - 0.2 * h["W"]))
+
+        return law
+
+    def treatment(s: int) -> Callable[[Path], Distribution]:
+        def law(h: Path) -> Distribution:
+            before = h[f"A{s - 1}"] if s > 1 else 0.0
+            return bern(expit(-1.0 + 2.0 * h[f"L{s}"] + 0.5 * before - 0.3 * h["W"]))
+
+        return law
+
+    def retention(s: int) -> Callable[[Path], Distribution]:
+        def law(h: Path) -> Distribution:
+            return bern(expit(1.5 - 0.8 * h["W"] - 1.5 * h[f"L{s}"] + 2.5 * h[f"A{s}"]))
+
+        return law
+
+    for s in range(1, 5):
+        if s > 1:
+            variables.append(Var(f"L{s}", "L", s, covariate(s)))
+        variables.append(Var(f"A{s}", "A", s, treatment(s)))
+        variables.append(Var(f"C{s}", "C", s, retention(s) if s < 4 else (lambda h: [(1.0, 1.0)])))
+
+    def outcome(h: Path) -> float:
+        return expit(
+            -0.5
+            + 0.4 * h["W"]
+            + 0.6 * h["L4"]
+            + 0.3 * h["A3"]
+            + h["A4"] * (-1.0 + 3.0 * h["L4"] + 0.5 * h["W"])
+        )
+
+    return Law("Mk4", tuple(variables), outcome, {4: ("intercept", "L1")})
+
+
 LAWS: dict[str, Callable[[], Law]] = {
     "P": law_p,
     "P0": law_p0,
     "P2": law_p2,
+    "Q": law_q,
     "K": law_k,
     "S": law_s,
+    "Mk4": law_mk4,
 }
 
 
@@ -587,4 +648,415 @@ def frame_features(law: Law) -> dict[int, list[Any]]:
             tuple(name.split("*")) if "*" in name else name for name in names if name != "intercept"
         ]
         for node, names in law.features.items()
+    }
+
+
+# ---------------------------------------------------------------- the pre-node stage by hand
+
+
+#: The stage-B margin of the plan, section 2.5: the scale is padded by ``10 * DELTA`` of its
+#: width on each side and a scaled initial value is clipped into ``[DELTA, 1 - DELTA]``.
+DELTA = 1e-3
+
+
+def retention(law: Law, node: int, path: Mapping[str, float]) -> float:
+    """:math:`P(C_t = 1 \\mid H_t, A_t)` read from the law's own conditional."""
+    variable = next(v for v in law.variables if v.kind == "C" and v.node == node)
+    return dict(variable.law(dict(path))).get(1.0, 0.0)
+
+
+def _support_values(law: Law) -> tuple[dict[str, np.ndarray], np.ndarray]:
+    """Each column over the support rows, ``nan`` where unreached, and the row probabilities."""
+    names = columns(law)
+    values = {
+        name: np.asarray([path.get(name, np.nan) for path, _ in law.support], dtype=float)
+        for name in names
+    }
+    return values, probabilities(law)
+
+
+def observed_through(law: Law, node: int) -> np.ndarray:
+    """The support rows with :math:`\\bar C_{node} = 1` (every row at ``node = 0``)."""
+    values, _ = _support_values(law)
+    mask = np.ones(len(law.support), dtype=bool)
+    for name in law.censoring[:node]:
+        mask &= values[name] == 1.0
+    return mask
+
+
+def stage_columns(law: Law, node: int, *, window: int | None = None) -> list[str]:
+    """The columns of :math:`(H_s, A_s)`; with ``window``, the Markov window of that order.
+
+    The window of order ``m`` at node ``s`` keeps the baseline, the covariates of nodes
+    ``s - m, ..., s`` and the treatments of nodes ``s - m - 1, ..., s``: the arms that
+    precede its covariates, as the package's mechanism design reads them.
+    """
+    names = [*law.history(node), law.treatments[node - 1]]
+    if window is None:
+        return names
+    return [
+        v.name
+        for v in law.variables
+        if v.name in names
+        and (
+            v.kind == "W"
+            or (v.kind == "L" and v.node >= node - window)
+            or (v.kind == "A" and v.node >= node - window - 1)
+        )
+    ]
+
+
+def blip_targets(law: Law, node: int) -> np.ndarray:
+    """``(N, q)`` :math:`F = (w\\varphi\\gamma, \\mathrm{vech}(w\\varphi\\varphi^\\top))` per row.
+
+    ``nan`` on a row not observed through ``node - 1``.  The blip is the law's own, so this is
+    the stage-B target of a fit whose stage A is exact.
+    """
+    table = _Table(law, probabilities(law))
+    values = table.values
+    contrasts = [level for level in law.levels(node) if level != law.reference]
+    p = len(law.features[node])
+    upper = np.triu_indices(p)
+    risk = table.observed_through(node - 1)
+    names = law.history(node)
+    out = np.full((len(law.support), p * len(contrasts) + len(upper[0])), np.nan)
+    cache: dict[tuple[float, ...], np.ndarray] = {}
+    for row in np.flatnonzero(risk):
+        key = tuple(float(values[name][row]) for name in names)
+        if key not in cache:
+            history = dict(zip(names, key, strict=True))
+            phi = law.phi(node, history)
+            w = law.weight(history)
+            base = mu(table, node, history, law.reference)
+            blocks = [
+                w * phi * float(np.real(mu(table, node, history, level) - base))
+                for level in contrasts
+            ]
+            blocks.append((w * np.outer(phi, phi))[upper])
+            cache[key] = np.concatenate(blocks)
+        out[row] = cache[key]
+    return out
+
+
+def saturated(law: Law, cols: Sequence[str]) -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
+    """A regression on ``cols`` by weighted group means: exact in the law's cells."""
+    values, probs = _support_values(law)
+    keys = np.column_stack([np.nan_to_num(values[c], nan=-1.0) for c in cols])
+
+    def regress(target: np.ndarray, fitted: np.ndarray) -> np.ndarray:
+        out = np.full(target.shape, np.nan)
+        groups: dict[tuple[float, ...], list[int]] = {}
+        for row in range(len(probs)):
+            groups.setdefault(tuple(keys[row]), []).append(row)
+        for rows in groups.values():
+            index = np.asarray(rows)
+            used = index[fitted[index]]
+            if used.size == 0:
+                continue
+            mean = probs[used] @ target[used] / probs[used].sum()
+            out[index] = mean
+        return out
+
+    return regress
+
+
+def linear(law: Law, cols: Sequence[str]) -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
+    """A main-terms weighted least-squares regression on ``cols``, with an intercept."""
+    values, probs = _support_values(law)
+    design = np.column_stack(
+        [np.ones(len(probs)), *(np.nan_to_num(values[c], nan=0.0) for c in cols)]
+    )
+
+    def regress(target: np.ndarray, fitted: np.ndarray) -> np.ndarray:
+        x, y, p = design[fitted], target[fitted], probs[fitted]
+        coef = np.linalg.solve(x.T @ (p[:, None] * x), x.T @ (p[:, None] * y))
+        return design @ coef
+
+    return regress
+
+
+def logistic_retention(law: Law, node: int, cols: Sequence[str]) -> np.ndarray:
+    """``(N,)`` a main-terms logistic fit of :math:`C_{node}` on ``cols``, by Newton's method.
+
+    Fitted among the rows observed through ``node - 1``, with the row probabilities as
+    weights, and evaluated on every row (``nan`` where a column is unreached).
+    """
+    values, probs = _support_values(law)
+    fitted = observed_through(law, node - 1)
+    design = np.column_stack([np.ones(len(probs)), *(values[c] for c in cols)])
+    x, y, p = design[fitted], values[law.censoring[node - 1]][fitted], probs[fitted]
+    coef = np.zeros(x.shape[1])
+    for _ in range(100):
+        mean = 1.0 / (1.0 + np.exp(-(x @ coef)))
+        gradient = x.T @ (p * (y - mean))
+        hessian = x.T @ ((p * mean * (1.0 - mean))[:, None] * x)
+        step = np.linalg.solve(hessian, gradient)
+        coef = coef + step
+        if np.max(np.abs(step)) < 1e-15:
+            break
+    return 1.0 / (1.0 + np.exp(-(design @ coef)))
+
+
+def true_retention(law: Law, node: int) -> np.ndarray:
+    """``(N,)`` :math:`\\pi_{node}(H_s, A_s)` on every row that reached the node (``nan`` else)."""
+    out = np.full(len(law.support), np.nan)
+    reached = observed_through(law, node - 1)
+    for row, (path, _) in enumerate(law.support):
+        if reached[row]:
+            out[row] = retention(law, node, path)
+    return out
+
+
+def _vech_matrix(vector: np.ndarray, p: int) -> np.ndarray:
+    matrix = np.zeros((p, p))
+    matrix[np.triu_indices(p)] = vector
+    return matrix + matrix.T - np.diag(np.diag(matrix))
+
+
+def _beta(means: np.ndarray, p: int, levels: int) -> np.ndarray:
+    """``(p, levels)`` coefficients from the means of :math:`F`."""
+    gram = _vech_matrix(means[p * levels :], p)
+    return np.linalg.solve(gram, means[: p * levels].reshape(levels, p).T)
+
+
+def _brentq(function: Callable[[float], float], low: float, high: float) -> float:
+    from scipy.optimize import brentq
+
+    return float(brentq(function, low, high, xtol=1e-15, rtol=4 * np.finfo(float).eps))
+
+
+@dataclass(frozen=True)
+class PrefixRun:
+    """The pre-node stage of :func:`prefix_stage`: its coefficients and its curve."""
+
+    beta: np.ndarray
+    means: np.ndarray
+    curve: np.ndarray
+    targeted: dict[int, np.ndarray]
+
+
+def prefix_stage(
+    law: Law,
+    node: int,
+    *,
+    regressions: Mapping[int, Callable[[np.ndarray, np.ndarray], np.ndarray]],
+    factors: Mapping[int, np.ndarray],
+    padding: float = 10.0 * DELTA,
+    previous: bool = False,
+    target: np.ndarray | None = None,
+) -> PrefixRun:
+    """The stage-B TMLE of the plan, section 2.5, on the law's rows, with exact stage A.
+
+    ``regressions[s]`` is the initial regression of node ``s``, ``factors[s]`` the fitted
+    retention at node ``s``.  The initial fits regress :math:`F` down without targeting; the
+    targeting at node ``s`` solves, per component, one logistic fluctuation of the scaled
+    initial on the rows observed after ``s``, loss weight :math:`1/\\hat{\\bar\\pi}_s`, or
+    :math:`1/\\hat{\\bar\\pi}_{s-1}` with ``previous`` (mutation M15).  ``padding`` widens the
+    scale by that share of each component's width on each side.
+    """
+    F = blip_targets(law, node) if target is None else target
+    _, probs = _support_values(law)
+    risk = observed_through(law, node - 1)
+    lower, upper = np.nanmin(F[risk], axis=0), np.nanmax(F[risk], axis=0)
+    width = np.maximum(upper - lower, 1e-12)
+    lower, upper = lower - padding * width, upper + padding * width
+    span = upper - lower
+    constant = np.nanmax(F[risk], axis=0) - np.nanmin(F[risk], axis=0) <= 1e-12
+    cumulative = {0: np.ones(len(probs))}
+    for s in range(1, node):
+        cumulative[s] = cumulative[s - 1] * np.nan_to_num(factors[s], nan=1.0)
+    initial: dict[int, np.ndarray] = {node: F}
+    for s in range(node - 1, 0, -1):
+        fitted = observed_through(law, s)
+        scaled = np.clip((initial[s + 1] - lower) / span, 0.0, 1.0)
+        scaled = np.where(fitted[:, None], scaled, 0.0)
+        initial[s] = lower + span * regressions[s](scaled, fitted)
+    targeted: dict[int, np.ndarray] = {node: F}
+    for s in range(node - 1, 0, -1):
+        fitted = observed_through(law, s)
+        reached = observed_through(law, s - 1)
+        weight = probs / cumulative[s - 1 if previous else s]
+        start = np.clip((initial[s] - lower) / span, DELTA, 1.0 - DELTA)
+        logit = np.log(start / (1.0 - start))
+        out = np.full(F.shape, np.nan)
+        for j in range(F.shape[1]):
+            if constant[j]:
+                out[reached, j] = F[risk, j][0]
+                continue
+            goal = (targeted[s + 1][:, j] - lower[j]) / span[j]
+
+            def score(
+                epsilon: float,
+                j: int = j,
+                goal: np.ndarray = goal,
+                logit: np.ndarray = logit,
+                fitted: np.ndarray = fitted,
+                weight: np.ndarray = weight,
+            ) -> float:
+                moved = 1.0 / (1.0 + np.exp(-(logit[:, j] + epsilon)))
+                return float(np.sum(np.where(fitted, weight * (goal - moved), 0.0)))
+
+            epsilon = _brentq(score, -30.0, 30.0)
+            moved = 1.0 / (1.0 + np.exp(-(logit[:, j] + epsilon)))
+            out[reached, j] = lower[j] + span[j] * moved[reached]
+        targeted[s] = out
+    means = probs @ targeted[1]
+    curve = targeted[1] - means
+    for s in range(1, node):
+        fitted = observed_through(law, s)
+        residual = np.where(fitted[:, None], targeted[s + 1] - targeted[s], 0.0)
+        curve = curve + np.nan_to_num(residual) / cumulative[s][:, None]
+    p = len(law.features[node])
+    levels = len(law.levels(node)) - 1
+    return PrefixRun(_beta(means, p, levels), means, curve, targeted)
+
+
+def prefix_curve_gap(law: Law, node: int, run: PrefixRun, reference: PrefixRun) -> float:
+    """The largest gap between the two runs' curves of the coefficients, at a support point.
+
+    Both runs share stage A, so their coefficient curves differ by
+    :math:`M^{-1}\\{D_{pre}(F_\\beta)\\}` evaluated on the two stage-B targets.
+    """
+    p = len(law.features[node])
+    levels = len(law.levels(node)) - 1
+    beta = reference.beta
+    gram = _vech_matrix(reference.means[p * levels :], p)
+
+    def coefficient_curve(curve: np.ndarray) -> np.ndarray:
+        spread = np.stack([_vech_matrix(row, p) for row in curve[:, p * levels :]])
+        blocks = [curve[:, l * p : (l + 1) * p] - spread @ beta[:, l] for l in range(levels)]
+        return np.linalg.solve(gram, np.hstack(blocks).T).T
+
+    return float(np.max(np.abs(coefficient_curve(run.curve) - coefficient_curve(reference.curve))))
+
+
+def complete_case_projection(law: Law, node: int) -> np.ndarray:
+    """``(p, J - 1)``: the projection over the histories of the units observed at ``node``.
+
+    Mutation M9: the means of :math:`F` over the rows observed through ``node - 1``, with no
+    inverse retention, which projects over the observed rather than the prevented law.
+    """
+    F = blip_targets(law, node)
+    _, probs = _support_values(law)
+    risk = observed_through(law, node - 1)
+    means = probs[risk] @ F[risk] / probs[risk].sum()
+    return _beta(means, len(law.features[node]), len(law.levels(node)) - 1)
+
+
+def m14_gap(law: Law, node: int, *, shift: float = 0.3, slope: float = 0.4) -> tuple[Any, Any]:
+    r"""Stage A with a node-:math:`K` initial off by ``logit + shift + slope * W``.
+
+    For a law with :math:`K = node + 1` and binary nodes.  Each cell's fluctuation at node
+    :math:`K` moves the initial along :math:`\varphi_t` and solves its expected score over the
+    histories at node ``node`` with loss weight :math:`w\kappa` (the shipped stage A) or
+    :math:`w` (mutation M14), the histories under the observed law.  The node-``node``
+    regression is then exact in the targeted values and its fluctuation is zero, and the
+    exact stage B averages :math:`w\varphi(\bar Q^{*1} - \bar Q^{*0})` over the prevented
+    law.  Returns the errors of the two, ``(p, 1)`` each.
+    """
+    from scipy.optimize import fsolve
+
+    assert law.n_nodes == node + 1
+    table = _Table(law, probabilities(law))
+    prevented = history_law(table, node)
+    later, treatment, censoring = _node_names(law, node)
+    last = law.treatments[node]
+    last_censoring = law.censoring[node]
+    beta = np.asarray(projection(law, node)).real
+
+    def kappa(history: Path) -> float:
+        out = 1.0
+        for s in range(1, node):
+            out *= retention(law, s, history)
+        return 1.0 / out
+
+    def cells(history: Path, level: float) -> list[tuple[float, float]]:
+        fixed = {**history, treatment: level}
+        mask = table.matching(fixed)
+        if censoring is not None:
+            mask &= table.values[censoring] == 1.0
+        out = []
+        for key in sorted(set(table.values[later[0]][mask])):
+            cell = mask & table.matching({later[0]: key})
+            share = float(np.real(table.mass(cell) / table.mass(mask)))
+            final = cell & table.matching({last: law.reference})
+            final &= table.values[last_censoring] == 1.0
+            out.append((share, float(np.real(table.mean(table.values["Y"], final)))))
+        return out
+
+    def shifted(q: float, history: Path, epsilon: np.ndarray) -> float:
+        offset = np.log(q / (1.0 - q)) + shift + slope * history["W"]
+        return float(1.0 / (1.0 + np.exp(-(offset + epsilon @ law.phi(node, history)))))
+
+    data = [
+        (history, float(np.real(mass)), {c: cells(history, c) for c in (0.0, 1.0)})
+        for history, mass in prevented
+    ]
+    errors = []
+    for weighted in (True, False):
+
+        def solve(level: float, weighted: bool = weighted) -> np.ndarray:
+            def equations(epsilon: np.ndarray) -> np.ndarray:
+                total = np.zeros(len(law.features[node]))
+                for history, mass, by_level in data:
+                    observed = mass / kappa(history)
+                    loss = law.weight(history) * (kappa(history) if weighted else 1.0)
+                    residual = sum(
+                        share * (q - shifted(q, history, epsilon)) for share, q in by_level[level]
+                    )
+                    total = total + observed * loss * law.phi(node, history) * residual
+                return total
+
+            epsilon = fsolve(equations, np.zeros(len(law.features[node])), xtol=1e-12)
+            assert np.max(np.abs(equations(epsilon))) < 1e-13
+            return np.asarray(epsilon)
+
+        epsilons = {level: solve(level) for level in (0.0, 1.0)}
+        gram = np.zeros((len(law.features[node]),) * 2)
+        moment = np.zeros(len(law.features[node]))
+        for history, mass, by_level in data:
+            phi = law.phi(node, history)
+            w = law.weight(history)
+            value = {
+                level: sum(
+                    share * shifted(q, history, epsilons[level]) for share, q in by_level[level]
+                )
+                for level in (0.0, 1.0)
+            }
+            gram = gram + mass * w * np.outer(phi, phi)
+            moment = moment + mass * w * phi * (value[1.0] - value[0.0])
+        errors.append(np.linalg.solve(gram, moment)[:, None] - beta)
+    return errors[0], errors[1]
+
+
+def window_retention(law: Law, node: int, *, window: int = 1) -> np.ndarray:
+    """``(N,)`` the wrong retention of B19: main-terms logistic on the window without :math:`A_s`."""
+    cols = [c for c in stage_columns(law, node, window=window) if c != law.treatments[node - 1]]
+    return logistic_retention(law, node, cols)
+
+
+def mk4_gaps(law: Law, node: int = 4) -> dict[str, Any]:
+    """B19 and M16 on a Markov law: the windowed and the unwindowed stage B.
+
+    ``"windowed, wrong pi"`` is the B1 gap of the windowed stage B under the wrong retention
+    of :func:`window_retention`; ``"unwindowed, wrong pi"`` the same for the shipped stage B;
+    ``"windowed, oracle pi"`` the B1 gap of the windowed stage B at the true retention, zero by
+    double robustness; ``"curve"`` the largest gap between the windowed and the exact stage
+    B's coefficient curves at the true retention, a support point at a time.
+    """
+    truth = np.asarray(projection(law, node)).real
+    right = {s: true_retention(law, s) for s in range(1, node)}
+    wrong = {s: window_retention(law, s) for s in range(1, node)}
+    full = {s: saturated(law, stage_columns(law, s)) for s in range(1, node)}
+    windowed = {s: saturated(law, stage_columns(law, s, window=1)) for s in range(1, node)}
+    exact = prefix_stage(law, node, regressions=full, factors=right)
+    oracle = prefix_stage(law, node, regressions=windowed, factors=right)
+    return {
+        "unwindowed, oracle pi": exact.beta - truth,
+        "windowed, oracle pi": oracle.beta - truth,
+        "windowed, wrong pi": prefix_stage(law, node, regressions=windowed, factors=wrong).beta
+        - truth,
+        "unwindowed, wrong pi": prefix_stage(law, node, regressions=full, factors=wrong).beta
+        - truth,
+        "curve": prefix_curve_gap(law, node, oracle, exact),
     }

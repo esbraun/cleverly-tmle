@@ -1,8 +1,9 @@
 """The blip projection's stack: the joint covariance, the shared split, weights and clusters.
 
-B12-B14 of the X99 plan. B13 is its stage-A part: each node's split is the full split
-restricted, and a node's first-node fold fits do not read the outcomes of the fold they
-predict. The pre-node stage and its folds arrive with that stage.
+B12-B14 of the X99 plan. B13: each node's split is the full split restricted; a node's
+first-node fold fits, and the pre-node stage's fold-wise initial fits, do not read the outcomes
+or the censoring of the fold they predict; and the pre-node stage's score is solved by one
+pooled fluctuation on every row, which fold-local fluctuations would leave unsolved.
 """
 
 from __future__ import annotations
@@ -15,12 +16,13 @@ import pytest
 
 from cleverly.datasets import make_longitudinal
 from cleverly.learners import GLM
-from cleverly.longitudinal import BlipProjection
+from cleverly.learners.crossfit import Folds
+from cleverly.longitudinal import BlipProjection, BlipProjectionResult
 from cleverly.longitudinal import blip as module
 
 from .. import discrete_law_blip as laws
 from ._source_mutation import mutate
-from .test_blip_projection_exact import EXACT, curves, fit, reported, truth
+from .test_blip_projection_exact import EXACT, TREATMENT, _weight, curves, fit, reported, truth
 
 COLUMNS: dict[str, Any] = {
     "outcome": "Y",
@@ -173,6 +175,216 @@ def test_b13_a_fold_first_fit_does_not_read_its_own_fold(weighted: bool) -> None
 def _weights(options: dict[str, Any]) -> dict[str, Any]:
     """The fit keywords of :func:`_fit_sample` that carry the observation weights."""
     return {"fit_options": options} if options else {}
+
+
+#: Main-terms learners: a fit that read a held-out row through its weights would move.
+_MAIN = {
+    "outcome_learner": GLM(family="binomial", tol=1e-13),
+    "pseudo_learner": GLM(family="gaussian", tol=1e-13),
+    "treatment_learner": TREATMENT,
+    "censoring_learner": TREATMENT,
+}
+
+
+def _q_fit(table: Any) -> BlipProjectionResult:
+    """Law Q laid out three times, each copy one fold, with the main-terms learners."""
+    law = laws.law_q()
+    estimator = BlipProjection(
+        list(law.features),
+        features=laws.frame_features(law),
+        weights=_weight(law),
+        weights_kind="known",
+        n_folds=3,
+        simultaneous=False,
+        tol=1e-12,
+        **_MAIN,
+    )
+    estimator._frozen_folds = Folds(table["fold"].to_numpy(), 3)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return estimator.fit(table, weights="p", **laws.fit_columns(law))
+
+
+def _changed(table: Any, k: int) -> Any:
+    """Fold ``k``'s outcomes flipped, and its units with ``W = 1`` censored at node 1."""
+    changed = table.copy()
+    held = (changed["fold"] == k).to_numpy()
+    observed = changed["Y"].notna().to_numpy()
+    changed.loc[held & observed, "Y"] = 1.0 - changed.loc[held & observed, "Y"]
+    leave = held & (changed["C1"] == 1.0).to_numpy() & (changed["W"] == 1.0).to_numpy()
+    changed.loc[leave, "C1"] = 0.0
+    changed.loc[leave, ["L2", "A2", "C2", "L3", "A3", "C3", "Y"]] = np.nan
+    return changed
+
+
+def _purity_breaks(table: Any, base: BlipProjectionResult) -> float:
+    """The largest move of a fold's own initial fits on its training rows, over every fold."""
+    worst = 0.0
+    assignment = table["fold"].to_numpy()
+    for k in range(3):
+        moved = _q_fit(_changed(table, k))
+        training = assignment != k
+        for position, declared in enumerate(base.config.nodes):
+            rows = module._rows_at(base.data, declared.time)
+            shifted = module._rows_at(moved.data, declared.time)
+            kept = training & rows & shifted
+            before = base.node_fit(declared.time).msm_fits[0].fold_first
+            after = moved.node_fit(declared.time).msm_fits[0].fold_first
+            assert before is not None and after is not None
+            # Sub-panel positions of the training rows both fits hold.
+            first = np.cumsum(rows)[kept] - 1
+            second = np.cumsum(shifted)[kept] - 1
+            gap = np.abs(after[k][second] - before[k][first])
+            worst = max(worst, float(np.max(gap)))
+            stage, other = base.prefix_fits[position], moved.prefix_fits[position]
+            if stage is None:
+                continue
+            assert other is not None
+            for s, (first, second) in enumerate(
+                zip(stage.fold_initial, other.fold_initial, strict=True), start=1
+            ):
+                at_risk = training & module._rows_at(base.data, s) & module._rows_at(moved.data, s)
+                gap = np.abs(second[k][at_risk] - first[k][at_risk])
+                worst = max(worst, float(np.max(gap[:, ~stage.constant])))
+        # The witness that the change reached the fit at all.
+        assert any(abs(moved[name].psi - base[name].psi) > 1e-6 for name in base.estimates)
+    return worst
+
+
+def test_b13_the_pre_node_fold_fits_do_not_read_their_own_fold() -> None:
+    """Fold ``k``'s outcomes and censoring changed: fold ``k``'s own initial fits stay put.
+
+    The rows are law Q's, so their weights are not uniform, and every learner is an
+    unpenalised GLM, which the renormalisation of a changed sub-panel's weights does not move.
+    The stage-B regressions are linear, so the scaling range, which reads every row, does not
+    move their unscaled fits either.
+    """
+    table = laws.frame(laws.law_q(), copies=3)
+    assert _purity_breaks(table, _q_fit(table)) < 1e-12
+
+
+def test_m18_kappa_in_the_stage_a_learners_reads_the_held_out_censoring(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Rev 1's construction: the inverse retention in the learners' observation weights."""
+    mutate(
+        monkeypatch,
+        module,
+        module.BlipProjection,
+        "_fit_node",
+        [
+            (
+                "        sub, rows = data.from_node(node.time)\n",
+                "        sub, rows = data.from_node(node.time)\n"
+                "        sub = replace(sub, weights=np.asarray(sub.weights) * weight)\n",
+            )
+        ],
+    )
+    table = laws.frame(laws.law_q(), copies=3)
+    assert _purity_breaks(table, _q_fit(table)) > 1e-6
+
+
+def test_m19_stage_b_regressed_from_the_targeted_values_reads_the_held_out_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Rev 1's construction: every fold regresses the targeted stage-A value down."""
+    mutate(
+        monkeypatch,
+        module,
+        module,
+        "_read_node",
+        [
+            (
+                "[_targets(node, phi, weight, values, column) for values in msm_fit.fold_first]",
+                "[targeted for values in msm_fit.fold_first]",
+            )
+        ],
+    )
+    table = laws.frame(laws.law_q(), copies=3)
+    assert _purity_breaks(table, _q_fit(table)) > 1e-6
+
+
+def _censored_sample(n: int = 600, seed: int = 3) -> Any:
+    frame, _ = make_longitudinal(n=n, seed=seed, censoring=True)
+    return frame
+
+
+def test_b13_the_pre_node_score_is_pooled_and_fold_local_targeting_leaves_it_unsolved() -> None:
+    """One fluctuation per node on every row solves the score; one per fold on its training
+    rows, applied to the rows it predicts, does not."""
+    from scipy.optimize import brentq
+
+    frame = _censored_sample()
+    result = _fit_sample(
+        frame,
+        n_folds=3,
+        censoring_learner=GLM(family="binomial"),
+        pseudo_learner=GLM(family="gaussian"),
+        fit_options={"censoring": ["C1", "C2"]},
+        tol=1e-12,
+    )
+    stage = result.prefix_fits[1]
+    assert stage is not None and result.retention is not None
+    (fluctuation,) = stage.nodes
+    assert fluctuation is not None and fluctuation.converged
+    data = result.data
+    weights = np.asarray(data.weights, dtype=float)
+    observed = np.asarray(data.uncensored_through(1), dtype=bool)
+    loss = np.where(observed, weights / result.retention.through(1), 0.0)
+    span = stage.upper - stage.lower
+    goal = (stage.target - stage.lower) / span
+    pooled = np.where(observed[:, None], stage.target - stage.targeted[0], 0.0)
+    assert float(np.max(np.abs(loss @ pooled / data.n))) < 1e-8
+    assignment = np.asarray(result.folds.assignment)
+    local = np.array(stage.targeted[0])
+    for k in range(result.folds.n_folds):
+        start = np.clip((stage.fold_initial[0][k] - stage.lower) / span, 1e-3, 1 - 1e-3)
+        logit = np.log(start / (1.0 - start))
+        train = (assignment != k) & observed
+        held = assignment == k
+        for j in np.flatnonzero(~stage.constant):
+
+            def score(
+                epsilon: float, j: int = j, logit: np.ndarray = logit, train: np.ndarray = train
+            ) -> float:
+                moved = 1.0 / (1.0 + np.exp(-(logit[train, j] + epsilon)))
+                return float(np.sum(loss[train] * (goal[train, j] - moved)))
+
+            epsilon = brentq(score, -30.0, 30.0, xtol=1e-14)
+            moved = 1.0 / (1.0 + np.exp(-(logit[held, j] + epsilon)))
+            local[held, j] = stage.lower[j] + span[j] * moved
+    residual = np.where(observed[:, None], stage.target - local, 0.0)
+    assert float(np.max(np.abs(loss @ residual / data.n))) > 1e-4
+
+
+def test_the_reports_carry_the_pre_node_stage() -> None:
+    """Stage-B scores, clipped shares and the smallest retention reach the reports."""
+    result = _fit_sample(
+        _censored_sample(),
+        censoring_learner=GLM(family="binomial"),
+        pseudo_learner=GLM(family="gaussian"),
+        fit_options={"censoring": ["C1", "C2"]},
+    )
+    stage = result.prefix_fits[1]
+    assert result.prefix_fits[0] is None and stage is not None
+    scores = result.score_report()
+    pre = scores[scores["stage"] == "B"]
+    assert set(pre["node"]) == {2} and set(pre["sub_node"]) == {1}
+    active = [
+        name for name, fixed in zip(stage.components, stage.constant, strict=True) if not fixed
+    ]
+    assert list(pre["term"]) == active
+    np.testing.assert_allclose(pre["score"], stage.nodes[0].score, rtol=0, atol=0)
+    assert bool(scores["passed"].all())
+    record = result.nuisance_report()["node 2 (A2)"]["pre_node"]["s=1"]
+    assert record["regressed"] == active and record["retention"] == "fitted"
+    assert set(record["clipped_shares"]) == set(stage.components)
+    assert result.nuisance_report()["node 1 (A1)"]["pre_node"] == {}
+    support = result.support_report()
+    rows = module._rows_at(result.data, 2)
+    expected = float(np.min(result.retention.through(1)[rows]))
+    assert support["node 2 (A2)"]["smallest_retention"] == expected
+    assert "smallest_retention" not in support["node 1 (A1)"]
 
 
 # --------------------------------------------------------------- B14, weights and clusters
