@@ -7,7 +7,7 @@ import runpy
 import sys
 from pathlib import Path
 
-RELEASE_TAG = re.compile(r"v(0\.2\.(?:0|[1-9][0-9]*))\Z")
+RELEASE_TAG = re.compile(r"v(0\.3\.(?:0|[1-9][0-9]*))\Z")
 VERSION_FILE = Path(__file__).parents[1] / "src" / "cleverly" / "_version.py"
 
 
@@ -15,7 +15,7 @@ def validate_tag(tag: str) -> str:
     """Return the version for a valid release tag that matches the source version."""
     match = RELEASE_TAG.fullmatch(tag)
     if match is None:
-        raise ValueError(f"release tag {tag!r} must have the form v0.2.N")
+        raise ValueError(f"release tag {tag!r} must have the form v0.3.N")
 
     version = runpy.run_path(str(VERSION_FILE))["__version__"]
     if not isinstance(version, str):
