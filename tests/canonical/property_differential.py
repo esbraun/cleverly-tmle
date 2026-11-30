@@ -108,6 +108,7 @@ DIFFERENTIAL_BOOTSTRAP = property_failures.DIFFERENTIAL_BOOTSTRAP
 #: floor and arm-mean studies read their declared subset of those rows (:func:`declared_subset`).
 SYNTHETIC_MODULES = (
     "tests.studies.longitudinal_sdr_properties",
+    "tests.studies.mediation_static_properties",
     "tests.studies.mtp_density_tails_properties",
     "tests.studies.variable_importance_properties",
 )

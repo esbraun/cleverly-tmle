@@ -72,7 +72,7 @@ def test_the_normal_reference_holds_at_the_threshold_and_without_clusters() -> N
     np.testing.assert_allclose(row.upper_limit - row.upper, z * row.upper_std_error, rtol=1e-10)
 
 
-def test_a_stratum_alias_reads_its_own_stratum_s_cluster_count() -> None:
+def test_a_stratum_alias_below_forty_clusters_is_refused_and_the_ate_reads_every_row() -> None:
     frame, _ = make_clustered(n=600, cluster_size=20, seed=7)  # 30 clusters
     frame["V"] = np.where(frame["cluster"] < 12, "a", "b")
     covariates = [name for name in frame.columns if name.startswith("W")]
@@ -88,13 +88,15 @@ def test_a_stratum_alias_reads_its_own_stratum_s_cluster_count() -> None:
         )
         .single()
     )
-    seen = {}
-    for name in ("ate[V='a']", "ate[V='b']", "ate"):
-        bounds = marginal_sensitivity_bounds(fit, 1.0, estimand=name)
-        assert bounds.reference_df == fit.estimates[name].reference_df
-        seen[name] = bounds.reference_df
-    # Witness: 12 and 18 clusters in the strata, 30 in all; reading every row gives 28.
-    assert seen == {"ate[V='a']": 10, "ate[V='b']": 16, "ate": 28}
+    # No study measured a stratum effect below 40 clusters, so its interval carries the
+    # unmeasured label, which the bound refuses as it refuses every shown label.
+    for name in ("ate[V='a']", "ate[V='b']"):
+        assert fit.estimates[name].inference == "unmeasured_estimand_plugin"
+        with pytest.raises(CapabilityError, match="unmeasured_estimand_plugin"):
+            marginal_sensitivity_bounds(fit, 1.0, estimand=name)
+    bounds = marginal_sensitivity_bounds(fit, 1.0, estimand="ate")
+    # Witness: 12 and 18 clusters in the strata, 30 in all; the ATE reads every row, 28.
+    assert bounds.reference_df == fit.estimates["ate"].reference_df == 28
 
 
 def test_a_cv_tmle_bound_keeps_j_minus_two_beside_the_fold_evaluated_j_minus_v() -> None:

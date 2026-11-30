@@ -296,7 +296,12 @@ AREAS: tuple[Area, ...] = (
     ),
     _area(
         "inference statuses and intervals",
-        (S + "_inference_status.py", S + "inference/*"),
+        (
+            S + "_inference_status.py",
+            S + "inference/*",
+            S + "estimators/_estimand_kinds.py",
+            S + "longitudinal/_estimand_kinds.py",
+        ),
         (TR + "inference.md",),
         see=(UG + "inference.md",),
         guards=("tests/unit/test_inference_status_registry.py",),
@@ -405,6 +410,19 @@ AREAS: tuple[Area, ...] = (
         ),
         (TR + "dose-response.md",),
         see=(EX + "dose-response.ipynb",),
+    ),
+    _area(
+        "mediation effects",
+        (
+            S + "data/mediation_data.py",
+            S + "estimators/mediation.py",
+            S + "estimators/_mediation_nuisance.py",
+            S + "estimators/_mediation_targeting.py",
+            S + "estimators/_mediation_summary.py",
+            S + "estimators/_mediation_assessment.py",
+        ),
+        (TR + "mediation.md", UG + "mediation.md"),
+        see=(TR + "method-evidence/mediation-effects.md",),
     ),
     _area(
         "conditional effects and the EP learner",

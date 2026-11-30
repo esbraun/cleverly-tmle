@@ -1544,6 +1544,50 @@ class ConstantFit:
         return np.column_stack([1.0 - value, value])
 
 
+@dataclass(frozen=True)
+class ConstantClassFit:
+    """A fit of a categorical target that took one class on its training rows.
+
+    The maximum-likelihood probabilities put mass one on that class, so the fit predicts
+    ``probabilities`` everywhere and fits no learner: the categorical counterpart of
+    :class:`ConstantFit`.
+    """
+
+    probabilities: tuple[float, ...]
+
+    def predict(self, X: Any) -> IntArray:
+        """Predict the one class at every row.
+
+        Parameters
+        ----------
+        X : array-like
+            ``(m, p)`` rows.
+
+        Returns
+        -------
+        ndarray
+            ``(m,)`` class codes.
+        """
+        code = int(np.argmax(self.probabilities))
+        return np.full(np.asarray(X).shape[0], code, dtype=np.int64)
+
+    def predict_proba(self, X: Any) -> FloatArray:
+        """The probability of each class, in class-code order.
+
+        Parameters
+        ----------
+        X : array-like
+            ``(m, p)`` rows.
+
+        Returns
+        -------
+        ndarray
+            ``(m, K)``, every row ``probabilities``.
+        """
+        rows = np.asarray(X).shape[0]
+        return np.tile(np.asarray(self.probabilities, dtype=float), (rows, 1))
+
+
 def _companion_matrix(design: CompanionDesign, fold: int) -> FloatArray:
     """One matrix from a companion design: the design itself, or this fold's entry."""
     if isinstance(design, np.ndarray):

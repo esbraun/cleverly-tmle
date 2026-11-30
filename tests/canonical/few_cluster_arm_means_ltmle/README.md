@@ -13,7 +13,7 @@ This study measures the two static regimen means of cross-fitted `LTMLE`, `ey_re
 ## State of this directory
 
 Registered. The declared run (artifacts committed in `dd125708b`) took 1.2 hours on 4 cores.
-Every count from 9 passes on both laws, so `ARM_MEAN_INTERVAL_FLOORS["ltmle_cross_fitted"]` is 9.
+Every count from 9 passes on both laws, so the cross-fitted `arm_mean_always_never` entry of `LONGITUDINAL_ESTIMAND_FLOORS` is 9.
 Its 7 red cells, below 9, are owned by `X54-estimand-floor` in `docs/roadmap.md`. The pilot's
 tables stay here as the declaration's record.
 

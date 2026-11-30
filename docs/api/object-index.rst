@@ -11,6 +11,7 @@ categorized API tables.
    cleverly.CausalStudy
    cleverly.StudyProtocol
    cleverly.PointTreatment
+   cleverly.MediatedTreatment
    cleverly.TrialWithExternalData
    cleverly.LongitudinalTreatment
    cleverly.Repeated
@@ -27,6 +28,7 @@ categorized API tables.
    cleverly.CausalResult
    cleverly.estimators.TMLEResult
    cleverly.estimators.DoseResponseResult
+   cleverly.estimators.MediationResult
    cleverly.estimators.PairSupport
    cleverly.estimators.dose_response.DoseResponseSupportReport
    cleverly.estimators.dose_response.DoseResponseScoreReport
@@ -69,6 +71,9 @@ categorized API tables.
    cleverly.DoseResponseCurve
    cleverly.dose_response.DoseResponse
    cleverly.estimators.DoseResponseTMLE
+   cleverly.InterventionalMediation
+   cleverly.NaturalMediation
+   cleverly.estimators.MediationTMLE
    cleverly.msm.working_model_means
    cleverly.ConditionalContrast
    cleverly.bases.Modifiers
@@ -159,6 +164,7 @@ categorized API tables.
    cleverly.PositivityWarning
    cleverly.SparseInfluenceWarning
    cleverly.TuningEdgeWarning
+   cleverly.UngroupedResamplingWarning
    cleverly.VersionMismatchWarning
    cleverly.WeightingWarning
    cleverly.exceptions.Refusal

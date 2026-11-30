@@ -141,6 +141,7 @@ def test_the_beginner_facing_root_is_pinned() -> None:
         "IdentifiedEffect",
         "IncrementalEffect",
         "IncrementalMean",
+        "InterventionalMediation",
         "InSampleLearnerWarning",
         "Inference",
         "LearnedRuleContrast",
@@ -148,6 +149,7 @@ def test_the_beginner_facing_root_is_pinned() -> None:
         "LongPanel",
         "LongitudinalTreatment",
         "MSMProjection",
+        "MediatedTreatment",
         "MethodAvailabilities",
         "MethodAvailability",
         "MethodConfigurationError",
@@ -155,6 +157,7 @@ def test_the_beginner_facing_root_is_pinned() -> None:
         "ModifiedTreatmentPolicy",
         "ModifiedTreatmentPolicyEffect",
         "MonteCarloWarning",
+        "NaturalMediation",
         "NaturalCourseMean",
         "NotFittedError",
         "OddsRatio",
@@ -186,6 +189,7 @@ def test_the_beginner_facing_root_is_pinned() -> None:
         "TimeToEvent",
         "TruncationCurve",
         "TuningEdgeWarning",
+        "UngroupedResamplingWarning",
         "ValidationReport",
         "VersionMismatchWarning",
         "WeightingWarning",
@@ -556,6 +560,13 @@ BACKEND_ROUTES: dict[str, str] = {
     "DoseResponseSupportReport": "field",
     "DoseResponseScoreReport": "field",
     "CandidateReports": "field",
+    # X5: a mediation fit's data, result and assessment reports carry the fit's backend name.
+    "MediationData": "field",
+    "MediationResult": "field",
+    "MediationScoreReport": "field",
+    "MediationSupportReport": "field",
+    # X130: a learner assessment carries the fit's backend name.
+    "LearnerAssessment": "field",
 }
 
 
@@ -605,6 +616,7 @@ POLARS_EMITTERS: dict[str, list[Any]] = {
         lambda r: r.diagnostics.run_all().to_frame(),
         lambda r: r.diagnostics.truncation_curve().to_frame(),
         lambda r: r.validate().to_frame(),
+        lambda r: r.diagnostics.learners(checks=("calibration",)).to_frame(),
     ],
     "LongitudinalResult": [
         lambda r: r.to_frame(),

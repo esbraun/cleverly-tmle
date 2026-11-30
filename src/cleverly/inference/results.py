@@ -18,8 +18,10 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
 
 from .._inference_status import (
-    FEW_CLUSTER_ESTIMAND_STATUS,
+    ESTIMAND_FLOOR_STATUSES,
+    FEW_CLUSTER_THRESHOLD,
     PARAMETER_STATUSES,
+    UNMEASURED_ESTIMAND_STATUS,
     InferenceStatus,
     cluster_interval_floor,
     precedent_status,
@@ -53,6 +55,9 @@ __all__ = [
     "check_transform_scale",
     "covariance_rule",
     "derived_bootstrap",
+    "derived_floor",
+    "estimand_floor_reasons",
+    "estimand_floors",
     "estimate_covariance",
     "estimate_curves",
     "inference_status",
@@ -206,6 +211,104 @@ def reported_status(estimates: Mapping[str, ParameterEstimate]) -> InferenceStat
         name for name, estimate in estimates.items() if estimate.inference not in PARAMETER_STATUSES
     )
     return inference_status(estimates, fitted or tuple(estimates))
+
+
+#: The floor reason of an estimate derived after the fit from inputs below 40 clusters.
+DERIVED_FLOOR_REASON = "derived after the fit"
+
+
+def derived_floor(
+    estimates: Mapping[str, ParameterEstimate],
+    names: Sequence[str],
+    status: InferenceStatus,
+) -> tuple[InferenceStatus, dict[str, Any]]:
+    """The status and floor fields of an estimate derived from ``names`` after the fit.
+
+    No study measured a function of a fit's estimates that the fit did not report, so a derived
+    estimate has no floor of its own (X54 (l)). When any input carries a floor family and the
+    fewest clusters an input read is below 40, the derived estimate takes
+    :data:`~cleverly._inference_status.UNMEASURED_ESTIMAND_STATUS` beside ``status``, through
+    :func:`~cleverly._inference_status.precedent_status`, so a withheld input status still wins.
+    Its floor is 40 and its reason :data:`DERIVED_FLOOR_REASON`.
+
+    Parameters
+    ----------
+    estimates : Mapping of str to ParameterEstimate
+        The estimates of one fit.
+    names : sequence of str
+        The inputs of the derived estimate.
+    status : str
+        The status the inputs share (:func:`inference_status`).
+
+    Returns
+    -------
+    tuple of (str, dict)
+        The derived estimate's status, and its floor fields for
+        :func:`~cleverly.inference.influence.make_estimate` (empty for inputs without a floor
+        family).
+    """
+    floored = [estimates[key] for key in names if estimates[key].floor_family is not None]
+    counts = [item.floor_count for item in floored if item.floor_count is not None]
+    if not floored or not counts:
+        return status, {}
+    fewest = min(counts)
+    fields: dict[str, Any] = {
+        "floor_family": floored[0].floor_family,
+        "floor_count": fewest,
+        "estimand_floor": FEW_CLUSTER_THRESHOLD,
+    }
+    if fewest >= FEW_CLUSTER_THRESHOLD:
+        return status, fields
+    derived = precedent_status((status, UNMEASURED_ESTIMAND_STATUS))
+    if derived == UNMEASURED_ESTIMAND_STATUS:
+        fields["floor_reason"] = DERIVED_FLOOR_REASON
+    return derived, fields
+
+
+def estimand_floors(estimates: Mapping[str, ParameterEstimate]) -> dict[str, int]:
+    """Each estimate's own few-cluster floor, for the estimates that carry one.
+
+    A clustered fit of a floor family records on each estimate the floor its status was read
+    at (:attr:`~cleverly.inference.ParameterEstimate.estimand_floor`): the measured floor of
+    its kind, or 40 when no study measured it (X54 (l)). An unclustered fit, or a fit outside
+    the floor families, records none, and this is empty.
+
+    Parameters
+    ----------
+    estimates : Mapping of str to ParameterEstimate
+        The estimates of one fit.
+
+    Returns
+    -------
+    dict of str to int
+        The floor of each estimate that records one, keyed by name.
+    """
+    return {
+        name: int(estimate.estimand_floor)
+        for name, estimate in estimates.items()
+        if estimate.estimand_floor is not None
+    }
+
+
+def estimand_floor_reasons(estimates: Mapping[str, ParameterEstimate]) -> dict[str, str]:
+    """Why each estimate without a measured floor reads 40, for those that record a reason.
+
+    Parameters
+    ----------
+    estimates : Mapping of str to ParameterEstimate
+        The estimates of one fit.
+
+    Returns
+    -------
+    dict of str to str
+        The reason of each estimate that records one, one of
+        :data:`~cleverly._inference_status.UNMEASURED_REASONS`, keyed by name.
+    """
+    return {
+        name: estimate.floor_reason
+        for name, estimate in estimates.items()
+        if estimate.floor_reason is not None
+    }
 
 
 #: Why a fit with ``variance="policy_weighted"`` reports no joint covariance matrix.
@@ -500,7 +603,7 @@ def smooth_contrast(
     check_transform_scale(scale, transform)
     chosen = select_estimates(estimates, names)
     rule = covariance_rule(estimates, chosen, cluster=cluster)
-    status = inference_status(estimates, chosen)
+    status, floors = derived_floor(estimates, chosen, inference_status(estimates, chosen))
     policy = shared_policy(estimates, chosen) if rule == "policy_weighted" else None
     node = shared_node(estimates, chosen)
     jackknife = shared_jackknife(estimates, chosen)
@@ -548,6 +651,7 @@ def smooth_contrast(
         outcome_family=shared_family([estimates[key] for key in chosen]),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
+    estimate = replace(estimate, **floors)
     if transform is not None:
         return replace(estimate, transform=transform)
     return _difference_of_means(estimate, [estimates[key] for key in chosen])
@@ -1220,7 +1324,7 @@ def ratio_contrast(
                 "counterfactual means"
             )
     rule = covariance_rule(estimates, chosen, cluster=cluster)
-    status = inference_status(estimates, chosen)
+    status, floors = derived_floor(estimates, chosen, inference_status(estimates, chosen))
     policy = shared_policy(estimates, chosen) if rule == "policy_weighted" else None
     node = shared_node(estimates, chosen)
     jackknife = shared_jackknife(estimates, chosen)
@@ -1254,7 +1358,7 @@ def ratio_contrast(
     if policy is not None or node is not None or jackknife is not None:
         curve, carried = _split_stack(curve, policy, node, jackknife)
         carried.update(_jackknife_failed(estimates, chosen, jackknife))
-    return make_estimate(
+    estimate = make_estimate(
         name,
         float(np.exp(log_psi)),
         curve,
@@ -1271,6 +1375,7 @@ def ratio_contrast(
         outcome_family=shared_family([estimates[key] for key in chosen]),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
+    return replace(estimate, **floors)
 
 
 def derived_bootstrap(
@@ -1362,12 +1467,19 @@ def derived_bootstrap(
     else:
         summary = replicates.interval("derived", alpha)
     kept = [item for item in summaries if item is not None]
+    # A derived estimate below its floor of 40 (:func:`derived_floor`) labels its bootstrap
+    # interval as its inputs' do below theirs.
+    unmeasured = derived is not None and derived.inference in ESTIMAND_FLOOR_STATUSES
     return replace(
         summary,
         diagnostic=any(item.diagnostic for item in kept),
         boundary_node=any(item.boundary_node for item in kept),
-        below_floor=any(item.below_floor for item in kept),
-        cluster_floor=next((item.cluster_floor for item in kept if item.below_floor), None),
+        below_floor=any(item.below_floor for item in kept) or unmeasured,
+        cluster_floor=(
+            derived.estimand_floor
+            if unmeasured and derived is not None
+            else next((item.cluster_floor for item in kept if item.below_floor), None)
+        ),
         support=combine_support([item.support for item in kept], kind="derived"),
     )
 
@@ -1541,7 +1653,6 @@ def attach_bootstrap(
     classification: Classification | None = None,
     interval: BootstrapInterval = "percentile",
     experimental_reason: str | None = None,
-    estimand_floors: Mapping[str, int] | None = None,
 ) -> _ResultT:
     """Return a copy of ``result`` with bootstrap summaries attached.
 
@@ -1564,8 +1675,10 @@ def attach_bootstrap(
         :func:`~cleverly._support.support_for` gives for the interval's kind: ``"bootstrap"``
         for a percentile interval and ``"bootstrap_bca"`` for a BCa interval. A summary reads
         below the cluster floor when the key's dependence is ``"below_floor"``, or when its
-        estimate carries ``"few_cluster_estimand_plugin"``, which keeps that estimate's own floor
-        (``estimand_floors``). ``None`` leaves it unclassified.
+        estimate carries ``"few_cluster_estimand_plugin"`` or ``"unmeasured_estimand_plugin"``,
+        which stamps that estimate's own floor
+        (:attr:`~cleverly.inference.ParameterEstimate.estimand_floor`, the default floor of its
+        kind when unset). ``None`` leaves it unclassified.
     interval : {"percentile", "bca"}, default="percentile"
         The pointwise interval. A BCa interval reads each estimate's acceleration from its
         own influence curve (:func:`~cleverly.inference.bootstrap.bca_acceleration`), summed within
@@ -1576,12 +1689,6 @@ def attach_bootstrap(
         the generic reason, which names why, and adds this sentence after it.  The
         point-treatment TMLE passes the reason of a cross-fitted bootstrap (roadmap F2);
         ``None`` keeps the generic reason.
-    estimand_floors : mapping of str to int or None, default=None
-        The floor of each estimate whose floor is not the default of its kind: an arm mean
-        that keeps its family's arm-mean floor
-        (:data:`~cleverly._inference_status.ARM_MEAN_INTERVAL_FLOORS`). A summary whose estimate
-        carries ``"few_cluster_estimand_plugin"`` stamps this floor; a name left out reads the
-        default floor. ``None`` reads the default for every estimate.
 
     Returns
     -------
@@ -1624,7 +1731,7 @@ def attach_bootstrap(
         unmeasured = (
             not below_floor
             and default_floor is not None
-            and estimate.inference == FEW_CLUSTER_ESTIMAND_STATUS
+            and estimate.inference in ESTIMAND_FLOOR_STATUSES
         )
         support = support_for(classification, estimate.inference, estimate.reference_df, kind=kind)
         # An estimate that is itself experimental keeps the generic reason, which names why
@@ -1642,7 +1749,7 @@ def attach_bootstrap(
             boundary_node=estimate.node is not None,
             below_floor=below_floor or unmeasured,
             cluster_floor=(
-                (estimand_floors or {}).get(name, default_floor) if unmeasured else cluster_floor
+                (estimate.estimand_floor or default_floor) if unmeasured else cluster_floor
             ),
             support=support,
         )

@@ -237,6 +237,12 @@ study checked this setup, or a stated condition applies, such as too few cluster
 rows). The label carries the reason. The quickstart's `ate` reads `supported`, with no extra
 conditions.
 
+A `supported` label does not check your models for the outcome and the treatment. You choose them,
+and the interval assumes their predictions get close to the truth fast enough as the sample grows.
+The reason of a `supported` interval from most methods says so and points to `result.assess()`, whose checks include how
+well those models predict rows they were not fitted on. A model that predicts poorly can make a `supported`
+interval wrong.
+
 An `experimental` label does not mean the estimate is wrong. It means no simulation has checked the
 number you read: the interval, a band over several estimates ([bands](inference.md#bands-that-cover-several-estimates-at-once)), or a value computed
 from other estimates, such as a ratio. Report such an estimate with a plain caveat, such as "no

@@ -457,6 +457,8 @@ FAMILIES: dict[str, Callable[[], Any]] = {
     "dose_response": _dose_response,
     # X123 (b): the same curve fitted through CausalStudy, which draws as a direct fit does.
     "dose_response_study": sweep.fit_dose_response_study,
+    # X5: the static interventional mediation effects, fitted through CausalStudy.
+    "mediation_interventional": sweep.fit_mediation_interventional,
     "structural_nested_mean": _structural_nested_mean,
     # The P1 PR 1 compositions of the conditional-contrast projection, and the EP rule with a
     # declared sieve or final learner: the capability sweep's own fits.
@@ -1060,6 +1062,18 @@ EXPECTED: dict[str, dict[str, str]] = {
         "curve": "draws",
         "influence": "draws",
         "overlap": "CapabilityError: overlap() draws a point-treatment fit's",
+        "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+        "balance": "CapabilityError: covariate_balance weighs the covariates by",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "CapabilityError: repeats() draws the estimate of",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+    "mediation_interventional": {
+        "forest": "draws",
+        "curve": "CapabilityError: curve() draws a mean outcome",
+        "influence": "draws",
+        "overlap": "draws",
         "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
         "balance": "CapabilityError: covariate_balance weighs the covariates by",
         "learners": "ValueError: no nuisance model here was",

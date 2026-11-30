@@ -1,0 +1,700 @@
+"""X54 (l): each estimate's own few-cluster floor (plan rev 5, section 4, tests 1-6, 8 and 9).
+
+A floor-family fit reads each estimate's status at the floor of its kind
+(:data:`~cleverly._inference_status.POINT_ESTIMAND_FLOORS`,
+:data:`~cleverly._inference_status.LONGITUDINAL_ESTIMAND_FLOORS`), or at 40 under
+``unmeasured_estimand_plugin`` when no study measured it, with the reason. The tests patch the
+tables to known floors, so a lookup that falls back to a default, a dropped reason or a
+misclassified kind each fails. Test 7, the snapshot, is ``test_estimand_floor_snapshot.py``.
+"""
+
+from __future__ import annotations
+
+import warnings
+from dataclasses import dataclass, field, replace
+from types import MappingProxyType, SimpleNamespace
+from typing import Any
+from unittest import mock
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from cleverly import _inference_status
+from cleverly._inference_status import (
+    CLUSTER_INTERVAL_FLOORS,
+    CROSS_FITTED_LTMLE_DESIGN,
+    ESTIMAND_FLOOR_STATUSES,
+    FEW_CLUSTER_ESTIMAND_STATUS,
+    FEW_CLUSTER_THRESHOLD,
+    IN_SAMPLE_LTMLE_DESIGN,
+    LONGITUDINAL_ESTIMAND_KINDS,
+    POINT_ESTIMAND_KINDS,
+    STATUS_RECORDS,
+    UNMEASURED_ESTIMAND_STATUS,
+    UNMEASURED_REASONS,
+    PanelDesign,
+    is_labelled,
+    precedent_status,
+)
+from cleverly.estimators import TMLE
+from cleverly.estimators._estimand_kinds import point_estimand_kind
+from cleverly.inference.cluster import follow_share
+from cleverly.interventions import Incremental, RiskRatioTilt, Rule, Static, Stochastic
+from cleverly.longitudinal import DynamicRegimen, Regimen
+from cleverly.longitudinal import estimator as longitudinal_estimator_module
+from cleverly.longitudinal._estimand_kinds import contrast_kind, panel_design, regimen_kind
+from tests.studies import few_cluster_floor_ltmle as xl
+from tests.studies import few_cluster_floor_tmle as source
+from tests.studies.clustered_crossfit_ltmle import ID, NODES
+
+pytestmark = pytest.mark.xdist_group("estimand_floors")
+
+DERIVED = "derived after the fit"
+
+
+# --------------------------------------------------------------------------- fits
+
+
+def point_fit(fit: str, clusters: int, **options: Any) -> Any:
+    """A point fit of the registered equal-cluster law at ``clusters``."""
+    frame = source.draw("equal10", clusters, 5)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return source.point_result(fit, frame, clusters, **options)
+
+
+BINARY = ("ate", "ey0", "ey1", "att", "atc", "rr", "or")
+
+
+def ltmle_fit(clusters: int, *, regimens: dict[str, Any] | None = None, **overrides: Any) -> Any:
+    """Cross-fitted ``LTMLE`` on its measured design (two binary nodes, censoring)."""
+    frame, _ = xl.draw("equal40", clusters, 11)
+    estimator = xl.subject(clusters, **overrides)
+    if regimens is not None:
+        estimator.regimens = regimens
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return estimator.fit(frame, outcome="Y", id=ID, **NODES)
+
+
+def ship_point(monkeypatch: pytest.MonkeyPatch, entries: dict[tuple[str, str], int]) -> None:
+    monkeypatch.setattr(
+        _inference_status,
+        "POINT_ESTIMAND_FLOORS",
+        MappingProxyType({**_inference_status.POINT_ESTIMAND_FLOORS, **entries}),
+    )
+
+
+def ship_longitudinal(monkeypatch: pytest.MonkeyPatch, entries: dict[Any, int]) -> None:
+    monkeypatch.setattr(
+        _inference_status,
+        "LONGITUDINAL_ESTIMAND_FLOORS",
+        MappingProxyType({**_inference_status.LONGITUDINAL_ESTIMAND_FLOORS, **entries}),
+    )
+
+
+def ship_follow(monkeypatch: pytest.MonkeyPatch, bounds: dict[Any, float]) -> None:
+    monkeypatch.setattr(
+        _inference_status,
+        "MEASURED_FOLLOW_SHARES",
+        MappingProxyType({**_inference_status.MEASURED_FOLLOW_SHARES, **bounds}),
+    )
+
+
+# ----------------------------------------------------------------- test 1, kinds
+
+
+@dataclass
+class StubData:
+    """The fields :func:`point_estimand_kind` reads of a prepared point fit."""
+
+    n_arms: int = 2
+    strata: Any = None
+    labels: tuple[str, ...] = ()
+    is_weighted: bool = False
+
+    @property
+    def n_strata(self) -> int:
+        return len(self.labels)
+
+    def stratum_label(self, code: int) -> str:
+        return self.labels[code]
+
+
+def kind_of(name: str, *, data: Any = None, estimator: Any = None, names: Any = ()) -> Any:
+    return point_estimand_kind(
+        name,
+        estimator=estimator or SimpleNamespace(),
+        data=data or StubData(),
+        regimes=None,
+        names=tuple(names) or (name,),
+        family="tmle_in_sample",
+    )[:2]
+
+
+class TestThePointKinds:
+    """Test 1: a name maps to its kind, or to ``None`` with its reason."""
+
+    @pytest.mark.parametrize(
+        ("name", "kind"),
+        [
+            ("ate", "ate"),
+            ("ey0", "arm_mean"),
+            ("ey1", "arm_mean"),
+            ("att", "att"),
+            ("atc", "atc"),
+            ("rr", "rr"),
+            ("or", "or"),
+            ("ey_obs", "ey_obs"),
+            ("par", "par"),
+            ("paf", "paf"),
+        ],
+    )
+    def test_a_binary_name_reads_its_kind(self, name: str, kind: str) -> None:
+        assert kind_of(name) == (kind, None)
+
+    def test_the_arm_count_decides_a_bracketed_name(self) -> None:
+        """``att[1 vs 0]`` is not the binary ATT, and four arms have no study."""
+        three, four = StubData(n_arms=3), StubData(n_arms=4)
+        assert kind_of("att[1 vs 0]", data=three) == (None, "no study")
+        assert kind_of("ey[0]", data=three) == ("arms3_mean", None)
+        assert kind_of("ate[1 vs 0]", data=three) == ("arms3_contrast", None)
+        assert kind_of("ey[0]", data=four) == (None, "four or more arms")
+        assert kind_of("ey[0]", data=StubData(n_arms=2)) == ("arm_mean", None)
+        # The mutation that classifies by stem alone reads the binary kind.
+        assert kind_of("att[1 vs 0]", data=three)[0] != "att"
+
+    def test_a_stratum_reads_the_stratum_kind(self) -> None:
+        data = StubData(strata=np.zeros(4), labels=("S=0", "S=1"))
+        assert kind_of("ate[S=0]", data=data) == ("stratum_ate", None)
+        assert kind_of("ey1[S=1]", data=data) == ("stratum_arm_mean", None)
+        assert kind_of("ate[S=2]", data=data)[0] is None
+
+    def test_a_working_model_reads_its_term_count(self) -> None:
+        msm = SimpleNamespace(msm=SimpleNamespace(link="logit"))
+        terms = _inference_status.KIND_RANGES["point_msm_terms"]
+        names = [f"msm[t{k}]" for k in range(terms)]
+        assert kind_of("msm[t0]", estimator=msm, names=names) == ("msm_logit", None)
+        assert kind_of("msm[t0]", estimator=msm, names=names[:-1]) == (
+            None,
+            "outside the measured magnitudes",
+        )
+
+    def test_a_projection_reads_its_term_count(self) -> None:
+        terms = _inference_status.KIND_RANGES["projection_terms"]
+        names = [f"cate_projection[t{k}]" for k in range(terms)]
+        assert kind_of(names[0], names=names) == ("cate_projection", None)
+        assert kind_of(names[0], names=[*names, "cate_projection[x]"])[0] is None
+
+    @pytest.mark.parametrize(
+        ("stem", "policy", "inside"),
+        [
+            ("ey_ipsi", Incremental(2.0, "up"), True),
+            ("ey_ipsi", Incremental(3.0, "up"), False),
+            ("ey_rr_tilt", RiskRatioTilt(2.0, "up"), True),
+            ("ey_rr_tilt", RiskRatioTilt(0.25, "up"), False),
+        ],
+    )
+    def test_a_magnitude_outside_its_range_reads_none(
+        self, stem: str, policy: Any, inside: bool
+    ) -> None:
+        estimator = SimpleNamespace(incremental=[policy], policies=[policy])
+        kind, reason = kind_of(f"{stem}[up]", estimator=estimator)
+        if inside:
+            assert kind == ("ipsi_mean" if stem == "ey_ipsi" else "tilt_mean")
+        else:
+            assert (kind, reason) == (None, "outside the measured magnitudes")
+
+    def test_an_ipsi_contrast_needs_the_natural_reference(self) -> None:
+        estimator = SimpleNamespace(
+            incremental=[Incremental(2.0, "up"), Incremental(0.5, "down"), Incremental(1.0, "nc")]
+        )
+        assert kind_of("ate_ipsi[up vs nc]", estimator=estimator)[0] == "ipsi_contrast"
+        assert kind_of("ate_ipsi[up vs down]", estimator=estimator)[0] is None
+
+    def test_an_optimal_rule_waits_for_its_theory(self) -> None:
+        assert kind_of("ey_optimal_rule[x]") == (None, "optimal target needs C3")
+
+
+def _w1_positive(w: pd.DataFrame) -> np.ndarray:
+    return (np.asarray(w["W1"]) > 0).astype(float)
+
+
+def _w1_tail(w: pd.DataFrame) -> np.ndarray:
+    return (np.asarray(w["W1"]) > 1.645).astype(float)
+
+
+class TestTheRegimeShares:
+    """Test 1: a regime reads its treated share against its range, and its follow share against
+    a patched bound; no learner is read."""
+
+    @staticmethod
+    def fit(clusters: int = 8) -> Any:
+        return point_fit(
+            "tmle_in_sample_known",
+            clusters,
+            estimands=None,
+            interventions=[
+                Rule(_w1_positive, "half", rule_kind="known"),
+                Rule(_w1_tail, "tail", rule_kind="known"),
+                Static(0.0, "never"),
+            ],
+        )
+
+    def test_a_rule_treating_five_percent_is_outside(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        ship_point(monkeypatch, {("tmle_in_sample", "regime_mean"): 7})
+        ship_follow(monkeypatch, {("tmle_in_sample", "regime_mean"): 0.0})
+        result = self.fit()
+        assert result.estimand_floors["ey_regime[half]"] == 7
+        assert result.estimand_floors["ey_regime[tail]"] == FEW_CLUSTER_THRESHOLD
+        assert result.estimand_floor_reasons["ey_regime[tail]"] == "outside the measured magnitudes"
+        # A static regime reads regime_mean with no follow-share condition (plan 1.2 item 2).
+        assert result.estimand_floors["ey_regime[never]"] == 7
+
+    def test_the_follow_share_bound_decides(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The rule's follow share is the share of rows whose observed arm it assigns. Above a
+        patched bound the rule reads its kind; below it, 40 with the magnitude reason."""
+        frame = source.draw("equal10", 8, 5)
+        follow = float(np.mean(_w1_positive(frame) == frame["A"].to_numpy()))
+        key = ("tmle_in_sample", "regime_mean")
+        ship_point(monkeypatch, {key: 7})
+        ship_follow(monkeypatch, {key: follow - 0.01})
+        assert self.fit().estimand_floors["ey_regime[half]"] == 7
+        ship_follow(monkeypatch, {key: follow + 0.01})
+        result = self.fit()
+        assert result.estimand_floors["ey_regime[half]"] == FEW_CLUSTER_THRESHOLD
+        assert result.estimand_floor_reasons["ey_regime[half]"] == "outside the measured magnitudes"
+
+    def test_a_key_without_a_bound_reads_forty(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        ship_point(monkeypatch, {("tmle_in_sample", "regime_mean"): 7})
+        assert self.fit().estimand_floors["ey_regime[half]"] == FEW_CLUSTER_THRESHOLD
+
+
+class TestTheFollowShare:
+    """Test 1, weights and censoring: zero-weight rows and uncounted rows enter as plan 1.2
+    item 3 says."""
+
+    def test_the_product_over_nodes(self) -> None:
+        q = np.array([[1.0, 1.0], [1.0, 0.0], [0.5, 0.5]])
+        assert follow_share(q) == pytest.approx((1.0 + 0.0 + 0.25) / 3)
+
+    def test_a_zero_weight_row_does_not_count(self) -> None:
+        q = np.array([[0.0], [1.0], [1.0]])
+        assert follow_share(q, weights=np.array([1.0, 1.0, 0.0])) == pytest.approx(0.5)
+        # The mutation that counts it reads 2/3.
+        assert follow_share(q) == pytest.approx(2.0 / 3.0)
+
+    def test_a_censored_row_reads_zero(self) -> None:
+        q = np.ones((4, 2))
+        counted = np.array([True, True, False, False])
+        assert follow_share(q, counted=counted) == pytest.approx(0.5)
+
+
+class TestTheRegimenKinds:
+    """Test 1, ``LTMLE``: a regimen's class by its node values, then its declared kind."""
+
+    @pytest.fixture(scope="class")
+    def data(self) -> Any:
+        return ltmle_fit(9).data
+
+    def test_the_static_plans(self, data: Any) -> None:
+        design = panel_design(data)
+        assert design == CROSS_FITTED_LTMLE_DESIGN
+
+        def klass(regimen: Any) -> Any:
+            return regimen_kind(regimen, design, data)[0]
+
+        assert klass(Regimen("always", (1, 1))) == "always"
+        assert klass(Regimen("never", (0, 0))) == "never"
+        assert klass(Regimen("first", (1, 0))) == "static"
+        assert klass(DynamicRegimen("x", (1, 1), rule_kind="known")) == "always"
+        rule = DynamicRegimen("r", (1, lambda h: h["L2"] > 0), rule_kind="known")
+        assert klass(rule) == "rule"
+
+    def test_first_is_never_the_always_mean(self, data: Any) -> None:
+        design = panel_design(data)
+        kind = longitudinal_estimator_module.level_kind(Regimen("first", (1, 0)), design, data)
+        assert kind[0] == "arm_mean_static"
+
+    def test_a_stochastic_plan_reads_its_declared_density(self, data: Any) -> None:
+        design = panel_design(data)
+
+        def density(w: Any) -> np.ndarray:
+            return np.column_stack([np.full(len(w), 0.3), np.full(len(w), 0.7)])
+
+        known = DynamicRegimen("q", (Stochastic(density, "q", density_kind="known"),) * 2)
+        assert regimen_kind(known, design, data)[0] == "stochastic"
+
+    def test_two_rules_have_no_contrast(self, data: Any) -> None:
+        design = panel_design(data)
+        rule = DynamicRegimen("r", (1, lambda h: h["L2"] > 0), rule_kind="known")
+        other = DynamicRegimen("s", (0, lambda h: h["L2"] > 0), rule_kind="known")
+        never = Regimen("never", (0, 0))
+        assert contrast_kind(rule, other, design, data)[:2] == (None, "two non-static regimens")
+        assert contrast_kind(rule, never, design, data)[0] == "rule_contrast"
+        assert contrast_kind(Regimen("always", (1, 1)), never, design, data)[0] == (
+            "contrast_always_never"
+        )
+
+
+# ------------------------------------------------------------- test 2, no fallback
+
+
+class TestNoSilentFallback:
+    """Test 2: an entry patched to ``c`` and then ``c + 1`` moves the estimate from the fit's
+    status to the measured-estimate label; a key without an entry reads 40 with its reason."""
+
+    CLUSTERS = 8
+
+    @pytest.mark.parametrize("offset", [0, 1])
+    def test_a_point_entry_is_read(self, offset: int, monkeypatch: pytest.MonkeyPatch) -> None:
+        entries = {("tmle_in_sample", kind): self.CLUSTERS + offset for kind in ("att", "rr")}
+        ship_point(monkeypatch, entries)
+        result = point_fit("tmle_in_sample_known", self.CLUSTERS, estimands=BINARY)
+        want = "influence_curve" if offset == 0 else FEW_CLUSTER_ESTIMAND_STATUS
+        assert {result[name].inference for name in ("att", "rr")} == {want}
+        assert result.estimand_floors["att"] == self.CLUSTERS + offset
+        assert result["atc"].inference == UNMEASURED_ESTIMAND_STATUS
+
+    def test_every_kind_reads_its_own_entry(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Each kind gets a distinct floor, so the floor read names the kind."""
+        family = "tmle_in_sample"
+        kinds = ["arm_mean", "att", "atc", "rr", "or"]
+        assert set(kinds) <= POINT_ESTIMAND_KINDS
+        floors = {kind: CLUSTER_INTERVAL_FLOORS[family] + 1 + k for k, kind in enumerate(kinds)}
+        assert max(floors.values()) < FEW_CLUSTER_THRESHOLD
+        ship_point(monkeypatch, {(family, kind): floor for kind, floor in floors.items()})
+        result = point_fit("tmle_in_sample_known", self.CLUSTERS, estimands=BINARY)
+        read = result.estimand_floors
+        for name, kind in (("ey0", "arm_mean"), ("att", "att"), ("atc", "atc"), ("or", "or")):
+            assert read[name] == floors[kind], name
+        assert read["ate"] == CLUSTER_INTERVAL_FLOORS[family]
+
+    @pytest.mark.parametrize("clusters", [FEW_CLUSTER_THRESHOLD - 1, FEW_CLUSTER_THRESHOLD])
+    def test_a_key_without_an_entry_reads_forty(self, clusters: int) -> None:
+        result = point_fit("tmle_in_sample_known", clusters, estimands=BINARY, n_bootstrap=20)
+        att = result["att"]
+        if clusters < FEW_CLUSTER_THRESHOLD:
+            assert att.inference == UNMEASURED_ESTIMAND_STATUS
+            assert result.estimand_floor_reasons["att"] == "no study"
+            assert (att.bootstrap.below_floor, att.bootstrap.cluster_floor) == (
+                True,
+                FEW_CLUSTER_THRESHOLD,
+            )
+            text = " ".join(str(result.summary()).split())
+            assert f"(floor {FEW_CLUSTER_THRESHOLD} clusters; no study)" in text
+        else:
+            assert att.inference == "influence_curve"
+            assert not att.bootstrap.below_floor
+        assert result.estimand_floors["att"] == FEW_CLUSTER_THRESHOLD
+
+    def test_an_entry_at_the_family_floor_keeps_the_fit_status_below(self) -> None:
+        """One count below the family floor every estimate reads the fit's own label."""
+        floor = CLUSTER_INTERVAL_FLOORS["tmle_in_sample"]
+        result = point_fit("tmle_in_sample_known", floor - 1, estimands=BINARY)
+        assert {e.inference for e in result.estimates.values()} == {"few_cluster_plugin"}
+
+    @pytest.mark.parametrize("offset", [0, 1])
+    def test_an_ltmle_entry_is_read(self, offset: int, monkeypatch: pytest.MonkeyPatch) -> None:
+        clusters = 9
+        key = ("ltmle_cross_fitted", CROSS_FITTED_LTMLE_DESIGN, "arm_mean_always_never")
+        ship_longitudinal(monkeypatch, {key: clusters + offset})
+        result = ltmle_fit(clusters)
+        want = "influence_curve" if offset == 0 else FEW_CLUSTER_ESTIMAND_STATUS
+        assert result["ey_regimen[always]"].inference == want
+        assert result.estimand_floors["ey_regimen[always]"] == clusters + offset
+
+
+# ----------------------------------------------------------------- test 3, designs
+
+
+@dataclass
+class StubPanel:
+    """The fields :func:`panel_design` reads of a prepared panel."""
+
+    treatment: np.ndarray
+    kinds: tuple[str, ...] = ()
+    has_censoring: bool = False
+    is_survival: bool = False
+    is_competing: bool = False
+    treatment_held: bool = False
+    is_repeated: bool = False
+    n_times: int = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.n_times = self.treatment.shape[1]
+        if not self.kinds:
+            self.kinds = ("categorical",) * self.n_times
+
+    def node_kind(self, time: int) -> str:
+        return self.kinds[time - 1]
+
+
+def panel(*columns: Any, **settings: Any) -> StubPanel:
+    return StubPanel(np.column_stack([np.asarray(c, dtype=float) for c in columns]), **settings)
+
+
+class TestTheDesignKey:
+    """Test 3: ``panel_design`` names the measured grid design, or ``None``."""
+
+    def test_the_measured_designs(self) -> None:
+        assert panel_design(panel([0, 1, 0])) == IN_SAMPLE_LTMLE_DESIGN
+        two = panel([0, 1, 1], [1, 0, np.nan], has_censoring=True)
+        assert panel_design(two) == CROSS_FITTED_LTMLE_DESIGN
+
+    def test_declared_censoring_without_an_event_reads_none(self) -> None:
+        design = panel_design(panel([0, 1, 1], [1, 0, 1], has_censoring=False))
+        assert design is not None and design.censoring == "none"
+
+    def test_a_constant_node_sets_no_level(self) -> None:
+        design = panel_design(panel([0, 1, 1], [0, 0, 0]))
+        assert design is not None and design.levels == 2
+        assert panel_design(panel([0, 0, 0])) is None
+
+    def test_three_levels(self) -> None:
+        design = panel_design(panel([0, 1, 2], [2, 1, 0]))
+        assert design is not None and design.levels == 3
+
+    @pytest.mark.parametrize(
+        "stub",
+        [
+            pytest.param(panel([0, 1], [0, 1], [0, 1], [0, 1]), id="four nodes"),
+            pytest.param(panel([0, 1, 2, 3]), id="four levels"),
+            pytest.param(panel([0, 1, 2], [0, 1, 1]), id="different level sets"),
+            pytest.param(panel([0, 1], treatment_held=True), id="held"),
+            pytest.param(
+                panel([0, 1], [0.5, 1.5], kinds=("categorical", "continuous")), id="mixed"
+            ),
+            pytest.param(panel([0, 1], is_repeated=True), id="repeated"),
+            pytest.param(
+                panel([0.1, 1], [0.2, 1], [0.3, 1], kinds=("continuous",) * 3), id="3 continuous"
+            ),
+            pytest.param(
+                panel([0.1, 1.2], kinds=("continuous",), has_censoring=True),
+                id="1 continuous censored",
+            ),
+        ],
+    )
+    def test_outside_the_grid(self, stub: StubPanel) -> None:
+        assert panel_design(stub) is None
+
+    def test_the_outcome_type_is_read(self) -> None:
+        survival = panel_design(panel([0, 1, 0], [1, 0, 1], is_survival=True))
+        competing = panel_design(panel([0, 1, 0], [1, 0, 1], is_survival=True, is_competing=True))
+        assert survival is not None and survival.outcome == "survival"
+        assert competing is not None and competing.outcome == "competing"
+        assert panel_design(panel([0, 1, 0], is_survival=True)) is None
+
+
+# ----------------------------------------------------- test 4, contrast composition
+
+
+class TestTheContrastComposition:
+    """Test 4: a contrast reads its levels at its own floor, not theirs."""
+
+    def test_a_rule_contrast_below_its_mean_floor(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        design, family = CROSS_FITTED_LTMLE_DESIGN, "ltmle_cross_fitted"
+        ship_longitudinal(
+            monkeypatch, {(family, design, "rule_contrast"): 4, (family, design, "rule_mean"): 20}
+        )
+        ship_follow(
+            monkeypatch,
+            {(family, design, "rule_contrast"): 0.0, (family, design, "rule_mean"): 0.0},
+        )
+        result = ltmle_fit(9)
+        rule = next(n for n in result.estimates if n.startswith("ey_regimen[treat"))
+        contrast = next(n for n in result.estimates if n.startswith("ate_regimen[treat"))
+        assert result[rule].inference == FEW_CLUSTER_ESTIMAND_STATUS
+        assert result[contrast].inference == "influence_curve"
+        assert result.estimand_floors[contrast] == 4
+
+    def test_an_unmeasured_contrast_reads_forty(self) -> None:
+        result = ltmle_fit(9)
+        contrast = next(n for n in result.estimates if n.startswith("ate_regimen[treat"))
+        assert result[contrast].inference == UNMEASURED_ESTIMAND_STATUS
+        assert result["ate_regimen[always vs never]"].inference == "influence_curve"
+
+
+# ---------------------------------------------------------------- test 5, the MSM
+
+
+class TestTheWorkingModel:
+    """Test 5: an ``LTMLE`` working model reads its link and term count."""
+
+    @staticmethod
+    def fit(clusters: int, link: str) -> Any:
+        from cleverly.longitudinal import LTMLE
+        from cleverly.msm import MSM
+
+        duration = {"always": 1.0, "never": 0.0}
+        msm = MSM(
+            design=lambda label, history, rows: np.column_stack(
+                [np.ones(len(rows)), np.full(len(rows), duration[str(label)])]
+            ),
+            terms=("(intercept)", "a"),
+            link=link,
+            design_kind="known",
+        )
+        frame = source.draw("unequal_informative", clusters, 11)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return LTMLE(
+                {"never": 0, "always": 1},
+                msm=msm,
+                n_folds=1,
+                simultaneous=False,
+                **source.ltmle_settings(),
+            ).fit(frame, outcome="Y", treatment=["A"], baseline=["W1", "W2"], id="cluster")
+
+    @pytest.mark.parametrize("link", ["identity", "logit"])
+    def test_the_link_and_term_count(self, link: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        family, design = "ltmle_in_sample", IN_SAMPLE_LTMLE_DESIGN
+        ship_longitudinal(
+            monkeypatch, {(family, design, "msm_identity"): 7, (family, design, "msm_logit"): 8}
+        )
+        result = self.fit(10, link)
+        coefficients = [n for n in result.estimates if n.startswith("msm_regimen[")]
+        assert {result.estimand_floors[n] for n in coefficients} == {FEW_CLUSTER_THRESHOLD}
+        assert {result.estimand_floor_reasons[n] for n in coefficients} == {
+            "outside the measured magnitudes"
+        }
+        ranges = dict(_inference_status.KIND_RANGES, end_msm_terms=2)
+        monkeypatch.setattr(longitudinal_estimator_module, "KIND_RANGES", ranges)
+        result = self.fit(10, link)
+        want = 7 if link == "identity" else 8
+        assert {result.estimand_floors[n] for n in coefficients} == {want}
+
+
+# ------------------------------------------------------------ test 8, derived estimates
+
+
+class TestTheDerivedEstimates:
+    """Test 8: an estimate derived after the fit reads 40, whatever its inputs read."""
+
+    def test_the_fold_evaluated_ratio_and_contrast(self) -> None:
+        result = point_fit("tmle_fold_evaluated_known", 8, estimands=("ate", "ey0", "ey1"))
+        assert {result[n].inference for n in ("ey0", "ey1")} == {"influence_curve"}
+        log_ratio = result.contrast(lambda x: x[0] / x[1], ["ey1", "ey0"], scale="ratio")
+        ratio = result.ratio("ey1", "ey0")
+        for derived in (log_ratio, ratio):
+            assert derived.inference == UNMEASURED_ESTIMAND_STATUS
+            assert (derived.estimand_floor, derived.floor_reason) == (
+                FEW_CLUSTER_THRESHOLD,
+                DERIVED,
+            )
+            assert derived.floor_count == 8
+
+    def test_at_forty_the_derived_estimate_is_ordinary(self) -> None:
+        result = point_fit(
+            "tmle_fold_evaluated_known", FEW_CLUSTER_THRESHOLD, estimands=("ate", "ey0", "ey1")
+        )
+        assert result.ratio("ey1", "ey0").inference == "influence_curve"
+
+    def test_the_ltmle_ratio(self) -> None:
+        result = ltmle_fit(12)
+        assert result["ey_regimen[always]"].inference == "influence_curve"
+        ratio = result.ratio("ey_regimen[always]", "ey_regimen[never]")
+        assert ratio.inference == UNMEASURED_ESTIMAND_STATUS
+        assert ratio.floor_reason == DERIVED
+
+    def test_the_bootstrap_carries_the_label(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        ship_point(monkeypatch, {("tmle_in_sample", "arm_mean"): 6})
+        result = point_fit(
+            "tmle_in_sample_known", 8, estimands=("ate", "ey0", "ey1"), n_bootstrap=20
+        )
+        assert not result["ey1"].bootstrap.below_floor
+        derived = result.contrast(lambda x: x[0] - x[1], ["ey1", "ey0"])
+        assert (derived.bootstrap.below_floor, derived.bootstrap.cluster_floor) == (
+            True,
+            FEW_CLUSTER_THRESHOLD,
+        )
+
+    def test_a_derived_estimate_of_a_derived_estimate_keeps_the_label(self) -> None:
+        from cleverly.inference.results import derived_floor
+
+        result = point_fit("tmle_fold_evaluated_known", 8, estimands=("ate", "ey0", "ey1"))
+        first = result.ratio("ey1", "ey0")
+        status, fields = derived_floor({"r": first}, ["r"], first.inference)
+        assert status == UNMEASURED_ESTIMAND_STATUS and fields["floor_reason"] == DERIVED
+
+    def test_the_precedence(self) -> None:
+        """A stacked fit at 8: ``ey1`` below its entry 10 reads the measured-estimate label,
+        and the contrast the unmeasured one with its reason. A fold-evaluated fit at 7, below
+        its family floor, keeps the fit's label on the derived estimate."""
+        stacked = point_fit("tmle_stacked_known", 8, estimands=("ate", "ey0", "ey1"))
+        assert stacked["ey1"].inference == FEW_CLUSTER_ESTIMAND_STATUS
+        derived = stacked.contrast(lambda x: x[0] - x[1], ["ey1", "ey0"])
+        assert derived.inference == UNMEASURED_ESTIMAND_STATUS
+        assert (derived.estimand_floor, derived.floor_reason) == (FEW_CLUSTER_THRESHOLD, DERIVED)
+        below = point_fit("tmle_fold_evaluated_known", 7, estimands=("ate", "ey0", "ey1"))
+        assert below["ey1"].inference == "few_cluster_plugin"
+        assert below.ratio("ey1", "ey0").inference == "few_cluster_plugin"
+
+    def test_the_record_order_decides(self) -> None:
+        """The mutations: the new record after ``few_cluster_estimand_plugin`` loses the reason,
+        and before ``few_cluster_plugin`` overrides the fit's own label."""
+        order = list(STATUS_RECORDS)
+        assert order.index("few_cluster_plugin") < order.index(UNMEASURED_ESTIMAND_STATUS)
+        assert order.index(UNMEASURED_ESTIMAND_STATUS) < order.index(FEW_CLUSTER_ESTIMAND_STATUS)
+        assert (
+            precedent_status([FEW_CLUSTER_ESTIMAND_STATUS, UNMEASURED_ESTIMAND_STATUS])
+            == UNMEASURED_ESTIMAND_STATUS
+        )
+        assert (
+            precedent_status(["few_cluster_plugin", UNMEASURED_ESTIMAND_STATUS])
+            == "few_cluster_plugin"
+        )
+
+    def test_the_count_is_the_fits(self) -> None:
+        """A weighted fit at 41 clusters with two of zero mass counts 39."""
+        frame = source.draw("equal10", 41, 5)
+        weights = np.where(frame["cluster"].isin(frame["cluster"].unique()[:2]), 0.0, 1.0)
+        frame = frame.assign(w=weights)
+        original = TMLE.fit
+
+        def weighted(self: Any, data: Any, **roles: Any) -> Any:
+            return original(self, data, weights="w", mechanism_law="target", **roles)
+
+        with warnings.catch_warnings(), mock.patch.object(TMLE, "fit", weighted):
+            warnings.simplefilter("ignore")
+            result = source.point_result(
+                "tmle_in_sample_known", frame, 41, estimands=("ate", "ey0", "ey1")
+            )
+        assert result["ey1"].floor_count == FEW_CLUSTER_THRESHOLD - 1
+        derived = result.contrast(lambda x: x[0] - x[1], ["ey1", "ey0"])
+        assert derived.inference == UNMEASURED_ESTIMAND_STATUS
+
+
+# ---------------------------------------------------------------- test 9, readers
+
+
+class TestTheStatusReaders:
+    """Test 9: every reader treats the unmeasured label as the measured-estimate one."""
+
+    def test_both_labels_are_estimand_floor_statuses(self) -> None:
+        assert {FEW_CLUSTER_ESTIMAND_STATUS, UNMEASURED_ESTIMAND_STATUS} == ESTIMAND_FLOOR_STATUSES
+        assert is_labelled(UNMEASURED_ESTIMAND_STATUS)
+        assert STATUS_RECORDS[UNMEASURED_ESTIMAND_STATUS].interval == "shown"
+
+    def test_the_marginal_bound_refuses_it(self) -> None:
+        from cleverly.exceptions import CapabilityError
+        from cleverly.sensitivity import marginal_sensitivity_bounds
+
+        result = point_fit("tmle_in_sample_known", 8, estimands=BINARY)
+        assert result["att"].inference == UNMEASURED_ESTIMAND_STATUS
+        with pytest.raises(CapabilityError):
+            marginal_sensitivity_bounds(result, estimand="att")
+
+    def test_the_reasons_are_the_closed_set(self) -> None:
+        result = point_fit("tmle_in_sample_known", 8, estimands=BINARY)
+        assert set(result.estimand_floor_reasons.values()) <= UNMEASURED_REASONS
+
+    def test_the_kind_sets_are_disjoint_from_the_reasons(self) -> None:
+        assert not (POINT_ESTIMAND_KINDS | LONGITUDINAL_ESTIMAND_KINDS) & UNMEASURED_REASONS
+
+    def test_a_design_is_frozen(self) -> None:
+        design = PanelDesign(1, 2, "none", "end")
+        with pytest.raises(AttributeError):
+            design.nodes = 2  # type: ignore[misc]
+        assert replace(design, nodes=2) != design
