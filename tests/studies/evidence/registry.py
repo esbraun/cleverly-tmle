@@ -800,6 +800,12 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.fold_targeted_cvtmle import STUDY as FOLD_TARGETED_CVTMLE
     from tests.studies.known_score_att import STUDY as KNOWN_SCORE_ATT
     from tests.studies.learned_regimen_ltmle import STUDY as LEARNED_REGIMEN_LTMLE
+    from tests.studies.learned_regimen_ltmle_three_node import (
+        STUDY as LEARNED_REGIMEN_LTMLE_THREE_NODE,
+    )
+    from tests.studies.learned_regimen_ltmle_three_node_adaptive import (
+        STUDY as LEARNED_REGIMEN_LTMLE_THREE_NODE_ADAPTIVE,
+    )
     from tests.studies.learned_rule_arms import STUDY as LEARNED_RULE_ARMS
     from tests.studies.learned_rule_compositions import STUDY as LEARNED_RULE_COMPOSITIONS
     from tests.studies.learned_rule_contrast import STUDY as LEARNED_RULE_CONTRAST
@@ -911,6 +917,8 @@ def registered() -> tuple[StudyRecord, ...]:
         LEARNED_RULE_OPTIMAL_COMPOSITIONS,
         LEARNED_RULE_CONTRAST_COMPARATORS,
         LEARNED_REGIMEN_LTMLE,
+        LEARNED_REGIMEN_LTMLE_THREE_NODE,
+        LEARNED_REGIMEN_LTMLE_THREE_NODE_ADAPTIVE,
         CONDITIONAL_PROJECTION,
         PROJECTION_COMPOSITIONS,
         PROJECTION_EVIDENCE,

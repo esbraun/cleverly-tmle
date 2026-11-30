@@ -63,7 +63,7 @@ from __future__ import annotations
 import copy
 from abc import ABCMeta, abstractmethod
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 from itertools import pairwise
 from types import MappingProxyType
@@ -243,6 +243,7 @@ from . import _memory_guard
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..assessment import AssessmentReport
+    from ..learners.kept import FittedLearners
     from .collaborative import SurvivalSelection
     from .drift import DriftRecord
 from .._summary import Detail, Summary, check_detail
@@ -250,7 +251,16 @@ from ..interventions.learned import _unweighted_member
 from ..interventions.policy import Support as DeclaredSupport
 from ..interventions.policy import declares_fitted, tuned_maps
 from ..learners._fitting import seed_unset, supports_sample_weight
-from ..learners._keeping import LATER_RELEASE_REFUSAL, check_keep_learners, refuse_keeping
+from ..learners._keeping import (
+    DrawHandle,
+    KeepingError,
+    check_keep_learners,
+    continued_by,
+    keeps_learners,
+    not_kept,
+    reopened,
+)
+from ..learners._keeping import draw as keeping_draw
 from ..learners.crossfit import (
     CrossFitPlan,
     Folds,
@@ -1950,6 +1960,9 @@ class LongitudinalRepeat:
     learned_regimen : LearnedRegimenRecord or None
         The fold rules of a :class:`~cleverly.longitudinal.LearnedRegimen` fit, and ``None``
         on every other fit.
+    fitted_learners : FittedLearners or None
+        The draw's fitted fold learners under ``keep_learners=True``
+        (:class:`~cleverly.learners.kept.FittedLearners`), and ``None`` when nothing was kept.
     """
 
     folds: Folds
@@ -1963,6 +1976,20 @@ class LongitudinalRepeat:
     isotonic_moves: tuple[tuple[str, str | None, int, float, float], ...] = ()
     initial_hazards: InitialHazards | None = None
     learned_regimen: LearnedRegimenRecord | None = None
+    fitted_learners: FittedLearners | None = field(default=None, repr=False, compare=False)
+
+
+@contextmanager
+def _draw_frame(
+    handle: DrawHandle | None, folds: Folds, owner: object
+) -> Iterator[DrawHandle | None]:
+    """The keeping frame of one draw: the one its tuners opened, else a new one."""
+    if handle is not None:
+        with reopened(handle):
+            yield handle
+        return
+    with keeping_draw(folds, owner) as kept:
+        yield kept
 
 
 class _DrawOutcome(NamedTuple):
@@ -2055,6 +2082,9 @@ class _Preflight(NamedTuple):
     #: The memory guard's prediction the call was admitted with (X106 J2d); ``None`` for an
     #: estimator or a bootstrap replicate the guard does not check.
     memory: _memory_guard.Prediction | None = None
+    #: The keeping draw the first draw's tuned caps were fitted in, under
+    #: ``keep_learners=True``; the draw's fit files into it too.
+    first_draw: DrawHandle | None = None
 
 
 @dataclass(frozen=True)
@@ -2260,10 +2290,17 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
     #: :attr:`~cleverly.estimators.TMLEResult.assessment_family`; the method identity is
     #: :attr:`fitted_method`.
     assessment_family: ClassVar[str] = "longitudinal"
-    #: The longitudinal family keeps no fold learners yet: ``keep_learners=True`` is refused.
-    fitted_learners: ClassVar[None] = None
 
     # --------------------------------------------------------------- repeats
+
+    @property
+    def fitted_learners(self) -> FittedLearners | None:
+        """The first draw's fitted fold learners under ``keep_learners=True``, else ``None``.
+
+        Each draw's are on :attr:`repeats` (``result.repeats[r].fitted_learners``); see
+        :mod:`cleverly.learners.kept`.
+        """
+        return self.repeats[0].fitted_learners
 
     @property
     def fits(self) -> dict[str, RegimenFit]:
@@ -5836,9 +5873,7 @@ class _SequentialEstimator:
         keep_learners: bool = False,
         **refused: Any,
     ) -> None:
-        # Before any other setting: the longitudinal sites keep no learners yet (K2).
-        if check_keep_learners(keep_learners):
-            refuse_keeping(LATER_RELEASE_REFUSAL.format(cls=type(self).__name__))
+        self.keep_learners = check_keep_learners(keep_learners)
         _validate_learner(outcome_learner, "outcome_learner")
         _validate_learner(pseudo_learner, "pseudo_learner")
         _validate_learner(treatment_learner, "treatment_learner")
@@ -6104,6 +6139,7 @@ class _SequentialEstimator:
             return estimates
         folds, seed = draw
         refitter = copy.copy(self)
+        refitter.keep_learners = False
         refitter.cluster_variance = "influence_curve"
         refitter.n_jobs = 1
         cluster = data.cluster
@@ -6111,12 +6147,14 @@ class _SequentialEstimator:
         def one(code: int) -> tuple[int, dict[str, ParameterEstimate] | None, str]:
             keep = leave_one_cluster_out(cluster, code)
             try:
-                with _suppressed():
+                with _suppressed(), not_kept("cluster jackknife refit"):
                     result = refitter.refit(
                         data.subset(keep),
                         frozen_folds=(refit_folds(folds, keep),),
                         frozen_seeds=(seed,),
                     )
+            except KeepingError:
+                raise  # a defect in cleverly, never a failed refit
             except Exception as error:  # recorded on the estimate, never ignored
                 return code, None, f"{type(error).__name__}: {str(error)[:80]}"
             return code, dict(result.estimates), ""
@@ -6592,6 +6630,7 @@ class _SequentialEstimator:
         return profile_phases()
 
     @records_fit
+    @keeps_learners
     def fit(
         self,
         data: Any,
@@ -6743,7 +6782,8 @@ class _SequentialEstimator:
         )
         # ``ratio=None`` resolved in the preflight; the resolved copy fits, so the result it
         # keeps reads the same route on a refit.
-        return state.estimator._fit_preflighted(state)
+        with continued_by(state.estimator):
+            return state.estimator._fit_preflighted(state)
 
     def _fit_preflighted(self, state: _Preflight) -> LongitudinalResult:
         """:meth:`fit` after :meth:`_preflight`, by the estimator whose ``ratio`` it resolved."""
@@ -6796,40 +6836,53 @@ class _SequentialEstimator:
         repeated = len(draws) > 1
         # A tuned plan holds the maps of its split's folds (the classifier route stacks the
         # map at each fold's tuner), so each further draw resolves its own (X75 part (g)).
-        draw_plans = [plans] + [
-            self._resolve_tilts(prepared, resolve_tuned_plans(regimens, prepared, folds))
-            if tuned_folds is not None
-            else plans
-            for folds, _ in draws[1:]
-        ]
-        outcomes = [
-            self._fit_draw(
-                prepared,
-                draw_plans[index],
-                folds,
-                seed,
-                # At one draw the learners keep ``random_state``, unchanged.  Each draw of a
-                # repeated fit hands its own seed to every learner, so a Super Learner's
-                # inner folds redraw with the outer split.
-                learner_seed=seed if repeated else self.random_state,
-                scaler=scaler,
-                bounds=bounds,
-                horizons=horizons,
-                model=model,
-                reference=reference,
-                classification=classification,
-                node_bounds=resolved_bounds,
-                separable=separable,
-                boundary_reach=self._boundary_reach(
+        # Under ``keep_learners=True`` each draw's tuners and fits file into the draw's frame;
+        # at the default every handle is ``None``.
+        handles: list[DrawHandle | None] = [state.first_draw]
+        draw_plans = [plans]
+        for folds, _ in draws[1:]:
+            if tuned_folds is None:
+                handles.append(None)
+                draw_plans.append(plans)
+                continue
+            with keeping_draw(folds, self) as handle:
+                draw_plans.append(
+                    self._resolve_tilts(prepared, resolve_tuned_plans(regimens, prepared, folds))
+                )
+            handles.append(handle)
+        outcomes = []
+        for index, (folds, seed) in enumerate(draws):
+            with _draw_frame(handles[index], folds, self) as kept:
+                outcome = self._fit_draw(
                     prepared,
-                    plans,
-                    repeated=repeated,
-                    learned=learned is not None,
-                    separable=bool(separable),
-                ),
-            )
-            for index, (folds, seed) in enumerate(draws)
-        ]
+                    draw_plans[index],
+                    folds,
+                    seed,
+                    # At one draw the learners keep ``random_state``, unchanged.  Each draw of
+                    # a repeated fit hands its own seed to every learner, so a Super
+                    # Learner's inner folds redraw with the outer split.
+                    learner_seed=seed if repeated else self.random_state,
+                    scaler=scaler,
+                    bounds=bounds,
+                    horizons=horizons,
+                    model=model,
+                    reference=reference,
+                    classification=classification,
+                    node_bounds=resolved_bounds,
+                    separable=separable,
+                    boundary_reach=self._boundary_reach(
+                        prepared,
+                        plans,
+                        repeated=repeated,
+                        learned=learned is not None,
+                        separable=bool(separable),
+                    ),
+                )
+            if kept is not None:
+                outcome = outcome._replace(
+                    draw=replace(outcome.draw, fitted_learners=kept.learners)
+                )
+            outcomes.append(outcome)
         repeats = tuple(outcome.draw for outcome in outcomes)
         parameter_index = outcomes[0].parameter_index
         plans = outcomes[0].plans
@@ -7118,26 +7171,28 @@ class _SequentialEstimator:
         if self.ratio is None:
             # ``ratio=None`` resolves once, on the prepared data, before any check reads it:
             # the resolved copy runs every check and returns itself as ``estimator``.
-            return self._resolved(prepared)._preflight(
-                prepared,
-                outcome=None,
-                treatment=None,
-                baseline=None,
-                time_varying=None,
-                censoring=None,
-                id=None,
-                weights=None,
-                weights_type="probability",
-                weights_estimated=False,
-                family="auto",
-                continuous_treatment=(),
-                treatment_probabilities=None,
-                censoring_probabilities=None,
-                mechanism_law=None,
-                dose_atoms=None,
-                eliminate=(),
-                preview=preview,
-            )
+            resolved = self._resolved(prepared)
+            with continued_by(resolved):
+                return resolved._preflight(
+                    prepared,
+                    outcome=None,
+                    treatment=None,
+                    baseline=None,
+                    time_varying=None,
+                    censoring=None,
+                    id=None,
+                    weights=None,
+                    weights_type="probability",
+                    weights_estimated=False,
+                    family="auto",
+                    continuous_treatment=(),
+                    treatment_probabilities=None,
+                    censoring_probabilities=None,
+                    mechanism_law=None,
+                    dose_atoms=None,
+                    eliminate=(),
+                    preview=preview,
+                )
         if self.ratio == "classifier" and not preview:
             self._warn_dose_clusters(prepared)
         refusal = self._jackknife_data_refusal(prepared, learned)
@@ -7211,6 +7266,7 @@ class _SequentialEstimator:
         # mechanism was evaluated at cannot disagree about what the regimen assigned.
         tuned_folds: Folds | None = None
         draws: list[tuple[Folds, int | None]] | None = None
+        first_draw: DrawHandle | None = None
         if learned is not None:
             # The plan holds no rule until each training fold learns one, so the preflights
             # below read the four static plans whose followers the fold regressions need.
@@ -7244,7 +7300,10 @@ class _SequentialEstimator:
                 # tuned plans; :meth:`_planned_fits` names them in ``unpreviewed``.
                 plans = None
             else:
-                plans = resolve_tuned_plans(regimens, prepared, tuned_folds)
+                # The first draw's tuners are its learners: the draw opens here, and its
+                # fit files into it (:meth:`_fit_preflighted`).
+                with keeping_draw(tuned_folds, self) as first_draw:
+                    plans = resolve_tuned_plans(regimens, prepared, tuned_folds)
                 # A fold-average plan reports under its own label; a reference that is one
                 # is read under that label too.
                 for declared, plan in zip(regimens, plans, strict=True):
@@ -7383,6 +7442,7 @@ class _SequentialEstimator:
                 multinode=is_multinode(prepared),
                 later=bool(later_covariates(prepared)),
                 separable=len(separable) if separable else 0,
+                learned_nodes=int(prepared.n_times) if learned is not None else 0,
             )
         return _Preflight(
             prepared=prepared,
@@ -7402,6 +7462,7 @@ class _SequentialEstimator:
             horizons=horizons,
             estimator=self,
             memory=memory,
+            first_draw=first_draw,
         )
 
     def _planned_fits(
@@ -7610,7 +7671,7 @@ class _SequentialEstimator:
             # one, and its inner rule folds have no count here.
             raise CapabilityError(
                 "The planned-fit preview does not count a LearnedRegimen fit: "
-                "CausalStudy.identify does not declare a learned two-node regimen (X11 (b2) "
+                "CausalStudy.identify does not declare a learned regimen (X11 (b2) "
                 "in docs/roadmap.md), so no estimate call fits one.",
                 reason=RefusalReason.IMPLEMENTATION_GAP,
                 alternative=(
@@ -8352,7 +8413,7 @@ class _SequentialEstimator:
             random_state=learner_seed,
         )
         pseudo_learner = self._pseudo_learner(learner_seed)
-        # A learned regimen learns each fold's rule pair before the mechanism is fitted, because
+        # A learned regimen learns each fold's rule sequence before the mechanism is fitted, because
         # the mechanism is evaluated at each row's own learned rule (X11 (b)).
         rules: LearnedRules | None = None
         learned_record: LearnedRegimenRecord | None = None
@@ -8883,6 +8944,7 @@ class _SequentialEstimator:
         everything.
         """
         replicate = copy.copy(self)
+        replicate.keep_learners = False
         replicate._record_support = False
         replicate._check_memory = False
         replicate.n_bootstrap = 0
@@ -9076,6 +9138,8 @@ class _SequentialEstimator:
         and no study's reported rows, since a refit returns every row it builds.
         """
         template = copy.copy(self)
+        # A refit is not the reported fit: it keeps no learners.
+        template.keep_learners = False
         template._record_support = False
         template._reported_rows = None
         template.n_bootstrap = 0
@@ -10082,6 +10146,10 @@ class LTMLE(_SequentialEstimator):
         Worker count for the parallel fan-out of the recursion.  With ``n_bootstrap > 0``
         the replicates run in parallel and each replicate fit runs with one worker, so
         there is one parallel layer.
+    keep_learners : bool
+        Keep each fold's fitted learner of every nuisance, in every draw, on the result as
+        ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
+        Keeping changes no reported number.
     n_bootstrap : int
         Full-refit bootstrap replicates, ``0`` for none.  Otherwise at least 2.  Each
         replicate resamples whole rows of the wide table, or whole clusters, and refits
@@ -10300,6 +10368,7 @@ class LTMLE(_SequentialEstimator):
         random_state: int | None = None,
         run_id: str | None = None,
         n_jobs: int = 1,
+        keep_learners: bool = False,
         n_bootstrap: int = 0,
         bootstrap_resampling: Resampling = "auto",
         bootstrap_interval: BootstrapInterval = "percentile",
@@ -10361,6 +10430,7 @@ class LTMLE(_SequentialEstimator):
             random_state=random_state,
             run_id=run_id,
             n_jobs=n_jobs,
+            keep_learners=keep_learners,
             n_bootstrap=n_bootstrap,
             bootstrap_resampling=bootstrap_resampling,
             bootstrap_interval=bootstrap_interval,
@@ -10500,6 +10570,10 @@ class SDR(_SequentialEstimator):
         An identifier of your own, recorded on :attr:`LongitudinalResult.provenance`.
     n_jobs : int
         Worker count for the parallel fan-out.
+    keep_learners : bool
+        Keep each fold's fitted learner of every nuisance, in every draw, on the result as
+        ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
+        Keeping changes no reported number.
     n_bootstrap : int
         Full-refit bootstrap replicates, ``0`` for none, computed as for :class:`LTMLE`.
         The registered long-horizon SDR rows (``G46.sdr``) license the BCa interval of an
@@ -10607,6 +10681,7 @@ class SDR(_SequentialEstimator):
         random_state: int | None = None,
         run_id: str | None = None,
         n_jobs: int = 1,
+        keep_learners: bool = False,
         n_bootstrap: int = 0,
         bootstrap_resampling: Resampling = "auto",
         bootstrap_interval: BootstrapInterval = "percentile",
@@ -10650,6 +10725,7 @@ class SDR(_SequentialEstimator):
             random_state=random_state,
             run_id=run_id,
             n_jobs=n_jobs,
+            keep_learners=keep_learners,
             n_bootstrap=n_bootstrap,
             bootstrap_resampling=bootstrap_resampling,
             bootstrap_interval=bootstrap_interval,
@@ -10820,6 +10896,10 @@ class IPSI(_SequentialEstimator):
         An identifier of your own, recorded on :attr:`LongitudinalResult.provenance`.
     n_jobs : int
         Worker count for the parallel fan-out.
+    keep_learners : bool
+        Keep each fold's fitted learner of every nuisance, in every draw, on the result as
+        ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
+        Keeping changes no reported number.
     n_bootstrap : int
         Full-refit bootstrap replicates, ``0`` for none.  The bootstrap publishes the
         interval that ``bootstrap_interval`` names and a sup-t band beside the fit's own
@@ -10911,6 +10991,7 @@ class IPSI(_SequentialEstimator):
         random_state: int | None = None,
         run_id: str | None = None,
         n_jobs: int = 1,
+        keep_learners: bool = False,
         n_bootstrap: int = 0,
         bootstrap_resampling: Resampling = "auto",
         bootstrap_interval: BootstrapInterval = "percentile",
@@ -10952,6 +11033,7 @@ class IPSI(_SequentialEstimator):
             random_state=random_state,
             run_id=run_id,
             n_jobs=n_jobs,
+            keep_learners=keep_learners,
             n_bootstrap=n_bootstrap,
             bootstrap_resampling=bootstrap_resampling,
             bootstrap_interval=bootstrap_interval,
@@ -11194,6 +11276,7 @@ class _Baseline(_SequentialEstimator, metaclass=ABCMeta):
         random_state: int | None = None,
         run_id: str | None = None,
         n_jobs: int = 1,
+        keep_learners: bool = False,
         n_bootstrap: int = 0,
         bootstrap_resampling: Resampling = "auto",
         density_bins: int | None = None,
@@ -11241,6 +11324,7 @@ class _Baseline(_SequentialEstimator, metaclass=ABCMeta):
             random_state=random_state,
             run_id=run_id,
             n_jobs=n_jobs,
+            keep_learners=keep_learners,
             n_bootstrap=n_bootstrap,
             bootstrap_resampling=bootstrap_resampling,
             density_bins=density_bins,
@@ -11354,6 +11438,10 @@ class SequentialGComputation(_Baseline):  # numpydoc ignore=PR01,PR02
         An identifier of your own, recorded on :attr:`LongitudinalResult.provenance`.
     n_jobs : int
         Worker count for the parallel fan-out.
+    keep_learners : bool
+        Keep each fold's fitted learner of every nuisance, in every draw, on the result as
+        ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
+        Keeping changes no reported number.
     n_bootstrap : int
         Full-refit bootstrap replicates, ``0`` for none.  When the fit publishes its interval
         (every model a :class:`~cleverly.learners.GLM`), the bootstrap publishes a
@@ -11590,6 +11678,10 @@ class SequentialIPW(_Baseline):  # numpydoc ignore=PR01,PR02
         An identifier of your own, recorded on :attr:`LongitudinalResult.provenance`.
     n_jobs : int
         Worker count for the parallel fan-out.
+    keep_learners : bool
+        Keep each fold's fitted learner of every nuisance, in every draw, on the result as
+        ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
+        Keeping changes no reported number.
     n_bootstrap : int
         Full-refit bootstrap replicates, ``0`` for none.  When the fit publishes its interval
         (every model a :class:`~cleverly.learners.GLM`), the bootstrap publishes a
