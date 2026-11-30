@@ -127,6 +127,7 @@ from ..exceptions import (
     Refusal,
     RefusalReason,
 )
+from ..learners._keeping import kept_as
 from ..learners.crossfit import Folds
 from ..learners.density import UNMOVED_WARNING, ConditionalDensity, MixedDensity, warn_if_flat
 from .fitted import FittedPolicy, fitted_target_refusal
@@ -4610,39 +4611,41 @@ class PolicySet:
                     for fold_policies in by_fold
                 ]
         bounds = declared_support_bounds(data) if data.is_continuous_treatment else None
+        kept_names = _branch_names([str(declared[index].name) for index, _ in owners])
         for c in range(count):
-            evaluated = classifier_ratio(
-                learner,
-                data.mechanism_covariates,
-                block(a),
-                ((1.0, block(shifted[:, c])),),
-                data.weights,
-                folds,
-                evaluate_at=[block(a), *(block(shifted[:, s]) for s in range(count))],
-                groups=data.cluster,
-                n_jobs=n_jobs,
-                atoms=atoms,
-                assigned_by_fold=(
-                    None
-                    if fold_columns is None
-                    else [((1.0, block(fold[:, c])),) for fold in fold_columns]
-                ),
-                steps=(
-                    _policy_steps(
-                        [[branches[c]] for branches in branch_sets],
-                        frame,
-                        data.n,
-                        bounds,
-                        a,
-                        atoms,
-                    )
-                    if branch_sets
-                    else None
-                ),
-            )
-            ratio[:, c] = evaluated[0]
-            for s in range(count):
-                ratio_at[:, s, c] = evaluated[s + 1]
+            with kept_as(regimen=kept_names[c]):
+                evaluated = classifier_ratio(
+                    learner,
+                    data.mechanism_covariates,
+                    block(a),
+                    ((1.0, block(shifted[:, c])),),
+                    data.weights,
+                    folds,
+                    evaluate_at=[block(a), *(block(shifted[:, s]) for s in range(count))],
+                    groups=data.cluster,
+                    n_jobs=n_jobs,
+                    atoms=atoms,
+                    assigned_by_fold=(
+                        None
+                        if fold_columns is None
+                        else [((1.0, block(fold[:, c])),) for fold in fold_columns]
+                    ),
+                    steps=(
+                        _policy_steps(
+                            [[branches[c]] for branches in branch_sets],
+                            frame,
+                            data.n,
+                            bounds,
+                            a,
+                            atoms,
+                        )
+                        if branch_sets
+                        else None
+                    ),
+                )
+                ratio[:, c] = evaluated[0]
+                for s in range(count):
+                    ratio_at[:, s, c] = evaluated[s + 1]
         moved = np.asarray(shifted != a[:, None], dtype=bool)
         mixing = None if count == len(declared) else _mixing(len(declared), owners)
         code = 0.0
@@ -4704,24 +4707,28 @@ class PolicySet:
                 fold_assigned.append([data.component_design(values) for values in own])
         ratio = np.zeros((data.n, count))
         ratio_at = np.zeros((data.n, count, count))
+        kept_names = _branch_names([str(policy.name) for _, policy, _ in setup.owners])
         for c in range(count):
-            evaluated = classifier_ratio(
-                learner,
-                data.mechanism_covariates,
-                observed,
-                ((1.0, assigned[c]),),
-                data.weights,
-                folds,
-                evaluate_at=[observed, *assigned],
-                groups=data.cluster,
-                n_jobs=n_jobs,
-                assigned_by_fold=(
-                    None if fold_assigned is None else [((1.0, fold[c]),) for fold in fold_assigned]
-                ),
-            )
-            ratio[:, c] = evaluated[0]
-            for s in range(count):
-                ratio_at[:, s, c] = evaluated[s + 1]
+            with kept_as(regimen=kept_names[c]):
+                evaluated = classifier_ratio(
+                    learner,
+                    data.mechanism_covariates,
+                    observed,
+                    ((1.0, assigned[c]),),
+                    data.weights,
+                    folds,
+                    evaluate_at=[observed, *assigned],
+                    groups=data.cluster,
+                    n_jobs=n_jobs,
+                    assigned_by_fold=(
+                        None
+                        if fold_assigned is None
+                        else [((1.0, fold[c]),) for fold in fold_assigned]
+                    ),
+                )
+                ratio[:, c] = evaluated[0]
+                for s in range(count):
+                    ratio_at[:, s, c] = evaluated[s + 1]
         return cls._from_vector(declared, names, setup, shifted, ratio, ratio_at, reference)
 
     @classmethod
@@ -6180,3 +6187,16 @@ def refuse_unsupported_doses(
         reason=RefusalReason.INVALID_DECLARATION,
         alternative=alternative,
     )
+
+
+def _branch_names(policies: list[str]) -> list[str]:
+    """The kept-learner name of each classifier branch: its policy, and its position when the
+    policy has several branches."""
+    seen: dict[str, int] = {}
+    total = {name: policies.count(name) for name in policies}
+    out = []
+    for name in policies:
+        position = seen.get(name, 0)
+        seen[name] = position + 1
+        out.append(name if total[name] == 1 else f"{name}[{position}]")
+    return out

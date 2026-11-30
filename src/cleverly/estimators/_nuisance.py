@@ -52,6 +52,7 @@ from ..learners._fitting import (
     predict_mean,
     predict_probabilities,
 )
+from ..learners._keeping import file_fit, held_out, kept_as
 from ..learners.crossfit import _IN_SAMPLE_REMEDY, _POST_DRAW_REMEDY, Folds
 from ..learners.density import ConditionalDensity, MixedDensity, fit_conditional_density
 from ..learners.screeners import (
@@ -69,6 +70,7 @@ from .direct_effect import check_level
 
 if TYPE_CHECKING:  # `reduced` imports this module, so the dependency only goes one way
     from ..inference.influence import ParameterEstimate
+    from ..learners.kept import FittedLearners
     from .reduced import MissingOutcomeReducedSet, ReducedSet
 
 __all__ = [
@@ -896,6 +898,9 @@ class NuisanceEstimates:
     #: (:class:`NodePredictions`); ``None`` on every other fit.  :attr:`outcome` then holds
     #: the observed-dose predictions and no arms.
     node_predictions: NodePredictions | None = None
+    #: The draw's fitted fold learners under ``keep_learners=True``
+    #: (:class:`~cleverly.learners.kept.FittedLearners`); ``None`` when nothing was kept.
+    fitted_learners: FittedLearners | None = None
 
     def at_fold(self, fold: int) -> NuisanceEstimates:
         """The same nuisances with every mechanism replaced by entry ``fold`` of the slabs.
@@ -1350,7 +1355,9 @@ def cross_fit_companion(
     def fit(rows: IntArray) -> Learner:
         value = one_value(rows)
         if value is not None:
-            return ConstantFit(value)
+            constant = ConstantFit(value)
+            file_fit(constant)
+            return constant
         row_weights = weights
         if mean_one_weights:
             row_weights = np.array(weights, dtype=float, copy=True)
@@ -1405,7 +1412,8 @@ def cross_fit_companion(
 
     if folds.is_single:
         rows = np.flatnonzero(mask)
-        model = fit(rows)
+        with held_out(0, folds):
+            model = fit(rows)
         if constant_folds is not None and isinstance(model, ConstantFit):
             constant_folds.append(0)
         if models is not None:
@@ -1438,7 +1446,8 @@ def cross_fit_companion(
             raise ValueError(
                 f"a cross-fitting fold has no trainable rows for a nuisance model. {remedy}"
             )
-        model = fit(rows)
+        with held_out(fold, folds):
+            model = fit(rows)
         predictions = predict_all(model, test)
         return (
             fold,
@@ -1502,6 +1511,37 @@ class ConstantFit:
     """
 
     value: float
+
+    def predict(self, X: Any) -> FloatArray:
+        """Predict ``value`` at every row.
+
+        Parameters
+        ----------
+        X : array-like
+            ``(m, p)`` rows.
+
+        Returns
+        -------
+        ndarray
+            ``(m,)``.
+        """
+        return np.full(np.asarray(X).shape[0], self.value, dtype=float)
+
+    def predict_proba(self, X: Any) -> FloatArray:
+        """The probabilities of classes ``0`` and ``1``.
+
+        Parameters
+        ----------
+        X : array-like
+            ``(m, p)`` rows.
+
+        Returns
+        -------
+        ndarray
+            ``(m, 2)``, columns ``1 - value`` and ``value``.
+        """
+        value = self.predict(X)
+        return np.column_stack([1.0 - value, value])
 
 
 def _companion_matrix(design: CompanionDesign, fold: int) -> FloatArray:
@@ -2043,24 +2083,25 @@ def _fit_outcome_by_arm(
                     position=position,
                     last=position == len(arms) - 1,
                 )
-        predictions, at_companion, arm_diagnostics = cross_fit_companion(
-            learner,
-            train_design,
-            target,
-            data.weights,
-            folds,
-            task=task,
-            predict_designs=predict_designs,
-            companion_designs=companion_designs,
-            fit_mask=eligible[arm],
-            groups=data.cluster,
-            clip=clip,
-            n_jobs=n_jobs,
-            remedy=remedy,
-            only=only,
-            constant_folds=constant_folds,
-            companion_reduce=reduce,
-        )
+        with kept_as(arm=float(arm)):
+            predictions, at_companion, arm_diagnostics = cross_fit_companion(
+                learner,
+                train_design,
+                target,
+                data.weights,
+                folds,
+                task=task,
+                predict_designs=predict_designs,
+                companion_designs=companion_designs,
+                fit_mask=eligible[arm],
+                groups=data.cluster,
+                clip=clip,
+                n_jobs=n_jobs,
+                remedy=remedy,
+                only=only,
+                constant_folds=constant_folds,
+                companion_reduce=reduce,
+            )
         per_arm[arm] = predictions
         diagnostics.extend(arm_diagnostics)
         keys = [_rule_design_key(level) for level in rule_levels]
@@ -2631,15 +2672,16 @@ def fit_nuisances(
         # The density route at a vector treatment: the chain rule over the components, and
         # each policy's induced density by its preimages (interventions.joint_density).
         propensity = Propensity(np.zeros((data.n, 0)), ())
-        policy_set = PolicySet.evaluate_vector_density(
-            tuple(policies),
-            data,
-            treatment_model,
-            folds,
-            reference=policy_reference,
-            n_bins=density_bins,
-            n_jobs=n_jobs,
-        )
+        with kept_as(nuisance="density", role="treatment_learner"):
+            policy_set = PolicySet.evaluate_vector_density(
+                tuple(policies),
+                data,
+                treatment_model,
+                folds,
+                reference=policy_reference,
+                n_bins=density_bins,
+                n_jobs=n_jobs,
+            )
         diagnostics["density"] = policy_set.joint.diagnostics if policy_set.joint else {}
     elif vector or (data.is_continuous_treatment and policies and policy_ratio == "classifier"):
         # The classifier route of Diaz et al. (2023), Section 5.4: no density is fitted, and
@@ -2654,15 +2696,16 @@ def fit_nuisances(
                 node=data.treatment_name,
             )
         propensity = Propensity(np.zeros((data.n, 0)), ())
-        policy_set = PolicySet.evaluate_by_classifier(
-            tuple(policies),
-            data,
-            treatment_model,
-            folds,
-            reference=policy_reference,
-            n_jobs=n_jobs,
-            by_fold=policy_by_fold,
-        )
+        with kept_as(nuisance="ratio", role="treatment_learner"):
+            policy_set = PolicySet.evaluate_by_classifier(
+                tuple(policies),
+                data,
+                treatment_model,
+                folds,
+                reference=policy_reference,
+                n_jobs=n_jobs,
+                by_fold=policy_by_fold,
+            )
     elif data.is_continuous_treatment:
         # A dose has no arms, so there is no P(A = a | W) to classify: the mechanism is a
         # density. The learner is the same one either way -- fit_conditional_density
@@ -2678,30 +2721,32 @@ def fit_nuisances(
                 node=data.treatment_name,
             )
             density_diagnostics: Any
-            density, density_diagnostics = fit_mixed_density(
-                treatment_model,
-                data.mechanism_covariates,
-                data.treatment,
-                data.weights,
-                folds,
-                atoms=data.dose_atoms,
-                n_bins=density_bins,
-                groups=groups,
-                n_jobs=n_jobs,
-                support=declared_support_bounds(data),
-            )
+            with kept_as(nuisance="density", role="treatment_learner"):
+                density, density_diagnostics = fit_mixed_density(
+                    treatment_model,
+                    data.mechanism_covariates,
+                    data.treatment,
+                    data.weights,
+                    folds,
+                    atoms=data.dose_atoms,
+                    n_bins=density_bins,
+                    groups=groups,
+                    n_jobs=n_jobs,
+                    support=declared_support_bounds(data),
+                )
         else:
-            density, density_diagnostics = fit_conditional_density(
-                treatment_model,
-                data.mechanism_covariates,
-                data.treatment,
-                data.weights,
-                folds,
-                n_bins=density_bins,
-                support=declared_support_bounds(data),
-                groups=groups,
-                n_jobs=n_jobs,
-            )
+            with kept_as(nuisance="density", role="treatment_learner"):
+                density, density_diagnostics = fit_conditional_density(
+                    treatment_model,
+                    data.mechanism_covariates,
+                    data.treatment,
+                    data.weights,
+                    folds,
+                    n_bins=density_bins,
+                    support=declared_support_bounds(data),
+                    groups=groups,
+                    n_jobs=n_jobs,
+                )
         diagnostics["density"] = density_diagnostics
         propensity = Propensity(np.zeros((data.n, 0)), ())
         if policies:
@@ -2718,21 +2763,22 @@ def fit_nuisances(
             np.arange(data.n), np.searchsorted(np.asarray(arms), np.asarray(data.treatment))
         ]
         tilt = np.asarray(data.weights, dtype=float) / at_arm
-        ratio, _, propensity_diagnostics = cross_fit_companion(
-            treatment_model,
-            data.mechanism_covariates,
-            data.treatment,
-            tilt,
-            folds,
-            task="classification",
-            predict_designs={"g": data.mechanism_covariates},
-            companion_designs={},
-            groups=groups,
-            clip=(0.0, 1.0),
-            classes=arms,
-            n_jobs=n_jobs,
-            mean_one_weights=True,
-        )
+        with kept_as(nuisance="propensity", role="treatment_learner"):
+            ratio, _, propensity_diagnostics = cross_fit_companion(
+                treatment_model,
+                data.mechanism_covariates,
+                data.treatment,
+                tilt,
+                folds,
+                task="classification",
+                predict_designs={"g": data.mechanism_covariates},
+                companion_designs={},
+                groups=groups,
+                clip=(0.0, 1.0),
+                classes=arms,
+                n_jobs=n_jobs,
+                mean_one_weights=True,
+            )
         product = declared * ratio["g"]
         propensity = TiltedPropensity(product / product.sum(axis=1, keepdims=True), arms)
         if propensity_diagnostics:
@@ -2780,22 +2826,25 @@ def fit_nuisances(
             )
     elif fit_treatment:
         fold_mechanisms: list[MechanismFit] = []
-        propensity_out, propensity_companion, propensity_diagnostics = cross_fit_companion(
-            treatment_model,
-            data.mechanism_covariates,
-            data.treatment,
-            data.weights,
-            folds,
-            task="classification",
-            predict_designs={"g": data.mechanism_covariates},
-            companion_designs={} if companion is None else {"g": companion.mechanism_covariates},
-            fit_mask=recorded,
-            groups=groups,
-            clip=(0.0, 1.0),
-            classes=arms,
-            n_jobs=n_jobs,
-            mechanisms=fold_mechanisms,
-        )
+        with kept_as(nuisance="propensity", role="treatment_learner"):
+            propensity_out, propensity_companion, propensity_diagnostics = cross_fit_companion(
+                treatment_model,
+                data.mechanism_covariates,
+                data.treatment,
+                data.weights,
+                folds,
+                task="classification",
+                predict_designs={"g": data.mechanism_covariates},
+                companion_designs={}
+                if companion is None
+                else {"g": companion.mechanism_covariates},
+                fit_mask=recorded,
+                groups=groups,
+                clip=(0.0, 1.0),
+                classes=arms,
+                n_jobs=n_jobs,
+                mechanisms=fold_mechanisms,
+            )
         propensity = Propensity(propensity_out["g"], arms)
         treatment_fits = tuple(fold_mechanisms)
         if propensity_diagnostics:
@@ -2810,14 +2859,15 @@ def fit_nuisances(
                 tuple(incremental), data, propensity.values, reference=incremental_reference
             )
         if policies and policy_ratio == "classifier":
-            policy_set = PolicySet.evaluate_by_classifier(
-                tuple(policies),
-                data,
-                treatment_model,
-                folds,
-                reference=policy_reference,
-                n_jobs=n_jobs,
-            )
+            with kept_as(nuisance="ratio", role="treatment_learner"):
+                policy_set = PolicySet.evaluate_by_classifier(
+                    tuple(policies),
+                    data,
+                    treatment_model,
+                    folds,
+                    reference=policy_reference,
+                    n_jobs=n_jobs,
+                )
         elif policies:
             # The discrete formula reads g, so the policy set is evaluated against the
             # mechanism fitted above, as on a dose.  Targeting rebuilds its ratio from the
@@ -2847,18 +2897,19 @@ def fit_nuisances(
             raise ValueError(
                 "the data has a missing treatment but no missingness_learner was supplied"
             )
-        recorded_out, recorded_diagnostics = cross_fit_predictions(
-            missingness_learner,
-            data.covariates,
-            recorded.astype(float),
-            data.weights,
-            folds,
-            task="classification",
-            predict_designs={"pi_a": data.covariates},
-            groups=groups,
-            clip=(0.0, 1.0),
-            n_jobs=n_jobs,
-        )
+        with kept_as(nuisance="treatment_observation", role="missingness_learner"):
+            recorded_out, recorded_diagnostics = cross_fit_predictions(
+                missingness_learner,
+                data.covariates,
+                recorded.astype(float),
+                data.weights,
+                folds,
+                task="classification",
+                predict_designs={"pi_a": data.covariates},
+                groups=groups,
+                clip=(0.0, 1.0),
+                n_jobs=n_jobs,
+            )
         treatment_observation = recorded_out["pi_a"]
         if recorded_diagnostics:
             diagnostics["treatment_observation"] = recorded_diagnostics
@@ -2873,19 +2924,20 @@ def fit_nuisances(
         missingness_design = (
             data.missingness_design() if fill is None else data.treatment_design(missing_as=fill)
         )
-        missing_out, missing_diagnostics = cross_fit_predictions(
-            missingness_learner,
-            missingness_design,
-            data.observed.astype(float),
-            data.weights,
-            folds,
-            task="classification",
-            predict_designs=_mechanism_designs(data, arms, policy_set, missingness_design),
-            fit_mask=recorded,
-            groups=groups,
-            clip=(0.0, 1.0),
-            n_jobs=n_jobs,
-        )
+        with kept_as(nuisance="missingness", role="missingness_learner"):
+            missing_out, missing_diagnostics = cross_fit_predictions(
+                missingness_learner,
+                missingness_design,
+                data.observed.astype(float),
+                data.weights,
+                folds,
+                task="classification",
+                predict_designs=_mechanism_designs(data, arms, policy_set, missingness_design),
+                fit_mask=recorded,
+                groups=groups,
+                clip=(0.0, 1.0),
+                n_jobs=n_jobs,
+            )
         missingness = _mechanism_columns(missing_out, arms, policy_set)
         if missing_diagnostics:
             diagnostics["missingness"] = missing_diagnostics
@@ -2904,18 +2956,19 @@ def fit_nuisances(
         # missingness model's assumptions, and a longitudinal extension that added ``Z``
         # to the missingness design would silently make this ``P(Z | A, W, Z)``.
         intermediate_design = data.treatment_design()
-        intermediate_out, intermediate_diagnostics = cross_fit_predictions(
-            intermediate_learner,
-            intermediate_design,
-            data.intermediate,
-            data.weights,
-            folds,
-            task="classification",
-            predict_designs=_mechanism_designs(data, arms, policy_set, intermediate_design),
-            groups=groups,
-            clip=(0.0, 1.0),
-            n_jobs=n_jobs,
-        )
+        with kept_as(nuisance="intermediate", role="intermediate_learner"):
+            intermediate_out, intermediate_diagnostics = cross_fit_predictions(
+                intermediate_learner,
+                intermediate_design,
+                data.intermediate,
+                data.weights,
+                folds,
+                task="classification",
+                predict_designs=_mechanism_designs(data, arms, policy_set, intermediate_design),
+                groups=groups,
+                clip=(0.0, 1.0),
+                n_jobs=n_jobs,
+            )
         intermediate = _mechanism_columns(intermediate_out, arms, policy_set)
         if intermediate_diagnostics:
             diagnostics["intermediate"] = intermediate_diagnostics
@@ -3042,40 +3095,42 @@ def fit_nuisances(
                 }
                 for arm in arms:
                     by_arm_companion[_design_key(arm, levels[0])] = ArmQuery(arm)
-            outcome_out, outcome_companion, outcome_diagnostics = _fit_outcome_by_arm(
-                outcome_learner,
-                data,
-                scaled,
-                folds,
-                task=outcome_task,
-                queries=by_arm_queries,
-                fit_mask=outcome_fit_mask,
-                companion=companion,
-                companion_queries=by_arm_companion,
-                n_jobs=n_jobs,
-                fold_plug_in_rules=fold_plug_in_rules,
-                constant_folds=outcome_constant,
-            )
+            with kept_as(nuisance="outcome", role="outcome_learner"):
+                outcome_out, outcome_companion, outcome_diagnostics = _fit_outcome_by_arm(
+                    outcome_learner,
+                    data,
+                    scaled,
+                    folds,
+                    task=outcome_task,
+                    queries=by_arm_queries,
+                    fit_mask=outcome_fit_mask,
+                    companion=companion,
+                    companion_queries=by_arm_companion,
+                    n_jobs=n_jobs,
+                    fold_plug_in_rules=fold_plug_in_rules,
+                    constant_folds=outcome_constant,
+                )
         else:
-            outcome_out, outcome_companion, outcome_diagnostics = cross_fit_companion(
-                outcome_learner,
-                outcome_design,
-                scaled,
-                data.weights,
-                folds,
-                task=outcome_task,
-                predict_designs=designs,
-                companion_designs=companion_designs,
-                fit_mask=outcome_fit_mask,
-                groups=groups,
-                clip=(0.0, 1.0),
-                n_jobs=n_jobs,
-                constant_folds=outcome_constant,
-                companion_reduce=pooled_reduce,
-                stack_predictions=dose_nodes is not None,
-                node_designs=node_keys,
-                node_out=node_folds,
-            )
+            with kept_as(nuisance="outcome", role="outcome_learner"):
+                outcome_out, outcome_companion, outcome_diagnostics = cross_fit_companion(
+                    outcome_learner,
+                    outcome_design,
+                    scaled,
+                    data.weights,
+                    folds,
+                    task=outcome_task,
+                    predict_designs=designs,
+                    companion_designs=companion_designs,
+                    fit_mask=outcome_fit_mask,
+                    groups=groups,
+                    clip=(0.0, 1.0),
+                    n_jobs=n_jobs,
+                    constant_folds=outcome_constant,
+                    companion_reduce=pooled_reduce,
+                    stack_predictions=dose_nodes is not None,
+                    node_designs=node_keys,
+                    node_out=node_folds,
+                )
         if outcome_diagnostics:
             diagnostics["outcome"] = outcome_diagnostics
 
@@ -3771,66 +3826,69 @@ def fit_inner_designs(
         later = tuple(range(fold + 1, folds.n_folds))
         own = held[fold]
         if not known:
-            mechanism, at_fold, _ = cross_fit_companion(
-                treatment_learner,
-                data.mechanism_covariates,
-                data.treatment,
-                data.weights,
-                folds,
-                task="classification",
-                predict_designs={"g": data.mechanism_covariates},
-                companion_designs={"g": data.mechanism_covariates[own]},
-                fit_mask=without,
-                groups=data.cluster,
-                clip=(0.0, 1.0),
-                classes=arms,
-                n_jobs=n_jobs,
-                only=later,
-            )
+            with kept_as(nuisance="propensity", role="treatment_learner"), held_out(fold, folds):
+                mechanism, at_fold, _ = cross_fit_companion(
+                    treatment_learner,
+                    data.mechanism_covariates,
+                    data.treatment,
+                    data.weights,
+                    folds,
+                    task="classification",
+                    predict_designs={"g": data.mechanism_covariates},
+                    companion_designs={"g": data.mechanism_covariates[own]},
+                    fit_mask=without,
+                    groups=data.cluster,
+                    clip=(0.0, 1.0),
+                    classes=arms,
+                    n_jobs=n_jobs,
+                    only=later,
+                )
             for position, other in enumerate(later):
                 mechanism_slabs[fold][held[other]] = mechanism["g"][held[other]]
                 mechanism_slabs[other][own] = at_fold["g"][position]
         if outcome_by_arm:
-            regression, at_own, _ = _fit_outcome_by_arm(
-                outcome_learner,
-                data,
-                scaled,
-                folds,
-                task=nuisance.outcome_task,
-                queries={
-                    "observed": ArmQuery(by_row),
-                    **{f"arm{arm}": ArmQuery(arm) for arm in arms},
-                },
-                fit_mask=observed & without,
-                companion_queries={
-                    "observed": ArmQuery(by_row[own]),
-                    **{f"arm{arm}": ArmQuery(arm) for arm in arms},
-                },
-                n_jobs=n_jobs,
-                left_out=fold,
-                only=later,
-                companion_rows=own,
-                constant_folds=constant,
-            )
+            with kept_as(nuisance="outcome", role="outcome_learner"), held_out(fold, folds):
+                regression, at_own, _ = _fit_outcome_by_arm(
+                    outcome_learner,
+                    data,
+                    scaled,
+                    folds,
+                    task=nuisance.outcome_task,
+                    queries={
+                        "observed": ArmQuery(by_row),
+                        **{f"arm{arm}": ArmQuery(arm) for arm in arms},
+                    },
+                    fit_mask=observed & without,
+                    companion_queries={
+                        "observed": ArmQuery(by_row[own]),
+                        **{f"arm{arm}": ArmQuery(arm) for arm in arms},
+                    },
+                    n_jobs=n_jobs,
+                    left_out=fold,
+                    only=later,
+                    companion_rows=own,
+                    constant_folds=constant,
+                )
         else:
-            regression, at_own, _ = cross_fit_companion(
-                outcome_learner,
-                outcome_design,
-                scaled,
-                data.weights,
-                folds,
-                task=nuisance.outcome_task,
-                predict_designs=designs,
-                companion_designs={
-                    name: _design_rows(matrix, own) for name, matrix in designs.items()
-                },
-                fit_mask=observed & without,
-                groups=data.cluster,
-                clip=(0.0, 1.0),
-                n_jobs=n_jobs,
-                constant_folds=constant,
-                only=later,
-            )
+            with kept_as(nuisance="outcome", role="outcome_learner"), held_out(fold, folds):
+                regression, at_own, _ = cross_fit_companion(
+                    outcome_learner,
+                    outcome_design,
+                    scaled,
+                    data.weights,
+                    folds,
+                    task=nuisance.outcome_task,
+                    predict_designs=designs,
+                    companion_designs={
+                        name: _design_rows(matrix, own) for name, matrix in designs.items()
+                    },
+                    fit_mask=observed & without,
+                    groups=data.cluster,
+                    clip=(0.0, 1.0),
+                    n_jobs=n_jobs,
+                    constant_folds=constant,
+                    only=later,
+                )
         for position, other in enumerate(later):
             for name, values in regression.items():
                 outcome_slabs[fold][name][held[other]] = values[held[other]]
@@ -3942,24 +4000,25 @@ def fit_fold_mechanisms(
         for fold in range(folds.n_folds - 1):
             later = tuple(range(fold + 1, folds.n_folds))
             own = held[fold]
-            scattered, at_own, _ = cross_fit_companion(
-                learner,
-                design,
-                target,
-                data.weights,
-                folds,
-                task="classification",
-                predict_designs=predict_designs,
-                companion_designs={
-                    name: _design_rows(matrix, own) for name, matrix in predict_designs.items()
-                },
-                fit_mask=fit_mask & (assignment != fold),
-                groups=groups,
-                clip=(0.0, 1.0),
-                classes=classes,
-                n_jobs=n_jobs,
-                only=later,
-            )
+            with held_out(fold, folds):
+                scattered, at_own, _ = cross_fit_companion(
+                    learner,
+                    design,
+                    target,
+                    data.weights,
+                    folds,
+                    task="classification",
+                    predict_designs=predict_designs,
+                    companion_designs={
+                        name: _design_rows(matrix, own) for name, matrix in predict_designs.items()
+                    },
+                    fit_mask=fit_mask & (assignment != fold),
+                    groups=groups,
+                    clip=(0.0, 1.0),
+                    classes=classes,
+                    n_jobs=n_jobs,
+                    only=later,
+                )
             values = columns(scattered)
             for position, other in enumerate(later):
                 slabs[fold][held[other]] = values[held[other]]
@@ -3973,43 +4032,46 @@ def fit_fold_mechanisms(
     missingness: FloatArray | None = None
     if estimated_treatment:
         assert treatment_learner is not None
-        propensity = pair_slabs(
-            treatment_learner,
-            data.mechanism_covariates,
-            data.treatment,
-            nuisance.propensity.values,
-            predict_designs={"g": data.mechanism_covariates},
-            columns=lambda predictions: predictions["g"],
-            fit_mask=eligible,
-            classes=arms,
-        )
+        with kept_as(nuisance="propensity", role="treatment_learner"):
+            propensity = pair_slabs(
+                treatment_learner,
+                data.mechanism_covariates,
+                data.treatment,
+                nuisance.propensity.values,
+                predict_designs={"g": data.mechanism_covariates},
+                columns=lambda predictions: predictions["g"],
+                fit_mask=eligible,
+                classes=arms,
+            )
     elif isinstance(nuisance.propensity, KnownPropensity):
         propensity = np.stack([nuisance.propensity.values] * folds.n_folds)
     if nuisance.treatment_observation is not None:
         assert missingness_learner is not None and recorded is not None
-        observation = pair_slabs(
-            missingness_learner,
-            data.covariates,
-            np.asarray(recorded, dtype=float),
-            nuisance.treatment_observation,
-            predict_designs={"pi_a": data.covariates},
-            columns=lambda predictions: predictions["pi_a"],
-            fit_mask=np.ones(data.n, dtype=bool),
-        )
+        with kept_as(nuisance="treatment_observation", role="missingness_learner"):
+            observation = pair_slabs(
+                missingness_learner,
+                data.covariates,
+                np.asarray(recorded, dtype=float),
+                nuisance.treatment_observation,
+                predict_designs={"pi_a": data.covariates},
+                columns=lambda predictions: predictions["pi_a"],
+                fit_mask=np.ones(data.n, dtype=bool),
+            )
     if nuisance.missingness is not None:
         assert missingness_learner is not None
         design = (
             data.missingness_design() if fill is None else data.treatment_design(missing_as=fill)
         )
-        missingness = pair_slabs(
-            missingness_learner,
-            design,
-            data.observed.astype(float),
-            nuisance.missingness,
-            predict_designs=_mechanism_designs(data, arms, None, design),
-            columns=lambda predictions: _mechanism_columns(predictions, arms, None),
-            fit_mask=eligible,
-        )
+        with kept_as(nuisance="missingness", role="missingness_learner"):
+            missingness = pair_slabs(
+                missingness_learner,
+                design,
+                data.observed.astype(float),
+                nuisance.missingness,
+                predict_designs=_mechanism_designs(data, arms, None, design),
+                columns=lambda predictions: _mechanism_columns(predictions, arms, None),
+                fit_mask=eligible,
+            )
     return FoldMechanisms(
         propensity=propensity, treatment_observation=observation, missingness=missingness
     )

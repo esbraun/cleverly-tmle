@@ -76,6 +76,7 @@ import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray
 from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
+from ..learners._keeping import file_fit, kept_as
 
 __all__ = [
     "TARGETS",
@@ -606,6 +607,9 @@ def fit_tuner(
                 reason=RefusalReason.INVALID_DECLARATION,
             ) from None
         model.fit(design[keep, 1:], a[keep])
+    # Filed once, even when the fit retried without weights.
+    with kept_as(nuisance="tuner", role="tuner"):
+        file_fit(model)
     return FittedTuner(tuner, np.zeros(0), model=model, n_fitted=int(keep.sum()))
 
 

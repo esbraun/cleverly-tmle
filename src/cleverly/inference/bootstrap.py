@@ -52,6 +52,7 @@ from .._support import UNCLASSIFIED, Support
 from .._typing import FloatArray, IntArray
 from .._warnings import suppressed as _suppressed
 from .._warnings import warn as _warn
+from ..learners._keeping import not_kept
 from ..utils.parallel import map_parallel
 from ..utils.random import note_fresh_entropy
 from .delta import normal_cdf, normal_quantile
@@ -871,7 +872,7 @@ def _run_draws(
         except Exception:
             return None
 
-    with _suppressed():
+    with _suppressed(), not_kept("bootstrap replicate"):
         # Replicates routinely trip positivity and convergence warnings; surfacing
         # them once per replicate would bury the real output, and recording them would
         # put a resample's warning on the main fit.

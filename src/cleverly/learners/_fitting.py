@@ -21,6 +21,7 @@ from .._typing import FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
 from ..exceptions import MethodConfigurationError
 from ..utils.random import note_learner_fit
+from ._keeping import file_fit, inside_learner
 from ._threads import thread_limit
 
 __all__ = [
@@ -278,8 +279,9 @@ def fit_learner(
                 stacklevel=2,
             )
 
-    with thread_limit():
+    with thread_limit(), inside_learner():
         model.fit(x, y, **params)
+    file_fit(model)
     return model
 
 
