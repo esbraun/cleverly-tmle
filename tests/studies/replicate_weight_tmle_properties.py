@@ -25,7 +25,7 @@ other ``diagnostic`` row state no verdict.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
 import numpy as np
@@ -67,7 +67,8 @@ COLUMNS: Final[tuple[str, ...]] = (
     "band_coverage",
     "mean_reference_df",
     "declared_df",
-    "expected_se_ratio",
+    "reference_se_ratio",
+    "reference_allowance",
 )
 
 
@@ -85,21 +86,8 @@ def _pairs() -> tuple[tuple[str, str], ...]:
     return tuple(out)
 
 
-def _diagnostic_pairs() -> dict[str, str]:
-    out = {}
-    for cell in study.CELLS.values():
-        for arm in cell.arm_names(study.DIAGNOSTIC):
-            if arm in study.DIAGNOSTIC_PAIRS:
-                out[study.cell_name(cell.name, arm)] = study.cell_name(
-                    cell.name, study.DIAGNOSTIC_PAIRS[arm]
-                )
-    return out
-
-
 #: Each paired control with its positive arm (the rule's ``pair`` groups).
 PROPERTY_GROUPS: Final[dict[str, tuple[tuple[str, ...], ...]]] = {FAMILY: _pairs()}
-#: Each reported pair: the diagnostic cell and the positive arm it is read against.
-DIAGNOSTIC_GROUPS: Final[dict[str, str]] = _diagnostic_pairs()
 
 
 def arm_of(cell: str) -> str:
@@ -138,10 +126,22 @@ def declared_cells() -> tuple[PropertyCell, ...]:
 
 
 def keys(
-    budget: int | None = None, stream: str = "property", cells: Sequence[str] | None = None
+    budget: int | None = None,
+    stream: str = "property",
+    cells: Sequence[str] | None = None,
+    plan: Mapping[tuple[str, str], tuple[int, int]] | None = None,
 ) -> list[Key]:
-    """Every key of the grid, each cell's replicates capped at ``budget``."""
+    """Every key of the grid, each cell's replicates capped at ``budget``.
+
+    A pilot's ``plan`` instead names each part's draw range ``(start, stop)``; its keys carry
+    ``stop`` as their budget, so a row's requested count is its part's planned draws.
+    """
     out: list[Key] = []
+    if plan is not None:
+        for (name, part), (start, stop) in plan.items():
+            for replicate in range(start, stop):
+                out.append((name, replicate, part, stop, stream))
+        return out
     for name in study.CELLS if cells is None else cells:
         cell = study.CELLS[name]
         for replicate in range(study.requested(cell, budget)):
@@ -193,20 +193,23 @@ def generate_property_rows(
     stream: str = "property",
     timed: bool = False,
     cells: Sequence[str] | None = None,
+    plan: Mapping[tuple[str, str], tuple[int, int]] | None = None,
 ) -> pd.DataFrame:
     """Fit every property key; ``budget`` caps each cell for a pilot or a smoke.
 
     A declared run (``budget=None`` on the ``"property"`` stream) refuses until the pilot is
     read into the declaration (:data:`~tests.studies.replicate_weight_tmle.PILOT_READ`).
     """
-    if budget is None and stream == "property" and not study.PILOT_READ:
+    if plan is not None and stream == "property":
+        raise RuntimeError("a pilot plan never reads the declared run's property stream")
+    if budget is None and plan is None and stream == "property" and not study.PILOT_READ:
         raise RuntimeError(
             f"{STUDY.slug} is declared and not sized: run the pilot "
             "(python -m tests.studies.replicate_weight_tmle_pilot), commit it, and set "
             "PILOT_READ with the levers and R it reads before a declared run"
         )
     outcomes = fit_properties(
-        keys(budget, stream, cells),
+        keys(budget, stream, cells, plan),
         _timed if timed else _fit_key,
         cells_of=_cells_of,
         cell_of=_cell_of,
@@ -228,6 +231,25 @@ def _shown(rows: pd.DataFrame) -> pd.DataFrame:
     return rows.loc[pf.shown_mask(rows)]
 
 
+def _aligned(first: pd.DataFrame, second: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Two cells read on the draw range they share.
+
+    A pilot plan fits a control's part further than its pair's (A31m's shared-point (L) draws
+    past its (R) draws); the pair is then read on the first draws of the shorter one, whose
+    requested count both take. A declared run requests every part alike and passes unchanged.
+    """
+    a = int(first["requested_replicates"].iloc[0])
+    b = int(second["requested_replicates"].iloc[0])
+    if a == b:
+        return first, second
+    common = min(a, b)
+
+    def cut(frame: pd.DataFrame) -> pd.DataFrame:
+        return frame.loc[frame["replicate"] < common].assign(requested_replicates=common)
+
+    return cut(first), cut(second)
+
+
 def replicate_variance_verdicts(
     summary: pd.DataFrame, rows: pd.DataFrame, record: StudyRecord
 ) -> None:
@@ -237,6 +259,7 @@ def replicate_variance_verdicts(
     every draw, as the shared summary computed them, so a withheld draw is a miss.
     """
     margins = record.margins
+    oracle = study.committed_oracle()
     family = summary["property"] == FAMILY
     by_cell = {
         str(cell): group for cell, group in rows.loc[rows["property"] == FAMILY].groupby("cell")
@@ -250,7 +273,10 @@ def replicate_variance_verdicts(
         nu = study.declared_df(spec, arm)
         summary.loc[index, "shown_draws"] = len(shown)
         summary.loc[index, "declared_df"] = nu
-        summary.loc[index, "expected_se_ratio"] = study.c4(nu)
+        if spec.gated and summary.loc[index, "role"] == study.POSITIVE:
+            reference, _, allowance = study.reference_of(spec.name, arm, oracle)
+            summary.loc[index, "reference_se_ratio"] = reference
+            summary.loc[index, "reference_allowance"] = allowance
         summary.loc[index, "mean_reference_df"] = float(group["reference_df"].mean())
         withheld = int(group["withheld"].sum())
         summary.loc[index, "withheld_draws"] = withheld
@@ -277,7 +303,8 @@ def replicate_variance_verdicts(
             summary.loc[index, ["se_ratio", "se_ratio_ci_lower", "se_ratio_ci_upper"]] = np.nan
 
     def paired(control: str, positive: str) -> Any:
-        numerator, denominator = _shown(by_cell[control]), _shown(by_cell[positive])
+        numerator, denominator = _aligned(by_cell[control], by_cell[positive])
+        numerator, denominator = _shown(numerator), _shown(denominator)
         both = np.intersect1d(numerator["replicate"], denominator["replicate"])
         if len(both) < 2:
             return None
@@ -318,12 +345,6 @@ def replicate_variance_verdicts(
                 summary.loc[index, "paired_se_ratio_ci_upper"] = result.interval.high
                 passed = control_passes(arm, result.interval)
         else:
-            if cell in DIAGNOSTIC_GROUPS:
-                result = paired(cell, DIAGNOSTIC_GROUPS[cell])
-                if result is not None:
-                    summary.loc[index, "paired_se_ratio"] = result.ratio
-                    summary.loc[index, "paired_se_ratio_ci_lower"] = result.interval.low
-                    summary.loc[index, "paired_se_ratio_ci_upper"] = result.interval.high
             passed = True
         summary.loc[index, "passed"] = passed
         summary.loc[index, "property_passed"] = passed
@@ -459,7 +480,7 @@ def synthetic_columns(cell: PropertyCell, rng: Any) -> dict[str, Any]:
 #: the bias control UW. At 2,000 synthetic draws a positive's G0 interval can sit inside the
 #: band, so a bias perturbation can decide G2 alone; at 200 it cannot.
 DIFFERENTIAL_BUDGET: Final[int] = 2_000
-DIFFERENTIAL_DESIGN_CELLS: Final[tuple[str, ...]] = ("A31", "P", "UW")
+DIFFERENTIAL_DESIGN_CELLS: Final[tuple[str, ...]] = ("A31", "A31m", "P", "UW")
 
 
 def differential_cells() -> frozenset[str]:
@@ -476,7 +497,6 @@ PROPERTY_WITNESS = property_verdicts.SAMPLE_WITNESS
 FAILURE_BOUND: Final[float] = study.FAILURE_BOUND
 
 __all__: Sequence[str] = (
-    "DIAGNOSTIC_GROUPS",
     "PROPERTY_GROUPS",
     "PROPERTY_RULES",
     "declared_cells",

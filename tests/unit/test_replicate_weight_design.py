@@ -137,6 +137,10 @@ def test_each_mutation_moves_the_se_by_its_constant() -> None:
         return math.sqrt(replicate_variance(curve, study.replicates_of(built, key)))
 
     assert se("fay_with_brr_constants") / se("Fay") == pytest.approx(0.5, rel=1e-12)
+    # Design review 2: the (1 - rho) for (1 - rho)^2 swap reads sqrt(1 - rho) of Fay.
+    assert se("fay_with_one_minus_rho") / se("Fay") == pytest.approx(
+        math.sqrt(1 - designs.FAY_RHO), rel=1e-12
+    )
     r = 2 * cell.strata
     assert se("jkn_with_jk1_constants") / se("JKn") == pytest.approx(
         math.sqrt(2 * (r - 1) / r), rel=1e-12
@@ -229,10 +233,12 @@ def test_the_cells_are_the_plans() -> None:
             "iid_control",
             "cluster_ic_witness",
             "fay_with_brr_constants",
+            "fay_with_one_minus_rho",
             "jkn_with_jk1_constants",
         }
     assert cells["P"].arm_names(study.CONTROL) == ("p_not_recalibrated",)
     assert set(cells["A31m"].arm_names(study.POSITIVE)) == set(study.REFIT)
+    assert cells["A31m"].arm_names(study.CONTROL) == ("linearized_under_misspecification",)
     assert cells["R0"].arm_names(study.POSITIVE) == ()
 
 
@@ -309,29 +315,42 @@ def test_each_linearized_arm_off_one_fit_is_that_types_own_fit(cross_fit: bool) 
 
 def test_the_cells_are_sized_at_the_planned_centres() -> None:
     """Review B1: each cell at its arms' centres, not at c4, and the family's false red."""
-    sized = study.size_cells(study.PLANNED_CENTRES)
+    ses = study.planned_centre_ses()
+    sized = study.size_cells(study.PLANNED_CENTRES, centre_ses=ses)
     assert sized == study.SIZED_REPLICATES
+    assert study.unsized_cells(sized, study.PLANNED_CENTRES, centre_ses=ses) == ()
     assert {name: cell.replicates for name, cell in study.CELLS.items() if cell.gated} == sized
     for name in study.GATED_CELLS:
         cell = study.CELLS[name]
-        assert study.PROPERTY_REPLICATES <= sized[name] < study.R_CAP
+        assert study.PROPERTY_REPLICATES <= sized[name] <= study.R_CAP
         assert sized[name] % study.R_STEP == 0
         centres = study.PLANNED_CENTRES[name]
         assert set(study.sized_arms(cell)) <= set(centres)
-        assert study.cell_pass(cell, sized[name], centres) >= study.CELL_TARGET, name
-    false_red = study.family_false_red(sized, study.PLANNED_CENTRES)
+        passing = study.cell_pass(cell, sized[name], centres, centre_ses=ses[name])
+        assert passing >= study.CELL_TARGET, name
+    false_red = study.family_false_red(sized, study.PLANNED_CENTRES, centre_ses=ses)
+    assert study.FAMILY_FALSE_RED_CEILING == 0.10
     assert false_red <= study.FAMILY_FALSE_RED_CEILING
-    # The rule steps the weakest cell, so one step less there would break the ceiling or a cell.
-    weakest = min(
-        study.GATED_CELLS,
-        key=lambda n: study.cell_pass(study.CELLS[n], sized[n], study.PLANNED_CENTRES[n]),
-    )
-    smaller = {**sized, weakest: sized[weakest] - study.R_STEP}
-    assert (
-        study.family_false_red(smaller, study.PLANNED_CENTRES) > study.FAMILY_FALSE_RED_CEILING
-        or study.cell_pass(study.CELLS[weakest], smaller[weakest], study.PLANNED_CENTRES[weakest])
-        < study.CELL_TARGET
-    )
+    # Ignoring the centres' SE (round 1's sizing) overstates every cell's pass.
+    for name in ("A15", "A31m", "S3"):
+        cell, centres = study.CELLS[name], study.PLANNED_CENTRES[name]
+        assert study.cell_pass(cell, sized[name], centres) > study.cell_pass(
+            cell, sized[name], centres, centre_ses=ses[name]
+        )
+    # The work fits one runner; past the ceiling the run is sharded before its brief.
+    assert study.run_cpu_hours() <= study.ONE_RUNNER_WORK_CEILING
+
+
+def test_the_predictive_pass_folds_the_centre_se_into_the_sd() -> None:
+    """Design review 2, B1: Phi((1.07 - h - c)/tau) - Phi((0.93 + h - c)/tau), tau = hypot."""
+    sd, se_c, centre = 0.005, 0.004, 0.955
+    h = stats.norm.ppf(0.995) * sd
+    tau = math.hypot(sd, se_c)
+    expected = stats.norm.cdf((1.07 - h - centre) / tau) - stats.norm.cdf((0.93 + h - centre) / tau)
+    assert study.g0_pass_at(centre, sd, se_c) == pytest.approx(expected)
+    assert study.g0_pass_at(centre, sd, 0.0) > study.g0_pass_at(centre, sd, se_c)
+    # At A31m's 400-draw centre SE of 0.019 no R reaches 0.90: the limit is about 0.88.
+    assert study.g0_pass_at(0.952, 1e-9, 0.019) < study.CELL_TARGET
 
 
 def test_a_centre_below_c4_fails_the_c4_sizing() -> None:
@@ -341,9 +360,8 @@ def test_a_centre_below_c4_fails_the_c4_sizing() -> None:
     sd = study.arm_sd(cell, arm, 5_600, 3.5)
     assert study.g0_pass_at(study.c4(study.declared_df(cell, arm)), sd) > 0.98
     assert study.g0_pass_at(0.952, sd) < 0.35
-    assert (
-        study.g0_pass_at(0.952, study.arm_sd(cell, arm, study.SIZED_REPLICATES["A15"], 3.5)) > 0.9
-    )
+    sized_sd = study.arm_sd(cell, arm, study.SIZED_REPLICATES["A15"], 3.5)
+    assert study.g0_pass_at(0.952, sized_sd, study.PLANNED_CENTRE_SES["A15"]) > 0.9
     # The band is the declared one: a centre of 0.95 stays inside it and is read, not moved.
     assert study.Margins().calibration_se_ratio == (0.93, 1.07)
 
@@ -355,6 +373,7 @@ def test_a_cell_the_cap_cannot_size_is_flagged_not_spread() -> None:
     assert sized["A15"] == study.R_CAP
     assert study.cell_pass(study.CELLS["A15"], study.R_CAP, centres["A15"]) < study.CELL_TARGET
     assert sized["B15"] == study.PROPERTY_REPLICATES
+    assert study.unsized_cells(sized, centres) == ("A15",)
 
 
 def test_the_sizing_counts_each_measurement_once() -> None:
@@ -413,6 +432,152 @@ def test_the_ratio_influence_is_the_ratios_linearization() -> None:
     bumped[0] += 1e-3
     moved, _ = study.ratio_influence(bumped, psi)
     assert (moved - ratio) * 4_000 == pytest.approx(1e-3 / psi.std(ddof=1), rel=1e-6)
+
+
+def test_the_oracle_summary_rebuilds_from_its_chunk_moments() -> None:
+    """Design review 2, N2: the committed moments determine the summary the pilot reads."""
+    chunks = [study.oracle_draws("L15", start, start + 150, "test-oracle") for start in (0, 150)]
+    moments = pd.DataFrame(
+        [
+            study.oracle_moments(chunk, "L15", start)
+            for chunk, start in zip(chunks, (0, 150), strict=True)
+        ]
+    )
+    rebuilt = study.summary_from_moments(moments)
+    direct = study.oracle_summary(pd.concat(chunks, ignore_index=True))
+    columns = ["ratio", "ratio_se", "influence_sd", "kurtosis", "sd_psi", "mean_se"]
+    assert np.allclose(rebuilt[columns].to_numpy(), direct[columns].to_numpy(), rtol=1e-9)
+    again = study.oracle_moments(study.oracle_draws("L15", 0, 150, "test-oracle"), "L15", 0)
+    assert again == moments.iloc[0].to_dict()
+
+
+@pytest.mark.parametrize("name", ["A15", "A31m"])
+def test_an_in_sample_cells_fits_share_their_point(name: str) -> None:
+    """The A cells' variance factor reads the shared-point (L) draws: (R) has the same point."""
+    cell = study.CELLS[name]
+    frame = study.draw(cell, study.draw_seed(name, 0, "test"))
+    point = study.fit_rows(name, 0, "linearized", frame, stream="test")
+    refit = study.fit_rows(name, 0, "refit_jkn", frame, stream="test")
+    anchor = pilot.point_arm(name)
+    shared = next(r for r in point if r["cell"] == study.cell_name(name, str(anchor)))
+    assert refit[0]["estimate"] == pytest.approx(shared["estimate"], abs=1e-10)
+    assert pilot.point_arm("B15") is None
+
+
+def _paired_rows(
+    cell: str, arm: str, draws: int, factor: float, rng: np.random.Generator
+) -> pd.DataFrame:
+    psi_or = 1 + 0.2 * rng.normal(size=draws)
+    se_or = 0.2 * (1 + 0.2 * rng.normal(size=draws)) ** 2
+    return pd.DataFrame(
+        {
+            "cell": study.cell_name(cell, arm),
+            "role": study.POSITIVE,
+            "replicate": np.arange(draws),
+            "estimate": psi_or,
+            "std_error": factor * se_or,
+            "oracle_estimate": psi_or,
+            "oracle_std_error": se_or,
+        }
+    )
+
+
+def test_the_centres_read_the_shared_point_and_flag_an_allowance_breach() -> None:
+    rng = np.random.default_rng(9)
+    point = _paired_rows("A15", "linearized_brr", 4_000, 0.98, rng)
+    refit = point.iloc[:400].assign(
+        cell=study.cell_name("A15", "refit_jkn"), std_error=lambda f: 0.90 * f["oracle_std_error"]
+    )
+    oracle = pd.DataFrame(
+        [
+            {"layout": "L15", "type": kind, "ratio": 0.972, "ratio_se": 0.0018, "influence_sd": 0.7}
+            for kind in ("BRR", "JKn")
+        ]
+    )
+    table = pilot.centres(pd.concat([point, refit], ignore_index=True), oracle, resamples=50)
+    rows = table.set_index("arm")
+    assert rows.loc["refit_jkn", "variance_draws"] == 4_000
+    assert rows.loc["refit_jkn", "var_factor"] == pytest.approx(1.0)
+    assert rows.loc["linearized_brr", "centre"] == pytest.approx(0.972 * 0.98)
+    assert not bool(rows.loc["linearized_brr", "outside_allowance"])
+    assert bool(rows.loc["refit_jkn", "outside_allowance"])  # 0.90 against 1 +- 0.025
+    # A refit whose point differs from the cell's shared point is refused.
+    moved = refit.assign(estimate=lambda f: f["estimate"] + 1e-3)
+    with pytest.raises(ValueError, match="does not share its cell's point"):
+        pilot.centres(pd.concat([point, moved], ignore_index=True), oracle, resamples=5)
+
+
+def test_an_unsized_cell_extends_then_stops_for_diagnosis() -> None:
+    """Design review 2, S2: ``extend`` has an exit (the cap) and a diagnosis step."""
+    centres = {name: dict(arms) for name, arms in study.PLANNED_CENTRES.items()}
+    centres["A31m"] = dict.fromkeys(centres["A31m"], 0.945)
+    ses = study.planned_centre_ses()
+    sizing: pilot.Sizing = (
+        study.size_cells(centres, centre_ses=ses),
+        centres,
+        ses,
+        {},
+        dict.fromkeys(study.GATED_CELLS, 3.5),
+    )
+    table = pd.DataFrame(
+        [
+            {"cell": name, "arm": arm, "outside_allowance": False}
+            for name in centres
+            for arm in centres[name]
+        ]
+    )
+    below = pd.DataFrame([{"cell": "A31m", "fitted": 2_000, "cap": 8_000}])
+    at_cap = pd.DataFrame([{"cell": "A31m", "fitted": 8_000, "cap": 8_000}])
+    wide = {**ses, "A31m": dict.fromkeys(ses["A31m"], 0.008)}
+    widened: pilot.Sizing = (sizing[0], centres, wide, {}, sizing[4])
+    assert pilot.statuses(widened, table, below)["A31m"][0] == "extend"
+    assert pilot.statuses(widened, table, at_cap)["A31m"][0] == "diagnose"
+    assert pilot.statuses(sizing, table, below)["A31m"][0] == "diagnose"  # centres at target
+    assert pilot.statuses(sizing, table, below)["B15"][0] == "sized"
+    breach = table.assign(outside_allowance=lambda f: f["cell"] == "B15")
+    assert pilot.statuses(sizing, breach, below)["B15"][0] == "diagnose"
+    for key in ("statuses", "extend", "diagnose", "merge"):
+        assert key in study.PILOT_ROUTE
+
+
+def test_an_extension_continues_each_parts_draws_to_its_cap() -> None:
+    arms = {
+        "linearized": "linearized_under_misspecification",
+        "refit_brr": "refit_brr",
+        "refit_fay": "refit_fay",
+        "refit_jkn": "refit_jkn",
+    }
+    full = pd.concat(
+        [
+            pd.DataFrame(
+                {
+                    "cell": study.cell_name("A31m", arm),
+                    "replicate": [0, 1, 2],
+                    "cpu_seconds": 1.0,
+                    "part": part,
+                }
+            )
+            for part, arm in arms.items()
+        ],
+        ignore_index=True,
+    )
+    plan = pilot.extension_plan(full, ["A31m"], 2, base=1)
+    assert plan[("A31m", "refit_jkn")] == (3, 6)
+    capped = study.EXTENSION_FACTOR_CAP * study.pilot_count("A31m", "refit_jkn", 1)
+    assert pilot.extension_plan(full, ["A31m"], 1_000, base=1)[("A31m", "refit_jkn")] == (3, capped)
+    with pytest.raises(ValueError, match="not 0 to"):
+        pilot.fitted_counts(full.assign(replicate=lambda f: f["replicate"] + 1))
+
+
+def test_the_pilot_plan_is_declared_and_budgeted() -> None:
+    assert study.pilot_count("A15", "linearized") == 4_000
+    assert study.pilot_count("A15", "refit_brr") == study.PILOT_DRAWS
+    assert study.pilot_count("A31m", "linearized") == 40_000
+    assert study.pilot_count("A31m", "refit_jkn") == 2_000
+    assert study.pilot_count("A31m", "refit_jkn", base=2) == 10
+    assert study.pilot_count("R0", "linearized") == study.PILOT_DRAWS
+    assert study.ORACLE_DRAWS == 160_000
+    assert set(study.PILOT_PLAN) == set(study.GATED_CELLS)
 
 
 def test_the_plug_in_centre_is_the_oracle_ratio_times_the_fit_factors() -> None:
@@ -486,6 +651,9 @@ def test_the_controls_have_power_at_the_plan_time_ratios() -> None:
         "fay_with_brr_constants": 0.5,
         "jkn_with_jk1_constants": math.sqrt(2 * 61 / 62),
         "p_not_recalibrated": 1.6,
+        "fay_with_one_minus_rho": math.sqrt(1 - designs.FAY_RHO),
+        # design review 1: A31m (L)/(R) BRR read 1.356 +- 0.019 on 840 draws
+        "linearized_under_misspecification": 1.356,
     }
     for arm, ratio in planned.items():
         _, side, threshold = study.CONTROLS[arm]
@@ -546,26 +714,47 @@ def test_every_control_pairs_with_a_positive_of_its_own_cell() -> None:
         assert roles[properties.arm_of(positive)] == study.POSITIVE
 
 
-def test_the_red_reading_reads_the_reference_and_the_coverage_upper_end() -> None:
-    """Review S1: the reference is the arm's expected ratio under the law, not c4 or 1."""
-    reference = 0.957
-    inside = {"se_ratio_ci_lower": 0.925, "se_ratio_ci_upper": 0.96, "coverage_ci_upper": 0.951}
-    assert study.finite_sample_red(inside, reference)
-    assert not study.finite_sample_red(inside, study.c4(15))
-    assert not study.finite_sample_red({**inside, "se_ratio_ci_upper": 0.955}, reference)
-    assert not study.finite_sample_red({**inside, "coverage_ci_upper": 0.949}, reference)
+def test_the_red_reading_reads_the_oracle_and_its_declared_allowance() -> None:
+    """Design review 2, S1: the reference holds no fit of the arm, and the allowance is fixed."""
+    oracle, allowance = 0.972, study.FIT_ALLOWANCES["in_sample"]
+    inside = {"se_ratio_ci_lower": 0.925, "se_ratio_ci_upper": 0.952, "coverage_ci_upper": 0.951}
+    assert study.finite_sample_red(inside, oracle, allowance)  # reaches 0.972 * 0.975 = 0.948
+    assert not study.finite_sample_red({**inside, "se_ratio_ci_upper": 0.945}, oracle, allowance)
+    assert not study.finite_sample_red({**inside, "coverage_ci_upper": 0.949}, oracle, allowance)
+    assert study.FIT_ALLOWANCES == {
+        "in_sample": 0.025,
+        "misspecified_refit": 0.04,
+        "cross_fit": 0.025,
+    }
+    assert study.arm_class(study.CELLS["A15"], "refit_jkn") == "in_sample"
+    assert study.arm_class(study.CELLS["A31m"], "refit_jkn") == "misspecified_refit"
+    assert study.arm_class(study.CELLS["S3"], "linearized_jkn") == "cross_fit"
+    # Before the pilot the reference's oracle is not known; the allowance is.
+    ratio, _, declared = study.reference_of("A15", "linearized_brr", {})
+    assert math.isnan(ratio) and declared == 0.025
 
 
-def test_the_df_floor_reads_only_a_calibration_failure() -> None:
-    """Review S1: a power shortfall inside the band moves no floor."""
-    shortfall = {"se_ratio_ci_lower": 0.925, "se_ratio_ci_upper": 0.96, "coverage_ci_lower": 0.93}
-    assert not study.calibration_failure(shortfall, 0.957)
-    assert study.calibration_failure({**shortfall, "se_ratio_ci_upper": 0.929}, 0.957)
-    assert study.calibration_failure({**shortfall, "se_ratio_ci_upper": 0.95}, 0.957)
-    assert study.calibration_failure({**shortfall, "coverage_ci_lower": 0.899}, 0.957)
+def test_the_df_floor_reads_only_a_red_calibration_failure() -> None:
+    """Design review 2, B1: the reference's lower 99% bound, and red rows only."""
+    oracle, allowance, se = 0.972, 0.025, 0.002
+    bound = oracle * (1 - allowance) - stats.norm.ppf(0.995) * se
+    red = {
+        "passed": False,
+        "se_ratio_ci_lower": 0.925,
+        "se_ratio_ci_upper": bound + 1e-4,
+        "coverage_ci_lower": 0.93,
+    }
+    assert not study.calibration_failure(red, oracle, allowance, se)
+    assert study.calibration_failure(
+        {**red, "se_ratio_ci_upper": bound - 1e-4}, oracle, allowance, se
+    )
+    assert study.calibration_failure({**red, "se_ratio_ci_upper": 0.929}, oracle, allowance, se)
+    assert study.calibration_failure({**red, "coverage_ci_lower": 0.899}, oracle, allowance, se)
+    green = {**red, "passed": True, "coverage_ci_lower": 0.899}
+    assert not study.calibration_failure(green, oracle, allowance, se)
     assert "refit_misspecified" in study.RED_READING
     assert "A31m" in study.RED_READING["refit_misspecified"]
-    assert "calibration failure" in study.RED_READING["df_floor"]
+    assert "lower 99% bound" in study.RED_READING["df_floor"]
 
 
 def test_the_control_rules_read_their_side() -> None:
@@ -575,6 +764,12 @@ def test_the_control_rules_read_their_side() -> None:
     assert not properties.control_passes("iid_control", Interval(0.6, 0.80))
     assert properties.control_passes("cluster_ic_witness", Interval(1.05, 1.2))
     assert not properties.control_passes("jkn_with_jk1_constants", Interval(1.20, 1.5))
+    # Design review 2: a package Fay that used (1 - rho) would read 1.0 here, and red.
+    assert properties.control_passes("fay_with_one_minus_rho", Interval(0.70, 0.72))
+    assert not properties.control_passes("fay_with_one_minus_rho", Interval(0.99, 1.01))
+    # A refit path that froze the nuisances would read like (L): about 1.0, and red.
+    assert properties.control_passes("linearized_under_misspecification", Interval(1.3, 1.4))
+    assert not properties.control_passes("linearized_under_misspecification", Interval(0.98, 1.02))
 
 
 def test_a_declared_run_refuses_until_the_pilot_is_read() -> None:
@@ -591,11 +786,22 @@ def test_a_declared_run_refuses_until_the_pilot_is_read() -> None:
 
 
 def _check_the_committed_pilot() -> None:
-    """Review S2: every pilot decision recomputed from the committed rows, none trusted."""
+    """Review S2 and design review 2: every pilot decision recomputed from the committed files."""
     rows = pd.read_csv(PILOT_DIR / "pilot-rows.csv.gz")
-    oracle = pd.read_csv(PILOT_DIR / "pilot-oracle.csv")
+    moments = pd.read_csv(PILOT_DIR / "pilot-oracle-moments.csv")
+    oracle = study.summary_from_moments(moments)
+    committed_oracle = pd.read_csv(PILOT_DIR / "pilot-oracle.csv")
+    assert np.allclose(oracle["ratio"], committed_oracle["ratio"], rtol=1e-12)
     assert (oracle["draws"] == study.ORACLE_DRAWS).all()
     assert set(oracle["layout"]) == set(study.LAYOUTS)
+    # One chunk recomputed from its seeds: the moments are the draws', not a summary's.
+    first = moments.loc[(moments["layout"] == "L15") & (moments["start"] == 0)].iloc[0]
+    chunk = study.oracle_draws("L15", 0, int(first["draws"]), "pilot-oracle")
+    assert study.oracle_moments(chunk, "L15", 0) == pytest.approx(first.to_dict(), rel=1e-12)
+    base = int(pd.read_csv(PILOT_DIR / "pilot-plan.csv")["base"].iloc[0])
+    assert base == study.PILOT_DRAWS
+    plan = pilot.plan_table(rows, base)
+    assert (plan["fitted"] >= plan["planned"]).all() and (plan["fitted"] <= plan["cap"]).all()
     summary = properties.summarize_properties(rows)
     withheld = pilot.withheld(rows)
     for _, row in withheld.iterrows():
@@ -605,14 +811,22 @@ def _check_the_committed_pilot() -> None:
     centres = pilot.centres(rows, oracle)
     committed = pd.read_csv(PILOT_DIR / "pilot-centres.csv")
     assert np.allclose(centres["centre"], committed["centre"], rtol=1e-9)
-    sized, centre_map, spread, kurt = pilot.sized_from(rows, centres, withheld)
+    result = pilot.sized_from(rows, centres, withheld)
+    sized, centre_map, centre_ses, spread, kurt = result
     assert sized == study.SIZED_REPLICATES
+    status = pilot.statuses(result, centres, plan)
+    assert {name: state for name, (state, _) in status.items()} == dict.fromkeys(
+        study.GATED_CELLS, "sized"
+    )
     for name in study.GATED_CELLS:
         cell = study.CELLS[name]
-        passing = study.cell_pass(cell, sized[name], centre_map[name], kurt[name], spread.get(name))
+        passing = study.cell_pass(
+            cell, sized[name], centre_map[name], kurt[name], spread.get(name), centre_ses[name]
+        )
         assert passing >= study.CELL_TARGET, name
-    assert study.family_false_red(sized, centre_map, kurt, spread) <= study.FAMILY_FALSE_RED_CEILING
-    sizing = pilot.sizing(rows, summary, centres, withheld)
+    false_red = study.family_false_red(sized, centre_map, kurt, spread, centre_ses)
+    assert false_red <= study.FAMILY_FALSE_RED_CEILING
+    sizing = pilot.sizing(rows, summary, centres, withheld, plan)
     power = sizing.loc[sizing["kind"] == "control_power", "value"]
     assert len(power) and (power >= 0.95).all()
     assert bool(pilot.levers(summary)["met"].all())
@@ -622,3 +836,4 @@ def _check_the_committed_pilot() -> None:
         + study.FIT_SECONDS["A31/linearized"] * study.PRIMARY_REPLICATES / 3600.0
     )
     assert study.BUDGET_MARGIN * work <= study.BUDGET_CPU_HOURS
+    assert work <= study.ONE_RUNNER_WORK_CEILING, "shard the run before its brief"

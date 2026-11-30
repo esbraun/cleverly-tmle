@@ -1822,8 +1822,10 @@ tests.studies.replicate_weight_tmle_properties,replicate_variance,G1 coverage fl
 tests.studies.replicate_weight_tmle_properties,replicate_variance,G2 bias equivalent,bias
 tests.studies.replicate_weight_tmle_properties,replicate_variance,paired cluster ic witness se ratio at least 1.05,none
 tests.studies.replicate_weight_tmle_properties,replicate_variance,paired fay with brr constants se ratio below 0.8,none
+tests.studies.replicate_weight_tmle_properties,replicate_variance,paired fay with one minus rho se ratio below 0.8,none
 tests.studies.replicate_weight_tmle_properties,replicate_variance,paired iid control se ratio below 0.8,none
 tests.studies.replicate_weight_tmle_properties,replicate_variance,paired jkn with jk1 constants se ratio above 1.2,none
+tests.studies.replicate_weight_tmle_properties,replicate_variance,paired linearized under misspecification se ratio above 1.2,none
 tests.studies.replicate_weight_tmle_properties,replicate_variance,paired p not recalibrated se ratio above 1.2,none
 tests.studies.replicate_weight_tmle_properties,replicate_variance,unweighted bias at least half an sd,pair_collapse
 parametric-gformula,ice_necessity,bias discriminated,pair_collapse

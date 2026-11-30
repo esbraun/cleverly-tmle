@@ -5,41 +5,47 @@ Run it from the repository root, single-threaded, into a scratch directory::
     OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
         python -m tests.studies.replicate_weight_tmle_pilot --output DIR --jobs J
 
-It fits :data:`~tests.studies.replicate_weight_tmle.PILOT_DRAWS` draws of every cell on the
-``"pilot"`` stream (``--draws`` and ``--cells`` narrow it for a smoke; ``--stream`` keeps a
-smoke apart from the declared pilot), runs the oracle Monte Carlo
-(:data:`~tests.studies.replicate_weight_tmle.ORACLE_DRAWS` draws per layout, no fits, on the
-``"<stream>-oracle"`` stream; ``--oracle-draws`` narrows it), and writes, into ``--output``:
+It fits the declared pilot plan on the ``"pilot"`` stream: every part of every cell to
+:data:`~tests.studies.replicate_weight_tmle.PILOT_DRAWS` draws, and the parts of
+:data:`~tests.studies.replicate_weight_tmle.PILOT_PLAN` further (``--draws`` scales the whole
+plan for a smoke, ``--cells`` narrows it, ``--stream`` keeps a smoke apart). It then runs the
+oracle Monte Carlo (:data:`~tests.studies.replicate_weight_tmle.ORACLE_DRAWS` draws per layout,
+no fits, on ``"<stream>-oracle"``; ``--oracle-draws`` narrows it). ``--extend DIR --cells C``
+continues the pilot in ``DIR`` for cells ``C`` (:func:`extend_pilot`, the declared
+:data:`~tests.studies.replicate_weight_tmle.PILOT_ROUTE`) into a new ``--output``.
+It writes:
 
-=========================  ===================================================================
-file                       contents
-=========================  ===================================================================
-``pilot-rows.csv.gz``      every property row, with each key's CPU seconds and, on a gated
-                           positive row, the oracle point and SE on the same draw
-``pilot-failures.csv``     the recorded failures of lost keys (only when a key raised)
-``pilot-summary.csv``      the family's summary and verdicts on the pilot draws
-``pilot-levers.csv``       the three lever targets at :math:`L = 31` and whether each is met
-``pilot-withheld.csv``     each (R) arm's draws with a withheld refit, its allowance, and
-                           whether the arm stays a declared positive
-``pilot-oracle.csv``       each layout and type's oracle SE ratio, its SE and influence SD
-``pilot-centres.csv``      each gated positive's plug-in SE-ratio centre: the oracle ratio
-                           times the arm's paired fit factors, with its SE
-``pilot-sizing.csv``       each gated cell's sized R, its G0 pass and ``extend`` flag, each
-                           counted arm's G0 pass, the family's false-red chance, G1 at the
-                           pilot's coverage, and each control's power, all at the sized R
-``pilot-timing.csv``       mean CPU seconds per key by cell and part, and the declared run's
-                           property-phase CPU-hours at the sized counts
-=========================  ===================================================================
+============================  ================================================================
+file                          contents
+============================  ================================================================
+``pilot-rows.csv.gz``         every property row, with each key's CPU seconds and, on a gated
+                              arm's row, the oracle point and SE on the same draw
+``pilot-failures.csv``        the recorded failures of lost keys (only when a key raised)
+``pilot-summary.csv``         the family's summary and verdicts on the pilot draws
+``pilot-levers.csv``          the three lever targets at :math:`L = 31` and whether each is met
+``pilot-withheld.csv``        each (R) arm's draws with a withheld refit, its allowance, and
+                              whether the arm stays a declared positive
+``pilot-oracle-moments.csv``  the oracle Monte Carlo's raw moments per 2,000-draw chunk
+``pilot-oracle.csv``          each layout and type's oracle SE ratio, its SE and influence SD,
+                              rebuilt from the moments
+``pilot-centres.csv``         each gated positive's plug-in centre and SE, its fit factor and
+                              whether that factor lies outside its class allowance
+``pilot-plan.csv``            each part's planned, fitted and capped draws
+``pilot-sizing.csv``          each gated cell's R, predictive G0 pass and status (``sized``,
+                              ``extend`` or ``diagnose``), each counted arm's predictive pass,
+                              the family's predictive false red, G1 and each control's power
+``pilot-timing.csv``          mean CPU seconds per key, and the declared run's property-phase
+                              CPU-hours at the sized counts
+============================  ================================================================
 
-**What the pilot decides** (plan rev 6 section 5.1; design review B1, S2, S3). The levers
-stay at :data:`~tests.studies.replicate_weight_laws.LEVERS` when ``pilot-levers.csv`` meets
-every target; otherwise the declaration moves them (the plan's next grid point is
-:math:`(\alpha, \sigma_c) = (2.5, 1.5)`) and the pilot runs again. Each gated cell's R is
-:func:`~tests.studies.replicate_weight_tmle.size_cells` at the plug-in centres; a cell flagged
-``extend`` cannot reach its target by the cap, and its arms' pilot is extended before the
-declaration. An (R) arm whose withheld count exceeds its allowance leaves that cell's
-positives. The plug-in centres are also the red reading's references. The commit that reads
-the pilot copies these files into ``tests/canonical/replicate_weight_tmle/``, sets the levers,
+**What the pilot decides** (plan rev 6 section 5.1; design reviews 1 and 2). The levers stay at
+:data:`~tests.studies.replicate_weight_laws.LEVERS` when ``pilot-levers.csv`` meets every
+target; otherwise the declaration moves them and the pilot runs again. Each gated cell's R is
+:func:`~tests.studies.replicate_weight_tmle.size_cells` on the predictive pass at the plug-in
+centres and their SEs. A cell whose status is ``extend`` is extended, and one whose status is
+``diagnose`` stops the declaration for diagnosis. An (R) arm whose withheld count exceeds its
+allowance leaves that cell's positives. The commit that reads the pilot copies these files into
+``tests/canonical/replicate_weight_tmle/``, sets the levers,
 :data:`~tests.studies.replicate_weight_tmle.SIZED_REPLICATES` and
 :data:`~tests.studies.replicate_weight_tmle.PILOT_READ`, and the design test recomputes every
 decision from the committed files.
@@ -70,8 +76,10 @@ PILOT_FILES: Final[tuple[str, ...]] = (
     "pilot-summary.csv",
     "pilot-levers.csv",
     "pilot-withheld.csv",
+    "pilot-oracle-moments.csv",
     "pilot-oracle.csv",
     "pilot-centres.csv",
+    "pilot-plan.csv",
     "pilot-sizing.csv",
     "pilot-timing.csv",
 )
@@ -180,18 +188,92 @@ def _control_power(row: pd.Series, draws: int, replicates: int) -> float:
     return float(stats.norm.sf((threshold + z * sd - ratio) / sd))
 
 
+# ------------------------------------------------------------------------------ the plan
+
+
+#: A part's draw range in the pilot: ``(cell, part) -> (start, stop)``.
+Plan = dict[tuple[str, str], tuple[int, int]]
+
+
+def pilot_plan(base: int = study.PILOT_DRAWS, cells: Sequence[str] | None = None) -> Plan:
+    """Every part's draws: :func:`~tests.studies.replicate_weight_tmle.pilot_count` from 0."""
+    names = list(study.CELLS) if cells is None else list(cells)
+    return {
+        (name, part): (0, study.pilot_count(name, part, base))
+        for name in names
+        for part in study.parts(study.CELLS[name])
+    }
+
+
+def fitted_counts(rows: pd.DataFrame) -> dict[tuple[str, str], int]:
+    """Each part's fitted draws in a pilot's rows, checked to be the indices 0 to n - 1."""
+    keyed = rows.loc[rows["cpu_seconds"] > 0]
+    out: dict[tuple[str, str], int] = {}
+    names = keyed["cell"].str.split("__").str[0]
+    for (name, part), group in keyed.groupby([names, keyed["part"]]):
+        replicates = np.sort(group["replicate"].to_numpy(dtype=int))
+        if not np.array_equal(replicates, np.arange(len(replicates))):
+            raise ValueError(f"{name}/{part}: the pilot's draws are not 0 to {len(replicates) - 1}")
+        out[(str(name), str(part))] = len(replicates)
+    return out
+
+
+def extension_plan(
+    rows: pd.DataFrame, cells: Sequence[str], factor: int, base: int = study.PILOT_DRAWS
+) -> Plan:
+    """The declared extension (:data:`~tests.studies.replicate_weight_tmle.PILOT_ROUTE`).
+
+    Each part of ``cells`` continues the pilot stream's draw indices from its fitted count to
+    ``factor`` times it, capped at
+    :data:`~tests.studies.replicate_weight_tmle.EXTENSION_FACTOR_CAP` times its planned count,
+    so no index is fitted twice and the merged rows are one draw sequence per part.
+    """
+    fitted = fitted_counts(rows)
+    out: Plan = {}
+    for name in cells:
+        for part in study.parts(study.CELLS[name]):
+            start = fitted[(name, part)]
+            cap = study.EXTENSION_FACTOR_CAP * study.pilot_count(name, part, base)
+            stop = min(start * factor, cap)
+            if stop > start:
+                out[(name, part)] = (start, stop)
+    return out
+
+
+def plan_table(rows: pd.DataFrame, base: int) -> pd.DataFrame:
+    """Each part's planned, fitted and capped pilot draws."""
+    fitted = fitted_counts(rows)
+    out = []
+    for (name, part), count in sorted(fitted.items()):
+        planned = study.pilot_count(name, part, base)
+        out.append(
+            {
+                "cell": name,
+                "part": part,
+                "planned": planned,
+                "fitted": count,
+                "cap": study.EXTENSION_FACTOR_CAP * planned,
+                "base": base,
+            }
+        )
+    return pd.DataFrame(out)
+
+
 # ------------------------------------------------------------------------------ oracle
 
 
-def _oracle_chunk(layout: str, start: int, stop: int, stream: str) -> pd.DataFrame:
+def _oracle_chunk(layout: str, start: int, stop: int, stream: str) -> dict[str, Any]:
     np.seterr(all="ignore")
-    return study.oracle_draws(layout, start, stop, stream)
+    return study.oracle_moments(study.oracle_draws(layout, start, stop, stream), layout, start)
 
 
 def oracle_monte_carlo(
-    draws: int = study.ORACLE_DRAWS, n_jobs: int = 1, stream: str = "oracle", chunk: int = 2_000
+    draws: int = study.ORACLE_DRAWS,
+    n_jobs: int = 1,
+    stream: str = "pilot-oracle",
+    chunk: int = study.ORACLE_CHUNK,
 ) -> pd.DataFrame:
-    """Every layout's oracle Monte Carlo draws (no fits), in chunks over ``n_jobs``."""
+    """Every layout's oracle Monte Carlo (no fits), one row of raw moments per chunk."""
     from joblib import Parallel, delayed
 
     tasks = [
@@ -202,11 +284,19 @@ def oracle_monte_carlo(
     parts = Parallel(n_jobs=n_jobs)(
         delayed(_oracle_chunk)(layout, start, stop, stream) for layout, start, stop in tasks
     )
-    return pd.concat(parts, ignore_index=True)
+    return pd.DataFrame(parts)
+
+
+#: The arms whose rows carry the oracle on their draw: the gated positives, and A31m's (L)
+#: control, whose draws are that cell's shared point.
+def _oracle_arm(name: str, arm: str, role: str) -> bool:
+    return name in study.GATED_CELLS and (
+        role == study.POSITIVE or arm == "linearized_under_misspecification"
+    )
 
 
 def with_oracle(rows: pd.DataFrame, stream: str) -> pd.DataFrame:
-    """The pilot rows with each gated positive row's oracle point and SE on its own draw.
+    """The pilot rows with the oracle point and SE of each gated arm's own draw.
 
     The oracle reads the same frame and, for a bootstrap arm, the same Rao-Wu seed as the fit,
     so the paired fit factors of :func:`centres` hold the draw's noise in common.
@@ -214,81 +304,145 @@ def with_oracle(rows: pd.DataFrame, stream: str) -> pd.DataFrame:
     out = rows.copy()
     out["oracle_estimate"] = math.nan
     out["oracle_std_error"] = math.nan
-    positive = out["role"] == study.POSITIVE
     names = out["cell"].str.split("__").str[0]
+    arms = out["cell"].str.split("__").str[1]
+    mask = np.array(
+        [_oracle_arm(n, a, r) for n, a, r in zip(names, arms, out["role"], strict=True)],
+        dtype=bool,
+    )
     for name in study.GATED_CELLS:
-        cell = study.CELLS[name]
-        mask = positive & (names == name)
-        if not mask.any():
+        here = mask & (names == name).to_numpy()
+        if not here.any():
             continue
-        types = tuple(sorted({study.arm_type(arm) for arm in cell.arm_names(study.POSITIVE)}))
+        cell = study.CELLS[name]
+        types = tuple(
+            sorted({study.arm_type(arm) for arm, role in cell.arms if _oracle_arm(name, arm, role)})
+        )
         templates = study._templates(cell, types)
         values: dict[int, tuple[float, dict[str, float]]] = {}
-        for replicate in sorted(set(out.loc[mask, "replicate"].astype(int))):
+        for replicate in sorted(set(out.loc[here, "replicate"].astype(int))):
             frame = study.draw(cell, study.draw_seed(name, replicate, stream))
             seed = study.stream_seed(study.STUDY, stream, name, replicate, "bootstrap")
             values[replicate] = study.oracle_values(cell, frame, seed, types, templates)
-        for index in out.index[mask]:
+        for index in out.index[here]:
             psi, ses = values[int(out.at[index, "replicate"])]
+            arm = properties.arm_of(str(out.at[index, "cell"]))
             out.at[index, "oracle_estimate"] = psi
-            out.at[index, "oracle_std_error"] = ses[
-                study.arm_type(properties.arm_of(out.at[index, "cell"]))
-            ]
+            out.at[index, "oracle_std_error"] = ses[study.arm_type(arm)]
     return out
 
 
-def _factors(group: pd.DataFrame) -> tuple[float, float]:
-    se_factor = float(group["std_error"].mean() / group["oracle_std_error"].mean())
-    var_factor = float(group["estimate"].var(ddof=1) / group["oracle_estimate"].var(ddof=1))
-    return se_factor, var_factor
+# ------------------------------------------------------------------------------ centres
+
+
+def point_arm(name: str) -> str | None:
+    """The arm whose draws carry an in-sample cell's shared point, or ``None`` (cross-fit).
+
+    In configs A and A_mis every fit of a draw is the same in-sample fit, so (L) and (R) share
+    the point estimate; the variance factor then reads the cell's ``linearized`` draws.
+    """
+    cell = study.CELLS[name]
+    if cell.config == "A":
+        return "linearized_brr"
+    if cell.config == "A_mis":
+        return "linearized_under_misspecification"
+    return None
+
+
+def _se_factor(group: pd.DataFrame) -> float:
+    return float(group["std_error"].mean() / group["oracle_std_error"].mean())
+
+
+def _var_factor(group: pd.DataFrame) -> float:
+    return float(group["estimate"].var(ddof=1) / group["oracle_estimate"].var(ddof=1))
+
+
+def _boot_sd(
+    frame: pd.DataFrame, statistic: Any, rng: np.random.Generator, resamples: int
+) -> float:
+    values = frame.reset_index(drop=True)
+    draws = [
+        statistic(values.iloc[rng.integers(0, len(values), len(values))]) for _ in range(resamples)
+    ]
+    return float(np.std(draws, ddof=1))
 
 
 def centres(rows: pd.DataFrame, oracle: pd.DataFrame, resamples: int = 500) -> pd.DataFrame:
-    """Each gated positive arm's plug-in SE-ratio centre (review B1).
+    """Each gated positive's plug-in centre, its SE, and its fit factor against its allowance.
 
-    The centre is the oracle Monte Carlo's ratio for the arm's layout and type, times the
-    paired factor ``mean(SE) / mean(SE_oracle)``, over the root of the paired factor
-    ``Var(psi) / Var(psi_oracle)``, both on the arm's shown pilot draws. Its SE combines a
-    bootstrap of the pilot draws with the oracle ratio's own SE.
+    The centre is the oracle ratio of the arm's layout and type times the fit factor
+    ``mean(SE) / mean(SE_oracle) / sqrt(Var psi / Var psi_oracle)``. The SE factor reads the
+    arm's own shown draws; the variance factor reads the cell's shared-point draws in an
+    in-sample cell (:func:`point_arm`; the points are checked equal on common draws) and the
+    arm's own draws otherwise. The SEs are bootstraps of the pilot draws (independent when the
+    two factors read different draws), combined with the oracle ratio's own SE. An arm whose
+    fit factor's 99% interval lies wholly outside ``1 +- a`` (its class's allowance) is out.
     """
     rng = np.random.default_rng(study.RESAMPLING_SEED)
+    z = float(stats.norm.ppf(0.995))
     table = oracle.set_index(["layout", "type"])
+    shown = rows.loc[np.isfinite(rows["std_error"]) & np.isfinite(rows["oracle_std_error"])]
+    by_cell = {str(c): g for c, g in shown.groupby("cell")}
     out = []
-    shown = rows.loc[(rows["role"] == study.POSITIVE) & np.isfinite(rows["std_error"])]
-    for cell_name, group in shown.groupby("cell", sort=True):
-        name, arm = str(cell_name).split("__", 1)
-        if name not in study.GATED_CELLS:
-            continue
-        group = group.dropna(subset=["oracle_std_error", "oracle_estimate"])
-        kind = study.arm_type(arm)
-        entry = table.loc[(study.layout_of(name), kind)]
-        se_factor, var_factor = _factors(group)
-        boot = []
-        values = group.reset_index(drop=True)
-        for _ in range(resamples):
-            pick = values.iloc[rng.integers(0, len(values), len(values))]
-            a, v = _factors(pick)
-            boot.append(a / math.sqrt(v))
-        factor = se_factor / math.sqrt(var_factor)
-        centre = float(entry["ratio"]) * factor
-        relative = math.hypot(
-            float(np.std(boot, ddof=1)) / factor, float(entry["ratio_se"]) / float(entry["ratio"])
-        )
-        out.append(
-            {
-                "cell": name,
-                "arm": arm,
-                "type": kind,
-                "draws": len(group),
-                "oracle_ratio": float(entry["ratio"]),
-                "se_factor": se_factor,
-                "var_factor": var_factor,
-                "centre": centre,
-                "centre_se": centre * relative,
-                "influence_sd": float(entry["influence_sd"]),
-                "identity_of": study.identical_to(study.CELLS[name], arm) or "",
-            }
-        )
+    for name in study.GATED_CELLS:
+        cell = study.CELLS[name]
+        anchor = point_arm(name)
+        point = by_cell.get(study.cell_name(name, anchor)) if anchor else None
+        for arm in cell.arm_names(study.POSITIVE):
+            group = by_cell.get(study.cell_name(name, arm))
+            if group is None or len(group) < 2:
+                continue
+            entry = table.loc[(study.layout_of(name), study.arm_type(arm))]
+            se_factor = _se_factor(group)
+            if point is not None:
+                common = group.merge(point, on="replicate", suffixes=("", "_point"))
+                gap = float((common["estimate"] - common["estimate_point"]).abs().max())
+                if not gap <= 1e-8:
+                    raise ValueError(f"{name}__{arm} does not share its cell's point: {gap}")
+                var_factor = _var_factor(point)
+                rel_se = _boot_sd(group, _se_factor, rng, resamples) / se_factor
+                rel_var = _boot_sd(point, _var_factor, rng, resamples) / var_factor / 2.0
+                relative = math.hypot(rel_se, rel_var)
+                variance_draws = len(point)
+            else:
+                var_factor = _var_factor(group)
+
+                def joint(frame: pd.DataFrame) -> float:
+                    return _se_factor(frame) / math.sqrt(_var_factor(frame))
+
+                factor0 = se_factor / math.sqrt(var_factor)
+                relative = _boot_sd(group, joint, rng, resamples) / factor0
+                variance_draws = len(group)
+            factor = se_factor / math.sqrt(var_factor)
+            ratio = float(entry["ratio"])
+            centre = ratio * factor
+            centre_se = centre * math.hypot(relative, float(entry["ratio_se"]) / ratio)
+            allowance = study.FIT_ALLOWANCES[study.arm_class(cell, arm)]
+            factor_se = factor * relative
+            outside = factor - z * factor_se > 1.0 + allowance or (
+                factor + z * factor_se < 1.0 - allowance
+            )
+            out.append(
+                {
+                    "cell": name,
+                    "arm": arm,
+                    "type": study.arm_type(arm),
+                    "draws": len(group),
+                    "variance_draws": variance_draws,
+                    "oracle_ratio": ratio,
+                    "oracle_ratio_se": float(entry["ratio_se"]),
+                    "se_factor": se_factor,
+                    "var_factor": var_factor,
+                    "fit_factor": factor,
+                    "fit_factor_se": factor_se,
+                    "allowance": allowance,
+                    "outside_allowance": bool(outside),
+                    "centre": centre,
+                    "centre_se": centre_se,
+                    "influence_sd": float(entry["influence_sd"]),
+                    "identity_of": study.identical_to(cell, arm) or "",
+                }
+            )
     return pd.DataFrame(out)
 
 
@@ -299,14 +453,22 @@ def _nested(frame: pd.DataFrame, column: str) -> dict[str, dict[str, float]]:
     return out
 
 
+Sizing = tuple[
+    dict[str, int],
+    dict[str, dict[str, float]],
+    dict[str, dict[str, float]],
+    dict[str, dict[str, float]],
+    dict[str, float],
+]
+
+
 def sized_from(
     rows: pd.DataFrame, centre_table: pd.DataFrame, withheld_table: pd.DataFrame
-) -> tuple[
-    dict[str, int], dict[str, dict[str, float]], dict[str, dict[str, float]], dict[str, float]
-]:
-    """The sizing the pilot reads: R per cell, the centres, the influence SDs and kurtoses.
+) -> Sizing:
+    """The sizing the pilot reads: R per cell, the centres, their SEs, influence SDs, kurtoses.
 
     An (R) arm the withheld rule withdraws leaves its cell's sizing, as it leaves its positives.
+    A cell the pilot did not fit (a smoke's ``--cells``) keeps its planned centres and SEs.
     """
     withdrawn = set(withheld_table.loc[~withheld_table["declared_positive"].astype(bool), "cell"])
     kept = centre_table.loc[
@@ -318,21 +480,58 @@ def sized_from(
     measured = kurtosis(rows)
     kurt = {name: measured.get(name, 3.5) for name in study.GATED_CELLS}
     centre_map = _nested(kept, "centre")
+    centre_ses = _nested(kept, "centre_se")
     spread = _nested(kept, "influence_sd")
     present = set(rows["cell"].str.split("__").str[0])
+    planned_ses = study.planned_centre_ses()
     for name in study.GATED_CELLS:
         cell = study.CELLS[name]
         if name not in present:
-            # A smoke narrowed by ``--cells``: the absent cell keeps its planned centres.
             centre_map[name] = dict(study.PLANNED_CENTRES[name])
+            centre_ses[name] = dict(planned_ses[name])
             continue
-        missing = [arm for arm in study.sized_arms(cell) if arm not in centre_map.get(name, {})]
-        for arm in missing:
+        for arm in study.sized_arms(cell):
+            if arm in centre_map.get(name, {}):
+                continue
             if f"{name}__{arm}" not in withdrawn:
                 raise ValueError(f"the pilot has no centre for {name}__{arm}")
             # A withdrawn arm is not gated: it passes vacuously.
             centre_map.setdefault(name, {})[arm] = 1.0
-    return study.size_cells(centre_map, kurt, spread), centre_map, spread, kurt
+            centre_ses.setdefault(name, {})[arm] = 0.0
+    sized = study.size_cells(centre_map, kurt, spread, centre_ses)
+    return sized, centre_map, centre_ses, spread, kurt
+
+
+def statuses(
+    sizing: Sizing, centre_table: pd.DataFrame, plan: pd.DataFrame
+) -> dict[str, tuple[str, str]]:
+    """Each gated cell's status and its reason (:data:`~study.PILOT_ROUTE`).
+
+    ``sized`` meets the rule. ``extend`` cannot be sized yet and has an arm whose centre SE is
+    above :data:`~study.CENTRE_SE_TARGET` with a part below its cap. ``diagnose`` has a fit
+    factor outside its allowance, or cannot be sized with every centre at target or every part
+    at its cap: the pilot stops for diagnosis rather than run that cell.
+    """
+    sized, centre_map, centre_ses, spread, kurt = sizing
+    unsized = set(study.unsized_cells(sized, centre_map, kurt, spread, centre_ses))
+    capped = {
+        str(row["cell"]) for _, row in plan.iterrows() if int(row["fitted"]) < int(row["cap"])
+    }
+    out: dict[str, tuple[str, str]] = {}
+    for name in study.GATED_CELLS:
+        mine = centre_table.loc[centre_table["cell"] == name]
+        if bool(mine["outside_allowance"].astype(bool).any()):
+            arms = ", ".join(mine.loc[mine["outside_allowance"].astype(bool), "arm"])
+            out[name] = ("diagnose", f"fit factor outside its allowance: {arms}")
+        elif name not in unsized:
+            out[name] = ("sized", "")
+        elif (
+            max(centre_ses[name].values(), default=0.0) > study.CENTRE_SE_TARGET and name in capped
+        ):
+            out[name] = ("extend", "a centre SE above target with draws below the cap")
+        else:
+            out[name] = ("diagnose", "unsized with its centres at target or its pilot at the cap")
+    return out
 
 
 def sizing(
@@ -340,13 +539,18 @@ def sizing(
     summary: pd.DataFrame,
     centre_table: pd.DataFrame,
     withheld_table: pd.DataFrame,
+    plan: pd.DataFrame,
 ) -> pd.DataFrame:
-    """Each cell's sized R and G0 pass, the family's false-red chance, G1, and control power."""
-    sized, centre_map, spread, kurt = sized_from(rows, centre_table, withheld_table)
+    """Each cell's R, predictive pass and status, the family's false red, G1 and control power."""
+    result = sized_from(rows, centre_table, withheld_table)
+    sized, centre_map, centre_ses, spread, kurt = result
+    status = statuses(result, centre_table, plan)
     out: list[dict[str, Any]] = []
     for name in study.GATED_CELLS:
         cell = study.CELLS[name]
-        value = study.cell_pass(cell, sized[name], centre_map[name], kurt[name], spread.get(name))
+        value = study.cell_pass(
+            cell, sized[name], centre_map[name], kurt[name], spread.get(name), centre_ses[name]
+        )
         out.append(
             {
                 "kind": "cell",
@@ -354,7 +558,8 @@ def sizing(
                 "replicates": sized[name],
                 "value": value,
                 "kurtosis": kurt[name],
-                "extend": bool(value < study.CELL_TARGET),
+                "status": status[name][0],
+                "reason": status[name][1],
             }
         )
         for arm in study.sized_arms(cell):
@@ -363,10 +568,10 @@ def sizing(
             )
             out.append(
                 {
-                    "kind": "g0_plug_in",
+                    "kind": "g0_predictive",
                     "item": study.cell_name(name, arm),
                     "replicates": sized[name],
-                    "value": study.g0_pass_at(centre_map[name][arm], sd),
+                    "value": study.g0_pass_at(centre_map[name][arm], sd, centre_ses[name][arm]),
                 }
             )
     out.append(
@@ -374,7 +579,7 @@ def sizing(
             "kind": "family_false_red",
             "item": "family of ten",
             "replicates": sum(sized.values()),
-            "value": study.family_false_red(sized, centre_map, kurt, spread),
+            "value": study.family_false_red(sized, centre_map, kurt, spread, centre_ses),
         }
     )
     family = summary.loc[summary["property"] == properties.FAMILY]
@@ -443,6 +648,48 @@ def timing(rows: pd.DataFrame, sized: dict[str, int] | None = None) -> pd.DataFr
     return pd.DataFrame(out)
 
 
+def _fit(plan: Plan, n_jobs: int, stream: str, output: Path) -> pd.DataFrame:
+    with replication.recording(
+        study.IMPLEMENTATION, witness=properties.PROPERTY_WITNESS
+    ) as recorded:
+        rows = properties.generate_property_rows(
+            n_jobs=n_jobs, stream=stream, timed=True, plan=plan
+        )
+    records = property_failures.frame(recorded)
+    if records is not None:
+        records.to_csv(output / "pilot-failures.csv", index=False)
+    return property_failures.stamp(rows, records)
+
+
+def analyse(
+    output: Path, rows: pd.DataFrame, moments: pd.DataFrame, base: int
+) -> dict[str, pd.DataFrame]:
+    """Every pilot file from its rows and oracle moments, written into ``output``."""
+    oracle = study.summary_from_moments(moments)
+    summary = properties.summarize_properties(rows)
+    withheld_table = withheld(rows)
+    centre_table = centres(rows, oracle)
+    plan = plan_table(rows, base)
+    sizing_table = sizing(rows, summary, centre_table, withheld_table, plan)
+    cells_sized = sizing_table.loc[sizing_table["kind"] == "cell"]
+    sized = dict(zip(cells_sized["item"], cells_sized["replicates"].astype(int), strict=True))
+    tables = {
+        "pilot-rows.csv.gz": rows,
+        "pilot-summary.csv": summary,
+        "pilot-levers.csv": levers(summary),
+        "pilot-withheld.csv": withheld_table,
+        "pilot-oracle-moments.csv": moments,
+        "pilot-oracle.csv": oracle,
+        "pilot-centres.csv": centre_table,
+        "pilot-plan.csv": plan,
+        "pilot-sizing.csv": sizing_table,
+        "pilot-timing.csv": timing(rows, sized),
+    }
+    for name, frame in tables.items():
+        frame.to_csv(output / name, index=False)
+    return tables
+
+
 def run_pilot(
     output: Path,
     *,
@@ -452,39 +699,42 @@ def run_pilot(
     stream: str = "pilot",
     oracle_draws: int = study.ORACLE_DRAWS,
 ) -> dict[str, pd.DataFrame]:
-    """Fit the pilot, run the oracle Monte Carlo, and write the pilot's files into ``output``."""
+    """Fit the pilot plan, run the oracle Monte Carlo, and write the pilot's files."""
     output.mkdir(parents=True, exist_ok=True)
-    with replication.recording(
-        study.IMPLEMENTATION, witness=properties.PROPERTY_WITNESS
-    ) as recorded:
-        rows = properties.generate_property_rows(
-            n_jobs=n_jobs, budget=draws, stream=stream, timed=True, cells=cells
-        )
-    records = property_failures.frame(recorded)
-    rows = property_failures.stamp(rows, records)
-    if records is not None:
-        records.to_csv(output / "pilot-failures.csv", index=False)
-    rows = with_oracle(rows, stream)
-    oracle = study.oracle_summary(oracle_monte_carlo(oracle_draws, n_jobs, f"{stream}-oracle"))
-    summary = properties.summarize_properties(rows)
-    withheld_table = withheld(rows)
-    centre_table = centres(rows, oracle)
-    sizing_table = sizing(rows, summary, centre_table, withheld_table)
-    cells_sized = sizing_table.loc[sizing_table["kind"] == "cell"]
-    sized = dict(zip(cells_sized["item"], cells_sized["replicates"].astype(int), strict=True))
-    tables = {
-        "pilot-rows.csv.gz": rows,
-        "pilot-summary.csv": summary,
-        "pilot-levers.csv": levers(summary),
-        "pilot-withheld.csv": withheld_table,
-        "pilot-oracle.csv": oracle,
-        "pilot-centres.csv": centre_table,
-        "pilot-sizing.csv": sizing_table,
-        "pilot-timing.csv": timing(rows, sized),
-    }
-    for name, frame in tables.items():
-        frame.to_csv(output / name, index=False)
-    return tables
+    rows = with_oracle(_fit(pilot_plan(draws, cells), n_jobs, stream, output), stream)
+    moments = oracle_monte_carlo(oracle_draws, n_jobs, f"{stream}-oracle")
+    return analyse(output, rows, moments, draws)
+
+
+def extend_pilot(
+    source: Path,
+    output: Path,
+    cells: Sequence[str],
+    *,
+    factor: int = 2,
+    n_jobs: int = 1,
+    stream: str = "pilot",
+) -> dict[str, pd.DataFrame]:
+    """Extend ``cells`` of the pilot in ``source`` by :func:`extension_plan` into ``output``.
+
+    The extension continues each part's draw indices on the same stream and keeps the source's
+    oracle moments; the merged rows are analysed as one pilot.
+    """
+    output.mkdir(parents=True, exist_ok=True)
+    rows = pd.read_csv(source / "pilot-rows.csv.gz")
+    moments = pd.read_csv(source / "pilot-oracle-moments.csv")
+    base = int(pd.read_csv(source / "pilot-plan.csv")["base"].iloc[0])
+    plan = extension_plan(rows, cells, factor, base)
+    if not plan:
+        raise SystemExit("refused: every part of these cells is at its extension cap")
+    added = with_oracle(_fit(plan, n_jobs, stream, output), stream)
+    for (name, part), (_, stop) in plan.items():
+        arms = [study.cell_name(name, arm) for arm, _ in study.part_arms(study.CELLS[name], part)]
+        rows.loc[rows["cell"].isin(arms), "requested_replicates"] = stop
+    merged = pd.concat([rows, added], ignore_index=True).sort_values(
+        ["property", "cell", "replicate"], ignore_index=True
+    )
+    return analyse(output, merged, moments, base)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -495,27 +745,44 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--cells", type=lambda text: tuple(text.split(",")), default=None)
     parser.add_argument("--stream", default="pilot")
     parser.add_argument("--oracle-draws", type=int, default=study.ORACLE_DRAWS)
+    parser.add_argument("--extend", type=Path, default=None)
+    parser.add_argument("--factor", type=int, default=2)
     arguments = parser.parse_args(argv)
     if arguments.stream == "property":
         raise SystemExit("refused: the pilot never reads the declared run's property stream")
-    tables = run_pilot(
-        arguments.output,
-        draws=arguments.draws,
-        n_jobs=arguments.jobs,
-        cells=arguments.cells,
-        stream=arguments.stream,
-        oracle_draws=arguments.oracle_draws,
-    )
+    if arguments.extend is not None:
+        if not arguments.cells:
+            raise SystemExit("refused: --extend names the cells it extends with --cells")
+        tables = extend_pilot(
+            arguments.extend,
+            arguments.output,
+            arguments.cells,
+            factor=arguments.factor,
+            n_jobs=arguments.jobs,
+            stream=arguments.stream,
+        )
+    else:
+        tables = run_pilot(
+            arguments.output,
+            draws=arguments.draws,
+            n_jobs=arguments.jobs,
+            cells=arguments.cells,
+            stream=arguments.stream,
+            oracle_draws=arguments.oracle_draws,
+        )
     sized = tables["pilot-sizing.csv"]
     per_cell = sized.loc[sized["kind"] == "cell"]
     false_red = float(sized.loc[sized["kind"] == "family_false_red", "value"].iloc[0])
     hours = float(tables["pilot-timing.csv"]["run_cpu_hours"].iloc[-1])
     levers_met = bool(tables["pilot-levers.csv"]["met"].all())
     counts = ", ".join(
-        f"{c} {int(r)}" for c, r in zip(per_cell["item"], per_cell["replicates"], strict=True)
+        f"{c} {int(r)} {s}"
+        for c, r, s in zip(
+            per_cell["item"], per_cell["replicates"], per_cell["status"], strict=True
+        )
     )
     print(
-        f"pilot written to {arguments.output}: R {counts}; family false red {false_red:.3f}; "
+        f"pilot written to {arguments.output}: {counts}; family false red {false_red:.3f}; "
         f"levers met {levers_met}; property phase {hours:.1f} CPU-h at the sized counts"
     )
 
