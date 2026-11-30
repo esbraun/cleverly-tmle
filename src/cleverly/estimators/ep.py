@@ -1879,6 +1879,8 @@ class EPEstimator:
             estimator.tmle_kwargs["random_state"] = random_state
         # A refit on other rows cannot reuse a split plan realised on these rows.
         estimator.tmle_kwargs["split_plan"] = None
+        # A refit keeps nothing: the result's learners are the reported fit's.
+        estimator.keep_learners = False
         return estimator
 
     def with_basis(self, basis: Any) -> EPEstimator:

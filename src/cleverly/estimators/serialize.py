@@ -73,7 +73,11 @@ def _check_result(result: Any, *, operation: str) -> None:
 
 def _write(result: Any, destination: IO[bytes]) -> None:
     """Stream the version header and then ``result`` into one gzip stream."""
-    header = {"format": _FORMAT, "cleverly_version": __version__}
+    header: dict[str, Any] = {"format": _FORMAT, "cleverly_version": __version__}
+    if getattr(result, "fitted_learners", None):
+        # Only a result that keeps its learners writes the key, so a default artifact's
+        # header is unchanged; a failed load reads it to say what needs the module.
+        header["fitted_learners"] = True
     # ``filename=""`` and ``mtime=0`` keep the path and the clock out of the gzip header.
     with gzip.GzipFile(
         filename="", mode="wb", fileobj=destination, compresslevel=_COMPRESSION, mtime=0
@@ -116,6 +120,34 @@ def _payload_note(saved: Any) -> str:
     return f"saved by cleverly {saved}; this is cleverly {__version__}"
 
 
+def _missing_module(error: ModuleNotFoundError, *, kept: bool) -> ImportError:
+    """The error of a load whose payload imports a module this environment lacks.
+
+    Parameters
+    ----------
+    error : ModuleNotFoundError
+        The unpickler's error.
+    kept : bool
+        Whether the artifact's header records kept fold learners.
+
+    Returns
+    -------
+    ImportError
+        The error that names the module and what needs it.
+    """
+    name = error.name or str(error)
+    text = (
+        f"loading this result needs the module {name!r}, which this environment cannot "
+        "import: a learner the result holds, or an object it was fitted with, needs it."
+    )
+    if kept:
+        text += (
+            " The result keeps its fitted fold learners (keep_learners=True), and each of "
+            "them needs the learner's library."
+        )
+    return ImportError(text + " Install the module, then load the result again.", name=name)
+
+
 def _read(source: IO[bytes], *, operation: str) -> Any:
     """Read the header, warn on a version mismatch, and only then unpickle the result.
 
@@ -153,6 +185,8 @@ def _read(source: IO[bytes], *, operation: str) -> Any:
         try:
             result = joblib.load(stream)
             _drain(stream)
+        except ModuleNotFoundError as error:
+            raise _missing_module(error, kept=bool(first.get("fitted_learners"))) from error
         except Exception as error:
             error.add_note(_payload_note(saved))
             raise

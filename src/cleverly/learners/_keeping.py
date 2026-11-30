@@ -81,6 +81,12 @@ CONTINUOUS_REFUSAL = (
 )
 
 
+LATER_RELEASE_REFUSAL = (
+    "keep_learners is not yet available for {cls}; it ships in a later release. Fit without "
+    "`keep_learners`."
+)
+
+
 def refuse_keeping(text: str) -> None:
     """Refuse ``keep_learners=True`` on a composition that cannot keep its learners.
 

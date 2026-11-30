@@ -164,7 +164,7 @@ class FittedLearners(Mapping[LearnerKey, FoldFits]):
             )
         return matching[0]
 
-    def __getitem__(self, key: LearnerKey | str) -> FoldFits:  # type: ignore[override]
+    def __getitem__(self, key: LearnerKey | str) -> FoldFits:
         """Return the kept learners of ``key``, a key or a nuisance name."""
         return self._learners[self._key(key)]
 

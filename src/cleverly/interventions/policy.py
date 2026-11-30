@@ -4611,7 +4611,7 @@ class PolicySet:
                     for fold_policies in by_fold
                 ]
         bounds = declared_support_bounds(data) if data.is_continuous_treatment else None
-        kept_names = _branch_names([str(declared[index].name) for index, _ in owners])
+        kept_names = _branch_names([names[index] for index, _ in owners])
         for c in range(count):
             with kept_as(regimen=kept_names[c]):
                 evaluated = classifier_ratio(
