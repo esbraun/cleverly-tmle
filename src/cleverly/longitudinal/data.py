@@ -3383,6 +3383,7 @@ class LongitudinalData:
         extra: Mapping[str, Any] | None = None,
         *,
         treatment: FloatArray | None = None,
+        rows: BoolArray | None = None,
     ) -> Any:
         """:meth:`history_frame` plus the earlier treatments, for a policy node to read.
 
@@ -3414,6 +3415,10 @@ class LongitudinalData:
         observed earlier treatments: the hazard fit of a design with a treatment at several
         nodes evaluates a policy at every counterfactual treatment prefix
         (:func:`~cleverly.longitudinal.regimen.counterfactual_policy_density`).
+
+        ``rows``, an ``(n,)`` mask, keeps those rows only: a
+        :class:`~cleverly.interventions.FittedPolicy` node's ``fit`` reads a fold's training
+        rows this way.
         """
         history = self.covariate_history(time)
         codes_of = self.treatment if treatment is None else np.asarray(treatment, dtype=float)
@@ -3444,6 +3449,9 @@ class LongitudinalData:
                     "column of the policy frame; rename the component"
                 )
             payload.update(extra)
+        if rows is not None:
+            keep = np.asarray(rows, dtype=bool)
+            payload = {name: np.asarray(column)[keep] for name, column in payload.items()}
         return self.frame_like(payload)
 
     def baseline_frame(self) -> Any:

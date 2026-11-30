@@ -1150,9 +1150,12 @@ PUBLIC_PARAMETERS: tuple[str, ...] = (
     "assumption",
     "mechanism_learner",
     "max_bias_upper",
+    "limit_scale",
+    "limit_clamped",
     "sup_side",
     "nu2_upper_estimator",
     "natural_course",
+    "rva_reading",
 )
 
 
@@ -1225,7 +1228,7 @@ class TestReplaceKeepsTheStoredLimits:
         parameters = inspect.signature(SensitivityBounds).parameters
         assert tuple(parameters) == PUBLIC_PARAMETERS
         required = [name for name, p in parameters.items() if p.default is p.empty]
-        assert required == list(PUBLIC_PARAMETERS[:-13])
+        assert required == list(PUBLIC_PARAMETERS[:-16])
 
     @pytest.mark.parametrize(
         ("kind", "accessor"),

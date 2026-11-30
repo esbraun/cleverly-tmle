@@ -51,7 +51,14 @@ from tests.canonical.regenerate import (
 from tests.canonical.regenerate import main as regenerate
 from tests.diagnostics.rm18_shared import THREAD_VARIABLES, note, refusals, run_log
 from tests.parallel import available_cores
-from tests.studies.evidence.manifest import declared_stack, provenance, stack_differences
+from tests.studies.evidence.manifest import (
+    declared_stack,
+    provenance,
+    remove_row_file,
+    row_file_exists,
+    row_parts,
+    stack_differences,
+)
 from tests.studies.evidence.registry import ROOT
 
 #: What a declared run writes beside the study's artifacts.
@@ -121,7 +128,7 @@ def publish_run(
         if not (output / "manifest.json").exists():
             raise
         failure = error
-    missing = [name for name in names if not (output / name).exists()]
+    missing = [name for name in names if not row_file_exists(output / name)]
     if missing:
         raise RuntimeError(f"the run wrote no {missing} to {output}; nothing is copied")
     here.mkdir(parents=True, exist_ok=True)
@@ -134,9 +141,14 @@ def publish_run(
         if name not in optional:
             (here / name).unlink(missing_ok=True)
     names = (*names, *optional)
+    copied = 0
     for name in names:
-        shutil.copyfile(output / name, here / name)
-    print(f"copied {len(names)} files from {output} to {here}", flush=True)
+        # A row file published in parts replaces the file or the parts an earlier run left.
+        remove_row_file(here / name)
+        for part in row_parts(output / name):
+            shutil.copyfile(part, here / part.name)
+            copied += 1
+    print(f"copied {copied} files from {output} to {here}", flush=True)
     if failure is not None:
         raise failure
 

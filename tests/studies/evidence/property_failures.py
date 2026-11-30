@@ -19,24 +19,33 @@ lost a replicate (rev 3 D3'f).
 from __future__ import annotations
 
 import ast
+import contextlib
+import dataclasses
 import functools
 import hashlib
 import importlib.util
 import itertools
 import json
 import math
+import multiprocessing
 import re
+import sys
+import warnings
 import weakref
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
+from joblib import effective_n_jobs
 from scipy.optimize import minimize_scalar
 
+from cleverly._warnings import merge, run_recorded
 from cleverly.utils.parallel import map_parallel
+from cleverly.utils.random import note_parallel
 from tests.studies.evidence.failures import (
     BOUND_EXCEEDED,
     COMPLETE_CASE_FAILS,
@@ -57,6 +66,7 @@ from tests.studies.evidence.inference import (
 from tests.studies.evidence.manifest import read_rows
 from tests.studies.evidence.properties import (
     absolute_bias_bound,
+    each_cell,
     log_slope,
     mean_difference_interval,
     paired,
@@ -70,7 +80,7 @@ from tests.studies.evidence.properties import (
     standardized_bias,
 )
 from tests.studies.evidence.registry import Margins, StudyRecord
-from tests.studies.evidence.replication import WITNESS_COLUMNS, Recording
+from tests.studies.evidence.replication import WITNESS_COLUMNS, Recording, release_memory
 from tests.studies.evidence.seeds import stream_seed
 
 #: The published record file and the published accounting file of the property phase.  Each
@@ -236,10 +246,18 @@ def stamp(rows: pd.DataFrame, records: pd.DataFrame | None) -> pd.DataFrame:
     """
     if records is None or records.empty:
         return rows
-    lost = counts(records)
-    out = rows.copy()
-    keys = zip(out["property"].astype(str), out["cell"].astype(str), strict=True)
-    out["failed_replicates"] = [lost.get(key, 0) for key in keys]
+    if rows.empty:
+        return rows.assign(failed_replicates=[])
+    failed = np.zeros(len(rows), dtype=np.int64)
+    positions = cell_positions(rows)
+    for key, count in counts(records).items():
+        if key in positions:
+            failed[positions[key]] = count
+    # A new frame that shares every other column with ``rows``: a copy of a study of millions
+    # of rows would double its memory for one column.  Its rows are in the same order, so it
+    # has the same cell positions.
+    out = rows.assign(failed_replicates=failed)
+    _remember_positions(out, positions)
     return out
 
 
@@ -278,7 +296,7 @@ def reconcile(
     }
     wrong: list[str] = []
     present = set()
-    for (family, cell), group in rows.groupby(["property", "cell"], sort=True):
+    for (family, cell), group in each_cell(rows):
         key = (str(family), str(cell))
         present.add(key)
         name = f"{family}/{cell}"
@@ -2478,10 +2496,16 @@ def cell_positions(rows: pd.DataFrame) -> dict[tuple[str, str], np.ndarray]:
     if held is not None and held[0]() is rows and held[1] == len(rows):
         return held[2]
     grouped = rows.groupby(["property", "cell"], sort=True).indices
+    release_memory()
     positions = {(str(family), str(cell)): grouped[family, cell] for family, cell in grouped}
+    _remember_positions(rows, positions)
+    return positions
+
+
+def _remember_positions(rows: pd.DataFrame, positions: dict[tuple[str, str], np.ndarray]) -> None:
+    key = id(rows)
     reference = weakref.ref(rows, lambda _, key=key: _CELL_POSITIONS.pop(key, None))
     _CELL_POSITIONS[key] = (reference, len(rows), positions)
-    return positions
 
 
 def present_cells(rows: pd.DataFrame, family: str) -> list[str]:
@@ -2716,6 +2740,57 @@ def _account_payload(payload: tuple[Context, _Accounted, float]) -> list[dict[st
     return _account_row(ctx, item, bound)
 
 
+#: The context, items and bound that forked accounting workers read, set while their pool runs.
+_FORKED: tuple[Context, list[_Accounted], float] | None = None
+
+
+def _account_forked(index: int) -> tuple[list[dict[str, Any]], tuple[Any, ...]]:
+    assert _FORKED is not None
+    ctx, items, bound = _FORKED
+    return run_recorded(_account_row, ctx, items[index], bound)
+
+
+def _account_in_forks(
+    ctx: Context, items: list[_Accounted], bound: float, n_jobs: int
+) -> list[list[dict[str, Any]]]:
+    """Each item's accounting rows, computed by forked workers that share ``ctx``'s rows.
+
+    A worker that inherits the rows by ``fork`` reads the parent's pages, where a pickled
+    payload would hold them again in every worker.  The items, the function and its order are
+    those of :func:`map_parallel`, so the rows and the merged warnings are the same.  Without
+    ``fork``, or with one worker, the items run here.
+
+    The workers are a :class:`~concurrent.futures.ProcessPoolExecutor`, not a
+    ``multiprocessing.Pool``. When the kernel kills a worker for memory, a ``Pool`` replaces it
+    and waits forever for the lost item, which held a CI shard until the job's 90-minute limit
+    (2026-11-29). The executor raises ``BrokenProcessPool`` instead, so the test fails at once
+    and names the cause.
+    """
+    global _FORKED
+    jobs = min(effective_n_jobs(n_jobs), len(items))
+    if jobs <= 1 or "fork" not in multiprocessing.get_all_start_methods():
+        return map_parallel(_account_payload, [((ctx, item, bound),) for item in items])
+    note_parallel()
+    # The memory the summary freed goes back to the system before the workers start.
+    release_memory()
+    _FORKED = (ctx, items, bound)
+    try:
+        with warnings.catch_warnings():
+            # The workers run _account_forked alone, and take no lock another thread holds.
+            warnings.filterwarnings("ignore", "This process", DeprecationWarning)
+            with ProcessPoolExecutor(
+                max_workers=jobs, mp_context=multiprocessing.get_context("fork")
+            ) as pool:
+                outcomes = list(pool.map(_account_forked, range(len(items))))
+    finally:
+        _FORKED = None
+    values = []
+    for value, records in outcomes:
+        merge(records)
+        values.append(value)
+    return values
+
+
 def _mid_rank(value: float, survivors: np.ndarray) -> float:
     """The mid-rank quantile of ``value`` among ``survivors``, or ``nan`` without one."""
     survivors = survivors[np.isfinite(survivors)]
@@ -2882,8 +2957,10 @@ def exhausted(
         ``(requested, lost)`` for each such ``(property, cell)``.
     """
     out: dict[tuple[str, str], tuple[int, int]] = {}
+    positions = cell_positions(rows)
     for (family, cell), lost in counts(records).items():
-        group = rows.loc[(rows["property"] == family) & (rows["cell"] == cell)]
+        at = positions.get((family, cell))
+        group = rows.iloc[:0] if at is None else rows.iloc[at]
         if len(group) >= 2:
             continue
         requested = int(group["requested_replicates"].iloc[0]) if len(group) else lost
@@ -2997,6 +3074,11 @@ def set_aside(
     )
 
 
+#: The largest row frame :func:`property_accounting` pickles to its workers.  Every payload
+#: holds the context, so each worker would hold the rows again; larger rows are shared by fork.
+PARALLEL_ROW_BYTES = 1 << 30
+
+
 def property_accounting(
     rows: pd.DataFrame,
     records: pd.DataFrame | None,
@@ -3037,7 +3119,8 @@ def property_accounting(
     witnesses : pandas.DataFrame or None
         The run's witness values (:data:`PROPERTY_WITNESSES`).
     n_jobs : int
-        Worker processes; rows run in parallel and candidates in sequence.
+        Worker processes; rows run in parallel and candidates in sequence.  Replication rows
+        of more than :data:`PARALLEL_ROW_BYTES` reach the workers by ``fork``, not by pickle.
 
     Returns
     -------
@@ -3083,9 +3166,15 @@ def property_accounting(
                 for name, count, gone in cells
             ]
         items.append(_Accounted(row, rule, own_cells, cells))
-    entries = map_parallel(
-        _account_payload, [((ctx, item, bound),) for item in items], n_jobs=n_jobs
-    )
+    # Each payload carries the context and its rows, which a worker unpickles whole: rows of
+    # more than PARALLEL_ROW_BYTES go to forked workers that share this process's copy.
+    held = int(ctx.rows.memory_usage(index=False).sum())
+    if held <= PARALLEL_ROW_BYTES:
+        entries = map_parallel(
+            _account_payload, [((ctx, item, bound),) for item in items], n_jobs=n_jobs
+        )
+    else:
+        entries = _account_in_forks(ctx, items, bound, n_jobs)
     expanded = expand(records)
     out: list[dict[str, Any]] = []
     for item, legs in zip(items, entries, strict=True):
@@ -3949,6 +4038,129 @@ def clause_binding(
             if _combined(rule, family, judged, summary, ctx, dropped=name) != full:
                 decisive.add((family, name))
     return used, decisive
+
+
+#: The bootstrap count of every differential summary (rev 3 R3-2).  At most the fast tier's
+#: ``CONTROL_BOOTSTRAP`` of 2,000.
+DIFFERENTIAL_BOOTSTRAP = 200
+
+
+@contextlib.contextmanager
+def reduced(record: StudyRecord) -> Iterator[StudyRecord]:
+    """Replace the record by a copy with :data:`DIFFERENTIAL_BOOTSTRAP` bootstrap replicates.
+
+    Every attribute of a loaded ``tests.studies`` module that *is* the record is replaced, so a
+    shared helper that imported the record reads the copy too.  The seeds do not read the
+    margins (:func:`~tests.studies.evidence.seeds.stream_seed`), so every draw keeps its seed.
+
+    Parameters
+    ----------
+    record : StudyRecord
+        The study record.
+
+    Yields
+    ------
+    StudyRecord
+        The reduced copy.
+    """
+    margins = dataclasses.replace(record.margins, bootstrap_replicates=DIFFERENTIAL_BOOTSTRAP)
+    cheap = dataclasses.replace(record, margins=margins)
+    patched = [
+        (module, name)
+        for key, module in list(sys.modules.items())
+        if key.startswith("tests.studies") and module is not None
+        for name, value in list(vars(module).items())
+        if value is record
+    ]
+    for module, name in patched:
+        setattr(module, name, cheap)
+    try:
+        yield cheap
+    finally:
+        for module, name in patched:
+            setattr(module, name, record)
+
+
+def clause_readings(
+    module: Any, family: str, clause_name: str, summary: pd.DataFrame, ctx: Any
+) -> set[tuple[str, str, str, str, bool]]:
+    """A clause's complete-case reading on each summary row it applies to.
+
+    Parameters
+    ----------
+    module : module
+        The property module, whose rule declares the clause.
+    family : str
+        The property.
+    clause_name : str
+        The clause.
+    summary : pandas.DataFrame
+        A summary the module computed.
+    ctx : Context
+        The context the clause reads.
+
+    Returns
+    -------
+    set of tuple
+        ``(property, clause, cell, repr(slack), passed)`` per applying row.
+    """
+    rule = rule_for(family, module)
+    assert rule is not None, (module.__name__, family)
+    clause = rule.clause(clause_name)
+    out: set[tuple[str, str, str, str, bool]] = set()
+    for _, row in summary.loc[summary["property"] == family].iterrows():
+        if clause.applies(ctx, row):
+            value = clause.read(ctx, row)
+            out.add((family, clause_name, str(row["cell"]), repr(value.slack), value.passed))
+    return out
+
+
+def decides_both_ways(
+    module: Any, record: StudyRecord, frames: Sequence[pd.DataFrame], family: str, clause_name: str
+) -> list[str]:
+    """Check that a clause, on rows built for it, passes on one frame and alone decides a
+    failure on another, and that the rule agrees with the study on every frame.
+
+    The reason ``unperturbed input`` of ``tests/canonical/property_differential.py`` reads it,
+    for a clause whose input no perturbation moves.
+
+    Parameters
+    ----------
+    module : module
+        The property module.
+    record : StudyRecord
+        Its study record.
+    frames : Sequence of pandas.DataFrame
+        Replication rows of the module.
+    family : str
+        The property.
+    clause_name : str
+        The clause.
+
+    Returns
+    -------
+    list of str
+        The failed conditions.  Empty when the clause decides both ways.
+    """
+    problems: list[str] = []
+    verdicts: set[bool] = set()
+    decided = False
+    for index, rows in enumerate(frames):
+        summary = module.summarize_properties(rows)
+        ctx = module_context(record, rows, summary, {}, module)
+        if not differential(summary, ctx, module=module).empty:
+            problems.append(f"frame {index}: the rule disagrees with the study")
+        read = {passed for *_, passed in clause_readings(module, family, clause_name, summary, ctx)}
+        verdicts |= read
+        # The clause must decide a verdict on a frame where it fails, not merely apply.
+        if False in read:
+            _, decisive = clause_binding(summary, ctx, module=module)
+            decided |= (family, clause_name) in decisive
+    if verdicts != {True, False}:
+        problems.append(f"{clause_name} reads {sorted(verdicts)} on the frames, not both")
+    if not decided:
+        problems.append(f"{clause_name} decides no verdict on a frame where it fails")
+    return problems
 
 
 def unbound(used: set[tuple[str, str]], decisive: set[tuple[str, str]]) -> list[tuple[str, str]]:

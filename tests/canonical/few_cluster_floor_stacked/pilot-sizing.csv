@@ -1,0 +1,18 @@
+family,kind,cell,reading,expected_floor,replicates,plugin,predictive,target_met
+tmle_stacked,family,,,10.0,4000.0,0.9646122715683108,0.2648940655743687,True
+tmle_stacked,predicted red,few_cluster_reference/stacked_d5_estimated__unequal_informative__j4__t_reference,below floor (availability),,,,,
+tmle_stacked,predicted red,few_cluster_reference/stacked_d5_estimated_fixed_bounds__unequal_informative__j4__t_reference,below floor (finite-sample),,,,,
+tmle_stacked,predicted red,few_cluster_reference/stacked_d5_estimated_fixed_bounds__unequal_informative__j6__t_reference,below floor (finite-sample),,,,,
+tmle_stacked,predicted red,few_cluster_reference/stacked_d5_known__unequal_informative__j4__t_reference,below floor (finite-sample),,,,,
+tmle_stacked,predicted red,few_cluster_reference/stacked_estimated__equal10__j4__iid_t_control,control power,,,,,
+tmle_stacked,predicted red,few_cluster_reference/stacked_estimated__equal10__j5__t_reference,below floor (finite-sample),,,,,
+tmle_stacked,predicted red,few_cluster_reference/stacked_estimated__equal10__j8__t_reference,below floor (finite-sample),,,,,
+tmle_stacked,predicted red,few_cluster_reference/stacked_estimated__unequal_informative__j4__t_reference,below floor (finite-sample),,,,,
+tmle_stacked,predicted red,few_cluster_reference/stacked_estimated_fixed_bounds__equal10__j8__t_reference,below floor (finite-sample),,,,,
+tmle_stacked,predicted red,few_cluster_reference/stacked_estimated_fixed_bounds__unequal_informative__j4__t_reference,below floor (finite-sample),,,,,
+tmle_stacked,predicted red,few_cluster_reference/stacked_estimated_fixed_bounds__unequal_informative__j6__t_reference,below floor (finite-sample),,,,,
+tmle_stacked,predicted red,few_cluster_reference/stacked_estimated_fixed_bounds__unequal_informative__j8__t_reference,below floor (finite-sample),,,,,
+tmle_stacked,predicted red,few_cluster_reference/stacked_known__equal10__j5__t_reference,below floor (finite-sample),,,,,
+tmle_stacked,predicted red,few_cluster_reference/stacked_known__equal10__j7__t_reference,below floor (finite-sample),,,,,
+tmle_stacked,predicted red,few_cluster_reference/stacked_known__equal10__j8__t_reference,below floor (finite-sample),,,,,
+tmle_stacked,predicted red,few_cluster_reference/stacked_known__unequal_informative__j4__t_reference,below floor (finite-sample),,,,,

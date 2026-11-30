@@ -259,7 +259,11 @@ previous reader had is not a citation; a page number is.
   to the projection coefficients of a repeated point-treatment `ConditionalContrast` fit
   ([repeated splits](technical-reference/conditional-effects.md#repeated-splits)).
   There the licence is the per-draw expansion of each single-draw estimator, and Corollary 3.3 is
-  the DML analogue.
+  the DML analogue. `AdaptiveIPTW` applies the scalar rule to a repeated cross-fitted fit
+  ([repeated splits](technical-reference/adaptive-iptw.md#repeated-splits)), where the licence is
+  the per-draw expansion under a known mechanism and the median's bound by the largest per-draw
+  remainder. The paper prints Corollary 3.3 without a proof (arXiv v6), so the package cites it
+  as a statement, not as a proof it reuses.
 
   The arXiv v7 manuscript, [arXiv:1608.00060](https://arxiv.org/abs/1608.00060), gives the split
   in Definitions 3.1 and 3.2, pages 23–24. Each says "Take a K-fold random partition" of the indices,
@@ -639,7 +643,10 @@ previous reader had is not a citation; a page number is.
   rule, and Corollary 3 gives a conservative interval when each fold's treatment mechanism is an
   MLE under a correct model. Appendix B gives the CV-TMLE with one pooled fluctuation, "the
   fluctuation ε2 does not rely on j", with the loss of Equation (21). Section 8.1.1 treats the
-  single time point as a special case. The manuscript's MathML prints $O_P$ where the context
+  single time point as a special case. The proof of Theorem 6 is in Appendix A (manuscript
+  p. 32), and Appendix B (pp. 33–38) defines the estimator. The fold-term step of that proof,
+  conditional on the training rows, is the step the learned-rule omitted-variable limits use for
+  each fold's held-out mean. The manuscript's MathML prints $O_P$ where the context
   needs $o_P$. This is the governing method of
   [RM30](https://github.com/esbraun/cleverly-tmle/blob/4ce96cda2bda93ba9233026977e3ff63ea3e0003/docs/roadmap.md#rm30-learned-policy-value-evaluation), with a target distinct from the current
   fixed-rule fit and from the value of one rule fitted on all rows. `LearnedRuleValue` implements
@@ -1706,6 +1713,16 @@ sizes only the cluster sum is the delta-method variance of the row mean
   stochastic equicontinuity, condition (v). Theorem 7.3, p. 2188, does not cover a discontinuous
   simulator, so the primitive conditions come from Pakes & Pollard. Pages 2111–2112 and the
   proofs of Section 7 are not read.
+- Hjort & Pollard (1993), [*Asymptotics for minimisers of convex
+  processes*](https://arxiv.org/abs/1107.3806), Yale and Oslo technical report, posted as
+  arXiv:1107.3806 (2011). Read first-hand. Theorem 2.1, p. 3, gives the expansion of a minimiser
+  of a convex process and needs only the averaged expansion of the criterion. Section 3A needs a
+  distribution function with a positive derivative at the quantile, and Section 3B gives the
+  sample quantile's linear representation with $D(y) = 1\{y \le \mu_p\} - p$ and
+  $J = f(\mu_p)$. The tuned cap at a dose with declared atoms cites Sections 3A and 3B for the
+  quantile at a continuity point of the continuous part, and Theorem 2.1 for the quantile
+  regression whose index meets an atom. The report treats no dose law with atoms; the reduction to
+  the continuous part is the package's own.
 - van der Laan & Gruber (2012), *Targeted minimum loss based estimation of causal effects of
   multiple time point interventions*, DOI
   [10.1515/1557-4679.1370](https://doi.org/10.1515/1557-4679.1370). The intervention-specific
@@ -1867,6 +1884,24 @@ sizes only the cluster sum is the delta-method variance of the row mean
   reviewed sources support a descriptive grid that reuses raw mechanism predictions and reruns the
   full recursion. They do not support a preferred bound, simultaneous curve inference,
   selected-bound inference, or a data-adaptive longitudinal bound.
+- Petersen, Porter, Gruber, Wang & van der Laan (2012), [*Diagnosing and responding to
+  violations in the positivity assumption*](https://doi.org/10.1177/0962280210386207),
+  *Statistical Methods in Medical Research* 21(1):31–54. Read first-hand in the author
+  manuscript (PMC4107929). Section 3.3 states that a doubly robust estimator stays consistent when
+  the outcome regression is consistent and the fitted mechanism converges to one that satisfies
+  positivity, and that bounding it to $[\gamma, 1 - \gamma]$ can improve finite-sample
+  performance. Section
+  3.2.1 that truncating weights leaves a bias that does not shrink with $n$ when the mechanism is
+  misspecified. It treats a point treatment and gives no inference for a truncated estimator. The
+  hazard ratio trim cites Section 3.3 for the point-treatment statement only.
+- Gruber, Phillips, Lee & van der Laan (2022), [*Data-adaptive selection of the propensity score
+  truncation level for inverse-probability-weighted and targeted maximum likelihood estimators of
+  marginal point treatment effects*](https://doi.org/10.1093/aje/kwac087), *American Journal of
+  Epidemiology* 191(9):1640–1651. Read first-hand in the published text; the web appendices were
+  not read. Its simulation study 1 finds that truncation at the 95th and 99th percentiles leaves
+  a bias that persists as $n$ grows for TMLE with a misspecified outcome regression, and not with
+  a correct one. Its own rule, a bound that shrinks with $n$, is stated for a point treatment, and
+  its discussion leaves the survival case open.
 - MSM study audit (2026-08-26): the same pinned `tmle3` `Param_MSM` supplies the Gaussian
   identity-link point projection after its arm-indicator coefficients and joint influence curves
   are mapped to the declared basis. Its documented custom-weight path needs a classed function to
@@ -2104,7 +2139,10 @@ sizes only the cluster sum is the delta-method variance of the row mean
   arXiv:2112.13398v6 of 21 September 2026. The publisher's site refused access to the published
   main text, so this package did not read it. The main-text locators follow v6. The published
   appendix cites "C.7. Proof of Theorem 2" and "C.10. Proof of Lemma 3 and Theorem 4", which
-  match v6.
+  match v6. A second read for the learned-rule bound found the published main text unreadable
+  again, and read v6's Sections 3.1, 3.2, 3.5, 4 and 5.2.3 and Appendix E first-hand. Lemma 3 gives
+  the doubly robust $\nu^2$ score that the learned-rule limits average over each fold's held-out
+  rows, and Theorem 4 the curve of each bound and its one-sided limits.
 - Stefanski & Boos (2002), *The calculus of M-estimation*, *The American Statistician* 56(1):29-38.
   Section 1 treats a partial M-estimator as an M-estimator by stacking. Section 3 gives the
   two-stage instrumental-variable example and its lower-triangular Jacobian. This package read the
@@ -2381,6 +2419,17 @@ sizes only the cluster sum is the delta-method variance of the row mean
   Its measurement-error control flow supplies secondary implementation evidence. The package
   does not copy its dtype check, categorical probability reuse, or shared simulation seed. The
   source locator is an implementation reference and not acceptance evidence.
+
+## Neural-network learners
+
+- Farrell, Liang & Misra (2021), [*Deep neural networks for estimation and inference*](https://doi.org/10.3982/ECTA16901),
+  *Econometrica* 89(1):181–213, DOI 10.3982/ECTA16901. Read first-hand in the journal text
+  (pages 188–195 and 199, 210) and arXiv:1809.09953v3. Theorem 1 bounds the $L_2$ error of the
+  exact empirical-risk minimizer over a ReLU network class of growing width and depth, for
+  least-squares and logistic losses; Theorem 3 turns it into the conditions of the average
+  treatment effect and the policy value. The proof uses the minimizer's optimality, so it does
+  not cover a network trained by a stochastic optimizer with early stopping. The package ships no
+  network learner; the entry states what a user-supplied network's interval can lean on.
 
 ## Simulation studies
 
@@ -2677,13 +2726,17 @@ implementation provenance and the origin of the one-step form.
   Locators: Theorem 1, "Negligibility of second order terms", pp. 5-6, where the foot of p. 5
   defines $Q_{r,0,n}$ and the second of the three displays at the top of p. 6 states the condition
   (WP302 numbers no equations); the worked super learner example, pp. 4-7; Section 2.1, p. 7; the
-  proof preamble, p. 26; Lemma 1, p. 27; Lemma 2, pp. 27-28. Three defects are recorded. The
-  influence curve prints the term $H_0 (A - g_0)$ with a plus sign on p. 6 and again in
+  proof preamble, p. 26; Lemma 1, p. 27; Lemma 2, p. 28; the remark after Theorem 1, p. 6, the
+  paper's only positivity condition, which the truncation curve reads. Five defects are recorded.
+  The influence curve prints the term $H_0 (A - g_0)$ with a plus sign on p. 6 and again in
   Section 2.1. The proof, p. 26, and the efficient influence function of p. 7 give a minus sign,
   and the package uses minus. The gloss on p. 6 says that the second and third conditions again
   need $g_n$ at rate $o(n^{-1/4})$, which is false for the second condition. The claim of
   Section 2.1 that a correct parametric model in the library satisfies all the conditions is false
-  when $Q_0 \ne Q_{r,0}$.
+  when $Q_0 \ne Q_{r,0}$. Two print errors change no formula: the proof of Lemma 1 writes
+  $(\bar g_0 - \bar g^*_n)$ where its statement needs $(\bar g^*_n - \bar g_0)$, and the
+  remainder $R_{1,n}$ of Lemma 2 has the estimator $\bar Q^r_n$ where the identity needs
+  $\bar Q^r_{0,n}$.
 - van der Laan (2014), *Int. J. Biostat.* 10(1):29-57, the published version of WP302. The article
   is unread. This repository cites no locator from it.
 - Williamson, Forbes and White (2014), *Statistics in Medicine*, DOI 10.1002/sim.5991. Section 3.3:

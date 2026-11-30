@@ -239,12 +239,12 @@ def test_the_support_row_options() -> None:
     """The row the registering change may add names both nuisance families and nothing else:
     no cell fits a rule learner or passes ``treatment_probabilities=``."""
     assert study.SUPPORT_OPTIONS == {
-        "outcome_learner_family": "parametric",
-        "treatment_learner_family": "parametric",
+        "outcome_learner_family": "donsker",
+        "treatment_learner_family": "donsker",
     }
     assert law.FAMILIES["declared"] == {
-        "outcome_learner_family": "parametric",
-        "treatment_learner_family": "parametric",
+        "outcome_learner_family": "donsker",
+        "treatment_learner_family": "donsker",
     }
 
 
@@ -380,6 +380,8 @@ def _other_x11_sample_seeds() -> set[int]:
     from tests.studies import learned_rule_optimal_compositions_properties as f3_properties
     from tests.studies import learned_rule_optimal_value as i
     from tests.studies import learned_rule_optimal_value_properties as i_properties
+    from tests.studies import learned_rule_ovb_limits as n2
+    from tests.studies import learned_rule_ovb_limits_properties as n2_properties
     from tests.studies import learned_rule_split_mean_properties as split_mean_properties
     from tests.studies import learned_rule_stacked as f1
     from tests.studies import learned_rule_stacked_properties as f1_properties
@@ -393,6 +395,7 @@ def _other_x11_sample_seeds() -> set[int]:
         (split_mean, split_mean_properties),
         (learners, learner_properties),
         (ep_rule, ep_rule_properties),
+        (n2, n2_properties),
         (e1, e1_properties),
         (e2, e2_properties),
         (f1, f1_properties),

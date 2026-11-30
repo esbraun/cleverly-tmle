@@ -70,6 +70,7 @@ from cleverly.learners import GLM
 from cleverly.longitudinal import LTMLE, StructuralNestedMean
 from tests.unit import _capability_sweep_support as sweep
 from tests.unit import _mtp_route_kinds as mtp_route_kinds
+from tests.unit import _tuned_sweep_kinds as tuned_kinds
 from tests.unit.test_plotting_core import assert_short_title
 
 #: The tests that share the module's fits run on one worker, which fits each family once.
@@ -491,6 +492,8 @@ FAMILIES: dict[str, Callable[[], Any]] = {
     # X70 (d) and (c): the hazard working model and the hazard modified treatment policy.
     "hazard_msm": sweep.fit_hazard_msm,
     "hazard_mtp": sweep.fit_hazard_mtp,
+    # X80: the hazard curve with a binding ratio_trim=, whose status supplies no inference.
+    "hazard_ratio_trim": sweep.fit_hazard_ratio_trim,
     # X70 (b1): the hazard path on a held design with covariates after baseline.
     "hazard_time_varying": sweep.fit_hazard_time_varying,
     # X70 (b2): the same backward pass with a treatment at several nodes.
@@ -501,6 +504,8 @@ FAMILIES: dict[str, Callable[[], Any]] = {
     "sequential_gcomp": sweep.fit_gcomp,
     # The modified-treatment-policy fits of each shape on each density-ratio route.
     **mtp_route_kinds.FITS,
+    # X75: data-tuned caps and fitted policies in each composition the row ships.
+    **tuned_kinds.FITS,
     # X54 (c): the delete-one-cluster jackknife variance, which ships for LTMLE only (the
     # registered measurement refuses it for point TMLE). The interval plots read the jackknife
     # interval, and influence() says its curve is not the reported variance.
@@ -519,6 +524,9 @@ FAMILIES: dict[str, Callable[[], Any]] = {
     # few_cluster_estimand_plugin; each plot draws or refuses as on an ordinary fit.
     "point_tmle_floor_mixed": sweep.fit_floor_mixed_tmle,
     "ltmle_floor_mixed": sweep.fit_floor_mixed_ltmle,
+    # X81 (a): a declared-mechanism AdaptiveIPTW fit over three cross-fitting draws. Each
+    # estimate is the median of the draws; the other plots read draw 0's nuisances.
+    "adaptive_iptw_repeats": sweep.fit_iptw_repeats_known,
 }
 
 #: Public result classes that are not fits of one estimand, with the plot or fit that covers
@@ -588,6 +596,28 @@ _MTP_EXPECTED: dict[str, dict[str, str]] = {
         "repeats": "ValueError: this fit has one cross-fitting",
         "bootstrap": "ValueError: this fit holds no bootstrap",
     },
+}
+
+#: The X75 kinds: a point fit reads as the shift shape, and its response or intermediate
+#: classifier has a calibration plot; a panel fit's linear learners report no probability, and
+#: the repeated fit has a repeats plot.
+_TUNED_PANEL = {
+    **_MTP_EXPECTED["panel"],
+    "calibration": "CapabilityError: no nuisance model here reports",
+}
+_TUNED_EXPECTED: dict[str, dict[str, str]] = {
+    **dict.fromkeys(
+        ("shift+tuned", "shift+tuned+strata", "shift+tuned+atoms", "shift+fitted"),
+        _MTP_EXPECTED["shift"],
+    ),
+    **{
+        key: {**_MTP_EXPECTED["shift"], "calibration": "draws"}
+        for key in ("shift+tuned+missing", "cde+tuned")
+    },
+    **dict.fromkeys(
+        ("ltmle_tuned_atoms", "ltmle_fitted", "ltmle_fold_average_stopping"), _TUNED_PANEL
+    ),
+    "ltmle_tuned_repeats": {**_TUNED_PANEL, "repeats": "draws"},
 }
 
 #: The pinned outcome of each plot on each family: "draws", the roadmap id a refusal
@@ -1309,6 +1339,19 @@ EXPECTED: dict[str, dict[str, str]] = {
         "repeats": "ValueError: this fit has one cross-fitting",
         "bootstrap": "ValueError: this fit holds no bootstrap",
     },
+    # The points draw; influence() refuses, because the trimmed status withholds the interval.
+    "hazard_ratio_trim": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "ValueError: ate_regimen[a1 vs a0 @ t=1]:",
+        "overlap": "draws",
+        "weights": "draws",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
     "hazard_time_varying": {
         "forest": "draws",
         "curve": "draws",
@@ -1358,7 +1401,20 @@ EXPECTED: dict[str, dict[str, str]] = {
         "repeats": "ValueError: this fit has one cross-fitting",
         "bootstrap": "ValueError: this fit holds no bootstrap",
     },
+    "adaptive_iptw_repeats": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "draws",
+        "overlap": "draws",
+        "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "draws",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
     **{name: _MTP_EXPECTED[name.split("/")[1]] for name in mtp_route_kinds.FITS},
+    **{name: _TUNED_EXPECTED[name] for name in tuned_kinds.FITS},
 }
 
 
@@ -1674,6 +1730,28 @@ def test_repeats_draws_each_longitudinal_draw(fits: Any) -> None:
 
 
 @_SHARED
+def test_repeats_draws_each_adaptive_iptw_draw(fits: Any) -> None:
+    """X81 (a): one point per draw and the median line, on the median's own scale."""
+    result = fits("adaptive_iptw_repeats")
+    for name in ("ate", "ey1"):
+        wanted = [float(draw.psi[name]) for draw in result.repeats]
+        # The draws differ, so a reader that repeats one draw cannot pass.
+        assert len(set(wanted)) == len(wanted) == 3
+        fig = plotting.repeats(result, name=name)
+        drawn = [line for line in fig.axes[0].get_lines() if line.get_marker() == "o"]
+        assert np.asarray(drawn[0].get_xdata(), dtype=float).tolist() == pytest.approx(wanted)
+        reported = float(result.estimates[name].psi)
+        assert reported == float(np.median(wanted))
+        flat = [
+            float(np.asarray(line.get_xdata(), dtype=float)[0])
+            for line in fig.axes[0].get_lines()
+            if np.ptp(np.asarray(line.get_xdata(), dtype=float)) == 0
+        ]
+        assert any(value == pytest.approx(reported) for value in flat)
+        plt.close(fig)
+
+
+@_SHARED
 def test_calibration_does_not_call_a_hazard_library_a_continuous_outcome(fits: Any) -> None:
     with pytest.raises(CapabilityError) as caught:
         plotting.calibration(fits("continuous_survival"))
@@ -1728,6 +1806,28 @@ def test_the_curve_draws_a_supplemented_interval_and_names_the_band_gap(fits: An
     assert name in gap[0]
     assert "risk_regimen[arm1 @ t=1]" not in gap[0]
     plt.close(fig)
+
+
+@_SHARED
+def test_a_trimmed_hazard_curve_draws_its_points_and_refuses_its_interval(fits: Any) -> None:
+    """X80: the trimmed status withholds every interval, so the plots draw points only."""
+    result = fits("hazard_ratio_trim")
+    assert result.inference_status == "trimmed_ratio_plugin"
+    assert all(not e.supplies_inference for e in result.estimates.values())
+    assert outcome("forest", result) == "draws"
+    assert outcome("curve", result) == "draws"
+    with (
+        pytest.raises(
+            ValueError,
+            match=r"Trimming the density ratios \(ratio_trim=\) leaves a bias of the size of the "
+            r"error of the outcome regressions, or of the hazard models on a hazard fit",
+        ),
+        warnings.catch_warnings(),
+    ):
+        warnings.simplefilter("ignore")
+        plotting.influence(result)
+    with pytest.raises(ValueError, match="this fit holds no multiplier band"):
+        plotting.curve(result, band="multiplier")
 
 
 @_SHARED

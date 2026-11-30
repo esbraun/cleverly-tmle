@@ -303,6 +303,7 @@ PRELUDES: dict[str, str] = {
     "docs/technical-reference/dose-response.md": "",
     "docs/technical-reference/dr-tmle/supported-estimands.md": "",
     "docs/technical-reference/longitudinal-tmle.md": "",
+    "docs/technical-reference/nuisance-learners.md": "",
     "docs/technical-reference/parametric-gformula.md": "",
     "docs/technical-reference/sequential-baselines.md": "",
     "docs/technical-reference/structural-dynamic-effects.md": "",
@@ -1182,6 +1183,9 @@ def test_the_refit_rule_follows_reads_and_ignores_rebinding(tmp_path: Path) -> N
         "print(caught)",
         "[last := item for item in checks]",
         "print(last)",
+        "boot = fit.estimate(n_bootstrap=200)",
+        "method = Inference(n_bootstrap=99)",
+        "print(boot)",
     )
     cells = [nbformat.v4.new_code_cell(source, id=f"c{i}") for i, source in enumerate(sources)]
     path = tmp_path / "probe.ipynb"
@@ -1197,9 +1201,12 @@ def test_the_refit_rule_follows_reads_and_ignores_rebinding(tmp_path: Path) -> N
         "c16": "reads 'caught' from 'c13'",
         "c17": "reads 'checks' from 'c1'",
         "c18": "reads 'last' from 'c17'",
+        "c19": "passes n_bootstrap=",
+        "c20": "passes n_bootstrap=",
+        "c21": "reads 'boot' from 'c19'",
     }
     # ``row`` and the second ``fit`` are comprehension variables, local to their comprehension.
-    assert set(refit_bound(path)) == {"checks", "rows", "caught", "error", "last"}
+    assert set(refit_bound(path)) == {"checks", "rows", "caught", "error", "last", "boot", "method"}
     guarded = RefitNamespace({"checks": None, "fit": 2}, refit_bound(path))
     with pytest.raises(KeyError, match="check_refits"):
         guarded["checks"]

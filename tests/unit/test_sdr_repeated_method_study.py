@@ -21,7 +21,6 @@ import pytest
 from scipy.stats import norm
 from sklearn.base import clone
 
-from tests.canonical import property_differential
 from tests.canonical.sdr_repeated import pilot, regenerate
 from tests.studies import canonical_longitudinal_sdr as sdr_pairing
 from tests.studies import canonical_sdr_repeated as study
@@ -1369,12 +1368,16 @@ def test_the_necessity_rules_read_the_declarations_the_verdicts_read() -> None:
 
 def test_the_failure_differential_reads_the_committed_rows() -> None:
     """With a committed run, the job reads the study's rows and no synthetic rows."""
+    from tests.canonical import property_differential
+
     assert study.STUDY.slug in property_differential.SUBJECTS
     assert properties.__name__ not in property_differential.SYNTHETIC_MODULES
     assert properties.__name__ not in UNCOMMITTED_MODULES
 
 
 def test_each_clause_the_module_uses_has_a_witness_in_the_binding_table() -> None:
+    from tests.canonical import property_differential
+
     subject = study.STUDY.slug
     judged = property_differential.judge(subject, "none")
     assert judged.wrong.empty, judged.wrong.to_string()

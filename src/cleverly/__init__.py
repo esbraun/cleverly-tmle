@@ -56,6 +56,7 @@ from .exceptions import (
     ParameterSpaceWarning,
     PositivityWarning,
     SparseInfluenceWarning,
+    TuningEdgeWarning,
     VersionMismatchWarning,
     WeightingWarning,
 )
@@ -223,6 +224,7 @@ __all__ = [
     "TrialATE",
     "TrialWithExternalData",
     "TruncationCurve",
+    "TuningEdgeWarning",
     "ValidationReport",
     "VersionMismatchWarning",
     "WeightingWarning",

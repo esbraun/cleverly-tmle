@@ -107,10 +107,10 @@ that target instead, and the fit warns with `DataWarning`.
 
 | item | contract |
 | --- | --- |
-| base result | van der Laan (2012), WP302, Theorem 1, Section 2, pp. 5-6, with Lemmas 1 and 2, pp. 27-28. The treatment-specific mean is $\psi_0 = E_0 E_0(Y \mid A = 1, W)$. The IPTW functional is $\Psi(g) = P_n D(g)$ with $D(g) = Y I(A = 1) / g(1 \mid W)$ |
+| base result | van der Laan (2012), WP302, Theorem 1, Section 2, pp. 5-6, with Lemma 1, p. 27, and Lemma 2, p. 28. The treatment-specific mean is $\psi_0 = E_0 E_0(Y \mid A = 1, W)$. The IPTW functional is $\Psi(g) = P_n D(g)$ with $D(g) = Y I(A = 1) / g(1 \mid W)$ |
 | reduced regression | $Q_{r,0} = E_0(Y \mid A = 1, g_0(W))$. The estimator $Q_{r,n}$ regresses $Y$ on $g_n(W)$ among the rows with $A = 1$, and treats $g_n$ as a fixed covariate |
-| targeting | WP302 fits one logistic step with the covariate $H_n = Q_{r,n} / g_n$. The loop above refits $Q_r$ on $g^*$ and steps again. Lemma 2 states its result for any $H_n$ consistent for $H_0$ and any $g^*_n$ that solves $P_n D_{H_n}(g^*_n) = 0$. So the converged loop is covered |
-| influence curve | $IC = D(g_0) - \psi_0 - H_0 (A - g_0)$, evaluated at the final nuisances. The sign of the last term is minus. [The three defects of WP302](#three-defects-of-wp302) record the printed sign |
+| targeting | WP302 fits one logistic step with the covariate $H_n = Q_{r,n} / g_n$. The loop above refits $Q_r$ on $g^*$ and steps again. Lemma 2 takes any $g^*_n$ that solves $P_n D_{H_n}(g^*_n) = 0$ and writes $\Psi_1(g^*_n) - \Psi_1(g_0)$ as the curve term plus remainders $R_{1,n}$, $R_{2,n}$ and $R_{3,n}$. The conclusion is an expansion only when the three are $o_P(n^{-1/2})$, which needs $\bar g^*_n \to \bar g_0$. So the converged loop is covered under the conditions at the fitted bound |
+| influence curve | $IC = D(g_0) - \psi_0 - H_0 (A - g_0)$, evaluated at the final nuisances. The sign of the last term is minus. [The defects of WP302](#defects-of-wp302) record the printed sign |
 | one-step form | $\psi_{os} = P_n D(g_n) - P_n D_{H_n}(g_n)$ at the initial $(g_n, Q_{r,n})$. WP302 does not state it. The `drtmle` vignette, lines 1317-1323, and `R/adaptive_iptw.R`, lines 208-215, give the form. The exact identity $P_0 D(g) - P_0 D_{Q_r/g}(g) - \psi_0 = P_0[(Q_{r,0,g} - Q_r)(g_0 - g)/g]$ holds, with $Q_{r,0,g} = E_0(Y \mid A = 1, g_0(W), g(W))$. The remainder is second order under H1, and identically 0 under H2. Otherwise it carries the linear term of [the validity condition](#the-validity-condition), so the one-step form takes the same H2 rule |
 | data-adaptive choices | Theorem 1 takes $g_n$ as any estimator. It names the super learner with cross-validated weights as its example, on pp. 4-7. So learner selection inside $g_n$ supports the point estimate. The interval needs the condition below |
 
@@ -123,13 +123,13 @@ consequence for the interval.
 | --- | --- | --- | --- |
 | S1 | an indicator reduction to $1\{A = a\}$ for each arm | all arms | known mechanism only |
 | S2 | a fixed-dimension stack of the arm curves. Contrasts, ratios, `par` and `paf` follow by linearity and the delta method. Complete-data `ey_obs` is the sample mean with curve $Y - EY$ | all targets | known mechanism only |
-| S3 | the composite indicator $\Delta_A \Delta 1\{A = a\}$ with the composite mechanism, under the missing-at-random identification of the composite contract | arm keys, in sample and cross-fitted | none. The response factor is estimated |
+| S3 | the composite indicator $\Delta_A \Delta 1\{A = a\}$ with the composite mechanism, under the missing-at-random identification of the composite contract | arm keys and regime keys, in sample and cross-fitted | none. The response factor is estimated |
 | S4 | a known mechanism: Theorem 1 at $g_n = g_0$. The tilt is $O_P(n^{-1/2})$ and the remainders are $o_P(n^{-1/2})$ under C2 | complete data | yes |
-| S5 | cross-fitting. Theorem 1 assumes a Donsker class. With `cross_fit=True`, fold $k$ fits its own $Q_r$ on designs from mechanism models that never saw fold $k$, and one pooled $\epsilon$ tilts every fold | all keys with a point estimate | known mechanism only, with the $\epsilon$-path condition below open |
+| S5 | cross-fitting. Theorem 1 assumes a Donsker class. With `cross_fit=True`, fold $k$ fits its own $Q_r$ on designs from mechanism models that never saw fold $k$, and one pooled $\epsilon$ tilts every fold | all keys with a point estimate | known mechanism only, with the $\epsilon$-path condition below open. With `repeats > 1` the interval is the median rule of [Repeated splits](#repeated-splits) |
 | S6 | observation weights: Theorem 1 on the weight-tilted law, by the chain rule for a known weight. The curve is $(w / P_n w)(D - \psi - D_g)$. A declaration beside non-constant weights must be read as the tilted law's mechanism, `mechanism_law="target"`. Under `"sample"` the fit refuses before any learner, because its reduced regression would read the declared mechanism rather than the tilted one | all keys | known mechanism only |
 | S7 | clusters: the same result with independent clusters as the units and cluster-summed curves | all keys | known mechanism only, with the shipped few-cluster rules |
 | S8 | baseline strata: Theorem 1 inside each fixed stratum, then a stack | all keys | known mechanism only |
-| S9 | a deterministic regime $d$: $B = 1\{A = d(W)\}$ is a binary treatment with mechanism $g_d(W)$. Theorem 1 applies to $(W, B, Y)$ | in sample and cross-fitted on complete data. In sample with missing data | known mechanism, complete data |
+| S9 | a deterministic regime $d$: $B = 1\{A = d(W)\}$ is a binary treatment with mechanism $g_d(W)$. Theorem 1 applies to $(W, B, Y)$ | in sample and cross-fitted, also with missing data | known mechanism, complete data |
 | S10 | the natural-course mean: $\Delta$ is the treatment, $(A, W)$ is the covariate, and $\pi(A, W)$ is the mechanism | with `delta=`, in sample and cross-fitted | none. $\pi$ is estimated |
 | S11 | a known stochastic regime: one key per arm with $T = g^*(a \mid W) Y$, summed by linearity | as S9 | known mechanism, complete data |
 
@@ -152,11 +152,14 @@ restricted to that finite-dimensional path. This page does not prove it, so it s
 open. A key with an estimated mechanism reports a point only. Point consistency needs the
 mechanism and $Q_r$ to converge.
 
-The leave-two-out designs cost $K^2$ further fits of each estimated mechanism factor.
-`fit_fold_mechanisms` (`src/cleverly/estimators/_nuisance.py`) runs one full $K$-fold cross-fit
-for each fold $k$, with fold $k$ removed from every training set. That gives $K(K - 1)$
-leave-two-out models, plus $K$ refits of production models that the construction does not read.
-The default `n_folds=10` gives 100. The construction needs at least three folds, so a cross-fitted fit with `n_folds=2` is refused (R21).
+The leave-two-out designs cost $K(K - 1)/2$ further fits of each estimated mechanism factor,
+one per unordered pair of folds: 45 at the default `n_folds=10`. `fit_fold_mechanisms`
+(`src/cleverly/estimators/_nuisance.py`) fits each pair $\{k, m\}$ once, on the rows outside
+both folds. It reads that model at fold $m$'s rows for slab $k$ and at fold $k$'s rows for slab
+$m$. At fold $k$'s own rows, slab $k$ holds the production mechanism, which the construction does
+not read. `tests/unit/test_adaptive_iptw_fold_mechanism_cache.py` pins the slabs, bit for bit, to
+a reference that fits each ordered pair separately. The construction needs at least three folds,
+so a cross-fitted fit with `n_folds=2` is refused (R21).
 
 A drawn split in which two
 folds hold every trainable row of a class that an estimated factor needs is refused with a
@@ -186,12 +189,127 @@ the untargeted $g_n$, so its error is first order in $\lVert g_n - g_0 \rVert$.
 the default regression Super Learner. A selecting learner is outside conditions (E) and (S) under
 the default `cross_fit=True`. Use a fixed-basis learner of the one-dimensional covariate $g$. A
 cross-fitted fit refits $Q_r$ once per fold, round and key. With an estimated mechanism, it also
-fits the $K^2$ further mechanism models of S5 once per fit.
+fits the $K(K - 1)/2$ further mechanism models of S5 once per fit.
 
 The support key reads the family of each learner. A selecting reduced regression, or an adaptive
 mechanism learner under an estimated mechanism, matches no support row. Such a fit carries the
 `experimental` label. The [support label](method-evidence/adaptive-iptw.md#support-label) defines
 the families.
+
+### Repeated splits
+
+With `cross_fit=True` and `repeats=R` above 1, each draw $r$ redraws the outer folds and the
+leave-two-out slabs, then fits and targets the whole construction of S5. Draw $r$ gives
+$\hat\psi_r$ and $\hat\sigma^2_r$. The report is $\tilde\psi = \operatorname{median}_r
+\hat\psi_r$ on each estimate's inference scale (log for a ratio), with $\tilde\sigma^2 =
+\operatorname{median}_r\{\hat\sigma^2_r + (\hat\psi_r - \tilde\psi)^2\}$. This is the rule of
+Chernozhukov et al. (2018), Definition 3.3 and equation (3.14), which `TMLE` and `DRTMLE` use for
+`repeats=`. A fit in sample refuses `repeats > 1`, because it has no split to redraw.
+
+The interval under H2 follows in three steps.
+
+1. *Each draw.* Under H2, Theorem 1 with S4 and S5 gives $\hat\psi_r - \psi_0 = (P_n - P_0) IC +
+   \rho_r$ with $\rho_r = o_P(n^{-1/2})$ for each fixed draw, under the same open $\epsilon$-path
+   condition. The curve $IC$ is evaluated at $(g_0, Q_{r,0})$, so it does not depend on the draw.
+2. *The median of a fixed number of draws.* The median is monotone and translation-equivariant,
+   so $\lvert \operatorname{median}_r(a + \rho_r) - a \rvert \le \max_r \lvert \rho_r \rvert$
+   for any real $a$. With $R$ fixed, $\max_r \lvert \rho_r \rvert = o_P(n^{-1/2})$, so
+   $\tilde\psi$ has the same expansion and the same curve. A ratio is a smooth transform within
+   each draw, and its median is taken on the log scale.
+3. *The variance.* $\hat\sigma^2_r \to \operatorname{Var}(IC)$ for each $r$ under C2, and
+   $(\hat\psi_r - \tilde\psi)^2 \le 4 \max_s \rho_s^2 = o_P(n^{-1})$. So $n\tilde\sigma^2$ has
+   the single-draw limit, and the Wald interval at $\tilde\sigma$ keeps the single-draw
+   asymptotic coverage. In a finite sample the displacement term only adds width.
+
+The argument is complete without a further source. Corollary 3.3 of Chernozhukov et al. (2018)
+states the same result under the double machine learning assumptions, without a proof. The
+H2 rule is unchanged: only a known complete-data mechanism gives an interval. An estimated
+mechanism, a composite key and the natural course keep the status
+`estimated_mechanism_plugin`, because each draw carries its own linear term
+$P_0[(Q_0 - Q_{r,0})(g^{(r)}_n - g_0)/g_0]$. The median of the draws is then consistent when each
+draw is, and `plugin_std_error` applies the same rule to the plug-in spreads as a diagnostic.
+
+A coordinatewise median keeps no identity across estimands: the median `ate` differs from the
+median `ey1` minus the median `ey0`. So a repeated fit refuses `covariance()`, `contrast()` and
+`ratio()`, as a repeated `TMLE` fit does. Request a contrast or a ratio as an estimand before the
+fit, and each draw targets it directly. The simultaneous band needs a joint covariance, so a
+repeated fit with `simultaneous=True` and more than one estimate is refused before any learner
+runs when the fit would report intervals. A fit with an estimated mechanism builds no band and
+runs.
+
+The treatment and missingness learners take each draw's seed, so their inner folds and any
+random fit vary with the draw. The reduced regression takes the estimator's `random_state`, as
+in `DRTMLE`, so that `retarget` and a refit reproduce each draw. `result.repeats` keeps each
+draw's result. `result.extra["adaptive_iptw"]` describes draw 0, and its `describe()` names the
+number of draws. `tests/unit/test_adaptive_iptw_repeats.py` pins each draw against its
+single-draw fit at the draw's seed, the median rule with nonzero displacement, the ratio scale,
+the refusals and the seeds. The [repeated-splits study](method-evidence/adaptive-iptw-repeats.md)
+measures the median at five draws, and a repeated fit that one of its support rows covers carries
+the `supported` label.
+
+### Truncation curve
+
+`result.diagnostics.truncation_curve()` reports the estimator at each bound pair of a grid: with
+`g_bounds=pair` on the treatment axis, or with `nuisance_bound=lower` on the observation axis
+(`mechanism=True`). Each point reuses the cached mechanism fits. For each key it clips the initial
+mechanism to the pair, refits $Q_r$ on the clipped index, and reruns the targeting loop with the
+bounded score $P_n[w H \{I - \bar g_\epsilon\}] = 0$ until the score rule is met. A cross-fitted
+fit clips and tilts its fold slabs at the pair too, and a repeated fit retargets every draw and
+reports their median. So every point is the fit at that bound, bit for bit, and the curve costs a
+refit of the reduced regressions per bound, per key and per draw. The capability row reports it
+as `refit` work.
+
+What a point estimates depends on whether the bound clips $g_0$. With two arms the clip acts on
+$g(1 \mid W)$ and sets $g(0 \mid W)$ to its complement, so a pair $(l, u)$ leaves $g_0$ unclipped
+when $l \le g_0(1 \mid W) \le u$ almost surely. With three or more arms each arm is clipped to
+$[l, u]$ on its own. On the observation axis each factor must lie at or above its floor.
+
+- *A bound that leaves $g_0$ unclipped.* Lemma 2 covers the point under the conditions at that
+  bound. Clipping onto an interval that contains $g_0$ is non-expansive, so $\lvert
+  \operatorname{clip} g_n - g_0 \rvert \le \lvert g_n - g_0 \rvert$ row by row, and the remark
+  after Theorem 1 (p. 6), the paper's only bound, holds with $\delta = \min(l, 1 - u)$ for two
+  arms and $\delta = l$ for more. The target of the refit $Q_r$,
+  $E_0(Y \mid A = 1, g_0, \operatorname{clip} g_n)$, is no farther from $Q_{r,0}$ in $L_2$ than
+  the unclipped one, by the tower property. The learner's own rate on the clipped index is an
+  assumption at that bound. The clever covariate $Q_r / \operatorname{clip} g$ is Lipschitz on
+  the clipped range. So $R_{1,n}$ and $R_{2,n}$ are $o_P(n^{-1/2})$ when the rate conditions
+  hold in their norm-product form at that bound, with the clipped-index rate in place of the
+  unclipped one. A product condition stated on the unclipped functions does not transfer.
+  $R_{3,n}$ needs cross-fitting or a Donsker class of $g_n$, which the 1-Lipschitz clip
+  preserves, and of the reduced learner on the clipped index, which is an assumption at that
+  bound. The argument covers a bound that touches $g_0$ on a set of positive mass.
+- *A bound that clips $g_0$ on a set of positive mass.* $\bar g^*_n$ does not converge to
+  $\bar g_0$ there, and Lemma 2 gives nothing. A Horvitz-Thompson mean divides by the truncated
+  mechanism, so the point moves toward the truncated functional
+  $E[I T / \operatorname{clip}_b(g_0)]$, and the drift along the curve is then first-order
+  truncation bias as well as remainder. That functional is the package's descriptive step. No
+  source states what the point converges to, and the package makes no limit claim for it.
+- *Across bounds* the curve makes no joint statement, names no preferred bound, and does not
+  clear positivity.
+
+A row takes the inference status of the fit at its bound. A known complete-data mechanism keeps
+its interval. The grid admits only pairs that move no declared value, so at every admitted pair
+the declared $g_0$ lies in $[l, u]$ and H2 holds. Every other fit reports the plug-in spread as a
+diagnostic, because the package cannot tell whether a bound clips an estimated $g_0$.
+
+A pair touches the declared mechanism when a declared value equals one of its bounds, lower or
+upper. The default grid holds the pairs $(l, 1 - l)$ for $l$ in 0.001, 0.005, 0.01, 0.025, 0.05,
+0.1 and 0.2, and the fitted pair joins it, so a design probability such as 0.05, 0.1, 0.2, 0.8,
+0.9 or 0.95 touches a grid pair, which the grid keeps when it moves no declared value. There the
+targeted tilt can cross the bound and the bounded solver runs. The interval there rests on the
+argument above, as a direct fit at that `g_bounds` does. The registered calibration cells
+measured only bounds that do not bind, where the bounded solver returns the unconstrained root.
+
+The tests do not establish interval coverage, a preferred bound, positivity clearance, or external
+implementation parity under active truncation. The registered rows remain evidence for their
+fixed-bound points only. `tests/unit/test_adaptive_iptw_truncation.py` pins each point against a
+fresh fit at its pair: known and estimated arms, a composite fit on both axes, the natural course,
+regimes, three arms, in sample, cross-fitted, and over three draws. On a law where a bound of 0.2
+binds, three mutations each move that point off the fresh fit: ignoring the bound, reusing the
+fitted $Q_r$, and reporting the one-step value. At a touching pair of a declared mechanism the
+test checks that the bounded solver ran, that the bounded score meets the rule, and that the
+standard error equals a longhand of the curve at the clipped targeted mechanism and not at the raw
+tilt.
 
 ## When an interval is reported
 
@@ -281,13 +399,15 @@ band. [Inference status](inference.md#inference-status) lists the status beside 
 The roadmap item [X36](../roadmap.md#x36-projected-variance-for-adaptiveiptw-with-a-declared-parametric-mechanism)
 holds the projected variance for a declared parametric mechanism.
 
-### Three defects of WP302
+### Defects of WP302
 
 | defect | where | correction |
 | --- | --- | --- |
 | the influence curve prints the term $H_0 (A - g_0)$ with a plus sign | the Theorem 1 display on p. 6 and Section 2.1 on p. 7 | the sign is minus. The proof preamble on p. 26 gives $P_0(D(g_n) - D(g_0)) \approx -(\Psi^r_1(g_n) - \Psi^r_1(g_0))$, and Lemma 2 gives the difference. WP302 p. 7 says the curve is the efficient influence function of $E Y(1)$ for the reduced data $(g_0(W), A, Y)$, and that function has the minus sign. `drtmle` `cov.t` uses `eval_Diptw - eval_Diptw_g`. `tests/unit/test_adaptive_iptw_exact.py::TestW3CurveSign` pins the fitted curve SD at the closed-form minus value (arm 1, 0.7623) and away from the plus value (1.228) |
 | the gloss on p. 6 says that the second and third conditions again require $g_n$ to converge at rate $o(n^{-1/4})$ | p. 6, after the displays | false for the second condition. The term is linear in $g_n - g_0$, and no rate makes it small |
 | Section 2.1 claims that a correct parametric model in the library makes all the consistency and second-order conditions hold | p. 7 | false when $Q_0 \ne Q_{r,0}$. The residual after projection on the score is not the Theorem 1 curve |
+| the proof of Lemma 1 writes $(\bar g_0 - \bar g^*_n)$ | p. 27 | the statement needs $(\bar g^*_n - \bar g_0)$. No formula of the package changes |
+| the remainder $R_{1,n}$ of Lemma 2 contains the estimator $\bar Q^r_n$ | p. 28 | the identity needs $\bar Q^r_{0,n} = E_0(Y \mid A = 1, \bar g_0(W), \bar g_n(W))$. No formula of the package changes |
 
 The `drtmle` documentation calls `iptw_os` "not recommended" in the docstring of `R/confint.R`,
 lines 179-181. The vignette says only that `iptw_tmle` is expected to behave better in finite
@@ -300,19 +420,20 @@ only.
 
 A refused call raises `CapabilityError` with a `Refusal` record. The row `capability(operation)`
 agrees with the call. `tests/unit/test_adaptive_iptw_surface.py` calls every public method of the
-result on nine fits.
+result on thirteen fits, two of them over repeated splits.
 
 | surface | status |
 | --- | --- |
-| `estimate`, `estimates`, `influence_curves`, `covariance`, `contrast`, `to_frame`, `summary`, `save`, `load`, `inference_status` | supported |
+| `estimate`, `estimates`, `influence_curves`, `to_frame`, `summary`, `save`, `load`, `inference_status` | supported |
+| `covariance`, `contrast` | supported on one split. Refused on a fit with `repeats > 1`: a coordinatewise median keeps no identity across estimands ([Repeated splits](#repeated-splits)) |
 | `nuisance`, `fluctuations` | supported. The outcome accessors raise a named `CapabilityError`: the fit has no outcome regression |
 | `diagnostics.support`, `nuisance_models`, `score_equations` | supported. The outcome row reads "not fitted" |
 | `sensitivity.evalue` | supported on a fit that reports inference, including the risk ratio derived from an ATE or odds ratio on a binary outcome. Refused on a fit with an estimated mechanism |
 | `validate` | refused: `api_redirection` to `diagnostics.nuisance_models` |
-| `diagnostics.truncation_curve` | refused: `implementation_gap`, [X81](../roadmap.md#x81-adaptiveiptw-follow-ups) |
+| `diagnostics.truncation_curve` | supported on the treatment axis, and on the observation axis of a missing-data fit, priced as refitting work. Each point is the fit at that bound, and the curve is descriptive ([Truncation curve](#truncation-curve)) |
 | `diagnostics.refute` | supported for every point test. [Refutation operations](validation-methods.md#refutation-operations) gives, under "Adaptive-propensity IPTW refutation", the readings that differ from TMLE |
 | `sensitivity.omitted_confounding`, `robustness_value`, `elements`, `benchmark`, `contour` | refused: `api_redirection` to TMLE. The bound needs an outcome regression |
-| `sensitivity.simulated_confounding` | supported on the arm axis: arm means, ATE, risk ratio and odds ratio, marginal or in a baseline stratum. A regime is refused ([X81](../roadmap.md#x81-adaptiveiptw-follow-ups) part (d)) |
+| `sensitivity.simulated_confounding` | supported on the arm axis (arm means, ATE, risk ratio and odds ratio) and on the regime axis (`ey_regime` and `ate_regime`, with each declared density frozen per row), marginal or in a baseline stratum. [The stress surface](validation-methods.md#simulated-common-cause-stress-surface) states the replay. The estimator fits no MSM, so an MSM request is `api_redirection` to TMLE (R3) |
 | `sensitivity.missingness`, `tipping_gamma` | refused: `api_redirection` to TMLE |
 
 ## Differences from `drtmle`
@@ -341,20 +462,40 @@ The registered [adaptive IPTW study](method-evidence/adaptive-iptw.md) is the va
 `AdaptiveIPTW` in the [implementation validation grid](method-evidence/validation-grid.md). Its own
 record is Python property evidence, with comparator runs pending. The separate
 [pairing study](method-evidence/adaptive-iptw-pairing.md) runs the comparison against `drtmle`
-replicate by replicate, and every key with an agreement verdict passes. The gate study publishes 20 red cells under the `reporting` policy.
-Each one has an owner in the [red-cell ledger](method-evidence/red-cells.md).
+replicate by replicate, and every key with an agreement verdict passes. The gate study publishes
+3 red cells, those of a gradient-boosting mechanism, under the `reporting` policy. Each one has an
+owner in the [red-cell ledger](method-evidence/red-cells.md).
+
+The [cross-fitted regime study](method-evidence/adaptive-iptw-regime-missing-crossfit.md) is the
+validation row of a cross-fitted regime with missing data. It reads the point estimates of the
+rule and the stochastic regime with a missing outcome, and of the rule with a missing treatment,
+against exact truths, with a targeting-necessity control. It has no comparator, because `drtmle`
+has no regime key, and every one of its cells passes.
+
+The [repeated-splits study](method-evidence/adaptive-iptw-repeats.md) is the validation row of a
+fit with `repeats > 1`. It reads the twenty known-mechanism calibration cells of law PD at
+`repeats=5` and 6,400 replications, three bias cells with an estimated mechanism, and a
+level-set-breaking control that must fail. Two diagnostics read the spread of a parametric fit
+and the spread of the five-draw report across fold seeds on one sample, which is about half that
+of one draw. A sizing stage on fresh frames set the calibration count before the run. It has no
+comparator, because `drtmle` has no repeat aggregate, and every one of its cells passes.
 
 A fit that a support row covers carries the `supported` label. Any other fit carries the
 `experimental` label, with the reason that no registered study covers its configuration. The
-[support label](method-evidence/adaptive-iptw.md#support-label) lists the rows.
+[support label](method-evidence/adaptive-iptw.md#support-label) of the gate study lists its rows,
+and the [support label](method-evidence/adaptive-iptw-regime-missing-crossfit.md#support-label)
+of the cross-fitted regime study lists the two rows of the cross-fitted regimes with missing data,
+and the [support label](method-evidence/adaptive-iptw-repeats.md#support-label) of the
+repeated-splits study lists the five rows of a repeated fit.
 
 | instrument | what it checks | what it cannot see |
 | --- | --- | --- |
 | `tests/unit/test_adaptive_iptw_exact.py` | on exact finite laws, the shipped value, tilt steps and score equal values computed in the test from the law tables, for the arm keys, the one-step form, the weights, the bound and the constant design. A GLM reduced regression separates the refit from the one-step | the truth at a fitted learner |
 | `tests/unit/test_adaptive_iptw_composite.py` | the composite mechanism and its targeting equal the test-side product, in sample with wrong factors and cross-fitted, and the cross-fitted training designs are leave-two-folds-out | the $\epsilon$-path condition of S5 |
 | `tests/unit/test_adaptive_iptw_untrainable.py` | a pair of folds that holds every row of an arm, of a $\Delta$ value or of a $\Delta_A$ value is refused with zero learner fits | none |
-| `tests/unit/test_adaptive_iptw_foldwise.py` | fold $k$'s reduced regression ignores fold $k$'s treatment and outcome, at round 0 and on a design grid in every round with the $\epsilon$ history replayed, for the arm keys and for the natural-course key with $\Delta$. The shipped loop equals a test-side fold-wise loop, and an adaptive mechanism learner trains on leave-two-out designs. A pooled design fails each check | the $\epsilon$-path condition of S5 |
-| `tests/unit/test_adaptive_iptw_regimes.py` | the deterministic, stochastic and natural-course keys, the strata and the clusters equal test-side values | cross-fitted regimes with missing data, which are refused |
+| `tests/unit/test_adaptive_iptw_foldwise.py` | fold $k$'s reduced regression ignores fold $k$'s treatment and outcome, at round 0 and on a design grid in every round with the $\epsilon$ history replayed, for the arm keys, for the natural-course key with $\Delta$, and for the rule key with $\Delta$ or $\Delta_A$. The shipped loop equals a test-side fold-wise loop, and an adaptive mechanism learner trains on leave-two-out designs. A pooled design fails each check | the $\epsilon$-path condition of S5 |
+| `tests/unit/test_adaptive_iptw_regimes.py` | the deterministic, stochastic and natural-course keys, the strata and the clusters equal test-side values. Cross-fitted with a missing outcome and a missing treatment, the rule and the stochastic regime equal a test-side fold-wise loop, and dropping a factor, the response mask or the density weight, regressing $Y$ for $g^*(a \mid W) Y$, or a pooled design moves the value | the $\epsilon$-path condition of S5 |
+| `tests/unit/test_adaptive_iptw_repeats.py` | each draw of a repeated fit equals its `repeats=1` fit at the draw's seed, and `retarget` reproduces each draw. The report is the median with the displacement term, on the log scale for a ratio, and a mean or a rule without displacement fails. The status, the band preflight, the joint refusals and the seeds. A `repeats=1` fit equals its record from before `repeats` was admitted, bit for bit | the $\epsilon$-path condition of S5, and coverage |
 | `tests/unit/test_adaptive_iptw_status.py` | each status of a construction, the withheld accessors, and the validity identity with a nonzero term | the size of the term at a fitted nuisance |
 | `tests/unit/test_adaptive_iptw_refusals.py`, `_api.py`, `_surface.py`, `_support.py` | each refusal text and code, the keyword inventory, every public call, and the support key | coverage |
 

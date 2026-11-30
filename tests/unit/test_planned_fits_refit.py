@@ -50,7 +50,10 @@ from cleverly.longitudinal.estimator import _SequentialEstimator
 from cleverly.longitudinal.structural import StructuralNestedMean
 from cleverly.survival.engine import ContinuousSurvivalTMLE
 from tests.unit import _planned_fits_support as support
-from tests.unit._capability_sweep_support import KINDS, fit_continuous_survival
+from tests.unit._capability_sweep_support import (
+    KINDS,
+    fit_continuous_survival,
+)
 
 SOURCE = Path(cleverly.__file__).parent
 
@@ -76,7 +79,8 @@ def _final_estimators() -> tuple[type, ...]:
             for value in vars(module).values()
             if inspect.isclass(value) and "fit" in vars(value)
         )
-    return (*found, GLM, L1Logistic, _ParametricLogistic, CoxHazard, StratifiedNelsonAalen)
+    own = (GLM, L1Logistic, _ParametricLogistic, CoxHazard, StratifiedNelsonAalen)
+    return (*found, *own)
 
 
 @contextlib.contextmanager
@@ -175,8 +179,12 @@ def test_refit_plan_counts_the_fits_of_one_refit(kind: str) -> None:
     if plan.exact:
         assert realized == plan.total_candidate_fits, (dict(counts), plan.total_candidate_fits)
     else:
-        assert plan.total_fits == plan.total_candidate_fits
-        assert plan.min_fits <= realized <= plan.total_fits, (plan.min_fits, realized)
+        # A fitted policy's row counts calls of the user's ``fit``, which no base estimator
+        # makes (X75 part (e)), so the estimator rows alone hold one candidate per fit.
+        calls = sum(row.fits for row in plan.rows if row.role == "fitted policy")
+        assert plan.total_fits - calls == plan.total_candidate_fits
+        low, high = plan.min_fits - calls, plan.total_fits - calls
+        assert low <= realized <= high, (low, realized)
 
 
 def test_an_unseeded_fit_refits_its_recorded_draws() -> None:

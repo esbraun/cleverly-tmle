@@ -880,6 +880,9 @@ def test_the_bootstrap_measurement_error_test_runs_on_the_sample() -> None:
 SAMPLE_REFUSALS: dict[str, str] = {
     # Few subjects reach the third node, so half of them can hold no unit with code 2 there.
     "separable": "no unit with treatment code 2 at node 3",
+    # The stacked jackknife needs 10 positive-mass clusters (X54 part (j)); half of the fit's
+    # 20 clusters, with few treated units in some, leave fewer.
+    "tmle_stacked_jackknife": "is measured from 10 positive-mass clusters",
 }
 
 

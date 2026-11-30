@@ -348,11 +348,17 @@ class Count:
 
 
 def _final_step(learner: Learner) -> Learner:
-    """The estimator that a pipeline's fit ends in, through nested pipelines."""
+    """The estimator that a pipeline's fit ends in, through nested pipelines.
+
+    The ratio route's unit-grouped lasso (:class:`~cleverly.learners.library.UnitGroupedLogisticCV`)
+    is read through to the lasso it fits, so its internal folds are the lasso's own.
+    """
     from sklearn.pipeline import Pipeline
 
-    while isinstance(learner, Pipeline):
-        learner = learner.steps[-1][1]
+    from .learners.library import UnitGroupedLogisticCV
+
+    while isinstance(learner, (Pipeline, UnitGroupedLogisticCV)):
+        learner = learner.steps[-1][1] if isinstance(learner, Pipeline) else learner.lasso
     return learner
 
 

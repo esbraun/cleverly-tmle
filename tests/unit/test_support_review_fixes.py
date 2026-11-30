@@ -16,7 +16,11 @@ import numpy as np
 import pytest
 from sklearn.linear_model import LogisticRegression
 
-from cleverly._inference_status import CLUSTER_INTERVAL_FLOORS, FEW_CLUSTER_ESTIMAND_STATUS
+from cleverly._inference_status import (
+    ARM_MEAN_INTERVAL_FLOORS,
+    CLUSTER_INTERVAL_FLOORS,
+    FEW_CLUSTER_ESTIMAND_STATUS,
+)
 from cleverly._support import Support, combine_support, registered_rows, support_for
 from cleverly.datasets import make_clustered, make_longitudinal
 from cleverly.estimators import DRTMLE, TMLE
@@ -138,7 +142,8 @@ class TestTheBootstrapBelowTheClusterFloor:
 
     def test_a_measured_ltmle_design_splits_the_bootstrap_floor(self) -> None:
         """B2, longitudinal: on the measured one-node design at the in-sample floor, the means'
-        bootstraps read the default of 20 and the always-versus-never contrast's does not."""
+        bootstraps read their arm-mean floor of 12 and the always-versus-never contrast's does
+        not."""
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             result = fit_one_node(
@@ -146,7 +151,10 @@ class TestTheBootstrapBelowTheClusterFloor:
             )
         for name in ("ey_regimen[always]", "ey_regimen[never]"):
             summary = result[name].bootstrap
-            assert (summary.below_floor, summary.cluster_floor) == (True, 20)
+            assert (summary.below_floor, summary.cluster_floor) == (
+                True,
+                ARM_MEAN_INTERVAL_FLOORS["ltmle_in_sample"],
+            )
         contrast = result["ate_regimen[always vs never]"]
         assert contrast.inference == "influence_curve"
         assert (contrast.bootstrap.below_floor, contrast.bootstrap.cluster_floor) == (False, None)

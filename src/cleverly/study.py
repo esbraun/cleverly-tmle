@@ -7816,8 +7816,10 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         """Why ``adaptive_iptw`` does not fit this functional, or ``None`` where it does.
 
         The estimator reports arm means, the means of known regimes, the natural-course mean,
-        and the targets built from them. Every other axis, and ATT and ATC, belong to TMLE.
-        An intermediate variable needs an outcome regression, which the estimator does not fit.
+        and the targets built from them. Every other axis, and ATT and ATC, belong to TMLE,
+        except a trial pooled with external data, which belongs to ATMLE. Each is an API
+        redirection. An intermediate variable needs an outcome regression, which the
+        estimator does not fit.
 
         Parameters
         ----------
@@ -7828,6 +7830,11 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         -------
         Refusal or None
             The refusal of the first rule that applies.
+
+        Raises
+        ------
+        RuntimeError
+            If the functional's axis has no rule here, which is a defect of this method.
         """
         functional = self.functional
         if functional.longitudinal:
@@ -7851,11 +7858,24 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             return iptw_estimator.target_refusal(target)
         if axis in {"arm", "regime"} and target in TARGETS:
             return None
-        return Refusal(
-            RefusalReason.IMPLEMENTATION_GAP,
-            "no adaptive IPTW result was reviewed for this functional.",
-            alternative="Fit method='tmle'.",
-            roadmap="X81",
+        if axis == "effect_modification":
+            return iptw_estimator.axis_refusal("a conditional-contrast projection")
+        if axis == "dose_response":
+            return iptw_estimator.axis_refusal("a dose-response curve")
+        if axis == "trial":
+            return Refusal(
+                RefusalReason.API_REDIRECTION,
+                "AdaptiveIPTW estimates arm means, the means of known regimes, the "
+                "natural-course mean, and the targets built from them. For a trial pooled "
+                "with external data, use method='atmle', which estimates it.",
+                alternative="Fit method='atmle'.",
+            )
+        # Every axis a functional constructs has a branch above, and the test of every
+        # constructed axis holds that.  Reaching this line is a defect in this table, not a
+        # gap a caller can work around, so it raises rather than returning a refusal.
+        raise RuntimeError(
+            f"AdaptiveIPTW has no record for the {axis!r} axis; add a branch to "
+            "IdentifiedEffect._adaptive_iptw_refusal."
         )
 
     def _sequential_methods(

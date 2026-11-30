@@ -2111,9 +2111,12 @@ def _classification_only_learner(learner: Any) -> Any | None:
     """Return a saved learner only when it has no regression-capable route."""
     if learner is None:
         return None
-    from sklearn.base import is_classifier
+    from ..learners._fitting import estimator_type
 
-    if getattr(learner, "task", None) == "classification" or is_classifier(learner):
+    if (
+        getattr(learner, "task", None) == "classification"
+        or estimator_type(learner) == "classifier"
+    ):
         return learner
     library = getattr(learner, "library", None)
     if library is None:
@@ -2372,7 +2375,7 @@ def _longitudinal_plasmode_target(
     there and returns ``None``, so the request rules, the capability row and the refit preview
     fit nothing, and :func:`refute` builds the law once (X106 part G2).
     """
-    from ..longitudinal.regimen import declares_tilt, declares_tuned
+    from ..longitudinal.regimen import declares_data_dependent, declares_tilt
     from ._longitudinal_plasmode import (
         MAX_DRAWS,
         MONTE_CARLO_SHARE,
@@ -2387,7 +2390,10 @@ def _longitudinal_plasmode_target(
         (data.known_mechanisms is not None, "a declared known mechanism"),
         (data.cluster is not None, "a clustered panel"),
         (bool(data.is_weighted), "a weighted panel"),
-        (declares_tuned(result.config.regimens), "a regimen with a tuned cap"),
+        (
+            declares_data_dependent(result.config.regimens),
+            "a regimen with a tuned cap or a fitted policy",
+        ),
         (declares_tilt(result.config.regimens), "an odds tilt of the treatment mechanism"),
         (
             bool(data.has_mixed_node)
@@ -5215,14 +5221,42 @@ def _placebo_preflight(result: Any, replacement: Any) -> None:
         check(replacement)
 
 
+def _evaluated_maps(result: Any, policies: tuple[object, ...]) -> tuple[object, ...]:
+    """The maps a point fit evaluated for its declared policies, from the stored policy set.
+
+    A fixed policy is itself; a data-dependent one is its in-sample map or its fold maps.
+    """
+    stored = getattr(
+        getattr(getattr(result, "nuisance", None), "policies", None), "fold_policies", ()
+    )
+    if len(stored) != len(policies):
+        raise CapabilityError(
+            "the fit stores no evaluated map of its data-dependent policies, so the band "
+            "check cannot read them",
+            reason=RefusalReason.INVALID_DECLARATION,
+        )
+    out: list[object] = []
+    for policy, entry in zip(policies, stored, strict=True):
+        if entry is None:
+            out.append(policy)
+        elif isinstance(entry, tuple):
+            out.extend(entry)
+        else:
+            out.append(entry)
+    return tuple(out)
+
+
 def _band_extremes_check(result: Any, bands: PointBands | PanelBands) -> None:
     """Refuse a policy that leaves the band at a pooled extreme position (R-a1).
 
     The check is deterministic. On a point fit it maps the smallest and the largest pooled
     position on every row. On a panel it maps each corner of :meth:`PanelBands.extremes`, so a
-    band that reads an earlier dose is checked with that dose low and high. A tuned point policy
-    is checked at its in-sample cap. A tuned regimen is not checked here: its cap is fitted on the
-    refit's split, so it relies on the per-draw preflight of :func:`_band_placebo_states`.
+    band that reads an earlier dose is checked with that dose low and high. A tuned or fitted
+    point policy is checked at each map the fit evaluated (``PolicySet.fold_policies``): its
+    in-sample map on the population target, every fold's map on the fold-average target, over
+    every pooled row, as the fit checks every fold map over every row. No tuner is refitted and
+    no ``fit`` is called. A tuned or fitted regimen is not checked here: its maps are fitted on
+    the refit's split, so it relies on the per-draw preflight of :func:`_band_placebo_states`.
     """
     from ..interventions.policy import (
         ModifiedPolicy,
@@ -5241,10 +5275,10 @@ def _band_extremes_check(result: Any, bands: PointBands | PanelBands) -> None:
         policies = tuple(getattr(estimator, "policies", None) or ())
         if extremes is None or not policies:
             return
-        from ..estimators._tuned_policies import declares_tuned, in_sample_policies
+        from ..estimators._tuned_policies import declares_data_dependent
 
-        if declares_tuned(policies):
-            policies = in_sample_policies(policies, data)
+        if declares_data_dependent(policies):
+            policies = _evaluated_maps(result, policies)
         frame = lazy_frame(
             lambda: data.frame_like(
                 {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
@@ -5268,7 +5302,7 @@ def _band_extremes_check(result: Any, bands: PointBands | PanelBands) -> None:
     from functools import partial
 
     from ..longitudinal.regimen import DynamicRegimen, resolve_regimens
-    from ..longitudinal.regimen import declares_tuned as declares_tuned_regimens
+    from ..longitudinal.regimen import declares_data_dependent as data_dependent_regimens
 
     declared = getattr(estimator, "regimens", None)
     if declared is None:
@@ -5276,7 +5310,7 @@ def _band_extremes_check(result: Any, bands: PointBands | PanelBands) -> None:
     regimens = resolve_regimens(
         declared, data.n_decisions, held_nodes=data.n_times if data.treatment_held else None
     )
-    if declares_tuned_regimens(regimens):
+    if data_dependent_regimens(regimens):
         return
     for matrix in bands.extremes(data):
         extreme = replace(data, treatment=matrix)

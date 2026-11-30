@@ -1,0 +1,116 @@
+{
+  "schema_version": 2,
+  "study": "Ratio trimming on the hazard LTMLE",
+  "slug": "option-ratio-trim-hazard",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly",
+      "cleverly_version": "0.2.9",
+      "cleverly_commit": "dc1e5cdaa087ad73475a9d2b32b7fefa4963a389",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "83aef5d141eef81dab3f8d6ada2cd29b513f15373809fed8887810270d15ab60"
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 1200,
+    "n": 2000,
+    "seed": 20268041,
+    "resampling_seed": 20268042,
+    "publication_policy": "reporting",
+    "failure_bound": {
+      "cleverly": 0.01
+    },
+    "scenarios": {
+      "LH": [
+        "risk_regimen[always @ t=3]"
+      ]
+    },
+    "construction": "in-sample and 5-fold cross-fitted hazard LTMLE, per horizon and one step, with ratio_trim=",
+    "law": "W ~ U(0, 1); A ~ Bernoulli(expit(-3 + 4 W)); C1, C2, C3 ~ Bernoulli(expit(2.5 + 0.5 W)) before each node's event; one cause, lambda(k | a, W) = expit(-2.5 - 2 W + 0.5 a) at every node",
+    "regimens": {
+      "always": 1,
+      "policy": "known q(1 | W) = 0.7",
+      "never": 0
+    },
+    "estimand": "the risk F(3) of each regimen",
+    "truth": {
+      "always": 0.15213429540515472,
+      "policy": 0.13570914512481422,
+      "never": 0.09738379447068642
+    },
+    "hazard_learner": "node-wise logistic regression in (W, A) by Newton; wrong: the same without W",
+    "mechanism_learners": "unpenalized logistic regression in W by Newton (treatment, censoring)",
+    "ratio_trim": {
+      "gated": 0.95,
+      "reported": 0.99
+    },
+    "g_bounds": [
+      0.01,
+      1.0
+    ],
+    "max_iter": 100,
+    "tol": 1e-10,
+    "step_size": 0.01,
+    "n_folds": {
+      "in_sample": 1,
+      "stacked": 5
+    },
+    "simultaneous_intervals": false,
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/canonical_option_ratio_trim_hazard.py": "ca90c7301c4341da8e6bdded738779357f3daced04c4f534a52ba602654d0464",
+    "tests/studies/option_ratio_trim_hazard_properties.py": "282eb733adf4f65dcd77c77b4f448557023d2db4ae0d81f65fa3c6ba1607721d",
+    "tests/studies/_option_trim_hazard_law.py": "fb9727cd24791c661db149e4438ae4dd5a35c45c70985ebd0dd05ff3a186825f",
+    "tests/studies/_option_trim_law.py": "f57053268a0ed95e9195f1e2a38d1b830bfd41b246c026dd3e7e613dcfbb4891",
+    "src/cleverly/longitudinal/ratio_trim.py": "5e1e7210d897af6c57bfadcdb6593e1eab84f7c6e90d25573c73c9228d263e31",
+    "src/cleverly/longitudinal/estimator.py": "b7847c58ce4539851e846a52ad802d344378cb77ee74c78a339d8c307f308d28",
+    "src/cleverly/longitudinal/hazard.py": "0d1d3ca920e046f7c49ee845db8816b5bb1a6808fb989d3689874e3cb500bd60",
+    "src/cleverly/inference/influence.py": "7555b3be17d6427dd5c05d2c24af7338efbb0fab73f3d9b9824f2a9dae9d280d",
+    "tests/studies/evidence/properties.py": "0983217d38df582900a498db61afd9f6c63a2758ed190abf415c0c91d95fc3ab",
+    "tests/studies/evidence/property_verdicts.py": "91f9f50df353faf0e9024efbbe868bd0fcd277b4cb1bb1ded03a9fae7103d1f2",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "c0fde0609009c17067ce4b722be9a251993766a9685b24c1675dead623089924",
+    "summary.csv": "237ccc680905a1eae3e2b976c9c06ef5e843dac882484ae1a72acbb056792f31",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "9cbc4e1b8b6af226100573424f1896f4f4d043940125b034879aa8a1eaefb381",
+    "property-replicates.parquet": "d4d2d5cc611bac44b726a67b21f8b08fd030370973625fad2600a8a4101f6d9b",
+    "properties.csv": "d270d442e937b588764db548b21165aa9f9aab9ad1be9b40e72807e12dcaf151"
+  }
+}

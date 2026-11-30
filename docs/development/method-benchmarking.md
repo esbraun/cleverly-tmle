@@ -90,8 +90,12 @@ A failure message can carry a container path. The record keeps it as written.
 
 ### Property fitting failures
 
-A property loop fits through `fit_properties` (`tests/studies/evidence/replication.py`). A
-recordable error in one fit costs the cells that the fit writes one replicate each. The run
+A property loop fits through `fit_properties` (`tests/studies/evidence/replication.py`). A loop
+whose keys return row dictionaries can call `fit_property_rows` instead, which keeps the rows as
+columns while the keys finish and returns the published frame. Use it for a study of millions of
+rows, whose dictionaries would not fit in the driver's memory.
+
+A recordable error in one fit costs the cells that the fit writes one replicate each. The run
 continues. The driver opens `replication.recording()` around the property phase and publishes the
 records. These files exist only when a property fit failed. A study with no failure publishes the
 bytes it published before.
@@ -101,6 +105,10 @@ bytes it published before.
 | `property-failures.csv` | one record for each failed fit, with the columns of `failures.csv`. The `scenarios` field lists the `property/cell` names that the fit writes |
 | `property-failure-accounting.csv` | for each summary row that read a lost replicate: the bound, then one row for each declared clause. Each clause row gives the complete-case slack, the worst-case slack, the label, and the gate |
 | `property-failure-witnesses.parquet` | the witness of each draw in each cell that lost a replicate |
+
+`property_accounting` pickles its rows into each worker's payload. Rows larger than
+`PARALLEL_ROW_BYTES` reach the workers by `fork` instead and share the driver's copy. Without
+`fork`, the driver accounts them itself.
 
 #### Record and stamp rules
 
@@ -261,6 +269,7 @@ a conjunct would let a lost replicate turn a cell green. Two checks guard the ru
 | `same module as: <subject>` | The other subject runs the same module and record, and its witness decides the pair | the committed and the synthetic rows of `longitudinal_sdr_properties` |
 | `implied by: <clause>` | On every row, the other clause fails wherever this one fails. The check sweeps each role's mean error from -3 to 3 times, scales its spread, and reads every shared perturbation | `bias discriminated` under `alternative bias equivalent` in the two weighted studies and in `repeated_outcome_necessity` |
 | `unmoved and bound by: <clause>` | No kind of the binding search changes the estimates of the cells the clause reads, and the named clause of the same family and threshold has a witness of the subject that decides it | the pooled G and T draws of `mtp-density-tails`: none warns, so every kind leaves them at the truth, and the eager-helper control binds the ceiling |
+| `unperturbed input: <module>:<function>` | No kind of the job's differential (the shared, binding and extra-column kinds of the subject) changes the clause's reading on any row it applies to; the targeted and composed kinds stay with the binding search, and a witness it finds replaces the reason. The named function's rows make the clause pass on one and alone decide a failure on another, with the rule agreeing with the study on each | the refusal gate of `learned-rule-ovb-limits`: it reads the share of rows whose `refusal` text is set, over a row count, and no kind changes either |
 
 A study with thousands of cells would cost more than the job's time limit, because every
 extra-column kind of every cell summarizes every row. Its property module declares a subset
@@ -505,6 +514,18 @@ failed replications. The [red cells](#red-cells) section states what may change 
 The three row files are Parquet files. Write them with `write_rows` and read them with
 `read_rows`, both in `tests/studies/evidence/manifest.py`. The function `csv_text` returns the
 canonical CSV text of a row file.
+
+A frame of more than `SPOOL_CELLS` cells is written through its CSV text on disk, with the same
+bytes. The driver spools the property rows before their summary and writes the Parquet file after
+it, so the frame and the table are never in memory together.
+
+A compact file still larger than `PART_BYTES` is published as numbered parts instead, such as
+`property-replicates.part-001.parquet`. Each part holds whole `(property, cell)` runs in the
+published order, and the manifest hashes each part. `read_rows` reads the parts as one file.
+Code that opens a row file without `read_rows` goes through `row_parts`, `row_file_exists`,
+`row_schema` or `row_count`. A fast-tier check that reads a few columns of a large study calls
+`read_row_columns`, which holds each text column as codes.
+
 The footer of a Parquet file names the `pyarrow` version that wrote it. Write row files with the `pyarrow` version that `uv.lock` pins. To tell whether a row file moved, compare its `csv_text` and not its bytes.
 
 A regeneration owns its declared core budget. Do not run the Python and R full-core phases concurrently. Do not run the fast tests

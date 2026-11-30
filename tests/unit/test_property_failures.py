@@ -125,6 +125,11 @@ class TestRecordsAndStamps:
         failed = stamped.groupby(["property", "cell"])["failed_replicates"].first().to_dict()
         assert failed == {("p", "a"): 1, ("p", "b"): 2, ("q", "c"): 0}
         assert stamped["failed_replicates"].dtype == rows["failed_replicates"].dtype
+        # The stamped frame takes the cell positions of the rows it was stamped from.
+        fresh = stamped.groupby(["property", "cell"], sort=True).indices
+        held = property_failures.cell_positions(stamped)
+        assert list(held) == list(fresh)
+        assert all(np.array_equal(held[key], fresh[key]) for key in fresh)
         property_failures.reconcile(stamped, records)
 
     def test_two_records_of_one_cell_replicate_are_refused(self) -> None:
@@ -3330,3 +3335,34 @@ class TestUpperAtOrAboveJudge:
             interval = Interval(0.5, high)
             judged = self._judge(0.5, high)
             assert judged.passed is (not below(None, None, interval).passed)  # type: ignore[arg-type]
+
+
+def _row_or_die(ctx: Any, item: Any, bound: float) -> list[dict[str, Any]]:
+    """An accounting row, except that item ``1`` kills its worker as the OOM killer would."""
+    import os
+    import signal
+
+    if item == 1:
+        os.kill(os.getpid(), signal.SIGKILL)
+    return [{"item": item, "bound": bound}]
+
+
+def test_the_forked_accounting_keeps_the_item_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        property_failures, "_account_row", lambda ctx, item, bound: [{"item": item}]
+    )
+    items: Any = [3, 0, 2]
+    rows = property_failures._account_in_forks(None, items, 0.1, n_jobs=2)  # type: ignore[arg-type]
+    assert rows == [[{"item": 3}], [{"item": 0}], [{"item": 2}]]
+
+
+def test_a_killed_accounting_worker_fails_the_call_rather_than_hang(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The nonzero witness of the executor: a ``multiprocessing.Pool`` waits forever here."""
+    from concurrent.futures.process import BrokenProcessPool
+
+    monkeypatch.setattr(property_failures, "_account_row", _row_or_die)
+    with pytest.raises(BrokenProcessPool):
+        items: Any = [0, 1, 2]
+        property_failures._account_in_forks(None, items, 0.1, n_jobs=2)  # type: ignore[arg-type]

@@ -65,10 +65,15 @@ from tests.studies.evidence import failures, parity, property_failures, replicat
 from tests.studies.evidence.comparison import empty_equivalence, equivalence
 from tests.studies.evidence.manifest import (
     read_rows,
+    remove_row_file,
+    row_file_exists,
+    row_parts,
+    spool_rows,
     study_module_hashes,
     write_csv,
     write_manifest,
     write_rows,
+    write_spooled_rows,
 )
 from tests.studies.evidence.performance import independent_performance_tests, summarize
 from tests.studies.evidence.properties import REPLICATE_COLUMNS as PROPERTY_COLUMNS
@@ -1270,14 +1275,16 @@ def _committed_subject(study: ModuleType, arguments: argparse.Namespace, here: P
             f"{configured.get('scenario_n', {})}, not {_declared_sizes(record, arguments.n)}"
         )
     for name in ("replicates.parquet", failures.FAILURES):
-        path = here / name
-        recorded = manifest["sha256"].get(name)
-        if recorded is None:
-            if path.exists() and name != failures.FAILURES:
-                raise RuntimeError(f"--reuse-subject: the manifest does not hash {name}")
-            continue
-        if hashlib.sha256(path.read_bytes()).hexdigest() != recorded:
-            raise RuntimeError(f"--reuse-subject: {name} no longer matches its manifest hash")
+        for path in row_parts(here / name):
+            recorded = manifest["sha256"].get(path.name)
+            if recorded is None:
+                if path.exists() and name != failures.FAILURES:
+                    raise RuntimeError(f"--reuse-subject: the manifest does not hash {path.name}")
+                continue
+            if hashlib.sha256(path.read_bytes()).hexdigest() != recorded:
+                raise RuntimeError(
+                    f"--reuse-subject: {path.name} no longer matches its manifest hash"
+                )
     committed = read_rows(here / "replicates.parquet")
     rows = committed.loc[committed["implementation"] == record.implementation].reset_index(
         drop=True
@@ -2154,27 +2161,36 @@ def _property_artifacts(
         property_failures.reconcile(
             kept, kept_records, derived=getattr(properties, "DERIVED_CELLS", None)
         )
-        write_rows(rows, paths["property-replicates.parquet"])
-        if kept.empty:
-            # A study with no property cell takes its module's empty summary, which carries
-            # the verdict columns the gate reads; the set-aside frame has none.
-            summary = (
-                properties.summarize_properties(kept)
-                if aside.empty
-                else pd.DataFrame(columns=aside.columns)
-            )
-            accounting = aside_accounting.iloc[0:0]
-        else:
-            summary = properties.summarize_properties(kept)
-            accounting = property_failures.property_accounting(
-                kept,
-                kept_records,
-                summary,
-                record=record,
-                module=properties,
-                witnesses=witnesses,
-                n_jobs=arguments.jobs,
-            )
+        # The rows' CSV text goes to disk here, and becomes the Parquet file once the summary
+        # and the accounting are done with the rows: a study of tens of millions of rows
+        # cannot hold the frame and the table it writes at once.
+        spooled = spool_rows(rows, _spool_directory(out))
+        try:
+            if kept.empty:
+                # A study with no property cell takes its module's empty summary, which
+                # carries the verdict columns the gate reads; the set-aside frame has none.
+                summary = (
+                    properties.summarize_properties(kept)
+                    if aside.empty
+                    else pd.DataFrame(columns=aside.columns)
+                )
+                accounting = aside_accounting.iloc[0:0]
+            else:
+                summary = properties.summarize_properties(kept)
+                accounting = property_failures.property_accounting(
+                    kept,
+                    kept_records,
+                    summary,
+                    record=record,
+                    module=properties,
+                    witnesses=witnesses,
+                    n_jobs=arguments.jobs,
+                )
+            del rows, kept
+            replication.release_memory()
+            write_spooled_rows(spooled, paths["property-replicates.parquet"])
+        finally:
+            spooled.unlink(missing_ok=True)
         if not aside.empty:
             print(f"cells below two survivors, read as bound exceeded: {sorted(exhausted)}")
             summary = pd.concat([summary, aside], ignore_index=True)
@@ -2200,12 +2216,13 @@ def _property_artifacts(
         return summary, PROPERTY_FAILURE_FILES
 
     names = ("property-replicates.parquet", "properties.csv", *record.property_artifacts)
-    if all((here / name).exists() for name in names):
-        committed = tuple(name for name in PROPERTY_FAILURE_FILES if (here / name).exists())
+    if all(row_file_exists(here / name) for name in names):
+        committed = tuple(name for name in PROPERTY_FAILURE_FILES if row_file_exists(here / name))
         for name in (*names, *committed):
-            target = out / name
-            if target.resolve() != (here / name).resolve():
-                target.write_bytes((here / name).read_bytes())
+            if (out / name).resolve() != (here / name).resolve():
+                remove_row_file(out / name)
+                for part in row_parts(here / name):
+                    (out / part.name).write_bytes(part.read_bytes())
         return None, committed
     if paths["properties.csv"].parent.resolve() == here.resolve():
         raise RuntimeError("skipping the property study needs committed property artefacts")
@@ -2217,6 +2234,12 @@ def _property_artifacts(
     for name in record.property_artifacts:
         write_csv(pd.DataFrame(columns=["property", "cell"]), paths[name])
     return None, ()
+
+
+def _spool_directory(out: Path) -> Path:
+    """Where a row file's CSV text waits on disk: the run's scratch, else the output directory."""
+    root = replication.checkpoint_root()
+    return out if root is None else root.parent
 
 
 def _subject_directory(arguments: argparse.Namespace, here: Path) -> Path:
@@ -2586,7 +2609,7 @@ def _regenerate(
     check_rows = getattr(study, "check_rows", None)
     if check_rows is not None and property_summary is not None:
         # A study's own reproduction check, before the manifest: a raise publishes nothing.
-        property_rows = pd.read_parquet(paths["property-replicates.parquet"])
+        property_rows = read_rows(paths["property-replicates.parquet"])
         RUN_NOTES.extend(
             check_rows(rows, property_rows, summary=summaries, property_summary=property_summary)
         )

@@ -130,7 +130,7 @@ treatment, rather than of setting it, are roadmap item
 [X5](../roadmap.md#x5-natural-and-interventional-mediation-effects). Refutation and sensitivity
 analysis do not yet run on a mediation fit, and each refusal names its roadmap item:
 [X82](../roadmap.md#x82-refutation-and-sensitivity-checks-for-every-estimator) part L, or
-[X66](../roadmap.md#x66-simulated-confounding-beyond-x82-part-f) part (m) for simulated
+[X66](../roadmap.md#x66-simulated-confounding-beyond-x82-part-f) part (n) for simulated
 confounding.
 
 ## Go deeper

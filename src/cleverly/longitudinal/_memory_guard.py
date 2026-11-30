@@ -178,6 +178,9 @@ class FitCounts:
         Bytes of the prepared panel's arrays, which a parallel replicate copies.
     paths : int or None
         The slots of a path fit whose regimens draw from a known policy, ``None`` otherwise.
+    trimmed : bool
+        Whether the fit has ``ratio_trim=``, which adds the trimmed arrays to a path fit's
+        peak (:func:`~cleverly.longitudinal.hazard.path_peak`).
     censored : bool
         Whether the panel has censoring.
     markov : bool
@@ -213,6 +216,7 @@ class FitCounts:
     jobs: int
     panel_bytes: int
     paths: int | None = None
+    trimmed: bool = False
     censored: bool = False
     markov: bool = False
     levels: int = 2
@@ -1144,7 +1148,14 @@ def draw_bytes(counts: FitCounts) -> float:
 
         total = max(
             total,
-            path_peak(counts.n, counts.n_times, counts.paths, counts.causes, counts.width),
+            path_peak(
+                counts.n,
+                counts.n_times,
+                counts.paths,
+                counts.causes,
+                counts.width,
+                trimmed=counts.trimmed,
+            ),
         )
     return float(total)
 
@@ -1752,6 +1763,7 @@ def fit_counts(
         jobs=effective_jobs(getattr(estimator, "n_jobs", 1)),
         panel_bytes=panel_bytes(data),
         paths=paths,
+        trimmed=getattr(estimator, "ratio_trim", None) is not None,
         censored=bool(data.has_censoring),
         markov=data.markov_order is not None,
         levels=(

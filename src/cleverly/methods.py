@@ -783,9 +783,10 @@ class Targeting:
         point-treatment fit refuses ``True``.
     ratio_trim : float or None, default=None
         A longitudinal fit's per-node density ratios are trimmed at this quantile of all of
-        them, as ``lmtp_control(.trim=)`` does. A fit whose trim moves a ratio reports its
-        point estimate with the ``"trimmed_ratio_plugin"`` status and no interval. ``None``
-        trims nothing. A point-treatment fit refuses it.
+        them, as ``lmtp_control(.trim=)`` does, on the iterated-mean and the hazard model
+        alike. A fit whose trim moves a ratio reports its point estimate with the
+        ``"trimmed_ratio_plugin"`` status and no interval. ``None`` trims nothing. A
+        point-treatment fit and a ``Separable`` regimen refuse it.
     node_bounds : mapping or None, default=None
         A declared outcome range for chosen nodes of a longitudinal fit.
         The keys are grid times and the values are ``(lower, upper)`` pairs on the reported

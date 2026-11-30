@@ -64,9 +64,10 @@ study = CausalStudy(
   weight, a clustered fit reports a Student t interval with the cluster count minus 2 degrees of
   freedom. Below the fit's floor the interval carries the `experimental` label, and below 3
   clusters the fit reports no interval. The floor is 10 clusters for most fits of a treatment given
-  once and 20 for fits over time, and lower only for the one contrast a simulation study measured
-  at few clusters for that kind of fit. For TMLE and DR-TMLE these rules also apply to each
-  reported stratum ([clusters](inference.md#clusters),
+  once and 20 for fits over time. It differs only for the estimates a simulation study measured at
+  few clusters for that kind of fit: the treatment effect, which can hold from fewer clusters, and
+  the mean outcome under each treatment, which can need fewer or more. For TMLE and DR-TMLE these
+  rules also apply to each reported stratum ([clusters](inference.md#clusters),
   [few clusters](../technical-reference/inference.md#few-clusters)).
 
   A fit that averages one estimate per cross-fitting fold (`CrossFitting(fold_evaluation=True)`)
