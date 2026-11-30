@@ -67,6 +67,8 @@ STUDY = replace(
     pending_reference=None,
     pending_reason="",
     comparison=None,
+    # No comparator side here, so only the cleverly side keeps its bound.
+    failure_bound={"cleverly-two-phase-tmle": gated.FAILURE_BOUND},
 )
 
 CONFIGURATION = dict(gated.CONFIGURATION)

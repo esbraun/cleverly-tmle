@@ -32,6 +32,8 @@ canonical-stratified-incremental-msm,declared,32,5,0.04,interval_calibration/log
 canonical-stratified-msm-identity,neutral,12,11,0.004,,,0,
 canonical-stratified-tmle,audited,28,28,0.033,stratified_binary/ey[1][V=2];interval_calibration/v2_ey1__correctly_specified,interval_calibration/v2_ey1__correctly_specified,2,interval-audit.parquet
 canonical-tmle,neutral,7,5,0.01,,power/alternative,0,
+case-control-known-prevalence,neutral,9,5,0.003056,,,0,
+case-control-known-prevalence-small,neutral,0,0,0.0,,,0,
 categorical-incremental,neutral,3,3,0.004167,,,0,
 cde-tmle,neutral,12,8,0.015,,cde_robustness/z1__all_correct;cde_robustness/z1__outcome_correct,0,
 clustered-cross-fitted-ltmle,neutral,6,6,0.009375,,,1,
@@ -184,6 +186,8 @@ survival-ctmle,neutral,7,6,0.003125,,,0,
 survival-dr-tmle,neutral,15,15,0.002833,,,0,
 survival-node-bounds,neutral,12,12,0.006528,,,0,
 targeting-curves,declared,28,28,0.959333,simultaneous_coverage/H_band__correctly_specified;type_i_error/N_band__null;type_i_error/U_band__null,simultaneous_coverage/H_band__correctly_specified;type_i_error/N_band__null;type_i_error/U_band__null,0,"the flagged cells are band and type I rows of a targeting curve with truth 0, not package intervals of a mean"
+two-phase-tmle,neutral,8,4,0.0025,,,0,
+two-phase-tmle-small,neutral,0,0,0.0,,,0,
 variable-importance,neutral,39,39,1.0,,family_wise_error/dobriban_like__cross_fitted__alpha05;family_wise_error/dobriban_like__cross_fitted__alpha10;family_wise_error/dobriban_like__in_sample__alpha05;family_wise_error/dobriban_like__in_sample__alpha10;family_wise_error/independent_mixed__cross_fitted__alpha05;family_wise_error/independent_mixed__cross_fitted__alpha10;family_wise_error/independent_mixed__in_sample__alpha05;family_wise_error/independent_mixed__in_sample__alpha10;family_wise_error/nulls_beside_signals__cross_fitted__alpha05;family_wise_error/nulls_beside_signals__cross_fitted__alpha10;family_wise_error/nulls_beside_signals__in_sample__alpha05;family_wise_error/nulls_beside_signals__in_sample__alpha10;fwer_calibration/independent_null__cross_fitted__alpha05;fwer_calibration/independent_null__cross_fitted__alpha10;fwer_calibration/independent_null__in_sample__alpha05;fwer_calibration/independent_null__in_sample__alpha10;fwer_calibration/negative_pairs_null__cross_fitted__alpha05;fwer_calibration/negative_pairs_null__cross_fitted__alpha10;fwer_calibration/negative_pairs_null__in_sample__alpha05;fwer_calibration/negative_pairs_null__in_sample__alpha10,0,
 vector-mtp,neutral,23,11,0.0145,,double_robustness/longitudinal_vector_ordered_density__outcome_wrong,0,
 weighted-ltmle,neutral,6,1,0.01,,root_n_and_efficiency/static__n_8000,0,

@@ -25,7 +25,8 @@
     "resampling_seed": 20271702,
     "publication_policy": "gated",
     "failure_bound": {
-      "cleverly-two-phase-tmle": 0.01
+      "cleverly-two-phase-tmle": 0.01,
+      "txshift": 0.01
     },
     "scenarios": {
       "shift": [

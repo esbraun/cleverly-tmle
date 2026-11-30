@@ -1847,6 +1847,9 @@ def plan_design(
                 learner, np.linspace(0.0, 1.0, data.n), folds, task="regression", fit_mask=mask
             ),
             upper="one regression per basis curve, whose rank is known after the first pass",
+            # The pivoted QR may keep no column (every full-data curve zero on phase two), so
+            # no regression is certain before the first pass.
+            min_fits=0,
         )
 
 

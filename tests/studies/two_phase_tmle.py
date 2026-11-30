@@ -350,7 +350,8 @@ STUDY = StudyRecord(
         "blocks nothing, and lands in a later change."
     ),
     comparison="matching implementation",
-    failure_bound={"cleverly-two-phase-tmle": FAILURE_BOUND},
+    # The pending txshift side takes its bound before its first run (RM39b2).
+    failure_bound={"cleverly-two-phase-tmle": FAILURE_BOUND, "txshift": FAILURE_BOUND},
     modules=(
         "tests/studies/two_phase_tmle.py",
         "tests/studies/two_phase_tmle_properties.py",

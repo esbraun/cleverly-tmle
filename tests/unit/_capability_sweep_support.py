@@ -951,7 +951,15 @@ def fit_tmle_two_phase() -> Any:
     from tests.unit import _two_phase_support as two_phase_law
 
     return (
-        TMLE(**linear_in_sample(outcome_learner=LogisticRegression(max_iter=1000)))
+        TMLE(
+            **linear_in_sample(
+                outcome_learner=LogisticRegression(max_iter=1000),
+                # Explicit single-fit design learners, as for the outcome and treatment, so
+                # the refit plan prices one candidate per fit.
+                sampling_learner=LogisticRegression(max_iter=1000),
+                phase_one_learner=LinearRegression(),
+            )
+        )
         .fit(
             two_phase_law.cohort(600, 5),
             outcome="Y",

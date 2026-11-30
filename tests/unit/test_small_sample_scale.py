@@ -943,6 +943,9 @@ DERIVED = {
     # The fold-evaluated estimate takes the family of the whole-sample estimate of its name
     # (``_carry_cell_status``).
     ("src/cleverly/estimators/tmle.py", "_average_over_folds"),
+    # A two-phase estimate rebuilt at its augmented or reweighted curve keeps the family, the
+    # status and the bounds of the second pass's estimate of the same name.
+    ("src/cleverly/estimators/two_phase.py", "_rebuilt"),
 }
 
 
