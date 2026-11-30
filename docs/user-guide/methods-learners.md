@@ -381,8 +381,8 @@ scikit-learn's `fit` and `predict` (or `predict_proba`) methods works in any slo
 `SuperLearner` library, including one that wraps a PyTorch model. Give it a seed so the fit
 repeats, and fit with cross-fitting (the default: `cross_fit=True` on a point estimator, `n_folds`
 of 2 or more on `LTMLE`). An in-sample fit, which trains and predicts on the same rows, has no
-theory behind its interval when a learner as flexible as a network is in it, so that interval reads
-`experimental` ([what the checks do not establish](../technical-reference/nuisance-learners.md#what-the-checks-do-not-establish)).
+theory behind its interval when a learner as flexible as a network is in it
+([choosing and checking learners](#choosing-and-checking-learners)).
 
 Outcome regressions need predictions on the outcome's mean scale. Binary treatment and censoring
 mechanisms need probability predictions. Continuous treatment policies use a conditional density
@@ -394,37 +394,43 @@ treatment slot it fits class probabilities at any number of arms.
 
 Three rules divide the work between you and the package. You bring the learners: any
 scikit-learn-compatible model fits any slot ([learner choices](#learner-choices)), and the default
-library is only a starting point. You
-own their validation: whether your learners fit your data well enough depends on your data, so no
-study the package ran can settle it. The package gives you the tools to check them, listed below.
+library is only a starting point. You own their validation: whether your learners fit your data
+well enough depends on your data, so no study the package ran can settle it. The package gives you
+the tools to check them, listed below.
 
 The package validates the method. Its simulation studies show that an estimator's interval covers
 the truth when the outcome and treatment models are good enough. So a `supported` label says the
 method passed its study for a fit set up like yours. It does not say that your learners are good
-enough, and it does not change with the learner you pick
-([support label](reading-output.md#read-the-support-label)).
+enough ([support label](reading-output.md#read-the-support-label)). The learner changes the label
+only where the theory needs a property of the learner, such as a simple enough model when you fit
+and predict on the same rows, or where no theory covers the setup, such as fewer than 40 clusters
+([few clusters](../technical-reference/inference.md#few-clusters)).
 
 "Good enough" has a precise meaning. The interval assumes that the errors of the outcome model and
 the treatment model shrink fast enough that their product vanishes faster than one over the square
-root of the number of rows. A flexible learner with enough data usually gets there, and a
-main-terms regression gets there only when its straight-line terms are the true shape. No check on
+root of the number of rows. A flexible learner can get there when the true shapes are smooth or
+simple enough for it and there are enough rows, and a main-terms regression gets there only when
+its straight-line terms are the true shape. No check on
 one data set proves the condition holds
 ([what the checks do not establish](../technical-reference/nuisance-learners.md#what-the-checks-do-not-establish)).
 
 Cross-fitting is the default because it removes a second condition. A model fitted and scored on the
 same rows can memorize them, and the interval then needs the model to come from a simple enough
 family, which a forest or a boosted tree does not. With cross-fitting each row's prediction comes
-from models that never saw it. With `cross_fit=False` and a flexible learner, the estimate keeps
-its label but its interval reads `experimental`, and the reason says to cross-fit.
+from models that never saw it. With `cross_fit=False` and a flexible learner the estimate reads
+`experimental`, its interval is still shown, and the reason says to cross-fit; a cross-fitted
+continuous outcome then needs `q_bounds`.
 
 Before you report, check your learners on your data with these tools:
 
-- `result.diagnostics.nuisance_models()` shows each model's out-of-fold error, the calibration of
-  the treatment model and the Super Learner's weights ([diagnostics](assessment.md)).
-- `result.diagnostics.refute(tests=("plasmode",))` simulates data that resample your covariates,
-  with a known effect, reruns your analysis on each draw and reports bias and coverage. Its
-  simulated outcome follows a simple declared shape, so a learner that fails on your real outcome
-  can still pass it; a failure is the stronger signal
+- `result.diagnostics.nuisance_models()` shows each model's error (out of fold on a cross-fitted
+  fit, in sample otherwise), the calibration of the treatment model and the Super Learner's weights
+  ([read a calibration-slope finding](assessment.md#read-a-calibration-slope-finding)).
+- `result.diagnostics.refute(tests=("plasmode",))`, where the fit allows it
+  ([which fits](refutation.md#which-fits-take-a-generated-outcome)), simulates data that resample
+  your covariates, with a known effect, reruns your analysis on each draw and reports bias, the
+  standard-error ratio and coverage. Its simulated outcome follows a simple declared shape, so a
+  learner that fails on your real outcome can still pass it; a failure is the stronger signal
   ([refutation](refutation.md#check-against-a-known-answer)).
 - `CoverageStudy` runs your analysis on a simulation you write, so you can make it as hard as your
   data ([run a coverage study of your own setup](inference.md#run-a-coverage-study-of-your-own-setup)).

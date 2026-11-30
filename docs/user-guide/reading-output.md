@@ -154,7 +154,7 @@ they got.
 `Out-of-fold predictions: no` means both models were fitted and scored on every row
 (`cross_fit=False`). That is sound for simple models like these linear and logistic regressions.
 With flexible models, such as random forests, boosting or the default library, it can make the
-interval too narrow, so the interval then carries the `experimental` label. For those, keep the default, cross-fitting: each row's predictions come from
+interval too narrow, so the estimate then reads `experimental`. For those, keep the default, cross-fitting: each row's predictions come from
 models trained without that row, like out-of-fold predictions in cross-validation. A cross-fitted
 continuous outcome needs the range its values can take by how it is measured, such as
 `q_bounds=(0, 100)` for a 0-to-100 score, passed to `estimate()`. The quickstart's score has no such
@@ -231,11 +231,13 @@ not request the label, and no argument turns it off.
 
 A `supported` label means that a simulation study checked a setup like your fit and passed. The
 label names the study, and `result["ate"].support.limits` lists any conditions the study set, such
-as the smallest number of rows. The label is about the method, not about the models you chose for
-the outcome and the treatment: the interval assumes those models are close enough to right, and
+as the smallest number of rows. Limits may also say which models the study used, as information
+about the study, not as a condition on your fit. The label does not check your outcome and treatment
+models: the interval assumes they are close enough to right, and
 [choosing and checking learners](methods-learners.md#choosing-and-checking-learners) shows how to
-check them. An
-`experimental` label means that the package computes the estimate but makes no coverage claim: no
+check them.
+
+An `experimental` label means that the package computes the estimate but makes no coverage claim: no
 study checked this setup, or a stated condition applies, such as too few clusters (groups of related
 rows). The label carries the reason. The quickstart's `ate` reads `supported`, with no extra
 conditions.

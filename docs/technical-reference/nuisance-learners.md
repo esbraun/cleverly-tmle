@@ -259,7 +259,8 @@ A learner read in the support code takes one of three forms, none of them a cert
 condition of the estimator's theorem (the Donsker class of an in-sample fit, read from the class or
 a declared marker; the parametric score a stacked variance needs), a regime that no rate theorem
 covers (the few-cluster tier), or a part of the estimator itself (the binned density and its bins,
-the classifier ratio). The paragraphs below state each one.
+the classifier ratio, a joint learner path) or of an estimator that takes only fixed nuisances
+(the `G29` parametric g-formula rows). The paragraphs below state each one.
 
 No check shows that a learner meets the rate an influence-curve interval needs: that the product
 of the $L_2(P_0)$ errors of the outcome regression and the treatment mechanism is $o_P(n^{-1/2})$.
@@ -295,8 +296,8 @@ whose interval comes from finite-dimensional estimating equations.
 The support label applies the Donsker condition to every in-sample fit, on every dependence tier
 (X129, B2). A point or longitudinal key whose splitting is in sample, and one of whose learners
 does not read `donsker`, carries the soft qualifier `in_sample_adaptive`. The fit keeps its row,
-its point estimate keeps the row's label, and each interval kind reads experimental with its
-interval shown. The reason names the remedy: cross-fit, which on a point fit with a continuous
+and every estimate that shows an interval reads experimental with the interval shown; only an
+estimate whose interval is withheld (kind `point`) keeps the row's label. The reason names the remedy: cross-fit, which on a point fit with a continuous
 outcome also needs `q_bounds`, or declare `cleverly_learner_family = "donsker"` on a class the
 analyst has shown to be Donsker.
 
