@@ -36,6 +36,7 @@ from sklearn.linear_model import LogisticRegression
 
 import tests.discrete_law_riesz_nested as nested_law
 from cleverly import ATE, CausalStudy, CounterfactualMean, ModifiedTreatmentPolicy, PointTreatment
+from cleverly.exceptions import DataError
 from cleverly.fluctuation.submodel import Submodel
 from cleverly.interventions import Shift, Support
 from cleverly.riesz import AnalyticRepresenter, RieszResult, RieszStageFit
@@ -167,6 +168,79 @@ def test_a_cross_fitted_policy_with_a_missing_outcome_reads_experimental() -> No
     for estimate in riesz.estimates.values():
         assert estimate.support.label == "experimental"
         assert "No registered study covers this configuration" in estimate.support.reason
+
+
+def _thin_frame() -> pd.DataFrame:
+    """The parity draw with observation ``expit(2 - 5 z)``, ``z`` standardized ``W1``.
+
+    About one row in ten has an observation probability below the default bound of 0.01.
+    """
+    frame = _frame().copy()
+    rng = np.random.default_rng(11)
+    z = (frame["W1"] - frame["W1"].mean()) / frame["W1"].std()
+    seen = rng.uniform(size=len(frame)) < expit(2.0 - 5.0 * z)
+    frame["R"] = seen.astype(float)
+    frame["Y"] = np.where(seen, frame["Y"], np.nan)
+    return frame
+
+
+def test_the_components_multiply_to_the_representer_where_the_bound_binds() -> None:
+    """Review 2, m5: the product holds where the observation bound replaces the fitted ``pi``.
+
+    The shipped builder bounds ``g`` and ``pi`` separately; a builder that bounded the joint
+    ``g pi`` would move the stored representer away from the recorded factors.
+    """
+    design = PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"), missingness="R")
+    effect = CausalStudy(_thin_frame(), design=design).identify(ATE())
+    riesz, _ = _pair(effect, n_folds=5)
+    bound = riesz.config.missingness_bound
+    raw = np.asarray(riesz.nuisance.missingness, dtype=float)
+    assert np.mean(raw < bound) > 0.02
+    for fit in riesz.stacks[0]:
+        _assert_components(fit)
+        observation = fit.components[1]
+        assert np.max(observation.intervention[:, 0]) == pytest.approx(1.0 / bound)
+
+
+def _one_respondent_in_arm_one() -> pd.DataFrame:
+    frame = _mar_frame().copy()
+    treated = np.flatnonzero((frame["A"] == 1.0) & (frame["R"] == 1.0).to_numpy())
+    hidden = treated[1:]
+    frame.loc[frame.index[hidden], "R"] = 0.0
+    for column in ("Y", "YD", "Y3"):
+        frame.loc[frame.index[hidden], column] = np.nan
+    return frame
+
+
+class _NeverFitted(BaseEstimator):
+    """A learner whose fit fails the test: the refusal must come first."""
+
+    def fit(self, *args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("a learner was fitted before the refusal")
+
+    def predict(self, *args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("a learner predicted before the refusal")
+
+    def predict_proba(self, *args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("a learner predicted before the refusal")
+
+
+@pytest.mark.parametrize("representer", ["analytic", "direct"])
+def test_a_cross_fitted_arm_with_one_respondent_is_refused_before_any_learner(
+    representer: str,
+) -> None:
+    """Review 2, m4: the arm-indexed contract's minimum content, checked before learners."""
+    design = PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"), missingness="R")
+    effect = CausalStudy(_one_respondent_in_arm_one(), design=design).identify(ATE())
+    options: dict[str, Any] = {"outcome_learner": _NeverFitted(), "n_folds": 5}
+    if representer == "analytic":
+        options |= {
+            "representer": AnalyticRepresenter(),
+            "treatment_learner": _NeverFitted(),
+            "missingness_learner": _NeverFitted(),
+        }
+    with pytest.raises(DataError, match=r"has 1 respondent\(s\) in arm 1"):
+        effect.estimate(method="riesz_tmle", random_state=0, **options)
 
 
 # ------------------------------------------------------------------ T-GATEAUX, T-REMAINDER
@@ -390,6 +464,16 @@ def test_a_direct_missing_outcome_fit_fits_no_observation_model() -> None:
         assert np.all(fit.alpha[~seen] == 0.0)
         assert np.all(fit.direct.member(fit.level).alpha[~seen] == 0.0)
         assert np.min(np.abs(fit.alpha_star[~seen])) > 0.0
+
+
+def test_the_missingness_tilt_refuses_a_direct_fit_with_its_cause() -> None:
+    """Review 2, n1: the branch once marked unreachable names the cause and a remedy."""
+    from cleverly.exceptions import CapabilityError
+    from cleverly.sensitivity.missingness import missingness_tilt
+
+    with pytest.raises(CapabilityError, match="learns the weights without one") as raised:
+        missingness_tilt(_direct_ate(), gamma=[0.0, 0.5])
+    assert "AnalyticRepresenter" in str(raised.value)
 
 
 def _longhand_plugins(result: RieszResult) -> dict[float, np.ndarray]:

@@ -4901,13 +4901,30 @@ class TMLE:
         """
         self._preflight_natural_course_folds(data, estimands, folds)
         if (
-            self._assessment_method == "tmle"
+            self._assessment_method in ("tmle", "riesz_tmle")
             and self._on_arm_indexed_stacked_surface(data, estimands)
             and not any(draw.is_single for draw in folds)
         ):
-            self._preflight_arm_indexed_folds(data, folds)
+            # The Riesz route's direct fit learns neither mechanism (its plan flags say so);
+            # every other fit here learns both.
+            flags = (
+                self._plan_flags(data, estimands) if self._assessment_method == "riesz_tmle" else {}
+            )
+            self._preflight_arm_indexed_folds(
+                data,
+                folds,
+                fits_treatment=flags.get("fit_treatment", True),
+                fits_missingness=flags.get("fit_missingness", True),
+            )
 
-    def _preflight_arm_indexed_folds(self, data: CausalData, folds: Sequence[Folds]) -> None:
+    def _preflight_arm_indexed_folds(
+        self,
+        data: CausalData,
+        folds: Sequence[Folds],
+        *,
+        fits_treatment: bool = True,
+        fits_missingness: bool = True,
+    ) -> None:
         """Check the arm-indexed stacked contract's minimum content before any learner fit.
 
         The sample needs two respondents, two nonrespondents, two respondents in each
@@ -4921,7 +4938,9 @@ class TMLE:
         sample below its minimum is refused with a remedy that does not repartition,
         because no partition can succeed. This check reads the resolved learner of each
         role and fits nothing. It cannot see a Super Learner nested inside a user
-        pipeline.
+        pipeline. A fit that learns no response mechanism (``fits_missingness=False``, the
+        direct Riesz representer) needs no nonrespondent, and a fit that learns no treatment
+        mechanism has no treatment role to check.
         """
         subject = "cross-fitted TMLE of arm-indexed means and contrasts with missing outcomes"
         observed = np.asarray(data.observed, dtype=bool)
@@ -4930,7 +4949,7 @@ class TMLE:
         n_response = int(np.count_nonzero(observed))
         shortfalls = [
             (n_response, "respondent(s)"),
-            (observed.size - n_response, "nonrespondent(s)"),
+            *([(observed.size - n_response, "nonrespondent(s)")] if fits_missingness else []),
             *(
                 (
                     int(np.count_nonzero(observed & (treatment == arm))),
@@ -4978,7 +4997,9 @@ class TMLE:
                         "so no fold count or random_state can fit the outcome regression; "
                         f"{_IN_SAMPLE_ARM_INDEXED_REMEDY}"
                     )
-        sample_gap = self._super_learner_sample_shortfall(data)
+        sample_gap = self._super_learner_sample_shortfall(
+            data, fits_treatment=fits_treatment, fits_missingness=fits_missingness
+        )
         if sample_gap is not None:
             role, described, count = sample_gap
             # An in-sample Super Learner splits all c rows itself, and its own
@@ -4995,7 +5016,7 @@ class TMLE:
         remedy = _POST_DRAW_REMEDY.format(remedy=_IN_SAMPLE_ARM_INDEXED_REMEDY)
         responding_arm = np.where(observed, treatment, -1.0)
         support: list[tuple[str, FloatArray | BoolArray, FloatArray | BoolArray]] = [
-            ("response", observed, np.array([False, True])),
+            *([("response", observed, np.array([False, True]))] if fits_missingness else []),
             ("arm", treatment, arms),
             ("responding arm", responding_arm, arms),
         ]
@@ -5022,7 +5043,9 @@ class TMLE:
                     f"{describe(name, float(missing[0]))}. {remedy}"
                 )
 
-        complement_gap = self._super_learner_complement_shortfall(data, folds)
+        complement_gap = self._super_learner_complement_shortfall(
+            data, folds, fits_treatment=fits_treatment, fits_missingness=fits_missingness
+        )
         if complement_gap is not None:
             role, repeat, fold, described, count = complement_gap
             raise DataError(
@@ -5032,7 +5055,7 @@ class TMLE:
             )
 
     def _super_learner_inner_split_roles(
-        self, data: CausalData, *, fits_treatment: bool = True
+        self, data: CausalData, *, fits_treatment: bool = True, fits_missingness: bool = True
     ) -> tuple[tuple[str, Task | None, BoolArray, FloatArray, Callable[[float], str]], ...]:
         """The package Super Learner roles and the targets each outer fit trains on.
 
@@ -5118,19 +5141,20 @@ class TMLE:
                     lambda value: f"row(s) in {describe(value)}",
                 )
             )
-        roles.append(
-            (
-                "response",
-                self._resolve_learner(
-                    self.missingness_learner,
-                    task="classification",
-                    fallback=self.treatment_learner,
-                ),
-                everyone,
-                observed.astype(float),
-                lambda value: "respondent(s)" if value else "nonrespondent(s)",
+        if fits_missingness:
+            roles.append(
+                (
+                    "response",
+                    self._resolve_learner(
+                        self.missingness_learner,
+                        task="classification",
+                        fallback=self.treatment_learner,
+                    ),
+                    everyone,
+                    observed.astype(float),
+                    lambda value: "respondent(s)" if value else "nonrespondent(s)",
+                )
             )
-        )
         return tuple(
             (role, learner.task, rows, target, label)
             for role, learner, rows, target, label in roles
@@ -5138,7 +5162,7 @@ class TMLE:
         )
 
     def _super_learner_sample_shortfall(
-        self, data: CausalData, *, fits_treatment: bool = True
+        self, data: CausalData, *, fits_treatment: bool = True, fits_missingness: bool = True
     ) -> tuple[str, str, int] | None:
         """The first Super Learner class the whole sample holds too few rows of.
 
@@ -5159,7 +5183,7 @@ class TMLE:
             ``None``.
         """
         for role, task, rows, target, label in self._super_learner_inner_split_roles(
-            data, fits_treatment=fits_treatment
+            data, fits_treatment=fits_treatment, fits_missingness=fits_missingness
         ):
             if (task or infer_task(target[rows])) != "classification":
                 continue
@@ -5170,7 +5194,12 @@ class TMLE:
         return None
 
     def _super_learner_complement_shortfall(
-        self, data: CausalData, folds: Sequence[Folds], *, fits_treatment: bool = True
+        self,
+        data: CausalData,
+        folds: Sequence[Folds],
+        *,
+        fits_treatment: bool = True,
+        fits_missingness: bool = True,
     ) -> tuple[str, int, int, str, int] | None:
         """The first training complement too thin for a Super Learner's inner split.
 
@@ -5189,7 +5218,7 @@ class TMLE:
         """
         size = int(np.asarray(data.observed, dtype=bool).size)
         for role, task, rows, target, label in self._super_learner_inner_split_roles(
-            data, fits_treatment=fits_treatment
+            data, fits_treatment=fits_treatment, fits_missingness=fits_missingness
         ):
             sample_classes = np.unique(target[rows])
             sample_classifies = (task or infer_task(target[rows])) == "classification"

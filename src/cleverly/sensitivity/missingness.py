@@ -687,10 +687,17 @@ def _tilt_payload(
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
     data = result.data
-    if result.nuisance.missingness is None:  # pragma: no cover - guarded above
+    if result.nuisance.missingness is None:
+        # Reached by a direct Riesz fit, which learns no missingness model; its own record
+        # (plan 6.2, INVALID_DECLARATION) lands with the Riesz assessment surface (R1, C6).
         raise CapabilityError(
-            "missingness_tilt requires a fitted missingness mechanism",
+            "missingness_tilt requires a fitted missingness mechanism, and this fit has "
+            "none: a direct Riesz representer learns the weights without one.",
             reason=RefusalReason.INVALID_DECLARATION,
+            alternative=(
+                "Refit with representer=AnalyticRepresenter(), which fits the missingness "
+                'model, or with method="tmle".'
+            ),
         )
 
     tiltable = _tilt_targets(result)

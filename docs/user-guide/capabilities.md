@@ -170,6 +170,13 @@ numbers equal those of `method="tmle"` when `riesz_tmle` is also given `submodel
 The default `submodel="covariate"` adjusts the same fit along another path, so its estimate
 differs slightly (`tests/unit/test_riesz_longitudinal.py`).
 
+A cross-fitted modified treatment policy effect with a missing outcome has no `method="tmle"`
+numbers to match: `method="tmle"` refuses it, and roadmap
+[X53](../roadmap.md#x53-missing-outcome-cv-tmle-variants) records it as open for want of a
+study. `riesz_tmle` fits it with either representer, because the theory of the missing-outcome
+representer covers it with the policy in place of the arm. No registered study covers that fit,
+so its estimates read experimental.
+
 ## Extending the package
 
 :::{dropdown} Details: the protocols a contributor implements
