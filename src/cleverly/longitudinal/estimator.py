@@ -3473,12 +3473,16 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                 ),
             )
         if not self.data.reports_curve:
+            # A riesz_tmle fit refuses a panel of outcome columns (R-X4), so it is not offered.
+            riesz = self.fitted_method == "riesz_tmle"
             raise CapabilityError(
                 f"this fit has one end-of-study outcome ({self.data.outcome_name!r}), so "
                 "its report is a number and not a curve.",
                 reason=RefusalReason.DIFFERENT_ESTIMAND,
                 alternative=(
-                    "Pass one outcome column per time point, outcome=[...], to estimate a "
+                    "result.to_frame() is the report for this fit."
+                    if riesz
+                    else "Pass one outcome column per time point, outcome=[...], to estimate a "
                     "cumulative risk at every horizon. result.to_frame() is the report for "
                     "this fit."
                 ),

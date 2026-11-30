@@ -18,7 +18,10 @@ that fails:
   representer where the fit formed it from them;
 - each stage score recomputed from the stored arrays equals the score stored at fit, and each
   member's recomputed curve equals the stored curve (longitudinal) or has the mean its
-  stored scores give (point).
+  stored scores give (point);
+- on a point result, the estimator's own assembly, run on the stage records' targeted
+  arrays, rebuilds every draw's estimate and, with one draw, every influence curve, and
+  each equals the stored one.
 
 This is a validity check of the current format, run after the stream has executed. It is not
 an allowlist decoder and not a security boundary: cloudpickle has already run whatever the
@@ -288,6 +291,81 @@ def _check_group(group: _Group) -> None:
             )
 
 
+def _check_point_estimates(result: RieszResult) -> None:
+    """Rebuild each draw's estimates from the stored stage arrays and compare the stored ones.
+
+    The stage records carry each member's targeted regression at the observed and the
+    intervention states. Setting those arrays into the draw's fluctuation record and running
+    the estimator's own assembly gives the estimates and influence curves the arrays imply,
+    which must equal the estimates the result stored. A stage array changed after the fit,
+    or a stored estimate or curve changed after the fit, fails here.
+    """
+    from ..fluctuation.iterative import InitialFit
+    from ..utils.bounds import g_bounds_for
+
+    estimator = result.estimator
+    if estimator is None or not hasattr(estimator, "_estimates_for"):
+        raise _fail("result", "the result holds no estimator to rebuild its estimates with")
+    data, config = result.data, result.config
+    single = len(result.repeats) == 1
+    for draw, (repeat, stack) in enumerate(zip(result.repeats, result.stacks, strict=True)):
+        nuisance = repeat.nuisance
+        reference = estimator._reference_arm(data, nuisance.regimes, nuisance.policies)
+        rebuilt: dict[str, Any] = {}
+        for group, fluctuation in repeat.fluctuations.items():
+            stages = [stage for stage in stack if stage.group == str(group)]
+            if not stages:
+                raise _fail(f"draw {draw}", f"group {group!r} holds no stage record")
+            arms: dict[float, Any] = {}
+            for stage in stages:
+                if stage.level is None:
+                    raise _fail(f"draw {draw}", f"a stage of group {group!r} records no level")
+                arms[float(stage.level)] = stage.targeted_plugin
+            targeted = InitialFit(
+                observed=np.asarray(stages[0].targeted_observed, dtype=float), arms=arms
+            )
+            bounds = g_bounds_for(group, config.g_bounds, config.g_bounds_conditional)
+            submodel = estimator._submodel(
+                data, nuisance, group, bounds, None, None, None, reference
+            )
+            rebuilt.update(
+                estimator._estimates_for(
+                    data,
+                    nuisance,
+                    group,
+                    submodel,
+                    dataclasses.replace(fluctuation, targeted=targeted),
+                    tuple(config.estimands),
+                    estimator.alpha_sig,
+                    reference,
+                )
+            )
+        for name, stored in repeat.psi.items():
+            where = f"draw {draw}, estimate {name!r}"
+            if name not in rebuilt:
+                raise _fail(where, "the stage records do not rebuild this estimate")
+            if not np.isclose(rebuilt[name].psi, stored, rtol=SCORE_RTOL, atol=SCORE_RTOL):
+                raise _fail(
+                    where,
+                    f"the estimate rebuilt from the stage arrays, {rebuilt[name].psi:.10g}, "
+                    f"differs from the stored {stored:.10g}",
+                )
+            if single and not _close(
+                np.asarray(result.estimates[name].influence_curve, dtype=float),
+                np.asarray(rebuilt[name].influence_curve, dtype=float),
+                SCORE_RTOL,
+            ):
+                raise _fail(
+                    where, "the curve rebuilt from the stage arrays differs from the stored"
+                )
+        if single:
+            for name, estimate in result.estimates.items():
+                if name in repeat.psi and not np.isclose(
+                    estimate.psi, repeat.psi[name], rtol=SCORE_RTOL, atol=SCORE_RTOL
+                ):
+                    raise _fail(f"estimate {name!r}", "the reported estimate differs from its draw")
+
+
 def validate_loaded(result: Any) -> None:
     """Check a loaded result's Riesz stage records against the invariants of their format.
 
@@ -315,3 +393,5 @@ def validate_loaded(result: Any) -> None:
             raise _fail(group.label, "the group holds no stage record")
     for group in groups:
         _check_group(group)
+    if isinstance(result, RieszResult):
+        _check_point_estimates(result)

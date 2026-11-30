@@ -619,7 +619,13 @@ def covariate_balance(
             f"{data.treatment_name} is continuous, so there are no treatment groups to "
             "compare and the balance has no rows to fill.",
             reason=RefusalReason.DIFFERENT_ESTIMAND,
-            alternative="Check the density ratio of the shift with diagnostics.support().",
+            alternative=(
+                "Read the representer weights with plotting.weights(result) and "
+                "diagnostics.nuisance_models().representer_frame(): a direct Riesz fit has "
+                "no density ratio to check."
+                if direct
+                else "Check the density ratio of the shift with diagnostics.support()."
+            ),
         )
     if not float(threshold) > 0.0:
         raise ValueError(f"threshold must be positive; got {threshold!r}")

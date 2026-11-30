@@ -75,7 +75,8 @@ targeted plug-in of the stage before. `FunctionalStage.check_states()` evaluates
 data and checks each state and weight before any learner runs. A `NestedFunctional` reports under
 its `parameter_key`, its name by default, and a built-in functional carries the `evidence_id` of
 the registry row behind it. A `ProvidedRepresenter` supplies one array per stage, aligned to the
-data by `row_index`, and `n_stages` counts them. Each stored `RieszStageFit` keeps the
+data by `row_index`, and `n_stages` counts them; a fit with one is refused until roadmap item R2
+(`implementation_gap`, [scope and refusals](scope-and-refusals.md#riesz-representer-tmle)). Each stored `RieszStageFit` keeps the
 regression at the observed and the intervention states before (`initial_observed`,
 `initial_plugin`) and after (`targeted_observed`, `targeted_plugin`) the fluctuation, and
 `RieszResult.from_fit()` assembles a point result from the shipped result and those records.
@@ -218,7 +219,7 @@ Q_0\rVert = o_P(n^{-1/2})$, which needs both nuisances consistent. With an incon
 regression the remainder is $O(\lVert\alpha_n - \alpha_0\rVert)$: the estimate stays consistent
 and its interval is not supported. The finite $c_1$ grid chosen by inner cross-validation and the
 column scaling are the steps the theorems do not state as printed; the
-[natural-extension verdicts](natural-extension-verdicts.md) record them.
+[natural-extension verdicts](natural-extension-verdicts.md) record them in part (az).
 
 ## Diagnostics, assessment and persistence
 
@@ -234,9 +235,12 @@ direct point fit weights each unit by its own arm's learned representer.
 
 [Validation and sensitivity methods](validation-methods.md#riesz-tmle-fits) say which assessment
 operations read a Riesz fit and why the others refuse. A `RieszResult` saves through cloudpickle.
-After loading, a validity check rejects an artifact tree with a type outside the checked set, a
-missing array, stages out of order, products that do not match the stored factors, or scores and
-curves that do not match their stored values. It runs after cloudpickle has executed the stream,
+After loading, a validity check rejects stage records with a type outside the checked set, a
+missing array, stages out of order, products that do not match the stored factors, or scores that
+do not match their stored values. On a regimen fit each regimen's curve is recomputed from its
+stages and compared with the stored curve. On a point fit the estimator's own assembly, run on the
+stages' targeted arrays, rebuilds each draw's estimate and, with one draw, each influence curve,
+and these must equal the stored ones. It runs after cloudpickle has executed the stream,
 so it is not a security boundary: load only files you trust.
 
 ## Catalog, refusals and evidence
@@ -250,13 +254,12 @@ Supported means the estimator and this configuration passed a registered study (
 `riesz-direct`, `riesz-regimen` or `riesz-weak-overlap`). The interval assumes nuisance fits that
 meet the rate and product condition above, which you check for your learner with
 `result.diagnostics.nuisance_models()`, the `refute` simulated-outcome and plasmode checks, and
-`CoverageStudy`, as [nuisance learners](nuisance-learners.md) describes. The studies fitted
-correctly specified GLMs and `FLEX`, a cubic-spline sieve; this records what ran and validates no
-learner. Their correctly specified arms isolate the estimator, and the `FLEX` arm shows it in the
-rate regime with its nuisance error reported. An analytic fit whose numbers equal a shipped
-engine's takes that engine's support row: the covariate point fit equals `method="tmle"`, the
-weighted point fit equals `TMLE(target_weights=True)`, and the weighted regimen fit equals
-`LTMLE`.
+`CoverageStudy`, as [nuisance learners](nuisance-learners.md) describes. An analytic fit whose
+numbers equal a shipped engine's takes that engine's support row: the covariate point fit equals
+`method="tmle"`, the weighted point fit equals `TMLE(target_weights=True)`, and the weighted
+regimen fit equals `LTMLE`. The four studies are
+drafted and have not run, so no registered row covers any other `riesz_tmle` configuration, and
+its estimates read experimental until their results are merged.
 
 The unit evidence is in `tests/unit/test_riesz_exact.py` (exact laws, Gateaux derivatives and
 remainders with both errors nonzero), `test_riesz_parity.py` (analytic parity with the shipped

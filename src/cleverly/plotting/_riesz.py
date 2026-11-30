@@ -294,7 +294,7 @@ def weights(
     )
     found = [
         f"Cross-fitting draw {repeat} of {draws}"
-        + (f", horizon {max(fit_horizons(result, repeat, horizon))}" if not point else "")
+        + (f", horizon {max(_fit_horizons(result, repeat, horizon))}" if not point else "")
         + f". The representer was {source}.",
         "Each box holds |omega|, the product of the stage representers from the first "
         f"{'stage' if point else time_label.lower()} to this one, on the units whose residual "
@@ -315,7 +315,7 @@ def weights(
     return fig
 
 
-def fit_horizons(result: Any, repeat: int, horizon: int | None) -> list[int]:
+def _fit_horizons(result: Any, repeat: int, horizon: int | None) -> list[int]:
     """The horizons :func:`weights` draws on a regimen fit."""
     held = [int(fit.horizon) for fit in result.repeats[repeat - 1].fits.values()]
     return [int(horizon)] if horizon is not None else [max(held)]

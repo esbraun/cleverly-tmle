@@ -268,12 +268,6 @@ class RieszResult(TMLEResult):
     submodel: Literal["covariate", "weighted"] = "covariate"
     storage: str = STORAGE
 
-    def _validate_loaded(self) -> None:
-        """Run the post-load validity check of :mod:`cleverly.riesz.persistence` on this result."""
-        from .persistence import validate_loaded
-
-        validate_loaded(self)
-
     @classmethod
     def from_fit(
         cls,

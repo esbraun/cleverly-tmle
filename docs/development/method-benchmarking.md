@@ -739,8 +739,9 @@ artifacts, or provenance conventions for each comparison.
       the estimator. A marginal structural model projects counterfactual means across treatment
       levels or regimes onto a working model. It is not a projection of a conditional contrast, so
       an MSM study goes by the rules below.
-   4. An estimator family goes to its own: collaborative TMLE, DR-TMLE, or adaptive IPTW and
-      adaptive TMLE with external data.
+   4. An estimator family goes to its own: collaborative TMLE, DR-TMLE, adaptive IPTW and
+      adaptive TMLE with external data, or Riesz-representer TMLE (`riesz_tmle`), point and over
+      time.
    5. A stochastic regime, a modified treatment policy, an incremental propensity score
       intervention or a dose-response curve goes to policies, incremental interventions and
       dose-response, at one node or over time. A deterministic regime does not.

@@ -19,11 +19,13 @@ import pytest
 matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
+from sklearn.linear_model import LogisticRegression
 
 from cleverly import plotting
-from cleverly.exceptions import CapabilityError, RefusalReason
+from cleverly.exceptions import CapabilityError, DataError, RefusalReason
 from cleverly.longitudinal import node_weights
 from cleverly.plotting._riesz import stage_weights
+from cleverly.riesz import AnalyticRepresenter
 from cleverly.riesz import _refusals as records
 from cleverly.riesz import assessment as riesz_assessment
 from cleverly.riesz.diagnostics import tails
@@ -335,6 +337,57 @@ def test_the_weights_plot_draws_each_stage_representer(name: str) -> None:
         for line in notes
     )
     plt.close(fig)
+
+
+@cache
+def _weighted_fit() -> Any:
+    """The analytic ATE of the arm law under non-uniform data weights."""
+    from tests.unit import test_riesz_direct as direct
+
+    frame = direct._arm_law(400, 3)[0].copy()
+    frame["wt"] = np.random.default_rng(5).uniform(0.2, 3.0, len(frame))
+    return direct._fit(
+        frame,
+        design={"weights": "wt"},
+        representer=AnalyticRepresenter(),
+        treatment_learner=LogisticRegression(max_iter=1000),
+    )
+
+
+def test_the_effective_size_carries_the_data_weight() -> None:
+    """review-5 m3: the Kish size weighs each |omega| by the unit's data weight."""
+    result = _weighted_fit()
+    weights = np.asarray(result.data.weights, dtype=float)
+    assert np.ptp(weights) > 0.5
+    fig = _quiet(plotting.weights, result)
+    drawn = sorted(
+        float(y)
+        for line in fig.axes[1].lines
+        if line.get_gid() == "cleverly-effective-n"
+        for y in line.get_ydata()
+    )
+    longhand, unweighted = [], []
+    for stage in result.stacks[0]:
+        rows = stage.residual_rows & (stage.omega_observed != 0.0)
+        omega = np.abs(stage.omega_observed[rows])
+        mass = weights[rows] * omega
+        longhand.append(float(mass.sum() ** 2 / np.sum(mass**2)))
+        unweighted.append(float(omega.sum() ** 2 / np.sum(omega**2)))
+    np.testing.assert_allclose(drawn, sorted(longhand), rtol=1e-12)
+    # The witness: without the data weight the size moves by more than rounding.
+    assert all(abs(a - b) > 1.0 for a, b in zip(longhand, unweighted, strict=True))
+    plt.close(fig)
+
+
+def test_the_riesz_texts_advise_no_tool_that_refuses_the_fit() -> None:
+    """review-5 m2: a refusal on a Riesz fit points to a call that answers on it."""
+    with pytest.raises(DataError) as raised:
+        covariate_balance(_fit("direct-mtp"))
+    alternative = str(raised.value.refusal.alternative)
+    assert "plotting.weights" in alternative and "support()" not in alternative
+    with pytest.raises(CapabilityError) as raised:
+        _quiet(plotting.curve, _fit("direct-contrast"))
+    assert "outcome=[...]" not in str(raised.value)
 
 
 def test_the_weights_read_the_observed_state_on_the_residual_rows() -> None:

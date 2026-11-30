@@ -281,6 +281,46 @@ def test_a_mutated_point_artifact_is_refused_at_load(mutation: str) -> None:
     _refused(_with_stage(_point("mar-analytic"), change), match)
 
 
+def _with_estimate(result: Any, name: str, **changes: Any) -> Any:
+    estimates = {**result.estimates, name: dataclasses.replace(result.estimates[name], **changes)}
+    return dataclasses.replace(result, estimates=estimates)
+
+
+def _with_draw_psi(result: Any, name: str, shift: float) -> Any:
+    repeat = result.repeats[0]
+    psi = {**repeat.psi, name: repeat.psi[name] + shift}
+    return dataclasses.replace(
+        result, repeats=(dataclasses.replace(repeat, psi=psi), *result.repeats[1:])
+    )
+
+
+@pytest.mark.parametrize("kind", ["direct", "mar-analytic", "mtp-direct", "repeats"])
+def test_a_stage_plugin_its_estimate_does_not_give_is_refused(kind: str) -> None:
+    """review-5 m1: the stage arrays rebuild the stored estimate, not one derived from them.
+
+    A constant targeted plug-in keeps every stage score and the curve-mean identity, which
+    both read the stage arrays alone; only the rebuild against the stored estimate sees it.
+    """
+    result = _point(kind)
+    tampered = _with_stage(
+        result,
+        lambda s: dataclasses.replace(s, targeted_plugin=np.full_like(s.targeted_plugin, 0.9)),
+    )
+    _refused(tampered, "rebuilt from the stage arrays")
+
+
+def test_a_stored_estimate_or_curve_the_stages_do_not_give_is_refused() -> None:
+    result = _point("direct")
+    name = next(iter(result.estimates))
+    estimate = result.estimates[name]
+    _refused(_with_draw_psi(result, name, 1.0), "rebuilt from the stage arrays")
+    _refused(_with_estimate(result, name, psi=estimate.psi + 1.0), "reported estimate differs")
+    _refused(
+        _with_estimate(result, name, influence_curve=3.0 * np.asarray(estimate.influence_curve)),
+        "curve rebuilt from the stage arrays",
+    )
+
+
 def test_another_storage_order_is_refused() -> None:
     _refused(dataclasses.replace(_point("direct"), storage="outermost_first"), "storage")
 

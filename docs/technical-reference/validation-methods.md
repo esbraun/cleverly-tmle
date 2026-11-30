@@ -718,7 +718,8 @@ status.
 | `targeting_curve` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared |
 
 The methods row lists the `method=` values of each family; in the `longitudinal` column `tmle` is
-`LTMLE`. A curve (`effect_modification`) rewrites three of its rows by the method that produced it
+`LTMLE`. A `riesz_tmle` fit declares its family's operations, and its own rules then refuse some
+of them, `truncation_curve` among them: [Riesz TMLE fits](#riesz-tmle-fits) states which. A curve (`effect_modification`) rewrites three of its rows by the method that produced it
 before any call. `truncation_curve` runs on every projection curve, reading the producing fit's
 truncation curve, and stays unavailable on an `ep` curve. `corrections` runs on a `drtmle` curve
 whose fit solved the correction equations. The five held-out curve operations, `calibration`
