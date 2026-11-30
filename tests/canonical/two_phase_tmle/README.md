@@ -14,7 +14,7 @@ yet run or registered. The design, the sizing rule and the reading declared in a
 | `interval_calibration` | the eight gated cells with the shrunken-SE (0.70) and noise controls; the parametric reweighted arm as an inflated-SE control on the shift family; count sized at target from the pilot, at most 6,000; a departure confirmed on the 2,000-draw pilot (Bonferroni over 16 legs) is diagnosed before the declaration |
 | `design_bias` | the complete-case arm of each family, a bias control |
 | harness | per fit: `pi_min`, and on the augmented arms the tilt's `bound_share`, `sampled_at_bound` (sampled rows at the bound), `tilt_steps` and `tilt_score` (its largest score over its tolerance) |
-| support rows | one per family and sampling route (six), each pinning its sampling learner class and the `Pipeline` phase-one class |
+| support rows | four: one per family and sampling route, declared or fitted, with no learner class named (X129); the fitted row lists the parametric and booster cells. The booster arm exercises the estimator with an adaptive learner and certifies no learner class or settings |
 | comparator | `txshift` 0.3.8 on the shift family, pending: its own pairing study (S3) at n = 1,000 with GLM nuisances. `tests/canonical/txshift/` holds the declared image and runner, placeholders until S3 |
 
 ## Running

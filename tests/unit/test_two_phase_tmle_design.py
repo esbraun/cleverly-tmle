@@ -9,6 +9,7 @@ are only computed, never drawn from.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from typing import Any
 
@@ -16,8 +17,8 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.stats import norm
-from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
-from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.linear_model import LogisticRegression
 
 from cleverly._support import point_key
 from cleverly.estimators.two_phase import MAX_TILT_STEPS
@@ -208,8 +209,12 @@ def test_the_complete_case_outcome_model_is_correct_for_phase_two() -> None:
 
 def test_the_support_rows_match_each_augmented_route_alone() -> None:
     rows = study.support_rows()
-    assert len(rows) == len(law.FAMILIES) * len(law.ROUTES) == 6
+    assert len(rows) == len(law.FAMILIES) * len(study.ROW_ROUTES) == 4
+    assert sorted(arm for arms in study.ROW_ROUTES.values() for arm in arms) == sorted(law.ROUTES)
+    # No row names a learner class (X129).
+    assert all(not row.learners for row in rows)
     by_id = {row.id: row for row in rows}
+    route_of = {arm: route for route, arms in study.ROW_ROUTES.items() for arm in arms}
     for family in law.FAMILIES:
         frame = law.draw(family, 400, 4)
         for arm in (*(f"augmented_{route}" for route in law.ROUTES), "reweighted_declared"):
@@ -217,17 +222,23 @@ def test_the_support_rows_match_each_augmented_route_alone() -> None:
             key, learners = point_key(result.estimator, result.data, tuple(result.estimates))
             matched = {row.id for row in rows if row.matches(key, learners)}
             if arm.startswith("augmented_"):
-                route = arm.removeprefix("augmented_")
+                route = route_of[arm.removeprefix("augmented_")]
                 assert matched == {study.row_id(family, route)}, (family, arm, matched)
-                assert by_id[study.row_id(family, route)].cells == (study.cell_label(arm, family),)
-                # A mismatching learner reads experimental: another sampling class, or a
-                # phase-one learner that is not the declared pipeline.
-                for role, other in (
-                    ("sampling", RandomForestClassifier),
-                    ("phase_one", LinearRegression),
-                ):
-                    wrong = {**learners, role: other}
-                    assert not any(row.matches(key, wrong) for row in rows), (family, arm, role)
+                assert study.cell_label(arm, family) in by_id[study.row_id(family, route)].cells
+                assert dict(key.options)["sampling"] == route
+                # Known versus fitted is the key, not a learner: the same fit keyed on the
+                # other route matches no row.
+                other = "fitted" if route == "declared" else "declared"
+                swapped = dataclasses.replace(
+                    key,
+                    options=tuple(
+                        (name, other if name == "sampling" else value)
+                        for name, value in key.options
+                    ),
+                )
+                assert {row.id for row in rows if row.matches(swapped, learners)} == {
+                    study.row_id(family, other)
+                }
                 # The harness reads the tilt on every augmented fit.
                 assert 0.0 <= readings["bound_share"] < 1.0
                 assert readings["sampled_at_bound"] >= 0.0
@@ -415,7 +426,7 @@ def test_an_unsolved_tilt_costs_its_replicate_and_the_run_goes_on(
         study, "replicate_seed", lambda _, family, r: pilot.sample_seed(family, draws[r])
     )
     monkeypatch.setattr(study, "stream_seed", lambda *key: pilot.fit_seed(key[-2], draws[key[-1]]))
-    record = study.replace(
+    record = dataclasses.replace(
         study.STUDY, scenarios={"case_cohort": study.STUDY.scenarios["case_cohort"]}
     )
     if mutation:

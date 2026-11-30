@@ -1329,6 +1329,14 @@ def point_key(
             # never covers it.
             options["tuned_cap"] = True
 
+    two_phase = getattr(data, "two_phase", None)
+    if two_phase is not None:
+        # A declared sampling probability is known; a fitted one adds the sampling model's
+        # score to the curve. That is a different influence curve, not a learner's class, so
+        # a row of one route never covers the other. No key reads the sampling or phase-one
+        # learner (X129: no row certifies a nuisance learner).
+        options["sampling"] = two_phase.route
+
     key = SupportKey(
         kind="point",
         engine=engine,
@@ -1352,9 +1360,6 @@ def point_key(
         "missingness": _learner_type(estimator.missingness_learner),
         "intermediate": _learner_type(estimator.intermediate_learner),
     }
-    if getattr(data, "two_phase", None) is not None:
-        learners["sampling"] = _learner_type(getattr(estimator, "sampling_learner", None))
-        learners["phase_one"] = _learner_type(getattr(estimator, "phase_one_learner", None))
     return key, learners
 
 

@@ -91,6 +91,9 @@ Section 5 (:mod:`tests.studies.mtp_study_tools`, "Sizing at target, and the pilo
   direction, and a two-phase fit keeps reading ``experimental``. No band, law or count changes,
   and no red cell is re-run on new seeds.
 - A control that does not fail is a design defect.
+- The booster arm exercises the estimator with an adaptive sampling learner; it certifies no
+  learner class or settings (X129). Its cells enter the fitted-route rows beside the
+  parametric arm's, and those rows name no learner.
 - The reweighted-declared arm's empirical SD over the augmented-declared arm's is reported
   against the exact efficiency ratio (:data:`EFFICIENCY_RATIO`, 1.663 and 1.019), and each
   augmented arm's empirical SD over :data:`EFFICIENT_SD` against its predicted 1.000; neither
@@ -105,14 +108,10 @@ this record is its subject. It runs locally and blocks nothing.
 from __future__ import annotations
 
 import math
-from dataclasses import replace
 from functools import partial
 from typing import Any
 
 import pandas as pd
-from sklearn.ensemble import HistGradientBoostingClassifier
-from sklearn.linear_model import LogisticRegression
-from sklearn.pipeline import Pipeline
 
 from tests.parallel import STUDY_JOBS
 from tests.studies import _two_phase_tmle_law as law
@@ -227,8 +226,8 @@ def _property_cells() -> dict[str, tuple[str, ...]]:
 
 PROPERTY_CELLS = _property_cells()
 
-#: What each row added by a passing reading states beyond its key: the family's law, then the
-#: route's learner settings, which the key's learner classes do not hold.
+#: What each row added by a passing reading states beyond its key: the family's law, then what
+#: the study measured on the route.
 ROW_LIMITS = {
     "shift": (
         "Measured at a cohort of n = 4,000 on one law (Hejazi et al. 2021's covariates, normal "
@@ -247,24 +246,23 @@ ROW_LIMITS = {
         "least-squares pipeline (make_pipeline(PolynomialFeatures(2), LinearRegression()))."
     ),
 }
+#: The sampling routes of the support rows: a declared probability is known, a fitted one adds
+#: the sampling model's score to the curve. Each route lists the augmented arms that measured it.
+ROW_ROUTES: dict[str, tuple[str, ...]] = {
+    "declared": ("declared",),
+    "fitted": ("parametric", "booster"),
+}
 ROUTE_LIMITS = {
     "declared": "The sampling probability is declared (sampling_probability=).",
-    "parametric": (
-        "The sampling probability is fitted by an unpenalized LogisticRegression on the "
-        "phase-one variables and the outcome; the row pins the class, not that it is correct "
-        "for the design, which the analyst judges."
+    "fitted": (
+        "The sampling probability is fitted. The study measured two sampling learners on the "
+        "phase-one variables and the outcome: an unpenalized LogisticRegression, correct for "
+        "the design, and a regularized HistGradientBoostingClassifier (max_depth 2, learning "
+        "rate 0.05, 200 iterations, l2 1.0). The booster arm exercises the estimator with an "
+        "adaptive learner and certifies no learner class or settings. The interval assumes a "
+        "sampling fit that meets the rate condition, which the analyst checks for the learner "
+        "chosen."
     ),
-    "booster": (
-        "The sampling probability is fitted by a regularized HistGradientBoostingClassifier "
-        "(max_depth 2, learning rate 0.05, 200 iterations, l2 1.0); the row pins the class, not "
-        "these settings, and a booster with other settings is not covered."
-    ),
-}
-#: The sampling learner class each route's row pins (``None``: the probability is declared).
-ROUTE_LEARNER: dict[str, type | None] = {
-    "declared": None,
-    "parametric": LogisticRegression,
-    "booster": HistGradientBoostingClassifier,
 }
 
 
@@ -276,14 +274,14 @@ def row_id(family: str, route: str) -> str:
 def support_rows() -> tuple[Any, ...]:
     """The support rows a passing reading adds, declared before any run: one per family and route.
 
-    Each is built from its family's augmented key: the two-phase weighting, a binary outcome
-    and in-sample fitting; on the shift family the density route with the known density
-    (``density_learner_family="known"``), on the case-cohort family a binary treatment. Each row
-    pins its route's sampling learner class (:data:`ROUTE_LEARNER`) and the phase-one class,
-    :class:`~sklearn.pipeline.Pipeline`, and lists its route's cell alone; the limits name the
-    settings the classes do not hold (:data:`ROW_LIMITS`, :data:`ROUTE_LIMITS`).
-    ``test_two_phase_tmle_design`` checks that each augmented arm matches its own row alone and
-    that the reweighted and complete-case arms match none.
+    Each is built from its family's augmented key: the two-phase weighting, a binary outcome,
+    in-sample fitting and the sampling route (``sampling="declared"`` or ``"fitted"``); on the
+    shift family the density route with the known density (``density_learner_family="known"``),
+    on the case-cohort family a binary treatment. No row names a learner class (X129: no row
+    certifies a nuisance learner). Each row lists the cells of its route's arms
+    (:data:`ROW_ROUTES`), and its limits name what the study measured (:data:`ROW_LIMITS`,
+    :data:`ROUTE_LIMITS`). ``test_two_phase_tmle_design`` checks that each augmented arm matches
+    its own route's row alone and that the reweighted and complete-case arms match none.
     """
     from cleverly._support_rows import point_row
 
@@ -297,18 +295,19 @@ def support_rows() -> tuple[Any, ...]:
     }
     rows = []
     for family in law.FAMILIES:
-        for route in law.ROUTES:
-            row = point_row(
-                row_id(family, route),
-                [SLUG],
-                outcome=("binomial",),
-                weighting="two_phase",
-                cells=[cell_label(f"augmented_{route}", family)],
-                limits=[ROW_LIMITS[family], ROUTE_LIMITS[route]],
-                **keys[family],
+        for route, arms in ROW_ROUTES.items():
+            key = keys[family]
+            rows.append(
+                point_row(
+                    row_id(family, route),
+                    [SLUG],
+                    outcome=("binomial",),
+                    weighting="two_phase",
+                    cells=[cell_label(f"augmented_{arm}", family) for arm in arms],
+                    limits=[ROW_LIMITS[family], ROUTE_LIMITS[route]],
+                    **{**key, "options": {**key.get("options", {}), "sampling": route}},
+                )
             )
-            learners = {"sampling": ROUTE_LEARNER[route], "phase_one": Pipeline}
-            rows.append(replace(row, learners=learners))
     return tuple(rows)
 
 
