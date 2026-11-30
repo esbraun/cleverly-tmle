@@ -26,7 +26,7 @@ from tests.unit.tutorial_semantics import (
 
 #: The refit cells the rule derives from this notebook today, in notebook order.  A change here is
 #: a change in what the fast gate skips, so it shows in the diff of the pull request that causes it.
-REFIT_CELLS = ("refutation", "learner-checks")
+REFIT_CELLS = ("refutation", "learner-checks", "drawn-copy")
 
 NOTEBOOK = EXAMPLES / "learner-choice.ipynb"
 
@@ -36,12 +36,27 @@ _SUMMARY = "reviews/notebook-review/probes/learner-choice/summary.log"
 
 #: Decimals the readings write that no stored output prints, each with its source.
 UNPRINTED_DECIMALS = {
+    "learner-checks-reading: 0.011": "declared estimate 0.1736 minus the population 0.1629, "
+    "asserted in check_refits",
+    "learner-checks-reading: 0.014": "population 0.1629 minus the main-terms estimate, the "
+    "declared estimate plus the printed shift times the SE; asserted in check_refits",
     "0.0003": f"mean screened-minus-unscreened estimate, 200 draws: {_SUMMARY}",
     "0.0025": f"mean absolute screened-minus-unscreened estimate, 200 draws: {_SUMMARY}",
     "0.0032": f"SD of the screened-minus-unscreened estimate, 200 draws: {_SUMMARY}",
     "1.02": f"median screened SE over unscreened SE, 200 draws: {_SUMMARY}",
     "0.0016": f"mean screened estimate minus the truth, 200 draws: {_SUMMARY}",
     "0.0018": f"mean unscreened estimate minus the truth, 200 draws: {_SUMMARY}",
+}
+
+#: The learner-check reading quotes magnitudes of the printed signed gap and shift.
+DERIVED_DECIMALS = {
+    "learner-checks-reading: 0.06": ("learner-checks", "-0.06", "magnitude"),
+    "learner-checks-reading: 2.6": ("learner-checks", "-2.593", "magnitude"),
+}
+
+#: The learner-check reading places the population truth, which the declared fit prints.
+NARRATION_SOURCES: dict[str, dict[str, str]] = {
+    "learner-checks-reading": {"0.163": "declared-fit"},
 }
 
 #: The lines of the probe summary that the readings quote, by the words the summary prints.
@@ -215,7 +230,7 @@ def check(namespace: dict[str, Any]) -> None:
 
 
 def check_refits(namespace: dict[str, Any]) -> None:
-    """Check the refutation cell."""
+    """Check the refutation, learner-check and drawn-copy cells."""
     frame = namespace["checks"].to_frame()
     assert list(frame["test"]) == ["placebo", "random_common_cause", "subset"]
     assert set(frame["verdict"]) == {"descriptive"}
@@ -245,3 +260,14 @@ def check_refits(namespace: dict[str, Any]) -> None:
     assert round(estimate.psi - truth, 3) == 0.011
     assert round(truth - main_terms, 3) == 0.014
     assert namespace["learner_plan"].planned_refits == 90
+
+    # The drawn copy: "0.0027 above the drawn law's 0.1689, within the simulation error of
+    # 0.0026", an SE ratio of 0.88, and 17 of 20 intervals. The drawn law's truth is its own,
+    # not the population's 0.163.
+    reading = namespace["copy_study"].summaries["ate"]
+    assert reading.n_replicates == 20
+    assert round(reading.truth, 4) == 0.1689
+    assert abs(reading.truth - truth) > 0.005
+    assert round(reading.bias, 4) == 0.0027 and abs(reading.bias) < 1.1 * reading.bias_se
+    assert round(reading.se_ratio, 2) == 0.88
+    assert namespace["covered"] == 17
