@@ -513,8 +513,8 @@ def test_m13_the_stage_a_curve_scaled_to_the_sub_panel_breaks_the_curve(
         "_read_node",
         [
             (
-                "post[rows] = (phi * (weight * kappa * difference)[:, None])",
-                "post[rows] = (phi * (weight * kappa * difference)[:, None]) * rows.sum() / n",
+                "post[rows] = phi * (weight * kappa * difference)[:, None]",
+                "post[rows] = phi * (weight * kappa * difference)[:, None] * rows.sum() / n",
             )
         ],
     )
@@ -588,6 +588,10 @@ def _mk4_fit(**settings: Any) -> BlipProjectionResult:
         return BlipProjection([4], **options).fit(data)
 
 
+#: The Mk4 tests share one worker, so its enumerated curve is computed once.
+_MK4 = pytest.mark.xdist_group("blip_projection_mk4")
+
+
 @cache
 def _mk4_gaps() -> dict[str, Any]:
     return laws.mk4_gaps(laws.law_mk4())
@@ -598,6 +602,7 @@ def _mk4_eif() -> np.ndarray:
     return laws.eif(laws.law_mk4(), 4)
 
 
+@_MK4
 def test_b19_the_mk4_gaps_clear_their_floors() -> None:
     gaps = _mk4_gaps()
     for key in ("unwindowed, oracle pi", "windowed, oracle pi", "unwindowed, wrong pi"):
@@ -606,6 +611,7 @@ def test_b19_the_mk4_gaps_clear_their_floors() -> None:
     assert gaps["curve"] >= FLOOR, gaps
 
 
+@_MK4
 def test_b19_the_unwindowed_stage_b_is_exact_under_markov_order() -> None:
     law = laws.law_mk4()
     result = _mk4_fit()
@@ -631,6 +637,7 @@ def _windowed(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+@_MK4
 def test_m16_a_windowed_stage_b_breaks_the_curve_at_the_right_retention(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -643,6 +650,7 @@ def test_m16_a_windowed_stage_b_breaks_the_curve_at_the_right_retention(
     np.testing.assert_allclose(gap, _mk4_gaps()["curve"], rtol=1e-8)
 
 
+@_MK4
 def test_m16_a_windowed_stage_b_misses_under_a_wrong_retention(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
