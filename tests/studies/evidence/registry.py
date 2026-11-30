@@ -596,6 +596,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.adaptive_iptw_regime_missing_crossfit import (
         STUDY as ADAPTIVE_IPTW_REGIME_MISSING_CROSSFIT,
     )
+    from tests.studies.adaptive_iptw_repeats import STUDY as ADAPTIVE_IPTW_REPEATS
     from tests.studies.adaptive_tmle_selective import STUDY as ADAPTIVE_TMLE_SELECTIVE
     from tests.studies.adaptive_tmle_trial import STUDY as ADAPTIVE_TMLE_TRIAL
     from tests.studies.asymmetric_wald import STUDY as ASYMMETRIC_WALD
@@ -1009,6 +1010,7 @@ def registered() -> tuple[StudyRecord, ...]:
         ADAPTIVE_IPTW,
         ADAPTIVE_IPTW_PAIRING,
         ADAPTIVE_IPTW_REGIME_MISSING_CROSSFIT,
+        ADAPTIVE_IPTW_REPEATS,
         ADAPTIVE_TMLE_TRIAL,
         ADAPTIVE_TMLE_SELECTIVE,
         KNOWN_MECHANISM,

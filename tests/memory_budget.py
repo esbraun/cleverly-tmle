@@ -71,6 +71,8 @@ LIMIT_MIB = 1536
 HEAVY: dict[str, int] = {
     "tests/unit/test_interval_audit.py::test_each_screen_row_recomputes_from_the_committed_rows"
     "[few-cluster-floor-tmle]": 5827,
+    "tests/unit/test_interval_audit.py::test_each_screen_row_recomputes_from_the_committed_rows"
+    "[few-cluster-arm-means-cross-fitted-ltmle]": 1699,
     "tests/unit/test_few_cluster_adaptive_design.py::test_the_l2_truth_agrees_across_resolutions": (
         4871
     ),

@@ -43,6 +43,9 @@ ONCE: frozenset[str] = frozenset(
         "adaptive_iptw_composite_l3_reading",
         "adaptive_iptw_pairing_design",
         "adaptive_iptw_regime_missing_crossfit_design",
+        "adaptive_iptw_repeats",
+        "adaptive_iptw_repeats_design",
+        "adaptive_iptw_repeats_shards",
         "adaptive_iptw_study_design",
         "adaptive_tmle_trial_design",
         "arm_indexed_cvtmle_method_study",
@@ -324,8 +327,6 @@ ONCE: frozenset[str] = frozenset(
 #: on every interpreter.
 EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
     {
-        "torch_support_labels",
-        "torch_hooks",
         "refusal_codes",
         "structural_econml_parity",
         "shared_oat_replay",

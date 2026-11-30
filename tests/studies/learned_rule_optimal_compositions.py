@@ -206,7 +206,7 @@ SUPPORT_ROWS: dict[str, dict[str, Any]] = {
         "families": ("P12",),
         "qualifiers": ("known_mechanism",),
         "options": {
-            "outcome_learner_family": "parametric",
+            "outcome_learner_family": "donsker",
             "treatment_learner_family": "known",
         },
     },

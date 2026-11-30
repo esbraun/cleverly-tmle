@@ -67,7 +67,7 @@ fold-local share itself rests on W-f3-id and on the witnesses of `test_learned_r
 
 Declared before any run (`SUPPORT_ROWS` in `tests/studies/learned_rule_optimal_compositions.py`,
 as `point_row` arguments): one P12 row per composition with the qualifier `known_mechanism`, the
-in-sample row with the learner families of condition C5a (`outcome_learner_family="parametric"`,
+in-sample row with the learner families of condition C5a (`outcome_learner_family="parametric"`, renamed `"donsker"` by X129,
 `treatment_learner_family="known"`). The design test requires every fitted key of every setting,
 both intermediate levels included, to be covered by its row with equal options and qualifiers.
 Each row is added only if its setting's primary tests, every calibration verdict of its labels,

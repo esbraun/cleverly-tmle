@@ -235,7 +235,11 @@ influence = result.diagnostics.influence()
 (`result.diagnostics.nuisance_models()`). `truncation_curve()` re-estimates at other caps on extreme
 weights; print `stability.summary()` to see each estimate's change from the fitted one and the share
 of rows each cap changed. A large change means the estimate leans on a few rows with extreme
-weights. [Other single checks](#other-single-checks) lists the rest.
+weights. An `AdaptiveIPTW` estimate divides by the capped chances themselves, so there a cap that
+binds on the true chances also changes what the estimate measures, and each cap costs a refit of
+its small regression on the propensity
+([truncation curve](../technical-reference/adaptive-iptw.md#truncation-curve)).
+[Other single checks](#other-single-checks) lists the rest.
 
 `influence()` is not in the report. It shows whether a few rows drive the estimate, and on the
 quickstart fit it prints:

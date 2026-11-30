@@ -616,11 +616,11 @@ class TestClassify:
 
     def test_a_learner_the_row_names_must_be_the_fits(self, frame: Any) -> None:
         key, learners = key_of(TMLE(**linear_in_sample()), frame)
-        row = make_row("R1", key, learners={"outcome": LogisticRegression})
+        row = make_row("R1", key, stacked_score_learners={"outcome": LogisticRegression})
         classification = classify_key(key, learners, rows=[row])
         assert classification.row is None
         assert classification.nearest == ("R1", ("learners",))
-        exact = make_row("R2", key, learners={"outcome": LinearRegression})
+        exact = make_row("R2", key, stacked_score_learners={"outcome": LinearRegression})
         assert classify_key(key, learners, rows=[exact]).row is exact
 
     def test_two_matching_rows_are_a_bug(self, frame: Any) -> None:

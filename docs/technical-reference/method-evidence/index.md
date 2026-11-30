@@ -138,6 +138,7 @@ stratified-dr-tmle-foldwise
 adaptive-iptw
 adaptive-iptw-pairing
 adaptive-iptw-regime-missing-crossfit
+adaptive-iptw-repeats
 adaptive-tmle-selective
 adaptive-tmle-trial
 ```

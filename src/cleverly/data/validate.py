@@ -8,7 +8,8 @@ constant covariates make the treatment model's design matrix singular.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 import numpy as np
 
@@ -341,6 +342,46 @@ def atom_block(dose: np.ndarray, atoms: Sequence[float]) -> FloatArray:
         tolerance = ATOM_TOLERANCE * max(1.0, abs(float(atom)))
         columns.append((np.abs(values - float(atom)) <= tolerance).astype(float))
     return np.column_stack(columns)
+
+
+def component_dose_layout(
+    component_levels: Sequence[Sequence[Any]],
+    component_names: Sequence[str],
+    atoms: Mapping[str, Sequence[float]],
+) -> tuple[tuple[int, ...], tuple[tuple[int, ...], ...]]:
+    """Where a vector's continuous doses and their atom indicators sit in its design block.
+
+    The block is the one ``component_design`` builds: a continuous component is its dose and
+    then the indicator of each declared atom (:func:`atom_block`), a categorical component its
+    drop-first indicators (:func:`arm_indicators`).
+
+    Parameters
+    ----------
+    component_levels : sequence of sequence
+        Each component's labels; empty for a continuous component.
+    component_names : sequence of str
+        Each component's name.
+    atoms : mapping of str to sequence of float
+        Declared atoms by component name.
+
+    Returns
+    -------
+    tuple
+        The positions of the continuous doses, and for each the positions of its atom
+        indicators.
+    """
+    doses: list[int] = []
+    owned: list[tuple[int, ...]] = []
+    offset = 0
+    for name, levels in zip(component_names, component_levels, strict=True):
+        if not levels:
+            count = len(tuple(atoms.get(name, ())))
+            doses.append(offset)
+            owned.append(tuple(range(offset + 1, offset + 1 + count)))
+            offset += 1 + count
+        else:
+            offset += max(len(levels) - 1, 1)
+    return tuple(doses), tuple(owned)
 
 
 def arm_indicators(codes: np.ndarray, n_levels: int) -> FloatArray:
