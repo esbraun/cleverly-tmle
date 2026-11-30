@@ -11,8 +11,8 @@ The subset is chosen for what a wrong verdict would cost.
 
 | part | why |
 | --- | --- |
-| every gated cell within ``window`` ladder counts of its family's floor | the published floor is the smallest count from which every count passes, so these cells decide it |
-| every red cell | a red cell is owned, accounted and reported; a wrong one changes a claim |
+| every gated cell from ``below`` ladder counts under its family's floor to ``above`` counts over it | the published floor is the smallest count from which every count passes, so the floor's count and the one under it decide it |
+| every red cell at or above its family's floor | a red cell there is owned, accounted and reported, and a wrong one changes a claim; a red cell under the window only says the floor is higher, which the window already checks, and the stride samples it |
 | every ``stride``-th remaining group, in the grid's order | a defect in shared code reaches cells far from the floor too; a stride coprime with the grid's factors reaches every fit, law, estimand and count |
 
 Each part is taken in whole groups (``PROPERTY_GROUPS``): a cell's verdict reads the arms of its
@@ -50,8 +50,11 @@ class VerificationBudget:
 
     Parameters
     ----------
-    window : int
-        The ladder positions on each side of a family's floor whose gated cells are kept.
+    below : int
+        The ladder positions under a family's floor whose gated cells are kept.
+    above : int
+        The ladder positions over a family's floor, besides the floor's own, whose gated cells
+        are kept.
     stride : int
         One group in ``stride`` of the rest is kept, in the order of ``PROPERTY_GROUPS``.
     place : Callable
@@ -65,7 +68,8 @@ class VerificationBudget:
         compare.
     """
 
-    window: int
+    below: int
+    above: int
     stride: int
     place: Callable[[str], tuple[str, int]]
     ladders: Callable[[], Mapping[str, Sequence[int]]]
@@ -98,8 +102,10 @@ def _arm_means_floors(published: pd.DataFrame) -> Mapping[str, int]:
 
 
 #: The budgeted studies, by slug.  ``few-cluster-arm-means`` has 984 groups of 4,836 cells, of
-#: 6,000 replicates each.  Its window keeps five counts of each fit's ladder, about 700 cells
-#: when the floor is at the top.  Of the rest, a stride of 7 keeps one group in seven.  Seven is
+#: 6,000 replicates each.  Its window keeps each fit's floor count and the count under it, and
+#: with the 52 red cells at or above a floor that is 841 cells.  Of the rest, a stride of 7 keeps
+#: one group in seven, for 1,411 cells in all (15.7 million rows and 29 minutes of a summary when
+#: the window was five counts and every red was kept, which held a CI shard past its limit).  Seven is
 #: the largest stride coprime with the study's 3 estimands per fit, 4 laws and 5 arms per group
 #: whose groups alone reach each of the 10 fits, 6 estimands, 4 laws and 19 counts: 9 keeps two
 #: estimands, 10 misses three counts and 11 misses one.  The few-cluster rule is group-local, so
@@ -107,7 +113,8 @@ def _arm_means_floors(published: pd.DataFrame) -> Mapping[str, int]:
 #: the declared run recorded.
 VERIFICATION_BUDGETS: Mapping[str, VerificationBudget] = {
     "few-cluster-arm-means": VerificationBudget(
-        window=2,
+        below=1,
+        above=0,
         stride=7,
         place=_arm_means_place,
         ladders=_arm_means_ladders,
@@ -208,14 +215,18 @@ def select(
         ladder = list(ladders[family])
         # The floor's position: the first count at or above it, past the top when above it.
         at = next((i for i, value in enumerate(ladder) if value >= floors[family]), len(ladder))
-        return abs(ladder.index(count) - at) <= budget.window
+        return -budget.below <= ladder.index(count) - at <= budget.above
+
+    def at_or_above_floor(cell: str) -> bool:
+        family, count = budget.place(cell)
+        return count >= floors[family]
 
     def kept(family: str, cell: str) -> bool:
         row = rows.get((family, cell))
         if row is None or row.role == DIAGNOSTIC:
             return False
         red = not (bool(row.passed) and bool(row.property_passed))
-        return red or near_floor(cell)
+        return near_floor(cell) or (red and at_or_above_floor(cell))
 
     units = [
         [(family, str(cell)) for cell in members]
@@ -242,8 +253,10 @@ def read_cells(
 ) -> pd.DataFrame:
     """The rows of ``cells`` of a row file, whole or in parts, as :func:`read_rows` reads them.
 
-    Each part is filtered as it is read, so the process holds the kept rows and one part's
-    keys, not the file.
+    Each part's kept rows are found from its two key columns alone, and the frame is then
+    built one column at a time, as :func:`read_rows` builds a file in parts. The
+    process holds the frame and one column's kept rows, not the kept rows twice: a whole read
+    of ``few-cluster-arm-means`` (15.7 million kept rows of 29) reached 9.5 GB in CI.
 
     Parameters
     ----------
@@ -259,32 +272,36 @@ def read_cells(
     pandas.DataFrame
         The rows, in the file's order, with a default index.
     """
-    names = sorted({cell for _, cell in cells})
-    families = sorted({family for family, _ in cells})
-    tables = []
-    for part in row_parts(path):
-        table = pq.read_table(
-            part,
-            columns=None if columns is None else list(columns),
-            filters=pc.field("cell").isin(pa.array(names, pa.string()))
-            & pc.field("property").isin(pa.array(families, pa.string())),
+    parts = row_parts(path)
+    schema = pq.read_schema(parts[0])
+    names = schema.names if columns is None else list(columns)
+    masks = [_kept_rows(part, cells) for part in parts]
+    out: dict[str, pd.Series] = {}
+    for name in names:
+        pieces = [
+            pq.read_table(part, columns=[name]).filter(mask)
+            for part, mask in zip(parts, masks, strict=True)
+        ]
+        column = (
+            pa.concat_tables(pieces) if pieces else pa.schema([schema.field(name)]).empty_table()
         )
-        keys = pd.Series(
-            list(
-                zip(
-                    table.column("property").to_pylist(),
-                    table.column("cell").to_pylist(),
-                    strict=True,
-                )
-            ),
-            dtype=object,
-        )
-        tables.append(table.filter(pa.array(keys.isin(cells).to_numpy())))
-    schema = pq.read_schema(row_parts(path)[0])
-    if columns is not None:
-        schema = pa.schema([schema.field(name) for name in columns])
-    joined = pa.concat_tables(tables) if tables else schema.empty_table()
-    return read_rows_table(joined.replace_schema_metadata(None))
+        del pieces
+        out[name] = read_rows_table(column.replace_schema_metadata(None))[name]
+        del column
+        pa.default_memory_pool().release_unused()
+    return pd.DataFrame(out, copy=False)
+
+
+def _kept_rows(part: Path, cells: frozenset[tuple[str, str]]) -> pa.BooleanArray:
+    """Which rows of one part are in ``cells``, from its two key columns alone."""
+    keys = pq.read_table(part, columns=["property", "cell"]).combine_chunks()
+    # A separator neither key holds: property names are identifiers.
+    text = pa.large_string()
+    joined = pc.binary_join_element_wise(
+        keys.column("property").cast(text), keys.column("cell").cast(text), pa.scalar("\x1f", text)
+    )
+    wanted = pa.array([f"{family}\x1f{cell}" for family, cell in sorted(cells)], joined.type)
+    return pc.is_in(joined, value_set=wanted).combine_chunks()
 
 
 #: The paths whose change can move a budgeted study's recomputed verdicts, besides the study's

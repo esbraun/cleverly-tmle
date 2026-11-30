@@ -269,13 +269,6 @@ OPERATION_REFUSALS: dict[str, Refusal] = {
         "AdaptiveIPTW fits no outcome regression.",
         alternative="Use result.diagnostics.nuisance_models() for the treatment mechanism.",
     ),
-    "truncation_curve": Refusal(
-        RefusalReason.IMPLEMENTATION_GAP,
-        "truncation_curve() refits the targeting of a TMLE fit at each bound, and no "
-        "retargeting of the IPTW propensity is implemented.",
-        alternative="Refit AdaptiveIPTW with another g_bounds=, or fit method='tmle'.",
-        roadmap="X81",
-    ),
     "marginal_bounds": Refusal(
         RefusalReason.API_REDIRECTION,
         "the marginal sensitivity model bounds read the outcome regression of each arm, and "
