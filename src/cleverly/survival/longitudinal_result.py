@@ -96,12 +96,6 @@ LONGITUDINAL_DEFAULTS: Final[Mapping[str, Any]] = {
     "alpha": 0.05,
 }
 
-#: Why a fit with a user learner never reads supported.
-USER_LEARNER_REASON: Final[str] = (
-    "The fit uses a library or learner other than the default for some model; a study "
-    "measures the default libraries and cannot measure another choice."
-)
-
 #: Why a fit whose engine bounded a hazard jump reads experimental.
 JUMP_BOUND_REASON: Final[str] = (
     "The initial hazard fits put a jump of one or more at some node row, which the engine "
@@ -135,6 +129,12 @@ LONGITUDINAL_LIMITS: Final[tuple[str, ...]] = (
     "causes and censoring that depend on both, in continuous time and on whole days, n = "
     "1,000, the default libraries cross-fitted, always and never treat and one rule (treat "
     "when the covariate is 1), with three target times fitted jointly.",
+    "The label does not read the hazard, intensity, censoring or treatment learners. The risk "
+    "is consistent when the cause hazards, visit intensity and continuation are consistent, or "
+    "when the treatment and censoring models together are, and the interval needs the product "
+    "of their errors to be o(n^-1/2). With the outcome side wrong the study's 12 rows passed; "
+    "with both sides wrong it measured a standardized bias of up to 0.84 SD and coverage down "
+    "to 0.849 (reported, not gated).",
 )
 
 #: The support of a smooth function and a band: no study measures them.
@@ -210,7 +210,6 @@ def continuous_longitudinal_support(
     n: int,
     causes: int,
     cross_fitted: bool,
-    default_nuisances: bool,
     settings: Mapping[str, Any],
     event_share: float,
     variance_rel_sd: float,
@@ -225,7 +224,7 @@ def continuous_longitudinal_support(
 
     A risk or a risk difference reads ``supported`` when the registered study
     ``continuous-time-longitudinal`` measures its configuration: a cross-fitted fit with the
-    default libraries and the settings of :data:`LONGITUDINAL_DEFAULTS`, two causes, at least
+    settings of :data:`LONGITUDINAL_DEFAULTS`, two causes, at least
     :data:`LONGITUDINAL_N` units, static regimes or declared rules, a share of units with an
     event of the estimate's cause by its time inside :data:`LONGITUDINAL_EVENT_SHARE`, a
     ``variance_rel_sd`` at most :data:`LONGITUDINAL_REL_SD`, at least
@@ -233,7 +232,9 @@ def continuous_longitudinal_support(
     each regime's share past its visit cap at most :data:`LONGITUDINAL_PAST_CAP_SHARE`, a
     weight-floor share at most :data:`LONGITUDINAL_BOUNDED_SHARE`, and no bounded hazard or
     visit jump.  A ratio always reads ``experimental``.  Otherwise the estimate reads
-    ``experimental`` with every reason that applies; a user learner never reads supported.
+    ``experimental`` with every reason that applies.  The label does not read the hazard or
+    treatment learners: the interval rests on the product-rate condition, which the analyst
+    judges on their own data.
 
     Parameters
     ----------
@@ -245,8 +246,6 @@ def continuous_longitudinal_support(
         The number of event types.
     cross_fitted : bool
         Whether the nuisances are fitted out of fold.
-    default_nuisances : bool
-        Whether every nuisance takes its default library (no library or learner given).
     settings : mapping of str to Any
         The fit's values of the keys of :data:`LONGITUDINAL_DEFAULTS`.
     event_share : float
@@ -280,7 +279,7 @@ def continuous_longitudinal_support(
     ...     LONGITUDINAL_DEFAULTS, continuous_longitudinal_support,
     ... )
     >>> measured = dict(
-    ...     n=1_000, causes=2, cross_fitted=True, default_nuisances=True,
+    ...     n=1_000, causes=2, cross_fitted=True,
     ...     settings=LONGITUDINAL_DEFAULTS, event_share=0.15, variance_rel_sd=0.15,
     ...     followers={"always": 100, "never": 60},
     ...     past_cap={"always": (4, 0.05), "never": (4, 0.1)},
@@ -295,8 +294,6 @@ def continuous_longitudinal_support(
     if scale == "ratio":
         reasons.append(RATIO_REASON)
     study = CONTINUOUS_LONGITUDINAL_STUDY
-    if not default_nuisances:
-        reasons.append(USER_LEARNER_REASON)
     changed = sorted(key for key, value in LONGITUDINAL_DEFAULTS.items() if settings[key] != value)
     if changed:
         reasons.append(
@@ -1001,10 +998,8 @@ def build_result(
     n = int(data.n)
     alpha = est.alpha
     last = est.horizons[-1]
-    # The label reads the default libraries (plan 3.5.9), not any shipped learner class: a
-    # one-member Cox library is the user's choice, which a study of the defaults does not
-    # measure. ``_default_nuisances_only`` gates C13 alone.
-    default = est._defaults
+    # The label does not read the learners (X129): the interval rests on the rate condition,
+    # which the analyst checks. ``_default_nuisances_only`` gates C13 alone.
     settings = {key: getattr(est, key) for key in LONGITUDINAL_DEFAULTS}
     codes = list(fit.causes)
     event_time = np.asarray(data.time, dtype=float)
@@ -1017,7 +1012,6 @@ def build_result(
             n=n,
             causes=J,
             cross_fitted=est.cross_fit,
-            default_nuisances=default,
             settings=settings,
             event_share=share,
             variance_rel_sd=influence_row(name, curve).variance_rel_sd,

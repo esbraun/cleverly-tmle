@@ -46,7 +46,6 @@ method with its source papers and evidence.
 ```bash
 python -m pip install cleverly          # Python 3.11 or newer
 python -m pip install "cleverly[all]"   # adds pandas, polars, and plotting
-python -m pip install "cleverly[torch]" # adds PyTorch, for the neural-network learners
 ```
 
 The [installation guide](https://esbraun.github.io/cleverly-tmle/getting-started/installation.html)

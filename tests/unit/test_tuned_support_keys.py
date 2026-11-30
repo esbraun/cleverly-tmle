@@ -81,8 +81,8 @@ def _with_density(key: Any, density: dict[str, Any]) -> Any:
     options = dict(key.options)
     assert set(density) <= set(options), options
     # The sweep learns its density with a logistic regression, which no row measured.
-    assert options.get("density_learner_family", "parametric") == "parametric", options
-    assert "LogisticRegression" in str(options.get("density_learner", "LogisticRegression"))
+    assert options.get("density_learner_family", "donsker") == "donsker", options
+    assert options.get("density_learner", "learned") == "learned", options
     swapped = tuple((name, density.get(name, value)) for name, value in key.options)
     return replace(key, options=swapped)
 

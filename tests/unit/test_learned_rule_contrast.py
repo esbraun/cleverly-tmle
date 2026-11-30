@@ -474,7 +474,12 @@ class TestTheLabel:
 
     @pytest.mark.filterwarnings("ignore::cleverly.exceptions.InSampleLearnerWarning")
     def test_the_in_sample_contrast_keeps_the_learner_families(self) -> None:
-        result = support.fit(interventions=[Static(1)], cross_fit=False, cv_evaluation=False)
+        result = support.fit(
+            interventions=[Static(1)],
+            cross_fit=False,
+            cv_evaluation=False,
+            outcome_learner=support.adaptive_learner(),
+        )
         key = result.config.support_key
         assert key.splitting == ("in_sample",)
         assert "known_regimes" in key.qualifiers

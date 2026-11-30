@@ -4512,6 +4512,7 @@ class PolicySet:
         PolicySet
             Every policy evaluated on the data, with classifier ratios.
         """
+        from ..data.validate import component_dose_layout
         from ..learners.density_ratio import classifier_ratio
 
         declared = tuple(policies)
@@ -4611,6 +4612,17 @@ class PolicySet:
                     for fold_policies in by_fold
                 ]
         bounds = declared_support_bounds(data) if data.is_continuous_treatment else None
+        # A dose gives the package default classifier its dose candidates
+        # (:func:`~cleverly.learners.library.ratio_library`); a categorical treatment does not.
+        if data.is_continuous_treatment:
+            dose_columns: tuple[int, ...] = (0,)
+            atom_columns: tuple[tuple[int, ...], ...] = ()
+        elif data.is_vector_treatment:
+            dose_columns, atom_columns = component_dose_layout(
+                data.component_levels, data.component_names, data.component_atoms
+            )
+        else:
+            dose_columns, atom_columns = (), ()
         kept_names = _branch_names([names[index] for index, _ in owners])
         for c in range(count):
             with kept_as(regimen=kept_names[c]):
@@ -4642,6 +4654,8 @@ class PolicySet:
                         if branch_sets
                         else None
                     ),
+                    dose_columns=dose_columns,
+                    atom_columns=atom_columns,
                 )
                 ratio[:, c] = evaluated[0]
                 for s in range(count):
@@ -4687,6 +4701,7 @@ class PolicySet:
         every component.  ``shifted`` is ``(n, C, d)``.  ``by_fold`` holds, per outer fold,
         the policies that fold's classifier stacks, as on a dose.
         """
+        from ..data.validate import component_dose_layout
         from ..learners.density_ratio import classifier_ratio
 
         setup = _vector_setup(declared, data)
@@ -4707,6 +4722,9 @@ class PolicySet:
                 fold_assigned.append([data.component_design(values) for values in own])
         ratio = np.zeros((data.n, count))
         ratio_at = np.zeros((data.n, count, count))
+        dose_columns, atom_columns = component_dose_layout(
+            data.component_levels, data.component_names, data.component_atoms
+        )
         kept_names = _branch_names([str(policy.name) for _, policy, _ in setup.owners])
         for c in range(count):
             with kept_as(regimen=kept_names[c]):
@@ -4721,10 +4739,10 @@ class PolicySet:
                     groups=data.cluster,
                     n_jobs=n_jobs,
                     assigned_by_fold=(
-                        None
-                        if fold_assigned is None
-                        else [((1.0, fold[c]),) for fold in fold_assigned]
+                        None if fold_assigned is None else [((1.0, fold[c]),) for fold in fold_assigned]
                     ),
+                    dose_columns=dose_columns,
+                    atom_columns=atom_columns,
                 )
                 ratio[:, c] = evaluated[0]
                 for s in range(count):

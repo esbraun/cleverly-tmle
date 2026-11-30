@@ -125,13 +125,14 @@ PROPERTY_CELLS = {
 #: or a red positive calibration cell is diagnosed as finite-sample in-sample optimism, not a
 #: defect, unless the investigation finds one; the cell is published red under ``reporting``
 #: with an owner row, and no P11 row is added (the design record, "Support row"). It covers the
-#: plug-in rule with a parametric outcome and a parametric treatment learner, where C5a holds.
+#: plug-in rule with a Donsker outcome and treatment learner, where C5a holds (the study's
+#: parametric learners; X129 renamed the key's value from ``parametric`` to ``donsker``).
 #: No cell fits a rule learner or supplies ``treatment_probabilities=``, so the row declares no
 #: ``rule_learner_family`` and no ``known`` treatment family, and those fits stay experimental
 #: (impl review open question 2).
 SUPPORT_OPTIONS = {
-    "outcome_learner_family": "parametric",
-    "treatment_learner_family": "parametric",
+    "outcome_learner_family": "donsker",
+    "treatment_learner_family": "donsker",
 }
 
 #: The truth-harness artifact: one row per primary replication.
@@ -190,8 +191,8 @@ CONFIGURATION = {
     ),
     "treatment_learner": "LogisticRegression(C=1e6, max_iter=1000) on (W1, W2)",
     "support_key": (
-        "splitting ('in_sample',), outcome_learner_family 'parametric', "
-        "treatment_learner_family 'parametric', checked on every fit"
+        "splitting ('in_sample',), outcome_learner_family 'donsker', "
+        "treatment_learner_family 'donsker', checked on every fit"
     ),
     "laws": {
         "non_exceptional": "RM30 law with blip 0.1 + W1",

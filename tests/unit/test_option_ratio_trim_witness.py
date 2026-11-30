@@ -233,25 +233,32 @@ class TestTheSupportKey:
         assert any("F30" in limit for limit in estimate.support.limits)
 
     @pytest.mark.parametrize("name", ["ltmle_in_sample_right_trim95", "sdr_in_sample_right_trim95"])
-    def test_a_trimmed_fit_with_another_outcome_learner_matches_no_row(self, name: str) -> None:
-        """``G56`` pins ``LinearRegression``: a boosted outcome regression reads experimental."""
+    def test_a_trimmed_fit_with_another_outcome_learner_keeps_its_row(self, name: str) -> None:
+        """``G56`` names no learner (X129): a boosted regression keeps the row and its limit.
+
+        The limit states the learner the study measured and that the analyst checks the
+        outcome regressions; the label does not single the learner out.
+        """
         from sklearn.ensemble import HistGradientBoostingRegressor
 
         boosted = HistGradientBoostingRegressor(max_iter=20, random_state=0)
         estimate = law.fit(
             law.draw(400, 0), name, outcome_learner=boosted, pseudo_learner=boosted
         ).estimates[law.ESTIMAND]
-        assert (estimate.support.label, estimate.support.row) == ("experimental", None)
-        assert "ratio_trim=True" in estimate.support.reason
+        assert estimate.support.row is not None
+        assert estimate.support.row.startswith("G56.")
+        assert any("analyst checks" in limit for limit in estimate.support.limits)
+        assert estimate.inference == TRIMMED_RATIO_STATUS
 
-    def test_the_study_s_wrong_outcome_learner_matches_no_row(self) -> None:
-        """The W-blind control's learner class is not ``LinearRegression``, so it leaves ``G56``."""
+    def test_the_study_s_wrong_outcome_learner_keeps_the_row_and_its_bias_limit(self) -> None:
+        """The W-blind control reads ``G56`` too; the limit states the bias it measured."""
         support = (
             law.fit(law.draw(400, 0), "ltmle_in_sample_wrong_trim95")
             .estimates[law.ESTIMAND]
             .support
         )
-        assert (support.label, support.row) == ("experimental", None)
+        assert support.row == "G56.ltmle.in_sample"
+        assert any("1.90 SD" in limit for limit in support.limits)
 
     def test_the_untrimmed_fit_is_the_default_row(self) -> None:
         frame = law.draw(400, 0)

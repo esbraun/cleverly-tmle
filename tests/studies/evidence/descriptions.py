@@ -13939,6 +13939,72 @@ def _adaptive_iptw_regime_missing_crossfit_text() -> None:
 _adaptive_iptw_regime_missing_crossfit_text()
 
 
+#: ``adaptive-iptw-repeats`` (X81 (a)): the gate's configurations of laws PD, P and VL1 at
+#: ``repeats=5``, the median of five cross-fitting draws with the within-plus-between variance.
+#: The laws are those of ``tests/studies/canonical_adaptive_iptw.py``.
+def _adaptive_iptw_repeats_text() -> None:
+    slug = "adaptive-iptw-repeats"
+    median = "the median of five cross-fitting draws"
+    STUDY_SCENARIOS[(slug, "known_arms_repeated")] = (
+        "effect-modified two-arm law with a continuous and a binary covariate; the cross-fitted "
+        f"targeted fit of the arm means and the ATE with the treatment mechanism declared known, "
+        f"reported as {median}"
+    )
+    band = "SE-ratio and coverage intervals both inside their calibration bands"
+    positive = "bias interval inside the equivalence margin"
+    control = "bias interval must fall entirely outside the margin"
+    table: dict[tuple[str, str], tuple[str, str]] = {}
+    for fit, words in (
+        ("known_arms_repeated", "arm fit"),
+        ("known_regimes_repeated", "regime fit"),
+    ):
+        for form, form_words in (("", "targeted"), ("one_step_", "one-step")):
+            table[("interval_calibration", f"{form}{fit}__correctly_specified")] = (
+                f"the {form_words} {words} with the declared mechanism of the effect-modified "
+                f"two-arm law, reported as {median}, so the validity term is zero and the "
+                "interval is published",
+                band,
+            )
+    table[("bias", "correct_repeated")] = (
+        "the correct logistic mechanism, cross-fitted, on the law with a correct reduced "
+        f"regression, reported as {median}",
+        positive,
+    )
+    table[("bias", "level_set_breaking_repeated")] = (
+        "a mechanism whose error moves across the level sets of the true mechanism (it adds "
+        "n^(-1/3) W2 to the logit), on a law where the reduced regression is not exact, "
+        f"reported as {median}",
+        control,
+    )
+    table[("spread", "parametric_q_ne_qr_repeated")] = (
+        "the plug-in standard error over the empirical spread of the estimates, for the correct "
+        "logistic mechanism on a law where the reduced regression is not exact, reported as "
+        f"{median}",
+        "reported only: the ratio and its interval, with no verdict",
+    )
+    for key, value in table.items():
+        if key in CELLS:
+            raise ValueError(f"{key} is already described")
+        CELLS[key] = value
+    for arm, words in (
+        ("five_draws", f"{median} on one fixed sample of law PD, across 400 fold seeds"),
+        (
+            "one_draw",
+            "the first of those draws alone, on the same sample and seeds; the base of the "
+            "spread ratio",
+        ),
+    ):
+        for label in ("ate", "ey1"):
+            STUDY_CELLS[(slug, "repeat_stability", f"{label}__{arm}")] = (
+                words,
+                "reported only: the spread ratio and its paired bootstrap interval, with no "
+                "verdict",
+            )
+
+
+_adaptive_iptw_repeats_text()
+
+
 #: ``learned-rule-ovb-limits`` (X11 (n2)): the one-sided limits of the omitted-variable bound of
 #: a learned-rule value, of its strata, levels and contrasts, and of the value of the optimal
 #: rule. The laws and fits are those of ``tests/studies/_learned_rule_ovb_limits_law.py``; the

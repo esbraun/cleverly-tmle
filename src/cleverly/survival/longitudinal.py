@@ -612,13 +612,6 @@ class ContinuousLongitudinalTMLE:
         )
         self.treatment_learner = treatment_learner
         self.continuation_learner = continuation_learner
-        self._defaults = (
-            hazard_library is None
-            and visit_library is None
-            and censoring_library is None
-            and treatment_learner is None
-            and continuation_learner is None
-        )
         self.norm = norm
         self.g_bounds = g_bounds
         self.max_iter = int(max_iter)

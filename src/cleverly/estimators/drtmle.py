@@ -153,7 +153,6 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
-from sklearn.base import is_classifier
 
 from .._inference_status import InferenceStatus, precedent_status
 from .._planned_fits import Count, FitCounter, PlanBuilder, PlanItem
@@ -175,7 +174,7 @@ from ..exceptions import (
     Refusal,
     RefusalReason,
 )
-from ..learners._fitting import Task
+from ..learners._fitting import Task, estimator_type
 from ..learners._keeping import kept_as, next_round
 from ..learners.crossfit import Folds
 from ..learners.library import _validate_learner
@@ -1938,10 +1937,7 @@ def _is_classifier(learner: Any) -> bool:
         return False
     if getattr(learner, "task", None) == "classification":
         return True
-    try:
-        return bool(is_classifier(learner))
-    except Exception:  # pragma: no cover - a learner that sklearn cannot inspect
-        return False
+    return estimator_type(learner) == "classifier"
 
 
 def _field_role(value: object, field: str, fallback: str | None = None) -> str:

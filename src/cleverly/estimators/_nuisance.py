@@ -3434,6 +3434,15 @@ def plan_nuisances(
                 folds,
                 node=data.treatment_name,
             )
+        from ..data.validate import component_dose_layout
+
+        dose_columns = (
+            component_dose_layout(
+                data.component_levels, data.component_names, data.component_atoms
+            )[0]
+            if vector
+            else (0,)
+        )
         count = Count()
         for _ in range(classifier_fits):
             count.add(
@@ -3444,6 +3453,7 @@ def plan_nuisances(
                     groups=groups,
                     seed_fixed=seed_fixed,
                     nominal_folds=nominal_folds,
+                    dose_columns=dose_columns,
                 )
             )
         out.append(PlannedRole("treatment_learner", "policy ratio classifier", count, False))
