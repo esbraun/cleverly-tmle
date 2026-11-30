@@ -39,6 +39,7 @@ CHECKPOINTED_TESTS = (
     "dummy_outcome",
     "simulated_outcome",
     "plasmode",
+    "learned_plasmode",
     "bootstrap_stability",
     "bootstrap_measurement_error",
 )

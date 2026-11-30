@@ -2017,6 +2017,63 @@ def _tilt_rows() -> tuple[VerdictEvidence, ...]:
     )
 
 
+def _learned_plasmode_rows() -> tuple[VerdictEvidence, ...]:
+    """The exact rows of the learned plasmode (X130 plan 2.1).
+
+    The draws are i.i.d. units of a frozen law learned from the data, and the truth is that
+    law's functional: an exact finite sum on the empirical covariates, or a streamed integral
+    whose Monte Carlo variance widens the bias interval and is held below ``0.1 s^2 / R``.
+    A clustered fit is refused (Part B), so the scope needs no cluster bound.
+    """
+    law = (
+        "X130 plan 2.1. The learned plasmode draws i.i.d. units from a frozen law learned from "
+        "the data"
+    )
+    reading = "On the learned law of the generator named here, the {what} lies inside its "
+    return (
+        VerdictEvidence(
+            instrument="learned_plasmode",
+            rule="bias_band",
+            rung="L2",
+            theory=(
+                f"{law}, so the bias and its Monte Carlo standard error are exact; the truth's "
+                "own Monte Carlo variance is added to the interval."
+            ),
+            scope=CalibrationScope(),
+            sentence=reading.format(
+                what="standardized bias (the bias over the standard deviation of the draws)"
+            )
+            + "equivalence band.",
+            exact=True,
+        ),
+        VerdictEvidence(
+            instrument="learned_plasmode",
+            rule="se_ratio_band",
+            rung="L2",
+            theory=(
+                f"{law}. The covariates are redrawn, so the fit's standard error targets the "
+                "unconditional variance across the draws."
+            ),
+            scope=CalibrationScope(inference=frozenset({"influence_curve"})),
+            sentence=reading.format(what="standard-error ratio") + "equivalence band.",
+            exact=True,
+        ),
+        VerdictEvidence(
+            instrument="learned_plasmode",
+            rule="coverage_band",
+            rung="L2",
+            theory=(
+                f"{law}. The Clopper-Pearson interval of the coverage is exact given i.i.d. "
+                "draws; at the truth's stopping variance a 95% interval covers the point "
+                "truth at least 94.99% of the time."
+            ),
+            scope=CalibrationScope(inference=frozenset({"influence_curve"})),
+            sentence=reading.format(what="95% interval coverage") + "equivalence band.",
+            exact=True,
+        ),
+    )
+
+
 #: The plasmode rows cover every fit, a clustered one included: the readings are exact
 #: whatever the cluster count, because whole clusters are the i.i.d. units of a draw.
 _PLASMODE_SCOPE = CalibrationScope(clusters_min=1)
@@ -2117,6 +2174,7 @@ VERDICT_EVIDENCE: tuple[VerdictEvidence, ...] = (
         ),
         exact=True,
     ),
+    *_learned_plasmode_rows(),
     *_longitudinal_rows(),
     *_point_rows(),
     *_band_rows(),

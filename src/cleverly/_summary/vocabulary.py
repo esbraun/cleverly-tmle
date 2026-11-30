@@ -966,6 +966,7 @@ REFUTATION_NAMES: Final[Mapping[str, str]] = MappingProxyType(
         "bootstrap_stability": "bootstrap stability",
         "plasmode": "plasmode outcome",
         "future_treatment": "future treatment",
+        "learned_plasmode": "learned plasmode",
     }
 )
 
@@ -1001,6 +1002,11 @@ REFUTATION_PURPOSES: Final[Mapping[str, str]] = MappingProxyType(
             "cleverly resamples your covariates, draws treatment from a frozen treatment "
             "model and the outcome from the process you declared, with a known effect, and "
             "checks {readings} against it."
+        ),
+        "learned_plasmode": (
+            "cleverly learns laws from your data with two generators, draws data sets of your "
+            "size from each, refits your pipeline on every draw, and checks {readings} "
+            "against each law's known truth."
         ),
         "bootstrap_measurement_error": (
             "cleverly resamples the rows, adds the measurement error you declared to "

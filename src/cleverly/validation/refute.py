@@ -69,6 +69,14 @@ The tests, and what a reading means:
     longitudinal panel the plasmode draws the whole history from frozen node models, and its
     truth is the sequential g-formula of that law.
 
+``learned_plasmode``
+    Learn a law from the data (:class:`~cleverly.validation.LearnedLaw`): smoothed
+    covariates, a frozen treatment learner and per-arm outcome learners with a local residual
+    pool. For each generator, refit the stored pipeline on draws of the fit's ``n`` and read
+    bias, standard-error ratio and coverage against the law's truth. The readings describe the
+    pipeline on a law built from the data, not on the law that produced it, and never certify
+    a learner (X130).
+
 ``bootstrap_stability``
     Refit on bootstrap samples with no added noise.  Each copy of a unit keeps the unit's
     original fold and every refit reuses the original fit's seeds, so the shift of the mean
@@ -859,6 +867,7 @@ _KNOWN_TESTS = (
     "bootstrap_stability",
     "plasmode",
     "future_treatment",
+    "learned_plasmode",
 )
 #: The negative-control outcome forms: ``None`` for an outcome measured after treatment, and
 #: ``"pre_treatment"`` for one measured before the first treatment (X82 plan 5.7.1).
@@ -1049,6 +1058,8 @@ class _RefuteRequest:
         The most independent units a sampled refutation reads, or ``None`` for the full data.
     sampling : str or None
         The inclusion rule of a sampled refutation, or ``None`` for the fit's own unit.
+    learned_law : LearnedLaw or None
+        The law of the ``learned_plasmode`` test, or ``None`` for the default law.
     placebo_bands : dict
         Holds the band-rank draw of the fit once the placebo rule has built it, under the key
         ``"bands"``, so :func:`refute` does not build it twice. Not part of the request's value.
@@ -1071,6 +1082,7 @@ class _RefuteRequest:
     negative_control_floor: float = 0.01
     sample_limit: int | None = None
     sampling: str | None = None
+    learned_law: Any = None
     placebo_bands: dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
 
     @property
@@ -1123,6 +1135,24 @@ _STABILITY_ALTERNATIVE = (
 def _invalid(text: str) -> Refusal:
     """The refusal of a request whose declaration the test cannot run on."""
     return Refusal(RefusalReason.INVALID_DECLARATION, text)
+
+
+def _refuse_learned_plasmode(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
+    """Refuse a ``learned_plasmode`` request the learned law of X130 Part A does not build.
+
+    It runs before the family rules, so a non-TMLE fit meets the redirect to its TMLE
+    counterpart and a later-part family meets its X130 part, not another rule's text.
+    """
+    if "learned_plasmode" not in request.tests:
+        return None
+    from ._learned_plasmode import learned_plasmode_refusal
+
+    draws = (
+        DEFAULT_OUTCOME_REPLICATES if request.n_replicates is None else request.n_replicates
+    )
+    return learned_plasmode_refusal(
+        result, request.estimand, request.learned_law, int(draws), request.outcome_bands
+    )
 
 
 def _refuse_missing_estimator(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
@@ -1933,6 +1963,7 @@ def _refuse_sampling(result: TMLEResult, request: _RefuteRequest) -> Refusal | N
 _REQUEST_RULES: tuple[tuple[str, Callable[[TMLEResult, _RefuteRequest], Refusal | None]], ...] = (
     ("estimator", _refuse_missing_estimator),
     ("estimand", _refuse_unreported_estimand),
+    ("learned_plasmode", _refuse_learned_plasmode),
     ("structural_tests", _refuse_structural_tests),
     ("longitudinal_tests", _refuse_longitudinal_tests),
     ("placebo_mode", _refuse_placebo_mode),
@@ -1999,6 +2030,7 @@ def refute_refusal(
     future_treatment_node: int = 1,
     sample_limit: int | None = None,
     sampling: str | None = None,
+    learned_law: Any = None,
 ) -> Refusal | None:
     """Return the refusal a :func:`refute` request meets before any refit.
 
@@ -2052,6 +2084,8 @@ BoundedAdjustmentOutcome, LogisticHazardOutcome, MultinomialHazardOutcome or Non
         The most independent units a sampled refutation reads.
     sampling : str or None
         The inclusion rule of a sampled refutation.
+    learned_law : LearnedLaw or None
+        The law of the ``learned_plasmode`` test.
 
     Returns
     -------
@@ -2094,6 +2128,7 @@ BoundedAdjustmentOutcome, LogisticHazardOutcome, MultinomialHazardOutcome or Non
         negative_control_floor=float(negative_control_floor),
         sample_limit=None if sample_limit is None else int(sample_limit),
         sampling=sampling,
+        learned_law=learned_law,
     )
     if is_continuous_survival(result):
         from ._continuous_survival_refute import continuous_survival_rules
@@ -5466,6 +5501,7 @@ def _refute_preflight(
     measurement_error_rule: EmpiricalInclusionRule,
     sample_limit: int | None = None,
     sampling: str | None = None,
+    learned_law: Any = None,
 ) -> _RefuteRequest:
     """Every check :func:`refute` runs before its first draw, in order; the parsed request.
 
@@ -5516,6 +5552,7 @@ def _refute_preflight(
         negative_control_floor=float(negative_control_floor),
         sample_limit=None if sample_limit is None else int(sample_limit),
         sampling=sampling,
+        learned_law=learned_law,
     )
     if is_continuous_survival(result):
         # A continuous-time fit has its own request rules, which never read ``result.data``
@@ -5728,6 +5765,7 @@ def refute(
     measurement_error_rule: EmpiricalInclusionRule = EmpiricalInclusionRule(),
     sample_limit: int | None = None,
     sampling: Literal["units", "clusters"] | None = None,
+    learned_law: Any = None,
     random_state: int | None = None,
     checkpoint: RefutationCheckpoint | None = None,
     progress: Callable[[RefutationProgress], Any] | None = None,
@@ -5848,6 +5886,10 @@ def refute(
         The inclusion rule of ``sample_limit``: subjects or whole clusters. ``None`` draws the
         fit's own independent unit, clusters on a clustered fit. A rule that disagrees with
         the fit is refused before any refit.
+    learned_law : LearnedLaw or None
+        The law the ``learned_plasmode`` test draws from. ``None`` is ``LearnedLaw()``: two
+        generators, ``smooth`` and ``rough``, on smoothed covariates. Each generator reads
+        ``n_replicates`` draws (400 by default).
     random_state : int or None
         Seed for the randomised tests.  ``None`` uses the seed the fit was run with, so a
         seeded fit gives the same refutation every time.  An unseeded fit draws a seed, and
@@ -5907,6 +5949,7 @@ def refute(
         measurement_error_rule=measurement_error_rule,
         sample_limit=sample_limit,
         sampling=sampling,
+        learned_law=learned_law,
     )
     # The package convention for a stochastic operation on a fitted object: an explicit seed
     # wins, ``None`` inherits the fit's own.  ``is None`` rather than truthiness, because
@@ -6279,7 +6322,7 @@ def _refute_fit(
     for name in requested:
         if n_replicates is not None:
             replicate_count = n_replicates
-        elif name in _GENERATED_TESTS:
+        elif name in _GENERATED_TESTS or name == "learned_plasmode":
             replicate_count = DEFAULT_OUTCOME_REPLICATES
         elif name in ("bootstrap_measurement_error", "bootstrap_stability"):
             replicate_count = _DEFAULT_MEASUREMENT_REPLICATES
@@ -6658,6 +6701,22 @@ def _refute_fit(
                     root_seed=seed,
                     fit=fit,
                     target=contrasts[name],
+                    session=session,
+                )
+            )
+        elif name == "learned_plasmode":
+            from ._learned_plasmode import learned_plasmode_test
+
+            outcomes.append(
+                learned_plasmode_test(
+                    result,
+                    estimand=estimand,
+                    original=original,
+                    law=request.learned_law,
+                    bands=outcome_bands,
+                    n_replicates=replicate_count,
+                    root_seed=seed,
+                    fit=fit,
                     session=session,
                 )
             )

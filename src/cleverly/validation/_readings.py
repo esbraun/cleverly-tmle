@@ -317,6 +317,9 @@ class BandReading:
         The equivalence band.
     inside : bool
         Whether the interval lies inside the band.
+    label : str
+        What the reading is of, when a test reads several laws: the generator of a learned
+        plasmode. Empty otherwise.
     """
 
     name: Literal["bias", "se_ratio", "coverage"]
@@ -325,6 +328,7 @@ class BandReading:
     upper: float
     band: tuple[float, float]
     inside: bool
+    label: str = ""
 
 
 def band_readings(
@@ -335,6 +339,7 @@ def band_readings(
     *,
     truth_variance: float = 0.0,
     critical: float = 1.959963984540054,
+    truth_in_coverage: bool = True,
 ) -> tuple[BandReading, BandReading, BandReading]:
     r"""Compute the three equivalence readings of an exact-reference report.
 
@@ -350,6 +355,10 @@ def band_readings(
         The Monte Carlo variance of ``truth``. Zero for an exact truth.
     critical : float
         The normal critical value of the coverage reading and of the nominal intervals.
+    truth_in_coverage : bool
+        Whether ``truth_variance`` widens each draw's interval in the coverage count. The
+        learned plasmode passes ``False``: its truth's error is one shift shared by every draw,
+        so it widens the bias interval and leaves each draw's interval as reported.
 
     Returns
     -------
@@ -364,7 +373,8 @@ def band_readings(
         draws' standard deviation :math:`s`. The ratio interval is the delta method on
         :math:`\log \overline{se} - \tfrac12 \log \overline{(\psi_r - \bar\psi)^2}`,
         from the joint sample moments. Coverage is the two-sided Clopper-Pearson interval of
-        the share of draws with :math:`|\psi_r - T| \le 1.96\sqrt{se_r^2 + V_T}`.
+        the share of draws with :math:`|\psi_r - T| \le 1.96\sqrt{se_r^2 + V_T}`, or
+        :math:`1.96\,se_r` when ``truth_in_coverage`` is false.
     """
     psi = np.asarray(estimates, dtype=float)
     se = np.asarray(std_errors, dtype=float)
@@ -402,8 +412,10 @@ def band_readings(
         bool(bands.se_ratio[0] <= low and high <= bands.se_ratio[1]),
     )
 
-    # A Monte Carlo truth adds its variance to each interval's, in quadrature.
-    hits = int(np.count_nonzero(np.abs(psi - truth) <= critical * np.sqrt(se**2 + truth_variance)))
+    # A Monte Carlo truth adds its variance to each interval's, in quadrature, unless the
+    # caller keeps it out of the count.
+    widen = truth_variance if truth_in_coverage else 0.0
+    hits = int(np.count_nonzero(np.abs(psi - truth) <= critical * np.sqrt(se**2 + widen)))
     cp_low = 0.0 if hits == 0 else float(stats.beta.ppf(0.025, hits, r - hits + 1))
     cp_high = 1.0 if hits == r else float(stats.beta.ppf(0.975, hits + 1, r - hits))
     coverage_reading = BandReading(
