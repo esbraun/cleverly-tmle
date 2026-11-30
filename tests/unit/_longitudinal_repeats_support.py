@@ -91,6 +91,13 @@ def ltmle(rows: pd.DataFrame, **overrides: Any) -> Any:
     return LTMLE(REGIMENS, reference=REFERENCE, **_settings(overrides)).fit(rows, **COLUMNS)
 
 
+def ltmle_clustered(rows: pd.DataFrame, **overrides: Any) -> Any:
+    """``LTMLE`` of the three law-D plans, grouped by the ``cluster`` column."""
+    return LTMLE(REGIMENS, reference=REFERENCE, **_settings(overrides)).fit(
+        rows, id="cluster", **COLUMNS
+    )
+
+
 def sdr(rows: pd.DataFrame, **overrides: Any) -> Any:
     """``SDR`` of the three law-D plans."""
     return SDR(REGIMENS, reference=REFERENCE, **_settings(overrides)).fit(rows, **COLUMNS)

@@ -30,6 +30,7 @@ passes.
 from __future__ import annotations
 
 import importlib
+from dataclasses import replace
 from types import MappingProxyType
 from typing import Any
 
@@ -52,7 +53,10 @@ from cleverly._inference_status import (
     CLUSTER_INTERVAL_FLOORS,
     DEFAULT_POINT_INTERVAL_CLUSTERS,
     FEW_CLUSTER_ESTIMAND_STATUS,
+    FEW_CLUSTER_THRESHOLD,
+    POINT_ESTIMAND_FLOORS,
     STATUS_RECORDS,
+    UNMEASURED_ESTIMAND_STATUS,
 )
 from cleverly.datasets import make_clustered
 from cleverly.estimators import DRTMLE, TMLE
@@ -677,26 +681,30 @@ def fit_arms(clusters: int, **settings: Any) -> Any:
 
 def ship_arm_floor(monkeypatch: pytest.MonkeyPatch, floor: int) -> None:
     """Ship ``floor`` as in-sample TMLE's arm-mean floor. ``estimand_interval_floor`` reads the
-    map from its module at each call, so the fit reads the patched entry."""
+    table from its module at each call, so the fit reads the patched entry."""
     monkeypatch.setattr(
-        _inference_status, "ARM_MEAN_INTERVAL_FLOORS", MappingProxyType({"tmle_in_sample": floor})
+        _inference_status,
+        "POINT_ESTIMAND_FLOORS",
+        MappingProxyType({**POINT_ESTIMAND_FLOORS, ("tmle_in_sample", "arm_mean"): floor}),
     )
 
 
 def assert_arm_floor(result: Any, floor: int) -> None:
     """Each estimate reads its own floor: the ATE the family's, the two arm means ``floor``, the
-    ATT the default. A labelled estimate shows its interval on the fit's t reference."""
+    ATT, which no study measured, 40 (X54 (l)). A labelled estimate shows its interval on the
+    fit's t reference."""
     clusters = result.data.n_clusters
     own = {
         "ate": CLUSTER_INTERVAL_FLOORS["tmle_in_sample"],
         "ey0": floor,
         "ey1": floor,
-        "att": DEFAULT_POINT_INTERVAL_CLUSTERS,
+        "att": FEW_CLUSTER_THRESHOLD,
     }
     for name, estimand_floor in own.items():
         estimate = result[name]
         if clusters < estimand_floor:
-            assert estimate.inference == FEW_CLUSTER_ESTIMAND_STATUS, name
+            below = UNMEASURED_ESTIMAND_STATUS if name == "att" else FEW_CLUSTER_ESTIMAND_STATUS
+            assert estimate.inference == below, name
             assert estimate.support.label == "experimental"
             assert estimate.reference_df == clusters - 2
         else:
@@ -706,9 +714,8 @@ def assert_arm_floor(result: Any, floor: int) -> None:
 
 class TestTheArmMeansReadTheirOwnFloor:
     """X54 part (k): a family's arm means read its arm-mean floor
-    (:data:`~cleverly._inference_status.ARM_MEAN_INTERVAL_FLOORS`), which ships empty until
-    ``few-cluster-arm-means`` registers. Every other estimate but the measured ATE keeps the
-    default floor. The tests ship a floor in the map."""
+    (:data:`~cleverly._inference_status.POINT_ESTIMAND_FLOORS`). An estimate no study measured,
+    the ATT here, reads 40 (X54 (l)). The tests ship a floor in the table."""
 
     def test_one_below_a_lowered_floor_the_arm_means_are_labelled(
         self, monkeypatch: pytest.MonkeyPatch
@@ -719,13 +726,14 @@ class TestTheArmMeansReadTheirOwnFloor:
         assert result["ate"].inference == "influence_curve"
         assert_arm_floor(result, LOWERED_ARM_FLOOR)
 
-    def test_at_a_lowered_floor_the_arm_means_clear_and_the_att_keeps_the_default(
+    def test_at_a_lowered_floor_the_arm_means_clear_and_the_att_reads_forty(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         ship_arm_floor(monkeypatch, LOWERED_ARM_FLOOR)
         result = fit_arms(LOWERED_ARM_FLOOR)
         assert {result[name].inference for name in ("ate", "ey0", "ey1")} == {"influence_curve"}
-        assert result["att"].inference == FEW_CLUSTER_ESTIMAND_STATUS
+        assert result["att"].inference == UNMEASURED_ESTIMAND_STATUS
+        assert result.estimand_floor_reasons == {"att": "no study"}
         assert_arm_floor(result, LOWERED_ARM_FLOOR)
 
     def test_a_raised_floor_labels_the_arm_means_at_the_default(
@@ -734,7 +742,8 @@ class TestTheArmMeansReadTheirOwnFloor:
         ship_arm_floor(monkeypatch, RAISED_ARM_FLOOR)
         result = fit_arms(DEFAULT_POINT_INTERVAL_CLUSTERS)
         assert {result[name].inference for name in ("ey0", "ey1")} == {FEW_CLUSTER_ESTIMAND_STATUS}
-        assert {result[name].inference for name in ("ate", "att")} == {"influence_curve"}
+        assert result["ate"].inference == "influence_curve"
+        assert result["att"].inference == UNMEASURED_ESTIMAND_STATUS
         assert_arm_floor(result, RAISED_ARM_FLOOR)
 
     def test_arm_means_read_at_the_contrast_floor_fail(
@@ -746,8 +755,10 @@ class TestTheArmMeansReadTheirOwnFloor:
         monkeypatch.setattr(
             tmle_module,
             "estimand_interval_floor",
-            lambda family, *, arm_mean, longitudinal: (
-                CLUSTER_INTERVAL_FLOORS[family] if arm_mean else DEFAULT_POINT_INTERVAL_CLUSTERS
+            lambda family, kind, **_: (
+                CLUSTER_INTERVAL_FLOORS[family],
+                FEW_CLUSTER_ESTIMAND_STATUS,
+                None,
             ),
         )
         with pytest.raises(AssertionError):
@@ -768,7 +779,7 @@ class TestTheArmMeansReadTheirOwnFloor:
         result = fit_arms(DEFAULT_POINT_INTERVAL_CLUSTERS, n_bootstrap=20)
         assert self.bootstrap_floors(result) == {
             "ate": (False, None),
-            "att": (False, None),
+            "att": (True, FEW_CLUSTER_THRESHOLD),
             "ey0": (True, RAISED_ARM_FLOOR),
             "ey1": (True, RAISED_ARM_FLOOR),
         }
@@ -780,8 +791,10 @@ class TestTheArmMeansReadTheirOwnFloor:
         ship_arm_floor(monkeypatch, RAISED_ARM_FLOOR)
         attach = tmle_module.attach_bootstrap
 
-        def default_floor(*args: Any, **settings: Any) -> Any:
-            return attach(*args, **{**settings, "estimand_floors": None})
+        def default_floor(result: Any, *args: Any, **settings: Any) -> Any:
+            for name, estimate in result.estimates.items():
+                result.estimates[name] = replace(estimate, estimand_floor=None)
+            return attach(result, *args, **settings)
 
         monkeypatch.setattr(tmle_module, "attach_bootstrap", default_floor)
         result = fit_arms(DEFAULT_POINT_INTERVAL_CLUSTERS, n_bootstrap=20)
@@ -809,7 +822,7 @@ class TestTheMarginalBoundsReadTheEstimandStatus:
         self, in_sample_floor_frame: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The mutation: without the estimand check the arm mean gets a bound."""
-        monkeypatch.setattr(marginal_module, "FEW_CLUSTER_ESTIMAND_STATUS", "not a status")
+        monkeypatch.setattr(marginal_module, "ESTIMAND_FLOOR_STATUSES", frozenset())
         result = fit(in_sample_floor_frame, **IN_SAMPLE)
         assert len(marginal_sensitivity_bounds(result, estimand="ey0").to_frame()) > 0
 

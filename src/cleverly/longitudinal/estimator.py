@@ -77,11 +77,11 @@ from .._inference_status import (
     ADAPTIVE_BASELINE_STATUS,
     BOUNDARY_NODE_OUT_OF_REACH,
     CONSTANT_NODE_STATUS,
-    DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
-    MEASURED_LONGITUDINAL_DESIGNS,
+    KIND_RANGES,
     PARAMETER_STATUSES,
     TRIMMED_RATIO_STATUS,
     InferenceStatus,
+    PanelDesign,
     cluster_interval_floor,
     estimand_interval_floor,
     is_labelled,
@@ -167,6 +167,7 @@ from ..inference.bootstrap import (
 from ..inference.cluster import (
     cluster_inference_status,
     cluster_reference_df,
+    fewest_clusters,
     influence_covariance,
     influence_variance,
     unmeasured_estimand_status,
@@ -218,6 +219,8 @@ from ..inference.results import (
     _named_draw,
     attach_bootstrap,
     check_transform_scale,
+    estimand_floor_reasons,
+    estimand_floors,
     estimate_covariance,
     estimate_curves,
     inference_status,
@@ -301,6 +304,7 @@ from ..utils.bounds import (
 )
 from ..utils.parallel import map_parallel
 from ..utils.phases import PhaseProfile, phase, profile_phases
+from ._estimand_kinds import contrast_kind, level_kind, panel_design
 from ._fit_cache import in_fit_cache
 from .baselines import (
     IPW_NORMALIZATIONS,
@@ -379,7 +383,6 @@ from .pooled_hazards import check_hazard_pooling, refuse_pooled_designs
 from .ratio_trim import check_ratio_trim, trim_ratios
 from .regimen import (
     Plan,
-    Regimen,
     RegimenSpec,
     attach_policy_numerators,
     declares_data_dependent,
@@ -2292,6 +2295,24 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
     assessment_family: ClassVar[str] = "longitudinal"
 
     # --------------------------------------------------------------- repeats
+
+    @property
+    def estimand_floors(self) -> dict[str, int]:
+        """Each estimate's own few-cluster floor, keyed by name.
+
+        The cluster count below which the estimate reads its few-cluster label: the measured
+        floor of its kind, or 40 when no study measured it (X54 (l)). Empty for an unclustered
+        fit. :attr:`estimand_floor_reasons` says why an estimate reads 40.
+        """
+        return estimand_floors(self.estimates)
+
+    @property
+    def estimand_floor_reasons(self) -> dict[str, str]:
+        """Why each estimate without a measured floor reads 40, keyed by name.
+
+        One of :data:`~cleverly._inference_status.UNMEASURED_REASONS` per such estimate.
+        """
+        return estimand_floor_reasons(self.estimates)
 
     @property
     def fitted_learners(self) -> FittedLearners | None:
@@ -4878,16 +4899,11 @@ class _Reported:
         parameters are indexed by term.
     contributors : dict of str to tuple of RegimenFit
         The fits that produced each reported name.
-    floors : dict of str to int, default empty
-        The interval floor of each estimate whose floor is not the default of its kind: the
-        always-treat and never-treat levels of a measured design, which keep the family's
-        arm-mean floor. The bootstrap summary of such a level reads it.
     """
 
     estimates: dict[str, ParameterEstimate]
     index: dict[str, tuple[str, str | None, int]] | None
     contributors: dict[str, tuple[RegimenFit, ...]]
-    floors: dict[str, int] = field(default_factory=dict)
 
 
 def _inference_status(
@@ -5023,7 +5039,7 @@ def _estimates(
     classification: Classification | None = None,
     policy: _PolicyMatrix | None = None,
     boundary_reach: str | None = None,
-    measured: bool = False,
+    design: PanelDesign | None = None,
     family: str | None = None,
 ) -> _Reported:
     """Compose every reported name, its estimate, its index and its fits, in one pass.
@@ -5058,49 +5074,46 @@ def _estimates(
         else the key of :data:`~cleverly._inference_status.BOUNDARY_NODE_OUT_OF_REACH` under
         which it keeps the constant-node status.  Under ``policy`` it is
         ``"policy_weighted"``.
-    measured : bool, default False
-        Whether the fit has its floor family's measured design (:func:`measured_design`).
-        Only then does its always-versus-never contrast read the family's floor; otherwise
-        every estimate keeps the default longitudinal floor.
+    design : PanelDesign or None, default None
+        The fit's panel design (:func:`~cleverly.longitudinal._estimand_kinds.panel_design`),
+        ``None`` outside the measured designs.
     family : str or None, default None
         The fit's floor family (:func:`~cleverly._inference_status.longitudinal_floor_family`).
-        On a measured design, the means of the always-treat and never-treat static plans read
-        its arm-mean floor (:data:`~cleverly._inference_status.ARM_MEAN_INTERVAL_FLOORS`).
+        Each estimate reads its kind's floor on ``design`` in the family's table
+        (:data:`~cleverly._inference_status.LONGITUDINAL_ESTIMAND_FLOORS`).
 
     Returns
     -------
     object
         The estimates, the parameter index, and the fits behind each name.
     """
-    # A floor family's floor holds for the contrast its study measured at every count, the
-    # always-treat versus never-treat difference (measured_contrast). Every other estimate keeps
-    # the default longitudinal floor.
-    general = unmeasured_estimand_status(
-        inference,
-        data.cluster,
-        weights=data.weights if data.is_weighted else None,
-        longitudinal=True,
-    )
-    # On the measured design the always-treat and never-treat levels keep the family's
-    # arm-mean floor, measured at every count by few-cluster-arm-means (X54 part (k)).
-    arm_floor = (
-        estimand_interval_floor(family, arm_mean=True, longitudinal=True)
-        if measured and not data.reports_curve and policy is None
-        else None
-    )
-    arm_general = (
-        general
-        if arm_floor is None
-        else unmeasured_estimand_status(
-            inference,
-            data.cluster,
-            weights=data.weights if data.is_weighted else None,
-            longitudinal=True,
-            floor=arm_floor,
+    # The fit's status at its family floor stands for the always-treat versus never-treat
+    # contrast of the measured design; every other estimate reads its kind's floor on the
+    # fit's design, or 40 when no study measured it (estimand_interval_floor, X54 (l)).
+    cluster = data.cluster
+    unit_weights = data.weights if data.is_weighted else None
+    floor_records: dict[str, tuple[int | None, str | None]] = {}
+
+    def floor_status(
+        kind: str | None, reason: str | None, follow: float | None
+    ) -> tuple[InferenceStatus, int, str | None]:
+        floor, below, why = estimand_interval_floor(
+            family, kind, longitudinal=True, design=design, follow=follow, reason=reason
         )
-    )
-    floors: dict[str, int] = {}
+        own = unmeasured_estimand_status(
+            inference,
+            cluster,
+            weights=unit_weights,
+            longitudinal=True,
+            floor=floor,
+            below=below,
+        )
+        return own, floor, why
+
     if policy is not None:
+        general = unmeasured_estimand_status(
+            inference, cluster, weights=unit_weights, longitudinal=True
+        )
         return _policy_estimates(
             data,
             fits,
@@ -5168,14 +5181,8 @@ def _estimates(
         contributors[name] = (fit,)
         level = scaler.unscale_level(fit.psi_scaled)
         bounds = parameter_bounds("mean", data.family)
-        arm_mean = arm_floor is not None and _static_arm(fit.regimen) is not None
-        own_level = arm_general if arm_mean else general
-        if (
-            arm_mean
-            and arm_floor is not None
-            and arm_floor != DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS
-        ):
-            floors[name] = arm_floor
+        own_level, floor, why = floor_status(*level_kind(fit.regimen, design, data, fit))
+        floor_records[name] = (floor, why)
         status = bounded_status(
             _parameter_status(own_level, fit, supplemented=supplemented), level, bounds
         )
@@ -5209,23 +5216,22 @@ def _estimates(
         contributors[name] = (fit, base)
         difference = scaler.unscale_difference(fit.psi_scaled - base.psi_scaled)
         bounds = parameter_bounds("difference", data.family)
-        # A contrast reads both levels and takes the status of either, an estimate on its
-        # bound included, before its own range check. The measured contrast reads its levels
-        # at the family's floor, which holds for it alone.
-        if measured and not curve and measured_contrast(fit.regimen, base.regimen):
-            mean_bounds = parameter_bounds("mean", data.family)
-            levels = tuple(
-                bounded_status(
-                    _parameter_status(inference, read, supplemented=supplemented),
-                    level_of[id(read)].psi,
-                    mean_bounds,
-                )
-                for read in (fit, base)
+        # A contrast reads both levels and keeps their statuses other than a floor label, an
+        # estimate on its bound included, before its own range check. A contrast with a kind
+        # reads its levels at its own floor, which can lie below theirs where a cluster effect
+        # cancels in the difference; one without a kind is unmeasured.
+        kind, reason, follow = contrast_kind(fit.regimen, base.regimen, design, data, (fit, base))
+        own, floor, why = floor_status(kind, reason, follow)
+        floor_records[name] = (floor, why)
+        mean_bounds = parameter_bounds("mean", data.family)
+        levels = tuple(
+            bounded_status(
+                _parameter_status(inference, read, supplemented=supplemented),
+                level_of[id(read)].psi,
+                mean_bounds,
             )
-            own = inference
-        else:
-            levels = (level_of[id(fit)].inference, level_of[id(base)].inference)
-            own = general
+            for read in (fit, base)
+        )
         status = bounded_status(
             precedent_status(
                 (
@@ -5255,81 +5261,34 @@ def _estimates(
         # A bounded contrast is the difference of the two levels in its estimate and its
         # curve, so its interval reads them (correlated MOVER on their logit intervals).
         estimates[name] = with_components(estimates[name], level_of[id(fit)], level_of[id(base)])
-    return _Reported(estimates=estimates, index=index, contributors=contributors, floors=floors)
+    return _Reported(
+        estimates=_with_floors(estimates, family, data, floor_records),
+        index=index,
+        contributors=contributors,
+    )
 
 
-def measured_contrast(first: RegimenSpec, second: RegimenSpec) -> bool:
-    """Whether a contrast of two plans is the one the LTMLE floor studies measured.
-
-    ``few-cluster-floor-tmle`` and ``few-cluster-floor-cross-fitted-ltmle`` measure, at every
-    count, the difference between the static plan that treats at every node and the static plan
-    that treats at none, on an outcome without horizons or causes. A floor family's floor
-    (:data:`~cleverly._inference_status.CLUSTER_INTERVAL_FLOORS`) holds for that contrast alone,
-    in either order, since the interval of a negated difference is the negated interval, and
-    only on the design its study measured (:func:`measured_design`).
-
-    Parameters
-    ----------
-    first, second : Regimen or DynamicRegimen
-        The two plans the contrast reads.
-
-    Returns
-    -------
-    bool
-        ``True`` when one plan assigns treatment 1 at every node and the other 0 at every node.
-    """
-    arms = {_static_arm(first), _static_arm(second)}
-    return arms == {0, 1}
-
-
-def measured_design(data: LongitudinalData, family: str | None) -> bool:
-    """Whether a fit's panel has the design its floor family's study measured.
-
-    The in-sample ``LTMLE`` cells fit one binary treatment node without censoring; the
-    cross-fitted cells fit two binary nodes with censoring
-    (:data:`~cleverly._inference_status.MEASURED_LONGITUDINAL_DESIGNS`). A fit of another
-    design keeps the default longitudinal floor for every estimate, its always-versus-never
-    contrast included.
-
-    Parameters
-    ----------
-    data : LongitudinalData
-        The fit's prepared panel.
-    family : str or None
-        The fit's floor family (:func:`~cleverly._inference_status.longitudinal_floor_family`).
-
-    Returns
-    -------
-    bool
-        ``True`` when the family has a measured design and the panel matches its treatment
-        node count and censoring, with every treatment node categorical and coded 0 or 1.
-    """
-    design = MEASURED_LONGITUDINAL_DESIGNS.get(family) if family is not None else None
-    if design is None:
-        return False
-    nodes, censored = design
-    if data.n_times != nodes or data.treatment_held or data.has_censoring is not censored:
-        return False
-    for time in range(1, data.n_times + 1):
-        if data.node_kind(time) != "categorical":
-            return False
-        values = np.asarray(data.treatment[:, time - 1], dtype=float)
-        if not set(np.unique(values[np.isfinite(values)]).tolist()) <= {0.0, 1.0}:
-            return False
-    return True
-
-
-def _static_arm(regimen: RegimenSpec) -> int | None:
-    """``1`` or ``0`` for a static plan that assigns that arm at every node, else ``None``."""
-    if not isinstance(regimen, Regimen):
-        return None
-    for arm in (0, 1):
-        if all(
-            isinstance(value, (bool, int, float, np.integer, np.floating)) and value == arm
-            for value in regimen.values
-        ):
-            return arm
-    return None
+def _with_floors(
+    estimates: Mapping[str, ParameterEstimate],
+    family: str | None,
+    data: LongitudinalData,
+    floors: Mapping[str, tuple[int | None, str | None]],
+) -> dict[str, ParameterEstimate]:
+    """Each estimate with its floor family, the count its status compared, its floor and reason."""
+    if data.cluster is None:
+        return dict(estimates)
+    count = fewest_clusters(data.cluster, weights=data.weights if data.is_weighted else None)
+    out = {}
+    for name, estimate in estimates.items():
+        floor, reason = floors.get(name, (None, None))
+        out[name] = replace(
+            estimate,
+            floor_family=family,
+            floor_count=count,
+            estimand_floor=floor if family is not None else None,
+            floor_reason=reason,
+        )
+    return out
 
 
 def _policy_estimates(
@@ -5702,6 +5661,8 @@ def _msm_estimates(
     alpha_sig: float,
     inference: InferenceStatus,
     classification: Classification | None = None,
+    design: PanelDesign | None = None,
+    family: str | None = None,
 ) -> _Reported:
     """One estimate per working-model term per cause, and no contrasts.
 
@@ -5729,6 +5690,12 @@ def _msm_estimates(
         :func:`_estimates` gives.
     classification : Classification or None, default None
         The fit's classification, as in :func:`_estimates`.
+    design : PanelDesign or None, default None
+        The fit's panel design, as in :func:`_estimates`.
+    family : str or None, default None
+        The fit's floor family, as in :func:`_estimates`. A coefficient reads
+        ``msm_<link>`` when the working model has the measured term count on ``design``
+        (:data:`~cleverly._inference_status.KIND_RANGES`), and no kind otherwise.
 
     Returns
     -------
@@ -5739,19 +5706,35 @@ def _msm_estimates(
     estimates: dict[str, ParameterEstimate] = {}
     contributors: dict[str, tuple[RegimenFit, ...]] = {}
     reference_df = _reference_df(data, inference)
-    # No floor study measured a working-model coefficient, so each keeps the default floor.
-    inference = unmeasured_estimand_status(
-        inference,
-        data.cluster,
-        weights=data.weights if data.is_weighted else None,
-        longitudinal=True,
-    )
+    fit_status = inference
+    floor_records: dict[str, tuple[int | None, str | None]] = {}
     for msm_fit in msm_fits:
+        terms = len(msm_fit.model.terms)
+        measured_terms = KIND_RANGES[
+            "end_msm_terms" if design is None or design.outcome == "end" else "curve_msm_terms"
+        ]
+        kind = f"msm_{msm_fit.model.link}" if terms == measured_terms else None
+        floor, below, why = estimand_interval_floor(
+            family,
+            kind,
+            longitudinal=True,
+            design=design,
+            reason=None if kind is not None else "outside the measured magnitudes",
+        )
+        inference = unmeasured_estimand_status(
+            fit_status,
+            data.cluster,
+            weights=data.weights if data.is_weighted else None,
+            longitudinal=True,
+            floor=floor,
+            below=below,
+        )
         for column, term in enumerate(msm_fit.model.terms):
             # Composed forward, as every other name here is: a term may contain a
             # bracket, and a cause may contain the separator.
             inside = term if msm_fit.cause is None else f"{term}{CAUSE_INFIX}{msm_fit.cause}"
             name = f"msm_regimen[{inside}]"
+            floor_records[name] = (floor, why)
             # Every cell of this cause, because the projection is pooled across them: no
             # coefficient is a statement about one regimen or one horizon alone.
             contributors[name] = tuple(msm_fit.fits)
@@ -5769,7 +5752,11 @@ def _msm_estimates(
                 outcome_family=family_of(data),
                 rule_widened=any(_rule_widened(fit) for fit in msm_fit.fits),
             )
-    return _Reported(estimates=estimates, index=None, contributors=contributors)
+    return _Reported(
+        estimates=_with_floors(estimates, family, data, floor_records),
+        index=None,
+        contributors=contributors,
+    )
 
 
 class _SequentialEstimator:
@@ -7051,7 +7038,6 @@ class _SequentialEstimator:
                 g_bounds=bounds,
                 classification=classification,
                 status=status,
-                floors=first.reported.floors,
             )
         result = self._with_restricted(result)
         record_fit(classification, result, source=f"{type(self).__name__}.fit")
@@ -8623,7 +8609,7 @@ class _SequentialEstimator:
             cross_fitted=not folds.is_single,
             repeated=getattr(self, "repeats", 1) != 1,
         )
-        measured = measured_design(prepared, floor_family)
+        design = panel_design(prepared)
         unprojected_fits = fits
         moves: tuple[tuple[str, str | None, int, float, float], ...] = ()
         if self.isotonic:
@@ -8646,7 +8632,7 @@ class _SequentialEstimator:
                     classification=classification,
                     policy=policy,
                     boundary_reach=boundary_reach,
-                    measured=measured,
+                    design=design,
                     family=floor_family,
                 )
                 if model is None
@@ -8656,6 +8642,8 @@ class _SequentialEstimator:
                     alpha_sig=self.alpha_sig,
                     inference=status,
                     classification=classification,
+                    design=design,
+                    family=floor_family,
                 )
             )
             # The band is built at the unprojected levels, and each curve's limits are then
@@ -8670,7 +8658,7 @@ class _SequentialEstimator:
                     inference=status,
                     classification=classification,
                     boundary_reach=boundary_reach,
-                    measured=measured,
+                    design=design,
                     family=floor_family,
                 ).estimates
                 if moves
@@ -8714,7 +8702,6 @@ class _SequentialEstimator:
         g_bounds: tuple[float, float],
         classification: Classification | None,
         status: InferenceStatus,
-        floors: Mapping[str, int] | None = None,
     ) -> LongitudinalResult:
         """Run the full-refit bootstrap and attach its intervals and band to ``result``.
 
@@ -8762,7 +8749,6 @@ class _SequentialEstimator:
             bootstrap,
             classification=classification,
             interval=self.bootstrap_interval,
-            estimand_floors=floors,
         )
         # An estimate that adds the boundary-node supplement stays out of the bootstrap band:
         # every resample keeps its flagged node's one value, as for the multiplier band.
@@ -12574,7 +12560,7 @@ def _refit_bound(
             alpha_sig=result.config.alpha_sig,
             inference=status,
             boundary_reach=recipe.boundary_reach,
-            measured=measured_design(result.data, replay_family),
+            design=panel_design(result.data),
             family=replay_family,
             policy=(
                 _policy_matrix(

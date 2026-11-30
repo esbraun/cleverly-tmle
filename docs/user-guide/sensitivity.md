@@ -591,6 +591,15 @@ how the planted confounder moves each kind of fit, and every limit.
 | observation weights | nothing | each weight stays on its row, and the replay does not regenerate estimated weights. `surface.target_measure` and `surface.weight_report` describe the weights |
 | a treatment over time, fitted with `LTMLE`, `SDR`, `SequentialGComputation`, `SequentialIPW` or `ParametricGFormula`, on a panel with no covariate measured after the first node: an uncensored end-of-study outcome, or a survival outcome with the treatment held from baseline ([survival](#sensitivity-analysis-of-a-time-to-event-fit)) | `estimand=`, such as `"ate_regimen[never vs always]"`. `treatment={"A2": (0.0, 0.1)}` moves one node | one hidden value per person is shared by every node and the outcome. Each cell reports one association per node, and a later node's includes the path through the earlier ones |
 
+### Sensitivity analysis of a mediation fit
+
+No sensitivity analysis runs on a [mediation fit](mediation.md) yet. Its effects rest on three
+separate no-confounding conditions, and on a fourth that no experiment can check for the natural
+effects, so a bound for one missing confounder does not carry over. Each analysis reports
+`unavailable` with its reason: the bounds and the E-value name roadmap item
+[X82](../roadmap.md#x82-refutation-and-sensitivity-checks-for-every-estimator), and the planted
+confounder names [X66](../roadmap.md#x66-simulated-confounding-beyond-x82-part-f) part (n).
+
 ### Sensitivity analysis of a fit over time
 
 `result.sensitivity.simulated_confounding()` covers panels with no covariate measured after

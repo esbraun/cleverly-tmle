@@ -269,6 +269,16 @@ def _combine(records: tuple[Support, ...]) -> Support:
     first = records[0]
     if all(record == first for record in records[1:]):
         return first
+    bare = first.reason.removesuffix(f" {RATE_CONDITION_SENTENCE}")
+    if all(
+        record.label == "supported"
+        and record.reason.removesuffix(f" {RATE_CONDITION_SENTENCE}") == bare
+        and replace(record, reason=first.reason) == first
+        for record in records
+    ):
+        # One record but for its reason: a point-only estimate's reason lacks the interval's
+        # rate sentence (RATE_CONDITION_SENTENCE).
+        return max(records, key=lambda record: len(record.reason))
     experimental = [record for record in records if record.label == "experimental"]
     if experimental:
         return Support(
@@ -1035,6 +1045,13 @@ REPLICATE_BELOW_FLOOR_REASON: Final[str] = (
     "smallest df the registered replicate-weight-tmle study measured."
 )
 
+#: What a ``supported`` interval still assumes (X129, 3.2): the row covers the configuration,
+#: and the analyst brings the learners, so the rate condition on their fits is theirs to check.
+RATE_CONDITION_SENTENCE: Final[str] = (
+    "The interval assumes learner fits that converge fast enough (the rate condition); "
+    "check them with result.assess()."
+)
+
 #: The theory reason of an in-sample ``t``-tier fit with an adaptive nuisance learner.
 ADAPTIVE_IN_SAMPLE_REASON: Final[str] = (
     "Row {row} is measured with parametric nuisance learners only below 40 clusters, and an "
@@ -1042,8 +1059,7 @@ ADAPTIVE_IN_SAMPLE_REASON: Final[str] = (
     "and each Super Learner candidate, predicts from its fit to the full sample, so the "
     "residuals the interval reads shrink at any cluster count. Cross-fitting "
     "(cross_fit=True) removes that term, though below 40 clusters the label still covers no "
-    "adaptive learner. few-cluster-adaptive-learners reports its in-sample cells with the "
-    "default library below nominal coverage."
+    "adaptive learner."
 )
 
 #: The reason of a cross-fitted ``t``-tier fit with an adaptive nuisance learner.
@@ -2488,7 +2504,8 @@ def support_for(
     assert row is not None
     return Support(
         "supported",
-        f"Row {row.id} covers this configuration.",
+        f"Row {row.id} covers this configuration."
+        + ("" if kind == "point" else f" {RATE_CONDITION_SENTENCE}"),
         row.evidence,
         row=row.id,
         limits=row.limits,

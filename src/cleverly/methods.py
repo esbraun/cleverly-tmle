@@ -48,7 +48,7 @@ from .inference.replicate import (
     baseline_refusal,
     jackknife_beside_replicates,
 )
-from .learners._keeping import check_keep_learners
+from .learners._keeping import LATER_RELEASE_REFUSAL, check_keep_learners, refuse_keeping
 from .learners.crossfit import SplitPlan, _cross_fit_policy_refusal
 from .learners.library import _validate_learner
 from .longitudinal.pooled_hazards import check_hazard_pooling
@@ -479,7 +479,15 @@ class ModelSpec:
     intermediate_learner : estimator or None
         Intermediate-variable learner for controlled direct effects.
     pseudo_learner : estimator or None
-        Sequential pseudo-outcome learner.
+        Sequential pseudo-outcome learner.  A mediation fit regresses its pseudo-outcomes
+        ``u`` and ``v`` on the treatment and the covariates with it.
+    mediated_treatment_learner : estimator or None
+        The learner of ``P(A = a | M, W)`` in a mediation fit; ``None`` takes
+        ``treatment_learner``.  Every other fit refuses it.
+    mediated_intermediate_learner : estimator or None
+        The learner of ``P(Z = 1 | A, M, W)`` in a mediation fit; ``None`` takes
+        ``intermediate_learner``, which fits ``P(Z = 1 | A, W)`` there.  Every other fit
+        refuses it.
     censoring_learner : estimator or None
         Longitudinal observation-mechanism learner.
     competing_learner : estimator or None
@@ -566,6 +574,8 @@ class ModelSpec:
     missingness_learner: Any = None
     intermediate_learner: Any = None
     pseudo_learner: Any = None
+    mediated_treatment_learner: Any = None
+    mediated_intermediate_learner: Any = None
     censoring_learner: Any = None
     competing_learner: Any = None
     density_bins: int | None = None
@@ -602,6 +612,8 @@ class ModelSpec:
             "missingness_learner",
             "intermediate_learner",
             "pseudo_learner",
+            "mediated_treatment_learner",
+            "mediated_intermediate_learner",
             "censoring_learner",
             "competing_learner",
         ):
@@ -1044,8 +1056,8 @@ class Runtime:
     keep_learners : bool, default=False
         Keep each fold's fitted learner of every nuisance on the result, as
         ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`). Keeping
-        changes no reported number. CTMLE, the continuous-time survival engine and
-        :func:`cleverly.rank_exposures` refuse it.
+        changes no reported number. CTMLE, the continuous-time survival engine, a mediation
+        fit and :func:`cleverly.rank_exposures` refuse it.
 
     See Also
     --------
@@ -1152,6 +1164,8 @@ SHORTCUTS: dict[str, dict[str, str]] = {
         "missingness_learner": "missingness_learner",
         "intermediate_learner": "intermediate_learner",
         "pseudo_learner": "pseudo_learner",
+        "mediated_treatment_learner": "mediated_treatment_learner",
+        "mediated_intermediate_learner": "mediated_intermediate_learner",
         "censoring_learner": "censoring_learner",
         "competing_learner": "competing_learner",
         "density_bins": "density_bins",
@@ -1431,6 +1445,29 @@ def _refuse_continuous_only(method: TMLEMethod) -> None:
         )
 
 
+#: The learners only a mediation fit reads, as ``(group, field, public name)``.
+_MEDIATION_ONLY: tuple[tuple[str, str, str], ...] = (
+    ("models", "mediated_treatment_learner", "mediated_treatment_learner"),
+    ("models", "mediated_intermediate_learner", "mediated_intermediate_learner"),
+)
+
+
+def _refuse_mediation_only(method: TMLEMethod) -> None:
+    """Refuse a mediation learner on a fit that is not a mediation fit."""
+    given = [
+        public
+        for group_name, field_name, public in _MEDIATION_ONLY
+        if getattr(getattr(method, group_name), field_name) is not None
+    ]
+    if given:
+        raise MethodConfigurationError(
+            f"{', '.join(given)} fit P(A | M, W) and P(Z | A, M, W) of a mediation fit, "
+            "and this fit reads no mediator.",
+            reason=RefusalReason.INVALID_DECLARATION,
+            alternative="Remove them, or declare MediatedTreatment.",
+        )
+
+
 def _refuse_unguarded_memory(method: TMLEMethod, estimator: str, verb: str = "runs") -> None:
     """Refuse ``max_memory_bytes=`` on an engine that runs no memory guard."""
     if method.runtime.max_memory_bytes is not None:
@@ -1676,6 +1713,7 @@ class TMLEMethod:
         runtime = self.runtime
         split_plan = cross.split_plan
         _refuse_continuous_only(self)
+        _refuse_mediation_only(self)
         common = {
             "outcome_learner": models.outcome_learner,
             "n_folds": cross.n_folds,
@@ -2913,6 +2951,154 @@ def dose_response_estimator_kwargs(method: Any) -> dict[str, Any]:
         "run_id": method.runtime.run_id,
         "n_jobs": method.runtime.n_jobs,
         **({"keep_learners": True} if method.runtime.keep_learners else {}),
+    }
+
+
+#: The method fields a mediation fit reads (plan X5 3.2).
+MEDIATION_FIELDS: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("models", "outcome_learner"),
+        ("models", "treatment_learner"),
+        ("models", "intermediate_learner"),
+        ("models", "mediated_treatment_learner"),
+        ("models", "mediated_intermediate_learner"),
+        ("models", "pseudo_learner"),
+        ("cross_fitting", "enabled"),
+        ("cross_fitting", "n_folds"),
+        ("cross_fitting", "learner_folds"),
+        ("targeting", "g_bounds"),
+        ("targeting", "q_bounds"),
+        ("targeting", "submodel_alpha"),
+        ("targeting", "tol"),
+        ("inference", "alpha"),
+        ("runtime", "random_state"),
+        ("runtime", "run_id"),
+    }
+)
+
+#: The well-posed settings a mediation fit does not take yet, with why (X5).
+MEDIATION_GAP_FIELDS: Mapping[tuple[str, str], str] = MappingProxyType(
+    {
+        ("targeting", "fluctuation"): (
+            "each tilt is a logistic submodel on the [0, 1] scale, and no linear tilt is "
+            "derived for the q and r ratios of the clever covariates"
+        ),
+        (
+            "targeting",
+            "algorithm",
+        ): "each tilt is solved to its score, and no one-step form is built",
+        ("targeting", "stopping"): "every tilt is solved under the relative score rule",
+        ("targeting", "step_bound"): "every tilt takes the backtracking Newton step",
+        ("targeting", "iterate"): "the static tilts run once each, in the order q, b, v",
+        ("targeting", "max_iter"): (
+            "the static tilts run once each, each Newton solve to its own cap, so no outer "
+            "pass count is read"
+        ),
+        ("cross_fitting", "targeting_scheme"): (
+            "each tilt is fitted once over every row's out-of-fold predictions"
+        ),
+        ("cross_fitting", "fold_evaluation"): "a fold-evaluated report is not built",
+        ("cross_fitting", "repeats"): "a median over repeated splits is not built",
+        ("cross_fitting", "split_plan"): "the fit draws its own folds, stratified by treatment",
+        ("inference", "simultaneous"): (
+            "the blocks and effects report pointwise intervals and no simultaneous band"
+        ),
+    }
+)
+
+#: Why each group's other fields do not apply to a mediation fit.
+_MEDIATION_UNREAD_REASONS: dict[str, str] = {
+    "models": (
+        "a mediation fit reads the outcome, treatment, intermediate, mediated and pseudo "
+        "learners and nothing else of ModelSpec"
+    ),
+    "targeting": (
+        "a mediation fit bounds g, h and r at g_bounds and reads no other bound or weight"
+    ),
+    "inference": "a mediation fit reports influence-curve intervals from unclustered rows",
+    "runtime": "a mediation fit runs serially with no memory guard",
+    "cross_fitting": "a mediation fit draws treatment-stratified folds",
+}
+
+
+def mediation_estimator_kwargs(method: Any) -> dict[str, Any]:
+    """Translate a :class:`TMLEMethod` for a mediation fit.
+
+    A mediation fit reads the fields of :data:`MEDIATION_FIELDS`.  Every other field must
+    keep its default; a changed one is refused by name, before any learner.
+
+    Parameters
+    ----------
+    method : TMLEMethod
+        The method of a ``CausalStudy`` fit of a mediation estimand.
+
+    Returns
+    -------
+    dict of str to Any
+        Keyword arguments of :class:`~cleverly.estimators.MediationTMLE`, less the
+        estimand's ``functional``, ``treated``, ``control`` and ``scale``.
+
+    Raises
+    ------
+    MethodConfigurationError
+        When ``method`` is not a ``TMLEMethod`` named ``"tmle"``, or a field a mediation
+        fit does not read differs from its default.
+    """
+    if type(method) is not TMLEMethod or method.name != "tmle":
+        raise MethodConfigurationError(
+            "a mediation effect is fitted by TMLEMethod alone; got "
+            f"{type(method).__name__} named {getattr(method, 'name', None)!r}",
+            reason=RefusalReason.INVALID_DECLARATION,
+        )
+    default = TMLEMethod()
+    for group in ("models", "cross_fitting", "targeting", "inference", "runtime"):
+        value, baseline = getattr(method, group), getattr(default, group)
+        for item in dataclass_fields(value):
+            key = (group, item.name)
+            if key in MEDIATION_FIELDS or not _differs_from_default(
+                getattr(value, item.name), getattr(baseline, item.name)
+            ):
+                continue
+            label = f"{group}.{item.name}"
+            if key == ("inference", "n_bootstrap"):
+                raise MethodConfigurationError(
+                    "a mediation fit reports influence-curve intervals; no bootstrap of the "
+                    "three-tilt targeting step is built.",
+                    reason=RefusalReason.INFERENCE_GAP,
+                    alternative="Use the default n_bootstrap=0.",
+                    roadmap="F2",
+                )
+            if key == ("runtime", "keep_learners"):
+                refuse_keeping(LATER_RELEASE_REFUSAL.format(cls="MediationTMLE"))
+            if key in MEDIATION_GAP_FIELDS:
+                raise MethodConfigurationError(
+                    f"a mediation fit does not yet take {label}: {MEDIATION_GAP_FIELDS[key]}.",
+                    reason=RefusalReason.IMPLEMENTATION_GAP,
+                    alternative="Fit with the default of this field.",
+                    roadmap="X5",
+                )
+            raise MethodConfigurationError(
+                f"{_MEDIATION_UNREAD_REASONS[group]}; {label} does not apply. Remove it.",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+    models, cross, targeting = method.models, method.cross_fitting, method.targeting
+    return {
+        "outcome_learner": models.outcome_learner,
+        "treatment_learner": models.treatment_learner,
+        "intermediate_learner": models.intermediate_learner,
+        "mediated_treatment_learner": models.mediated_treatment_learner,
+        "mediated_intermediate_learner": models.mediated_intermediate_learner,
+        "pseudo_learner": models.pseudo_learner,
+        "cross_fit": cross.enabled,
+        "n_folds": cross.n_folds,
+        "learner_folds": cross.learner_folds,
+        "g_bounds": targeting.g_bounds,
+        "submodel_alpha": targeting.submodel_alpha,
+        "q_bounds": targeting.q_bounds,
+        "tol": targeting.tol,
+        "alpha": method.inference.alpha,
+        "random_state": method.runtime.random_state,
+        "run_id": method.runtime.run_id,
     }
 
 

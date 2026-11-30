@@ -829,6 +829,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.learned_rule_strata import STUDY as LEARNED_RULE_STRATA
     from tests.studies.longitudinal_repeated_crossfit import STUDY as LONGITUDINAL_REPEATED_CROSSFIT
     from tests.studies.marginal_bound_coverage import STUDY as MARGINAL_BOUND_LIMIT_COVERAGE
+    from tests.studies.mediation_static import STUDY as MEDIATION_STATIC
     from tests.studies.missingness_tilt_inference import STUDY as MISSINGNESS_TILT_INFERENCE
     from tests.studies.multi_arm_drtmle_foldwise import STUDY as MULTI_ARM_DRTMLE_FOLDWISE
     from tests.studies.omitted_variable_bound import STUDY as OMITTED_VARIABLE_BOUND_SE
@@ -897,6 +898,7 @@ def registered() -> tuple[StudyRecord, ...]:
         CANONICAL_MAR_ARM_INDEXED_CVTMLE,
         CANONICAL_MAR_ATTRIBUTABLE,
         CANONICAL_CDE_TMLE,
+        MEDIATION_STATIC,
         CANONICAL_MAR_DRTMLE,
         CANONICAL_MULTI_ARM_MAR_DRTMLE,
         CANONICAL_COMPOSITE_DRTMLE,

@@ -384,11 +384,25 @@ of 2 or more on `LTMLE`). An in-sample fit, which trains and predicts on the sam
 theory behind its interval when a learner as flexible as a network is in it, so that interval reads
 `experimental` ([what the checks do not establish](../technical-reference/nuisance-learners.md#what-the-checks-do-not-establish)).
 
+With clusters (`id=`), the fit hands the cluster codes to each model whose `fit` accepts a
+`groups` argument, so the model's own tuning folds keep a cluster together. A model that tunes
+itself on folds of its own and cannot take the codes splits clusters in that tuning. Examples are
+`LassoCV`, `RidgeCV`, `LogisticRegressionCV`, a grid search, or a boosted model that stops early on
+a held-out part. The fit then warns with `UngroupedResamplingWarning` and names the model. The
+estimate and its interval keep grouped folds, but the model's tuning is less reliable. Fix a penalty
+yourself, or pass a `SuperLearner`, whose folds take the codes
+([nuisance learners](../technical-reference/nuisance-learners.md#what-a-learner-must-provide)).
+
 Outcome regressions need predictions on the outcome's mean scale. Binary treatment and censoring
 mechanisms need probability predictions. Continuous treatment policies use a conditional density
 model. `cleverly` validates learner task compatibility and sample-weight support. A
 `SuperLearner` passed without `task=` takes the task of a classification slot, so in a
 treatment slot it fits class probabilities at any number of arms.
+
+A [mediation fit](mediation.md) reads six slots: `outcome_learner`, `treatment_learner`,
+`intermediate_learner`, `mediated_treatment_learner`, `mediated_intermediate_learner` and
+`pseudo_learner`, which must accept a real-valued target. You pick and validate each of them,
+`pseudo_learner` included; that page says which checks the package runs on them.
 
 ## Keep the fitted models
 

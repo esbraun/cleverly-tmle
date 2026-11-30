@@ -52,6 +52,7 @@ __all__ = [
     "cross_validated_variance",
     "fewest_clusters",
     "fold_evaluated_reference_df",
+    "follow_share",
     "influence_variance",
     "positive_mass_clause",
     "smallest_training_clusters",
@@ -756,20 +757,20 @@ def unmeasured_estimand_status(
     *,
     longitudinal: bool = False,
     floor: int | None = None,
+    below: InferenceStatus = FEW_CLUSTER_ESTIMAND_STATUS,
 ) -> InferenceStatus:
     """The status of an estimate other than its family's measured contrast, from its fit's status.
 
     A floor family's floor (:data:`~cleverly._inference_status.CLUSTER_INTERVAL_FLOORS`) holds
     for the one contrast its study measured at every count
-    (:data:`~cleverly._inference_status.MEASURED_CONTRASTS`). A family's two arm means keep the
-    arm-mean floor their own study measured
-    (:data:`~cleverly._inference_status.ARM_MEAN_INTERVAL_FLOORS`), which the caller passes as
-    ``floor``; every other estimate of the fit keeps the default floor of its kind. When the fit's
-    status is ``"influence_curve"`` and the fit reads fewer positive-mass clusters than that
-    floor, in total or in one baseline stratum, such an estimate takes the parameter status
-    :data:`~cleverly._inference_status.FEW_CLUSTER_ESTIMAND_STATUS`, which shows its interval under
-    the experimental label. Any other fit status stands: a labelled or withheld fit status already
-    says more. At or above the floor this returns ``status`` unchanged.
+    (:data:`~cleverly._inference_status.MEASURED_CONTRASTS`). Every other estimate takes its own
+    floor (:func:`~cleverly._inference_status.estimand_interval_floor`), which the caller passes
+    as ``floor`` with the status ``below`` it. When the fit's status is ``"influence_curve"`` and
+    the fit reads fewer positive-mass clusters than that floor, in total or in one baseline
+    stratum (:func:`fewest_clusters`), such an estimate takes ``below``, a parameter status that
+    shows its interval under the experimental label. Any other fit status stands: a labelled
+    or withheld fit status already says more. At or above the floor this returns ``status``
+    unchanged.
 
     Parameters
     ----------
@@ -786,6 +787,9 @@ def unmeasured_estimand_status(
     floor : int or None, default None
         The estimate's floor (:func:`~cleverly._inference_status.estimand_interval_floor`).
         ``None`` reads the default floor of the fit's kind.
+    below : str, default "few_cluster_estimand_plugin"
+        The parameter status below ``floor``: ``"few_cluster_estimand_plugin"`` for a measured
+        estimate, ``"unmeasured_estimand_plugin"`` for one no study measured below 40 clusters.
 
     Returns
     -------
@@ -812,7 +816,60 @@ def unmeasured_estimand_status(
             else DEFAULT_POINT_INTERVAL_CLUSTERS
         )
     default = cluster_inference_status(cluster, strata=strata, weights=weights, minimum=floor)
-    return FEW_CLUSTER_ESTIMAND_STATUS if default == "few_cluster_plugin" else status
+    return below if default == "few_cluster_plugin" else status
+
+
+def follow_share(
+    probabilities: FloatArray,
+    *,
+    weights: FloatArray | None = None,
+    counted: BoolArray | None = None,
+) -> float:
+    r"""The share of the fit's rows that follow a regimen at every node they reach.
+
+    :math:`\hat f = \sum_i w_i U_i \prod_{k \le K_i} q_k / \sum_i w_i`, with :math:`q_k` the
+    regimen's probability of row :math:`i`'s observed treatment at node :math:`k` (an indicator
+    for a rule), :math:`K_i` the last node the row reaches, :math:`U_i` 0 for a row that is not
+    counted (censored before its last node, or with an unobserved outcome) and 1 otherwise, and
+    :math:`w_i` the fit's row weights. It orders regimens by the mean weight they put on the fit's
+    rows, and it reads the data and the declared regimen only, never a learner (X54 (l), plan 1.2
+    items 2 and 3). For a learned rule the probabilities are the indicator of the rule the fit
+    realized.
+
+    Parameters
+    ----------
+    probabilities : ndarray of float
+        ``(n,)`` or ``(n, K)``: the regimen's probability of each row's observed treatment at
+        each node, ``nan`` at a node the row does not reach.
+    weights : ndarray of float or None, default None
+        ``(n,)`` row weights; ``None`` for an unweighted fit. A zero-weight row does not count.
+    counted : ndarray of bool or None, default None
+        ``(n,)``: whether the row is uncensored through its last node, or its outcome observed.
+        A row that is not counts as not following. ``None`` counts every row.
+
+    Returns
+    -------
+    float
+        The follow share, in :math:`[0, 1]`.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from cleverly.inference.cluster import follow_share
+    >>> follow_share(np.array([1.0, 0.0, 1.0, 1.0]), counted=np.array([True, True, True, False]))
+    0.5
+    """
+    q = np.asarray(probabilities, dtype=float)
+    if q.ndim == 1:
+        q = q[:, None]
+    product = np.prod(np.where(np.isfinite(q), q, 1.0), axis=1)
+    if counted is not None:
+        product = np.where(np.asarray(counted, dtype=bool).reshape(-1), product, 0.0)
+    w = np.ones(product.size) if weights is None else np.asarray(weights, dtype=float).reshape(-1)
+    total = float(w.sum())
+    if total <= 0.0:
+        return float("nan")
+    return float(np.sum(w * product) / total)
 
 
 def cluster_reference_df(

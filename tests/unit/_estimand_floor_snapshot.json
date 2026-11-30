@@ -1,0 +1,3014 @@
+{
+ "drtmle_known | att atc rr or": {
+  "10": {
+   "REFUSED": "CapabilityError"
+  },
+  "14": {
+   "REFUSED": "CapabilityError"
+  },
+  "15": {
+   "REFUSED": "CapabilityError"
+  },
+  "39": {
+   "REFUSED": "CapabilityError"
+  },
+  "40": {
+   "REFUSED": "CapabilityError"
+  },
+  "5": {
+   "REFUSED": "CapabilityError"
+  },
+  "6": {
+   "REFUSED": "CapabilityError"
+  },
+  "7": {
+   "REFUSED": "CapabilityError"
+  },
+  "8": {
+   "REFUSED": "CapabilityError"
+  },
+  "9": {
+   "REFUSED": "CapabilityError"
+  }
+ },
+ "drtmle_known | ey_obs par paf": {
+  "10": {
+   "ate": "influence_curve",
+   "derived log ratio": "REFUSED ValueError",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey0": "few_cluster_estimand_plugin",
+   "ey1": "few_cluster_estimand_plugin",
+   "ey_obs": "influence_curve",
+   "paf": "influence_curve",
+   "par": "influence_curve"
+  },
+  "14": {
+   "ate": "influence_curve",
+   "derived log ratio": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey0": "few_cluster_estimand_plugin",
+   "ey1": "few_cluster_estimand_plugin",
+   "ey_obs": "influence_curve",
+   "paf": "influence_curve",
+   "par": "influence_curve"
+  },
+  "15": {
+   "ate": "influence_curve",
+   "derived log ratio": "REFUSED ValueError",
+   "derived ratio": "influence_curve",
+   "ey0": "influence_curve",
+   "ey1": "influence_curve",
+   "ey_obs": "influence_curve",
+   "paf": "influence_curve",
+   "par": "influence_curve"
+  },
+  "39": {
+   "ate": "influence_curve",
+   "derived log ratio": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey0": "influence_curve",
+   "ey1": "influence_curve",
+   "ey_obs": "influence_curve",
+   "paf": "influence_curve",
+   "par": "influence_curve"
+  },
+  "40": {
+   "ate": "influence_curve",
+   "derived log ratio": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey0": "influence_curve",
+   "ey1": "influence_curve",
+   "ey_obs": "influence_curve",
+   "paf": "influence_curve",
+   "par": "influence_curve"
+  },
+  "5": {
+   "ate": "few_cluster_plugin",
+   "derived log ratio": "few_cluster_plugin",
+   "derived ratio": "few_cluster_plugin",
+   "ey0": "few_cluster_plugin",
+   "ey1": "few_cluster_plugin",
+   "ey_obs": "few_cluster_plugin",
+   "paf": "few_cluster_plugin",
+   "par": "few_cluster_plugin"
+  },
+  "6": {
+   "ate": "few_cluster_plugin",
+   "derived log ratio": "REFUSED ValueError",
+   "derived ratio": "few_cluster_plugin",
+   "ey0": "few_cluster_plugin",
+   "ey1": "few_cluster_plugin",
+   "ey_obs": "few_cluster_plugin",
+   "paf": "few_cluster_plugin",
+   "par": "few_cluster_plugin"
+  },
+  "7": {
+   "ate": "few_cluster_plugin",
+   "derived log ratio": "few_cluster_plugin",
+   "derived ratio": "few_cluster_plugin",
+   "ey0": "few_cluster_plugin",
+   "ey1": "few_cluster_plugin",
+   "ey_obs": "few_cluster_plugin",
+   "paf": "few_cluster_plugin",
+   "par": "few_cluster_plugin"
+  },
+  "8": {
+   "ate": "influence_curve",
+   "derived log ratio": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey0": "few_cluster_estimand_plugin",
+   "ey1": "few_cluster_estimand_plugin",
+   "ey_obs": "few_cluster_estimand_plugin",
+   "paf": "few_cluster_estimand_plugin",
+   "par": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate": "influence_curve",
+   "derived log ratio": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey0": "few_cluster_estimand_plugin",
+   "ey1": "few_cluster_estimand_plugin",
+   "ey_obs": "few_cluster_estimand_plugin",
+   "paf": "few_cluster_estimand_plugin",
+   "par": "few_cluster_estimand_plugin"
+  }
+ },
+ "drtmle_known | ipsi": {
+  "10": {
+   "REFUSED": "CapabilityError"
+  },
+  "14": {
+   "REFUSED": "CapabilityError"
+  },
+  "15": {
+   "REFUSED": "CapabilityError"
+  },
+  "39": {
+   "REFUSED": "CapabilityError"
+  },
+  "40": {
+   "REFUSED": "CapabilityError"
+  },
+  "5": {
+   "REFUSED": "CapabilityError"
+  },
+  "6": {
+   "REFUSED": "CapabilityError"
+  },
+  "7": {
+   "REFUSED": "CapabilityError"
+  },
+  "8": {
+   "REFUSED": "CapabilityError"
+  },
+  "9": {
+   "REFUSED": "CapabilityError"
+  }
+ },
+ "drtmle_known | known rule": {
+  "10": {
+   "REFUSED": "CapabilityError"
+  },
+  "14": {
+   "REFUSED": "CapabilityError"
+  },
+  "15": {
+   "REFUSED": "CapabilityError"
+  },
+  "39": {
+   "REFUSED": "CapabilityError"
+  },
+  "40": {
+   "REFUSED": "CapabilityError"
+  },
+  "5": {
+   "REFUSED": "CapabilityError"
+  },
+  "6": {
+   "REFUSED": "CapabilityError"
+  },
+  "7": {
+   "REFUSED": "CapabilityError"
+  },
+  "8": {
+   "REFUSED": "CapabilityError"
+  },
+  "9": {
+   "REFUSED": "CapabilityError"
+  }
+ },
+ "drtmle_known | known stochastic": {
+  "10": {
+   "REFUSED": "CapabilityError"
+  },
+  "14": {
+   "REFUSED": "CapabilityError"
+  },
+  "15": {
+   "REFUSED": "CapabilityError"
+  },
+  "39": {
+   "REFUSED": "CapabilityError"
+  },
+  "40": {
+   "REFUSED": "CapabilityError"
+  },
+  "5": {
+   "REFUSED": "CapabilityError"
+  },
+  "6": {
+   "REFUSED": "CapabilityError"
+  },
+  "7": {
+   "REFUSED": "CapabilityError"
+  },
+  "8": {
+   "REFUSED": "CapabilityError"
+  },
+  "9": {
+   "REFUSED": "CapabilityError"
+  }
+ },
+ "drtmle_known | learned rule": {
+  "10": {
+   "REFUSED": "CapabilityError"
+  },
+  "14": {
+   "REFUSED": "CapabilityError"
+  },
+  "15": {
+   "REFUSED": "CapabilityError"
+  },
+  "39": {
+   "REFUSED": "CapabilityError"
+  },
+  "40": {
+   "REFUSED": "CapabilityError"
+  },
+  "5": {
+   "REFUSED": "CapabilityError"
+  },
+  "6": {
+   "REFUSED": "CapabilityError"
+  },
+  "7": {
+   "REFUSED": "CapabilityError"
+  },
+  "8": {
+   "REFUSED": "CapabilityError"
+  },
+  "9": {
+   "REFUSED": "CapabilityError"
+  }
+ },
+ "drtmle_known | projection": {
+  "10": {
+   "cate_projection[(intercept)]": "influence_curve",
+   "cate_projection[W1]": "influence_curve"
+  },
+  "14": {
+   "cate_projection[(intercept)]": "influence_curve",
+   "cate_projection[W1]": "influence_curve"
+  },
+  "15": {
+   "cate_projection[(intercept)]": "influence_curve",
+   "cate_projection[W1]": "influence_curve"
+  },
+  "39": {
+   "cate_projection[(intercept)]": "influence_curve",
+   "cate_projection[W1]": "influence_curve"
+  },
+  "40": {
+   "cate_projection[(intercept)]": "influence_curve",
+   "cate_projection[W1]": "influence_curve"
+  },
+  "5": {
+   "cate_projection[(intercept)]": "few_cluster_plugin",
+   "cate_projection[W1]": "few_cluster_plugin"
+  },
+  "6": {
+   "cate_projection[(intercept)]": "few_cluster_plugin",
+   "cate_projection[W1]": "few_cluster_plugin"
+  },
+  "7": {
+   "cate_projection[(intercept)]": "few_cluster_plugin",
+   "cate_projection[W1]": "few_cluster_plugin"
+  },
+  "8": {
+   "cate_projection[(intercept)]": "few_cluster_estimand_plugin",
+   "cate_projection[W1]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "cate_projection[(intercept)]": "few_cluster_estimand_plugin",
+   "cate_projection[W1]": "few_cluster_estimand_plugin"
+  }
+ },
+ "drtmle_known | rr tilt": {
+  "10": {
+   "REFUSED": "CapabilityError"
+  },
+  "14": {
+   "REFUSED": "CapabilityError"
+  },
+  "15": {
+   "REFUSED": "CapabilityError"
+  },
+  "39": {
+   "REFUSED": "CapabilityError"
+  },
+  "40": {
+   "REFUSED": "CapabilityError"
+  },
+  "5": {
+   "REFUSED": "CapabilityError"
+  },
+  "6": {
+   "REFUSED": "CapabilityError"
+  },
+  "7": {
+   "REFUSED": "CapabilityError"
+  },
+  "8": {
+   "REFUSED": "CapabilityError"
+  },
+  "9": {
+   "REFUSED": "CapabilityError"
+  }
+ },
+ "drtmle_known | strata": {
+  "10": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "influence_curve",
+   "ate[S=1.0]": "influence_curve",
+   "ey0": "few_cluster_estimand_plugin",
+   "ey0[S=0.0]": "influence_curve",
+   "ey0[S=1.0]": "influence_curve",
+   "ey1": "few_cluster_estimand_plugin",
+   "ey1[S=0.0]": "influence_curve",
+   "ey1[S=1.0]": "influence_curve"
+  },
+  "14": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "influence_curve",
+   "ate[S=1.0]": "influence_curve",
+   "ey0": "few_cluster_estimand_plugin",
+   "ey0[S=0.0]": "influence_curve",
+   "ey0[S=1.0]": "influence_curve",
+   "ey1": "few_cluster_estimand_plugin",
+   "ey1[S=0.0]": "influence_curve",
+   "ey1[S=1.0]": "influence_curve"
+  },
+  "15": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "influence_curve",
+   "ate[S=1.0]": "influence_curve",
+   "ey0": "influence_curve",
+   "ey0[S=0.0]": "influence_curve",
+   "ey0[S=1.0]": "influence_curve",
+   "ey1": "influence_curve",
+   "ey1[S=0.0]": "influence_curve",
+   "ey1[S=1.0]": "influence_curve"
+  },
+  "39": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "influence_curve",
+   "ate[S=1.0]": "influence_curve",
+   "ey0": "influence_curve",
+   "ey0[S=0.0]": "influence_curve",
+   "ey0[S=1.0]": "influence_curve",
+   "ey1": "influence_curve",
+   "ey1[S=0.0]": "influence_curve",
+   "ey1[S=1.0]": "influence_curve"
+  },
+  "40": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "influence_curve",
+   "ate[S=1.0]": "influence_curve",
+   "ey0": "influence_curve",
+   "ey0[S=0.0]": "influence_curve",
+   "ey0[S=1.0]": "influence_curve",
+   "ey1": "influence_curve",
+   "ey1[S=0.0]": "influence_curve",
+   "ey1[S=1.0]": "influence_curve"
+  },
+  "5": {
+   "ate": "few_cluster_plugin",
+   "ate[S=0.0]": "few_cluster_plugin",
+   "ate[S=1.0]": "few_cluster_plugin",
+   "ey0": "few_cluster_plugin",
+   "ey0[S=0.0]": "few_cluster_plugin",
+   "ey0[S=1.0]": "few_cluster_plugin",
+   "ey1": "few_cluster_plugin",
+   "ey1[S=0.0]": "few_cluster_plugin",
+   "ey1[S=1.0]": "few_cluster_plugin"
+  },
+  "6": {
+   "ate": "few_cluster_plugin",
+   "ate[S=0.0]": "few_cluster_plugin",
+   "ate[S=1.0]": "few_cluster_plugin",
+   "ey0": "few_cluster_plugin",
+   "ey0[S=0.0]": "few_cluster_plugin",
+   "ey0[S=1.0]": "few_cluster_plugin",
+   "ey1": "few_cluster_plugin",
+   "ey1[S=0.0]": "few_cluster_plugin",
+   "ey1[S=1.0]": "few_cluster_plugin"
+  },
+  "7": {
+   "ate": "few_cluster_plugin",
+   "ate[S=0.0]": "few_cluster_plugin",
+   "ate[S=1.0]": "few_cluster_plugin",
+   "ey0": "few_cluster_plugin",
+   "ey0[S=0.0]": "few_cluster_plugin",
+   "ey0[S=1.0]": "few_cluster_plugin",
+   "ey1": "few_cluster_plugin",
+   "ey1[S=0.0]": "few_cluster_plugin",
+   "ey1[S=1.0]": "few_cluster_plugin"
+  },
+  "8": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "few_cluster_estimand_plugin",
+   "ate[S=1.0]": "few_cluster_estimand_plugin",
+   "ey0": "few_cluster_estimand_plugin",
+   "ey0[S=0.0]": "few_cluster_estimand_plugin",
+   "ey0[S=1.0]": "few_cluster_estimand_plugin",
+   "ey1": "few_cluster_estimand_plugin",
+   "ey1[S=0.0]": "few_cluster_estimand_plugin",
+   "ey1[S=1.0]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "few_cluster_estimand_plugin",
+   "ate[S=1.0]": "few_cluster_estimand_plugin",
+   "ey0": "few_cluster_estimand_plugin",
+   "ey0[S=0.0]": "few_cluster_estimand_plugin",
+   "ey0[S=1.0]": "few_cluster_estimand_plugin",
+   "ey1": "few_cluster_estimand_plugin",
+   "ey1[S=0.0]": "few_cluster_estimand_plugin",
+   "ey1[S=1.0]": "few_cluster_estimand_plugin"
+  }
+ },
+ "ltmle_cross_fitted | three levels": {
+  "11": {
+   "ate_regimen[one vs zero]": "few_cluster_estimand_plugin",
+   "ate_regimen[two vs zero]": "few_cluster_estimand_plugin",
+   "ey_regimen[one]": "few_cluster_estimand_plugin",
+   "ey_regimen[two]": "few_cluster_estimand_plugin",
+   "ey_regimen[zero]": "few_cluster_estimand_plugin"
+  },
+  "12": {
+   "ate_regimen[one vs zero]": "few_cluster_estimand_plugin",
+   "ate_regimen[two vs zero]": "few_cluster_estimand_plugin",
+   "ey_regimen[one]": "few_cluster_estimand_plugin",
+   "ey_regimen[two]": "few_cluster_estimand_plugin",
+   "ey_regimen[zero]": "few_cluster_estimand_plugin"
+  },
+  "19": {
+   "ate_regimen[one vs zero]": "few_cluster_estimand_plugin",
+   "ate_regimen[two vs zero]": "few_cluster_estimand_plugin",
+   "ey_regimen[one]": "few_cluster_estimand_plugin",
+   "ey_regimen[two]": "few_cluster_estimand_plugin",
+   "ey_regimen[zero]": "few_cluster_estimand_plugin"
+  },
+  "20": {
+   "ate_regimen[one vs zero]": "influence_curve",
+   "ate_regimen[two vs zero]": "influence_curve",
+   "ey_regimen[one]": "influence_curve",
+   "ey_regimen[two]": "influence_curve",
+   "ey_regimen[zero]": "influence_curve"
+  },
+  "39": {
+   "ate_regimen[one vs zero]": "influence_curve",
+   "ate_regimen[two vs zero]": "influence_curve",
+   "ey_regimen[one]": "influence_curve",
+   "ey_regimen[two]": "influence_curve",
+   "ey_regimen[zero]": "influence_curve"
+  },
+  "4": {
+   "ate_regimen[one vs zero]": "few_cluster_estimand_plugin",
+   "ate_regimen[two vs zero]": "few_cluster_estimand_plugin",
+   "ey_regimen[one]": "few_cluster_estimand_plugin",
+   "ey_regimen[two]": "few_cluster_estimand_plugin",
+   "ey_regimen[zero]": "few_cluster_estimand_plugin"
+  },
+  "40": {
+   "ate_regimen[one vs zero]": "influence_curve",
+   "ate_regimen[two vs zero]": "influence_curve",
+   "ey_regimen[one]": "influence_curve",
+   "ey_regimen[two]": "influence_curve",
+   "ey_regimen[zero]": "influence_curve"
+  },
+  "5": {
+   "ate_regimen[one vs zero]": "few_cluster_estimand_plugin",
+   "ate_regimen[two vs zero]": "few_cluster_estimand_plugin",
+   "ey_regimen[one]": "few_cluster_estimand_plugin",
+   "ey_regimen[two]": "few_cluster_estimand_plugin",
+   "ey_regimen[zero]": "few_cluster_estimand_plugin"
+  },
+  "6": {
+   "ate_regimen[one vs zero]": "few_cluster_estimand_plugin",
+   "ate_regimen[two vs zero]": "few_cluster_estimand_plugin",
+   "ey_regimen[one]": "few_cluster_estimand_plugin",
+   "ey_regimen[two]": "few_cluster_estimand_plugin",
+   "ey_regimen[zero]": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "ate_regimen[one vs zero]": "few_cluster_estimand_plugin",
+   "ate_regimen[two vs zero]": "few_cluster_estimand_plugin",
+   "ey_regimen[one]": "few_cluster_estimand_plugin",
+   "ey_regimen[two]": "few_cluster_estimand_plugin",
+   "ey_regimen[zero]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate_regimen[one vs zero]": "few_cluster_estimand_plugin",
+   "ate_regimen[two vs zero]": "few_cluster_estimand_plugin",
+   "ey_regimen[one]": "few_cluster_estimand_plugin",
+   "ey_regimen[two]": "few_cluster_estimand_plugin",
+   "ey_regimen[zero]": "few_cluster_estimand_plugin"
+  }
+ },
+ "ltmle_cross_fitted | two nodes censored rule": {
+  "11": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[never]": "influence_curve",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "12": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[never]": "influence_curve",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "19": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[never]": "influence_curve",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "20": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[treat then continue if l2 positive vs never]": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[never]": "influence_curve",
+   "ey_regimen[treat then continue if l2 positive]": "influence_curve"
+  },
+  "39": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[treat then continue if l2 positive vs never]": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[never]": "influence_curve",
+   "ey_regimen[treat then continue if l2 positive]": "influence_curve"
+  },
+  "4": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "40": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[treat then continue if l2 positive vs never]": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[never]": "influence_curve",
+   "ey_regimen[treat then continue if l2 positive]": "influence_curve"
+  },
+  "5": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "6": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[never]": "influence_curve",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  }
+ },
+ "ltmle_cross_fitted | two nodes censored stochastic": {
+  "11": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[mix vs never]": "few_cluster_estimand_plugin",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[mix]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "influence_curve",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "12": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[mix vs never]": "few_cluster_estimand_plugin",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[mix]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "influence_curve",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "19": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[mix vs never]": "few_cluster_estimand_plugin",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[mix]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "influence_curve",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "20": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[mix vs never]": "influence_curve",
+   "ate_regimen[treat then continue if l2 positive vs never]": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[mix]": "influence_curve",
+   "ey_regimen[never]": "influence_curve",
+   "ey_regimen[treat then continue if l2 positive]": "influence_curve"
+  },
+  "39": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[mix vs never]": "influence_curve",
+   "ate_regimen[treat then continue if l2 positive vs never]": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[mix]": "influence_curve",
+   "ey_regimen[never]": "influence_curve",
+   "ey_regimen[treat then continue if l2 positive]": "influence_curve"
+  },
+  "4": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[mix vs never]": "few_cluster_estimand_plugin",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[mix]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "40": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[mix vs never]": "influence_curve",
+   "ate_regimen[treat then continue if l2 positive vs never]": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[mix]": "influence_curve",
+   "ey_regimen[never]": "influence_curve",
+   "ey_regimen[treat then continue if l2 positive]": "influence_curve"
+  },
+  "5": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[mix vs never]": "few_cluster_estimand_plugin",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[mix]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "6": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[mix vs never]": "few_cluster_estimand_plugin",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[mix]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[mix vs never]": "few_cluster_estimand_plugin",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[mix]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[mix vs never]": "few_cluster_estimand_plugin",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[mix]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "influence_curve",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  }
+ },
+ "ltmle_cross_fitted | two nodes uncensored rule": {
+  "11": {
+   "ate_regimen[always vs never]": "few_cluster_estimand_plugin",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "12": {
+   "ate_regimen[always vs never]": "few_cluster_estimand_plugin",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "19": {
+   "ate_regimen[always vs never]": "few_cluster_estimand_plugin",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "20": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[treat then continue if l2 positive vs never]": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[never]": "influence_curve",
+   "ey_regimen[treat then continue if l2 positive]": "influence_curve"
+  },
+  "39": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[treat then continue if l2 positive vs never]": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[never]": "influence_curve",
+   "ey_regimen[treat then continue if l2 positive]": "influence_curve"
+  },
+  "4": {
+   "ate_regimen[always vs never]": "few_cluster_estimand_plugin",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "40": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[treat then continue if l2 positive vs never]": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[never]": "influence_curve",
+   "ey_regimen[treat then continue if l2 positive]": "influence_curve"
+  },
+  "5": {
+   "ate_regimen[always vs never]": "few_cluster_estimand_plugin",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "6": {
+   "ate_regimen[always vs never]": "few_cluster_estimand_plugin",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "ate_regimen[always vs never]": "few_cluster_estimand_plugin",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate_regimen[always vs never]": "few_cluster_estimand_plugin",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  }
+ },
+ "ltmle_in_sample | one node": {
+  "11": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin"
+  },
+  "12": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[never]": "influence_curve"
+  },
+  "19": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[never]": "influence_curve"
+  },
+  "20": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[never]": "influence_curve"
+  },
+  "39": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[never]": "influence_curve"
+  },
+  "4": {
+   "ate_regimen[always vs never]": "few_cluster_plugin",
+   "derived ratio": "few_cluster_plugin",
+   "ey_regimen[always]": "few_cluster_plugin",
+   "ey_regimen[never]": "few_cluster_plugin"
+  },
+  "40": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[never]": "influence_curve"
+  },
+  "5": {
+   "ate_regimen[always vs never]": "few_cluster_plugin",
+   "derived ratio": "few_cluster_plugin",
+   "ey_regimen[always]": "few_cluster_plugin",
+   "ey_regimen[never]": "few_cluster_plugin"
+  },
+  "6": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin"
+  }
+ },
+ "ltmle_in_sample | one node msm": {
+  "11": {
+   "msm_regimen[(intercept)]": "few_cluster_estimand_plugin",
+   "msm_regimen[a]": "few_cluster_estimand_plugin"
+  },
+  "12": {
+   "msm_regimen[(intercept)]": "few_cluster_estimand_plugin",
+   "msm_regimen[a]": "few_cluster_estimand_plugin"
+  },
+  "19": {
+   "msm_regimen[(intercept)]": "few_cluster_estimand_plugin",
+   "msm_regimen[a]": "few_cluster_estimand_plugin"
+  },
+  "20": {
+   "msm_regimen[(intercept)]": "influence_curve",
+   "msm_regimen[a]": "influence_curve"
+  },
+  "39": {
+   "msm_regimen[(intercept)]": "influence_curve",
+   "msm_regimen[a]": "influence_curve"
+  },
+  "4": {
+   "msm_regimen[(intercept)]": "few_cluster_plugin",
+   "msm_regimen[a]": "few_cluster_plugin"
+  },
+  "40": {
+   "msm_regimen[(intercept)]": "influence_curve",
+   "msm_regimen[a]": "influence_curve"
+  },
+  "5": {
+   "msm_regimen[(intercept)]": "few_cluster_plugin",
+   "msm_regimen[a]": "few_cluster_plugin"
+  },
+  "6": {
+   "msm_regimen[(intercept)]": "few_cluster_estimand_plugin",
+   "msm_regimen[a]": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "msm_regimen[(intercept)]": "few_cluster_estimand_plugin",
+   "msm_regimen[a]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "msm_regimen[(intercept)]": "few_cluster_estimand_plugin",
+   "msm_regimen[a]": "few_cluster_estimand_plugin"
+  }
+ },
+ "ltmle_in_sample | three levels": {
+  "11": {
+   "ate_regimen[one vs zero]": "few_cluster_estimand_plugin",
+   "ate_regimen[two vs zero]": "few_cluster_estimand_plugin",
+   "ey_regimen[one]": "few_cluster_estimand_plugin",
+   "ey_regimen[two]": "few_cluster_estimand_plugin",
+   "ey_regimen[zero]": "few_cluster_estimand_plugin"
+  },
+  "12": {
+   "ate_regimen[one vs zero]": "few_cluster_estimand_plugin",
+   "ate_regimen[two vs zero]": "few_cluster_estimand_plugin",
+   "ey_regimen[one]": "few_cluster_estimand_plugin",
+   "ey_regimen[two]": "few_cluster_estimand_plugin",
+   "ey_regimen[zero]": "few_cluster_estimand_plugin"
+  },
+  "19": {
+   "ate_regimen[one vs zero]": "few_cluster_estimand_plugin",
+   "ate_regimen[two vs zero]": "few_cluster_estimand_plugin",
+   "ey_regimen[one]": "few_cluster_estimand_plugin",
+   "ey_regimen[two]": "few_cluster_estimand_plugin",
+   "ey_regimen[zero]": "few_cluster_estimand_plugin"
+  },
+  "20": {
+   "ate_regimen[one vs zero]": "influence_curve",
+   "ate_regimen[two vs zero]": "influence_curve",
+   "ey_regimen[one]": "influence_curve",
+   "ey_regimen[two]": "influence_curve",
+   "ey_regimen[zero]": "influence_curve"
+  },
+  "39": {
+   "ate_regimen[one vs zero]": "influence_curve",
+   "ate_regimen[two vs zero]": "influence_curve",
+   "ey_regimen[one]": "influence_curve",
+   "ey_regimen[two]": "influence_curve",
+   "ey_regimen[zero]": "influence_curve"
+  },
+  "4": {
+   "ate_regimen[one vs zero]": "few_cluster_plugin",
+   "ate_regimen[two vs zero]": "few_cluster_plugin",
+   "ey_regimen[one]": "few_cluster_plugin",
+   "ey_regimen[two]": "few_cluster_plugin",
+   "ey_regimen[zero]": "few_cluster_plugin"
+  },
+  "40": {
+   "ate_regimen[one vs zero]": "influence_curve",
+   "ate_regimen[two vs zero]": "influence_curve",
+   "ey_regimen[one]": "influence_curve",
+   "ey_regimen[two]": "influence_curve",
+   "ey_regimen[zero]": "influence_curve"
+  },
+  "5": {
+   "ate_regimen[one vs zero]": "few_cluster_plugin",
+   "ate_regimen[two vs zero]": "few_cluster_plugin",
+   "ey_regimen[one]": "few_cluster_plugin",
+   "ey_regimen[two]": "few_cluster_plugin",
+   "ey_regimen[zero]": "few_cluster_plugin"
+  },
+  "6": {
+   "ate_regimen[one vs zero]": "few_cluster_estimand_plugin",
+   "ate_regimen[two vs zero]": "few_cluster_estimand_plugin",
+   "ey_regimen[one]": "few_cluster_estimand_plugin",
+   "ey_regimen[two]": "few_cluster_estimand_plugin",
+   "ey_regimen[zero]": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "ate_regimen[one vs zero]": "few_cluster_estimand_plugin",
+   "ate_regimen[two vs zero]": "few_cluster_estimand_plugin",
+   "ey_regimen[one]": "few_cluster_estimand_plugin",
+   "ey_regimen[two]": "few_cluster_estimand_plugin",
+   "ey_regimen[zero]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate_regimen[one vs zero]": "few_cluster_estimand_plugin",
+   "ate_regimen[two vs zero]": "few_cluster_estimand_plugin",
+   "ey_regimen[one]": "few_cluster_estimand_plugin",
+   "ey_regimen[two]": "few_cluster_estimand_plugin",
+   "ey_regimen[zero]": "few_cluster_estimand_plugin"
+  }
+ },
+ "ltmle_in_sample | two nodes censored rule": {
+  "11": {
+   "ate_regimen[always vs never]": "few_cluster_estimand_plugin",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "12": {
+   "ate_regimen[always vs never]": "few_cluster_estimand_plugin",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "19": {
+   "ate_regimen[always vs never]": "few_cluster_estimand_plugin",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "20": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[treat then continue if l2 positive vs never]": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[never]": "influence_curve",
+   "ey_regimen[treat then continue if l2 positive]": "influence_curve"
+  },
+  "39": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[treat then continue if l2 positive vs never]": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[never]": "influence_curve",
+   "ey_regimen[treat then continue if l2 positive]": "influence_curve"
+  },
+  "4": {
+   "ate_regimen[always vs never]": "few_cluster_plugin",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_plugin",
+   "derived ratio": "few_cluster_plugin",
+   "ey_regimen[always]": "few_cluster_plugin",
+   "ey_regimen[never]": "few_cluster_plugin",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_plugin"
+  },
+  "40": {
+   "ate_regimen[always vs never]": "influence_curve",
+   "ate_regimen[treat then continue if l2 positive vs never]": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey_regimen[always]": "influence_curve",
+   "ey_regimen[never]": "influence_curve",
+   "ey_regimen[treat then continue if l2 positive]": "influence_curve"
+  },
+  "5": {
+   "ate_regimen[always vs never]": "few_cluster_plugin",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_plugin",
+   "derived ratio": "few_cluster_plugin",
+   "ey_regimen[always]": "few_cluster_plugin",
+   "ey_regimen[never]": "few_cluster_plugin",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_plugin"
+  },
+  "6": {
+   "ate_regimen[always vs never]": "few_cluster_estimand_plugin",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "ate_regimen[always vs never]": "few_cluster_estimand_plugin",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate_regimen[always vs never]": "few_cluster_estimand_plugin",
+   "ate_regimen[treat then continue if l2 positive vs never]": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey_regimen[always]": "few_cluster_estimand_plugin",
+   "ey_regimen[never]": "few_cluster_estimand_plugin",
+   "ey_regimen[treat then continue if l2 positive]": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_fold_evaluated_estimated | three-arm": {
+  "10": {
+   "ate[1.0 vs 0.0]": "influence_curve",
+   "ate[2.0 vs 0.0]": "influence_curve",
+   "ey[0.0]": "influence_curve",
+   "ey[1.0]": "influence_curve",
+   "ey[2.0]": "influence_curve"
+  },
+  "14": {
+   "ate[1.0 vs 0.0]": "influence_curve",
+   "ate[2.0 vs 0.0]": "influence_curve",
+   "ey[0.0]": "influence_curve",
+   "ey[1.0]": "influence_curve",
+   "ey[2.0]": "influence_curve"
+  },
+  "15": {
+   "ate[1.0 vs 0.0]": "influence_curve",
+   "ate[2.0 vs 0.0]": "influence_curve",
+   "ey[0.0]": "influence_curve",
+   "ey[1.0]": "influence_curve",
+   "ey[2.0]": "influence_curve"
+  },
+  "39": {
+   "ate[1.0 vs 0.0]": "influence_curve",
+   "ate[2.0 vs 0.0]": "influence_curve",
+   "ey[0.0]": "influence_curve",
+   "ey[1.0]": "influence_curve",
+   "ey[2.0]": "influence_curve"
+  },
+  "40": {
+   "ate[1.0 vs 0.0]": "influence_curve",
+   "ate[2.0 vs 0.0]": "influence_curve",
+   "ey[0.0]": "influence_curve",
+   "ey[1.0]": "influence_curve",
+   "ey[2.0]": "influence_curve"
+  },
+  "5": {
+   "ate[1.0 vs 0.0]": "few_cluster_plugin",
+   "ate[2.0 vs 0.0]": "few_cluster_plugin",
+   "ey[0.0]": "few_cluster_plugin",
+   "ey[1.0]": "few_cluster_plugin",
+   "ey[2.0]": "few_cluster_plugin"
+  },
+  "6": {
+   "ate[1.0 vs 0.0]": "few_cluster_plugin",
+   "ate[2.0 vs 0.0]": "few_cluster_plugin",
+   "ey[0.0]": "few_cluster_plugin",
+   "ey[1.0]": "few_cluster_plugin",
+   "ey[2.0]": "few_cluster_plugin"
+  },
+  "7": {
+   "ate[1.0 vs 0.0]": "few_cluster_plugin",
+   "ate[2.0 vs 0.0]": "few_cluster_plugin",
+   "ey[0.0]": "few_cluster_plugin",
+   "ey[1.0]": "few_cluster_plugin",
+   "ey[2.0]": "few_cluster_plugin"
+  },
+  "8": {
+   "ate[1.0 vs 0.0]": "few_cluster_estimand_plugin",
+   "ate[2.0 vs 0.0]": "few_cluster_estimand_plugin",
+   "ey[0.0]": "few_cluster_estimand_plugin",
+   "ey[1.0]": "few_cluster_estimand_plugin",
+   "ey[2.0]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate[1.0 vs 0.0]": "few_cluster_estimand_plugin",
+   "ate[2.0 vs 0.0]": "few_cluster_estimand_plugin",
+   "ey[0.0]": "few_cluster_estimand_plugin",
+   "ey[1.0]": "few_cluster_estimand_plugin",
+   "ey[2.0]": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_fold_evaluated_known | att atc rr or": {
+  "10": {
+   "REFUSED": "CapabilityError"
+  },
+  "14": {
+   "REFUSED": "CapabilityError"
+  },
+  "15": {
+   "REFUSED": "CapabilityError"
+  },
+  "39": {
+   "REFUSED": "CapabilityError"
+  },
+  "40": {
+   "REFUSED": "CapabilityError"
+  },
+  "5": {
+   "REFUSED": "CapabilityError"
+  },
+  "6": {
+   "REFUSED": "CapabilityError"
+  },
+  "7": {
+   "REFUSED": "CapabilityError"
+  },
+  "8": {
+   "REFUSED": "CapabilityError"
+  },
+  "9": {
+   "REFUSED": "CapabilityError"
+  }
+ },
+ "tmle_fold_evaluated_known | ey_obs par paf": {
+  "10": {
+   "ate": "influence_curve",
+   "derived log ratio": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey0": "influence_curve",
+   "ey1": "influence_curve",
+   "ey_obs": "influence_curve",
+   "paf": "influence_curve",
+   "par": "influence_curve"
+  },
+  "14": {
+   "ate": "influence_curve",
+   "derived log ratio": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey0": "influence_curve",
+   "ey1": "influence_curve",
+   "ey_obs": "influence_curve",
+   "paf": "influence_curve",
+   "par": "influence_curve"
+  },
+  "15": {
+   "ate": "influence_curve",
+   "derived log ratio": "REFUSED ValueError",
+   "derived ratio": "influence_curve",
+   "ey0": "influence_curve",
+   "ey1": "influence_curve",
+   "ey_obs": "influence_curve",
+   "paf": "influence_curve",
+   "par": "influence_curve"
+  },
+  "39": {
+   "ate": "influence_curve",
+   "derived log ratio": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey0": "influence_curve",
+   "ey1": "influence_curve",
+   "ey_obs": "influence_curve",
+   "paf": "influence_curve",
+   "par": "influence_curve"
+  },
+  "40": {
+   "ate": "influence_curve",
+   "derived log ratio": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey0": "influence_curve",
+   "ey1": "influence_curve",
+   "ey_obs": "influence_curve",
+   "paf": "influence_curve",
+   "par": "influence_curve"
+  },
+  "5": {
+   "ate": "few_cluster_plugin",
+   "derived log ratio": "few_cluster_plugin",
+   "derived ratio": "few_cluster_plugin",
+   "ey0": "few_cluster_plugin",
+   "ey1": "few_cluster_plugin",
+   "ey_obs": "few_cluster_plugin",
+   "paf": "few_cluster_plugin",
+   "par": "few_cluster_plugin"
+  },
+  "6": {
+   "ate": "few_cluster_plugin",
+   "derived log ratio": "REFUSED ValueError",
+   "derived ratio": "few_cluster_plugin",
+   "ey0": "few_cluster_plugin",
+   "ey1": "few_cluster_plugin",
+   "ey_obs": "few_cluster_plugin",
+   "paf": "few_cluster_plugin",
+   "par": "few_cluster_plugin"
+  },
+  "7": {
+   "ate": "few_cluster_plugin",
+   "derived log ratio": "REFUSED ValueError",
+   "derived ratio": "few_cluster_plugin",
+   "ey0": "few_cluster_plugin",
+   "ey1": "few_cluster_plugin",
+   "ey_obs": "few_cluster_plugin",
+   "paf": "few_cluster_plugin",
+   "par": "few_cluster_plugin"
+  },
+  "8": {
+   "ate": "influence_curve",
+   "derived log ratio": "REFUSED ValueError",
+   "derived ratio": "influence_curve",
+   "ey0": "influence_curve",
+   "ey1": "influence_curve",
+   "ey_obs": "few_cluster_estimand_plugin",
+   "paf": "few_cluster_estimand_plugin",
+   "par": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate": "influence_curve",
+   "derived log ratio": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey0": "influence_curve",
+   "ey1": "influence_curve",
+   "ey_obs": "few_cluster_estimand_plugin",
+   "paf": "few_cluster_estimand_plugin",
+   "par": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_fold_evaluated_known | ipsi": {
+  "10": {
+   "ey_ipsi[odds x2]": "influence_curve"
+  },
+  "14": {
+   "ey_ipsi[odds x2]": "influence_curve"
+  },
+  "15": {
+   "ey_ipsi[odds x2]": "influence_curve"
+  },
+  "39": {
+   "ey_ipsi[odds x2]": "influence_curve"
+  },
+  "40": {
+   "ey_ipsi[odds x2]": "influence_curve"
+  },
+  "5": {
+   "ey_ipsi[odds x2]": "few_cluster_plugin"
+  },
+  "6": {
+   "ey_ipsi[odds x2]": "few_cluster_plugin"
+  },
+  "7": {
+   "ey_ipsi[odds x2]": "few_cluster_plugin"
+  },
+  "8": {
+   "ey_ipsi[odds x2]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ey_ipsi[odds x2]": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_fold_evaluated_known | known rule": {
+  "10": {
+   "ate_regime[never vs w1pos]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[w1pos]": "influence_curve"
+  },
+  "14": {
+   "ate_regime[never vs w1pos]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[w1pos]": "influence_curve"
+  },
+  "15": {
+   "ate_regime[never vs w1pos]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[w1pos]": "influence_curve"
+  },
+  "39": {
+   "ate_regime[never vs w1pos]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[w1pos]": "influence_curve"
+  },
+  "40": {
+   "ate_regime[never vs w1pos]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[w1pos]": "influence_curve"
+  },
+  "5": {
+   "ate_regime[never vs w1pos]": "few_cluster_plugin",
+   "ey_regime[never]": "few_cluster_plugin",
+   "ey_regime[w1pos]": "few_cluster_plugin"
+  },
+  "6": {
+   "ate_regime[never vs w1pos]": "few_cluster_plugin",
+   "ey_regime[never]": "few_cluster_plugin",
+   "ey_regime[w1pos]": "few_cluster_plugin"
+  },
+  "7": {
+   "ate_regime[never vs w1pos]": "few_cluster_plugin",
+   "ey_regime[never]": "few_cluster_plugin",
+   "ey_regime[w1pos]": "few_cluster_plugin"
+  },
+  "8": {
+   "ate_regime[never vs w1pos]": "few_cluster_estimand_plugin",
+   "ey_regime[never]": "few_cluster_estimand_plugin",
+   "ey_regime[w1pos]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate_regime[never vs w1pos]": "few_cluster_estimand_plugin",
+   "ey_regime[never]": "few_cluster_estimand_plugin",
+   "ey_regime[w1pos]": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_fold_evaluated_known | known stochastic": {
+  "10": {
+   "ate_regime[never vs p07]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[p07]": "influence_curve"
+  },
+  "14": {
+   "ate_regime[never vs p07]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[p07]": "influence_curve"
+  },
+  "15": {
+   "ate_regime[never vs p07]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[p07]": "influence_curve"
+  },
+  "39": {
+   "ate_regime[never vs p07]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[p07]": "influence_curve"
+  },
+  "40": {
+   "ate_regime[never vs p07]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[p07]": "influence_curve"
+  },
+  "5": {
+   "ate_regime[never vs p07]": "few_cluster_plugin",
+   "ey_regime[never]": "few_cluster_plugin",
+   "ey_regime[p07]": "few_cluster_plugin"
+  },
+  "6": {
+   "ate_regime[never vs p07]": "few_cluster_plugin",
+   "ey_regime[never]": "few_cluster_plugin",
+   "ey_regime[p07]": "few_cluster_plugin"
+  },
+  "7": {
+   "ate_regime[never vs p07]": "few_cluster_plugin",
+   "ey_regime[never]": "few_cluster_plugin",
+   "ey_regime[p07]": "few_cluster_plugin"
+  },
+  "8": {
+   "ate_regime[never vs p07]": "few_cluster_estimand_plugin",
+   "ey_regime[never]": "few_cluster_estimand_plugin",
+   "ey_regime[p07]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate_regime[never vs p07]": "few_cluster_estimand_plugin",
+   "ey_regime[never]": "few_cluster_estimand_plugin",
+   "ey_regime[p07]": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_fold_evaluated_known | learned rule": {
+  "10": {
+   "ate_learned_rule[learned rule vs natural course]": "influence_curve",
+   "ate_learned_rule[learned rule vs treat]": "influence_curve",
+   "ey_known_regime[treat]": "influence_curve",
+   "ey_learned_rule[learned rule]": "influence_curve",
+   "ey_natural_course[natural course]": "influence_curve"
+  },
+  "14": {
+   "ate_learned_rule[learned rule vs natural course]": "influence_curve",
+   "ate_learned_rule[learned rule vs treat]": "influence_curve",
+   "ey_known_regime[treat]": "influence_curve",
+   "ey_learned_rule[learned rule]": "influence_curve",
+   "ey_natural_course[natural course]": "influence_curve"
+  },
+  "15": {
+   "ate_learned_rule[learned rule vs natural course]": "influence_curve",
+   "ate_learned_rule[learned rule vs treat]": "influence_curve",
+   "ey_known_regime[treat]": "influence_curve",
+   "ey_learned_rule[learned rule]": "influence_curve",
+   "ey_natural_course[natural course]": "influence_curve"
+  },
+  "39": {
+   "ate_learned_rule[learned rule vs natural course]": "influence_curve",
+   "ate_learned_rule[learned rule vs treat]": "influence_curve",
+   "ey_known_regime[treat]": "influence_curve",
+   "ey_learned_rule[learned rule]": "influence_curve",
+   "ey_natural_course[natural course]": "influence_curve"
+  },
+  "40": {
+   "ate_learned_rule[learned rule vs natural course]": "influence_curve",
+   "ate_learned_rule[learned rule vs treat]": "influence_curve",
+   "ey_known_regime[treat]": "influence_curve",
+   "ey_learned_rule[learned rule]": "influence_curve",
+   "ey_natural_course[natural course]": "influence_curve"
+  },
+  "5": {
+   "ate_learned_rule[learned rule vs natural course]": "few_cluster_plugin",
+   "ate_learned_rule[learned rule vs treat]": "few_cluster_plugin",
+   "ey_known_regime[treat]": "few_cluster_plugin",
+   "ey_learned_rule[learned rule]": "few_cluster_plugin",
+   "ey_natural_course[natural course]": "few_cluster_plugin"
+  },
+  "6": {
+   "ate_learned_rule[learned rule vs natural course]": "few_cluster_plugin",
+   "ate_learned_rule[learned rule vs treat]": "few_cluster_plugin",
+   "ey_known_regime[treat]": "few_cluster_plugin",
+   "ey_learned_rule[learned rule]": "few_cluster_plugin",
+   "ey_natural_course[natural course]": "few_cluster_plugin"
+  },
+  "7": {
+   "ate_learned_rule[learned rule vs natural course]": "few_cluster_plugin",
+   "ate_learned_rule[learned rule vs treat]": "few_cluster_plugin",
+   "ey_known_regime[treat]": "few_cluster_plugin",
+   "ey_learned_rule[learned rule]": "few_cluster_plugin",
+   "ey_natural_course[natural course]": "few_cluster_plugin"
+  },
+  "8": {
+   "ate_learned_rule[learned rule vs natural course]": "few_cluster_estimand_plugin",
+   "ate_learned_rule[learned rule vs treat]": "few_cluster_estimand_plugin",
+   "ey_known_regime[treat]": "few_cluster_estimand_plugin",
+   "ey_learned_rule[learned rule]": "few_cluster_estimand_plugin",
+   "ey_natural_course[natural course]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate_learned_rule[learned rule vs natural course]": "few_cluster_estimand_plugin",
+   "ate_learned_rule[learned rule vs treat]": "few_cluster_estimand_plugin",
+   "ey_known_regime[treat]": "few_cluster_estimand_plugin",
+   "ey_learned_rule[learned rule]": "few_cluster_estimand_plugin",
+   "ey_natural_course[natural course]": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_fold_evaluated_known | projection": {
+  "10": {
+   "REFUSED": "CapabilityError"
+  },
+  "14": {
+   "REFUSED": "CapabilityError"
+  },
+  "15": {
+   "REFUSED": "CapabilityError"
+  },
+  "39": {
+   "REFUSED": "CapabilityError"
+  },
+  "40": {
+   "REFUSED": "CapabilityError"
+  },
+  "5": {
+   "REFUSED": "CapabilityError"
+  },
+  "6": {
+   "REFUSED": "CapabilityError"
+  },
+  "7": {
+   "REFUSED": "CapabilityError"
+  },
+  "8": {
+   "REFUSED": "CapabilityError"
+  },
+  "9": {
+   "REFUSED": "CapabilityError"
+  }
+ },
+ "tmle_fold_evaluated_known | rr tilt": {
+  "10": {
+   "ey_rr_tilt[rr 2]": "influence_curve"
+  },
+  "14": {
+   "ey_rr_tilt[rr 2]": "influence_curve"
+  },
+  "15": {
+   "ey_rr_tilt[rr 2]": "influence_curve"
+  },
+  "39": {
+   "ey_rr_tilt[rr 2]": "influence_curve"
+  },
+  "40": {
+   "ey_rr_tilt[rr 2]": "influence_curve"
+  },
+  "5": {
+   "ey_rr_tilt[rr 2]": "few_cluster_plugin"
+  },
+  "6": {
+   "ey_rr_tilt[rr 2]": "few_cluster_plugin"
+  },
+  "7": {
+   "ey_rr_tilt[rr 2]": "few_cluster_plugin"
+  },
+  "8": {
+   "ey_rr_tilt[rr 2]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ey_rr_tilt[rr 2]": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_fold_evaluated_known | strata": {
+  "10": {
+   "REFUSED": "CapabilityError"
+  },
+  "14": {
+   "REFUSED": "CapabilityError"
+  },
+  "15": {
+   "REFUSED": "CapabilityError"
+  },
+  "39": {
+   "REFUSED": "CapabilityError"
+  },
+  "40": {
+   "REFUSED": "CapabilityError"
+  },
+  "5": {
+   "REFUSED": "CapabilityError"
+  },
+  "6": {
+   "REFUSED": "CapabilityError"
+  },
+  "7": {
+   "REFUSED": "CapabilityError"
+  },
+  "8": {
+   "REFUSED": "CapabilityError"
+  },
+  "9": {
+   "REFUSED": "CapabilityError"
+  }
+ },
+ "tmle_in_sample_estimated | three-arm": {
+  "10": {
+   "ate[1.0 vs 0.0]": "influence_curve",
+   "ate[2.0 vs 0.0]": "influence_curve",
+   "ey[0.0]": "influence_curve",
+   "ey[1.0]": "influence_curve",
+   "ey[2.0]": "influence_curve"
+  },
+  "14": {
+   "ate[1.0 vs 0.0]": "influence_curve",
+   "ate[2.0 vs 0.0]": "influence_curve",
+   "ey[0.0]": "influence_curve",
+   "ey[1.0]": "influence_curve",
+   "ey[2.0]": "influence_curve"
+  },
+  "15": {
+   "ate[1.0 vs 0.0]": "influence_curve",
+   "ate[2.0 vs 0.0]": "influence_curve",
+   "ey[0.0]": "influence_curve",
+   "ey[1.0]": "influence_curve",
+   "ey[2.0]": "influence_curve"
+  },
+  "39": {
+   "ate[1.0 vs 0.0]": "influence_curve",
+   "ate[2.0 vs 0.0]": "influence_curve",
+   "ey[0.0]": "influence_curve",
+   "ey[1.0]": "influence_curve",
+   "ey[2.0]": "influence_curve"
+  },
+  "40": {
+   "ate[1.0 vs 0.0]": "influence_curve",
+   "ate[2.0 vs 0.0]": "influence_curve",
+   "ey[0.0]": "influence_curve",
+   "ey[1.0]": "influence_curve",
+   "ey[2.0]": "influence_curve"
+  },
+  "5": {
+   "ate[1.0 vs 0.0]": "few_cluster_plugin",
+   "ate[2.0 vs 0.0]": "few_cluster_plugin",
+   "ey[0.0]": "few_cluster_plugin",
+   "ey[1.0]": "few_cluster_plugin",
+   "ey[2.0]": "few_cluster_plugin"
+  },
+  "6": {
+   "ate[1.0 vs 0.0]": "few_cluster_estimand_plugin",
+   "ate[2.0 vs 0.0]": "few_cluster_estimand_plugin",
+   "ey[0.0]": "few_cluster_estimand_plugin",
+   "ey[1.0]": "few_cluster_estimand_plugin",
+   "ey[2.0]": "few_cluster_estimand_plugin"
+  },
+  "7": {
+   "ate[1.0 vs 0.0]": "few_cluster_estimand_plugin",
+   "ate[2.0 vs 0.0]": "few_cluster_estimand_plugin",
+   "ey[0.0]": "few_cluster_estimand_plugin",
+   "ey[1.0]": "few_cluster_estimand_plugin",
+   "ey[2.0]": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "ate[1.0 vs 0.0]": "few_cluster_estimand_plugin",
+   "ate[2.0 vs 0.0]": "few_cluster_estimand_plugin",
+   "ey[0.0]": "few_cluster_estimand_plugin",
+   "ey[1.0]": "few_cluster_estimand_plugin",
+   "ey[2.0]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate[1.0 vs 0.0]": "few_cluster_estimand_plugin",
+   "ate[2.0 vs 0.0]": "few_cluster_estimand_plugin",
+   "ey[0.0]": "few_cluster_estimand_plugin",
+   "ey[1.0]": "few_cluster_estimand_plugin",
+   "ey[2.0]": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_in_sample_known | att atc rr or": {
+  "10": {
+   "atc": "influence_curve",
+   "ate": "influence_curve",
+   "att": "influence_curve",
+   "or": "influence_curve",
+   "rr": "influence_curve"
+  },
+  "14": {
+   "atc": "influence_curve",
+   "ate": "influence_curve",
+   "att": "influence_curve",
+   "or": "influence_curve",
+   "rr": "influence_curve"
+  },
+  "15": {
+   "atc": "influence_curve",
+   "ate": "influence_curve",
+   "att": "influence_curve",
+   "or": "influence_curve",
+   "rr": "influence_curve"
+  },
+  "39": {
+   "atc": "influence_curve",
+   "ate": "influence_curve",
+   "att": "influence_curve",
+   "or": "influence_curve",
+   "rr": "influence_curve"
+  },
+  "40": {
+   "atc": "influence_curve",
+   "ate": "influence_curve",
+   "att": "influence_curve",
+   "or": "influence_curve",
+   "rr": "influence_curve"
+  },
+  "5": {
+   "atc": "few_cluster_plugin",
+   "ate": "few_cluster_plugin",
+   "att": "few_cluster_plugin",
+   "or": "few_cluster_plugin",
+   "rr": "few_cluster_plugin"
+  },
+  "6": {
+   "atc": "few_cluster_estimand_plugin",
+   "ate": "influence_curve",
+   "att": "few_cluster_estimand_plugin",
+   "or": "few_cluster_estimand_plugin",
+   "rr": "few_cluster_estimand_plugin"
+  },
+  "7": {
+   "atc": "few_cluster_estimand_plugin",
+   "ate": "influence_curve",
+   "att": "few_cluster_estimand_plugin",
+   "or": "few_cluster_estimand_plugin",
+   "rr": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "atc": "few_cluster_estimand_plugin",
+   "ate": "influence_curve",
+   "att": "few_cluster_estimand_plugin",
+   "or": "few_cluster_estimand_plugin",
+   "rr": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "atc": "few_cluster_estimand_plugin",
+   "ate": "influence_curve",
+   "att": "few_cluster_estimand_plugin",
+   "or": "few_cluster_estimand_plugin",
+   "rr": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_in_sample_known | ey_obs par paf": {
+  "10": {
+   "ate": "influence_curve",
+   "derived log ratio": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey0": "influence_curve",
+   "ey1": "influence_curve",
+   "ey_obs": "influence_curve",
+   "paf": "influence_curve",
+   "par": "influence_curve"
+  },
+  "14": {
+   "ate": "influence_curve",
+   "derived log ratio": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey0": "influence_curve",
+   "ey1": "influence_curve",
+   "ey_obs": "influence_curve",
+   "paf": "influence_curve",
+   "par": "influence_curve"
+  },
+  "15": {
+   "ate": "influence_curve",
+   "derived log ratio": "REFUSED ValueError",
+   "derived ratio": "influence_curve",
+   "ey0": "influence_curve",
+   "ey1": "influence_curve",
+   "ey_obs": "influence_curve",
+   "paf": "influence_curve",
+   "par": "influence_curve"
+  },
+  "39": {
+   "ate": "influence_curve",
+   "derived log ratio": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey0": "influence_curve",
+   "ey1": "influence_curve",
+   "ey_obs": "influence_curve",
+   "paf": "influence_curve",
+   "par": "influence_curve"
+  },
+  "40": {
+   "ate": "influence_curve",
+   "derived log ratio": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey0": "influence_curve",
+   "ey1": "influence_curve",
+   "ey_obs": "influence_curve",
+   "paf": "influence_curve",
+   "par": "influence_curve"
+  },
+  "5": {
+   "ate": "few_cluster_plugin",
+   "derived log ratio": "few_cluster_plugin",
+   "derived ratio": "few_cluster_plugin",
+   "ey0": "few_cluster_plugin",
+   "ey1": "few_cluster_plugin",
+   "ey_obs": "few_cluster_plugin",
+   "paf": "few_cluster_plugin",
+   "par": "few_cluster_plugin"
+  },
+  "6": {
+   "ate": "influence_curve",
+   "derived log ratio": "REFUSED ValueError",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey0": "few_cluster_estimand_plugin",
+   "ey1": "few_cluster_estimand_plugin",
+   "ey_obs": "few_cluster_estimand_plugin",
+   "paf": "few_cluster_estimand_plugin",
+   "par": "few_cluster_estimand_plugin"
+  },
+  "7": {
+   "ate": "influence_curve",
+   "derived log ratio": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey0": "few_cluster_estimand_plugin",
+   "ey1": "few_cluster_estimand_plugin",
+   "ey_obs": "few_cluster_estimand_plugin",
+   "paf": "few_cluster_estimand_plugin",
+   "par": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "ate": "influence_curve",
+   "derived log ratio": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey0": "few_cluster_estimand_plugin",
+   "ey1": "few_cluster_estimand_plugin",
+   "ey_obs": "few_cluster_estimand_plugin",
+   "paf": "few_cluster_estimand_plugin",
+   "par": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate": "influence_curve",
+   "derived log ratio": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey0": "few_cluster_estimand_plugin",
+   "ey1": "few_cluster_estimand_plugin",
+   "ey_obs": "few_cluster_estimand_plugin",
+   "paf": "few_cluster_estimand_plugin",
+   "par": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_in_sample_known | ipsi": {
+  "10": {
+   "ey_ipsi[odds x2]": "influence_curve"
+  },
+  "14": {
+   "ey_ipsi[odds x2]": "influence_curve"
+  },
+  "15": {
+   "ey_ipsi[odds x2]": "influence_curve"
+  },
+  "39": {
+   "ey_ipsi[odds x2]": "influence_curve"
+  },
+  "40": {
+   "ey_ipsi[odds x2]": "influence_curve"
+  },
+  "5": {
+   "ey_ipsi[odds x2]": "few_cluster_plugin"
+  },
+  "6": {
+   "ey_ipsi[odds x2]": "few_cluster_estimand_plugin"
+  },
+  "7": {
+   "ey_ipsi[odds x2]": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "ey_ipsi[odds x2]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ey_ipsi[odds x2]": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_in_sample_known | known rule": {
+  "10": {
+   "ate_regime[never vs w1pos]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[w1pos]": "influence_curve"
+  },
+  "14": {
+   "ate_regime[never vs w1pos]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[w1pos]": "influence_curve"
+  },
+  "15": {
+   "ate_regime[never vs w1pos]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[w1pos]": "influence_curve"
+  },
+  "39": {
+   "ate_regime[never vs w1pos]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[w1pos]": "influence_curve"
+  },
+  "40": {
+   "ate_regime[never vs w1pos]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[w1pos]": "influence_curve"
+  },
+  "5": {
+   "ate_regime[never vs w1pos]": "few_cluster_plugin",
+   "ey_regime[never]": "few_cluster_plugin",
+   "ey_regime[w1pos]": "few_cluster_plugin"
+  },
+  "6": {
+   "ate_regime[never vs w1pos]": "few_cluster_estimand_plugin",
+   "ey_regime[never]": "few_cluster_estimand_plugin",
+   "ey_regime[w1pos]": "few_cluster_estimand_plugin"
+  },
+  "7": {
+   "ate_regime[never vs w1pos]": "few_cluster_estimand_plugin",
+   "ey_regime[never]": "few_cluster_estimand_plugin",
+   "ey_regime[w1pos]": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "ate_regime[never vs w1pos]": "few_cluster_estimand_plugin",
+   "ey_regime[never]": "few_cluster_estimand_plugin",
+   "ey_regime[w1pos]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate_regime[never vs w1pos]": "few_cluster_estimand_plugin",
+   "ey_regime[never]": "few_cluster_estimand_plugin",
+   "ey_regime[w1pos]": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_in_sample_known | known stochastic": {
+  "10": {
+   "ate_regime[never vs p07]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[p07]": "influence_curve"
+  },
+  "14": {
+   "ate_regime[never vs p07]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[p07]": "influence_curve"
+  },
+  "15": {
+   "ate_regime[never vs p07]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[p07]": "influence_curve"
+  },
+  "39": {
+   "ate_regime[never vs p07]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[p07]": "influence_curve"
+  },
+  "40": {
+   "ate_regime[never vs p07]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[p07]": "influence_curve"
+  },
+  "5": {
+   "ate_regime[never vs p07]": "few_cluster_plugin",
+   "ey_regime[never]": "few_cluster_plugin",
+   "ey_regime[p07]": "few_cluster_plugin"
+  },
+  "6": {
+   "ate_regime[never vs p07]": "few_cluster_estimand_plugin",
+   "ey_regime[never]": "few_cluster_estimand_plugin",
+   "ey_regime[p07]": "few_cluster_estimand_plugin"
+  },
+  "7": {
+   "ate_regime[never vs p07]": "few_cluster_estimand_plugin",
+   "ey_regime[never]": "few_cluster_estimand_plugin",
+   "ey_regime[p07]": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "ate_regime[never vs p07]": "few_cluster_estimand_plugin",
+   "ey_regime[never]": "few_cluster_estimand_plugin",
+   "ey_regime[p07]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate_regime[never vs p07]": "few_cluster_estimand_plugin",
+   "ey_regime[never]": "few_cluster_estimand_plugin",
+   "ey_regime[p07]": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_in_sample_known | learned rule": {
+  "10": {
+   "ate_learned_rule[learned rule vs natural course]": "influence_curve",
+   "ate_learned_rule[learned rule vs treat]": "influence_curve",
+   "ey_known_regime[treat]": "influence_curve",
+   "ey_learned_rule[learned rule]": "influence_curve",
+   "ey_natural_course[natural course]": "influence_curve"
+  },
+  "14": {
+   "ate_learned_rule[learned rule vs natural course]": "influence_curve",
+   "ate_learned_rule[learned rule vs treat]": "influence_curve",
+   "ey_known_regime[treat]": "influence_curve",
+   "ey_learned_rule[learned rule]": "influence_curve",
+   "ey_natural_course[natural course]": "influence_curve"
+  },
+  "15": {
+   "ate_learned_rule[learned rule vs natural course]": "influence_curve",
+   "ate_learned_rule[learned rule vs treat]": "influence_curve",
+   "ey_known_regime[treat]": "influence_curve",
+   "ey_learned_rule[learned rule]": "influence_curve",
+   "ey_natural_course[natural course]": "influence_curve"
+  },
+  "39": {
+   "ate_learned_rule[learned rule vs natural course]": "influence_curve",
+   "ate_learned_rule[learned rule vs treat]": "influence_curve",
+   "ey_known_regime[treat]": "influence_curve",
+   "ey_learned_rule[learned rule]": "influence_curve",
+   "ey_natural_course[natural course]": "influence_curve"
+  },
+  "40": {
+   "ate_learned_rule[learned rule vs natural course]": "influence_curve",
+   "ate_learned_rule[learned rule vs treat]": "influence_curve",
+   "ey_known_regime[treat]": "influence_curve",
+   "ey_learned_rule[learned rule]": "influence_curve",
+   "ey_natural_course[natural course]": "influence_curve"
+  },
+  "5": {
+   "ate_learned_rule[learned rule vs natural course]": "few_cluster_plugin",
+   "ate_learned_rule[learned rule vs treat]": "few_cluster_plugin",
+   "ey_known_regime[treat]": "few_cluster_plugin",
+   "ey_learned_rule[learned rule]": "few_cluster_plugin",
+   "ey_natural_course[natural course]": "few_cluster_plugin"
+  },
+  "6": {
+   "ate_learned_rule[learned rule vs natural course]": "few_cluster_estimand_plugin",
+   "ate_learned_rule[learned rule vs treat]": "few_cluster_estimand_plugin",
+   "ey_known_regime[treat]": "few_cluster_estimand_plugin",
+   "ey_learned_rule[learned rule]": "few_cluster_estimand_plugin",
+   "ey_natural_course[natural course]": "few_cluster_estimand_plugin"
+  },
+  "7": {
+   "ate_learned_rule[learned rule vs natural course]": "few_cluster_estimand_plugin",
+   "ate_learned_rule[learned rule vs treat]": "few_cluster_estimand_plugin",
+   "ey_known_regime[treat]": "few_cluster_estimand_plugin",
+   "ey_learned_rule[learned rule]": "few_cluster_estimand_plugin",
+   "ey_natural_course[natural course]": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "ate_learned_rule[learned rule vs natural course]": "few_cluster_estimand_plugin",
+   "ate_learned_rule[learned rule vs treat]": "few_cluster_estimand_plugin",
+   "ey_known_regime[treat]": "few_cluster_estimand_plugin",
+   "ey_learned_rule[learned rule]": "few_cluster_estimand_plugin",
+   "ey_natural_course[natural course]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate_learned_rule[learned rule vs natural course]": "few_cluster_estimand_plugin",
+   "ate_learned_rule[learned rule vs treat]": "few_cluster_estimand_plugin",
+   "ey_known_regime[treat]": "few_cluster_estimand_plugin",
+   "ey_learned_rule[learned rule]": "few_cluster_estimand_plugin",
+   "ey_natural_course[natural course]": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_in_sample_known | projection": {
+  "10": {
+   "cate_projection[(intercept)]": "influence_curve",
+   "cate_projection[W1]": "influence_curve"
+  },
+  "14": {
+   "cate_projection[(intercept)]": "influence_curve",
+   "cate_projection[W1]": "influence_curve"
+  },
+  "15": {
+   "cate_projection[(intercept)]": "influence_curve",
+   "cate_projection[W1]": "influence_curve"
+  },
+  "39": {
+   "cate_projection[(intercept)]": "influence_curve",
+   "cate_projection[W1]": "influence_curve"
+  },
+  "40": {
+   "cate_projection[(intercept)]": "influence_curve",
+   "cate_projection[W1]": "influence_curve"
+  },
+  "5": {
+   "cate_projection[(intercept)]": "few_cluster_plugin",
+   "cate_projection[W1]": "few_cluster_plugin"
+  },
+  "6": {
+   "cate_projection[(intercept)]": "few_cluster_estimand_plugin",
+   "cate_projection[W1]": "few_cluster_estimand_plugin"
+  },
+  "7": {
+   "cate_projection[(intercept)]": "few_cluster_estimand_plugin",
+   "cate_projection[W1]": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "cate_projection[(intercept)]": "few_cluster_estimand_plugin",
+   "cate_projection[W1]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "cate_projection[(intercept)]": "few_cluster_estimand_plugin",
+   "cate_projection[W1]": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_in_sample_known | rr tilt": {
+  "10": {
+   "ey_rr_tilt[rr 2]": "influence_curve"
+  },
+  "14": {
+   "ey_rr_tilt[rr 2]": "influence_curve"
+  },
+  "15": {
+   "ey_rr_tilt[rr 2]": "influence_curve"
+  },
+  "39": {
+   "ey_rr_tilt[rr 2]": "influence_curve"
+  },
+  "40": {
+   "ey_rr_tilt[rr 2]": "influence_curve"
+  },
+  "5": {
+   "ey_rr_tilt[rr 2]": "few_cluster_plugin"
+  },
+  "6": {
+   "ey_rr_tilt[rr 2]": "few_cluster_estimand_plugin"
+  },
+  "7": {
+   "ey_rr_tilt[rr 2]": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "ey_rr_tilt[rr 2]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ey_rr_tilt[rr 2]": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_in_sample_known | strata": {
+  "10": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "influence_curve",
+   "ate[S=1.0]": "influence_curve",
+   "att": "influence_curve",
+   "att[S=0.0]": "influence_curve",
+   "att[S=1.0]": "influence_curve",
+   "ey0": "influence_curve",
+   "ey0[S=0.0]": "influence_curve",
+   "ey0[S=1.0]": "influence_curve",
+   "ey1": "influence_curve",
+   "ey1[S=0.0]": "influence_curve",
+   "ey1[S=1.0]": "influence_curve",
+   "rr": "influence_curve",
+   "rr[S=0.0]": "influence_curve",
+   "rr[S=1.0]": "influence_curve"
+  },
+  "14": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "influence_curve",
+   "ate[S=1.0]": "influence_curve",
+   "att": "influence_curve",
+   "att[S=0.0]": "influence_curve",
+   "att[S=1.0]": "influence_curve",
+   "ey0": "influence_curve",
+   "ey0[S=0.0]": "influence_curve",
+   "ey0[S=1.0]": "influence_curve",
+   "ey1": "influence_curve",
+   "ey1[S=0.0]": "influence_curve",
+   "ey1[S=1.0]": "influence_curve",
+   "rr": "influence_curve",
+   "rr[S=0.0]": "influence_curve",
+   "rr[S=1.0]": "influence_curve"
+  },
+  "15": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "influence_curve",
+   "ate[S=1.0]": "influence_curve",
+   "att": "influence_curve",
+   "att[S=0.0]": "influence_curve",
+   "att[S=1.0]": "influence_curve",
+   "ey0": "influence_curve",
+   "ey0[S=0.0]": "influence_curve",
+   "ey0[S=1.0]": "influence_curve",
+   "ey1": "influence_curve",
+   "ey1[S=0.0]": "influence_curve",
+   "ey1[S=1.0]": "influence_curve",
+   "rr": "influence_curve",
+   "rr[S=0.0]": "influence_curve",
+   "rr[S=1.0]": "influence_curve"
+  },
+  "39": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "influence_curve",
+   "ate[S=1.0]": "influence_curve",
+   "att": "influence_curve",
+   "att[S=0.0]": "influence_curve",
+   "att[S=1.0]": "influence_curve",
+   "ey0": "influence_curve",
+   "ey0[S=0.0]": "influence_curve",
+   "ey0[S=1.0]": "influence_curve",
+   "ey1": "influence_curve",
+   "ey1[S=0.0]": "influence_curve",
+   "ey1[S=1.0]": "influence_curve",
+   "rr": "influence_curve",
+   "rr[S=0.0]": "influence_curve",
+   "rr[S=1.0]": "influence_curve"
+  },
+  "40": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "influence_curve",
+   "ate[S=1.0]": "influence_curve",
+   "att": "influence_curve",
+   "att[S=0.0]": "influence_curve",
+   "att[S=1.0]": "influence_curve",
+   "ey0": "influence_curve",
+   "ey0[S=0.0]": "influence_curve",
+   "ey0[S=1.0]": "influence_curve",
+   "ey1": "influence_curve",
+   "ey1[S=0.0]": "influence_curve",
+   "ey1[S=1.0]": "influence_curve",
+   "rr": "influence_curve",
+   "rr[S=0.0]": "influence_curve",
+   "rr[S=1.0]": "influence_curve"
+  },
+  "5": {
+   "ate": "few_cluster_plugin",
+   "ate[S=0.0]": "few_cluster_plugin",
+   "ate[S=1.0]": "few_cluster_plugin",
+   "att": "few_cluster_plugin",
+   "att[S=0.0]": "few_cluster_plugin",
+   "att[S=1.0]": "few_cluster_plugin",
+   "ey0": "few_cluster_plugin",
+   "ey0[S=0.0]": "few_cluster_plugin",
+   "ey0[S=1.0]": "few_cluster_plugin",
+   "ey1": "few_cluster_plugin",
+   "ey1[S=0.0]": "few_cluster_plugin",
+   "ey1[S=1.0]": "few_cluster_plugin",
+   "rr": "few_cluster_plugin",
+   "rr[S=0.0]": "few_cluster_plugin",
+   "rr[S=1.0]": "few_cluster_plugin"
+  },
+  "6": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "few_cluster_estimand_plugin",
+   "ate[S=1.0]": "few_cluster_estimand_plugin",
+   "att": "few_cluster_estimand_plugin",
+   "att[S=0.0]": "few_cluster_estimand_plugin",
+   "att[S=1.0]": "few_cluster_estimand_plugin",
+   "ey0": "few_cluster_estimand_plugin",
+   "ey0[S=0.0]": "few_cluster_estimand_plugin",
+   "ey0[S=1.0]": "few_cluster_estimand_plugin",
+   "ey1": "few_cluster_estimand_plugin",
+   "ey1[S=0.0]": "few_cluster_estimand_plugin",
+   "ey1[S=1.0]": "few_cluster_estimand_plugin",
+   "rr": "few_cluster_estimand_plugin",
+   "rr[S=0.0]": "few_cluster_estimand_plugin",
+   "rr[S=1.0]": "few_cluster_estimand_plugin"
+  },
+  "7": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "few_cluster_estimand_plugin",
+   "ate[S=1.0]": "few_cluster_estimand_plugin",
+   "att": "few_cluster_estimand_plugin",
+   "att[S=0.0]": "few_cluster_estimand_plugin",
+   "att[S=1.0]": "few_cluster_estimand_plugin",
+   "ey0": "few_cluster_estimand_plugin",
+   "ey0[S=0.0]": "few_cluster_estimand_plugin",
+   "ey0[S=1.0]": "few_cluster_estimand_plugin",
+   "ey1": "few_cluster_estimand_plugin",
+   "ey1[S=0.0]": "few_cluster_estimand_plugin",
+   "ey1[S=1.0]": "few_cluster_estimand_plugin",
+   "rr": "few_cluster_estimand_plugin",
+   "rr[S=0.0]": "few_cluster_estimand_plugin",
+   "rr[S=1.0]": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "few_cluster_estimand_plugin",
+   "ate[S=1.0]": "few_cluster_estimand_plugin",
+   "att": "few_cluster_estimand_plugin",
+   "att[S=0.0]": "few_cluster_estimand_plugin",
+   "att[S=1.0]": "few_cluster_estimand_plugin",
+   "ey0": "few_cluster_estimand_plugin",
+   "ey0[S=0.0]": "few_cluster_estimand_plugin",
+   "ey0[S=1.0]": "few_cluster_estimand_plugin",
+   "ey1": "few_cluster_estimand_plugin",
+   "ey1[S=0.0]": "few_cluster_estimand_plugin",
+   "ey1[S=1.0]": "few_cluster_estimand_plugin",
+   "rr": "few_cluster_estimand_plugin",
+   "rr[S=0.0]": "few_cluster_estimand_plugin",
+   "rr[S=1.0]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "few_cluster_estimand_plugin",
+   "ate[S=1.0]": "few_cluster_estimand_plugin",
+   "att": "few_cluster_estimand_plugin",
+   "att[S=0.0]": "few_cluster_estimand_plugin",
+   "att[S=1.0]": "few_cluster_estimand_plugin",
+   "ey0": "few_cluster_estimand_plugin",
+   "ey0[S=0.0]": "few_cluster_estimand_plugin",
+   "ey0[S=1.0]": "few_cluster_estimand_plugin",
+   "ey1": "few_cluster_estimand_plugin",
+   "ey1[S=0.0]": "few_cluster_estimand_plugin",
+   "ey1[S=1.0]": "few_cluster_estimand_plugin",
+   "rr": "few_cluster_estimand_plugin",
+   "rr[S=0.0]": "few_cluster_estimand_plugin",
+   "rr[S=1.0]": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_stacked_estimated | att atc rr or": {
+  "10": {
+   "atc": "influence_curve",
+   "ate": "influence_curve",
+   "att": "influence_curve",
+   "or": "influence_curve",
+   "rr": "influence_curve"
+  },
+  "14": {
+   "atc": "influence_curve",
+   "ate": "influence_curve",
+   "att": "influence_curve",
+   "or": "influence_curve",
+   "rr": "influence_curve"
+  },
+  "15": {
+   "atc": "influence_curve",
+   "ate": "influence_curve",
+   "att": "influence_curve",
+   "or": "influence_curve",
+   "rr": "influence_curve"
+  },
+  "39": {
+   "atc": "influence_curve",
+   "ate": "influence_curve",
+   "att": "influence_curve",
+   "or": "influence_curve",
+   "rr": "influence_curve"
+  },
+  "40": {
+   "atc": "influence_curve",
+   "ate": "influence_curve",
+   "att": "influence_curve",
+   "or": "influence_curve",
+   "rr": "influence_curve"
+  },
+  "5": {
+   "atc": "few_cluster_plugin",
+   "ate": "few_cluster_plugin",
+   "att": "few_cluster_plugin",
+   "or": "few_cluster_plugin",
+   "rr": "few_cluster_plugin"
+  },
+  "6": {
+   "atc": "few_cluster_estimand_plugin",
+   "ate": "influence_curve",
+   "att": "few_cluster_estimand_plugin",
+   "or": "few_cluster_estimand_plugin",
+   "rr": "few_cluster_estimand_plugin"
+  },
+  "7": {
+   "atc": "few_cluster_estimand_plugin",
+   "ate": "influence_curve",
+   "att": "few_cluster_estimand_plugin",
+   "or": "few_cluster_estimand_plugin",
+   "rr": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "atc": "few_cluster_estimand_plugin",
+   "ate": "influence_curve",
+   "att": "few_cluster_estimand_plugin",
+   "or": "few_cluster_estimand_plugin",
+   "rr": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "atc": "few_cluster_estimand_plugin",
+   "ate": "influence_curve",
+   "att": "few_cluster_estimand_plugin",
+   "or": "few_cluster_estimand_plugin",
+   "rr": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_stacked_estimated | ey_obs par paf": {
+  "10": {
+   "ate": "influence_curve",
+   "derived log ratio": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey0": "influence_curve",
+   "ey1": "influence_curve",
+   "ey_obs": "influence_curve",
+   "paf": "influence_curve",
+   "par": "influence_curve"
+  },
+  "14": {
+   "ate": "influence_curve",
+   "derived log ratio": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey0": "influence_curve",
+   "ey1": "influence_curve",
+   "ey_obs": "influence_curve",
+   "paf": "influence_curve",
+   "par": "influence_curve"
+  },
+  "15": {
+   "ate": "influence_curve",
+   "derived log ratio": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey0": "influence_curve",
+   "ey1": "influence_curve",
+   "ey_obs": "influence_curve",
+   "paf": "influence_curve",
+   "par": "influence_curve"
+  },
+  "39": {
+   "ate": "influence_curve",
+   "derived log ratio": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey0": "influence_curve",
+   "ey1": "influence_curve",
+   "ey_obs": "influence_curve",
+   "paf": "influence_curve",
+   "par": "influence_curve"
+  },
+  "40": {
+   "ate": "influence_curve",
+   "derived log ratio": "influence_curve",
+   "derived ratio": "influence_curve",
+   "ey0": "influence_curve",
+   "ey1": "influence_curve",
+   "ey_obs": "influence_curve",
+   "paf": "influence_curve",
+   "par": "influence_curve"
+  },
+  "5": {
+   "ate": "few_cluster_plugin",
+   "derived log ratio": "few_cluster_plugin",
+   "derived ratio": "few_cluster_plugin",
+   "ey0": "few_cluster_plugin",
+   "ey1": "few_cluster_plugin",
+   "ey_obs": "few_cluster_plugin",
+   "paf": "few_cluster_plugin",
+   "par": "few_cluster_plugin"
+  },
+  "6": {
+   "ate": "influence_curve",
+   "derived log ratio": "REFUSED ValueError",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey0": "few_cluster_estimand_plugin",
+   "ey1": "few_cluster_estimand_plugin",
+   "ey_obs": "few_cluster_estimand_plugin",
+   "paf": "few_cluster_estimand_plugin",
+   "par": "few_cluster_estimand_plugin"
+  },
+  "7": {
+   "ate": "influence_curve",
+   "derived log ratio": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey0": "few_cluster_estimand_plugin",
+   "ey1": "few_cluster_estimand_plugin",
+   "ey_obs": "few_cluster_estimand_plugin",
+   "paf": "few_cluster_estimand_plugin",
+   "par": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "ate": "influence_curve",
+   "derived log ratio": "REFUSED ValueError",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey0": "few_cluster_estimand_plugin",
+   "ey1": "few_cluster_estimand_plugin",
+   "ey_obs": "few_cluster_estimand_plugin",
+   "paf": "few_cluster_estimand_plugin",
+   "par": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate": "influence_curve",
+   "derived log ratio": "few_cluster_estimand_plugin",
+   "derived ratio": "few_cluster_estimand_plugin",
+   "ey0": "few_cluster_estimand_plugin",
+   "ey1": "few_cluster_estimand_plugin",
+   "ey_obs": "few_cluster_estimand_plugin",
+   "paf": "few_cluster_estimand_plugin",
+   "par": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_stacked_estimated | ipsi": {
+  "10": {
+   "ey_ipsi[odds x2]": "influence_curve"
+  },
+  "14": {
+   "ey_ipsi[odds x2]": "influence_curve"
+  },
+  "15": {
+   "ey_ipsi[odds x2]": "influence_curve"
+  },
+  "39": {
+   "ey_ipsi[odds x2]": "influence_curve"
+  },
+  "40": {
+   "ey_ipsi[odds x2]": "influence_curve"
+  },
+  "5": {
+   "ey_ipsi[odds x2]": "few_cluster_plugin"
+  },
+  "6": {
+   "ey_ipsi[odds x2]": "few_cluster_estimand_plugin"
+  },
+  "7": {
+   "ey_ipsi[odds x2]": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "ey_ipsi[odds x2]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ey_ipsi[odds x2]": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_stacked_estimated | known rule": {
+  "10": {
+   "ate_regime[never vs w1pos]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[w1pos]": "influence_curve"
+  },
+  "14": {
+   "ate_regime[never vs w1pos]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[w1pos]": "influence_curve"
+  },
+  "15": {
+   "ate_regime[never vs w1pos]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[w1pos]": "influence_curve"
+  },
+  "39": {
+   "ate_regime[never vs w1pos]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[w1pos]": "influence_curve"
+  },
+  "40": {
+   "ate_regime[never vs w1pos]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[w1pos]": "influence_curve"
+  },
+  "5": {
+   "ate_regime[never vs w1pos]": "few_cluster_plugin",
+   "ey_regime[never]": "few_cluster_plugin",
+   "ey_regime[w1pos]": "few_cluster_plugin"
+  },
+  "6": {
+   "ate_regime[never vs w1pos]": "few_cluster_estimand_plugin",
+   "ey_regime[never]": "few_cluster_estimand_plugin",
+   "ey_regime[w1pos]": "few_cluster_estimand_plugin"
+  },
+  "7": {
+   "ate_regime[never vs w1pos]": "few_cluster_estimand_plugin",
+   "ey_regime[never]": "few_cluster_estimand_plugin",
+   "ey_regime[w1pos]": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "ate_regime[never vs w1pos]": "few_cluster_estimand_plugin",
+   "ey_regime[never]": "few_cluster_estimand_plugin",
+   "ey_regime[w1pos]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate_regime[never vs w1pos]": "few_cluster_estimand_plugin",
+   "ey_regime[never]": "few_cluster_estimand_plugin",
+   "ey_regime[w1pos]": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_stacked_estimated | known stochastic": {
+  "10": {
+   "ate_regime[never vs p07]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[p07]": "influence_curve"
+  },
+  "14": {
+   "ate_regime[never vs p07]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[p07]": "influence_curve"
+  },
+  "15": {
+   "ate_regime[never vs p07]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[p07]": "influence_curve"
+  },
+  "39": {
+   "ate_regime[never vs p07]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[p07]": "influence_curve"
+  },
+  "40": {
+   "ate_regime[never vs p07]": "influence_curve",
+   "ey_regime[never]": "influence_curve",
+   "ey_regime[p07]": "influence_curve"
+  },
+  "5": {
+   "ate_regime[never vs p07]": "few_cluster_plugin",
+   "ey_regime[never]": "few_cluster_plugin",
+   "ey_regime[p07]": "few_cluster_plugin"
+  },
+  "6": {
+   "ate_regime[never vs p07]": "few_cluster_estimand_plugin",
+   "ey_regime[never]": "few_cluster_estimand_plugin",
+   "ey_regime[p07]": "few_cluster_estimand_plugin"
+  },
+  "7": {
+   "ate_regime[never vs p07]": "few_cluster_estimand_plugin",
+   "ey_regime[never]": "few_cluster_estimand_plugin",
+   "ey_regime[p07]": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "ate_regime[never vs p07]": "few_cluster_estimand_plugin",
+   "ey_regime[never]": "few_cluster_estimand_plugin",
+   "ey_regime[p07]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate_regime[never vs p07]": "few_cluster_estimand_plugin",
+   "ey_regime[never]": "few_cluster_estimand_plugin",
+   "ey_regime[p07]": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_stacked_estimated | learned rule": {
+  "10": {
+   "ate_learned_rule[learned rule vs natural course]": "influence_curve",
+   "ate_learned_rule[learned rule vs treat]": "influence_curve",
+   "ey_known_regime[treat]": "influence_curve",
+   "ey_learned_rule[learned rule]": "influence_curve",
+   "ey_natural_course[natural course]": "influence_curve"
+  },
+  "14": {
+   "ate_learned_rule[learned rule vs natural course]": "influence_curve",
+   "ate_learned_rule[learned rule vs treat]": "influence_curve",
+   "ey_known_regime[treat]": "influence_curve",
+   "ey_learned_rule[learned rule]": "influence_curve",
+   "ey_natural_course[natural course]": "influence_curve"
+  },
+  "15": {
+   "ate_learned_rule[learned rule vs natural course]": "influence_curve",
+   "ate_learned_rule[learned rule vs treat]": "influence_curve",
+   "ey_known_regime[treat]": "influence_curve",
+   "ey_learned_rule[learned rule]": "influence_curve",
+   "ey_natural_course[natural course]": "influence_curve"
+  },
+  "39": {
+   "ate_learned_rule[learned rule vs natural course]": "influence_curve",
+   "ate_learned_rule[learned rule vs treat]": "influence_curve",
+   "ey_known_regime[treat]": "influence_curve",
+   "ey_learned_rule[learned rule]": "influence_curve",
+   "ey_natural_course[natural course]": "influence_curve"
+  },
+  "40": {
+   "ate_learned_rule[learned rule vs natural course]": "influence_curve",
+   "ate_learned_rule[learned rule vs treat]": "influence_curve",
+   "ey_known_regime[treat]": "influence_curve",
+   "ey_learned_rule[learned rule]": "influence_curve",
+   "ey_natural_course[natural course]": "influence_curve"
+  },
+  "5": {
+   "ate_learned_rule[learned rule vs natural course]": "few_cluster_plugin",
+   "ate_learned_rule[learned rule vs treat]": "few_cluster_plugin",
+   "ey_known_regime[treat]": "few_cluster_plugin",
+   "ey_learned_rule[learned rule]": "few_cluster_plugin",
+   "ey_natural_course[natural course]": "few_cluster_plugin"
+  },
+  "6": {
+   "ate_learned_rule[learned rule vs natural course]": "few_cluster_estimand_plugin",
+   "ate_learned_rule[learned rule vs treat]": "few_cluster_estimand_plugin",
+   "ey_known_regime[treat]": "few_cluster_estimand_plugin",
+   "ey_learned_rule[learned rule]": "few_cluster_estimand_plugin",
+   "ey_natural_course[natural course]": "few_cluster_estimand_plugin"
+  },
+  "7": {
+   "ate_learned_rule[learned rule vs natural course]": "few_cluster_estimand_plugin",
+   "ate_learned_rule[learned rule vs treat]": "few_cluster_estimand_plugin",
+   "ey_known_regime[treat]": "few_cluster_estimand_plugin",
+   "ey_learned_rule[learned rule]": "few_cluster_estimand_plugin",
+   "ey_natural_course[natural course]": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "ate_learned_rule[learned rule vs natural course]": "few_cluster_estimand_plugin",
+   "ate_learned_rule[learned rule vs treat]": "few_cluster_estimand_plugin",
+   "ey_known_regime[treat]": "few_cluster_estimand_plugin",
+   "ey_learned_rule[learned rule]": "few_cluster_estimand_plugin",
+   "ey_natural_course[natural course]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate_learned_rule[learned rule vs natural course]": "few_cluster_estimand_plugin",
+   "ate_learned_rule[learned rule vs treat]": "few_cluster_estimand_plugin",
+   "ey_known_regime[treat]": "few_cluster_estimand_plugin",
+   "ey_learned_rule[learned rule]": "few_cluster_estimand_plugin",
+   "ey_natural_course[natural course]": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_stacked_estimated | projection": {
+  "10": {
+   "cate_projection[(intercept)]": "influence_curve",
+   "cate_projection[W1]": "influence_curve"
+  },
+  "14": {
+   "cate_projection[(intercept)]": "influence_curve",
+   "cate_projection[W1]": "influence_curve"
+  },
+  "15": {
+   "cate_projection[(intercept)]": "influence_curve",
+   "cate_projection[W1]": "influence_curve"
+  },
+  "39": {
+   "cate_projection[(intercept)]": "influence_curve",
+   "cate_projection[W1]": "influence_curve"
+  },
+  "40": {
+   "cate_projection[(intercept)]": "influence_curve",
+   "cate_projection[W1]": "influence_curve"
+  },
+  "5": {
+   "cate_projection[(intercept)]": "few_cluster_plugin",
+   "cate_projection[W1]": "few_cluster_plugin"
+  },
+  "6": {
+   "cate_projection[(intercept)]": "few_cluster_estimand_plugin",
+   "cate_projection[W1]": "few_cluster_estimand_plugin"
+  },
+  "7": {
+   "cate_projection[(intercept)]": "few_cluster_estimand_plugin",
+   "cate_projection[W1]": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "cate_projection[(intercept)]": "few_cluster_estimand_plugin",
+   "cate_projection[W1]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "cate_projection[(intercept)]": "few_cluster_estimand_plugin",
+   "cate_projection[W1]": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_stacked_estimated | rr tilt": {
+  "10": {
+   "ey_rr_tilt[rr 2]": "influence_curve"
+  },
+  "14": {
+   "ey_rr_tilt[rr 2]": "influence_curve"
+  },
+  "15": {
+   "ey_rr_tilt[rr 2]": "influence_curve"
+  },
+  "39": {
+   "ey_rr_tilt[rr 2]": "influence_curve"
+  },
+  "40": {
+   "ey_rr_tilt[rr 2]": "influence_curve"
+  },
+  "5": {
+   "ey_rr_tilt[rr 2]": "few_cluster_plugin"
+  },
+  "6": {
+   "ey_rr_tilt[rr 2]": "few_cluster_estimand_plugin"
+  },
+  "7": {
+   "ey_rr_tilt[rr 2]": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "ey_rr_tilt[rr 2]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ey_rr_tilt[rr 2]": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_stacked_estimated | strata": {
+  "10": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "influence_curve",
+   "ate[S=1.0]": "influence_curve",
+   "att": "influence_curve",
+   "att[S=0.0]": "influence_curve",
+   "att[S=1.0]": "influence_curve",
+   "ey0": "influence_curve",
+   "ey0[S=0.0]": "influence_curve",
+   "ey0[S=1.0]": "influence_curve",
+   "ey1": "influence_curve",
+   "ey1[S=0.0]": "influence_curve",
+   "ey1[S=1.0]": "influence_curve",
+   "rr": "influence_curve",
+   "rr[S=0.0]": "influence_curve",
+   "rr[S=1.0]": "influence_curve"
+  },
+  "14": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "influence_curve",
+   "ate[S=1.0]": "influence_curve",
+   "att": "influence_curve",
+   "att[S=0.0]": "influence_curve",
+   "att[S=1.0]": "influence_curve",
+   "ey0": "influence_curve",
+   "ey0[S=0.0]": "influence_curve",
+   "ey0[S=1.0]": "influence_curve",
+   "ey1": "influence_curve",
+   "ey1[S=0.0]": "influence_curve",
+   "ey1[S=1.0]": "influence_curve",
+   "rr": "influence_curve",
+   "rr[S=0.0]": "influence_curve",
+   "rr[S=1.0]": "influence_curve"
+  },
+  "15": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "influence_curve",
+   "ate[S=1.0]": "influence_curve",
+   "att": "influence_curve",
+   "att[S=0.0]": "influence_curve",
+   "att[S=1.0]": "influence_curve",
+   "ey0": "influence_curve",
+   "ey0[S=0.0]": "influence_curve",
+   "ey0[S=1.0]": "influence_curve",
+   "ey1": "influence_curve",
+   "ey1[S=0.0]": "influence_curve",
+   "ey1[S=1.0]": "influence_curve",
+   "rr": "influence_curve",
+   "rr[S=0.0]": "influence_curve",
+   "rr[S=1.0]": "influence_curve"
+  },
+  "39": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "influence_curve",
+   "ate[S=1.0]": "influence_curve",
+   "att": "influence_curve",
+   "att[S=0.0]": "influence_curve",
+   "att[S=1.0]": "influence_curve",
+   "ey0": "influence_curve",
+   "ey0[S=0.0]": "influence_curve",
+   "ey0[S=1.0]": "influence_curve",
+   "ey1": "influence_curve",
+   "ey1[S=0.0]": "influence_curve",
+   "ey1[S=1.0]": "influence_curve",
+   "rr": "influence_curve",
+   "rr[S=0.0]": "influence_curve",
+   "rr[S=1.0]": "influence_curve"
+  },
+  "40": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "influence_curve",
+   "ate[S=1.0]": "influence_curve",
+   "att": "influence_curve",
+   "att[S=0.0]": "influence_curve",
+   "att[S=1.0]": "influence_curve",
+   "ey0": "influence_curve",
+   "ey0[S=0.0]": "influence_curve",
+   "ey0[S=1.0]": "influence_curve",
+   "ey1": "influence_curve",
+   "ey1[S=0.0]": "influence_curve",
+   "ey1[S=1.0]": "influence_curve",
+   "rr": "influence_curve",
+   "rr[S=0.0]": "influence_curve",
+   "rr[S=1.0]": "influence_curve"
+  },
+  "5": {
+   "ate": "few_cluster_plugin",
+   "ate[S=0.0]": "few_cluster_plugin",
+   "ate[S=1.0]": "few_cluster_plugin",
+   "att": "few_cluster_plugin",
+   "att[S=0.0]": "few_cluster_plugin",
+   "att[S=1.0]": "few_cluster_plugin",
+   "ey0": "few_cluster_plugin",
+   "ey0[S=0.0]": "few_cluster_plugin",
+   "ey0[S=1.0]": "few_cluster_plugin",
+   "ey1": "few_cluster_plugin",
+   "ey1[S=0.0]": "few_cluster_plugin",
+   "ey1[S=1.0]": "few_cluster_plugin",
+   "rr": "few_cluster_plugin",
+   "rr[S=0.0]": "few_cluster_plugin",
+   "rr[S=1.0]": "few_cluster_plugin"
+  },
+  "6": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "few_cluster_estimand_plugin",
+   "ate[S=1.0]": "few_cluster_estimand_plugin",
+   "att": "few_cluster_estimand_plugin",
+   "att[S=0.0]": "few_cluster_estimand_plugin",
+   "att[S=1.0]": "few_cluster_estimand_plugin",
+   "ey0": "few_cluster_estimand_plugin",
+   "ey0[S=0.0]": "few_cluster_estimand_plugin",
+   "ey0[S=1.0]": "few_cluster_estimand_plugin",
+   "ey1": "few_cluster_estimand_plugin",
+   "ey1[S=0.0]": "few_cluster_estimand_plugin",
+   "ey1[S=1.0]": "few_cluster_estimand_plugin",
+   "rr": "few_cluster_estimand_plugin",
+   "rr[S=0.0]": "few_cluster_estimand_plugin",
+   "rr[S=1.0]": "few_cluster_estimand_plugin"
+  },
+  "7": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "few_cluster_estimand_plugin",
+   "ate[S=1.0]": "few_cluster_estimand_plugin",
+   "att": "few_cluster_estimand_plugin",
+   "att[S=0.0]": "few_cluster_estimand_plugin",
+   "att[S=1.0]": "few_cluster_estimand_plugin",
+   "ey0": "few_cluster_estimand_plugin",
+   "ey0[S=0.0]": "few_cluster_estimand_plugin",
+   "ey0[S=1.0]": "few_cluster_estimand_plugin",
+   "ey1": "few_cluster_estimand_plugin",
+   "ey1[S=0.0]": "few_cluster_estimand_plugin",
+   "ey1[S=1.0]": "few_cluster_estimand_plugin",
+   "rr": "few_cluster_estimand_plugin",
+   "rr[S=0.0]": "few_cluster_estimand_plugin",
+   "rr[S=1.0]": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "few_cluster_estimand_plugin",
+   "ate[S=1.0]": "few_cluster_estimand_plugin",
+   "att": "few_cluster_estimand_plugin",
+   "att[S=0.0]": "few_cluster_estimand_plugin",
+   "att[S=1.0]": "few_cluster_estimand_plugin",
+   "ey0": "few_cluster_estimand_plugin",
+   "ey0[S=0.0]": "few_cluster_estimand_plugin",
+   "ey0[S=1.0]": "few_cluster_estimand_plugin",
+   "ey1": "few_cluster_estimand_plugin",
+   "ey1[S=0.0]": "few_cluster_estimand_plugin",
+   "ey1[S=1.0]": "few_cluster_estimand_plugin",
+   "rr": "few_cluster_estimand_plugin",
+   "rr[S=0.0]": "few_cluster_estimand_plugin",
+   "rr[S=1.0]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate": "influence_curve",
+   "ate[S=0.0]": "few_cluster_estimand_plugin",
+   "ate[S=1.0]": "few_cluster_estimand_plugin",
+   "att": "few_cluster_estimand_plugin",
+   "att[S=0.0]": "few_cluster_estimand_plugin",
+   "att[S=1.0]": "few_cluster_estimand_plugin",
+   "ey0": "few_cluster_estimand_plugin",
+   "ey0[S=0.0]": "few_cluster_estimand_plugin",
+   "ey0[S=1.0]": "few_cluster_estimand_plugin",
+   "ey1": "few_cluster_estimand_plugin",
+   "ey1[S=0.0]": "few_cluster_estimand_plugin",
+   "ey1[S=1.0]": "few_cluster_estimand_plugin",
+   "rr": "few_cluster_estimand_plugin",
+   "rr[S=0.0]": "few_cluster_estimand_plugin",
+   "rr[S=1.0]": "few_cluster_estimand_plugin"
+  }
+ },
+ "tmle_stacked_estimated | three-arm": {
+  "10": {
+   "ate[1.0 vs 0.0]": "influence_curve",
+   "ate[2.0 vs 0.0]": "influence_curve",
+   "ey[0.0]": "influence_curve",
+   "ey[1.0]": "influence_curve",
+   "ey[2.0]": "influence_curve"
+  },
+  "14": {
+   "ate[1.0 vs 0.0]": "influence_curve",
+   "ate[2.0 vs 0.0]": "influence_curve",
+   "ey[0.0]": "influence_curve",
+   "ey[1.0]": "influence_curve",
+   "ey[2.0]": "influence_curve"
+  },
+  "15": {
+   "ate[1.0 vs 0.0]": "influence_curve",
+   "ate[2.0 vs 0.0]": "influence_curve",
+   "ey[0.0]": "influence_curve",
+   "ey[1.0]": "influence_curve",
+   "ey[2.0]": "influence_curve"
+  },
+  "39": {
+   "ate[1.0 vs 0.0]": "influence_curve",
+   "ate[2.0 vs 0.0]": "influence_curve",
+   "ey[0.0]": "influence_curve",
+   "ey[1.0]": "influence_curve",
+   "ey[2.0]": "influence_curve"
+  },
+  "40": {
+   "ate[1.0 vs 0.0]": "influence_curve",
+   "ate[2.0 vs 0.0]": "influence_curve",
+   "ey[0.0]": "influence_curve",
+   "ey[1.0]": "influence_curve",
+   "ey[2.0]": "influence_curve"
+  },
+  "5": {
+   "ate[1.0 vs 0.0]": "few_cluster_plugin",
+   "ate[2.0 vs 0.0]": "few_cluster_plugin",
+   "ey[0.0]": "few_cluster_plugin",
+   "ey[1.0]": "few_cluster_plugin",
+   "ey[2.0]": "few_cluster_plugin"
+  },
+  "6": {
+   "ate[1.0 vs 0.0]": "few_cluster_estimand_plugin",
+   "ate[2.0 vs 0.0]": "few_cluster_estimand_plugin",
+   "ey[0.0]": "few_cluster_estimand_plugin",
+   "ey[1.0]": "few_cluster_estimand_plugin",
+   "ey[2.0]": "few_cluster_estimand_plugin"
+  },
+  "7": {
+   "ate[1.0 vs 0.0]": "few_cluster_estimand_plugin",
+   "ate[2.0 vs 0.0]": "few_cluster_estimand_plugin",
+   "ey[0.0]": "few_cluster_estimand_plugin",
+   "ey[1.0]": "few_cluster_estimand_plugin",
+   "ey[2.0]": "few_cluster_estimand_plugin"
+  },
+  "8": {
+   "ate[1.0 vs 0.0]": "few_cluster_estimand_plugin",
+   "ate[2.0 vs 0.0]": "few_cluster_estimand_plugin",
+   "ey[0.0]": "few_cluster_estimand_plugin",
+   "ey[1.0]": "few_cluster_estimand_plugin",
+   "ey[2.0]": "few_cluster_estimand_plugin"
+  },
+  "9": {
+   "ate[1.0 vs 0.0]": "few_cluster_estimand_plugin",
+   "ate[2.0 vs 0.0]": "few_cluster_estimand_plugin",
+   "ey[0.0]": "few_cluster_estimand_plugin",
+   "ey[1.0]": "few_cluster_estimand_plugin",
+   "ey[2.0]": "few_cluster_estimand_plugin"
+  }
+ }
+}

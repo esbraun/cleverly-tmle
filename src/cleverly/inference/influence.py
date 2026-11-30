@@ -1216,6 +1216,21 @@ class ParameterEstimate:
         failed (:class:`~cleverly.inference.replicate.ReplicateVariance`). :attr:`variance`
         is then the replicate variance, plus the boundary-node supplement when :attr:`node`
         is set, and :attr:`reference_df` is the design df. ``None`` on every other estimate.
+    floor_family : str or None
+        The few-cluster floor family of the fit that reported the estimate
+        (:data:`~cleverly._inference_status.CLUSTER_INTERVAL_FLOORS`), or of the inputs of a
+        derived estimate. ``None`` outside every family.
+    floor_count : int or None
+        The positive-mass cluster count the estimate's status compared with its floor: the
+        fewest in one baseline stratum for a stratified fit
+        (:func:`~cleverly.inference.cluster.fewest_clusters`). ``None`` for an unclustered fit.
+    estimand_floor : int or None
+        The estimate's own interval floor
+        (:func:`~cleverly._inference_status.estimand_interval_floor`); ``None`` for a family's
+        measured contrast, which reads the family floor, and outside every family.
+    floor_reason : str or None
+        Why no study measured the estimate below 40 clusters, one of
+        :data:`~cleverly._inference_status.UNMEASURED_REASONS`; ``None`` for a measured estimate.
 
     Attributes
     ----------
@@ -1323,6 +1338,10 @@ class ParameterEstimate:
     )
     range_interval: bool = False
     switched: SwitchedVariance | None = None
+    floor_family: str | None = None
+    floor_count: int | None = None
+    estimand_floor: int | None = None
+    floor_reason: str | None = None
     small_sample_df: float | None = field(init=False, compare=False, repr=False)
     acceleration: float | None = field(init=False, compare=False, repr=False)
 
