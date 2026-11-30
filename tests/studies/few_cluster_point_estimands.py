@@ -609,3 +609,83 @@ def draw(name: str, clusters: int, option: str, seed: int) -> pd.DataFrame:
     noise columns of the five-covariate configurations."""
     frame = laws.draw(name, clusters * OPTIONS[option].clusters, seed)
     return source.with_noise(frame, seed)
+
+
+# --------------------------------------------------------------------------------- the runs
+
+#: The study's seed (declared before any pilot; distinct from every registered study's and
+#: from ``few_cluster_confirm.CONFIRM_SEED``, which a design test checks).
+SEED: Final[int] = 20261130
+#: The pilot's draws per cell (plan 5.0).
+PILOT_REPLICATES: Final[int] = 400
+
+
+def draw_seed(name: str, option: str, clusters: int, replicate: int, stream: str) -> int:
+    """The seed of one draw: a child of :data:`SEED` keyed on the hashed labels. Every
+    configuration of one ``(law, option, J, replicate)`` reads the same draw."""
+    import hashlib
+
+    joined = "\x1f".join((stream, name, option, str(clusters), str(replicate)))
+    digest = hashlib.blake2b(joined.encode("utf-8"), digest_size=8).digest()
+    sequence = np.random.SeedSequence(entropy=SEED, spawn_key=(int.from_bytes(digest, "big"),))
+    return int(sequence.generate_state(1)[0])
+
+
+def draw_keys(replicates: int) -> list[tuple[str, str, int, int]]:
+    """Every ``(law, option, J, replicate)`` draw of a run, in a fixed order."""
+    keys = sorted(
+        {(name, option, clusters) for _, option, name, clusters in grid()},
+        key=lambda key: (key[0], key[1], key[2]),
+    )
+    return [
+        (name, option, clusters, r) for name, option, clusters in keys for r in range(replicates)
+    ]
+
+
+def run_shard(*, stream: str, replicates: int, shard: int, shards: int) -> pd.DataFrame:
+    """The rows of one shard: every ``shards``-th draw from ``shard``, each fitted by every
+    configuration that runs it. A fit that raises writes a lost row per gated arm."""
+    rows: list[dict[str, Any]] = []
+    for index, (name, option, clusters, replicate) in enumerate(draw_keys(replicates)):
+        if index % shards != shard:
+            continue
+        frame = draw(name, clusters, option, draw_seed(name, option, clusters, replicate, stream))
+        for fit in CONFIGURATIONS:
+            if option not in options_of(fit, name) or clusters not in ladder(fit):
+                continue
+            try:
+                rows += fit_rows(
+                    fit, option, name, clusters, replicate, frame, requested=replicates
+                )
+            except Exception as error:  # a lost fit is a miss; the accounting reads it
+                rows.append(
+                    {
+                        "cell": f"{fit}-{option}__{name}__j{clusters}",
+                        "replicate": replicate,
+                        "lost": f"{type(error).__name__}: {str(error)[:200]}",
+                    }
+                )
+    return pd.DataFrame(rows)
+
+
+def main() -> None:
+    """``python -m tests.studies.few_cluster_point_estimands --stream pilot --shard 0 --shards 8``."""
+    import argparse
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--stream", default="pilot")
+    parser.add_argument("--replicates", type=int, default=PILOT_REPLICATES)
+    parser.add_argument("--shard", type=int, default=0)
+    parser.add_argument("--shards", type=int, default=1)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    frame = run_shard(
+        stream=args.stream, replicates=args.replicates, shard=args.shard, shards=args.shards
+    )
+    args.output.mkdir(parents=True, exist_ok=True)
+    frame.to_csv(args.output / f"{args.stream}-{args.shard:03d}.csv.gz", index=False)
+
+
+if __name__ == "__main__":
+    main()
