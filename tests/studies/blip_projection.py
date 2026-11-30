@@ -1,11 +1,15 @@
 r"""Declared evidence for :class:`~cleverly.longitudinal.BlipProjection` (X99, plan rev 6.3, 5).
 
 **Status: declared, not run.**  This module declares every scene and cell of plan section 5.3,
-the fit each cell runs and the reading of each row.  The property rows, the verdict wiring, the
-pilots and the declared-run driver follow in the second half of PR 4; the study is registered
-only after its run.  ``tests/unit/test_blip_projection_design.py`` recomputes every number the
-plan quotes from :mod:`tests.studies.blip_projection_laws` and
-:mod:`tests.studies.blip_projection_sizing`.
+the fit each cell runs and the reading of each row; :mod:`tests.studies.blip_projection_properties`
+writes the rows, reads the verdicts and runs the pilots, and
+``tests/canonical/blip_projection/regenerate.py`` is the declared run.  The study joins
+:func:`~tests.studies.evidence.registry.registered` only with its run.
+``tests/unit/test_blip_projection_design.py`` recomputes every number the plan quotes from
+:mod:`tests.studies.blip_projection_laws` and :mod:`tests.studies.blip_projection_sizing`.
+
+The ladder (L-1000, L-2000) is the separate ``reporting`` record of
+:mod:`tests.studies.blip_projection_ladder`: its primary is L-1000 and its property cell L-2000.
 
 The subject is the coefficient vector :math:`\beta_t` of the :math:`w`-weighted projection of
 each node's blip onto its features, by the two-stage TMLE of
@@ -31,7 +35,7 @@ scene                     n       R      fits, rows and reading
 ``k_cf``                  4,000   4,400  law K (three-level node 2, multinomial): 8 + 1
 ``s_cf``                  4,000   4,400  law S, the same learners: 7 + 1; and ``snm_s``
 ``v_cf``                  4,000   4,400  law V (survival, the risk at node 3): 5 + 1
-``n_dl``                  4,000   4,400  law N, the default library for every nuisance: 5 + 1
+``n_sl``                  4,000   4,400  law N, the study Super Learner, five folds: 5 + 1
 ``d_q``                   4,000   4,400  law P, main-terms logistic outcome, saturated mechanisms: 5
 ``d_g``                   4,000   4,400  law P, saturated outcome, treatment logistic on ``W`` alone: 5
 ``d_pi``                  4,000   4,400  law Q, retention before the node logistic on ``W`` alone: 5
@@ -42,17 +46,18 @@ scene                     n       R      fits, rows and reading
 ``c_untargeted``          4,000   2,000  law P, D-Q learners, no fluctuation at any node: 2
 ``snm_p0``                4,000   1,000  law P0: ``StructuralNestedMean`` (3, descriptive) and a paired
                                          ``BlipProjection`` (3, primaries)
-``l_1000``, ``l_2000``    1,000;  1,000  law N, N-dl's learners: 5 each, reporting (the ladder)
+``l_1000``, ``l_2000``    1,000;  1,000  law N, N-sl's fit: 5 each, the ladder's own record
                           2,000
 ========================  ======  =====  ==============================================================
 
-**The learned cell.**  N-dl fits the default library for every nuisance
-(``outcome_learner``, ``treatment_learner``, ``censoring_learner`` and ``pseudo_learner`` all
-``None``, plan rev 6.2).  It is the adaptive arm of an estimator study: it shows the estimator in
-the rate regime and certifies no learner (``guide/decisions.md``, 2026-11-30).  The fallback of
-plan 5.6, rev 6.1's study Super Learner, is the switch :data:`N_LEARNERS`; it stays at
-``"default"`` unless the timing smoke prices N-dl past the budget, and flipping it is a design
-change under a fresh declaration.
+**The learned cell.**  N-sl fits rev 6.1's study Super Learner (:func:`study_super_learner`)
+for every nuisance with five outer folds (:data:`LEARNED_FOLDS`), as do the ladder's fits.  The
+timing smoke priced plan rev 6.2's default library at about 1,070 s a fit at n = 4,000, past
+plan 5.6's budget, so the cell takes 5.6's fallback; five folds rather than ten halve its cost
+(about 117 s a fit).  It is the adaptive arm of an estimator study: it shows the estimator in the
+rate regime and certifies no learner (``guide/decisions.md``, 2026-11-30).  Both choices are
+switches (:data:`N_LEARNERS`, :data:`LEARNED_FOLDS`); moving either is a design change under a
+fresh declaration.
 
 **Study-only variants.**  The four controls break one line of the shipped estimator for the
 duration of one fit (:func:`variant`), with the anchors the unit tests' mutations M3, M4 and M9
@@ -81,11 +86,15 @@ import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, clone
 
+from tests.parallel import STUDY_JOBS
 from tests.studies import blip_projection_laws as laws
 from tests.studies import blip_projection_sizing as sizing
+from tests.studies.evidence import replication
 from tests.studies.evidence.properties import PropertyCell
 from tests.studies.evidence.registry import ROOT, StudyRecord
-from tests.studies.evidence.seeds import stream_seed
+from tests.studies.evidence.schema import REPLICATE_COLUMNS
+from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_seed
+from tests.studies.point_study_helpers import primary_rows
 
 SLUG = "blip-projection"
 SEED = 20269901
@@ -105,15 +114,17 @@ R_UNTARGETED = 2_000
 R_SNM_P0 = 1_000
 R_LADDER = 1_000
 PRIMARY_REPLICATES = 1_000
+PRIMARY_N = N
 #: The projection weight at every node, ``1 + 0.5 W`` (law N: ``1 + 0.5 W2``).
 WEIGHT_SLOPE = 0.5
 
-#: N-dl's learners: ``"default"`` (the default library, plan rev 6.2) or
-#: ``"study_super_learner"`` (rev 6.1's fallback of plan 5.6).  A documented switch only.
-N_LEARNERS: Literal["default", "study_super_learner"] = "default"
-#: The outer folds of the learned cells (N-dl and the ladder).  A documented switch only, like
-#: :data:`N_LEARNERS`: the declaration fits ten, and the smoke's ``--n-folds`` prices others.
-N_DL_FOLDS = N_FOLDS
+#: The learned cells' learners: ``"study_super_learner"`` (rev 6.1's fallback of plan 5.6, the
+#: declaration) or ``"default"`` (the default library of plan rev 6.2).  A documented switch.
+N_LEARNERS: Literal["default", "study_super_learner"] = "study_super_learner"
+#: The outer folds of the learned cells (N-sl and the ladder): five, where every other cell
+#: fits ten.  A documented switch, like :data:`N_LEARNERS`; the smoke's ``--n-folds`` prices
+#: others.
+LEARNED_FOLDS = 5
 
 
 # ---------------------------------------------------------------------------------- learners
@@ -301,7 +312,7 @@ LEARNERS: dict[str, Callable[[], dict[str, Any]]] = {
         "treatment_learner": _mechanism(),
         "censoring_learner": ByWidth(FirstColumn(_main_logistic()), _mechanism()),
     },
-    "default": lambda: (
+    "learned": lambda: (
         {
             "outcome_learner": None,
             "treatment_learner": None,
@@ -465,7 +476,7 @@ FITS: dict[str, Fit] = {
         Fit("k_cf"),
         Fit("s_cf"),
         Fit("v_cf"),
-        Fit("n_dl", learners="default"),
+        Fit("n_sl", learners="learned"),
         Fit("d_q", learners="main_q"),
         Fit("d_g", learners="main_g"),
         Fit("d_pi", learners="main_pi", nodes=(2, 3)),
@@ -536,7 +547,7 @@ def run_fit(fit: Fit, law_name: str, frame: pd.DataFrame, seed: int) -> Any:
             "features": {node: features[node] for node in nodes},
             "weights": _weights(law_name),
             "weights_kind": "known",
-            "n_folds": N_DL_FOLDS if fit.learners == "default" else fit.n_folds,
+            "n_folds": LEARNED_FOLDS if fit.learners == "learned" else fit.n_folds,
             "simultaneous": False,
             "random_state": seed,
             **LEARNERS[fit.learners](),
@@ -576,7 +587,7 @@ SCENES: dict[str, Scene] = {
         Scene("k_cf", "K", N, R_CAL, ("k_cf",), "K-cf"),
         Scene("s_cf", "S", N, R_CAL, ("s_cf", "snm_s"), "S-cf"),
         Scene("v_cf", "V", N, R_CAL, ("v_cf",), "V-cf"),
-        Scene("n_dl", "N", N, R_CAL, ("n_dl",), "N-dl"),
+        Scene("n_sl", "N", N, R_CAL, ("n_sl",), "N-sl"),
         Scene("d_q", "P", N, R_ROBUST, ("d_q",), "D-Q"),
         Scene("d_g", "P", N, R_ROBUST, ("d_g",), "D-g"),
         Scene("d_pi", "Q", N, R_ROBUST, ("d_pi",), "D-pi"),
@@ -586,8 +597,8 @@ SCENES: dict[str, Scene] = {
         Scene("c_v", "P", N, R_CONTROL, ("c_v",), "C-V"),
         Scene("c_untargeted", "P", N, R_UNTARGETED, ("c_untargeted",), "C-untargeted"),
         Scene("snm_p0", "P0", N, R_SNM_P0, ("snm_p0", "p0_paired"), "SNM-P0"),
-        Scene("l_1000", "N", 1_000, R_LADDER, ("n_dl",), "L-1000", reporting=True),
-        Scene("l_2000", "N", 2_000, R_LADDER, ("n_dl",), "L-2000", reporting=True),
+        Scene("l_1000", "N", 1_000, R_LADDER, ("n_sl",), "L-1000", reporting=True),
+        Scene("l_2000", "N", 2_000, R_LADDER, ("n_sl",), "L-2000", reporting=True),
     )
 }
 
@@ -597,13 +608,23 @@ CALIBRATION_SCENES = tuple(sizing.CALIBRATION_ROWS)
 
 # ----------------------------------------------------------------------------------- readers
 
-CALIBRATION = "calibration"
+#: The shipped calibration family: the 99% SE-ratio interval in [0.93, 1.07] and the exact
+#: coverage interval in [0.92, 0.98] (``calibration_verdicts``).  C-later's rows are its
+#: ``term_dropped_control`` kind, whose SE-ratio interval must fall below the band.
+CALIBRATION = "interval_calibration"
+#: The shipped joint family (``simultaneous.FAMILY``): one Wald row per calibration cell.
 JOINT = "simultaneous_coverage"
+#: The shipped union-model family: bias equivalent within 0.10 SD and the SE ratio in (0.1, 10).
 ROBUSTNESS = "double_robustness"
+#: Bias read by role (``bias_role_verdicts``): the bias controls beyond the margin, SNM-P0's
+#: paired ``BlipProjection`` rows inside it.
 BIAS = "bias"
-CURVE = "curve_terms"
+#: ``StructuralNestedMean`` against the projection: reported, no verdict.
 RELATED = "structural_comparison"
-LADDER = "learned_ladder"
+#: C-later's kind in :data:`CALIBRATION` (``property_verdicts.SE_CONTROL_SIDES``).
+CURVE_CONTROL = "term_dropped_control"
+#: The scene the ladder record reads in its property phase; L-1000 is its primary.
+LADDER_SCENES = ("l_2000",)
 
 
 @dataclass(frozen=True)
@@ -657,10 +678,16 @@ def _readers() -> list[Reader]:
             Reader(ROBUSTNESS, f"{label_of(k)}__{scene}", "positive", scene, scene, (k,))
             for k in keys_of(scene, nodes)
         )
-    node2 = keys_of("c_later", (2,))
     out.extend(
-        Reader(CURVE, f"{label_of(k)}__c_later", "control", "c_later", "c_later", (k,))
-        for k in node2
+        Reader(
+            CALIBRATION,
+            f"{label_of(k)}__c_later__{CURVE_CONTROL}",
+            "control",
+            "c_later",
+            "c_later",
+            (k,),
+        )
+        for k in keys_of("c_later", (2,))
     )
     pre = keys_of("c_pre", (2,))
     out.extend(
@@ -680,7 +707,7 @@ def _readers() -> list[Reader]:
     for k in keys_of("s_cf"):
         out.append(
             Reader(
-                RELATED,
+                CALIBRATION,
                 f"{label_of(k)}__snm_s",
                 "diagnostic",
                 "s_cf",
@@ -715,23 +742,29 @@ def _readers() -> list[Reader]:
             )
         )
         out.append(
-            Reader(RELATED, f"{label_of(k)}__p0_paired", "positive", "snm_p0", "p0_paired", (k,))
-        )
-    for scene in ("l_1000", "l_2000"):
-        out.extend(
-            Reader(LADDER, f"{label_of(k)}__{scene}", "diagnostic", scene, "n_dl", (k,))
-            for k in keys_of(scene)
+            Reader(BIAS, f"{label_of(k)}__p0_paired", "positive", "snm_p0", "p0_paired", (k,))
         )
     return out
 
 
+def _ladder_readers() -> list[Reader]:
+    return [
+        Reader(CALIBRATION, f"{label_of(k)}__{scene}", "diagnostic", scene, "n_sl", (k,))
+        for scene in LADDER_SCENES
+        for k in keys_of(scene)
+    ]
+
+
+#: The rows of this record.
 READERS: tuple[Reader, ...] = tuple(_readers())
+#: The rows of the ladder's record (:mod:`tests.studies.blip_projection_ladder`).
+LADDER_READERS: tuple[Reader, ...] = tuple(_ladder_readers())
 
 
-def property_cells() -> dict[str, tuple[str, ...]]:
+def property_cells(readers: Sequence[Reader] = READERS) -> dict[str, tuple[str, ...]]:
     """The cells the property summary must contain, by family."""
     cells: dict[str, list[str]] = {}
-    for reader in READERS:
+    for reader in readers:
         names = cells.setdefault(reader.family, [])
         if reader.cell not in names:
             names.append(reader.cell)
@@ -763,22 +796,32 @@ def reader_truth(reader: Reader) -> float:
 # ----------------------------------------------------------------------------- seed streams
 
 
-def sample_seed(scene: str, replicate: int, stage: str = "property") -> int:
-    """The draw of ``scene``'s replicate at ``stage`` (``property``, ``pilot``, ``extpilot``)."""
-    return stream_seed(STUDY, f"{stage}_sample", scene, replicate)
+def sample_seed(
+    scene: str, replicate: int, stage: str = "property", record: StudyRecord | None = None
+) -> int:
+    """The draw of ``scene``'s replicate at ``stage`` (``property``, ``pilot``, ``extpilot``).
+
+    ``record`` is the record whose streams the scene draws: this study's by default, the
+    ladder's for its cells.
+    """
+    return stream_seed(STUDY if record is None else record, f"{stage}_sample", scene, replicate)
 
 
-def fit_seed(scene: str, replicate: int, stage: str = "property") -> int:
+def fit_seed(
+    scene: str, replicate: int, stage: str = "property", record: StudyRecord | None = None
+) -> int:
     """The folds and learner seed of ``scene``'s replicate at ``stage``."""
-    return stream_seed(STUDY, f"{stage}_fit", scene, replicate)
+    return stream_seed(STUDY if record is None else record, f"{stage}_fit", scene, replicate)
 
 
 STAGES = ("property", "pilot", "extpilot", "smoke")
 
 
-def draw(scene: str, replicate: int, stage: str = "property") -> pd.DataFrame:
+def draw(
+    scene: str, replicate: int, stage: str = "property", record: StudyRecord | None = None
+) -> pd.DataFrame:
     spec = SCENES[scene]
-    return laws.draw(spec.law, spec.n, sample_seed(scene, replicate, stage))
+    return laws.draw(spec.law, spec.n, sample_seed(scene, replicate, stage, record))
 
 
 # ------------------------------------------------------------------------------- declaration
@@ -809,10 +852,12 @@ class WaldLaw:
         return {"wald": 0.0}
 
 
-def declared_cells() -> tuple[PropertyCell, ...]:
-    """Every sampled cell, with its role, estimand, size and replicate count."""
+def declared_cells(
+    readers: Sequence[Reader] | None = None, record: StudyRecord | None = None
+) -> tuple[PropertyCell, ...]:
+    """Every sampled cell of ``readers`` (this record's by default), with its role and size."""
     out = []
-    for reader in READERS:
+    for reader in READERS if readers is None else readers:
         scene = SCENES[reader.scene]
         wald = reader.kind == "wald"
         out.append(
@@ -824,7 +869,7 @@ def declared_cells() -> tuple[PropertyCell, ...]:
                 treatment_learner=lambda: None,
                 n=scene.n,
                 replicates=scene.replicates,
-                seed=sample_seed(reader.scene, 0),
+                seed=sample_seed(reader.scene, 0, record=record),
                 role=reader.role,
                 estimand="wald" if wald else (reader.truth_of or reader.keys[0]),
             )
@@ -862,9 +907,9 @@ RED_READING: dict[str, str] = {
         "a gate of this row; the SNM-P0 structural rows are descriptive"
     ),
     "learned": (
-        "a red N-dl row is read as every calibration row; a miss of the default library is a "
-        "defect of a library default, reported as a bug, and the adaptive claim reads "
-        "experimental until it is fixed. The ladder is reporting"
+        "a red N-sl row is read as every calibration row; the study Super Learner certifies no "
+        "learner, so a miss is read against the rate condition of plan 2.6 and diagnosed, and "
+        "the adaptive claim reads experimental until it is resolved. The ladder is reporting"
     ),
     "stops": (
         "the pilot path of plan 5.4 is fixed: a stop at step 3 or 4 exits by a code fix (pilots "
@@ -895,9 +940,11 @@ STUDY = StudyRecord(
     failure_bound={IMPLEMENTATION: FAILURE_BOUND},
     modules=(
         "tests/studies/blip_projection.py",
+        "tests/studies/blip_projection_properties.py",
         "tests/studies/blip_projection_laws.py",
         "tests/studies/blip_projection_sizing.py",
         "tests/studies/repeated_sizing.py",
+        "tests/studies/point_study_helpers.py",
         "tests/discrete_law_blip.py",
         "src/cleverly/longitudinal/blip.py",
         "src/cleverly/longitudinal/_prefix.py",
@@ -926,19 +973,23 @@ STUDY = StudyRecord(
 
 CONFIGURATION: dict[str, Any] = {
     "estimator": "BlipProjection",
-    "n": N,
     "n_folds": N_FOLDS,
     "weight": "1 + 0.5 W at every node (law N: 1 + 0.5 W2), weights_kind='known'",
     "simultaneous": False,
     "learners": {
-        "saturated": "GLM(binomial, interactions=8) outcome (saturated in the covariate "
-        "history); main-terms GLM(auto) treatment and censoring (the exact model class); "
+        "saturated": "CellMeans outcome (the weighted mean in each cell of the design: the "
+        "saturated fit); main-terms GLM(auto) treatment and censoring (the exact model class); "
         "pseudo_learner falls back to the outcome learner",
         "main_q": "main-terms logistic outcome GLM",
         "main_g": "treatment: main-terms logistic on W alone",
         "main_pi": "censoring: main-terms logistic on W alone on the (W, A1) design",
         "stage_b": "D-R: main-terms linear stage-B regressions",
-        "default": f"N_LEARNERS={N_LEARNERS!r}",
+        "learned": f"N_LEARNERS={N_LEARNERS!r}, LEARNED_FOLDS={LEARNED_FOLDS}: "
+        "classify SuperLearner(GLM binomial, GLM binomial interactions=2, "
+        "HistGradientBoostingClassifier(max_depth=2, learning_rate=0.05, max_iter=150, "
+        "l2_regularization=1.0)); regress SuperLearner(GLM gaussian, GLM gaussian "
+        "interactions=2, cubic spline knots (-1, -0.5, 0, 0.5, 1) + LinearRegression, "
+        "HistGradientBoostingRegressor(same))",
     },
     "scenes": {
         name: {"law": s.law, "n": s.n, "replicates": s.replicates, "fits": list(s.fits)}
@@ -948,6 +999,101 @@ CONFIGURATION: dict[str, Any] = {
     "red_reading": dict(RED_READING),
     "reference": "none: no external implementation targets the blip projection",
 }
+
+
+# ----------------------------------------------------------------------------- primary phase
+
+
+@dataclass(frozen=True)
+class Primary:
+    """A record's primary scenario: the scene whose law, size and fit it draws on its own seed.
+
+    The primary draws on ``replicate_seed(record, scenario, r)`` (the record's published seed),
+    never on a property stream, and fits the scene's first fit with that seed for its folds.
+    """
+
+    record: StudyRecord
+    scenario: str
+    scene: str
+
+    def keys(self) -> tuple[str, ...]:
+        return keys_of(self.scene)
+
+    def truths(self) -> dict[str, float]:
+        every = scene_truths(self.scene)
+        return {key: float(every[key]) for key in self.keys()}
+
+    def draw_from_seed(
+        self, scenario: str, n: int, seed: int
+    ) -> tuple[pd.DataFrame, dict[str, float]]:
+        if scenario != self.scenario:
+            raise KeyError(f"{self.record.slug} has no scenario {scenario!r}")
+        return laws.draw(SCENES[self.scene].law, n, seed), self.truths()
+
+    def draw_scenario(
+        self, scenario: str, n: int, replicate: int
+    ) -> tuple[pd.DataFrame, dict[str, float]]:
+        return draw_replicate(self.record, self.draw_from_seed, scenario, n, replicate)
+
+    def draw(self, key: tuple[str, int, int]) -> tuple[pd.DataFrame, dict[str, float]]:
+        scenario, replicate, n = key
+        return self.draw_scenario(scenario, n, replicate)
+
+    def fit(
+        self, key: tuple[str, int, int], drawn: tuple[pd.DataFrame, dict[str, float]]
+    ) -> list[dict[str, Any]]:
+        scenario, replicate, n = key
+        frame, truth = drawn
+        scene = SCENES[self.scene]
+        result = run_fit(
+            FITS[scene.fits[0]], scene.law, frame, replicate_seed(self.record, scenario, replicate)
+        )
+        return primary_rows(
+            result=result,
+            truth=truth,
+            implementation=self.record.implementation,
+            scenario=scenario,
+            replicate=replicate,
+            estimands=self.keys(),
+            n=n,
+        )
+
+    def draw_and_fit(self, *, replicates: int, n: int, n_jobs: int) -> replication.PhaseResult:
+        outcomes = replication.fit_primary(
+            [(self.scenario, replicate, n) for replicate in range(replicates)],
+            self.fit,
+            draw=self.draw,
+            n_jobs=n_jobs,
+            implementation=self.record.implementation,
+            rows_at=None,
+            seed_of=lambda key: replicate_seed(self.record, key[0], key[1]),
+        )
+        estimates = pd.DataFrame([row for rows in outcomes.kept for row in rows])
+        return replication.result(outcomes, estimates.loc[:, list(REPLICATE_COLUMNS)])
+
+
+#: This record's primary: P-cf's fit on law P, on the record's own seed.
+PRIMARY = Primary(STUDY, PRIMARY_SCENARIO, "p_cf")
+
+
+def draw_from_seed(scenario: str, n: int, seed: int) -> tuple[pd.DataFrame, dict[str, float]]:
+    """One draw of the primary scenario with its exact truths."""
+    return PRIMARY.draw_from_seed(scenario, n, seed)
+
+
+def draw_scenario(scenario: str, n: int, replicate: int) -> tuple[pd.DataFrame, dict[str, float]]:
+    """Replication ``replicate`` of the primary scenario, from this study's seed."""
+    return draw_replicate(STUDY, draw_from_seed, scenario, n, replicate)
+
+
+def draw_and_fit(*, replicates: int, n: int, n_jobs: int = STUDY_JOBS) -> replication.PhaseResult:
+    """Every replication of the primary scenario: P-cf's fit, a draw of law P each."""
+    return PRIMARY.draw_and_fit(replicates=replicates, n=n, n_jobs=n_jobs)
+
+
+def truth_table() -> Mapping[str, Mapping[str, float]]:
+    """The declared truth of every primary estimand, by scenario."""
+    return {PRIMARY_SCENARIO: PRIMARY.truths()}
 
 
 # ----------------------------------------------------------------------------- timing smoke
@@ -1074,8 +1220,8 @@ def _main(argv: Sequence[str] | None = None) -> None:
         global N_LEARNERS
         N_LEARNERS = args.n_learners
     if args.n_folds is not None:
-        global N_DL_FOLDS
-        N_DL_FOLDS = args.n_folds
+        global LEARNED_FOLDS
+        LEARNED_FOLDS = args.n_folds
     args.output.mkdir(parents=True, exist_ok=True)
     table = smoke(args.smoke, jobs=args.jobs, scenes=args.scenes)
     table.to_csv(args.output / "smoke.csv", index=False)
@@ -1087,15 +1233,7 @@ def _main(argv: Sequence[str] | None = None) -> None:
     print(summary.to_string())
 
 
-#: The keys of a scene's rows, by fit, for the property phase.
-BY_FIT: Mapping[tuple[str, str], tuple[Reader, ...]] = {
-    (scene, fit): tuple(r for r in READERS if r.scene == scene and r.fit == fit)
-    for scene, spec in SCENES.items()
-    for fit in spec.fits
-}
-
 __all__ = [
-    "BY_FIT",
     "CONFIGURATION",
     "FITS",
     "LEARNERS",
@@ -1107,6 +1245,7 @@ __all__ = [
     "STUDY",
     "declared_cells",
     "draw",
+    "draw_and_fit",
     "run_fit",
     "smoke",
     "variant",

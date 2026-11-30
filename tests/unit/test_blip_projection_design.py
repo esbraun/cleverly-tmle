@@ -98,7 +98,7 @@ def test_law_n_censors_about_a_fifth_before_node_2() -> None:
 
 
 def test_the_stage_b_target_reads_the_sine_a_quadratic_misses() -> None:
-    """``sin(pi W1)`` leaves 39% of its variance to the best quadratic (plan 5.3, N-dl)."""
+    """``sin(pi W1)`` leaves 39% of its variance to the best quadratic (plan 5.3, N-sl)."""
     x, wq = np.polynomial.legendre.leggauss(laws.QUADRATURE_POINTS)
     wq = wq / 2.0
     y = np.sin(np.pi * x)
@@ -425,15 +425,16 @@ EXPECTED_ROWS = {
         "k_cf": 8,
         "s_cf": 7,
         "v_cf": 5,
-        "n_dl": 5,
+        "n_sl": 5,
     },
     study.JOINT: dict.fromkeys(study.CALIBRATION_SCENES, 1),
     study.ROBUSTNESS: {"d_q": 5, "d_g": 5, "d_pi": 5, "d_r": 5},
-    study.CURVE: {"c_later": 3},
-    study.BIAS: {"c_pre": 2, "c_v": 1, "c_untargeted": 2},
-    study.RELATED: {"s_cf": 14, "snm_p0": 6},
-    study.LADDER: {"l_1000": 5, "l_2000": 5},
+    study.BIAS: {"c_pre": 2, "c_v": 1, "c_untargeted": 2, "snm_p0": 3},
+    study.RELATED: {"s_cf": 7, "snm_p0": 3},
 }
+# C-later's term-dropped controls and SNM-S's diagnostic rows sit in the calibration family.
+EXPECTED_ROWS[study.CALIBRATION] |= {"c_later": 3}
+EXPECTED_ROWS[study.CALIBRATION]["s_cf"] += 7
 
 
 def test_every_plan_cell_is_declared_with_its_rows() -> None:
@@ -503,11 +504,30 @@ def test_the_snm_p0_rows_read_the_structural_limit() -> None:
             assert truths[key] != projection
 
 
-def test_n_dl_fits_the_default_library() -> None:
-    assert study.N_LEARNERS == "default"
-    assert study.FITS["n_dl"].learners == "default"
-    assert all(value is None for value in study.LEARNERS["default"]().values())
-    assert set(study.study_super_learner()) == set(study.LEARNERS["default"]())
+def test_the_learned_cells_fit_the_study_super_learner_at_five_folds() -> None:
+    assert study.N_LEARNERS == "study_super_learner"
+    assert study.LEARNED_FOLDS == 5
+    assert study.FITS["n_sl"].learners == "learned"
+    assert {study.SCENES[s].fits for s in ("n_sl", "l_1000", "l_2000")} == {("n_sl",)}
+    learners = study.LEARNERS["learned"]()
+    assert set(learners) == {
+        "outcome_learner",
+        "treatment_learner",
+        "censoring_learner",
+        "pseudo_learner",
+    }
+    assert all(type(value).__name__ == "SuperLearner" for value in learners.values())
+
+
+def test_every_role_reads_its_shipped_kind() -> None:
+    for reader in study.READERS:
+        if reader.family == study.CALIBRATION and reader.role == "positive":
+            assert reader.cell.rsplit("__", 1)[-1] in study.CALIBRATION_SCENES
+        if reader.scene == "c_later":
+            assert reader.family == study.CALIBRATION and reader.role == "control"
+            assert reader.cell.endswith(f"__{study.CURVE_CONTROL}")
+        if reader.family == study.RELATED:
+            assert reader.role == "diagnostic"
 
 
 def test_the_study_is_declared_and_not_registered() -> None:

@@ -38,7 +38,7 @@ from tests.studies.repeated_sizing import (
 MARGINS = Margins(standardized_bias=0.10)
 
 #: The calibration cells in order, and the coefficient count of each (its SE-ratio rows, and the
-#: degrees of freedom of its joint Wald row): P-cf, P-is, Q-cf, K-cf, S-cf, V-cf, N-dl.
+#: degrees of freedom of its joint Wald row): P-cf, P-is, Q-cf, K-cf, S-cf, V-cf, N-sl.
 CALIBRATION_ROWS: dict[str, int] = {
     "p_cf": 5,
     "p_is": 5,
@@ -46,7 +46,7 @@ CALIBRATION_ROWS: dict[str, int] = {
     "k_cf": 8,
     "s_cf": 7,
     "v_cf": 5,
-    "n_dl": 5,
+    "n_sl": 5,
 }
 SE_ROWS = sum(CALIBRATION_ROWS.values())
 JOINT_ROWS = len(CALIBRATION_ROWS)
