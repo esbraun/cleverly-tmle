@@ -411,12 +411,8 @@ def check_refits(namespace: dict[str, Any]) -> None:
     se = cross_fitted["ate"].std_error
     tests = {test.name: test for test in namespace["fold_check"].tests}
     assert list(tests) == ["placebo", "random_common_cause", "subset"]
-    # "no simulation study backs ... subset for boosted models and 5 refits": the nearest
-    # calibration row differs on the learner and the replicate count.
-    assert (
-        "This fit differs on replicate count 5 and learner HistGradientBoostingRegressor"
-        in tests["subset"].scope_sentence
-    )
+    # "the subset check is a reading on every point fit"
+    assert "The subset test gives no verdict on this fit." in tests["subset"].scope_sentence
     extras = dict(tests["random_common_cause"].extras)
     assert round(extras["spread across seeds with no noise column (SE units)"], 4) == 0.2008
     for test in tests.values():
@@ -439,7 +435,7 @@ def check_refits(namespace: dict[str, Any]) -> None:
     # of a standard error": the refits keep the folds, and a typical refit moves 0.25 to 0.4 SE.
     assert np.std(shift, ddof=1) > 0.2008
     assert 0.25 < float(np.sqrt(np.mean(shift**2))) < 0.4
-    # "the studies of the other two use other outcomes and models with 20 refits"
+    # "the placebo's study uses other outcomes and models with 20 refits"
     assert (
         "This fit differs on replicate count 5 and learner HistGradientBoostingRegressor"
         in tests["placebo"].scope_sentence

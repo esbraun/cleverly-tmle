@@ -292,8 +292,10 @@ def check_refits(namespace: dict[str, Any]) -> None:
         assert test.verdict == "descriptive" and test.passed is None and test.rung == "L0"
         assert test.original == pytest.approx(readmission_t2.psi, abs=1e-12)
     assert refutation.passed is None
-    for name in ("placebo", "subset"):
-        assert "This fit differs on outcome family 'competing'" in tests[name].scope_sentence
+    # "The study behind the placebo check used one event type ... the subset check is a reading
+    # on every longitudinal fit".
+    assert "This fit differs on outcome family 'competing'" in tests["placebo"].scope_sentence
+    assert "The subset test gives no verdict on this fit." in tests["subset"].scope_sentence
     assert "Covered:" not in tests["random_common_cause"].scope_sentence
     assert tests["placebo"].n_replicates == tests["subset"].n_replicates == 20
     # "all four behave as expected: the random offers give a mean near zero" on this seeded draw.
