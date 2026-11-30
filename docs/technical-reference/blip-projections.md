@@ -91,7 +91,10 @@ Under consistency, sequential exchangeability of $(A_s, C_s)$ for $s \ge t$ and 
 $s < t$, positivity of each cell's path from $t$ on and of remaining uncensored before $t$, an
 invertible $M_t$, and a known bounded $w_t$ and $\varphi_t$, the post-node part is the
 G-computation formula at node $t$ with $H_t$ as the baseline (van der Laan, Petersen & Joffe 2005,
-Appendix 1, Theorem 1, eq. (9)). In sequential-regression form, $\bar Q^a_{K+1} = Y$,
+Appendix 1, Theorem 1, eq. (9)). An `eliminate=` fit also needs the same exchangeability and
+positivity for each eliminated cause $D_s$, at every node before and after $t$, with $C_s$ read
+as the composite of censoring and the eliminated causes (Young et al. 2020). In
+sequential-regression form, $\bar Q^a_{K+1} = Y$,
 $\bar Q^a_s(H_s) = E[\bar Q^a_{s+1} \mid H_s, A_s = d^a_s, C_s = 1]$ for $s = K, \dots, t$, with
 $d^a_t = a$ and $d^a_s = r_s$ after, and $\mu_t(h, a) = \bar Q^a_t(h)$. Every regression conditions
 on the whole $H_s$, not on $\varphi_t$ (Petersen et al. 2014, Section 3.4).
@@ -174,9 +177,9 @@ On these outcomes a cell is a (level, horizon) pair, and [the estimand](#the-est
 at each declared horizon $h \ge t$ with $Y^{(t,a)}$ replaced by the outcome at $h$. That outcome
 is the event indicator by $h$ on a survival outcome, the indicator that the cause occurred by $h$
 for each cause of a competing-risk outcome, and $Y_h$ on a repeated outcome. `horizons=` declares
-the horizons, nodes counted from one or grid times on a panel with a time grid; `None` takes
-every horizon from each node on. A horizon before a declared node is refused, since the outcome
-there is measured before the treatment the blip would set.
+the horizons, nodes counted from one; `None` takes every horizon from each node on. A horizon
+before a declared node is refused, since the outcome there is measured before the treatment the
+blip would set.
 
 - **The horizon blocks.** The working model uses the design
   $\varphi_t \otimes 1\{\text{horizon} = h\}$ in both blocks, so $\alpha_t$ and each
@@ -188,9 +191,12 @@ there is measured before the treatment the blip would set.
   or competing-risk outcome the projection weight carries $1\{\text{at risk at } t\}$. The
   coefficient minimises
   $E^\ast[1\{T \ge t\}\,w_t\{\gamma_{t,h}(H_t, a) - b^\top\varphi_t\}^2]$ over $b$, where
-  $T \ge t$ means no event of any cause before $t$. The sub-panel at $t$ drops the units
+  $T \ge t$ means no event of any remaining cause before $t$; under `eliminate=` the
+  eliminated causes are prevented under $E^\ast$. The sub-panel at $t$ drops the units
   with an earlier event. In stage B, $F$ is zero on a row whose event fell at $s < t$, and the
-  regressions at $s$ keep those rows with target zero.
+  regressions at $s$ keep those rows with target zero. Whenever some unit's event fell before
+  $t$, at any earlier node, stage B's scaling range and its constant-component rule read that
+  zero too.
 - **Repeated outcomes.** $Y_s$ for $s < t$ is part of $H_t$: it sits in the sub-panel's baseline,
   and a feature may read it.
 - **`eliminate=`.** The named causes are prevented as an intervention, as
@@ -200,7 +206,8 @@ there is measured before the treatment the blip would set.
   $s$ is then the product of the censoring factor and the competing factor
   $P(D_s = 0 \mid H_s, A_s, C_s = 1)$, fitted by `competing_learner`; before the node `None`
   takes `censoring_learner`, then `treatment_learner`. `result.retention.competing` holds that
-  factor, and the sub-panel keeps the declared censoring as `retained`.
+  factor, and the sub-panel keeps the declared censoring as `retained`. The eliminated causes
+  add their own exchangeability and positivity conditions to [Identification](#identification).
 
 `result.blip(t)` and `result.to_frame()` add the cause and horizon columns. The influence curve
 of the next section holds slot by slot, with the indicator $1\{\text{at risk at } t\}$ inside
