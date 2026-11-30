@@ -20,7 +20,13 @@ from sklearn.base import BaseEstimator
 
 from cleverly.learners import GLM
 from cleverly.learners.crossfit import Folds
-from cleverly.longitudinal import LTMLE, BlipProjection, BlipProjectionResult, StructuralNestedMean
+from cleverly.longitudinal import (
+    LTMLE,
+    BlipProjection,
+    BlipProjectionResult,
+    Repeated,
+    StructuralNestedMean,
+)
 from cleverly.longitudinal import _blip_features as features_module
 from cleverly.longitudinal import blip as module
 from cleverly.longitudinal import msm as msm_module
@@ -93,39 +99,40 @@ def fit(
     if weighted:
         options.setdefault("weights", _weight(law))
         options.setdefault("weights_kind", "known")
+    if law.horizons:
+        options.setdefault("horizons", list(law.horizons))
     estimator = BlipProjection(list(law.features), **options)
     table = laws.frame(law, copies=copies, observation=observation)
     if copies > 1:
         estimator._frozen_folds = Folds(table["fold"].to_numpy(), copies)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return estimator.fit(table, weights="p", **laws.fit_columns(law))
+        return estimator.fit(table, weights="p", **laws.fit_columns(law, repeated=Repeated))
 
 
 def truth(law: laws.Law, node: int, **options: Any) -> np.ndarray:
-    """The enumerated coefficients of ``node``, level-major as the fit reports them."""
-    return np.asarray(laws.projection(law, node, **options)).real.ravel(order="F")
+    """The enumerated coefficients of ``node``: slot, then level, then feature, as reported."""
+    return np.asarray(laws.projections(law, node, **options)).real.ravel(order="F")
+
+
+def _names(result: BlipProjectionResult, node: int) -> list[str]:
+    """The node's coefficient names in report order: slot, then level, then feature."""
+    declared = result.config.nodes[result._node(node)]
+    return [
+        module.blip_name(declared, level, feature, slot)
+        for slot in declared.slots
+        for level in declared.contrasts
+        for feature in declared.features
+    ]
 
 
 def reported(result: BlipProjectionResult, node: int) -> np.ndarray:
-    declared = result.config.nodes[result._node(node)]
-    return np.asarray(
-        [
-            result[module.blip_name(declared, level, feature)].psi
-            for level in declared.contrasts
-            for feature in declared.features
-        ]
-    )
+    return np.asarray([result[name].psi for name in _names(result, node)])
 
 
 def curves(result: BlipProjectionResult, node: int) -> np.ndarray:
     """The node's curves per trajectory: the row curve over the row's normalized weight."""
-    declared = result.config.nodes[result._node(node)]
-    columns = [
-        result[module.blip_name(declared, level, feature)].influence_curve
-        for level in declared.contrasts
-        for feature in declared.features
-    ]
+    columns = [result[name].influence_curve for name in _names(result, node)]
     return np.column_stack(columns) / np.asarray(result.data.weights)[:, None]
 
 

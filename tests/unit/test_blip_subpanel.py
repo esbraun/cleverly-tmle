@@ -26,6 +26,8 @@ from cleverly.longitudinal.data import (
     _SHARED_FIELDS,
 )
 
+from .. import discrete_law_blip as laws
+
 COLUMNS: dict[str, Any] = {
     "outcome": "Y",
     "treatment": ["A1", "A2"],
@@ -205,3 +207,22 @@ def test_under_markov_order_the_sub_panel_keeps_the_whole_history() -> None:
     kept = [names.index(name) for name in ("W", "L3", "L4", "A2", "A3")]
     np.testing.assert_array_equal(windowed, sub.baseline[:, kept])
     assert set(names) - {"W", "L3", "L4", "A2", "A3"} == {"L1", "L2", "A1"}
+
+
+def test_an_eliminated_fit_keeps_the_declared_censoring() -> None:
+    """On El the sub-panel keeps ``retained``, the declared ``C`` before the eliminated cause."""
+    law = laws.law_el()
+    columns = laws.fit_columns(law)
+    eliminate = columns.pop("eliminate")
+    frame = laws.frame(law)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        data = LongitudinalData.from_frame(frame, weights="p", **columns).eliminating(eliminate)
+    assert data.retained is not None
+    declared = frame["C1"].to_numpy() == 1.0
+    np.testing.assert_array_equal(data.retained[:, 0], declared)
+    # The witness: a unit whose second cause fell at node 1 passed C1 and is not uncensored.
+    assert (data.retained[:, 0] & ~data.uncensored[:, 0]).any()
+    sub, rows = data.from_node(2)
+    assert sub.retained is not None
+    np.testing.assert_array_equal(sub.retained, data.retained[rows, 1:])
