@@ -10,15 +10,13 @@ reads stacked `TMLE` at 10, 20 and 40 clusters and cross-fitted `LTMLE` at 20.
 No other implementation fits a few-cluster TMLE with a Super Learner and a $t$ reference, so the
 study has no comparator. The publication policy is `reporting`.
 
-Every gated row passes: stacked `TMLE` at 10 to 40 clusters and cross-fitted `LTMLE` at 20
-clusters cover at their level with the default library on these laws. The readings are information
-about the default library, not a label rule. The package tracks no nuisance learner
-([support labels do not track nuisance learners](../../architecture-invariants.md#support-labels-do-not-track-nuisance-learners)),
-and below 40 clusters no rate theorem covers an adaptive learner, so every cross-fitted fit there
-with an adaptive learner reads experimental, the default library included
-([few clusters](../inference.md#few-clusters)). At 40 clusters a fit is on the clustered tier, whose
-row `T10.unweighted` rests on its own evidence. An in-sample fit with a data-adaptive learner reads
-experimental by theory at any cluster count. No row is red, so the study holds no row
+Every gated row passes, so stacked `TMLE`
+at 10 to 40 clusters and cross-fitted `LTMLE` at 20 clusters, with the default library, keep
+their row's label (`T11.stacked` below 40 clusters and `G07` from 20 clusters). At 40 clusters a
+fit is on the clustered tier, whose row `T10.unweighted` rests on its own evidence.
+Another adaptive learner, `LTMLE` below 20 clusters and the fold-evaluated, `DRTMLE` and `SDR`
+fits are not measured, and read experimental. The in-sample fits are reported only: an in-sample
+fit with a data-adaptive learner stays experimental by theory. No row is red, so the study holds no row
 in the [red-cell ledger](red-cells.md).
 
 | part | what it is | status |
@@ -140,11 +138,12 @@ this interval with these learners. [0/0 external comparisons; the row rests on t
 
 ## The declared reading
 
-The gated fits are stacked `TMLE` and cross-fitted `LTMLE`. A cell passes at a law and count only
-where its positive row passes all of the clauses above, its IID control passes and its must-fail
-control fails. The cross-fitted `LTMLE` cell reads the stacked control of L1 at 20 clusters,
-because no control plants an overfit `LTMLE` outcome fit. Every stacked count of both laws and the
-`LTMLE` cell pass. A pass moves no label, as stated above.
+The gated fits are stacked `TMLE` and cross-fitted `LTMLE`. A configuration keeps its row's label
+at a law and count only where its positive row passes all of the clauses above, its IID control
+passes and its must-fail control fails. The cross-fitted `LTMLE` cell reads the stacked control of
+L1 at 20 clusters, because no control plants an overfit `LTMLE` outcome fit. Every stacked count of
+both laws and the `LTMLE` cell pass, so no configuration takes the `adaptive_nuisance` shortfall
+that the declaration reserved for a failing count.
 
 The pilot of 400 draws per cell predicted three rows red: stacked L1 and L2 at 10 clusters and
 stacked L2 at 40, each with a predictive pass probability below 0.50. At 10 clusters the pilot read
@@ -227,10 +226,9 @@ from the committed results and checked at the precision printed.
   longitudinal law; a binary treatment and outcome, and no weights, strata or missing outcomes.
 - **Three counts.** 10, 20 and 40 clusters for stacked `TMLE`, and 20 for cross-fitted `LTMLE`.
   The fold-evaluated fit, `DRTMLE` and `SDR` are not measured with these learners, nor `LTMLE`
-  below 20 clusters.
-- **One library.** The default library only, on these laws. The readings say nothing about another
-  library or another law, and Remark 3 remains the source's caution for every adaptive learner at
-  about 20 clusters.
+  below 20 clusters, and each reads experimental.
+- **One library.** The default library only. Another adaptive library is not measured, and Remark
+  3 remains the source's caution for it.
 - **No overfit `LTMLE` control.** The `LTMLE` cell reads the stacked point control of L1 at 20
   clusters.
 - **No comparator.** No other implementation computes this interval with these learners.

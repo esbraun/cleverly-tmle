@@ -412,8 +412,8 @@ one data set proves the condition holds
 Cross-fitting is the default because it removes a second condition. A model fitted and scored on the
 same rows can memorize them, and the interval then needs the model to come from a simple enough
 family, which a forest or a boosted tree does not. With cross-fitting each row's prediction comes
-from models that never saw it. A fit with `cross_fit=False` and a flexible learner reads
-`experimental`, and its reason says to cross-fit.
+from models that never saw it. With `cross_fit=False` and a flexible learner, the estimate keeps
+its label but its interval reads `experimental`, and the reason says to cross-fit.
 
 Before you report, check your learners on your data with these tools:
 
