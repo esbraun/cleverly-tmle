@@ -45,6 +45,24 @@ with :math:`R_k` the indicator of being uncensored through :math:`k` and event-f
 unit is censored at node :math:`k` before its event there can be seen, which is the
 convention of :class:`~cleverly.longitudinal.data.LongitudinalData`.
 
+``LTMLE(ratio_trim=q)`` trims the clever covariate's weight
+:math:`w_{r,k} = q_r / (g G_k) = \prod_{s \le k} e_{r,s}`, whose per-node factors
+:math:`e_{r,s} = q_{r,s} / (g_s c_s)` are, at the observed arm of a unit at risk, the entries
+of ``lmtp``'s ratio matrix (:mod:`cleverly.longitudinal.ratio_trim`).  Every factor is capped
+at the regimen's threshold :math:`Q`, at every arm or path, and a cell that a cap touched
+takes the weight :math:`m_{r,k} / B_r(m_{r,k} / \prod_{s \le k} \min(e_{r,s}, Q))`, with
+:math:`m_{r,k}` the regimen's density mass through :math:`k` and :math:`B_r` the bounds of the
+iterated-mean trim.  On a path slot the weight also carries the policy mass
+:math:`\prod_{s > k} q_{r,s}` of the later nodes, as the untrimmed slot weight does, so the
+weights of the slots that carry one observed prefix sum to the iterated-mean trimmed weight.
+A cell no cap touched keeps the untrimmed weight.  The score, the influence curve and the
+direction read the trimmed weight, so the fit solves the trimmed score, as the iterated-mean
+trim does.  With a binding trim the remainder does not vanish, so a regimen's limit would
+depend on which other scores one set of hazards solves; each regimen is then targeted by its
+own walk on its own copy of the initial hazards, and its fit is its fit alone, as the
+iterated-mean trim's recursions are per regimen.  A working model (``msm=``) targets its
+coefficients jointly and keeps one walk.
+
 The hazards are held as softmax logits :math:`\eta_l = \log(\lambda_l / \lambda_0)`, with
 :math:`\lambda_0` the probability of no event.  The fluctuation is the multinomial
 logistic submodel :math:`\eta_l(\epsilon) = \eta_l + \sum_m \epsilon_m h^m_l`, which at one
@@ -113,14 +131,16 @@ from ..fluctuation._score import (
     rule_ratio_at,
 )
 from ..fluctuation.iterative import TargetingFailure, _line_step, _Visited
+from ..interventions.policy import declares_fitted
 from ..learners.crossfit import Folds
 from ..msm import ProjectionFit, solve_projection
 from ._fit_cache import frozen
 from .data import LongitudinalData
 from .msm import MSMRegimenFit, RegimenMSM
 from .pooled_hazards import refuse_pooled_designs, stacked_design
-from .regimen import Plan, RegimenSpec, declares_tuned
-from .sequential import BoundaryCell, NodeBound, RegimenFit
+from .ratio_trim import TrimmedWeights, trimmed_level_weights
+from .regimen import Plan, RegimenSpec, declares_data_dependent
+from .sequential import BoundaryCell, Mechanism, NodeBound, RegimenFit
 
 __all__ = [
     "HAZARD_BOUND_EXCLUDES_DATA",
@@ -210,19 +230,28 @@ HAZARD_MSM_PER_HORIZON_REFUSAL = Refusal(
 )
 
 
-def hazard_tuned_cap_refusal(label: str) -> Refusal:
-    """The refusal of a tuned cap on a hazard fit (H16).
+def hazard_tuned_cap_refusal(label: str, *, fitted: bool = False) -> Refusal:
+    """The refusal of a tuned cap or a fitted policy on a hazard fit (H16).
 
     Parameters
     ----------
     label : str
         The regimen's label.
+    fitted : bool
+        Whether the regimen holds a :class:`~cleverly.interventions.FittedPolicy` node.
 
     Returns
     -------
     Refusal
         An ``api_redirection``.
     """
+    if fitted:
+        return Refusal(
+            RefusalReason.API_REDIRECTION,
+            f"regimen {label!r} holds a fitted policy, and survival_model='hazard' does not "
+            "build the fold-average parameter of a policy fitted on each fold.",
+            "Use survival_model='iterated_mean', which builds it.",
+        )
     return Refusal(
         RefusalReason.API_REDIRECTION,
         f"regimen {label!r} tunes its cap from the treatment law, and survival_model='hazard' "
@@ -321,23 +350,6 @@ def refuse_separable_mtp(regimens: Sequence[object]) -> None:
                 hazard_separable_mtp_refusal(getattr(regimen, "label", ""))
             )
 
-
-#: The roadmap item that tracks a ratio trim on the hazard path.
-HAZARD_RATIO_TRIM_ROADMAP = "X80"
-
-#: The refusal of ``ratio_trim=`` beside ``survival_model="hazard"`` (R-d1).  ``lmtp``'s
-#: ``.trim`` trims the density ratios of its sequential regression, and the hazard targeting
-#: has no such ratio matrix: its clever covariates read the cumulative inverse treatment and
-#: censoring probabilities of each node, and no source defines their trim.
-HAZARD_RATIO_TRIM_REFUSAL = Refusal(
-    RefusalReason.IMPLEMENTATION_GAP,
-    "ratio_trim= with survival_model='hazard' is not built. lmtp's trim acts on the density "
-    "ratios of the iterated-mean recursion, and the hazard targeting has no trim of its "
-    "clever covariates.",
-    "Fit ratio_trim= with survival_model='iterated_mean', or fit survival_model='hazard' "
-    "without ratio_trim= and bound the treatment mechanism with g_bounds=.",
-    roadmap=HAZARD_RATIO_TRIM_ROADMAP,
-)
 
 #: The width :math:`u_j - l_j` below which a bounded hazard node warns: its fluctuation moves
 #: the hazard by at most that much, so the score there barely responds to a step.
@@ -604,6 +616,12 @@ class HazardInputs:
         unit's observed prefix through the node on the person-nodes at risk, ``-1`` elsewhere.
         These are the rows :func:`_held_cells` read each cell from, a unit whose observed
         prefix no slot of its own carries included.  ``None`` on every other fit.
+    weight : FloatArray or None
+        ``(R, n, T, L)`` the trimmed clever weight :math:`\\tilde w_{r,k}` of a fit with
+        ``ratio_trim=`` (:func:`~cleverly.longitudinal.ratio_trim.trimmed_level_weights`).
+        Where it is set, it replaces :math:`q_r / (g G_k)`, ``q`` times ``inverse``, in the
+        clever covariate, the score, the influence curve and the direction; ``q`` still
+        weights the plug-in.  ``None`` keeps the untrimmed arithmetic.
     """
 
     at_risk: BoolArray
@@ -622,6 +640,7 @@ class HazardInputs:
     prefix: IntArray | None = None
     observed_match: BoolArray | None = None
     observed_cells: IntArray | None = None
+    weight: FloatArray | None = None
 
     @property
     def n(self) -> int:
@@ -765,10 +784,46 @@ class HazardInputs:
 
         The inverse-weight factor of each unit's observed residual at each node on a design
         with several treatment nodes: the sum over the slots that carry the observed prefix.
+        On a trimmed fit it sums the trimmed weight :attr:`weight` over the same slots.
         """
         assert self.observed_match is not None
+        if self.weight is not None:
+            return np.stack([self.carried(r).sum(axis=2) for r in range(self.n_regimens)])
         weight = np.where(self.at_risk[:, :, None] & self.observed_match, self.inverse, 0.0)
         return np.asarray(np.einsum("rnu,nku->rnk", self.q, weight), dtype=float)
+
+    def carried(self, regimen: int) -> FloatArray:
+        """``(n, T, U)`` the trimmed weight of ``regimen`` at the slots of the observed prefix.
+
+        Zero at every other slot and off the scored person-nodes.  Read only on a trimmed fit
+        with a treatment at several nodes.
+
+        Parameters
+        ----------
+        regimen : int
+            The regimen's index in report order.
+
+        Returns
+        -------
+        FloatArray
+            The weight on the scored slots, zero elsewhere.
+        """
+        assert self.weight is not None and self.observed_match is not None
+        scored = self.at_risk[:, :, None] & self.observed_match
+        return np.asarray(np.where(scored, self.weight[regimen], 0.0), dtype=float)
+
+    def weight_observed(self) -> FloatArray:
+        """``(R, n, T)`` the trimmed weight :attr:`weight` at each unit's observed level.
+
+        Read only on a trimmed fit of a held design.  It takes no parameter.
+
+        Returns
+        -------
+        FloatArray
+            Each regimen's weight at the observed level of every unit and node.
+        """
+        assert self.weight is not None
+        return np.asarray(np.moveaxis(self.weight, 3, 2)[:, self.rows, self.observed], dtype=float)
 
     def held_cells(self) -> tuple[BoolArray, BoolArray]:
         """``empty`` and ``full`` in the shape the state reads.
@@ -2046,12 +2101,26 @@ PATH_STATE_BYTES = 150.0
 #: a time; one float per value is kept as the floor.
 PATH_DESIGN_BYTES = 8.0
 
+#: The added bytes per ``(n, T, U)`` value of a fit with ``ratio_trim=``.  Its walks hold the
+#: trimmed weight, the implied cumulative, its bound (three float arrays), the moved cells (one
+#: bool array) and the regimen's summed weight in the score (one float array) of
+#: :class:`~cleverly.longitudinal.ratio_trim.TrimmedWeights`.  A binding trim targets each
+#: regimen by its own walk over its own slots, so these arrays hold one regimen's planes, at
+#: most ``U`` slots.  Counted from the array sizes, not calibrated.
+PATH_TRIM_BYTES = 33.0
+
+#: The added bytes per ``(n, T, U, J)`` value of a fit with ``ratio_trim=``: each regimen's
+#: walk starts from its own copy of its slots' initial hazards.  Counted, not calibrated.
+PATH_TRIM_STATE_BYTES = 8.0
+
 #: The traced-peak limit of a multi-node hazard fit, 2 GiB, above which H17 refuses a fit
 #: whose regimens draw from a known policy.
 PATH_PEAK_LIMIT = 2.0 * 1024.0**3
 
 
-def path_peak(n: int, n_times: int, n_paths: int, n_causes: int, n_columns: int) -> float:
+def path_peak(
+    n: int, n_times: int, n_paths: int, n_causes: int, n_columns: int, *, trimmed: bool = False
+) -> float:
     """The predicted traced peak, in bytes, of a multi-node hazard fit (plan 2.4.3).
 
     Parameters
@@ -2066,16 +2135,23 @@ def path_peak(n: int, n_times: int, n_paths: int, n_causes: int, n_columns: int)
         Causes.
     n_columns : int
         Columns of the widest node's hazard design.
+    trimmed : bool, default False
+        Whether the fit has ``ratio_trim=``.
 
     Returns
     -------
     float
         :data:`PATH_SLOT_BYTES` times :math:`nTU`, plus :data:`PATH_STATE_BYTES` times
-        :math:`nTUJ`, plus :data:`PATH_DESIGN_BYTES` times :math:`nUp`.
+        :math:`nTUJ`, plus :data:`PATH_DESIGN_BYTES` times :math:`nUp`; with ``trimmed``,
+        plus :data:`PATH_TRIM_BYTES` times :math:`nTU` and :data:`PATH_TRIM_STATE_BYTES`
+        times :math:`nTUJ`.
     """
     slots = float(n) * n_times * n_paths
     design = float(n) * n_paths * n_columns
-    return (PATH_SLOT_BYTES + PATH_STATE_BYTES * n_causes) * slots + PATH_DESIGN_BYTES * design
+    per_slot = PATH_SLOT_BYTES + PATH_STATE_BYTES * n_causes
+    if trimmed:
+        per_slot += PATH_TRIM_BYTES + PATH_TRIM_STATE_BYTES * n_causes
+    return per_slot * slots + PATH_DESIGN_BYTES * design
 
 
 def hazard_path_cap_refusal(
@@ -2228,6 +2304,7 @@ def path_slots(
     max_memory_bytes: int | None = None,
     *,
     capped: bool = True,
+    trimmed: bool = False,
 ) -> PathSlots:
     """The slots of every regimen on a design with a treatment decision at several nodes.
 
@@ -2254,6 +2331,9 @@ def path_slots(
         whose cap was checked before its learners, on the same panel and plans, and pass
         ``False``, so a fit admitted under a ``max_memory_bytes=`` above the fixed limit
         replays under it.
+    trimmed : bool, default False
+        Whether the fit has ``ratio_trim=``, whose walks hold the trimmed arrays the
+        predicted peak counts (:func:`path_peak`).
 
     Returns
     -------
@@ -2272,7 +2352,7 @@ def path_slots(
     else:
         limit = float(max_memory_bytes)
     paths, masses, owners, draws = _enumerate_paths(
-        data, plans, limit=limit, max_memory_bytes=max_memory_bytes
+        data, plans, limit=limit, max_memory_bytes=max_memory_bytes, trimmed=trimmed
     )
     return _path_structure(data, len(plans), paths, masses, owners, draws)
 
@@ -2283,6 +2363,7 @@ def _enumerate_paths(
     *,
     limit: float,
     max_memory_bytes: int | None,
+    trimmed: bool = False,
 ) -> tuple[list[FloatArray], list[FloatArray], list[int], tuple[int, ...]]:
     """Every regimen's ``(n, T)`` treatment paths, their ``(n,)`` masses and owners.
 
@@ -2306,7 +2387,7 @@ def _enumerate_paths(
     fixed = [not _draws_from_policy(plan.regimen, n_times) for plan in plans]
 
     def check(label: str, drawn: int, own: int, total: int) -> None:
-        peak = path_peak(n, n_times, total, n_causes, n_columns)
+        peak = path_peak(n, n_times, total, n_causes, n_columns, trimmed=trimmed)
         if peak > limit:
             raise CapabilityError.from_refusal(
                 hazard_path_cap_refusal(
@@ -2578,25 +2659,34 @@ def _score_parts(
     The score term of target ``(r, j, t)`` is
     :math:`q_r(A) \\sum_{k \\le t} \\frac{R_k}{g G_k}[\\mathrm{res}_j(k) -
     \\frac{F_j(t) - F_j(k)}{S(k)} \\sum_l \\mathrm{res}_l(k)]`, read through two running
-    sums over the nodes.
+    sums over the nodes.  On a trimmed fit :math:`q_r(A) / (g G_k)` is the trimmed weight
+    :attr:`HazardInputs.weight` at the observed level.
     """
     if inputs.multinode:
         return _path_score_parts(state, inputs, horizons)
     obs = _observed(state, inputs)
-    inverse = inputs.inverse_observed()
-    q = inputs.q_observed()
     ratio = _per_survivor(obs.total, obs.survival)
-    running_j = np.cumsum(
-        inverse[:, :, None] * (obs.residual + obs.incidence * ratio[:, :, None]), axis=1
-    )
-    running = np.cumsum(inverse * ratio, axis=1)
     index = [t - 1 for t in horizons]
-    # (n, J, H)
-    unweighted = (
-        running_j[:, index, :].transpose(0, 2, 1)
-        - obs.incidence[:, index, :].transpose(0, 2, 1) * running[:, index][:, None, :]
-    )
-    terms = q[:, None, None, :] * unweighted.transpose(1, 2, 0)[None]
+
+    def unweighted(inverse: FloatArray) -> FloatArray:
+        """``(n, J, H)`` the bracket's running sums, weighted by ``inverse`` at each node."""
+        running_j = np.cumsum(
+            inverse[:, :, None] * (obs.residual + obs.incidence * ratio[:, :, None]), axis=1
+        )
+        running = np.cumsum(inverse * ratio, axis=1)
+        return np.asarray(
+            running_j[:, index, :].transpose(0, 2, 1)
+            - obs.incidence[:, index, :].transpose(0, 2, 1) * running[:, index][:, None, :],
+            dtype=float,
+        )
+
+    if inputs.weight is None:
+        inverse = inputs.inverse_observed()
+        q = inputs.q_observed()
+        terms = q[:, None, None, :] * unweighted(inverse).transpose(1, 2, 0)[None]
+    else:
+        trimmed = inputs.weight_observed()
+        terms = np.stack([unweighted(trimmed[r]).transpose(1, 2, 0) for r in range(len(trimmed))])
     # The scale: sum_l |h_l| = q / (g G) (|1 - c| + (J - 1)|c|) on the rows at risk.
     n_causes = inputs.n_causes
     weight = np.abs(inputs.weights)
@@ -2610,8 +2700,12 @@ def _score_parts(
                 obs.incidence[:, t - 1, j][:, None] - obs.incidence[:, :, j], obs.survival
             )
             size = np.abs(1.0 - c) + (n_causes - 1) * np.abs(c)
-            per_row = np.where(mask & nodes[None, :], inverse * size, 0.0).sum(axis=1)
-            row = weight[None, :] * q * per_row[None, :]
+            if inputs.weight is None:
+                per_row = np.where(mask & nodes[None, :], inverse * size, 0.0).sum(axis=1)
+                row = weight[None, :] * q * per_row[None, :]
+            else:
+                scored = (mask & nodes[None, :])[None]
+                row = weight[None, :] * np.where(scored, trimmed * size[None], 0.0).sum(axis=2)
             rows[:, j, h] = row
             scale[:, j, h] = row.mean(axis=1)
     return terms, scale, rows
@@ -2627,26 +2721,37 @@ def _path_score_parts(
     \bar c)_k(u)} [\mathrm{res}_j(k) - \frac{F_j(t \mid u) - F_j(k \mid u)}{S(k \mid u)}
     \sum_l \mathrm{res}_l(k)]`: the residual is the observed one, shared by every slot
     that carries the observed prefix, and :math:`F` and :math:`S` are read on each slot's own
-    curve.  A slot whose prefix differs from the observed one adds nothing at that node.
+    curve.  A slot whose prefix differs from the observed one adds nothing at that node.  On a
+    trimmed fit :math:`q_r(u) / (\bar g \bar c)_k(u)` is the trimmed weight
+    :attr:`HazardInputs.weight` of the slot.
     """
     obs = _observed(state, inputs)
     assert inputs.observed_match is not None
-    # (n, T, U) the inverse weight of every slot carrying the observed prefix at the node.
-    carried = np.where(inputs.at_risk[:, :, None] & inputs.observed_match, inputs.inverse, 0.0)
     incidence, survival = state.incidence, state.survival  # (n, T, U, J), (n, T, U)
     ratio = _per_survivor(obs.total[:, :, None], survival)  # (n, T, U)
-    running_j = np.cumsum(
-        carried[..., None] * (obs.residual[:, :, None, :] + incidence * ratio[..., None]), axis=1
-    )
-    running = np.cumsum(carried * ratio, axis=1)
     index = [t - 1 for t in horizons]
-    # (n, U, J, H)
-    unweighted = (
-        running_j[:, index].transpose(0, 2, 3, 1)
-        - incidence[:, index].transpose(0, 2, 3, 1)
-        * running[:, index].transpose(0, 2, 1)[:, :, None]
-    )
-    terms = np.einsum("rnu,nujh->rjhn", inputs.q, unweighted)
+
+    def unweighted(carried: FloatArray) -> FloatArray:
+        """``(n, U, J, H)`` the bracket's running sums, weighted by ``carried`` per slot."""
+        running_j = np.cumsum(
+            carried[..., None] * (obs.residual[:, :, None, :] + incidence * ratio[..., None]),
+            axis=1,
+        )
+        running = np.cumsum(carried * ratio, axis=1)
+        return np.asarray(
+            running_j[:, index].transpose(0, 2, 3, 1)
+            - incidence[:, index].transpose(0, 2, 3, 1)
+            * running[:, index].transpose(0, 2, 1)[:, :, None],
+            dtype=float,
+        )
+
+    if inputs.weight is None:
+        # (n, T, U) the inverse weight of every slot carrying the observed prefix at the node.
+        carried = np.where(inputs.at_risk[:, :, None] & inputs.observed_match, inputs.inverse, 0.0)
+        terms = np.einsum("rnu,nujh->rjhn", inputs.q, unweighted(carried))
+    else:
+        by_regimen = [inputs.carried(r) for r in range(inputs.n_regimens)]
+        terms = np.stack([np.einsum("nujh->jhn", unweighted(w)) for w in by_regimen])
     n_causes = inputs.n_causes
     weight = np.abs(inputs.weights)
     scale = np.empty((inputs.n_regimens, n_causes, len(horizons)))
@@ -2656,8 +2761,13 @@ def _path_score_parts(
         for j in range(n_causes):
             c = _per_survivor(incidence[:, t - 1, None, :, j] - incidence[..., j], survival)
             size = np.abs(1.0 - c) + (n_causes - 1) * np.abs(c)
-            per_slot = np.where(nodes, carried * size, 0.0).sum(axis=1)  # (n, U)
-            row = weight[None, :] * np.einsum("rnu,nu->rn", inputs.q, per_slot)
+            if inputs.weight is None:
+                per_slot = np.where(nodes, carried * size, 0.0).sum(axis=1)  # (n, U)
+                row = weight[None, :] * np.einsum("rnu,nu->rn", inputs.q, per_slot)
+            else:
+                row = weight[None, :] * np.stack(
+                    [np.where(nodes, w * size, 0.0).sum(axis=(1, 2)) for w in by_regimen]
+                )
             rows[:, j, h] = row
             scale[:, j, h] = row.mean(axis=1)
     return np.asarray(terms, dtype=float), scale, rows
@@ -2772,9 +2882,15 @@ def direction(
         if inputs.weighted:
             # The weight sits in the loss, so the covariate at every slot is kappa alone.
             out += inner
+        elif inputs.weight is not None:
+            # A trimmed fit's weight is one array per regimen, with no common inverse factor.
+            out += inputs.weight[r][..., None] * inner
         else:
             out += inputs.q[r][:, None, :, None] * inner
-    step = out if inputs.weighted else np.asarray(inputs.inverse[..., None] * out, dtype=float)
+    if inputs.weighted or inputs.weight is not None:
+        step = out
+    else:
+        step = np.asarray(inputs.inverse[..., None] * out, dtype=float)
     if inputs.multinode:
         # One hazard function sits in every slot whose prefix through the node is the same,
         # so each copy moves by the sum over those slots (plan 2.4).
@@ -3028,9 +3144,13 @@ def _clever_observed(state: HazardState, inputs: HazardInputs, horizon: int) -> 
     if inputs.multinode:
         return _path_clever_observed(state, inputs, horizon)
     obs = _observed(state, inputs)
-    # A weighted walk's covariate is kappa alone: its ratio sits in the loss weight.
-    inverse = np.ones(inputs.at_risk.shape) if inputs.weighted else inputs.inverse_observed()
-    q = inputs.q_observed()
+    if inputs.weight is not None:
+        factor = inputs.weight_observed()
+    else:
+        # A weighted walk's covariate is kappa alone: its ratio sits in the loss weight.
+        inverse = np.ones(inputs.at_risk.shape) if inputs.weighted else inputs.inverse_observed()
+        q = inputs.q_observed()
+        factor = np.stack([q[r][:, None] * inverse for r in range(inputs.n_regimens)])
     nodes = (np.arange(inputs.n_times) < horizon)[None, :]
     out = []
     for r in range(inputs.n_regimens):
@@ -3040,7 +3160,7 @@ def _clever_observed(state: HazardState, inputs: HazardInputs, horizon: int) -> 
             )
             h = -np.repeat(c[:, :, None], inputs.n_causes, axis=2)
             h[:, :, j] += 1.0
-            out.append(np.where(nodes[:, :, None], (q[r][:, None] * inverse)[:, :, None] * h, 0.0))
+            out.append(np.where(nodes[:, :, None], factor[r][:, :, None] * h, 0.0))
     return np.asarray(out, dtype=float)
 
 
@@ -3049,7 +3169,8 @@ def _path_clever_observed(state: HazardState, inputs: HazardInputs, horizon: int
 
     The covariate of each unit's observed hazard at a node sums
     :math:`q_r(u) / (\bar g \bar c)_k(u)` times :math:`\kappa` over the slots that carry
-    the observed prefix, each :math:`\kappa` on its slot's own curve.
+    the observed prefix, each :math:`\kappa` on its slot's own curve.  On a trimmed fit the
+    weight of a slot is :attr:`HazardInputs.weight`.
     """
     assert inputs.observed_match is not None
     carried = np.where(inputs.at_risk[:, :, None] & inputs.observed_match, inputs.inverse, 0.0)
@@ -3057,7 +3178,10 @@ def _path_clever_observed(state: HazardState, inputs: HazardInputs, horizon: int
     incidence, survival = state.incidence, state.survival
     out = []
     for r in range(inputs.n_regimens):
-        weight = np.where(nodes, carried * inputs.q[r][:, None, :], 0.0)  # (n, T, U)
+        if inputs.weight is not None:
+            weight = np.where(nodes, inputs.carried(r), 0.0)
+        else:
+            weight = np.where(nodes, carried * inputs.q[r][:, None, :], 0.0)  # (n, T, U)
         for j in range(inputs.n_causes):
             c = _per_survivor(incidence[:, horizon - 1, None, :, j] - incidence[..., j], survival)
             spill = np.einsum("nku,nku->nk", weight, c)
@@ -3974,6 +4098,7 @@ def target_regimens(
     step_bound: float | None = None,
     step_search: bool = True,
     iterate: str = "last",
+    trimmed: TrimmedWeights | None = None,
 ) -> dict[tuple[str, str | None, int], RegimenFit]:
     """Target the hazards and report one fit per regimen, cause and horizon.
 
@@ -4018,6 +4143,9 @@ def target_regimens(
         Whether a bounded step searches its length.
     iterate : {"last", "best"}
         Which iterate each algorithm reports.
+    trimmed : TrimmedWeights or None
+        The trimmed clever weights of a fit with ``ratio_trim=``, from
+        :func:`trimmed_weights`, ``None`` when the trim moves no weight.
 
     Returns
     -------
@@ -4026,6 +4154,8 @@ def target_regimens(
         ``(regimen, cause, horizon)``, regimen-outer, then cause, then horizon.
     """
     inputs = hazard_inputs(data, plans, cumulative, alpha=alpha, node_bounds=node_bounds)
+    if trimmed is not None:
+        inputs = replace(inputs, weight=trimmed.weight)
     if inputs.multinode:
         empty, full = inputs.held_cells()
         start = HazardState.from_hazards(
@@ -4054,7 +4184,7 @@ def target_regimens(
     )
     if inputs.node_bounds is not None:
         reports = _bounded_records(reports, initial.hazards, inputs, data)
-    return _cell_fits(data, plans, inputs, reports, horizons, observed_cumulative)
+    return _cell_fits(data, plans, inputs, reports, horizons, observed_cumulative, trimmed=trimmed)
 
 
 def _target(
@@ -4252,17 +4382,22 @@ def _cell_fits(
     *,
     numerator: FloatArray | None = None,
     node_ratio: FloatArray | None = None,
+    trimmed: TrimmedWeights | None = None,
 ) -> dict[tuple[str, str | None, int], RegimenFit]:
     """One :class:`RegimenFit` per regimen, cause and horizon, at each horizon's report.
 
     A modified treatment policy's fit also files the plan's cumulative ratio numerator and
-    its raw per-node ratio, as the iterated-mean fit of the plan does.
+    its raw per-node ratio, as the iterated-mean fit of the plan does.  On a trimmed fit the
+    clever weight is the trimmed one, and each regimen's cumulative mechanism is the one its
+    trimmed ratio implies at the observed level or path (:func:`_trimmed_observed`).
     """
     causes: tuple[str | None, ...] = data.cause_labels or (None,)
     if inputs.multinode:
         # The weight of each unit's observed residual: the sum over the slots that carry its
         # observed prefix.
         carried = inputs.path_weight()
+    elif inputs.weight is not None:
+        weighted = inputs.weight_observed()
     else:
         inverse = inputs.inverse_observed()
         q = inputs.q_observed()
@@ -4272,8 +4407,15 @@ def _cell_fits(
         # base, and each record keeps the view of its nodes up to the horizon.
         if inputs.multinode:
             base = frozen(np.array(carried[r], dtype=float))
+        elif inputs.weight is not None:
+            base = frozen(np.where(inputs.at_risk, weighted[r], 0.0))
         else:
             base = frozen(np.where(inputs.at_risk, q[r][:, None] * inverse, 0.0))
+        unbounded, bounded = (
+            observed_cumulative
+            if trimmed is None
+            else _trimmed_observed(inputs, trimmed, r, observed_cumulative)
+        )
         for j, cause in enumerate(causes):
             for t in horizons:
                 report, record = reports[t]
@@ -4287,8 +4429,8 @@ def _cell_fits(
                     horizon=t,
                     cause=cause,
                     steps=(),
-                    cumulative_unbounded=observed_cumulative[0],
-                    cumulative=observed_cumulative[1],
+                    cumulative_unbounded=unbounded,
+                    cumulative=bounded,
                     assignment=np.asarray(plan.values),
                     obs_weights=np.asarray(data.weights, dtype=float),
                     policy=plan.policy,
@@ -4300,6 +4442,80 @@ def _cell_fits(
                     node_ratio=node_ratio,
                 )
     return out
+
+
+def _trimmed_observed(
+    inputs: HazardInputs,
+    trimmed: TrimmedWeights,
+    regimen: int,
+    shared: tuple[FloatArray, FloatArray],
+) -> tuple[FloatArray, FloatArray]:
+    """The raw and bounded ``(n, T)`` cumulative mechanism of one regimen of a trimmed fit.
+
+    Where the trim moved the cell of the observed level, or of a slot of the regimen that
+    carries the observed prefix, it is the implied cumulative of that cell and its bound;
+    every slot of one prefix class has the same implied cumulative, since it reads the
+    prefix alone.  Elsewhere it is the shared observed pair of the untrimmed fit.
+    """
+    rows = inputs.rows
+    if inputs.multinode:
+        assert inputs.observed_match is not None and trimmed.owner is not None
+        own = inputs.observed_match & (trimmed.owner == regimen)[None, None, :]
+        slot = np.argmax(own, axis=2)
+        carried = own.any(axis=2)
+        nodes = np.arange(inputs.n_times)[None, :]
+        moved = carried & trimmed.moved[regimen][rows[:, None], nodes, slot]
+        implied = trimmed.implied[regimen][rows[:, None], nodes, slot]
+        bounded = trimmed.bounded[regimen][rows[:, None], nodes, slot]
+    else:
+        moved = trimmed.moved[regimen][rows, :, inputs.observed]
+        implied = trimmed.implied[regimen][rows, :, inputs.observed]
+        bounded = trimmed.bounded[regimen][rows, :, inputs.observed]
+    return np.where(moved, implied, shared[0]), np.where(moved, bounded, shared[1])
+
+
+def trimmed_weights(
+    data: LongitudinalData,
+    plans: Sequence[Plan],
+    slots: Sequence[Plan],
+    mechanism: Mechanism,
+    g_bounds: tuple[float, float],
+) -> TrimmedWeights | None:
+    """The trimmed clever weights of a hazard fit with ``ratio_trim=``, or ``None``.
+
+    The regimens' masses are :func:`regimen_weights` on a held design and the path masses of
+    :func:`path_slots` on a design with a treatment at several nodes, where each slot also
+    names its regimen.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        A survival panel of a held design or of a treatment at several nodes.
+    plans : sequence of Plan
+        The regimens' plans, in report order.
+    slots : sequence of Plan
+        The level plans, or the path slots' plans.
+    mechanism : Mechanism
+        The fitted mechanism, with the trims attached.
+    g_bounds : tuple of float
+        The cumulative bounds.
+
+    Returns
+    -------
+    TrimmedWeights or None
+        The weights of :func:`~cleverly.longitudinal.ratio_trim.trimmed_level_weights`, or
+        ``None`` when no regimen has a trim or the trim moves no weight at any level or slot,
+        so that such a fit keeps the untrimmed arithmetic.
+    """
+    if not any(plan.label in mechanism.ratio_trims for plan in plans):
+        return None
+    if is_multinode(data):
+        paths = path_slots(data, plans, capped=False)
+        q, owner = paths.q, paths.owner
+    else:
+        q, owner = regimen_weights(data, plans), None
+    trimmed = trimmed_level_weights(data, plans, slots, mechanism, g_bounds, q=q, owner=owner)
+    return trimmed if trimmed.moved.any() else None
 
 
 def target_hazard_msm(
@@ -4318,6 +4534,7 @@ def target_hazard_msm(
     stop: StopContext | None = None,
     iterate: str = "last",
     max_steps: int = 20_000,
+    trimmed: TrimmedWeights | None = None,
 ) -> tuple[dict[tuple[str, str | None, int], RegimenFit], tuple[MSMRegimenFit, ...]]:
     r"""Target the coefficient scores of a working model, and project each cause's curve.
 
@@ -4366,6 +4583,9 @@ def target_hazard_msm(
         Which step the walk reports.
     max_steps : int
         The step cap of the walk.
+    trimmed : TrimmedWeights or None
+        The trimmed clever weights of a fit with ``ratio_trim=``, from
+        :func:`trimmed_weights`, ``None`` when the trim moves no weight.
 
     Returns
     -------
@@ -4376,6 +4596,8 @@ def target_hazard_msm(
     """
     # No node is bounded: ``node_bounds=`` beside ``msm=`` is refused at construction (R-i3).
     inputs = hazard_inputs(data, plans, cumulative, alpha=alpha)
+    if trimmed is not None:
+        inputs = replace(inputs, weight=trimmed.weight)
     if inputs.multinode:
         empty, full = inputs.held_cells()
         start = HazardState.from_hazards(
@@ -4404,7 +4626,7 @@ def target_hazard_msm(
     levels, curves = influence(state, inputs, horizons)
     report = _Report(levels, curves, {t: h for h, t in enumerate(horizons)})
     reports = dict.fromkeys(horizons, (report, record))
-    fits = _cell_fits(data, plans, inputs, reports, horizons, observed_cumulative)
+    fits = _cell_fits(data, plans, inputs, reports, horizons, observed_cumulative, trimmed=trimmed)
     terms, _ = _score_terms(state, inputs, horizons)
     weights = np.asarray(inputs.weights, dtype=float)
     out: list[MSMRegimenFit] = []
@@ -4441,9 +4663,8 @@ def refuse_hazard_settings(
     isotonic: bool,
     msm: bool,
     step_bound: float | None = None,
-    ratio_trim: float | None = None,
 ) -> None:
-    """Refuse a hazard or isotonic setting that needs no data (H4, H5, H8, H13, H14, R-d1).
+    """Refuse a hazard or isotonic setting that needs no data (H4, H5, H8, H13, H14).
 
     ``pseudo_learner=`` (H6) reads the design, so :func:`refuse_hazard_design` refuses it.
 
@@ -4465,8 +4686,6 @@ def refuse_hazard_settings(
         Whether ``msm=`` was passed.
     step_bound : float or None, default=None
         The ``step_bound=`` value. The caller has validated it.
-    ratio_trim : float or None, default=None
-        The ``ratio_trim=`` value. The caller has validated it.
 
     Raises
     ------
@@ -4504,8 +4723,6 @@ def refuse_hazard_settings(
         raise MethodConfigurationError.from_refusal(HAZARD_MSM_PER_HORIZON_REFUSAL)
     if survival_model == "hazard" and targeting == "one_step" and step_bound is not None:
         raise MethodConfigurationError.from_refusal(HAZARD_STEP_BOUND_ONE_STEP_REFUSAL)
-    if survival_model == "hazard" and ratio_trim is not None:
-        raise CapabilityError.from_refusal(HAZARD_RATIO_TRIM_REFUSAL)
 
 
 #: The refusal of ``markov_order=`` on a multi-node hazard fit (H23).
@@ -4850,7 +5067,11 @@ def refuse_hazard_design(
         refuse_multinode_design(data, regimens)
     for regimen in regimens:
         label = getattr(regimen, "label", "")
-        if declares_tuned([regimen]):
-            raise CapabilityError.from_refusal(hazard_tuned_cap_refusal(label))
+        if declares_data_dependent([regimen]):
+            raise CapabilityError.from_refusal(
+                hazard_tuned_cap_refusal(
+                    label, fitted=declares_fitted(getattr(regimen, "plan", ()))
+                )
+            )
         if msm and bool(getattr(regimen, "has_mtp", False)):
             raise CapabilityError.from_refusal(hazard_msm_mtp_refusal(label))

@@ -300,7 +300,10 @@ class TestWc2Bound:
         b = omitted_variable_bounds(regime, REDUCTION[LEARNED], **self.STRENGTHS)
         for field in ("max_bias", "lower", "upper"):
             assert getattr(a, field) == pytest.approx(getattr(b, field), rel=1e-10), field
-        assert a.limit_refusal is not None
+        # The limits read the fold-norm scale, each fold's norm on its own rows only, so they
+        # run and lie outside the point bound without matching the regime fit's limits.
+        assert a.limit_refusal is None and a.limit_scale == "fold_norm_mean"
+        assert a.ci_lower < a.lower and a.ci_upper > a.upper
 
     def test_the_bound_of_a_contrast_equals_the_regime_contrast_s_point_bound(self) -> None:
         """X11 (n2): with every fold rule equal, ``(g* - K) / g`` is the regime contrast's."""

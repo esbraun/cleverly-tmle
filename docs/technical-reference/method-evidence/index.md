@@ -23,6 +23,7 @@ studies declare neither, so each has a page and no grid row:
 - [CV-TMLE of the fold-local learned-rule value at exceptional and weak-blip laws](learned-rule-cvtmle-boundary.md): no property cell and no comparator in its record; published under the `reporting` policy.
 - [collaborative TMLE of a risk curve](survival-ctmle.md): no property cell and no comparator in its record; published under the `reporting` policy.
 - [continuous-time survival switched variance](continuous-survival-variance.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
+- [continuous-time survival full-refit bootstrap](continuous-survival-bootstrap.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
 - [continuous-time longitudinal TMLE](continuous-time-longitudinal.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
 - [Adaptive TMLE with external data](adaptive-tmle-trial.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
 - [Adaptive TMLE under selective enrollment](adaptive-tmle-selective.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
@@ -86,8 +87,11 @@ clustered-few-cluster-tmle
 clustered-point-treatment-cv-tmle
 clustered-unequal-cv-tmle
 few-cluster-adaptive-learners
+few-cluster-arm-means
+few-cluster-arm-means-cross-fitted-ltmle
 few-cluster-cross-fitted-longitudinal-tmle
 few-cluster-floor-cross-fitted-ltmle
+few-cluster-floor-stacked
 few-cluster-floor-tmle
 few-cluster-fold-variance
 ```
@@ -133,6 +137,7 @@ stratified-dr-tmle-foldwise
 
 adaptive-iptw
 adaptive-iptw-pairing
+adaptive-iptw-regime-missing-crossfit
 adaptive-tmle-selective
 adaptive-tmle-trial
 ```
@@ -155,7 +160,9 @@ mtp-policy-variance
 mtp-pricing
 mtp-pricing-censored
 mtp-tuning
+mtp-tuning-extensions
 point-modified-treatment-policies
+point-mtp-tuning
 point-shift-learned-density
 repeated-outcome-ipsi
 stochastic-categorical-longitudinal-tmle
@@ -226,6 +233,7 @@ structural-nested-mean
 :caption: Survival and competing risks
 :maxdepth: 1
 
+continuous-survival-bootstrap
 continuous-survival-causes
 continuous-survival-functionals
 continuous-survival-variance
@@ -262,6 +270,7 @@ option-markov-order
 option-outcome-by-arm
 option-patience
 option-ratio-trim
+option-ratio-trim-hazard
 option-stopping-ltmle
 option-stopping-point
 option-treatment-adjustment
@@ -286,6 +295,7 @@ variable-importance
 
 calibration-slope-warning
 evalue-limit-coverage
+learned-rule-ovb-limits
 marginal-bound-limit-coverage
 missingness-tilt
 omitted-variable-bound-plugin-standard-error

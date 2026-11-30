@@ -45,8 +45,8 @@ from tests.unit._inference_status_support import (
     assert_assessment_note,
     assert_evalue_unavailable,
     assert_keeps_inference,
+    assert_rank_exposures_refuses,
     assert_round_trips,
-    assert_variable_importance_refuses,
     assert_withholds,
 )
 from tests.unit._natural_course_support import NeverFit, never_fit_learners
@@ -222,8 +222,8 @@ class TestTheWithheldOutputs:
         assert capability.status is AssessmentStatus.UNAVAILABLE
         assert RECORD.reason in (capability.reason or "")
 
-    def test_variable_importance_is_refused_before_it_fits(self) -> None:
-        assert_variable_importance_refuses(
+    def test_rank_exposures_is_refused_before_it_fits(self) -> None:
+        assert_rank_exposures_refuses(
             STATUS,
             make_binary_outcome(n=200, seed=3)[0],
             covariates=["W1", "W2", "W3"],
@@ -302,9 +302,9 @@ class TestTheOrdinaryTMLEKeepsItsInterval:
         assert_keeps_inference(fit(TMLE, case))
 
 
-class TestVariableImportanceRefusesBeforeItFits:
+class TestRankExposuresRefusesBeforeItFits:
     def test_the_shared_design_is_refused_before_the_first_learner_is_fitted(self) -> None:
-        assert_variable_importance_refuses(
+        assert_rank_exposures_refuses(
             STATUS,
             make_binary_outcome(n=200, seed=3)[0],
             covariates=["W1", "W2", "W3"],
@@ -314,7 +314,7 @@ class TestVariableImportanceRefusesBeforeItFits:
         )
 
     def test_a_per_arm_fit_with_missing_outcomes_is_refused_before_it_fits(self) -> None:
-        assert_variable_importance_refuses(
+        assert_rank_exposures_refuses(
             STATUS,
             make_missing_outcome(n=200, seed=4)[0],
             covariates=["W1", "W2", "W3"],

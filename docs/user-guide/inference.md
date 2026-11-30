@@ -189,10 +189,12 @@ minus 2 degrees of freedom, and the summary prints a `df` column.
 
 Each kind of fit has a floor. Below it, the interval carries the `experimental` label, and below 3
 clusters the fit reports no interval. The floor is 10 clusters for most fits of a treatment given
-once and 20 for a treatment over time. A lower floor holds only for a contrast that a simulation
-study measured at few clusters for that kind of fit, such as the average treatment effect of an
-in-sample TMLE fit. [Few clusters](../technical-reference/inference.md#few-clusters) gives each
-floor and the estimators it covers.
+once and 20 for a treatment over time. A different floor holds only for an estimate that a
+simulation study measured at few clusters for that kind of fit: the average treatment effect of an
+in-sample TMLE fit holds from 6 clusters, for example, and the mean outcome under each treatment
+(the arm means) can hold from a lower or a higher count than 10.
+[Few clusters](../technical-reference/inference.md#few-clusters) gives each floor and the
+estimators it covers.
 
 For TMLE and `DRTMLE` (a TMLE variant whose interval aims to stay valid when one of the two models
 is wrong), these rules also apply to each reported subgroup (stratum). Below the floor, the fit's
@@ -508,10 +510,15 @@ On these fits the bootstrap interval always reads
 `experimental`. With the default cross-fitting no theory yet shows that the bootstrap is valid,
 and for a fit without cross-fitting the conditions of the theory that would cover it have not
 yet been checked. [The full-refit bootstrap](../technical-reference/continuous-time-survival.md#the-full-refit-bootstrap)
-gives both reasons and the study planned to measure it.
+gives both reasons. A [simulation
+study](../technical-reference/method-evidence/continuous-survival-bootstrap.md) of fits without
+cross-fitting, on one simulated population of 1,000 patients with two events, found the
+percentile interval covering 94% to 95% of the time, as often as the usual interval of the same
+fits. The label waits on the theory, not on more simulation.
 
 :::{dropdown} Details: which bootstrap fits a study covers
-The registered study covers an in-sample, single-cause survival fit on the wide layout with one
+For the discrete-time fits of the earlier sections, the registered study covers an in-sample,
+single-cause survival fit on the wide layout with one
 treatment decision at each time point, static plans, and no weights, measured with correctly
 specified cell-mean models on finite binary laws at $n = 1000$. A `TimeToEvent` fit, whose one
 treatment is held over the time points, and a competing-risk fit print an experimental bootstrap. A fit with fewer clusters than its floor (groups such as care teams whose members' outcomes move

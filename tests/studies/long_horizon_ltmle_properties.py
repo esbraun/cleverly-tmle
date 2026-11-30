@@ -155,8 +155,18 @@ FAILURE_BOUND = 0.01
 #: The draw-level statistic the accounting reports for each lost replicate.
 PROPERTY_WITNESS = property_verdicts.SAMPLE_WITNESS
 
-#: Each calibration positive to its derived controls.
-DERIVED_CELLS = shared.derived_cells(TAG)
+
+def __getattr__(name: str) -> object:
+    """``DERIVED_CELLS``, each calibration positive to its derived controls.
+
+    Computed on first read and not at import: the calibration labels come from the exact
+    calibration laws, whose fits hold about 280 MB, and collection imports this module in every
+    test worker.
+    """
+    if name == "DERIVED_CELLS":
+        return shared.derived_cells(TAG)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 #: The bias families' rule; every other family reads its shared rule.
 PROPERTY_RULES = (shared.bias_rule(),)

@@ -42,6 +42,7 @@ from cleverly.longitudinal import LTMLE
 from cleverly.longitudinal import hazard as hazard_module
 from cleverly.longitudinal import hazard_backward as backward
 from cleverly.utils.bounds import DEFAULT_LTMLE_G_BOUNDS
+from tests.pilot_rows import Pilot
 from tests.studies import canonical_hazard_time_varying_multinode as study
 from tests.studies import hazard_time_varying_multinode_law as law
 from tests.studies import hazard_time_varying_multinode_pilot as pilot
@@ -679,11 +680,12 @@ class TestTheWitnesses:
 # ---------------------------------------------------------------------------- the pilot
 
 
-PILOT = pd.read_csv(pilot.OUTPUT) if pilot.OUTPUT.exists() else pd.DataFrame()
+#: Read on first use (:mod:`tests.pilot_rows`), not at import.
+PILOT = Pilot(pilot.OUTPUT)
 
 
 def _pilot(label: str) -> pd.DataFrame:
-    return PILOT.loc[PILOT["label"] == label] if not PILOT.empty else PILOT
+    return PILOT.rows(label)
 
 
 #: The pilot label groups whose readings are read together.  A group with some labels committed
@@ -1469,7 +1471,7 @@ def test_a_partial_pilot_group_fails_and_names_the_missing_labels(
     """A group with some labels committed fails, naming the rest; with none it skips."""
     module = __import__(__name__, fromlist=["PILOT"])
     partial = pd.DataFrame({"label": ["calibration_multinode", "wrong_learner_outcome_correct"]})
-    monkeypatch.setattr(module, "PILOT", partial)
+    monkeypatch.setattr(module, "PILOT", Pilot(partial))
     for name, missing in (
         ("calibration", "calibration_crossfit"),
         ("wrong learner", "wrong_learner_mechanism_correct"),
@@ -1478,6 +1480,6 @@ def test_a_partial_pilot_group_fails_and_names_the_missing_labels(
             _group(name)
     with pytest.raises(pytest.skip.Exception):
         _group("untargeted")
-    monkeypatch.setattr(module, "PILOT", pd.DataFrame({"label": ["ic_gap"]}))
+    monkeypatch.setattr(module, "PILOT", Pilot(pd.DataFrame({"label": ["ic_gap"]})))
     with pytest.raises(pytest.skip.Exception):
         _group("calibration")

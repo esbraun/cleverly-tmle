@@ -664,7 +664,7 @@ the Settings section of `summary(detail="full")` names the omission when the fit
 than one estimate.
 
 An E-value reads the estimate and its interval, so every E-value branch reports `unavailable` on these
-paths. `variable_importance()` adjusts one p-value per candidate, so it refuses at its entry point
+paths. `rank_exposures()` adjusts one p-value per candidate, so it refuses at its entry point
 rather than after it has fitted one model per candidate. `tipping_gamma(use_ci=True)` refuses on
 these paths, and on every `CTMLE` fit, because the tilt of a collaborative fit keeps the
 missing-at-random spread off $\gamma = 0$ as a diagnostic

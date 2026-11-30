@@ -122,11 +122,11 @@ cannot affect a fitted result.
 | --- | --- | --- |
 | `lint` | 3.12 | `ruff check .`, and then `ruff format --check .` |
 | `typecheck` | 3.12 | `mypy` |
-| `docs` | 3.12 | `sphinx-build -W --keep-going -b html docs docs/_build/html` |
-| `tests` | 3.11 and 3.13 in 6 shards each, 3.12 in 8 | `pytest -q -n auto --dist loadgroup` with `CLEVERLY_TEST_SHARD=i/N`. On 3.11 and 3.13 it adds `--ignore=tests/unit/test_method_evidence.py`. The `tests` check reports every shard together |
-| `torch-tests` | 3.12 | installs the CPU wheel of PyTorch, then `pytest -q -n auto --dist loadgroup -m torch` with `CLEVERLY_REQUIRE_TORCH=1`: the tests of the optional `cleverly[torch]` learners, which fail rather than skip without torch. The `tests` check reports it with the shards |
-| `slow-tests` | 3.12 | `pytest -q -n auto --dist loadgroup -m slow`: each tutorial notebook with its refit cells |
-| `property-differential` | 3.12, in 6 parts | `pytest -q -n auto --dist loadgroup tests/canonical/property_differential.py` with `PROPERTY_DIFFERENTIAL_PART=i/N`, when the change touches a study, `tests/canonical/`, `src/cleverly`, the dependency pins, or the CI files |
+| `docs` | 3.13 | `sphinx-build -W --keep-going -b html docs docs/_build/html` |
+| `tests` | the `every` tier on 3.11, 3.12 and 3.13 in 4 shards each, the `once` tier on 3.13 in 5 | `pytest -q -n auto --dist loadgroup` with `CLEVERLY_TEST_TIER` and `CLEVERLY_TEST_SHARD=i/N`. The `tests` check reports every shard together, and fails when two shards of a row collected different tests or a test broke the time budget. It runs both checks even when a test failed |
+| `torch-tests` | 3.13 | installs the CPU wheel of PyTorch, then `pytest -q -n auto --dist loadgroup -m torch` with `CLEVERLY_REQUIRE_TORCH=1`: the tests of the optional `cleverly[torch]` learners, which fail rather than skip without torch. The `tests` check reports it with the shards |
+| `slow-tests` | 3.13 | `pytest -q -n auto --dist loadgroup -m slow`: each tutorial notebook with its refit cells |
+| `property-differential` | 3.13, in 6 parts | `pytest -q -n auto --dist loadgroup tests/canonical/property_differential.py` with `PROPERTY_DIFFERENTIAL_PART=i/N`, when the change touches a study, `tests/canonical/`, `src/cleverly`, the dependency pins, or the CI files |
 | `minimal-install` | 3.11 | `python scripts/smoke_backend.py pandas`, and the same for `polars` |
 | `package` | 3.12 | build, strict metadata and archive checks, and two clean artifact installs |
 
@@ -135,19 +135,28 @@ cannot affect a fitted result.
 you edit the pull request body, where the waivers live, and that must not restart the tests. It
 installs nothing and takes about a minute.
 
-The study evidence checks run on 3.12 only. They recompute the published verdicts from committed
-files with test code, and they took about half of the 2-hour 3.12 run before it was sharded.
-A shard keeps each `xdist_group` whole (`tests/conftest.py`). Set `CLEVERLY_TEST_SHARD=i/N` to run one locally.
-3.12 has more shards because it runs those checks too. Each shard and each part prints the
-runner's memory, swap and disk before its tests, and the least headroom it had at the end. A
-runner that runs out of either dies with no log, so a shrinking margin in a job that passed is
-the warning.
+The `tests` job runs the fast tier in two tiers (`tests/tiers.py`). The `every` tier checks the
+library's behavior, which can differ between Python versions, so it runs on each supported
+version. The `once` tier checks what does not depend on the interpreter: committed study
+artifacts and their recomputed verdicts, study declarations, and documents. It runs on 3.13, the
+default interpreter, with the locked versions. Set `CLEVERLY_TEST_TIER=every` or `once` to run one
+tier locally. [Fast tests and validation studies](testing-strategy.md#ci-tiers-and-the-time-budget)
+says how to choose a new module's tier.
+
+A shard keeps each `xdist_group` whole (`tests/conftest.py`). The shards are balanced by the
+seconds each group or test took on CI (`tests/ci-durations.json`). Set `CLEVERLY_TEST_SHARD=i/N` to
+run one locally. Each shard and each part prints the runner's memory, swap and disk before its
+tests, and the least headroom it had at the end. A runner that runs out of either dies with no
+log, so a shrinking margin in a job that passed is the warning. Each `tests` shard also records
+every test's memory and fails when one test raises its worker's memory by more than its budget
+([Memory in the fast suite](testing-strategy.md#memory-in-the-fast-suite)).
 
 The `tests` and `property-differential` checks are summary jobs that report their shards or parts
 together. They run when a shard fails, but not when the run is cancelled. Otherwise a cancelled
 run stays open until its summary job finds a runner, and holds back the next push to the same pull
 request. A run cancelled on the head commit therefore shows those two checks as skipped,
-which branch protection counts as passing. Re-run it before you merge.
+which branch protection counts as passing. Re-run it before you merge. A newer push cancels a
+pull request's older run, but a run on `main` always finishes, so every merge gets a full run.
 
 `nox` with no argument runs the `lint`, `typecheck`, `docs`, `tests`, and `slow` sessions, which
 mirror the first five jobs. `minimal-install` has no session, because it installs one dataframe

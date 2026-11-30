@@ -46,7 +46,7 @@ from cleverly import (
     TimeToEvent,
     assessment,
 )
-from cleverly import _importance_assessment as importance_assessment
+from cleverly import _exposure_ranking_assessment as ranking_assessment
 from cleverly.assessment import (
     CURVE_OPERATIONS,
     AssessmentStatus,
@@ -76,7 +76,7 @@ from cleverly.learners import make_folds
 from cleverly.longitudinal import LTMLE
 from cleverly.msm import MSM
 from cleverly.sensitivity import ConfounderStrengthGrid, omitted_variable
-from tests import discrete_law, discrete_law_mar, regimes
+from tests import discrete_law, discrete_law_composite, discrete_law_mar, regimes
 from tests.conftest import (
     IN_SAMPLE,
     SELECTOR_CONFIGS,
@@ -88,6 +88,7 @@ from tests.conftest import (
 from tests.unit import _known_mechanism_support as known_mechanism
 from tests.unit import _learned_rule_support as learned_rule_support
 from tests.unit import _mtp_route_kinds as mtp_route_kinds
+from tests.unit import _tuned_sweep_kinds as tuned_kinds
 from tests.unit._direct_effect_support import COVARIATES as CDE_COVARIATES
 from tests.unit._direct_effect_support import cde_frame
 from tests.unit._simulated_confounding_support import (
@@ -303,9 +304,9 @@ def fit_learned_rule() -> Any:
 
     The fit cross-fits in five folds, the fold-evaluated report that the registered
     learned-rule studies measure.  The point rows of the omitted-variable bound run on the
-    fit's fold rules, held fixed (X11 part (n)).  A refit relearns the rules, so
-    ``benchmark`` reads unavailable, and the E-value and the missingness tilt do too (F27
-    in ``docs/roadmap.md``).  ``refute`` asks for an explicit estimand, and this direct fit
+    fit's fold rules, held fixed (X11 part (n)).  The default rule reads every covariate, so
+    ``benchmark`` reads unavailable (refusal 2 of X11 (n2)), and the E-value and the
+    missingness tilt do too (F27 in ``docs/roadmap.md``).  ``refute`` asks for an explicit estimand, and this direct fit
     records no identification for ``simulated_confounding``, so both read unavailable here.
     The summarize rows and ``truncation_curve`` run.
     """
@@ -432,6 +433,18 @@ def fit_learned_rule_ep_learner() -> Any:
     modifiers = Modifiers(["W1", "W2"], domains={"W1": (-1.0, 1.0)}, levels={"W2": (0.0, 1.0)})
     sieve = Sieve.default(modifiers, max_size=3, size=2)
     return learned_rule_support.fit(learned_rule=_ep_rule(sieve=sieve, learner=LinearRegression()))
+
+
+def fit_learned_rule_ep_benchmark() -> Any:
+    """The EP rule on the modifier ``W2`` alone, so the sweep's benchmark of ``W1`` runs.
+
+    The refit holds every fold rule fixed, and no rule reads ``W1`` (X11 (n2)).
+    """
+    from cleverly.bases import Modifiers
+    from cleverly.interventions import LearnedRule
+
+    modifiers = Modifiers(["W2"], levels={"W2": (0.0, 1.0)})
+    return learned_rule_support.fit(learned_rule=LearnedRule(loss="ep", modifiers=modifiers))
 
 
 def _projection_intermediate(scale: str) -> Any:
@@ -593,7 +606,8 @@ def _optimal_rule(
 
     Every optimal-value kind answers the read rows, ``refute`` and ``truncation_curve``,
     and the point rows of the asymmetric omitted-variable bound (X11 (f3), (n2)).
-    ``benchmark`` refuses on every kind.
+    ``benchmark`` runs, with uniform gains, on every kind whose mechanism is estimated, and
+    keeps the known-treatment refusal on :func:`fit_optimal_rule` (X11 (n2)).
     """
     frame = learned_rule_support.law_frame() if frame is None else frame
     with warnings.catch_warnings():
@@ -678,6 +692,22 @@ def fit_learned_rule_arms3(**overrides: Any) -> Any:
     from tests.unit.test_learned_rule_arms import fit as fit_arms
 
     return fit_arms(**overrides)
+
+
+def fit_optimal_rule_ep_sieve() -> Any:
+    """The optimal value with an EP rule that declares a sieve (PR 3 review, M2).
+
+    The benchmark's short refit gives the remaining modifiers the default sieve, so the row
+    and the call agree.
+    """
+    from cleverly.bases import Additive, BSpline, Indicators, Sieve
+
+    sieve = Sieve(Additive(BSpline(["W1"], 4), Indicators("W2")), size=3)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", InSampleLearnerWarning)
+        return learned_rule_support.fit(
+            learned_rule=_ep_rule(sieve=sieve), estimands=["ey_optimal_rule"]
+        )
 
 
 def fit_optimal_rule_repeats() -> Any:
@@ -980,6 +1010,37 @@ def fit_iptw_regime_missing() -> Any:
             treatment="A",
             covariates=("W",),
             delta="Delta",
+        )
+        .single()
+    )
+
+
+def fit_iptw_regime_missing_crossfit() -> Any:
+    """The regime fit with missing outcomes, cross-fitted on three folds (X81 (b))."""
+    return (
+        _iptw(interventions=regimes.interventions(), cross_fit=True, n_folds=3)
+        .fit(
+            discrete_law_mar.frame(),
+            outcome="Y",
+            treatment="A",
+            covariates=("W",),
+            delta="Delta",
+        )
+        .single()
+    )
+
+
+def fit_iptw_regime_missing_treatment_crossfit() -> Any:
+    """The regimes with a missing treatment and a missing outcome, cross-fitted (X81 (b))."""
+    return (
+        _iptw(interventions=regimes.interventions(), cross_fit=True, n_folds=3)
+        .fit(
+            discrete_law_composite.TWO.frame(),
+            outcome="Y",
+            treatment="A",
+            covariates=("W",),
+            delta="Delta",
+            treatment_delta="DeltaA",
         )
         .single()
     )
@@ -1600,7 +1661,7 @@ def fit_dose_response_study() -> Any:
         )
 
 
-def _importance_frame() -> Any:
+def _exposure_ranking_frame() -> Any:
     """Two binary candidate exposures and one covariate; the outcome is binary."""
     rng = np.random.default_rng(0)
     n = 300
@@ -1611,14 +1672,14 @@ def _importance_frame() -> Any:
     return pd.DataFrame({"Y": y, "X1": x1, "X2": x2, "W": w})
 
 
-def _importance(estimator: Any, **settings: Any) -> Any:
-    from cleverly import variable_importance
+def _exposure_ranking(estimator: Any, **settings: Any) -> Any:
+    from cleverly import rank_exposures
 
     options: dict[str, Any] = {"covariates": ("W",), **settings}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return variable_importance(
-            _importance_frame(),
+        return rank_exposures(
+            _exposure_ranking_frame(),
             outcome="Y",
             candidates=("X1", "X2"),
             estimator=estimator,
@@ -1626,31 +1687,31 @@ def _importance(estimator: Any, **settings: Any) -> Any:
         )
 
 
-def fit_variable_importance() -> Any:
+def fit_exposure_ranking() -> Any:
     """Two candidates, each adjusting for ``W`` and the other candidate, by TMLE in sample."""
-    return _importance(TMLE(**linear_in_sample()))
+    return _exposure_ranking(TMLE(**linear_in_sample()))
 
 
-def fit_variable_importance_drtmle() -> Any:
-    """:func:`fit_variable_importance` by a three-fold DR-TMLE."""
-    return _importance(DRTMLE(**linear_drtmle(n_folds=3)))
+def fit_exposure_ranking_drtmle() -> Any:
+    """:func:`fit_exposure_ranking` by a three-fold DR-TMLE."""
+    return _exposure_ranking(DRTMLE(**linear_drtmle(n_folds=3)))
 
 
-def fit_variable_importance_ctmle() -> Any:
-    """:func:`fit_variable_importance` by C-TMLE0, the derivative strategy, which has inference."""
-    return _importance(linear_ctmle("derivative", lambdas=(0.01, 0.03)))
+def fit_exposure_ranking_ctmle() -> Any:
+    """:func:`fit_exposure_ranking` by C-TMLE0, the derivative strategy, which has inference."""
+    return _exposure_ranking(linear_ctmle("derivative", lambdas=(0.01, 0.03)))
 
 
-def fit_variable_importance_mixed() -> Any:
+def fit_exposure_ranking_mixed() -> Any:
     """``X2`` adjusts for ``W`` alone, so its benchmark refuses while ``X1``'s runs (M2)."""
-    return _importance(
+    return _exposure_ranking(
         TMLE(**linear_in_sample()), covariates=("W", "X2"), adjust_for_other_candidates=False
     )
 
 
-def fit_variable_importance_no_fits() -> Any:
-    """:func:`fit_variable_importance` with ``keep_fits=False``: every row refuses (K7)."""
-    return _importance(TMLE(**linear_in_sample()), keep_fits=False)
+def fit_exposure_ranking_no_fits() -> Any:
+    """:func:`fit_exposure_ranking` with ``keep_fits=False``: every row refuses (K7)."""
+    return _exposure_ranking(TMLE(**linear_in_sample()), keep_fits=False)
 
 
 def fit_four_arm() -> Any:
@@ -1787,6 +1848,23 @@ def _fit_ltmle_jackknife(n_folds: int) -> Any:
         censoring=["C1", "C2"],
         id="site",
     )
+
+
+def fit_tmle_stacked_jackknife() -> Any:
+    """Stacked two-fold TMLE with the cluster jackknife on 20 clusters of 20 rows (X54 (j)).
+
+    A binary ``make_clustered(400, cluster_size=20, seed=7)``. ``few-cluster-floor-stacked`` admits the
+    stacked jackknife from :data:`cleverly.inference.cluster_jackknife.STACKED_JACKKNIFE_CLUSTERS`
+    clusters, so the fit reports its jackknife intervals.
+    """
+    frame, _ = make_clustered(n=400, cluster_size=20, seed=7, family="binomial")
+    settings = linear_in_sample(
+        outcome_learner=LogisticRegression(max_iter=1000),
+        cross_fit=True,
+        n_folds=2,
+        cluster_variance="jackknife",
+    )
+    return TMLE(**settings).fit(frame, outcome="Y", treatment="A", id="cluster").single()
 
 
 def fit_ltmle_jackknife() -> Any:
@@ -2129,6 +2207,14 @@ def fit_ltmle_boundary_node_iterated() -> Any:
 def fit_hazard_one_step() -> Any:
     """The one-step whole-curve hazard fit."""
     return _fit_point_survival(survival_model="hazard", targeting="one_step")
+
+
+def fit_hazard_ratio_trim() -> Any:
+    """The iterative hazard curve with a binding ``ratio_trim=0.5`` (X80).
+
+    The trimmed status supplies no inference, so every row that needs an interval refuses.
+    """
+    return _fit_point_survival(survival_model="hazard", targeting="iterative", ratio_trim=0.5)
 
 
 def _hazard_msm_design(label: Any, horizon: int, frame: Any) -> Any:
@@ -3108,7 +3194,7 @@ class Kind:
 
         :func:`dataclasses.replace` gives the copy an empty ``assessment_cache`` and no
         memoized facade, so no report or row computed on another copy can answer for it.
-        A curve's producing fit (with an EP fit's nuisance fit) and a variable-importance
+        A curve's producing fit (with an EP fit's nuisance fit) and an exposure-ranking
         run's candidate fits are copied the same way, since their facades read and fill those fits' own caches. The
         estimator, the data and the nuisances are shared, and no call the tests make
         writes to them. The fit runs on the first call, so a test that builds before it
@@ -3167,6 +3253,9 @@ _TILT = ("missingness", "tipping_gamma")
 #: The bound rows that read the fit alone and answer without an interval. A fit that
 #: reports no inference answers these rows and not the E-value, which needs its interval.
 _PLUGIN_BOUND = ("contour", "elements", "omitted_confounding", "robustness_value")
+#: The benchmark of the value of the optimal rule regresses the long per-arm second moment on
+#: the remaining covariates; a linear regression keeps it off the default library (X11 (n2)).
+_UNIFORM: dict[str, dict[str, Any]] = {"benchmark": {"nu_regressor": LinearRegression()}}
 #: The bound rows that read the fit alone. ``benchmark`` refits, so it is listed apart.
 _BOUND = (*_PLUGIN_BOUND, "evalue")
 #: Every row of an arm-indexed ATE fit with complete outcomes and two or more covariates.
@@ -3199,18 +3288,25 @@ _MTP_ROWS: dict[str, tuple[str, ...]] = {
 KINDS: dict[str, Kind] = {
     "ordinary": _kind(fit_ordinary, "marginal_bounds", *_ARM),
     "tmle_known_sample_weights": _kind(fit_tmle_known_sample_weights, *_LIVE, *_BOUND),
-    # AdaptiveIPTW fits no outcome regression: the bound, tilt, refit and truncation rows
-    # refuse it by name, and the rows that read the treatment mechanism run. The E-value
-    # runs on the fit whose mechanism is declared, because it needs an interval.
-    "iptw": _kind(fit_iptw, *_READ),
-    "iptw_known": _kind(fit_iptw_known, *_READ, "evalue"),
-    "iptw_regime": _kind(fit_iptw_regime, *_READ),
-    "iptw_stochastic": _kind(fit_iptw_stochastic, *_READ),
-    "iptw_natural_course": _kind(fit_iptw_natural_course, "nuisance_models", "score_equations"),
-    "iptw_missing": _kind(fit_iptw_missing, *_READ),
-    "iptw_missing_treatment": _kind(fit_iptw_missing_treatment, *_READ),
-    "iptw_missing_treatment_crossfit": _kind(fit_iptw_missing_treatment_crossfit, *_READ),
-    "iptw_regime_missing": _kind(fit_iptw_regime_missing, *_READ),
+    # AdaptiveIPTW fits no outcome regression: the bound, tilt and truncation rows refuse
+    # it by name, and the rows that read the treatment mechanism run. Refute refits the
+    # estimator on every kind (X82 part I). The E-value runs on the fit whose mechanism is
+    # declared, because it needs an interval.
+    "iptw": _kind(fit_iptw, *_READ, "refute"),
+    "iptw_known": _kind(fit_iptw_known, *_READ, "refute", "evalue"),
+    "iptw_regime": _kind(fit_iptw_regime, *_READ, "refute"),
+    "iptw_stochastic": _kind(fit_iptw_stochastic, *_READ, "refute"),
+    "iptw_natural_course": _kind(
+        fit_iptw_natural_course, "nuisance_models", "score_equations", "refute"
+    ),
+    "iptw_missing": _kind(fit_iptw_missing, *_READ, "refute"),
+    "iptw_missing_treatment": _kind(fit_iptw_missing_treatment, *_READ, "refute"),
+    "iptw_missing_treatment_crossfit": _kind(fit_iptw_missing_treatment_crossfit, *_READ, "refute"),
+    "iptw_regime_missing": _kind(fit_iptw_regime_missing, *_READ, "refute"),
+    "iptw_regime_missing_crossfit": _kind(fit_iptw_regime_missing_crossfit, *_READ, "refute"),
+    "iptw_regime_missing_treatment_crossfit": _kind(
+        fit_iptw_regime_missing_treatment_crossfit, *_READ, "refute"
+    ),
     "binary": _kind(fit_binary, "marginal_bounds", *_ARM),
     # A withheld interval (Fix-3 PR 3): the E-value, which needs an interval, refuses by the
     # status; the plug-in bound rows and the benchmark answer.
@@ -3230,8 +3326,9 @@ KINDS: dict[str, Kind] = {
     "ctmle_oat+missing": _kind(fit_ctmle_oat_missing, *_LIVE, *_TILT),
     "msm": _kind(fit_msm, *_LIVE),
     "regime": _kind(fit_regime, *_LIVE),
-    # The point bound holds the fold rules fixed (X11 part (n)). A refit relearns the
-    # rules, so the benchmark row refuses; the E-value reads no regime contrast.
+    # The point bound holds the fold rules fixed (X11 part (n)). The benchmark holds them
+    # fixed too, and refuses here because the rules read the covariate it drops (X11 (n2));
+    # the E-value reads no regime contrast.
     "learned_rule": _kind(fit_learned_rule, *_READ, "truncation_curve", *_PLUGIN_BOUND),
     # The projection of a conditional contrast and its P1 PR 1 compositions. The summarize
     # rows, the truncation curve and refute run (refute with no verdict, P1 PR 3). The
@@ -3265,6 +3362,10 @@ KINDS: dict[str, Kind] = {
     "learned_rule_ep_learner": _kind(
         fit_learned_rule_ep_learner, *_READ, "truncation_curve", *_PLUGIN_BOUND
     ),
+    # An EP rule whose modifiers exclude W1 benchmarks W1 with its fold rules frozen (X11 (n2)).
+    "learned_rule_ep_benchmark": _kind(
+        fit_learned_rule_ep_benchmark, *_READ, "truncation_curve", *_PLUGIN_BOUND, "benchmark"
+    ),
     # Estimated weights change no number under the conditional reading (X11 (k2)).
     "learned_rule+estimated_weights": _kind(
         fit_learned_rule_estimated_weights, *_READ, "truncation_curve", *_PLUGIN_BOUND
@@ -3284,7 +3385,8 @@ KINDS: dict[str, Kind] = {
         *_LIVE,
         *_PLUGIN_BOUND,
         "simulated_confounding",
-        arguments=_LEVEL_GRID,
+        "benchmark",
+        arguments={**_LEVEL_GRID, **_UNIFORM},
     ),
     # Every setting of X11 (n2): the stacked report, the mean over splits, strata and three
     # arms each answer the bound rows.
@@ -3301,19 +3403,42 @@ KINDS: dict[str, Kind] = {
     ),
     "learned_rule+arms3": _kind(fit_learned_rule_arms3, *_READ, *_PLUGIN_BOUND),
     # The value of the optimal rule and its compositions (X11 (f), (f3)). The asymmetric
-    # point bound runs in every setting of the learned-rule bound (X11 (n2)), and benchmark
-    # refuses.
+    # point bound runs in every setting of the learned-rule bound (X11 (n2)). The benchmark
+    # runs with uniform gains wherever the mechanism is estimated; the base kind supplies the
+    # law's treatment probabilities, so it keeps the known-treatment refusal.
     "optimal_rule": _kind(fit_optimal_rule, *_LIVE, *_PLUGIN_BOUND),
-    "optimal_rule+weights": _kind(fit_optimal_rule_weights, *_LIVE, *_PLUGIN_BOUND),
-    "optimal_rule+strata": _kind(fit_optimal_rule_strata, *_LIVE, *_PLUGIN_BOUND),
-    "optimal_rule+known_regimes": _kind(fit_optimal_rule_known_regimes, *_LIVE, *_PLUGIN_BOUND),
-    "optimal_rule+in_sample": _kind(fit_optimal_rule_in_sample, *_LIVE, *_PLUGIN_BOUND),
-    "optimal_rule+intermediate": _kind(fit_optimal_rule_intermediate, *_LIVE, *_PLUGIN_BOUND),
-    "optimal_rule+repeats": _kind(
-        fit_optimal_rule_repeats, "nuisance_models", "score_equations", *_PLUGIN_BOUND
+    "optimal_rule+weights": _kind(
+        fit_optimal_rule_weights, *_LIVE, *_PLUGIN_BOUND, "benchmark", arguments=_UNIFORM
     ),
-    "optimal_rule+stacked": _kind(fit_optimal_rule_stacked, *_LIVE, *_PLUGIN_BOUND),
-    "optimal_rule+arms3": _kind(fit_optimal_rule_arms3, *_READ, *_PLUGIN_BOUND),
+    "optimal_rule+strata": _kind(
+        fit_optimal_rule_strata, *_LIVE, *_PLUGIN_BOUND, "benchmark", arguments=_UNIFORM
+    ),
+    "optimal_rule+known_regimes": _kind(
+        fit_optimal_rule_known_regimes, *_LIVE, *_PLUGIN_BOUND, "benchmark", arguments=_UNIFORM
+    ),
+    "optimal_rule+in_sample": _kind(
+        fit_optimal_rule_in_sample, *_LIVE, *_PLUGIN_BOUND, "benchmark", arguments=_UNIFORM
+    ),
+    "optimal_rule+intermediate": _kind(
+        fit_optimal_rule_intermediate, *_LIVE, *_PLUGIN_BOUND, "benchmark", arguments=_UNIFORM
+    ),
+    "optimal_rule+repeats": _kind(
+        fit_optimal_rule_repeats,
+        "nuisance_models",
+        "score_equations",
+        *_PLUGIN_BOUND,
+        "benchmark",
+        arguments=_UNIFORM,
+    ),
+    "optimal_rule+stacked": _kind(
+        fit_optimal_rule_stacked, *_LIVE, *_PLUGIN_BOUND, "benchmark", arguments=_UNIFORM
+    ),
+    "optimal_rule+arms3": _kind(
+        fit_optimal_rule_arms3, *_READ, *_PLUGIN_BOUND, "benchmark", arguments=_UNIFORM
+    ),
+    "optimal_rule+ep_sieve": _kind(
+        fit_optimal_rule_ep_sieve, *_READ, *_PLUGIN_BOUND, "benchmark", arguments=_UNIFORM
+    ),
     "weighted": _kind(fit_weighted, "marginal_bounds", *_ARM),
     "stratified": _kind(fit_stratified, "marginal_bounds", *_ARM),
     "clustered": _kind(fit_clustered, "marginal_bounds", *_ARM),
@@ -3411,8 +3536,14 @@ KINDS: dict[str, Kind] = {
     "ltmle_jackknife": _kind(fit_ltmle_jackknife, *_READ, "refute"),
     "ltmle_jackknife_cross_fitted": _kind(fit_ltmle_jackknife_cross_fitted, *_READ, "refute"),
     # A refit that raises makes the jackknife undefined: every estimate withholds its interval.
-    # The point-TMLE jackknife is refused by the registered measurement (few-cluster-floor-tmle).
     "ltmle_jackknife_refit_withheld": _kind(fit_ltmle_jackknife_refit_withheld, *_READ, "refute"),
+    # The in-sample point-TMLE jackknife is refused by the registered measurement
+    # (few-cluster-floor-tmle); the stacked one is an option from 10 clusters
+    # (few-cluster-floor-stacked).
+    # The truncation replay reads the influence-curve variance at each bound, so it refuses.
+    "tmle_stacked_jackknife": _kind(
+        fit_tmle_stacked_jackknife, *_READ, "refute", *_BOUND, "benchmark"
+    ),
     # X123: the engine options a study declares on the method object. Each study kind
     # answers the rows its engine twin answers (STUDY_TWINS, checked in
     # test_capability_row_sweep.py); TestParity in test_method_engine_options.py compares
@@ -3428,6 +3559,9 @@ KINDS: dict[str, Kind] = {
     ),
     "ltmle_hazard_one_step": _kind(fit_hazard_one_step, *_READ, *_POINT),
     "ltmle_hazard_msm": _kind(fit_hazard_msm, *_READ, *_POINT),
+    # A trimmed hazard curve on a baseline design (X80): its truncation replay sweeps
+    # g_bounds= at the fitted trim, and its refits repeat the trim.
+    "ltmle_hazard_ratio_trim": _kind(fit_hazard_ratio_trim, *_READ, *_POINT),
     # Each policy is targeted by its own weighted walk, which no truncation replay
     # rebuilds (H25), so the truncation row reads unavailable.
     "ltmle_hazard_mtp": _kind(fit_hazard_mtp, *_READ, "refute"),
@@ -3479,9 +3613,12 @@ KINDS: dict[str, Kind] = {
     "ctmle_oat_stack": _kind(fit_ctmle_oat_stack, *_LIVE, "evalue"),
     # A tilt reports its own estimands, which no bound row covers.
     "rr_tilt": _kind(fit_rr_tilt, *_LIVE),
-    # The point bound holds the fold rules fixed; the benchmark refit relearns them.
+    # The point bound and the benchmark hold the fold rules fixed, and the benchmark refuses
+    # because the rules read the covariate it drops (X11 (n2)).
     "learned_rule_known": _kind(fit_learned_rule_known, *_LIVE, *_PLUGIN_BOUND),
-    "optimal_rule+estimated_g": _kind(fit_optimal_rule_estimated_g, *_LIVE, *_PLUGIN_BOUND),
+    "optimal_rule+estimated_g": _kind(
+        fit_optimal_rule_estimated_g, *_LIVE, *_PLUGIN_BOUND, "benchmark", arguments=_UNIFORM
+    ),
     # Beside comparators the frozen rule replays with the comparators frozen (X11 (f4c)).
     "learned_rule_contrast_study": _kind(
         fit_learned_rule_contrast_study, *_LIVE, *_PLUGIN_BOUND, "simulated_confounding"
@@ -3489,17 +3626,32 @@ KINDS: dict[str, Kind] = {
     "learned_rule_natural_course": _kind(
         fit_learned_rule_natural_course, *_LIVE, *_PLUGIN_BOUND, "simulated_confounding"
     ),
-    # Beside comparators and with strata the value of the optimal rule refuses its bounds'
-    # benchmark replay, its plug-in bound rows answer (X11 (n2)), and simulated_confounding
+    # Beside comparators and with strata the value of the optimal rule benchmarks with
+    # uniform gains and its plug-in bound rows answer (X11 (n2)), and simulated_confounding
     # relearns the rule in each cell beside the frozen comparators (X11 (f4)).
     "optimal_rule_contrast_study": _kind(
-        fit_optimal_rule_contrast_study, *_LIVE, *_PLUGIN_BOUND, "simulated_confounding"
+        fit_optimal_rule_contrast_study,
+        *_LIVE,
+        *_PLUGIN_BOUND,
+        "simulated_confounding",
+        "benchmark",
+        arguments=_UNIFORM,
     ),
     "optimal_rule_natural_course_study": _kind(
-        fit_optimal_rule_natural_course_study, *_LIVE, *_PLUGIN_BOUND, "simulated_confounding"
+        fit_optimal_rule_natural_course_study,
+        *_LIVE,
+        *_PLUGIN_BOUND,
+        "simulated_confounding",
+        "benchmark",
+        arguments=_UNIFORM,
     ),
     "optimal_rule_strata_study": _kind(
-        fit_optimal_rule_strata_study, *_LIVE, *_PLUGIN_BOUND, "simulated_confounding"
+        fit_optimal_rule_strata_study,
+        *_LIVE,
+        *_PLUGIN_BOUND,
+        "simulated_confounding",
+        "benchmark",
+        arguments=_UNIFORM,
     ),
     # A projection coefficient runs refute with no verdict, and the omitted-variable rows
     # bound a difference-scale coefficient (P1 PR 3).
@@ -3564,6 +3716,28 @@ KINDS: dict[str, Kind] = {
         name: _kind(fit, *_MTP_ROWS[name.split("/")[1]])
         for name, fit in mtp_route_kinds.FITS.items()
     },
+    # X75: the compositions of data-tuned caps and fitted policies
+    # (tests.unit._tuned_sweep_kinds). A point fit on a dose refuses the g(W) truncation axis
+    # unless an outcome is missing, where the curve reads the response mechanism.
+    "shift+tuned": _kind(tuned_kinds.fit_shift_tuned, *_READ, "refute"),
+    "shift+tuned+strata": _kind(tuned_kinds.fit_shift_tuned_strata, *_READ, "refute"),
+    "shift+tuned+missing": _kind(tuned_kinds.fit_shift_tuned_missing, *_READ, *_POINT),
+    "cde+tuned": _kind(tuned_kinds.fit_cde_tuned, *_READ, *_POINT),
+    "shift+tuned+atoms": _kind(tuned_kinds.fit_shift_tuned_atoms, *_READ, "refute"),
+    "shift+fitted": _kind(tuned_kinds.fit_shift_fitted, *_READ, "refute"),
+    # The held atom keeps no policy mass below the cap, so 8% of the per-node ratios are
+    # zero and the curve trims above that share.
+    "ltmle_tuned_atoms": _kind(
+        tuned_kinds.fit_ltmle_tuned_atoms,
+        *_READ,
+        *_POINT,
+        arguments={"truncation_curve": {"bounds": (0.2, None)}},
+    ),
+    "ltmle_fitted": _kind(tuned_kinds.fit_ltmle_fitted, *_READ, *_POINT),
+    "ltmle_fold_average_stopping": _kind(
+        tuned_kinds.fit_ltmle_fold_average_stopping, *_READ, *_POINT
+    ),
+    "ltmle_tuned_repeats": _kind(tuned_kinds.fit_ltmle_tuned_repeats, *_READ, *_POINT),
     "continuous_survival+influence_curve": _kind(
         fit_continuous_survival_influence_curve, *_READ, *_POINT, "evalue"
     ),
@@ -3643,19 +3817,17 @@ KINDS: dict[str, Kind] = {
     # No refutation or sensitivity analysis is implemented for a dose-response curve.
     "dose_response": _kind(fit_dose_response, *_READ),
     "dose_response_study": _kind(fit_dose_response_study, *_READ),
-    # Variable importance: each row runs on every candidate's own fit, so a run answers the
+    # Exposure ranking: each row runs on every candidate's own fit, so a run answers the
     # rows its candidates' point fits answer.
-    "variable_importance": _kind(fit_variable_importance, "marginal_bounds", *_ARM),
-    "variable_importance_drtmle": _kind(
-        fit_variable_importance_drtmle, "corrections", "evalue", "marginal_bounds", *_LIVE
+    "exposure_ranking": _kind(fit_exposure_ranking, "marginal_bounds", *_ARM),
+    "exposure_ranking_drtmle": _kind(
+        fit_exposure_ranking_drtmle, "corrections", "evalue", "marginal_bounds", *_LIVE
     ),
-    "variable_importance_ctmle": _kind(fit_variable_importance_ctmle, "marginal_bounds", *_ARM),
+    "exposure_ranking_ctmle": _kind(fit_exposure_ranking_ctmle, "marginal_bounds", *_ARM),
     # X2 adjusts for one covariate, so its benchmark refuses and so does the run's row.
-    "variable_importance_mixed": _kind(
-        fit_variable_importance_mixed, "marginal_bounds", *_LIVE, *_BOUND
-    ),
+    "exposure_ranking_mixed": _kind(fit_exposure_ranking_mixed, "marginal_bounds", *_LIVE, *_BOUND),
     # keep_fits=False keeps no fit, so every row refuses with KEEP_FITS_REFUSAL.
-    "variable_importance_no_fits": _kind(fit_variable_importance_no_fits),
+    "exposure_ranking_no_fits": _kind(fit_exposure_ranking_no_fits),
 }
 
 
@@ -3729,10 +3901,10 @@ def _first_estimand(result: Any) -> Any:
     """The first estimate's name, or a continuous-time fit's first pair of the arms' risks.
 
     The E-value of a continuous-time fit reads the ratio of two arms' risks at one cause and
-    time, so it names the pair rather than one estimate. A variable-importance run names
+    time, so it names the pair rather than one estimate. An exposure-ranking run names
     the alias its candidates share, which its first entry carries.
     """
-    if getattr(result, "assessment_family", None) == "variable_importance":
+    if getattr(result, "assessment_family", None) == "exposure_ranking":
         return result.entries[0].parameter
     if getattr(result, "assessment_family", None) == "continuous_survival":
         index = result._risk_index()
@@ -3745,12 +3917,12 @@ def _first_estimand(result: Any) -> Any:
 
 
 def _benchmark_covariate(result: Any) -> list[str]:
-    """One covariate to benchmark: on a variable-importance run, one every candidate adjusts for.
+    """One covariate to benchmark: on an exposure-ranking run, one every candidate adjusts for.
 
     A curve, a dose-response fit and a structural fit declare no row that defers on
-    ``covariates``, so only the point and variable-importance fits reach this filler.
+    ``covariates``, so only the point and exposure-ranking fits reach this filler.
     """
-    if getattr(result, "assessment_family", None) == "variable_importance":
+    if getattr(result, "assessment_family", None) == "exposure_ranking":
         sets = [set(entry.adjustment_set) for entry in result.entries]
         first = result.entries[0].adjustment_set
         return [next(name for name in first if all(name in other for other in sets))]
@@ -3826,13 +3998,13 @@ def sweep_arguments(
 
     One replicate per refutation keeps the refits cheap. So does one bound for a
     point-treatment curve that refits at each bound, which a guarded DR-TMLE fit declares,
-    on a point fit or on a variable-importance run's candidates. The bound grid decides no
+    on a point fit or on an exposure-ranking run's candidates. The bound grid decides no
     refusal: the rows and the calls resolve the axis alone. ``kind_arguments`` is the
     kind's own (:attr:`Kind.arguments`), laid over these.
     """
     arguments: dict[str, dict[str, Any]] = {"refute": {"n_replicates": 1}}
     curve = result.diagnostics.capability("truncation_curve")
-    if curve.result_family in ("point", "variable_importance") and curve.execution == "refit":
+    if curve.result_family in ("point", "exposure_ranking") and curve.execution == "refit":
         arguments["truncation_curve"] = {"bounds": (0.05,)}
     for operation, values in kind_arguments.items():
         arguments[operation] = {**arguments.get(operation, {}), **values}
@@ -3943,11 +4115,11 @@ SEAMS: tuple[tuple[Any, str], ...] = (
     (DRTMLE, "_configured_for_refit"),
     (TMLE, "_refit_configuration_refusal"),
     # X104: the curve's replay record and the step that applies its fit-wide rules to the
-    # rows, and the variable-importance composition and its keep_fits=False rows.
+    # rows, and the exposure-ranking composition and its keep_fits=False rows.
     (assessment, "_curve_replayability"),
     (assessment, "_curve_fit_wide_rules"),
-    (importance_assessment, "compose_rows"),
-    (importance_assessment._CandidateFacade, "_without_fits"),
+    (ranking_assessment, "compose_rows"),
+    (ranking_assessment._CandidateFacade, "_without_fits"),
 )
 
 
@@ -3995,7 +4167,7 @@ def _rules_unapplied(result: Any, rows: Any) -> Any:
     return rows
 
 
-_COMPOSE_ROWS = importance_assessment.compose_rows
+_COMPOSE_ROWS = ranking_assessment.compose_rows
 
 
 def _first_candidate_row(operation: str, rows: Any) -> Any:
@@ -4006,7 +4178,7 @@ def _first_candidate_row(operation: str, rows: Any) -> Any:
 def _fits_assumed_kept(self: Any, operation: str) -> Any:
     """A keep_fits=False row that reads as if the fits were kept: available and cheap."""
     return assessment._capability(
-        operation, "variable_importance", artifacts=(), interpretation=operation
+        operation, "exposure_ranking", artifacts=(), interpretation=operation
     )
 
 
@@ -4047,12 +4219,18 @@ _POINT_POLICY_KINDS = (
     "policy_means",
     "vector_policy",
     *(name for name in mtp_route_kinds.FITS if not name.startswith("mtp/panel/")),
+    "shift+tuned",
+    "shift+tuned+strata",
+    "shift+tuned+missing",
+    "cde+tuned",
+    "shift+tuned+atoms",
+    "shift+fitted",
 )
 
 #: The kinds whose tilt rows read ``available`` before RM23 while both tilt calls refuse.
 #: The regime, MSM, ratio and attributable kinds left this list when X82 part G gave
 #: them a tilt.
-DECLINED_TILT_KINDS = ("shift+missing", "incremental+missing")
+DECLINED_TILT_KINDS = ("shift+missing", "incremental+missing", "shift+tuned+missing")
 
 #: The kinds of the value of the optimal rule (X11 (f), (f3)).
 OPTIMAL_RULE_KINDS = tuple(kind for kind in KINDS if kind.startswith("optimal_rule"))
@@ -4070,13 +4248,14 @@ MUTATIONS: dict[str, Mutation] = {
         lambda patch: patch.setattr(SensitivityFacade, "_tilt_rule", _pre_rm23_tilt_rule),
         # The learned-rule kinds came after RM23. Their tilt rule is one the pre-RM23 rows did
         # not read, so M1 makes their tilt rows read available while both calls refuse. The EP
-        # rule kinds with a declared sieve or learner are learned-rule fits too.
+        # rule kinds with a declared sieve, a learner or one modifier are learned-rule fits too.
         frozenset(
             (
                 *DECLINED_TILT_KINDS,
                 "learned_rule",
                 "learned_rule_ep_sieve",
                 "learned_rule_ep_learner",
+                "learned_rule_ep_benchmark",
                 "learned_rule+estimated_weights",
                 "learned_rule+level",
                 "learned_rule+stacked",
@@ -4101,6 +4280,9 @@ MUTATIONS: dict[str, Mutation] = {
                 "incremental",
                 "incremental+missing",
                 "reconfigured_unbounded_scale",
+                # The stacked jackknife fit: without the gate the operation's own refusal
+                # names the influence-curve variance the curve replays.
+                "tmle_stacked_jackknife",
                 *_POINT_POLICY_KINDS,
                 # Over several splits the curve would read the rules of one split (X11).
                 "learned_rule+repeats",
@@ -4163,6 +4345,16 @@ MUTATIONS: dict[str, Mutation] = {
                 "separable",
                 # Every policy fit reports its policy means first (X82 part C).
                 *mtp_route_kinds.FITS,
+                "shift+tuned",
+                "shift+tuned+strata",
+                "shift+tuned+missing",
+                "cde+tuned",
+                "shift+tuned+atoms",
+                "shift+fitted",
+                "ltmle_tuned_atoms",
+                "ltmle_fitted",
+                "ltmle_fold_average_stopping",
+                "ltmle_tuned_repeats",
                 # The default continuous-time request reads cif_regimen, a risk with no
                 # fixed null, so the placebo declines there (X101).
                 "continuous_survival",
@@ -4221,8 +4413,8 @@ MUTATIONS: dict[str, Mutation] = {
         "the benchmark row ignores the predicate",
         lambda patch: patch.setattr(SensitivityFacade, "_benchmark_gated", _identity_gate),
         # A regime fit reports several parameters, and the benchmark refits it (X82 G2c).
-        # A learned-rule fit runs the bound and refuses the benchmark refit (X11 part (n)),
-        # and so does a fit of the value of the optimal rule (X11 (f3)).
+        # A learned-rule fit whose rules read the dropped covariate refuses the benchmark
+        # (refusal 2 of X11 (n2)); so does the optimal value with a declared mechanism.
         # A declared mechanism read in the weighted sample refuses it too (Fix-16): the
         # refit would still divide by the declaration.
         # A TMLE fit with a declared mechanism has an outcome regression, so only the
@@ -4243,9 +4435,9 @@ MUTATIONS: dict[str, Mutation] = {
                 "learned_rule+strata",
                 "learned_rule+arms3",
                 *(name for name in mtp_route_kinds.FITS if name.startswith("mtp/atoms/")),
-                # The bound of the value of the optimal rule runs in every setting, and its
-                # benchmark refit refuses (X11 (f3), (n2)).
-                *OPTIMAL_RULE_KINDS,
+                # The value of the optimal rule benchmarks wherever its mechanism is
+                # estimated (X11 (n2)); this kind declares it.
+                "optimal_rule",
                 "tmle_known_sample_weights",
                 "known_score",
                 "learned_rule_known",
@@ -4253,7 +4445,7 @@ MUTATIONS: dict[str, Mutation] = {
                 "learned_rule_natural_course",
                 # X104: candidate X2 adjusts for one covariate, so its benchmark row reads
                 # available and its call refuses; the run's call refuses with it.
-                "variable_importance_mixed",
+                "exposure_ranking_mixed",
                 # P1 PR 3: the sweep's benchmark drops the modifier W1, which the basis
                 # reads, so the short model would project onto another basis.
                 "projection",
@@ -4267,7 +4459,7 @@ MUTATIONS: dict[str, Mutation] = {
         "("
         + _RAISED.format("benchmark")
         + "(candidate X2: )?benchmark cannot drop every covariate"
-        + "|benchmark declined: .*on a learned-rule fit the refit relearns the rule"
+        + "|benchmark declined: .*this fit's learned rules read"
         + "|benchmark declined: .*would still divide by the declared mechanism"
         + "|benchmark declined: .*this fit's data declares the mechanism known"
         + "|benchmark declined: .*the declared basis of the modifiers reads them)",
@@ -4314,18 +4506,18 @@ MUTATIONS: dict[str, Mutation] = {
         r"(calibration|risk_comparison|modifier_stability|stability|targeting_curve) declined: ",
     ),
     "M-vi-compose": Mutation(
-        "the variable-importance rows read only the first candidate's row",
-        lambda patch: patch.setattr(importance_assessment, "compose_rows", _first_candidate_row),
-        frozenset({"variable_importance_mixed"}),
+        "the exposure-ranking rows read only the first candidate's row",
+        lambda patch: patch.setattr(ranking_assessment, "compose_rows", _first_candidate_row),
+        frozenset({"exposure_ranking_mixed"}),
         r"benchmark declined: .*candidate X2: ",
     ),
     "M-vi-keep-fits": Mutation(
-        "the variable-importance rows ignore keep_fits=False",
+        "the exposure-ranking rows ignore keep_fits=False",
         lambda patch: patch.setattr(
-            importance_assessment._CandidateFacade, "_without_fits", _fits_assumed_kept
+            ranking_assessment._CandidateFacade, "_without_fits", _fits_assumed_kept
         ),
-        frozenset({"variable_importance_no_fits"}),
+        frozenset({"exposure_ranking_no_fits"}),
         # The validation battery invokes the rows it reads as available, so assess() raises.
-        r"assess raised CapabilityError: This variable-importance run used keep_fits=False",
+        r"assess raised CapabilityError: This exposure-ranking run used keep_fits=False",
     ),
 }

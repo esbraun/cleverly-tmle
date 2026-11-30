@@ -151,6 +151,8 @@ class OracleHazardQ(BaseEstimator):
         The bin edges of node 2.
     """
 
+    #: The exact law's hazards: the support key reads this learner as a known density.
+    cleverly_density = "known"
     bin_design = "index"
 
     def __init__(self, edges1: tuple[float, ...] = (), edges2: tuple[float, ...] = ()) -> None:

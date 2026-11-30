@@ -34,6 +34,7 @@ __all__ = [
     "Refusal",
     "RefusalReason",
     "SparseInfluenceWarning",
+    "TuningEdgeWarning",
     "VersionMismatchWarning",
     "WeightingWarning",
     "inference_refusal",
@@ -253,6 +254,18 @@ class SparseInfluenceWarning(UserWarning):
     effective sample size :math:`n / \\hat\\kappa` below 64. The threshold was set after
     the X39 pilots were read. ``result.diagnostics.influence()`` reports the measures per
     estimate.
+    """
+
+
+class TuningEdgeWarning(UserWarning):
+    """A tuned cap sits near a point where its delta-method interval can fail.
+
+    A dose quantile at a dose with declared atoms is regular only off the edges of each
+    atom's jump in the distribution function (condition A3), and the cap's derivative term
+    omits the jump of an atom's mass only while the cap stays off each atom's image
+    (condition A4).  The warning fires when the level lies within two standard errors of an
+    edge, or the cap within two tuner standard errors of an image.  It changes no estimate
+    and no label.  ``result.diagnostics.tuning()`` reports the distances.
     """
 
 

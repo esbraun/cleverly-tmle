@@ -46,9 +46,9 @@ If the fit would refuse your data or settings before training its first model, `
 raises the same error. To cut the count, use fewer outer folds, fewer inner folds, or a smaller
 library, as [Two fold layers](methods-learners.md#two-fold-layers) describes.
 
-`variable_importance` fits one model set per candidate exposure. `variable_importance_plan`,
+`rank_exposures` fits one model set per candidate exposure. `rank_exposures_plan`,
 called with the same arguments apart from `keep_fits`, counts those fits in the same way, with each
-row labelled by its candidate ([rank candidate exposures](variable-importance.md)).
+row labelled by its candidate ([rank candidate exposures](rank-exposures.md)).
 `result.diagnostics.planned_refits(...)`, called with the arguments you would pass to `refute()`,
 counts the refits a refutation would make ([count the
 refits](refutation.md#count-the-refits-before-a-long-test)).
@@ -66,10 +66,10 @@ ensemble, so each of these is a lever:
 - **Refutation on a sample.** `refute(result, sample_limit=20_000)` runs a refutation on a random
   20,000 of the fit's units. It answers a narrower question, as
   [refute a sample of a large fit](refutation.md#refute-a-sample-of-a-large-fit) explains.
-- **Kept fits.** `variable_importance(..., keep_fits=False)` keeps only the estimates and the
+- **Kept fits.** `rank_exposures(..., keep_fits=False)` keeps only the estimates and the
   summary, so memory grows by one column of per-row numbers for each row of the table, which the
   p-value adjustment reads, rather than by one fit per candidate
-  ([large runs](variable-importance.md#large-runs)).
+  ([large runs](rank-exposures.md#large-runs)).
 
 ## Use more cores
 

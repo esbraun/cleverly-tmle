@@ -101,7 +101,7 @@ def test_each_build_is_a_fresh_copy_of_one_fit() -> None:
     [
         ("curve_projection", lambda result: [result.fit]),
         ("curve_ep", lambda result: [result.fit.nuisance_fit]),
-        ("variable_importance", lambda result: list(result.kept_fits.values())),
+        ("exposure_ranking", lambda result: list(result.kept_fits.values())),
     ],
 )
 def test_each_build_copies_the_fits_a_facade_reads(kind: str, inner: Any) -> None:

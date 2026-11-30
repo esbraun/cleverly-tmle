@@ -125,6 +125,11 @@ class TestRecordsAndStamps:
         failed = stamped.groupby(["property", "cell"])["failed_replicates"].first().to_dict()
         assert failed == {("p", "a"): 1, ("p", "b"): 2, ("q", "c"): 0}
         assert stamped["failed_replicates"].dtype == rows["failed_replicates"].dtype
+        # The stamped frame takes the cell positions of the rows it was stamped from.
+        fresh = stamped.groupby(["property", "cell"], sort=True).indices
+        held = property_failures.cell_positions(stamped)
+        assert list(held) == list(fresh)
+        assert all(np.array_equal(held[key], fresh[key]) for key in fresh)
         property_failures.reconcile(stamped, records)
 
     def test_two_records_of_one_cell_replicate_are_refused(self) -> None:

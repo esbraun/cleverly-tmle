@@ -92,12 +92,15 @@ row_for <- function(
   hajek_standard_error, n
 ) {
   truth <- truth_for(replicate, name)
-  low <- estimate - z * standard_error
-  high <- estimate + z * standard_error
+  # The paired comparison reads the centred (Hajek) form, sd(w * (eif - estimate)) / sqrt(n),
+  # the convention of cleverly's influence-curve variance (Fix-7 part C). lmtp's own uncentred
+  # standard error stays in native_std_error as a diagnostic.
+  low <- estimate - z * hajek_standard_error
+  high <- estimate + z * hajek_standard_error
   data.frame(
     implementation = "lmtp-weighted", scenario = scenario, replicate = replicate, n = n,
     estimand = name, truth = truth, estimate = estimate, inference_estimate = estimate,
-    std_error = standard_error, ci_lower = low, ci_upper = high, inference_scale = "identity",
+    std_error = hajek_standard_error, ci_lower = low, ci_upper = high, inference_scale = "identity",
     covered = as.integer(low <= truth && truth <= high), initial_estimate = initial,
     native_std_error = standard_error, ht_std_error = ht_standard_error,
     hajek_std_error = hajek_standard_error,

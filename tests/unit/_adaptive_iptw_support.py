@@ -434,11 +434,14 @@ def tilt_loop_with_fold_regression(
     bounds: tuple[float, float] = (0.0, 1.0),
     clip: tuple[float, float] | None = (0.0, 1.0),
     slab: np.ndarray | None = None,
+    regression_target: np.ndarray | None = None,
 ) -> dict[str, Any]:
     """The test-side targeting loop with a linear reduced regression on ``[1, g]``.
 
     A binary outcome makes the shipped reduced regression a probability, so ``clip`` bounds the
-    prediction to ``[0, 1]``. Pass ``None`` for a continuous outcome.
+    prediction to ``[0, 1]``. Pass ``None`` for a continuous outcome. ``regression_target``
+    replaces ``target`` in the regression only, for a mutation control; the Horvitz-Thompson
+    mean always reads ``target``.
 
     Without ``assignment`` the regression is fitted on all rows.  With ``assignment`` the loop is
     the fold-wise construction and needs ``slab``, ``(K, n)``: fold ``k``'s regression is fitted
@@ -457,6 +460,7 @@ def tilt_loop_with_fold_regression(
     folds = np.zeros(n, dtype=int) if assignment is None else np.asarray(assignment)
     designs = g[None, :].copy() if assignment is None else np.clip(np.array(slab, float), lo, hi)
     designs[folds, rows] = g
+    regressed = target if regression_target is None else np.asarray(regression_target, float)
 
     def regress(slab_now: np.ndarray) -> np.ndarray:
         out = np.empty_like(slab_now)
@@ -464,7 +468,7 @@ def tilt_loop_with_fold_regression(
             train = mask & (folds != fold if assignment is not None else np.ones(n, dtype=bool))
             design = slab_now[fold]
             x = np.column_stack([np.ones(train.sum()), design[train]])
-            beta, *_ = np.linalg.lstsq(x, target[train], rcond=None)
+            beta, *_ = np.linalg.lstsq(x, regressed[train], rcond=None)
             out[fold] = beta[0] + beta[1] * design
         return out if clip is None else np.clip(out, clip[0], clip[1])
 
@@ -485,4 +489,12 @@ def tilt_loop_with_fold_regression(
         qr_slab = regress(designs)
         qr = qr_slab[folds, rows]
     psi = float(np.mean(indicator * target / g))
-    return {"g": g, "qr": qr, "qr0": qr0, "eps": steps, "psi": psi, "slab": designs}
+    return {
+        "g": g,
+        "qr": qr,
+        "qr0": qr0,
+        "eps": steps,
+        "psi": psi,
+        "slab": designs,
+        "curve": indicator * target / g - qr * (indicator - g) / g - psi,
+    }

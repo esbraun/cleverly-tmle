@@ -211,7 +211,7 @@ from ..utils.phases import (
 from ._fit_cache import cached
 from .data import LongitudinalData, RegimenMasks
 from .pooled_hazards import PooledCensoring, fit_pooled_censoring
-from .ratio_trim import RatioTrim
+from .ratio_trim import RatioTrim, bound_implied
 from .regimen import DynamicRegimen, Plan, Regimen, RegimenSpec
 
 if TYPE_CHECKING:
@@ -508,12 +508,8 @@ class Mechanism:
             return raw, bounded
         density = plan.intervention_density(data)
         implied = trim.implied_cumulative(np.cumprod(density, axis=1, dtype=np.float64), raw)
-        lower, upper = bounds
-        limited = bound(implied, lower, upper)
-        if not plan.has_policy:
-            return implied, limited
         touched = np.logical_or.accumulate(trim.trimmed, axis=1)
-        return implied, np.where(touched, np.maximum(implied, lower), limited)
+        return implied, bound_implied(implied, touched, bounds, has_policy=plan.has_policy)
 
     def _cumulative_with_unbounded(
         self,
@@ -3625,6 +3621,14 @@ def _fit_node_regression(
             predict_designs[f"probe_{2 * index + side}"] = outcome_design(
                 data, plan, time, arm=branch, dose=dose, component=column
             )
+    atom_columns = _atom_probe_columns(slots)
+    for (index, move), pair in atom_columns.items():
+        tuning, branch, _ = slots[index]
+        column = tuned_column(data, tuning)
+        for key, value in zip(pair, tuning.moves[move][::-1], strict=True):
+            predict_designs[f"probe_{key}"] = outcome_design(
+                data, plan, time, arm=branch, dose=np.full(data.n, value), component=column
+            )
     carry = carry_plan if carry_plan is not None and policy_node else None
     if carry is not None:
         for code in levels:
@@ -3714,7 +3718,7 @@ def _fit_node_regression(
         else np.column_stack(
             [
                 np.where(at_risk, predictions[f"probe_{index}"], _FILLER)
-                for index in range(2 * len(slots))
+                for index in range(2 * len(slots) + 2 * len(atom_columns))
             ]
         )
     )
@@ -3875,6 +3879,23 @@ def tuned_dose(data: LongitudinalData, tuning: Any) -> FloatArray:
     if column is None:
         return np.nan_to_num(data.node_codes(tuning.time), nan=0.0)
     return np.nan_to_num(data.node_values(tuning.time)[:, column], nan=0.0)
+
+
+def _atom_probe_columns(
+    slots: Sequence[tuple[Any, int, float]],
+) -> dict[tuple[int, int], tuple[int, int]]:
+    """The probe columns of each slot's moved atoms: at the image, then at the atom.
+
+    They follow the two columns of every slot, in slot order and then in the order of the
+    slot's :attr:`~cleverly.longitudinal.regimen.NodeTuning.moves` (X75 part (a)).
+    """
+    out: dict[tuple[int, int], tuple[int, int]] = {}
+    column = 2 * len(slots)
+    for index, (tuning, _, _) in enumerate(slots):
+        for move in range(len(tuning.moves)):
+            out[index, move] = (column, column + 1)
+            column += 2
+    return out
 
 
 def _probe_slots(plan: Plan, time: int) -> tuple[tuple[Any, int, float], ...]:
@@ -4799,7 +4820,7 @@ def tuning_term(
         The ``(n,)`` term, ``None`` without a population-target tuned node, and the
         ``(p,)`` derivative of each such node, in time order.
     """
-    from ..interventions.tuning import cap_derivative
+    from ..interventions.tuning import atom_cap_derivative, cap_derivative
 
     tunings = [tuning for tuning in plan.tuning if tuning.influence is not None]
     if not tunings:
@@ -4821,13 +4842,16 @@ def tuning_term(
         # The node's value is linear in its slots' terms: each tuned component of each
         # branch adds its own Leibniz term, weighted by the branch probability.
         derivative = np.zeros(np.shape(tuning.gradient)[1])
-        for index, (slot, _, probability) in enumerate(_probe_slots(plan, tuning.time)):
+        slots = _probe_slots(plan, tuning.time)
+        atom_columns = _atom_probe_columns(slots)
+        dose = tuned_dose(data, tuning)
+        for index, (slot, _, probability) in enumerate(slots):
             if slot is not tuning:
                 continue
             derivative = derivative + probability * cap_derivative(
                 weights=data.weights,
                 prefix=prefix,
-                dose=tuned_dose(data, tuning),
+                dose=dose,
                 edge=tuning.edge,
                 high=step.probes[:, 2 * index],
                 low=step.probes[:, 2 * index + 1],
@@ -4835,7 +4859,23 @@ def tuning_term(
                 slope=tuning.slope,
                 at_risk=step.at_risk,
                 rule=tuning.fitted.tuner.bandwidth,
+                atoms=tuning.atoms,
             )
+            for move, (atom, image) in enumerate(tuning.moves):
+                at_image, at_atom = atom_columns[index, move]
+                derivative = derivative + probability * atom_cap_derivative(
+                    weights=data.weights,
+                    prefix=prefix,
+                    dose=dose,
+                    boundary=tuning.boundary,
+                    atom=atom,
+                    image=image,
+                    moved=step.probes[:, at_image],
+                    held=step.probes[:, at_atom],
+                    gradient=tuning.gradient,
+                    at_risk=step.at_risk,
+                    rule=tuning.fitted.tuner.bandwidth,
+                )
         derivatives.append(derivative)
         term = term + data.weights * (influence @ derivative)
     return term, tuple(derivatives)
@@ -5933,6 +5973,11 @@ def _pooled_targeting(
                     alpha=alpha,
                     max_iter=max_iter,
                     tol=tol,
+                    stopping=stopping,
+                    stop=stop,
+                    step_bound=step_bound,
+                    step_search=step_search,
+                    iterate=iterate,
                     bound=None if node_bounds is None else node_bounds.get(time),
                 )
             else:
@@ -5978,6 +6023,11 @@ def _fold_fluctuations(
     alpha: float,
     max_iter: int,
     tol: float,
+    stopping: str = "relative",
+    stop: StopContext | None = None,
+    step_bound: float | None = None,
+    step_search: bool = True,
+    iterate: str = "last",
     bound: NodeBound | None = None,
 ) -> tuple[Fluctuation, tuple[float, ...]]:
     """One fluctuation per outer fold, each solved on that fold's own held-out rows.
@@ -5988,6 +6038,11 @@ def _fold_fluctuations(
     (Hubbard, Kherad-Pajouh and van der Laan 2016, Theorem 1).  The targeted predictions
     are stitched by row.  The returned fluctuation reports the mass-weighted mean
     coefficient, the pooled score, and each fold's solve under ``folds``.
+
+    A declared ``stopping`` rule, step bound and iterate apply to each fold's walk (X75
+    part (f)).  ``stop`` is the all-rows context of :func:`node_stop_context`: a fold's
+    score is a mean over all ``n`` rows of a column that is zero off the fold, so the
+    ``sample_size`` threshold ``1/n`` reads ``|P_{n,v} S_v| <= 1/n_v``, the rule per fold.
     """
     assert plan.folds is not None
     owner = np.asarray(plan.folds.assignment)
@@ -6010,6 +6065,11 @@ def _fold_fluctuations(
             max_iter=max_iter,
             tol=tol,
             arms=node.initial_by_arm,
+            stopping=stopping,
+            step_bound=step_bound,
+            step_search=step_search,
+            iterate=iterate,
+            stop=stop,
             bound=bound,
         )
         solves.append(solve)
