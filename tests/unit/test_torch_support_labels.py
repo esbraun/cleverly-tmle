@@ -1,4 +1,4 @@
-"""Support labels of fits with a PyTorch learner, and the rows' learner exclusion (roadmap X94).
+"""Support labels of fits with a PyTorch learner (roadmap X94).
 
 These tests need no PyTorch: a learner of :mod:`cleverly.learners.torch` constructs without it, and
 the classifier reads the class before any learner runs.
@@ -14,7 +14,6 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-import pytest
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import StackingClassifier, VotingClassifier
 from sklearn.linear_model import LinearRegression, LogisticRegression
@@ -23,8 +22,6 @@ from sklearn.model_selection import GridSearchCV
 from cleverly._support import (
     IN_SAMPLE_NETWORK,
     IN_SAMPLE_NETWORK_REASON,
-    SupportKey,
-    SupportRow,
     classify,
     classify_key,
     is_network_learner,
@@ -178,50 +175,18 @@ class TestLongitudinalLabels:
         assert IN_SAMPLE_NETWORK not in crossfit.key.qualifiers
 
 
-class _Named(LogisticRegression):
-    """A learner class a shortfall row names."""
-
-
-def _rows(key: SupportKey) -> tuple[SupportRow, SupportRow]:
-    named = f"{_Named.__module__}.{_Named.__qualname__}"
-    generic = SupportRow("X.generic", key, frozenset({"wald"}), ("s",), excluded_learners=(named,))
-    shortfall = SupportRow(
-        "X.named", key, frozenset({"wald"}), ("s",), learners={"outcome": _Named}
-    )
-    return generic, shortfall
-
-
-class TestExclusion:
-    def test_an_excluded_class_falls_to_the_named_row_only(self) -> None:
-        key = registered_rows()[0].key
-        generic, shortfall = _rows(key)
-        assert classify_key(key, {"outcome": _Named}, rows=[generic, shortfall]).row is shortfall
-        other = classify_key(key, {"outcome": LogisticRegression}, rows=[generic, shortfall])
-        assert other.row is generic
-
-    def test_without_the_exclusion_the_pair_double_matches(self) -> None:
-        # The control: the exclusion is what keeps the pair from matching one fit twice.
-        key = registered_rows()[0].key
-        generic, shortfall = _rows(key)
-        bare = SupportRow(generic.id, key, generic.kinds, generic.evidence)
-        with pytest.raises(RuntimeError, match="all match one fit"):
-            classify_key(key, {"outcome": _Named}, rows=[bare, shortfall])
-
+class TestLearnerNamedRows:
     def test_no_registered_learner_named_row_shares_a_key_with_a_row_that_admits_it(self) -> None:
+        # A row that names a learner and a row that admits it on an overlapping key would both
+        # match one fit, and the classifier refuses that.
         rows = registered_rows()
         for named in (row for row in rows if row.learners):
-            classes = {cls for cls in named.learners.values() if cls is not None}  # type: ignore[union-attr]
             for other in rows:
                 if other is named or not (
                     named.key.is_covered_by(other.key) or other.key.is_covered_by(named.key)
                 ):
                     continue
-                conflicting = other.learners is not None and any(
+                assert other.learners is not None and any(
                     named.learners.get(role) is not cls  # type: ignore[union-attr]
                     for role, cls in other.learners.items()
-                )
-                excluded = all(
-                    f"{cls.__module__}.{cls.__qualname__}" in other.excluded_learners
-                    for cls in classes
-                )
-                assert conflicting or excluded, (named.id, other.id)
+                ), (named.id, other.id)

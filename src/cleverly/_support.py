@@ -1878,10 +1878,6 @@ class SupportRow:
     band_option_draws : tuple of tuple, default ()
         Pairs of a band option and the multiplier draws its cell measured. A band built with
         that option and fewer draws is experimental. An option with no pair reads any count.
-    excluded_learners : tuple of str, default ()
-        Qualified class names (``module.QualName``) the row does not cover in any nuisance role.
-        A row that splits off a learner-named shortfall row lists that row's classes here, so no
-        fit matches both (X94).
     """
 
     id: str
@@ -1896,7 +1892,6 @@ class SupportRow:
     band_options: tuple[BandOption, ...] = (DEFAULT_BAND_OPTION,)
     band_option_shortfalls: tuple[tuple[BandOption, str], ...] = ()
     band_option_draws: tuple[tuple[BandOption, int], ...] = ()
-    excluded_learners: tuple[str, ...] = ()
 
     def licenses(self, kind: str, families: frozenset[str]) -> bool:
         """Whether the row licenses ``kind`` for a fit that holds ``families``.
@@ -1931,15 +1926,9 @@ class SupportRow:
         Returns
         -------
         bool
-            ``True`` when the row covers the key, every learner the row names is the fit's, and
-            no learner of the fit is one the row excludes.
+            ``True`` when the row covers the key and every learner the row names is the fit's.
         """
         if not key.is_covered_by(self.key):
-            return False
-        if self.excluded_learners and any(
-            cls is not None and f"{cls.__module__}.{cls.__qualname__}" in self.excluded_learners
-            for cls in learners.values()
-        ):
             return False
         return all(learners.get(role) is cls for role, cls in (self.learners or {}).items())
 
