@@ -121,6 +121,16 @@ class TestContract:
             "max_epochs": 500,
             "patience": 40,
             "validation_fraction": 0.2,
+            # The access hooks, each at the value that keeps the shipped fit (test_torch_hooks.py).
+            "module": None,
+            "param_groups": None,
+            "optimizer": None,
+            "lr_scheduler": None,
+            "lr_scheduler_interval": "epoch",
+            "train_step": None,
+            "train_fn": None,
+            "keep_optimizer_state": False,
+            "predict_batch_size": None,
         }
 
     @pytest.mark.parametrize("learner", [TorchMLPRegressor, TorchMLPClassifier])

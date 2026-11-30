@@ -40,7 +40,15 @@ states what they fit and what their evidence covers.
 
    cleverly.learners.torch.TorchMLPRegressor
    cleverly.learners.torch.TorchMLPClassifier
+   cleverly.learners.torch.ModuleSpec
+   cleverly.learners.torch.TrainingData
+   cleverly.learners.torch.TrainStep
+   cleverly.learners.torch.TrainingRecord
 ```
+
+`ModuleSpec`, `TrainingData`, `TrainStep` and `TrainingRecord` are what the learners' access
+hooks receive and return; [reaching the network](../technical-reference/nuisance-learners.md#reaching-the-network)
+states the contract.
 
 ## Bases of effect modifiers
 

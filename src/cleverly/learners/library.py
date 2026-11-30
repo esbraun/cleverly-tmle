@@ -7,6 +7,7 @@ here as three ordinary scikit-learn estimators for the target task.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Sequence
 from typing import Any
 
@@ -126,6 +127,15 @@ def _validate_learner(value: Any, name: str, *, optional: bool = True) -> None:
         raise TypeError(
             f"{name} must implement fit and predict or predict_proba; got {type(value).__name__}"
         )
+    if sys.modules.get("torch") is not None:
+        # A PyTorch learner refuses a live module, optimizer or scheduler before any fit, also
+        # inside a library or a pipeline. Without torch imported no live torch object exists.
+        from .torch._core import nested_learners
+
+        for learner in nested_learners(value):
+            check = getattr(learner, "_check_torch_hooks", None)
+            if callable(check):
+                check()
 
 
 def _resolve_library(

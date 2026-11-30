@@ -196,7 +196,8 @@ cross-fitted TMLE fit with three networks at n = 2,000 costs about 1.4 times as 
 The inputs, and a regression target, are standardized with the weighted mean and SD of the rows
 passed to `fit`. In a cross-fitted fit those are a fold's training rows, so the validation split
 and the stopping rule read no held-out row. `sample_weight` weights every loss. The fitted
-weights are stored as NumPy arrays, so a fitted learner pickles and predicts without PyTorch.
+weights of the default network are stored as NumPy arrays, so a fitted learner pickles and
+predicts without PyTorch.
 
 A seeded fit draws its initial weights and its batches from a local PyTorch generator and its
 validation split from a NumPy generator of the same seed; no fit reads or moves PyTorch's global
@@ -216,9 +217,138 @@ or more on `LTMLE`) is the supported route. The package labels no
 nuisance learner by name: a fit with a network reads the support row of the same fit with any other
 adaptive learner ([what the checks do not establish](#what-the-checks-do-not-establish)).
 
+### Reaching the network
+
+Each learner gives two levels of access to its network. The constructor parameters above set the
+architecture and the training. The parameters below hand the PyTorch objects to the user, and
+each defaults to `None` (or the value shown), which is the shipped fit, bitwise: a test fits the
+defaults against a frozen copy of the loop as it shipped and requires equal weights
+(`tests/unit/test_torch_hooks.py::TestNeutrality`).
+
+| parameter | what it takes | refused |
+| --- | --- | --- |
+| `module` | `module(spec, generator) -> torch.nn.Module`, a new network on each call, in place of the package's. `spec` is a `ModuleSpec` (`n_inputs`, `n_outputs`, `task`); `generator` is the fit's seeded `torch.Generator` | a live module; a returned object that is no module; outputs of another shape than `(b, n_outputs)` |
+| `param_groups` | `param_groups(module) -> list[dict]`, the optimizer's parameter groups (per-layer rates, no decay on biases) | groups holding parameters that are not the module's |
+| `optimizer` | `optimizer(params) -> torch.optim.Optimizer`, in place of AdamW, for example `functools.partial(torch.optim.SGD, lr=0.05, momentum=0.9)` | a live optimizer; a non-default `lr` or `weight_decay` beside it, which it would ignore; an optimizer over other parameters |
+| `lr_scheduler` | `lr_scheduler(optimizer)`, a scheduler. A `ReduceLROnPlateau` is stepped with the validation loss, or the training loss when nothing is held | a live scheduler |
+| `lr_scheduler_interval` | `"epoch"` (default) or `"step"`: step the scheduler after each epoch or after each mini-batch update | `"step"` with `ReduceLROnPlateau` |
+| `train_step` | `train_step(step)`, one mini-batch update. `step` is a `TrainStep` with `module`, `optimizer`, `scheduler`, `closure`, `rows` and `epoch`; `closure()` zeroes the gradients, computes the weighted batch loss, calls `backward()` and returns the loss | |
+| `train_fn` | `train_fn(module, data, *, generator)`, the whole loop (below) | beside `param_groups`, `optimizer`, `lr_scheduler`, `train_step`, `keep_optimizer_state=True` or a non-default `lr_scheduler_interval`, all of which configure the package's loop |
+| `keep_optimizer_state` | `True` keeps the optimizer's `state_dict` at the kept epoch as `optimizer_state_` | with `train_fn` |
+| `predict_batch_size` | rows per forward pass of a `module=` network; `None` gives 4,096 | a non-positive value; any value on the default network, which predicts in NumPy in one pass |
+
+The hooks take factories because a cross-fitted estimator clones the learner for each fold, and
+`sklearn.base.clone` would deep-copy a live object: every fold would start from one
+initialization drawn outside the fit's seed, and a module already trained on the full data would
+carry the held-out rows into each fold. A live module, optimizer or scheduler is refused with a
+`TypeError` before any fit, also inside a `SuperLearner` library or a pipeline.
+
+A factory can still
+return shared state, such as a closure that caches one module. The package records each tensor a
+fit with `module=` changed, and refuses a module that holds one: "the module that `module=`
+returned holds parameters or buffers that an earlier fit trained". A tensor no fit changed, such as
+a frozen layer shared by reference, may be shared. This check fires only where the objects are
+shared (`n_jobs=1`, threads, one worker's batch), so the rule is "return a new module" at every
+`n_jobs`. A module pretrained on the rows of this fit leaks the held-out rows, which no check can
+see.
+
+Seeding under the hooks. The fit's seed, its `generator` and its validation split come from the
+same place as on the default fit, and every hook runs inside the fit's thread limit. User code
+often draws from PyTorch's global generator (`nn.Linear`'s own initialization, `nn.Dropout`), so
+when `module`, `train_step` or `train_fn` is set the fit runs inside
+`torch.random.fork_rng(devices=[])` with the fork seeded from the fit's seed. Such a fit is still a
+function of its data and seed, and the caller's global state is restored after it. The package
+does not seed NumPy's or Python's global generators for user code; concurrent fits on threads
+race on the forked global state; and kernels or devices the user picks carry their own
+determinism.
+
+Prediction runs on one of two paths. With `module=None`, whatever the other hooks, the network is
+the package's `nn.Sequential`, its weights are `coefs_` and `intercepts_`, and prediction is the
+NumPy forward pass as shipped, which pickles and predicts without PyTorch. With `module=` the
+fitted learner keeps the module's `state_dict` as NumPy arrays (`state_`) and its `spec_`, and
+predicts with the module in `eval()` mode, in chunks of `predict_batch_size` rows. It needs
+PyTorch to unpickle when the factory's module class subclasses `torch.nn.Module`, which is the
+usual case; plain `pickle` also needs a module-level factory, while `cloudpickle`, which
+`result.save()` and the process workers use, takes a lambda. After every fit with `module=` the
+package predicts up to 16 training rows as one batch, one at a time and permuted, and refuses a
+difference above $10^{-5}$ of the output scale: "The module that `module=` built gives row {i} a
+different output when the other rows of its batch change, so a held-out row's prediction would read
+other held-out rows." Cross-fitting needs each held-out prediction to be a function of the
+training fold at that row alone.
+
+`train_fn` receives a `TrainingData`: `tensors` (the standardized inputs and the targets),
+`weights` (as passed to `fit`), `train_rows` and `validation_rows` (the package's seeded split),
+`loss` (the per-row loss of what the slot estimates: the squared error, or the log loss),
+`batch_loss(rows)` (the weighted loss the package's own loop minimizes) and `settings` (the
+high-level values). Every row belongs to the rows passed to `fit`, so a split the function makes
+stays inside the fold. It returns a `TrainingRecord` or `None`; `None` leaves `training_record`,
+`n_epochs_` and `best_epoch_` as `None`. After it returns, the package moves the module to CPU in
+`float32` and refuses a non-finite parameter. On the default network it also compares the module
+with the NumPy forward pass on training rows, and refuses a function that added a forward hook or
+changed a layer: "`train_fn` changed what the network computes". Under `train_fn`, the use of the
+weights, the validation rows and the kept epoch are the function's.
+
+The label rule is the rule for non-default hyperparameters. A network built by `module=`, or
+trained by your own `optimizer=`, `lr_scheduler=`, `train_step=` or `train_fn=`, leaves the
+configuration the limits below measured, as a non-default setting does. Its label follows the same
+rows: the support key reads the configuration and not the learner, so a cross-fitted fit reads the
+row of the same fit with any other adaptive learner (`TestNeutrality` pins this for a `module=`
+fit, alone and in a library). The slot still estimates what it always does, the conditional mean
+or the class probabilities, and a `train_fn` that minimizes another loss estimates something
+else; the targeting step then corrects only through the other nuisances. The package adds no loss
+option for that reason.
+
+After the fit, `build_module()` returns a new `torch.nn.Module` holding the fitted weights, in
+`eval()` mode, on either path; changing it leaves the learner as fitted. `to_tensor(X, device=None)`
+is the input map, the standardized `float32` tensor, and `from_outputs(outputs)` is the output map,
+which takes a tensor on any device and of any float dtype, or an array, and returns `predict` for
+the regressor and `predict_proba` for the classifier. The composition equals the prediction to
+`float32` rounding. `x_centre_`, `x_scale_`, `y_centre_`, `y_scale_` and `classes_` are the maps'
+constants, for folding into an exported module. `optimizer_state_` (with
+`keep_optimizer_state=True`) is the optimizer's `state_dict` taken with the kept weights, or at the
+last epoch when nothing is held; for Adam it holds about twice the parameters. No estimator keeps
+its fitted fold learners, so this access is for a learner fitted directly.
+
+```python
+# Needs PyTorch: pip install cleverly[torch]
+import numpy as np
+import torch
+
+from cleverly.learners.torch import TorchMLPRegressor
+
+rng = np.random.default_rng(0)
+X = rng.uniform(-1, 1, size=(300, 3))
+y = X[:, 0] - X[:, 1] ** 2 + 0.1 * rng.normal(size=300)
+learner = TorchMLPRegressor(hidden=(16,), max_epochs=50, random_state=0).fit(X, y)
+
+# Inference on another device; the GPU route is not tested in CI.
+device = "cuda" if torch.cuda.is_available() else "cpu"
+network = learner.build_module().to(device)
+with torch.no_grad():
+    predictions = learner.from_outputs(network(learner.to_tensor(X, device=device)))
+
+
+# An exported module that takes raw rows and returns predictions, with the maps folded in.
+class Exported(torch.nn.Module):
+    def __init__(self, learner):
+        super().__init__()
+        self.network = learner.build_module()
+        self.register_buffer("centre", torch.as_tensor(learner.x_centre_, dtype=torch.float32))
+        self.register_buffer("scale", torch.as_tensor(learner.x_scale_, dtype=torch.float32))
+        self.y_centre, self.y_scale = learner.y_centre_, learner.y_scale_
+
+    def forward(self, x):
+        return self.network((x - self.centre) / self.scale) * self.y_scale + self.y_centre
+
+
+exported = Exported(learner).eval()
+with torch.no_grad():
+    raw = exported(torch.as_tensor(X, dtype=torch.float32)).reshape(-1).numpy()
+```
+
 ### Measured limits
 
-At the defaults, on one six-covariate law at n = 2,000 (cleverly-tmle commit cab70c7e1, branch
+At the defaults, with no hook set, on one six-covariate law at n = 2,000 (cleverly-tmle commit cab70c7e1, branch
 `claude/x94-sa-run`, 2,800 draws per law), cross-fitted `TMLE` with both MLP learners had an SE
 ratio of 1.027 (99% interval 0.994 to 1.062) and coverage 0.956 with complete outcomes. With
 outcomes missing at random it had an SE ratio of 1.041 (1.005 to 1.080), which is conservative by
@@ -260,6 +390,7 @@ rate condition on yours.
 | the density and classifier routes | interval calibration of a point modified treatment policy through the classifier ratio, and through the binned density with an oracle hazard learner, which isolates the grid and the reading from the learner | the gated [density tails](method-evidence/mtp-density-tails.md) study |
 | weights reaching the learners | with linear and logistic learners, the plug-in from weighted nuisance fits is on target for the weighted population and the unweighted plug-in is not; R `tmle` agrees on the same samples | the gated [learned weighted point-treatment TMLE](method-evidence/learned-weighted-point-treatment-tmle.md) study |
 | the PyTorch perceptrons | a seed gives bitwise-equal fits and two seeds differ; the caller's random state and thread count are untouched; integer weights equal duplicated rows; the kept epoch is the validation minimum on a fixture that overfits; an interaction a linear model misses is learned | `tests/unit/test_torch_mlp.py`, run by the CI torch job |
+| the access hooks | with no hook set a fit equals a frozen copy of the shipped loop bitwise; each hook acts (a nonzero witness) and has a control; live objects and caching factories are refused; a batch-reading module is refused; a held-out row leaves its fold's network unchanged; a hooked fit is a function of its seed and leaves the global generator alone, with a mutation that removes the fork failing; the accessors reproduce the prediction | `tests/unit/test_torch_hooks.py`, run by the CI torch job |
 | network support labels | a fit with a network in a slot, a library or a reduced regression reads the key and row of the same fit with scikit-learn's perceptron, in-sample and cross-fitted | `tests/unit/test_torch_support_labels.py` |
 | rule learners | interval calibration of the learned-rule value with the blip and weighted-classification learners | the gated [rule learners](method-evidence/learned-rule-learners.md) study |
 
