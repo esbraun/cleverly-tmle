@@ -390,6 +390,49 @@ model. `cleverly` validates learner task compatibility and sample-weight support
 `SuperLearner` passed without `task=` takes the task of a classification slot, so in a
 treatment slot it fits class probabilities at any number of arms.
 
+## Keep the fitted models
+
+A cross-fitted fit trains a separate model for each fold and, by default, keeps only their
+predictions. Pass `keep_learners=True` to keep the models too. `result.fitted_learners` maps each
+fitted quantity, such as the treatment model (`"propensity"`) or the outcome model
+(`"outcome"`), to its models by fold: the model of fold `k` was trained without fold `k`'s
+rows, so it predicts them out of fold.
+
+```python
+import numpy as np
+import pandas as pd
+from sklearn.linear_model import LogisticRegression
+
+from cleverly.estimators import TMLE
+
+rng = np.random.default_rng(0)
+w = rng.normal(size=400)
+a = rng.binomial(1, 1 / (1 + np.exp(-w)))
+y = rng.binomial(1, 1 / (1 + np.exp(-(w + a - 0.5))))
+small = pd.DataFrame({"W": w, "A": a, "Y": y})
+
+kept = (
+    TMLE(
+        outcome_learner=LogisticRegression(),
+        treatment_learner=LogisticRegression(),
+        n_folds=3,
+        random_state=0,
+        keep_learners=True,
+    )
+    .fit(small, outcome="Y", treatment="A")
+    .single()
+)
+
+treatment_models = kept.fitted_learners["propensity"]
+held_out = treatment_models.folds.assignment == 0
+print(treatment_models[0].predict_proba(small.loc[held_out, ["W"]].to_numpy())[:3, 1])
+```
+
+Keeping the models changes no number the result reports. Each repeat of a repeated fit keeps
+its own, in `result.repeats[r].nuisance.fitted_learners`; bootstrap replicates and later refits
+keep none. The [technical reference](../technical-reference/nuisance-learners.md#fitted-learners-on-the-result)
+lists every key and fold label, and the fits that refuse the option.
+
 ## Two fold layers
 
 - `n_folds` defines the outer cross-fitting split used to keep each observation out of the nuisance

@@ -102,6 +102,7 @@ from .._typing import BoolArray, FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
 from ..data.validate import MAX_TREATMENT_LEVELS, arm_indicators, atom_block
 from ..exceptions import CapabilityError, DataError, PositivityWarning, Refusal, RefusalReason
+from ..learners._keeping import kept_as
 from ..learners.crossfit import Folds
 from ..learners.density import (
     ConditionalDensity,
@@ -1659,20 +1660,21 @@ def evaluate_joint_density(
         cell_probabilities = np.ones((n, 1))
     else:
         classes = tuple(float(index) for index in range(len(cells)))
-        predicted, cell_diagnostics = cross_fit_predictions(
-            learner,
-            layout.conditioning,
-            np.where(rows, observed_cells, 0).astype(float),
-            weights,
-            folds,
-            task="classification",
-            predict_designs={"cells": layout.conditioning},
-            fit_mask=train,
-            groups=groups,
-            clip=(0.0, 1.0),
-            classes=classes,
-            n_jobs=n_jobs,
-        )
+        with kept_as(component="cells"):
+            predicted, cell_diagnostics = cross_fit_predictions(
+                learner,
+                layout.conditioning,
+                np.where(rows, observed_cells, 0).astype(float),
+                weights,
+                folds,
+                task="classification",
+                predict_designs={"cells": layout.conditioning},
+                fit_mask=train,
+                groups=groups,
+                clip=(0.0, 1.0),
+                classes=classes,
+                n_jobs=n_jobs,
+            )
         cell_probabilities = np.asarray(predicted["cells"], dtype=float)
 
     # Each dose's density, at its observed design and at every requested design.
@@ -1690,52 +1692,54 @@ def evaluate_joint_density(
                 for key, columns in requests.values[position].items()
             }
         else:
-            density, report, predicted_values = fit_conditional_density(
-                learner,
-                fit_designs[position],
-                natural_doses[:, position],
-                weights,
-                folds,
-                n_bins=n_bins,
-                edges=edges,
-                occupied=dose_occupied[position],
-                support=layout.support_on(
-                    position, layout.natural[:, layout.categorical], natural_doses
-                ),
-                groups=groups,
-                n_jobs=n_jobs,
-                fit_mask=train & continuous if atoms else train,
-                name=names[index],
-                retained=retained,
-                predict_designs={
-                    key: _predict_entry(
-                        design,
-                        requests.values[position][key],
-                        layout.support_on(position, design.codes, design.doses),
-                    )
-                    for key, design in requests.designs[position].items()
-                },
-            )
+            with kept_as(component=names[index]):
+                density, report, predicted_values = fit_conditional_density(
+                    learner,
+                    fit_designs[position],
+                    natural_doses[:, position],
+                    weights,
+                    folds,
+                    n_bins=n_bins,
+                    edges=edges,
+                    occupied=dose_occupied[position],
+                    support=layout.support_on(
+                        position, layout.natural[:, layout.categorical], natural_doses
+                    ),
+                    groups=groups,
+                    n_jobs=n_jobs,
+                    fit_mask=train & continuous if atoms else train,
+                    name=names[index],
+                    retained=retained,
+                    predict_designs={
+                        key: _predict_entry(
+                            design,
+                            requests.values[position][key],
+                            layout.support_on(position, design.codes, design.doses),
+                        )
+                        for key, design in requests.designs[position].items()
+                    },
+                )
             densities[names[index]] = density
             diagnostics[names[index]] = report
             retained += density.bin_probabilities.nbytes + sum(
                 values.nbytes for values in predicted_values.values()
             )
         if atoms:
-            predicted_values = _mixed_factor(
-                learner,
-                layout,
-                position,
-                fit_designs[position],
-                natural_atoms[position],
-                requests,
-                predicted_values,
-                weights=weights,
-                folds=folds,
-                train=train,
-                groups=groups,
-                n_jobs=n_jobs,
-            )
+            with kept_as(component=names[index]):
+                predicted_values = _mixed_factor(
+                    learner,
+                    layout,
+                    position,
+                    fit_designs[position],
+                    natural_atoms[position],
+                    requests,
+                    predicted_values,
+                    weights=weights,
+                    folds=folds,
+                    train=train,
+                    groups=groups,
+                    n_jobs=n_jobs,
+                )
         evaluated.append(predicted_values)
 
     def product(factors: Sequence[tuple[int, Hashable, int]]) -> FloatArray:
@@ -1809,20 +1813,21 @@ def _mixed_factor(
         str(number): requests.designs[position][key](np.arange(n), fit_design)
         for number, key in enumerate(keys)
     }
-    predicted, _ = cross_fit_predictions(
-        learner,
-        fit_design,
-        label,
-        weights,
-        folds,
-        task="classification",
-        predict_designs=designs,
-        fit_mask=train,
-        groups=groups,
-        clip=(0.0, 1.0),
-        classes=classes,
-        n_jobs=n_jobs,
-    )
+    with kept_as(scope="atoms"):
+        predicted, _ = cross_fit_predictions(
+            learner,
+            fit_design,
+            label,
+            weights,
+            folds,
+            task="classification",
+            predict_designs=designs,
+            fit_mask=train,
+            groups=groups,
+            clip=(0.0, 1.0),
+            classes=classes,
+            n_jobs=n_jobs,
+        )
     rows = np.arange(n)
     out: dict[Hashable, FloatArray] = {}
     for number, key in enumerate(keys):

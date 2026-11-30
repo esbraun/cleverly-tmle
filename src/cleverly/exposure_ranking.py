@@ -27,6 +27,7 @@ from .estimators.tmle import TMLE
 from .exceptions import CapabilityError, DataError, Refusal, RefusalReason, refuse_inference
 from .inference.influence import ParameterEstimate, support_column
 from .inference.results import estimate_covariance, reported_status
+from .learners._keeping import LATER_RELEASE_REFUSAL, refuse_keeping
 from .protocol import StudyProtocol
 from .targets import parameter_stem
 from .utils.frames import as_frame, backend_of, emit_frame, has_nulls, is_dataframe
@@ -400,6 +401,8 @@ class ExposureRankingResult:
 
     #: The assessment family: each operation runs on every candidate's own fit.
     assessment_family: ClassVar[str] = "exposure_ranking"
+    #: A ranking keeps no fold learners: ``keep_learners=True`` is refused.
+    fitted_learners: ClassVar[None] = None
 
     def __post_init__(self) -> None:
         kept = set(self.kept_fits)
@@ -954,6 +957,8 @@ def _checked_candidates(
     # configuration.  It is asked of the estimator's own hook on the prepared data, which
     # is what ``_retarget_detailed`` stamps the estimates with, so the refusal and the
     # estimates the adjustment would read cannot disagree.
+    if getattr(template, "keep_learners", False):
+        refuse_keeping(LATER_RELEASE_REFUSAL.format(cls="rank_exposures"))
     frame_view = as_frame(data)
 
     def engine() -> TMLE:

@@ -59,6 +59,7 @@ from ._fitting import (
     predict_mean,
     seed_unset,
 )
+from ._keeping import KeepingError
 from .crossfit import Folds, make_folds
 from .library import _resolve_library
 
@@ -539,6 +540,8 @@ class SuperLearner(BaseEstimator):
                     warn_unweighted=False,
                 )
                 return index, test, self._clip(predict_mean(model, x[test], task))
+            except KeepingError:
+                raise  # a defect in cleverly, never a failed candidate
             except Exception:
                 return index, test, None
 

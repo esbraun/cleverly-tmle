@@ -22,6 +22,9 @@ thread limits. Learners follow the relevant scikit-learn fit and predict contrac
    cleverly.learners.DensityDiagnostics
    cleverly.learners.make_folds
    cleverly.learners.random_partition
+   cleverly.learners.kept.FittedLearners
+   cleverly.learners.kept.FoldFits
+   cleverly.learners.kept.LearnerKey
    cleverly.learners.thread_limit
    cleverly.learners.set_thread_limit
    cleverly.learners.get_thread_limit

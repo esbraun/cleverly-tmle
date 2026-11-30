@@ -415,6 +415,8 @@ class ContinuousLongitudinalResult(_TargetedRisks, Mapping[str, ParameterEstimat
     #: The assessment family: one declaration per assessment operation in
     #: :data:`cleverly.assessment.ASSESSMENT_CAPABILITIES`.
     assessment_family: ClassVar[str] = CONTINUOUS_LONGITUDINAL_FAMILY
+    #: The continuous-time engine keeps no fold learners: ``keep_learners=True`` is refused.
+    fitted_learners: ClassVar[None] = None
     #: The method identity of the result.
     fitted_method: ClassVar[str] = "tmle"
     _contrast_support: ClassVar[Support] = CONTRAST_SUPPORT
