@@ -811,6 +811,23 @@ learned-regimen-ltmle,interval_calibration,se ratio in calibration band,se/0.05
 learned-regimen-ltmle,targeting_necessity,bias discriminated,pair_collapse
 learned-regimen-ltmle,targeting_necessity,bias equivalent,bias
 learned-regimen-ltmle,targeting_necessity,least displacement over labels,control_concentrated
+learned-regimen-ltmle-three-node,conservative_coverage,bias equivalent,mixed/9
+learned-regimen-ltmle-three-node,conservative_coverage,coverage at or above the calibration floor,se_low
+learned-regimen-ltmle-three-node,conservative_coverage,shrunken coverage below the calibration floor,se_high
+learned-regimen-ltmle-three-node,fold_locality,bias discriminated,control_diffuse
+learned-regimen-ltmle-three-node,fold_locality,bias equivalent,bias
+learned-regimen-ltmle-three-node,fold_locality,least displacement over labels,control_concentrated
+learned-regimen-ltmle-three-node,interval_calibration,coverage in calibration band,bias
+learned-regimen-ltmle-three-node,interval_calibration,noise se ratio below band,se_high
+learned-regimen-ltmle-three-node,interval_calibration,se ratio below band,se_high
+learned-regimen-ltmle-three-node,interval_calibration,se ratio in calibration band,affine
+learned-regimen-ltmle-three-node,targeting_necessity,bias discriminated,pair_collapse
+learned-regimen-ltmle-three-node,targeting_necessity,bias equivalent,bias
+learned-regimen-ltmle-three-node,targeting_necessity,least displacement over labels,control_concentrated
+learned-regimen-ltmle-three-node-adaptive,interval_calibration,coverage in calibration band,bias
+learned-regimen-ltmle-three-node-adaptive,interval_calibration,noise se ratio below band,se_high
+learned-regimen-ltmle-three-node-adaptive,interval_calibration,se ratio below band,se_high
+learned-regimen-ltmle-three-node-adaptive,interval_calibration,se ratio in calibration band,se/0.05
 learned-rule-arms,conservative_coverage,bias equivalent,bias+coverage_role/positive/0.94
 learned-rule-arms,conservative_coverage,coverage at or above the calibration floor,se_low
 learned-rule-arms,conservative_coverage,shrunken coverage below the calibration floor,se_high

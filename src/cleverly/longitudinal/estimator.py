@@ -7442,6 +7442,7 @@ class _SequentialEstimator:
                 multinode=is_multinode(prepared),
                 later=bool(later_covariates(prepared)),
                 separable=len(separable) if separable else 0,
+                learned_nodes=int(prepared.n_times) if learned is not None else 0,
             )
         return _Preflight(
             prepared=prepared,
@@ -7670,7 +7671,7 @@ class _SequentialEstimator:
             # one, and its inner rule folds have no count here.
             raise CapabilityError(
                 "The planned-fit preview does not count a LearnedRegimen fit: "
-                "CausalStudy.identify does not declare a learned two-node regimen (X11 (b2) "
+                "CausalStudy.identify does not declare a learned regimen (X11 (b2) "
                 "in docs/roadmap.md), so no estimate call fits one.",
                 reason=RefusalReason.IMPLEMENTATION_GAP,
                 alternative=(
@@ -8412,7 +8413,7 @@ class _SequentialEstimator:
             random_state=learner_seed,
         )
         pseudo_learner = self._pseudo_learner(learner_seed)
-        # A learned regimen learns each fold's rule pair before the mechanism is fitted, because
+        # A learned regimen learns each fold's rule sequence before the mechanism is fitted, because
         # the mechanism is evaluated at each row's own learned rule (X11 (b)).
         rules: LearnedRules | None = None
         learned_record: LearnedRegimenRecord | None = None

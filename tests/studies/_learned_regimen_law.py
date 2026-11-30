@@ -307,7 +307,7 @@ def _validation_fold_rules(
     return learned.LearnedRules(
         assignments=tuple(out[0] for out in outcomes),
         blips=tuple(out[1] for out in outcomes),
-        second_node_blips=tuple(out[2] for out in outcomes),
+        branch_blips=(),
         folds=folds,
     )
 

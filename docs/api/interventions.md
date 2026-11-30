@@ -26,7 +26,7 @@ against the levels of one treatment or one node.
 plan can be a rule. It can also be a `Stochastic` node that draws its arm from a known policy.
 `each_node` writes one rule for every node of a long panel, and it returns one `NodeRule` per node.
 
-`LearnedRegimen` asks a two-node longitudinal fit to learn its treatment rule at each node inside
+`LearnedRegimen` asks a longitudinal fit with two or more decision nodes to learn its treatment rule at each node inside
 each training fold, and to estimate the value of the learned rules. `LearnedRegimenRecord`
 records the rules of that fit, with one `LearnedRegimenNode` for each node.
 

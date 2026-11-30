@@ -99,7 +99,7 @@ def settings(**overrides: Any) -> dict[str, Any]:
     }
 
 
-def panel(n: int = N, seed: int = 1, *, three: bool = False) -> pd.DataFrame:
+def panel(n: int = N, seed: int = 1) -> pd.DataFrame:
     """Two nodes, a binary treatment at each, censoring after each, an end-of-study outcome.
 
     The second-node effect has the sign of ``1.5 L2 - 0.6 A1`` and the first-node effect
@@ -121,10 +121,6 @@ def panel(n: int = N, seed: int = 1, *, three: bool = False) -> pd.DataFrame:
     )
     frame["g1"] = expit(0.3 * w1 - 0.2 * w2)
     frame["g2"] = expit(0.2 * l2 + 0.3 * a1 - 0.1)
-    if three:
-        frame["A3"] = rng.binomial(1, 0.5, n).astype(float)
-        frame["C3"] = 1.0
-        frame.loc[(c1 == 0) | (c2 == 0), ["A3", "C3"]] = np.nan
     frame.loc[c1 == 0, ["L2", "A2", "C2", "Y", "g2"]] = np.nan
     frame.loc[(c1 == 1) & (c2 == 0), ["Y"]] = np.nan
     return frame
@@ -201,7 +197,7 @@ def test_l4_each_fold_is_a_longhand_q_learning_refit(
         # Each column on its own: the second-node blip under a1 = 0 and under a1 = 1.
         for arm in (0, 1):
             np.testing.assert_allclose(
-                rules.second_node_blips[fold][:, arm], second[:, arm], atol=1e-7, equal_nan=True
+                rules.branch_blips[fold][0][:, arm], second[:, arm], atol=1e-7, equal_nan=True
             )
         np.testing.assert_allclose(record.fold_blips[fold, :, 0], first_blip, atol=1e-7)
         assert np.array_equal(record.fold_rules[fold, :, 0], first_rule)
@@ -211,7 +207,7 @@ def test_l4_each_fold_is_a_longhand_q_learning_refit(
     for node in record.nodes:
         assert all(0.15 < share < 0.85 for share in node.treated_shares), node
     differ = np.nanmean(
-        np.sign(rules.second_node_blips[0][:, 0]) != np.sign(rules.second_node_blips[0][:, 1])
+        np.sign(rules.branch_blips[0][0][:, 0]) != np.sign(rules.branch_blips[0][0][:, 1])
     )
     assert differ > 0.05
 
@@ -225,6 +221,7 @@ def _learned_rules(result: LongitudinalResult) -> LearnedRules:
         scaler=result.scaler,
         outcome_learner=logistic(),
         pseudo_learner=LinearRegression(),
+        keep_branch_blips=True,
     )
 
 
@@ -266,7 +263,7 @@ def test_wb1_stubbed_rules_give_the_known_rule_fit_bit_for_bit(
         seen.append(folds.n_folds)
         copies = tuple(np.array(known_fit.assignment, copy=True) for _ in range(folds.n_folds))
         zeros = tuple(np.zeros((data.n, 2)) for _ in range(folds.n_folds))
-        return LearnedRules(copies, zeros, zeros, folds)
+        return LearnedRules(copies, zeros, (), folds)
 
     monkeypatch.setattr(estimator, "learn_fold_rules", stub)
     stubbed = fit(frame)
@@ -397,7 +394,7 @@ def test_wb1c_fold_specific_rules_target_through_one_pooled_fluctuation(
 
     def stub(data: Any, plan: Any, *, folds: Any, **_: Any) -> LearnedRules:
         zeros = tuple(np.zeros((data.n, 2)) for _ in range(folds.n_folds))
-        return LearnedRules(tuple(pair.copy() for pair in pairs), zeros, zeros, folds)
+        return LearnedRules(tuple(pair.copy() for pair in pairs), zeros, (), folds)
 
     monkeypatch.setattr(estimator, "learn_fold_rules", stub)
     result = fit(frame)
@@ -603,7 +600,9 @@ def test_wb4_the_first_rule_reads_the_learned_second_rule(result: LongitudinalRe
             "bounds": None,
         }
         own, _, _ = learned._learn_in_fold(data, plan, **common)
-        treat_all, _, _ = learned._learn_in_fold(data, plan, second_rule=np.ones(data.n), **common)
+        treat_all, _, _ = learned._learn_in_fold(
+            data, plan, later_rules={2: np.ones(data.n)}, **common
+        )
         share = float(np.mean(own[:, 0] != treat_all[:, 0]))
         assert share > 0.15, (fold, share)
 
@@ -651,8 +650,12 @@ def test_declared_node_bounds_reach_both_q_learning_regressions(
         "train": _training(result.folds, 0, data.n),
         "fold": 0,
     }
-    _, free_blips, free_second = learned._learn_in_fold(data, plan, bounds=None, **common)
-    _, blips, second = learned._learn_in_fold(data, plan, bounds=resolved[None], **common)
+    _, free_blips, (free_second,) = learned._learn_in_fold(
+        data, plan, bounds=None, keep_branch_blips=True, **common
+    )
+    _, blips, (second,) = learned._learn_in_fold(
+        data, plan, bounds=resolved[None], keep_branch_blips=True, **common
+    )
     for width, bounded, free in (
         (0.1, blips[:, 0], free_blips[:, 0]),
         (0.3, second, free_second),
@@ -698,9 +701,9 @@ def test_the_record_reports_weights_shares_and_gaps(result: LongitudinalResult) 
     for fold in range(FOLDS):
         chosen = record.fold_rules[fold, :, 0].astype(np.int64)
         np.testing.assert_array_equal(
-            record.fold_blips[fold, :, 1], again.second_node_blips[fold][rows, chosen]
+            record.fold_blips[fold, :, 1], again.branch_blips[fold][0][rows, chosen]
         )
-        other = again.second_node_blips[fold][rows, 1 - chosen]
+        other = again.branch_blips[fold][0][rows, 1 - chosen]
         assert np.nanmax(np.abs(record.fold_blips[fold, :, 1] - other)) > 0.05
         held = owner == fold
         at_risk = held & uncensored & (first_arm == record.fold_rules[fold, :, 0])
@@ -728,12 +731,15 @@ def test_the_record_reports_weights_shares_and_gaps(result: LongitudinalResult) 
 
 def test_the_fit_reads_supported_from_g47(result: LongitudinalResult) -> None:
     """The cross-fitted censored two-node fit matches the row the ``learned-regimen-ltmle``
-    study registered, and no other row lists the ``learned`` kind."""
+    study registered. The only other row that lists the ``learned`` kind is ``G66``, the
+    three-node fit, which its node count keeps apart."""
     estimate = result[LABEL]
     assert (estimate.support.label, estimate.support.row) == ("supported", "G47")
     key = result.config.support_key
     assert key is not None and "learned" in key.family
-    assert [row.id for row in LONGITUDINAL_ROWS if "learned" in row.key.family] == ["G47"]
+    learned = {row.id: row for row in LONGITUDINAL_ROWS if "learned" in row.key.family}
+    assert sorted(learned) == ["G47", "G66"]
+    assert len(learned["G66"].key.treatment) == 3 != len(learned["G47"].key.treatment)
     # One parameter, so no simultaneous band is built, and no contrast is reported.
     assert list(result.estimates) == [LABEL]
     assert result.simultaneous is None
@@ -849,7 +855,7 @@ class TestSettingRefusals:
             "that is None too.",
         )
         named = "SuperLearner" if outcome is None else "LassoCV"
-        assert f"regression of a LearnedRegimen is {named}," in str(error)
+        assert f"LearnedRegimen (pseudo_learner) is {named}," in str(error)
 
     def test_a_fixed_wrapped_learner_is_not_a_selector(self) -> None:
         assert not learned._is_selector(TransformedTargetRegressor(regressor=LinearRegression()))
@@ -915,7 +921,7 @@ class TestDataRefusals:
             "a repeated outcome",
         )
 
-    def test_one_node_and_three_nodes(self, frame: pd.DataFrame) -> None:
+    def test_one_node(self, frame: pd.DataFrame) -> None:
         one = {
             "outcome": "Y",
             "treatment": ["A1"],
@@ -926,20 +932,8 @@ class TestDataRefusals:
         observed = frame.assign(Y=np.where(frame["C1"] == 1, frame["Y"].fillna(0.0), np.nan))
         _refused(
             lambda: LTMLE(LearnedRegimen(), **settings()).fit(observed, **one),
-            "this design has 1",
+            "two or more decision nodes, and this design has 1",
             "TMLE(learned_rule=LearnedRule())",
-        )
-        three = panel(three=True)
-        columns = {
-            **COLUMNS,
-            "treatment": ["A1", "A2", "A3"],
-            "time_varying": [[], ["L2"], []],
-            "censoring": ["C1", "C2", "C3"],
-        }
-        _refused(
-            lambda: LTMLE(LearnedRegimen(), **settings()).fit(three, **columns),
-            "this design has 3",
-            "X11 (b2)",
         )
 
     def test_a_node_that_is_not_one_binary_treatment(self, frame: pd.DataFrame) -> None:
@@ -1069,7 +1063,7 @@ def test_a_tie_assigns_the_lower_arm_at_both_nodes(result: LongitudinalResult) -
     """Equal predictions under both arms give a zero blip and arm 0 at each node."""
     data = result.data
     constant = DummyRegressor(strategy="constant", constant=0.5)
-    assignment, blips, second = learned._learn_in_fold(
+    assignment, blips, (second,) = learned._learn_in_fold(
         data,
         learned_plan(LearnedRegimen(), data),
         scaler=result.scaler,
@@ -1078,6 +1072,7 @@ def test_a_tie_assigns_the_lower_arm_at_both_nodes(result: LongitudinalResult) -
         train=_training(result.folds, 0, data.n),
         fold=0,
         bounds=None,
+        keep_branch_blips=True,
     )
     assert np.nanmax(np.abs(blips)) == 0.0 and np.nanmax(np.abs(second)) == 0.0
     np.testing.assert_array_equal(assignment, np.zeros((data.n, 2)))
