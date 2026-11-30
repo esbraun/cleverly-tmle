@@ -753,7 +753,8 @@ def _head() -> str:
 
 
 def _pilot_scenes(stage: str, scenes: Sequence[str] | None) -> tuple[str, ...]:
-    """The scenes a pilot stage fits: any declared scene at ``pilot``, calibration at ``extpilot``.
+    """The scenes a pilot stage fits: any declared scene at ``pilot``; at ``extpilot`` the
+    calibration cells and the robustness cells D-* (re-review 2 minor 4, reported only).
 
     Raises
     ------
@@ -762,7 +763,7 @@ def _pilot_scenes(stage: str, scenes: Sequence[str] | None) -> tuple[str, ...]:
     """
     if stage not in STAGE_REPLICATES:
         raise ValueError(f"no pilot stage {stage!r}; expected one of {sorted(STAGE_REPLICATES)}")
-    allowed = PLAN.scenes() if stage == "pilot" else study.CALIBRATION_SCENES
+    allowed = PLAN.scenes() if stage == "pilot" else (*study.CALIBRATION_SCENES, *study.WITNESSED)
     default = study.CALIBRATION_SCENES
     chosen = default if scenes is None else tuple(scenes)
     unknown = sorted(set(chosen) - set(allowed))

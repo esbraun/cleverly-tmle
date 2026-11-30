@@ -64,8 +64,10 @@ def test_a_pilot_draws_every_declared_scene_and_the_extension_only_calibration()
         }
     assert properties._pilot_scenes("pilot", ["d_q", "snm_p0"]) == ("d_q", "snm_p0")
     assert properties._pilot_scenes("pilot", None) == study.CALIBRATION_SCENES
+    # The robustness cells' extended pilot (re-review 2 minor 4); no control or SNM cell.
+    assert properties._pilot_scenes("extpilot", ["d_q", "d_r"]) == ("d_q", "d_r")
     with pytest.raises(ValueError, match="extpilot stage does not read"):
-        properties._pilot_scenes("extpilot", ["d_q"])
+        properties._pilot_scenes("extpilot", ["c_pre"])
     with pytest.raises(ValueError, match="no pilot stage"):
         properties._pilot_scenes("property", None)
 
