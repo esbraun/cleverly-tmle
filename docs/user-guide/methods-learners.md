@@ -374,6 +374,46 @@ model. `cleverly` validates learner task compatibility and sample-weight support
 `SuperLearner` passed without `task=` takes the task of a classification slot, so in a
 treatment slot it fits class probabilities at any number of arms.
 
+## Choosing and checking learners
+
+The learners are your choice, and checking them is your job. The package checks the method: its
+simulation studies show that an estimator's interval covers the truth when the outcome and treatment
+models are good enough. No study shows that a particular learner is good enough on your data,
+because that depends on the learner, your data and your sample size together. So a `supported`
+label says the method passed its study for a fit set up like yours. It does not say that your
+learners pass, and it does not change with the learner you pick
+([support label](reading-output.md#read-the-support-label)).
+
+"Good enough" has a precise meaning. The interval assumes that the errors of the outcome model and
+the treatment model shrink fast enough that their product vanishes faster than one over the square
+root of the number of rows. A flexible learner with enough data usually gets there, and a
+main-terms regression gets there only when its straight-line terms are the true shape. No check on
+one data set proves the condition holds
+([what the checks do not establish](../technical-reference/nuisance-learners.md#what-the-checks-do-not-establish)).
+
+Cross-fitting is the default because it removes a second condition. A model fitted and scored on the
+same rows can memorize them, and the interval then needs the model to come from a simple enough
+family, which a forest or a boosted tree does not. With cross-fitting each row's prediction comes
+from models that never saw it. A fit with `cross_fit=False` and a flexible learner reads
+`experimental`, and its reason says to cross-fit.
+
+Before you report, check your learners on your data:
+
+- `result.diagnostics.nuisance_models()` shows each model's out-of-fold error, the calibration of
+  the treatment model and the Super Learner's weights ([diagnostics](assessment.md)).
+- `result.diagnostics.refute(tests=("plasmode",))` simulates data that resample your covariates,
+  with a known effect, reruns your analysis on each draw and reports bias and coverage. Its
+  simulated outcome follows a simple declared shape, so a learner that fails on your real outcome
+  can still pass it; a failure is the stronger signal
+  ([refutation](refutation.md#check-against-a-known-answer)).
+- `CoverageStudy` runs your analysis on a simulation you write, so you can make it as hard as your
+  data ([run a coverage study of your own setup](inference.md#run-a-coverage-study-of-your-own-setup)).
+- Refit with a second learner or library and see whether the estimate moves by more than its
+  standard error.
+
+Where the package's own studies found a learner failing on their laws, the technical reference
+says so beside the method, as information. It is not a rule the label applies to your fit.
+
 ## Two fold layers
 
 - `n_folds` defines the outer cross-fitting split used to keep each observation out of the nuisance

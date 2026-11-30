@@ -231,7 +231,10 @@ not request the label, and no argument turns it off.
 
 A `supported` label means that a simulation study checked a setup like your fit and passed. The
 label names the study, and `result["ate"].support.limits` lists any conditions the study set, such
-as the models it used for the outcome and the treatment or the smallest number of rows. An
+as the smallest number of rows. The label is about the method, not about the models you chose for
+the outcome and the treatment: the interval assumes those models are close enough to right, and
+[choosing and checking learners](methods-learners.md#choosing-and-checking-learners) shows how to
+check them. An
 `experimental` label means that the package computes the estimate but makes no coverage claim: no
 study checked this setup, or a stated condition applies, such as too few clusters (groups of related
 rows). The label carries the reason. The quickstart's `ate` reads `supported`, with no extra

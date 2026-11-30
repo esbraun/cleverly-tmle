@@ -50,6 +50,25 @@ The independent evidence still checks the target, each changed mathematical term
 statistical property. The [roadmap's eligibility rules](roadmap.md#eligibility) apply this
 standard to method entry. *Reconsider when* the project owner changes the acceptance policy.
 
+### Support labels do not track nuisance learners
+
+A support row, a study, a label rule and a limits list speak to an estimator, its configuration
+and its own parts. None certifies, pins, refuses or singles out a nuisance learner class or its
+settings, the default library included. A study measured with one learner on one law says nothing
+about that learner on a user's law, because the rate condition depends on the learner, the law and
+the sample size together. Users choose their learners and check them with the assessment tools.
+
+A learner read in the support code is allowed only in three forms. It may be a condition of the
+estimator's theorem: a Donsker class for an in-sample fit, read from a declared marker rather than
+an exact class, or a parametric score that a stacked variance needs. It may mark a regime that no
+theorem covers, as the few-cluster tier does. Or it may read a part of the estimator itself, such
+as the binned density and its bins, the classifier ratio or a joint learner path, or an estimator
+that takes only fixed nuisances. A learner failure a study measured goes in that row's limits and
+on the method's page as information, never as a gate. An estimator study fits a correctly specified
+arm and, where its claim covers adaptive fits, a default-library arm; neither is a learner study.
+[Nuisance learners](technical-reference/nuisance-learners.md#what-the-checks-do-not-establish)
+states how each read applies. *Reconsider when* the project owner changes this policy.
+
 ### Option defaults keep the shipped code path
 
 A targeting or fitting option defaults to the value that runs the code that existed before the
