@@ -266,20 +266,14 @@ def test_m11_the_retention_one_node_early_breaks_the_curve(
     assert float(np.max(np.abs(curves(fit(laws.law_q()), 2) - _q_eif(2)))) > FLOOR
 
 
-def _always(law: laws.Law) -> BlipProjectionResult:
-    """``law`` fitted with the pre-node stage run at every node after the first."""
-    BlipProjection._prefix_always = True
-    try:
-        return fit(law)
-    finally:
-        BlipProjection._prefix_always = False
-
-
-def test_b8_without_censoring_before_the_node_stage_b_is_the_sample_mean() -> None:
+def test_b8_without_censoring_before_the_node_stage_b_is_the_sample_mean(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """On P nobody is censored before node 2: stage B run anyway returns the skipped path."""
     law = laws.law_p()
     skipped = fit(law)
-    run = _always(law)
+    monkeypatch.setattr(BlipProjection, "_prefix_always", True)
+    run = fit(law)
     assert skipped.prefix_fits[1] is None and run.prefix_fits[1] is not None
     for name, estimate in skipped.items():
         np.testing.assert_allclose(run[name].psi, estimate.psi, rtol=0, atol=1e-10)
@@ -312,6 +306,22 @@ def test_b11_a_wrong_retention_with_right_regressions_is_exact() -> None:
         np.testing.assert_allclose(reported(result, node), truth(law, node), rtol=0, atol=EXACT)
 
 
+def _mean_curve(result: BlipProjectionResult) -> float:
+    """The largest :math:`|P_n \\mathrm{IC}|` over the coefficients."""
+    return max(abs(float(np.mean(e.influence_curve))) for e in result.values())
+
+
+def _stage_b_solved(result: BlipProjectionResult) -> None:
+    """Every stage-B fluctuation converged with every score under the fit's ``tol``."""
+    tol = result.estimator.tol
+    for stage in result.prefix_fits:
+        if stage is None:
+            continue
+        for node in stage.nodes:
+            assert node is not None and node.converged
+            assert float(np.max(np.abs(node.score))) < tol
+
+
 def test_b11_wrong_regressions_with_the_right_retention_are_exact() -> None:
     law = laws.law_q()
     result = fit(law, pseudo_learner=WRONG_REGRESSIONS)
@@ -321,6 +331,30 @@ def test_b11_wrong_regressions_with_the_right_retention_are_exact() -> None:
     assert np.any(stage.clipped_shares > 0.0)
     for node in law.features:
         np.testing.assert_allclose(reported(result, node), truth(law, node), rtol=0, atol=EXACT)
+    # The witness of the stage-B curve at a nonzero fluctuation: the curve has mean zero.
+    assert max(float(np.max(np.abs(n.epsilon))) for n in stage.nodes if n is not None) > 1e-3
+    _stage_b_solved(result)
+    assert _mean_curve(result) < 1e-10
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        (
+            "upper_values - targeted_nodes[node - 1], 0.0)",
+            "upper_values - initial[node - 1], 0.0)",
+        ),
+        ("curve = first - means", "curve = initial[0] - means"),
+    ],
+    ids=["residual on the initial", "first term on the initial"],
+)
+def test_the_stage_b_curve_on_the_untargeted_values_has_a_nonzero_mean(
+    monkeypatch: pytest.MonkeyPatch, edit: tuple[str, str]
+) -> None:
+    """Branch (ii)'s fluctuation is not zero, so a curve read off the initial fits misses."""
+    mutate(monkeypatch, prefix_module, prefix_module, "target_prefix", [edit])
+    monkeypatch.setattr(module, "target_prefix", prefix_module.target_prefix)
+    assert _mean_curve(fit(laws.law_q(), pseudo_learner=WRONG_REGRESSIONS)) > FLOOR
 
 
 def test_the_unpadded_clip_breaks_branch_one(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -357,46 +391,69 @@ def test_the_unpadded_clip_breaks_branch_one(monkeypatch: pytest.MonkeyPatch) ->
     )
 
 
-def test_b11_with_both_wrong_the_error_is_the_pre_node_remainder() -> None:
-    r"""Both wrong before the node, stage A exact: ``P_n R^*_1 - E^*[F]`` is the remainder.
+def test_b11_with_all_wrong_the_error_is_the_closed_form_remainder() -> None:
+    r"""The retention, the stage-B regressions and stage A's outcome fit all wrong.
 
-    For one earlier node the identity is exact on the law:
-    :math:`E[(\pi_0/\hat\pi - 1)(R_0 - R^*_1)]` with :math:`R_0 = E[F \mid W, A_1, C_1 = 1]`,
-    and the error is a product of the two misses, so halving both divides it by about four.
+    Stage A's mechanisms are right, so :math:`\mathcal R_{\mathrm{post}} = 0`, and with one
+    earlier node the means of :math:`F` miss :math:`E^\ast[F_0]` by exactly
+
+    .. math::
+
+        \mathcal R_{\mathrm{pre}} + \mathcal R_\times
+        = E\big[(\pi_0/\hat\pi - 1)(R_0(F_n) - R^*_1)\big]
+        + E^\ast\big[(\pi_0/\hat\pi - 1)\,w\varphi(\gamma_0 - \gamma^*_n)\big],
+
+    the second on the :math:`b` block only, where :math:`R_0(F_n)` is the law's regression
+    of the fit's own :math:`F_n`.  Then :math:`\hat\beta - \beta_0 =
+    M_n^{-1}(\Delta b - \Delta M \beta_0)` exactly.  Every term is a product of two misses, so
+    halving every perturbation divides the error by about four.
     """
     law = laws.law_q()
+    probs = laws.probabilities(law)
+    observed = laws.observed_through(law, 1)
+    pi0 = laws.true_retention(law, 1)
+    exact = laws.blip_targets(law, 2)
+    regression = laws.saturated(law, laws.stage_columns(law, 1))
+    p = len(law.features[2])
+    beta0 = np.asarray(laws.projection(law, 2)).real
+    prevented = laws.prefix_stage(law, 2, regressions={1: regression}, factors={1: pi0}).means
 
     def run(delta: float) -> tuple[np.ndarray, np.ndarray]:
         result = fit(
             law,
             censoring_learner=_Perturbed(TREATMENT, delta=delta, offset=1.0, column=0),
             pseudo_learner=_Perturbed(OUTCOME, delta=delta, offset=-0.5, column=1),
+            outcome_learner=_ShiftedW(shift=1.5 * delta, slope=2.0 * delta),
         )
         stage = result.prefix_fits[1]
         assert stage is not None and result.retention is not None
-        probs = laws.probabilities(law)
-        exact = laws.blip_targets(law, 2)
-        regression = laws.saturated(law, laws.stage_columns(law, 1))
-        observed = laws.observed_through(law, 1)
-        right = regression(np.nan_to_num(exact), observed)
-        target = np.asarray(laws.projection(law, 2)).real
-        prevented = laws.prefix_stage(
-            law,
-            2,
-            regressions={1: regression},
-            factors={1: laws.true_retention(law, 1)},
-        ).means
-        ratio = laws.true_retention(law, 1) / result.retention.factors[:, 0]
-        remainder = probs @ ((ratio - 1.0)[:, None] * (right - stage.targeted[0]))
-        np.testing.assert_allclose(stage.means - prevented, remainder, rtol=0, atol=EXACT)
-        return stage.means - prevented, reported(result, 2) - target.ravel()
+        ratio = pi0 / result.retention.factors[:, 0]
+        target = stage.target
+        right = regression(np.where(observed[:, None], target, 0.0), observed)
+        # Over every unit at risk at node 1, observed after it or not.
+        pre = probs @ ((ratio - 1.0)[:, None] * (right - stage.targeted[0]))
+        miss = np.where(observed[:, None], exact - target, 0.0)[:, :p]
+        cross = (np.where(observed, probs / pi0 * (ratio - 1.0), 0.0)) @ miss
+        assert np.max(np.abs(pre)) > 1e-5 and np.max(np.abs(cross)) > 1e-5
+        remainder = pre.copy()
+        remainder[:p] += cross
+        np.testing.assert_allclose(stage.means - prevented, remainder, rtol=0, atol=1e-9)
+        gram = laws._vech_matrix(stage.means[p:], p)
+        moved = laws._vech_matrix(remainder[p:], p)
+        closed = np.linalg.solve(gram, remainder[:p, None] - moved @ beta0)
+        error = reported(result, 2) - beta0.ravel()
+        np.testing.assert_allclose(error, closed.ravel(), rtol=0, atol=1e-9)
+        return stage.means - prevented, error
 
-    first, beta_first = run(0.2)
-    _, beta_second = run(0.1)
-    assert np.max(np.abs(first)) > 1e-5
+    means_first, beta_first = run(0.2)
+    means_second, beta_second = run(0.1)
     worst = int(np.argmax(np.abs(beta_first)))
-    assert abs(beta_first[worst]) > 1e-6
+    assert abs(beta_first[worst]) > 1e-4
     assert 3.7 <= beta_first[worst] / beta_second[worst] <= 4.3, (beta_first, beta_second)
+    largest = int(np.argmax(np.abs(means_first)))
+    assert abs(means_first[largest]) > 1e-4
+    ratio = means_first[largest] / means_second[largest]
+    assert 3.7 <= ratio <= 4.3, (means_first, means_second)
 
 
 # ------------------------------------------------------- M14, M15: the loss weights
@@ -422,12 +479,15 @@ def test_m14_the_kappa_weighted_stage_a_is_exact_under_a_wrong_initial() -> None
     assert max(float(np.max(np.abs(step.epsilon))) for step in msm_fit.nodes) > 1e-3
     for node in law.features:
         np.testing.assert_allclose(reported(result, node), truth(law, node), rtol=0, atol=EXACT)
+    _stage_b_solved(result)
+    assert _mean_curve(result) < 1e-10
 
 
 def test_m14_stage_a_without_kappa_misses_by_the_law_gap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _, wrong = laws.m14_gap(laws.law_q(), 2)
+    assert np.max(np.abs(wrong)) >= FLOOR, wrong
     mutate(
         monkeypatch,
         module,
@@ -462,6 +522,7 @@ def test_m15_stage_b_weighted_one_node_early_misses_by_the_law_gap(
     factors = {1: laws.true_retention(law, 1)}
     beta = np.asarray(laws.projection(law, 2)).real
     wrong = laws.prefix_stage(law, 2, regressions=regressions, factors=factors, previous=True)
+    assert np.max(np.abs(wrong.beta - beta)) >= FLOOR
     mutate(
         monkeypatch,
         prefix_module,
@@ -515,6 +576,31 @@ def test_m13_the_stage_a_curve_scaled_to_the_sub_panel_breaks_the_curve(
             (
                 "post[rows] = phi * (weight * kappa * difference)[:, None]",
                 "post[rows] = phi * (weight * kappa * difference)[:, None] * rows.sum() / n",
+            )
+        ],
+    )
+    observation = _tilt(law)
+    tilted = laws.tilted(law, observation)
+    result = fit(law, observation=observation)
+    gap = np.max(np.abs(curves(result, 2) - laws.eif(law, 2, base=tilted)))
+    assert gap > FLOOR
+
+
+def test_m13_the_sub_panel_weights_in_the_post_node_curve_break_the_curve(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The likelier slip: the sub-panel's renormalised weights read in place of the panel's."""
+    law = laws.law_q()
+    mutate(
+        monkeypatch,
+        module,
+        module,
+        "_read_node",
+        [
+            (
+                "post[rows] = phi * (weight * kappa * difference)[:, None]",
+                "post[rows] = phi * (weight * kappa * difference * np.asarray(sub.weights)"
+                " / observation[rows])[:, None]",
             )
         ],
     )
@@ -647,6 +733,7 @@ def test_m16_a_windowed_stage_b_breaks_the_curve_at_the_right_retention(
     # The point stays exact: stage B is doubly robust, and the retention is right.
     np.testing.assert_allclose(reported(result, 4), truth(law, 4), rtol=0, atol=EXACT)
     gap = float(np.max(np.abs(curves(result, 4) - _mk4_eif())))
+    assert _mk4_gaps()["curve"] >= FLOOR
     np.testing.assert_allclose(gap, _mk4_gaps()["curve"], rtol=1e-8)
 
 
@@ -655,6 +742,7 @@ def test_m16_a_windowed_stage_b_misses_under_a_wrong_retention(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     law = laws.law_mk4()
+    assert np.max(np.abs(_mk4_gaps()["windowed, wrong pi"])) >= FLOOR
     _windowed(monkeypatch)
     result = _mk4_fit(censoring_learner=_DropLast(LOGISTIC))
     np.testing.assert_allclose(

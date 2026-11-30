@@ -256,11 +256,102 @@ def test_b13_the_pre_node_fold_fits_do_not_read_their_own_fold() -> None:
 
     The rows are law Q's, so their weights are not uniform, and every learner is an
     unpenalised GLM, which the renormalisation of a changed sub-panel's weights does not move.
-    The stage-B regressions are linear, so the scaling range, which reads every row, does not
-    move their unscaled fits either.
     """
     table = laws.frame(laws.law_q(), copies=3)
     assert _purity_breaks(table, _q_fit(table)) < 1e-12
+
+
+def test_b13_with_uniform_weights_the_pre_node_fold_fits_hold_for_a_penalised_learner() -> None:
+    """Uniform weights, a lasso stage-B learner: fold ``k``'s pre-node fits stay put.
+
+    A lasso fit at a fixed penalty is not affine-equivariant in its target, so a scale that
+    read a held-out row would move it; each fold scales by its own training rows.
+    """
+    from sklearn.linear_model import Lasso
+
+    frame = _censored_sample()
+    settings: dict[str, Any] = {
+        "censoring_learner": GLM(family="binomial"),
+        "pseudo_learner": Lasso(alpha=0.01),
+    }
+    options = {"censoring": ["C1", "C2"]}
+    base = _fit_sample(frame, fit_options=options, **settings)
+    assignment = np.asarray(base.folds.assignment)
+    for k in range(base.folds.n_folds):
+        changed = frame.copy()
+        held = assignment == k
+        observed = changed["Y"].notna().to_numpy()
+        changed.loc[held & observed, "Y"] = 1.0 - changed.loc[held & observed, "Y"]
+        leave = held & (changed["C1"] == 1.0).to_numpy() & (changed["W1"] > 0.0).to_numpy()
+        changed.loc[leave, "C1"] = 0.0
+        changed.loc[leave, ["L2", "A2", "C2", "Y"]] = np.nan
+        estimator = BlipProjection(
+            features={2: ["L2"]},
+            outcome_learner=GLM(family="binomial"),
+            treatment_learner=GLM(family="binomial"),
+            n_folds=3,
+            random_state=4,
+            simultaneous=False,
+            **settings,
+        )
+        estimator._frozen_folds = base.folds
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            moved = estimator.fit(changed, **COLUMNS, **options)
+        before, after = base.prefix_fits[1], moved.prefix_fits[1]
+        assert before is not None and after is not None
+        training = ~held
+        gap = np.abs(after.fold_initial[0][k][training] - before.fold_initial[0][k][training])
+        assert float(np.max(gap[:, ~before.constant])) < 1e-12, k
+        assert any(abs(moved[name].psi - base[name].psi) > 1e-6 for name in base.estimates)
+
+
+def test_b13_a_held_out_extreme_leaves_the_fold_fits_of_a_penalised_learner() -> None:
+    """A held-out row of fold ``k``'s target pushed far out: fold ``k``'s fits stay put.
+
+    The pooled targeting range then moves, and a lasso fit scaled by it would move too.
+    """
+    from sklearn.linear_model import Lasso
+
+    from cleverly.longitudinal import _prefix as prefix_module
+
+    result = _fit_sample(
+        _censored_sample(),
+        censoring_learner=GLM(family="binomial"),
+        pseudo_learner=GLM(family="gaussian"),
+        fit_options={"censoring": ["C1", "C2"]},
+    )
+    stage = result.prefix_fits[1]
+    assert stage is not None and result.retention is not None
+    rows = module._rows_at(result.data, 2)
+    targeted = stage.target[rows]
+    folds = result.folds
+    fold_targets = np.stack([targeted] * folds.n_folds)
+    held = np.asarray(folds.assignment)[rows] == 0
+    pushed = fold_targets.copy()
+    pushed[0, held] = pushed[0, held] * 10.0 + 5.0
+
+    def run(values: np.ndarray) -> Any:
+        return prefix_module.target_prefix(
+            result.data,
+            folds,
+            result.retention,
+            targeted,
+            values,
+            rows,
+            2,
+            components=stage.components,
+            learner=Lasso(alpha=0.01),
+            alpha=result.estimator.alpha,
+            max_iter=50,
+            tol=1e-10,
+        )
+
+    base, moved = run(fold_targets), run(pushed)
+    assert np.any(np.abs(moved.lower - base.lower) > 1e-3), "the pooled range did not move"
+    training = np.asarray(folds.assignment) != 0
+    gap = np.abs(moved.fold_initial[0][0][training] - base.fold_initial[0][0][training])
+    assert float(np.max(gap[:, ~base.constant])) < 1e-12
 
 
 def test_m18_kappa_in_the_stage_a_learners_reads_the_held_out_censoring(
@@ -378,6 +469,8 @@ def test_the_reports_carry_the_pre_node_stage() -> None:
     assert bool(scores["passed"].all())
     record = result.nuisance_report()["node 2 (A2)"]["pre_node"]["s=1"]
     assert record["regressed"] == active and record["retention"] == "fitted"
+    # Single GLMs record no Super Learner diagnostics.
+    assert record["retention_learners"] == () and record["regression_learners"] == ()
     assert set(record["clipped_shares"]) == set(stage.components)
     assert result.nuisance_report()["node 1 (A1)"]["pre_node"] == {}
     support = result.support_report()
@@ -385,6 +478,53 @@ def test_the_reports_carry_the_pre_node_stage() -> None:
     expected = float(np.min(result.retention.through(1)[rows]))
     assert support["node 2 (A2)"]["smallest_retention"] == expected
     assert "smallest_retention" not in support["node 1 (A1)"]
+
+
+def _assessed(result: Any, operation: str) -> Any:
+    report = result.assess()
+    (item,) = [item for item in report.diagnostics.items if item.name == operation]
+    return item
+
+
+def test_the_assessment_reads_the_pre_node_stage() -> None:
+    """The retention at the ``g_bounds`` floor warns on support; a failed pre-node Super
+    Learner candidate warns on the nuisance models; otherwise both rows complete."""
+    from sklearn.linear_model import LinearRegression
+
+    from cleverly import SuperLearner
+
+    class _Broken(LinearRegression):
+        def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Any:
+            raise ValueError("this candidate always fails")
+
+    settings: dict[str, Any] = {
+        "censoring_learner": GLM(family="binomial"),
+        "fit_options": {"censoring": ["C1", "C2"]},
+    }
+    plain = _fit_sample(_censored_sample(), pseudo_learner=GLM(family="gaussian"), **settings)
+    assert plain.support_report()["node 2 (A2)"]["smallest_retention"] > 0.5
+    assert _assessed(plain, "support").status.value != "warning"
+    assert _assessed(plain, "nuisance_models").status.value != "warning"
+    floored = _fit_sample(
+        _censored_sample(),
+        pseudo_learner=GLM(family="gaussian"),
+        g_bounds=(0.6, 1.0),
+        **settings,
+    )
+    assert floored.support_report()["node 2 (A2)"]["smallest_retention"] == 0.6
+    item = _assessed(floored, "support")
+    assert item.status.value == "warning" and "g_bounds floor" in item.detail
+    broken = _fit_sample(
+        _censored_sample(),
+        pseudo_learner=SuperLearner(
+            [LinearRegression(), _Broken()], task="regression", n_folds=2, random_state=0
+        ),
+        **settings,
+    )
+    record = broken.nuisance_report()["node 2 (A2)"]["pre_node"]["s=1"]
+    assert record["regression_learners"]
+    item = _assessed(broken, "nuisance_models")
+    assert item.status.value == "warning" and "pre-node learners" in item.detail
 
 
 # --------------------------------------------------------------- B14, weights and clusters
