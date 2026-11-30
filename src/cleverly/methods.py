@@ -2978,16 +2978,20 @@ _MEDIATION_UNREAD_REASONS: dict[str, str] = {
 }
 
 
-def mediation_estimator_kwargs(method: Any) -> dict[str, Any]:
+def mediation_estimator_kwargs(method: Any, *, incremental: bool = False) -> dict[str, Any]:
     """Translate a :class:`TMLEMethod` for a mediation fit.
 
     A mediation fit reads the fields of :data:`MEDIATION_FIELDS`.  Every other field must
-    keep its default; a changed one is refused by name, before any learner.
+    keep its default; a changed one is refused by name, before any learner.  An incremental
+    fit also reads ``Targeting.max_iter``, the passes of its targeting loop, where the default
+    20 resolves to 2,000.
 
     Parameters
     ----------
     method : TMLEMethod
         The method of a ``CausalStudy`` fit of a mediation estimand.
+    incremental : bool
+        Whether the estimand is :class:`~cleverly.IncrementalMediation`.
 
     Returns
     -------
@@ -3012,6 +3016,8 @@ def mediation_estimator_kwargs(method: Any) -> dict[str, Any]:
         value, baseline = getattr(method, group), getattr(default, group)
         for item in dataclass_fields(value):
             key = (group, item.name)
+            if incremental and key == ("targeting", "max_iter"):
+                continue
             if key in MEDIATION_FIELDS or not _differs_from_default(
                 getattr(value, item.name), getattr(baseline, item.name)
             ):
@@ -3056,6 +3062,7 @@ def mediation_estimator_kwargs(method: Any) -> dict[str, Any]:
         "alpha": method.inference.alpha,
         "random_state": method.runtime.random_state,
         "run_id": method.runtime.run_id,
+        **({"max_iter": targeting.max_iter} if incremental else {}),
     }
 
 
