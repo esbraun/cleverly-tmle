@@ -269,7 +269,9 @@ remainder at $n$ is at least $\Delta(1/2)$, so a flagged drift says that part is
 The interval is conditional on the data and folds, so a flag reads this data set's drift, whose
 sign can differ from the trend across data sets, and a fit whose SE is too small flags more
 readily. The reading also prints the extrapolation $\Delta(1/2)/(\sqrt{2}-1)$, the remainder at the rate
-$n^{-1/2}$, which never sets the flag. Clustered fits subsample clusters. The plasmode's verdict
+$n^{-1/2}$, which never sets the flag. Clustered fits subsample clusters.
+
+The plasmode's verdict
 is exact for the learned law, because its draws come from a known law. What no theorem gives is
 how often that verdict agrees with the pipeline's behaviour on the law that produced the data, or
 how often the declared threshold $\tau$ flags a slow and an adequate pipeline; the X130 study
