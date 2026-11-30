@@ -837,8 +837,7 @@ class TestPublishedVerdicts:
             else:
                 expected = row.raw_bias_upper < row.tau
             assert bool(row.passed) is bool(expected), (
-                f"{row.property}/{row.cell} publishes passed={row.passed} against its own "
-                f"endpoints"
+                f"{row.property}/{row.cell} publishes passed={row.passed} against its own endpoints"
             )
 
     def test_the_bias_and_coverage_intervals_are_the_rows_own(

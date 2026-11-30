@@ -1,7 +1,7 @@
 r"""Evidence for ``riesz_tmle`` on static and dynamic regimen means.
 
-R1 plan 5.4 (rev 9), freeze 2. **Declared, not yet run or registered**: the declared run is
-``tests/canonical/riesz_regimen/regenerate.py``. No draw of the declared seeds has been seen.
+R1 plan 5.4 (rev 9), freeze 2. **Registered** from its declared run,
+``tests/canonical/riesz_regimen/regenerate.py``. No draw of the declared seeds was seen before it.
 R = 3,200, sized from the committed pilot of :mod:`tests.studies.riesz_regimen_pilot` (:data:`PROPERTY_REPLICATES`).
 
 **Law RL** (:mod:`tests.studies._riesz_regimen_law`): two nodes, censoring at node 2, with

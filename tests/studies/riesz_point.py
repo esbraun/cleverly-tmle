@@ -1,9 +1,9 @@
 r"""Evidence for ``riesz_tmle`` on point means and the ATE under both union-model halves.
 
-R1 plan 5.2 (rev 9), freeze 1. **Declared, not yet run or registered**: the declared run is
+R1 plan 5.2 (rev 9), freeze 1. **Registered** from its declared run,
 ``tests/canonical/riesz_point/regenerate.py``. R = 3,200, re-sized from the committed pilots of
 :mod:`tests.studies.riesz_point_pilot` (:data:`PROPERTY_REPLICATES`). No draw of the declared
-seeds has been seen.
+seeds had been seen before it.
 
 **Law NA** (:mod:`tests.studies._riesz_laws`): the treated-arm representer ``1 / g`` is not
 additive, so the rev-1 additive dictionary misses it by 0.264 at every knot count while the

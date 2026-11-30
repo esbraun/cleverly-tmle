@@ -1161,6 +1161,7 @@ def _riesz_measured(row: Any, family: str) -> str | None:
         family in {"interval_calibration", "reported"} and pd.notna(cv_ratio)
     ):
         return None
+
     def coverage() -> str:
         return f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}"
 
@@ -1179,9 +1180,7 @@ def _riesz_measured(row: Any, family: str) -> str | None:
             f"{coverage()}, empirical SE ratio {render(float(row.se_ratio))}"
         )
     if family == "oracle_condition":
-        return (
-            f"variance ratio {render(float(row.mean))}, mean {render(float(row.upper))} SEs"
-        )
+        return f"variance ratio {render(float(row.mean))}, mean {render(float(row.upper))} SEs"
     if family == "paired_separation":
         return (
             f"absolute bias {_interval(row.raw_bias_lower, row.raw_bias_upper)}, "

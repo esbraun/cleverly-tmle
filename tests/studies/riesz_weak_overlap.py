@@ -1,6 +1,6 @@
 r"""Evidence for ``riesz_tmle`` under weak overlap, with thresholds fixed before the run.
 
-R1 plan 5.5 (rev 9), freeze 1. **Declared, not yet run or registered**: the declared run is
+R1 plan 5.5 (rev 9), freeze 1. **Registered** from its declared run,
 ``tests/canonical/riesz_weak_overlap/regenerate.py``. R = 3,200, sized from the committed pilot
 (:mod:`tests.studies.riesz_weak_overlap_pilot`), which also fixes the study statistics' reported
 thresholds (:func:`thresholds_from_pilot`).

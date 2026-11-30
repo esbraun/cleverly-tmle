@@ -14098,13 +14098,13 @@ _RZ_OVERLAP_RUNGS = {
 IMPLEMENTATIONS.update(
     {
         "cleverly-riesz-point": (
-            "`cleverly` `RieszTMLE` (`method=\"riesz_tmle\"`), analytic representer, ten folds"
+            '`cleverly` `RieszTMLE` (`method="riesz_tmle"`), analytic representer, ten folds'
         ),
         "cleverly-riesz-regimen": (
-            "`cleverly` `RieszLTMLE` (`method=\"riesz_tmle\"`), analytic representer, ten folds"
+            '`cleverly` `RieszLTMLE` (`method="riesz_tmle"`), analytic representer, ten folds'
         ),
         "cleverly-riesz-weak-overlap": (
-            "`cleverly` `RieszTMLE` (`method=\"riesz_tmle\"`), analytic representer, ten folds"
+            '`cleverly` `RieszTMLE` (`method="riesz_tmle"`), analytic representer, ten folds'
         ),
     }
 )
