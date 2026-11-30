@@ -15,18 +15,27 @@ The record declares no comparator. The R ``survey`` 4.5 comparator of the varian
 pending; no reference process runs here.
 
 **Red-row reading** (declared before any run):
-:data:`tests.studies.replicate_weight_tmle.RED_READING`.
+:data:`tests.studies.replicate_weight_tmle.RED_READING`. An arm's *reference* is its expected
+SE ratio under this law, the pilot's plug-in centre in ``pilot-centres.csv`` (the oracle Monte
+Carlo's ratio for its layout and type, times its paired fit factors). It replaces the guide's
+"contains 1", because this law's oracle ratio is 0.97 to 0.99 at the declared df and in-sample
+fits move (L) on A15 further below.
 
-* A red G0 row is a finite-sample red only when the 99% interval of its SE ratio contains
-  ``c4(nu)`` at the arm's ``nu`` (``nu_eff`` for a bootstrap arm), the upper end of its exact
-  coverage interval is at or above 0.95, and the diagnosis finds no defect. It then goes to
-  ``reporting`` with an owner row.
-* A red df-15 row with green df-31 and df-63 rows sets ``REPLICATE_DF_FLOOR`` to 31, with no
-  rerun. A red (R) arm with green (L) arms on its cell, and no defect, withdraws that type's
-  (R) row.
+* A red G0 row is a finite-sample red only when the 99% interval of its SE ratio contains its
+  reference, the upper end of its exact coverage interval is at or above 0.95, and the
+  diagnosis finds no defect. It then goes to ``reporting`` with an owner row.
+* A df-15 row that is a calibration failure (SE-ratio interval wholly below 0.93 or wholly below
+  its reference, or the coverage interval's lower end below 0.90), with green df-31 and df-63
+  rows of the same arm, sets ``REPLICATE_DF_FLOOR`` to 31, with no rerun. A red df-15 row that
+  is not a calibration failure moves no floor.
+* A red (R) arm with green (L) arms on its cell, and no defect, withdraws that type's (R) row.
+  On A31m, which has no (L) positive, the comparison is A31's (L) arms.
 * A red control, or any other red row, is a defect suspect.
 * No margin, sample size, replicate count, law, lever, learner, fold count or seed moves after
   a verdict is seen.
+
+**Primary.** At the declared 1,000 replications the primary refuses until the pilot is read, so
+a declared run stops before it fits anything.
 """
 
 from pathlib import Path

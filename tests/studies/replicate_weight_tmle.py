@@ -35,6 +35,14 @@ G0, the shown draws' SE-ratio 99% bootstrap interval inside :math:`[0.93, 1.07]`
 exact 99% lower end of all-draw coverage at :math:`t(\nu)` at least 0.90, with a withheld
 refit or a lost draw a miss; G2, the bias inside 0.25 empirical SD. The paired controls and
 the bias control are in :data:`CONTROLS`. :data:`RED_READING` is the declared reading.
+
+**Sizing** (design review B1). A correct arm's SE ratio does not centre at c4: under this law's
+heavy-tailed PSU totals the oracle ratio is about 0.972, 0.985 and 0.987 at df 15, 31 and 63,
+and fitted arms move from there. The pilot measures each gated positive's centre with the
+oracle as a control variate (the oracle Monte Carlo's ratio, :func:`oracle_summary`, times the
+arm's paired fit factors on its pilot draws), and :func:`size_cells` sizes each cell at those
+centres. The band :math:`[0.93, 1.07]` is not moved: a centre of 0.95 is the estimator's
+finite-sample SE ratio, and it stays visible in the report.
 """
 
 from __future__ import annotations
@@ -42,7 +50,7 @@ from __future__ import annotations
 import math
 import warnings
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Final, Literal
 
 import numpy as np
@@ -59,7 +67,7 @@ from cleverly.data.replicates import ReplicateWeights
 from cleverly.estimators import TMLE
 from cleverly.inference.cluster import influence_variance
 from cleverly.inference.multiplier import simultaneous_bands
-from cleverly.inference.replicate import replicate_estimates
+from cleverly.inference.replicate import replicate_estimates, replicate_variance
 from cleverly.learners import SuperLearner
 from tests.parallel import STUDY_JOBS
 from tests.studies import replicate_weight_designs as designs
@@ -77,32 +85,55 @@ RESAMPLING_SEED: Final[int] = 2026020101
 FAMILY: Final[str] = "replicate_variance"
 FAILURE_BOUND: Final[float] = 0.01
 
-#: Replications per gated cell (plan rev 6 section 5.1), the reporting cell R0 and the bias
-#: control UW. Provisional until the pilot: the design test steps the gated count by
-#: :data:`R_STEP` from 5,600 to at most :data:`R_CAP` until the pilot's family of ten reaches
-#: :data:`FAMILY_TARGET`.
+#: The smallest replication count of a gated cell (plan rev 6 section 5.1), the reporting cell
+#: R0 and the bias control UW. Each gated cell's own count is :data:`SIZED_REPLICATES`: from
+#: this floor by :data:`R_STEP` until the cell's G0 pass, at its arms' SE-ratio centres, reaches
+#: :data:`CELL_TARGET`, and then the weakest cell by :data:`R_STEP` until the family's false-red
+#: chance is at most :data:`FAMILY_FALSE_RED_CEILING` (:func:`size_cells`, review B1).
 PROPERTY_REPLICATES: Final[int] = 5_600
 R0_REPLICATES: Final[int] = 3_200
 UW_REPLICATES: Final[int] = 2_000
 R_STEP: Final[int] = 400
-R_CAP: Final[int] = 8_000
-FAMILY_TARGET: Final[float] = 0.95
+R_CAP: Final[int] = 40_000
 CELL_TARGET: Final[float] = 0.90
+#: The declared ceiling on the chance that a correct estimator turns at least one of the ten
+#: gated cells red on G0 at the sized counts (review B1). It is read at the centres, not at
+#: c4: a centre inside the band but below c4 is the estimator's finite-sample SE ratio.
+FAMILY_FALSE_RED_CEILING: Final[float] = 0.25
+#: Each gated cell's replication count. Before the pilot it is :func:`size_cells` at
+#: :data:`PLANNED_CENTRES`; the commit that reads the pilot replaces it with :func:`size_cells`
+#: at the pilot's plug-in centres, and the design test recomputes it from the committed files.
+SIZED_REPLICATES: Final[dict[str, int]] = {
+    "A15": 26_400,
+    "A31": 7_600,
+    "A63": 5_600,
+    "B15": 5_600,
+    "B31": 5_600,
+    "B63": 5_600,
+    "A31m": 28_800,
+    "S3": 9_200,
+    "U": 7_200,
+    "P": 6_000,
+}
 #: The pilot's draws per cell, on the ``"pilot"`` stream.
 PILOT_DRAWS: Final[int] = 400
 #: Whether the committed pilot has been read into this declaration. A declared run refuses
 #: while it is ``False``; the commit that reads the pilot sets the levers, R and this flag.
 PILOT_READ: Final[bool] = False
 #: The primary: (L) BRR on the A31 layout, its own seeds, 1,000 replications (the project's
-#: floor for a primary). The plan names no primary; this is the cheapest gated arm.
+#: floor for a primary). The plan names no primary; this is the study's lead arm on its middle
+#: layout.
 PRIMARY_SCENARIO: Final[str] = "a31_linearized_brr"
 PRIMARY_REPLICATES: Final[int] = 1_000
 PRIMARY_ESTIMANDS: Final[tuple[str, ...]] = ("ey0", "ey1", "ate")
 
-#: The (R) withheld-refit pilot rule (plan rev 6 section 5.1, review N2): an (R) type whose
-#: pilot share of draws with at least one withheld refit has a 99% upper end above this, in a
-#: cell, is not declared a positive arm there.
-WITHHELD_SHARE_CEILING: Final[float] = 0.015
+#: The (R) withheld-refit pilot rule (plan rev 6 section 5.1; design review S3): an (R) type
+#: stays a declared positive of a cell unless its pilot count of draws with a withheld refit
+#: exceeds the one-sided 99% binomial quantile at this rate (:func:`withheld_allowance`). G1
+#: still passes with probability above 0.93 at coverage 0.93 with this share withheld
+#: (:func:`g1_pass`), so the rule withdraws an arm only on evidence that its rate exceeds what
+#: G1 tolerates, where a zero-tolerance upper end at 400 draws withdrew it on one hit.
+WITHHELD_RATE: Final[float] = 0.015
 #: The paired controls' thresholds.
 IID_CONTROL_CEILING: Final[float] = 0.80
 CLUSTER_WITNESS_FLOOR: Final[float] = 1.05
@@ -112,9 +143,11 @@ RECALIBRATION_FLOOR: Final[float] = 1.20
 #: The bias control's floor on the 99% lower end of |bias|/SD.
 UNWEIGHTED_BIAS_FLOOR: Final[float] = 0.5
 
-#: The declared run's budget (CPU-hours, one thread), :func:`budget_cpu_hours` of the smoke's
-#: measured seconds per key (:data:`FIT_SECONDS`) rounded up; the design test recomputes it.
-BUDGET_CPU_HOURS: Final[float] = 56.0
+#: The declared run's budget (CPU-hours, one thread, the pilot excluded), :func:`budget_cpu_hours`
+#: of the smoke's measured seconds per key (:data:`FIT_SECONDS`) at :data:`SIZED_REPLICATES`,
+#: rounded up; the design test recomputes it. The pilot's own cost is :data:`PILOT_CPU_HOURS`.
+BUDGET_CPU_HOURS: Final[float] = 79.0
+PILOT_CPU_HOURS: Final[float] = 5.3
 
 TRUTHS: Final[dict[str, float]] = laws.truths()
 TARGET: Final[str] = "ate"
@@ -275,7 +308,13 @@ def _cells() -> tuple[Cell, ...]:
                 arms += _A31_CONTROLS
             out.append(
                 Cell(
-                    f"{config}{strata}", "stratified", strata, 2, config, arms, PROPERTY_REPLICATES
+                    f"{config}{strata}",
+                    "stratified",
+                    strata,
+                    2,
+                    config,
+                    arms,
+                    SIZED_REPLICATES[f"{config}{strata}"],
                 )
             )
     out.append(
@@ -286,7 +325,7 @@ def _cells() -> tuple[Cell, ...]:
             2,
             "A_mis",
             (*_positives(*REFIT), ("linearized_under_misspecification", DIAGNOSTIC)),
-            PROPERTY_REPLICATES,
+            SIZED_REPLICATES["A31m"],
         )
     )
     out.append(
@@ -297,7 +336,7 @@ def _cells() -> tuple[Cell, ...]:
             3,
             "B",
             _positives("linearized_jkn", "linearized_bootstrap"),
-            PROPERTY_REPLICATES,
+            SIZED_REPLICATES["S3"],
             primary="JKn",
         )
     )
@@ -309,7 +348,7 @@ def _cells() -> tuple[Cell, ...]:
             31,
             "B",
             _positives("linearized_jk1", "linearized_bootstrap"),
-            PROPERTY_REPLICATES,
+            SIZED_REPLICATES["U"],
             primary="JK1",
         )
     )
@@ -321,7 +360,7 @@ def _cells() -> tuple[Cell, ...]:
             2,
             "B",
             (("linearized_brr", POSITIVE), ("p_not_recalibrated", CONTROL)),
-            PROPERTY_REPLICATES,
+            SIZED_REPLICATES["P"],
             post_stratified=True,
         )
     )
@@ -809,7 +848,208 @@ def fit_rows(
     return refit_rows(spec, replicate, frame, part, budget=budget, stream=stream)
 
 
+# ------------------------------------------------------------------------------- oracle
+
+#: The oracle Monte Carlo's draws per layout (review B1): no fits, the law's AIPW at the true
+#: nuisances read through each replicate type, on the ``"oracle"`` stream.
+ORACLE_DRAWS: Final[int] = 40_000
+#: The layouts the oracle Monte Carlo reads: cells that share a layout, weights and design.
+LAYOUTS: Final[dict[str, tuple[str, ...]]] = {
+    "L15": ("A15", "B15"),
+    "L31": ("A31", "B31", "A31m"),
+    "L63": ("A63", "B63"),
+    "S3": ("S3",),
+    "U": ("U",),
+    "P": ("P",),
+}
+#: The (L) rows that equal another (L) row by the linear identity on a cell of two PSUs per
+#: declared stratum (review N1): there BRR, Fay and JKn give one variance of a linear curve,
+#: so these rows are identities of (L) BRR, published but not separate measurements.
+IDENTITY_ARMS: Final[dict[str, str]] = {
+    "linearized_fay": "linearized_brr",
+    "linearized_jkn": "linearized_brr",
+}
+
+
+def identical_to(cell: Cell, arm: str) -> str | None:
+    """The arm an (L) row of ``cell`` equals by the linear identity, or ``None``."""
+    twin = IDENTITY_ARMS.get(arm)
+    if twin is None or cell.per_stratum != 2 or not cell.design_strata:
+        return None
+    return twin if twin in cell.arm_names() else None
+
+
+def sized_arms(cell: Cell) -> tuple[str, ...]:
+    """The positives of ``cell`` the sizing counts: every one but the identities."""
+    return tuple(arm for arm in cell.arm_names(POSITIVE) if identical_to(cell, arm) is None)
+
+
+def layout_of(cell: str) -> str:
+    """The oracle layout of a cell."""
+    for layout, cells in LAYOUTS.items():
+        if cell in cells:
+            return layout
+    raise KeyError(cell)
+
+
+def layout_types(layout: str) -> tuple[str, ...]:
+    """The replicate types the positives of a layout's cells read."""
+    return tuple(
+        sorted(
+            {arm_type(arm) for name in LAYOUTS[layout] for arm in CELLS[name].arm_names(POSITIVE)}
+        )
+    )
+
+
+def _templates(cell: Cell, types: tuple[str, ...]) -> dict[str, ReplicateWeights] | None:
+    """Each type's resolved design on one draw, when its multipliers do not vary by draw."""
+    if cell.post_stratified:
+        return None
+    frame = draw(cell, draw_seed(cell.name, 0, "oracle-template"))
+    built = build_designs(cell, frame, 0)
+    return {kind: replicates_of(built, kind) for kind in types}
+
+
+def oracle_values(
+    cell: Cell,
+    frame: pd.DataFrame,
+    bootstrap_seed: int,
+    types: tuple[str, ...],
+    templates: Mapping[str, ReplicateWeights] | None = None,
+) -> tuple[float, dict[str, float]]:
+    """The oracle point and its SE under each replicate type on one draw.
+
+    The oracle is the weighted AIPW at the true nuisances (:func:`laws.oracle_curve`, on the
+    weights the cell's data declare), read through each type's design by the package's own
+    :func:`~cleverly.inference.replicate.replicate_variance`. With ``templates`` (cells whose
+    BRR, Fay, JKn and JK1 multipliers are fixed by the layout), the draw's design reuses the
+    template's constants with the draw's own multipliers: the layout's for a fixed type, the
+    draw's Rao-Wu multipliers from ``bootstrap_seed`` for the bootstrap.
+    """
+    psu, stratum = frame["psu"].to_numpy(), frame["st"].to_numpy()
+    if templates is None:
+        built = build_designs(cell, frame, bootstrap_seed)
+        psi, curve = laws.oracle_curve(built.frame, built.frame[built.weights].to_numpy())
+        resolved = {kind: replicates_of(built, kind) for kind in types}
+    else:
+        psi, curve = laws.oracle_curve(frame)
+        resolved = {}
+        for kind in types:
+            template = templates[kind]
+            if kind == "bootstrap":
+                multipliers = designs.rao_wu(psu, stratum, bootstrap_seed)
+                resolved[kind] = replace(template, multipliers=multipliers)
+            else:
+                resolved[kind] = template
+    return psi, {kind: math.sqrt(replicate_variance(curve, rw)) for kind, rw in resolved.items()}
+
+
+def oracle_draws(layout: str, start: int, stop: int, stream: str = "oracle") -> pd.DataFrame:
+    """Draws ``start`` to ``stop`` of a layout's oracle Monte Carlo: the point and each SE."""
+    cell = CELLS[LAYOUTS[layout][0]]
+    types = layout_types(layout)
+    templates = _templates(cell, types)
+    reference = None
+    out = []
+    for index in range(start, stop):
+        frame = draw(cell, draw_seed(layout, index, stream))
+        if templates is not None:
+            design = (frame["psu"].to_numpy(), frame["st"].to_numpy())
+            if reference is None:
+                reference = design
+            # A fixed type's multipliers are the layout's only while every draw's PSU and
+            # stratum codes are the template's.
+            assert all(np.array_equal(a, b) for a, b in zip(design, reference, strict=True))
+        psi, ses = oracle_values(
+            cell, frame, stream_seed(STUDY, stream, layout, index, "bootstrap"), types, templates
+        )
+        out.append(
+            {"layout": layout, "draw": index, "psi": psi, **{f"se_{k}": v for k, v in ses.items()}}
+        )
+    return pd.DataFrame(out)
+
+
+def ratio_influence(se: np.ndarray, psi: np.ndarray) -> tuple[float, np.ndarray]:
+    r"""The SE ratio :math:`\bar s/\mathrm{sd}(\hat\psi)` and its per-draw influence values."""
+    m, mu = float(np.mean(se)), float(np.mean(psi))
+    sd = float(np.std(psi, ddof=1))
+    ratio = m / sd
+    influence = (se - m) / sd - ratio * ((psi - mu) ** 2 - sd**2) / (2.0 * sd**2)
+    return ratio, influence
+
+
+def oracle_summary(per_draw: pd.DataFrame) -> pd.DataFrame:
+    """Each layout and type's oracle SE ratio, its SE, and its per-draw influence SD."""
+    out = []
+    for layout, group in per_draw.groupby("layout", sort=True):
+        psi = group["psi"].to_numpy()
+        for kind in layout_types(str(layout)):
+            se = group[f"se_{kind}"].to_numpy()
+            ratio, influence = ratio_influence(se, psi)
+            spread = float(np.std(influence, ddof=1))
+            out.append(
+                {
+                    "layout": layout,
+                    "type": kind,
+                    "draws": len(group),
+                    "mean_se": float(np.mean(se)),
+                    "sd_psi": float(np.std(psi, ddof=1)),
+                    "ratio": ratio,
+                    "ratio_se": spread / math.sqrt(len(group)),
+                    "influence_sd": spread,
+                    "kurtosis": float(stats.kurtosis(psi, fisher=False)),
+                }
+            )
+    return pd.DataFrame(out)
+
+
 # ------------------------------------------------------------------------------- sizing
+
+
+#: The SE-ratio centres the declaration's R and budget read before the pilot, which replaces
+#: them with its plug-in centres. Measured: the design review's paired probes on this law (the
+#: oracle Monte Carlo's ratio times each arm's paired fit factors; A15 on 560 draws, A31 on
+#: 300, A31m on 840, B15 on 160), with an (R) arm's point variance read off its cell's (L)
+#: draws, since (R) and (L) share the point. Assumed, and marked so: the cells and arms the
+#: probes did not fit, at the oracle ratio of their layout less a fit allowance.
+PLANNED_CENTRES: Final[dict[str, dict[str, float]]] = {
+    "A15": {
+        "linearized_brr": 0.957,
+        "linearized_fay": 0.957,
+        "linearized_jkn": 0.957,
+        "linearized_bootstrap": 0.952,
+        "refit_brr": 0.978,
+        "refit_fay": 0.966,
+        "refit_jkn": 0.966,
+    },
+    "A31": {
+        "linearized_brr": 0.980,
+        "linearized_fay": 0.980,
+        "linearized_jkn": 0.980,
+        "linearized_bootstrap": 0.980,
+        "refit_brr": 0.986,
+        "refit_fay": 0.974,  # assumed: A15's (R) Fay and JKn sit 0.012 below its (R) BRR
+        "refit_jkn": 0.974,  # assumed
+    },
+    # assumed: the L = 63 oracle ratio, 0.987, less 0.002
+    "A63": dict.fromkeys((*LINEARIZED, *REFIT), 0.985),
+    "A31m": {
+        "refit_brr": 0.974,
+        "refit_fay": 0.952,  # assumed: at (R) JKn's, the lower of the two probed
+        "refit_jkn": 0.952,
+    },
+    "B15": {
+        "linearized_brr": 0.991,
+        "linearized_fay": 0.991,
+        "linearized_jkn": 0.991,
+        "linearized_bootstrap": 0.986,
+    },
+    "B31": dict.fromkeys(LINEARIZED, 0.980),  # assumed: the L = 31 oracle ratio less 0.005
+    "B63": dict.fromkeys(LINEARIZED, 0.985),  # assumed
+    "S3": dict.fromkeys(("linearized_jkn", "linearized_bootstrap"), 0.970),  # assumed
+    "U": dict.fromkeys(("linearized_jk1", "linearized_bootstrap"), 0.975),  # assumed
+    "P": {"linearized_brr": 0.975},  # assumed
+}
 
 
 def c4(nu: float) -> float:
@@ -825,44 +1065,120 @@ def se_ratio_sd(replicates: int, nu: float, kurtosis: float, *, bootstrap: bool)
     return math.sqrt(((kurtosis - 1.0) / 4.0 + 1.0 / (2.0 * nu) + mc) / replicates)
 
 
+def g0_pass_at(centre: float, sd: float) -> float:
+    """The chance G0's 99% interval lies inside the band, at an SE ratio ``centre`` and SD ``sd``."""
+    low, high = Margins().calibration_se_ratio
+    half = stats.norm.ppf(0.995) * sd
+    return float(
+        stats.norm.cdf((high - half - centre) / sd) - stats.norm.cdf((low + half - centre) / sd)
+    )
+
+
 def g0_pass(
     replicates: int, nu: float, kurtosis: float, *, bootstrap: bool, centre: float | None = None
 ) -> float:
-    """The chance G0's 99% interval lies inside the band, at an SE ratio of ``centre``.
-
-    ``centre`` defaults to :func:`c4` at ``nu``, the expectation under calibration.
-    """
+    """G0's pass chance at the formula SD; ``centre`` defaults to :func:`c4` at ``nu``."""
     sd = se_ratio_sd(replicates, nu, kurtosis, bootstrap=bootstrap)
-    mu = c4(nu) if centre is None else centre
-    low, high = Margins().calibration_se_ratio
-    half = stats.norm.ppf(0.995) * sd
-    return float(stats.norm.cdf((high - half - mu) / sd) - stats.norm.cdf((low + half - mu) / sd))
+    return g0_pass_at(c4(nu) if centre is None else centre, sd)
 
 
-def cell_pass(cell: Cell, replicates: int, kurtosis: float) -> float:
-    """A gated cell's worst arm's G0 pass probability: the arms share the draws."""
-    out = []
-    for arm in cell.arm_names(POSITIVE):
-        nu = declared_df(cell, arm)
-        out.append(g0_pass(replicates, nu, kurtosis, bootstrap=arm.endswith("bootstrap")))
-    return min(out)
+def arm_sd(
+    cell: Cell, arm: str, replicates: int, kurtosis: float, influence_sd: float = math.nan
+) -> float:
+    """An arm's SE-ratio SD at ``replicates``: the larger of the formula's and the oracle's.
+
+    The formula understates the replicate variance's dispersion under this law's heavy PSU
+    totals but overstates the ratio's, since the SE and the error are correlated (review N4);
+    the oracle Monte Carlo's influence SD measures the ratio's directly. The larger is kept.
+    """
+    nu = declared_df(cell, arm)
+    formula = se_ratio_sd(replicates, nu, kurtosis, bootstrap=arm_type(arm) == "bootstrap")
+    if not math.isfinite(influence_sd):
+        return formula
+    return max(formula, influence_sd / math.sqrt(replicates))
 
 
-def family_pass(replicates: int, kurtosis: Mapping[str, float] | float = 3.5) -> float:
-    """The family of the ten gated cells' joint G0 pass probability."""
+def cell_pass(
+    cell: Cell,
+    replicates: int,
+    centres: Mapping[str, float],
+    kurtosis: float = 3.5,
+    influence_sds: Mapping[str, float] | None = None,
+) -> float:
+    """A gated cell's G0 pass chance: the product over its counted arms at their centres.
+
+    The arms share draws, so the product is a lower bound on the joint pass.
+    """
     product = 1.0
-    for name in GATED_CELLS:
-        k = kurtosis if isinstance(kurtosis, float) else kurtosis[name]
-        product *= cell_pass(CELLS[name], replicates, float(k))
+    for arm in sized_arms(cell):
+        spread = math.nan if influence_sds is None else influence_sds.get(arm, math.nan)
+        product *= g0_pass_at(centres[arm], arm_sd(cell, arm, replicates, kurtosis, spread))
     return product
 
 
-def sized_replicates(kurtosis: Mapping[str, float] | float = 3.5) -> int:
-    """The declared R: from 5,600 by 400 until the family reaches 0.95, capped at 8,000."""
-    r = PROPERTY_REPLICATES
-    while r < R_CAP and family_pass(r, kurtosis) < FAMILY_TARGET:
-        r += R_STEP
-    return r
+def _kurtosis_of(kurtosis: Mapping[str, float] | float, name: str) -> float:
+    return float(kurtosis) if isinstance(kurtosis, (int, float)) else float(kurtosis[name])
+
+
+def family_false_red(
+    replicates: Mapping[str, int],
+    centres: Mapping[str, Mapping[str, float]],
+    kurtosis: Mapping[str, float] | float = 3.5,
+    influence_sds: Mapping[str, Mapping[str, float]] | None = None,
+) -> float:
+    """The chance a correct estimator turns at least one gated cell red on G0."""
+    product = 1.0
+    for name in GATED_CELLS:
+        product *= cell_pass(
+            CELLS[name],
+            replicates[name],
+            centres[name],
+            _kurtosis_of(kurtosis, name),
+            None if influence_sds is None else influence_sds.get(name),
+        )
+    return 1.0 - product
+
+
+def size_cells(
+    centres: Mapping[str, Mapping[str, float]],
+    kurtosis: Mapping[str, float] | float = 3.5,
+    influence_sds: Mapping[str, Mapping[str, float]] | None = None,
+) -> dict[str, int]:
+    """Each gated cell's R: the declared sizing rule (review B1).
+
+    From :data:`PROPERTY_REPLICATES` by :data:`R_STEP` until the cell's G0 pass reaches
+    :data:`CELL_TARGET`; then, while the family's false-red chance exceeds
+    :data:`FAMILY_FALSE_RED_CEILING`, the weakest cell by :data:`R_STEP`. No count passes
+    :data:`R_CAP`; a cell held at the cap below its target is the pilot's ``extend`` flag, and
+    then the family step does not run.
+    """
+
+    def passing(name: str, r: int) -> float:
+        return cell_pass(
+            CELLS[name],
+            r,
+            centres[name],
+            _kurtosis_of(kurtosis, name),
+            None if influence_sds is None else influence_sds.get(name),
+        )
+
+    sized: dict[str, int] = {}
+    for name in GATED_CELLS:
+        r = PROPERTY_REPLICATES
+        while r < R_CAP and passing(name, r) < CELL_TARGET:
+            r += R_STEP
+        sized[name] = r
+    if any(passing(name, sized[name]) < CELL_TARGET for name in GATED_CELLS):
+        # A cell held at the cap below its target: the pilot extends that cell's arms before
+        # any count is declared, so no other cell is stepped on its account.
+        return sized
+    while family_false_red(sized, centres, kurtosis, influence_sds) > FAMILY_FALSE_RED_CEILING:
+        open_cells = [name for name in GATED_CELLS if sized[name] < R_CAP]
+        if not open_cells:
+            break
+        weakest = min(open_cells, key=lambda name: passing(name, sized[name]))
+        sized[weakest] += R_STEP
+    return sized
 
 
 def g1_pass(replicates: int, coverage: float, withheld_share: float = 0.0) -> float:
@@ -876,23 +1192,40 @@ def g1_pass(replicates: int, coverage: float, withheld_share: float = 0.0) -> fl
     return float(stats.binom.pmf(hits, replicates, rate)[lower >= floor].sum())
 
 
+def withheld_allowance(draws: int, rate: float = WITHHELD_RATE) -> int:
+    """The most pilot draws with a withheld refit an (R) type may show and stay a positive."""
+    return int(stats.binom.ppf(0.99, draws, rate))
+
+
 # --------------------------------------------------------------------------- red reading
 
-#: The reading of a red row, declared before any run (plan rev 6 section 5.1, review F15).
+#: The reading of a red row, declared before any run (plan rev 6 section 5.1, review F15;
+#: design review S1). An arm's *reference* is its expected SE ratio under this law: the
+#: pilot's plug-in centre (the oracle Monte Carlo's ratio for the arm's layout and type, times
+#: the arm's paired fit factors), committed in ``pilot-centres.csv``.
 RED_READING: Final[dict[str, str]] = {
     "g0": (
         "a red G0 row is a finite-sample red only when the 99% interval of its SE ratio "
-        "contains c4(nu) at the arm's nu (nu_eff for a bootstrap arm), the upper end of its "
-        "exact coverage interval is at or above 0.95, and the diagnosis finds no defect; it "
-        "then goes to reporting with an owner row in the roadmap's Red-cell owners table"
+        "contains the arm's reference, its expected SE ratio under this law (the pilot's "
+        "plug-in centre), the upper end of its exact coverage interval is at or above 0.95, "
+        "and the diagnosis finds no defect; it then goes to reporting with an owner row in the "
+        "roadmap's Red-cell owners table"
     ),
     "df_floor": (
-        "a red df-15 row with green df-31 and df-63 rows sets REPLICATE_DF_FLOOR to 31, a "
-        "declared outcome with no rerun"
+        "a df-15 row that is a calibration failure (its SE-ratio interval wholly below 0.93 or "
+        "wholly below its reference, or the lower end of its exact coverage interval below "
+        "0.90), with green df-31 and df-63 rows of the same arm, sets REPLICATE_DF_FLOOR to 31, "
+        "a declared outcome with no rerun; a red df-15 row that is not a calibration failure "
+        "is read by the g0 clause and moves no floor"
     ),
     "refit": (
         "a red (R) arm with green (L) arms on the same cell, and no defect found, withdraws "
         "that type's (R) row and keeps the route experimental for it"
+    ),
+    "refit_misspecified": (
+        "a red (R) arm on A31m, which has no (L) positive, with green (L) arms on A31 (the same "
+        "layout under the correct outcome) and no defect found, withdraws that type's (R) row "
+        "under a misspecified outcome and keeps the route experimental for it there"
     ),
     "control": "a red control, or any other red row, is a defect suspect",
     "fixed": (
@@ -902,13 +1235,25 @@ RED_READING: Final[dict[str, str]] = {
 }
 
 
-def finite_sample_red(row: Mapping[str, Any], nu: float) -> bool:
+def finite_sample_red(row: Mapping[str, Any], reference: float) -> bool:
     """Whether a red G0 row meets the declared reading's two measurable clauses.
 
+    ``reference`` is the arm's expected SE ratio under the law (its pilot plug-in centre).
     The third clause, a diagnosis that finds no defect, is the row thread's.
     """
     low, high = float(row["se_ratio_ci_lower"]), float(row["se_ratio_ci_upper"])
-    return bool(low <= c4(nu) <= high and float(row["coverage_ci_upper"]) >= 1.0 - ALPHA)
+    return bool(low <= reference <= high and float(row["coverage_ci_upper"]) >= 1.0 - ALPHA)
+
+
+def calibration_failure(row: Mapping[str, Any], reference: float) -> bool:
+    """Whether a row fails calibration in the df-floor clause's sense, not only G0's power."""
+    high = float(row["se_ratio_ci_upper"])
+    low_band = Margins().calibration_se_ratio[0]
+    return bool(
+        high < low_band
+        or high < reference
+        or float(row["coverage_ci_lower"]) < Margins().coverage_floor
+    )
 
 
 # ---------------------------------------------------------------------------- record
@@ -944,19 +1289,47 @@ FIT_SECONDS: Final[dict[str, float]] = {
 }
 #: The budget's margin over the measured work.
 BUDGET_MARGIN: Final[float] = 1.25
+#: Measured CPU seconds per oracle draw by layout (100 draws each, single-threaded, the same
+#: machine as :data:`FIT_SECONDS`, 2026-11-29).
+ORACLE_SECONDS: Final[dict[str, float]] = {
+    "L15": 0.0046,
+    "L31": 0.0078,
+    "L63": 0.0325,
+    "S3": 0.0084,
+    "U": 0.0036,
+    "P": 0.0198,
+}
 
 
-def budget_cpu_hours(seconds: Mapping[str, float] = FIT_SECONDS) -> float:
-    """The declared run's CPU-hours: property phase, pilot and primary, with the margin.
+def run_cpu_hours(seconds: Mapping[str, float] = FIT_SECONDS) -> float:
+    """The declared run's measured work in CPU-hours: the property phase and the primary.
 
     The primary fits the ``A31/linearized`` part's single fit, counted at that part's cost.
     """
     work = 0.0
     for name, cell in CELLS.items():
         for part in parts(cell):
-            per_key = seconds[f"{name}/{part}"]
-            work += per_key * (cell.replicates + min(cell.replicates, PILOT_DRAWS))
+            work += seconds[f"{name}/{part}"] * cell.replicates
     work += seconds["A31/linearized"] * PRIMARY_REPLICATES
+    return work / 3600.0
+
+
+def budget_cpu_hours(seconds: Mapping[str, float] = FIT_SECONDS) -> float:
+    """The declared run's budget: :func:`run_cpu_hours` with :data:`BUDGET_MARGIN`."""
+    return BUDGET_MARGIN * run_cpu_hours(seconds)
+
+
+def pilot_cpu_hours(
+    seconds: Mapping[str, float] = FIT_SECONDS, oracle: Mapping[str, float] = ORACLE_SECONDS
+) -> float:
+    """The pilot's budget: its fits at :data:`PILOT_DRAWS` per cell and the oracle Monte Carlo."""
+    work = 0.0
+    for name, cell in CELLS.items():
+        for part in parts(cell):
+            work += seconds[f"{name}/{part}"] * min(cell.replicates, PILOT_DRAWS)
+    work += sum(oracle[layout] for layout in LAYOUTS) * ORACLE_DRAWS
+    # The pilot rows' own oracle values, one per pilot draw of a gated cell.
+    work += sum(oracle[layout_of(name)] * PILOT_DRAWS for name in GATED_CELLS)
     return BUDGET_MARGIN * work / 3600.0
 
 
@@ -1044,7 +1417,18 @@ CONFIGURATION: Final[dict[str, Any]] = {
     "controls": {name: list(rule) for name, rule in CONTROLS.items()},
     "fay_rho": designs.FAY_RHO,
     "bootstrap_replicates": designs.BOOTSTRAP_REPLICATES,
-    "withheld_share_ceiling": WITHHELD_SHARE_CEILING,
+    "withheld_rate": WITHHELD_RATE,
+    "sized_replicates": dict(SIZED_REPLICATES),
+    "cell_target": CELL_TARGET,
+    "family_false_red_ceiling": FAMILY_FALSE_RED_CEILING,
+    "oracle_draws": ORACLE_DRAWS,
+    "identities": {
+        "rows": dict(IDENTITY_ARMS),
+        "where": "cells of two PSUs per declared stratum: A15-A63, B15-B63 (published, not "
+        "counted as separate measurements)",
+        "arithmetic_witnesses": ["fay_with_brr_constants", "jkn_with_jk1_constants"],
+    },
+    "pilot_cpu_hours": PILOT_CPU_HOURS,
     "primary_replicates": PRIMARY_REPLICATES,
     "budget_cpu_hours": BUDGET_CPU_HOURS,
     "red_reading": dict(RED_READING),
@@ -1092,7 +1476,16 @@ def _primary(
 
 
 def draw_and_fit(*, replicates: int, n: int, n_jobs: int = STUDY_JOBS) -> replication.PhaseResult:
-    """Every replication of the primary: (L) BRR on the A31 layout."""
+    """Every replication of the primary: (L) BRR on the A31 layout.
+
+    At the declared count it refuses until the pilot is read (review N2), so a declared run
+    stops before the primary spends its fits and leaves artifacts; a smoke's other count runs.
+    """
+    if replicates == PRIMARY_REPLICATES and not PILOT_READ:
+        raise RuntimeError(
+            f"{SLUG} is declared and not sized: the declared primary waits for the pilot "
+            "(PILOT_READ) like the property phase"
+        )
     outcomes = replication.fit_primary(
         [(PRIMARY_SCENARIO, replicate, n) for replicate in range(replicates)],
         _primary,

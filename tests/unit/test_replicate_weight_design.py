@@ -222,7 +222,7 @@ def test_the_cells_are_the_plans() -> None:
     assert {cells[name].folds for name in ("B15", "B31", "B63")} == {2}
     assert (cells["S3"].folds, cells["U"].folds, cells["R0"].folds) == (3, 5, 5)
     assert len(study.GATED_CELLS) == 10
-    assert {cell.replicates for cell in cells.values() if cell.gated} == {study.PROPERTY_REPLICATES}
+    assert {n: c.replicates for n, c in cells.items() if c.gated} == study.SIZED_REPLICATES
     assert (cells["R0"].replicates, cells["UW"].replicates) == (3_200, 2_000)
     for name in ("A31", "B31"):
         assert set(cells[name].arm_names(study.CONTROL)) == {
@@ -307,26 +307,139 @@ def test_each_linearized_arm_off_one_fit_is_that_types_own_fit(cross_fit: bool) 
 # ---- sizing ---------------------------------------------------------------------------------
 
 
-def test_the_family_of_ten_is_sized_as_the_plan_reads() -> None:
-    assert study.family_pass(5_600) == pytest.approx(0.965, abs=5e-4)
-    assert study.family_pass(5_200) < study.FAMILY_TARGET
-    assert study.family_pass(5_600, 4.0) == pytest.approx(0.899, abs=5e-4)
-    assert study.family_pass(6_000, 4.0) == pytest.approx(0.932, abs=5e-4)
-    assert study.sized_replicates(3.5) == study.PROPERTY_REPLICATES
-    assert study.sized_replicates(4.0) == 6_400
+def test_the_cells_are_sized_at_the_planned_centres() -> None:
+    """Review B1: each cell at its arms' centres, not at c4, and the family's false red."""
+    sized = study.size_cells(study.PLANNED_CENTRES)
+    assert sized == study.SIZED_REPLICATES
+    assert {name: cell.replicates for name, cell in study.CELLS.items() if cell.gated} == sized
     for name in study.GATED_CELLS:
-        assert (
-            study.cell_pass(study.CELLS[name], study.PROPERTY_REPLICATES, 3.5) >= study.CELL_TARGET
-        )
-    # A bootstrap arm reads nu_eff: 13.9, 18.2, 26.1, 26.8 and 47.9 at df 15, 20, 30, 31, 63.
-    assert [round(study.bootstrap_df(df), 1) for df in (15, 20, 30, 31, 63)] == [
-        13.9,
-        18.2,
-        26.1,
-        26.8,
-        47.9,
-    ]
-    assert study.c4(15) == pytest.approx(0.9835, abs=5e-5)
+        cell = study.CELLS[name]
+        assert study.PROPERTY_REPLICATES <= sized[name] < study.R_CAP
+        assert sized[name] % study.R_STEP == 0
+        centres = study.PLANNED_CENTRES[name]
+        assert set(study.sized_arms(cell)) <= set(centres)
+        assert study.cell_pass(cell, sized[name], centres) >= study.CELL_TARGET, name
+    false_red = study.family_false_red(sized, study.PLANNED_CENTRES)
+    assert false_red <= study.FAMILY_FALSE_RED_CEILING
+    # The rule steps the weakest cell, so one step less there would break the ceiling or a cell.
+    weakest = min(
+        study.GATED_CELLS,
+        key=lambda n: study.cell_pass(study.CELLS[n], sized[n], study.PLANNED_CENTRES[n]),
+    )
+    smaller = {**sized, weakest: sized[weakest] - study.R_STEP}
+    assert (
+        study.family_false_red(smaller, study.PLANNED_CENTRES) > study.FAMILY_FALSE_RED_CEILING
+        or study.cell_pass(study.CELLS[weakest], smaller[weakest], study.PLANNED_CENTRES[weakest])
+        < study.CELL_TARGET
+    )
+
+
+def test_a_centre_below_c4_fails_the_c4_sizing() -> None:
+    """The witness of B1: A15's (L) bootstrap at 0.952 fails G0 at the old R; c4 would pass."""
+    cell = study.CELLS["A15"]
+    arm = "linearized_bootstrap"
+    sd = study.arm_sd(cell, arm, 5_600, 3.5)
+    assert study.g0_pass_at(study.c4(study.declared_df(cell, arm)), sd) > 0.98
+    assert study.g0_pass_at(0.952, sd) < 0.35
+    assert (
+        study.g0_pass_at(0.952, study.arm_sd(cell, arm, study.SIZED_REPLICATES["A15"], 3.5)) > 0.9
+    )
+    # The band is the declared one: a centre of 0.95 stays inside it and is read, not moved.
+    assert study.Margins().calibration_se_ratio == (0.93, 1.07)
+
+
+def test_a_cell_the_cap_cannot_size_is_flagged_not_spread() -> None:
+    """A centre too near the band's edge holds its cell at the cap; no other cell is stepped."""
+    centres = {**study.PLANNED_CENTRES, "A15": dict.fromkeys(study.PLANNED_CENTRES["A15"], 0.935)}
+    sized = study.size_cells(centres)
+    assert sized["A15"] == study.R_CAP
+    assert study.cell_pass(study.CELLS["A15"], study.R_CAP, centres["A15"]) < study.CELL_TARGET
+    assert sized["B15"] == study.PROPERTY_REPLICATES
+
+
+def test_the_sizing_counts_each_measurement_once() -> None:
+    """Review N1: on two PSUs per stratum (L) Fay and JKn are identities of (L) BRR."""
+    for name in ("A15", "A31", "A63", "B15", "B31", "B63"):
+        cell = study.CELLS[name]
+        assert study.identical_to(cell, "linearized_fay") == "linearized_brr"
+        assert study.identical_to(cell, "linearized_jkn") == "linearized_brr"
+        assert "linearized_brr" in study.sized_arms(cell)
+        assert not {"linearized_fay", "linearized_jkn"} & set(study.sized_arms(cell))
+    assert study.sized_arms(study.CELLS["S3"]) == ("linearized_jkn", "linearized_bootstrap")
+    assert study.identical_to(study.CELLS["R0"], "linearized_jkn") is None
+    assert "refit_jkn" in study.sized_arms(study.CELLS["A15"])
+
+
+def test_an_arm_sd_is_the_larger_of_the_formula_and_the_oracle() -> None:
+    cell = study.CELLS["A31"]
+    formula = study.se_ratio_sd(5_600, 31.0, 3.5, bootstrap=False)
+    assert study.arm_sd(cell, "linearized_brr", 5_600, 3.5) == formula
+    assert study.arm_sd(cell, "linearized_brr", 5_600, 3.5, 0.1) == formula
+    assert study.arm_sd(cell, "linearized_brr", 5_600, 3.5, 2.0) == pytest.approx(2 / 5_600**0.5)
+
+
+def test_the_oracle_fast_path_is_the_packages_own_design() -> None:
+    """The oracle Monte Carlo's reused designs give the resolved designs' SEs on every type."""
+    for layout in ("L15", "L31", "S3", "U"):
+        cell = study.CELLS[study.LAYOUTS[layout][0]]
+        types = study.layout_types(layout)
+        templates = study._templates(cell, types)
+        assert templates is not None
+        for index in range(2):
+            frame = study.draw(cell, 4_000 + index)
+            fast = study.oracle_values(cell, frame, 77 + index, types, templates)
+            exact = study.oracle_values(cell, frame, 77 + index, types)
+            assert fast[0] == exact[0]
+            for kind in types:
+                assert fast[1][kind] == pytest.approx(exact[1][kind], rel=1e-12), (layout, kind)
+            # A nonzero witness: another Rao-Wu seed moves the bootstrap SE.
+            if "bootstrap" in types:
+                other = study.oracle_values(cell, frame, 78 + index, types, templates)
+                assert other[1]["bootstrap"] != fast[1]["bootstrap"]
+    assert study._templates(study.CELLS["P"], ("BRR",)) is None
+    assert set(study.LAYOUTS) == set(study.ORACLE_SECONDS)
+    assert sorted(c for cells in study.LAYOUTS.values() for c in cells) == sorted(study.GATED_CELLS)
+
+
+def test_the_ratio_influence_is_the_ratios_linearization() -> None:
+    rng = np.random.default_rng(3)
+    psi = rng.normal(size=4_000)
+    se = 0.97 + 0.1 * rng.normal(size=4_000)
+    ratio, influence = study.ratio_influence(se, psi)
+    assert ratio == pytest.approx(se.mean() / psi.std(ddof=1))
+    assert abs(influence.mean()) < 1e-3  # zero up to the (N - 1) / N of the sample variance
+    # Perturb one draw's SE: the ratio moves by delta / (N sd), its influence derivative.
+    bumped = se.copy()
+    bumped[0] += 1e-3
+    moved, _ = study.ratio_influence(bumped, psi)
+    assert (moved - ratio) * 4_000 == pytest.approx(1e-3 / psi.std(ddof=1), rel=1e-6)
+
+
+def test_the_plug_in_centre_is_the_oracle_ratio_times_the_fit_factors() -> None:
+    rng = np.random.default_rng(5)
+    draws = 400
+    psi_or = 1 + 0.2 * rng.normal(size=draws)
+    se_or = 0.2 * (1 + 0.2 * rng.normal(size=draws)) ** 2
+    rows = pd.DataFrame(
+        {
+            "cell": "A15__linearized_brr",
+            "role": study.POSITIVE,
+            "replicate": np.arange(draws),
+            "estimate": 1 + 1.1 * (psi_or - 1),
+            "std_error": 0.95 * se_or,
+            "oracle_estimate": psi_or,
+            "oracle_std_error": se_or,
+        }
+    )
+    oracle = pd.DataFrame(
+        [{"layout": "L15", "type": "BRR", "ratio": 0.972, "ratio_se": 0.0035, "influence_sd": 0.7}]
+    )
+    table = pilot.centres(rows, oracle, resamples=50)
+    row = table.iloc[0]
+    assert row["se_factor"] == pytest.approx(0.95)
+    assert row["var_factor"] == pytest.approx(1.21)
+    assert row["centre"] == pytest.approx(0.972 * 0.95 / 1.1)
+    assert 0.0 < row["centre_se"] < 0.01
 
 
 def test_g1_passes_with_and_without_withheld_refits() -> None:
@@ -334,9 +447,27 @@ def test_g1_passes_with_and_without_withheld_refits() -> None:
     assert study.g1_pass(study.PROPERTY_REPLICATES, 0.93) > 0.9999
     assert study.g1_pass(study.PROPERTY_REPLICATES, 0.95, 0.035) >= 0.95
     assert study.g1_pass(study.PROPERTY_REPLICATES, 0.94, 0.025) >= 0.95
-    # At coverage 0.93 the two-sided interval passes with 0.94 at a 0.015 share: the pilot's
-    # withheld ceiling binds the arm before G1's own power does.
-    assert study.g1_pass(study.PROPERTY_REPLICATES, 0.93, 0.015) >= 0.93
+    # At coverage 0.93 the two-sided interval passes with 0.94 at the declared withheld rate.
+    assert study.g1_pass(study.PROPERTY_REPLICATES, 0.93, study.WITHHELD_RATE) >= 0.93
+
+
+def test_the_withheld_rule_tolerates_draws_at_the_declared_rate() -> None:
+    """Review S3: the allowance is the one-sided 99% binomial quantile, not zero."""
+    assert study.withheld_allowance(400) == 12
+    assert stats.binom.sf(study.withheld_allowance(400), 400, study.WITHHELD_RATE) <= 0.01
+
+    def frame(hits: int, draws: int = 400) -> pd.DataFrame:
+        return pd.DataFrame(
+            {
+                "cell": "A15__refit_brr",
+                "withheld": [1] * hits + [0] * (draws - hits),
+                "failed_refits": 0,
+            }
+        )
+
+    assert bool(pilot.withheld(frame(1))["declared_positive"].iloc[0])
+    assert bool(pilot.withheld(frame(12))["declared_positive"].iloc[0])
+    assert not bool(pilot.withheld(frame(13))["declared_positive"].iloc[0])
 
 
 def test_the_controls_have_power_at_the_plan_time_ratios() -> None:
@@ -381,7 +512,10 @@ def test_a_deterministic_mutation_has_power_zero_or_one() -> None:
 
 def test_the_budget_is_the_measured_work_with_its_margin() -> None:
     hours = study.budget_cpu_hours()
+    assert hours == pytest.approx(study.BUDGET_MARGIN * study.run_cpu_hours())
     assert hours <= study.BUDGET_CPU_HOURS < hours + 1.0
+    pilot_hours = study.pilot_cpu_hours()
+    assert pilot_hours <= study.PILOT_CPU_HOURS < pilot_hours + 0.5
     assert set(study.FIT_SECONDS) == {
         f"{name}/{part}" for name, cell in study.CELLS.items() for part in study.parts(cell)
     }
@@ -412,12 +546,26 @@ def test_every_control_pairs_with_a_positive_of_its_own_cell() -> None:
         assert roles[properties.arm_of(positive)] == study.POSITIVE
 
 
-def test_the_red_reading_reads_c4_and_the_coverage_upper_end() -> None:
-    nu = 15.0
-    inside = {"se_ratio_ci_lower": 0.95, "se_ratio_ci_upper": 0.99, "coverage_ci_upper": 0.951}
-    assert study.finite_sample_red(inside, nu)
-    assert not study.finite_sample_red({**inside, "se_ratio_ci_lower": 0.99}, nu)
-    assert not study.finite_sample_red({**inside, "coverage_ci_upper": 0.949}, nu)
+def test_the_red_reading_reads_the_reference_and_the_coverage_upper_end() -> None:
+    """Review S1: the reference is the arm's expected ratio under the law, not c4 or 1."""
+    reference = 0.957
+    inside = {"se_ratio_ci_lower": 0.925, "se_ratio_ci_upper": 0.96, "coverage_ci_upper": 0.951}
+    assert study.finite_sample_red(inside, reference)
+    assert not study.finite_sample_red(inside, study.c4(15))
+    assert not study.finite_sample_red({**inside, "se_ratio_ci_upper": 0.955}, reference)
+    assert not study.finite_sample_red({**inside, "coverage_ci_upper": 0.949}, reference)
+
+
+def test_the_df_floor_reads_only_a_calibration_failure() -> None:
+    """Review S1: a power shortfall inside the band moves no floor."""
+    shortfall = {"se_ratio_ci_lower": 0.925, "se_ratio_ci_upper": 0.96, "coverage_ci_lower": 0.93}
+    assert not study.calibration_failure(shortfall, 0.957)
+    assert study.calibration_failure({**shortfall, "se_ratio_ci_upper": 0.929}, 0.957)
+    assert study.calibration_failure({**shortfall, "se_ratio_ci_upper": 0.95}, 0.957)
+    assert study.calibration_failure({**shortfall, "coverage_ci_lower": 0.899}, 0.957)
+    assert "refit_misspecified" in study.RED_READING
+    assert "A31m" in study.RED_READING["refit_misspecified"]
+    assert "calibration failure" in study.RED_READING["df_floor"]
 
 
 def test_the_control_rules_read_their_side() -> None:
@@ -430,18 +578,47 @@ def test_the_control_rules_read_their_side() -> None:
 
 
 def test_a_declared_run_refuses_until_the_pilot_is_read() -> None:
-    pilot_files = [PILOT_DIR / name for name in ("pilot-summary.csv", "pilot-sizing.csv")]
+    pilot_files = [PILOT_DIR / name for name in pilot.PILOT_FILES]
     if not study.PILOT_READ:
         assert not any(path.exists() for path in pilot_files)
         with pytest.raises(RuntimeError, match="declared and not sized"):
             properties.generate_property_rows(n_jobs=1)
+        # Review N2: the declared primary refuses before it fits.
+        with pytest.raises(RuntimeError, match="declared and not sized"):
+            study.draw_and_fit(replicates=study.PRIMARY_REPLICATES, n=study.PRIMARY_N)
         return
-    sizing = pd.read_csv(PILOT_DIR / "pilot-sizing.csv")
-    sized = int(sizing.loc[sizing["kind"] == "sized", "replicates"].iloc[0])
-    assert sized == study.PROPERTY_REPLICATES
-    assert bool(pd.read_csv(PILOT_DIR / "pilot-levers.csv")["met"].all())
-    withheld = pd.read_csv(PILOT_DIR / "pilot-withheld.csv")
+    _check_the_committed_pilot()
+
+
+def _check_the_committed_pilot() -> None:
+    """Review S2: every pilot decision recomputed from the committed rows, none trusted."""
+    rows = pd.read_csv(PILOT_DIR / "pilot-rows.csv.gz")
+    oracle = pd.read_csv(PILOT_DIR / "pilot-oracle.csv")
+    assert (oracle["draws"] == study.ORACLE_DRAWS).all()
+    assert set(oracle["layout"]) == set(study.LAYOUTS)
+    summary = properties.summarize_properties(rows)
+    withheld = pilot.withheld(rows)
     for _, row in withheld.iterrows():
         name, arm = str(row["cell"]).split("__", 1)
         declared = arm in study.CELLS[name].arm_names(study.POSITIVE)
         assert declared == bool(row["declared_positive"]), row["cell"]
+    centres = pilot.centres(rows, oracle)
+    committed = pd.read_csv(PILOT_DIR / "pilot-centres.csv")
+    assert np.allclose(centres["centre"], committed["centre"], rtol=1e-9)
+    sized, centre_map, spread, kurt = pilot.sized_from(rows, centres, withheld)
+    assert sized == study.SIZED_REPLICATES
+    for name in study.GATED_CELLS:
+        cell = study.CELLS[name]
+        passing = study.cell_pass(cell, sized[name], centre_map[name], kurt[name], spread.get(name))
+        assert passing >= study.CELL_TARGET, name
+    assert study.family_false_red(sized, centre_map, kurt, spread) <= study.FAMILY_FALSE_RED_CEILING
+    sizing = pilot.sizing(rows, summary, centres, withheld)
+    power = sizing.loc[sizing["kind"] == "control_power", "value"]
+    assert len(power) and (power >= 0.95).all()
+    assert bool(pilot.levers(summary)["met"].all())
+    timing = pilot.timing(rows, sized)
+    work = (
+        float(timing["run_cpu_hours"].iloc[-1])
+        + study.FIT_SECONDS["A31/linearized"] * study.PRIMARY_REPLICATES / 3600.0
+    )
+    assert study.BUDGET_MARGIN * work <= study.BUDGET_CPU_HOURS
