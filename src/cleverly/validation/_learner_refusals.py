@@ -19,6 +19,7 @@ from .._refusal import Refusal, RefusalReason
 
 __all__ = [
     "NON_TMLE_CONDITION",
+    "family_refusal",
     "learner_tools_refusal",
 ]
 
@@ -56,6 +57,45 @@ def _fitted_method(result: Any) -> str:
     return str(getattr(result, "fitted_method", "unknown"))
 
 
+def _gap(family: str, part: str, what: str) -> Refusal:
+    return Refusal(
+        RefusalReason.IMPLEMENTATION_GAP,
+        f"{what} refuses a {family} fit: the learner tools for {family} are Part {part} of X130.",
+        alternative=(
+            "Read the out-of-fold nuisance fits with diagnostics.nuisance_models(), and "
+            "refit on subsamples with refute(tests=('subset',))."
+        ),
+        roadmap="X130",
+    )
+
+
+def family_refusal(family: str, what: str = "learners()") -> Refusal | None:
+    """The record a family's ``learners`` capability row declares before its fit is read.
+
+    Parameters
+    ----------
+    family : str
+        A result family of :data:`~cleverly.assessment.ASSESSMENT_CAPABILITIES`.
+    what : str
+        The request's name in the refusal text.
+
+    Returns
+    -------
+    Refusal or None
+        ``None`` for the point family, whose TMLE fits run the tools. The structural family
+        redirects (the SNMM is its only method); every other family is a later part's gap.
+        :func:`learner_tools_refusal` then resolves the row for the fit's own method.
+    """
+    if family == "structural":
+        return Refusal(
+            RefusalReason.API_REDIRECTION,
+            f"{what} refuses a snmm fit: {NON_TMLE_CONDITION}",
+            alternative=_REDIRECTS[("structural", "snmm")],
+        )
+    part = _LATER_PARTS.get(family)
+    return None if part is None else _gap(family, part, what)
+
+
 def learner_tools_refusal(result: Any, what: str = "the learner tools") -> Refusal | None:
     """The record that refuses ``what`` on ``result``, or ``None`` when it runs.
 
@@ -81,15 +121,4 @@ def learner_tools_refusal(result: Any, what: str = "the learner tools") -> Refus
             alternative=redirect,
         )
     part = _LATER_PARTS.get(family)
-    if part is not None:
-        return Refusal(
-            RefusalReason.IMPLEMENTATION_GAP,
-            f"{what} refuses a {family} fit: the learner tools for {family} are Part {part} "
-            "of X130.",
-            alternative=(
-                "Read the out-of-fold nuisance fits with diagnostics.nuisance_models(), and "
-                "refit on subsamples with refute(tests=('subset',))."
-            ),
-            roadmap="X130",
-        )
-    return None
+    return None if part is None else _gap(family, part, what)
