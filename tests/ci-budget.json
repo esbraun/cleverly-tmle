@@ -4,10 +4,6 @@
   "few-cluster-floor-tmle": {
    "owner": "Speed up cleverly-tmle CI (follow-up: the study's property-verdict recomputation)",
    "seconds": 1650
-  },
-  "omitted-variable-bound-plugin-se": {
-   "owner": "Speed up cleverly-tmle CI (follow-up: the study's failure-accounting recomputation)",
-   "seconds": 1550
   }
  },
  "unit_seconds": 1500

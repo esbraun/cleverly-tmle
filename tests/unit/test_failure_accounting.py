@@ -347,7 +347,18 @@ class TestCandidateSets:
             seen.append(spread_values.tobytes() + b"|" + se_values.tobytes())
             return real(spread_values, se_values, **options)  # type: ignore[arg-type]
 
+        real_each = failures.bootstrap_each
+
+        def spy_each(candidates: list[dict[str, np.ndarray]], *args: object, **options: object):  # type: ignore[no-untyped-def]
+            # The candidate fills share one draw of indices: each is still one SE-ratio band.
+            seen.extend(
+                candidate["spread"].tobytes() + b"|" + candidate["std_error"].tobytes()
+                for candidate in candidates
+            )
+            return real_each(candidates, *args, **options)  # type: ignore[arg-type]
+
         monkeypatch.setattr(failures, "_se_ratio", spy)
+        monkeypatch.setattr(failures, "bootstrap_each", spy_each)
         failures.truth_legs(group, k, record=record, seed=1)
 
         def key(values: np.ndarray, std_errors: np.ndarray) -> bytes:
@@ -1196,3 +1207,27 @@ class TestPrimaryBound:
         assert declared["margin:reference_failure_bound"] == 0.01
         assert declared["margin:reference_failures_allowed"] == 2.0
         assert "margin:subject_failure_bound" not in declared
+
+
+def test_one_draw_for_every_candidate_gives_each_candidate_its_own_bootstrap() -> None:
+    """``bootstrap_each`` returns, byte for byte, what a bootstrap of each candidate returns."""
+    from tests.studies.evidence.inference import bootstrap, bootstrap_each
+
+    rng = np.random.default_rng(3)
+    spread, ses = rng.normal(size=403), rng.uniform(0.5, 1.5, size=403)
+    shared = failures.filled(ses, 3, float(ses.min()))
+    candidates = [
+        {"spread": failures.filled(spread, 3, 0.0), "std_error": failures.filled(ses, 3, 2.0)}
+    ]
+    candidates += [{"spread": failures.vertex(spread, 3, j), "std_error": shared} for j in range(4)]
+
+    def ratio(draw: dict[str, np.ndarray]) -> np.ndarray:
+        return draw["std_error"].mean(axis=1) / draw["spread"].std(axis=1, ddof=1)
+
+    each = bootstrap_each(candidates, ratio, replicates=2_500, seed=11, batch_size=1_000)
+    for columns, samples in zip(candidates, each, strict=True):
+        alone = bootstrap(columns, {"r": ratio}, replicates=2_500, seed=11, batch_size=1_000)["r"]
+        assert samples.tobytes() == alone.tobytes()
+    # Mutation: a draw per candidate from a stream already advanced gives other samples.
+    advanced = bootstrap(candidates[1], {"r": ratio}, replicates=2_500, seed=12)["r"]
+    assert advanced.tobytes() != each[1].tobytes()
