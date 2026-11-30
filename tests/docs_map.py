@@ -531,7 +531,11 @@ AREAS: tuple[Area, ...] = (
     ),
     _area(
         "blip projection",
-        (S + "longitudinal/blip.py", S + "longitudinal/_blip_summary.py"),
+        (
+            S + "longitudinal/blip.py",
+            S + "longitudinal/_blip_summary.py",
+            S + "longitudinal/_prefix.py",
+        ),
         (TR + "blip-projections.md", UG + "longitudinal-estimators.md"),
         see=(TR + "structural-dynamic-effects.md", TR + "msm-projections.md"),
     ),
