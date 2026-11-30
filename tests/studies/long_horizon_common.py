@@ -118,6 +118,9 @@ class CellMeans(_Probabilistic):
 class InterceptOnly(_Probabilistic):
     """The weighted mean of the target, whatever the design: rung O3 and D2."""
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> InterceptOnly:
         target = np.asarray(y, dtype=float).reshape(-1)
         weight = np.ones_like(target) if sample_weight is None else np.asarray(sample_weight)
@@ -358,6 +361,9 @@ class KnownHorizonMechanism(BaseEstimator):
     arm probabilities are returned in the sorted label order ``0, ..., m - 1``.
     """
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def __init__(self, K: int = 5, m: int = 3, law: Law = law_.L_R) -> None:
         self.K = K
         self.m = m
@@ -388,6 +394,9 @@ class HorizonComplementMechanism(KnownHorizonMechanism):
     At each node in ``nodes`` the middle column becomes ``1 - P(A_t = m - 1)``: the two-arm
     shortcut of a three-level node.  The rows then no longer sum to one.
     """
+
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
 
     def __init__(
         self, K: int = 5, m: int = 3, law: Law = law_.L_R, nodes: tuple[int, ...] = ()

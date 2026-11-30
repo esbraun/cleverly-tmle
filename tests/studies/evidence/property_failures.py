@@ -75,7 +75,7 @@ from tests.studies.evidence.properties import (
     rate_draws,
     rate_observed,
     rate_samples,
-    ratio_intervals,
+    ratio_intervals_each,
     spread_values,
     standardized_bias,
 )
@@ -1232,18 +1232,20 @@ def se_interval_clause(
                 * float(row["mean_std_error"])
                 / float(row["efficiency_reported_ratio"])
             )
-        out = []
-        for label, frame in se_ratio_sets(group, ctx.k(row), truth_varies=varies(ctx)):
-            intervals = ratio_intervals(
-                frame,
-                replicates=ctx.margins.bootstrap_replicates,
-                confidence_level=ctx.margins.confidence_level,
-                seed=seed(ctx, row),
-                bound=bound,
-                truth_varies=varies(ctx),
-            )
-            out.append((label, judge(ctx, row, intervals[which])))
-        return out
+        sets = se_ratio_sets(group, ctx.k(row), truth_varies=varies(ctx))
+        # Every candidate has the cell's length and seed, so they share the index draws.
+        intervals = ratio_intervals_each(
+            [frame for _, frame in sets],
+            replicates=ctx.margins.bootstrap_replicates,
+            confidence_level=ctx.margins.confidence_level,
+            seed=seed(ctx, row),
+            bound=bound,
+            truth_varies=varies(ctx),
+        )
+        return [
+            (label, judge(ctx, row, each[which]))
+            for (label, _), each in zip(sets, intervals, strict=True)
+        ]
 
     return Clause(name, "S5", applies, read, candidates, target=target)
 
@@ -1834,17 +1836,18 @@ def paired_positive_se_clause(
         else:
             k = _requested(positive) - len(positive)
         resampling = seed(ctx, positive_row(ctx, row))
-        out = []
-        for label, frame in se_ratio_sets(positive, k, truth_varies=varies(ctx)):
-            intervals = ratio_intervals(
-                frame,
-                replicates=ctx.margins.bootstrap_replicates,
-                confidence_level=ctx.margins.confidence_level,
-                seed=resampling,
-                truth_varies=varies(ctx),
-            )
-            out.append((label, judge(ctx, row, intervals["se_ratio"])))
-        return out
+        sets = se_ratio_sets(positive, k, truth_varies=varies(ctx))
+        intervals = ratio_intervals_each(
+            [frame for _, frame in sets],
+            replicates=ctx.margins.bootstrap_replicates,
+            confidence_level=ctx.margins.confidence_level,
+            seed=resampling,
+            truth_varies=varies(ctx),
+        )
+        return [
+            (label, judge(ctx, row, each["se_ratio"]))
+            for (label, _), each in zip(sets, intervals, strict=True)
+        ]
 
     return Clause(name, "S5", applies, read, candidates, reads=reads)
 

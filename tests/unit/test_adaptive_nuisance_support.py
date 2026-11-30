@@ -2,12 +2,12 @@
 
 A clustered fit on the ``t`` tier whose nuisance learners include a data-adaptive one carries
 the qualifier. It is soft: a row that does not declare it still covers the fit. An in-sample fit
-is experimental by theory (:data:`cleverly._support.ADAPTIVE_IN_SAMPLE_REASON`).
-``few-cluster-adaptive-learners`` measures stacked ``TMLE`` at 10 to 40 clusters and
-cross-fitted ``LTMLE`` at 20 clusters, with the default library, and every gated row passes. A
-fit inside that ground (``adaptive_nuisance_measured``) keeps the label of ``T11.stacked``,
-or ``G07``; every other cross-fitted adaptive fit on the ``t`` tier is
-experimental, not measured (:data:`cleverly._support.ADAPTIVE_UNMEASURED_REASON`). These tests
+is experimental by theory (:data:`cleverly._support.ADAPTIVE_IN_SAMPLE_REASON`). Every
+cross-fitted adaptive fit on the ``t`` tier is experimental too
+(:data:`cleverly._support.ADAPTIVE_UNMEASURED_REASON`), the default library included: no row
+certifies a nuisance learner (X129, Eric 2026-11-30). ``few-cluster-adaptive-learners`` measured
+the default library cross-fitted, and its readings are stated as information in the limits of
+``T11.stacked`` and ``G07``. These tests
 pin each branch with a witness, the label with its text, and that every plot and every refute,
 validate and sensitivity operation answers on an in-sample, stacked and ``LTMLE`` fit with the
 qualifier as it does without it, because the qualifier changes no number.
@@ -33,7 +33,6 @@ import cleverly.plotting as plotting
 from cleverly import _support
 from cleverly._support import (
     ADAPTIVE_IN_SAMPLE_REASON,
-    ADAPTIVE_MEASURED,
     ADAPTIVE_NUISANCE,
     ADAPTIVE_UNMEASURED_REASON,
     SOFT_QUALIFIERS,
@@ -46,7 +45,7 @@ from cleverly._support import (
     nuisance_family,
     registered_rows,
 )
-from cleverly._support_rows import ADAPTIVE_LEARNER_CELLS
+from cleverly._support_rows import ADAPTIVE_LEARNER_NOTES, EXEMPT_STUDIES
 from cleverly.datasets import make_clustered
 from cleverly.estimators import TMLE
 from cleverly.learners import GLM, SuperLearner
@@ -165,7 +164,7 @@ def test_a_row_without_the_qualifier_still_covers_the_fit() -> None:
     assert ADAPTIVE_NUISANCE in adaptive.key.qualifiers
     assert adaptive.row is not None and parametric.row is not None
     assert adaptive.row.id == parametric.row.id == "T11.in_sample"
-    assert frozenset({ADAPTIVE_NUISANCE, ADAPTIVE_MEASURED, UNMEASURED_TRUNCATION}) == (
+    assert frozenset({ADAPTIVE_NUISANCE, "in_sample_adaptive", UNMEASURED_TRUNCATION}) == (
         SOFT_QUALIFIERS
     )
     # No registered row declares a soft qualifier, so none narrows a row's coverage.
@@ -203,27 +202,29 @@ def test_the_study_configurations_carry_the_qualifier_as_declared(
     assert (ADAPTIVE_NUISANCE in observed.key.qualifiers) is expected
 
 
-def test_the_study_is_evidence_of_the_rows_its_gated_fits_reach() -> None:
-    """Each case of the study runs its own fit to the classifier and lands on a row naming it.
+def test_the_study_licenses_no_row_and_its_readings_are_limits() -> None:
+    """X129: the study measured the default library, and no row certifies a learner.
 
-    The stacked fits reach ``T11.stacked`` below 40 clusters, and the cross-fitted ``LTMLE``
-    reaches ``G07``. At 40 clusters the stacked fit reaches ``T10.unweighted`` on the clustered
-    tier, whose evidence is its own, so that row does not name the study. The in-sample fits are reported only, so no row
-    names the study for them.
+    It is exempt, no row names it, and its readings are information in the limits of the two
+    rows its gated fits reach. Witness: its stacked fit at 20 clusters still lands on
+    ``T11.stacked`` and its cross-fitted ``LTMLE`` on ``G07``, now experimental.
     """
     rows = {row.id: row for row in registered_rows()}
-    cases = [case for case in support_cases.CASES if case.slug == study.STUDY.slug]
-    assert {case.row for case in cases} == {"T11.stacked", "G07"}
-    for case in cases:
-        assert study.STUDY.slug in rows[case.row].evidence, case.row
-    assert study.STUDY.slug not in rows["T11.in_sample"].evidence
-    assert study.STUDY.slug not in rows["T10.unweighted"].evidence
-    # Witness: the study's stacked fit at 40 clusters does land on T10.unweighted.
-    frame = study.draw("equal10", 40, 0)
-    observed = support_cases.capture(lambda: study.fit_one("tmle_stacked", frame))
-    at_forty = classify_key(observed.key, observed.learners)
-    assert at_forty.row is not None and at_forty.row.id == "T10.unweighted"
-    assert ADAPTIVE_NUISANCE not in at_forty.key.qualifiers
+    assert study.STUDY.slug in EXEMPT_STUDIES
+    assert not any(study.STUDY.slug in row.evidence for row in rows.values())
+    assert not any(case.slug == study.STUDY.slug for case in support_cases.CASES)
+    for row_id in ("T11.stacked", "G07"):
+        assert set(ADAPTIVE_LEARNER_NOTES[row_id]) <= set(rows[row_id].limits), row_id
+    for fit, law, row_id in (
+        ("tmle_stacked", "equal10", "T11.stacked"),
+        ("ltmle_crossfit", "equal40", "G07"),
+    ):
+        frame = study.draw(law, 20, 0)
+        observed = support_cases.capture(lambda fit=fit, frame=frame: study.fit_one(fit, frame))
+        landed = classify_key(observed.key, observed.learners)
+        assert landed.row is not None and landed.row.id == row_id
+        expected = ADAPTIVE_UNMEASURED_REASON.format(row=row_id)
+        assert adaptive_nuisance_shortfall(landed, "wald_t") == expected
 
 
 # ------------------------------------------------------------------ the measured ground
@@ -234,57 +235,41 @@ def _stacked(**learners: Any) -> TMLE:
 
 
 @pytest.mark.parametrize(
-    ("learners", "clusters", "measured"),
+    "learners",
     [
-        ({}, 10, True),
-        ({}, 20, True),
-        ({"treatment_learner": GLM()}, 20, True),
-        ({"outcome_learner": DecisionTreeClassifier()}, 10, False),
-        ({"outcome_learner": SuperLearner(library=[DecisionTreeClassifier()])}, 20, False),
+        {},
+        {"treatment_learner": GLM()},
+        {"outcome_learner": DecisionTreeClassifier()},
+        {"outcome_learner": SuperLearner(library=[DecisionTreeClassifier()])},
     ],
-    ids=["default_10", "default_20", "default_q_glm_g", "tree_10", "named_library_20"],
+    ids=["default", "default_q_glm_g", "tree", "named_library"],
 )
-def test_a_stacked_fit_is_measured_with_the_default_library_alone(
-    learners: dict[str, Any], clusters: int, measured: bool
+@pytest.mark.parametrize("clusters", [10, 20])
+def test_every_stacked_adaptive_fit_reads_experimental_below_40_clusters(
+    learners: dict[str, Any], clusters: int
 ) -> None:
-    """The default library at 10 clusters keeps ``T11.stacked``; another learner is unmeasured."""
+    """The default library has no exception (Eric, 2026-11-30, "Apply to both")."""
     classification = _classify(_stacked(**learners), clusters=clusters)
     assert classification.row is not None and classification.row.id == "T11.stacked"
     assert ADAPTIVE_NUISANCE in classification.key.qualifiers
-    assert (ADAPTIVE_MEASURED in classification.key.qualifiers) is measured
-    expected = None if measured else ADAPTIVE_UNMEASURED_REASON.format(row="T11.stacked")
+    expected = ADAPTIVE_UNMEASURED_REASON.format(row="T11.stacked")
     assert adaptive_nuisance_shortfall(classification, "wald_t") == expected
-
-
-@pytest.mark.parametrize(("clusters", "measured"), [(20, True), (12, False), (4, False)])
-def test_the_ltmle_default_library_is_measured_from_20_clusters(
-    clusters: int, measured: bool
-) -> None:
-    """The study's own cross-fitted ``LTMLE``, stopped at the classifier, at three counts."""
-    frame = study.draw(study.LTMLE_LAW, clusters, 0)
-    observed = support_cases.capture(lambda: study.fit_one("ltmle_crossfit", frame))
-    classification = classify_key(observed.key, observed.learners)
-    assert classification.row is not None and classification.row.id == "G07"
-    assert classification.key.dependence == "t"
-    expected = None if measured else ADAPTIVE_UNMEASURED_REASON.format(row="G07")
-    assert adaptive_nuisance_shortfall(classification, "wald_t") == expected
+    # Witness: GLM nuisances keep the row's label.
+    parametric = _classify(_stacked(outcome_learner=GLM(), treatment_learner=GLM()), clusters)
+    assert adaptive_nuisance_shortfall(parametric, "wald_t") is None
 
 
 def test_the_measured_counts_are_the_study_s_own() -> None:
     """The measured ground and the note's counts are the study's COUNTS, not a policy floor."""
     from cleverly._adaptive_evidence import ADAPTIVE_MEASURED_COUNTS
-    from cleverly._inference_status import ADAPTIVE_MEASURED_CLUSTERS, T_REFERENCE_NOTE
+    from cleverly._inference_status import T_REFERENCE_NOTE
 
     stacked = sorted({count for law in study.POINT_LAWS for count in study.COUNTS[law]})
     assert list(ADAPTIVE_MEASURED_COUNTS["point"]) == stacked
     assert ADAPTIVE_MEASURED_COUNTS["longitudinal"] == study.COUNTS[study.LTMLE_LAW]
-    assert dict(ADAPTIVE_MEASURED_CLUSTERS) == {
-        "point": min(stacked),
-        "longitudinal": min(study.COUNTS[study.LTMLE_LAW]),
-    }
     (ltmle,) = study.COUNTS[study.LTMLE_LAW]
     assert f"stacked TMLE at {min(stacked)} to {max(stacked)} clusters" in T_REFERENCE_NOTE
-    assert f"cross-fitted LTMLE at {ltmle} clusters" in T_REFERENCE_NOTE
+    assert f"LTMLE at {ltmle} clusters" in T_REFERENCE_NOTE
 
 
 _UNMEASURED_ROWS = ("T11.fold_evaluated", "T37.few_cluster", "D05", "G26.clusters_20")
@@ -294,15 +279,13 @@ _UNMEASURED_ROWS = ("T11.fold_evaluated", "T37.few_cluster", "D05", "G26.cluster
 def test_a_row_the_study_does_not_reach_is_unmeasured_even_with_the_default_library(
     row: str,
 ) -> None:
-    """Fold-evaluated ``TMLE``, DR-TMLE and SDR: the measured qualifier does not carry over."""
+    """Fold-evaluated ``TMLE``, DR-TMLE and SDR read the cross-fitted reason too."""
     case = next(case for case in support_cases.CASES if case.row == row)
     classification = support_cases.classification(case)
     assert classification.row is not None and classification.row.id == row
     assert classification.key.dependence == "t"
-    assert row not in ADAPTIVE_LEARNER_CELLS
     key = replace(
-        classification.key,
-        qualifiers=classification.key.qualifiers | {ADAPTIVE_NUISANCE, ADAPTIVE_MEASURED},
+        classification.key, qualifiers=classification.key.qualifiers | {ADAPTIVE_NUISANCE}
     )
     labelled = replace(classification, key=key)
     assert adaptive_nuisance_shortfall(labelled, "wald_t") == ADAPTIVE_UNMEASURED_REASON.format(
@@ -331,7 +314,7 @@ def _tree() -> DecisionTreeClassifier:
 
 
 def test_a_stacked_tree_fit_is_not_measured_below_40_clusters() -> None:
-    """The study measured the default library, so a stacked tree fit is experimental."""
+    """Below 40 clusters the label covers no adaptive learner, so a stacked tree fit reads experimental."""
     estimate = _clustered(_tree(), stacked=True)["ate"]
     assert estimate.support.label == "experimental"
     assert estimate.support.row == "T11.stacked"
@@ -373,8 +356,16 @@ def test_the_theory_reason_stays_off_a_stacked_fit() -> None:
 def test_mutation_a_detector_that_never_fires_leaves_the_in_sample_fit_supported(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The control of the theory label: without the detection the reason is unseen."""
+    """The control of the theory label: without either detection the reason is unseen.
+
+    With the ``t``-tier detector alone off, the B2 Donsker gate still reads the tree, so the fit
+    stays experimental with the B2 reason (X129).
+    """
     monkeypatch.setattr(_support, "adaptive_nuisance", lambda learners: False)
+    b2 = _clustered(_tree())["ate"].support
+    assert b2.label == "experimental"
+    assert "outside the Donsker classes" in b2.reason
+    monkeypatch.setattr(_support, "donsker", lambda learner: True)
     assert _clustered(_tree())["ate"].support.label == "supported"
 
 

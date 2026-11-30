@@ -475,6 +475,9 @@ class OracleCells(BaseEstimator):
     ``(1, 0)`` and ``(1, 1)``.
     """
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> OracleCells:
         del X, y, sample_weight
         self.classes_ = np.arange(4)

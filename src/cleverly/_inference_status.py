@@ -28,7 +28,6 @@ from ._refusal import NO_ALTERNATIVE, RefusalReason
 
 __all__ = [
     "ADAPTIVE_BASELINE_STATUS",
-    "ADAPTIVE_MEASURED_CLUSTERS",
     "ARM_MEAN_INTERVAL_FLOORS",
     "ARM_MEAN_POINT_ESTIMANDS",
     "BOUNDARY_NODE_BAND_NOTE",
@@ -456,13 +455,6 @@ def floor_table() -> str:
     return ", ".join(parts)
 
 
-#: The fewest positive-mass clusters at which ``few-cluster-adaptive-learners`` measured the
-#: default learner library, by fit kind: the smallest of :data:`ADAPTIVE_MEASURED_COUNTS`. A
-#: ``t``-tier fit below it is outside the measured ground (:mod:`cleverly._support`).
-ADAPTIVE_MEASURED_CLUSTERS: Final[Mapping[str, int]] = MappingProxyType(
-    {kind: min(counts) for kind, counts in ADAPTIVE_MEASURED_COUNTS.items()}
-)
-
 _STACKED_COUNTS = ADAPTIVE_MEASURED_COUNTS["point"]
 _LTMLE_COUNTS = ADAPTIVE_MEASURED_COUNTS["longitudinal"]
 
@@ -479,13 +471,12 @@ T_REFERENCE_NOTE: Final[str] = (
     "mass{stratum}. The df "
     "column gives each estimate's degrees of freedom, and 'normal' marks the normal "
     "reference. The validation evidence for few clusters uses parametric models for the "
-    "outcome and the treatment and, with the default learner library, stacked TMLE at "
-    f"{min(_STACKED_COUNTS)} to {max(_STACKED_COUNTS)} clusters and cross-fitted LTMLE at "
-    f"{', '.join(str(count) for count in _LTMLE_COUNTS)} clusters "
-    "(few-cluster-adaptive-learners); Wang "
-    "et al. (2024), Remark 3, caution against complex learners at about 20 clusters. Any "
-    "other fit with a data-adaptive outcome or treatment learner, in sample or outside that "
-    "ground, is experimental."
+    "outcome and the treatment, so a fit with a data-adaptive outcome or treatment learner is "
+    "experimental; Wang et al. (2024), Remark 3, caution against complex learners at about 20 "
+    "clusters. For information, few-cluster-adaptive-learners measured the default learner "
+    f"library cross-fitted, stacked TMLE at {min(_STACKED_COUNTS)} to {max(_STACKED_COUNTS)} "
+    "clusters and LTMLE at "
+    f"{', '.join(str(count) for count in _LTMLE_COUNTS)} clusters, and every gated cell passed."
 )
 
 #: The clause :data:`T_REFERENCE_NOTE` adds on a fit with strata.

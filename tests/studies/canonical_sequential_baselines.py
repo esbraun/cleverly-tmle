@@ -192,6 +192,9 @@ class FixedMechanismGLM(BaseEstimator, ClassifierMixin):
         The GLM's step tolerance.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(self, tol: float = 1e-10) -> None:
         self.tol = tol
 

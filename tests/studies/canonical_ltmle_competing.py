@@ -227,6 +227,9 @@ CONFIGURATION = manifest_configuration(crossfit=False)
 class KnownCompetingMechanism(BaseEstimator):
     """The exact treatment or censoring law, keyed by the realized design."""
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def __init__(self, kind: str) -> None:
         self.kind = kind
 

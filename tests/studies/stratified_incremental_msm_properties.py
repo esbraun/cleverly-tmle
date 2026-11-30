@@ -229,6 +229,9 @@ class DoseInteraction(BaseEstimator, RegressorMixin, ClassifierMixin):
         Linear least squares for the identity outcome, logistic for the binary one.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(self, link: str = "identity") -> None:
         self.link = link
 

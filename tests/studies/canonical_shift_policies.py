@@ -87,6 +87,9 @@ class OracleShiftDensity(BaseEstimator):
 class OracleShiftOutcome(BaseEstimator):
     """Exact conditional outcome mean on the estimator's scaled outcome range."""
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def __init__(self, dgp: ShiftDGP) -> None:
         self.dgp = dgp
 
@@ -107,6 +110,9 @@ class OracleShiftOutcome(BaseEstimator):
 
 class QuadraticShiftOutcome(BaseEstimator):
     """Correctly specified primary-law regression with all coefficients estimated."""
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> QuadraticShiftOutcome:
         self.model_ = LinearRegression().fit(

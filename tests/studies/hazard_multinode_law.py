@@ -607,6 +607,9 @@ class HistoryLogistic(BaseEstimator, ClassifierMixin):
     interaction, so it is not saturated, and targeting moves every fit.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def _features(self, X: Any) -> np.ndarray:
         return np.asarray(X, dtype=float)
 
@@ -626,6 +629,9 @@ class LastArmLogistic(HistoryLogistic):
     A hazard design is ``[W1, W2, A_1, ..., A_k]``; this learner reads its last column.  The
     law's hazard depends on ``W`` and on ``A_{k-1}``, both of which confound ``A_k``.
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def _features(self, X: Any) -> np.ndarray:
         return np.asarray(X, dtype=float)[:, -1:]

@@ -9,8 +9,10 @@ library (:func:`cleverly.learners.default_library`: histogram gradient boosting,
 and an L1 logistic or lasso regression, stacked by a Super Learner with grouped inner folds) for
 every nuisance, at 10, 20 and 40 clusters. A configuration that failed the declared caveat rule
 would have taken an ``adaptive_nuisance`` shortfall of its support row. Every gated row passes in
-the registered run, so none does, and the study is evidence of the rows its gated fits reach
-(:data:`cleverly._support_rows.ADAPTIVE_LEARNER_CELLS`).
+the registered run, so none does. Under X129 no row certifies a nuisance learner, so the study
+licenses no row (:data:`cleverly._support_rows.EXEMPT_STUDIES`), and its readings are stated as
+information in the limits of the rows its gated fits reach
+(:data:`cleverly._support_rows.ADAPTIVE_LEARNER_NOTES`).
 
 **Laws.** L1 ``equal10``: the equal-size law of ``clustered-few-cluster-tmle``, clusters of
 10 rows, the arm-by-latent coefficient 8. L2 ``nonlinear10``: :mod:`tests.studies.clustered_nonlinear_law`,

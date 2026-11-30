@@ -283,6 +283,9 @@ class CellFrequency(BaseEstimator, ClassifierMixin):
     row the fit never saw falls back to the overall share.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> CellFrequency:
         matrix = np.round(np.asarray(design, dtype=float), 9)
         y = np.asarray(target, dtype=float).reshape(-1)
