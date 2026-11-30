@@ -253,7 +253,12 @@ def _other_x11_seeds() -> set[int]:
         two_node_properties.PROPERTY_DRAWS,
         two_node_properties.suffixes(two_node.STUDY),
     )
-    for module, module_properties in _x11_modules():
+    from tests.studies import learned_rule_cvtmle_boundary as boundary
+    from tests.studies import learned_rule_optimal_value as optimal
+    from tests.studies import learned_rule_optimal_value_properties as optimal_properties
+
+    others |= base.declared_sample_seeds(boundary.STUDY, boundary.PRIMARY_REPLICATES, (), {})
+    for module, module_properties in [*_x11_modules(), (optimal, optimal_properties)]:
         others |= base.declared_sample_seeds(
             module.STUDY,
             module.PRIMARY_REPLICATES,
