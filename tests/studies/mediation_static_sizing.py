@@ -269,35 +269,10 @@ def tau_family_pass(tau: float, rows: int, replicates: int, c: float) -> float:
     return float(np.sum(_WEIGHTS * np.array(passes))) ** rows
 
 
-#: The plug-in pass bar of the screen.  A row below it carries no gate: it is listed, and the
-#: run reads it by the guide's "Red cells": a red row is a finite-sample red, published under
-#: ``reporting`` with an owner row, only when its 99% SE-ratio interval contains 1, its
-#: coverage is consistent with 0.95 and its diagnosis finds no defect; any other red row is a
-#: defect suspect.
-SCREEN_PASS = 0.90
-
-
 @functools.cache
 def bonferroni_z(rows: int) -> float:
     """The two-sided family-wise 99% normal quantile over ``rows`` rows (3.56 for 27)."""
     return float(norm.ppf(1.0 - 0.005 / rows))
-
-
-@dataclass
-class CalibrationScreen:
-    """The outcome of :func:`calibration_screen`.
-
-    Parameters
-    ----------
-    diagnose : list
-        Rows whose SE-ratio interval excludes 1, or whose coverage is off 0.95 beyond its band,
-        each family-wise 99% over the rows: confirmed departures.
-    below : list
-        Rows whose plug-in pass at the declared R is below :data:`SCREEN_PASS`.  No gate.
-    """
-
-    diagnose: list[str]
-    below: list[str]
 
 
 def departures(rows: Sequence[CalibrationPilot], family: int | None = None) -> list[str]:
@@ -315,22 +290,6 @@ def departures(rows: Sequence[CalibrationPilot], family: int | None = None) -> l
         if abs(row.se_ratio - 1.0) > z * row.bootstrap_sd or abs(row.coverage - 0.95) > band:
             out.append(f"{row.law}_{row.label}")
     return out
-
-
-def calibration_screen(
-    rows: Sequence[CalibrationPilot], replicates: int, family: int | None = None
-) -> CalibrationScreen:
-    """Screen calibration rows, each read alone, never pooled.
-
-    ``diagnose`` is :func:`departures`; ``below`` lists the rows whose plug-in pass at
-    ``replicates``, at their own ``c`` (:func:`row_c`), is under :data:`SCREEN_PASS`.
-    """
-    below = [
-        f"{row.law}_{row.label}"
-        for row in rows
-        if row_pass(row.se_ratio, replicates, row_c(row.c)) < SCREEN_PASS
-    ]
-    return CalibrationScreen(departures(rows, family), below)
 
 
 def followup_laws(rows: Sequence[CalibrationPilot], family: int | None = None) -> list[str]:

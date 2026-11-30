@@ -27,7 +27,9 @@ cross-fitted on ten folds at n = 2000.  The laws, learners and wrong versions ar
   :data:`CALIBRATION_SPLINE_REPLICATES` calibration draws of each law, all 27 rows
   (``__spline``); and the nine ``S`` rows at n = 8000 under both arms, on the 1,000 n = 8000
   draws of ``root_n_and_efficiency`` (``__n_8000_correct`` and ``__n_8000_spline``).  Each is
-  read against its prediction; the evidence page states the spline arm's limitation.
+  read against its prediction in :data:`READING_PREDICTIONS`; the evidence page states the
+  spline arm's limitation.  The column ``calibration_reading`` is written on the gated rows
+  only, since a reading has no colour.
 - ``mediation_robustness``, n = 2000: each cell of :data:`CELLS` replaces nuisances by a
   declared wrong version (a perturbed oracle, or a GLM that leaves terms out).  A consistent
   cell's three effect rows are positives (the 99% bias interval inside 0.25 own SD); a
@@ -144,13 +146,16 @@ the repeat run.  For each family:
   nonparametric bound.  Gated on the correctly specified ``h`` and ``r`` (SE/eff about 0.97
   to 0.99); the spline arm's readings put ``S`` iie's SE/eff at about 0.92 to 0.94, the
   efficiency cost of an ``h`` and ``r`` class that excludes the truth, with the SE tracking
-  the SD.  A red rung means the reported SE is not near the efficient SD at that n.  At
-  n = 500 alone, with 2000 and 8000 green, it is read as a finite-sample limit of the
-  learners; at a larger n it withdraws the efficiency claim for ``S`` and is diagnosed as a
-  learner-rate or variance defect.
+  the SD.  A red rung means the reported SE is not near the efficient SD at that n.  The gated
+  arm's paired draws exist only at n = 2000 and 8000, so the ``__n_500`` rows' prediction is
+  the engine pilot's n = 500 rung (``mediation_static_pilot.RUNG_CSV``), which the declaration
+  commit quotes.  At n = 500 alone, with 2000 and 8000 green, a red rung is read as a
+  finite-sample limit of the learners; at a larger n it withdraws the efficiency claim for
+  ``S`` and is diagnosed as a learner-rate or variance defect.
 - ``root_n_rate``: a slope outside its band means the SE or the error does not shrink at root
   n.  It withdraws the root-n claim for ``S`` and is diagnosed against the learners' rate
-  condition and the calibration rows of ``S``.
+  condition and the calibration rows of ``S``.  The spline arm's reading of the rate is its
+  ladder, ``root_n_and_efficiency_reading`` at the three sizes; no spline slope is published.
 - ``type_i_error``: a rejection rate above its band on a null law makes the test
   anticonservative there.  The shipping test claim for that effect is blocked and read against
   the calibration rows of the parent law.
@@ -395,6 +400,58 @@ EFFICIENCY_READING = "root_n_and_efficiency_reading"
 #: The ``S`` calibration rows read at n = 8000, under each ``h``/``r`` arm.
 S_READING_LABELS = labels("S")
 S_READING_ARMS = {law.CORRECT_HR: "n_8000_correct", law.SPLINE_HR: "n_8000_spline"}
+#: Each ``calibration_reading`` cell's prediction, ``(SE ratio, coverage)``, declared before the
+#: run (plan 5.1, 5.6), from the plan's review-9 state (``rows/X5/scripts/review9/
+#: review9_state.json``): a ``__spline`` row from the spline ("study") arm at n = 2000 (3,500
+#: draws of ``S``, 2,000 of each other law); an ``S`` row at n = 8000 from the pooled n = 8000
+#: draws, 2,000 under the spline arm and 1,000 under the correctly specified ``h`` and ``r``.
+READING_PREDICTIONS: dict[str, tuple[float, float]] = {
+    "S_theta11__spline": (1.009, 0.953),
+    "S_theta10__spline": (1.013, 0.948),
+    "S_theta00__spline": (1.006, 0.949),
+    "S_ide__spline": (1.007, 0.948),
+    "S_iie__spline": (0.990, 0.940),
+    "S_ite__spline": (0.998, 0.947),
+    "S_ide_rr__spline": (1.006, 0.950),
+    "S_iie_rr__spline": (0.995, 0.940),
+    "S_ite_rr__spline": (0.998, 0.953),
+    "Sv_theta11__spline": (0.994, 0.953),
+    "Sv_theta10__spline": (1.007, 0.953),
+    "Sv_theta00__spline": (1.034, 0.950),
+    "Sv_ide__spline": (1.029, 0.956),
+    "Sv_iie__spline": (0.995, 0.948),
+    "Sv_ite__spline": (1.034, 0.956),
+    "S0_theta11__spline": (1.015, 0.950),
+    "S0_theta10__spline": (1.008, 0.949),
+    "S0_theta00__spline": (0.996, 0.949),
+    "S0_nde__spline": (1.019, 0.957),
+    "S0_nie__spline": (0.993, 0.943),
+    "S0_nte__spline": (1.018, 0.950),
+    "S_cont_theta11__spline": (0.976, 0.945),
+    "S_cont_theta10__spline": (1.007, 0.950),
+    "S_cont_theta00__spline": (0.991, 0.954),
+    "S_cont_ide__spline": (0.986, 0.946),
+    "S_cont_iie__spline": (1.007, 0.951),
+    "S_cont_ite__spline": (0.982, 0.938),
+    "S_theta11__n_8000_correct": (1.033, 0.966),
+    "S_theta11__n_8000_spline": (1.024, 0.962),
+    "S_theta10__n_8000_correct": (1.006, 0.951),
+    "S_theta10__n_8000_spline": (0.981, 0.948),
+    "S_theta00__n_8000_correct": (1.003, 0.953),
+    "S_theta00__n_8000_spline": (1.019, 0.955),
+    "S_ide__n_8000_correct": (1.012, 0.953),
+    "S_ide__n_8000_spline": (0.994, 0.953),
+    "S_iie__n_8000_correct": (0.978, 0.943),
+    "S_iie__n_8000_spline": (0.955, 0.938),
+    "S_ite__n_8000_correct": (1.036, 0.956),
+    "S_ite__n_8000_spline": (1.028, 0.961),
+    "S_ide_rr__n_8000_correct": (1.012, 0.961),
+    "S_ide_rr__n_8000_spline": (0.999, 0.954),
+    "S_iie_rr__n_8000_correct": (0.982, 0.949),
+    "S_iie_rr__n_8000_spline": (0.957, 0.938),
+    "S_ite_rr__n_8000_correct": (1.027, 0.959),
+    "S_ite_rr__n_8000_spline": (1.026, 0.962),
+}
 
 
 def truths(name: str) -> dict[str, float]:

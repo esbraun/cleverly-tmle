@@ -43,10 +43,12 @@ from cleverly.exceptions import DataError
 from tests.parallel import STUDY_JOBS
 from tests.studies import _mediation_static_law as law
 from tests.studies import mediation_static as study
+from tests.studies import mediation_static_sizing as sizing
 from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence import property_verdicts
 from tests.studies.evidence.properties import (
     REPLICATE_COLUMNS,
+    PropertyCell,
     control_row,
     replicate_row,
 )
@@ -443,14 +445,15 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
 
 
 def generate_property_rows(
-    *, n_jobs: int = STUDY_JOBS, record: StudyRecord = STUDY, cap: int | None = None
+    *, n_jobs: int = STUDY_JOBS, record: StudyRecord = STUDY, budget: int | None = None
 ) -> pd.DataFrame:
     """Fit every property draw and return one row per cell and replication.
 
-    ``record`` and ``cap`` exist for a smoke on a throwaway record; the declared run passes
-    neither, and refuses until the consistent family's count is declared.
+    ``record`` and ``budget`` (each group's draws, at most) exist for a smoke on a throwaway
+    record and for the property differential (:data:`DIFFERENTIAL_BUDGET`); the declared run
+    passes neither, and refuses until the consistent family's count is declared.
     """
-    keys = payloads(record, cap)
+    keys = payloads(record, budget)
     outcomes = fit_properties(
         keys,
         _replication,
@@ -462,10 +465,13 @@ def generate_property_rows(
         derived=DERIVED_CELLS,
     )
     rows = pd.DataFrame([row for records in outcomes for row in records])
+    positives = set(rows.loc[rows["property"] == "interval_calibration", "cell"])
     controls = calibration_controls(
         rows,
         record,
-        labels=study.CALIBRATION_LABELS,
+        labels=tuple(
+            label for label in study.CALIBRATION_LABELS if f"{label}__{study.POSITIVE}" in positives
+        ),
         efficiency_bounds=study.EFFICIENCY_BOUNDS,
         calibration_n=study.N,
         shrunken_se_factor=SHRUNKEN_SE_FACTOR,
@@ -473,13 +479,127 @@ def generate_property_rows(
         positive_suffix=study.POSITIVE,
     )
     rows = pd.concat([rows, controls], ignore_index=True)
+    # A budgeted run may hold only the differential's cells, which its synthetic fit returns.
+    needed = differential_cells() if budget is not None else None
     for family, cells in PROPERTY_CELLS.items():
         if family == "root_n_rate":
             continue
         found = set(rows.loc[rows["property"] == family, "cell"])
-        if found != set(cells):
-            raise RuntimeError(f"{family} cells {sorted(found ^ set(cells))} differ")
+        expected = set(cells)
+        if needed is not None:
+            least = {cell for cell in cells if f"{family}/{cell}" in needed}
+            if least <= found <= expected:
+                continue
+        if found != expected:
+            raise RuntimeError(f"{family} cells {sorted(found ^ expected)} differ")
     return rows.loc[:, list(REPLICATE_COLUMNS)]
+
+
+#: The property differential's draws per group: enough for a calibration row's 99% SE-ratio
+#: interval (half-width about 0.06 at c = 0.572) and coverage interval to fit their bands, so
+#: that each band clause can decide a verdict alone.
+DIFFERENTIAL_BUDGET = 1_000
+
+
+def differential_cells() -> frozenset[str]:
+    """The ``property/cell`` names the differential reads, in whole groups of their rules.
+
+    Law ``S``'s calibration rows with their derived controls, one consistent and one must-fail
+    robustness cell and a reading cell, the ``b3`` cells and so every ``targeting_necessity``
+    pair, the witness pair,
+    the rate ladder, the null and power rows, and ``S`` iie's readings: every rule and reading
+    family the study publishes, at a size the differential can afford.
+    """
+    robustness = {"S": (study.CONSISTENT["S"][0], next(iter(study.MUST_FAIL["S"])))}
+    reading = {"S": study.READING["S"][0]}
+    out = set()
+    for key in payloads(cap=1):
+        group, name, cell = key[0][:3]
+        names = _cells_of(key)
+        if group == "calibration" and name == "S":
+            out.update(names)
+        elif group == "robustness" and name == "S":
+            if cell in (*robustness["S"], reading["S"], study.NECESSITY_CELL):
+                out.update(names)
+        elif group == "robustness" and cell == study.NECESSITY_CELL:
+            out.update(names)  # every law's necessity pairs, which the family reads together
+        elif group in ("witness", "rate", "type_i", "power"):
+            out.update(names)
+        elif group in SPLINE_GROUPS and name == "S":
+            out.update(n for n in names if "S_iie__" in n)
+    return frozenset(out)
+
+
+def role_of(family: str, cell: str) -> str:
+    """The role of one ``family/cell``, as :func:`_replication` writes it."""
+    if family in READING_FAMILIES:
+        return DIAGNOSTIC
+    if family == "interval_calibration":
+        return "positive" if cell.endswith(f"__{study.POSITIVE}") else "control"
+    if family in (ROBUSTNESS, READING):
+        head, effect = cell.split("__")
+        name, arm = head.split("_", 1)
+        return study.robustness_role(name, arm, effect)
+    if family == "targeting_necessity":
+        return "positive" if cell.endswith("__targeted") else "control"
+    if family == WITNESS:
+        return "positive" if cell.endswith("__shipped") else "control"
+    if family == "root_n_and_efficiency":
+        return "control" if cell.endswith(f"__n_{min(study.RATE_SIZES)}") else "positive"
+    return "positive"
+
+
+def _declared_replicates(key: _Key) -> int:
+    group, name, cell, *_ = key[0]
+    if group == "robustness" and cell in study.CONSISTENT[name]:
+        return study.CONSISTENT_REPLICATES or sizing.R_FLOOR
+    if group == "robustness":
+        return study.ROBUSTNESS_REPLICATES
+    return {
+        "calibration": study.CALIBRATION_REPLICATES,
+        "calibration_spline": study.CALIBRATION_SPLINE_REPLICATES,
+        "witness": study.WITNESS_REPLICATES,
+        "rate": study.RATE_REPLICATES,
+        "rate_spline": study.RATE_REPLICATES,
+        "type_i": study.NULL_REPLICATES,
+        "power": study.POWER_REPLICATES,
+    }[group]
+
+
+def declared_cells() -> tuple[PropertyCell, ...]:
+    """Every cell of the study, with its law, its size, its declared draws and its stream.
+
+    Before the declaration the consistent family carries the floor of its R rule.
+    """
+    out: dict[tuple[str, str], PropertyCell] = {}
+    for key in payloads(cap=1):
+        _, name, _, _, n, _, sample, _ = key[0]
+        for full in _cells_of(key):
+            family, cell = full.split("/", 1)
+            out.setdefault(
+                (family, cell),
+                PropertyCell(
+                    property=family,
+                    cell=cell,
+                    dgp=law.LAWS[name],
+                    outcome_learner=lambda: None,
+                    treatment_learner=lambda: None,
+                    n=n,
+                    replicates=_declared_replicates(key),
+                    seed=sample,
+                    role=role_of(family, cell),
+                    estimand=cell.split("__", 1)[0],
+                ),
+            )
+    return tuple(out.values())
+
+
+def synthetic_scale(cell: PropertyCell) -> float:
+    """A cell's synthetic SD in the differential: its efficient SD where the study has one."""
+    stem = cell.cell.split("__", 1)[0]
+    if stem in study.EFFICIENCY_BOUNDS:
+        return study.efficient_sd(stem, cell.n)
+    return float(cell.n) ** -0.5
 
 
 def control_side(cell: str) -> int:
@@ -565,6 +685,7 @@ __all__ = [
     "FAILURE_BOUND",
     "PROPERTY_RULES",
     "PROPERTY_WITNESS",
+    "declared_cells",
     "generate_property_rows",
     "summarize_properties",
 ]

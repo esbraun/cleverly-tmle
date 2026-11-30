@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import json
 import math
 import warnings
 from types import SimpleNamespace
@@ -346,19 +347,11 @@ def _calibration(
     ]
 
 
-def test_the_calibration_screen_reads_every_row_alone() -> None:
-    def screen(rows: list[sizing.CalibrationPilot]) -> sizing.CalibrationScreen:
-        return sizing.calibration_screen(rows, study.CALIBRATION_REPLICATES)
-
-    # A row at 1.06 predicts a run pass of 0.04: no pooling hides it.
-    edge = screen(_calibration([1.0] * 26 + [1.06]))
-    assert edge.diagnose == [] and edge.below == ["S0_r26"]
-    assert 1.0 - sizing.row_pass(1.06, 4_000, sizing.C_PLAN) == pytest.approx(0.959, abs=0.002)
-    # B2 of review 1: the interval excludes 1 (z = 3.56 over 27 rows).
-    assert screen(_calibration([1.0] * 26 + [1.15])).diagnose == ["S0_r26"]
-    assert screen(_calibration([1.0] * 27, coverage=0.92)).diagnose[:1] == ["S_r0"]
-    clean = screen(_calibration([1.0] * 27, sd=0.012, draws=4_000))
-    assert clean.diagnose == [] and clean.below == []
+def test_departures_read_every_row_alone() -> None:
+    # B2 of review 1: the interval excludes 1 (z = 3.56 over 27 rows); no pooling hides a row.
+    assert sizing.departures(_calibration([1.0] * 26 + [1.15])) == ["S0_r26"]
+    assert sizing.departures(_calibration([1.0] * 27, coverage=0.92))[:1] == ["S_r0"]
+    assert sizing.departures(_calibration([1.0] * 27, sd=0.012, draws=4_000)) == []
 
 
 def test_the_two_stage_rule_follows_up_the_zone_and_confirms_beyond_the_family_bound() -> None:
@@ -383,6 +376,28 @@ def test_the_two_stage_rule_follows_up_the_zone_and_confirms_beyond_the_family_b
     # followed-up row's 16,000 draws narrow its interval past 1.092.
     assert decide(1.11, 1.12) == (["S0_r26"], [], [])
     assert decide(1.035, 1.12) == (["S0_r26"], ["S0_r26"], ["S0"])
+
+
+def test_the_coverage_leg_of_the_refusal_has_its_own_witness() -> None:
+    """At SE ratio 1, a coverage wholly below 0.9279 refuses, at either stage (review 5, M2)."""
+
+    def decide(first: float, second: float | None = None) -> tuple[list[str], list[str], list[str]]:
+        def rows(coverage: float, sd: float, draws: int) -> list[sizing.CalibrationPilot]:
+            out = _calibration([1.0] * 27, sd=sd, draws=draws)
+            out[26] = dataclasses.replace(out[26], coverage=coverage)
+            return out
+
+        decision = sizing.calibration_decision(
+            rows(first, 0.012, 4_000), lambda laws: rows(second or 0.95, 0.006, 16_000)
+        )
+        return decision.confirmed, decision.refused, decision.followup
+
+    # 0.912 + 3.56 sqrt(0.95 0.05 / 4,000) = 0.9243 lies below 0.9279; 0.918 reaches 0.9303.
+    assert decide(0.912) == (["S0_r26"], ["S0_r26"], [])
+    assert decide(0.918) == (["S0_r26"], [], [])
+    # 0.94 is in the zone at 4,000; 0.92 on 16,000 draws reaches only 0.9261.
+    assert decide(0.94, 0.92) == (["S0_r26"], ["S0_r26"], ["S0"])
+    assert decide(0.94, 0.925) == (["S0_r26"], [], ["S0"])
     # Coverage has the same zone: 0.0089 to 0.0123 off 0.95 at 4,000 draws.
     off = _calibration([1.0] * 27, sd=0.012, draws=4_000)
     off[26] = dataclasses.replace(off[26], coverage=0.94)
@@ -499,6 +514,8 @@ def test_the_refusal_region_is_the_plan_s() -> None:
     [
         ((0.93, 1.07), (0.92, 0.98), "calibrated"),
         ((0.95, 1.05), (0.93, 0.97), "calibrated"),
+        ((1.01, 1.06), (0.93, 0.97), "calibrated"),  # wholly above 1, inside the band
+        ((0.94, 0.99), (0.93, 0.97), "calibrated"),  # wholly below 1, the band test holds
         ((1.0001, 1.07), (0.92, 0.99), "conservative"),  # coverage above the band
         ((1.04, 1.10), (0.94, 0.96), "conservative"),
         ((1.07, 1.12), (0.92, 0.95), "conservative"),  # lower end at 1.07
@@ -534,9 +551,12 @@ def _calibration_rows(family: str, cell: str, role: str, se_ratio: float, seed: 
 
 
 def test_the_summary_reads_the_gated_rows_and_the_readings() -> None:
-    """``calibration_reading`` on a gated row and a reading row; the gated verdict is unmoved."""
+    """``calibration_reading`` on the gated rows only; readings get their SE-ratio intervals."""
     rows = pd.DataFrame(
         _calibration_rows("interval_calibration", "S_iie__correctly_specified", "positive", 1.0, 1)
+        + _calibration_rows(
+            "interval_calibration", "S_ide__correctly_specified", "positive", 1.06, 4
+        )
         + _calibration_rows(study.CALIBRATION_READING, "S_iie__spline", "diagnostic", 1.06, 2)
         + _calibration_rows(study.EFFICIENCY_READING, "S_iie__n_2000__spline", "diagnostic", 1.0, 3)
     )
@@ -553,8 +573,9 @@ def test_the_summary_reads_the_gated_rows_and_the_readings() -> None:
     )
     reading = dict(zip(summary["cell"], summary["calibration_reading"], strict=True))
     assert reading["S_iie__correctly_specified"] == "calibrated"
-    assert reading["S_iie__spline"] == "conservative"
-    assert reading["S_iie__n_2000__spline"] == "calibrated"
+    assert reading["S_ide__correctly_specified"] == "conservative"
+    # A reading has no colour, so it carries no calibration reading.
+    assert reading["S_iie__spline"] is None and reading["S_iie__n_2000__spline"] is None
     spline = summary.loc[summary["cell"] == "S_iie__spline"].iloc[0]
     assert 1.0 < spline["se_ratio_ci_lower"] < spline["se_ratio"] < spline["se_ratio_ci_upper"]
     assert np.isfinite(spline["efficiency_reported_ratio"])
@@ -562,11 +583,32 @@ def test_the_summary_reads_the_gated_rows_and_the_readings() -> None:
     assert bool(gated["passed"])
 
 
+def test_a_lost_draw_cannot_move_a_row_to_a_more_convenient_reading() -> None:
+    """Review 5, m3: the reading is the later one over the extreme splits of the lost draws.
+
+    On its 7,920 survivors, 7,350 covered, the row reads conservative (exact 99% lower end
+    0.9202).  Had none of its 80 lost draws covered, the lower end would be 0.9106: the row
+    publishes as a defect suspect, though every lost draw covering would leave it conservative.
+    """
+    margins = study.STUDY.margins
+    ratio = property_verdicts.Interval(1.04, 1.09)  # wholly above 1, past the band
+
+    def read(lost: int) -> str:
+        return property_verdicts.least_favourable_reading(
+            ratio, survivors=7_920, covered=7_350, lost=lost, margins=margins
+        )
+
+    assert read(0) == "conservative"
+    assert read(80) == "defect_suspect"
+    assert stats.beta.ppf(0.005, 7_430, 8_000 - 7_430 + 1) >= 0.92  # all 80 covered
+
+
 def _outcome(**changes: Any) -> dict[str, Any]:
     out: dict[str, Any] = {
         "calibration_replicates": 8_000,
         "calibration_flags": [],
         "calibration_refused": [],
+        "rung_owed": [],
         "calibration_owed": [],
         "over_limit": [],
         "family": sizing.FamilySize(2_000),
@@ -586,6 +628,7 @@ def test_ready_refuses_until_every_pre_declaration_step_is_done(
         ({"calibration_flags": [departure]}, "no recorded diagnosis"),
         ({"calibration_owed": ["S: the 12,000-draw follow-up is owed"]}, "calibration pilots"),
         ({"over_limit": ["S/truth"]}, "refusal limit"),
+        ({"rung_owed": ["the gated n = 500 rung"]}, "engine pilot readings owed"),
         ({"flagged": [("S", "g1", "ide")]}, "no recorded diagnosis"),
     ):
         with pytest.raises(RuntimeError, match=match):
@@ -625,18 +668,25 @@ def _robustness_table(truth_refused: int = 0) -> pd.DataFrame:
 
 
 def _calibration_table(
-    ratios: dict[str, float] | None = None, *, draws: int = 1_000, stage: int = 1, laws: Any = None
+    ratios: dict[str, float] | None = None,
+    *,
+    draws: int = 1_000,
+    stage: int = 1,
+    laws: Any = None,
+    coverages: dict[str, float] | None = None,
+    c: float = sizing.C_PLAN,
 ) -> pd.DataFrame:
     """Calibration rows of every label of ``laws`` (all four by default) at ``draws``."""
-    sd = math.sqrt(sizing.C_PLAN / draws)
+    sd = math.sqrt(c / draws)
     rows = []
     for name in laws or study.CALIBRATION_LAWS:
         for label in study.labels(name):
             short = label.removeprefix(f"{name}_")
             ratio = (ratios or {}).get(label, 1.0)
+            coverage = (coverages or {}).get(label, 0.95)
             rows.append(
                 {"law": name, "label": short, "draws": draws, "refused": 0, "se_ratio": ratio}
-                | {"se_ratio_bootstrap_sd": sd, "c": sizing.C_PLAN, "coverage": 0.95}
+                | {"se_ratio_bootstrap_sd": sd, "c": c, "coverage": coverage}
                 | {"stage": stage}
             )
     return pd.DataFrame(rows)
@@ -652,10 +702,30 @@ def test_classify_sees_truth_refusals_and_always_owes_the_extended_truth_pilot()
     assert clean["calibration_owed"] == [] and clean["calibration_flags"] == []
     assert clean["calibration_refused"] == []
     assert clean["calibration_replicates"] == study.CALIBRATION_REPLICATES
-    # A stage-1 row wholly past 1.092 is confirmed and refuses.
+    # A stage-1 row wholly past 1.092 is confirmed and refuses, and so does one whose coverage
+    # interval lies wholly below 0.9279.
+    iie = [("S", "truth", "iie")]
     far = _calibration_table({"S_iie": 1.15}, draws=4_000)
     outcome = pilot.classify(table, engine, calibration_extended=far)
+    assert outcome["calibration_flags"] == outcome["calibration_refused"] == iie
+    low = _calibration_table(draws=4_000, coverages={"S_iie": 0.912})
+    outcome = pilot.classify(table, engine, calibration_extended=low)
+    assert outcome["calibration_flags"] == outcome["calibration_refused"] == iie
+
+
+def test_a_raised_r_reads_the_refusals_at_the_run_s_r() -> None:
+    """At c = 1.5 the run's R is 10,000, where the region above starts at 1.1015, not 1.1053.
+
+    A row whose family-wise lower end is 1.1031 refuses at the run's R and not at 8,000.
+    """
+    table, engine = _robustness_table(), _calibration_table()
+    extended = _calibration_table({"S_iie": 1.172}, draws=4_000, c=1.5)
+    outcome = pilot.classify(table, engine, calibration_extended=extended)
+    assert outcome["calibration_replicates"] == 10_000
     assert outcome["calibration_flags"] == outcome["calibration_refused"] == [("S", "truth", "iie")]
+    rows = pilot._calibration_pilots(extended)
+    at_declared = sizing.calibration_decision(rows, lambda laws: [], len(rows))
+    assert at_declared.confirmed == ["S_iie"] and at_declared.refused == []
 
 
 def test_an_incomplete_extended_pilot_does_not_clear_the_gate() -> None:
@@ -688,6 +758,48 @@ def test_the_follow_up_is_owed_complete_and_read_on_its_pooled_draws() -> None:
     assert partial["calibration_owed"] == ["S: the 12,000-draw follow-up is owed"]
 
 
+def test_the_engine_pilot_fits_and_reads_the_gated_n_500_rung(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """Review 5, M3: the rung is fitted with correct ``h`` and ``r`` at n = 500 and summarized."""
+    todo = pilot.tasks(3, 0, 1)
+    assert [t for t in todo if t[0] == "rung"] == [("rung", "S", r) for r in range(3)]
+    calls: list[tuple[int, str]] = []
+
+    def fit_cells(name: str, cells: Any, frame: pd.DataFrame, seed: int, hr: str = "") -> Any:
+        calls.append((len(frame), hr))
+        return {"truth": {"error": "stub"}}
+
+    monkeypatch.setattr(pilot, "fit_cells", fit_cells)
+    record = pilot.one(("rung", "S", 0))
+    assert record["mode"] == "rung" and calls == [(pilot.RUNG_N, law.CORRECT_HR)]
+    rng = np.random.default_rng(5)
+    truths = study.truths("S")
+    lines = []
+    for replicate in range(40):
+        readings = {}
+        for label in study.labels("S"):
+            short = label.removeprefix("S_")
+            sd = study.efficient_sd(label, pilot.RUNG_N)
+            value = truths[short] + rng.normal(0.0, sd)
+            readings[short] = [math.exp(value) if short in law.RATIOS else value, sd]
+        fits = {"truth": {"readings": readings}} if replicate else {"truth": {"error": "x"}}
+        lines.append(json.dumps({"mode": "rung", "law": "S", "replicate": replicate, "fits": fits}))
+    (tmp_path / "rung.jsonl").write_text("\n".join(lines) + "\n")
+    table = pilot.summarize_rung([tmp_path], write=False)
+    assert set(table["label"]) == {label.removeprefix("S_") for label in study.labels("S")}
+    assert (table["draws"] == 39).all() and (table["refused"] == 1).all()
+    assert (table["n"] == pilot.RUNG_N).all()
+    iie = table.loc[table["label"] == "iie"].iloc[0]
+    assert iie["se_over_efficient"] == pytest.approx(1.0)
+    # classify owes the rung until it is complete, and counts its refusals.
+    base, engine = _robustness_table(), _calibration_table()
+    assert pilot.classify(base, engine, rung=table)["rung_owed"]
+    full = table.assign(draws=pilot.PILOT_DRAWS - 10, refused=10)
+    outcome = pilot.classify(base, engine, rung=full)
+    assert outcome["rung_owed"] == [] and "rung S/truth n 500" in outcome["over_limit"]
+
+
 def test_extended_pilot_refusals_reach_the_refusal_limit() -> None:
     table, engine = _robustness_table(), _calibration_table()
     extended = _calibration_table(draws=4_000)
@@ -718,43 +830,52 @@ def test_each_property_group_fits_its_h_and_r_arm(monkeypatch: pytest.MonkeyPatc
     A deliberate swap of the arms (every group on the spline ``h`` and ``r``) fails the
     recorded ``hr``, so the gate cannot silently run on the class that excludes the truth.
     """
-    seen: dict[str, str] = {}
+    seen: dict[tuple[str, str], str] = {}
     engine = law.engine
 
     def recording(model: law.Law, cell: str, **kwargs: Any) -> Any:
         estimator = engine(model, cell, **kwargs)
-        seen[current] = kwargs.get("hr", law.SPLINE_HR)
-        mediated = estimator.mediated_treatment_learner
-        expected = law.TrueLogit if seen[current] == law.CORRECT_HR else law.SplineLogistic
-        assert isinstance(mediated, expected)
+        hr = kwargs.get("hr", law.SPLINE_HR)
+        seen[current] = hr
+        expected = law.TrueLogit if hr == law.CORRECT_HR else law.SplineLogistic
+        assert isinstance(estimator.mediated_treatment_learner, expected)
+        intermediate = estimator.mediated_intermediate_learner
+        assert intermediate is None or isinstance(intermediate, expected)
         return estimator
 
     monkeypatch.setattr(law, "engine", recording)
-    keys = [k for k in properties.payloads(cap=1) if k[0][0] in properties.SPLINE_GROUPS]
-    keys += [
-        k
-        for k in properties.payloads(cap=1)
-        if k[0][0] in properties.SPLINE_GROUPS.values() and (k[0][0], k[0][1]) != ("rate", "S")
-    ][:1]
-    keys += [k for k in properties.payloads(cap=1) if k[0][:2] == ("rate", "S")][:1]
+    groups = {"calibration", "calibration_spline", "rate", "rate_spline"}
+    keys = [k for k in properties.payloads(cap=1) if k[0][0] in groups]
+    derived = {c for cells in properties.DERIVED_CELLS.values() for c in cells}
     for key in keys:
-        current = key[0][0]
+        current = (key[0][0], key[0][1])
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             rows = properties._replication(key, properties._draw(key))
         written = {f"{row['property']}/{row['cell']}" for row in rows}
-        derived = {c for cells in properties.DERIVED_CELLS.values() for c in cells}
         assert written == set(properties._cells_of(key)) - derived
-        reading = current in properties.SPLINE_GROUPS
-        assert {row["role"] for row in rows} <= (
-            {"diagnostic"} if reading else {"positive", "control"}
-        )
-    assert seen == {
-        "calibration": law.CORRECT_HR,
-        "calibration_spline": law.SPLINE_HR,
-        "rate": law.CORRECT_HR,
-        "rate_spline": law.SPLINE_HR,
+        # A refit writes readings only; a gated fit writes its gated rows and, at n = 8000,
+        # the S calibration readings of its own arm.
+        for row in rows:
+            if (
+                current[0] in properties.SPLINE_GROUPS
+                or row["property"] in properties.READING_FAMILIES
+            ):
+                assert row["role"] == "diagnostic"
+            else:
+                assert row["role"] in ("positive", "control")
+    # Every law's gated calibration key, S0's r-less path included, and the S ladder.
+    gated = {
+        law.CORRECT_HR: ("calibration", "rate"),
+        law.SPLINE_HR: tuple(properties.SPLINE_GROUPS),
     }
+    expected = {
+        (group, name): hr
+        for hr, names in gated.items()
+        for group in names
+        for name in (study.CALIBRATION_LAWS if group.startswith("calibration") else ("S",))
+    }
+    assert seen == expected
 
 
 def test_the_true_logit_recovers_the_identity_recalibration() -> None:
@@ -780,6 +901,44 @@ def test_the_true_logit_recovers_the_identity_recalibration() -> None:
     assert isinstance(learners["mediated_intermediate_learner"], law.TrueLogit)
     with pytest.raises(ValueError, match="hr is"):
         law.learners(law.LAWS["S"], "truth", hr="oracle")
+
+
+def _engine_slopes(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[float]]:
+    """Every fold's fitted ``b`` of ``h`` and ``r`` on one n = 2000 draw of ``S``."""
+    slopes: dict[str, list[float]] = {"h": [], "r": []}
+    fit = law.TrueLogit.fit
+
+    def recording(self: law.TrueLogit, X: Any, y: Any, sample_weight: Any = None) -> Any:
+        out = fit(self, X, y, sample_weight)
+        slopes[self.role].append(float(self.glm_.coef_[1]))
+        return out
+
+    monkeypatch.setattr(law.TrueLogit, "fit", recording)
+    model = law.LAWS["S"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        law.fit(model, model.draw(study.N, 3), "truth", seed=0, hr=law.CORRECT_HR)
+    return slopes
+
+
+def test_the_engine_s_true_logit_sees_the_true_logit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review 5, m7: through the engine, each fold's ``h`` and ``r`` slope is near 1.
+
+    A column permutation in the design (the mutant reads ``X`` reversed) leaves the gated arm a
+    misspecified two-parameter GLM, and its slopes fall outside 0.85 to 1.15.
+    """
+    slopes = _engine_slopes(monkeypatch)
+    for role in ("h", "r"):
+        assert len(slopes[role]) >= 10
+        assert all(0.85 <= b <= 1.15 for b in slopes[role]), (role, slopes[role])
+    feature = law.TrueLogit._feature
+    monkeypatch.setattr(
+        law.TrueLogit,
+        "_feature",
+        lambda self, X: feature(self, np.asarray(X, dtype=float)[:, ::-1]),
+    )
+    mutant = _engine_slopes(monkeypatch)
+    assert not all(0.85 <= b <= 1.15 for role in ("h", "r") for b in mutant[role])
 
 
 def test_the_necessity_arm_follows_its_b3_row(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -844,6 +1003,9 @@ def test_the_cells_cover_the_plan_s_families() -> None:
     # The readings: the spline arm of all 27 rows, and the nine S rows at n = 8000 on each arm.
     assert len(study.PROPERTY_CELLS[study.CALIBRATION_READING]) == 27 + 9 * 2
     assert len(study.PROPERTY_CELLS[study.EFFICIENCY_READING]) == 3 * 3
+    # Every calibration reading carries its declared prediction (review 5, m2).
+    assert set(study.READING_PREDICTIONS) == set(study.PROPERTY_CELLS[study.CALIBRATION_READING])
+    assert all(0.85 < r < 1.15 and 0.90 < c < 0.99 for r, c in study.READING_PREDICTIONS.values())
 
 
 def test_the_seeds_are_fresh_and_the_streams_distinct() -> None:
@@ -868,7 +1030,7 @@ def test_the_seeds_are_fresh_and_the_streams_distinct() -> None:
     assert len(seeds) == 32
     # The pilots' bootstrap roots are distinct from each other.
     tags = pilot.BOOTSTRAP_TAGS
-    assert len({stream_seed(study.STUDY, tag, "S", "iie") for tag in tags}) == len(tags) == 3
+    assert len({stream_seed(study.STUDY, tag, "S", "iie") for tag in tags}) == len(tags) == 4
     assert not set(tags) & set(study.STREAMS.values())
     assert study.SLUG not in {r.slug for r in registered()}
 

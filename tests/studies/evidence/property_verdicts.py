@@ -19,6 +19,7 @@ from cleverly.data import CausalData
 from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence.inference import (
     Interval,
+    clopper_pearson,
     percentile_interval,
     standardized_bias_verdict,
 )
@@ -396,9 +397,10 @@ def apply_shared_verdicts(
     ) | (summary.loc[small, "coverage_ci_lower"] >= margins.coverage_floor)
 
     calibration = summary["property"] == "interval_calibration"
+    groups = cell_groups(rows, "interval_calibration")
     for cell in sorted(summary.loc[calibration, "cell"]):
         ratio = ratio_columns(
-            summary, rows, record, "interval_calibration", cell, efficiency_bounds
+            summary, groups[cell], record, "interval_calibration", cell, efficiency_bounds
         )
         mask = calibration & (summary["cell"] == cell)
         row = summary.loc[mask].iloc[0]
@@ -1203,7 +1205,7 @@ def se_ratio_leaves_band(
 
 def ratio_columns(
     summary: pd.DataFrame,
-    rows: pd.DataFrame,
+    group: pd.DataFrame,
     record: StudyRecord,
     family: str,
     cell: str,
@@ -1212,7 +1214,9 @@ def ratio_columns(
     """Write one cell's SE-ratio interval, and its efficiency columns when it has a bound.
 
     The intervals of :func:`~tests.studies.evidence.properties.ratio_intervals`, on the stream
-    ``(family, cell)``.  The bound is keyed by the cell's stem, before its first ``__``.
+    ``(family, cell)``.  ``group`` is the cell's rows, from one :func:`cell_groups` of the
+    family, so a caller that reads every cell groups the rows once.  The bound is keyed by the
+    cell's stem, before its first ``__``.
 
     Returns
     -------
@@ -1221,7 +1225,6 @@ def ratio_columns(
     """
     margins = record.margins
     varies = record.truth_varies_by_replicate
-    group = cell_groups(rows, family)[cell]
     bound = None if efficiency_bounds is None else efficiency_bounds[cell.split("__", 1)[0]]
     intervals = ratio_intervals(
         group,
@@ -1307,15 +1310,17 @@ def calibration_reading_verdicts(
     families: Sequence[str],
     efficiency_bounds: Mapping[str, float] | None = None,
 ) -> None:
-    """Write the ``calibration_reading`` column of the gated rows and of the reading families.
+    """Write the gated rows' ``calibration_reading``, and the reading families' SE ratios.
 
     A gated row is an ``interval_calibration`` row whose cell ends in ``positive_suffix``; its
     verdict stays the band rule's, and the reading says which of
-    :data:`CALIBRATION_READINGS` a red row is.  Each row of ``families`` first gets its
-    SE-ratio interval (:func:`ratio_columns`), since only the calibration family has one from
-    :func:`apply_shared_verdicts`, and is then read the same way.  Every other row reads
-    ``None``.  A reading states no verdict: the reading families are published by
-    :func:`reported_verdicts`.
+    :data:`CALIBRATION_READINGS` a red row is.  The coverage interval is read at both extreme
+    splits of the row's lost draws (none of them covered, and all), and the row publishes the
+    later of the two readings in :data:`CALIBRATION_READINGS` order, so a loss can never move a
+    row to a more convenient reading.  Each row of ``families`` gets its SE-ratio interval
+    (:func:`ratio_columns`), which :func:`apply_shared_verdicts` writes only for the calibration
+    family; it has no colour, so its reading stays ``None``, as on every other row.  The
+    reading families are published by :func:`reported_verdicts`.
     """
     margins = record.margins
     if "calibration_reading" not in summary.columns:
@@ -1324,27 +1329,60 @@ def calibration_reading_verdicts(
         )
     else:
         summary["calibration_reading"] = summary["calibration_reading"].astype(object)
-    read = summary["property"].isin(list(families))
-    for index in summary.index[read]:
-        ratio_columns(
-            summary,
-            rows,
-            record,
-            str(summary.loc[index, "property"]),
-            str(summary.loc[index, "cell"]),
-            efficiency_bounds,
-        )
+    for family in families:
+        groups = cell_groups(rows, family)
+        for index in summary.index[summary["property"] == family]:
+            cell = str(summary.loc[index, "cell"])
+            ratio_columns(summary, groups[cell], record, family, cell, efficiency_bounds)
     gated = (summary["property"] == "interval_calibration") & summary["cell"].astype(
         str
     ).str.endswith(f"__{positive_suffix}")
-    for index in summary.index[gated | read]:
-        summary.at[index, "calibration_reading"] = calibration_reading(
+    for index in summary.index[gated]:
+        summary.at[index, "calibration_reading"] = least_favourable_reading(
             summary_interval(summary, index, "se_ratio"),
-            summary_interval(summary, index, "coverage"),
+            survivors=int(summary.loc[index, "replicates"]),
+            covered=round(
+                float(summary.loc[index, "coverage"]) * int(summary.loc[index, "replicates"])
+            ),
+            lost=int(summary.loc[index, "failed_replicates"]),
+            margins=margins,
+        )
+
+
+def least_favourable_reading(
+    ratio: Interval, *, survivors: int, covered: int, lost: int, margins: Margins
+) -> str:
+    """The later reading of a gated row over the two extreme splits of its lost draws.
+
+    The reading is monotone in the covered count, so the two extremes bound every split.
+
+    Parameters
+    ----------
+    ratio : Interval
+        The row's SE-ratio interval.
+    survivors, covered, lost : int
+        The surviving draws, how many of them covered, and the lost draws.
+    margins : Margins
+        The study's margins.
+
+    Returns
+    -------
+    str
+        One of :data:`CALIBRATION_READINGS`.
+    """
+    readings = [
+        calibration_reading(
+            ratio,
+            clopper_pearson(
+                covered + j, survivors + lost, confidence_level=margins.confidence_level
+            ),
             se_band=margins.calibration_se_ratio,
             coverage_band=margins.calibration_coverage,
             nominal=1.0 - margins.alpha,
         )
+        for j in sorted({0, lost})
+    ]
+    return max(readings, key=CALIBRATION_READINGS.index)
 
 
 def calibration_verdicts(

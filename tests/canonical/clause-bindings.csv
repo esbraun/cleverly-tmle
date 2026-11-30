@@ -1774,6 +1774,25 @@ tests.studies.longitudinal_sdr_properties,type_i_error,rejection ceiling,rejecti
 tests.studies.longitudinal_sdr_properties,weighted_calibration,coverage in calibration band,bias
 tests.studies.longitudinal_sdr_properties,weighted_calibration,se ratio below band,se_high
 tests.studies.longitudinal_sdr_properties,weighted_calibration,se ratio in calibration band,se/0.05
+tests.studies.mediation_static_properties,interval_calibration,coverage in calibration band,none
+tests.studies.mediation_static_properties,interval_calibration,noise se ratio below band,se_high
+tests.studies.mediation_static_properties,interval_calibration,se ratio below band,se_high
+tests.studies.mediation_static_properties,interval_calibration,se ratio in calibration band,none
+tests.studies.mediation_static_properties,mediation_robustness,bias discriminated on the declared side,none
+tests.studies.mediation_static_properties,mediation_robustness,bias equivalent,bias
+tests.studies.mediation_static_properties,power,rejection floor,none
+tests.studies.mediation_static_properties,root_n_and_efficiency,bias equivalent,bias
+tests.studies.mediation_static_properties,root_n_and_efficiency,coverage floor,affine
+tests.studies.mediation_static_properties,root_n_and_efficiency,se ratio sanity,se_high
+tests.studies.mediation_static_properties,root_n_rate,slope in root-n band,contract
+tests.studies.mediation_static_properties,submodel_witness,mutation coverage below shipped coverage,coverage/0.5
+tests.studies.mediation_static_properties,submodel_witness,mutation coverage not in calibration band,coverage_role/control/0.942
+tests.studies.mediation_static_properties,submodel_witness,shipped coverage in calibration band,se_low
+tests.studies.mediation_static_properties,targeting_necessity,bias discriminated,pair_collapse
+tests.studies.mediation_static_properties,targeting_necessity,bias equivalent,bias
+tests.studies.mediation_static_properties,targeting_necessity,least displacement over labels,control_concentrated
+tests.studies.mediation_static_properties,type_i_error,coverage floor,coverage/0.5
+tests.studies.mediation_static_properties,type_i_error,rejection ceiling,rejection/0.1
 tests.studies.mtp_density_tails_properties,cluster_warning,at least 26 of 30 C draws warn,control_concentrated
 tests.studies.mtp_density_tails_properties,cluster_warning,at most 6 of 220 G and T draws warn,positive_diffuse
 tests.studies.mtp_density_tails_properties,cluster_warning,eager helper breaks the G and T clause,pair_collapse

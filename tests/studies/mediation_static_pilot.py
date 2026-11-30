@@ -4,15 +4,21 @@ A pilot, not a result.  On each of :data:`PILOT_DRAWS` draws of ``S`` and of ``S
 the truth cell (the study's learners) and every robustness cell of
 :data:`~tests.studies.mediation_static.CELLS`, the ``q3`` fit also giving the Lemma-1 ``u``
 arm, all on the same draw and the same folds; on each draw of ``Sv`` and ``S_cont`` it fits
-the truth cell.  Every fit records each block's and effect's estimate and reported SE, or its
-refusal.  :func:`summarize` writes two tables beside this module:
+the truth cell.  On each draw index it also fits the gated rate ladder's n = 500 rung: law
+``S``'s truth cell with the correctly specified ``h`` and ``r`` at n = 500 (tag
+``"truth_correct_n500"``, about 1,000 fits at a quarter of an n = 2000 fit each), whose reading
+gives the prediction of the run's ``__n_500`` rows (plan 5.3), since the gated arm's paired
+draws exist only at n = 2000 and 8000.  Every fit records each block's and effect's estimate
+and reported SE, or its refusal.  :func:`summarize` writes three tables beside this module:
 
 - :data:`PILOT_CSV`, one row per law, cell and effect: the kept and refused draws, the own SD,
   the mean error over the own SD with its 99% interval, the own SD over the efficient SD, the
   mean minus the truth cell's on the same draws with its 99% interval, and the mean CPU seconds
   of a fit;
 - :data:`CALIBRATION_CSV`, one row per calibration label: the truth cell's SE ratio, its
-  bootstrap SD and the constant ``c = R_p SD^2`` it implies, and the coverage.
+  bootstrap SD and the constant ``c = R_p SD^2`` it implies, and the coverage;
+- :data:`RUNG_CSV`, the same columns for the n = 500 rung, and its reported SE over the
+  efficient SD at n = 500 (:func:`summarize_rung`).
 
 :mod:`tests.studies.mediation_static_sizing` reads both (``classify``).  The ``extended`` mode
 runs the fixed path's extended pilot of named cells on its own stream, 4,000 draws each.
@@ -22,8 +28,8 @@ truth cell of all four laws with the gated arm's correctly specified ``h`` and `
 replicates 0 to 3,999 of the stream ``"x5s-calpilot"``, 16,000 fits and about 4.1 CPU-h (plan
 5.1). ``calibration-followup --laws ...`` runs replicates 4,000 to 15,999 of the same stream on
 the laws that :func:`~tests.studies.mediation_static_sizing.followup_laws` names, so those
-laws are re-read on 16,000 pooled draws (12,000 fits a law, about three times a law's share
-of the first stage).  ``summarize-calibration`` writes both stages to
+laws are re-read on 16,000 pooled draws (12,000 fits a law, about 3.1 CPU-h a law at the rate
+of plan 5.3).  ``summarize-calibration`` writes both stages to
 :data:`CALIBRATION_EXTENDED_CSV` (column ``stage``: 1 for the first 4,000 draws of every law, 2
 for the 16,000 of a followed-up law), which ``classify`` reads in place of the engine pilot's
 calibration rows, and only when every row holds its full count of draws and refusals.
@@ -76,11 +82,22 @@ CALIBRATION_CSV = Path(__file__).with_name("mediation_static_pilot_calibration.c
 CALIBRATION_EXTENDED_CSV = Path(__file__).with_name(
     "mediation_static_pilot_calibration_extended.csv"
 )
+#: The gated rate ladder's n = 500 rung, read on the engine pilot (plan 5.3, ``root_n_rate``).
+RUNG_CSV = Path(__file__).with_name("mediation_static_pilot_rung500.csv")
+#: The rung's size, law and tag on the engine pilot's stream.
+RUNG_N = min(study.RATE_SIZES)
+RUNG_LAW = "S"
+RUNG_TAG = "truth_correct_n500"
 #: The extended truth-cell pilot's draws per law (design review static-2, B1).
 CALIBRATION_PILOT_DRAWS = 4_000
 #: The bootstrap seed roots of the engine pilot's calibration rows and of the extended
 #: truth-cell pilot's stage 1 and stage 2, by stage.
-BOOTSTRAP_TAGS = ("x5s-pilot-bootstrap", "x5s-calpilot-bootstrap", "x5s-calpilot-bootstrap-16k")
+BOOTSTRAP_TAGS = (
+    "x5s-pilot-bootstrap",
+    "x5s-calpilot-bootstrap",
+    "x5s-calpilot-bootstrap-16k",
+    "x5s-pilot-rung500-bootstrap",
+)
 #: A followed-up law's pooled draws after the follow-up (design review static-3, B1).
 CALIBRATION_FOLLOWUP_DRAWS = 16_000
 CALIBRATION_LAWS = study.CALIBRATION_LAWS
@@ -193,18 +210,25 @@ def _lemma1(result: Any, estimator: Any, name: str) -> dict[str, Any]:
 
 
 def tasks(draws: int, shard: int, shards: int) -> list[tuple[str, str, int]]:
-    """``(mode, law, replicate)`` of every engine-pilot draw of this shard."""
+    """``(mode, law, replicate)`` of every engine-pilot draw of this shard.
+
+    Each replicate also fits the gated rate ladder's n = 500 rung (mode ``"rung"``): law
+    ``S``'s truth cell with the correctly specified ``h`` and ``r`` at n = 500, on its own tag.
+    """
     every = [
         ("pilot", name, replicate)
         for replicate in range(draws)
         for name in (*ROBUSTNESS_LAWS, *TRUTH_ONLY_LAWS)
     ]
+    every += [("rung", RUNG_LAW, replicate) for replicate in range(draws)]
     return [task for index, task in enumerate(every) if index % shards == shard]
 
 
 def one(task: tuple[str, str, int]) -> dict[str, Any]:
-    """Fit one engine-pilot draw."""
-    _, name, replicate = task
+    """Fit one engine-pilot draw, or one draw of the n = 500 rung."""
+    mode, name, replicate = task
+    if mode == "rung":
+        return one_rung(task)
     sample, fit = seeds(study.STREAMS["pilot"], name, "pilot", replicate)
     frame = law.LAWS[name].draw(law.N, sample)
     return {
@@ -212,6 +236,19 @@ def one(task: tuple[str, str, int]) -> dict[str, Any]:
         "law": name,
         "replicate": replicate,
         "fits": fit_cells(name, pilot_cells(name), frame, fit),
+    }
+
+
+def one_rung(task: tuple[str, str, int]) -> dict[str, Any]:
+    """Fit one draw of the gated n = 500 rung: the truth cell with correct ``h`` and ``r``."""
+    _, name, replicate = task
+    sample, fit = seeds(study.STREAMS["pilot"], name, RUNG_TAG, replicate)
+    frame = law.LAWS[name].draw(RUNG_N, sample)
+    return {
+        "mode": "rung",
+        "law": name,
+        "replicate": replicate,
+        "fits": fit_cells(name, ("truth",), frame, fit, law.CORRECT_HR),
     }
 
 
@@ -302,8 +339,31 @@ def _efficient(name: str, label: str) -> float:
     return study.efficient_sd(key) if key in study.EFFICIENCY_BOUNDS else float("nan")
 
 
+def summarize_rung(raws: list[Path], *, write: bool = True) -> pd.DataFrame:
+    """The gated n = 500 rung's table (:data:`RUNG_CSV`), one row per label of ``S``.
+
+    Each row carries the calibration columns (SE ratio, its bootstrap SD, ``c``, coverage) and
+    the reported SE over the efficient SD at n = 500, ``se_over_efficient``: the prediction of
+    the run's ``root_n_and_efficiency`` ``__n_500`` rows (plan 5.3).
+    """
+    records = [r for r in read_raw(raws).values() if r["mode"] == "rung"]
+    mine = sorted(records, key=lambda r: r["replicate"])
+    fits = [r["fits"].get("truth", {"error": "missing"}) for r in mine]
+    rows = _calibration_rows(RUNG_LAW, fits, BOOTSTRAP_TAGS[3])
+    kept = [v for v in fits if "readings" in v]
+    for row in rows:
+        key = f"{RUNG_LAW}_{row['label']}"
+        errors = np.array([v["readings"][row["label"]][1] for v in kept])
+        row["n"] = RUNG_N
+        row["se_over_efficient"] = float(np.mean(errors)) / study.efficient_sd(key, RUNG_N)
+    table = pd.DataFrame(rows)
+    if write:
+        table.to_csv(RUNG_CSV, index=False, float_format="%.6f")
+    return table
+
+
 def summarize(raws: list[Path], *, write: bool = True) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """The robustness and calibration tables of the engine pilot."""
+    """The robustness and calibration tables of the engine pilot, and :func:`summarize_rung`."""
     records = [r for r in read_raw(raws).values() if r["mode"] == "pilot"]
     rows = []
     calibration = []
@@ -340,6 +400,8 @@ def summarize(raws: list[Path], *, write: bool = True) -> tuple[pd.DataFrame, pd
     if write:
         table.to_csv(PILOT_CSV, index=False, float_format="%.6f")
         calibration_table.to_csv(CALIBRATION_CSV, index=False, float_format="%.6f")
+    if any(r["mode"] == "rung" for r in read_raw(raws).values()):
+        summarize_rung(raws, write=write)
     return table, calibration_table
 
 
@@ -521,8 +583,13 @@ def classify(
     *,
     extended: pd.DataFrame | None = None,
     calibration_extended: pd.DataFrame | None = None,
+    rung: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
     """Every cell's kind, the consistent family's R and the calibration screen (plan 5.1).
+
+    ``rung`` is the n = 500 rung's table (:func:`summarize_rung`; :data:`RUNG_CSV` when it
+    exists).  ``rung_owed`` names it until every label of ``S`` holds its
+    :data:`PILOT_DRAWS` draws and refusals, and its refusals count toward ``over_limit``.
 
     ``extended`` is the summary of the extended pilots (:func:`summarize_extended`), when the
     fixed path owes them; its refusals enter the share of the path's later steps, each pilot
@@ -579,6 +646,17 @@ def classify(
         rank=_rank,
     )
     calibration_part = _calibration_outcome(calibration, calibration_extended, other)
+    if rung is None and RUNG_CSV.exists():
+        rung = pd.read_csv(RUNG_CSV)
+    rung_owed = []
+    if rung is None or not _complete(rung.assign(law=RUNG_LAW), RUNG_LAW, PILOT_DRAWS):
+        rung_owed.append(f"the gated n = {RUNG_N} rung of {RUNG_LAW} on the engine pilot")
+    if rung is not None and len(rung):
+        first = rung.iloc[0]
+        other[f"rung {RUNG_LAW}/truth n {RUNG_N}"] = (
+            int(first["refused"]),
+            int(first["draws"] + first["refused"]),
+        )
     every = {**refused, **other}
     return {
         "share": share,
@@ -587,6 +665,7 @@ def classify(
         "flagged": flags,
         "demoted": demoted,
         "family": family,
+        "rung_owed": rung_owed,
         **calibration_part,
     }
 
@@ -675,20 +754,19 @@ def _calibration_outcome(
             len(stage_one),
             replicates,
         ).refused
-    screen = sizing.calibration_screen(
-        _calibration_pilots(final),
-        replicates or study.CALIBRATION_REPLICATES,
-        len(study.CALIBRATION_LABELS),
-    )
     return {
         "calibration_replicates": replicates,
         "calibration_flags": [
-            _calibration_key(name) for name in (screen.diagnose if extended is None else confirmed)
+            _calibration_key(name)
+            for name in (
+                sizing.departures(_calibration_pilots(final), len(study.CALIBRATION_LABELS))
+                if extended is None
+                else confirmed
+            )
         ],
         "calibration_refused": [_calibration_key(name) for name in refused],
         "calibration_owed": owed,
         "calibration_followup": followup,
-        "calibration_below": screen.below,
     }
 
 
@@ -710,7 +788,7 @@ def ready(outcome: dict[str, Any]) -> None:
       run's defect-suspect region): its diagnosis ends in a fix or a learner change, either
       way under fresh pilots;
     - a cell, truth cells and extended pilots included, whose refused share exceeds 0.005;
-    - an extended robustness pilot still owed;
+    - an extended robustness pilot still owed, or the n = 500 rung's reading;
     - a flagged consistent row, or a confirmed calibration departure, with no diagnosis in
       ``DIAGNOSED`` (no flag or departure passes in silence);
     - a ``DIAGNOSED`` entry that is empty, or whose key the pilot neither flags nor confirms.
@@ -724,6 +802,8 @@ def ready(outcome: dict[str, Any]) -> None:
         problems.append(f"cells above the refusal limit 0.005: {outcome['over_limit']}")
     if outcome["family"].extended:
         problems.append(f"extended pilots owed: {outcome['family'].extended}")
+    if outcome["rung_owed"]:
+        problems.append(f"engine pilot readings owed: {outcome['rung_owed']}")
     if outcome["calibration_refused"]:
         problems.append(
             f"confirmed calibration departures in the defect-suspect region "
