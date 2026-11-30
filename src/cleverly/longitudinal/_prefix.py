@@ -25,14 +25,16 @@ Every regression reads :meth:`~cleverly.longitudinal.LongitudinalData.full_histo
 mean given :math:`(H_s, A_s)` reads early columns even when the law is Markov, and the window
 of ``markov_order`` does not apply.
 
-Each component is scaled to :math:`[0, 1]` by a fixed range: the smallest and largest value of
-the component over :math:`F_n` and every fold's :math:`F^{(k)}`, padded by
-:math:`10\delta` of its width on each side, :math:`\delta = 10^{-3}`.  The regressions fit the
-scaled component, as every pseudo-outcome regression of the package fits a :math:`[0, 1]`
-target; a linear learner's unscaled fit does not depend on the range.  A scaled initial value
-outside :math:`[\delta, 1 - \delta]` is clipped before the logit, and the clipped share is
-kept.  Every value inside the data range maps inside that interval, so only an initial value
-that extrapolates beyond the data range is clipped.
+The initial regressions of fold :math:`k` scale each component by the range of
+:math:`F^{(k)}` over the fold's training rows, padded as below, so that each fits a
+:math:`[0, 1]` target as every pseudo-outcome regression of the package does, and a fold's
+initial fits read nothing of its held-out rows.  The prediction carried to the earlier node is
+clipped into that scale.  The targeting scales each component by one fixed range: the smallest
+and largest value of the component over :math:`F_n` and every fold's :math:`F^{(k)}`, padded
+by :math:`10\delta` of its width on each side, :math:`\delta = 10^{-3}`.  A scaled initial
+value outside :math:`[\delta, 1 - \delta]` is clipped before the logit, and the clipped share
+is kept.  Every value inside the data range maps inside that interval, so only an initial
+value that extrapolates beyond the data range is clipped.
 
 The curve of the means is
 
@@ -304,31 +306,40 @@ def _fold_regressions(
     time: int,
     target: FloatArray,
     train: BoolArray,
-    lower: FloatArray,
-    span: FloatArray,
-    active: Sequence[int],
+    rows: BoolArray,
     learner: Learner,
 ) -> tuple[list[FloatArray], list[list[SuperLearnerDiagnostics]]]:
     """One fold's untargeted regressions down from ``time - 1`` to node 1.
 
-    ``target`` is the fold's own ``(n, q)`` :math:`F^{(k)}` on the rows at risk at ``time``.
-    Each node regresses the previous node's prediction, clipped into the scale, on the
-    fold's training rows observed after the node and predicts every row, on the scaled
-    components.
+    ``target`` is the fold's own ``(n, q)`` :math:`F^{(k)}` on the rows at risk at ``time``
+    (``rows``).  Each component is scaled by the padded range of :math:`F^{(k)}` over the
+    fold's training rows at risk, so that every regression fits a :math:`[0, 1]` target.  Each
+    node regresses the previous node's prediction, clipped into that scale, on the fold's
+    training rows observed after the node and predicts every row.  No range, scale or
+    constant here reads a held-out row.  A component constant over the training rows is that
+    constant at every node.
 
-    Returns the unscaled ``(n, q)`` prediction of each node, node 1 first, and the learner
-    diagnostics of each node.
+    Returns the unscaled ``(n, q)`` prediction of each node, node 1 first, as the learner
+    returns it, and the learner diagnostics of each node.
     """
     single = Folds.single(data.n)
-    current = (np.asarray(target, dtype=float) - lower) / span
+    target = np.asarray(target, dtype=float)
+    own = target[train & rows]
+    if own.shape[0] == 0:
+        own = np.zeros((1, target.shape[1]))
+    scale = np.maximum(np.max(np.abs(own), axis=0), 1.0)
+    fixed = np.ptp(own, axis=0) <= 1e-12 * scale
+    lower, upper = padded_range(own)
+    span = upper - lower
+    current = (target - lower) / span
     predictions: list[FloatArray] = []
     diagnostics: list[list[SuperLearnerDiagnostics]] = []
     for node in range(time - 1, 0, -1):
         design = data.full_history_design(node, include_current=True)
         fitted = train & _observed_after(data, node)
-        scaled = np.full(current.shape, _FILLER)
+        scaled = np.tile((own[0] - lower) / span, (data.n, 1))
         node_diagnostics: list[SuperLearnerDiagnostics] = []
-        for j in active:
+        for j in np.flatnonzero(~fixed):
             values, record = cross_fit_predictions(
                 learner,
                 design,
@@ -342,8 +353,8 @@ def _fold_regressions(
             )
             scaled[:, j] = np.asarray(values["history"], dtype=float)
             node_diagnostics.extend(record)
-        # The prediction is kept as the learner returns it, and the targeting clips it; the
-        # earlier node regresses it clipped into the scale, as every pseudo-outcome is.
+        # The prediction is kept as the learner returns it, and the targeting clips it on its
+        # own scale; the earlier node regresses it clipped into the fold's scale.
         current = np.clip(scaled, 0.0, 1.0)
         predictions.append(lower + span * scaled)
         diagnostics.append(node_diagnostics)
@@ -440,9 +451,7 @@ def target_prefix(
             mask[train] = True
             jobs.append((full(fold_targets[k]), mask))
     outcomes = map_parallel(
-        lambda target, train: _fold_regressions(
-            data, time, target, train, lower, span, active, learner
-        ),
+        lambda target, train: _fold_regressions(data, time, target, train, rows, learner),
         jobs,
         n_jobs=n_jobs,
     )
