@@ -688,6 +688,7 @@ row. A move to `gated` is a separate registry decision.
 | [node bounds on survival fits](survival-node-bounds.md) | 51 | 0 |
 | [Adaptive-propensity IPTW against drtmle](adaptive-iptw-pairing.md) | 282 | 0 |
 | [Cross-fitted adaptive-propensity IPTW regimes with missing data](adaptive-iptw-regime-missing-crossfit.md) | 9 | 0 |
+| [Adaptive-propensity IPTW over repeated cross-fitting splits](adaptive-iptw-repeats.md) | 27 | 0 |
 | [TMLE on a declared known treatment mechanism](known-treatment-mechanism.md) | 57 | 0 |
 | [DR-TMLE on a declared known treatment mechanism](known-mechanism-dr-tmle.md) | 55 | 0 |
 | [known-score ATT and ATC on point TMLE](known-score-att.md) | 38 | 0 |

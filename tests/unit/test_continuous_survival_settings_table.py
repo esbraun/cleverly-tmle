@@ -29,15 +29,15 @@ PAGE = ROOT / "docs" / "technical-reference" / "continuous-time-survival.md"
 HEADING = "## Settings"
 
 #: The arguments that reach the label through an input of ``continuous_survival_support`` other
-#: than ``settings``: the default nuisances, ``cross_fitted``, the restricted horizons, and the
-#: event share at each target time.  ``causes`` only labels the observed codes, every one of
-#: which must be named, so the cause count the label reads does not move with it.
+#: than ``settings``: ``cross_fitted``, the restricted horizons, the event share at each target
+#: time, and, in sample, whether the hazard and censoring libraries are Donsker classes
+#: (``donsker_nuisances``).  ``causes`` only labels the observed codes, every one of which must
+#: be named, so the cause count the label reads does not move with it.
 OTHER_LABEL_INPUTS = frozenset(
     {
+        "cross_fit",
         "hazard_library",
         "censoring_library",
-        "treatment_learner",
-        "cross_fit",
         "restricted_horizons",
         "horizons",
     }
@@ -78,13 +78,13 @@ SUPPORT_INPUTS = frozenset(
         "n",
         "causes",
         "cross_fitted",
-        "default_nuisances",
         "settings",
         "restricted",
         "restricted_horizons",
         "variance_rel_sd",
         "past_last_time",
         "jump_bound_pairs",
+        "donsker_nuisances",
     }
 )
 
@@ -147,18 +147,11 @@ def test_each_measured_default_moves_the_label() -> None:
         "n": 1_000,
         "causes": 2,
         "cross_fitted": True,
-        "default_nuisances": True,
     }
     assert continuous_survival_support(settings=MEASURED_DEFAULTS, **base).label == "supported"
     for key in MEASURED_DEFAULTS:
         moved = dict(MEASURED_DEFAULTS, **{key: object()})
         assert continuous_survival_support(settings=moved, **base).label == "experimental", key
-    assert (
-        continuous_survival_support(
-            settings=MEASURED_DEFAULTS, **dict(base, default_nuisances=False)
-        ).label
-        == "experimental"
-    )
 
 
 def test_the_label_inputs_are_known() -> None:

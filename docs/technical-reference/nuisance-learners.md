@@ -20,6 +20,16 @@ a Super Learner's cross-validation. The cluster codes reach only a `fit` that na
 (`fit_learner`, `supports_sample_weight` and `accepts_groups` in
 `src/cleverly/learners/_fitting.py`).
 
+The classifier ratio route stacks each unit's observed and policy rows, and its inner folds must
+keep a unit's copies together. Every Super Learner fit records whether it received codes
+(`SuperLearner.grouped_`). After each fit the route warns when a fitted Super Learner inside the
+classifier received none, as behind a wrapper whose `fit` takes `*args, **kwargs`. It also warns
+for a classifier, or a candidate of a Super Learner's own library, that cross-validates
+internally and whose `fit` takes no `groups`, such as a bare `LogisticRegressionCV`. The estimate
+is still defined, but those folds score candidates on rows correlated with their training rows
+(`_warn_ungrouped_ensemble` and `_warn_ungrouped_cv` in `src/cleverly/learners/density_ratio.py`;
+tests in `tests/unit/test_ratio_dose_candidates.py`).
+
 When an estimator carries a seed, every `random_state` of the learner that is `None`, at any depth
 of `get_params(deep=True)`, takes that seed on a clone, and an explicit seed is kept
 (`seed_unset` in `src/cleverly/learners/_fitting.py`). A seeded fit is then a function of its data
@@ -39,6 +49,19 @@ its task, that learner reads only a 0/1 target as classification. On a treatment
 arms, it would fit a regression ensemble with no class probabilities
 (`tests/unit/test_untasked_super_learner_roles.py`). A regression role leaves `task=None` to the
 target. Several slots never reach that default.
+
+On the classifier density-ratio route of a continuous, vector or mixed dose, a `SuperLearner`
+whose `library` is `None` fits the default library plus two candidates,
+`dose_second_order_c1` and `dose_second_order_c100`. Each is a ridge-penalized logistic
+regression, at `C = 1` and `C = 100`, in each centred dose and its square, their products with
+every other design column, and pairwise dose products. Its lasso's inner folds are grouped by unit
+(`UnitGroupedLogisticCV`).
+
+For a location-scale dose under an affine policy, the stacked label's log odds have that form.
+Elsewhere the candidates are two more members, weighted by grouped
+cross-validation (`ratio_library` in `src/cleverly/learners/library.py`; tests in
+`tests/unit/test_ratio_dose_candidates.py`). An explicit library, or any other learner, is fitted
+as given. A categorical treatment's route is unchanged.
 
 | empty slot | what it fits | code |
 | --- | --- | --- |
@@ -164,200 +187,22 @@ unit's two copies share its covariates.
 
 ## Neural-network learners
 
-`TorchMLPRegressor` and `TorchMLPClassifier` (`cleverly.learners.torch`, roadmap X94 part (a)) are
-scikit-learn estimators backed by a multilayer perceptron. They need the optional extra
-`cleverly[torch]`, which installs PyTorch; construction works without it, and `fit` raises an
-`ImportError` that names the extra and the CPU wheel. Each one fits any nuisance slot that takes a
-learner, and serves as a `SuperLearner` candidate. `learner_family` reads them as adaptive.
+The package ships no neural-network nuisance learner. A user who wants one brings their own: any
+scikit-learn-compatible estimator, including one that wraps a PyTorch model, fits any slot that
+takes a learner and serves as a `SuperLearner` candidate, under the contract of
+[what a learner must provide](#what-a-learner-must-provide). The optional extra `cleverly[torch]`
+holds the shared training core (`cleverly.learners.torch`, roadmap X94 part (a)) that the Deep
+LTMLE joint learner is to use once it ships; no estimator reads it yet.
 
-| setting | default | why |
-| --- | --- | --- |
-| `hidden` | `(64, 64)` | two hidden layers, no dropout or batch norm, which would make a prediction depend on the batch. On the development laws, a wider (128, 128) SiLU network and a deeper (64, 64, 64) ReLU network did no better |
-| `activation` | `"silu"` | smooth, $x\,\sigma(x)$ (Elfwing, Uchibe and Doya 2018); `"relu"` gives the piecewise-linear network that Farrell, Liang and Misra (2021) study |
-| `lr`, `weight_decay` | `3e-3`, `1e-4` | AdamW. A rate of `1e-3` under-trained the SiLU network at n = 500; a decay of `1e-1` nearly doubled the error of the Kang and Schafer regression at n = 10,000 |
-| `batch_size`, `max_epochs` | `128`, `500` | |
-| `validation_fraction`, `patience` | `0.2`, `40` | early stopping on a held-out fifth of the rows passed to `fit`, keeping the weights of the epoch with the lowest validation loss (Kvamme and Borgan 2021, Sec 2.2). At the rate of `3e-3`, a patience of 20 left errors up to about 40% larger at n = 500 |
-
-The defaults were chosen by held-out error against the truth on three development laws that no
-registered study uses: Friedman's first regression function, the Kang and Schafer (2007)
-transformed covariates, and a law of sines and products, each with a regression and a binary
-target, at n = 500, 2,000 and 10,000. The earlier ReLU defaults (`lr=1e-3`, `patience=20`) were
-not stopped too soon: at n = 2,000 a patience of 100 kept the same epoch in 13 of 18 fits and
-lowered no error by more than 1%. They reached their validation minimum with a piecewise-linear
-fit of smooth functions.
-
-Against those ReLU defaults, the SiLU defaults lowered the geometric mean of the paired
-held-out error ratios, over both targets and the three sizes, by about 41% on the Friedman law
-and 17% on the law of sines. They left the Kang and Schafer law about level (0.97, 2-SE interval
-0.91 to 1.03). Three of the 18 law, target and size cells are worse, by 11% to 14%. A single
-network fit costs about 1.5 times as much on average and up to about 2 times at n = 10,000; a
-cross-fitted TMLE fit with three networks at n = 2,000 costs about 1.4 times as much.
-
-The inputs, and a regression target, are standardized with the weighted mean and SD of the rows
-passed to `fit`. In a cross-fitted fit those are a fold's training rows, so the validation split
-and the stopping rule read no held-out row. `sample_weight` weights every loss. The fitted
-weights of the default network are stored as NumPy arrays, so a fitted learner pickles and
-predicts without PyTorch.
-
-A seeded fit draws its initial weights and its batches from a local PyTorch generator and its
-validation split from a NumPy generator of the same seed; no fit reads or moves PyTorch's global
-generator. It runs at `get_thread_limit()` threads and restores the thread count after it, or
-leaves it alone when the limit is `None`. The same data, seed and thread count give bitwise-equal
-fits on one machine and one PyTorch build.
-
-The interval of a fit with these learners assumes each nuisance converges in $L_2$ fast enough
-that the products of the errors are $o(n^{-1/2})$. Farrell, Liang and Misra (2021, Theorems 1 and
-3) prove such a rate for the exact empirical-risk minimizer over a growing ReLU network class;
-no theorem covers the network as the package trains it, with Adam and early stopping, and the
-default SiLU activation is outside that class. A
-cross-fitted fit needs no Donsker condition. An in-sample fit with an adaptive learner, such as a
-network, in any slot or among a Super Learner's candidates has no Donsker argument behind its
-interval, so cross-fitting (the default: `cross_fit=True` on a point estimator, `n_folds` of 2
-or more on `LTMLE`) is the supported route. The package labels no
-nuisance learner by name: a fit with a network reads the support row of the same fit with any other
-adaptive learner ([what the checks do not establish](#what-the-checks-do-not-establish)).
-
-### Reaching the network
-
-Each learner gives two levels of access to its network. The constructor parameters above set the
-architecture and the training. The parameters below hand the PyTorch objects to the user, and
-each defaults to `None` (or the value shown), which is the shipped fit, bitwise: a test fits the
-defaults against a frozen copy of the loop as it shipped and requires equal weights
-(`tests/unit/test_torch_hooks.py::TestNeutrality`).
-
-| parameter | what it takes | refused |
-| --- | --- | --- |
-| `module` | `module(spec, generator) -> torch.nn.Module`, a new network on each call, in place of the package's. `spec` is a `ModuleSpec` (`n_inputs`, `n_outputs`, `task`); `generator` is the fit's seeded `torch.Generator` | a live module; a returned object that is no module; outputs of another shape than `(b, n_outputs)` |
-| `param_groups` | `param_groups(module) -> list[dict]`, the optimizer's parameter groups (per-layer rates, no decay on biases) | groups holding parameters that are not the module's |
-| `optimizer` | `optimizer(params) -> torch.optim.Optimizer`, in place of AdamW, for example `functools.partial(torch.optim.SGD, lr=0.05, momentum=0.9)` | a live optimizer; a non-default `lr` or `weight_decay` beside it, which it would ignore; an optimizer over other parameters |
-| `lr_scheduler` | `lr_scheduler(optimizer)`, a scheduler. A `ReduceLROnPlateau` is stepped with the validation loss, or the training loss when nothing is held | a live scheduler |
-| `lr_scheduler_interval` | `"epoch"` (default) or `"step"`: step the scheduler after each epoch or after each mini-batch update | `"step"` with `ReduceLROnPlateau` |
-| `train_step` | `train_step(step)`, one mini-batch update. `step` is a `TrainStep` with `module`, `optimizer`, `scheduler`, `closure`, `rows` and `epoch`; `closure()` zeroes the gradients, computes the weighted batch loss, calls `backward()` and returns the loss. The package steps a scheduler whether or not the step called `optimizer.step()`, so a step that skips it makes PyTorch warn "Detected call of `lr_scheduler.step()` before `optimizer.step()`" | |
-| `train_fn` | `train_fn(module, data, *, generator)`, the whole loop (below) | beside `param_groups`, `optimizer`, `lr_scheduler`, `train_step`, `keep_optimizer_state=True` or a non-default `lr_scheduler_interval`, all of which configure the package's loop |
-| `keep_optimizer_state` | `True` keeps the optimizer's `state_dict` at the kept epoch as `optimizer_state_` | with `train_fn` |
-| `predict_batch_size` | rows per forward pass of a `module=` network; `None` gives 4,096 | a non-positive value; any value on the default network, which predicts in NumPy in one pass |
-
-The hooks take factories because a cross-fitted estimator clones the learner for each fold, and
-`sklearn.base.clone` would deep-copy a live object: every fold would start from one
-initialization drawn outside the fit's seed, and a module already trained on the full data would
-carry the held-out rows into each fold. A live module, optimizer or scheduler is refused with a
-`TypeError` before any fit, also inside a `SuperLearner` library or a pipeline.
-
-A factory can still
-return shared state, such as a closure that caches one module. The package records each tensor a
-fit with `module=` changed, and refuses a module that holds one: "the module that `module=`
-returned holds parameters or buffers that an earlier fit trained". A tensor no fit changed, such as
-a frozen layer shared by reference, may be shared. This check fires only where the objects are
-shared (`n_jobs=1`, threads, one worker's batch), so the rule is "return a new module" at every
-`n_jobs`. A module pretrained on the rows of this fit leaks the held-out rows, which no check can
-see.
-
-Seeding under the hooks. The fit's seed, its `generator` and its validation split come from the
-same place as on the default fit, and every hook runs inside the fit's thread limit. User code
-often draws from PyTorch's global generator (`nn.Linear`'s own initialization, `nn.Dropout`), so
-when `module`, `train_step` or `train_fn` is set the fit runs inside
-`torch.random.fork_rng(devices=[])` with the fork seeded from the fit's seed. Such a fit is still a
-function of its data and seed, and the caller's global state is restored after it. The package
-does not seed NumPy's or Python's global generators for user code; concurrent fits on threads
-race on the forked global state; and kernels or devices the user picks carry their own
-determinism.
-
-Prediction runs on one of two paths. With `module=None`, whatever the other hooks, the network is
-the package's `nn.Sequential`, its weights are `coefs_` and `intercepts_`, and prediction is the
-NumPy forward pass as shipped, which pickles and predicts without PyTorch. With `module=` the
-fitted learner keeps the module's `state_dict` as NumPy arrays (`state_`) and its `spec_`, and
-predicts with the module in `eval()` mode, in chunks of `predict_batch_size` rows. The
-learner pickles its hooks with `cloudpickle`, so a lambda or a closure travels under plain
-`pickle` too. Loading them needs PyTorch when they build PyTorch objects, which is the usual case,
-and a load without PyTorch, from `pickle` or from `cleverly.load()` of a saved result, raises an
-`ImportError` that names the learner and its hooks.
-
-After every fit with `module=` the package predicts up to 16 training rows as one batch, one at a time and permuted, and refuses a
-difference above $10^{-5}$ of the output scale: "The module that `module=` built gives row {i} a
-different output when the other rows of its batch change, so a held-out row's prediction would read
-other held-out rows." Cross-fitting needs each held-out prediction to be a function of the
-training fold at that row alone.
-
-`train_fn` receives a `TrainingData`: `tensors` (the standardized inputs and the targets),
-`weights` (as passed to `fit`), `train_rows` and `validation_rows` (the package's seeded split),
-`loss` (the per-row loss of what the slot estimates: the squared error, or the log loss),
-`batch_loss(rows)` (the weighted loss the package's own loop minimizes) and `settings` (the
-high-level values). Every row belongs to the rows passed to `fit`, so a split the function makes
-stays inside the fold. It returns a `TrainingRecord` or `None`; `None` leaves `training_record`,
-`n_epochs_` and `best_epoch_` as `None`. After it returns, the package moves the module to CPU in
-`float32` and refuses a non-finite parameter. On the default network it also compares the module
-with the NumPy forward pass on training rows, and refuses a function that added a forward hook or
-changed a layer: "`train_fn` changed what the network computes". Under `train_fn`, the use of the
-weights, the validation rows and the kept epoch are the function's.
-
-The support-row rule is the rule for non-default hyperparameters. A network built by `module=`,
-or trained by your own `optimizer=`, `lr_scheduler=`, `train_step=` or `train_fn=`, leaves the
-configuration the limits below measured, as a non-default setting does. Its fit reads the same
-support rows: the support key reads the configuration and not the learner, so a cross-fitted fit
-reads the row of the same fit with any other adaptive learner (`TestNeutrality` pins this for a `module=`
-fit, alone and in a library). The slot still estimates what it always does, the conditional mean
-or the class probabilities, and a `train_fn` that minimizes another loss estimates something
-else; the targeting step then corrects only through the other nuisances. The package adds no loss
-option for that reason.
-
-After the fit, `build_module()` returns a new `torch.nn.Module` holding the fitted weights, in
-`eval()` mode, on either path; changing it leaves the learner as fitted. `to_tensor(X, device=None)`
-is the input map, the standardized `float32` tensor, and `from_outputs(outputs)` is the output map,
-which takes a tensor on any device and of any float dtype, or an array, and returns `predict` for
-the regressor and `predict_proba` for the classifier. The composition equals the prediction to
-`float32` rounding. `x_centre_`, `x_scale_`, `y_centre_`, `y_scale_` and `classes_` are the maps'
-constants, for folding into an exported module. `optimizer_state_` (with
-`keep_optimizer_state=True`) is the optimizer's `state_dict` taken with the kept weights, or at the
-last epoch when nothing is held; for Adam it holds about twice the parameters. No estimator keeps
-its fitted fold learners, so this access is for a learner fitted directly.
-
-```python
-# Needs PyTorch: pip install cleverly[torch]
-import numpy as np
-import torch
-
-from cleverly.learners.torch import TorchMLPRegressor
-
-rng = np.random.default_rng(0)
-X = rng.uniform(-1, 1, size=(300, 3))
-y = X[:, 0] - X[:, 1] ** 2 + 0.1 * rng.normal(size=300)
-learner = TorchMLPRegressor(hidden=(16,), max_epochs=50, random_state=0).fit(X, y)
-
-# Inference on another device; the GPU route is not tested in CI.
-device = "cuda" if torch.cuda.is_available() else "cpu"
-network = learner.build_module().to(device)
-with torch.no_grad():
-    predictions = learner.from_outputs(network(learner.to_tensor(X, device=device)))
-
-
-# An exported module that takes raw rows and returns predictions, with the maps folded in.
-class Exported(torch.nn.Module):
-    def __init__(self, learner):
-        super().__init__()
-        self.network = learner.build_module()
-        self.register_buffer("centre", torch.as_tensor(learner.x_centre_, dtype=torch.float32))
-        self.register_buffer("scale", torch.as_tensor(learner.x_scale_, dtype=torch.float32))
-        self.y_centre, self.y_scale = learner.y_centre_, learner.y_scale_
-
-    def forward(self, x):
-        return self.network((x - self.centre) / self.scale) * self.y_scale + self.y_centre
-
-
-exported = Exported(learner).eval()
-with torch.no_grad():
-    raw = exported(torch.as_tensor(X, dtype=torch.float32)).reshape(-1).numpy()
-```
-
-### Measured limits
-
-At the defaults, with no hook set, on one six-covariate law at n = 2,000 (cleverly-tmle commit cab70c7e1, branch
-`claude/x94-sa-run`, 2,800 draws per law), cross-fitted `TMLE` with both MLP learners had an SE
-ratio of 1.027 (99% interval 0.994 to 1.062) and coverage 0.956 with complete outcomes. With
-outcomes missing at random it had an SE ratio of 1.041 (1.005 to 1.080), which is conservative by
-up to about 8%, coverage 0.957 and a bias of 0.0020 (95% interval 0.0003 to 0.0036, 0.06 SD). In the re-pilot and its
-diagnosis (commits 90d2db477 and 232c9fbb9), the extra spread came from the outcome and treatment
-fits, and no defect was found. This describes one law; it does not show that the learner meets the
-rate condition on yours.
+The interval of a fit with any adaptive learner, a network included, assumes each nuisance
+converges in $L_2$ fast enough that the products of the errors are $o(n^{-1/2})$. Farrell, Liang
+and Misra (2021, Theorems 1 and 3) prove such a rate for the exact empirical-risk minimizer over
+a growing ReLU network class; no theorem covers a network trained by a stochastic optimizer with
+early stopping ([references](../references.md#neural-network-learners)). A cross-fitted
+fit needs no Donsker condition. An in-sample fit with an adaptive learner in any slot or among a
+Super Learner's candidates has no Donsker argument behind its interval, so cross-fitting (the
+default: `cross_fit=True` on a point estimator, `n_folds` of 2 or more on `LTMLE`) is the
+supported route ([what the checks do not establish](#what-the-checks-do-not-establish)).
 
 ## Other learners
 
@@ -391,9 +236,7 @@ rate condition on yours.
 | an adaptive learner at few clusters | interval calibration of stacked `TMLE` at 10 to 40 clusters and cross-fitted `LTMLE` at 20, with the default library on every nuisance | the reporting [few-cluster default library](method-evidence/few-cluster-adaptive-learners.md) study |
 | the density and classifier routes | interval calibration of a point modified treatment policy through the classifier ratio, and through the binned density with an oracle hazard learner, which isolates the grid and the reading from the learner | the gated [density tails](method-evidence/mtp-density-tails.md) study |
 | weights reaching the learners | with linear and logistic learners, the plug-in from weighted nuisance fits is on target for the weighted population and the unweighted plug-in is not; R `tmle` agrees on the same samples | the gated [learned weighted point-treatment TMLE](method-evidence/learned-weighted-point-treatment-tmle.md) study |
-| the PyTorch perceptrons | a seed gives bitwise-equal fits and two seeds differ; the caller's random state and thread count are untouched; integer weights equal duplicated rows; the kept epoch is the validation minimum on a fixture that overfits; an interaction a linear model misses is learned | `tests/unit/test_torch_mlp.py`, run by the CI torch job |
-| the access hooks | with no hook set a fit equals a frozen copy of the shipped loop bitwise; each hook acts (a nonzero witness) and has a control; live objects and caching factories are refused; a batch-reading module is refused; a held-out row leaves its fold's network unchanged; a hooked fit is a function of its seed and leaves the global generator alone, with a mutation that removes the fork failing; the accessors reproduce the prediction | `tests/unit/test_torch_hooks.py`, run by the CI torch job |
-| network support labels | a fit with a network in a slot, a library or a reduced regression reads the key and row of the same fit with scikit-learn's perceptron, in-sample and cross-fitted | `tests/unit/test_torch_support_labels.py` |
+| the PyTorch training core | one seed gives bitwise-equal fits and two seeds differ, with the caller's random state and thread count untouched; each access hook acts (a nonzero witness) and has a control; live objects, caching factories and batch-reading modules are refused; a held-out row leaves its fold's network unchanged; a hooked fit is a function of its seed, with a mutation that removes the generator fork failing; a load without PyTorch names the learner and its hooks. The tests drive the core through a test-only regressor | `tests/unit/test_torch_core.py`, run by the CI torch job |
 | rule learners | interval calibration of the learned-rule value with the blip and weighted-classification learners | the gated [rule learners](method-evidence/learned-rule-learners.md) study |
 
 [Nuisance model quality](validation-methods.md#nuisance-model-quality) reports the loss,
@@ -416,12 +259,26 @@ condition, though it still needs $L_2$ consistency. It is the default for `TMLE`
 not for every estimator: the C-TMLE selection uses its own folds, and the sequential baselines fit
 in sample.
 
-The package decides "data-adaptive" by exact class (`learner_family` in `src/cleverly/_support.py`).
-A learner is parametric when its class is exactly `LogisticRegression`, `LinearRegression` or
-`GLM`, or declares `cleverly_learner_family = "parametric"`. Every other learner is adaptive,
-`Ridge`, `LogisticRegressionCV`, any subclass and the default library included. On the $t$ tier
-below, `nuisance_family` also counts as parametric a `SuperLearner` whose candidates are all
-parametric, and a `Pipeline` of fixed-basis transforms before a parametric step.
+The package reads one property of a learner, whether its class is Donsker
+(`nuisance_class` in `src/cleverly/_support.py`). It returns one of four values:
+
+| value | the learner |
+| --- | --- |
+| `parametric` | exactly `LogisticRegression`, `LinearRegression` or `GLM`, or a class that declares `cleverly_learner_family = "parametric"`: a fit that solves a regular score equation |
+| `donsker` | a penalized or penalty-selecting generalized linear model on a fixed design (`LassoCV`, `RidgeCV`, `LogisticRegressionCV`, `ElasticNetCV` and their kin, `L1Logistic`, `ParametricMechanism`, `ParametricOutcome`), a `Pipeline` of fixed-basis transforms (`SplineTransformer` among them) before a parametric or Donsker step, a `SuperLearner` or tuple whose members all read `parametric`, `donsker` or `known`, or a class that declares `cleverly_learner_family = "donsker"` |
+| `known` | a class that declares `cleverly_learner_family = "known"` or `cleverly_density = "known"`, so it returns the law's exact function |
+| `adaptive` | every other learner, the default library included |
+
+A fixed-dimension linear class with bounded coefficients is Donsker, and so is a finite union of
+Donsker classes, or a Lipschitz map of finitely many with bounded weights: the Super Learner's
+convex, non-negative least-squares and logit-scale combinations are each one (van der Vaart and
+Wellner 1996, Sections 2.6 and 2.10). Selection among finitely many such candidates keeps the
+class. The value is read from the class or a declared
+marker, never from a measurement of the learner. The library does not certify nuisance learners:
+the analyst judges the rate condition on their own data. Two readers use the value. A theory gate
+reads whether the class is `donsker` (`donsker()`), and the stacked-score sites read only whether
+it is `parametric` (`learner_family`): the cluster jackknife, `AdaptiveIPTW` and the `G29` rows,
+whose interval comes from finite-dimensional estimating equations.
 
 The package applies these conditions to the support label of every estimator only on a clustered
 fit on the $t$ tier, from its interval floor to 39 positive-mass clusters. There, an in-sample fit
@@ -432,46 +289,44 @@ and `_adaptive_qualifiers` in `src/cleverly/_support.py`; [few clusters](inferen
 states the rule).
 
 Some fits read the learner at any cluster count. `AdaptiveIPTW` ([adaptive IPTW](adaptive-iptw.md#contract))
-and the learned rule fitted on all rows ([learned rules](point-treatment-tmle.md#learned-rules),
-"One rule fitted on all rows") read `learner_family` in their support keys: an adaptive learner
-there matches no support row, so the fit reads experimental. Some support rows also pin the
-learner class: the parametric g-formula rows require `GLM`, and the ratio-trim rows require
-`LinearRegression`, so a fit with another class matches none of them (`SupportRow.matches`;
-`src/cleverly/_support_rows.py` declares the rows). Apart from the density-route policy fits
-below, every other fit off the $t$ tier keeps its row's label whatever learner it uses, so the
-rate and Donsker conditions are the analyst's to judge.
+reads `learner_family` in its support key, and the learned rule fitted on all rows
+([learned rules](point-treatment-tmle.md#learned-rules), "One rule fitted on all rows") reads
+`donsker` or `adaptive` for each learner, the Donsker condition C5a. An adaptive learner there
+matches no support row, so the fit reads experimental. Only the `G29` rows name learner classes
+(`SupportRow.stacked_score_learners`), because their stacked score needs the parametric class.
+Every other fit keeps its row's label whatever learner it uses, and each row's `limits` name the
+learner its study measured.
 
 An in-sample point policy fit of a continuous dose on the density route reads
-`density_learner_family`. It is `known` when the treatment learner's class declares
-`cleverly_density = "known"`, meaning the learner returns the law's exact density, as the oracle
-learners of the shift studies do; otherwise it is the learner's family. The shift rows give the
-method the exact density and declare `known`, so a fit that learns its density matches none of them
-and reads experimental, with the shift row as the nearest. A user who passes the true density may
-declare it the same way.
+`density_learner_family`: `known` when the treatment learner returns the law's exact density, as
+the oracle learners of the shift studies do; `donsker` when a learned density reads `parametric`
+or `donsker`; `adaptive` otherwise. Knowing the density and estimating it are different fits, so
+the shift rows declare `known` and a fit that learns its density reads experimental there, with
+the shift row as the nearest. A user who passes the true density may declare it with
+`cleverly_density = "known"`. A covered learned density rests on the product-rate condition. Its
+SE is conservative only for a parametric MLE density with a misspecified outcome model, where the
+influence function is the efficient one minus its projection on the density's tangent space.
 
-A longitudinal policy fit with the TMLE or SDR engine reads the density learner too when its
-ratio is on the density route and some treatment node is continuous or mixed
-(`longitudinal_key`). In sample it reads `density_learner_family`, and out of fold it reads
-`density_learner_signature` and the bin count, as the point fit does. Most of these rows give the
-method the exact dose density, so they declare `known`; out of fold that is the signature `known`
-on the 320 bins the studies fit at n = 2,000. The pricing rows `G40.tau2`,
-`G40.tau3` and `G40.tau5` and the hazard row `G61.density` fit a correctly specified density with
-finitely many parameters on the data, a logistic hazard on a fixed spline basis and a (truncated)
-Gaussian location model, whose classes declare `cleverly_learner_family = "parametric"`. Those rows declare
-`parametric`, so an adaptive density learner reads experimental on them, and a parametric one
-matches them, its specification being the analyst's to judge. A fit that
-learns its density matches no exact-density row, and
-`tests/unit/test_support_rows.py` swaps the density on each kind of row to check that the fit
-leaves it.
+A longitudinal policy fit with the TMLE or SDR engine reads the density learner too when its ratio
+is on the density route and some treatment node is continuous or mixed (`longitudinal_key`). In
+sample it reads `density_learner_family`. Most of these rows give the method the exact dose
+density, so they declare `known`. The pricing rows `G40.tau2`, `G40.tau3` and `G40.tau5` and the
+hazard row `G61.density` fit a correctly specified density with finitely many parameters, a
+logistic hazard on a fixed spline basis and a (truncated) Gaussian location model, so they declare
+`donsker`: any learned density that reads `donsker` matches them, its specification being the
+analyst's to judge, and an adaptive one reads experimental. `tests/unit/test_support_rows.py`
+swaps the density on each kind of row to check that the fit leaves it.
 
-A cross-fitted point density-route fit does not read the family: the
+Out of fold, the point and longitudinal keys read the density learner as `known` or `learned`
+(`density_learner_kind`; the default treatment learner reads `learned`) and the bin setting
+(`density_bins_reading`: the declared count, or `rule` when it is unset). The cross-fitted
+exact-density rows keep the 320 bins their studies fit at n = 2,000. The
 [learned-density study](method-evidence/point-shift-learned-density.md) measured a cross-fitted
-additive shift whose density is a regularized `HistGradientBoostingClassifier` on 40 bins. Out
-of fold the key reads the density learner's class and every setting but its seed
-(`density_learner_signature`) and the bin count, so only a fit with exactly that learner and bin
-count matches the study's row; the row's limits name what it does not read, among them the outcome
-learner and the policy kind. The same study found the in-sample learned interval narrow, covering
-0.8967 for a `+1.0` shift.
+additive shift with a regularized `HistGradientBoostingClassifier` density on 40 bins, and its row
+covers any learned density on 40 bins. Its limits state that a default-settings booster on the same
+law reported a mean SE 3.91 times its empirical SD
+([the probe](point-treatment-tmle.md#modified-treatment-policies)). The same study found the in-sample learned
+interval narrow, covering 0.8967 for a `+1.0` shift.
 
 The rate at which a density ratio read from the binned density converges is the package's own
 argument, measured by the witnesses and the density-tails study, and not a published theorem

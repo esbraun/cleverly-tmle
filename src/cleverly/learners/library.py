@@ -7,26 +7,27 @@ here as three ordinary scikit-learn estimators for the target task.
 
 from __future__ import annotations
 
-import sys
 from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
 import sklearn
+from sklearn.base import BaseEstimator, ClassifierMixin, clone
 from sklearn.ensemble import (
     HistGradientBoostingClassifier,
     HistGradientBoostingRegressor,
     RandomForestClassifier,
     RandomForestRegressor,
 )
-from sklearn.linear_model import LassoCV, LogisticRegressionCV
+from sklearn.linear_model import LassoCV, LogisticRegression, LogisticRegressionCV
+from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 from .._typing import Learner
 from ._fitting import Task
 
-__all__ = ["default_library"]
+__all__ = ["DoseSecondOrder", "default_library", "ratio_library"]
 
 LibraryEntry = tuple[str, Learner]
 
@@ -110,6 +111,255 @@ def default_library(task: Task, *, random_state: int | None = None) -> list[Libr
     ]
 
 
+#: The ridge levels of the classifier ratio route's dose second-order candidates.  Two levels,
+#: chosen between by the Super Learner's unit-grouped folds: an inner cross-validation would
+#: split a unit's two stacked copies.
+DOSE_SECOND_ORDER_C: tuple[float, ...] = (1.0, 100.0)
+
+
+class DoseSecondOrder(ClassifierMixin, BaseEstimator):
+    r"""A logistic regression on a dose's second-order terms and their history interactions.
+
+    The classifier ratio route stacks the observed rows and the rows a policy assigns, and
+    classifies them (:mod:`cleverly.learners.density_ratio`).  When the dose's conditional law
+    is a location-scale family, the stacked label's log odds under an affine policy are a
+    polynomial of degree two in the dose whose coefficients move with the history: linear in
+    the dose for a shift, quadratic for a scale.  This candidate spans that form.  With
+    :math:`a_j` the continuous dose columns, centred at their training mean, and :math:`h` every
+    other column, its features are :math:`a_j`, :math:`a_j^2`, :math:`a_j a_k` for
+    :math:`j < k`, :math:`h`, and :math:`a_j h` and :math:`a_j^2 h` for every column of
+    :math:`h` other than :math:`a_j`'s own atom indicators, whose products with :math:`a_j`
+    are constant multiples of the indicator.  The features are standardized and the fit is
+    ridge-penalized at inverse strength ``C``.
+
+    The classifier ratio route adds it, at each level of :data:`DOSE_SECOND_ORDER_C`, to the
+    package's default library (:func:`ratio_library`).
+
+    Parameters
+    ----------
+    dose_columns : tuple of int
+        Positions of the continuous dose components in the design.
+    atom_columns : tuple of tuple of int
+        For each dose column, the positions of its atom indicators.  Empty by default.
+    C : float
+        Inverse ridge strength of the logistic regression.
+    max_iter : int
+        Iterations of the solver.
+    """
+
+    def __init__(
+        self,
+        dose_columns: tuple[int, ...] = (0,),
+        atom_columns: tuple[tuple[int, ...], ...] = (),
+        C: float = 100.0,
+        max_iter: int = 5000,
+    ) -> None:
+        self.dose_columns = dose_columns
+        self.atom_columns = atom_columns
+        self.C = C
+        self.max_iter = max_iter
+
+    def _features(self, X: Any) -> np.ndarray:
+        x = np.asarray(X, dtype=float)
+        dose = list(self.dose_columns)
+        a = x[:, dose] - self.dose_mean_
+        rest = [j for j in range(x.shape[1]) if j not in set(dose)]
+        h = x[:, rest]
+        owned = [
+            set(self.atom_columns[k]) if k < len(self.atom_columns) else set()
+            for k in range(len(dose))
+        ]
+        parts = [a, a**2]
+        for j in range(a.shape[1]):
+            for k in range(j + 1, a.shape[1]):
+                parts.append(a[:, [j]] * a[:, [k]])
+        parts.append(h)
+        for j in range(a.shape[1]):
+            keep = [m for m, column in enumerate(rest) if column not in owned[j]]
+            if keep:
+                parts.append(a[:, [j]] * h[:, keep])
+                parts.append(a[:, [j]] ** 2 * h[:, keep])
+        return np.hstack(parts)
+
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> DoseSecondOrder:
+        """Fit the logistic regression on the second-order features.
+
+        Parameters
+        ----------
+        X : array-like
+            ``(n, p)`` design.
+        y : array-like
+            ``(n,)`` binary labels.
+        sample_weight : array-like or None
+            Observation weights.
+
+        Returns
+        -------
+        DoseSecondOrder
+            The fitted classifier.
+        """
+        x = np.asarray(X, dtype=float)
+        self.dose_mean_ = x[:, list(self.dose_columns)].mean(axis=0)
+        self.model_ = Pipeline(
+            [
+                ("scale", StandardScaler()),
+                ("model", LogisticRegression(C=self.C, max_iter=self.max_iter)),
+            ]
+        )
+        self.model_.fit(self._features(x), np.asarray(y), model__sample_weight=sample_weight)
+        self.classes_ = self.model_.classes_
+        self.n_features_in_ = x.shape[1]
+        return self
+
+    def predict_proba(self, X: Any) -> np.ndarray:
+        """Class probabilities.
+
+        Parameters
+        ----------
+        X : array-like
+            ``(n, p)`` design.
+
+        Returns
+        -------
+        ndarray
+            ``(n, 2)`` probabilities of the two labels.
+        """
+        return np.asarray(self.model_.predict_proba(self._features(X)))
+
+
+class UnitGroupedLogisticCV(ClassifierMixin, BaseEstimator):
+    """The default library's lasso with its inner folds grouped by unit.
+
+    On the classifier ratio route a unit's observed row and its policy rows are copies that
+    share the history.  ``LogisticRegressionCV``'s own folds can split them when a randomized
+    policy adds more than one assigned block, so the penalty would be chosen on folds that hold
+    a unit's other copy.  Given ``groups``, this fit hands the lasso unit-grouped folds.
+
+    Parameters
+    ----------
+    lasso : estimator
+        The default library's lasso pipeline (a scaler, then ``LogisticRegressionCV``).  Any
+        other classifier is fitted as given; only a final step with a ``cv`` parameter is
+        handed the grouped folds, as many as its own ``cv`` names (5 when it names none) and
+        at most the number of units.
+    """
+
+    def __init__(self, lasso: Any = None) -> None:
+        self.lasso = lasso
+
+    def fit(
+        self, X: Any, y: Any, sample_weight: Any = None, groups: Any = None
+    ) -> UnitGroupedLogisticCV:
+        """Fit the lasso, on unit-grouped inner folds when ``groups`` is given.
+
+        Parameters
+        ----------
+        X : array-like
+            ``(n, p)`` design.
+        y : array-like
+            ``(n,)`` binary labels.
+        sample_weight : array-like or None
+            Observation weights.
+        groups : array-like or None
+            Unit codes; rows of one unit share an inner fold.
+
+        Returns
+        -------
+        UnitGroupedLogisticCV
+            The fitted classifier.
+        """
+        model = clone(self.lasso)
+        prefix = f"{model.steps[-1][0]}__" if isinstance(model, Pipeline) else ""
+        final = model.steps[-1][1] if isinstance(model, Pipeline) else model
+        own = final.get_params(deep=False)
+        if groups is not None and "cv" in own:
+            units = np.asarray(groups)
+            cv = own["cv"]
+            wanted = int(cv) if isinstance(cv, (int, np.integer)) else 5
+            folds = min(wanted, np.unique(units).size)
+            if folds >= 2:
+                splits = list(GroupKFold(n_splits=folds).split(X, y, groups=units))
+                model.set_params(**{f"{prefix}cv": splits})
+        params = {} if sample_weight is None else {f"{prefix}sample_weight": sample_weight}
+        self.model_ = model.fit(X, y, **params)
+        self.classes_ = self.model_.classes_
+        return self
+
+    def predict_proba(self, X: Any) -> np.ndarray:
+        """Class probabilities.
+
+        Parameters
+        ----------
+        X : array-like
+            ``(n, p)`` design.
+
+        Returns
+        -------
+        ndarray
+            ``(n, 2)`` probabilities of the two labels.
+        """
+        return np.asarray(self.model_.predict_proba(X))
+
+
+def ratio_library(
+    learner: Any,
+    dose_columns: tuple[int, ...],
+    atom_columns: tuple[tuple[int, ...], ...] = (),
+) -> Any:
+    """The classifier ratio route's learner: the package default gains the dose candidates.
+
+    When ``learner`` is a :class:`~cleverly.learners.SuperLearner` whose ``library`` is
+    ``None``, the package default, possibly inside a
+    :class:`~cleverly.learners.screeners.ScreenedLearner`, the result is a clone whose library
+    is :func:`default_library` with its lasso's inner folds grouped by unit
+    (:class:`UnitGroupedLogisticCV`) plus one :class:`DoseSecondOrder` per level of
+    :data:`DOSE_SECOND_ORDER_C`.  Its folds, clip, meta-learner and seed are kept.  Any other
+    learner, and any call with no ``dose_columns``, comes back unchanged.
+
+    Parameters
+    ----------
+    learner : Learner
+        The resolved treatment learner.
+    dose_columns : tuple of int
+        Positions of the continuous dose components in the stacked design.
+    atom_columns : tuple of tuple of int
+        For each dose column, the positions of its atom indicators.
+
+    Returns
+    -------
+    Learner
+        The learner the route fits.
+    """
+    from .screeners import ScreenedLearner
+    from .super_learner import SuperLearner
+
+    if not dose_columns:
+        return learner
+    if isinstance(learner, ScreenedLearner):
+        inner = ratio_library(learner.learner, dose_columns, atom_columns)
+        return learner if inner is learner.learner else ScreenedLearner(inner, learner.screen)
+    if not isinstance(learner, SuperLearner) or learner.library is not None:
+        return learner
+    task = learner.task or "classification"
+    if task != "classification":
+        return learner
+    library = []
+    for name, estimator in default_library("classification", random_state=learner.random_state):
+        if name == "lasso":
+            estimator = UnitGroupedLogisticCV(estimator)
+        library.append((name, estimator))
+    for level in DOSE_SECOND_ORDER_C:
+        library.append(
+            (
+                f"dose_second_order_c{level:g}",
+                DoseSecondOrder(tuple(dose_columns), tuple(atom_columns), C=level),
+            )
+        )
+    out = clone(learner)
+    out.library = library
+    return out
+
+
 def _validate_learner(value: Any, name: str, *, optional: bool = True) -> None:
     """Refuse non-estimator nuisance declarations at configuration time."""
     if value is None and optional:
@@ -127,15 +377,6 @@ def _validate_learner(value: Any, name: str, *, optional: bool = True) -> None:
         raise TypeError(
             f"{name} must implement fit and predict or predict_proba; got {type(value).__name__}"
         )
-    if sys.modules.get("torch") is not None:
-        # A PyTorch learner refuses a live module, optimizer or scheduler before any fit, also
-        # inside a library or a pipeline. Without torch imported no live torch object exists.
-        from .torch._core import nested_learners
-
-        for learner in nested_learners(value):
-            check = getattr(learner, "_check_torch_hooks", None)
-            if callable(check):
-                check()
 
 
 def _resolve_library(

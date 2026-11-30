@@ -14,8 +14,10 @@ from __future__ import annotations
 import copy
 import functools
 import gc
+import json
 import pickle
 import re
+import subprocess
 import sys
 import tracemalloc
 import warnings
@@ -511,7 +513,29 @@ def test_dropping_arrays_from_the_count_fails_the_lower_bound(
 
 
 def test_the_count_of_a_filled_cache_is_at_most_twice_what_clearing_it_releases() -> None:
-    """The over-count from arrays the answers share with the fit stays within a factor of two."""
+    """The over-count from arrays the answers share with the fit stays within a factor of two.
+
+    The release is measured in a fresh interpreter. Clearing frees only what nothing else in
+    the process shares, and a worker that has filled other results first shares more of it: in
+    one process the ratio was 1.87 alone and 1.94 with two other filled copies alive, and CI's
+    3.11 workers read 2.01 (2026-11-29). A fresh process reads the cache's own release.
+    """
+    completed = subprocess.run(
+        [sys.executable, "-c", f"import {__name__} as module; module._print_release()"],
+        cwd=Path(__file__).resolve().parents[2],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr[-4000:]
+    counted, released, report = json.loads(completed.stdout.strip().splitlines()[-1])
+    # Clearing a filled cache frees its answers, so a release of nothing means nothing was read.
+    assert released > 0, report
+    assert counted <= 2 * released, report
+
+
+def _print_release() -> None:
+    """Fill one result, clear its cache and print the count, the release and the report."""
     tracemalloc.start()
     try:
         result, _ = _filled(_QUICK)
@@ -526,15 +550,14 @@ def test_the_count_of_a_filled_cache_is_at_most_twice_what_clearing_it_releases(
         end = tracemalloc.take_snapshot()
     finally:
         tracemalloc.stop()
-    assert counted <= 2 * (before - after), _release_report(counted, start, end)
+    print(json.dumps([counted, before - after, _release_report(counted, start, end)]))
 
 
 def _release_report(counted: int, start: tracemalloc.Snapshot, end: tracemalloc.Snapshot) -> str:
     """What clearing freed and what was allocated meanwhile, by site, for a failure message.
 
-    The check fails on 3.11 in CI alone (2026-11-29, a ratio of 2.01 where a local run of the
-    same locked versions gives 1.87). The traced totals cannot say whether the cache freed less
-    or something allocated during the window; the sites can.
+    The traced totals cannot say whether the cache freed less or something allocated during
+    the window; the sites can.
     """
     diff = end.compare_to(start, "lineno")
     freed = [d for d in diff if d.size_diff < 0]
@@ -824,6 +847,10 @@ _SAFE = {
     ("sensitivity/simulated_confounding.py", "SeedSequence([root_seed"): "list seed",
     ("sensitivity/simulated_confounding.py", "default_rng(latent_seed)"): "spawned int",
     ("learners/crossfit.py", "RandomState(seed)"): "seed validated as an integer",
+    (
+        "learners/torch/_core.py",
+        "SeedSequence(seed).generate_state",
+    ): "seed from resolve_seed, an int",
     ("learners/crossfit.py", "SeedSequence(self.random_state)"): "only when random_state is set",
     ("targeting_curves.py", "default_rng([0 if random_state"): "list seed",
     ("inference/bootstrap.py", "default_rng(draw.sequence)"): "spawned sequence",

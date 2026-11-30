@@ -45,15 +45,12 @@ job runs on every pull request without a path filter, so CI still sees that brea
 
 ## The torch tier
 
-The `torch` marker holds the tests of the optional `cleverly[torch]` learners. The fast suite
+The `torch` marker holds the tests of the optional `cleverly[torch]` training core. The fast suite
 runs without PyTorch, so those tests skip there (`tests/unit/_torch_support.py`). The
 `torch-tests` CI job installs the CPU wheel and runs `pytest -m torch` with
 `CLEVERLY_REQUIRE_TORCH=1`, under which a missing torch fails rather than skips. Run the tier
 locally after installing the CPU wheel:
 `CLEVERLY_REQUIRE_TORCH=1 pytest -q -n auto --dist loadgroup -m torch`.
-A documentation example that needs PyTorch opens its `python` fence with the line
-`# Needs PyTorch`. The fast tier skips that fence, and the torch-marked
-`test_the_pytorch_examples_run` in `tests/unit/test_documentation_runtime.py` runs its page whole.
 
 ## Studies verified on a subset
 

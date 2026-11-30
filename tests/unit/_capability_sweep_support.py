@@ -894,6 +894,35 @@ def fit_iptw_known() -> Any:
     )
 
 
+def fit_iptw_repeats_known() -> Any:
+    """The declared-mechanism arm fit, cross-fitted on three folds over three draws (X81 (a)).
+
+    Each estimate is the median of the draws, with its Wald interval (H2). A band over the
+    three estimates is refused under repeats, so the fit asks for none.
+    """
+    frame = known_mechanism.point_frame()
+    return (
+        _iptw(cross_fit=True, n_folds=3, repeats=3, simultaneous=False)
+        .fit(
+            frame,
+            outcome="Y",
+            treatment="A",
+            covariates=["W1", "W2"],
+            treatment_probabilities=frame[["p0", "p1"]].to_numpy(dtype=float),
+        )
+        .single()
+    )
+
+
+def fit_iptw_repeats() -> Any:
+    """The estimated-mechanism arm fit over three cross-fitting draws: medians of points."""
+    return (
+        _iptw(cross_fit=True, n_folds=3, repeats=3)
+        .fit(_linear_frame(), outcome="Y", treatment="A")
+        .single()
+    )
+
+
 def fit_tmle_known_sample_weights() -> Any:
     """A weighted TMLE whose declared mechanism is read in the sample (Fix-16).
 
@@ -3307,6 +3336,10 @@ KINDS: dict[str, Kind] = {
     "iptw_regime_missing_treatment_crossfit": _kind(
         fit_iptw_regime_missing_treatment_crossfit, *_READ, "refute"
     ),
+    # Repeated splits (X81 (a)): the rows read draw 0's nuisances, and the E-value reads the
+    # median estimate and interval of the declared mechanism.
+    "iptw_repeats_known": _kind(fit_iptw_repeats_known, *_READ, "evalue"),
+    "iptw_repeats": _kind(fit_iptw_repeats, *_READ),
     "binary": _kind(fit_binary, "marginal_bounds", *_ARM),
     # A withheld interval (Fix-3 PR 3): the E-value, which needs an interval, refuses by the
     # status; the plug-in bound rows and the benchmark answer.
@@ -3829,66 +3862,6 @@ KINDS: dict[str, Kind] = {
     # keep_fits=False keeps no fit, so every row refuses with KEEP_FITS_REFUSAL.
     "exposure_ranking_no_fits": _kind(fit_exposure_ranking_no_fits),
 }
-
-
-def fit_tmle_torch_mlp() -> Any:
-    """A cross-fitted ATE fit whose outcome and treatment learners are PyTorch perceptrons (X94).
-
-    Small networks and few epochs: the kind asks the rows whether a torch learner refits, not
-    how well it learns.
-    """
-    from cleverly.learners.torch import TorchMLPClassifier, TorchMLPRegressor
-
-    small = {"hidden": (8,), "max_epochs": 20, "patience": 5, "random_state": 0}
-    frame = _linear_frame()
-    return (
-        TMLE(
-            outcome_learner=TorchMLPRegressor(**small),
-            treatment_learner=TorchMLPClassifier(**small),
-            n_folds=2,
-            q_bounds=(float(frame["Y"].min()) - 1.0, float(frame["Y"].max()) + 1.0),
-            simultaneous=False,
-            random_state=0,
-        )
-        .fit(frame, outcome="Y", treatment="A")
-        .single()
-    )
-
-
-#: The kinds that need the optional ``torch`` extra (X94), kept apart from :data:`KINDS` so the
-#: fast suite, which runs without torch, builds none of them. The torch CI job asks each one the
-#: sweep's rows, the plot matrix and the planned-fits count through :func:`torch_kind_params`.
-TORCH_KINDS: dict[str, Kind] = {
-    "tmle_torch_mlp": _kind(fit_tmle_torch_mlp, *_ARM),
-}
-
-
-def torch_kind_params() -> list[Any]:
-    """The :data:`TORCH_KINDS` names as pytest parameters with the ``torch`` marker.
-
-    A parameter is skipped when torch is missing, unless ``CLEVERLY_REQUIRE_TORCH=1`` (the torch
-    CI job), where it runs and fails.
-
-    Returns
-    -------
-    list
-        One ``pytest.param`` per torch kind.
-    """
-    import importlib.util
-    import os
-
-    import pytest
-
-    missing = importlib.util.find_spec("torch") is None
-    required = os.environ.get("CLEVERLY_REQUIRE_TORCH") == "1"
-    marks = [pytest.mark.torch]
-    if missing and not required:
-        marks.append(pytest.mark.skip(reason="needs the optional torch extra"))
-    return [pytest.param(name, marks=marks) for name in TORCH_KINDS]
-
-
-#: Every kind, torch kinds included, for the tests that take :func:`torch_kind_params`.
-ALL_KINDS: dict[str, Kind] = {**KINDS, **TORCH_KINDS}
 
 
 # ------------------------------------------------------------------------- the sweep
