@@ -719,6 +719,23 @@ def test_every_role_reads_its_shipped_kind() -> None:
             assert reader.role == "diagnostic"
 
 
+def test_p_is_is_a_reporting_cell_with_its_reason() -> None:
+    """Review M1's decision: P-is's rows publish with no verdict, and the reason is declared."""
+    assert set(study.REPORTING_CALIBRATION) == {"p_is"}
+    assert "in-sample" in study.REPORTING_CALIBRATION["p_is"]
+    rows = [r for r in study.READERS if r.scene == "p_is"]
+    assert len(rows) == 6 and all(r.role == "diagnostic" for r in rows)
+    assert "in_sample" in study.RED_READING
+    gated = [
+        r
+        for r in study.READERS
+        if r.family == study.CALIBRATION
+        and r.role == "positive"
+        and r.scene in study.CALIBRATION_SCENES
+    ]
+    assert len(gated) == sizing.SE_ROWS - 5
+
+
 def test_the_study_is_declared_and_not_registered() -> None:
     assert study.STUDY.slug not in {record.slug for record in registered()}
     assert study.STUDY.margins.standardized_bias == 0.10

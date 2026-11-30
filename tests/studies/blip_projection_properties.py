@@ -8,14 +8,15 @@ this study's, or the ladder's (:mod:`tests.studies.blip_projection_ladder_proper
 =========================  ======================================================================
 family                     cells and rule
 =========================  ======================================================================
-``interval_calibration``   the 42 coefficient rows of P-cf, P-is, Q-cf, K-cf, S-cf, V-cf and N-sl:
-                           the shipped rule, the 99% SE-ratio interval inside [0.93, 1.07] and
-                           the exact 99% coverage interval inside [0.92, 0.98].  C-later's three
+``interval_calibration``   the 37 coefficient rows of P-cf, Q-cf, K-cf, S-cf, V-cf and N-sl: the
+                           shipped rule, the 99% SE-ratio interval inside [0.93, 1.07] and the
+                           exact 99% coverage interval inside [0.92, 0.98].  C-later's three
                            ``term_dropped_control`` rows: the SE-ratio interval below 0.93.
-                           SNM-S's seven rows: reported (diagnostic)
+                           P-is's five rows (``REPORTING_CALIBRATION``) and SNM-S's seven:
+                           reported (diagnostic)
 ``simultaneous_coverage``  one joint Wald row per calibration cell, :math:`T \le \chi^2_{df,0.95}`
                            with :math:`T` on the reported ``covariance()``: the exact coverage
-                           interval inside [0.92, 0.98]
+                           interval inside [0.92, 0.98]; P-is's reported
 ``double_robustness``      the six D-* rows a both-wrong limit moves by 0.3 SD or more
                            (``WITNESSED``): the 99% bias interval inside 0.10 SD, and the SE
                            ratio in the union band (0.1, 10)
@@ -111,6 +112,15 @@ DIFFERENTIAL_BUDGET: Final[int] = 1_600
 DIFFERENTIAL_SCENES = ("p_cf", "d_q", "c_later", "c_pre", "p0_paired")
 #: The families a pilot fits: each calibration cell's coefficient rows and its joint row.
 PILOT_FAMILIES = (study.CALIBRATION, study.JOINT)
+#: The gated coefficient rows step 4 reads: the calibration cells' rows less the reporting
+#: cells' (P-is).  The sizing keeps its 42 rows, which only makes it conservative.
+GATED_CALIBRATION_ROWS = sum(
+    1
+    for reader in study.READERS
+    if reader.family == study.CALIBRATION
+    and reader.role == "positive"
+    and reader.scene in study.CALIBRATION_SCENES
+)
 #: The replicates of a key's cell at each stage, before any budget.
 STAGE_REPLICATES = {"pilot": sizing.R_PILOT, "extpilot": sizing.R_EXTENDED}
 
@@ -223,11 +233,7 @@ class Plan:
             and scene in study.CALIBRATION_SCENES
         ):
             mine = [
-                reader
-                for reader in mine
-                if reader.family in PILOT_FAMILIES
-                and reader.role == "positive"
-                and reader.fit == scene
+                reader for reader in mine if reader.family in PILOT_FAMILIES and reader.fit == scene
             ]
         return tuple(mine)
 
@@ -522,10 +528,10 @@ _READER_OF = {reader.cell: reader for reader in (*study.READERS, *PAIRED_READERS
 
 def _row_kind(reader: study.Reader) -> str:
     """How a pilot reads a row: what its declared rule asks of it."""
-    if reader.role == property_verdicts.DIAGNOSTIC_ROLE:
-        return "diagnostic"
     if reader.family == study.JOINT:
         return "joint"
+    if reader.role == property_verdicts.DIAGNOSTIC_ROLE:
+        return "diagnostic"
     if reader.family == study.CALIBRATION:
         return "calibration" if reader.role == "positive" else "se_control"
     if reader.family == study.ROBUSTNESS:
@@ -666,7 +672,7 @@ def pilot_readings(rows: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, dict
             line["max_se_ratio"] = float(mine["se_ratio"].max())
         cells.append(line)
     cells_frame = pd.DataFrame(cells)
-    stops: dict[str, Any] = {"rows": len(pivots), "of": sizing.SE_ROWS}
+    stops: dict[str, Any] = {"rows": len(pivots), "of": GATED_CALIBRATION_ROWS}
     if pivots:
         common = sorted(set.intersection(*(set(p.index) for p in pivots.values())))
         theta = np.column_stack([pivots[c].loc[common, "estimate"] for c in pivots])
@@ -679,7 +685,7 @@ def pilot_readings(rows: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, dict
             max_c_j=float(per_row.max()),
             pooled_stop=pooled,
             row_stop=by_row,
-            partial=len(pivots) < sizing.SE_ROWS,
+            partial=len(pivots) < GATED_CALIBRATION_ROWS,
         )
     family_pass: dict[str, float] = {}
     if "plug_in_with_joint" in cells_frame:

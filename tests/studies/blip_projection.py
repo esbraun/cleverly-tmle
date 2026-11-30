@@ -32,7 +32,8 @@ a failed structural fit costs no gated row (review minor 3).
 scene                     n       R      fits, rows and reading
 ========================  ======  =====  ==============================================================
 ``p_cf``                  4,000   4,400  law P, saturated fits, ten folds: 5 coefficients + 1 joint Wald
-``p_is``                  4,000   4,400  law P, saturated fits, ``n_folds=1``: 5 + 1
+``p_is``                  4,000   4,400  law P, saturated fits, ``n_folds=1``: 5 + 1, reported
+                                         (:data:`REPORTING_CALIBRATION`)
 ``q_cf``                  4,000   4,400  law Q (node-1 censoring, stage B at nodes 2, 3): 7 + 1
 ``k_cf``                  4,000   4,400  law K (three-level node 2, multinomial): 8 + 1
 ``s_cf``                  4,000   4,400  law S, the same learners: 7 + 1
@@ -921,15 +922,32 @@ WITNESSED: dict[str, frozenset[str]] = {
 }
 
 
+#: The calibration cells read as reporting rows, with the reason (review M1, decided
+#: 2026-11-30 on the extended pilot).  P-is's in-sample curve reads its SE 3.0-3.5% below
+#: P-cf's on the same draw (2,000 extpilot draws; every draw's ratio in [0.951, 0.977]) while
+#: the two estimates share their SD (ratio 0.993-0.998, correlation 0.997): the in-sample
+#: ``CellMeans`` residuals are shrunk by the observation's own weight in its history cell.
+#: Its rows and joint row are published with no verdict, and G66.end_of_study's in-sample
+#: configuration ships ``experimental`` with this reason.  The library's in-sample curve is
+#: not changed; a corrected curve would need its own theory, tests and fresh pilot streams.
+REPORTING_CALIBRATION: dict[str, str] = {
+    "p_is": (
+        "the in-sample influence-curve variance is 3.0-3.5% below the cross-fitted one on the "
+        "same draw at n = 4,000 (own-observation shrinkage of the saturated fit's residuals): "
+        "SE ratio 0.948-0.962, joint Wald coverage 0.9245 on 2,000 extended-pilot draws"
+    ),
+}
+
+
 def _readers() -> list[Reader]:
     out: list[Reader] = []
     for scene in CALIBRATION_SCENES:
         keys = keys_of(scene)
+        role = "diagnostic" if scene in REPORTING_CALIBRATION else "positive"
         out.extend(
-            Reader(CALIBRATION, f"{label_of(k)}__{scene}", "positive", scene, scene, (k,))
-            for k in keys
+            Reader(CALIBRATION, f"{label_of(k)}__{scene}", role, scene, scene, (k,)) for k in keys
         )
-        out.append(Reader(JOINT, f"{scene}__joint_wald", "positive", scene, scene, keys, "wald"))
+        out.append(Reader(JOINT, f"{scene}__joint_wald", role, scene, scene, keys, "wald"))
     # A robustness row is evidence only where both nuisances wrong move its limit by at least
     # 0.3 SD (review M2; the design test computes each gap).  Every other D-* row is a bias
     # check: the same 0.10 SD equivalence, read in the bias family without the union band.
@@ -1146,6 +1164,12 @@ RED_READING: dict[str, str] = {
         "and the diagnosis finds no defect; it then goes to reporting with an owner. No "
         "conservative reading is declared unless the pilots place a departure on the "
         "conservative side with no defect found, and then for every calibration cell alike"
+    ),
+    "in_sample": (
+        "P-is is a reporting cell (REPORTING_CALIBRATION): its in-sample SE is confirmed "
+        "3.0-3.5% below the cross-fitted SE of the same draw, so its rows publish their "
+        "intervals with no verdict and G66.end_of_study's in-sample configuration reads "
+        "experimental with that reason"
     ),
     "joint_wald": (
         "a red joint Wald row stays red and gating whatever the cell's SE-ratio rows read: it "
