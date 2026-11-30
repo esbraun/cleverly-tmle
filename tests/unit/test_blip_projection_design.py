@@ -219,7 +219,12 @@ def test_each_robustness_cell_reaches_the_truth(fit_name: str, law_name: str) ->
 
 @functools.cache
 def _both_wrong(name: str) -> dict[str, float]:
-    """The limit less the truth, in efficient SDs at ``n = 4000``, with both nuisances wrong."""
+    """The limit less the truth, in efficient SDs at ``n = 4000``, with both nuisances wrong.
+
+    ``"every_pi_and_r"`` and ``"every_pi"`` are node 3's pre-node witness (re-review 2 minor
+    2): every retention fit intercept-only, the node-2 retention included, which D-pi leaves
+    right, with stage B intercept-only or right.
+    """
     if name == "q_and_g":
         learners = {
             **study.LEARNERS["wrong_q"](),
@@ -228,7 +233,9 @@ def _both_wrong(name: str) -> dict[str, float]:
         law_name, nodes, stage_b = "P", None, False
     else:
         learners = study.LEARNERS["wrong_pi"]()
-        law_name, nodes, stage_b = "Q", [2, 3], True
+        if name.startswith("every_pi"):
+            learners = {**learners, "censoring_learner": study.Constant()}
+        law_name, nodes, stage_b = "Q", [2, 3], name != "every_pi"
     law = laws.law(law_name)
     features = finite.frame_features(law)
     nodes = sorted(features) if nodes is None else nodes
@@ -283,9 +290,33 @@ BOTH_WRONG_SD = {
 }
 
 
+#: The floor every both-wrong gap clears, in SDs: far above :data:`EXACT`, so a gap that
+#: vanished (a dropped term) fails even where the recorded gap is small.
+WITNESS_FLOOR = 1e-3
+
+
 @pytest.mark.parametrize("name", sorted(BOTH_WRONG_SD))
 def test_the_both_wrong_gaps(name: str) -> None:
-    np.testing.assert_allclose(list(_both_wrong(name).values()), BOTH_WRONG_SD[name], atol=5e-3)
+    gaps = np.asarray(list(_both_wrong(name).values()))
+    np.testing.assert_allclose(gaps, BOTH_WRONG_SD[name], atol=5e-4)
+    # Re-review 2 minor 2: every D-* row's both-wrong gap is nonzero, not only within a
+    # tolerance of a small recorded value.
+    assert np.all(np.abs(gaps) > WITNESS_FLOOR)
+
+
+def test_node_3_pre_node_double_robustness_has_a_nonzero_witness() -> None:
+    """Re-review 2 minor 2: node 3's pre-node stage reads the node-2 retention too.
+
+    D-pi's wrong retention is node 1's alone, so node 3's both-wrong gap is small (-0.002 SD on
+    the intercept).  With every retention intercept-only, a right stage B keeps node 3 exact,
+    and an intercept-only stage B moves both node-3 rows by more than 0.01 SD.
+    """
+    node3 = laws.finite_names("Q", (3,))
+    right = _both_wrong("every_pi")
+    wrong = _both_wrong("every_pi_and_r")
+    np.testing.assert_allclose([right[k] for k in right], 0.0, rtol=0, atol=1e-6)
+    np.testing.assert_allclose([wrong[k] for k in node3], (0.021, 0.075), atol=5e-4)
+    assert all(abs(wrong[k]) > 0.01 for k in node3)
 
 
 #: C-V's exact limit less the truth at node 2, in efficient SDs at ``n = 4000``: the shipped
