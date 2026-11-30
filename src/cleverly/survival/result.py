@@ -87,6 +87,11 @@ CONTINUOUS_LIMITS: Final[tuple[str, ...]] = (
     "independent censoring, n = 1,000, the default libraries, cross-fitted. The double "
     "robustness cells add covariate-dependent censoring. At n = 4,000 the same fit covered "
     "0.918 to 0.963 over 400 draws (reported, not gated).",
+    "The label does not read the hazard, censoring or treatment learners. The risk is "
+    "consistent when the event hazards are consistent, or when the treatment model and the "
+    "censoring hazard together are, and the interval needs the product of their errors to be "
+    "o(n^-1/2). With all three wrong the study measured a bias of 0.0158 to 0.0173 in the "
+    "treated arm's risk of cause 1, against a margin of 0.0040.",
     "Under near-violations of positivity (treatment probabilities near 0 or 1) the intervals "
     "under-cover badly: a reported cell at n = 4,000 covered 0.36 to 0.96.",
     "The time condition reads the share of observed events, of any cause, by the target time. "
@@ -298,7 +303,6 @@ def continuous_survival_support(
     n: int,
     causes: int,
     cross_fitted: bool,
-    default_nuisances: bool,
     settings: Mapping[str, Any],
     restricted: bool = False,
     restricted_horizons: int = 0,
@@ -346,8 +350,6 @@ def continuous_survival_support(
     cross_fitted : bool
         Whether the nuisances are fitted out of fold.  An in-sample fit needs two causes, no
         restricted horizon and :data:`IN_SAMPLE_N` units.
-    default_nuisances : bool
-        Whether the hazard and censoring libraries and the treatment learner are the defaults.
     settings : mapping of str to Any
         The fit's values of the keys of :data:`MEASURED_DEFAULTS`.
     restricted : bool
@@ -381,24 +383,24 @@ def continuous_survival_support(
     >>> from cleverly.survival.result import MEASURED_DEFAULTS, continuous_survival_support
     >>> support = continuous_survival_support(
     ...     scale="level", event_share=0.6, n=1_000, causes=2, cross_fitted=True,
-    ...     default_nuisances=True, settings=MEASURED_DEFAULTS,
+    ...     settings=MEASURED_DEFAULTS,
     ... )
     >>> support.label
     'supported'
     >>> continuous_survival_support(
     ...     scale="ratio", event_share=0.6, n=1_000, causes=2, cross_fitted=True,
-    ...     default_nuisances=True, settings=MEASURED_DEFAULTS,
+    ...     settings=MEASURED_DEFAULTS,
     ... ).label
     'experimental'
     >>> continuous_survival_support(
     ...     scale="level", event_share=0.75, n=1_000, causes=2, cross_fitted=True,
-    ...     default_nuisances=True, settings=MEASURED_DEFAULTS, restricted=True,
+    ...     settings=MEASURED_DEFAULTS, restricted=True,
     ...     restricted_horizons=1,
     ... ).evidence
     ('continuous-survival-functionals',)
     >>> continuous_survival_support(
     ...     scale="level", event_share=0.6, n=1_000, causes=2, cross_fitted=False,
-    ...     default_nuisances=True, settings=MEASURED_DEFAULTS,
+    ...     settings=MEASURED_DEFAULTS,
     ... ).evidence
     ('continuous-survival-variance',)
     """
@@ -472,11 +474,6 @@ def continuous_survival_support(
         reasons.append(jump_bound_reason(jump_bound_pairs))
     if not cross_fitted:
         reasons.extend(_in_sample_reasons(n, causes, functionals))
-    if not default_nuisances:
-        reasons.append(
-            "The fit replaces a default library or the default treatment learner, and the "
-            "registered study measures the defaults only."
-        )
     changed = sorted(key for key, value in MEASURED_DEFAULTS.items() if settings[key] != value)
     if changed:
         reasons.append(

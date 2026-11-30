@@ -60,7 +60,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
-from sklearn.base import BaseEstimator, is_classifier
+from sklearn.base import BaseEstimator
 
 from .._inference_status import InferenceStatus, precedent_status
 from .._planned_fits import Count, FitCounter, PlanBuilder, PlanItem
@@ -92,7 +92,7 @@ from ..inference.influence import (
     make_estimate,
     stamp_inference,
 )
-from ..learners._fitting import Task, fit_learner
+from ..learners._fitting import Task, estimator_type, fit_learner
 from ..learners.crossfit import Folds, missing_training_support
 from ..learners.library import _validate_learner
 from ..learners.super_learner import SuperLearnerDiagnostics
@@ -2177,10 +2177,7 @@ def _is_classifier(learner: Any) -> bool:
         return False
     if getattr(learner, "task", None) == "classification":
         return True
-    try:
-        return bool(is_classifier(learner))
-    except Exception:  # pragma: no cover - a learner that sklearn cannot inspect
-        return False
+    return estimator_type(learner) == "classifier"
 
 
 def _constant_design(

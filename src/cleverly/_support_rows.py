@@ -18,8 +18,6 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Final
 
-from sklearn.ensemble import HistGradientBoostingClassifier
-
 from ._support import (
     DEFAULT_BAND_OPTION,
     KEY_AXES,
@@ -28,18 +26,8 @@ from ._support import (
     Kind,
     SupportKey,
     SupportRow,
-    density_learner_signature,
 )
 from .learners.glm import GLM
-
-#: The regularized booster density that ``point-shift-learned-density`` measured cross-fitted
-#: (X121 b2), without its seed. Its row covers these settings on 40 core bins and no others.
-LEARNED_DENSITY_BOOSTER: Final[Mapping[str, Any]] = {
-    "max_depth": 2,
-    "learning_rate": 0.05,
-    "max_iter": 200,
-    "l2_regularization": 1.0,
-}
 
 __all__ = [
     "ADAPTIVE_LEARNER_CELLS",
@@ -615,39 +603,37 @@ def _t_rows() -> tuple[SupportRow, ...]:
         )
     )
     rows.append(
-        replace(
-            point_row(
-                "T-point-shift-learned-density",
-                ["point-shift-learned-density"],
-                families=("P7",),
-                outcome=("gaussian", "bounded"),
-                treatment=("continuous",),
-                splitting=("stacked",),
-                options={
-                    "ratio": "density",
-                    "density_learner": density_learner_signature(
-                        HistGradientBoostingClassifier(**LEARNED_DENSITY_BOOSTER)
-                    ),
-                    "density_bins": 40,
-                },
-                cells=[
-                    "crossfit_learned_capped",
-                    "crossfit_learned_uncapped",
-                    "crossfit_learned_one",
-                ],
-                limits=[
-                    "Measured at n = 3,000 on one law (shift_dgp, a normal dose with a quadratic "
-                    "outcome) for additive shifts of +0.5 (capped and uncapped) and +1.0, with a "
-                    "degree-2 least-squares outcome model that is correct for the law, a "
-                    "regularized HistGradientBoostingClassifier density (max_depth 2, learning "
-                    "rate 0.05, 200 iterations, l2 1.0) on 40 core bins, three folds and an "
-                    "outcome range declared from the law. The row pins the density learner, its "
-                    "settings and the bin count; it does not read the outcome learner, the policy "
-                    "kind, the law or the sample size, which the analyst judges. An in-sample "
-                    "learned density is not covered."
-                ],
-            ),
-            learners={"treatment": HistGradientBoostingClassifier},
+        point_row(
+            "T-point-shift-learned-density",
+            ["point-shift-learned-density"],
+            families=("P7",),
+            outcome=("gaussian", "bounded"),
+            treatment=("continuous",),
+            splitting=("stacked",),
+            options={
+                "ratio": "density",
+                "density_learner": "learned",
+                "density_bins": 40,
+            },
+            cells=[
+                "crossfit_learned_capped",
+                "crossfit_learned_uncapped",
+                "crossfit_learned_one",
+            ],
+            limits=[
+                "Measured at n = 3,000 on one law (shift_dgp, a normal dose with a quadratic "
+                "outcome) for additive shifts of +0.5 (capped and uncapped) and +1.0, with a "
+                "degree-2 least-squares outcome model that is correct for the law, a "
+                "regularized HistGradientBoostingClassifier density (max_depth 2, learning "
+                "rate 0.05, 200 iterations, l2 1.0) on 40 core bins, three folds and an "
+                "outcome range declared from the law. The row covers any learned density on "
+                "40 bins: the analyst judges the density learner, the outcome learner, the law "
+                "and the sample size. On the same law with a booster outcome model, a "
+                "default-settings booster density on 40 bins, cross-fitted, reported a mean SE "
+                "3.91 times its empirical SD over 60 seeds (reviews/notebook-review/probes/iv-n3"
+                "/summary_ic.log), so its intervals were far too wide. An in-sample learned "
+                "density is not covered."
+            ],
         )
     )
     # X75 S2 (point-mtp-tuning): a dose-quantile cap tuned on the data at a point treatment,
@@ -1179,8 +1165,8 @@ def _t_rows() -> tuple[SupportRow, ...]:
             families=("P11",),
             splitting=("in_sample",),
             options={
-                "outcome_learner_family": "parametric",
-                "treatment_learner_family": "parametric",
+                "outcome_learner_family": "donsker",
+                "treatment_learner_family": "donsker",
             },
             cells=["non_exceptional", "misspecified_limit"],
             # Roadmap: X11.
@@ -1629,7 +1615,7 @@ def _t_rows() -> tuple[SupportRow, ...]:
             "splitting": ("in_sample",),
             "qualifiers": ("known_mechanism",),
             "options": {
-                "outcome_learner_family": "parametric",
+                "outcome_learner_family": "donsker",
                 "treatment_learner_family": "known",
             },
             "cells": ["in_sample", "in_sample__declared"],
@@ -4451,7 +4437,7 @@ def long_row(
     kinds: frozenset[Kind] = _LONG_WALD,
     cells: Sequence[str] = (),
     limits: Sequence[str] = (),
-    learners: Mapping[str, type] | None = None,
+    stacked_score_learners: Mapping[str, type] | None = None,
     kind_families: Mapping[Kind, Iterable[str]] | None = None,
 ) -> SupportRow:
     """One support row of a longitudinal estimator, with the defaults of a censored two-node fit.
@@ -4544,8 +4530,9 @@ def long_row(
         The licensing study cells.
     limits : sequence of str, default ()
         The stated limits of the row.
-    learners : mapping of str to type or None, default None
-        The exact learner class per nuisance role, where the study fixes one.
+    stacked_score_learners : mapping of str to type or None, default None
+        The exact learner class per nuisance role of an estimator whose variance stacks that
+        learner's score (the parametric g-formula). No other row names a learner (X129).
     kind_families : mapping of str to iterable of str or None, default None
         The target families that a listed kind covers. A kind with no entry covers every family
         of the row.
@@ -4628,7 +4615,7 @@ def long_row(
         kinds,
         tuple(evidence),
         tuple(cells),
-        learners,
+        stacked_score_learners,
         tuple(limits),
         kind_families=tuple(
             (kind, frozenset(covered)) for kind, covered in (kind_families or {}).items()
@@ -5745,7 +5732,7 @@ def _continuous_dose_rows() -> list[SupportRow]:
                 treatment=("continuous",) * nodes,
                 cells=[f"interval_calibration/up_learned_density_tau{nodes}__correctly_specified"],
                 # SplineHazard: a correctly specified density on a fixed basis.
-                density_learner_family="parametric",
+                density_learner_family="donsker",
             )
         )
     tuned = "interval_calibration/{}__correctly_specified".format
@@ -5910,7 +5897,7 @@ def _gformula_rows() -> list[SupportRow]:
             regimens=("static", "rule", "tilt"),
             engine="parametric_gformula",
             treatment=three,
-            learners=glm,
+            stacked_score_learners=glm,
             cells=_gformula_cells("g1", ("contrast", "odds_x2", "rule", "treat_all", "treat_none")),
         ),
         long_row(
@@ -5921,7 +5908,7 @@ def _gformula_rows() -> list[SupportRow]:
             missing=("complete",),
             engine="parametric_gformula",
             treatment=three,
-            learners=glm,
+            stacked_score_learners=glm,
             cells=[
                 *_gformula_cells("g2", ("contrast", "policy_b", "rule", "treat_all", "treat_none")),
                 *_gformula_cells(
@@ -5939,7 +5926,7 @@ def _gformula_rows() -> list[SupportRow]:
             outcome_kind="competing",
             engine="parametric_gformula",
             treatment=("2",) * 4,
-            learners=glm,
+            stacked_score_learners=glm,
             cells=_gformula_cells(
                 "g3",
                 ("contrast_h4", "death_h4", "relapse_h2", "relapse_h4"),
@@ -5954,7 +5941,7 @@ def _gformula_rows() -> list[SupportRow]:
             missing=("complete",),
             engine="parametric_gformula",
             treatment=("continuous",) * 3,
-            learners=glm,
+            stacked_score_learners=glm,
             cells=_gformula_cells("g4", ("contrast", "dose", "rule_dose", "shift")),
         ),
     ]
@@ -6032,15 +6019,20 @@ def _structural_rows() -> list[SupportRow]:
     no simultaneous band and no derived contrast, so each row licenses the point and the Wald
     interval only.
 
-    Law ``N`` has no row. A row names a learner class and not its settings. The study measures
-    one early-stopped booster, and a booster of fixed size has a bias that does not vanish at
-    n = 512,000, so a row for the class would license a configuration the study refutes.
+    No row names a learner (X129): the study fits ``GLM`` nuisances on laws where they are
+    correct, and its law ``N`` measures one early-stopped booster, which passed. The interval
+    rests on the nuisance rate condition, which the analyst checks; an earlier draft of the
+    study found that a booster of fixed size keeps a bias that does not vanish at n = 512,000,
+    which the limits state.
     """
     study = ("structural-nested-mean",)
-    glm: dict[str, type | None] = {"outcome": GLM, "treatment": GLM, "regression": None}
     limits = (
         "The intervals are valid under the linear structural nested mean model with the "
         "declared blip features. The study laws satisfy that model.",
+        "Measured with GLM outcome and treatment learners on laws where they are correct, and "
+        "with one early-stopped booster on law N. The interval needs nuisance fits that meet "
+        "the rate condition, which the analyst checks; a booster of fixed size kept a bias that "
+        "does not vanish at n = 512,000 in an earlier draft of the study.",
         "The EconML DynamicDML comparator runs are pending.",
     )
 
@@ -6070,9 +6062,7 @@ def _structural_rows() -> list[SupportRow]:
             qualifiers=frozenset(),
             options=(("covariate_features", covariate_features),),
         )
-        return SupportRow(
-            row_id, key, _LONG_WALD, study, tuple(cells), dict(glm), (*limits, *extra)
-        )
+        return SupportRow(row_id, key, _LONG_WALD, study, tuple(cells), None, (*limits, *extra))
 
     return [
         row("G42.two_nodes", _structural_cells("s2", "h", "p", "m")),
@@ -6924,7 +6914,7 @@ def _hazard_mtp_rows() -> tuple[SupportRow, ...]:
             kinds=_LONG_BAND,
             cells=["gaussian_density", "untruncated_density"],
             # GaussianDoseHazard: a correctly specified Gaussian location model.
-            density_learner_family="parametric",
+            density_learner_family="donsker",
             limits=[
                 "A Gaussian dose over five visits, truncated to [0, 5.5] and shifted by one with "
                 "the cap at 5.5, its ratio from the binned density at oracle_bins(n) bins. The "
@@ -7343,10 +7333,10 @@ _TRIM_LIMIT = (
     "The trimmed point estimate is consistent when every iterated outcome regression is. "
     "The trim removes the double robustness on the trimmed share: with an outcome regression "
     "that ignores W the trimmed fit is biased by 1.90 SD for LTMLE and 2.43 SD for SDR, where "
-    "the untrimmed fit is not (study option-ratio-trim, cells trim_necessity). Measured only "
-    "with LinearRegression outcome and pseudo-outcome regressions on a law where they are "
-    "correct; any other outcome learner reads experimental, and pinning the class does not "
-    "make a linear regression correct. No interval is given (F30): the plug-in standard "
+    "the untrimmed fit is not (study option-ratio-trim, cells trim_necessity). Measured with "
+    "LinearRegression outcome and pseudo-outcome regressions on a law where they are correct; "
+    "the row covers any outcome learner, and the analyst checks that every iterated outcome "
+    "regression is consistent. No interval is given (F30): the plug-in standard "
     "error is a diagnostic, 0.55 to 0.58 of the spread of the trimmed estimate, with "
     "coverage 0.72 to 0.73."
 )
@@ -7354,10 +7344,7 @@ _TRIM_LIMIT = (
 
 def _x76_trim_rows() -> tuple[SupportRow, ...]:
     """``ratio_trim=`` on ``LTMLE`` and ``SDR``: the point estimate (``G56``)."""
-    from sklearn.linear_model import LinearRegression
-
     slug = ["option-ratio-trim"]
-    linear: dict[str, type] = {"outcome": LinearRegression, "pseudo": LinearRegression}
     rows = []
     for engine, label in (("tmle", "ltmle"), ("sdr", "sdr")):
         for splitting, cell in (("in_sample", "in_sample"), ("cross_fitted", "stacked")):
@@ -7371,7 +7358,6 @@ def _x76_trim_rows() -> tuple[SupportRow, ...]:
                     kinds=frozenset({"point"}),
                     cells=[f"trim_point/{label}_{cell}"],
                     limits=[_TRIM_LIMIT],
-                    learners=linear,
                 )
             )
     return tuple(rows)

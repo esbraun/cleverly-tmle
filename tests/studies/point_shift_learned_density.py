@@ -130,9 +130,12 @@ ROW_LIMITS = (
     "additive shifts of +0.5 (capped and uncapped) and +1.0, with a degree-2 least-squares "
     "outcome model that is correct for the law, a regularized HistGradientBoostingClassifier "
     "density (max_depth 2, learning rate 0.05, 200 iterations, l2 1.0) on 40 core bins, three "
-    "folds and an outcome range declared from the law. The row pins the density learner, its "
-    "settings and the bin count; it does not read the outcome learner, the policy kind, the law "
-    "or the sample size, which the analyst judges. An in-sample learned density is not covered."
+    "folds and an outcome range declared from the law. The row covers any learned density on 40 "
+    "bins: the analyst judges the density learner, the outcome learner, the law and the sample "
+    "size. On the same law with a booster outcome model, a default-settings booster density on 40 "
+    "bins, cross-fitted, reported a mean SE 3.91 times its empirical SD over 60 seeds "
+    "(reviews/notebook-review/probes/iv-n3/summary_ic.log), so its intervals were far too wide. "
+    "An in-sample learned density is not covered."
 )
 
 
@@ -140,24 +143,16 @@ def support_row() -> Any:
     """The support row a passing reading adds, declared before any run.
 
     Built from the cross-fitted arm's computed key: stacked splitting, a bounded continuous
-    outcome (the declared range), the density route, and the booster class as the treatment
-    learner. The cross-fitted key carries no ``density_learner_family``; it carries the density
-    learner's signature and bin count (``density_learner_signature``), so an oracle, a
-    default-learner or a differently tuned booster fit stays out of the row
-    (``test_point_shift_learned_density_design``). Amended after the run, before registration:
-    the declaration pinned only the booster class, and the implementation review found that a
-    cross-fitted default booster, whose SE is several times its spread in the probe of the
-    modified-treatment-policy reference, matched it. Narrowing the row to the measured settings
-    licenses less and moves no verdict.
+    outcome (the declared range), the density route, and a learned density on the declared bins.
+    The cross-fitted key reads the density learner as known or learned
+    (``density_learner_kind``) and the declared bin count, so an oracle fit or a fit on other bins
+    stays out of the row (``test_point_shift_learned_density_design``). The row names no learner
+    class or settings: the library does not certify nuisance learners (X129), so the measured
+    booster and the default booster's wide intervals in the probe are stated in its limits.
     """
-    from dataclasses import replace
-
-    from sklearn.ensemble import HistGradientBoostingClassifier
-
-    from cleverly._support import density_learner_signature
     from cleverly._support_rows import point_row
 
-    row = point_row(
+    return point_row(
         "T-point-shift-learned-density",
         [SLUG],
         families=("P7",),
@@ -166,15 +161,12 @@ def support_row() -> Any:
         splitting=("stacked",),
         options={
             "ratio": "density",
-            "density_learner": density_learner_signature(
-                HistGradientBoostingClassifier(**law.BOOSTER)
-            ),
+            "density_learner": "learned",
             "density_bins": law.DENSITY_BINS,
         },
         cells=list(CALIBRATION_LABELS),
         limits=[ROW_LIMITS],
     )
-    return replace(row, learners={"treatment": HistGradientBoostingClassifier})
 
 
 #: The per-draw columns beside the shared schema.
