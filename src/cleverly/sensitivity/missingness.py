@@ -615,8 +615,9 @@ def _tilt_reading(result: TMLEResult, target: _TiltTarget, directed: bool) -> Re
     report), ``+cv_evaluation``, ``+repeats``, ``+weighted``, ``+estimated_weights``,
     ``+clustered``, ``+stratified``, ``+targeting_variant`` (any update rule other than the
     default iterative logistic one) and ``+arm_direction``.  A rule no registered study
-    covers reads descriptive.  Learners, sample size and a declared treatment mechanism are
-    axes of the registered row's scope, which :func:`resolve` reads from the fit.
+    covers reads descriptive.  Sample size, cross-fitting and a declared treatment mechanism
+    are axes of the registered row's scope, which :func:`resolve` reads from the fit; no axis
+    pins a learner, and an in-sample fit needs learners in the Donsker classes.
     """
     from ..validation._interpretation import fit_configuration, resolve
 

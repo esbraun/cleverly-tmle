@@ -204,10 +204,10 @@ class FitConfiguration:
         A structural fit leaves it ``False``: its in-sample guard is the
         ``adaptive_baseline_plugin`` inference status.
     coarsened : bool
-        Whether some outcome is missing (a point-treatment fit) or some unit is censored (a
-        longitudinal fit). A continuous-time survival fit leaves it ``False``: censoring is
-        part of that family's every law. Until X129 PR 4 only the learner fingerprints kept
-        such a fit off a row whose cells recorded every outcome.
+        Whether some outcome or treatment is missing (a point-treatment fit) or some unit is
+        censored (a longitudinal fit). A continuous-time survival fit leaves it ``False``:
+        censoring is part of that family's every law. Until X129 PR 4 only the learner
+        fingerprints kept a missing-outcome fit off a row whose cells recorded every outcome.
     """
 
     method: str
@@ -376,7 +376,8 @@ def fit_configuration(result: TMLEResult, estimand: str) -> FitConfiguration:
         learners=learners,
         in_sample_adaptive=in_sample
         and not all(donsker(item) for item in _in_sample_learners(estimator, data)),
-        coarsened=not bool(np.all(data.observed)),
+        coarsened=not bool(np.all(data.observed))
+        or bool(getattr(data, "has_missing_treatment", False)),
         cross_fitting=cross_fitting,
         inference=str(estimate.inference),
         known_mechanism=known,
@@ -598,7 +599,8 @@ def continuous_survival_configuration(result: Any, estimand: str) -> FitConfigur
         treatment_kind="discrete",
         learners=learners,
         # The engine's own Donsker reading (survival/engine.py): the hazard and censoring
-        # libraries.
+        # libraries. The treatment learner is not read: the engine refuses a user treatment
+        # learner in sample.
         in_sample_adaptive=not result.record.cross_fitted
         and not donsker((*estimator.hazard_library, *estimator.censoring_library)),
         cross_fitting=f"folds={result.record.n_folds}" if result.record.cross_fitted else "off",
@@ -645,7 +647,7 @@ class CalibrationScope:
         nuisance fits sets ``False``: its readings were measured where the remainder of an
         in-sample fit vanishes (X129, B2). No row pins the learners themselves.
     coarsened : bool
-        Whether the row covers a fit with a missing or censored outcome
+        Whether the row covers a fit with missing or censored data
         (:attr:`FitConfiguration.coarsened`). A row sets ``False`` unless its cells ran such
         data.
     cross_fitting, inference : frozenset of str or None
@@ -790,7 +792,7 @@ class CalibrationScope:
         if fit.in_sample_adaptive and not self.in_sample_adaptive:
             found.append("in-sample learner outside the Donsker classes")
         if fit.coarsened and not self.coarsened:
-            found.append("missing or censored outcomes")
+            found.append("missing or censored data")
         if fit.n < self.n_min:
             found.append(f"n = {fit.n} (below {self.n_min})")
         if self.n_max is not None and fit.n > self.n_max:
@@ -884,6 +886,10 @@ class CalibrationScope:
         ):
             if values is not None:
                 parts.append(f"{label} {sorted(map(str, values))}")
+        if not self.in_sample_adaptive:
+            parts.append("in-sample learners in the Donsker classes")
+        if not self.coarsened:
+            parts.append("no missing or censored data")
         if self.n_min:
             parts.append(f"n >= {self.n_min}")
         if self.n_max is not None:
@@ -1220,8 +1226,8 @@ _POINT_CELL_READINGS: Final[dict[str, tuple[str, ...]]] = {
     "D2": ("placebo",),
 }
 
-#: What a subset or negative-control row says of a learner its cells did not run (X129 PR 4).
-#: The placebo null does not depend on the learner: it shuffles the treatment's own marginal.
+#: What a point row says of a learner its cells did not run (X129 PR 4). A placebo's size
+#: depends on the learner only through the remainder, which the shuffled treatment makes small.
 _UNMEASURED_LEARNER_SIZE: Final[str] = (
     " Another learner is covered under the rate condition; its size with that learner was not "
     "measured."
@@ -1302,9 +1308,7 @@ def _point_rows() -> tuple[VerdictEvidence, ...]:
                         f"Calibrated against gross miscalibration on the study's point law "
                         f"with a {family} outcome at n = 2,000 with 20 covariates: {fit}, "
                         "five-fold cross-fitting. A rule with true size 0.15 fails this check "
-                        "with probability above 0.99."
-                        + shared_clause
-                        + ("" if instrument == "placebo" else _UNMEASURED_LEARNER_SIZE)
+                        "with probability above 0.99." + shared_clause + _UNMEASURED_LEARNER_SIZE
                     ),
                     study=(
                         _POINT_STUDY,
@@ -1628,8 +1632,8 @@ def _sg_rows() -> tuple[VerdictEvidence, ...]:
                 sentence=(
                     f"The 95% limits of this bound covered at the nominal level on {law} at "
                     "n = 2,000: in-sample TMLE, saturated logistic nuisances, cf_y 0.3, cf_d "
-                    "0.2. Another learner is covered under the rate condition, which no cell "
-                    "measured; another law is not covered."
+                    "0.2. Another learner in the Donsker classes is covered under the rate "
+                    "condition, which no cell measured; another law is not covered."
                 ),
                 study=(
                     "ovb-limit-coverage",
@@ -1661,8 +1665,8 @@ def _sg_rows() -> tuple[VerdictEvidence, ...]:
             sentence=(
                 "The risk-ratio interval behind this limit covered at the nominal level in "
                 "each of three strata of a binary law at n = 2,000: in-sample TMLE, logistic "
-                "nuisances. Another learner is covered under the rate condition, which no cell "
-                "measured; another law is not covered."
+                "nuisances. Another learner in the Donsker classes is covered under the rate "
+                "condition, which no cell measured; another law is not covered."
             ),
             study=(
                 "evalue-limit-coverage",
@@ -1685,7 +1689,8 @@ def _sg_rows() -> tuple[VerdictEvidence, ...]:
                 outcome_families=frozenset({"survival"}),
                 treatment_kinds=frozenset({"discrete"}),
                 in_sample_adaptive=False,
-                coarsened=False,
+                # The point-treatment survival law censors (canonical_point_survival_hazard).
+                coarsened=True,
                 arms=frozenset({2}),
                 nodes=frozenset({5}),
                 min_event_count_min=100,
@@ -1694,8 +1699,8 @@ def _sg_rows() -> tuple[VerdictEvidence, ...]:
                 "The risk-ratio interval behind this limit covered at the nominal level for "
                 "two static regimens at t = 5 on the registered point-treatment survival law "
                 "at n = 2,000: in-sample hazard LTMLE, unpenalized logistic hazards. Another "
-                "learner is covered under the rate condition, which no cell measured; another "
-                "law is not covered."
+                "learner in the Donsker classes is covered under the rate condition, which no "
+                "cell measured; another law is not covered."
             ),
             study=("evalue-limit-coverage", "interval_calibration/E4_rr_t5__correctly_specified"),
         )
@@ -1912,8 +1917,14 @@ def _lr_rows() -> tuple[VerdictEvidence, ...]:
                     "cf_d 0.2. A weaker confounder is licensed on the pointwise theory and was "
                     "not measured; at zero strength the limits are the estimate's own interval "
                     "at the matching level. Another nuisance learner is covered under the rate "
-                    "condition, which no cell measured, and an optimal rule also needs the rule "
-                    "to converge under a margin condition. Another rule learner, fold count, "
+                    "condition, which no cell measured."
+                    + (
+                        " The value of the optimal rule also needs the rule to converge under a "
+                        "margin condition."
+                        if "optimal" in rule
+                        else ""
+                    )
+                    + " Another rule learner, fold count, "
                     "weighting, targeting scheme or a stronger confounder is not covered, and "
                     "the law of the data is not checked."
                 ),
@@ -2057,7 +2068,9 @@ def _tilt_rows() -> tuple[VerdictEvidence, ...]:
                 "The 95% interval of the targeted tilt covered the tilted parameter at the "
                 "nominal level at gamma = -1, 1 and 2 and n = 1,000 on a binary outcome missing "
                 "at random given treatment and two covariates, with correctly specified GLM "
-                "nuisances. Another learner is covered under the rate condition, which no cell "
+                "nuisances. Another learner"
+                + (" in the Donsker classes" if folds[rule] == "off" else "")
+                + " is covered under the rate condition, which no cell "
                 "measured. Another law or composition is not covered, and the tilted parameter "
                 "is not doubly robust in the outcome regression."
             ),
@@ -2375,7 +2388,7 @@ def plain_scope(scope: CalibrationScope) -> str:
     if not scope.in_sample_adaptive:
         parts.append("learners in the Donsker classes when fitted in sample")
     if not scope.coarsened:
-        parts.append("every outcome recorded")
+        parts.append("no missing or censored data")
     if scope.cross_fitting is not None:
         parts.append(_either(_plain_cross_fitting(value) for value in scope.cross_fitting))
     if scope.inference is not None:
@@ -2442,9 +2455,9 @@ def plain_mismatches(scope: CalibrationScope, fit: FitConfiguration | None) -> l
     if scope.targeting_schemes is not None and fit.targeting not in scope.targeting_schemes:
         found.append(f"another targeting scheme ({fit.targeting})")
     if fit.in_sample_adaptive and not scope.in_sample_adaptive:
-        found.append("an in-sample fit with a learner outside the Donsker classes")
+        found.append("a learner outside the Donsker classes, fitted in sample")
     if fit.coarsened and not scope.coarsened:
-        found.append("missing or censored outcomes")
+        found.append("missing or censored data")
     if fit.n < scope.n_min:
         found.append(f"{fit.n:,} rows (fewer than {scope.n_min:,})")
     if scope.n_max is not None and fit.n > scope.n_max:
@@ -2583,7 +2596,7 @@ def check_scope_containment(
             )
         if scope.coarsened and not any(c.configuration.coarsened for c in passing):
             problems.append(
-                f"{row.instrument}/{row.rule}: covers a missing or censored outcome, which no "
+                f"{row.instrument}/{row.rule}: covers missing or censored data, which no "
                 f"passing {kind} cell ran"
             )
         if not unrestricted:

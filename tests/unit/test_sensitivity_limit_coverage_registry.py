@@ -26,6 +26,7 @@ from cleverly.validation._interpretation import (
     VERDICT_EVIDENCE,
     FitConfiguration,
     VerdictEvidence,
+    fit_configuration,
 )
 from tests.studies import evalue_limit_coverage as evalue_study
 from tests.studies import ovb_limit_coverage as ovb_study
@@ -228,3 +229,30 @@ def test_the_estimate_cap_leaves_the_shipped_intermediate_row_licensed(
     widened = ov._limit_reading(result, "ate_cde", ("intermediate",), None)
     assert widened is not None and not widened.licensed
     assert interpretation.ESTIMATE_CAP_SENTENCE in widened.sentence
+
+
+@pytest.mark.parametrize("scenario", ["E3", "E4"])
+def test_a_fresh_study_fit_reads_its_own_evalue_row(scenario: str) -> None:
+    """X129 PR 4: the recorded ``cells.csv`` holds neither scope flag, so a fresh fit of each
+    E-value cell checks that its row's ``coarsened`` and ``in_sample_adaptive`` match the data
+    the cell ran. Nonzero witness: E4's law censors, so a row that recorded every outcome
+    would not cover it."""
+    from tests.studies.evidence.seeds import stream_seed
+
+    (row,) = (
+        row
+        for row in _rows()
+        if row.instrument == "evalue_limit"
+        and any(cell.split("/")[1].startswith(scenario) for cell in row.study[1:])
+    )
+    frame, _ = evalue_study.draw_from_seed(
+        scenario, 2000, stream_seed(evalue_study.STUDY, "configuration", scenario)
+    )
+    result = evalue_study.fit(scenario, frame)
+    # The study records each row's configuration this way (``evalue_limit_coverage``).
+    for parameter in evalue_study.SCENARIOS[scenario]:
+        name = parameter if scenario == "E3" else evalue_study.NUMERATOR
+        configuration = fit_configuration(result, name)
+        assert row.scope.mismatches(configuration) == [], (name, configuration)
+        assert configuration.coarsened == (scenario == "E4")
+        assert not configuration.in_sample_adaptive
