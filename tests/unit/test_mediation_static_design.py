@@ -785,6 +785,7 @@ def _outcome(**changes: Any) -> dict[str, Any]:
 def test_ready_refuses_until_every_pre_declaration_step_is_done(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(study, "DIAGNOSED", {})  # the synthetic outcome flags nothing
     pilot.ready(_outcome())
     departure = ("S", "truth", "iie")
     for changes, match in (
@@ -1237,7 +1238,7 @@ def test_a_consistent_row_is_flagged_by_its_interval_or_its_difference() -> None
 
 def test_the_cells_cover_the_plan_s_families() -> None:
     assert sum(len(c) for c in study.CONSISTENT.values()) == 37
-    assert len(study.PROPERTY_CELLS["mediation_robustness"]) == 111 + 9
+    assert len(study.PROPERTY_CELLS["mediation_robustness"]) == 111 + 8
     assert len(study.PROPERTY_CELLS["interval_calibration"]) == 27 * 3
     for name in ("S", "S0"):
         assert set(study.LIMITS[name]) == set(study.MUST_FAIL[name]) | set(study.READING[name])
@@ -1346,7 +1347,8 @@ def test_the_pilot_covers_every_cell_at_its_size() -> None:
     table = pd.read_csv(pilot.PILOT_CSV)
     for name in ("S", "S0"):
         cells = set(table.loc[table["law"] == name, "cell"])
-        assert cells == {"truth", *study.CELLS[name]}
+        # The b3 cell's untagged plug-in arm shares its draws (targeting_necessity).
+        assert cells == {"truth", *study.CELLS[name], pilot.PLUG_IN}
     assert (table["draws"] + table["refused"] == sizing.PILOT_DRAWS).all()
 
 

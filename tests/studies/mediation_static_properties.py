@@ -471,7 +471,8 @@ def differential_cells() -> frozenset[str]:
     power rows: every rule and reading family the study publishes, at a size the differential
     can afford.
     """
-    robustness = {"S": (study.CONSISTENT["S"][0], next(iter(study.MUST_FAIL["S"])))}
+    gated = (c for c in study.MUST_FAIL["S"] if ("S", c) not in study.PILOT_DEMOTED)
+    robustness = {"S": (study.CONSISTENT["S"][0], next(gated))}
     reading = {"S": study.READING["S"][0]}
     out = set()
     for key in payloads(cap=1):

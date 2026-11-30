@@ -305,18 +305,56 @@ R_MAX = 4_000
 #: The consistent family's count, set by the declaration commit from the committed engine
 #: pilot by :func:`tests.studies.mediation_static_sizing.size_family`, within ``[2,000, R_MAX]``.
 #: ``None`` until then, and the property phase refuses.
-CONSISTENT_REPLICATES: int | None = None
+CONSISTENT_REPLICATES: int | None = 2_000
 #: Consistent rows the engine pilot moves to readings (``b_u`` at or above 0.25, or read by
 #: the fixed path), as ``(law, cell, effect)``; set by the declaration commit.
 PILOT_READINGS: frozenset[tuple[str, str, str]] = frozenset()
 #: Must-fail cells the engine pilot moves to readings; set by the declaration commit.
-PILOT_DEMOTED: frozenset[tuple[str, str]] = frozenset()
+#: The static-2 engine pilot demotes S g2+b1 (plan 5.1 and 5.3: retention 0.15 at its prediction
+#: under the class of 5.3): its R_p = 1,000 iie mean, -0.397 own SD, does not reach 0.429.  It
+#: becomes a reading; g+b is carried on S by the exact-law pin of 4.1 and that reading, and in the
+#: study by S0 g2+b4.
+PILOT_DEMOTED: frozenset[tuple[str, str]] = frozenset({("S", "g2+b1")})
 #: The diagnosis of each flagged consistent row, as ``(law, cell, effect)``, and of each
 #: confirmed calibration departure, as ``(law, "truth", label)``, to a non-empty sentence; set by
 #: the declaration commit, whose message repeats them.  ``mediation_static_pilot.ready`` refuses
 #: a flag or a confirmed departure with no entry, an empty entry and an entry the pilot no
 #: longer flags or confirms.
-DIAGNOSED: dict[tuple[str, str, str], str] = {}
+_S_LIMITATION = (
+    "the documented finite-sample limitation of law S (plan rev 8.9 5.1): the heavy-tailed "
+    "influence curve that the mediator density ratio p(m | a*, w) / p(m | a', z, w) gives every "
+    "row through theta(1,0), since Z shifts M2 by 0.6 on top of A's 0.5 (static-1 diagnosis.md, "
+    "sections 4 and 6: kurtosis 1,093 for theta(1,0) and 2,751 for iie); with correctly "
+    "specified h and r the pooled 3,500 fresh draws read S iie coverage 0.936 and iie_rr 0.937 "
+    "(review 9 pool_state.txt), and static-1 found the IC-based SE 5 to 6% "
+    "below the efficient SD on these rows, with the one-step on the same fits calibrated, so no "
+    "code defect (rows/X5/pilots/static-1/diagnosis.md, diagnosis-review.md section 1).  On the "
+    "16,000 static-2 draws the empirical SD is 1.3 to 1.6% above the efficient SD and the RMS SE "
+    "matches it, so the shortfall is the mean SE, pulled down by the draws that miss the tail.  "
+)
+DIAGNOSED: dict[tuple[str, str, str], str] = {
+    ("S", "truth", "iie"): (
+        "Confirmed at stage 2 (16,000 draws): SE ratio 0.968, coverage 0.937.  "
+        + _S_LIMITATION
+        + "Outside the refusal region: the family-wise SE-ratio interval (0.948, 0.987) does "
+        "not lie wholly below 0.952, and the coverage interval (0.931, 0.943) not wholly below "
+        "0.9279, so the row goes to the run and is read by 5.1 against the prediction 0.936."
+    ),
+    ("S", "truth", "iie_rr"): (
+        "Confirmed at stage 2 (16,000 draws): SE ratio 0.967, coverage 0.938.  "
+        + _S_LIMITATION
+        + "Outside the refusal region: the family-wise SE-ratio interval (0.946, 0.987) does "
+        "not lie wholly below 0.952, and the coverage interval (0.932, 0.944) not wholly below "
+        "0.9279, so the row goes to the run and is read by 5.1 against the prediction 0.937."
+    ),
+    ("S", "truth", "theta10"): (
+        "Confirmed at stage 2 (16,000 draws): SE ratio 0.979, coverage 0.942.  "
+        + _S_LIMITATION
+        + "Outside the refusal region: the family-wise SE-ratio interval (0.960, 0.999) does "
+        "not lie wholly below 0.952, and the coverage interval (0.936, 0.948) not wholly below "
+        "0.9279, so the row goes to the run and is read by 5.1."
+    ),
+}
 #: The calibration family's designed pass at R = 8,000 and c = 0.572 when its 27 rows' true SE
 #: ratios are iid ``N(1, tau^2)``, by ``tau`` (``mediation_static_sizing.tau_family_pass``).
 CALIBRATION_DESIGNED_PASS = {0.0: 1.0, 0.01: 0.994, 0.015: 0.871, 0.02: 0.486, 0.03: 0.030}

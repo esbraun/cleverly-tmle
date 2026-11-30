@@ -1778,7 +1778,7 @@ tests.studies.mediation_static_properties,interval_calibration,coverage in calib
 tests.studies.mediation_static_properties,interval_calibration,noise se ratio below band,se_high
 tests.studies.mediation_static_properties,interval_calibration,se ratio below band,se_high
 tests.studies.mediation_static_properties,interval_calibration,se ratio in calibration band,none
-tests.studies.mediation_static_properties,mediation_robustness,bias discriminated on the declared side,none
+tests.studies.mediation_static_properties,mediation_robustness,bias discriminated on the declared side,pair_collapse
 tests.studies.mediation_static_properties,mediation_robustness,bias equivalent,bias
 tests.studies.mediation_static_properties,power,rejection floor,none
 tests.studies.mediation_static_properties,root_n_and_efficiency,bias equivalent,bias
