@@ -19,7 +19,9 @@ strong a missing confounder would have to be to change the result. Read the **[d
 ## Key features
 
 - One-time treatments: average effects for everyone, the treated, or the untreated, as a
-  difference, risk ratio, or odds ratio, with missing outcomes and treatments handled.
+  difference, risk ratio, or odds ratio, with missing outcomes and treatments handled. A cohort
+  whose costly columns were measured on a subsample, or a sample of cases and controls with a
+  known prevalence, is declared as such.
 - Effects that vary with baseline columns such as age: declared curves with intervals, or a
   flexible curve (the EP learner) without them.
 - Policies: treating by a rule, following a learned rule, raising the chance of treatment, or

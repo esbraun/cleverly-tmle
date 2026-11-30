@@ -383,6 +383,128 @@ bundle = CausalStudy(
 `treatment_support=` and `dose_atoms=` then take a mapping from the amount's column to its
 declaration, such as `treatment_support={"dose": Support(0.0, 10.0)}`.
 
+## Two-phase and case-control samples
+
+Some studies measure their costly columns only on a sample chosen by design. Fixed weights
+(`weights=`) reweight that sample, but they treat it as the whole data: the rows that were never
+measured drop out, and the interval ignores how the sample was drawn. The point `TMLE` reads two
+such designs directly and estimates the effect in the population the sample was drawn from.
+
+### A cohort with a measured subsample
+
+In a two-phase study, every unit of a cohort has some columns recorded, the phase-one columns.
+A subsample, phase two, then has the remaining columns measured. The chance of entering phase two
+may depend on any phase-one column, the outcome included, so a case-cohort study that measures
+every case and a share of the other units is one such design. Declare the 0/1 phase-two column
+with `phase_two=`, the columns recorded on every row with `phase_one=`, and the known chance of
+selection with `sampling_probability=`. A column measured only in phase two may be missing on the
+other rows:
+
+```python
+import numpy as np
+from sklearn.linear_model import LogisticRegression
+
+from cleverly import ATE, CausalStudy, PointTreatment
+from cleverly.datasets import make_binary_outcome
+
+cohort, _ = make_binary_outcome(n=2000, seed=3)
+rng = np.random.default_rng(3)
+cohort["pi"] = np.where(cohort["Y"] == 1, 0.8, 0.3)
+cohort["C"] = (rng.random(len(cohort)) < cohort["pi"]).astype(float)
+cohort.loc[cohort["C"] == 0.0, ["A", "W3"]] = np.nan
+
+two_phase_study = CausalStudy(
+    cohort,
+    design=PointTreatment(
+        outcome="Y",
+        treatment="A",
+        adjustment=("W1", "W2", "W3"),
+        phase_two="C",
+        phase_one=("W1", "W2", "Y"),
+        sampling_probability="pi",
+    ),
+)
+two_phase_effect = two_phase_study.estimate(
+    ATE(),
+    outcome_learner=LogisticRegression(max_iter=1000),
+    treatment_learner=LogisticRegression(max_iter=1000),
+    cross_fit=False,
+    random_state=0,
+)
+```
+
+The fit first estimates the effect on the phase-two rows, each weighted by one over its chance of
+selection. It then predicts each unit's contribution to the estimate from its phase-one columns,
+adjusts the chances of selection until the weighted phase-two rows match the whole cohort on those
+predictions, and estimates again. The unmeasured rows enter the interval through their phase-one
+columns, so it is narrower than the weighted fit's when those columns predict the outcome well.
+
+Leave out `sampling_probability=` when the chance is not known: the fit then estimates it from the
+phase-one columns. Units sampled with certainty, such as every case of a case-cohort study, are
+declared with `certain=`, a 0/1 column that is a function of the phase-one columns. The outcome
+cannot be that column itself, so copy it into a separate 0/1 column, list the copy in `phase_one=`
+and pass it as `certain=`. `CausalStudy.estimate` fits the selection chance and the phase-one
+predictions with the default learners. To choose them, fit with `TMLE(sampling_learner=...,
+phase_one_learner=...)` and `TMLE.fit(..., phase_two=..., phase_one=...)`, which takes the same
+columns.
+
+The design needs two conditions. Selection may depend only on the phase-one columns, and each unit
+is selected on its own, given those columns. A phase two drawn as a fixed number of units without
+replacement is not covered by the interval.
+
+### Cases and controls sampled separately
+
+A case-control study draws a set number of cases, units with the outcome, and a set number of
+controls, units without it. The share of cases in the sample is a choice of the design, so the
+sample cannot tell how common the outcome is. The fit needs that prevalence from outside the
+sample, for example from a registry, and the outcome must be 0/1. Declare it with
+`CaseControl(prevalence=...)`:
+
+```python
+import pandas as pd
+
+from cleverly import CaseControl
+
+population, _ = make_binary_outcome(n=2000, seed=6)
+prevalence = float(population["Y"].mean())
+cases = population[population["Y"] == 1].sample(frac=0.3, random_state=6)
+controls = population[population["Y"] == 0].sample(frac=0.6, random_state=6)
+case_control_sample = pd.concat([cases, controls], ignore_index=True)
+
+case_control_study = CausalStudy(
+    case_control_sample,
+    design=PointTreatment(
+        outcome="Y",
+        treatment="A",
+        adjustment=("W1", "W2", "W3"),
+        case_control=CaseControl(prevalence=prevalence),
+    ),
+)
+case_control_effect = case_control_study.estimate(
+    ATE(),
+    outcome_learner=LogisticRegression(max_iter=1000),
+    treatment_learner=LogisticRegression(max_iter=1000),
+    cross_fit=False,
+    random_state=0,
+)
+```
+
+The fit weights the cases and the controls so that they stand for the population, and its
+interval treats the two counts as fixed. When the prevalence was estimated in a separate sample,
+pass its standard error as `prevalence_se=`, and the interval adds that uncertainty. A matched
+study draws the controls of each case from units that share its level of a discrete column, such
+as an age band. Declare the column that names each matched set with `matched_set=`, the matching
+column with `matched_on=`, and the prevalence within each level with `prevalence_given_match=`, a
+mapping from level to probability. The matched sets are then the independent units of the
+interval.
+
+Both designs run on the point `TMLE` alone, for the arm means, their contrasts, the effect on the
+treated or the untreated, and shifts of a continuous dose. Many other options refuse before any
+model is fit, and the fits read experimental until the validation studies of the two designs are
+registered.
+[Two-phase and case-control samples](../technical-reference/point-treatment-tmle.md#two-phase-and-case-control-samples)
+gives the estimator, its conditions and every refusal.
+
 ## Designs with their own guide
 
 Two designs change more than the column roles, so each has its own pages. `TrialWithExternalData`
