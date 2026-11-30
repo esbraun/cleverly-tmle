@@ -1509,9 +1509,12 @@ network learner never lifts a refusal that a hard stop or a missing condition im
 
 The estimator-wide option `keep_learners=True` keeps every fold's fitted learner on the result
 ([fitted learners on the result](technical-reference/nuisance-learners.md#fitted-learners-on-the-result)).
-It ships for the point-treatment estimators, adaptive TMLE, EP, `DoseResponseTMLE` and
-`StructuralNestedMean`. The longitudinal estimators refuse it and name a later release, which
-keys their sites the same way.
+It ships for the point-treatment estimators, adaptive TMLE, EP, `DoseResponseTMLE`,
+`StructuralNestedMean` and the longitudinal estimators (`LTMLE`, `SDR`, `IPSI`, the sequential
+baselines, the parametric g-formula, `SurvivalCTMLE` and `SurvivalDRTMLE`), whose keys name the
+node, regimen, horizon and cause. `CTMLE`, the continuous-time survival engine and
+`rank_exposures` refuse it. The joint learner of part (c) is filed with the same machinery when
+it ships.
 
 ### X82. Refutation and sensitivity checks for every estimator
 
