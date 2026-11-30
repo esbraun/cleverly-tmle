@@ -200,7 +200,7 @@ from tests.studies import _mediation_static_law as law
 from tests.studies.evidence import replication
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS, reported_inference
-from tests.studies.evidence.seeds import replicate_seed, stream_seed
+from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_seed
 
 SLUG = "mediation-static"
 #: The record's seeds, checked against every registered study's by the design test.
@@ -596,6 +596,36 @@ def robustness_role(name: str, cell: str, effect: str) -> str:
     return "diagnostic"
 
 
+def efficiency_cost(summary: pd.DataFrame) -> float:
+    """The cost of a wrong ``g`` or ``r`` (plan 5.3): own SD over efficient SD, rounded down.
+
+    The largest ratio of a row's empirical SD to its effect's efficient SD at n = 2000, over the
+    gated consistent ``mediation_robustness`` rows whose cell has a wrong treatment model
+    (``g``) or a wrong mediator-density model through ``r``, rounded down to 0.1.
+    """
+    rows = summary.loc[
+        (summary["property"] == "mediation_robustness") & (summary["role"] == "positive")
+    ]
+    ratios = []
+    for cell, empirical in zip(rows["cell"], rows["empirical_se"], strict=True):
+        head, effect = str(cell).split("__")
+        name, arm = head.split("_", 1)
+        if arm in CONSISTENT[name] and any(part[0] in "gr" for part in arm.split("+")):
+            ratios.append(float(empirical) / efficient_sd(f"{name}_{effect}"))
+    if not ratios:
+        raise ValueError("no consistent g or r row to read the efficiency cost from")
+    return float(np.floor(max(ratios) * 10.0 + 1e-9) / 10.0)
+
+
+def efficiency_cost_sentence(summary: pd.DataFrame) -> str:
+    """The contract's sentence on the cost of a wrong ``g`` or ``r`` (plan 5.3)."""
+    return (
+        "With a wrong treatment or mediator-density model the targeted estimate stays "
+        f"consistent, but its SD at n = 2000 reached {efficiency_cost(summary):.1f} times the "
+        "efficient SD in the study's cells."
+    )
+
+
 def necessity_effects(name: str) -> tuple[str, ...]:
     """The ``targeting_necessity`` effects of ``name`` whose ``b3`` row stays gated."""
     return tuple(
@@ -636,7 +666,7 @@ PROPERTY_CELLS = {
 SCENARIOS = {name: (*BLOCK_LABELS, *law.effect_names(law.LAWS[name])) for name in PRIMARY_LAWS}
 
 STUDY = StudyRecord(
-    name="Static and natural mediation effects",
+    name="static and natural mediation effects",
     slug=SLUG,
     artifacts=ROOT / "tests" / "canonical" / "mediation_static",
     document="docs/technical-reference/method-evidence/mediation-effects.md",
@@ -745,6 +775,11 @@ def draw_from_seed(scenario: str, n: int, seed: int) -> tuple[pd.DataFrame, dict
         raise KeyError(f"{SLUG} has no scenario {scenario!r}")
     reference = truths(scenario)
     return law.LAWS[scenario].draw(n, seed), {k: reference[k] for k in SCENARIOS[scenario]}
+
+
+def draw_scenario(scenario: str, n: int, replicate: int) -> tuple[pd.DataFrame, dict[str, float]]:
+    """Primary replicate ``replicate`` of ``scenario``, from this study's own seed."""
+    return draw_replicate(STUDY, draw_from_seed, scenario, n, replicate)
 
 
 def primary_rows(

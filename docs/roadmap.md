@@ -757,13 +757,13 @@ status names this item as `reopened_by`.
 
 ### X5. Natural and interventional mediation effects
 
-`cleverly` reports controlled direct effects only. Natural and interventional direct and indirect
-effects are separate estimands, and each carries its own identification assumptions. Díaz, Hejazi,
-Rudolph and van der Laan (2021) derive the interventional effects and their efficient influence
-function under an intermediate confounder. R `medoutcon` implements a cross-fitted one-step
-estimator and a cross-validated TMLE for them, and it pins by commit. Read the identification, the
-influence function, the targeting construction, and the interval conditions first-hand. Add each
-accepted target to the oracle registry and the evidence gates in both directions.
+`MediationTMLE` ships the static interventional effects of Díaz, Hejazi, Rudolph and van der Laan
+(2021), with a binary intermediate confounder, and the natural effects without one, validated by
+the gated [`mediation-static`](technical-reference/method-evidence/mediation-effects.md) study. Its
+comparator, R `medoutcon` at a pinned commit, is declared and its runs are pending; they run
+locally in a later change. The truncation curve of a mediation fit is not built yet, and refutation
+and sensitivity checks are [X82](#x82-refutation-and-sensitivity-checks-for-every-estimator) part L
+and [X66](#x66-simulated-confounding-beyond-x82-part-f) part (m).
 
 Mediation under an incremental tilt is a further target of this row. Hejazi, Rudolph, van der Laan
 and Díaz (2023), arXiv:2009.06203v4, Lemma 3 and Theorems 3 and 4, give its identification and
@@ -1449,6 +1449,7 @@ request checks in `sensitivity/` refuse each request before any refit.
 | (j) | a longitudinal node with more than two levels, or a vector node | the pairwise swap of point law (a) at each node, with a declared pair for each node, and a law for each component of a vector node |
 | (k) | a clustered longitudinal panel | the declared latent level of point law (b), shared by every node |
 | (l) | a kernel-smoothed dose-response curve (`DoseResponseTMLE`) | a declared law for a continuous dose in the latent tail, and a replay of each declared pair. The result keeps no estimator, so the replay also needs the fit's configuration kept |
+| (m) | a mediation fit (`MediationTMLE`) | a declared latent law for each of the three no-confounding conditions, and a replay of the fit. The result keeps no estimator, so the replay also needs the fit's configuration kept |
 
 Acceptance: the replay at zero strength reproduces the estimate; a nonzero witness for each part.
 
@@ -1559,6 +1560,7 @@ and the default refit cap. Any check that needs more than 20 refits is opt-in.
 | J | the band-rank placebo on a dose whose declared support is a function of the covariates or the history, shipped: each dose's position within its band is permuted or kernel-drawn, then mapped into the receiving unit's band. The follow-up study SJ registers `L2` rows for its cells PJ1 and LJ1, and every other banded reading stays descriptive. A stratified draw for a bound pattern that varies by row, or for an atom outside some band, is exact but not built | an exact enumeration of the point and the longitudinal placebo laws, and a mutation control for each guard |
 | I | every applicable instrument for `AdaptiveIPTW`, shipped: every point `refute` test, simulated confounding on the arm axis, and the derived risk ratio of the E-value. Each study-backed reading stays descriptive until the follow-up study SI registers its rows | an exact enumeration of the placebo law, a zero paired shift on a known mechanism, and a zero-strength reproduction |
 | K | refutation and omitted-variable and marginal bounds for a kernel-smoothed dose-response curve (`DoseResponseTMLE`). Each pair is a smoothed mean outcome at one dose, and the placebo, common-cause and subset references of `refute` are written for a contrast or an arm mean of a point treatment. The result keeps no estimator to refit | a reference value for each test at a pair, exact on a finite law, and the representer of a pair for the bounds |
+| L | refutation and sensitivity checks for mediation effects (`MediationTMLE`). The identification has three no-confounding conditions, and a cross-world one for the natural effects, so a bound for one missing confounder does not carry over, and the references of `refute` are written for a contrast of a point treatment. The result keeps no estimator to refit | a declared reference for each test of a block or an effect, exact on the finite mediation law, and a derived bound for each no-confounding condition |
 
 Each short-study follow-up adds the registry rows that its passing cells license. A failed cell
 keeps its rule descriptive. Parts C to G hold the requests that the tables below list. Each

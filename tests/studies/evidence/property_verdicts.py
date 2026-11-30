@@ -1319,13 +1319,14 @@ def calibration_reading_verdicts(
     later of the two readings in :data:`CALIBRATION_READINGS` order, so a loss can never move a
     row to a more convenient reading.  Each row of ``families`` gets its SE-ratio interval
     (:func:`ratio_columns`), which :func:`apply_shared_verdicts` writes only for the calibration
-    family; it has no colour, so its reading stays ``None``, as on every other row.  The
-    reading families are published by :func:`reported_verdicts`.
+    family; it has no colour, so its reading stays missing (``NaN``, as the committed table
+    reads it back), as on every other row.  The reading families are published by
+    :func:`reported_verdicts`.
     """
     margins = record.margins
     if "calibration_reading" not in summary.columns:
         summary["calibration_reading"] = pd.Series(
-            [None] * len(summary), dtype=object, index=summary.index
+            [np.nan] * len(summary), dtype=object, index=summary.index
         )
     else:
         summary["calibration_reading"] = summary["calibration_reading"].astype(object)

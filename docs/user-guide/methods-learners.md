@@ -372,6 +372,11 @@ Outcome regressions need predictions on the outcome's mean scale. Binary treatme
 mechanisms need probability predictions. Continuous treatment policies use a conditional density
 model. `cleverly` validates learner task compatibility and sample-weight support.
 
+A [mediation fit](mediation.md) reads six slots: `outcome_learner`, `treatment_learner`,
+`intermediate_learner`, `mediated_treatment_learner`, `mediated_intermediate_learner` and
+`pseudo_learner`, which must accept a real-valued target. You pick and validate each of them,
+`pseudo_learner` included; that page says which checks the package runs on them.
+
 ## Two fold layers
 
 - `n_folds` defines the outer cross-fitting split used to keep each observation out of the nuisance

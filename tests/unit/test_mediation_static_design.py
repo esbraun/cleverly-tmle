@@ -704,7 +704,7 @@ def test_the_summary_reads_the_gated_rows_and_the_readings() -> None:
     assert reading["S_iie__correctly_specified"] == "calibrated"
     assert reading["S_ide__correctly_specified"] == "conservative"
     # A reading has no colour, so it carries no calibration reading.
-    assert reading["S_iie__n_8000"] is None
+    assert pd.isna(reading["S_iie__n_8000"])
     large = summary.loc[summary["cell"] == "S_iie__n_8000"].iloc[0]
     assert 1.0 < large["se_ratio_ci_lower"] < large["se_ratio"] < large["se_ratio_ci_upper"]
     assert np.isfinite(large["efficiency_reported_ratio"])
@@ -1264,7 +1264,8 @@ def test_the_cells_cover_the_plan_s_families() -> None:
 
 
 def test_the_seeds_are_fresh_and_the_streams_distinct() -> None:
-    used = {r.seed for r in registered()} | {r.resampling_seed for r in registered()}
+    others = [r for r in registered() if r.slug != study.SLUG]
+    used = {r.seed for r in others} | {r.resampling_seed for r in others}
     assert study.SEED not in used and study.RESAMPLING_SEED not in used
     assert len(set(study.STREAMS.values())) == len(study.STREAMS)
     seeds = {
@@ -1287,7 +1288,7 @@ def test_the_seeds_are_fresh_and_the_streams_distinct() -> None:
     tags = pilot.BOOTSTRAP_TAGS
     assert len({stream_seed(study.STUDY, tag, "S", "iie") for tag in tags}) == len(tags) == 4
     assert not set(tags) & set(study.STREAMS.values())
-    assert study.SLUG not in {r.slug for r in registered()}
+    assert [r.slug for r in registered()].count(study.SLUG) == 1
 
 
 def test_no_pilot_draw_reuses_a_static_1_seed() -> None:
@@ -1551,4 +1552,95 @@ def test_a_witness_draw_writes_both_arms_on_the_same_fits() -> None:
     assert abs(shipped - pooled) < 0.02
     assert properties._cells_of(key) == [
         f"{properties.WITNESS}/{cell}" for cell in study.PROPERTY_CELLS[properties.WITNESS]
+    ]
+
+
+def _cost_rows(readings: dict[str, float]) -> pd.DataFrame:
+    """Synthetic robustness rows whose empirical SD is ``ratio`` efficient SDs."""
+    rows = []
+    for cell, ratio in readings.items():
+        head, effect = cell.split("__")
+        name = head.split("_", 1)[0]
+        rows.append(
+            {
+                "property": "mediation_robustness",
+                "cell": cell,
+                "role": "positive",
+                "empirical_se": ratio * study.efficient_sd(f"{name}_{effect}"),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def test_the_efficiency_cost_reads_the_largest_consistent_g_or_r_row_rounded_down() -> None:
+    """Plan 5.3: the cost sentence takes the largest own SD / efficient SD of the g and r cells."""
+    rows = _cost_rows({"S_g1+r1__iie": 1.87, "S0_g1__nie": 1.2, "S_h1__iie": 2.5, "S_b2__ide": 3.0})
+    assert study.efficiency_cost(rows) == pytest.approx(1.8)
+    assert "reached 1.8 times the efficient SD" in study.efficiency_cost_sentence(rows)
+    # A must-fail control and a reading are not consistent cells, whatever their spread.
+    control = _cost_rows({"S_g2+p1__iie": 4.0}).assign(role="control")
+    assert study.efficiency_cost(pd.concat([rows, control])) == pytest.approx(1.8)
+    with pytest.raises(ValueError, match="no consistent g or r row"):
+        study.efficiency_cost(_cost_rows({"S_h1__iie": 1.5}))
+
+
+def test_the_evidence_page_states_the_efficiency_cost_of_the_committed_run() -> None:
+    """The method-evidence page carries the sentence the module generates from the run."""
+    summary = pd.read_csv(study.STUDY.artifact("properties.csv"))
+    page = (study.ROOT / study.STUDY.document).read_text(encoding="utf-8")
+    assert study.efficiency_cost_sentence(summary) in " ".join(page.split())
+
+
+def _truth_findings(summary: pd.DataFrame) -> list[str]:
+    """Every committed property truth that is not its law's quadrature value.
+
+    A cell is ``<law>_<label>__<suffix>`` or ``<law>_<cell>__<effect>``: the label is the part
+    after the law's name when the law reports it, and the suffix otherwise.  A ratio row is
+    read on the log scale.  A rate summary row (an SD or SE at each size) has no truth.
+    """
+    truths = {name: study.truths(name) for name in law.LAWS}
+    findings = []
+    for row in summary.itertuples():
+        head, suffix = str(row.cell).split("__", 1)
+        name = next(
+            name
+            for name in sorted(law.LAWS, key=len, reverse=True)
+            if head == name or head.startswith(f"{name}_")
+        )
+        rest = head[len(name) + 1 :]
+        label = rest if rest in truths[name] else suffix
+        if label not in truths[name]:
+            findings.append(f"{row.property}/{row.cell} names no parameter of law {name}")
+            continue
+        if row.property == "root_n_rate" and pd.isna(row.truth):
+            continue
+        value = truths[name][label]
+        expected = math.log(value) if label in law.RATIOS else value
+        if not math.isclose(float(row.truth), expected, rel_tol=1e-9, abs_tol=1e-12):
+            findings.append(
+                f"{row.property}/{row.cell} publishes {float(row.truth)!r}, law {expected!r}"
+            )
+    return findings
+
+
+def test_every_committed_property_truth_is_its_law_s_own() -> None:
+    """The committed truths are the quadrature's, read back through the cell names.
+
+    The shared truth-binding test reads ``dgp.truth()[estimand]``, which a mediation cell
+    does not have (one robustness cell's fit writes a row for each effect), so this test binds
+    the truths instead.  The summary's truths are the rows', which the shared verdict test
+    recomputes.
+    """
+    summary = pd.read_csv(study.STUDY.artifact("properties.csv"))
+    assert _truth_findings(summary) == []
+
+
+def test_a_perturbed_committed_truth_is_found() -> None:
+    """The deliberate-mutation control of the binding: one truth moved by 1e-6 is found."""
+    summary = pd.read_csv(study.STUDY.artifact("properties.csv"))
+    index = summary.index[summary["cell"] == "S_iie__correctly_specified"][0]
+    summary.loc[index, "truth"] += 1e-6
+    assert _truth_findings(summary) == [
+        f"interval_calibration/S_iie__correctly_specified publishes "
+        f"{float(summary.loc[index, 'truth'])!r}, law {study.truths('S')['iie']!r}"
     ]

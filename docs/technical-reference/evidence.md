@@ -560,6 +560,24 @@ Those tests do not establish interval coverage, a preferred bound, positivity cl
 external implementation parity under active truncation. The registered rows above remain evidence
 for their fixed-bound point estimates and stated inference regimes only.
 
+## Mediation estimands outside the target registry
+
+`MediationTMLE` reports the blocks $\theta(a', a^*)$, named `ey_med[a=<a'>,m=<a*>]`, and the
+effects built from them. They are indexed by a pair of treatment levels and by a functional, not by
+a `Target`, and `TARGETS` is the registry of outcome-regression submodels, so mediation does not
+belong in the registry-gated table above. The finite law of `tests/discrete_law_mediation.py`
+states each functional longhand: `theta` for the interventional blocks with a confounder $Z$ of the
+mediator and the outcome, and `no_z_formula` for the natural blocks without one.
+`tests/unit/test_mediation_registry.py` checks this table against the names the engine reports and
+against those two branches of the law.
+
+| mediation parameter | parameter and EIF oracle | nonzero or mutation witness | repeated-sampling evidence | not covered |
+| --- | --- | --- | --- | --- |
+| interventional blocks `ey_med[a=1,m=1]`, `ey_med[a=1,m=0]`, `ey_med[a=0,m=0]` with a binary $Z$ | `theta` of `tests/discrete_law_mediation.py`, differentiated by a complex step in `tests/unit/test_influence_gateaux_mediation.py`, on the law with $Z$, with three arms and with $p(m \mid a, w) = p(m \mid w)$ | M1 (term (13) dropped), M16 and M17 in the Gateaux module; M4 to M8 and M11 in `tests/unit/test_mediation_exact.py`; the corrected remainder, its robustness table and M1 to M3, M19 and M20 in `tests/unit/test_remainder_mediation.py`; M9 and M10 in `tests/unit/test_mediation_crossfit.py` | the gated [`mediation-static`](method-evidence/mediation-effects.md) study, laws S, Sv and S-cont | a $Z$ with more than two values (refused, F43); three or more arms and in-sample fits read experimental |
+| interventional effects `ide`, `iie`, `ite`, and `ide_rr`, `iie_rr`, `ite_rr` on the log scale | differences and log ratios of the blocks, with the blocks' joint influence curve | as for the blocks, through the contrast; `tests/unit/test_mediation_result.py` checks the joint covariance, contrast and ratio | `mediation-static`: calibration of all six on law S, robustness, root-n, type-I error and power of `ide` and `iie` | as for the blocks |
+| natural blocks without $Z$, the same three names | `no_z_formula` of the finite law, the same Gateaux module on the law without $Z$ | M1, and the exact-law witnesses of `tests/unit/test_mediation_exact.py` on the law without $Z$ | `mediation-static`, law S0 | a continuous outcome has no study cell and reads experimental |
+| natural effects `nde`, `nie`, `nte`, and `nde_rr`, `nie_rr`, `nte_rr` on the log scale | differences and log ratios of the natural blocks | as for the natural blocks | `mediation-static`: calibration, robustness, power and targeting necessity of `nde` and `nie` on law S0 | the natural ratios have no calibration row |
+
 ## Post-fit functionals of reported estimates
 
 These outputs are computed from the influence curves of a fitted result. None is a `Target`, so

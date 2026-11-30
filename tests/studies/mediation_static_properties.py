@@ -72,6 +72,10 @@ WITNESS = "submodel_witness"
 DIAGNOSTIC = property_verdicts.DIAGNOSTIC_ROLE
 #: The reading family of ``S`` at n = 8000, published without a verdict.
 READING_FAMILIES = (study.CALIBRATION_READING,)
+#: The calibration rows publish their ratio to the exact efficiency bound as a reading, with
+#: no band: the record's ``calibration_efficiency_ratio`` is ``False`` and
+#: :func:`summarize_properties` passes ``efficiency_band=None``, so no verdict reads the columns.
+EFFICIENCY_COLUMNS_ARE_READINGS = True
 #: The shared targeting-displacement threshold, in the targeted arm's empirical SD.
 TARGETING_DISPLACEMENT = 0.25
 

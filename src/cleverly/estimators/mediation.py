@@ -85,9 +85,16 @@ __all__ = [
 
 Functional = Literal["interventional", "natural"]
 
-#: The configurations a registered study measures, keyed by ``(functional, outcome)``.  No
-#: study is registered yet, so every fit reads experimental (roadmap X5).
-MEDIATION_MEASURED: Final[Mapping[tuple[str, str], str]] = {}
+#: The configurations a registered study measures, keyed by ``(functional, outcome)``, each with
+#: the study that measures it.  ``mediation-static`` measures the interventional effects of a
+#: binary outcome (laws S and Sv), of a bounded continuous outcome (law S-cont) and the natural
+#: effects of a binary outcome (law S0), each cross-fitted with two arms.  The natural effects
+#: of a continuous outcome read experimental.
+MEDIATION_MEASURED: Final[Mapping[tuple[str, str], str]] = {
+    ("interventional", "binary"): "mediation-static",
+    ("interventional", "continuous"): "mediation-static",
+    ("natural", "binary"): "mediation-static",
+}
 
 #: The effect names of each functional, in the order direct, indirect, total.
 _EFFECTS: Final[Mapping[str, tuple[str, str, str]]] = {
@@ -111,10 +118,10 @@ def mediation_support(*, functional: str, outcome: str, cross_fitted: bool, arms
     """The support of a mediation fit's intervals.
 
     A fit reads ``supported`` when a registered study measures its configuration
-    (:data:`MEDIATION_MEASURED`), it is cross-fitted and it has two arms.  No study is
-    registered yet, so every fit reads ``experimental``.
+    (:data:`MEDIATION_MEASURED`), it is cross-fitted and it has two arms.  Otherwise it reads
+    ``experimental``, with every reason that applies.
 
-    The label does not read the learners: once a study is registered, a cross-fitted fit reads
+    The label does not read the learners: a cross-fitted fit of a measured configuration reads
     ``supported`` whatever learners fill its slots, the default Super Learner included.  The
     claim is conditional on them.  The study validates the interval with correctly specified
     nuisances, and the interval holds under the rate conditions of Theorem 3 of Díaz et al.
@@ -143,7 +150,7 @@ def mediation_support(*, functional: str, outcome: str, cross_fitted: bool, arms
     >>> mediation_support(
     ...     functional="interventional", outcome="binary", cross_fitted=True, arms=2
     ... ).label
-    'experimental'
+    'supported'
     """
     reasons: list[str] = []
     if (functional, outcome) not in MEDIATION_MEASURED:

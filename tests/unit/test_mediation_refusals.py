@@ -181,19 +181,29 @@ def test_a_prepared_container_of_other_roles_refuses() -> None:
         CausalStudy(data, design=_design())
 
 
-def test_a_measured_fit_reads_supported_with_the_claim_conditional_on_its_learners(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_measured_fit_reads_supported_with_the_claim_conditional_on_its_learners() -> None:
     """Plan X5 3.4: the label reads no learner, and its text states the nuisance condition."""
     from cleverly.estimators import mediation
 
     keywords = {"functional": "interventional", "outcome": "binary", "arms": 2}
-    assert mediation.mediation_support(cross_fitted=True, **keywords).label == "experimental"
-    monkeypatch.setattr(
-        mediation, "MEDIATION_MEASURED", {("interventional", "binary"): "mediation-static"}
-    )
     support = mediation.mediation_support(cross_fitted=True, **keywords)
     assert support.label == "supported"
+    assert support.evidence == ("mediation-static",)
     assert "correctly specified nuisances" in support.reason
     assert "rate conditions of Theorem 3" in support.reason
     assert mediation.mediation_support(cross_fitted=False, **keywords).label == "experimental"
+    assert mediation.mediation_support(cross_fitted=True, **{**keywords, "arms": 3}).label == (
+        "experimental"
+    )
+
+
+def test_an_unmeasured_configuration_reads_experimental() -> None:
+    """The natural effects of a continuous outcome have no registered study."""
+    from cleverly.estimators import mediation
+
+    assert ("natural", "continuous") not in mediation.MEDIATION_MEASURED
+    support = mediation.mediation_support(
+        functional="natural", outcome="continuous", cross_fitted=True, arms=2
+    )
+    assert support.label == "experimental"
+    assert "No registered study measures natural mediation effects" in support.reason

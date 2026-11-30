@@ -33,7 +33,7 @@ def test_the_blocks_and_effects_are_named_and_keyed() -> None:
         "ey_med[a=1,m=0]", "mediation", axis="mediation", value=(1, 0)
     )
     assert result.parameter_keys["ide"].reference == 0
-    assert {row.label for row in (e.support for e in result.estimates.values())} == {"experimental"}
+    assert {row.label for row in (e.support for e in result.estimates.values())} == {"supported"}
 
 
 def test_estimate_names_the_choice() -> None:

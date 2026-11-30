@@ -1302,6 +1302,25 @@ marginal-bound-limit-coverage,interval_calibration,coverage in calibration band,
 marginal-bound-limit-coverage,interval_calibration,se ratio above band,se_low
 marginal-bound-limit-coverage,interval_calibration,se ratio in calibration band,affine
 marginal-bound-limit-coverage,interval_calibration,wrong-gamma coverage below band,pair_collapse
+mediation-static,interval_calibration,coverage in calibration band,bias
+mediation-static,interval_calibration,noise se ratio below band,se_high
+mediation-static,interval_calibration,se ratio below band,se_high
+mediation-static,interval_calibration,se ratio in calibration band,none
+mediation-static,mediation_robustness,bias discriminated on the declared side,control_diffuse
+mediation-static,mediation_robustness,bias equivalent,bias
+mediation-static,power,rejection floor,rejection/0.01
+mediation-static,root_n_and_efficiency,bias equivalent,bias
+mediation-static,root_n_and_efficiency,coverage floor,coverage/0.5
+mediation-static,root_n_and_efficiency,se ratio sanity,se_high
+mediation-static,root_n_rate,slope in root-n band,contract
+mediation-static,submodel_witness,mutation coverage below shipped coverage,shift/1.5
+mediation-static,submodel_witness,mutation coverage not in calibration band,coverage_role/control/0.942
+mediation-static,submodel_witness,shipped coverage in calibration band,se_low
+mediation-static,targeting_necessity,bias discriminated,pair_collapse
+mediation-static,targeting_necessity,bias equivalent,bias
+mediation-static,targeting_necessity,least displacement over labels,control_concentrated
+mediation-static,type_i_error,coverage floor,coverage/0.5
+mediation-static,type_i_error,rejection ceiling,rejection/0.1
 mtp-boundaries,atom_necessity,bias discriminated,pair_collapse
 mtp-boundaries,atom_necessity,bias equivalent,bias
 mtp-boundaries,atom_necessity,least displacement over labels,control_concentrated

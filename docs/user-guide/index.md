@@ -43,6 +43,7 @@ An estimand is the causal quantity you ask for, written as an object such as `AT
 - [Dose shifts and odds changes](policies.md)
 - [Conditional effects](conditional-effects.md)
 - [Rank candidate exposures](rank-exposures.md)
+- [Direct and indirect effects](mediation.md)
 
 ### Estimation
 

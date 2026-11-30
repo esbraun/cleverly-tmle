@@ -319,6 +319,7 @@ PRELUDES: dict[str, str] = {
     "docs/user-guide/settings.md": "",
     "docs/user-guide/run-time-and-memory.md": _EFFECT,
     "docs/user-guide/rank-exposures.md": "",
+    "docs/user-guide/mediation.md": "",
     "docs/user-guide/conditional-effects.md": _CONDITIONAL,
     "docs/user-guide/data-design.md": _FRAME,
     "docs/user-guide/estimands.md": _STUDY,

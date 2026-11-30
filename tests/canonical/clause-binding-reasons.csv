@@ -18,6 +18,7 @@ mar-attributable-tmle,root_n_and_efficiency,coverage resolves,fixed at size
 mar-drtmle,root_n_and_efficiency,coverage resolves,fixed at size
 mar-natural-course-tmle,root_n_and_efficiency,coverage resolves,fixed at size
 mar-tmle,root_n_and_efficiency,coverage resolves,fixed at size
+mediation-static,root_n_and_efficiency,coverage resolves,"fixed at size: the n = 500 rate rung's Clopper-Pearson interval at R = 1,000 is narrower than the gap between the coverage floor and nominal"
 multi-arm-mar-drtmle,root_n_and_efficiency,coverage resolves,fixed at size
 point-msm,root_n_and_efficiency,coverage resolves,fixed at size
 point-survival-hazard,root_n_and_efficiency,coverage resolves,fixed at size
