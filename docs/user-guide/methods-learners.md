@@ -384,11 +384,25 @@ of 2 or more on `LTMLE`). An in-sample fit, which trains and predicts on the sam
 theory behind its interval when a learner as flexible as a network is in it
 ([choosing and checking learners](#choosing-and-checking-learners)).
 
+With clusters (`id=`), the fit hands the cluster codes to each model whose `fit` accepts a
+`groups` argument, so the model's own tuning folds keep a cluster together. A model that tunes
+itself on folds of its own and cannot take the codes splits clusters in that tuning. Examples are
+`LassoCV`, `RidgeCV`, `LogisticRegressionCV`, a grid search, or a boosted model that stops early on
+a held-out part. The fit then warns with `UngroupedResamplingWarning` and names the model. The
+estimate and its interval keep grouped folds, but the model's tuning is less reliable. Fix a penalty
+yourself, or pass a `SuperLearner`, whose folds take the codes
+([nuisance learners](../technical-reference/nuisance-learners.md#what-a-learner-must-provide)).
+
 Outcome regressions need predictions on the outcome's mean scale. Binary treatment and censoring
 mechanisms need probability predictions. Continuous treatment policies use a conditional density
 model. `cleverly` validates learner task compatibility and sample-weight support. A
 `SuperLearner` passed without `task=` takes the task of a classification slot, so in a
 treatment slot it fits class probabilities at any number of arms.
+
+A [mediation fit](mediation.md) reads six slots: `outcome_learner`, `treatment_learner`,
+`intermediate_learner`, `mediated_treatment_learner`, `mediated_intermediate_learner` and
+`pseudo_learner`, which must accept a real-valued target. You pick and validate each of them,
+`pseudo_learner` included; that page says which checks the package runs on them.
 
 ## Choosing and checking learners
 
@@ -439,6 +453,53 @@ Before you report, check your learners on your data with these tools:
 
 Where the package's own studies found a learner failing on their laws, the technical reference
 says so beside the method, as information. It is not a rule the label applies to your fit.
+
+## Keep the fitted models
+
+A cross-fitted fit trains a separate model for each fold and, by default, keeps only their
+predictions. Pass `keep_learners=True` to keep the models too. `result.fitted_learners` maps each
+fitted quantity, such as the treatment model (`"propensity"`) or the outcome model
+(`"outcome"`), to its models by fold: the model of fold `k` was trained without fold `k`'s
+rows, so it predicts them out of fold.
+
+```python
+import numpy as np
+import pandas as pd
+from sklearn.linear_model import LogisticRegression
+
+from cleverly.estimators import TMLE
+
+rng = np.random.default_rng(0)
+w = rng.normal(size=400)
+a = rng.binomial(1, 1 / (1 + np.exp(-w)))
+y = rng.binomial(1, 1 / (1 + np.exp(-(w + a - 0.5))))
+small = pd.DataFrame({"W": w, "A": a, "Y": y})
+
+kept = (
+    TMLE(
+        outcome_learner=LogisticRegression(),
+        treatment_learner=LogisticRegression(),
+        n_folds=3,
+        random_state=0,
+        keep_learners=True,
+    )
+    .fit(small, outcome="Y", treatment="A")
+    .single()
+)
+
+treatment_models = kept.fitted_learners["propensity"]
+held_out = treatment_models.folds.assignment == 0
+print(treatment_models[0].predict_proba(small.loc[held_out, ["W"]].to_numpy())[:3, 1])
+```
+
+A fit over time, such as `LTMLE` or `SDR`, keeps one model per time for each fitted quantity,
+and its backward regressions also per regimen and horizon. `select()` picks them out by those
+labels, as in `kept.fitted_learners.select(nuisance="treatment", node=2)`.
+
+Keeping the models changes no number the result reports. Each repeat of a repeated fit keeps
+its own, in `result.repeats[r].nuisance.fitted_learners` (`result.repeats[r].fitted_learners`
+over time); bootstrap replicates and later refits keep none. The [technical reference](../technical-reference/nuisance-learners.md#fitted-learners-on-the-result)
+lists every key and fold label, and the fits that refuse the option.
 
 ## Two fold layers
 

@@ -1662,6 +1662,108 @@ def fit_dose_response() -> Any:
         )
 
 
+def _mediation_frame(*, arms: int = 2, confounder: bool = True, continuous: bool = False) -> Any:
+    """A 400-row mediation draw: W, A, a binary Z, a binary and a continuous mediator, Y."""
+    rng = np.random.default_rng(0)
+    n = 400
+    w = rng.normal(size=n)
+    a = rng.binomial(1, expit(0.3 * w)) if arms == 2 else rng.integers(0, arms, size=n)
+    z = rng.binomial(1, expit(-0.2 + 0.6 * a + 0.3 * w)) if confounder else np.zeros(n)
+    m1 = rng.binomial(1, expit(-0.3 + 0.7 * a + 0.6 * z - 0.4 * w))
+    m2 = rng.normal(0.4 * a + 0.5 * z + 0.3 * m1 + 0.2 * w)
+    eta = -0.5 + 0.4 * a + 0.5 * z + 0.5 * m1 + 0.3 * m2 + 0.3 * w
+    y = np.clip(rng.normal(eta, 0.5), -3.0, 3.0) if continuous else rng.binomial(1, expit(eta))
+    frame = pd.DataFrame({"Y": y, "A": a, "M1": m1, "M2": m2, "W": w})
+    if confounder:
+        frame["Z"] = z
+    return frame
+
+
+def _mediation_learners() -> dict[str, Any]:
+    return {
+        "outcome_learner": LogisticRegression(max_iter=1000),
+        "treatment_learner": LogisticRegression(max_iter=1000),
+        "intermediate_learner": LogisticRegression(max_iter=1000),
+        "pseudo_learner": LinearRegression(),
+    }
+
+
+def fit_mediation_interventional() -> Any:
+    """Interventional mediation effects with a binary confounder, through ``CausalStudy``."""
+    from cleverly import CausalStudy, InterventionalMediation, MediatedTreatment
+
+    study = CausalStudy(
+        _mediation_frame(),
+        design=MediatedTreatment(
+            outcome="Y",
+            treatment="A",
+            mediators=("M1", "M2"),
+            adjustment=("W",),
+            intermediate_confounder="Z",
+        ),
+    )
+    return study.identify(InterventionalMediation()).estimate(
+        **_mediation_learners(), n_folds=2, random_state=0
+    )
+
+
+def fit_mediation_natural() -> Any:
+    """Natural mediation effects on the ratio scale, no confounder, fitted by the engine."""
+    from cleverly.data.mediation_data import MediationData
+    from cleverly.estimators import MediationTMLE
+
+    data = MediationData.from_design(
+        _mediation_frame(confounder=False),
+        outcome="Y",
+        treatment="A",
+        covariates=["W"],
+        mediators=["M1", "M2"],
+        confounder=None,
+    )
+    return MediationTMLE(
+        functional="natural", scale="ratio", n_folds=2, random_state=0, **_mediation_learners()
+    ).fit(data)
+
+
+def fit_mediation_three_arm() -> Any:
+    """Interventional effects of arm 2 against arm 0 of a three-arm treatment."""
+    from cleverly import CausalStudy, InterventionalMediation, MediatedTreatment
+
+    study = CausalStudy(
+        _mediation_frame(arms=3),
+        design=MediatedTreatment(
+            outcome="Y",
+            treatment="A",
+            mediators=("M1", "M2"),
+            adjustment=("W",),
+            intermediate_confounder="Z",
+        ),
+    )
+    return study.identify(InterventionalMediation(treated=2, control=0)).estimate(
+        **_mediation_learners(), n_folds=2, random_state=0
+    )
+
+
+def fit_mediation_continuous_outcome() -> Any:
+    """Interventional effects of a bounded continuous outcome, declared by ``q_bounds``."""
+    from cleverly import CausalStudy, InterventionalMediation, MediatedTreatment
+
+    study = CausalStudy(
+        _mediation_frame(continuous=True),
+        design=MediatedTreatment(
+            outcome="Y",
+            treatment="A",
+            mediators=("M1", "M2"),
+            adjustment=("W",),
+            intermediate_confounder="Z",
+        ),
+    )
+    learners = {**_mediation_learners(), "outcome_learner": LinearRegression()}
+    return study.identify(InterventionalMediation()).estimate(
+        **learners, n_folds=2, random_state=0, q_bounds=(-3.0, 3.0)
+    )
+
+
 def fit_dose_response_study() -> Any:
     """The curve of :func:`fit_dose_response`, fitted through ``CausalStudy``."""
     from cleverly import CausalStudy, DoseResponseCurve, PointTreatment
@@ -2625,6 +2727,18 @@ def fit_learned_regimen() -> Any:
     from tests.unit import test_longitudinal_learned_regimen as learned_regimen
 
     return learned_regimen.fit()
+
+
+def fit_learned_regimen_three_node() -> Any:
+    """A learned regimen at three nodes, ``LTMLE(LearnedRegimen())`` (family learned, X11 (b2)).
+
+    The panel and settings of :mod:`tests.unit.test_longitudinal_learned_regimen_k`. Every
+    surface answers as the two-node kind does: the truncation and refutation rows refuse with
+    the F27 record.
+    """
+    from tests.unit import test_longitudinal_learned_regimen_k as learned_regimen_k
+
+    return learned_regimen_k.fit()
 
 
 #: The treated nodes of each regimen of :func:`fit_longitudinal_msm`.
@@ -3721,6 +3835,7 @@ KINDS: dict[str, Kind] = {
     "eliminated": _kind(fit_eliminated, *_READ, *_POINT),
     "separable": _kind(fit_separable, *_READ, *_POINT),
     "learned_regimen": _kind(fit_learned_regimen, *_READ),
+    "learned_regimen_three_node": _kind(fit_learned_regimen_three_node, *_READ),
     # The stored estimator refits on the stored data (X101): refute answers through the first
     # reported estimate, an arm risk, so it runs the noise test. The E-value reads the risk
     # ratio of the pair of risks the sweep names. The simulated common cause replays event and
@@ -3853,6 +3968,11 @@ KINDS: dict[str, Kind] = {
     # No refutation or sensitivity analysis is implemented for a dose-response curve.
     "dose_response": _kind(fit_dose_response, *_READ),
     "dose_response_study": _kind(fit_dose_response_study, *_READ),
+    # No refutation, truncation curve or sensitivity analysis is built for mediation (X5).
+    "mediation_interventional": _kind(fit_mediation_interventional, *_READ),
+    "mediation_natural": _kind(fit_mediation_natural, *_READ),
+    "mediation_three_arm": _kind(fit_mediation_three_arm, *_READ),
+    "mediation_continuous_outcome": _kind(fit_mediation_continuous_outcome, *_READ),
     # Exposure ranking: each row runs on every candidate's own fit, so a run answers the
     # rows its candidates' point fits answer.
     "exposure_ranking": _kind(fit_exposure_ranking, "marginal_bounds", *_ARM),

@@ -13,7 +13,7 @@ This study measures the two arm means, $E[Y^1]$ and $E[Y^0]$, of every point flo
 ## State of this directory
 
 Registered. The declared run (artifacts committed in `de20af20a`) took 16 hours on 4 cores. It
-sets `ARM_MEAN_INTERVAL_FLOORS` for fold-evaluated `TMLE` (8), declared-mechanism `DRTMLE` (15)
+sets the arm-mean entries of `POINT_ESTIMAND_FLOORS` and `LONGITUDINAL_ESTIMAND_FLOORS` for fold-evaluated `TMLE` (8), declared-mechanism `DRTMLE` (15)
 and in-sample `LTMLE` (12); in-sample and stacked `TMLE` keep the default 10. Its 191 red cells are
 owned by `X54-estimand-floor` in `docs/roadmap.md`. The row file is split into six whole-cell
 parts. The pilot's tables stay here as the declaration's record.

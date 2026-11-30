@@ -37,6 +37,9 @@ that reading adds.
    cleverly.DoseResponseCurve
    cleverly.dose_response.DoseResponse
    cleverly.estimators.DoseResponseTMLE
+   cleverly.InterventionalMediation
+   cleverly.NaturalMediation
+   cleverly.estimators.MediationTMLE
    cleverly.ConditionalContrast
    cleverly.ControlledDirectEffect
 ```

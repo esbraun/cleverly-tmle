@@ -54,6 +54,7 @@ known-mechanism-sample-weights
 known-score-att
 known-treatment-mechanism
 learned-weighted-point-treatment-tmle
+mediation-effects
 missing-outcome-attributable-effects-tmle
 ordinary-missing-outcome-natural-course-tmle
 ordinary-missing-outcome-tmle
@@ -181,6 +182,8 @@ ep-assessment
 ep-cate
 ep-crr
 learned-regimen-ltmle
+learned-regimen-ltmle-three-node
+learned-regimen-ltmle-three-node-adaptive
 learned-rule-arms
 learned-rule-compositions
 learned-rule-contrast

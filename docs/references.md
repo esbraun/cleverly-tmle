@@ -2794,6 +2794,32 @@ general](#targeted-learning-in-general).
   their interval covers that smoothed curve. Appendix 8 leaves a band over a continuum of doses to
   future work. npcausal `ctseff` implements the estimator. The package uses it as a comparator only.
 
+## Mediation effects (`MediationTMLE`)
+
+[Mediation effects](technical-reference/mediation.md) cites these sources.
+
+- Díaz, Hejazi, Rudolph & van der Laan (2021), [*Non-parametric efficient causal mediation with
+  intermediate confounders*](https://doi.org/10.1093/biomet/asaa085), *Biometrika* 108(3):627–641,
+  DOI 10.1093/biomet/asaa085. Read first-hand in arXiv:1912.09936v2, main text and supplement; the
+  published text could not be read, so every locator is an arXiv locator. Section 2 defines the
+  interventional effects and their identification, terms (12) to (14) give the efficient influence
+  function for a binary intermediate confounder, Section 4.2 the cross-fitted TMLE, and Theorem 3
+  its asymptotics. The typeset supplement Theorem 4 remainder is wrong: its third term carries
+  the weight $g(a')/g_1(a^*)$ in place of $g(a^*)/g_1(a^*)$, and it omits a product of the $g$ and
+  $q$ errors. Exact enumeration on a finite law gives the corrected form
+  (`tests/unit/test_remainder_mediation.py`), and the configuration "$(b, u, v)$ right" of
+  supplement Lemma 2(i) is not robust when $g$ and $q$ are both wrong. A correction follows at
+  *Biometrika* 111(2):723–726, DOI [10.1093/biomet/asae009](https://doi.org/10.1093/biomet/asae009);
+  it was not read, and no claim of this package rests on it.
+- Tchetgen Tchetgen & Shpitser (2012), [*Semiparametric theory for causal mediation analysis:
+  efficiency bounds, multiple robustness and sensitivity analysis*](https://doi.org/10.1214/12-AOS990),
+  *Annals of Statistics* 40(3):1816–1845, DOI 10.1214/12-AOS990. Read first-hand in the published
+  typesetting (arXiv:1210.4654v1). Section 2.1 identifies the natural effects under sequential
+  ignorability, a cross-world condition, and, citing Avin, Shpitser and Pearl (2005), states that
+  they are not identified when an exposure-induced confounder of the mediator and outcome exists,
+  even an observed one. Theorem 1 gives the efficient influence function, which equals the
+  interventional one of Díaz et al. with the confounder removed.
+
 ## The TWINS example
 
 The [TWINS notebook](examples/twins-causal-inference.ipynb) cites these sources for the data, the
@@ -2900,11 +2926,6 @@ support a shipped claim. Each item states the remaining source work.
   Research* 5(3):283–310, DOI 10.1177/096228029600500305. The paper reviews jackknife, balanced
   repeated replication, and bootstrap variance methods. Cited by roadmap item X2.
 
-- Díaz, Hejazi, Rudolph & van der Laan (2021), [*Non-parametric efficient causal mediation with
-  intermediate confounders*](https://doi.org/10.1093/biomet/asaa085), *Biometrika* 108(3):627–641,
-  DOI 10.1093/biomet/asaa085. A correction follows at *Biometrika* 111(2):723–726, DOI
-  [10.1093/biomet/asae009](https://doi.org/10.1093/biomet/asae009). Read the correction with the
-  paper. Cited by roadmap item X5.
 - Rytgaard, Gerds & van der Laan (2022), [*Continuous-time targeted minimum loss-based estimation
   of intervention-specific mean outcomes*](https://doi.org/10.1214/21-AOS2114), *Annals of
   Statistics* 50(5):2469–2491, DOI 10.1214/21-AOS2114. The hazard fit with a treatment at several
@@ -3002,10 +3023,17 @@ not a shipped claim.
   interventions on the mediator, and it does not estimate separable effects. Recorded here
   because earlier versions of these pages cited it as the separable-effects estimator.
 - Hejazi, Rudolph, van der Laan & Díaz (2023), [*Nonparametric causal mediation analysis for
-  stochastic interventional (in)direct effects*](https://arxiv.org/abs/2009.06203v4),
-  *Biostatistics*, DOI 10.1093/biostatistics/kxac002. Read in arXiv:2009.06203v4. Lemma 3 and
-  Theorems 3 and 4 give the identification and the efficient estimation of incremental mediation
-  effects. Cited by roadmap item X5.
+  stochastic interventional (in)direct effects*](https://doi.org/10.1093/biostatistics/kxac002),
+  *Biostatistics* 24(3):686–707, DOI 10.1093/biostatistics/kxac002. Read first-hand in the
+  published text and its supplement, and in arXiv:2009.06203v4; a side-by-side read of the two found
+  no difference of substance. Theorem 2.1 identifies the incremental (IPSI) mediation effects under
+  Assumptions A2 to A6, Section 2.3, with A3 the mediator positivity. Theorem 3.1 with Lemma 3.4
+  gives the efficient influence function of a binary treatment, and Theorems 4.1 and 4.2 the
+  one-step and TMLE under conditions C1, C2 and C4. The g-tilt covariates of supplement S4 leave
+  out the $g$ score of $\theta_{1,0}$. Its sign, natural course minus intervention, is the negative
+  of the one `cleverly` uses for its incremental effects. Cited by roadmap item
+  [X5](roadmap.md#x5-natural-and-interventional-mediation-effects), which holds the unshipped
+  incremental effects.
 - Fava (2026), [*Cross-fitting under nonregularity: normality and inference via
   locality*](https://arxiv.org/abs/2610.02944v1), arXiv:2610.02944v1. The result covers an IPW
   score with a known propensity only. Cited by future investigation

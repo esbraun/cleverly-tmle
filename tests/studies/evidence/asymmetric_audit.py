@@ -199,6 +199,7 @@ CURRENT: dict[str, str] = {
     "b778e4dd)",
     "point-mtp-tuning": "run under the shipped intervals (X75 S2 declared run at 5d2b0b2)",
     "mtp-tuning-extensions": "run under the shipped intervals (X75 S1 declared run at 7f21017)",
+    "mediation-static": "run under the shipped intervals (X5 PR 1 declared run)",
     "learned-rule-ovb-limits": "run under the shipped intervals (X11 (n2) declared run at "
     "80da1a41)",
     # Regenerated in full at 0.2.9 with the sanity phase at 1,000 replications (Fix-7 part D).

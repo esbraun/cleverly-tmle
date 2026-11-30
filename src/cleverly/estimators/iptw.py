@@ -93,6 +93,7 @@ from ..inference.influence import (
     stamp_inference,
 )
 from ..learners._fitting import Task, estimator_type, fit_learner
+from ..learners._keeping import kept_as, next_round
 from ..learners.crossfit import Folds, missing_training_support
 from ..learners.library import _validate_learner
 from ..learners.super_learner import SuperLearnerDiagnostics
@@ -1573,22 +1574,32 @@ class AdaptiveIPTW(TMLE):
             nonlocal constant, slab_regression
             task = spec.task
             constant_folds: list[int] | None = [] if task == "classification" else None
-            values, at_folds = _reduced_column(
-                learner,
-                design=design,
-                target=target,
-                training=None,
-                companion=None,
-                fit_mask=fit_mask,
-                data=data,
-                nuisance=nuisance,
-                task=task,
-                clip=(0.0, 1.0) if task == "classification" else None,
-                n_jobs=self.n_jobs,
-                diagnostics=diagnostics,
-                constant_folds=constant_folds,
-                fold_designs=None if slab is None else list(slab),
-            )
+            with kept_as(
+                nuisance="reduced",
+                regimen=spec.name,
+                round=next_round(spec.name),
+                role=(
+                    "outcome_learner"
+                    if self.reduced_outcome_learner is None
+                    else "reduced_outcome_learner"
+                ),
+            ):
+                values, at_folds = _reduced_column(
+                    learner,
+                    design=design,
+                    target=target,
+                    training=None,
+                    companion=None,
+                    fit_mask=fit_mask,
+                    data=data,
+                    nuisance=nuisance,
+                    task=task,
+                    clip=(0.0, 1.0) if task == "classification" else None,
+                    n_jobs=self.n_jobs,
+                    diagnostics=diagnostics,
+                    constant_folds=constant_folds,
+                    fold_designs=None if slab is None else list(slab),
+                )
             slab_regression = at_folds
             constant = constant or _constant_design(design, fit_mask, data, nuisance.folds, slab)
             return values

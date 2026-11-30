@@ -21,6 +21,7 @@ from .._typing import FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
 from ..exceptions import MethodConfigurationError
 from ..utils.random import note_learner_fit
+from ._keeping import file_fit, inside_learner
 from ._threads import thread_limit
 
 __all__ = [
@@ -33,6 +34,7 @@ __all__ = [
     "predict_probabilities",
     "seed_unset",
     "supports_sample_weight",
+    "ungrouped_resamplers",
 ]
 
 Task = Literal["regression", "classification"]
@@ -282,6 +284,186 @@ def accepts_groups(estimator: Learner) -> bool:
     return "groups" in signature.parameters
 
 
+#: The rows above which a ``HistGradientBoosting*`` learner with ``early_stopping="auto"``
+#: holds out a validation split (scikit-learn's own threshold).
+_AUTO_EARLY_STOPPING_ROWS = 10_000
+
+#: How deep :func:`ungrouped_resamplers` reads into nested learners.
+_MAX_DEPTH = 8
+
+
+def _own_resampling(learner: Any, params: dict[str, Any], n_rows: int) -> str | None:
+    """How ``learner`` splits its training rows itself, or ``None`` if it does not.
+
+    A ``cv`` parameter (any value: ``None`` is scikit-learn's 5-fold default), a grid or
+    randomized search, or a validation split held out for early stopping.
+    """
+    from sklearn.model_selection import GridSearchCV, RandomizedSearchCV
+
+    if isinstance(learner, (GridSearchCV, RandomizedSearchCV)):
+        return "searches its parameters on internal folds"
+    if "cv" in params:
+        return "cross-validates internally"
+    stopping = params.get("early_stopping")
+    if stopping is True or (
+        stopping == "auto"
+        and type(learner).__name__.startswith("HistGradientBoosting")
+        and n_rows > _AUTO_EARLY_STOPPING_ROWS
+    ):
+        return "holds out a validation split to stop early"
+    # GradientBoosting* has no early_stopping switch: n_iter_no_change turns the split on.
+    if (
+        params.get("n_iter_no_change") is not None
+        and "validation_fraction" in params
+        and "early_stopping" not in params
+    ):
+        return "holds out a validation split to stop early"
+    return None
+
+
+def _nested(params: dict[str, Any]) -> list[tuple[str, Any]]:
+    """The learner-valued parameters of a wrapper, by name, including (name, learner) lists."""
+    out: list[tuple[str, Any]] = []
+    for name, value in params.items():
+        if isinstance(value, dict):
+            value = list(value.values())
+        values = value if isinstance(value, (list, tuple)) else [value]
+        for item in values:
+            # (name, learner) and ColumnTransformer's (name, learner, columns).
+            if isinstance(item, tuple) and len(item) >= 2 and isinstance(item[0], str):
+                item = item[1]
+            if hasattr(item, "fit") and not isinstance(item, type):
+                out.append((name, item))
+    return out
+
+
+def ungrouped_resamplers(learner: Learner, *, n_rows: int = 0, receives: bool = True) -> list[str]:
+    """Each place inside ``learner`` that resamples internally and does not get the groups.
+
+    :func:`fit_learner` hands ``groups`` to a learner whose ``fit`` names it
+    (:func:`accepts_groups`), and only to a pipeline's final step.  A learner that names
+    ``groups`` is trusted to use them, and what it holds is not read, except a Super
+    Learner's, whose fit is known.  The walk enters a pipeline's steps, a
+    :class:`~cleverly.learners.SuperLearner`'s ``library`` and ``meta_learner`` (which its
+    ``get_params(deep=True)`` does not list), a screened learner, and every learner-valued
+    parameter of any other wrapper, to a depth of eight.  A Super Learner fits each candidate
+    through :func:`fit_learner`, so a candidate receives the groups only when its own ``fit``
+    names them.  The package default library (``library=None``) is not read: its own
+    candidates are the library's construction.
+
+    A place is reported when its learner resamples (a ``cv`` parameter, a grid or randomized
+    search, an early-stopping validation split, or a Super Learner's own folds) and the
+    groups do not reach it, or when it is opaque: it has no ``get_params`` and its ``fit``
+    does not name ``groups``, so its contents cannot be read.
+
+    Parameters
+    ----------
+    learner : Learner
+        The learner :func:`fit_learner` is about to fit with ``groups``.
+    n_rows : int
+        The rows of the fit, which decide ``early_stopping="auto"``.
+    receives : bool
+        Whether the groups reach ``learner``'s ``fit`` at all.
+
+    Returns
+    -------
+    list of str
+        One sentence fragment per place, naming the learner and the path to it.
+    """
+    from .screeners import ScreenedLearner
+    from .super_learner import SuperLearner
+
+    found: list[str] = []
+
+    def walk(model: Any, path: str, reaches: bool, depth: int) -> None:
+        if model is None or depth > _MAX_DEPTH:
+            return
+        name = type(model).__name__
+        where = name if not path else f"{name} ({path})"
+        takes = reaches and accepts_groups(model)
+        if isinstance(model, Pipeline):
+            for step_name, step in model.steps[:-1]:
+                walk(step, f"step {step_name!r} of {path or 'the pipeline'}", False, depth + 1)
+            step_name, step = model.steps[-1]
+            walk(step, f"step {step_name!r} of {path or 'the pipeline'}", reaches, depth + 1)
+            return
+        if isinstance(model, ScreenedLearner):
+            walk(model.learner, path, reaches, depth + 1)
+            return
+        if isinstance(model, SuperLearner):
+            if not takes:
+                found.append(f"{where} splits its own folds")
+            if isinstance(model.library, (list, tuple)):
+                for item in model.library:
+                    candidate = item[1] if isinstance(item, tuple) else item
+                    label = item[0] if isinstance(item, tuple) else type(candidate).__name__
+                    walk(candidate, f"candidate {label!r} of a Super Learner", takes, depth + 1)
+            walk(model.meta_learner, "meta-learner of a Super Learner", False, depth + 1)
+            return
+        get_params = getattr(model, "get_params", None)
+        if get_params is None:
+            if hasattr(model, "fit") and not takes:
+                found.append(f"{where} cannot be read and its fit does not name groups")
+            return
+        try:
+            params = dict(get_params(deep=False))
+        except (TypeError, AttributeError, NotImplementedError):  # pragma: no cover
+            return
+        if takes:
+            # A learner whose fit names groups is trusted to use them, inside it too.
+            return
+        how = _own_resampling(model, params, n_rows)
+        if how is not None:
+            found.append(f"{where} {how}")
+        for param, inner in _nested(params):
+            walk(inner, f"{param} of {name}", False, depth + 1)
+
+    walk(learner, "", receives, 0)
+    return found
+
+
+def _fitted_super_learners(model: Any, depth: int = 0) -> list[Any]:
+    """Every fitted :class:`~cleverly.learners.SuperLearner` reachable from a fitted ``model``.
+
+    The walk reads a pipeline's steps, a Super Learner's fitted candidates and one-vs-rest
+    members, and the estimator-valued attributes (also inside lists, tuples and dicts) of any
+    other wrapper, to a depth of eight.  A wrapper's unfitted template carries no fitted state
+    and is left out.
+    """
+    from sklearn.base import BaseEstimator
+
+    from .super_learner import SuperLearner
+
+    if depth > _MAX_DEPTH:
+        return []
+    if isinstance(model, SuperLearner):
+        found = [model] if hasattr(model, "task_") else []
+        inner = [*getattr(model, "fitted_learners_", []), *getattr(model, "one_vs_rest_", [])]
+        for member in inner:
+            found.extend(_fitted_super_learners(member, depth + 1))
+        return found
+    if isinstance(model, Pipeline):
+        return [sl for _, step in model.steps for sl in _fitted_super_learners(step, depth + 1)]
+    if not isinstance(model, BaseEstimator):
+        return []
+    found = []
+    for value in vars(model).values():
+        if isinstance(value, dict):
+            value = list(value.values())
+        values = value if isinstance(value, (list, tuple)) else [value]
+        for item in values:
+            if isinstance(item, BaseEstimator):
+                found.extend(_fitted_super_learners(item, depth + 1))
+    return found
+
+
+def _warn_ungrouped(message: str) -> None:
+    """Warn with :class:`~cleverly.exceptions.UngroupedResamplingWarning`, at the fit's caller."""
+    from ..exceptions import UngroupedResamplingWarning
+
+    _warn(message, UngroupedResamplingWarning, stacklevel=3)
+
+
 def fit_learner(
     estimator: Learner,
     x: FloatArray,
@@ -291,6 +473,7 @@ def fit_learner(
     groups: IntArray | None = None,
     copy: bool = True,
     warn_unweighted: bool = True,
+    check_groups: bool = True,
 ) -> Learner:
     """Fit ``estimator``, routing weights and cluster codes to wherever they belong.
 
@@ -302,9 +485,22 @@ def fit_learner(
     ``groups`` reaches any learner whose ``fit`` names it -- a
     :class:`~cleverly.learners.SuperLearner`, whose inner folds must keep a cluster
     intact, but also a wrapped search whose own cross-validation should respect the
-    same structure.  It is dropped for a learner that has no use for it.
+    same structure.  It is dropped for a learner that has no use for it.  With ``groups``,
+    a learner that resamples internally where the groups do not reach warns
+    (:func:`ungrouped_resamplers`), and so does a fitted Super Learner inside a wrapper that
+    hid the groups from it; a :class:`~cleverly.learners.SuperLearner` passes
+    ``check_groups=False`` for its candidates, which the walk from the outer fit has read.
     """
     note_learner_fit()
+    checked = groups is not None and check_groups
+    places = ungrouped_resamplers(estimator, n_rows=int(np.shape(x)[0])) if checked else []
+    if places:
+        _warn_ungrouped(
+            "the fit splits by unit or cluster, but these parts of "
+            f"{type(estimator).__name__} resample internally without the groups, so their "
+            f"inner folds split a cluster: {'; '.join(places)}. Use a fixed penalty or "
+            "cleverly's SuperLearner, whose folds take the groups."
+        )
     model = clone_learner(estimator) if copy else estimator
     _, step_name = _final_estimator(model)
     params: dict[str, Any] = {}
@@ -325,8 +521,22 @@ def fit_learner(
                 stacklevel=2,
             )
 
-    with thread_limit():
+    with thread_limit(), inside_learner():
         model.fit(x, y, **params)
+    file_fit(model)
+    # A wrapper can hold a Super Learner the walk cannot see (an attribute set outside its
+    # constructor) and hide the groups from it: the fitted ensemble records that.
+    if (
+        checked
+        and not places
+        and any(not getattr(sl, "grouped_", False) for sl in _fitted_super_learners(model))
+    ):
+        _warn_ungrouped(
+            "the fit splits by unit or cluster, but a Super Learner inside "
+            f"{type(model).__name__} was fitted without the groups, so its inner folds "
+            "split a cluster. Pass a learner whose fit names `groups` and forwards them "
+            "(a `*args, **kwargs` wrapper hides them)."
+        )
     return model
 
 

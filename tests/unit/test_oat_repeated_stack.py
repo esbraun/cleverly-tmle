@@ -310,8 +310,11 @@ def _restamp_without_guard(per_repeat: Any) -> list[dict[str, Any]]:
         if not any(status in PARAMETER_STATUSES for status in statuses):
             continue
         status = influence_module.precedent_status(statuses)
+        # The support record follows the status, as in the shipped restamp: a withheld status
+        # reads the row's point kind, whose supported reason has no rate sentence.
+        support = influence_module._record_of([report[name] for report in out], status)
         for report in out:
-            report[name] = replace(report[name], inference=status)
+            report[name] = replace(report[name], inference=status, support=support)
     return out
 
 

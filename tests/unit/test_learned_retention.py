@@ -72,7 +72,7 @@ def _as_float(rules: LearnedRules) -> LearnedRules:
     return LearnedRules(
         assignments=tuple(np.asarray(a, dtype=float) for a in rules.assignments),
         blips=rules.blips,
-        second_node_blips=rules.second_node_blips,
+        branch_blips=rules.branch_blips,
         folds=rules.folds,
     )
 
@@ -144,7 +144,7 @@ def test_the_fit_record_is_the_baseline_record(
     assert np.asarray(fitted.assignment).tobytes() == float_rules.stitched().tobytes()
     # The recursion received only the codes and the split.
     ((carried,),) = (spy.recursed,)
-    assert carried.blips == () and carried.second_node_blips == ()
+    assert carried.blips == () and carried.branch_blips == ()
     assert carried.assignments is rules.assignments
     # The record was built from the full rules before the recursion started.
     assert spy.events == ["record", "recursion"]
@@ -177,7 +177,7 @@ def test_a_flipped_code_is_seen() -> None:
     flipped = [a.copy() for a in rules.assignments]
     (_, test) = next(iter(result.folds))
     flipped[0][test[0], 0] = 1 - flipped[0][test[0], 0]
-    mutated = LearnedRules(tuple(flipped), rules.blips, rules.second_node_blips, rules.folds)
+    mutated = LearnedRules(tuple(flipped), rules.blips, rules.branch_blips, rules.folds)
     one = learned.learned_regimen_record(data, plan, rules, seed=0)
     two = learned.learned_regimen_record(data, plan, mutated, seed=0)
     assert one.nodes[0].treated_shares != two.nodes[0].treated_shares
@@ -210,7 +210,7 @@ def test_degenerate_folds_match_the_baseline(case: str) -> None:
         # Every held row's first code disagrees with the arm it received: nobody follows.
         first = np.asarray(data.node_codes(1), dtype=float)
         codes[0][test, 0] = (1.0 - first[test]).astype(np.int8)
-    rules = LearnedRules(tuple(codes), rules.blips, rules.second_node_blips, rules.folds)
+    rules = LearnedRules(tuple(codes), rules.blips, rules.branch_blips, rules.folds)
     stitched = plan.with_assignment(rules.stitched())
     ours = learned.learned_regimen_record(data, stitched, rules, seed=0)
     _same_record(ours, _baseline_record(data, stitched, _as_float(rules), seed=0))

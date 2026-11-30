@@ -189,12 +189,15 @@ independent unit is the cluster, not the row. A cluster counts when at least one
 nonzero weight. Below 40 such clusters, the interval uses a t distribution with the cluster count
 minus 2 degrees of freedom, and the summary prints a `df` column.
 
-Each kind of fit has a floor. Below it, the interval carries the `experimental` label, and below 3
-clusters the fit reports no interval. The floor is 10 clusters for most fits of a treatment given
-once and 20 for a treatment over time. A different floor holds only for an estimate that a
-simulation study measured at few clusters for that kind of fit: the average treatment effect of an
-in-sample TMLE fit holds from 6 clusters, for example, and the mean outcome under each treatment
-(the arm means) can hold from a lower or a higher count than 10.
+Each estimate has a floor: below it the interval carries the `experimental` label, and below 3
+clusters the fit reports no interval. A floor under 40 holds only for an estimate that a
+simulation study measured at few clusters for that kind of fit. For example, the average treatment
+effect of an in-sample TMLE fit holds from 6 clusters, and the mean outcome under each treatment
+(the arm means) can hold from a lower or a higher count than 10. Any other estimate, such as the
+effect on the treated, a ratio or a contrast you build after the fit, has a floor of 40, and
+`result.estimand_floors` and `result.estimand_floor_reasons` give each estimate's floor and why.
+A fit that no study covers at all keeps 10 clusters for a treatment given once and 20 for a
+treatment over time.
 [Few clusters](../technical-reference/inference.md#few-clusters) gives each floor and the
 estimators it covers.
 

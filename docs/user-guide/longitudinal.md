@@ -240,6 +240,8 @@ Most registered evidence for `LTMLE` and `SDR` covers two decision nodes. Three 
 five: [binary `LTMLE`](../technical-reference/method-evidence/long-horizon-longitudinal-tmle.md),
 [three-level `LTMLE`](../technical-reference/method-evidence/long-horizon-categorical-longitudinal-tmle.md) and
 [`SDR`](../technical-reference/method-evidence/long-horizon-sequentially-doubly-robust-estimation.md).
+A [three-node study](../technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
+covers a plan learned from the data, `LearnedRegimen`, at three decisions.
 Every $L_t$ block accumulates into the history design, so a long panel adds columns
 at each node and needs more customers. `markov_order=` limits each model to the most recent nodes,
 as [Weight trimming, shorter histories, and node bounds](longitudinal-estimators.md#weight-trimming-shorter-histories-and-node-bounds)
@@ -374,8 +376,9 @@ How few clusters an interval can rest on depends on the estimate. Simulation stu
 difference, on a cross-fitted fit with two time points, dropout and parametric models such as these,
 at every count from 4 clusters, so it reads `supported` here. They measured the mean under each of
 the two plans, which `RegimeMean` reports, from 9 clusters. With a flexible learner (anything but a
-parametric model) the fit reads `experimental` below 40 clusters, and any other estimate, such as a
-plan that depends on `L2`, reads `experimental` below 20. [Few
+parametric model), the default library included, the fit reads `experimental` below 40 clusters. Any
+other estimate, such as a plan that depends on `L2`, also reads `experimental` below 40 clusters,
+because no study measured it with fewer. [Few
 clusters](../technical-reference/inference.md#few-clusters) gives the floor for each kind of fit,
 and the [few-cluster floor
 study](../technical-reference/method-evidence/few-cluster-floor-cross-fitted-ltmle.md) and the

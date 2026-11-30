@@ -93,13 +93,13 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, cast, get_args
 import numpy as np
 
 from .._inference_status import (
-    ARM_MEAN_POINT_ESTIMANDS,
     CONSTANT_ARM_CELL_STATUS,
     HELD_OUT_SCALE,
     MEASURED_POINT_ESTIMAND,
     MINIMUM_FOLD_TRAINING_CLUSTERS,
     OUT_OF_RANGE_STATUS,
     InferenceStatus,
+    cluster_interval_floor,
     estimand_interval_floor,
     supplies_inference,
 )
@@ -318,6 +318,15 @@ from ..interventions.policy import (
     whole_vector_refusal,
 )
 from ..learners._fitting import Task, infer_task
+from ..learners._keeping import (
+    DrawHandle,
+    check_keep_learners,
+    continued_by,
+    keeps_learners,
+    not_kept,
+    reopened,
+)
+from ..learners._keeping import draw as keeping_draw
 from ..learners.crossfit import (
     _POST_DRAW_REMEDY,
     CrossFitPlan,
@@ -352,6 +361,7 @@ from ..targets.population_intervention import (
 from ..utils.bounds import OutcomeScaler, g_bounds_for, resolve_g_bounds
 from ..utils.frames import is_dataframe
 from ..utils.parallel import map_parallel
+from ._estimand_kinds import point_estimand_kind
 from ._nuisance import (
     DrawInference,
     KnownPropensity,
@@ -1334,6 +1344,10 @@ class TMLE:
     random_state, n_jobs:
         Reproducibility and parallelism. ``n_jobs`` also runs the jackknife refits in
         parallel.
+    keep_learners:
+        ``True`` keeps each fold's fitted learner of every nuisance, in every draw, on the
+        result as ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
+        ``False`` (default) keeps none. Keeping changes no reported number.
 
     Notes
     -----
@@ -1573,6 +1587,7 @@ class TMLE:
         run_id: str | None = None,
         n_jobs: int = 1,
         cluster_variance: ClusterVariance = "influence_curve",
+        keep_learners: bool = False,
     ) -> None:
         if not isinstance(outcome_by_arm, (bool, np.bool_)):
             raise MethodConfigurationError(
@@ -1656,6 +1671,7 @@ class TMLE:
         self.iterate = iterate
         self.random_state = random_state
         self.n_jobs = n_jobs
+        self.keep_learners = check_keep_learners(keep_learners)
         self.cluster_variance = cluster_variance
         self._validate_settings()
 
@@ -1976,6 +1992,7 @@ class TMLE:
     # ------------------------------------------------------------------- fit
 
     @records_fit
+    @keeps_learners
     def fit(
         self,
         data: Any,
@@ -2142,7 +2159,8 @@ class TMLE:
         )
         resolved = self._resolved(prepared)
         resolved._warn_dose_clusters(prepared)
-        return resolved._fit_prepared(prepared)
+        with continued_by(resolved):
+            return resolved._fit_prepared(prepared)
 
     def _fit_levels(self, data: CausalData, levels: Sequence[float]) -> TMLEResultSet:
         """:meth:`fit` on prepared data with an intermediate, at the levels ``levels`` only.
@@ -2156,7 +2174,8 @@ class TMLE:
         prepared = self._prepare_for_fit(data, **_fit_defaults())
         resolved = self._resolved(prepared)
         resolved._warn_dose_clusters(prepared)
-        return resolved._fit_prepared(prepared, levels)
+        with continued_by(resolved):
+            return resolved._fit_prepared(prepared, levels)
 
     def _fit_prepared(
         self, prepared: CausalData, levels: Sequence[float] = (0.0, 1.0)
@@ -3072,15 +3091,13 @@ class TMLE:
         scaler = self._scaler(data)
         draws = []
         for folds, seed in self._repeat_draws(data, estimands):
-            draws.append(
-                (
-                    folds,
-                    self._fit_nuisances(
-                        data, folds, scaler, levels[0], tuple(levels[1:]), seed=seed
-                    ),
-                    seed,
+            with keeping_draw(folds, self) as kept:
+                nuisance = self._fit_nuisances(
+                    data, folds, scaler, levels[0], tuple(levels[1:]), seed=seed
                 )
-            )
+            if kept is not None:
+                nuisance = replace(nuisance, fitted_learners=kept.learners)
+            draws.append((folds, nuisance, seed))
         return scaler, tuple(draws)
 
     def refit(
@@ -3852,6 +3869,7 @@ class TMLE:
         )
 
         extra: dict[str, Any] = {}
+        handles: list[DrawHandle | None] = []
         if shared is not None:
             scaler, pooled = shared
             fold_draws = [folds for folds, _, _ in pooled]
@@ -3866,9 +3884,13 @@ class TMLE:
             draw_seeds = [seed for _, seed in draws]
             nuisances = []
             for index, (folds, seed) in enumerate(draws):
-                nuisance, draw_extra = self._nuisances(
-                    data, folds, scaler, config, intermediate_value, seed=seed
-                )
+                with keeping_draw(folds, self) as kept:
+                    handles.append(kept)
+                    nuisance, draw_extra = self._nuisances(
+                        data, folds, scaler, config, intermediate_value, seed=seed
+                    )
+                if kept is not None:
+                    nuisance = replace(nuisance, fitted_learners=kept.learners)
                 nuisances.append(nuisance)
                 if index == 0:
                     extra = draw_extra
@@ -3882,7 +3904,7 @@ class TMLE:
         per_repeat: list[dict[str, ParameterEstimate]] = []
         repeats: list[RepeatFit] = []
         details: list[CVTargeting | None] = []
-        for nuisance, seed in zip(nuisances, draw_seeds, strict=True):
+        for index, (nuisance, seed) in enumerate(zip(nuisances, draw_seeds, strict=True)):
             # ``_retarget_detailed`` applies ``_inference_status`` to what it returns, and to
             # both fold-level reports, so ``per_repeat``, ``median_estimates``,
             # ``result.repeats`` and ``result.cv_targeting`` all carry it.
@@ -3896,8 +3918,10 @@ class TMLE:
                 g_bounds_conditional=config.g_bounds_conditional,
                 classification=classification,
             )
-            # The record is read before the median, so each draw keeps its own status.
-            estimates, fluctuations, detail, draw_record = self._targeted_draw(data, retarget)
+            # The record is read before the median, so each draw keeps its own status. A
+            # targeting step that refits a nuisance (a reduced regression) files into the draw.
+            with reopened(handles[index] if handles else None):
+                estimates, fluctuations, detail, draw_record = self._targeted_draw(data, retarget)
             per_repeat.append(estimates)
             repeats.append(
                 RepeatFit(
@@ -4090,15 +4114,11 @@ class TMLE:
                 random_state=self.random_state,
                 n_jobs=self.n_jobs,
             )
-            arm_floor = estimand_interval_floor(
-                point_fit_floor_family(self, data), arm_mean=True, longitudinal=False
-            )
             result = attach_bootstrap(
                 result,
                 bootstrap,
                 diagnostic=self._bootstrap_diagnostic(data),
                 classification=classification,
-                estimand_floors=dict.fromkeys(ARM_MEAN_POINT_ESTIMANDS, arm_floor),
                 experimental_reason=(
                     None
                     if classification is None or "in_sample" in classification.key.splitting
@@ -4161,6 +4181,7 @@ class TMLE:
         if codes.size < 2 or not any(item.supplies_inference for item in estimates.values()):
             return estimates
         refitter = copy.copy(self)
+        refitter.keep_learners = False
         refitter.cluster_variance = "influence_curve"
         refitter.simultaneous = False
         refitter.n_jobs = 1
@@ -4169,7 +4190,7 @@ class TMLE:
         def one(code: int) -> tuple[int, dict[str, ParameterEstimate] | None, str]:
             keep = leave_one_cluster_out(cluster, code)
             try:
-                with _suppressed():
+                with _suppressed(), not_kept("cluster jackknife refit"):
                     result = refitter.refit(
                         data.subset(keep),
                         intermediate_value=intermediate_value,
@@ -7089,31 +7110,57 @@ class TMLE:
             headline_reference = cluster_reference.with_fold_evaluated(
                 fold_evaluated_report, len(indices)
             )
-        # A floor family's floor holds for the ATE its study measured at every count, and its
-        # arm-mean floor for ey0 and ey1; every other estimate keeps the default floor
-        # (unmeasured_estimand_status).
+        # A floor family's floor holds for the ATE its study measured at every count. Every
+        # other estimate reads its own kind's floor, or 40 when no study measured it
+        # (estimand_interval_floor, X54 (l)); the floor and its reason ride on the estimate.
         family = point_fit_floor_family(self, data)
+        reported = tuple(
+            dict.fromkeys(
+                name
+                for report in (estimates, pooled_report, fold_evaluated_report)
+                for name in report
+            )
+        )
+        floor_records: dict[str, tuple[int, str | None]] = {}
 
         def estimand_status(name: str) -> InferenceStatus:
             if name == MEASURED_POINT_ESTIMAND:
+                # The measured contrast reads the family floor, at which the fit's status was
+                # read (cluster_inference_status).
+                floor_records[name] = (cluster_interval_floor(family, longitudinal=False), None)
                 return status
+            kind, reason, follow = point_estimand_kind(
+                name,
+                estimator=self,
+                data=prepared,
+                regimes=regimes,
+                names=reported,
+                family=family,
+            )
+            floor, below, why = estimand_interval_floor(
+                family, kind, longitudinal=False, follow=follow, reason=reason
+            )
+            floor_records[name] = (floor, why)
             return unmeasured_estimand_status(
                 status,
                 prepared.cluster,
                 strata=prepared.strata,
                 weights=prepared.weights if prepared.is_weighted else None,
-                floor=estimand_interval_floor(
-                    family, arm_mean=name in ARM_MEAN_POINT_ESTIMANDS, longitudinal=False
-                ),
+                floor=floor,
+                below=below,
             )
 
-        statuses = {
-            name: estimand_status(name)
-            for report in (estimates, pooled_report, fold_evaluated_report)
-            for name in report
-        }
-        ordered = stamp_inference(
-            _in_report_order(estimates, requested), statuses, headline_reference, classification
+        statuses = {name: estimand_status(name) for name in reported}
+        ordered = _with_floors(
+            stamp_inference(
+                _in_report_order(estimates, requested),
+                statuses,
+                headline_reference,
+                classification,
+            ),
+            family,
+            prepared,
+            floor_records,
         )
         detail = (
             CVTargeting(
@@ -8632,6 +8679,35 @@ def correction_parts(
 def _slice_fit(fit: InitialFit, index: IntArray) -> InitialFit:
     """The targeted (or initial) predictions for one subset of rows."""
     return fit.map_arms(lambda values: values[index])
+
+
+def _with_floors(
+    estimates: Mapping[str, ParameterEstimate],
+    family: str | None,
+    data: CausalData,
+    floors: Mapping[str, tuple[int, str | None]],
+) -> dict[str, ParameterEstimate]:
+    """Each estimate with its floor family, the count its status compared, its floor and reason.
+
+    A clustered fit records them on every estimate it reports (X54 (l)): the result's
+    ``estimand_floors`` and every derived estimate read them there.
+    """
+    if data.cluster is None:
+        return dict(estimates)
+    count = fewest_clusters(
+        data.cluster, strata=data.strata, weights=data.weights if data.is_weighted else None
+    )
+    out = {}
+    for name, estimate in estimates.items():
+        floor, reason = floors.get(name, (None, None))
+        out[name] = replace(
+            estimate,
+            floor_family=family,
+            floor_count=count,
+            estimand_floor=floor if family is not None else None,
+            floor_reason=reason,
+        )
+    return out
 
 
 def _in_report_order(

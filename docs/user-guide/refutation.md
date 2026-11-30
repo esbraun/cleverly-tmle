@@ -536,6 +536,13 @@ which fits get a pass or fail.
 | `random_state` | the seed of every draw |
 | `checkpoint`, `progress` | save each draw as it finishes, and report each one |
 
+### Refutation of a mediation fit
+
+`refute` does not run on a [mediation fit](mediation.md) yet. The placebo, common-cause and subset
+checks are written for a contrast of a set treatment, and a mediation result keeps no estimator to
+refit. Its row in `result.assess()` reads `unavailable` with that reason, and roadmap item
+[X82](../roadmap.md#x82-refutation-and-sensitivity-checks-for-every-estimator) part L tracks it.
+
 ### Refutation of a fit over time
 
 The refutation tests also run on a longitudinal fit.

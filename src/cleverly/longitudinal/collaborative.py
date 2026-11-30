@@ -1661,6 +1661,10 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         A label for the run record.
     n_jobs : int, default=1
         Workers of the outcome learner.
+    keep_learners : bool, default=False
+        Keep each fold's fitted learner of every nuisance, in every draw, on the result as
+        ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
+        Keeping changes no reported number.
 
     See Also
     --------
@@ -1735,6 +1739,7 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         random_state: int | None = None,
         run_id: str | None = None,
         n_jobs: int = 1,
+        keep_learners: bool = False,
         survival_model: str = "hazard",
         targeting: str = "iterative",
         simultaneous: bool = False,
@@ -1823,6 +1828,7 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
             random_state=random_state,
             run_id=run_id,
             n_jobs=n_jobs,
+            keep_learners=keep_learners,
             n_bootstrap=n_bootstrap,
             bootstrap_resampling=bootstrap_resampling,
             bootstrap_interval=bootstrap_interval,

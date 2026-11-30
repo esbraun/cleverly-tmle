@@ -55,6 +55,7 @@ if TYPE_CHECKING:
     from ..data.causal_data import CausalData
     from ..inference.delta import Transform
     from ..learners._fitting import Task
+    from ..learners.kept import FittedLearners
     from ..methods import AdaptiveTMLEMethod
     from ..study import IdentifiedEffect
 
@@ -366,6 +367,14 @@ class AdaptiveTMLEResult:
     assessment_family: ClassVar[str] = AUGMENTED_TRIAL_FAMILY
     #: The method identity of the result.
     fitted_method: ClassVar[str] = "atmle"
+
+    @property
+    def fitted_learners(self) -> FittedLearners | None:
+        """The fitted fold learners under ``keep_learners=True``, else ``None``.
+
+        See :mod:`cleverly.learners.kept`.
+        """
+        return self.fit.fitted_learners
 
     # ------------------------------------------------------------- mapping API
 
@@ -1063,6 +1072,7 @@ def fit_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> Ad
         inner_folds=inner,
         random_state=seed,
         outcome_family=family,
+        keep_learners=kwargs.get("keep_learners", False),
     )
     alpha = method.inference.alpha
     n = data.n

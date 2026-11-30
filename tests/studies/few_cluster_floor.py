@@ -59,9 +59,10 @@ from scipy import stats
 from scipy.special import betaln, gammaln
 
 from cleverly._inference_status import (
-    ARM_MEAN_POINT_ESTIMANDS,
     CLUSTER_INTERVAL_FLOORS,
+    CROSS_FITTED_LTMLE_DESIGN,
     FEW_CLUSTER_THRESHOLD,
+    IN_SAMPLE_LTMLE_DESIGN,
     estimand_interval_floor,
 )
 from cleverly.inference import influence_variance
@@ -1754,20 +1755,26 @@ def estimand_floor(family: str, estimand: str, measured: str) -> int:
     """The package floor a ``family`` fit's ``estimand`` is read against (post-run ruling 2, R1).
 
     A family's floor (:data:`~cleverly._inference_status.CLUSTER_INTERVAL_FLOORS`) certifies the
-    contrast every property cell reads, ``measured``. Its two arm means
-    (:data:`~cleverly._inference_status.ARM_MEAN_POINT_ESTIMANDS`, :data:`LTMLE_ARM_MEANS`) read
-    the family's arm-mean floor where
-    :data:`~cleverly._inference_status.ARM_MEAN_INTERVAL_FLOORS` has one (X54 plan rev 2.4, 3.1).
-    Every other estimate keeps the default floor of its kind. A study's fits are on its family's
-    measured design, where the package reads the arm-mean floor too.
+    contrast every property cell reads, ``measured``. Its two arm means (``ey0`` and ``ey1``,
+    :data:`LTMLE_ARM_MEANS`) read their kind's entry in
+    :data:`~cleverly._inference_status.POINT_ESTIMAND_FLOORS` or, on the family's measured
+    design, :data:`~cleverly._inference_status.LONGITUDINAL_ESTIMAND_FLOORS` (X54 (l)). Every
+    other estimate has no kind here and reads 40. A study's fits are on its family's measured
+    design, where the package reads the arm-mean floor too.
     """
     if estimand == measured:
         return int(CLUSTER_INTERVAL_FLOORS[family])
     longitudinal = family.startswith("ltmle")
-    arm_means = LTMLE_ARM_MEANS if longitudinal else ARM_MEAN_POINT_ESTIMANDS
-    return estimand_interval_floor(
-        family, arm_mean=estimand in arm_means, longitudinal=longitudinal
-    )
+    if longitudinal:
+        kind = "arm_mean_always_never" if estimand in LTMLE_ARM_MEANS else None
+        design = (
+            IN_SAMPLE_LTMLE_DESIGN if family == "ltmle_in_sample" else CROSS_FITTED_LTMLE_DESIGN
+        )
+    else:
+        kind = "arm_mean" if estimand in ("ey0", "ey1") else None
+        design = None
+    floor, _, _ = estimand_interval_floor(family, kind, longitudinal=longitudinal, design=design)
+    return floor
 
 
 def primary_owners(

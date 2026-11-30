@@ -86,6 +86,7 @@ from ..exceptions import DataError, MethodConfigurationError
 from ..utils.memory import available_memory
 from ..utils.parallel import map_parallel, resolve_n_jobs
 from ._fitting import fit_learner, predict_mean
+from ._keeping import held_out as fold_label
 from .crossfit import Folds
 from .screeners import learner_for_rows
 from .super_learner import SuperLearnerDiagnostics
@@ -2154,7 +2155,8 @@ def fit_conditional_density(
 
     if folds.is_single:
         everyone = np.arange(a.size, dtype=np.int64)
-        model = fit_on(everyone)
+        with fold_label(0, folds):
+            model = fit_on(everyone)
         probabilities[:] = _probabilities_from_hazards(
             _hazard_matrix(model, w, n_hazards, index_only)
         )
@@ -2166,9 +2168,10 @@ def fit_conditional_density(
     else:
 
         def run_fold(
-            train: IntArray, test: IntArray
+            fold: int, train: IntArray, test: IntArray
         ) -> tuple[IntArray, FloatArray, dict[Hashable, FloatArray], Any]:
-            model = fit_on(train)
+            with fold_label(fold, folds):
+                model = fit_on(train)
             hazards = _hazard_matrix(model, w[test], n_hazards, index_only)
             return (
                 test,
@@ -2178,7 +2181,9 @@ def fit_conditional_density(
             )
 
         for test, values, at_designs, found in map_parallel(
-            run_fold, [(train, test) for train, test in folds], n_jobs=n_jobs
+            run_fold,
+            [(fold, train, test) for fold, (train, test) in enumerate(folds)],
+            n_jobs=n_jobs,
         ):
             probabilities[test] = values
             for key, predicted in at_designs.items():
