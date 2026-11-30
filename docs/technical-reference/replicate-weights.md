@@ -62,8 +62,8 @@ non-inferior to the influence-curve interval at six clusters of ten rows: the 99
 the paired coverage difference is $-0.07$, below the declared margin of $-0.03$, and refits
 withheld the interval on about one draw in ten. The refit on
 JK1 columns is that jackknife, so it refuses below `REPLICATE_DF_FLOOR` too. The floor is
-provisional: the replicate-weight study that is to measure the refit at df 15 or more is not yet
-registered.
+provisional: study `replicate-weight-tmle`, which is to measure the refit at df 15 or more, has
+not run.
 
 ## Cross-fitting by whole PSUs
 
@@ -96,8 +96,8 @@ held-out PSU independent of the nuisances fitted without it, so the interval shi
 | type `"other"` | the agency's construction | no claim beyond it; experimental |
 | the t reference on the design df | Kolenikov (2010), Section 3.3 ("the design degrees of freedom, $n-L$"); Karim (2026), Section 4; Fay (1989), p. 214 | convention, no theorem |
 
-No validation study covers a replicate fit yet, so every replicate row reads experimental until
-the replicate-weight study is registered.
+No registered study covers a replicate fit, so every replicate fit reads experimental, pending
+study `replicate-weight-tmle`.
 
 ## Conditions
 
@@ -108,7 +108,8 @@ the replicate-weight study is registered.
 - Replicate columns built by the declared type's construction. The package reads the PSU groups
   from `id=` or from the columns' zero or up-weighting pattern and refuses a declaration whose
   columns contradict its type.
-- For the refit, a smooth stack: GLM nuisances, a fixed number of targeting steps, and refits
+- For the refit, a smooth stack: GLM nuisances (a theory condition of the expansion, not a
+  claim about any learner's fit), a fixed number of targeting steps, and refits
   that do not separate. A refit that raises withholds the interval. The theorems it extends
   (Krewski and Rao 1981, Theorems 3.3 to 3.5) also ask for bounded stratum sizes and a growing
   number of strata.

@@ -778,7 +778,7 @@ mutation for each.
 `replicate_variance="refit"` on a replicate design ships for an in-sample `TMLE` where this
 jackknife is refused. Its JK1 deletions are these refits, and the refusal rests on the floor
 measurement at 6 to 10 clusters. The refit route therefore requires a design df of at least
-`REPLICATE_DF_FLOOR` (15, provisional until the replicate study runs) on the design and on each
+`REPLICATE_DF_FLOOR` (15, provisional until study `replicate-weight-tmle` runs) on the design and on each
 declared baseline stratum, and refuses below it ([Replicate weights](#replicate-weights)).
 
 ### Replicate weights
@@ -844,7 +844,7 @@ band draws from the refitted covariance through its symmetric square root. `band
 puts each critical value on the estimate's design df. A fit reports no default band, as a
 clustered fit with a t reference does.
 
-The support label reads experimental until the replicate study registers its rows: a fit whose
+The support label reads experimental, pending study `replicate-weight-tmle`: a fit whose
 design and declared baseline strata are at or above `REPLICATE_DF_FLOOR` reads the `"replicate"`
 dependence tier, and one below it `"replicate_below_floor"`, which names the floor in its reason.
 An estimate whose own design df is below the floor, such as an indicator projection over a few

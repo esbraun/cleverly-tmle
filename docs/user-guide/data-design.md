@@ -482,13 +482,14 @@ study = CausalStudy(
 Intervals use a t distribution on the design's degrees of freedom. `Inference(replicate_variance=)`
 chooses how the columns are read ([settings](settings.md)). The default applies each column to
 every row's contribution to the estimate, which costs no refit. `"refit"` fits the whole estimator
-again under each column, which only in-sample TMLE with regression-model learners and at least 15
-degrees of freedom takes.
+again under each column. Its theory needs regression-model nuisances (a fixed number of
+parameters) fitted in sample and at least 15 degrees of freedom, so it refuses other fits.
 
 The two agree when every regression model is right. Choose `"refit"` when you fit in sample with
 regression models that may be wrong, because only the refit counts the uncertainty those models
 add. Keep the default for cross-fitted or machine-learning fits
-([replicate weights](../technical-reference/replicate-weights.md#when-to-choose-the-refit)). No
-validation study covers a replicate fit yet, so its rows read experimental.
+([replicate weights](../technical-reference/replicate-weights.md#when-to-choose-the-refit)). The
+validation study of replicate fits, `replicate-weight-tmle`, has not run yet, so every replicate
+fit reads experimental.
 [Scope and refusals](../technical-reference/scope-and-refusals.md) lists the declarations the
 package refuses and why.
