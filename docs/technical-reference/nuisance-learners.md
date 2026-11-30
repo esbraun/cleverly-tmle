@@ -316,7 +316,7 @@ repeated-sampling claim.
 The user brings the nuisance learners and owns their validation. The package keeps no list of
 certified or failed learners, and a support label never reads the learner beyond the family rules
 below. `result.diagnostics.learners()` (`src/cleverly/validation/_learner_assessment.py`) is the
-tool for that validation on a point-treatment `TMLE`, `CTMLE` or `DRTMLE` fit. A fit of another method is refused with its TMLE
+tool for that validation on a point-treatment `TMLE`, `CTMLE` or `DRTMLE` fit of an arm-coded treatment; a continuous dose waits for Part B of X130. A fit of another method is refused with its TMLE
 counterpart named, and the families that X130's later parts cover (longitudinal, augmented
 trials, effect modification, continuous-time survival and longitudinal, dose response and
 mediation) are refused as an implementation gap. Each check reads the learners through

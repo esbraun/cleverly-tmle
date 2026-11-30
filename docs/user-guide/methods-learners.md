@@ -396,8 +396,9 @@ You bring the prediction models, and you own the check that they are good enough
 does not rate learners or keep a list of approved ones, because whether a learner is good
 enough depends on your data and your sample size. What it gives you is a set of checks that read
 your learners through their effect on the estimate. `result.diagnostics.learners()` runs them on
-a point-treatment TMLE fit, collaborative and DR-TMLE included. Other methods refuse it and name
-the TMLE fit to use instead.
+a point-treatment TMLE fit of a yes-or-no or categorical treatment, collaborative and DR-TMLE
+included. Other methods refuse it and name the TMLE fit to use instead, and a continuous dose
+refuses it until a later release.
 
 ```python
 from cleverly import ModelSpec, TMLEMethod

@@ -2419,6 +2419,12 @@ sizes only the cluster sum is the delta-method variance of the row mean
   Its measurement-error control flow supplies secondary implementation evidence. The package
   does not copy its dtype check, categorical probability reuse, or shared simulation seed. The
   source locator is an implementation reference and not acceptance evidence.
+- Franklin, Schneeweiss, Polinski & Rassen (2014), [*Plasmode simulation for the evaluation of
+  pharmacoepidemiologic methods in complex healthcare databases*](https://doi.org/10.1016/j.csda.2013.10.018),
+  *Computational Statistics & Data Analysis* 72:219-226. Read in the author manuscript,
+  PMC3935334. Sections 2 to 2.6 keep the covariates and exposure and simulate outcomes with a set
+  effect; Section 4 says the conclusions are specific to the source cohort. It is the design of
+  `plasmode`.
 - Politis & Romano (1994), [*Large sample confidence regions based on subsamples under minimal
   assumptions*](https://doi.org/10.1214/aos/1176325770), *Annals of Statistics* 22(4):2031-2050.
   Theorem 2.1 (pages 2033-2034) makes subsampling valid given a limit law at a known rate with

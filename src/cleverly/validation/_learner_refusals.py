@@ -109,7 +109,8 @@ def learner_tools_refusal(result: Any, what: str = "the learner tools") -> Refus
     Returns
     -------
     Refusal or None
-        The record, or ``None`` on a point TMLE, CTMLE or DRTMLE fit.
+        The record, or ``None`` on a point TMLE, CTMLE or DRTMLE fit of an arm-coded
+        treatment. A continuous dose, alone or as a component of a vector, is Part B.
     """
     family = str(getattr(result, "assessment_family", "point"))
     method = _fitted_method(result)
@@ -121,4 +122,11 @@ def learner_tools_refusal(result: Any, what: str = "the learner tools") -> Refus
             alternative=redirect,
         )
     part = _LATER_PARTS.get(family)
-    return None if part is None else _gap(family, part, what)
+    if part is not None:
+        return _gap(family, part, what)
+    data = getattr(result, "data", None)
+    if family == "point" and data is not None and not bool(getattr(data, "has_arms", True)):
+        # A continuous dose, or a vector with a continuous component: its mechanism is a
+        # density or a ratio, whose checks (the PIT and the ratio balance) are Part B.
+        return _gap("continuous-treatment", "B", what)
+    return None
