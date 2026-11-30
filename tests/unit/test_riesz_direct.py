@@ -1328,6 +1328,140 @@ def test_a_solve_at_its_sweep_limit_warns_and_withholds(monkeypatch: pytest.Monk
     assert not all(fit.converged for m in result.stacks[0][0].direct.members for fit in m.fits)
 
 
+def test_a_penalty_search_solve_at_its_limit_warns_and_keeps_the_interval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review 2, m2: only the chosen outer solve gives ``rho``, so only it withholds.
+
+    ``fit_direct`` runs one path per inner fold, then the outer path. Capping the inner
+    paths' solves at one sweep leaves every outer solve exact.
+    """
+    path, descent = min_distance._path, min_distance.coordinate_descent
+    fit = direct_module.fit_direct
+
+    def capped(*args: Any, **kwargs: Any) -> Any:
+        return descent(*args, **(kwargs | {"max_sweeps": 1}))
+
+    def inner_capped(*args: Any, **kwargs: Any) -> Any:
+        calls = []
+
+        def counted(*path_args: Any, **path_kwargs: Any) -> Any:
+            calls.append(1)
+            if len(calls) > kwargs["inner_folds"]:
+                return path(*path_args, **path_kwargs)
+            with monkeypatch.context() as inner:
+                inner.setattr(min_distance, "coordinate_descent", capped)
+                return path(*path_args, **path_kwargs)
+
+        with monkeypatch.context() as outer:
+            outer.setattr(min_distance, "_path", counted)
+            return fit(*args, **kwargs)
+
+    monkeypatch.setattr(direct_module, "fit_direct", inner_capped)
+    frame, _ = _arm_law(400, 24)
+    study = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
+    )
+    with pytest.warns(ConvergenceWarning) as caught:
+        result = study.identify(ATE()).estimate(
+            method="riesz_tmle",
+            outcome_learner=LogisticRegression(max_iter=1000),
+            random_state=0,
+            n_folds=5,
+        )
+    assert result.estimates["ate"].inference != "riesz_score_unsolved"
+    texts = [str(w.message) for w in caught if issubclass(w.category, ConvergenceWarning)]
+    assert any("penalty search" in t and "interval stands" in t for t in texts)
+    assert not any("withheld" in t for t in texts)
+    fits = [fit for m in result.stacks[0][0].direct.members for fit in m.fits]
+    assert all(fit.converged for fit in fits)
+    assert not any(fit.selection_converged for fit in fits)
+
+
+def _wide_moments(p: int = 300, rows: int = 80) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """A dictionary wider than its cell: ``rows`` cell rows of ``p`` columns, among more rows."""
+    rng = np.random.default_rng(5)
+    n = 4 * rows
+    observed = rng.standard_normal((n, p))
+    observed[rows:] = 0.0
+    intervened = rng.standard_normal((n, p))
+    return observed, intervened, np.ones(n)
+
+
+def test_a_theorem_path_on_a_wide_dictionary_solves_at_most_one_program(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review 2, m1: a uniform penalty reads ``t_1 / r`` from one program per training set.
+
+    Each grid value used to solve its own program over all ``p`` columns: 2 to 120 s each
+    at ``p`` from 1,024 to 2,048, hundreds of times per fit.
+    """
+    calls = []
+    program = min_distance.linprog
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        return program(*args, **kwargs)
+
+    monkeypatch.setattr(min_distance, "linprog", counted)
+    observed, intervened, weights = _wide_moments()
+    _, fits = min_distance._path(
+        observed,
+        intervened,
+        weights,
+        min_distance.GRID,
+        c2=0.1,
+        tuning="theorem",
+        c3=1.0,
+        max_iter=1,
+        low=None,
+    )
+    assert fits
+    assert len(calls) <= 1
+
+
+def test_the_reduced_program_and_its_certificates_agree_with_the_full_program() -> None:
+    """The rank-reduced program and the certificates decide as the ``p``-column program does."""
+    from scipy.optimize import linprog
+
+    observed, intervened, weights = _wide_moments(60, 20)
+    gram, moment = moments(observed, intervened, weights)
+    test = min_distance.Boundedness(gram, moment)
+    p = moment.size
+    rng = np.random.default_rng(8)
+    decided = set()
+    for r in np.geomspace(1e-3, 10.0, 25):
+        penalties = r * rng.uniform(0.5, 1.5, p)
+        full = linprog(
+            np.r_[np.zeros(p), 1.0],
+            A_ub=np.block([[-gram, -penalties[:, None]], [gram, -penalties[:, None]]]),
+            b_ub=np.r_[-moment, moment],
+            bounds=[(None, None)] * p + [(0.0, None)],
+            method="highs",
+        )
+        assert full.status == 0
+        if abs(full.x[-1] - 1.0) < 1e-4:
+            continue
+        expected = bool(full.x[-1] <= 1.0)
+        assert test(penalties) is expected
+        decided.add(expected)
+    assert decided == {True, False}
+
+
+def test_a_failed_program_is_a_failure_not_an_unbounded_problem(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review 2, m1: a solver status other than 0 decides nothing and says so."""
+
+    class Failed:
+        status, message, x = 4, "numerical difficulties", np.array([np.nan])
+
+    monkeypatch.setattr(min_distance, "linprog", lambda *args, **kwargs: Failed())
+    gram, moment = np.array([[1.0, 1.0], [1.0, 1.0]]), np.array([1.0, 0.7])
+    with pytest.raises(CleverlyError, match="did not finish"):
+        bounded(gram, moment, np.array([0.14, 0.16]))
+
+
 # ------------------------------------------------------------------ M1: T-CF and T-DMAP
 
 

@@ -1183,9 +1183,10 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             ),
             reason=(
                 "A Riesz-representer TMLE fit whose fluctuation stopped before solving a "
-                "stage's score equation, or whose direct representer's minimum-distance solve "
-                "reached its sweep limit, reports no confidence interval, no p-value and no "
-                "standard error. The stored influence curve then has a nonzero mean, or reads "
+                "stage's score equation, or whose direct representer's minimum-distance "
+                "solve at the chosen penalty reached its sweep limit, reports no confidence "
+                "interval, no p-value and no standard error. The stored influence curve then "
+                "has a nonzero mean, or reads "
                 "a representer that is not the minimizer the rate theorem reads, so the "
                 "curve's spread does not describe it. The fit's warning and "
                 "score_equations() name the stage and the solver's failure. The point estimate "

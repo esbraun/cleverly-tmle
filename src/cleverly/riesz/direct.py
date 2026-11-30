@@ -443,8 +443,10 @@ def fit_point(
     Warns
     -----
     ConvergenceWarning
-        When a member's solve reaches :data:`~cleverly.riesz.min_distance.MAX_SWEEPS`; the
-        engine then withholds the interval (``riesz_score_unsolved``).
+        When a member's solve at the chosen penalty reaches
+        :data:`~cleverly.riesz.min_distance.MAX_SWEEPS`, and the engine then withholds the
+        interval (``riesz_score_unsolved``); or when only a penalty-search solve does, and the
+        interval stands.
     """
     n = data.n
     weights = np.asarray(data.weights, dtype=float)
@@ -489,9 +491,24 @@ def fit_point(
         if unsolved:
             _warn(
                 f"the direct representer of {stage.text(label)} reached {MAX_SWEEPS:,} "
-                f"coordinate-descent sweeps without meeting its stopping rule on outer fold(s) "
-                f"{unsolved}. The point estimate stands; its interval, p-value and band are "
-                "withheld (riesz_score_unsolved).",
+                "coordinate-descent sweeps without meeting its stopping rule at the chosen "
+                f"penalty of outer fold(s) {unsolved}. The point estimate stands; its "
+                "interval, p-value and band are withheld (riesz_score_unsolved).",
+                ConvergenceWarning,
+                stacklevel=2,
+            )
+        searching = [
+            fold
+            for fold, fit in enumerate(fits[level])
+            if fit.converged and not fit.selection_converged
+        ]
+        if searching:
+            _warn(
+                f"the penalty search of the direct representer of {stage.text(label)} reached "
+                f"{MAX_SWEEPS:,} coordinate-descent sweeps on an inner fold of outer fold(s) "
+                f"{searching}, so a held-out loss of the search reads an unfinished solve. "
+                "The chosen penalty's representer is solved on the whole fold, and the "
+                "interval stands.",
                 ConvergenceWarning,
                 stacklevel=2,
             )

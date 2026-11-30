@@ -147,10 +147,10 @@ Learning an estimate's weights directly, without a treatment model (the Riesz re
 roadmap items R1 and R2. `method="riesz_tmle"` fits a point arm mean, an ATE, a risk or odds
 ratio, and a modified treatment policy effect, with the outcome recorded on every row or missing
 at random. `representer=AnalyticRepresenter()` builds the weights from the fitted treatment
-model and gives the numbers of `method="tmle"`. The default, `representer=DirectRiesz()`,
-learns the weights on the same effects without a treatment model. No registered study covers it
-yet, so its estimates read experimental. `effect.available_methods()` gives the reason `riesz_tmle`
-refuses every other effect. Effects
+model and, where `method="tmle"` fits the effect, gives that method's numbers. The default,
+`representer=DirectRiesz()`, learns the weights on the same effects without a treatment model.
+No registered study covers it yet, so its estimates read experimental.
+`effect.available_methods()` gives the reason `riesz_tmle` refuses every other effect. Effects
 found from a causal graph alone, front-door adjustment, instrumental variables (a variable that
 moves the treatment and nothing else), and carrying an effect over to another population have no
 roadmap item and are outside the current scope. The EP learner fits no target other than a
@@ -161,6 +161,13 @@ The numbers of `representer=AnalyticRepresenter()` equal those of `method="tmle"
 targeting step solves. For a yes/no outcome with one value in a whole arm, `riesz_tmle` stops with
 an error, while `method="tmle"` reports the point estimate without an interval
 (`tests/unit/test_riesz_parity.py`).
+
+A cross-fitted modified treatment policy effect with a missing outcome has no `method="tmle"`
+numbers to match: `method="tmle"` refuses it, and roadmap
+[X53](../roadmap.md#x53-missing-outcome-cv-tmle-variants) records it as open for want of a
+study. `riesz_tmle` fits it with either representer, because the theory of the missing-outcome
+representer covers it with the policy in place of the arm. No registered study covers that fit,
+so its estimates read experimental.
 
 ## Extending the package
 

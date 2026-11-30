@@ -108,6 +108,14 @@ class DirectRiesz:
         For ``target="cumulative"``, whose record is an implementation gap, for a value
         outside its range, and for an appendix setting beside ``tuning="theorem"``.
 
+    Notes
+    -----
+    A dictionary with more columns than the member's cell has training rows adds a test of
+    whether each penalty's problem has a minimizer
+    (:class:`~cleverly.riesz.min_distance.Boundedness`): one ``p x p`` eigendecomposition per
+    training set, about a second at ``p = 2,048``, and at most one linear program per training
+    set under the theorem tuning, about 8 s there. The appendix tuning can solve one per pass.
+
     Examples
     --------
     >>> from cleverly.riesz import DirectRiesz

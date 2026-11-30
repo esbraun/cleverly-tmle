@@ -61,6 +61,7 @@ __all__ = [
     "APPENDIX_GRID",
     "APPENDIX_OFFSET",
     "GRID",
+    "Boundedness",
     "DirectFit",
     "Solve",
     "bounded",
@@ -230,13 +231,112 @@ class Solve:
     converged: bool
 
 
+class Boundedness:
+    """Whether ``1/2 rho' G rho - M' rho + sum_k r_k |rho_k|`` is bounded below, at any ``r``.
+
+    The problem is bounded exactly when no direction ``v`` with ``G v = 0`` has
+    ``M' v > sum_k r_k |v_k|``; by duality, when ``t = min_u max_k |(M - G u)_k| / r_k <= 1``.
+    ``M - G u`` runs over ``M_N + range(G)``, with ``M_N`` the part of ``M`` outside the range,
+    so the program is solved over the ``rank(G)`` coordinates of an orthonormal basis of the
+    range rather than over all ``p`` columns. One eigendecomposition of ``G`` serves every
+    penalty of a path, and three exact checks come first:
+
+    - ``M_N = 0``: bounded at any penalty (the ordinary case, with fewer columns than rows);
+    - ``|M_N|_k <= r_k`` for every ``k``: bounded, with ``u`` the least-squares solution;
+    - ``|M_N|^2 > sum_k r_k |M_N|_k``: unbounded along ``v = M_N``, which lies in the null space.
+
+    Only a penalty between the two certificates reaches the linear program. A uniform
+    penalty, the theorem tuning's, reads ``t = t_1 / r`` from one program at ``r = 1``.
+
+    Parameters
+    ----------
+    gram : ndarray of shape (p, p)
+        ``G``, positive semidefinite.
+    moment : ndarray of shape (p,)
+        ``M``.
+
+    Notes
+    -----
+    The cost is one ``p x p`` eigendecomposition per training set, about a second at
+    ``p = 2,048``, and a program of ``rank(G) + 1`` variables and ``2 p`` constraints only for
+    a penalty no certificate decides: about 8 s at ``p = 2,048`` with a rank of 600, and at
+    most one per training set under the theorem tuning.
+    """
+
+    def __init__(self, gram: FloatArray, moment: FloatArray) -> None:
+        g = np.asarray(gram, dtype=float)
+        m = np.asarray(moment, dtype=float)
+        values, vectors = np.linalg.eigh(g)
+        floor = float(np.max(np.abs(values), initial=0.0)) * g.shape[0] * np.finfo(float).eps
+        self._basis = vectors[:, values > floor]
+        self._outside = m - self._basis @ (self._basis.T @ m)
+        scale = 1.0 + float(np.max(np.abs(m), initial=0.0))
+        self._in_range = float(np.max(np.abs(self._outside), initial=0.0)) <= RANGE_TOL * scale
+        self._uniform: float | None = None
+
+    def __call__(self, penalties: FloatArray) -> bool:
+        """Whether the problem at ``penalties`` has a minimizer.
+
+        Parameters
+        ----------
+        penalties : ndarray of shape (p,)
+            ``r_k``, nonnegative.
+
+        Returns
+        -------
+        bool
+            Whether a minimizer exists.
+
+        Raises
+        ------
+        CleverlyError
+            When the linear program fails, which decides nothing.
+        """
+        if self._in_range:
+            return True
+        r = np.asarray(penalties, dtype=float)
+        outside = np.abs(self._outside)
+        if np.all(outside <= r * (1.0 + BOUND_TOL)):
+            return True
+        if float(outside @ outside) > float(r @ outside) * (1.0 + BOUND_TOL):
+            return False
+        if np.all(r == r[0]) and r[0] > 0.0:
+            if self._uniform is None:
+                self._uniform = self._ratio(np.ones_like(r))
+            return self._uniform <= r[0] * (1.0 + BOUND_TOL)
+        return self._ratio(r) <= 1.0 + BOUND_TOL
+
+    def _ratio(self, r: FloatArray) -> float:
+        """``min_y max_k |(M_N + Q y)_k| / r_k``, with ``Q`` the range basis."""
+        q = self._basis
+        k = q.shape[1]
+        # Variables (y, t): minimize t subject to -t r <= M_N + Q y <= t r.
+        program = linprog(
+            np.r_[np.zeros(k), 1.0],
+            A_ub=np.block([[q, -r[:, None]], [-q, -r[:, None]]]),
+            b_ub=np.r_[-self._outside, self._outside],
+            bounds=[(None, None)] * k + [(0.0, None)],
+            # The interior-point method with its crossover to a basic solution is several
+            # times faster than simplex on these dense programs and as exact.
+            method="highs-ipm",
+        )
+        if program.status != 0:
+            raise CleverlyError(
+                "the test of whether the direct representer's minimum-distance problem has a "
+                f"minimizer did not finish (HiGHS status {program.status}: {program.message}), "
+                "so the fit cannot tell whether the Riesz loss is bounded.",
+                alternative=(
+                    "Use a smaller dictionary or representer=AnalyticRepresenter(), or report "
+                    "the data that produced this."
+                ),
+            )
+        return float(program.x[-1])
+
+
 def bounded(gram: FloatArray, moment: FloatArray, penalties: FloatArray) -> bool:
     """Whether ``1/2 rho' G rho - M' rho + sum_k r_k |rho_k|`` is bounded below.
 
-    It is when ``M`` lies in the range of ``G``. Otherwise the linear program
-    ``t = min_u max_k |(M - G u)_k| / r_k`` decides: the problem is bounded exactly when
-    ``t <= 1``, the dual of no direction ``v`` with ``G v = 0`` and
-    ``M' v > sum_k r_k |v_k|``.
+    One-penalty form of :class:`Boundedness`.
 
     Parameters
     ----------
@@ -251,25 +351,13 @@ def bounded(gram: FloatArray, moment: FloatArray, penalties: FloatArray) -> bool
     -------
     bool
         Whether a minimizer exists.
+
+    Raises
+    ------
+    CleverlyError
+        When the linear program fails.
     """
-    g = np.asarray(gram, dtype=float)
-    m = np.asarray(moment, dtype=float)
-    r = np.asarray(penalties, dtype=float)
-    projected = g @ np.linalg.lstsq(g, m, rcond=None)[0]
-    if float(np.max(np.abs(m - projected), initial=0.0)) <= RANGE_TOL * (
-        1.0 + float(np.max(np.abs(m), initial=0.0))
-    ):
-        return True
-    p = m.shape[0]
-    # Variables (u, t): minimize t subject to -t r <= M - G u <= t r.
-    program = linprog(
-        np.r_[np.zeros(p), 1.0],
-        A_ub=np.block([[-g, -r[:, None]], [g, -r[:, None]]]),
-        b_ub=np.r_[-m, m],
-        bounds=[(None, None)] * p + [(0.0, None)],
-        method="highs",
-    )
-    return bool(program.status == 0 and program.x[-1] <= 1.0 + BOUND_TOL)
+    return Boundedness(gram, moment)(penalties)
 
 
 def unbounded_error(where: str, scope: str) -> CleverlyError:
@@ -495,8 +583,12 @@ class DirectFit:
     sweeps : int
         The coordinate-descent sweeps of the final solve.
     converged : bool
-        Whether every solve, of the inner folds and of the final fit, met the stopping rule
-        before :data:`MAX_SWEEPS`.
+        Whether the final solve, at the chosen penalty on the whole training fold, met the
+        stopping rule before :data:`MAX_SWEEPS`. Only this solve gives ``rho``.
+    selection_converged : bool
+        Whether every inner-fold solve of the penalty search met it; ``True`` when the
+        penalty is fixed. A solve that did not still ranks its grid value by a held-out loss,
+        and the chosen value is refitted on the whole fold, so this does not move ``rho``.
     passes : int
         The appendix tuning's loading passes; 1 for the theorem tuning.
     grid : tuple of float
@@ -519,6 +611,7 @@ class DirectFit:
     tuning: Literal["theorem", "appendix"]
     sweeps: int
     converged: bool
+    selection_converged: bool
     passes: int
     grid: tuple[float, ...]
     losses: tuple[float, ...]
@@ -582,12 +675,13 @@ def _path(
     scales = column_scales(observed, weights)
     bt, bst = observed / scales, intervened / scales
     gram, moment = moments(bt, bst, weights)
+    holds = Boundedness(gram, moment)
     start = np.zeros(p)
     fits: dict[float, tuple[Solve, int, float]] = {}
     for c1 in sorted(grid, reverse=True):
         level = penalty_level(n, p, c1, c2)
         if tuning == "theorem":
-            if not bounded(gram, moment, np.full(p, level)):
+            if not holds(np.full(p, level)):
                 break
             solve = coordinate_descent(gram, moment, np.full(p, level), start)
             fits[c1] = (solve, 1, level)
@@ -603,7 +697,7 @@ def _path(
         for passes in range(1, max_iter + 1):
             penalties = level * (_loadings(bt, bst, weights, alpha) + APPENDIX_OFFSET)
             penalties[0] *= c3
-            if not bounded(gram, moment, penalties):
+            if not holds(penalties):
                 unbounded = True
                 break
             solve = coordinate_descent(gram, moment, penalties, rho)
@@ -737,7 +831,7 @@ def fit_direct(
     if chosen not in fits:
         raise unbounded_error(where, f"at the chosen penalty c1={chosen:g}")
     solve, passes, level = fits[chosen]
-    converged = inner_converged and all(item[0].converged for item in fits.values())
+    converged = solve.converged
     n = b.shape[0]
     return DirectFit(
         scales=scales,
@@ -749,6 +843,7 @@ def fit_direct(
         tuning=tuning,
         sweeps=solve.sweeps,
         converged=converged,
+        selection_converged=inner_converged,
         passes=passes,
         grid=tuple(float(c) for c in searched),
         losses=losses,
