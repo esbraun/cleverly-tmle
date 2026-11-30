@@ -815,6 +815,32 @@ class TestRepeatStabilityReading:
 class TestPublishedVerdicts:
     """The deterministic half of the published verdicts, recomputed from the rows."""
 
+    def test_the_riesz_floor_and_separation_rows_read_their_own_endpoints(
+        self, study: StudyRecord
+    ) -> None:
+        """R1: each ``coverage_floor`` and ``paired_separation`` row's verdict is its own.
+
+        A floor row passes when its exact 99% coverage lower bound clears the declared floor.
+        A separation positive passes when its absolute-bias upper bound falls below the pair's
+        threshold ``tau``, and its control (the detection check) when its lower bound exceeds
+        half the exact limit.
+        """
+        families = {"coverage_floor", "paired_separation"}
+        if not families & set(study.property_cells):
+            pytest.skip("study declares no coverage-floor or paired-separation cell")
+        published = property_verdicts.read_property_table(study)
+        for row in published.loc[published["property"].isin(families)].itertuples():
+            if row.property == "coverage_floor":
+                expected = row.coverage_ci_lower >= study.margins.coverage_floor
+            elif row.role == "control":
+                expected = row.raw_bias_lower > row.limit / 2
+            else:
+                expected = row.raw_bias_upper < row.tau
+            assert bool(row.passed) is bool(expected), (
+                f"{row.property}/{row.cell} publishes passed={row.passed} against its own "
+                f"endpoints"
+            )
+
     def test_the_bias_and_coverage_intervals_are_the_rows_own(
         self, study: StudyRecord, rows: pd.DataFrame
     ) -> None:
@@ -1469,7 +1495,26 @@ class TestPublishedVerdicts:
                 # declares the stratum curve without its fold share and the marginal curve
                 # without its share term. ``learned-rule-in-sample`` declares an interpolating
                 # learner fitted in sample, read with its own curve's SE.
-                if suffix in (
+                cv_lower = getattr(row, "cv_ci_lower", float("nan"))
+                if pd.notna(cv_lower):
+                    # R1 ``riesz_tmle`` studies read calibration on the control-variate leg:
+                    # its SE-ratio interval in band with the coverage interval for a positive,
+                    # wholly below the band for the plug-in-only control.
+                    low, high = study.margins.calibration_se_ratio
+                    if suffix == "plugin_only_control":
+                        expected = row.cv_ci_upper < low
+                    else:
+                        assert row.role == "positive", (
+                            f"{row.cell} is neither a declared control nor a positive arm"
+                        )
+                        expected = (
+                            low <= cv_lower <= row.cv_ci_upper <= high
+                            and study.margins.calibration_coverage[0]
+                            <= row.coverage_ci_lower
+                            <= row.coverage_ci_upper
+                            <= study.margins.calibration_coverage[1]
+                        )
+                elif suffix in (
                     "shrunken_se_control",
                     "term_dropped_control",
                     "population_truth_control",
@@ -1624,7 +1669,12 @@ class TestPublishedVerdicts:
                 assert bool(row.passed) is bool(expected), (
                     f"{row.cell} publishes passed={row.passed} against its legs and tails"
                 )
-        ssw = published.iloc[0:0] if study.slug == "asymmetric-wald" else published
+        # The R1 ``riesz_tmle`` studies' ``reported`` rows carry no legs and state no verdict.
+        ssw = (
+            published.iloc[0:0]
+            if study.slug == "asymmetric-wald" or study.slug.startswith("riesz-")
+            else published
+        )
         two_legs = ssw.loc[ssw["property"].isin(SMALL_SAMPLE_TWO_LEG_PROPERTIES)]
         for row in two_legs.itertuples():
             expected = row.lower_leg_ci_lower >= 0.92 and row.shown_ci_upper <= 0.98
@@ -2125,6 +2175,10 @@ def _alternatives_hold(frame: pd.DataFrame) -> bool:
 #: positive row's equivalence interval inside the margin, a control's outside it.
 BIAS_GATED_PROPERTIES = frozenset(
     {
+        # R1 ``riesz_tmle`` union-model bias: a positive inside the margin, a both-wrong control
+        # wholly outside it.
+        "union_bias",
+        "regimen_bias",
         "categorical_probability_necessity",
         "mechanism_requirement",
         "cap_necessity",
@@ -2226,6 +2280,12 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # Checked row by row below.
         "policy_variance",
         "policy_calibration",
+        # R1 ``riesz_tmle`` studies: a ``coverage_floor`` row answers to its exact coverage lower
+        # bound, and a ``paired_separation`` positive to its absolute-bias upper bound below
+        # the pair's threshold, its control to the detection check. Checked row by row in
+        # ``test_the_riesz_floor_and_separation_rows_read_their_own_endpoints``.
+        "coverage_floor",
+        "paired_separation",
         # ``boundary-node-ltmle``: a supplemented row answers to its bias, its firing floor
         # where gated and the zero-cell floor where declared; the paired control to its two
         # clauses on the control's firing draws; the other arms carry the diagnostic role.

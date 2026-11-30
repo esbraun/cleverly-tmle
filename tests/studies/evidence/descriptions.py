@@ -14048,8 +14048,8 @@ _RZ_CALIBRATION = (
 )
 _RZ_CALIBRATION_CONTROL = "control-variate SE-ratio interval must fall wholly below 0.93"
 _RZ_ORACLE = (
-    "the pooled variance of the oracle term over its efficiency bound within 0.005 of 1, and "
-    "its mean within 4 SEs of 0"
+    "the pooled variance of the oracle term over the variance of the influence curve at the "
+    "truth within 0.005 of 1, and its mean within 4 SEs of 0"
 )
 _RZ_FLOOR = "exact 99% lower bound of coverage at least 0.90"
 _RZ_POINT_ARMS = {
@@ -14147,8 +14147,8 @@ PROPERTIES.update(
             "the Wald interval keeps at least 90% coverage when only the representer is right"
         ),
         "oracle_condition": (
-            "the oracle term of the control-variate calibration reading has the efficient "
-            "variance and mean zero on the run's own draws"
+            "the oracle term of the control-variate calibration reading has the variance of the "
+            "influence curve at the truth and mean zero on the run's own draws"
         ),
         "paired_separation": (
             "a direct fit with a wrong outcome regression stays well below the bias of the "
@@ -14208,10 +14208,10 @@ def _rz_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
                     table[(slug, "paired_separation", key)] = (
                         words,
                         (
-                            "99% lower bound of |bias| above half its exact limit "
+                            "99% lower bound of the absolute bias above half its exact limit "
                             "(the detection check)"
                             if arm == "C-additive"
-                            else "99% upper bound of |bias| below half the smaller of "
+                            else "99% upper bound of the absolute bias below half the smaller of "
                             "C-additive's lower bound and its exact limit"
                         ),
                     )

@@ -1184,7 +1184,7 @@ def _riesz_measured(row: Any, family: str) -> str | None:
         )
     if family == "paired_separation":
         return (
-            f"|bias| {_interval(row.raw_bias_lower, row.raw_bias_upper)}, "
+            f"absolute bias {_interval(row.raw_bias_lower, row.raw_bias_upper)}, "
             f"threshold {render(float(row.tau))}, exact limit {render(float(row.limit))}"
         )
     if family == "c1_edges":
