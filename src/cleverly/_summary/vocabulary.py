@@ -5338,6 +5338,9 @@ BLIP_PROJECTION_INTERCEPT: Final = (
     "intercept of the best weighted linear summary of the effect on {Y} of {change} at time "
     "{t}, with earlier treatments as observed and later treatments at their reference"
 )
+BLIP_RISK_BY: Final = "the risk of {event} by time {h}"
+BLIP_REPEATED_AT: Final = "{Y} at time {h}"
+BLIP_LEVELS_AT: Final = "{levels}, at times {horizons}"
 BLIP_WEIGHT: Final = "weight"
 BLIP_WEIGHT_UNIFORM: Final = "uniform"
 BLIP_WEIGHT_KNOWN: Final = "declared"
@@ -5355,7 +5358,9 @@ BLIP_PROJECTION_CONSTRUCTION: Final = (
 )
 BLIP_NODE_FITS: Final = "Each node's own fit is result.node_fit(t)."
 
-BLIP_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType({"blip_projection": "note"})
+BLIP_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
+    {"blip_projection": "note", "blip_at_risk": "note"}
+)
 NOTE_CODES = MappingProxyType({**NOTE_CODES, **BLIP_NOTE_CODES})
 
 BLIP_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
@@ -5366,6 +5371,10 @@ BLIP_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "under identification, positivity and the estimator's rate conditions they target "
             "the summary asymptotically. The summary equals the structural blip coefficients "
             "when the blip is linear."
+        ),
+        "blip_at_risk": (
+            "On an event outcome each node's summary is taken over the units still at risk "
+            "at that node, so it describes the effect among those who reached it event-free."
         ),
     }
 )

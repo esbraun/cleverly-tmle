@@ -599,7 +599,7 @@ def test_m13_the_sub_panel_weights_in_the_post_node_curve_break_the_curve(
         [
             (
                 "post[rows] = phi * (weight * kappa * difference)[:, None]",
-                "post[rows] = phi * (weight * kappa * difference * np.asarray(sub.weights)"
+                "post[rows] = phi * (weight * kappa * difference * np.asarray(fit.data.weights)"
                 " / observation[rows])[:, None]",
             )
         ],

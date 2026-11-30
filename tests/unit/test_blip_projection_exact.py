@@ -374,7 +374,7 @@ def test_m7_a_cell_specific_weight_moves_the_projection(monkeypatch: pytest.Monk
     """``w`` on the level's cell and one on the reference cell: ``b = P_n phi (w Q_a - Q_r)``."""
     edit = (
         "beta = np.linalg.solve(gram, scaled.T @ effect / n)",
-        "beta = np.linalg.solve(gram, (scaled.T @ raw[:, k]"
+        "beta = np.linalg.solve(gram, (scaled.T @ raw[:, _level_index(node, level)]"
         " - (phi * observation[rows][:, None]).T @ raw[:, reference]) / n)",
     )
     mutate(monkeypatch, module, module, "_read_node", [edit])

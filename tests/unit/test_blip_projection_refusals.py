@@ -16,7 +16,7 @@ import pandas as pd
 import pytest
 
 from cleverly.datasets import make_longitudinal, make_longitudinal_survival
-from cleverly.exceptions import CapabilityError, RefusalReason
+from cleverly.exceptions import CapabilityError, DataError, RefusalReason
 from cleverly.learners import GLM
 from cleverly.longitudinal import BlipProjection
 from cleverly.msm import MSM
@@ -129,29 +129,92 @@ def test_a_held_design_redirects() -> None:
     assert str(error.refusal.condition).startswith("a held design has one decision at node 1")
 
 
-def test_a_survival_outcome_is_not_built_yet() -> None:
-    frame, _ = make_longitudinal_survival(n=200, seed=0)
-    error = _refused(
-        lambda: _estimator().fit(
-            frame,
-            outcome=["Y1", "Y2"],
-            treatment=["A1", "A2"],
-            baseline=["W1", "W2"],
-            time_varying=[[], ["L2"]],
-            censoring=["C1", "C2"],
-        ),
-        RefusalReason.IMPLEMENTATION_GAP,
-    )
-    assert error.refusal.roadmap == "X99"
+SURVIVAL: dict[str, Any] = {
+    "outcome": ["Y1", "Y2"],
+    "treatment": ["A1", "A2"],
+    "baseline": ["W1", "W2"],
+    "time_varying": [[], ["L2"]],
+    "censoring": ["C1", "C2"],
+}
 
 
-def test_horizons_and_eliminate_are_not_built_yet() -> None:
-    assert _refused(lambda: _estimator(horizons=[2]), RefusalReason.IMPLEMENTATION_GAP)
+def _survival_frame() -> pd.DataFrame:
+    frame, _ = make_longitudinal_survival(n=400, seed=1)
+    return frame
+
+
+def test_a_horizon_before_a_declared_node_is_refused() -> None:
     error = _refused(
-        lambda: _estimator().fit(_frame(), eliminate=["D"], **COLUMNS),
-        RefusalReason.IMPLEMENTATION_GAP,
+        lambda: _estimator(horizons=[1, 2]).fit(_survival_frame(), **SURVIVAL),
+        RefusalReason.INVALID_DECLARATION,
     )
-    assert error.refusal.roadmap == "X99"
+    assert str(error.refusal.condition) == (
+        "the blip at node 2 is an effect on an outcome after node 2; horizon 1 is measured "
+        "before the treatment it would measure."
+    )
+
+
+def test_a_horizon_before_the_only_declared_node_is_refused_and_a_later_one_fits() -> None:
+    _refused(
+        lambda: _estimator(nodes=[2], horizons=[1]).fit(_survival_frame(), **SURVIVAL),
+        RefusalReason.INVALID_DECLARATION,
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = _estimator(nodes=[1], horizons=[1]).fit(_survival_frame(), **SURVIVAL)
+    assert list(result) == [
+        "blip_projection[A1:1.0:intercept @ t=1]",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("horizons", "words"),
+    [
+        ([0], "a horizon is a node from 1 to 2"),
+        ([3], "a horizon is a node from 1 to 2"),
+        ([2, 2], "repeats a time point"),
+        ([], "is empty"),
+        ([True], "is a time point"),
+    ],
+)
+def test_a_malformed_horizon_is_refused(horizons: list[Any], words: str) -> None:
+    error = _refused(
+        lambda: _estimator(horizons=horizons).fit(_survival_frame(), **SURVIVAL),
+        RefusalReason.INVALID_DECLARATION,
+    )
+    assert words in str(error.refusal.condition)
+
+
+def test_horizons_on_an_end_of_study_outcome_are_refused() -> None:
+    error = _refused(
+        lambda: _estimator(horizons=[2]).fit(_frame(), **COLUMNS),
+        RefusalReason.INVALID_DECLARATION,
+    )
+    assert str(error.refusal.condition).startswith(
+        "horizons= applies to a survival, competing-risk or repeated outcome"
+    )
+
+
+def test_eliminate_without_competing_causes_is_refused_before_any_learner() -> None:
+    with pytest.raises(DataError, match="competing"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        _estimator().fit(_survival_frame(), eliminate=["D"], **SURVIVAL)
+    assert Counting.fits == 0
+
+
+def test_a_survival_outcome_reports_each_horizon_from_the_node() -> None:
+    """With no declaration, node 1 reports horizons 1 and 2 and node 2 horizon 2."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = _estimator().fit(_survival_frame(), **SURVIVAL)
+    assert list(result) == [
+        "blip_projection[A1:1.0:intercept @ t=1]",
+        "blip_projection[A1:1.0:intercept @ t=2]",
+        "blip_projection[A2:1.0:intercept @ t=2]",
+    ]
+    assert [node.horizons for node in result.config.nodes] == [(1, 2), (2,)]
+    frame = result.blip(1)
+    assert list(frame["horizon"]) == [1, 2]
 
 
 def test_censoring_before_a_declared_node_runs_the_pre_node_stage() -> None:

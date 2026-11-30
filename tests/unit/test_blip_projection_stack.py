@@ -386,8 +386,8 @@ def test_m19_stage_b_regressed_from_the_targeted_values_reads_the_held_out_rows(
         "_read_node",
         [
             (
-                "[_targets(node, phi, weight, values, column) for values in msm_fit.fold_first]",
-                "[targeted for values in msm_fit.fold_first]",
+                "[_targets(node, phi, weight, chosen) for chosen in per_fold]",
+                "[targeted for chosen in per_fold]",
             )
         ],
     )

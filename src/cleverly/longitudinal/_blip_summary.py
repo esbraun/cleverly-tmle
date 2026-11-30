@@ -56,22 +56,35 @@ def blip_meaning(result: BlipProjectionResult, name: str) -> str:
     from .blip import blip_name
 
     for node in result.config.nodes:
-        for level in node.contrasts:
-            for feature in node.features:
-                if blip_name(node, level, feature) != name:
-                    continue
-                change = vocabulary.STRUCTURAL_LEVEL.format(
-                    A=node.treatment, level=level, ref=node.reference
-                )
-                template = (
-                    vocabulary.BLIP_PROJECTION_INTERCEPT
-                    if feature == _INTERCEPT
-                    else vocabulary.BLIP_PROJECTION_MEANING
-                )
-                return template.format(
-                    feature=feature, Y=_outcome(result), change=change, t=node.time
-                )
+        for slot in node.slots:
+            for level in node.contrasts:
+                for feature in node.features:
+                    if blip_name(node, level, feature, slot) != name:
+                        continue
+                    change = vocabulary.STRUCTURAL_LEVEL.format(
+                        A=node.treatment, level=level, ref=node.reference
+                    )
+                    template = (
+                        vocabulary.BLIP_PROJECTION_INTERCEPT
+                        if feature == _INTERCEPT
+                        else vocabulary.BLIP_PROJECTION_MEANING
+                    )
+                    return template.format(
+                        feature=feature, Y=_slot_outcome(result, slot), change=change, t=node.time
+                    )
     return name
+
+
+def _slot_outcome(result: BlipProjectionResult, slot: tuple[str | None, int | None]) -> str:
+    """The outcome a slot's coefficients are about: the outcome, or its risk or mean at a time."""
+    cause, horizon = slot
+    if horizon is None:
+        return _outcome(result)
+    if result.data.is_repeated:
+        return vocabulary.BLIP_REPEATED_AT.format(Y=_outcome(result), h=horizon)
+    return vocabulary.BLIP_RISK_BY.format(
+        event=_outcome(result) if cause is None else cause, h=horizon
+    )
 
 
 def _features_table(result: BlipProjectionResult) -> SummaryTable:
@@ -83,6 +96,10 @@ def _features_table(result: BlipProjectionResult) -> SummaryTable:
     rows = []
     for node in result.config.nodes:
         levels = f"{', '.join(str(level) for level in node.contrasts)} against {node.reference}"
+        if node.horizons:
+            levels = vocabulary.BLIP_LEVELS_AT.format(
+                levels=levels, horizons=", ".join(str(h) for h in node.horizons)
+            )
         features = ", ".join(node.features)
         rows.append(
             (
@@ -167,6 +184,8 @@ def _notes(result: BlipProjectionResult) -> list[Note]:
             notes.append(
                 note("in_sample_flexible", vocabulary.NOTE_TEXTS["in_sample_flexible_longitudinal"])
             )
+    if result.data.is_survival or result.data.is_competing:
+        notes.append(note("blip_at_risk", vocabulary.NOTE_TEXTS["blip_at_risk"]))
     if result.data.is_weighted:
         notes.append(note("weighted_population", vocabulary.NOTE_TEXTS["weighted_population"]))
     notes.extend(_warning_notes(result.fit_warnings))

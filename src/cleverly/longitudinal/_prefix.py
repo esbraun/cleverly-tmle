@@ -51,6 +51,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 
@@ -89,6 +90,12 @@ _FILLER = 0.5
 class PrefixRetention:
     """The full panel's censoring mechanism at the observed histories before a node.
 
+    On data that eliminates competing causes, the retention at node :math:`s` is the product
+    of the censoring factor :math:`P(C_s = 1 \\mid H_s, A_s)` and the competing factor
+    :math:`P(D_s = 0 \\mid H_s, A_s, C_s = 1)`, as
+    :attr:`~cleverly.longitudinal.sequential.Mechanism.censoring_observed` holds it: the
+    prevented law removes both before the node.
+
     Parameters
     ----------
     factors : FloatArray
@@ -103,6 +110,12 @@ class PrefixRetention:
         The nodes, counted from one, whose retention is declared known.
     constant_nodes : tuple of int
         The nodes at which no eligible unit was censored, so the factor is one.
+    competing : FloatArray or None
+        ``(n, m)``: the competing factor alone on data that eliminates competing causes,
+        ``None`` on any other; ``factors`` already holds its product with the censoring
+        factor.
+    competing_diagnostics : tuple of tuple of SuperLearnerDiagnostics
+        The learner diagnostics of each node's competing-factor fit; empty without one.
     """
 
     factors: FloatArray
@@ -110,6 +123,8 @@ class PrefixRetention:
     diagnostics: tuple[tuple[SuperLearnerDiagnostics, ...], ...]
     known_nodes: tuple[int, ...]
     constant_nodes: tuple[int, ...]
+    competing: FloatArray | None = None
+    competing_diagnostics: tuple[tuple[SuperLearnerDiagnostics, ...], ...] = ()
 
     def through(self, time: int) -> FloatArray:
         """:math:`\\hat{\\bar\\pi}_{time}`, one at ``time = 0``.
@@ -137,6 +152,7 @@ def fit_prefix_retention(
     learner: Learner,
     g_bounds: tuple[float, float],
     n_jobs: int = 1,
+    competing_learner: Learner | None = None,
 ) -> PrefixRetention:
     """Fit the retention at nodes ``1, ..., last``, out of fold above one fold.
 
@@ -145,7 +161,9 @@ def fit_prefix_retention(
     (:meth:`~cleverly.longitudinal.LongitudinalData.history_design` with the node's own
     treatment), with the observation weights.  A declared retention is read, and one declared
     in the sample beside weights is composed with the learner as there.  No treatment
-    mechanism is fitted: treatment before a declared node is natural.
+    mechanism is fitted: treatment before a declared node is natural.  On data that eliminates
+    competing causes the competing factor is fitted as ``fit_mechanism`` fits it, on the rows
+    that passed the censoring node, and the node's retention is the product.
 
     Parameters
     ----------
@@ -161,6 +179,8 @@ def fit_prefix_retention(
         The bounds of each cumulative probability; only the lower one binds a retention.
     n_jobs : int, default=1
         Workers across the folds of each node.
+    competing_learner : Learner or None, default=None
+        The resolved learner of the competing factor; ``None`` takes ``learner``.
 
     Returns
     -------
@@ -171,37 +191,45 @@ def fit_prefix_retention(
     diagnostics: list[tuple[SuperLearnerDiagnostics, ...]] = []
     known: list[int] = []
     constant: list[int] = []
+    competing: list[FloatArray] = []
+    competing_diagnostics: list[tuple[SuperLearnerDiagnostics, ...]] = []
     for time in range(1, last + 1):
-        if not data.censoring_names:
-            factors.append(np.ones(data.n))
-            diagnostics.append(())
-            constant.append(time)
-            continue
         at_risk = np.asarray(
             data.uncensored_through(time - 1) & data.event_free_through(time - 1), dtype=bool
         )
-        divided = divided_censoring_at(data, time)
-        if divided is not None:
-            factors.append(np.nan_to_num(np.asarray(divided, dtype=float), nan=1.0))
-            diagnostics.append(())
+        censoring, still = _censoring_factor(data, folds, time, at_risk, learner, n_jobs)
+        diagnostics.append(censoring.diagnostics if censoring is not None else ())
+        if censoring is None:
+            kept = np.ones(data.n)
+        elif isinstance(censoring, _Known):
+            kept = censoring.factor
             known.append(time)
+        else:
+            kept = np.asarray(censoring.observed, dtype=float)
+        if not data.eliminated:
+            factors.append(kept)
+            if still:
+                constant.append(time)
             continue
-        factor = _retention_factor(
+        # The competing factor: P(D_t = 0 | H_t, C_t = 1), on the rows that passed the
+        # censoring node, as fit_mechanism fits it.
+        assert data.retained is not None
+        spared = _retention_factor(
             data,
             (),
             time,
-            at_risk,
-            target=data.censoring_target[:, time - 1],
-            learner=learner,
+            at_risk & data.retained[:, time - 1],
+            target=data.uncensored[:, time - 1],
+            learner=learner if competing_learner is None else competing_learner,
             folds=folds,
             n_jobs=n_jobs,
             keep_models=False,
-            key="observed_censoring",
-            declared=tilted_censoring_at(data, time),
+            key="observed_competing",
         )
-        factors.append(np.asarray(factor.observed, dtype=float))
-        diagnostics.append(factor.diagnostics)
-        if factor.constant:
+        competing.append(np.asarray(spared.observed, dtype=float))
+        competing_diagnostics.append(spared.diagnostics)
+        factors.append(kept * competing[-1])
+        if still and spared.constant:
             constant.append(time)
     matrix = np.column_stack(factors) if factors else np.ones((data.n, 0))
     running = np.cumprod(matrix, axis=1)
@@ -212,7 +240,51 @@ def fit_prefix_retention(
         diagnostics=tuple(diagnostics),
         known_nodes=tuple(known),
         constant_nodes=tuple(constant),
+        competing=np.column_stack(competing) if competing else None,
+        competing_diagnostics=tuple(competing_diagnostics),
     )
+
+
+@dataclass(frozen=True)
+class _Known:
+    """A declared censoring factor: no learner, no diagnostics."""
+
+    factor: FloatArray
+    diagnostics: tuple[SuperLearnerDiagnostics, ...] = ()
+
+
+def _censoring_factor(
+    data: LongitudinalData,
+    folds: Folds,
+    time: int,
+    at_risk: BoolArray,
+    learner: Learner,
+    n_jobs: int,
+) -> tuple[Any, bool]:
+    """The censoring factor at ``time``, and whether no eligible unit was censored there.
+
+    ``None`` without censoring columns, a :class:`_Known` for a declared factor, and the
+    fitted factor otherwise.
+    """
+    if not data.censoring_names:
+        return None, True
+    divided = divided_censoring_at(data, time)
+    if divided is not None:
+        return _Known(np.nan_to_num(np.asarray(divided, dtype=float), nan=1.0)), False
+    factor = _retention_factor(
+        data,
+        (),
+        time,
+        at_risk,
+        target=data.censoring_target[:, time - 1],
+        learner=learner,
+        folds=folds,
+        n_jobs=n_jobs,
+        keep_models=False,
+        key="observed_censoring",
+        declared=tilted_censoring_at(data, time),
+    )
+    return factor, bool(factor.constant)
 
 
 @dataclass(frozen=True)
@@ -276,8 +348,31 @@ class PrefixFit:
 
 
 def _observed_after(data: LongitudinalData, time: int) -> BoolArray:
-    """The rows still in the study after node ``time``: :math:`\\bar C_{time} = 1`."""
-    return np.asarray(data.uncensored_through(time) & data.event_free_through(time), dtype=bool)
+    """The rows at risk at node ``time`` that passed its censoring: :math:`\\bar C_{time} = 1`.
+
+    On a survival outcome this holds the rows whose event fell at ``time``, whose next value
+    is zero (:func:`_dead_at`).
+    """
+    return np.asarray(data.uncensored_through(time) & data.event_free_through(time - 1), dtype=bool)
+
+
+def _at_risk(data: LongitudinalData, time: int) -> BoolArray:
+    """The rows in the study at node ``time``: uncensored and event-free before it."""
+    return np.asarray(
+        data.uncensored_through(time - 1) & data.event_free_through(time - 1), dtype=bool
+    )
+
+
+def _dead_at(data: LongitudinalData, time: int) -> BoolArray:
+    """The rows observed after node ``time`` whose event fell at ``time``.
+
+    The target is a function of :math:`H_t` carrying :math:`1\\{\\text{at risk at } t\\}`, so
+    such a row's value at every later node is zero.  Empty at ``time = 0`` and without a
+    survival outcome.
+    """
+    if time < 1:
+        return np.zeros(data.n, dtype=bool)
+    return np.asarray(_observed_after(data, time) & ~data.event_free_through(time), dtype=bool)
 
 
 def padded_range(values: FloatArray, delta: float = DELTA) -> tuple[FloatArray, FloatArray]:
@@ -312,12 +407,13 @@ def _fold_regressions(
     """One fold's untargeted regressions down from ``time - 1`` to node 1.
 
     ``target`` is the fold's own ``(n, q)`` :math:`F^{(k)}` on the rows at risk at ``time``
-    (``rows``).  Each component is scaled by the padded range of :math:`F^{(k)}` over the
-    fold's training rows at risk, so that every regression fits a :math:`[0, 1]` target.  Each
-    node regresses the previous node's prediction, clipped into that scale, on the fold's
-    training rows observed after the node and predicts every row.  No range, scale or
-    constant here reads a held-out row.  A component constant over the training rows is that
-    constant at every node.
+    and zero on the rows whose event fell at ``time - 1`` (``rows`` holds both).  Each
+    component is scaled by the padded range of :math:`F^{(k)}` over the fold's training rows
+    in ``rows``, so that every regression fits a :math:`[0, 1]` target.  Each node regresses
+    the previous node's prediction, clipped into that scale and zero where the unit's event
+    fell at the node, on the fold's training rows observed after the node and predicts every
+    row.  No range, scale or constant here reads a held-out row.  A component constant over
+    the training rows is that constant at every node.
 
     Returns the unscaled ``(n, q)`` prediction of each node, node 1 first, as the learner
     returns it, and the learner diagnostics of each node.
@@ -337,6 +433,7 @@ def _fold_regressions(
     for node in range(time - 1, 0, -1):
         design = data.full_history_design(node, include_current=True)
         fitted = train & _observed_after(data, node)
+        current = np.where(_dead_at(data, node)[:, None], -lower / span, current)
         scaled = np.tile((own[0] - lower) / span, (data.n, 1))
         node_diagnostics: list[SuperLearnerDiagnostics] = []
         for j in np.flatnonzero(~fixed):
@@ -391,7 +488,8 @@ def target_prefix(
         The full panel's retention through ``time - 1`` at least.
     targeted : FloatArray
         ``(n_t, q)``: :math:`F_n` from the targeted stage-A values, on the rows at risk at
-        ``time``.
+        ``time``.  A row observed through ``time - 1`` whose event fell before ``time`` holds
+        zero, since the target carries :math:`1\\{\\text{at risk at } t\\}`.
     fold_targets : FloatArray
         ``(K, n_t, q)``: :math:`F^{(k)}` from each outer fold's untargeted stage-A models, on
         the same rows.  In sample, ``K = 1`` and the entry is the untargeted stage-A value.
@@ -428,7 +526,10 @@ def target_prefix(
             f"fold_targets has shape {fold_targets.shape}; expected "
             f"({folds.n_folds}, {targeted.shape[0]}, {q})"
         )
+    dead = _dead_at(data, time - 1)
     pool = np.vstack([targeted, fold_targets.reshape(-1, q)])
+    if dead.any():
+        pool = np.vstack([pool, np.zeros((1, q))])
     lower, upper = padded_range(pool)
     span = upper - lower
     scale = np.maximum(np.max(np.abs(pool), axis=0), 1.0)
@@ -438,6 +539,7 @@ def target_prefix(
 
     def full(values: FloatArray) -> FloatArray:
         out = np.full((data.n, q), _FILLER)
+        out[dead] = 0.0
         out[rows] = values
         return out
 
@@ -451,7 +553,7 @@ def target_prefix(
             mask[train] = True
             jobs.append((full(fold_targets[k]), mask))
     outcomes = map_parallel(
-        lambda target, train: _fold_regressions(data, time, target, train, rows, learner),
+        lambda target, train: _fold_regressions(data, time, target, train, rows | dead, learner),
         jobs,
         n_jobs=n_jobs,
     )
@@ -483,7 +585,8 @@ def target_prefix(
     clipped = np.zeros((time - 1, q))
     for node in range(time - 1, 0, -1):
         observed = _observed_after(data, node)
-        at_risk = _observed_after(data, node - 1)
+        at_risk = _at_risk(data, node)
+        carried = np.where(_dead_at(data, node)[:, None], 0.0, carried)
         start = (initial[node - 1] - lower) / span
         outside = (start < DELTA) | (start > 1.0 - DELTA)
         clipped[node - 1] = np.mean(outside[at_risk], axis=0) if at_risk.any() else 0.0
@@ -519,6 +622,7 @@ def target_prefix(
             for position, j in enumerate(active):
                 result[:, j] = np.where(at_risk, lower[j] + span[j] * moved[position], _FILLER)
             fluctuations[node - 1] = fluctuation
+        result[_dead_at(data, node - 1)] = 0.0
         targeted_nodes[node - 1] = result
         carried = result
     first = targeted_nodes[0]
