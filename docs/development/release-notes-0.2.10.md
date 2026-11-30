@@ -125,6 +125,17 @@ the point TMLE, learned regimens at more than two nodes, and per-estimate few-cl
 
 ## Fixed
 
+- Validation verdicts: a fit with a missing outcome, a missing treatment or censoring no longer
+  reads a pass or fail verdict from a row whose study recorded every outcome; it reads
+  descriptive, naming "missing or censored data". Earlier releases could give such a fit a
+  verdict its study never measured. Verdict rows no longer pin their studies' nuisance learners;
+  an in-sample fit with a learner outside the Donsker classes leaves a row whose cells ran none.
+  ([#958](https://github.com/esbraun/cleverly-tmle/pull/958),
+  [#959](https://github.com/esbraun/cleverly-tmle/pull/959))
+- `result.validate().summary()` and `result.diagnostics.nuisance_models().summary()` no longer
+  raise `ValueError: two notes share a code` when more than one model raises the same finding,
+  as on a `MediationTMLE` fit; the findings share one note.
+  ([#960](https://github.com/esbraun/cleverly-tmle/pull/960))
 - Longitudinal policy fits on the density-ratio route read `supported` only for the density
   learner kind their study measured. Earlier releases labelled an in-sample fit `supported` with
   any density learner. ([#914](https://github.com/esbraun/cleverly-tmle/pull/914),
