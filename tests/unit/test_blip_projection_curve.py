@@ -335,3 +335,24 @@ def test_the_competing_factor_reaches_the_reports() -> None:
     assert record["competing_learners"]
     item = _assessed(broken, "nuisance_models")
     assert item.status.value == "warning" and "competing" in item.detail
+
+
+@pytest.mark.parametrize(
+    ("name", "kind", "missing"),
+    [
+        ("V", "survival", ("censoring",)),
+        ("R", "repeated", ("censoring",)),
+        ("El", "survival", ("censoring", "eliminated")),
+        ("Ec", "competing", ("censoring",)),
+    ],
+)
+def test_the_key_records_the_outcome_kind_and_the_eliminated_cause(
+    name: str, kind: str, missing: tuple[str, ...]
+) -> None:
+    """A support row is keyed by the outcome kind and by ``eliminate=``; none exists yet."""
+    result = _fit(name)
+    key = result.config.support_key
+    assert key is not None
+    assert key.family == frozenset({kind, "blip_projection"})
+    assert key.missing == missing
+    assert all(estimate.support.label == "experimental" for estimate in result.values())
