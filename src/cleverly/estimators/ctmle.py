@@ -744,6 +744,7 @@ PER_ARM_PARAMETRIC_OPTIONS: Final[dict[str, tuple[Callable[[Any], bool], str]]] 
         "with cross_fit=True, a fold count inside the fold-count cap (checked on the data)",
     ),
     "learner_folds": (_anything, "any value; the parametric learners have no inner folds"),
+    "keep_learners": (_anything, "any value; keeping fitted learners changes no reported number"),
     "repeats": (
         lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 1,
         "a positive integer repeats; each draw is a V-fold stack, and the fit reports their median",

@@ -109,6 +109,7 @@ def refuse_keeping(text: str) -> None:
         text,
         reason=RefusalReason.IMPLEMENTATION_GAP,
         alternative="Fit without keep_learners.",
+        roadmap="X94",
     )
 
 
@@ -795,7 +796,7 @@ def _pickled(model: Any) -> bytes:
     except Exception as exc:
         raise MethodConfigurationError(
             PICKLING_REFUSAL.format(cls=type(model).__name__, exc=exc),
-            reason=RefusalReason.IMPLEMENTATION_GAP,
+            reason=RefusalReason.INVALID_DECLARATION,
             alternative="Fit with n_jobs=1, or without keep_learners.",
         ) from exc
 
