@@ -1091,12 +1091,12 @@ def _extreme_law() -> laws.Law:
 def test_the_extreme_share_is_the_mass_of_the_cells_near_zero_or_one() -> None:
     """The share is 0.4 at the default margin, 0 at a margin below the cell, and nan for a dose."""
     law = _extreme_law()
-    flagged = _fit(law).diagnostics.extreme_share
+    flagged = _fit(law).structural_diagnostics.extreme_share
     assert flagged[0] == pytest.approx(0.4, abs=1e-9)
     assert flagged[1] == pytest.approx(0.0, abs=1e-9)
-    narrow = _fit(law, positivity_margin=0.001).diagnostics.extreme_share
+    narrow = _fit(law, positivity_margin=0.001).structural_diagnostics.extreme_share
     assert narrow[0] == pytest.approx(0.0, abs=1e-9)
-    assert np.isnan(_fit(laws.law_c()).diagnostics.extreme_share[0])
+    assert np.isnan(_fit(laws.law_c()).structural_diagnostics.extreme_share[0])
 
 
 def test_a_regression_learner_fits_a_dose_node_with_a_binary_outcome() -> None:
@@ -1323,3 +1323,19 @@ def test_the_summary_prints_the_condition_and_the_bands() -> None:
     assert summary.table("Simultaneous 95% bands").rows
     assert "linear structural nested mean model" in summary.note("structural_model").text
     assert warnings is not None
+
+
+def test_simulated_confounding_refuses_with_the_row_the_facade_declares() -> None:
+    """The free function and the capability row give one refusal, not a package defect."""
+    from cleverly.sensitivity import ConfounderStrengthGrid, simulated_confounding
+
+    result = snmm(_simulated(300), regimens=REGIMENS, n_folds=1, **GLMS, **SIM)
+    (row,) = (
+        row for row in result.sensitivity.capabilities if row.operation == "simulated_confounding"
+    )
+    assert not row.available and row.refusal is not None
+    grid = ConfounderStrengthGrid(treatment=(0.0,), outcome=(0.0,))
+    with pytest.raises(CapabilityError) as refusal:
+        simulated_confounding(result, grid=grid)
+    assert str(refusal.value) == row.refusal.message()
+    assert "package defect" not in str(refusal.value)

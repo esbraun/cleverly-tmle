@@ -812,6 +812,7 @@ def solve_with_projection(
     max_outer: int = DEFAULT_MAX_OUTER,
     warn: bool = True,
     stop: StopContext | None = None,
+    intermediate_value: float | None = None,
 ) -> tuple[Submodel, Fluctuation]:
     r"""Target ``Qbar`` and solve a log-ratio contrast's projection, alternating until both settle.
 
@@ -853,6 +854,10 @@ def solve_with_projection(
     ``stop`` is the context of a declared stopping rule over **all** the rows, and a fold's
     solves receive ``stop.restrict(rows)``.  The loop's own exit tests the shift in ``beta``
     and does not read the rule.
+
+    ``intermediate_value`` is the level of a controlled direct effect projection: every
+    covariate the loop builds carries the intermediate's selection and density at it
+    (:func:`~cleverly.estimators.direct_effect.clever_covariate_inputs`).
     """
     contrast = nuisance.effect_modification
     if contrast is None:  # pragma: no cover - guarded by needs_projection
@@ -892,7 +897,14 @@ def solve_with_projection(
 
     def submodel_at(coefficients: FloatArray) -> Submodel:
         return _projection_submodel(
-            data, nuisance, group, bounds, nuisance_bound, coefficients, index
+            data,
+            nuisance,
+            group,
+            bounds,
+            nuisance_bound,
+            coefficients,
+            index,
+            intermediate_value=intermediate_value,
         )
 
     beta = project(initial)
@@ -937,10 +949,18 @@ def _projection_submodel(
     nuisance_bound: float,
     beta: FloatArray,
     index: IntArray | None,
+    *,
+    intermediate_value: float | None = None,
 ) -> Submodel:
     """The clever covariate at ``beta``, on the whole sample or on one fold's rows."""
     submodel = build_submodel(
-        data, nuisance, group, bounds=bounds, nuisance_bound=nuisance_bound, msm_beta=beta
+        data,
+        nuisance,
+        group,
+        bounds=bounds,
+        nuisance_bound=nuisance_bound,
+        intermediate_value=intermediate_value,
+        msm_beta=beta,
     )
     return submodel if index is None else restrict(submodel, index)
 
@@ -1358,8 +1378,17 @@ def needs_reduction(nuisance: NuisanceEstimates, group: TargetGroup) -> bool:
     still ``"mean"`` -- the report is still ``ey1``, ``ey0`` and ``ate``, a different
     estimator behind the same parameters exactly as :class:`~cleverly.CTMLE` is -- so a
     predicate keyed on the group name alone would divert every ordinary fit in the package.
+
+    A difference-scale projection fitted by :class:`~cleverly.DRTMLE` carries the weighted
+    set (one regression per arm and basis term), and its group is ``"effect_modification"``:
+    equation (8) is then the projection's own score along :math:`\varphi(V) s(A)/g`, and (9)
+    and (10) are solved along ``p`` columns per arm (P1 PR 3).
     """
-    return group == "mean" and nuisance.reduced is not None
+    if nuisance.reduced is None:
+        return False
+    if group == "effect_modification":
+        return isinstance(nuisance.reduced, ReducedSet) and nuisance.reduced.n_terms is not None
+    return group == "mean"
 
 
 @dataclass(frozen=True)
@@ -1492,6 +1521,10 @@ class _Companion:
     #: ``True`` for the foldwise slabs, whose rows are the fitting rows: their blocks are the
     #: fit's own strata rather than a companion's.
     fitting_rows: bool = False
+    #: The fit's projection, which a foldwise slab over the fitting rows reads for its own
+    #: equation (8) covariate (P1 PR 3). ``None`` at evaluation rows: a projection takes no
+    #: evaluation companion.
+    effect_modification: Any = None
 
     @classmethod
     def of(
@@ -1558,6 +1591,7 @@ class _Companion:
             ),
             blocks=blocks,
             fitting_rows=True,
+            effect_modification=nuisance.effect_modification,
         )
 
     @property
@@ -1577,6 +1611,7 @@ class _Companion:
             scaler=self.scaler,
             folds=Folds.single(self.outcome[fold].n),
             reduced=self.reduced[fold] if self.reduced else None,
+            effect_modification=self.effect_modification,
         )
 
     def outcome_carry(

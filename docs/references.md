@@ -237,6 +237,13 @@ previous reader had is not a citation; a page number is.
   outcome, their fold assignment then reads no outer-held-out outcome. The C-TMLE selection folds
   cross the outer split ([F18](roadmap.md#f18-selector-path-c-tmle-inference)). Polley's oracle
   result does not establish a risk bound for the stratified inner folds.
+- van der Laan, Polley & Hubbard (2007), [*Super Learner*](https://doi.org/10.2202/1544-6115.1309),
+  *Statistical Applications in Genetics and Molecular Biology* 6(1), Article 25, DOI
+  10.2202/1544-6115.1309. The `SuperLearner` docstring and the
+  [nuisance-learner page](technical-reference/nuisance-learners.md) cite it for the oracle
+  inequality under a bounded loss, which the package applies to the log-likelihood risk of
+  predictions clipped to `[1e-9, 1 - 1e-9]`. This project has not read this source, so that
+  claim is unverified. Polley (2010) above is the read source for the squared-error case.
 - Chernozhukov, Chetverikov, Demirer, Duflo, Hansen, Newey & Robins (2018),
   [*Double/debiased machine learning for treatment and structural
   parameters*](https://academic.oup.com/ectj/article/21/1/C1/5056401), *The Econometrics
@@ -632,7 +639,10 @@ previous reader had is not a citation; a page number is.
   rule, and Corollary 3 gives a conservative interval when each fold's treatment mechanism is an
   MLE under a correct model. Appendix B gives the CV-TMLE with one pooled fluctuation, "the
   fluctuation ε2 does not rely on j", with the loss of Equation (21). Section 8.1.1 treats the
-  single time point as a special case. The manuscript's MathML prints $O_P$ where the context
+  single time point as a special case. The proof of Theorem 6 is in Appendix A (manuscript
+  p. 32), and Appendix B (pp. 33–38) defines the estimator. The fold-term step of that proof,
+  conditional on the training rows, is the step the learned-rule omitted-variable limits use for
+  each fold's held-out mean. The manuscript's MathML prints $O_P$ where the context
   needs $o_P$. This is the governing method of
   [RM30](https://github.com/esbraun/cleverly-tmle/blob/4ce96cda2bda93ba9233026977e3ff63ea3e0003/docs/roadmap.md#rm30-learned-policy-value-evaluation), with a target distinct from the current
   fixed-rule fit and from the value of one rule fitted on all rows. `LearnedRuleValue` implements
@@ -704,11 +714,25 @@ previous reader had is not a citation; a page number is.
   `T46`) is licensed by van der Laan and Luedtke (2015), Section 7.2. Part (f2b) of
   [X11](roadmap.md#x11-learned-policy-follow-ups) must read the 2016 paper with this correction.
 - Scott (1979), *On optimal and data-based histograms*, *Biometrika* 66(3):605–610, DOI
-  [10.1093/biomet/66.3.605](https://doi.org/10.1093/biomet/66.3.605). The bin width that
-  minimises the integrated squared error of a histogram shrinks as $n^{-1/3}$. The default
-  `density_bins=None` follows that rate, `max(20, ceil(2 n^(1/3)))`. A growing count is
-  necessary for a consistent binned density, and the hazard learner must also be consistent. The
-  constant 2 is the Rice rule, which the source does not give.
+  [10.1093/biomet/66.3.605](https://doi.org/10.1093/biomet/66.3.605). Equation (5): the bin width
+  that minimises the integrated squared error of a fixed-width histogram, for a density with two
+  bounded continuous derivatives, shrinks as $n^{-1/3}$. The default `density_bins=None` follows
+  that order for the core count, `max(20, ceil(2 n^(1/3)))`. The source covers neither the
+  equal-mass core, nor the refined tail bins, nor the log-polygon reading, nor the error of a
+  density ratio, so the package cites it for the core count only. A growing count is necessary
+  for a consistent binned density, and the hazard learner must also be consistent. The constant 2
+  is the Rice rule, which the source does not give.
+- Díaz Muñoz & van der Laan (2011), *Super learner based conditional density estimation with
+  application to marginal structural models*, *The International Journal of Biostatistics* 7(1),
+  Article 38, DOI [10.2202/1557-4679.1356](https://doi.org/10.2202/1557-4679.1356). Section 2
+  builds the pooled-hazard histogram that `fit_conditional_density` fits, and relays Denby and
+  Mallows (2009): equal-mass bins oversmooth the tails. It gives no rate. The package's refined
+  grid answers that remark, and its log-polygon reading is its own.
+- Kooperberg & Stone (1991), *A study of logspline density estimation*, *Computational
+  Statistics & Data Analysis* 12(3):327–347, DOI
+  [10.1016/0167-9473(91)90115-I](https://doi.org/10.1016/0167-9473(91)90115-I). Section 2: a
+  log density that is linear beyond the extreme knots, so the density is exponential in the
+  tails. The package cites it as prior art for log-linear tails only; it states no rate.
 - Haneuse & Rotnitzky (2013), *Estimation of the effect of interventions that modify the received
   treatment*, *Statistics in Medicine* 32(30):5260–5277, DOI
   [10.1002/sim.5907](https://doi.org/10.1002/sim.5907).
@@ -836,6 +860,27 @@ the public `Intervention`, `Rule`, `DynamicRegimen`, or `MSM` callables.
 | R Journal [PSweight](https://journal.r-project.org/articles/RJ-2022-011/), Section 2.6 | a sandwich variance that includes fitted parametric propensity and outcome scores for weighted potential-outcome means | a different target and score. The article says its variance omits nuisance-estimation uncertainty when flexible models or external fits supply them |
 | [Martin, Santacatterina and Díaz (2024)](https://arxiv.org/html/2409.18782v1), Definition 1 | a longitudinal MSM projection with a user-given design transformation and projection distribution | no derivative for a design centred at the analysis sample's mean |
 | [Kennedy (2019)](https://arxiv.org/html/1704.00211v3), Section 3.3, and [de Aguas (2026)](https://arxiv.org/html/2511.11353) | influence functions for specified propensity-dependent intervention families | each family has its own derivative. Neither supplies one for an arbitrary user-written density |
+
+## Treatment-model covariate screening
+
+- Shortreed & Ertefaie (2017), *Outcome-adaptive lasso: variable selection for causal
+  inference*, Biometrics 73(4), 1111–1122. Read first-hand through the local research thread
+  (Fix-20), in the author's accepted manuscript (PMC5591052), which has no journal pages, so the
+  locators are sections and displays. Section 3, display 3: the propensity penalty weights are
+  $|\tilde\beta_j|^{-\gamma}$ from an outcome regression on the covariates and the treatment.
+  Section 5: with effect heterogeneity the outcome model adds treatment-covariate interactions.
+  Section 2.2: exposure-only covariates inflate standard errors without reducing bias and bring
+  near-positivity violations. Cited for holding the treatment fixed, and for the interaction
+  terms, in `screen_treatment=True`.
+- Brookhart, Schneeweiss, Rothman, Glynn, Avorn & Stürmer (2006), *Variable selection for
+  propensity score models*, American Journal of Epidemiology 163(12), 1149–1156. Read first-hand
+  through the local research thread (Fix-20). Pages 1152 and 1155–1156: covariate roles are defined
+  by an outcome model that includes the exposure; including outcome-only covariates reduced
+  variance, and exposure-only ones raised it. Page 1156: in moderate-sized studies a covariate
+  related to exposure should not be excluded unless it is known to be unrelated to the outcome.
+- CRAN `tmle` 2.1.1, `R/tmle.R`, `.prescreenW.g` and the `min.retain` default in `tmle()`,
+  read first-hand from the `cran/tmle` mirror (Fix-20): a `cv.glmnet` lasso of the outcome on
+  $W$ at `lambda.min`, filled to `min.retain` by `order(abs(cor(A, W)))`.
 
 ## Known treatment mechanisms
 
@@ -1664,6 +1709,16 @@ sizes only the cluster sum is the delta-method variance of the row mean
   stochastic equicontinuity, condition (v). Theorem 7.3, p. 2188, does not cover a discontinuous
   simulator, so the primitive conditions come from Pakes & Pollard. Pages 2111–2112 and the
   proofs of Section 7 are not read.
+- Hjort & Pollard (1993), [*Asymptotics for minimisers of convex
+  processes*](https://arxiv.org/abs/1107.3806), Yale and Oslo technical report, posted as
+  arXiv:1107.3806 (2011). Read first-hand. Theorem 2.1, p. 3, gives the expansion of a minimiser
+  of a convex process and needs only the averaged expansion of the criterion. Section 3A needs a
+  distribution function with a positive derivative at the quantile, and Section 3B gives the
+  sample quantile's linear representation with $D(y) = 1\{y \le \mu_p\} - p$ and
+  $J = f(\mu_p)$. The tuned cap at a dose with declared atoms cites Sections 3A and 3B for the
+  quantile at a continuity point of the continuous part, and Theorem 2.1 for the quantile
+  regression whose index meets an atom. The report treats no dose law with atoms; the reduction to
+  the continuous part is the package's own.
 - van der Laan & Gruber (2012), *Targeted minimum loss based estimation of causal effects of
   multiple time point interventions*, DOI
   [10.1515/1557-4679.1370](https://doi.org/10.1515/1557-4679.1370). The intervention-specific
@@ -1825,6 +1880,24 @@ sizes only the cluster sum is the delta-method variance of the row mean
   reviewed sources support a descriptive grid that reuses raw mechanism predictions and reruns the
   full recursion. They do not support a preferred bound, simultaneous curve inference,
   selected-bound inference, or a data-adaptive longitudinal bound.
+- Petersen, Porter, Gruber, Wang & van der Laan (2012), [*Diagnosing and responding to
+  violations in the positivity assumption*](https://doi.org/10.1177/0962280210386207),
+  *Statistical Methods in Medical Research* 21(1):31–54. Read first-hand in the author
+  manuscript (PMC4107929). Section 3.3 states that a doubly robust estimator stays consistent when
+  the outcome regression is consistent and the fitted mechanism converges to one that satisfies
+  positivity, and that bounding it to $[\gamma, 1 - \gamma]$ can improve finite-sample
+  performance. Section
+  3.2.1 that truncating weights leaves a bias that does not shrink with $n$ when the mechanism is
+  misspecified. It treats a point treatment and gives no inference for a truncated estimator. The
+  hazard ratio trim cites Section 3.3 for the point-treatment statement only.
+- Gruber, Phillips, Lee & van der Laan (2022), [*Data-adaptive selection of the propensity score
+  truncation level for inverse-probability-weighted and targeted maximum likelihood estimators of
+  marginal point treatment effects*](https://doi.org/10.1093/aje/kwac087), *American Journal of
+  Epidemiology* 191(9):1640–1651. Read first-hand in the published text; the web appendices were
+  not read. Its simulation study 1 finds that truncation at the 95th and 99th percentiles leaves
+  a bias that persists as $n$ grows for TMLE with a misspecified outcome regression, and not with
+  a correct one. Its own rule, a bound that shrinks with $n$, is stated for a point treatment, and
+  its discussion leaves the survival case open.
 - MSM study audit (2026-08-26): the same pinned `tmle3` `Param_MSM` supplies the Gaussian
   identity-link point projection after its arm-indicator coefficients and joint influence curves
   are mapped to the declared basis. Its documented custom-weight path needs a classed function to
@@ -2062,7 +2135,10 @@ sizes only the cluster sum is the delta-method variance of the row mean
   arXiv:2112.13398v6 of 21 September 2026. The publisher's site refused access to the published
   main text, so this package did not read it. The main-text locators follow v6. The published
   appendix cites "C.7. Proof of Theorem 2" and "C.10. Proof of Lemma 3 and Theorem 4", which
-  match v6.
+  match v6. A second read for the learned-rule bound found the published main text unreadable
+  again, and read v6's Sections 3.1, 3.2, 3.5, 4 and 5.2.3 and Appendix E first-hand. Lemma 3 gives
+  the doubly robust $\nu^2$ score that the learned-rule limits average over each fold's held-out
+  rows, and Theorem 4 the curve of each bound and its one-sided limits.
 - Stefanski & Boos (2002), *The calculus of M-estimation*, *The American Statistician* 56(1):29-38.
   Section 1 treats a partial M-estimator as an M-estimator by stacking. Section 3 gives the
   two-stage instrumental-variable example and its lower-triangular Jacobian. This package read the
@@ -2340,6 +2416,33 @@ sizes only the cluster sum is the delta-method variance of the row mean
   does not copy its dtype check, categorical probability reuse, or shared simulation seed. The
   source locator is an implementation reference and not acceptance evidence.
 
+## Neural-network learners
+
+- Farrell, Liang & Misra (2021), [*Deep neural networks for estimation and inference*](https://doi.org/10.3982/ECTA16901),
+  *Econometrica* 89(1):181–213, DOI 10.3982/ECTA16901. Read first-hand in the journal text
+  (pages 188–195 and 199, 210) and arXiv:1809.09953v3. Theorem 1 bounds the $L_2$ error of the
+  exact empirical-risk minimizer over a ReLU network class of growing width and depth, for
+  least-squares and logistic losses; Theorem 3 turns it into the conditions of the average
+  treatment effect and the policy value. The proof uses the minimizer's optimality, so it does
+  not cover a network trained by Adam with early stopping, which is what
+  `cleverly.learners.torch` fits. Its class is ReLU networks, so it does not cover the default
+  SiLU activation of those perceptrons either.
+- Elfwing, Uchibe & Doya (2018), [*Sigmoid-weighted linear units for neural network function approximation in reinforcement learning*](https://doi.org/10.1016/j.neunet.2017.12.012),
+  *Neural Networks* 107:3–11, DOI 10.1016/j.neunet.2017.12.012. Cited for the definition of the
+  SiLU activation $x\,\sigma(x)$, the default of `TorchMLPRegressor` and `TorchMLPClassifier`;
+  not read first-hand for this entry.
+- Kang & Schafer (2007), [*Demystifying double robustness: a comparison of alternative strategies for estimating a population mean from incomplete data*](https://doi.org/10.1214/07-STS227),
+  *Statistical Science* 22(4):523–539, DOI 10.1214/07-STS227. Read first-hand in
+  [arXiv:0804.2958v1](https://arxiv.org/abs/0804.2958). Section 1.4 draws four standard normal
+  covariates $z_1, \dots, z_4$ and gives the analyst the transformed covariates
+  $x_1 = e^{z_1/2}$, $x_2 = z_2/(1 + e^{z_1}) + 10$, $x_3 = (z_1 z_3/25 + 0.6)^3$ and
+  $x_4 = (z_2 + z_4 + 20)^2$. That transformed-covariate law is one of the three development laws
+  on which the perceptrons' defaults were chosen.
+- Kvamme & Borgan (2021), [*Continuous and discrete-time survival prediction with neural networks*](https://doi.org/10.1007/s10985-021-09532-6),
+  *Lifetime Data Analysis* 27:710–736, DOI 10.1007/s10985-021-09532-6. Read first-hand. Section
+  2.2 and Section 4.1 train each network with a held-out validation set and stop when its loss
+  rises, the early stopping the package's perceptrons use.
+
 ## Simulation studies
 
 - Morris, White & Crowther (2019), [*Using simulation studies to evaluate statistical
@@ -2386,6 +2489,20 @@ sizes only the cluster sum is the delta-method variance of the row mean
 - Benjamini & Hochberg (1995), [*Controlling the False Discovery Rate: A Practical and
   Powerful Approach to Multiple Testing*](https://doi.org/10.1111/j.2517-6161.1995.tb02031.x),
   DOI 10.1111/j.2517-6161.1995.tb02031.x.
+- Benjamini & Yekutieli (2001), [*The Control of the False Discovery Rate in Multiple Testing
+  under Dependency*](https://doi.org/10.1214/aos/1013699998), DOI 10.1214/aos/1013699998.
+  Theorem 1.2 needs positive regression dependence (PRDS). Two-sided tests of correlated
+  estimates are PRDS only under special structures, such as $|Z|$ MTP2, so no theorem covers an
+  arbitrary correlation; the reason `adjustment="bh"` of `rank_exposures` reads experimental.
+- van der Laan, Dudoit & Pollard (2004), [*Multiple Testing. Part II. Step-Down Procedures for
+  Control of the Family-Wise Error Rate*](https://doi.org/10.2202/1544-6115.1041),
+  DOI 10.2202/1544-6115.1041 (read as Berkeley working paper 139). Theorems 1, 3 and 6:
+  asymptotic FWER control of a step-down on a consistent estimate of the null law, the
+  theorem of `rank_exposures`'s step-down max-T.
+- Dobriban (2026), [*The Benjamini-Hochberg Procedure Can Fail to Control the FDR for
+  Correlated Two-Sided Gaussian Tests*](https://arxiv.org/abs/2607.12208), arXiv:2607.12208.
+  The counterexample to the false-discovery claim of Benjamini-Hochberg on correlated
+  two-sided tests.
 - Mammen (1993), [*Bootstrap and Wild Bootstrap for High Dimensional Linear
   Models*](https://doi.org/10.1214/aos/1176349025), DOI 10.1214/aos/1176349025. The two-point
   multiplier of `multiplier_kind="mammen"`.
@@ -2800,8 +2917,16 @@ support a shipped claim. Each item states the remaining source work.
   of intervention-specific mean outcomes*](https://doi.org/10.1214/21-AOS2114), *Annals of
   Statistics* 50(5):2469–2491, DOI 10.1214/21-AOS2114. The hazard fit with a treatment at several
   nodes is the discrete-time case of its Theorem 1, display (19), with remainder display (13) and
-  Theorem 2. The hazard fit with covariates after baseline follows its form. Cited by roadmap
-  item X6.
+  Theorem 2. The hazard fit with covariates after baseline follows its form.
+  `ContinuousLongitudinalTMLE` estimates its display (8) with $Y = N^{d_j}(\tau)$ and reads the
+  influence-curve variance of display (27). Its supplement (DOI
+  [10.1214/21-AOS2114SUPP](https://doi.org/10.1214/21-AOS2114SUPP)) holds the tangent-space and
+  projection lemmas (Lemma S4, pp. S4-S5; Lemma S7, pp. S6-S9; assembly in S1.5, pp. S9-S10),
+  the exclusion of simultaneous jumps (S1.6, p. S12), the visit-indexed nuisances (display (17),
+  Assumption S1, p. S21), the Donsker condition on nuisances of bounded sectional variation
+  (Lemma S8, S2.4, p. S23) that the in-sample refusal cites, and the recursion over pooled
+  event times (S3.2). The coefficient for several causes is a derivation, not the paper's. Cited
+  by roadmap item X6.
 - Rytgaard, Eriksson & van der Laan (2023), [*Estimation of time-specific intervention effects on
   continuously distributed time-to-event outcomes by targeted maximum likelihood
   estimation*](https://doi.org/10.1111/biom.13856), *Biometrics* 79(4):3038–3049, DOI
@@ -2896,8 +3021,10 @@ not a shipped claim.
 - Fang, Wang, Hu & Li (2025), [*Estimands and doubly robust estimation for cluster-randomized trials
   with survival outcomes*](https://arxiv.org/abs/2510.08438), arXiv:2510.08438, read in the HTML
   version of 10 October 2025. The paper treats cluster-randomized trials with survival
-  outcomes. Section 3.3 uses the cluster jackknife as a small-sample variance. Cited by roadmap
-  item [X54](roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes)
+  outcomes. Section 3.3 uses the cluster jackknife as a small-sample variance, with Cox models
+  and simulations and no theorem. Cited by
+  [Cluster jackknife](technical-reference/inference.md#cluster-jackknife) and by roadmap item
+  [X54](roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes)
   part (c).
 - Ballinari & Wehrli (2024), [*Semiparametric inference for impulse response functions using
   double/debiased machine learning*](https://arxiv.org/abs/2411.10009v2), arXiv:2411.10009v2. The paper

@@ -58,7 +58,6 @@ LIMIT_OWNERS = frozenset(
         "X13-finite-sample",
         "mtp-point-calibration",
         "mtp-longitudinal-limits",
-        "F1-power-design",
         "F4-calibration-draws",
         "composite-high-arm",
         "RM18-ordinary-weighted",
@@ -74,14 +73,14 @@ LIMIT_OWNERS = frozenset(
         "X8-identity-small-stratum",
         "X8-drtmle-small-stratum",
         "X16-plugin-variance",
-        "RM18-comparator-density",
         "X19-competing-calibration",
         "X45-finite-sample",
         "mtp-pricing-learned-density",
         "X26-plugin-conservative",
         "X26-refusal-limited",
-        "adaptive-iptw-finite-sample",
-        "adaptive-iptw-composite-l3",
+        # Fix-9's regeneration: one replicate lost to a constant arm cell in another stratum,
+        # green on the complete case, the refusal-limited reading of X26.
+        "F3-constant-arm-replicate",
         "X39-below-tail-size",
         # Fix-3 PR 3: one boundary fit under correlated MOVER on one draw set; the SE ratio is
         # the same as R ctmle's, which passes on the same estimates.
@@ -97,7 +96,7 @@ FLAGGED_EXPERIMENTAL = {
         "0.93 to 0.95"
     ),
     "X40-sdr-heavy-ratios": (
-        "X40: SDR under the two-branch plan p4 reads an SE ratio of 0.9408 and a coverage of 0.9357 "
+        "X40: SDR under the two-branch plan p4 reads an SE ratio of 0.9412 and a coverage of 0.9347 "
         "at n = 4,000"
     ),
 }
@@ -239,6 +238,17 @@ _TABLE: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...]
         EXPERIMENTAL,
         "",
         "Q6",
+    ),
+    (
+        "canonical-stratified-incremental-msm",
+        "property",
+        "interval_calibration/v0_ate_x2__correctly_specified",
+        "T15",
+        ("wald",),
+        LIMIT,
+        "F3-constant-arm-replicate: coverage 0.9222 to 0.9506, SE ratio 0.9316 to 1.0113, "
+        "failures 1 of 2000 (worst case fails)",
+        "",
     ),
     (
         "canonical-stratified-msm-identity",
@@ -583,23 +593,13 @@ _TABLE: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...]
         "Q6",
     ),
     (
-        "shift-policies",
-        "paired",
-        "continuous_modified_policy/ate_policy[+0.25 vs natural course]",
-        "T21",
-        ("wald",),
-        LIMIT,
-        "RM18-comparator-density: difference 0.000061 to 0.000361 within 0.000770, RMSE ratio bound 1.0587 vs 1.1000, coverage difference bound -0.0050 vs -0.0250, calibration excess bound 0.0648 vs 0.0500, resolution 0.0439",
-        "",
-    ),
-    (
         "policy-point-mtp",
         "property",
         "interval_calibration/halve__correctly_specified",
         "T22",
         ("wald",),
         LIMIT,
-        "mtp-point-calibration: coverage 0.9479 to 0.9709, SE ratio 1.0011 to 1.0881, empirical efficiency ratio 0.9208 to 1.0003, reported efficiency ratio 1.0003 to 1.0034",
+        "mtp-point-calibration: coverage 0.9485 to 0.9713, SE ratio 1.0017 to 1.0886, empirical efficiency ratio 0.9202 to 1.0000, reported efficiency ratio 1.0003 to 1.0033",
         "",
     ),
     (
@@ -613,43 +613,13 @@ _TABLE: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...]
         "",
     ),
     (
-        "weighted-ltmle",
-        "property",
-        "targeting_necessity/dynamic__targeted",
-        "G03",
-        ("point",),
-        LIMIT,
-        "RM18-ordinary-weighted: bias -0.0025 to 0.0019, margin 0.0075",
-        "",
-    ),
-    (
-        "weighted-ltmle",
-        "property",
-        "targeting_necessity/static__targeted",
-        "G03",
-        ("point",),
-        LIMIT,
-        "RM18-ordinary-weighted: bias -0.0027 to 0.0075, margin 0.0172",
-        "",
-    ),
-    (
-        "stochastic-categorical-ltmle",
-        "property",
-        "power/mix__alternative",
-        "G08.in_sample",
-        ("wald",),
-        EXPERIMENTAL,
-        "",
-        "",
-    ),
-    (
         "longitudinal-mtp",
         "property",
         "interval_calibration/categorical_mtp__correctly_specified",
         "G10.continuous",
         ("wald",),
         LIMIT,
-        "mtp-longitudinal-limits: coverage 0.9289 to 0.9560, SE ratio 0.9432 to 1.0214, empirical efficiency ratio 1.0746 to 1.1643, reported efficiency ratio 1.0948 to 1.1006",
+        "mtp-longitudinal-limits: coverage 0.9283 to 0.9555, SE ratio 0.9432 to 1.0214, empirical efficiency ratio 1.0746 to 1.1643, reported efficiency ratio 1.0948 to 1.1006",
         "",
     ),
     (
@@ -661,38 +631,8 @@ _TABLE: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...]
         LIMIT,
         "X39-below-tail-size: the Wald interval is validated only at n of at least twice the "
         "exact-law tail size of the quantity. At n = 2,000, below the tail size 2,326 of "
-        "ate_regimen[always vs never], coverage is 0.911; bias 0.000011 to 0.0112, SE ratio "
+        "ate_regimen[always vs never], coverage is 0.913; bias 0.000011 to 0.0112, SE ratio "
         "0.9459",
-        "",
-    ),
-    (
-        "weighted-ltmle-crossfit",
-        "paired",
-        "selected_censored_end_of_study/ey_regimen[always]",
-        "G04",
-        ("wald",),
-        LIMIT,
-        "RM18-boundary: difference -0.000150 to 0.000202 within 0.0031, RMSE ratio bound 1.0162 vs 1.1000, coverage difference bound -0.0475 vs -0.0250, calibration excess bound 0.1050 vs 0.0500, resolution 0.1121",
-        "",
-    ),
-    (
-        "weighted-ltmle-crossfit",
-        "paired",
-        "selected_censored_end_of_study/ey_regimen[never]",
-        "G04",
-        ("wald",),
-        LIMIT,
-        "RM18-fixed-weights: difference -0.000350 to 0.000263 within 0.0047, RMSE ratio bound 1.0245 vs 1.1000, coverage difference bound -0.0300 vs -0.0250, calibration excess bound 0.0465 vs 0.0500, resolution 0.0662",
-        "",
-    ),
-    (
-        "weighted-ltmle-crossfit",
-        "paired",
-        "selected_censored_end_of_study/ey_regimen[treat then continue if l2 positive]",
-        "G04",
-        ("wald",),
-        LIMIT,
-        "RM18-boundary: difference -0.000118 to 0.000400 within 0.0032, RMSE ratio bound 1.0175 vs 1.1000, coverage difference bound -0.0425 vs -0.0250, calibration excess bound 0.0382 vs 0.0500, resolution 0.1119",
         "",
     ),
     (
@@ -702,7 +642,7 @@ _TABLE: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...]
         "G04",
         ("wald",),
         LIMIT,
-        "RM18-fixed-weights: coverage 0.9232 to 0.9492, SE ratio 0.9430 to 1.0203, empirical efficiency ratio 1.0195 to 1.1006, reported efficiency ratio 1.0333 to 1.0442",
+        "RM18-fixed-weights: coverage 0.9278 to 0.9529, SE ratio 0.9430 to 1.0203, empirical efficiency ratio 1.0195 to 1.1006, reported efficiency ratio 1.0333 to 1.0442",
         "",
     ),
     (
@@ -1302,7 +1242,7 @@ _TABLE: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...]
         "G29.g1",
         ("wald",),
         LIMIT,
-        "X45-finite-sample: coverage 0.9278 to 0.9529, SE ratio 0.9259 to 1.0000",
+        "X45-finite-sample: coverage 0.9305 to 0.9552, SE ratio 0.9259 to 1.0000",
         "",
     ),
     (
@@ -1319,14 +1259,15 @@ _TABLE: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...]
 
 #: X40 (continuous-policy validation). The owner chose ``experimental`` with the measured number
 #: (the RM42b measured-shortfall standard) for the four red price_down cells of the five-node
-#: price study on 2026-10-16. To flip it to a stated
+#: price study on 2026-10-16. Since the regeneration under the shipped intervals (Fix-9) the two
+#: level cells pass on the logit interval, so the two contrast cells remain. To flip it to a stated
 #: limit, set this to ``LIMIT``. Then move each sentence of
 #: ``SHORTFALLS`` for ``G39.ltmle.tau5`` and ``G39.sdr.tau5`` in ``src/cleverly/_support_rows.py``
 #: to ``MEASURED_LIMITS`` under the same row id, with the text of ``_PRICE_DOWN_LIMIT``.
 _X40_PRICE_DOWN: Choice = EXPERIMENTAL
 _PRICE_DOWN_LIMIT = {
-    "G39.ltmle.tau5": "mtp-pricing-calibration: coverage 0.9160 to 0.9170, SE ratio 0.9310 to 0.9479",
-    "G39.sdr.tau5": "mtp-pricing-calibration: coverage 0.9190 to 0.9230, SE ratio 0.9339 to 0.9518",
+    "G39.ltmle.tau5": "mtp-pricing-calibration: coverage 0.9200, SE ratio 0.9310",
+    "G39.sdr.tau5": "mtp-pricing-calibration: coverage 0.9230, SE ratio 0.9339",
 }
 _X40_PRICING: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = (
     *(
@@ -1344,7 +1285,7 @@ _X40_PRICING: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str]
             ("pricing_ltmle_tau5", "G39.ltmle.tau5"),
             ("pricing_sdr_tau5", "G39.sdr.tau5"),
         )
-        for estimand in ("ate_regimen[price_down vs natural_prices]", "ey_regimen[price_down]")
+        for estimand in ("ate_regimen[price_down vs natural_prices]",)
     ),
     # The learned-density arms read conservative intervals and a coverage above nominal, so the
     # decision is a stated limit.
@@ -1352,10 +1293,10 @@ _X40_PRICING: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str]
         "mtp-pricing",
         "property",
         "interval_calibration/up_learned_density_tau2__correctly_specified",
-        "G10.continuous",
+        "G40.tau2",
         ("wald",),
         LIMIT,
-        "mtp-pricing-learned-density: coverage 0.9530 to 0.9747, SE ratio 1.0265 to 1.1162",
+        "mtp-pricing-learned-density: coverage 0.9445 to 0.9683, SE ratio 0.9878 to 1.0786",
         "",
     ),
     (
@@ -1365,17 +1306,7 @@ _X40_PRICING: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str]
         "G40.tau3",
         ("wald",),
         LIMIT,
-        "mtp-pricing-learned-density: coverage 0.9473 to 0.9704, SE ratio 1.0493 to 1.1408",
-        "",
-    ),
-    (
-        "mtp-pricing",
-        "property",
-        "interval_calibration/up_learned_density_tau5__correctly_specified",
-        "G40.tau5",
-        ("wald",),
-        LIMIT,
-        "mtp-pricing-learned-density: coverage 0.9485 to 0.9713, SE ratio 1.0428 to 1.1323",
+        "mtp-pricing-learned-density: coverage 0.9383 to 0.9635, SE ratio 1.0000 to 1.0867",
         "",
     ),
 )
@@ -1393,36 +1324,6 @@ _X40_BOUNDARIES: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, s
         EXPERIMENTAL,
         "",
         "X40",
-    ),
-)
-
-#: X26 (``omitted-variable-bound-plugin-se``). Both red cells are lower bounds on the cross-fitted
-#: three-arm fit. The owners read a finite-sample effect and no defect: ``X26-plugin-conservative``
-#: reads an interval above nominal, and ``X26-refusal-limited`` reads an interval inside the band
-#: that only the worst-case fill of 32 lost replicates puts outside it. Each decision is a stated
-#: limit with the measured number.
-_X26: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = (
-    (
-        "omitted-variable-bound-plugin-se",
-        "property",
-        "interval_calibration/multinomial_logistic_crossfit_ate_2v0_lower__correctly_specified",
-        "T36.three_arm_stacked",
-        ("wald",),
-        LIMIT,
-        "X26-plugin-conservative: coverage 0.9556 to 0.9657, SE ratio 1.0332 to 1.0723, "
-        "failures 32 of 10000 (complete case fails)",
-        "",
-    ),
-    (
-        "omitted-variable-bound-plugin-se",
-        "property",
-        "interval_calibration/multinomial_logistic_crossfit_att_2v0_lower__correctly_specified",
-        "T36.three_arm_stacked",
-        ("wald",),
-        LIMIT,
-        "X26-refusal-limited: coverage 0.9568 to 0.9667, SE ratio 1.0288 to 1.0683, "
-        "failures 32 of 10000 (worst case fails)",
-        "",
     ),
 )
 
@@ -1445,11 +1346,10 @@ _X39: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] =
     ),
 )
 
-#: The red cells of ``adaptive-iptw`` (X21). The three flexible-learner cells are experimental. A
-#: gradient-boosting mechanism is outside the configuration of the row: the key reads the learner
-#: family, so a boosted fit matches no row and no shortfall labels the row (``NO_SHORTFALL``). The
-#: other cells read finite-sample or draw-specific effects with no defect found, so each leaves its
-#: row supported with a stated limit.
+#: The red cells of ``adaptive-iptw`` (X21): the three flexible-learner cells, which are
+#: experimental. A gradient-boosting mechanism is outside the configuration of the row: the key
+#: reads the learner family, so a boosted fit matches no row and no shortfall labels the row
+#: (``NO_SHORTFALL``). Every other cell passes at the family-wise sizes of Fix-7 part E.
 _ADAPTIVE_IPTW: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = (
     (
         "adaptive-iptw",
@@ -1459,16 +1359,6 @@ _ADAPTIVE_IPTW: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, st
         ("point",),
         EXPERIMENTAL,
         "",
-        "",
-    ),
-    (
-        "adaptive-iptw",
-        "property",
-        "bias/ate__rate",
-        "AI.points.cross_fit",
-        ("point",),
-        LIMIT,
-        "adaptive-iptw-finite-sample: bias 0.000882 to 0.0046, margin 0.0044",
         "",
     ),
     (
@@ -1491,94 +1381,21 @@ _ADAPTIVE_IPTW: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, st
         "",
         "",
     ),
+)
+
+#: X121 (b2): the in-sample learned arm of ``point-shift-learned-density``. Its row is the
+#: cross-fitted one, and an in-sample fit that learns its density matches no row, so the red
+#: cell sits outside the row's configuration and adds no shortfall to it.
+_X121: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = (
     (
-        "adaptive-iptw",
-        "property",
-        "bias/ey_low__composite_l3",
-        "AI.points_composite_three_arm.cross_fit",
-        ("point",),
-        LIMIT,
-        "adaptive-iptw-composite-l3: bias -0.0075 to -0.000620, margin 0.0066",
-        "",
-    ),
-    (
-        "adaptive-iptw",
-        "property",
-        "interval_calibration/ey0__known_clustered__correctly_specified",
-        "AI.known_clustered",
+        "point-shift-learned-density",
+        "truth",
+        "cleverly-point-shift-learned-density/shift_law/"
+        "in_sample_learned: ate_policy[+1.0 uncapped vs current practice]",
+        "T-point-shift-learned-density",
         ("wald",),
-        LIMIT,
-        "adaptive-iptw-finite-sample: coverage 0.9394 to 0.9643, SE ratio 0.9902 to 1.0722",
+        EXPERIMENTAL,
         "",
-    ),
-    (
-        "adaptive-iptw",
-        "property",
-        "targeting_necessity/cn_ey_obs__targeted",
-        "AI.points_missing_outcome.cross_fit",
-        ("point",),
-        LIMIT,
-        "adaptive-iptw-finite-sample: bias -0.0031 to 0.0014, margin 0.0043",
-        "",
-    ),
-    (
-        "adaptive-iptw",
-        "property",
-        "targeting_necessity/p_ate__targeted",
-        "AI.points.cross_fit",
-        ("point",),
-        LIMIT,
-        "adaptive-iptw-finite-sample: bias 0.000882 to 0.0046, margin 0.0044",
-        "",
-    ),
-    (
-        "adaptive-iptw",
-        "property",
-        "targeting_necessity/p_ey0__targeted",
-        "AI.points.cross_fit",
-        ("point",),
-        LIMIT,
-        "adaptive-iptw-finite-sample: bias -0.0032 to -0.000466, margin 0.0033",
-        "",
-    ),
-    (
-        "adaptive-iptw",
-        "property",
-        "targeting_necessity/p_ey1__targeted",
-        "AI.points.cross_fit",
-        ("point",),
-        LIMIT,
-        "adaptive-iptw-finite-sample: bias -0.000589 to 0.0024, margin 0.0035",
-        "",
-    ),
-    (
-        "adaptive-iptw",
-        "property",
-        "targeting_necessity/pd_d__targeted",
-        "AI.points_regime",
-        ("point",),
-        LIMIT,
-        "adaptive-iptw-finite-sample: bias -0.000687 to 0.0037, margin 0.0043",
-        "",
-    ),
-    (
-        "adaptive-iptw",
-        "property",
-        "targeting_necessity/pd_s__targeted",
-        "AI.points_regime",
-        ("point",),
-        LIMIT,
-        "adaptive-iptw-finite-sample: bias -0.000669 to 0.0029, margin 0.0034",
-        "",
-    ),
-    (
-        "adaptive-iptw",
-        "property",
-        "targeting_necessity/rm_d__targeted",
-        "AI.points_regime_missing",
-        ("point",),
-        LIMIT,
-        "adaptive-iptw-finite-sample: bias -0.0025 to 0.0010, margin 0.0048",
         "",
     ),
 )
@@ -1590,9 +1407,9 @@ DISPOSITIONS: Mapping[RedKey, Disposition] = {
         *_TABLE,
         *_X40_PRICING,
         *_X40_BOUNDARIES,
-        *_X26,
         *_ADAPTIVE_IPTW,
         *_X39,
+        *_X121,
     )
 }
 
@@ -1643,6 +1460,12 @@ NO_SHORTFALL: Mapping[RedKey, str] = {
         "the key reads the mechanism learner family, and a boosted fit matches no row"
         for key, entry in DISPOSITIONS.items()
         if key.slug == "adaptive-iptw" and entry.disposition == EXPERIMENTAL
+    },
+    **{
+        key: "the cell fits the density in sample, outside the configuration of the row: the row "
+        "is cross-fitted, and an in-sample fit that learns its density matches no row"
+        for key in DISPOSITIONS
+        if key.slug == "point-shift-learned-density"
     },
     **{
         key: "the cell measures a hypothesis test, and the label has no test kind; the row's "

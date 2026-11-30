@@ -3,8 +3,15 @@
 `ContinuousSurvivalTMLE` in `cleverly.survival` estimates the absolute risk of each cause of a
 competing-risks outcome under each arm of a binary baseline treatment, at declared times, with
 no time grid. It is the one-step TMLE of Rytgaard and van der Laan (2024). The study route reaches
-it through `TimeToEvent(grid="continuous")` with `TMLEMethod`; the discrete-time engines are in
-[longitudinal TMLE](longitudinal-tmle.md#survival-and-competing-risks).
+it through `TimeToEvent(grid="continuous")` with `TMLEMethod`, whose groups carry the hazard and
+censoring libraries, the norm, the variance, the bootstrap interval and the memory budget to it.
+The restricted horizons are targets, so the study declares them on the estimand,
+`RegimeMean(..., restricted_horizons=(tau,))` or `RegimeContrast(..., restricted_horizons=(tau,))`,
+which passes them to the estimator's `restricted_horizons=`; the method objects refuse the
+keyword. The discrete-time engines are in
+[longitudinal TMLE](longitudinal-tmle.md#survival-and-competing-risks). The tutorial
+[readmission or death with exact event times](../examples/exact-event-times.ipynb) fits the study
+route with two causes and one restricted horizon.
 
 ## Estimand and identification
 
@@ -41,9 +48,90 @@ finite-dimensional model.
 An event and a censoring at one time are ordered event first, so the censoring hazard leaves the
 event out of its risk set. The weight $1 / \{\pi(a \mid L)\, S_c(u^- \mid a, L)\}$ is bounded by
 raising its denominator to `g_bounds`, by default $5 / (\sqrt n \log n)$. Two checks read the
-initial fits and raise a `DataError`, which a study records as a failed fit: a combined hazard jump
-of one or more, and an initial survival below $10^{-250}$ before the grid's end, the last target
+initial fits and raise a `DataError`, which a study records as a failed fit: an infinite cause
+hazard jump, and an initial survival below $10^{-250}$ before the grid's end, the last target
 time or restricted horizon, where double precision no longer holds the clever covariate.
+
+### Hazard learners
+
+`cleverly.survival` exports the hazard learners a library holds. `CoxHazard(terms, penalty)` fits
+the treatment alone (`"treatment"`), main terms (`"main"`, the default) or main terms with their
+treatment interactions (`"interaction"`), with an optional ridge `penalty` on the standardized
+coefficients; `CoxHazard("treatment")` at a zero coefficient is the Nelson-Aalen estimator.
+`StratifiedNelsonAalen(by)` is the Nelson-Aalen cumulative hazard within each cell of discrete
+columns. `select_hazard` chooses a member by the cross-validated partial likelihood of Verweij and
+van Houwelingen (1993) and refits it, returning a `HazardSelection` with the losses and the choice.
+A library of more than one member holds `CoxHazard` models only, because the partial likelihoods
+compare only over the same risk sets; a one-member library may hold a `StratifiedNelsonAalen`.
+
+On separated data, such as a cause with no events in one arm or a covariate that orders the event
+times, the partial likelihood rises toward a limit it never reaches. `CoxHazard` then stops along
+its Newton path where the Breslow sums still hold full precision. When the infinite-coefficient
+test of R's `survival::coxph` detects the case, a heuristic that a small separated sample can pass,
+the fit sets `monotone_likelihood_` and emits a `ConvergenceWarning` that names the coefficients
+that may be infinite. That fit is not a maximum-likelihood estimate: the hazards the separating
+direction sends toward zero or infinity are effectively at their limit. A positive `penalty` gives
+the likelihood a finite maximum, and a `StratifiedNelsonAalen` on a separating discrete column fits
+the limit exactly. Neither the warning nor `monotone_likelihood_` is an input of the support label,
+though the event shares, the influence curve's sparsity and the jump bound it does read come from
+the fit. A member with a non-finite cross-validated loss cannot be selected.
+`tests/unit/test_continuous_survival.py` checks the stopping point and the warning
+(`test_a_separated_fit_stops_inside_the_resolved_range_and_says_why`), the finite penalized maximum
+and a regular fit with no warning.
+
+### The jump bound
+
+Where the cause jumps of a unit at one arm and time sum to $s \ge 1$, the cells the engine
+used to refuse, it multiplies each by $(1 - \delta) / s$, with $\delta = 10^{-8}$
+(`cleverly.survival._chunked.JUMP_BOUND`). The cell then sums to $1 - \delta$, each cause keeps
+its share $d\Lambda_j / s$, and the product-limit survival falls to $\delta$ there rather than
+to zero or below. A cell below one, however close, is not touched, so every fit that ran before
+the bound computes the same arrays. At $s = 1$ the survival factor steps from 0 to $\delta$,
+below the walk's floor, which moves $\psi$ by at most $\delta / n$ per pair. The bound acts in every fit, the original and each bootstrap refit, in the one place every
+reader of the initial hazards takes them from, so the checks and the walk read the same jumps.
+
+A Cox jump is $s_i\, d / \sum_{R} s$, unit $i$'s risk score times the tied events over the risk
+set's summed scores. With one event at a time it stays below one for a unit at risk at its
+received arm, so on data with distinct times the bound acts only on extrapolated cells: a unit
+read at its counterfactual arm, with covariates outside that arm's range, whose score exceeds the
+risk set's sum, or a time after the unit left follow-up. Tied events, as in a bootstrap resample,
+multiply the atom and can reach a unit at risk. In refitted cases from the switched-variance study
+and the bootstrap pilot, the offending unit had one of the sample's most extreme covariate values
+and was read at the arm that does not cover it, at times with 140 to 350 units at risk. The
+bound is therefore mainly a positivity signal
+(`tests/canonical/continuous_survival_bootstrap/pilot-diagnosis.md`).
+
+The bound changes the initial estimator only on an event whose probability tends to zero at a
+fixed law: with finite coefficients the Breslow atom is $O_p(1/n)$, and the largest risk score and
+tie count grow slowly enough that the bound is inactive with probability tending to one. The
+estimand, the initial fit's consistency, the score equation the walk solves and the efficient
+influence curve are unchanged. At a bounded counterfactual cell the factual score is untouched,
+and only the plug-in $F_j(t \mid a, L_i)$ moves, by at most $k / n$ for $k$ copies. The kink sits
+where the true law never is, so the bootstrap delta method's differentiability is not affected;
+a bound applied to the refits alone would bootstrap a different estimator.
+
+A NaN jump is walked as before, and an infinite one has no share to keep, so it is refused. A
+pair whose jumps reach
+the bound at $k$ grid times has survival near $\delta^k$, so a pair the model extrapolates at
+many times still meets the underflow refusal, whose message then names the bound and the
+extrapolation. Of the ten fits the registered studies had lost to the old refusal, seven fit
+under the bound and three, with one pair bounded at 27 to 1,141 times, raise on underflow; so
+does the refuter-calibration study's lost size trial
+(`tests/canonical/continuous_survival_bootstrap/pilot-diagnosis.md`).
+
+A bounded pair's survival at the grid's end is $\delta$ or less, below the walk's floor of
+$10^{-8}$. Each bounded pair therefore takes its own floor, the lower of the others' floor and its
+own initial survival, and the other pairs' floor is read over the other pairs only, so the bound
+lowers no other pair's floor (`run_walk(own_floor=...)`). A bounded pair still enters the score,
+the direction and the step search, so it does move the other pairs' path. A fit where the bound acted emits one
+`PositivityWarning` that names the arm, the causes and the number of pairs, and every estimate
+reads experimental with a reason that names the extrapolation, because no registered study gates
+such a fit. `result.record.jump_bound_share` is the share of (unit, arm) pairs with a bounded
+cell, and `jump_bound_at_risk_share` the share with one at the received arm while at risk. A
+bootstrap refit warns of nothing; `result.bootstrap_jump_bounded` counts the refits where the
+bound acted, and every bootstrap interval's reason names that count when it is nonzero. The
+witnesses are in `tests/unit/test_continuous_survival_jump_bound.py` and
+`tests/unit/test_continuous_survival_blocks.py`.
 
 ## The one-step walk
 
@@ -200,6 +288,90 @@ never $\hat\pi$ alone, and `weight_floor` records that bound as resolved. `arm` 
 received arm, `0` for the reference arm and `1` for the treated arm. No estimate reads these
 arrays.
 
+### The full-refit bootstrap
+
+`n_bootstrap=B` on `ContinuousSurvivalTMLE` (at least 2), or on the study route, refits the whole
+estimator on $B$ resamples of the units: initial fits, library selection, the walk and the
+variance. Only the studentized band below reads a replicate's standard error, so without the band
+a replicate computes the influence-curve variance instead of the switched one; the switched
+variance never enters the walk, so every replicate estimate is the same to the bit, and a
+replicate costs about 0.8 of a switched one in sample and 0.93 cross-fitted
+(`ContinuousSurvivalTMLE._replica`). Replicate $b$ draws the row index that `cleverly.inference.bootstrap.run_index_bootstrap`
+draws for the fit's `random_state` and refits at the seed spawned beside it. Every fold is drawn
+on the resample's distinct units and then copied to their rows (`replicate_plan` in
+`cleverly.survival.engine`): a unit drawn several times has all its copies in one cross-fitting
+fold and in one learner-selection fold, so no copy predicts or validates another. The outer folds
+are stratified on the event, as the fit's own are. A replicate keeps the fit's causes, so a
+resample that loses every event of a cause fails rather than reporting fewer risks.
+
+Each estimate then carries `estimate.bootstrap`, a percentile interval by default or, with
+`bootstrap_interval="bca"`, the BCa interval with its acceleration from the estimate's influence
+curve, both through `cleverly.inference.BootstrapResult.interval`. The percentile interval is
+read on the estimate's own scale; percentiles respect a monotone map, so it equals the interval
+read on the range-logit scale up to the quantiles' interpolation. With `simultaneous=True` the fit
+adds the studentized bootstrap band over every risk and risk difference
+(`result.bootstrap_band`, from `cleverly.inference.bootstrap.bootstrap_band` on each replicate's
+estimates and standard errors). The band is $\hat\psi \pm c^* \widehat{\mathrm{SE}}$ on the
+identity scale, where $c^*$ is the $1-\alpha$ quantile over replicates of the largest deviation
+from $\hat\psi$, each replicate studentized by its own standard error. It is not formed on the
+logit scale, so a small risk's band can cross 0, and it ignores `band_scale`, which shapes only the
+multiplier band. The Wald intervals above are unchanged, and `to_frame()` and `to_dict()` add the
+bootstrap's.
+
+A replicate whose refit raises a `CleverlyError` (the engine's refusals on the drawn data, such
+as a lost cause, an infinite jump, an underflow or a memory refusal), `numpy.linalg.LinAlgError` or
+`FloatingPointError` is counted with its reason and never redrawn. Any other exception propagates,
+including one a learner raises, because counting a defect as a failed refit would hide it below
+the failure share. When more than 1% of the
+$B$ refits fail (`BOOTSTRAP_FAILURE_SHARE`), the fit warns with `ConvergenceWarning`, names each
+reason with its count, withholds every bootstrap interval and the band, and keeps the Wald
+intervals; `result.bootstrap_status` reads `"bootstrap_unstable"` and `result.bootstrap_failures`
+lists the reasons. Kept replicates alone would condition on the resamples that fit. At or below
+1%, every bootstrap interval and the band read the refits that fit, with no warning;
+`result.bootstrap.n_failed` and `result.bootstrap_failures` say how many did not and why. The
+summary's bootstrap note gives the same counts, and `to_dict()` records `n_requested`, `n_failed`
+and `n_kept`, also when every refit failed.
+
+No bootstrap interval of this engine reads `supported`
+(`cleverly.survival.result.continuous_bootstrap_support`):
+
+| fit | label | reason |
+| --- | --- | --- |
+| in sample (`cross_fit=False`) | experimental | the bootstrap delta method for a Hadamard-differentiable map (van der Vaart and Wellner 1996, Theorems 3.9.11 and 3.9.13, relayed through Beutner and Zähle) would cover it, and its conditions are not yet read first-hand |
+| cross-fitted, the default | experimental | no theorem covers a bootstrap of a cross-fitted fit with a selected library. Cai and van der Laan (2020) warn that a cross-validation selector rerun on each resample makes the nonparametric bootstrap generally inconsistent and can make its intervals too narrow |
+| the studentized band | experimental | the reason of its fit, and no study measures the band |
+
+Two studies measure the two fits on the registered law at n = 1,000 with $B = 500$. The
+registered study [continuous-time survival full-refit
+bootstrap](method-evidence/continuous-survival-bootstrap.md)
+(`tests/studies/continuous_survival_bootstrap.py`) gates the in-sample fit's percentile interval
+on the 12 risks and risk differences at the median and upper quartile, at 3,200 fits, by the
+primary rule: the lower 99% limit of coverage at least 0.90, the 99% interval of the SE ratio
+inside (0.80, 1.20), and bias within 0.2 empirical SDs. All 12 rows pass on 3,198 fits, with
+coverage 0.942 to 0.952 and SE ratio 0.975 to 1.006.
+
+The study reports, with no verdict that stops the run, the calibration rule on the bootstrap standard error (SE-ratio interval inside (0.93, 1.07),
+coverage interval inside (0.92, 0.98)) with a control that shrinks the standard error by 0.85.
+Every percentile and BCa row meets that rule, and the control falls below its band on every row.
+The pilot had predicted 1.2 to 3.1 rows outside the coverage band, from the in-sample fit's own
+Wald coverage of 0.937 to 0.951
+(`tests/canonical/continuous_survival_bootstrap/pilot-diagnosis.md`). On the same fits the mean
+bootstrap SE is 0.985 to 1.030 times the mean Wald SE, and the percentile interval covers within
+-0.0034 to +0.0091 of the Wald interval. Two fits were lost to the 1% failure rule, inside the
+declared bound of 32. The study also reports the six first-quartile targets, as the registered
+`continuous-survival` study does.
+
+`continuous-survival-bootstrap-cross-fitted`
+(`tests/studies/continuous_survival_bootstrap_cross_fitted.py`) reports the cross-fitted fit on all
+18 targets at 1,000 fits and gates nothing. It is still running on a local machine
+([roadmap X6](../roadmap.md#x6-continuous-time-survival-and-competing-risks)). Neither study sets a
+label alone: the in-sample label waits on the reading of the theorem's conditions, and the
+cross-fitted label on a theorem.
+`tests/unit/test_continuous_survival_bootstrap.py` checks the shared folds of a unit's copies
+against a witness of more than 1,000 shared training copies, that a replicate equals the fit
+refitted on its resample and plan, the 1% boundary and the refusal's text, and the percentile and
+BCa limits against the shared bootstrap's, with mutation controls on each.
+
 ## Restricted means, ratios and the curve
 
 The restricted mean time lost to cause $j$ up to $\tau$ and the restricted mean survival time are
@@ -221,7 +393,8 @@ study the score equation also held at about 40% of 100 random times on average
 (`tests/canonical/continuous_survival/targeting-readings.csv`, `mean_off_grid_share`), so the
 integral of the targeted curve has no solved score. Rytgaard and van der Laan (2024), Theorem 1,
 cover the whole curve only on a grid of mesh $O_P(n^{-1/3-\eta})$, which a user's few target times
-do not meet. Each restriction time in `restricted_horizons=` therefore adds
+do not meet. Each restriction time in `restricted_horizons=`, or in the estimand field of the same name on the
+study route, therefore adds
 $\mathrm{RMTL}_{a,j}(\tau)$, for both arms and every cause, to the targets of the walk.
 
 A target
@@ -272,7 +445,7 @@ refutation, the truncation curve and the simulated common cause refit that copy.
 | `diagnostics.nuisance_models()` | runs, `completed` | each cause hazard's, the censoring hazard's and the treatment model's candidates, cross-validated losses and choice; a cross-fitted fit records the first fold's |
 | `diagnostics.influence()` | runs, a direct call | the Kish count, skewness and kurtosis of each estimate's influence curve (`cleverly.inference.sparse`) |
 | `diagnostics.corrections()` | `not_applicable` | the engine uses no correction system |
-| `diagnostics.refute()` | runs, descriptive (`passed=None`) | the placebo on `ate_regimen` (null 0) and `rr_regimen` (null 1), `random_common_cause` and `subset` on any estimate, each refitting the stored estimator on a perturbed copy of the data; the continuous-time survival part of [refutation operations](validation-methods.md#refutation-operations) states the draws, nulls, limits and refusals |
+| `diagnostics.refute()` | runs; a verdict on a risk difference inside the calibrated scope, descriptive (`passed=None`) elsewhere | the placebo on `ate_regimen` (null 0) and `rr_regimen` (null 1), `random_common_cause` and `subset` on any estimate, each refitting the stored estimator on a perturbed copy of the data; the continuous-time survival part of [refutation operations](validation-methods.md#refutation-operations) states the draws, nulls, limits and refusals |
 | `diagnostics.truncation_curve()` | runs, descriptive | the walk rerun at each floor on $\hat\pi(a \mid L) \hat S_c(u^- \mid a, L)$ from refitted initial hazards, after an exact replay of the fit at its own floor; [truncation stability](validation-methods.md#truncation-stability) states the grid and columns |
 | `sensitivity.simulated_confounding(estimand=..., grid=...)` | runs, descriptive; deferred without a grid and an estimand | refits the stored estimator once per cell on event and censoring times redrawn from the replay's own Cox fits, with each cause-specific log-hazard shifted by $\gamma U$ and censoring redrawn where the flip changed the treatment; the fit's fold plan is reused under its own seed. A cell that drives the initial survival to zero is a recorded failure. [Continuous-time survival replay](validation-methods.md#simulated-common-cause-stress-surface) states the law and its checks |
 | `sensitivity.omitted_confounding()`, `robustness_value()`, `elements()`, `contour()`, `benchmark()` | refused, [F16](../roadmap.md#f16-longitudinal-sensitivity-bound-estimation) | the point-treatment bound reads the Riesz representer of a mean of one outcome regression, and none is derived for a cause-specific risk under censoring |
@@ -294,8 +467,19 @@ A refute with the default tests and replicates costs 60 refits of the fit (40 on
 of the nuisances plus one walk per floor. A simulated common-cause surface costs one refit per cell
 other than the anchor, so a 3 by 3 grid costs 8 refits. At n = 4,000 a cross-fitted default fit takes 60 to 120 s
 (`tests/studies/continuous_survival.py`), and the curve holds one extra copy of the initial hazard
-jumps and the weight product, about 600 MB, while it runs. No registered study calibrates the refutation readings on this
-fit, so each prints its numbers without a verdict.
+jumps and the weight product, about 600 MB, while it runs. `planned_refits()` counts a refute's
+refits before they run, which leave out the fit's own bootstrap, and `refute(result, sample_limit=m)` refits on
+a random sample of `m` units; [refutation operations](validation-methods.md#refutation-operations)
+states both rules ("Counting the refits before they run" and "Refuting a sample of the units").
+
+The [continuous-time survival refutation study](method-evidence/refuter-calibration-continuous-survival.md)
+calibrates the placebo `t` and the subset `rho` on a risk difference, so each prints a verdict on a
+fit inside its scope: two causes, n of at least 1,000, the default hazard libraries and treatment
+learner, the switched variance, ten-fold cross-fitting, 20 refits, at least 17 events in every arm
+and cause by the target time, and a target time holding 43% to 79% of the observed events. The
+study's size rule tolerates more than the 17-of-200 rule does (no more than 68 rejections in 600
+trials), and the subset rule's measured false-alarm rate is 0.080 to 0.095, against a nominal 0.05.
+Every other reading, and every reading on another fit, prints its numbers without a verdict.
 
 The test's witnesses are a failed walk that fails the score row, a binding floor that warns on the
 support row, and a censoring model that depends on the arm. Under that model each arm's stored
@@ -380,7 +564,8 @@ Before fitting any nuisance, the fit predicts each phase's peak with no block ke
 the full grid (`cleverly.survival._memory.peak_bytes`), and refuses with
 `MethodConfigurationError` when that prediction exceeds the budget. The budget is the memory
 available at that moment (`cleverly.utils.memory.available_memory`, which reads the control
-group's limit on Linux), or `max_memory_bytes=` on `ContinuousSurvivalTMLE`, which overrides it in
+group's limit on Linux), or `max_memory_bytes=` (on `ContinuousSurvivalTMLE`, or on `estimate()` and
+`Runtime` on the study route), which overrides it in
 either direction. Where the platform reports no available memory, as on macOS, nothing is checked
 and every block is kept unless `max_memory_bytes=` is passed. After the initial pass the walk
 keeps blocks up to the budget, or up to three quarters of the memory available under the default,
@@ -389,9 +574,6 @@ resident set read 7% to 9% above the predicted arrays at 8,000 to 32,000 units).
 The budget sets how many blocks are kept, so how long the walk runs, and never what it returns.
 Every refit of a result, and so every refutation, assessment replay and truncation curve, uses the
 fit's `max_memory_bytes`, and a truncation curve holds no more than its fit.
-`TimeToEvent(grid="continuous")` has no such setting; its refusal spells the
-`ContinuousSurvivalTMLE(...).fit_data(study.data)` call with the study's settings, where the budget
-can be set.
 
 With `n_jobs=` above one on `ContinuousSurvivalTMLE` (or `Runtime(n_jobs=...)` on the study
 route), each pass runs its blocks on that many threads. Each block writes only its own rows, and
@@ -400,6 +582,25 @@ the off-grid sums and any floating-point signal are taken in row order, at most 
 called by one thread at a time, and the threads leave the BLAS thread settings alone. Each thread
 holds one block's working arrays, which the prediction and the budget count. `-1` takes the CPUs
 the process may use, capped by a control group's quota.
+
+With `n_bootstrap=` the replicates run on $W$ worker processes, the smaller of `n_jobs` and
+$B$, each walking on one thread, so the walk's threads do not multiply a replicate's arrays. The
+prediction adds a `bootstrap` phase: the fit's result, about $8 n (E + 2Q + p + 9) + 16 B E$ bytes
+for $E$ estimates (`bootstrap_held`), beside $W$ times one replicate's peak, predicted as a fit of
+$n$ training rows on the fit's grid with no band. A resample has at most $n$ distinct units and
+no more distinct times than the fit, so no replicate's peak exceeds it. At the study's design
+($n = 1{,}000$, two causes, three target times, $M = 719$) that reads about 0.18 GB with one worker
+and 0.72 GB with four, against 0.18 GB for the fit alone.
+
+The $16 B E$ term is the replicates'
+estimates and standard errors; a replicate's row index is drawn inside its worker from its seed,
+so the $B$ indices are never held together. With an explicit `max_memory_bytes`, each replicate's
+budget is that budget less the result, divided by $W$, so a fit that passes the check never refuses
+inside a replicate. Under the default budget each replicate takes $1/W$ of the memory free when
+the bootstrap starts, which already excludes the result the parent holds, so a replicate can still
+refuse if other processes take memory meanwhile. A refusal whose peak is this phase says so and
+suggests a smaller `n_jobs`. The worker interpreters and their imported libraries are outside the
+prediction.
 
 Rebuilding a block calls the hazard learner again, so a learner's `cumulative_hazard` must return
 the same values for the same rows on every call, each row predicted from that row alone. The fit
@@ -430,16 +631,63 @@ its peak, and doubling $n$ with no block kept, under the default with a predicta
 buffer smaller than a block, at most multiplies the peak by 2.5. Coarsening the time grid would
 lower $M$ but changes the analysis, so the engine never does it.
 
+## Settings
+
+The table lists every argument of `ContinuousSurvivalTMLE` with its default, where a `CausalStudy`
+fit takes it from, and whether the support label reads it as part of the configuration. The label
+also reads the fit itself (the event shares, the influence curve's sparsity and the jump bound),
+which `random_state` moves through the folds. `simultaneous` and `n_bootstrap` add a band and
+bootstrap intervals with labels of their own. A study fit reads the
+target times, restricted horizons and arms from the estimand, and the rest from the method through
+`continuous_kwargs`. `causes` and `tilt` are reachable only on the class. The label reads a
+supported configuration as the registered studies measured it: the settings of
+`MEASURED_DEFAULTS` (`cleverly.survival.result`), the default libraries and treatment learner, and
+the conditions [Evidence](#evidence) states. `tests/unit/test_continuous_survival_settings_table.py`
+rebuilds the first four columns from the code.
+
+| setting | default | on a study fit, from | read by the label | what it sets |
+| --- | --- | --- | --- | --- |
+| `horizons` | required | the estimand | yes | the target times; the label reads the share of events by each one |
+| `restricted_horizons` | `()` | the estimand | yes | the restriction times of the restricted means; more than one reads experimental |
+| `arms` | `None` | the estimand | no | the label of each of the two treatment levels |
+| `reference` | `None` | the estimand | no | the comparison arm of the contrasts |
+| `causes` | `None` | none | no | the label of each event code; every observed code must be named, so the cause count the label reads stays the observed one |
+| `cross_fit` | `True` | the method | yes | out-of-fold nuisances; an in-sample fit is supported only in the variance study's in-sample cell |
+| `n_folds` | `10` | the method | yes | the cross-fitting folds |
+| `learner_folds` | `5` | the method | yes | the folds of each nuisance's model selection |
+| `hazard_library` | `None` | the method | yes | the cause hazard learners; see [hazard learners](#hazard-learners) |
+| `censoring_library` | `None` | the method | yes | the censoring hazard learners |
+| `treatment_learner` | `None` | the method | yes | the treatment model |
+| `norm` | `"covariance"` | the method | yes | the inner product of the universal submodel (`"covariance"`, `"variance"`, `"euclidean"`) |
+| `g_bounds` | `"auto"` | the method | yes | the lower bound on $\pi(a \mid L)\, S_c(u^- \mid a, L)$ |
+| `max_iter` | `500` | the method | yes | the cap on accepted steps of the walk |
+| `step_size` | `0.1` | the method | yes | the first step size |
+| `tol` | `None` | the method | yes | the stopping cutoff; `None` is $1 / (\sqrt n \log n)$ |
+| `alpha` | `0.05` | the method | yes | the significance level |
+| `random_state` | `None` | the method | no | the seed of the folds, the selections, the lasso members and the band |
+| `run_id` | `None` | the method | no | a name for the run, recorded in the result's provenance |
+| `tilt` | `"all"` | none | yes | `"factual"` reproduces the `concrete` 1.0.5 update, for the mutation control only |
+| `simultaneous` | `False` | the method | no | a sup-t band over every risk and risk difference; the study route turns it on by default |
+| `n_multiplier` | `10000` | the method | no | the band's multiplier draws |
+| `multiplier_kind` | `"mammen"` | the method | no | the band's multiplier distribution |
+| `band_scale` | `"logit"` | the method | no | the band's scale for a bounded estimate |
+| `variance` | `"switched"` | the method | yes | `"switched"` or `"influence_curve"`; see [the switched variance](#the-switched-variance) |
+| `max_memory_bytes` | `None` | the method | no | the memory budget; see [Memory](#memory) |
+| `n_jobs` | `1` | the method | no | the walk's threads and the bootstrap's worker processes |
+| `n_bootstrap` | `0` | the method | no | full-refit bootstrap replicates; see [the full-refit bootstrap](#the-full-refit-bootstrap) |
+| `bootstrap_interval` | `"percentile"` | the method | no | `"percentile"` or `"bca"` |
+
 ## What is refused
 
 | request | why |
 | --- | --- |
 | a treatment with more than two levels, a rule, a stochastic policy | every source has two static arms |
+| `TimeToEvent(grid="continuous")` with clusters, weights, a dose, declared mechanisms or eliminated causes | the continuous-time TMLE has no source or study for them ([X6](../roadmap.md#x6-continuous-time-survival-and-competing-risks)); declare `grid=` for the binned survival estimators, which take them |
 | a target time before the first event of some cause in some arm | that risk's influence curve is zero and its interval undefined |
 | a target time past one arm's follow-up | the risk there would be an extrapolation of the hazard model |
 | a declared cause with no event | its risk is zero by construction |
 | a user treatment learner with `cross_fit=False` | the in-sample interval assumes a finite-dimensional model |
-| a method other than `TMLEMethod`, or a setting the engine does not read | the continuous-time engine runs this one estimator |
+| a method other than `TMLEMethod`, or a setting the engine does not read, such as `variance="policy_weighted"` | the continuous-time engine runs this one estimator, and the policy-weighted variance needs a modified treatment policy |
 | `rmtl()` or `rmst()` at a $\tau$ not in `restricted_horizons=` | the risks at the target times do not solve the score of their integral |
 | `curve()` or `ratio()` at a time that is not a target time | a risk between target times solves no score equation of the fit |
 | `ratio()` of anything but the two arms' risks at one cause and one time | `contrast()` takes any other smooth function of reported estimates |
@@ -447,18 +695,26 @@ lower $M$ but changes the analysis, so the engine never does it.
 | `scale="survival"` or `view="survival"` on a fit with several causes | event-free survival is one minus the sum of the incidences |
 | a fit whose predicted peak memory with no block kept exceeds the memory available or `max_memory_bytes=` | the fit would not fit even rebuilding every block; see [Memory](#memory) |
 | a user hazard learner whose predictions change between calls | a block's hazards are rebuilt from the model on every pass; see [Memory](#memory) |
+| an initial hazard fit with an infinite cause jump | the product-limit survival is not defined there, and the [jump bound](#the-jump-bound) has no share of each cause to keep |
+| the bootstrap intervals and band of a fit where more than 1% of the `n_bootstrap=` refits fail | the kept replicates would condition on the resamples that fit; the fit warns, keeps its Wald intervals and sets `bootstrap_status="bootstrap_unstable"`; see [The full-refit bootstrap](#the-full-refit-bootstrap) |
+| `bootstrap_interval="bca"` without `n_bootstrap=` | there are no replicates to read |
+| a hazard library of more than one member with a member that is not a `CoxHazard` | the cross-validated partial likelihood compares members over the same risk sets, which a stratified or nonparametric learner does not share ([X6](../roadmap.md#x6-continuous-time-survival-and-competing-risks)) |
+| a hazard library every member of which has a non-finite cross-validated loss | each member's coefficients run to a monotone-likelihood boundary on some training fold; add a penalized member |
 
-The rows on an arm's first event of a cause and on an arm's follow-up read the drawn data, not the
-request, so they raise `DataError`, and a repeated-sampling study records such a draw as a lost
-replicate. The other rows raise `CapabilityError`.
+The rows on an arm's first event of a cause, on an arm's follow-up, on an infinite jump and on a
+library with no finite cross-validated loss read the drawn data, not the request, so they raise
+`DataError`, and a repeated-sampling study records such
+a draw as a lost replicate. The withheld bootstrap warns and returns the fit, and `n_bootstrap=` or
+`bootstrap_interval=` set wrongly raises `ValueError` at construction. The other rows raise
+`CapabilityError`; a mixed hazard library does so at fit, when its selection runs.
 
 ## Evidence
 
 The registered study [continuous-time survival TMLE](method-evidence/continuous-time-survival.md)
 gates the default cross-fitted fit at n = 1,000 on one law with two causes, at the median and the
 upper quartile of the observed event times. An estimate reads `supported` when its fit matches
-that configuration: cross-fitted, the default libraries and settings, two causes (see below for
-one and three), a risk or a
+that configuration: cross-fitted (see below for in-sample fits), the default libraries and settings,
+two causes (see below for one and three), a risk or a
 risk difference, at a time by which 40% to 85% of the observed events of any cause have happened
 (`cleverly.survival.result.continuous_survival_support`), and the two floors of the switched-variance
 study below. Its record was regenerated under the switched default: all 12 primary rows pass, with
@@ -502,6 +758,14 @@ needs 500 units (`MEASURED_N`), not the 1,000 the first study gated, and a fit w
 horizons keeps 1,000. A supported risk or risk difference names this study in its evidence beside
 the study that measured its configuration.
 
+An in-sample fit (`cross_fit=False`) is measured by this study's gated in-sample cell, the base
+law with two causes and no restricted horizon at n = 1,000, where every primary row passed with
+coverage 0.937 to 0.951 and SE ratio 0.954 to 1.003. Its risks and risk differences read
+`supported` under the conditions above with two causes, no restricted horizon and at least 1,000
+units (`IN_SAMPLE_N`), and name this study alone. An in-sample fit with fewer units, with one or
+three causes, or with a restricted horizon reads experimental, since the other studies gate
+cross-fitted fits.
+
 The registered study [continuous-time survival with one and three
 causes](method-evidence/continuous-survival-causes.md) fits the default cross-fitted
 configuration at n = 1,000 on two laws built from the registered one: one cause, its cause-2
@@ -541,3 +805,10 @@ drop the third cause from the survival, from the multinomial cross term or from 
 direction that every cause shares, drop the one-cause square $d\Lambda^2$, and tilt only the
 received arm; each breaks its identity or keeps the bias. Reading the targets in cause-major
 order moves the curve off the Gateaux derivative.
+
+The registered study [continuous-time survival full-refit
+bootstrap](method-evidence/continuous-survival-bootstrap.md) gates the in-sample fit's percentile
+interval at n = 1,000 with 500 refits, and its 12 rows pass. The percentile, BCa and band still
+read experimental, for the reasons given in [The full-refit bootstrap](#the-full-refit-bootstrap):
+the in-sample label waits on a first-hand reading of the bootstrap delta method's conditions, the
+cross-fitted fit has no theorem, and no study measures the band.

@@ -1,8 +1,9 @@
-"""A point fit with a cap tuned on the data reads ``experimental``.
+"""A point fit with a cap tuned on the data reads ``experimental`` outside its study's rows.
 
-Row ``T21`` (``shift-policies``) covers a shift with a declared cap on the density route. Its
-study never fits a tuned cap, and the tuned-cap study ``mtp-tuning`` is longitudinal, so no point
-row covers ``Shift(cap=DoseQuantile(...))``.
+Row ``T21`` (``shift-policies``) covers a shift with a declared cap on the density route, on an
+unbounded continuous outcome. Its study never fits a tuned cap. The point tuned-cap rows
+(``T-point-mtp-tuning*``, study ``point-mtp-tuning``) cover a bounded outcome only, so no row
+covers ``Shift(cap=DoseQuantile(...))`` on this unbounded outcome.
 
 - Witness: the same shift with a declared cap reads ``supported``, so the tuned fit differs from
   a covered fit only in its cap.
@@ -16,7 +17,7 @@ import warnings
 from typing import Any
 
 import pytest
-from sklearn.linear_model import LinearRegression
+from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly._support as support
 from cleverly.datasets import make_shift_dose
@@ -25,6 +26,16 @@ from cleverly.interventions import DoseQuantile, Shift
 
 DECLARED = Shift(0.5, cap=5.0)
 TUNED = Shift(0.5, cap=DoseQuantile(0.9), target="population")
+
+
+class _KnownDensity(LogisticRegression):
+    """A density that declares itself known, as T21's study oracle does (X121).
+
+    T21 covers a known density only, so the declared-cap witness declares one; the tuned cap
+    is the one difference between the two fits.
+    """
+
+    cleverly_density = "known"
 
 
 def _fit(policy: Any, keys: list[Any]) -> Any:
@@ -41,7 +52,11 @@ def _fit(policy: Any, keys: list[Any]) -> Any:
         patch.setattr(support, "point_key", spy)
         warnings.simplefilter("ignore")
         return TMLE(
-            policies=[policy], cross_fit=False, ratio="density", outcome_learner=LinearRegression()
+            policies=[policy],
+            cross_fit=False,
+            ratio="density",
+            outcome_learner=LinearRegression(),
+            treatment_learner=_KnownDensity(max_iter=1000),
         ).fit(
             frame,
             outcome="Y",

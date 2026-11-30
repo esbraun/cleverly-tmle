@@ -69,6 +69,8 @@ from cleverly.exceptions import CapabilityError
 from cleverly.learners import GLM
 from cleverly.longitudinal import LTMLE, StructuralNestedMean
 from tests.unit import _capability_sweep_support as sweep
+from tests.unit import _mtp_route_kinds as mtp_route_kinds
+from tests.unit import _tuned_sweep_kinds as tuned_kinds
 from tests.unit.test_plotting_core import assert_short_title
 
 #: The tests that share the module's fits run on one worker, which fits each family once.
@@ -93,7 +95,7 @@ OTHER_INPUTS = {
     "notes": "reads a figure",
     "style": "a style context, not a plot",
     "sensitivity": "takes a sensitivity analysis or a truncation curve",
-    "confounding": "takes an omitted-variable bound or a benchmark",
+    "confounding": "takes an omitted-variable contour, a simulated-confounding surface or an E-value",
     "targeting": "takes a targeting curve",
     "zipper": "takes a simulation study",
 }
@@ -313,6 +315,31 @@ def _effect_curve() -> Any:
     return fit.effect_curve()
 
 
+def _ep_curve_log_ratio_learner() -> Any:
+    """The EP log-ratio curve with a declared classifier as its final learner (P1 PR 2)."""
+    from cleverly import EPMethod
+    from cleverly.bases import Sieve
+
+    rng = np.random.default_rng(0)
+    n = 500
+    w = rng.uniform(-1, 1, n)
+    treated = rng.binomial(1, 0.5, n)
+    y = rng.binomial(1, 0.3 + 0.2 * treated * (w > 0))
+    frame = pd.DataFrame({"Y": y, "A": treated, "W": w})
+    design = PointTreatment(outcome="Y", treatment="A", adjustment=("W",))
+    question = ConditionalContrast(Modifiers(["W"], domains={"W": (-1, 1)}), scale="log_ratio")
+    method = EPMethod(sieve=Sieve(Linear(["W"]), size=1), final_learner=_logistic())
+    return (
+        CausalStudy(frame, design=design)
+        .identify(question)
+        .estimate(
+            method.with_overrides(
+                outcome_learner=_logistic(), treatment_learner=_logistic(), random_state=0
+            )
+        )
+    )
+
+
 def _dose_response() -> Any:
     rng = np.random.default_rng(0)
     n = 500
@@ -396,6 +423,12 @@ FAMILIES: dict[str, Callable[[], Any]] = {
     # The known-score ATT and ATC on a declared mechanism (X35): the same result class, whose
     # ATT and ATC carry a different plug-in and influence curve.
     "point_tmle_known_score": sweep.fit_known_score,
+    # X54 part (h): a t-tier clustered fit with an adaptive outcome learner, whose key carries
+    # adaptive_nuisance. The qualifier moves the support label alone, so every plot of a point
+    # fit draws or refuses as it does without it.
+    "point_tmle_adaptive_nuisance": sweep.fit_clustered_adaptive,
+    # The same qualifier on a cross-fitted clustered LTMLE at 20 clusters (row G07).
+    "ltmle_adaptive_nuisance": sweep.fit_clustered_ltmle_adaptive,
     "ltmle_repeats": _ltmle_repeats,
     "time_to_event_ltmle": _time_to_event,
     "time_to_event_boundary_node": _boundary_node,
@@ -406,12 +439,24 @@ FAMILIES: dict[str, Callable[[], Any]] = {
     "continuous_survival": _continuous_survival,
     # X6 (c): restricted_horizons= adds restricted means, in time units, beside the risks.
     "continuous_survival_restricted": sweep.fit_continuous_survival_restricted,
+    # X123 (g): the same restricted means declared on the estimand.
+    "continuous_survival_restricted_study": sweep.fit_study_continuous_survival_restricted,
+    # X123 (g): binned restricted means stored beside the risks, engine and study routes.
+    "ltmle_restricted": sweep.fit_ltmle_restricted,
+    "time_to_event_restricted_study": sweep.fit_study_time_to_event_restricted,
+    "time_to_event_restricted_contrast_study": sweep.fit_study_time_to_event_restricted_contrast,
+    # X6 (d): the full-refit bootstrap, with the multiplier and the bootstrap band.
+    "continuous_survival_bootstrap": sweep.fit_continuous_survival_bootstrap,
+    # X6 (e): the continuous-time longitudinal TMLE, one arm per regime.
+    "continuous_longitudinal": sweep.fit_continuous_longitudinal,
     "adaptive_tmle": _adaptive,
     "effect_curve": _effect_curve,
     "effect_curve_continuous": _effect_curve_continuous,
     "point_tmle_binary": _point_binary,
     "point_tmle_withheld": _point_withheld,
     "dose_response": _dose_response,
+    # X123 (b): the same curve fitted through CausalStudy, which draws as a direct fit does.
+    "dose_response_study": sweep.fit_dose_response_study,
     "structural_nested_mean": _structural_nested_mean,
     # The P1 PR 1 compositions of the conditional-contrast projection, and the EP rule with a
     # declared sieve or final learner: the capability sweep's own fits.
@@ -422,6 +467,20 @@ FAMILIES: dict[str, Callable[[], Any]] = {
     "projection_bootstrap": sweep.fit_projection_bootstrap,
     "learned_rule_ep_sieve": sweep.fit_learned_rule_ep_sieve,
     "learned_rule_ep_learner": sweep.fit_learned_rule_ep_learner,
+    # X123 (d): the typed learned-rule contrast beside a fixed and a random plan, and beside
+    # the natural course.
+    "learned_rule_contrast_study": sweep.fit_learned_rule_contrast_study,
+    "learned_rule_natural_course": sweep.fit_learned_rule_natural_course,
+    # P1 PR 2: the projection of a controlled direct effect on both scales, and the EP
+    # log-ratio curve with a declared classifier.
+    "projection_intermediate": sweep.fit_projection_intermediate,
+    "projection_intermediate_log_ratio": sweep.fit_projection_intermediate_crr,
+    "ep_curve_log_ratio_learner": _ep_curve_log_ratio_learner,
+    # P1 PR 3: the per-arm outcome-adaptive C-TMLE projection, points only.
+    "projection_ctmle_oat": sweep.fit_projection_ctmle_oat,
+    # P1 PR 3: the DR-TMLE projection, with an estimated and with a declared mechanism.
+    "projection_drtmle": sweep.fit_projection_drtmle,
+    "projection_drtmle_known": sweep.fit_projection_drtmle_known,
     # A declared mechanism read in the weighted sample (Fix-16): an estimated tilt, so each
     # plot answers as it does on an estimated-mechanism fit of the same kind.
     "point_tmle_known_sample": sweep.fit_tmle_known_sample_weights,
@@ -431,6 +490,8 @@ FAMILIES: dict[str, Callable[[], Any]] = {
     # X70 (d) and (c): the hazard working model and the hazard modified treatment policy.
     "hazard_msm": sweep.fit_hazard_msm,
     "hazard_mtp": sweep.fit_hazard_mtp,
+    # X80: the hazard curve with a binding ratio_trim=, whose status supplies no inference.
+    "hazard_ratio_trim": sweep.fit_hazard_ratio_trim,
     # X70 (b1): the hazard path on a held design with covariates after baseline.
     "hazard_time_varying": sweep.fit_hazard_time_varying,
     # X70 (b2): the same backward pass with a treatment at several nodes.
@@ -439,6 +500,28 @@ FAMILIES: dict[str, Callable[[], Any]] = {
     "hazard_multinode": sweep.fit_hazard_multinode,
     # A fit that estimates no treatment mechanism: no plot may promise its weights.
     "sequential_gcomp": sweep.fit_gcomp,
+    # The modified-treatment-policy fits of each shape on each density-ratio route.
+    **mtp_route_kinds.FITS,
+    # X75: data-tuned caps and fitted policies in each composition the row ships.
+    **tuned_kinds.FITS,
+    # X54 (c): the delete-one-cluster jackknife variance, which ships for LTMLE only (the
+    # registered measurement refuses it for point TMLE). The interval plots read the jackknife
+    # interval, and influence() says its curve is not the reported variance.
+    "ltmle_jackknife": sweep.fit_ltmle_jackknife_cross_fitted,
+    # A leave-one-cluster-out refit raises, so the jackknife reports no interval: the
+    # interval plots read the withheld status, and influence() refuses.
+    "ltmle_jackknife_withheld": sweep.fit_ltmle_jackknife_refit_withheld,
+    # X123: engine options declared on a study's method object. Each result is the engine
+    # route's result, so each plot draws or refuses as it does on the engine twin.
+    "ltmle_bca_study": sweep.fit_study_ltmle_bca,
+    "ltmle_policy_weighted_study": sweep.fit_study_ltmle_policy_weighted,
+    "continuous_survival_settings_study": sweep.fit_study_continuous_survival_settings,
+    "ipsi_bca_study": sweep.fit_study_ipsi_bca,
+    # X54 B1: fits at their family's floor with mixed estimate statuses. The measured contrast
+    # keeps the ordinary status and every other estimate shows its interval under
+    # few_cluster_estimand_plugin; each plot draws or refuses as on an ordinary fit.
+    "point_tmle_floor_mixed": sweep.fit_floor_mixed_tmle,
+    "ltmle_floor_mixed": sweep.fit_floor_mixed_ltmle,
 }
 
 #: Public result classes that are not fits of one estimand, with the plot or fit that covers
@@ -448,18 +531,189 @@ NOT_FITS = {
     "BootstrapResult": "a fit's replicates; bootstrap() reads it through its fit",
     "CausalResult": "a protocol, not a class with instances",
     "RefutationResult": "a refutation report of a fit",
-    "SimulatedConfoundingResult": "a simulated-confounding report; sensitivity() draws it",
+    "SimulatedConfoundingResult": "a simulated-confounding report; confounding() draws it",
     "StudyResult": "a simulation study; zipper() draws it",
-    "VariableImportanceResult": (
+    "ExposureRankingResult": (
         "one TMLEResult per candidate, each covered as a point fit; a keep_fits=False "
         "result keeps no fit to plot"
     ),
     "TMLEResultSet": "one TMLEResult per level, each covered as a point fit",
 }
 
+#: Each modified-treatment-policy shape's cells, the same on every density-ratio route.
+_MTP_EXPECTED: dict[str, dict[str, str]] = {
+    "shift": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "draws",
+        "overlap": "DataError: A is continuous, so there",
+        "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+        "balance": "DataError: A is continuous, so there",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "CapabilityError: no probability model with a",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+    # The banded fit's outcome is binary, so its outcome model has a calibration plot.
+    "band": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "draws",
+        "overlap": "DataError: A is continuous, so there",
+        "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+        "balance": "DataError: A is continuous, so there",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+    "atoms": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "draws",
+        "overlap": "DataError: A is continuous, so there",
+        "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+        "balance": "DataError: A is continuous, so there",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "CapabilityError: no probability model with a",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+    "panel": {
+        "forest": "draws",
+        "curve": "CapabilityError: this fit has one end-of-study",
+        "influence": "draws",
+        "overlap": "CapabilityError: overlap() draws the probability of",
+        "weights": "draws",
+        "balance": "DataError: A1 is a continuous treatment,",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+}
+
+#: The X75 kinds: a point fit reads as the shift shape, and its response or intermediate
+#: classifier has a calibration plot; a panel fit's linear learners report no probability, and
+#: the repeated fit has a repeats plot.
+_TUNED_PANEL = {
+    **_MTP_EXPECTED["panel"],
+    "calibration": "CapabilityError: no nuisance model here reports",
+}
+_TUNED_EXPECTED: dict[str, dict[str, str]] = {
+    **dict.fromkeys(
+        ("shift+tuned", "shift+tuned+strata", "shift+tuned+atoms", "shift+fitted"),
+        _MTP_EXPECTED["shift"],
+    ),
+    **{
+        key: {**_MTP_EXPECTED["shift"], "calibration": "draws"}
+        for key in ("shift+tuned+missing", "cde+tuned")
+    },
+    **dict.fromkeys(
+        ("ltmle_tuned_atoms", "ltmle_fitted", "ltmle_fold_average_stopping"), _TUNED_PANEL
+    ),
+    "ltmle_tuned_repeats": {**_TUNED_PANEL, "repeats": "draws"},
+}
+
 #: The pinned outcome of each plot on each family: "draws", the roadmap id a refusal
 #: names, or the refusal's class and first five words.
 EXPECTED: dict[str, dict[str, str]] = {
+    "point_tmle_floor_mixed": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "draws",
+        "overlap": "draws",
+        "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+    "ltmle_floor_mixed": {
+        "forest": "draws",
+        "curve": "CapabilityError: this fit has one end-of-study",
+        "influence": "draws",
+        "overlap": "draws",
+        "weights": "draws",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+    "ltmle_jackknife": {
+        "forest": "draws",
+        "curve": "CapabilityError: this fit has one end-of-study",
+        "influence": "draws",
+        "overlap": "draws",
+        "weights": "draws",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+    "ltmle_bca_study": {
+        "forest": "draws",
+        "curve": "CapabilityError: this fit has one end-of-study",
+        "influence": "draws",
+        "overlap": "draws",
+        "weights": "draws",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "draws",
+    },
+    "ltmle_policy_weighted_study": {
+        "forest": "draws",
+        "curve": "CapabilityError: this fit has one end-of-study",
+        "influence": "draws",
+        "overlap": "CapabilityError: overlap() draws the probability of",
+        "weights": "draws",
+        "balance": "DataError: A1 is a continuous treatment,",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+    "ipsi_bca_study": {
+        "forest": "draws",
+        "curve": "CapabilityError: this fit has one end-of-study",
+        "influence": "draws",
+        "overlap": "CapabilityError: overlap() draws the probability of",
+        "weights": "draws",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "draws",
+    },
+    "continuous_survival_settings_study": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "draws",
+        "overlap": "draws",
+        "weights": "draws",
+        "balance": "draws",
+        "learners": "draws",
+        "calibration": "CapabilityError: calibration() draws a nuisance report's",
+        "repeats": "CapabilityError: repeats() draws the estimate of",
+        "bootstrap": "draws",
+    },
+    "ltmle_jackknife_withheld": {
+        "forest": "draws",
+        "curve": "CapabilityError: this fit has one end-of-study",
+        "influence": "ValueError: ey_regimen[always]: this estimate's interval is",
+        "overlap": "draws",
+        "weights": "draws",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
     "ltmle_mtp_censored": {
         "forest": "draws",
         "curve": "CapabilityError: this fit has one end-of-study",
@@ -508,12 +762,36 @@ EXPECTED: dict[str, dict[str, str]] = {
         "repeats": "ValueError: this fit has one cross-fitting",
         "bootstrap": "draws",
     },
+    "point_tmle_adaptive_nuisance": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "draws",
+        "overlap": "draws",
+        "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
     "point_tmle_known_score": {
         "forest": "draws",
         "curve": "draws",
         "influence": "draws",
         "overlap": "draws",
         "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+    "ltmle_adaptive_nuisance": {
+        "forest": "draws",
+        "curve": "CapabilityError: this fit has one end-of-study",
+        "influence": "draws",
+        "overlap": "draws",
+        "weights": "draws",
         "balance": "draws",
         "learners": "ValueError: no nuisance model here was",
         "calibration": "draws",
@@ -616,6 +894,32 @@ EXPECTED: dict[str, dict[str, str]] = {
         "repeats": "CapabilityError: repeats() draws the estimate of",
         "bootstrap": "ValueError: this fit holds no bootstrap",
     },
+    "continuous_longitudinal": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "draws",
+        # The record keeps no per-row probabilities, so the overlap, weight and balance
+        # views refuse; the learner selections draw, the visit intensity among them.
+        "overlap": "CapabilityError: overlap() draws a point-treatment fit's",
+        "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+        "balance": "CapabilityError: covariate_balance weighs the covariates by",
+        "learners": "draws",
+        "calibration": "ValueError: calibration() draws the point-treatment nuisance",
+        "repeats": "CapabilityError: repeats() draws the estimate of",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+    "continuous_survival_bootstrap": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "draws",
+        "overlap": "draws",
+        "weights": "draws",
+        "balance": "draws",
+        "learners": "draws",
+        "calibration": "CapabilityError: calibration() draws a nuisance report's",
+        "repeats": "CapabilityError: repeats() draws the estimate of",
+        "bootstrap": "draws",
+    },
     "continuous_survival_restricted": {
         "forest": "draws",
         "curve": "draws",
@@ -626,6 +930,54 @@ EXPECTED: dict[str, dict[str, str]] = {
         "learners": "draws",
         "calibration": "CapabilityError: calibration() draws a nuisance report's",
         "repeats": "CapabilityError: repeats() draws the estimate of",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+    "continuous_survival_restricted_study": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "draws",
+        "overlap": "draws",
+        "weights": "draws",
+        "balance": "draws",
+        "learners": "draws",
+        "calibration": "CapabilityError: calibration() draws a nuisance report's",
+        "repeats": "CapabilityError: repeats() draws the estimate of",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+    "ltmle_restricted": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "draws",
+        "overlap": "draws",
+        "weights": "draws",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+    "time_to_event_restricted_study": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "draws",
+        "overlap": "draws",
+        "weights": "draws",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+    "time_to_event_restricted_contrast_study": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "draws",
+        "overlap": "draws",
+        "weights": "draws",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
         "bootstrap": "ValueError: this fit holds no bootstrap",
     },
     "adaptive_tmle": {
@@ -695,8 +1047,20 @@ EXPECTED: dict[str, dict[str, str]] = {
         "overlap": "CapabilityError: overlap() draws a point-treatment fit's",
         "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
         "balance": "CapabilityError: covariate_balance weighs the covariates by",
-        "learners": "TypeError: learners() takes SuperLearnerDiagnostics, a CTMLESelection,",
-        "calibration": "CapabilityError: no nuisance model here reports",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "CapabilityError: repeats() draws the estimate of",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+    "dose_response_study": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "draws",
+        "overlap": "CapabilityError: overlap() draws a point-treatment fit's",
+        "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+        "balance": "CapabilityError: covariate_balance weighs the covariates by",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
         "repeats": "CapabilityError: repeats() draws the estimate of",
         "bootstrap": "ValueError: this fit holds no bootstrap",
     },
@@ -707,8 +1071,8 @@ EXPECTED: dict[str, dict[str, str]] = {
         "overlap": "draws",
         "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
         "balance": "CapabilityError: covariate_balance weighs the covariates by",
-        "learners": "TypeError: learners() cannot read the nuisance",
-        "calibration": "CapabilityError: no nuisance model here reports",
+        "learners": "CapabilityError: diagnostic 'nuisance_models' is unavailable: a",
+        "calibration": "CapabilityError: diagnostic 'nuisance_models' is unavailable: a",
         "repeats": "CapabilityError: repeats() draws the estimate of",
         "bootstrap": "ValueError: this fit holds no bootstrap",
     },
@@ -772,6 +1136,43 @@ EXPECTED: dict[str, dict[str, str]] = {
         "repeats": "ValueError: this fit has one cross-fitting",
         "bootstrap": "draws",
     },
+    "learned_rule_contrast_study": {
+        # The estimates, each curve and the overlap of the density array draw.
+        "forest": "draws",
+        # A learned-rule axis is neither per-level means nor a policy family.
+        "curve": "TypeError: curve() draws a longitudinal fit,",
+        "influence": "draws",
+        "overlap": "draws",
+        # A point-treatment fit has no cumulative weights.
+        "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+        # Balance reads an arm estimand, and a learned-rule fit reports none.
+        "balance": "CapabilityError: the fit reports no estimand",
+        # The explicit learners record no learner library.
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        # repeats=1 and no bootstrap.
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+    "learned_rule_natural_course": {
+        # The estimates and curves draw; the overlap reads the density array, which holds
+        # the learned column alone, since the natural course has no density.
+        "forest": "draws",
+        # A learned-rule axis is neither per-level means nor a policy family.
+        "curve": "TypeError: curve() draws a longitudinal fit,",
+        "influence": "draws",
+        "overlap": "draws",
+        # A point-treatment fit has no cumulative weights.
+        "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+        # Balance reads an arm estimand, and a learned-rule fit reports none.
+        "balance": "CapabilityError: the fit reports no estimand",
+        # The explicit learners record no learner library.
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        # repeats=1 and no bootstrap.
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
     "learned_rule_ep_sieve": {
         "forest": "draws",
         "curve": "draws",
@@ -795,6 +1196,82 @@ EXPECTED: dict[str, dict[str, str]] = {
         "calibration": "draws",
         "repeats": "ValueError: this fit has one cross-fitting",
         "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+    "projection_intermediate": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "draws",
+        "overlap": "draws",
+        "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+        "balance": "CapabilityError: the fit reports no estimand",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+    "projection_intermediate_log_ratio": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "draws",
+        "overlap": "draws",
+        "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+        "balance": "CapabilityError: the fit reports no estimand",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+    # The interval is withheld (generated_design_plugin): forest and curve draw the points,
+    # and influence names the withheld interval.
+    "projection_ctmle_oat": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "ValueError: cate_projection[(intercept)]: this estimate's interval is",
+        "overlap": "draws",
+        "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+        "balance": "CapabilityError: the fit reports no estimand",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+    # The estimated mechanism withholds the interval (reduced_regression_plugin), and the
+    # declared one keeps it.
+    "projection_drtmle": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "ValueError: cate_projection[(intercept)]: this estimate's interval is",
+        "overlap": "draws",
+        "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+        "balance": "CapabilityError: the fit reports no estimand",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+    "projection_drtmle_known": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "draws",
+        "overlap": "draws",
+        "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+        "balance": "CapabilityError: the fit reports no estimand",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+    "ep_curve_log_ratio_learner": {
+        "forest": "TypeError: forest() takes fitted results, result",
+        "curve": "draws",
+        "influence": "TypeError: influence() takes a ParameterEstimate or",
+        "overlap": "CapabilityError: overlap() draws a point-treatment fit's",
+        "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+        "balance": "CapabilityError: covariate_balance weighs the covariates by",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "CapabilityError: repeats() draws the estimate of",
+        "bootstrap": "TypeError: bootstrap() takes a fitted result",
     },
     "point_tmle_known_sample": {
         "forest": "draws",
@@ -837,6 +1314,19 @@ EXPECTED: dict[str, dict[str, str]] = {
         "forest": "draws",
         "curve": "draws",
         "influence": "draws",
+        "overlap": "draws",
+        "weights": "draws",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+    # The points draw; influence() refuses, because the trimmed status withholds the interval.
+    "hazard_ratio_trim": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "ValueError: ate_regimen[a1 vs a0 @ t=1]:",
         "overlap": "draws",
         "weights": "draws",
         "balance": "draws",
@@ -894,6 +1384,8 @@ EXPECTED: dict[str, dict[str, str]] = {
         "repeats": "ValueError: this fit has one cross-fitting",
         "bootstrap": "ValueError: this fit holds no bootstrap",
     },
+    **{name: _MTP_EXPECTED[name.split("/")[1]] for name in mtp_route_kinds.FITS},
+    **{name: _TUNED_EXPECTED[name] for name in tuned_kinds.FITS},
 }
 
 
@@ -1092,14 +1584,93 @@ def test_every_public_result_class_has_a_family_or_a_reason(fits: Any) -> None:
     assert not covered & set(NOT_FITS)
 
 
-@pytest.mark.parametrize("kind", list(sweep.KINDS))
+@pytest.mark.parametrize("kind", [*sweep.KINDS, *sweep.torch_kind_params()])
 def test_no_plot_crashes_on_a_capability_sweep_kind(kind: str) -> None:
     """Every fit kind of the capability sweep: each plot draws or refuses, never crashes."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        result = sweep.KINDS[kind].build()
+        result = sweep.ALL_KINDS[kind].build()
     for plot in PLOTS:
         outcome(plot, result)
+
+
+#: The capability-sweep kinds whose E-value row must run.
+_EVALUE_KINDS = [kind for kind in sweep.KINDS if "evalue" in sweep.KINDS[kind].must_run]
+
+
+def _assert_evalue_figure(value: Any) -> None:
+    from cleverly.plotting._evalue import GID_EVALUE_LIMIT
+
+    fig = plotting.confounding(value)
+    assert isinstance(fig, Figure)
+    drawn = any(line.get_gid() == GID_EVALUE_LIMIT for line in fig.axes[0].lines)
+    assert drawn is (value.limit > 1.0), "a limit curve is drawn when the limit E-value exceeds 1"
+    plt.close(fig)
+
+
+@pytest.mark.parametrize("kind", _EVALUE_KINDS)
+def test_the_evalue_figure_draws_on_every_kind_that_reports_one(kind: str) -> None:
+    """Every kind whose E-value row runs: its E-value draws, or a run redirects to a candidate."""
+    from cleverly.assessment import CandidateReports
+    from cleverly.exceptions import RefusalReason
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = sweep.KINDS[kind].build()
+        arguments = sweep.sweep_arguments(result, sweep.KINDS[kind].arguments)
+        value = result.sensitivity.evalue(**arguments.get("evalue", {}))
+        if isinstance(value, CandidateReports):
+            assert kind.startswith("exposure_ranking")
+            with pytest.raises(CapabilityError) as caught:
+                plotting.confounding(value)
+            assert caught.value.refusal.reason is RefusalReason.API_REDIRECTION
+            assert "confounding(reports[candidate])" in caught.value.refusal.alternative
+            for candidate in value:
+                _assert_evalue_figure(value[candidate])
+        else:
+            from cleverly.sensitivity import EValue
+
+            assert isinstance(value, EValue)
+            if kind == "constant_fold":
+                # Nonzero witness: a real fit whose interval reaches the null draws no limit.
+                assert value.limit == 1.0
+            if kind == "drtmle+constant_pair":
+                # The linear-remainder sentence the short summary omits reaches the notes.
+                fig = plotting.confounding(value)
+                assert any("linear in the mechanism error" in line for line in plotting.notes(fig))
+                plt.close(fig)
+            _assert_evalue_figure(value)
+
+
+def test_the_evalue_kinds_reach_a_limit_at_the_null_and_a_run() -> None:
+    """The sweep keeps a kind whose limit E-value is 1 and an exposure-ranking run."""
+    assert {"constant_fold", "exposure_ranking"} <= set(_EVALUE_KINDS)
+
+
+@pytest.mark.parametrize("kind", ["exposure_ranking", "exposure_ranking_no_fits"])
+@pytest.mark.parametrize("plot", ["calibration", "learners"])
+def test_an_exposure_ranking_run_redirects_its_nuisance_plots(kind: str, plot: str) -> None:
+    """X104: ``result.diagnostics`` now exists on a run, and these plots would read it.
+
+    Each candidate is a point fit, so the plot refuses the run with a redirect to one
+    candidate's fit rather than drawing a report of several fits. A run that kept no fits has
+    no candidate fit to plot, so it raises the keep-fits record instead.
+    """
+    from cleverly.exceptions import RefusalReason
+    from cleverly.exposure_ranking import KEEP_FITS_REFUSAL
+
+    result = sweep.KINDS[kind].build()
+    with pytest.raises(CapabilityError) as caught:
+        getattr(plotting, plot)(result)
+    assert caught.value.refusal.reason is RefusalReason.API_REDIRECTION
+    if kind == "exposure_ranking_no_fits":
+        assert caught.value.refusal == KEEP_FITS_REFUSAL
+    else:
+        assert "result.fits[candidate]" in caught.value.refusal.alternative
+    if kind == "exposure_ranking":
+        with pytest.raises(CapabilityError) as caught:
+            getattr(plotting, plot)(result.diagnostics.nuisance_models())
+        assert caught.value.refusal.reason is RefusalReason.API_REDIRECTION
 
 
 def test_the_module_table_lists_every_plot() -> None:
@@ -1187,6 +1758,28 @@ def test_the_curve_draws_a_supplemented_interval_and_names_the_band_gap(fits: An
 
 
 @_SHARED
+def test_a_trimmed_hazard_curve_draws_its_points_and_refuses_its_interval(fits: Any) -> None:
+    """X80: the trimmed status withholds every interval, so the plots draw points only."""
+    result = fits("hazard_ratio_trim")
+    assert result.inference_status == "trimmed_ratio_plugin"
+    assert all(not e.supplies_inference for e in result.estimates.values())
+    assert outcome("forest", result) == "draws"
+    assert outcome("curve", result) == "draws"
+    with (
+        pytest.raises(
+            ValueError,
+            match=r"Trimming the density ratios \(ratio_trim=\) leaves a bias of the size of the "
+            r"error of the outcome regressions, or of the hazard models on a hazard fit",
+        ),
+        warnings.catch_warnings(),
+    ):
+        warnings.simplefilter("ignore")
+        plotting.influence(result)
+    with pytest.raises(ValueError, match="this fit holds no multiplier band"):
+        plotting.curve(result, band="multiplier")
+
+
+@_SHARED
 def test_a_hazard_working_model_draws_its_coefficients_not_curves(fits: Any) -> None:
     """X70 (d): the plot of a hazard MSM fit is the forest of its terms, never a curve."""
     result = fits("hazard_msm")
@@ -1213,6 +1806,23 @@ def test_influence_says_the_curve_is_not_a_supplemented_variance(fits: Any) -> N
     assert not any(phrase in note for note in plotting.notes(plain))
     plt.close(supplemented)
     plt.close(plain)
+
+
+@_SHARED
+@pytest.mark.parametrize("family", ["ltmle_jackknife"])
+def test_influence_says_the_curve_is_not_the_jackknife_variance(fits: Any, family: str) -> None:
+    result = fits(family)
+    estimates = getattr(result, "estimates", result)
+    name = next(iter(estimates))
+    assert estimates[name].variance_source == "jackknife"
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        figure = plotting.influence(result, name=name)
+    assert any(
+        "delete-one-cluster jackknife" in note and "not the reported variance" in note
+        for note in plotting.notes(figure)
+    )
+    plt.close(figure)
 
 
 @_SHARED

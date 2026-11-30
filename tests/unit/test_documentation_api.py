@@ -37,6 +37,9 @@ SECTION = "^{name}\n-{{4,}}$"
 #: every object or of none.  A pro-forma example on all 140 curated objects would be noise,
 #: and noise is what a reader learns to skip.
 EXAMPLE_TARGETS = (
+    "cleverly.survival.ContinuousLongitudinalTMLE",
+    "cleverly.survival.ContinuousLongitudinalResult.curve",
+    "cleverly.survival.ContinuousLongitudinalResult.contrast",
     "cleverly.estimators.TMLEResult.assess",
     # Entry points and design.
     "cleverly.CausalStudy",
@@ -55,9 +58,12 @@ EXAMPLE_TARGETS = (
     "cleverly.RegimeContrast",
     "cleverly.LearnedRuleValue",
     "cleverly.OptimalRuleValue",
+    "cleverly.LearnedRuleContrast",
+    "cleverly.OptimalRuleContrast",
     "cleverly.ModifiedTreatmentPolicy",
     "cleverly.IncrementalEffect",
     "cleverly.ControlledDirectEffect",
+    "cleverly.DoseResponseCurve",
     "cleverly.ConditionalContrast",
     "cleverly.bases.Modifiers",
     # Methods and configuration.
@@ -373,7 +379,19 @@ def test_discovery_reaches_the_shipped_examples() -> None:
     )
 
 
-@pytest.mark.parametrize("name", sorted(_package_doctests()))
+#: Docstrings of the optional PyTorch learners. Their examples fit a network, so they run in the
+#: ``torch`` CI job, which selects them by the marker, and skip where PyTorch is not installed.
+TORCH_MODULES = "cleverly.learners.torch."
+
+
+def _example_params() -> list[Any]:
+    return [
+        pytest.param(name, marks=pytest.mark.torch) if name.startswith(TORCH_MODULES) else name
+        for name in sorted(_package_doctests())
+    ]
+
+
+@pytest.mark.parametrize("name", _example_params())
 def test_every_shipped_example_runs(name: str) -> None:
     """Every ``>>>`` in the package executes and prints what it says it prints.
 
@@ -383,6 +401,10 @@ def test_every_shipped_example_runs(name: str) -> None:
     same sweep from outside, and the two are kept in step by running with the module
     globals the way that flag does.
     """
+    if name.startswith(TORCH_MODULES):
+        from tests.unit._torch_support import import_torch
+
+        import_torch()
     test = _package_doctests()[name]
     skipped = [example.lineno for example in test.examples if example.options.get(doctest.SKIP)]
     assert not skipped, f"{name}: skipped public examples at docstring lines {skipped}"

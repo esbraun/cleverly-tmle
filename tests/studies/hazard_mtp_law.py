@@ -819,6 +819,10 @@ class GaussianDoseHazard(BaseEstimator):
         normal regression, fitted by maximum likelihood with the interval known.
     """
 
+    #: A Gaussian location model, with finitely many parameters: the support key reads it as
+    #: parametric, so a row of this study covers only a parametric density.
+    cleverly_learner_family = "parametric"
+
     bin_design = "index"
 
     def __init__(

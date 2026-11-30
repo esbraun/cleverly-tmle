@@ -641,13 +641,15 @@ class TestTheRefusals:
             "X61",
         )
 
-    def test_the_omitted_variable_bound_refuses(self, result: Any) -> None:
+    def test_the_omitted_variable_bound_runs_for_every_name(self, result: Any) -> None:
+        """X11 (n2): each stratum and the marginal value are bounded.
+
+        ``tests/unit/test_learned_rule_bound_settings.py`` (W3) checks the representers.
+        """
         for name in _names(result):
-            with pytest.raises(CapabilityError) as caught:
-                omitted_variable_bounds(result, name, cf_y=0.05, cf_d=0.05)
-            assert "baseline strata" in str(caught.value) and "X11 (n2)" in str(caught.value)
-            assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-        assert not result.sensitivity.capability("omitted_confounding").available
+            bound = omitted_variable_bounds(result, name, cf_y=0.05, cf_d=0.05)
+            assert bound.lower < bound.psi < bound.upper
+        assert result.sensitivity.capability("omitted_confounding").available
 
     def test_the_bound_remedy_runs(self) -> None:
         unstratified = support.learned_tmle().fit(_strata_frame(), **FIT).single()

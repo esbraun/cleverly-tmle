@@ -24,7 +24,7 @@ from scipy.stats import beta, norm
 from sklearn.linear_model import LogisticRegression
 
 from cleverly.dose_response import equivalent_kernel, pair_name
-from cleverly.learners.density import bin_edges, default_density_bins
+from cleverly.learners.density import _equal_mass_edges, default_density_bins
 from tests.studies import dose_response as study
 from tests.studies import dose_response_law as law
 from tests.studies import dose_response_pilot as pilot
@@ -101,8 +101,14 @@ class TestTheTruths:
         a, w, y = frame["A"].to_numpy(), frame[list(study.COVARIATES)].to_numpy(), frame["Y"]
         nodes, mass = law._dose_rule((h, a0))
         weight = equivalent_kernel(nodes, a0, h, law.SUPPORT)
-        linear = law.f(nodes)[None, :] + law.c(nodes)[None, :] * law.index(w)[:, None]
-        integral = expit(linear) @ (weight * mass)
+        # The 2,000,000 by 192 node matrix in row blocks: whole, it and its expit held 6 GB.
+        index, rule = law.index(w), weight * mass
+        integral = np.concatenate(
+            [
+                expit(law.f(nodes)[None, :] + law.c(nodes)[None, :] * block[:, None]) @ rule
+                for block in np.array_split(index, 20)
+            ]
+        )
         clever = equivalent_kernel(a, a0, h, law.SUPPORT) / law.density(a, w)
         curve = clever * (y.to_numpy() - law.q_bar(a, w)) + integral
         assert float(curve.mean()) == pytest.approx(law.smoothed(h, a0), abs=4e-3)
@@ -317,7 +323,10 @@ def population() -> dict[str, float]:
     y = frame["Y"].to_numpy()
     design_matrix = np.column_stack([a, w])
     truth = law.q_bar(a, w)
-    edges = bin_edges(a, default_density_bins(study.PRIMARY_N))
+    # The record's density is the marginal histogram on equal-mass quantile bins, each holding
+    # 1 / bins of the rows, kept on purpose from before the refined grid: the shipped grid now
+    # refines the tails, where ``(1 / bins) / width`` would no longer be each bin's share.
+    edges = _equal_mass_edges(a, default_density_bins(study.PRIMARY_N), None)
     width = np.diff(edges)
     bins = len(width)
 

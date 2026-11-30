@@ -462,7 +462,7 @@ def read_result_set(result_set: Any, text: str) -> None:
     check_tables(text, [want])
 
 
-def read_importance(result: Any, text: str) -> None:
+def read_exposure_ranking(result: Any, text: str) -> None:
     counts: dict[str, int] = {}
     for entry in result.entries:
         counts[entry.candidate] = counts.get(entry.candidate, 0) + 1

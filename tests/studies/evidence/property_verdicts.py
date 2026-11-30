@@ -1174,6 +1174,12 @@ SE_CONTROL_SIDES: dict[str, Literal["below", "above"]] = {
     # population target.  Both report an SE below the spread they claim to describe.
     "term_dropped_control": "below",
     "population_truth_control": "below",
+    # X75 S1 (mtp-tuning-extensions): a tuned cap at a dose with atoms read with node 2's term
+    # over the off-atom weight or without its atom term (both below), and a quantile on an atom
+    # read with the continuity form of its influence (above).
+    "atom_normalisation_control": "below",
+    "atom_term_dropped_control": "below",
+    "continuity_form_control": "above",
     # X11 PR A: a clustered learned-rule fit read with the row-level SE that ignores the clusters.
     "row_variance_control": "below",
     # X11 PR B: a learned-rule fit of R splits read with the mean single-split SE over
@@ -1196,10 +1202,14 @@ SE_CONTROL_SIDES: dict[str, Literal["below", "above"]] = {
 #: standard error stays honest, so their coverage interval must lie wholly below the band floor,
 #: each with the name of its accounting clause.  X82 SH: a bound at a smaller ``Gamma`` read
 #: against the declared bound's truth.  X11 PR C: a learned rule fitted on the validation rows
-#: that then evaluate it, whose estimate is optimistic for its own value.
+#: that then evaluate it, whose estimate is optimistic for its own value.  X75 S2: a tuned
+#: stratum row scored on the stratum's mean under the pooled tuner's cap, and a missing-outcome
+#: row scored on the mean under the respondents' tuner's cap, each a fixed bias.
 COVERAGE_CONTROLS: dict[str, str] = {
     "wrong_gamma_control": "wrong-gamma coverage below band",
     "validation_rule_control": "validation-rule coverage below band",
+    "pooled_tuner_truth_control": "pooled-tuner-truth coverage below band",
+    "respondent_truth_control": "respondent-truth coverage below band",
 }
 
 
@@ -2148,6 +2158,8 @@ def few_cluster_reference_verdicts(
     rows: pd.DataFrame,
     record: StudyRecord,
     groups: Sequence[Sequence[str]],
+    *,
+    shown_only: bool = False,
 ) -> None:
     """The positive, control and reported rules of every ``few_cluster_reference`` cell.
 
@@ -2170,6 +2182,12 @@ def few_cluster_reference_verdicts(
     likely as under-coverage. ``clustered-few-cluster-tmle`` and
     ``few-cluster-cross-fitted-ltmle`` both read this one rule.
 
+    A study whose fits can withhold an interval (the X54 floor studies) passes ``shown_only``.
+    The SE ratios then read the shown draws (:func:`~tests.studies.evidence.property_failures.shown_mask`: not
+    withheld, with a finite positive SE), and the paired ratio the draws both arms show; a withheld draw stays a miss in the coverage the
+    shared summary computed over every draw. A cell with fewer than two such draws publishes
+    no SE ratio, and its control fails: no clause can be read.
+
     Parameters
     ----------
     summary : pandas.DataFrame
@@ -2181,15 +2199,33 @@ def few_cluster_reference_verdicts(
     groups : sequence of sequence of str
         The module's declared groups of the family (``PROPERTY_GROUPS``), which pair each
         control with its positive arm.
+    shown_only : bool, default False
+        Read the SE ratios on the shown draws, as above.
     """
     margins = record.margins
     family = summary["property"] == FEW_CLUSTER_FAMILY
+    shown_by_cell: dict[str, pd.DataFrame] = {}
 
     def cell_rows(cell: str) -> pd.DataFrame:
-        return rows.loc[(rows["property"] == FEW_CLUSTER_FAMILY) & (rows["cell"] == cell)]
+        # Indexed once per frame: a boolean scan of every row per call cost minutes on a study
+        # of millions of rows.
+        found = pf.cell_frame(rows, FEW_CLUSTER_FAMILY, cell)
+        selected = rows.iloc[:0] if found is None else found
+        if not shown_only:
+            return selected
+        if cell not in shown_by_cell:
+            # The shown subset is no longer the accounted cell, so it pairs on replicate ids
+            # alone.
+            shown_by_cell[cell] = selected.loc[
+                pf.shown_mask(selected), ["replicate", "estimate", "std_error", "truth"]
+            ]
+        return shown_by_cell[cell]
 
     for index in summary.index[family.to_numpy()]:
         cell = str(summary.loc[index, "cell"])
+        if shown_only and len(cell_rows(cell)) < 2:
+            summary.loc[index, ["se_ratio_ci_lower", "se_ratio_ci_upper"]] = np.nan
+            continue
         ratio = se_ratio_interval(
             cell_rows(cell),
             replicates=margins.bootstrap_replicates,
@@ -2210,9 +2246,18 @@ def few_cluster_reference_verdicts(
             )
         elif role == "control":
             positive, _ = few_cluster_pair(summary, groups, cell)
+            control_rows, positive_rows = cell_rows(cell), cell_rows(positive)
+            if shown_only:
+                both = np.intersect1d(control_rows["replicate"], positive_rows["replicate"])
+                control_rows = control_rows.loc[control_rows["replicate"].isin(both)]
+                positive_rows = positive_rows.loc[positive_rows["replicate"].isin(both)]
+                if len(both) < 2:
+                    summary.loc[index, "passed"] = False
+                    summary.loc[index, "property_passed"] = False
+                    continue
             paired = paired_se_ratio_interval(
-                cell_rows(cell),
-                cell_rows(positive),
+                control_rows,
+                positive_rows,
                 replicates=margins.bootstrap_replicates,
                 confidence_level=margins.confidence_level,
                 seed=stream_seed(record, FEW_CLUSTER_FAMILY, cell),
@@ -2898,7 +2943,14 @@ def _paired_rules() -> tuple[pf.FamilyRule, ...]:
     )
 
 
-def _few_cluster_rule() -> pf.FamilyRule:
+def few_cluster_rule(*, shown_only: bool = False) -> pf.FamilyRule:
+    """The ``few_cluster_reference`` rule; ``shown_only`` is the floor studies' form.
+
+    With ``shown_only`` the two SE-ratio clauses' worst cases read what the verdict reads
+    (``few_cluster_reference_verdicts(..., shown_only=True)``): the lost count comes from the
+    unfiltered cell, then the withheld rows are dropped. A module that passes ``shown_only`` to
+    the verdict declares this rule in its ``PROPERTY_RULES``.
+    """
     return pf.FamilyRule(
         families=frozenset({FEW_CLUSTER_FAMILY}),
         shared="few_cluster_reference_verdicts",
@@ -2915,6 +2967,7 @@ def _few_cluster_rule() -> pf.FamilyRule:
                 judge=pf.below_judge(lambda ctx: FEW_CLUSTER_IID_CONTROL_CEILING),
                 seed=_cell_seed(FEW_CLUSTER_FAMILY),
                 applies=pf.roles("control"),
+                shown_only=shown_only,
             ),
             pf.paired_positive_se_clause(
                 "paired positive se ratio at most the sanity ceiling",
@@ -2922,6 +2975,7 @@ def _few_cluster_rule() -> pf.FamilyRule:
                 seed=_cell_seed(FEW_CLUSTER_FAMILY),
                 applies=pf.roles("control"),
                 truth_varies=lambda ctx: False,
+                shown_only=shown_only,
             ),
         ),
     )
@@ -3605,6 +3659,6 @@ FAMILY_RULES: tuple[pf.FamilyRule, ...] = (
     calibration_rule(efficiency_band=None),
     _simultaneous_rule(),
     *_paired_rules(),
-    _few_cluster_rule(),
+    few_cluster_rule(),
     _contraction_rule(),
 )

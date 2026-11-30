@@ -27,7 +27,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from .law_q_tuned import A_RANGE, LawQ, Tilt, Tuner, _segments, expit
+from .law_q_tuned import A_RANGE, W_RANGE, LawQ, Tilt, Tuner, _segments, expit
 
 __all__ = ["PointLawQ", "pathwise_derivative", "sample"]
 
@@ -46,14 +46,28 @@ class PointLawQ(LawQ):
         The outcome's offset ``s``; ``None`` computes it at the untilted law.
     factor : float or None
         The ``Scale`` factor of the map; ``None`` is ``Shift(1.0)``.
+    w_range : tuple of float
+        The range of ``W``.  A narrower range is the law given a baseline stratum
+        ``S = 1{W in w_range}``, a function of ``W`` (X75 part (b)); its offset ``s`` is
+        the whole law's when ``shift`` is given.
     """
 
     tuner: Tuner = field(default_factory=Tuner)
     tilt: Tilt = field(default_factory=Tilt)
     shift: float | None = None
+    w_range: tuple[float, float] = W_RANGE
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "tuners", (self.tuner, Tuner()))
+
+    @cached_property
+    def w_grid(self) -> tuple[np.ndarray, np.ndarray]:
+        lo, hi = self.w_range
+        x, wts = _segments(lo, hi, np.array([[0.5 * (lo + hi)]]))
+        x, wts = x[0], wts[0]
+        density = stats.norm.pdf(x) * np.exp(self.tilt.w * np.tanh(x))
+        mass = density * wts
+        return x, mass / mass.sum()
 
     @cached_property
     def s(self) -> float:
@@ -120,7 +134,11 @@ class PointLawQ(LawQ):
 
     def tilted(self, path: str, eps: float) -> PointLawQ:  # type: ignore[override]
         return PointLawQ(
-            tuner=self.tuner, tilt=Tilt(**{path: eps}), shift=self.s, factor=self.factor
+            tuner=self.tuner,
+            tilt=Tilt(**{path: eps}),
+            shift=self.s,
+            factor=self.factor,
+            w_range=self.w_range,
         )
 
 

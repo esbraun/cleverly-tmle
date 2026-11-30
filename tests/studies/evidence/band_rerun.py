@@ -56,6 +56,14 @@ artifacts as the regeneration wrote them, with ``band_rerun/complete-rerun.json`
 baseline manifest the plan hashed; on a block they join the study's sidecar, labelled
 diagnostic.
 
+**A study regenerated after the wave leaves it.**  A planned study that a later change
+regenerates in full (:data:`REGENERATED`) no longer holds the baseline or the composite the
+plan and the decision describe.  :func:`regenerated_findings` accepts it only while its
+committed manifest is a normal regeneration at the listed run commit, which descends from
+:data:`WAVE_INSTALL_COMMIT`.  :func:`installed_state` then reads it ``regenerated``, and the
+plan's baseline check and the decision check pass over it.  Anything else about the study
+still holds.
+
 **Smoke and timing.**  ``--smoke`` fits the first :data:`SMOKE_REPLICATES` band keys of each
 moved cell on :data:`SMOKE_STREAM`, which salts every study seed function and is never the
 declared stream, and reports per cell the smallest Kish count of a banded curve, the share of
@@ -119,6 +127,8 @@ MODE = "targeted_band_rerun"
 BASELINE_COMMIT = "cef2aa65ec023744523a4b239f2517e025516ed4"
 #: The producer of every wave output descends from the commit that stated the new default.
 FLIP_COMMIT = "62c966e982757cb8f2cb18a60727781d0a10c19d"
+#: The commit that installed the wave's composites and complete reruns (Wave 2, paired rule).
+WAVE_INSTALL_COMMIT = "1fcb07ee0590db347622a84a346d4bcd6e55e15b"
 PLAN_PATH = ROOT / "tests/canonical/band-rerun-plan.json"
 SCHEMA_VERSION = 2
 #: Declared before any fit (plan section 8), as ``seed_repair.REPLAY_TOLERANCE``.
@@ -149,17 +159,21 @@ EXCLUDED = {
     ),
 }
 #: Studies registered after the flip, whose committed run already measured its band cells under
-#: :data:`DEFAULT_BAND`, so the wave has nothing to rerun: slug to the ``cleverly_commit`` its
-#: manifest records (a descendant of :data:`FLIP_COMMIT`) and why.  :func:`validate_plan` holds
-#: each entry to its manifest.
+#: the shipped band (:data:`DEFAULT_BAND`, or a curve's own default that the flip never
+#: changed), so the wave has nothing to rerun: slug to the ``cleverly_commit`` its manifest
+#: records (a descendant of :data:`FLIP_COMMIT`) and why.  :func:`validate_plan` holds each
+#: entry to its manifest.  An entry leaves the committed plan, whose digest a complete rerun
+#: records, unchanged.
 POST_FLIP = {
     "hazard-msm": (
         "1f52ba733f0c64946c875f67b83c2d45bf9207e8",
         "X70 part (d), first registered 2026-11-13 from a run at 1f52ba7, after the flip",
     ),
     "hazard-mtp": (
-        "7c81ba65fb8d8d6f60f22e8eb1bedb8a9316609c",
-        "X70 part (c), first registered 2026-11-14 from a run at 7c81ba6, after the flip",
+        "336bac14303ac013267fa74db01d99da1c1e5f22",
+        "X70 part (c), first registered 2026-11-14 from a run at 7c81ba6, after the flip; "
+        "regenerated at 58538bf under the shipped intervals and the refined density (Fix-9), "
+        "and at 336bac1 with the untruncated density cells gated",
     ),
     "hazard-multinode": (
         "5ba870d8200548344f558399a1deb53c8a466312",
@@ -173,6 +187,59 @@ POST_FLIP = {
         "6fe1bac59025fe460078e82410bd2f0881b3d2da",
         "X70 part (b2), first registered 2026-11-15 from a run at 10d19ab, after the flip; "
         "regenerated at 6fe1bac under the shipped intervals (Fix-3 PR 3)",
+    ),
+    "projection-evidence": (
+        "f60abdf71c8b7c8497702b57b03ed6b26a7c856f",
+        "P1 PR 2, first registered 2026-11-20 from a run at f60abdf, after the flip; its bands "
+        "are projection curves' bands from effect_curve(grid=, n_replicates=1000), whose own "
+        "default (the Rademacher multiplier, identity scale) the flip did not change",
+    ),
+}
+#: Planned studies regenerated in full after the wave installed: slug to the
+#: ``cleverly_commit`` its manifest records (a descendant of :data:`WAVE_INSTALL_COMMIT`) and
+#: why.  The plan keeps the study and its hash, and the decision keeps the reading the wave
+#: made; :func:`regenerated_findings` holds each entry to its committed manifest.
+REGENERATED = {
+    "dose-response": (
+        "58538bfa7ce7a5395afa2137aa447db1b707e81e",
+        "Fix-9: regenerated in full on the refined conditional density, whose bin edges and "
+        "log-linear read move every fit",
+    ),
+    "longitudinal-mtp": (
+        "58538bfa7ce7a5395afa2137aa447db1b707e81e",
+        "Fix-9: regenerated in full on the refined conditional density, which moves its "
+        "continuous-dose and classifier-route fits",
+    ),
+    "canonical-stratified-incremental-msm": (
+        "9bb2e749b52e6a138362c1b521cd0f721f762d71",
+        "Fix-9: regenerated in full on the refined conditional density, which moves its "
+        "continuous MSM dose cells, at 58538bf plus the constant-arm band fix 9bb2e74",
+    ),
+    "adaptive-iptw": (
+        "e4138ae57ff5d91470495a4c131c71896ea6664b",
+        "Fix-7 part E: regenerated in full at the family-wise sizes R_BIAS 1,200, R_LADDER "
+        "1,400 and R_CAL 4,400, which add draws to every stream, from a clean checkout of "
+        "e4138ae; the results were committed at 7d33cb3",
+    ),
+    "stochastic-categorical-ltmle": (
+        "d54dd2e193d4fcffede2be326b8ef5b64fc3fb07",
+        "Fix-7 part A: regenerated in full with the power cell re-declared at n = 10,000 on "
+        "fresh seeds, from a clean checkout of d54dd2e; the results were committed at 218292b",
+    ),
+}
+#: Each :data:`REGENERATED` study whose run used the plain driver form, and why its record
+#: holds.  That form writes the artifacts into the study directory before the manifest records
+#: ``git status``, so its manifest always records ``cleverly_worktree_clean: false``.  Such a
+#: study is accepted with that flag only while every module and reference hash its manifest
+#: records equals the bytes of that file at the listed run commit (read where history exists),
+#: and only with the refit witness named here, which ``tests/canonical/provenance-revisions.md``
+#: records in full.
+PLAIN_FORM = {
+    "longitudinal-mtp": (
+        "the local queue ran it from a checkout of 58538bf with the plain driver; a refit of "
+        "replicates 0 and 1 of every property key at 58538bf matches 46 of the 48 committed rows "
+        "within 1e-12 standard errors, and the two in-sample extra-trees control rows within "
+        "0.07, with every coverage indicator equal"
     ),
 }
 #: The text that shows a study's band options are explicit, for each excluded study.
@@ -742,6 +809,8 @@ def validate_plan(plan: Mapping[str, Any]) -> list[str]:
         out += [f"{slug}: {text}" for text in validate_entry(record, entry)]
     if plan.get("totals") != totals(studies):
         out.append("the totals differ from the studies")
+    for slug in sorted(set(REGENERATED) - set(studies)):
+        out.append(f"{slug}: listed as regenerated after the wave but not planned")
     for slug, (commit, _) in POST_FLIP.items():
         manifest = json.loads((record_for(slug).artifacts / "manifest.json").read_bytes())
         if manifest["generated_with"]["subject"]["cleverly_commit"] != commit:
@@ -751,11 +820,15 @@ def validate_plan(plan: Mapping[str, Any]) -> list[str]:
 
 def validate_entry(record: StudyRecord, entry: Mapping[str, Any]) -> list[str]:
     out = []
-    raw = baseline_manifest_raw(record)
-    if digest(raw) != entry["manifest_sha256"]:
-        out.append("the baseline manifest differs from the one the plan hashed")
-    if json.loads(raw)["sha256"] != entry["artifact_sha256"]:
-        out.append("the baseline artifact hashes differ")
+    if record.slug in REGENERATED:
+        # The tree no longer holds the baseline; only a full regeneration may replace it.
+        out += regenerated_findings(record.slug)
+    else:
+        raw = baseline_manifest_raw(record)
+        if digest(raw) != entry["manifest_sha256"]:
+            out.append("the baseline manifest differs from the one the plan hashed")
+        if json.loads(raw)["sha256"] != entry["artifact_sha256"]:
+            out.append("the baseline artifact hashes differ")
     if entry["artifact_directory"] != record.artifacts.relative_to(ROOT).as_posix():
         out.append("the artifact directory moved")
     if entry["reference"] != record.reference:
@@ -1257,6 +1330,70 @@ def git(*args: str) -> subprocess.CompletedProcess[str]:
 
 def descends_from_flip(commit: str) -> bool:
     return git("merge-base", "--is-ancestor", FLIP_COMMIT, commit).returncode == 0
+
+
+def regenerated_findings(slug: str, manifest: Mapping[str, Any] | None = None) -> list[str]:
+    """Why a :data:`REGENERATED` study's manifest is not the full regeneration it lists.
+
+    ``manifest`` defaults to the study's committed one.  It must carry no composite and no
+    generation mode, record a clean tree at the listed run commit (or, for a :data:`PLAIN_FORM`
+    study, record hashes that all match that commit), and that commit must descend from
+    :data:`WAVE_INSTALL_COMMIT`.  A shallow checkout cannot read the ancestry; the listed
+    commit is then held to the manifest alone, and a checkout with history checks the rest.
+    """
+    if slug not in REGENERATED:
+        return [f"{slug} is not listed as regenerated after the wave"]
+    commit, _ = REGENERATED[slug]
+    if manifest is None:
+        manifest = json.loads((record_for(slug).artifacts / "manifest.json").read_bytes())
+    out = []
+    if "composite" in manifest or "generation_mode" in manifest:
+        out.append("its manifest is a band-rerun composite, not a full regeneration")
+    subject = manifest.get("generated_with", {}).get("subject", {})
+    if subject.get("cleverly_commit") != commit:
+        out.append(
+            f"its manifest records {subject.get('cleverly_commit')}, not the run {commit[:7]}"
+        )
+    clean = subject.get("cleverly_worktree_clean")
+    plain = slug in PLAIN_FORM and clean is False
+    if clean is not True and not plain:
+        out.append("its manifest does not record a clean tree")
+    known = git("cat-file", "-e", f"{WAVE_INSTALL_COMMIT}^{{commit}}").returncode == 0
+    if known and git("merge-base", "--is-ancestor", WAVE_INSTALL_COMMIT, commit).returncode != 0:
+        out.append(f"the run {commit[:7]} does not descend from {WAVE_INSTALL_COMMIT[:7]}")
+    if plain and known:
+        out.extend(_plain_form_findings(manifest, commit))
+    return out
+
+
+def _plain_form_findings(manifest: Mapping[str, Any], commit: str) -> list[str]:
+    """Each recorded module or reference hash that is not the file's hash at ``commit``."""
+    recorded = {
+        **manifest.get("study_module_sha256", {}),
+        **manifest.get("reference_sha256", {}),
+    }
+    out = []
+    for name, digest in sorted(recorded.items()):
+        shown = subprocess.run(
+            ["git", "-C", str(ROOT), "show", f"{commit}:{name}"], capture_output=True
+        )
+        if shown.returncode != 0:
+            out.append(f"{name} is not in the run {commit[:7]}")
+        elif hashlib.sha256(shown.stdout).hexdigest() != digest:
+            out.append(f"the manifest's {name} is not the file at the run {commit[:7]}")
+    if not recorded:
+        out.append("its plain-form manifest records no module hashes to check")
+    return out
+
+
+def regenerated(slug: str) -> bool:
+    """Whether ``slug`` is a :data:`REGENERATED` study whose committed manifest holds."""
+    if slug not in REGENERATED:
+        return False
+    findings = regenerated_findings(slug)
+    if findings:
+        raise ValueError(f"{slug}: " + "; ".join(findings))
+    return True
 
 
 def cache_directory(cache: Path, slug: str, commit: str, plan_sha: str) -> Path:
@@ -2232,12 +2369,20 @@ def installed_state(plan: Mapping[str, Any]) -> dict[str, str]:
     """Each planned study's state in the tree: ``baseline``, ``composite`` or ``sidecar``.
 
     A complete rerun a flip installed (:func:`installed_complete`) reads ``composite``: the
-    flip installed it in place of the study's composite.
+    flip installed it in place of the study's composite.  A :data:`REGENERATED` study reads
+    ``regenerated`` while its manifest holds (:func:`regenerated_findings`), and raises
+    otherwise.
     """
     out = {}
     for slug, entry in plan["studies"].items():
         directory = ROOT / entry["artifact_directory"]
         manifest = json.loads((directory / "manifest.json").read_bytes())
+        if slug in REGENERATED:
+            findings = regenerated_findings(slug, manifest)
+            if findings:
+                raise ValueError(f"{slug}: " + "; ".join(findings))
+            out[slug] = "regenerated"
+            continue
         sidecar = sidecar_record_path(directory).exists()
         if manifest.get("generation_mode") == MODE or installed_complete(directory) is not None:
             out[slug] = "composite+sidecar" if sidecar else "composite"

@@ -90,8 +90,12 @@ A failure message can carry a container path. The record keeps it as written.
 
 ### Property fitting failures
 
-A property loop fits through `fit_properties` (`tests/studies/evidence/replication.py`). A
-recordable error in one fit costs the cells that the fit writes one replicate each. The run
+A property loop fits through `fit_properties` (`tests/studies/evidence/replication.py`). A loop
+whose keys return row dictionaries can call `fit_property_rows` instead, which keeps the rows as
+columns while the keys finish and returns the published frame. Use it for a study of millions of
+rows, whose dictionaries would not fit in the driver's memory.
+
+A recordable error in one fit costs the cells that the fit writes one replicate each. The run
 continues. The driver opens `replication.recording()` around the property phase and publishes the
 records. These files exist only when a property fit failed. A study with no failure publishes the
 bytes it published before.
@@ -101,6 +105,10 @@ bytes it published before.
 | `property-failures.csv` | one record for each failed fit, with the columns of `failures.csv`. The `scenarios` field lists the `property/cell` names that the fit writes |
 | `property-failure-accounting.csv` | for each summary row that read a lost replicate: the bound, then one row for each declared clause. Each clause row gives the complete-case slack, the worst-case slack, the label, and the gate |
 | `property-failure-witnesses.parquet` | the witness of each draw in each cell that lost a replicate |
+
+`property_accounting` pickles its rows into each worker's payload. Rows larger than
+`PARALLEL_ROW_BYTES` reach the workers by `fork` instead and share the driver's copy. Without
+`fork`, the driver accounts them itself.
 
 #### Record and stamp rules
 
@@ -173,6 +181,9 @@ the case `k = 0` reproduces the complete case.
 | S7 coverage gain | paired overfitting and clustered gain | a lost positive arm at `covered = 0`, a lost control arm at `covered = 1`, the surviving arms at their real values | exact | `support` |
 | S9 paired spread ratio | randomizer projection, repeat stability | the numerator at each vertex split and the denominator at the survivor mean, or the reverse for a ratio that must stay at or above its boundary | point exact, interval enumerated | `range` |
 | S10 extra column mean | a cap or a floor on a published column | the lost rows at the adverse support bound for a share, otherwise at the survivor maximum or minimum | exact | `support` for a share, else `range` |
+| S10m, S10x median and largest gap | `ic_gap` caps at 2,000 (median) and 20,000 (every draw) in `mtp-density-tails` | lost gaps at the survivor maximum for a positive, at the survivor minimum for a control | exact | `range` |
+| S10r ratio of median gaps | the `ic_gap` fall from 2,000 to 20,000 in `mtp-density-tails` | lost 20,000 gaps at the survivor maximum and lost 2,000 gaps at the survivor minimum for a positive, the reverse for a control | exact | `range` |
+| S3c warned-draw count | the `cluster_warning` counts in `mtp-density-tails` | lost draws at the indicator that turns the verdict red: unwarned for a floor, warned for a ceiling, and the reverse for a control | exact | `support` |
 | S12 paired displacement | the 16 necessity families | the attainable difference of the arm means, with `sd` of the left arm held | exact under the held scale | `range` |
 | S13 RMSE ratio, point | selector necessity | the numerator errors at the farther survivor end, the denominator estimates at the truth | exact when the truth lies in the survivor range | `range` |
 | S14 two-size absolute-bias bound | single robustness, sequential robustness | the larger size at every vertex split, the smaller size at equal fills | exact | `range` |
@@ -200,6 +211,7 @@ rule never infers a pair from a cell name.
 | `simultaneous_coverage` | S2 in the band, or at the ceiling for the control | `row` |
 | `crossfit_overfitting`, `clustered_inference` | S5 and S2 on each cell, S7 gain on the pair | `pair` |
 | `few_cluster_reference` | S1 equivalent, S2 floor, S5 ceiling | `row` |
+| `few_cluster_candidate`, `few_cluster_candidate_pooled` | S7 gain on the candidate and reference pair. The pooled row recomputes its gain over the configuration's pairs it names, with the same S7 fill | `pair`, and `row` for the pooled row |
 | the 16 displacement families | S1 on each cell, S12 minimum over the labels | `family` |
 | `selector_necessity` | S1 on each arm, S13 maximum over the paths | `family` |
 | `generated_design` | S5 and S2 on each cell, then every cell passes | `family`, or `label` in `ctmle_oat_per_arm` |
@@ -256,6 +268,17 @@ a conjunct would let a lost replicate turn a cell green. Two checks guard the ru
 | `fixed at size` | The S2 or S3 clause gives one verdict at every success count from 0 to `R` on each of its rows. No perturbation changes `R` | the root-n control's `coverage resolves` at `R` of 800 or more: the 99 per cent interval is narrower than the gap between the floor and nominal |
 | `same module as: <subject>` | The other subject runs the same module and record, and its witness decides the pair | the committed and the synthetic rows of `longitudinal_sdr_properties` |
 | `implied by: <clause>` | On every row, the other clause fails wherever this one fails. The check sweeps each role's mean error from -3 to 3 times, scales its spread, and reads every shared perturbation | `bias discriminated` under `alternative bias equivalent` in the two weighted studies and in `repeated_outcome_necessity` |
+| `unmoved and bound by: <clause>` | No kind of the binding search changes the estimates of the cells the clause reads, and the named clause of the same family and threshold has a witness of the subject that decides it | the pooled G and T draws of `mtp-density-tails`: none warns, so every kind leaves them at the truth, and the eager-helper control binds the ceiling |
+| `unperturbed input: <module>:<function>` | No kind of the job's differential (the shared, binding and extra-column kinds of the subject) changes the clause's reading on any row it applies to; the targeted and composed kinds stay with the binding search, and a witness it finds replaces the reason. The named function's rows make the clause pass on one and alone decide a failure on another, with the rule agreeing with the study on each | the refusal gate of `learned-rule-ovb-limits`: it reads the share of rows whose `refusal` text is set, over a row count, and no kind changes either |
+
+A study with thousands of cells would cost more than the job's time limit, because every
+extra-column kind of every cell summarizes every row. Its property module declares a subset
+instead: `DIFFERENTIAL_BUDGET` caps each cell's replicates, and `differential_cells()` names the
+`family/cell` cells to read, in whole groups of the module's rule.
+`property_differential.declared_subset` applies it to committed and synthetic rows alike, and the
+module's clause bindings are found on that subset. The two few-cluster floor modules declare 200
+replicates on six groups and four groups. Measured on one core, the whole differential of each
+takes 300 and 190 CPU-seconds.
 
 The job ran 5,892 cases in about 7,600 CPU-seconds when measured, about 35 minutes on four
 workers, so it does not run in the fast tier. Its timeout is 180 minutes, because later studies
@@ -490,6 +513,18 @@ failed replications. The [red cells](#red-cells) section states what may change 
 The three row files are Parquet files. Write them with `write_rows` and read them with
 `read_rows`, both in `tests/studies/evidence/manifest.py`. The function `csv_text` returns the
 canonical CSV text of a row file.
+
+A frame of more than `SPOOL_CELLS` cells is written through its CSV text on disk, with the same
+bytes. The driver spools the property rows before their summary and writes the Parquet file after
+it, so the frame and the table are never in memory together.
+
+A compact file still larger than `PART_BYTES` is published as numbered parts instead, such as
+`property-replicates.part-001.parquet`. Each part holds whole `(property, cell)` runs in the
+published order, and the manifest hashes each part. `read_rows` reads the parts as one file.
+Code that opens a row file without `read_rows` goes through `row_parts`, `row_file_exists`,
+`row_schema` or `row_count`. A fast-tier check that reads a few columns of a large study calls
+`read_row_columns`, which holds each text column as codes.
+
 The footer of a Parquet file names the `pyarrow` version that wrote it. Write row files with the `pyarrow` version that `uv.lock` pins. To tell whether a row file moved, compare its `csv_text` and not its bytes.
 
 A regeneration owns its declared core budget. Do not run the Python and R full-core phases concurrently. Do not run the fast tests
@@ -513,7 +548,7 @@ dependent row, and a later change registers it. This is the owner's rule, and it
 | register | Set `pending_reference` to the declared comparator name and leave `reference=None`. Set `pending_reason` to the reason and the item that owns the runs. Keep passing the `Reference` to `regenerate.main` |
 | regenerate | `regenerate.main` runs no reference process for a pending record. The Python phase, the independent tests, the failure accounting, the property families and every subject gate run as for any study. `equivalence.csv` has no rows |
 | manifest | `generated_with.reference` is `null` and `reference_sha256` is empty. The `comparator` block has `status: pending`, the comparator name, the reason, the reference metadata, and `declared_sources_sha256`. No test compares those digests with the tree |
-| document | The grid's canonical-implementation cell names the pending comparator. That cell, the paired cell and the study section carry the label "Python property evidence, with comparator runs pending". The paired cell reads 0/0 |
+| document | The grid's canonical-implementation cell names the pending comparator. That cell, the paired cell and the study section carry the label "Python property evidence, with comparator runs pending". The paired cell reads 0/0. `python -m tests.studies.evidence.document` adds the study's row to the generated pending-comparator table of the method-evidence reading guide. A comparator that no record declares goes in that page's typed table by hand |
 | add the comparator | Move the name from `pending_reference` to `reference`, clear `pending_reason`, and regenerate the study with its reference |
 
 `tests/unit/test_method_evidence.py` asserts the pending state for every registered study through
@@ -680,10 +715,12 @@ Follow the rest of this guide rather than designing new margins, fold-matching r
 artifacts, or provenance conventions for each comparison.
 
 1. **Declare it.** Add a `StudyRecord` to `tests/studies/evidence/registry.py`'s register: the
-   name the validation grid's first cell must carry, the artefact directory, the document and
+   name the validation grid's method cell must carry, the artefact directory, the document and
    section anchor, the scenarios and their estimands, the replication count and sample size, and a
    `Margins`. The `Margins` carries every acceptance margin, declared before the run rather
-   than chosen after it.
+   than chosen after it. The study page's level-one heading is the record's `name` in sentence
+   case, and `anchor` is that heading's slug; `test_each_study_page_is_titled_by_its_record_name`
+   checks the heading.
 2. **Write only the method-specific half.** A law to sample from with an exact parameter oracle,
    a fit function, and a reference implementation pinned by digest where one exists. Seeds
    come from `replicate_seed` *applied to this study's own record*, so a replication is a fixed
@@ -704,6 +741,31 @@ artifacts, or provenance conventions for each comparison.
 6. **Declare the blind spots.** The limitations cell is the column the grid exists for. A
    composition the study does not reach is a separate row, not an implied one. Cross-fitting,
    weights, clustering, missing outcomes, and a flexible learner are each such a composition.
+7. **Link it from the matrix.** Add the page to its family's row of the implementation matrix in
+   `docs/technical-reference/index.md`, after the word for its publication policy.
+   `test_the_matrix_links_every_registered_study` fails while a registered page has no link.
+8. **Place it in its family.** Add the page to one captioned toctree of
+   `docs/technical-reference/method-evidence/index.md`, and give its grid row that caption as its
+   `family` cell. Keep toctree entries alphabetical by file name, and grid rows alphabetical by
+   the case-folded method name inside their family, so two branches that each add a study insert
+   at different lines. `TestTheStudyPagesArePlacedByFamily` checks the placement and the order,
+   not the choice of family. Choose it by the first rule that applies:
+   1. A study whose subject is a cross-cutting option goes to that option's family: clustered
+      data, cross-fitting and CV-TMLE, targeting and fitting options, intervals, bands and the
+      bootstrap, or sensitivity, refutation and diagnostics.
+   2. A time-to-event outcome goes to survival and competing risks, whatever the estimator.
+   3. A conditional effect, a projection of a conditional contrast, a learned rule or regimen, an
+      EP curve, or a score target goes to learned rules, conditional effects and scores, whatever
+      the estimator. A marginal structural model projects counterfactual means across treatment
+      levels or regimes onto a working model. It is not a projection of a conditional contrast, so
+      an MSM study goes by the rules below.
+   4. An estimator family goes to its own: collaborative TMLE, DR-TMLE, or adaptive IPTW and
+      adaptive TMLE with external data.
+   5. A stochastic regime, a modified treatment policy, an incremental propensity score
+      intervention or a dose-response curve goes to policies, incremental interventions and
+      dose-response, at one node or over time. A deterministic regime does not.
+   6. Treatment over time goes to longitudinal TMLE, SDR and comparison estimators.
+   7. Anything else goes to point-treatment TMLE.
 
 If a registered study has no canonical comparator, its cross-implementation cell says so and its
 row rests on the other two columns. A comparison is acceptance evidence for the claims it covers.
@@ -718,12 +780,15 @@ different estimator, or related target. The agreement block of the page prints t
 A study with no property cells and no reference can still register as a reporting study. It
 declares `publication_policy="reporting"` and an empty `property_cells`. It keeps its own page,
 with no properties block, and the red-cell ledger reads its verdicts. The validation grid does not
-list it. `tests/unit/test_method_evidence.py` checks each of these facts. The learned-rule boundary
+list it. The off-grid list on the method-evidence index is a generated block that
+`python -m tests.studies.evidence.document` fills from the registry through
+`tests/studies/evidence/navigation.py`, so registering such a study adds its line with no hand
+edit. `tests/unit/test_method_evidence.py` checks each of these facts. The learned-rule boundary
 study is the example.
 
 A gated study off the grid validates no method, because no grid row carries its verdicts. Declare
 a property cell for each claim the study gates, before the run, so that its method earns a row.
-`GATED_OFF_GRID` in that test names each exception with its reason. `adaptive-tmle-trial` is the
-one entry: it gated its controls through its own hook and declared no property cell. The manifest
+`GATED_OFF_GRID` in that test names each exception with its reason. `adaptive-tmle-trial` is an
+entry: it gated its controls through its own hook and declared no property cell. The manifest
 records the policy of the run, so an entry leaves only at a regeneration or when a
 comparator-backed record puts the method on the grid.

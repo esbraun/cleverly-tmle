@@ -316,10 +316,14 @@ def _probability_text(models: list[Any], context: _Context) -> tuple[str, list[s
     ]
     if basis == "in_sample":
         found.append(
-            "In sample, an unpenalized logistic model with an intercept has a calibration "
-            "slope of 1 by construction, so no slope is shown and the bins are not evidence "
-            "of calibration on new data."
+            "In sample, the bins and slope describe the rows each model was fitted to, so no "
+            "slope is shown and the bins are not evidence of calibration on new data."
         )
+        if any(getattr(model, "slope_one_in_sample", False) for model in models):
+            found.append(
+                "An unpenalized logistic regression with an intercept has an in-sample "
+                "calibration slope of 1 by construction."
+            )
     elif basis is None:
         found.append(
             "Whether the slope is out of fold is not recorded here; plot the fit, or its "
@@ -383,8 +387,9 @@ def calibration(
     against the mean predicted probability of each probability model (the treatment model,
     a binary outcome model, and the missingness and intermediate models a fit has), with
     point area showing the rows in the bin. The logistic calibration slope of out-of-fold
-    predictions is in the subtitle. An in-sample fit shows no slope, because an unpenalized
-    logistic model with an intercept has an in-sample slope of 1 by construction, and a
+    predictions is in the subtitle. An in-sample fit shows no slope, because a slope read on
+    the rows a model was fitted to says nothing about new data (for an unpenalized logistic
+    regression with an intercept it is 1 by construction, and the note says so), and a
     collaborative working treatment model or a declared treatment law shows none either,
     because neither is an estimate of the treatment law.
 
@@ -812,8 +817,9 @@ def learners(
     panels per nuisance role that a Super Learner fitted: the ensemble weights stacked at
     each time point above, each candidate's cross-validated risk below.
 
-    A continuous-time survival fit, or its ``diagnostics.nuisance_models()``, draws one panel
-    per hazard (each cause, then censoring) and one for the treatment model: each
+    A continuous-time survival or longitudinal fit, or its ``diagnostics.nuisance_models()``,
+    draws one panel per hazard (each cause, the visit intensity of a longitudinal fit, then
+    censoring) and one for the treatment model: each
     candidate's cross-validated loss, with the candidate the fit chose marked. Each
     selection keeps one candidate, so no weights are drawn. A cross-fitted fit draws the
     first fold's selections, the ones it keeps.
@@ -821,11 +827,11 @@ def learners(
     Parameters
     ----------
     source : SuperLearnerDiagnostics or CTMLESelection or a fitted result
-        What to plot: one of the first two, or a ``TMLEResult``, ``LongitudinalResult`` or
-        ``ContinuousSurvivalResult``. A fitted ``SuperLearner`` holds the first as
-        ``diagnostics_``. A ``NuisanceModelReport``, a fit's ``NuisanceDiagnostics`` and a
-        longitudinal or continuous-time survival fit's ``diagnostics.nuisance_models()`` are
-        accepted too.
+        What to plot: one of the first two, or a ``TMLEResult``, ``LongitudinalResult``,
+        ``ContinuousSurvivalResult`` or ``ContinuousLongitudinalResult``. A fitted
+        ``SuperLearner`` holds the first as ``diagnostics_``. A ``NuisanceModelReport``, a
+        fit's ``NuisanceDiagnostics`` and a longitudinal, continuous-time survival or
+        continuous-time longitudinal fit's ``diagnostics.nuisance_models()`` are accepted too.
     regimen : str or None, default=None
         On a longitudinal fit or its nuisance report, the regimen whose outcome regressions
         are drawn; the first when omitted. The treatment and censoring models serve every
@@ -918,9 +924,19 @@ def learners(
     role = None
     from ..longitudinal.estimator import LongitudinalResult
     from ..survival.diagnostics import ContinuousSurvivalNuisances
+    from ..survival.longitudinal_diagnostics import ContinuousLongitudinalNuisances
+    from ..survival.longitudinal_result import ContinuousLongitudinalResult
     from ..survival.result import ContinuousSurvivalResult
 
-    if isinstance(source, (ContinuousSurvivalResult, ContinuousSurvivalNuisances)):
+    if isinstance(
+        source,
+        (
+            ContinuousSurvivalResult,
+            ContinuousSurvivalNuisances,
+            ContinuousLongitudinalResult,
+            ContinuousLongitudinalNuisances,
+        ),
+    ):
         if ax is not None:
             raise ValueError("learners() draws one panel per selection; ax= is not accepted")
         _selectors_unused(regimen, horizon, cause)
@@ -1009,10 +1025,23 @@ def _selectors_unused(regimen: str | None, horizon: int | None, cause: str | Non
 def _refuse_unread(source: Any, plot: str) -> None:
     """Refuse the fits and reports whose nuisance models this plot cannot or does not draw."""
     from .._refusal import RefusalReason
+    from ..assessment import CandidateReports
     from ..estimators.atmle_result import AdaptiveTMLENuisanceReport, AdaptiveTMLEResult
     from ..exceptions import CapabilityError
+    from ..exposure_ranking import ExposureRankingResult
     from ..survival.result import ContinuousSurvivalResult
 
+    if isinstance(source, ExposureRankingResult) and not source.keep_fits:
+        from ..exposure_ranking import KEEP_FITS_REFUSAL
+
+        raise CapabilityError(refusal=KEEP_FITS_REFUSAL)
+    if isinstance(source, (ExposureRankingResult, CandidateReports)):
+        raise CapabilityError(
+            f"{plot}() draws the nuisance models of one fit, and an exposure-ranking run "
+            "holds one fit per candidate.",
+            reason=RefusalReason.API_REDIRECTION,
+            alternative=f"Call cleverly.plotting.{plot}(result.fits[candidate]) for one candidate.",
+        )
     if isinstance(source, ContinuousSurvivalResult) and plot == "calibration":
         raise CapabilityError(
             "calibration() draws a nuisance report's calibration table; a continuous-time "
@@ -1275,7 +1304,7 @@ class _Replicates:
 
 def _from_summary(name: str, estimate: Any) -> _Replicates:
     """The fit's own bootstrap summary, under the names its printed summary uses."""
-    from .._inference_status import MINIMUM_INTERVAL_CLUSTERS
+    from .._inference_status import DEFAULT_POINT_INTERVAL_CLUSTERS
     from .._summary._estimates import plain_support_reason
     from .._summary.vocabulary import BOOTSTRAP_DIAGNOSTIC
     from ..inference.influence import (
@@ -1291,7 +1320,7 @@ def _from_summary(name: str, estimate: Any) -> _Replicates:
     found: list[str] = []
     if bootstrap_is_diagnostic(estimate):
         reason = bootstrap_diagnostic_reason(estimate)
-        floor = summary.cluster_floor or MINIMUM_INTERVAL_CLUSTERS
+        floor = summary.cluster_floor or DEFAULT_POINT_INTERVAL_CLUSTERS
         found.append(BOOTSTRAP_DIAGNOSTIC[reason].format(names=name, clusters=floor))
         spread_word, limits_word = "bootstrap SD", f"{kind} range (diagnostic)"
     else:
@@ -1420,8 +1449,8 @@ def bootstrap(
     Raises
     ------
     ValueError
-        When a fit holds no bootstrap, the estimand has no replicates, fewer than two
-        replicates are finite, or every replicate is equal.
+        When a fit holds no bootstrap or withheld its bootstrap intervals, the estimand has
+        no replicates, fewer than two replicates are finite, or every replicate is equal.
 
     See Also
     --------
@@ -1482,11 +1511,22 @@ def bootstrap(
             reason=RefusalReason.INVALID_DECLARATION,
         )
     estimate = result.estimates.get(name) if result is not None else None
+    if getattr(result, "bootstrap_status", None) == "bootstrap_unstable":
+        # A continuous-time fit withholds every bootstrap interval when more than 1% of its
+        # refits failed; limits read from the replicates that fit would condition on them.
+        raise ValueError(
+            f"this fit withheld its bootstrap intervals: {replicates.n_failed} of "
+            f"{replicates.n_requested} refits failed (result.bootstrap_failures says why), "
+            "and limits read from the replicates that fit would condition on them"
+        )
     if estimate is not None and estimate.bootstrap is not None:
         read = _from_summary(name, estimate)
     else:
         if result is not None:
-            level = 1.0 - float(result.config.alpha_sig)
+            config = getattr(result, "config", None)
+            alpha = config.alpha_sig if config is not None else getattr(estimate, "alpha", None)
+            if alpha is not None:
+                level = 1.0 - float(alpha)
         bare = replicates.interval(name, 1.0 - level)
         low, high = (float(value) for value in bare.ci)
         read = _Replicates(
@@ -1927,6 +1967,12 @@ def influence(
             "This estimate's recursion read a node with no event (or only events), whose term "
             "the influence curve leaves out; the reported variance adds a bound on that term, "
             "so this curve is not the reported variance."
+        )
+    if getattr(estimate, "jackknife", None) is not None:
+        found.append(
+            "This fit reports the delete-one-cluster jackknife variance "
+            "(cluster_variance='jackknife'), which refits every model once per cluster, so "
+            "this curve is not the reported variance."
         )
     if str(estimate.scale) == "ratio":
         found.append("Influence values are on the log scale.")

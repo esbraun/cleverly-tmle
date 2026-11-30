@@ -387,15 +387,19 @@ def test_a_working_model_over_mixed_plans_reproduces_the_separate_fits() -> None
 
 
 def test_the_truncation_replay_reproduces_the_fit() -> None:
-    """The bound reaches no factor of a mixed node: its ratio sits in the numerator."""
+    """The bound reaches no factor of a mixed node on the classifier route: its ratio sits
+    in the numerator.  So the curve sweeps ``ratio_trim=``, and its fitted row is the fit."""
     from cleverly.longitudinal.estimator import longitudinal_truncation_curve
 
     result = fit(("natural", "flag gated"), frame=law.mixed_sample(800, 9), g_bounds=(0.01, 1.0))
+    assert result.config.ratio_route.route == "classifier"
     curve = longitudinal_truncation_curve(
-        result, [(0.01, 1.0), (0.2, 1.0)], estimands=["ey_regimen[flag gated]"]
+        result, [None, 0.95], estimands=["ey_regimen[flag gated]"]
     ).set_index("is_fitted_bound")
     assert curve.loc[True, "delta_from_fitted"] == 0.0
-    assert abs(curve.loc[False, "delta_from_fitted"]) < 1e-12
+    # The trim at 0.95 binds and moves the estimate, so the sweep is not flat.
+    assert curve.loc[False, "trimmed_share"] > 0.0
+    assert abs(curve.loc[False, "delta_from_fitted"]) > 1e-8
 
 
 def test_a_bootstrap_refits_mixed_nodes() -> None:
@@ -506,13 +510,14 @@ _DISPATCHING: dict[tuple[str, str], str] = {
     ("data/causal_data.py", "CausalData.treated_fraction"): "point CausalData",
     ("data/causal_data.py", "CausalData.subset"): "point CausalData",
     ("data/causal_data.py", "RowDesign.rows"): "a counterfactual block, not a node slot",
+    ("data/causal_data.py", "RowDesign.__reduce__"): "a counterfactual block, not a node slot",
     ("data/known_mechanism.py", "KnownNodeMechanisms.treatment_at"): "declared matrices",
-    ("estimators/_nuisance.py", "_retained_covariates"): "point CausalData",
     ("estimators/ctmle.py", "CTMLE._derivative_nuisances"): "point CausalData",
     ("estimators/ctmle.py", "_Selector._intercept_propensity.proportions"): "point CausalData",
     ("estimators/ctmle.py", "_Selector._fluctuate"): "point CausalData",
     ("estimators/ctmle.py", "_Selector._lasso_propensities"): "point CausalData",
     ("estimators/ctmle.py", "_Selector._ordering"): "point CausalData",
+    ("learners/screeners.py", "_TreatmentBasis.build"): "a plain treatment array of point data",
     ("longitudinal/collaborative.py", "_Mechanisms.__init__"): (
         "after survival_design_refusal refuses a non-categorical node"
     ),
@@ -536,11 +541,15 @@ _DISPATCHING: dict[tuple[str, str], str] = {
     ("longitudinal/data.py", "LongitudinalData.observed_labels"): "mixed branch first",
     ("longitudinal/data.py", "LongitudinalData.policy_frame"): "mixed branch first",
     ("longitudinal/data.py", "LongitudinalData.history_design"): "mixed branch first",
+    ("longitudinal/data.py", "LongitudinalData.history_width"): "mixed branch first",
     ("longitudinal/data.py", "LongitudinalData.encode_assignment"): "mixed branch first",
     ("longitudinal/estimator.py", "_observed_cumulative"): (
         "after refuse_multinode_design: every node categorical (H22, H21)"
     ),
     ("longitudinal/estimator.py", "_run_hazard"): "after refuse_hazard_design",
+    ("longitudinal/estimator.py", "measured_design"): (
+        "returns False on a non-categorical node before reading its column"
+    ),
     ("longitudinal/gformula.py", "Layout.build"): "after GFORMULA_MIXED_NODE_REFUSAL",
     ("longitudinal/gformula.py", "ModelBook.models"): "after GFORMULA_MIXED_NODE_REFUSAL",
     ("longitudinal/gformula.py", "ModelBook.natural_law"): "after GFORMULA_MIXED_NODE_REFUSAL",
@@ -561,6 +570,10 @@ _DISPATCHING: dict[tuple[str, str], str] = {
         "after refuse_multinode_time_varying: every node categorical (H22)"
     ),
     ("longitudinal/ratio_trim.py", "node_ratio_entries"): "mixed branch first",
+    ("longitudinal/ratio_trim.py", "_node_factor"): (
+        "fitted factors, hazard path only: after refuse_hazard_design (H22)"
+    ),
+    ("longitudinal/regimen.py", "_fitted_frame"): "mixed branch first",
     ("longitudinal/regimen.py", "_resolve_mtp_node"): "mixed branch first",
     ("longitudinal/sdr.py", "node_factors"): "fitted factors",
     ("longitudinal/sequential.py", "Mechanism._cumulative_with_unbounded"): "fitted factors",
@@ -602,8 +615,14 @@ _DISPATCHING: dict[tuple[str, str], str] = {
         "after _held_parameter refuses a mixed node"
     ),
     ("validation/refute.py", "_future_history"): "after _refuse_future_treatment",
-    ("validation/refute.py", "_future_treatment_test"): "after _refuse_future_treatment",
+    ("validation/refute.py", "_future_treatment_fit"): "after _refuse_future_treatment",
     ("validation/refute.py", "_refuse_future_treatment"): "a mixed node is refused first",
+    ("survival/_longitudinal_data.py", "ContinuousLongitudinalData.previous_treatment"): (
+        "a continuous-time visit's treatment, one binary column with no node slots"
+    ),
+    ("survival/_longitudinal_data.py", "ContinuousLongitudinalData.baseline_view"): (
+        "a continuous-time visit's treatment, one binary column with no node slots"
+    ),
 }
 
 
@@ -646,6 +665,7 @@ _LEVEL_READERS: dict[tuple[str, str], str] = {
     ("longitudinal/data.py", "LongitudinalData._declare_known"): "a mixed node is refused first",
     ("longitudinal/data.py", "LongitudinalData.encode_assignment"): "mixed branch first",
     ("longitudinal/data.py", "LongitudinalData.history_design"): "mixed branch first",
+    ("longitudinal/data.py", "LongitudinalData.history_width"): "mixed branch first",
     ("longitudinal/data.py", "LongitudinalData.observed_labels"): "mixed branch first",
     ("longitudinal/data.py", "LongitudinalData.policy_frame"): "mixed branch first",
     ("longitudinal/data.py", "LongitudinalData.with_treatment"): "a mixed node is refused first",
@@ -687,6 +707,7 @@ _LEVEL_READERS: dict[tuple[str, str], str] = {
     ),
     ("longitudinal/regimen.py", "DynamicRegimen._density_on"): "categorical policy node",
     ("longitudinal/regimen.py", "_categorical_carry"): "categorical policy node",
+    ("longitudinal/regimen.py", "_fitted_frame"): "mixed branch first, then the continuous one",
     ("longitudinal/regimen.py", "_resolve_mtp_node"): "mixed branch first",
     ("longitudinal/regimen.py", "_resolve_plan"): "a tilt at a mixed node is refused first",
     ("longitudinal/sequential.py", "_categorical_node"): "categorical node",

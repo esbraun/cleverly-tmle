@@ -28,6 +28,8 @@ categorized API tables.
    cleverly.estimators.TMLEResult
    cleverly.estimators.DoseResponseResult
    cleverly.estimators.PairSupport
+   cleverly.estimators.dose_response.DoseResponseSupportReport
+   cleverly.estimators.dose_response.DoseResponseScoreReport
    cleverly.longitudinal.LongitudinalResult
    cleverly.AdaptiveTMLEResult
    cleverly.estimators.atmle_result.AdaptiveTMLESupport
@@ -55,6 +57,8 @@ categorized API tables.
    cleverly.RegimeContrast
    cleverly.LearnedRuleValue
    cleverly.OptimalRuleValue
+   cleverly.LearnedRuleContrast
+   cleverly.OptimalRuleContrast
    cleverly.ModifiedTreatmentPolicy
    cleverly.ModifiedTreatmentPolicyEffect
    cleverly.targets.Interpretation
@@ -62,6 +66,7 @@ categorized API tables.
    cleverly.IncrementalEffect
    cleverly.MSMProjection
    cleverly.msm.MSM
+   cleverly.DoseResponseCurve
    cleverly.dose_response.DoseResponse
    cleverly.estimators.DoseResponseTMLE
    cleverly.msm.working_model_means
@@ -120,6 +125,10 @@ categorized API tables.
    cleverly.survival.ContinuousSurvivalResult
    cleverly.survival.ContinuousSurvivalRecord
    cleverly.survival.CoxHazard
+   cleverly.survival.ContinuousLongitudinalTMLE
+   cleverly.survival.ContinuousLongitudinalData
+   cleverly.survival.ContinuousLongitudinalResult
+   cleverly.survival.ContinuousLongitudinalRecord
    cleverly.ParameterEstimate
    cleverly.AssessmentCapability
    cleverly.AssessmentReport
@@ -130,11 +139,12 @@ categorized API tables.
    cleverly.ValidationReport
    cleverly.Replayability
    cleverly.TruncationCurve
-   cleverly.VariableImportanceEntry
-   cleverly.VariableImportanceResult
-   cleverly.ImportanceFacts
-   cleverly.variable_importance
-   cleverly.variable_importance_plan
+   cleverly.ExposureRankingEntry
+   cleverly.ExposureRankingResult
+   cleverly.ExposureRankingFacts
+   cleverly.assessment.CandidateReports
+   cleverly.rank_exposures
+   cleverly.rank_exposures_plan
    cleverly.load
    cleverly.SuperLearner
    cleverly.CleverlyError
@@ -148,12 +158,13 @@ categorized API tables.
    cleverly.ParameterSpaceWarning
    cleverly.PositivityWarning
    cleverly.SparseInfluenceWarning
+   cleverly.TuningEdgeWarning
    cleverly.VersionMismatchWarning
    cleverly.WeightingWarning
    cleverly.exceptions.Refusal
    cleverly.exceptions.RefusalReason
    cleverly.learners.SuperLearnerDiagnostics
-   cleverly.learners.CorrelationScreener
+   cleverly.learners.screen_by_outcome
    cleverly.learners.GLM
    cleverly.learners.ParametricOutcome
    cleverly.learners.ParametricMechanism
@@ -169,10 +180,17 @@ categorized API tables.
    cleverly.learners.thread_limit
    cleverly.learners.set_thread_limit
    cleverly.learners.get_thread_limit
+   cleverly.learners.torch.TorchMLPRegressor
+   cleverly.learners.torch.TorchMLPClassifier
+   cleverly.learners.torch.ModuleSpec
+   cleverly.learners.torch.TrainingData
+   cleverly.learners.torch.TrainStep
+   cleverly.learners.torch.TrainingRecord
    cleverly.interventions.Intervention
    cleverly.interventions.Static
    cleverly.interventions.Rule
    cleverly.interventions.Stochastic
+   cleverly.interventions.NaturalCourse
    cleverly.longitudinal.DynamicRegimen
    cleverly.longitudinal.each_node
    cleverly.longitudinal.NodeRule
@@ -191,6 +209,7 @@ categorized API tables.
    cleverly.interventions.DoseQuantile
    cleverly.interventions.SupportBoundary
    cleverly.interventions.LinearQuantileRegression
+   cleverly.interventions.FittedPolicy
    cleverly.interventions.Piecewise
    cleverly.interventions.Piece
    cleverly.interventions.Support
@@ -259,6 +278,10 @@ categorized API tables.
    cleverly.validation.EmpiricalRefitRecord
    cleverly.validation.RefutationTest
    cleverly.validation.RefutationResult
+   cleverly.validation.PlannedRefits
+   cleverly.validation.PlannedRefitTest
+   cleverly.validation.RefutationCheckpoint
+   cleverly.validation.RefutationProgress
    cleverly.validation.CoverageStudy
    cleverly.validation.StudyResult
    cleverly.validation.ReplicationRecord
@@ -268,6 +291,7 @@ categorized API tables.
    cleverly.validation.score_check
    cleverly.validation.nuisance_diagnostics
    cleverly.validation.refute
+   cleverly.validation.planned_refits
    cleverly.inference.BootstrapResult
    cleverly.inference.SimultaneousBands
    cleverly.inference.Transform
@@ -297,16 +321,21 @@ categorized API tables.
    cleverly.datasets.make_longitudinal_survival
    cleverly.datasets.make_longitudinal_repeated
    cleverly.datasets.make_longitudinal_competing
+   cleverly.datasets.competing_rule_truth
    cleverly.datasets.make_longitudinal_weighted
    cleverly.datasets.make_point_survival
    cleverly.datasets.point_survival_truth
    cleverly.datasets.make_population_impact
    cleverly.datasets.population_impact_truth
+   cleverly.datasets.make_discharge_practices
+   cleverly.datasets.discharge_practices_truth
+   cleverly.datasets.discharge_practices_protocol
    cleverly.datasets.navigation_data
    cleverly.datasets.navigation_protocol
    cleverly.datasets.longitudinal_navigation_protocol
    cleverly.datasets.make_recovery_score
    cleverly.datasets.recovery_score_truth
+   cleverly.datasets.recovery_offer_count
    cleverly.datasets.recovery_score_protocol
    cleverly.datasets.make_randomized_pilot
    cleverly.datasets.randomized_pilot_truth
@@ -322,7 +351,14 @@ categorized API tables.
    cleverly.datasets.team_readmission_protocol
    cleverly.datasets.make_treatment_rules
    cleverly.datasets.treatment_rule_value
+   cleverly.datasets.treatment_rule_effect
    cleverly.datasets.learned_rule_truth
+   cleverly.datasets.make_two_decision_rules
+   cleverly.datasets.learned_regimen_truth
+   cleverly.datasets.two_decision_rules_protocol
+   cleverly.datasets.make_home_support
+   cleverly.datasets.home_support_truth
+   cleverly.datasets.home_support_effect
    cleverly.datasets.win_back
    cleverly.datasets.win_back_then_ship
    cleverly.datasets.make_sequential_pricing
@@ -336,6 +372,9 @@ categorized API tables.
    cleverly.datasets.make_heart_failure
    cleverly.datasets.heart_failure_truth
    cleverly.datasets.heart_failure_protocol
+   cleverly.datasets.make_exact_readmission
+   cleverly.datasets.exact_readmission_truth
+   cleverly.datasets.exact_readmission_protocol
    cleverly.plotting.forest
    cleverly.plotting.curve
    cleverly.plotting.sensitivity

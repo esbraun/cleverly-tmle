@@ -449,6 +449,8 @@ def _other_x11_sample_seeds() -> set[int]:
     from tests.studies import learned_rule_compositions as compositions
     from tests.studies import learned_rule_compositions_properties as composition_properties
     from tests.studies import learned_rule_contrast as g
+    from tests.studies import learned_rule_contrast_comparators as g2
+    from tests.studies import learned_rule_contrast_comparators_properties as g2_properties
     from tests.studies import learned_rule_contrast_properties as g_properties
     from tests.studies import learned_rule_cvtmle as gated
     from tests.studies import learned_rule_cvtmle_boundary as boundary
@@ -465,6 +467,8 @@ def _other_x11_sample_seeds() -> set[int]:
     from tests.studies import learned_rule_optimal_compositions_properties as f3_properties
     from tests.studies import learned_rule_optimal_value as i
     from tests.studies import learned_rule_optimal_value_properties as i_properties
+    from tests.studies import learned_rule_ovb_limits as n2
+    from tests.studies import learned_rule_ovb_limits_properties as n2_properties
     from tests.studies import learned_rule_split_mean as split_mean
     from tests.studies import learned_rule_split_mean_properties as split_mean_properties
     from tests.studies import learned_rule_stacked as f1
@@ -479,6 +483,7 @@ def _other_x11_sample_seeds() -> set[int]:
         (split_mean, split_mean.PRIMARY_REPLICATES, split_mean_properties),
         (learners, learners.PRIMARY_REPLICATES, learner_properties),
         (ep_rule, ep_rule.PRIMARY_REPLICATES, ep_rule_properties),
+        (n2, n2.PRIMARY_REPLICATES, n2_properties),
         (e2, e2.PRIMARY_REPLICATES, e2_properties),
         (f1, f1.PRIMARY_REPLICATES, f1_properties),
         (f2, f2.PRIMARY_REPLICATES, f2_properties),
@@ -486,6 +491,7 @@ def _other_x11_sample_seeds() -> set[int]:
         (h, h.PRIMARY_REPLICATES, h_properties),
         (i, i.PRIMARY_REPLICATES, i_properties),
         (f3, f3.PRIMARY_REPLICATES, f3_properties),
+        (g2, g2.PRIMARY_REPLICATES, g2_properties),
         (j, j.PRIMARY_REPLICATES, j_properties),
         (k, k.PRIMARY_REPLICATES, k_properties),
     ):

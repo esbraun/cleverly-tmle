@@ -474,6 +474,13 @@ def measured(row: Any) -> str:
         return measured
     if family in {"non_h1", "witness"}:
         return f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}"
+    if family in {"exact_endpoint_coverage", "fold_norm_gap"}:
+        # ``learned-rule-ovb-limits`` (X11 (n2)): the reported limit's one-sided coverage of the
+        # row's target, reported with no verdict; the gap rows add the fold-norm gap.
+        measured = f"one-sided coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}"
+        if family == "fold_norm_gap":
+            measured += f", gap {render(float(row.mean_fold_norm_gap))}"
+        return measured
     if family in {"root_n_rate", "instrument_slow_outcome_rate"}:
         return f"slope {_interval(row.slope_ci_lower, row.slope_ci_upper)}"
     if family in _ISOTONIC_FAMILIES and pd.isna(getattr(row, "exceeds_share", None)):
@@ -508,8 +515,9 @@ def measured(row: Any) -> str:
     if family in _X76_REPORTED:
         # The reported fits of the X76 option studies: no verdict, so the row prints the
         # bias, the coverage and the SE ratio beside the exact-law limit where the law fixes
-        # one.  The trimmed share is a proportion with a placeholder SE, so it prints its mean.
-        if str(row.cell) == "trimmed_share":
+        # one.  A trimmed share (``trimmed_share``, or ``share_<fit>_node<k>`` per node) is a
+        # proportion with a placeholder SE, so it prints its mean.
+        if str(row.cell) == "trimmed_share" or str(row.cell).startswith("share_"):
             return (
                 f"mean share {render(float(row.mean_estimate))} against {render(float(row.truth))}"
             )
@@ -573,6 +581,41 @@ def measured(row: Any) -> str:
         word = "rejections" if family == "refuter_size" else "detections"
         count = round(float(row.rejection_rate) * int(row.replicates))
         return f"{word} {count} of {int(row.replicates)}"
+    if family in {"refuter_size_relative", "refuter_mutation"}:
+        # refuter-sampled (X106 H): the cell's rejection count beside the 90% interval of its
+        # rate minus the full cell's, which the relative and mutation verdicts read.
+        count = round(float(row.rejection_rate) * int(row.replicates))
+        return (
+            f"rejections {count} of {int(row.replicates)}, difference "
+            f"{_interval(row.relative_ci_lower, row.relative_ci_upper)}"
+        )
+    if family == "refuter_reported":
+        # refuter-sampled (X106 H): a reported rate with its exact 99% interval, no verdict.
+        return (
+            f"rejection {render(float(row.rejection_rate))}, "
+            f"{_interval(row.rejection_ci_lower, row.rejection_ci_upper)}"
+        )
+    if family in {"fwer_calibration", "family_wise_error"}:
+        # variable-importance (X125): the family-wise error rate with its Clopper-Pearson
+        # 99% interval, which the band, the ceiling or the control floor reads.
+        return (
+            f"FWER {render(float(row.rejection_rate))}, "
+            f"{_interval(row.rejection_ci_lower, row.rejection_ci_upper)}"
+        )
+    if family == "false_discovery":
+        # Reported: the false discovery rate (mean FDP) beside the reference q m0 / m, and the
+        # share of draws with any false discovery.
+        return (
+            f"FDR {render(float(row.mean_estimate))} against q m0 / m "
+            f"{render(float(row.truth))}, P(FDP > 0) {render(float(row.rejection_rate))}"
+        )
+    if family == "correlation_error":
+        return f"mean Frobenius distance {render(float(row.mean_estimate))}"
+    if family == "adjustment_witness":
+        return (
+            f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, "
+            f"coverage {render(float(row.coverage))}, SE ratio {render(float(row.se_ratio))}"
+        )
     if family in {"type_i_error", "power", property_verdicts.WARNING_RATE_FAMILY}:
         return (
             f"rejection {render(float(row.rejection_rate))}, "
@@ -590,11 +633,28 @@ def measured(row: Any) -> str:
             f"bias {render(float(row.bias))}, coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {render(float(row.se_ratio))}"
         )
+    if family == "ic_gap":
+        # ``mtp-density-tails``: the influence-curve gap SD(IC - D0) / SD(D0) over a cell's
+        # draws.  A 2,000 row is judged on its median, a 20,000 row on its largest gap and on
+        # its median over the 2,000 median of the same arm.
+        measured = (
+            f"median gap {render(float(row.median_gap))}, largest gap {render(float(row.max_gap))}"
+        )
+        if pd.notna(getattr(row, "gap_fall", float("nan"))):
+            measured += f", median over the 2,000 median {render(float(row.gap_fall))}"
+        return measured
+    if family == "cluster_warning":
+        # ``mtp-density-tails``: the draws on which the isolated-cluster helper warns.
+        return f"warned on {int(row.warned_draws)} of {int(row.replicates)} draws"
     if family == "interval_calibration":
         measured = (
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
         )
+        if pd.notna(getattr(row, "remainder_proxy", float("nan"))):
+            # The classifier DR rows of ``mtp-density-tails`` publish the mean remainder
+            # proxy, in efficiency-bound standard errors.
+            measured += f", mean remainder proxy {render(float(row.remainder_proxy))} SE"
         if _has_exact_efficiency(row):
             measured += (
                 ", empirical efficiency ratio "
@@ -678,6 +738,19 @@ def measured(row: Any) -> str:
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {render(float(row.se_ratio))}"
         )
+    if family == "few_cluster_candidate":
+        # X54 part (c): the paired all-draw coverage gain of the candidate over the shipped
+        # interval on the same draws, and the row's own all-draw coverage.
+        return (
+            f"all-draw coverage {render(float(row.coverage))}, paired coverage gain "
+            f"{_interval(row.coverage_gain_ci_lower, row.coverage_gain_ci_upper)}"
+        )
+    if family == "few_cluster_candidate_pooled":
+        return (
+            "pooled paired coverage gain "
+            f"{_interval(row.coverage_gain_ci_lower, row.coverage_gain_ci_upper)} over "
+            f"{int(row.pooled_cells)} cells from {int(row.pooled_start)} clusters"
+        )
     if family == "few_cluster_reference":
         if str(row.role) == "control" and pd.notna(getattr(row, "paired_se_ratio_ci_upper", None)):
             # The verdict reads the paired ratio and the positive arm's SE-ratio endpoint, not
@@ -689,6 +762,9 @@ def measured(row: Any) -> str:
                 "paired positive SE-ratio upper endpoint "
                 f"{render(float(row.paired_positive_se_ratio_ci_upper))}"
             )
+        if pd.isna(row.se_ratio_ci_lower) and getattr(row, "shown_draws", 1) == 0:
+            # Wang et al.'s inflation is undefined while J <= p, so no draw shows its interval.
+            return f"no draw of {int(row.replicates):,} shows an interval"
         return (
             f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, "
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
@@ -890,7 +966,13 @@ def measured(row: Any) -> str:
         )
     if family == "spread":
         # A diagnostic of a plug-in curve: the ratio of its standard error to the empirical
-        # spread, and the coverage of its interval.  No margin reads either one.
+        # spread, and the coverage of its interval.  No margin reads either one.  A reading
+        # published without a bootstrap interval (``projection-methods``) prints its point ratio.
+        if math.isnan(float(row.se_ratio_ci_lower)):
+            return (
+                f"SE ratio {render(float(row.se_ratio))}, "
+                f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}"
+            )
         return (
             f"plug-in SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}, "
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}"
@@ -1097,6 +1179,9 @@ _TAIL_FAMILIES = frozenset({"heldout_coverage", "owner_coverage", "reported", "c
 #: ``tests/unit/test_method_evidence.py`` applies; a family missing from both fails there.
 _BIAS_GATED = frozenset(
     {
+        # ``learned-rule-ovb-limits`` (X11 (n2)): each limit end against its scale defect.
+        "rule_bound_necessity",
+        "reporting_necessity",
         "categorical_probability_necessity",
         "cde_robustness",
         "double_robustness",
@@ -1143,6 +1228,9 @@ _BIAS_GATED = frozenset(
         "instrument_slow_outcome",
         "trim_point",
         "trim_necessity",
+        # X80: the bias positives and controls of ``option-ratio-trim-hazard``.
+        "hazard_trim_point",
+        "hazard_trim_necessity",
         "order_necessity",
         "order_double_robustness",
         "patience_bias",
@@ -1176,6 +1264,7 @@ _X76_REPORTED = frozenset(
         "instrument_parametric",
         "pooled_outcome",
         "trim_reported",
+        "hazard_trim_reported",
         "markov_reported",
         "reported_estimate",
     }
@@ -1309,9 +1398,12 @@ def main() -> None:
     # The ledger reads the same committed tables, so a regeneration that moves a verdict moves
     # the ledger in the same run rather than leaving it for a second command nobody remembers.
     # Imported here because ``red_cells`` imports this module.
-    from tests.studies.evidence import red_cells
+    from tests.studies.evidence import navigation, red_cells
 
     red_cells.report()
+    # The navigation pages' registry-decided lists move when a study registers, which is when
+    # this command runs.
+    navigation.report()
 
 
 if __name__ == "__main__":

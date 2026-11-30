@@ -42,16 +42,23 @@ from .exceptions import CapabilityError, DataError, Refusal, RefusalReason
 from .msm import ProjectionFit, check_projection_rank
 
 __all__ = [
-    "COMPOSITION_GAPS",
+    "CDE_CURVE_TOOLS_REFUSAL",
+    "CTMLE_CURVE_TOOLS_REFUSAL",
+    "DOSE_CONTRAST_REFUSAL",
+    "DRTMLE_CURVE_TOOLS_REFUSAL",
+    "EP_INTERMEDIATE_REFUSAL",
+    "INTERMEDIATE_STRATA_REFUSAL",
     "SCALES",
     "EffectModification",
     "EffectModificationSet",
     "ModifierReader",
+    "conditional_contrast_alternative",
     "effect_modification_data_refusal",
     "effect_modification_ep_refusal",
-    "effect_modification_gap",
     "log_ratio_scale_refusal",
     "modifier_frame",
+    "no_projection_target",
+    "refuse_cde_curve_tools",
 ]
 
 #: The two scales a conditional contrast is reported on.
@@ -61,52 +68,87 @@ SCALES: tuple[str, ...] = ("difference", "log_ratio")
 #: The registered target of each scale.
 TARGET_OF_SCALE = {"difference": "cate_projection", "log_ratio": "log_crr_projection"}
 
-#: What each composition outside P1 is missing (R7 of the P1 plan), by the name of the axis.
-COMPOSITION_GAPS: dict[str, str] = {
-    "an intermediate": (
-        "the controlled direct effect fixes an intermediate variable, and the projection's "
-        "clever covariate with the intermediate mechanism and its study cell are not built."
+#: R7-ct of the P1 plan: a dose has no pair of arms, so its conditional contrast is not a
+#: gap but a declaration that names arms that do not exist.
+DOSE_CONTRAST_REFUSAL = Refusal(
+    RefusalReason.INVALID_DECLARATION,
+    "A conditional contrast compares two arms, and a dose has none: the effect of two fixed "
+    "values of a continuous treatment, or of a treatment with a continuous component, is not "
+    "pathwise differentiable in a nonparametric model.",
+    alternative=(
+        "Discretize the treatment and declare treatment= and reference=, or fit "
+        "DoseResponseTMLE for the dose-response curve."
     ),
-    "a continuous or vector treatment": (
-        "the projection contrasts two arms, and a dose has no pair of arms to contrast."
-    ),
-}
-
-_COMPOSITION_ALTERNATIVE = {
-    "an intermediate": "Fit ControlledDirectEffect(...) for the effect at a fixed intermediate.",
-    "a continuous or vector treatment": (
-        "Discretize the treatment and declare treatment= and reference= on the contrast."
-    ),
-}
+)
 
 
-def effect_modification_gap(axis: str) -> Refusal:
-    """The R7 refusal of one composition outside P1.
+def conditional_contrast_alternative(*, ep: bool) -> str:
+    """The working call of a conditional contrast, which a method with no projection target
+    names.
 
     Parameters
     ----------
-    axis : str
-        A key of :data:`COMPOSITION_GAPS`.
+    ep : bool
+        Whether ``method="ep"`` fits this contrast.  It is refused with an intermediate, a
+        missing treatment or baseline strata, and then the alternative names ``tmle`` alone.
+
+    Returns
+    -------
+    str
+        The alternative sentence.
+    """
+    if ep:
+        return (
+            "Fit method='tmle' with a fixed basis declared as model=, or method='ep' for the curve."
+        )
+    return "Fit method='tmle' with a fixed basis declared as model=."
+
+
+def no_projection_target(name: str, *, ep: bool = True) -> Refusal:
+    """The record of a method that has no projection target for a conditional contrast.
+
+    Parameters
+    ----------
+    name : str
+        The method's name, such as ``"sdr"``.
+    ep : bool
+        Whether ``method="ep"`` fits this contrast, so the record may name it.
 
     Returns
     -------
     Refusal
-        An ``IMPLEMENTATION_GAP`` record with roadmap ``P1``.
+        An ``API_REDIRECTION`` record to the methods that fit a conditional contrast.
     """
     return Refusal(
-        RefusalReason.IMPLEMENTATION_GAP,
-        f"ConditionalContrast does not yet compose with {axis}: {COMPOSITION_GAPS[axis]}",
-        alternative=_COMPOSITION_ALTERNATIVE[axis],
-        roadmap="P1",
+        RefusalReason.API_REDIRECTION,
+        f"{name} has no projection target for a conditional contrast. A conditional contrast "
+        "is fitted by method='tmle', 'drtmle' or the per-arm 'collaborative_tmle' with model= "
+        "declared" + (", or by method='ep' for the curve." if ep else "."),
+        alternative=conditional_contrast_alternative(ep=ep),
     )
+
+
+#: R-int-strata of the P1 plan: baseline strata beside an intermediate.
+INTERMEDIATE_STRATA_REFUSAL = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "Strata and an intermediate are not combined for a conditional contrast: the stratified "
+    "projection's clever covariate with the intermediate mechanism has no exact-law test and "
+    "no study cell.",
+    alternative=(
+        "Fit the CDE projection without strata=, or fit the stratified projection of the total "
+        "effect."
+    ),
+    roadmap="X63",
+)
 
 
 def effect_modification_data_refusal(data: CausalData) -> Refusal | None:
     """The R7 refusal the data decide, or ``None``.
 
     A missing treatment and baseline strata compose with the projection (the in-sample
-    composite construction, and one block of basis terms per stratum), so only a dose and
-    an intermediate are refused here.
+    composite construction, and one block of basis terms per stratum), and an intermediate
+    with :class:`~cleverly.ControlledDirectEffect`, so a dose is refused here (R7-ct), and
+    strata beside an intermediate (R-int-strata).
 
     Parameters
     ----------
@@ -116,12 +158,13 @@ def effect_modification_data_refusal(data: CausalData) -> Refusal | None:
     Returns
     -------
     Refusal or None
-        The first composition gap the data meet.
+        :data:`DOSE_CONTRAST_REFUSAL` for a continuous or vector treatment, then
+        :data:`INTERMEDIATE_STRATA_REFUSAL`.
     """
     if data.is_continuous_treatment or data.treatment_kind == "vector":
-        return effect_modification_gap("a continuous or vector treatment")
-    if data.has_intermediate:
-        return effect_modification_gap("an intermediate")
+        return DOSE_CONTRAST_REFUSAL
+    if data.has_strata and data.has_intermediate:
+        return INTERMEDIATE_STRATA_REFUSAL
     return None
 
 
@@ -149,6 +192,19 @@ EP_STRATA_REFUSAL = Refusal(
 )
 
 
+#: R-ep-int of the P1 plan: the EP learner with an intermediate.
+EP_INTERMEDIATE_REFUSAL = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "The EP curve's debiasing step has no clever covariate with the intermediate mechanism, "
+    "so it does not estimate a controlled direct effect.",
+    alternative=(
+        "Fit the projection: ControlledDirectEffect(intermediate=z, "
+        "contrast=ConditionalContrast(..., model=basis))."
+    ),
+    roadmap="X63",
+)
+
+
 def effect_modification_ep_refusal(data: CausalData) -> Refusal | None:
     """The refusal of an EP-learner conditional contrast the data decide, or ``None``.
 
@@ -160,12 +216,89 @@ def effect_modification_ep_refusal(data: CausalData) -> Refusal | None:
     Returns
     -------
     Refusal or None
-        R7-ep-mt for a missing treatment, R7-ep-strata for baseline strata.
+        R-ep-int for an intermediate, R7-ep-mt for a missing treatment, R7-ep-strata for
+        baseline strata.
     """
+    if data.has_intermediate:
+        return EP_INTERMEDIATE_REFUSAL
     if data.has_missing_treatment:
         return EP_MISSING_TREATMENT_REFUSAL
     if data.has_strata:
         return EP_STRATA_REFUSAL
+    return None
+
+
+#: Why the pseudo-outcome tools refuse a controlled direct effect (X63 part (e)).
+CDE_CURVE_TOOLS_REFUSAL = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "The held-out curve checks, the score assessment and the targeting curve build "
+    "pseudo-outcomes without the intermediate's selection 1{Z = z} and density q_z, so on a "
+    "controlled direct effect they would check a different estimand.",
+    alternative=(
+        "Read the projection's coefficients and band; these tools run on a total-effect projection."
+    ),
+    roadmap="X63",
+)
+
+
+def refuse_cde_curve_tools(data: Any) -> None:
+    """Refuse a pseudo-outcome tool on rows with an intermediate, before any refit.
+
+    Parameters
+    ----------
+    data : CausalData
+        The rows, as the fit prepared them.
+
+    Raises
+    ------
+    CapabilityError
+        :data:`CDE_CURVE_TOOLS_REFUSAL` when the rows carry an intermediate.
+    """
+    if bool(getattr(data, "has_intermediate", False)):
+        raise CapabilityError.from_refusal(CDE_CURVE_TOOLS_REFUSAL)
+
+
+#: Why the five held-out curve rows refuse a curve of a per-arm C-TMLE projection (P1 PR 3).
+CTMLE_CURVE_TOOLS_REFUSAL = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "The held-out curve checks rebuild the TMLE pseudo-outcome from the fit's nuisances, and "
+    "a per-arm C-TMLE projection's estimate also reads the per-arm outcome-adaptive design, "
+    "which they would not reproduce.",
+    alternative="Read the projection's coefficients, or fit method='tmle' for these checks.",
+    roadmap="X62",
+)
+
+
+#: R-dr-tools of the P1 PR 3 plan: the five held-out curve rows refuse a curve of a DR-TMLE
+#: projection.
+DRTMLE_CURVE_TOOLS_REFUSAL = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "The held-out curve checks rebuild the TMLE pseudo-outcome from the fit's nuisances, and "
+    "a DRTMLE projection's estimate also solves the reduced-regression equations, which they "
+    "would not reproduce.",
+    alternative="Read the projection's coefficients, or fit method='tmle' for these checks.",
+    roadmap="X62",
+)
+
+
+def curve_tools_refusal(fitted_method: Any) -> Refusal | None:
+    """The refusal of the five held-out curve rows for the producing method, or ``None``.
+
+    Parameters
+    ----------
+    fitted_method : str or None
+        The method that produced the curve.
+
+    Returns
+    -------
+    Refusal or None
+        R-dr-tools for a DR-TMLE projection, the C-TMLE text for a per-arm C-TMLE one, and
+        ``None`` for every other method.
+    """
+    if fitted_method == "drtmle":
+        return DRTMLE_CURVE_TOOLS_REFUSAL
+    if fitted_method == "collaborative_tmle":
+        return CTMLE_CURVE_TOOLS_REFUSAL
     return None
 
 

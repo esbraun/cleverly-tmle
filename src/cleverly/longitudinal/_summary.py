@@ -20,6 +20,7 @@ import numpy as np
 
 from .._inference_status import (
     NO_CONSTANT_ARM_BANDS,
+    NO_JACKKNIFE_BANDS,
     NO_LOGIT_RANGE_BANDS,
     NO_SIMULTANEOUS_BANDS,
     NO_T_REFERENCE_BANDS,
@@ -51,6 +52,7 @@ from ..estimators._point_summary import (
     _warning_notes,
 )
 from ..inference.cluster import fewest_clusters, positive_mass_clause
+from ..inference.cluster_jackknife import jackknife_summary_line
 from ..inference.multiplier import band_member, constant_arm_members, out_of_range
 from .estimator import HORIZON_INFIX
 from .regimen import DynamicRegimen, Regimen, _is_mtp, _is_tilt
@@ -246,6 +248,10 @@ def _row(name: str, result: LongitudinalResult) -> tuple[str, str, str | None, s
     its label whose sides are both plans of the fit.
     """
     prefix = name.partition("[")[0].removesuffix("_regimen")
+    restricted = result.restricted_index.get(name)
+    if restricted is not None:
+        regimen, versus, cause, node, measure = restricted
+        return measure, regimen, versus, cause, result._restriction_time(node)
     key = (result.parameter_index or {}).get(name)
     if key is None:
         inside = name.partition("[")[2].removesuffix("]")
@@ -302,6 +308,10 @@ def meaning(result: LongitudinalResult, name: str, *, question: bool = False) ->
         return text if cause is None else vocabulary.MSM_CAUSE.format(text=text, cause=cause)
     survival = result.config.outcome_kind in ("survival", "competing")
     key = prefix
+    if prefix in ("rmst", "rmtl"):
+        # A stored restricted mean; a difference names the reference plan.
+        key = f"{prefix}_ate" if reference is not None else prefix
+        cause = cause or "the event"
     if prefix == "ate" and survival:
         key = "cif_ate" if cause is not None else "risk_ate"
     if prefix in ("ey", "risk") and survival:
@@ -313,7 +323,8 @@ def meaning(result: LongitudinalResult, name: str, *, question: bool = False) ->
         cause = result.data.outcome_name
     template = templates.get(key)
     contrast = reference is not None
-    if template is None or contrast != (key in ("ate", "risk_ate", "cif_ate")):
+    differences = ("ate", "risk_ate", "cif_ate", "rmst_ate", "rmtl_ate")
+    if template is None or contrast != (key in differences):
         return name
     if survival and time is None:
         return name
@@ -679,6 +690,8 @@ def _header(result: LongitudinalResult) -> tuple[list[tuple[str, str]], int]:
                 fact = _model_fact(result, role, learners)
                 if fact is not None:
                     right.append((label, fact))
+    if config.ratio_route is not None:
+        right.append((vocabulary.POLICY_RATIO, config.ratio_route.describe()))
     if config.estimator not in ("gcomp", "parametric_gformula"):
         low, high = config.g_bounds
         right.append((vocabulary.PROBABILITY_LIMITS, f"[{low:.4g}, {high:.4g}]"))
@@ -1056,6 +1069,9 @@ def _settings(result: LongitudinalResult) -> SummarySection:
     if config.n_folds > 1:
         repeats = f", in each of {result.n_repeats} splits" if result.n_repeats > 1 else ""
         lines.append(f"Folds: {config.n_folds}{repeats}.")
+    jackknife = jackknife_summary_line(result.estimates)
+    if jackknife is not None:
+        lines.append(jackknife)
     if config.variance == "policy_weighted":
         lifted = [
             name
@@ -1113,6 +1129,8 @@ def _settings(result: LongitudinalResult) -> SummarySection:
             lines.append(NO_SIMULTANEOUS_BANDS)
         elif t_reference:
             lines.append(NO_T_REFERENCE_BANDS)
+        elif any(value.jackknife is not None for value in estimates.values()):
+            lines.append(NO_JACKKNIFE_BANDS)
         elif constant := constant_arm_members(estimates):
             lines.append(NO_CONSTANT_ARM_BANDS.format(names=", ".join(constant)))
         # The kept estimator is the refit template, whose ``simultaneous`` is always False, so

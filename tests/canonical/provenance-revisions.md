@@ -36,7 +36,6 @@ exposes a wrong result-neutral reason as a changed artifact.
 | `tests/canonical/tmle_learned_weighted/run_study.R` | `2ed957cb726ba1b9ac48f1ebd7374dfa0e3600faeb46b785031f80a7c73adb24` | `b64cab372d86a91a0182fbbadad1b7fc364f14c3f40e017167028d5b14e838f3` | result-neutral: the runner gained the empty-sample guard `if (!nrow(samples)) stop("samples contain no observations")`, which `tests/canonical/tmle_weighted/run_study.R` already carried. The guard raises only on a sample file with zero rows. The recorded run fitted 800 replications of 2,000 rows, so the branch never executes for the committed artifacts. Nothing else in the runner moved, and the edit restores parity between the two weighted runners. RM39a2: the comparator call now runs inside `study_stage`, an exiting error handler that returns the call's value unchanged. A successful fit writes the same row, and only an error that escapes the call takes a different path. The fitter is now built in the parent before a prescheduled `mclapply`, so `study_collect` retries and assembles the registered groups; a successful run writes the same rows in the same group order. Witness: the `a2` rows of `tests/canonical/harness_fixture/determinism.csv`, which run the file at `f1840adc` and as committed on 3 replicates under one seeds file and compare the two outputs byte for byte. |
 | `tests/canonical/tmle_mar_attributable/probe_scale_workaround.R` | `455671cbf4a26f1f99393233cc33804ab3b7b17095c8eee6df134d0886e004ff` | `7319d1d2fea7a867f01cdad3bbf6f3f8664c5c96666f6d4cb62a773e607399e8` | result-neutral: The probe now builds its per-index function in the parent before a prescheduled `mclapply`. The probe records no failure: every error in it stays fatal, so each probe call and exported column is unchanged. |
 | `tests/canonical/tmle_mar_natural_course/probe_scale_workaround.R` | `a91e13a077e164482a84bc54980eb1fcbc071fc3c0361078d9ae14daaf19f488` | `af8685fe61524d0a86e5894df714963d5a040b355996fe976333cd7f534c0b47` | result-neutral: only the header comment on check 5 changed. The former comment said the comparison would see a wrong scale, and the evidence page shows it would not. R ignores comments, so every fit call, check, and exported column is unchanged. The probe now builds its per-index function in the parent before a prescheduled `mclapply`. The probe records no failure: every error in it stays fatal, so each probe call and exported column is unchanged. |
-| `tests/canonical/policy_point_mtp_runner.R` | `e2553423aa1546d4efb7118bb611d03f3de3e1c83e61d72d05b53c4e1469fe97` | `7a362b80139b22bcf740bf4d2e0e33dbf2830a904329d35cf7763db7bb370b90` | result-neutral: line endings only. The run read a CRLF working copy, although `.gitattributes` sets `eol=lf`. The recorded hash is the sha256 of the committed LF blob with each line feed written as a carriage return and a line feed. The blob has not changed since the run commit `dc269d3e`, and R parses both files as the same source |
 | `tests/canonical/sdr_repeated/run_study.R` | `d31f588a598c093d84b74df50027c741dde1d215a9c339947b63f7284e8c414e` | `bcebf47ec6b4a7eb630ee91e7e354f337c7ed506e4f8b1a61faec45c15a4baf7` | result-neutral: the warning handler now raises `study_fatal_error` in place of a plain error, and `check_cells` runs before the handler and outside the stage. The change acts only on a warning or an unseen-cell refusal in an lmtp fit. The committed rows hold 2,400 lmtp replicates in each of the 26 cells, so neither occurred and no failure was recorded. A rerun that hits one stops the run instead of recording a failure |
 | `tests/canonical/study_harness.R` | `63defdd896ff1c5535bb7ebfccc8599c8dd24b6658896945931299613e9a9878` | `ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51` | result-neutral: RM39 runs each group in a forked child that leaves a checkpoint, retries a killed group, and resumes a rerun from the checkpoints. With no kill and no resume, `study_collect` assembles the checkpoints in group order and writes the same table with the same `write.csv` call. Each fit now runs after `set.seed` with the driver's seed. `tests/canonical/harness_fixture/determinism.csv` records for each harness runner that its fits leave `.Random.seed` untouched, or that its old and new code wrote identical bytes on 3 replicates. The fixture smoke records identical bytes from the old and the new harness (`tests/canonical/harness_fixture/smoke/results.json`, `old_new`). RM39a2 adds the failure functions to the shared block (`study_stage`, `study_fatal_error`, `study_invalid`, the failure records, the systematic stop, `study_finish`). They act only on an error that escapes a stage or on a row that breaks a rule, so a run without either writes the bytes of the `f1840adc` harness, and writes no failures file. A `std::bad_alloc` message is a memory kill, and an error that the stage expression raises itself records the call `none`. Both act only on a failed fit. Witness: the `a2` rows of `tests/canonical/harness_fixture/determinism.csv`, which run the file at `f1840adc` and as committed on 3 replicates under one seeds file and compare the two outputs byte for byte. |
 | `tests/canonical/ctmle3_oat/run_ctmle3_oat.R` | `13621c4382f45c6b3fc6585fc3650164e07a779df220befe035f91c97cd2603a` | `cca87af41512a5602e214fc24a5ea109a63fb398f1e0b9aea488f51e9797e09f` | result-neutral: the runner keeps its fit, its re-signal wrapper and its published row. It gains a byte-identical copy of the harness's RM39 functions and fits each group in a forked child that leaves a checkpoint. It assembles the table from those checkpoints in group order, which is the order its workers returned the groups before, and its refusals and its `write.csv` call are unchanged. A `std::bad_alloc` message is a memory kill, and an error that the stage expression raises itself records the call `none`. Both act only on a failed fit. Witness: `tests/canonical/harness_fixture/determinism.csv` records identical bytes from the runner at `572501b8` and from this file on 3 replicates in its image. RM39a2 grows the runner's copy of the shared block with the failure functions and wraps its comparator call in `study_stage`; the comparator call now runs inside `study_stage`, an exiting error handler that returns the call's value unchanged. A successful fit writes the same row, and only an error that escapes the call takes a different path. Witness: the `a2` rows of `tests/canonical/harness_fixture/determinism.csv`, which run the file at `f1840adc` and as committed on 3 replicates under one seeds file and compare the two outputs byte for byte. |
@@ -52,13 +51,10 @@ exposes a wrong result-neutral reason as a changed artifact.
 | `tests/canonical/lmtp_clustered_ltmle/run_study.R` | `ceb4ef62888eea11393ca43164fc174a173ab78416bdab822a371d5c39acc0e8` | `14efc2dccade1db02d38ebba4942f3e2cb637cfc2766da57e01dd6928a206c01` | result-neutral: RM39a2: the comparator call now runs inside `study_stage`, an exiting error handler that returns the call's value unchanged. A successful fit writes the same row, and only an error that escapes the call takes a different path. Witness: the `a2` rows of `tests/canonical/harness_fixture/determinism.csv`, which run the file at `f1840adc` and as committed on 3 replicates under one seeds file and compare the two outputs byte for byte. |
 | `tests/canonical/lmtp_clustered_tmle/run_study.R` | `9d614ffadb7fbe8867727c5f94c9ca8feea8a1f65694cd4d5299e8799b48fa2b` | `ec441c54502d5825ab6432c5bd9124344abb6f5cc79e193a4b9fdb2c3eb6f975` | result-neutral: RM39a2: the comparator call now runs inside `study_stage`, an exiting error handler that returns the call's value unchanged. A successful fit writes the same row, and only an error that escapes the call takes a different path. Witness: the `a2` rows of `tests/canonical/harness_fixture/determinism.csv`, which run the file at `f1840adc` and as committed on 3 replicates under one seeds file and compare the two outputs byte for byte. |
 | `tests/canonical/lmtp_competing_adapter.R` | `4dc2ae000afdf45bc1bc3511a08e0f02fe3f9969cf7bc948cefbe3c35f80d417` | `da2215c307efd3fe3b72ddbb5aa9d9caea48994a829e2de6970cf0fc9bc5c47d` | result-neutral: RM39a2: the comparator call now runs inside `study_stage`, an exiting error handler that returns the call's value unchanged. A successful fit writes the same row, and only an error that escapes the call takes a different path. Every argument is evaluated before the first stage, so an error in an argument stays fatal, and each lmtp internal is looked up before its stage rather than at the call. Neither step draws a random number. The two configuration checks in `lmtp_direct_learner` raise `study_fatal_error`, so a stage passes them through. They act only on a configuration the study never declares. Witness: the `a2` rows of `tests/canonical/harness_fixture/determinism.csv`, which run the file at `f1840adc` and as committed on 3 replicates under one seeds file and compare the two outputs byte for byte. |
-| `tests/canonical/lmtp_crossfit/smoke_weighted.R` | `31be424428755846a016d33ad483da6202528838af2e444e6b38a36178f5c66d` | `ca15af586bb50fa3429ea63886aff02b42bece1a9446d2687fe87c09ebb4fb7f` | result-neutral: RM39a2: the smoke sources `study_harness.R` before the adapter, because the adapter now calls `study_stage`. Sourcing defines functions and draws no random number. No study run reads this file: it is a manual smoke that `extra_files` ships in the image, so its bytes enter the manifest but not any result. |
 | `tests/canonical/lmtp_crossfit_adapter.R` | `6ea0d48d3143222f0342ea49fde84affa0740ba668fbdb874f5f0919d31e97b6` | `2298699d254e09b342ce071213d9fb020d4776a30ccc5b1cbc29ffa778de289d` | result-neutral: RM39a2: the comparator call now runs inside `study_stage`, an exiting error handler that returns the call's value unchanged. A successful fit writes the same row, and only an error that escapes the call takes a different path. Every argument is evaluated before the first stage, so an error in an argument stays fatal, and each lmtp internal is looked up before its stage rather than at the call. Neither step draws a random number. Witness: the `a2` rows of `tests/canonical/harness_fixture/determinism.csv`, which run the file at `f1840adc` and as committed on 3 replicates under one seeds file and compare the two outputs byte for byte. |
 | `tests/canonical/lmtp_held_survival_adapter.R` | `c990f58bf514e3c8aaf2d7acbac8a997a7821f02e6544abd89ba3f61d8054e51` | `7db5edbde3f72e6071cc7dbaea915c7e7854d9ecbfe2b78af86e6b338f3f6b90` | result-neutral: RM39a2: the comparator call now runs inside `study_stage`, an exiting error handler that returns the call's value unchanged. A successful fit writes the same row, and only an error that escapes the call takes a different path. Every argument is evaluated before the first stage, so an error in an argument stays fatal, and each lmtp internal is looked up before its stage rather than at the call. Neither step draws a random number. Witness: the `a2` rows of `tests/canonical/harness_fixture/determinism.csv`, which run the file at `f1840adc` and as committed on 3 replicates under one seeds file and compare the two outputs byte for byte. |
 | `tests/canonical/lmtp_point_adapter.R` | `ff07cc833a682c5a748ea67e226b672dd3cb690dd33f23b771bb2b0798aac2c5` | `45df3958124d92932dfdbf1837da47859edac203900855b33812bece38d7f666` | result-neutral: RM39a2: the comparator call now runs inside `study_stage`, an exiting error handler that returns the call's value unchanged. A successful fit writes the same row, and only an error that escapes the call takes a different path. Every argument is evaluated before the first stage, so an error in an argument stays fatal, and each lmtp internal is looked up before its stage rather than at the call. Neither step draws a random number. Witness: the `a2` rows of `tests/canonical/harness_fixture/determinism.csv`, which run the file at `f1840adc` and as committed on 3 replicates under one seeds file and compare the two outputs byte for byte. |
 | `tests/canonical/lmtp_policy_adapter.R` | `3af33ae0bb1c1731779d84714651f8b4679889d1bf3cfcfbe8e94a5f20f358e0` | `d98ec147eacf700a84c399aa2bcb0a16248d8b7141bc827879488c0b5c0f9d45` | result-neutral: RM39a2: the comparator call now runs inside `study_stage`, an exiting error handler that returns the call's value unchanged. A successful fit writes the same row, and only an error that escapes the call takes a different path. Every argument is evaluated before the first stage, so an error in an argument stays fatal, and each lmtp internal is looked up before its stage rather than at the call. Neither step draws a random number. Witness: the `a2` rows of `tests/canonical/harness_fixture/determinism.csv`, which run the file at `f1840adc` and as committed on 3 replicates under one seeds file and compare the two outputs byte for byte. The X40 comparator follow-up adds the argument `refuse_bound = TRUE`. Every recorded caller omits it, so the prediction-bound check runs as before; only the `mtp-boundaries` and `mtp-pricing` runners pass `FALSE`, and their own exactness gate reads each pair. |
-| `tests/canonical/lmtp_policy_adapter.R` | `399b3dbf0c2c36e5289b2d59fba1b31f01f97c60c0692a27b98a7b04b0f9d58d` | `d98ec147eacf700a84c399aa2bcb0a16248d8b7141bc827879488c0b5c0f9d45` | result-neutral: the `vector-mtp` lmtp run (Study queue row 31, `40a39a1a`) ran the file before the X40 comparator follow-up added the argument `refuse_bound = TRUE` to `lmtp_policy_tmle`. `vector-mtp` never calls `lmtp_policy_tmle`: `lmtp_vector_adapter.R` sources the file only for `screen_policy_ratios`, which the edit leaves byte for byte unchanged. Witness: `git diff 40a39a1a -- tests/canonical/lmtp_policy_adapter.R` touches only the signature and the bound check of `lmtp_policy_tmle`. |
-| `tests/canonical/lmtp_mtp_adapter.R` | `ce52f70ba0cbe69cd151b4453d14fe274e3a68fcc8d8f86f54d0fc7b74976788` | `65638b0db4fca5fa709720faf25da839350a6e32f11aa20723f9aadca534d583` | result-neutral: the X40 comparator follow-up adds the argument `refuse_bound = TRUE` to `lmtp_mtp_tmle` and passes it to `lmtp_policy_tmle`. A caller that omits it gets the check it had, so the `longitudinal-mtp` and `policy-point-mtp` fits read the same rows. Only the `mtp-boundaries` and `mtp-pricing` runners pass `FALSE`, and those studies regenerate with the change. The header comment also changed |
 | `tests/canonical/ltmle_regimen_adapter.R` | `d0edd452d315cb6b3c19e4c1ef4794a618031d6f2a9a3f13ec5a7b08b45362c6` | `cf332486a8349cf9f978e5a136ec0343db8e281b888e05abfb417c1c1247e765` | result-neutral: RM39a2: the comparator call now runs inside `study_stage`, an exiting error handler that returns the call's value unchanged. A successful fit writes the same row, and only an error that escapes the call takes a different path. A promoted warning now raises `study_fatal_error`, which stops the run as the plain `stop` did. Witness: the `a2` rows of `tests/canonical/harness_fixture/determinism.csv`, which run the file at `f1840adc` and as committed on 3 replicates under one seeds file and compare the two outputs byte for byte. |
 | `tests/canonical/multi_arm_ctmle3_oat/run_multi_arm_ctmle3_oat.R` | `32deed7cb1be55d1e685bac3a2ea04b32bb72fc41d98602fcd12941eeeb2e0ed` | `084348980713885690f901a3a9eb5ed7e72d2a1301309d1e7f245bc3396de850` | result-neutral: RM39a2: the comparator call now runs inside `study_stage`, an exiting error handler that returns the call's value unchanged. A successful fit writes the same row, and only an error that escapes the call takes a different path. Witness: the `a2` rows of `tests/canonical/harness_fixture/determinism.csv`, which run the file at `f1840adc` and as committed on 3 replicates under one seeds file and compare the two outputs byte for byte. |
 | `tests/canonical/multi_arm_drtmle/run_multi_arm_drtmle.R` | `6254070df7b2b40a8c221ff6a037e91b2109851302399332acdae15f40e183e4` | `5b289c565241b6284d8296021d88a62abe0fffb32a2db79a684c4ab0b702f902` | result-neutral: RM39a2: the comparator call now runs inside `study_stage`, an exiting error handler that returns the call's value unchanged. A successful fit writes the same row, and only an error that escapes the call takes a different path. A promoted warning now raises `study_fatal_error`, which stops the run as the plain `stop` did. The fitter is now built in the parent before a prescheduled `mclapply`, so `study_collect` retries and assembles the registered groups; a successful run writes the same rows in the same group order. Witness: the `a2` rows of `tests/canonical/harness_fixture/determinism.csv`, which run the file at `f1840adc` and as committed on 3 replicates under one seeds file and compare the two outputs byte for byte. |
@@ -75,7 +71,6 @@ exposes a wrong result-neutral reason as a changed artifact.
 | `tests/canonical/tmle_mar_natural_course/run_study.R` | `89f338d78f0733308fd29bdaedd939c2b6d4f144da484d3b1b55595bf0345167` | `4cb36a1a24871b9fe5a0fb013d8beb60d8f1dc172033c954565e41c6069298fc` | result-neutral: RM39a2: the comparator call now runs inside `study_stage`, an exiting error handler that returns the call's value unchanged. A successful fit writes the same row, and only an error that escapes the call takes a different path. The fitter is now built in the parent before a prescheduled `mclapply`, so `study_collect` retries and assembles the registered groups; a successful run writes the same rows in the same group order. Witness: the `a2` rows of `tests/canonical/harness_fixture/determinism.csv`, which run the file at `f1840adc` and as committed on 3 replicates under one seeds file and compare the two outputs byte for byte. |
 | `tests/canonical/tmle_mar_natural_course_cvtmle/run_study.R` | `8c7faf98f5b028a85a8832f250def5f21fd79268d342e495379fc3547c618795` | `1dc64f0c2c176eac99d0763aba4bbb8f575c7254d219e2b2e4dc819cbe01d9cc` | result-neutral: RM39a2: the comparator call now runs inside `study_stage`, an exiting error handler that returns the call's value unchanged. A successful fit writes the same row, and only an error that escapes the call takes a different path. The fitter is now built in the parent before a prescheduled `mclapply`, so `study_collect` retries and assembles the registered groups; a successful run writes the same rows in the same group order. Witness: the `a2` rows of `tests/canonical/harness_fixture/determinism.csv`, which run the file at `f1840adc` and as committed on 3 replicates under one seeds file and compare the two outputs byte for byte. |
 | `tests/canonical/tmle_weighted/run_study.R` | `2beaab831fc5014786aea578b5431578e7b1e568bc70eae649e25c1ad1663029` | `9f611489f24978f16101258a45ee89d66b8cb49cdeac7fd090b6dfc470dd0553` | result-neutral: RM39a2: the comparator call now runs inside `study_stage`, an exiting error handler that returns the call's value unchanged. A successful fit writes the same row, and only an error that escapes the call takes a different path. The fitter is now built in the parent before a prescheduled `mclapply`, so `study_collect` retries and assembles the registered groups; a successful run writes the same rows in the same group order. Witness: the `a2` rows of `tests/canonical/harness_fixture/determinism.csv`, which run the file at `f1840adc` and as committed on 3 replicates under one seeds file and compare the two outputs byte for byte. |
-| `tests/canonical/weighted_lmtp_ltmle/run_study.R` | `a3d2dc2eb620e7055e317070b5cdb8fb325a7fe8438208b8796e9fe7e9285e02` | `61a596ff0f168ca01b67d29b64673cfc3753e2f2d4ead5d97c4da4f7f62d64be` | result-neutral: RM39a2: the comparator call now runs inside `study_stage`, an exiting error handler that returns the call's value unchanged. A successful fit writes the same row, and only an error that escapes the call takes a different path. Witness: the `a2` rows of `tests/canonical/harness_fixture/determinism.csv`, which run the file at `f1840adc` and as committed on 3 replicates under one seeds file and compare the two outputs byte for byte. |
 | `tests/canonical/zepid_cvtmle/run_zepid_cvtmle.py` | `52208a9c3c759a8db2b92b0df915b6c8d4f5438b5d5da887be4bd234b6de5bdb` | `7afb1a3661931e0a6807d6599c167d43f215016a5476bed7e65a25df8670e4f9` | result-neutral: RM39b wraps each zEpid fit in a classifier that records a listed fitting failure and re-raises every other error. A successful fit returns the same row from the same `_fit_one`. The rows keep their group order, and the run writes them with the same `to_csv` call. The first 20 groups of each scenario now run before the rest. Each fit reads only its own group and its fixed `partition_random_state`, so the order of the fits does not change a row. At one core the fits run in the parent process instead of a one-worker pool. A run without a failure writes no failures file. Witness: the `b1` rows of `tests/canonical/harness_fixture/determinism.csv`, which run the file at `227cf50b` and as committed on 3 replicates and compare the two outputs byte for byte. |
 
 ## Study modules a manifest omits
@@ -146,6 +141,42 @@ no longer imports. Remove the row when you regenerate the study.
 | `mtp-policy-variance` | `tests/studies/canonical_categorical_ltmle.py` | result-neutral: the study imports it only through `tests/studies/canonical_mtp_pricing.py` and `tests/studies/canonical_mtp_boundaries.py`, and no fit, draw, truth or verdict of the study reads it: those modules read its R `lmtp` pins, and this study runs no comparator.. The module list omitted it, so the manifest records no hash for it |
 | `mtp-policy-variance` | `tests/discrete_law_longitudinal.py` | result-neutral: the study imports it only through `tests/studies/categorical_longitudinal_common.py`, and no fit, draw, truth or verdict of the study reads it: it holds a binary discrete law this study never draws.. The module list omitted it, so the manifest records no hash for it |
 | `mtp-policy-variance` | `tests/discrete_law_longitudinal_multivalue.py` | result-neutral: the study imports it only through `tests/studies/categorical_longitudinal_common.py`, and no fit, draw, truth or verdict of the study reads it: it holds a categorical discrete law this study never draws.. The module list omitted it, so the manifest records no hash for it |
+| `score-assessment-compositions` | `tests/studies/targeting_curves.py` | result-neutral: the study imports `tests/studies/score_assessment.py`, whose module scope imports `targeting_curves` for the `score-assessment` laws; the compositions law, scores, learners and fits read none of its names. The module is byte-identical between the run at `0635530b` and this registration, so the bytes that ran are the bytes here, and only the module list missed it |
+| `few-cluster-floor-tmle` | `tests/studies/canonical_tmle.py` | result-neutral: the study imports `fitted_rows` from `tests/studies/canonical_cvtmle.py`, which imports `SCENARIO_ESTIMANDS` and `draw_from_seed` from this module. The study passes its own `draw_scenario` and `cleverly_rows` to `fitted_rows`, so no fit of the study calls a function of this module. The module list omitted it, so the manifest records no hash for it |
+| `few-cluster-floor-tmle` | `tests/studies/point_study_helpers.py` | result-neutral: `tests/studies/canonical_tmle.py` and `tests/studies/clustered_unequal_cvtmle.py` import `primary_rows` and `initial_estimates` from this module for their own fits. The study calls no function of either module, so no function of this module runs in the study and no result reads it |
+| `few-cluster-floor-tmle` | `tests/studies/clustered_unequal_cvtmle.py` | result-neutral: the study imports `size_law_parameters` from `tests/studies/clustered_few_cluster_properties.py`, which imports `tmle_settings` from this module. `size_law_parameters` reads only constants of `tests/studies/clustered_unequal_laws.py`, and no fit of the study calls `tmle_settings` or any other function of this module. The module list omitted it, so the manifest records no hash for it |
+| `few-cluster-floor-tmle` | `tests/conftest.py` | result-neutral: `tests/studies/clustered_unequal_cvtmle.py` imports `OracleTreatment` from this module for its own fits. No fit of the study calls a function of that module or constructs `OracleTreatment`, so no result reads this module |
+| `few-cluster-floor-cross-fitted-ltmle` | `tests/studies/canonical_tmle.py` | result-neutral: the study imports `fitted_rows` from `tests/studies/canonical_cvtmle.py`, which imports `SCENARIO_ESTIMANDS` and `draw_from_seed` from this module. The study passes its own `draw_scenario` and `cleverly_rows` to `fitted_rows`, so no fit of the study calls a function of this module. The module list omitted it, so the manifest records no hash for it |
+| `few-cluster-floor-cross-fitted-ltmle` | `tests/studies/canonical_clustered_tmle.py` | result-neutral: the study imports `tests/studies/clustered_crossfit_ltmle.py`, and that module imports only the constants `IFE_VERSION` and `IFE_SHA256` from this module. No function of this module runs in the study, so no result reads it |
+| `few-cluster-floor-cross-fitted-ltmle` | `tests/conftest.py` | result-neutral: the study imports `tests/studies/clustered_crossfit_ltmle.py`, and that module imports only the constants `IFE_VERSION` and `IFE_SHA256` from `tests/studies/canonical_clustered_tmle.py`, which imports this module for its own fits. No function of this module runs in the study, so no result reads it |
+| `few-cluster-floor-cross-fitted-ltmle` | `tests/studies/point_study_helpers.py` | result-neutral: `tests/studies/canonical_clustered_tmle.py` and `tests/studies/canonical_tmle.py` import this module for their own fits, and the study reaches them only through the constants of `tests/studies/clustered_crossfit_ltmle.py` and through `fitted_rows`, which runs the study's own sampler and fit. No function of this module runs in the study, so no result reads it |
+| `few-cluster-floor-cross-fitted-ltmle` | `tests/studies/clustered_unequal_laws.py` | result-neutral: `tests/studies/few_cluster_floor.py` imports `ExactLongitudinalPropensity` from `tests/studies/clustered_few_cluster_tmle.py`, which imports this module, and that class reads `informative_propensity` from it. No fit of the study constructs `ExactLongitudinalPropensity` or its subclass `ParametricExactPropensity`; only `few-cluster-floor-tmle` does. No result of this study reads this module |
+| `few-cluster-floor-stacked` | `tests/studies/canonical_tmle.py` | result-neutral: the study imports `fitted_rows` from `tests/studies/canonical_cvtmle.py`, which imports `SCENARIO_ESTIMANDS` and `draw_from_seed` from this module. The study passes its own `draw_scenario` and `cleverly_rows` to `fitted_rows`, so no fit of the study calls a function of this module. The module list omitted it, so the manifest records no hash for it |
+| `few-cluster-floor-stacked` | `tests/studies/point_study_helpers.py` | result-neutral: `tests/studies/canonical_tmle.py` and `tests/studies/clustered_unequal_cvtmle.py` import `primary_rows` and `initial_estimates` from this module for their own fits. The study calls no function of either module, so no function of this module runs in the study and no result reads it |
+| `few-cluster-floor-stacked` | `tests/studies/clustered_unequal_cvtmle.py` | result-neutral: the study imports `size_law_parameters` from `tests/studies/clustered_few_cluster_properties.py`, which imports `tmle_settings` from this module. `size_law_parameters` reads only constants of `tests/studies/clustered_unequal_laws.py`, and no fit of the study calls `tmle_settings` or any other function of this module. The module list omitted it, so the manifest records no hash for it |
+| `few-cluster-floor-stacked` | `tests/conftest.py` | result-neutral: `tests/studies/clustered_unequal_cvtmle.py` imports `OracleTreatment` from this module for its own fits. No fit of the study calls a function of that module or constructs `OracleTreatment`, so no result reads this module |
+| `few-cluster-arm-means` | `tests/studies/canonical_tmle.py` | result-neutral: the study imports `fitted_rows` from `tests/studies/canonical_cvtmle.py`, which imports `SCENARIO_ESTIMANDS` and `draw_from_seed` from this module. The study passes its own `draw_scenario` and `cleverly_rows` to `fitted_rows`, so no fit of the study calls a function of this module. The module list omitted it, so the manifest records no hash for it |
+| `few-cluster-arm-means` | `tests/studies/point_study_helpers.py` | result-neutral: `tests/studies/canonical_tmle.py` and `tests/studies/clustered_unequal_cvtmle.py` import `primary_rows` and `initial_estimates` from this module for their own fits. The study calls no function of either module, so no function of this module runs in the study and no result reads it |
+| `few-cluster-arm-means` | `tests/studies/clustered_unequal_cvtmle.py` | result-neutral: the study imports `size_law_parameters` from `tests/studies/clustered_few_cluster_properties.py`, which imports `tmle_settings` from this module. `size_law_parameters` reads only constants of `tests/studies/clustered_unequal_laws.py`, and no fit of the study calls `tmle_settings` or any other function of this module. The module list omitted it, so the manifest records no hash for it |
+| `few-cluster-arm-means` | `tests/conftest.py` | result-neutral: `tests/studies/clustered_unequal_cvtmle.py` imports `OracleTreatment` from this module for its own fits. No fit of the study calls a function of that module or constructs `OracleTreatment`, so no result reads this module |
+| `few-cluster-arm-means-cross-fitted-ltmle` | `tests/conftest.py` | result-neutral: the study imports `tests/studies/few_cluster_arm_means.py` and `tests/studies/few_cluster_arm_means_properties.py`, which its module list hashes, only for the constants `TAGS` and `RED_OWNER` and the pilot sizing functions `expected_floor`, `positive_pass` and `predicted_floor`, which read only `tests/studies/few_cluster_floor.py`. Those modules import this one for the point fits of `few-cluster-arm-means`. Every fit of the study is `tests/studies/few_cluster_floor_ltmle.py`'s, so no function of this module runs in the study and no result reads it |
+| `few-cluster-arm-means-cross-fitted-ltmle` | `tests/studies/canonical_clustered_tmle.py` | result-neutral: the study imports `tests/studies/few_cluster_arm_means.py` and `tests/studies/few_cluster_arm_means_properties.py`, which its module list hashes, only for the constants `TAGS` and `RED_OWNER` and the pilot sizing functions `expected_floor`, `positive_pass` and `predicted_floor`, which read only `tests/studies/few_cluster_floor.py`. Those modules import this one for the point fits of `few-cluster-arm-means`. Every fit of the study is `tests/studies/few_cluster_floor_ltmle.py`'s, so no function of this module runs in the study and no result reads it |
+| `few-cluster-arm-means-cross-fitted-ltmle` | `tests/studies/canonical_drtmle.py` | result-neutral: the study imports `tests/studies/few_cluster_arm_means.py` and `tests/studies/few_cluster_arm_means_properties.py`, which its module list hashes, only for the constants `TAGS` and `RED_OWNER` and the pilot sizing functions `expected_floor`, `positive_pass` and `predicted_floor`, which read only `tests/studies/few_cluster_floor.py`. Those modules import this one for the point fits of `few-cluster-arm-means`. Every fit of the study is `tests/studies/few_cluster_floor_ltmle.py`'s, so no function of this module runs in the study and no result reads it |
+| `few-cluster-arm-means-cross-fitted-ltmle` | `tests/studies/canonical_tmle.py` | result-neutral: the study imports `tests/studies/few_cluster_arm_means.py` and `tests/studies/few_cluster_arm_means_properties.py`, which its module list hashes, only for the constants `TAGS` and `RED_OWNER` and the pilot sizing functions `expected_floor`, `positive_pass` and `predicted_floor`, which read only `tests/studies/few_cluster_floor.py`. Those modules import this one for the point fits of `few-cluster-arm-means`. Every fit of the study is `tests/studies/few_cluster_floor_ltmle.py`'s, so no function of this module runs in the study and no result reads it |
+| `few-cluster-arm-means-cross-fitted-ltmle` | `tests/studies/clustered_few_cluster_properties.py` | result-neutral: the study imports `tests/studies/few_cluster_arm_means.py` and `tests/studies/few_cluster_arm_means_properties.py`, which its module list hashes, only for the constants `TAGS` and `RED_OWNER` and the pilot sizing functions `expected_floor`, `positive_pass` and `predicted_floor`, which read only `tests/studies/few_cluster_floor.py`. Those modules import this one for the point fits of `few-cluster-arm-means`. Every fit of the study is `tests/studies/few_cluster_floor_ltmle.py`'s, so no function of this module runs in the study and no result reads it |
+| `few-cluster-arm-means-cross-fitted-ltmle` | `tests/studies/clustered_few_cluster_tmle.py` | result-neutral: the study imports `tests/studies/few_cluster_arm_means.py` and `tests/studies/few_cluster_arm_means_properties.py`, which its module list hashes, only for the constants `TAGS` and `RED_OWNER` and the pilot sizing functions `expected_floor`, `positive_pass` and `predicted_floor`, which read only `tests/studies/few_cluster_floor.py`. Those modules import this one for the point fits of `few-cluster-arm-means`. Every fit of the study is `tests/studies/few_cluster_floor_ltmle.py`'s, so no function of this module runs in the study and no result reads it |
+| `few-cluster-arm-means-cross-fitted-ltmle` | `tests/studies/clustered_unequal_cvtmle.py` | result-neutral: the study imports `tests/studies/few_cluster_arm_means.py` and `tests/studies/few_cluster_arm_means_properties.py`, which its module list hashes, only for the constants `TAGS` and `RED_OWNER` and the pilot sizing functions `expected_floor`, `positive_pass` and `predicted_floor`, which read only `tests/studies/few_cluster_floor.py`. Those modules import this one for the point fits of `few-cluster-arm-means`. Every fit of the study is `tests/studies/few_cluster_floor_ltmle.py`'s, so no function of this module runs in the study and no result reads it |
+| `few-cluster-arm-means-cross-fitted-ltmle` | `tests/studies/clustered_unequal_laws.py` | result-neutral: the study imports `tests/studies/few_cluster_arm_means.py` and `tests/studies/few_cluster_arm_means_properties.py`, which its module list hashes, only for the constants `TAGS` and `RED_OWNER` and the pilot sizing functions `expected_floor`, `positive_pass` and `predicted_floor`, which read only `tests/studies/few_cluster_floor.py`. Those modules import this one for the point fits of `few-cluster-arm-means`. Every fit of the study is `tests/studies/few_cluster_floor_ltmle.py`'s, so no function of this module runs in the study and no result reads it |
+| `few-cluster-arm-means-cross-fitted-ltmle` | `tests/studies/few_cluster_floor_stacked.py` | result-neutral: the study imports `tests/studies/few_cluster_arm_means.py` and `tests/studies/few_cluster_arm_means_properties.py`, which its module list hashes, only for the constants `TAGS` and `RED_OWNER` and the pilot sizing functions `expected_floor`, `positive_pass` and `predicted_floor`, which read only `tests/studies/few_cluster_floor.py`. Those modules import this one for the point fits of `few-cluster-arm-means`. Every fit of the study is `tests/studies/few_cluster_floor_ltmle.py`'s, so no function of this module runs in the study and no result reads it |
+| `few-cluster-arm-means-cross-fitted-ltmle` | `tests/studies/few_cluster_floor_tmle.py` | result-neutral: the study imports `tests/studies/few_cluster_arm_means.py` and `tests/studies/few_cluster_arm_means_properties.py`, which its module list hashes, only for the constants `TAGS` and `RED_OWNER` and the pilot sizing functions `expected_floor`, `positive_pass` and `predicted_floor`, which read only `tests/studies/few_cluster_floor.py`. Those modules import this one for the point fits of `few-cluster-arm-means`. Every fit of the study is `tests/studies/few_cluster_floor_ltmle.py`'s, so no function of this module runs in the study and no result reads it |
+| `few-cluster-arm-means-cross-fitted-ltmle` | `tests/studies/point_study_helpers.py` | result-neutral: the study imports `tests/studies/few_cluster_arm_means.py` and `tests/studies/few_cluster_arm_means_properties.py`, which its module list hashes, only for the constants `TAGS` and `RED_OWNER` and the pilot sizing functions `expected_floor`, `positive_pass` and `predicted_floor`, which read only `tests/studies/few_cluster_floor.py`. Those modules import this one for the point fits of `few-cluster-arm-means`. Every fit of the study is `tests/studies/few_cluster_floor_ltmle.py`'s, so no function of this module runs in the study and no result reads it |
+| `projection-methods` | `tests/studies/point_study_helpers.py` | result-neutral: the study imports `tests/studies/drtmle_one_wrong.py` for law L's learners and quadrature (`OffsetLogistic`, `DeclaredOnly`, `CubicLeastSquares`, `CubicLogistic`, `newton_logistic`, `gauss_hermite`, `slow`, `g` and `G_BOUNDS`), and that module imports `primary_rows` and `initial_estimates` from this module for its own `cleverly_rows`. No fit of the study calls either function: the study writes its primary rows itself. The module list omitted it, so the manifest records no hash for it |
+| `mtp-tuning-extensions` | `tests/studies/canonical_mtp_pricing.py` | result-neutral: the study imports it only through `tests/studies/mtp_pricing_properties.py`, and no fit, draw, truth or verdict of the study reads it: this study reads only `NOISE_FACTOR` from that module, which the module defines itself, and it never draws a pricing law. The module list omitted it, so the manifest records no hash for it |
+| `mtp-tuning-extensions` | `tests/studies/canonical_categorical_ltmle.py` | result-neutral: the study imports it only through `tests/studies/canonical_mtp_pricing.py`, and no fit, draw, truth or verdict of the study reads it: that module reads its R `lmtp` pins, and this study runs no comparator. The module list omitted it, so the manifest records no hash for it |
+| `mtp-tuning-extensions` | `tests/studies/categorical_longitudinal_common.py` | result-neutral: the study imports it only through `tests/studies/canonical_categorical_ltmle.py`, and no fit, draw, truth or verdict of the study reads it: it holds the categorical laws of `canonical-categorical-ltmle`, which this study never draws. The module list omitted it, so the manifest records no hash for it |
+| `mtp-tuning-extensions` | `tests/studies/canonical_ltmle.py` | result-neutral: the study imports it only through `tests/studies/categorical_longitudinal_common.py`, and no fit, draw, truth or verdict of the study reads it: it re-exports `QuasiBinomialGLM` from `tests/studies/fractional_glm.py`, which the manifest hashes, and its own law is not drawn here. The module list omitted it, so the manifest records no hash for it |
+| `mtp-tuning-extensions` | `tests/discrete_law_longitudinal.py` | result-neutral: the study imports it only through `tests/studies/categorical_longitudinal_common.py`, and no fit, draw, truth or verdict of the study reads it: it holds a binary discrete law this study never draws. The module list omitted it, so the manifest records no hash for it |
+| `mtp-tuning-extensions` | `tests/discrete_law_longitudinal_multivalue.py` | result-neutral: the study imports it only through `tests/studies/categorical_longitudinal_common.py`, and no fit, draw, truth or verdict of the study reads it: it holds a categorical discrete law this study never draws. The module list omitted it, so the manifest records no hash for it |
 
 ## Descriptive manifest text
 
@@ -164,6 +195,7 @@ header.
 | `default-simultaneous-bands` | `configuration.primary_fit`, `configuration.band_cells` | the manifest of the band-finite-sample complete rerun says `1000 rademacher draws` and `the engine's default draws (1000 point, 2000 sequential), rademacher multipliers`, the text the study module carried when the rerun ran. The band that ran is the default band: the Mammen multiplier at 10,000 draws on the logit scale, which `tests/canonical/default_bands/band_rerun/complete-rerun.json` records through the plan it hashes (`default_band` in `tests/canonical/band-rerun-plan.json`). The study module now says so | result-neutral: descriptive strings that no computation reads. The draws, the kind and the scale came from the engine defaults the rerun used, and every artifact is the rerun's. The manifest keeps the text written at generation time |
 | `multi-arm-mar-drtmle` | `configuration.n_multiplier` | the manifest of the band-finite-sample complete rerun records `n_multiplier: 1000` and names no multiplier kind. The band that ran is the Mammen multiplier at the study's pinned 1,000 draws on the logit scale, which `tests/canonical/drtmle_mar_multi_arm/band_rerun/complete-rerun.json` records through the plan it hashes (`default_band` in `tests/canonical/band-rerun-plan.json`; the pinned draw count is the study's own). The study's properties docstring now says so | result-neutral: the draw count is the one that ran, and the kind and scale are the engine defaults the rerun used, so every artifact is the rerun's. The manifest keeps the text written at generation time |
 | `composite-missing-drtmle` | `configuration.n_multiplier` | the manifest of the band-finite-sample complete rerun records `n_multiplier: 1000` and names no multiplier kind. The band that ran is the Mammen multiplier at the study's pinned 1,000 draws on the logit scale, which `tests/canonical/drtmle_composite/band_rerun/complete-rerun.json` records through the plan it hashes (`default_band` in `tests/canonical/band-rerun-plan.json`; the pinned draw count is the study's own) | result-neutral: the draw count is the one that ran, and the kind and scale are the engine defaults the rerun used, so every artifact is the rerun's. The manifest keeps the text written at generation time |
+| `drtmle-foldwise-n1500` | `study` | the manifest says "DR-TMLE fold-wise default on the RM18 binary draws". The record's `name` now says "DR-TMLE fold-wise default on the binary complete-data law at 1,500 observations", which drops an internal label | result-neutral: `tests/studies/evidence/manifest.py` writes the record's `name` as `study`, and no computation reads it. The manifest keeps the text written at generation time |
 
 ## Study module edits after a run
 
@@ -189,7 +221,7 @@ Remove the row when you regenerate the study. No test parses this table.
 | `canonical-ltmle-survival-crossfit` | `tests/studies/canonical_ltmle_crossfit.py` | `dd078bd6927a522b08157b7ba2bb9ca4388a8d221bf3d8520ebeef089310ef4d` | `d2ba645600b5aa9d77e12ab16737b9145e99d7d5d90960ba79a25fca0d4fc7b9` | result-neutral: only the two comments above `quoted_decimals` and `publication_policy` changed. Python ignores comments, so every name this study imports from the module is unchanged. Then this PR adds the keyword-only argument `simultaneous: bool = False` to `fit_cleverly` and passes it where the literal `simultaneous=False` stood. Every caller in this study omits it, so each fit is the one that ran. Only `default-simultaneous-bands` passes `True` |
 | `canonical-ltmle-competing-crossfit` | `tests/studies/canonical_ltmle_crossfit.py` | `dd078bd6927a522b08157b7ba2bb9ca4388a8d221bf3d8520ebeef089310ef4d` | `d2ba645600b5aa9d77e12ab16737b9145e99d7d5d90960ba79a25fca0d4fc7b9` | result-neutral: only the two comments above `quoted_decimals` and `publication_policy` changed. Python ignores comments, so every name this study imports from the module is unchanged. Then this PR adds the keyword-only argument `simultaneous: bool = False` to `fit_cleverly` and passes it where the literal `simultaneous=False` stood. Every caller in this study omits it, so each fit is the one that ran. Only `default-simultaneous-bands` passes `True` |
 | `omitted-variable-bound-se` | `tests/studies/omitted_variable_bound.py` | `8184e8e1aba9445ba5943adb15840bb29de5649b7fab644f0d3a7f6f5c33d862` | `26e3e8766b490ef48d6f09a50680b59843b4f36bde4a310818d29994815dc30a` | result-neutral: commit f0de42f added assertions that the rebuilt bias curve plus the share term equals the package's `psi_max_bias` and reported standard errors within 1e-10, and that the ATE control curve equals the package's curve. It also removed a blanket warning filter from `fit()`. The assertions raise or pass and change no value, and the declared fit raises no warning. With warnings raised as errors, the first five primary and five property replications refit to a maximum difference of 0.0 in every estimate, standard error and interval endpoint against the committed artifacts, and every rebuild assertion passes. Then Fix-3 PR 3 replaced the read-back. The run read each end's standard error back off the reported limit as `(lower - ci_lower) / z_0.95`, which was the end's influence standard error because the limit was then the end minus `z_0.95` standard errors. PR 3 forms the limit under the estimate's own interval rule, so the back-out no longer returns that standard error. The module now reports the influence standard error of the end's own curve, the estimate's curve plus the signed strength times `psi_max_bias`, and raises unless the rule read at that standard error reproduces the reported limit to 1e-12. The quantity, the row interval and every other column are those the run wrote. Replicate 0 refitted at the Fix-3 sensitivity-harness commit reproduces the committed rows: the 6 primary rows to a largest relative difference of 4.4e-16 in `estimate`, `std_error`, `ci_lower` and `ci_upper`, and the 8 property rows to 2.2e-16 in every numeric column, with `covered` identical. Before the change the module raised on every key at the PR 3 head |
-| `ovb-limit-coverage` | `tests/studies/ovb_limit_coverage.py` | `c221b0c82a5fe055a9abf19ebfe3c81fc2a11d1cd6a3ededa86f9ec1b19192a0` | `f22d38aa472266510be0964604458c036ede92e62fc15b6f8b28e5f1069f69c8` | result-neutral: The run read each end's standard error back off the reported limit as `(lower - ci_lower) / z_0.95`, which was the end's influence standard error because the limit was then the end minus `z_0.95` standard errors. PR 3 forms the limit under the estimate's own interval rule, so the back-out no longer returns that standard error. The module now reports the influence standard error of the end's own curve, the estimate's curve plus the signed strength times `psi_max_bias`, and raises unless the rule read at that standard error reproduces the reported limit to 1e-12. The quantity, the row interval and every other column are those the run wrote. Replicate 0 refitted at the Fix-3 sensitivity-harness commit reproduces the committed rows: the 20 primary rows of the five cells to a largest relative difference of 2.1e-16 in `estimate`, `std_error`, `ci_lower` and `ci_upper`, and the 48 property rows to 4.2e-17 in every numeric column, with `covered` identical. The unused `ONE_SIDED` constant is removed |
+| `ovb-limit-coverage` | `tests/studies/ovb_limit_coverage.py` | `c221b0c82a5fe055a9abf19ebfe3c81fc2a11d1cd6a3ededa86f9ec1b19192a0` | `7f9fffccbc1de1dede5d332d3ffb6f41d8ef27987ad416ab982327f462daec95` | result-neutral: The run read each end's standard error back off the reported limit as `(lower - ci_lower) / z_0.95`, which was the end's influence standard error because the limit was then the end minus `z_0.95` standard errors. PR 3 forms the limit under the estimate's own interval rule, so the back-out no longer returns that standard error. The module now reports the influence standard error of the end's own curve, the estimate's curve plus the signed strength times `psi_max_bias`, and raises unless the rule read at that standard error reproduces the reported limit to 1e-12. The quantity, the row interval and every other column are those the run wrote. Replicate 0 refitted at the Fix-3 sensitivity-harness commit reproduces the committed rows: the 20 primary rows of the five cells to a largest relative difference of 2.1e-16 in `estimate`, `std_error`, `ci_lower` and `ci_upper`, and the 48 property rows to 4.2e-17 in every numeric column, with `covered` identical. The unused `ONE_SIDED` constant is removed. A later edit changes only the comment on `SEED` ("Shared seed roots recorded in study docstrings" below) |
 | `omitted-variable-bound-se` | `tests/studies/omitted_variable_bound_properties.py` | `9f900e4bc9f86137810912b86d6d60c0a5d2d8ea5f643b1b49a5a8ceac04eb7b` | `f566666078903718711c65b0fcd093c7a13c00dd0ec2353569843979479f1cb2` | result-neutral: the run read a CRLF working copy of this file, although `.gitattributes` sets `eol=lf`. The recorded hash is the sha256 of the committed LF blob with each line feed written as a carriage return and a line feed, byte for byte. The content is otherwise identical, and Python reads both files as the same source |
 | `omitted-variable-bound-se` | `tests/studies/evidence/property_verdicts.py` | `335c61d3bed687eb74a4d2d3e37c8c5dea1d78f67bdf5cc84c8cdfb57ce35822` | `c8a60ed7a10a9f151586da5e112235c2b844312d3e888f2f4304a104bb0aa437` | result-neutral: the same cause. The run read a CRLF working copy, and the recorded hash is the sha256 of the committed LF blob written with CRLF line endings. The content is otherwise identical |
 | `canonical-tmle` | `tests/studies/canonical_tmle.py` | `6f97ea926151ce8b36abfa364e539636787abce34c6677a3cb5a618c44999536` | `87a130965521938ec19b339bb4b2ac6d2bdef3a9732b91aa98296bbe107550f5` | result-neutral: this PR adds the keyword-only argument `simultaneous: bool = False` to `fit_cleverly` and passes it where the literal `simultaneous=False` stood. Every caller in this study omits it, so each fit is the one that ran. Only `default-simultaneous-bands` passes `True` |
@@ -260,11 +292,11 @@ Remove the row when you regenerate the study. No test parses this table.
 | `learned-rule-optimal-value` | `src/cleverly/_support.py` | `36aa77eeee4a8fecebf0ba7d2a42ef3b6d2cd4b22dcac1ea313aeb36d30e94db` | `a4cb8582a5283a48f0b80cfede48d450a18b754ed4bf41283857a8321c2becb4` | result-neutral: X11 PR K (b) adds `"learned"` to `REGIMEN_KINDS`, and `regimen_kinds` adds it only for a plan whose regimen carries `learned = True`, which only `LearnedRegimen` does. A point-treatment fit has no longitudinal plan, so its support key and label are unchanged. Witness: `draw_and_fit(replicates=2, n=500, n_jobs=1)` of `learned-rule-arms`, `learned-rule-contrast` and `learned-rule-optimal-value`, run under `git archive e6e2c8e6` and under this file, gives one SHA-256, `8c3c925c578af29f983c211a998aa92fa83161ba38b516ecff515dd607332c5f`, over every replicate row written with 17 significant digits |
 | `learned-rule-intermediate` | `src/cleverly/interventions/base.py` | `3b9db3199ad83dc5297396648e0c41acc755dcde5a675cf291da5de59692aa2b` | `9655e2bf2519f313fc13ae1085d080888e480d32e4a799344c95f7af987c7d9d` | result-neutral: X11 PR K (b) rewrites the text of `_ESTIMATED_RULE`, as in the `learned-rule-arms` row. The refusal still raises on the same declaration, and no fit of this study declares `rule_kind='estimated'`, so no computed value reads the text. Witness: `draw_and_fit(replicates=2, n=500, n_jobs=1)` of `learned-rule-intermediate`, run under `git archive 2d42be6a` (main with K0) and under the merge of that commit into X11 PR K, gives one SHA-256, `62d6b63b4d47b01ecb1626e4ce8cce1136cafda9431d20bad95516680fd3eb06`, over every replicate row written with 17 significant digits |
 | `learned-rule-intermediate` | `src/cleverly/_support.py` | `36aa77eeee4a8fecebf0ba7d2a42ef3b6d2cd4b22dcac1ea313aeb36d30e94db` | `a4cb8582a5283a48f0b80cfede48d450a18b754ed4bf41283857a8321c2becb4` | result-neutral: X11 PR K (b) adds `"learned"` to `REGIMEN_KINDS`, and `regimen_kinds` adds it only for a plan whose regimen carries `learned = True`, which only `LearnedRegimen` does. A point-treatment fit has no longitudinal plan, so its support key and label are unchanged. Witness: `draw_and_fit(replicates=2, n=500, n_jobs=1)` of `learned-rule-intermediate`, run under `git archive 2d42be6a` (main with K0) and under the merge of that commit into X11 PR K, gives one SHA-256, `62d6b63b4d47b01ecb1626e4ce8cce1136cafda9431d20bad95516680fd3eb06`, over every replicate row written with 17 significant digits |
-| `band-t-reference` | `tests/studies/band_t_reference.py` | `fd231cc575d9bff9b44438b907201c229ad535e0b69fd32da78b63f4dd2eaccd` | `ccab951bc792b24f7c358cc11bd3d0746a543cd582646e44dbc3e74c0d0f3f20` | result-neutral: at registration the module docstring says that the declared run is committed and the study registered, and the record's `anchor` names the heading of its page, `per-estimate-t-reference-band`. The anchor locates the study's section for the page generator and the documentation tests; no draw, fit, seed, cell or verdict reads it or the docstring |
+| `band-t-reference` | `tests/studies/band_t_reference.py` | `fd231cc575d9bff9b44438b907201c229ad535e0b69fd32da78b63f4dd2eaccd` | `1eb9dea7d6888e478945df47191e8e51df9cdcbe6faf18251da1d5d17eeba079` | result-neutral: at registration the module docstring says that the declared run is committed and the study registered, and the record's `anchor` names the heading of its page, `per-estimate-t-reference-band`. The anchor locates the study's section for the page generator and the documentation tests; no draw, fit, seed, cell or verdict reads it or the docstring. The current hash also carries X117's anchor edit, recorded in "Title, anchor and docstring edits of X117" below |
 | `band-t-reference` | `tests/studies/evidence/properties.py` | `878ae87721b9512fa60dcba3d039858c7761c3d9a7d8a3b2f3c98ef338f99b85` | `1167356fe67ff14c53c62266c6140c880e0f14af90eaf3914571c6f85dfc1505` | result-neutral: the merge of main brought commit `a7803256`, which adds `paired_se_ratio_interval` for the few-cluster IID control and widens a docstring. No function this study calls changed; the `simultaneous_coverage` rows read neither addition. `tests/unit/test_method_evidence.py` recomputes this study's verdicts from its committed rows with the current module |
 | `band-t-reference` | `tests/studies/evidence/property_verdicts.py` | `aebf0f79fee3aabcfef4588a191e9aaa6c36f04ff6934c9c6f748c8a9b6ac135` | `aa91820d7d192593efd340f2809280824705e6ae4816f75814f23c91f7640dae` | result-neutral: the merge of main brought commit `a7803256`, which reads the `few_cluster_reference` IID control as a paired two-clause verdict and adds the `S9m` clause. The `simultaneous_coverage` rule and the reference-gain reading this study applies did not change. `tests/unit/test_method_evidence.py` recomputes this study's verdicts from its committed rows with the current module |
-| `band-t-reference-held-out` | `tests/studies/band_t_reference.py` | `fd231cc575d9bff9b44438b907201c229ad535e0b69fd32da78b63f4dd2eaccd` | `ccab951bc792b24f7c358cc11bd3d0746a543cd582646e44dbc3e74c0d0f3f20` | result-neutral: this file is the main study's record, which the held-out study imports as an engine for its draws, fits and cells. At registration its docstring says that the declared run is committed and the study registered, and the record's `anchor` names the heading of its page, `per-estimate-t-reference-band`. The anchor locates the study's section for the page generator and the documentation tests; no draw, fit, seed, cell or verdict reads it or the docstring |
-| `band-t-reference-held-out` | `tests/studies/band_t_reference_held_out.py` | `effdc1576e49caeb0e83391543f54eac805c85157109d63345f8e01f02a3cc3f` | `8fc321ad6ec9170f348d77f74b2b9a744c5007131fdd4f08de9fac116388988e` | result-neutral: at registration the module docstring says that the declared run is committed and the study registered, and the record's `document` and `anchor` name the study's own page, `band-t-reference-held-out.md`, under the heading `held-out-t-reference-band`. No draw, fit, seed, cell or verdict reads the docstring, the document path or the anchor |
+| `band-t-reference-held-out` | `tests/studies/band_t_reference.py` | `fd231cc575d9bff9b44438b907201c229ad535e0b69fd32da78b63f4dd2eaccd` | `1eb9dea7d6888e478945df47191e8e51df9cdcbe6faf18251da1d5d17eeba079` | result-neutral: this file is the main study's record, which the held-out study imports as an engine for its draws, fits and cells. At registration its docstring says that the declared run is committed and the study registered, and the record's `anchor` names the heading of its page, `per-estimate-t-reference-band`. The anchor locates the study's section for the page generator and the documentation tests; no draw, fit, seed, cell or verdict reads it or the docstring. The current hash also carries X117's anchor edit, recorded in "Title, anchor and docstring edits of X117" below |
+| `band-t-reference-held-out` | `tests/studies/band_t_reference_held_out.py` | `effdc1576e49caeb0e83391543f54eac805c85157109d63345f8e01f02a3cc3f` | `2d4301e675da9c5538cc786325f6547cf414b469c073e744e387996c7fe4cdce` | result-neutral: at registration the module docstring says that the declared run is committed and the study registered, and the record's `document` and `anchor` name the study's own page, `band-t-reference-held-out.md`, under the heading `held-out-t-reference-band`. No draw, fit, seed, cell or verdict reads the docstring, the document path or the anchor. The current hash also carries X117's anchor edit, recorded in "Title, anchor and docstring edits of X117" below |
 | `band-t-reference-held-out` | `tests/studies/evidence/properties.py` | `878ae87721b9512fa60dcba3d039858c7761c3d9a7d8a3b2f3c98ef338f99b85` | `1167356fe67ff14c53c62266c6140c880e0f14af90eaf3914571c6f85dfc1505` | result-neutral: the merge of main brought commit `a7803256`, which adds `paired_se_ratio_interval` for the few-cluster IID control and widens a docstring. No function this study calls changed; the `simultaneous_coverage` rows read neither addition. `tests/unit/test_method_evidence.py` recomputes this study's verdicts from its committed rows with the current module |
 | `band-t-reference-held-out` | `tests/studies/evidence/property_verdicts.py` | `aebf0f79fee3aabcfef4588a191e9aaa6c36f04ff6934c9c6f748c8a9b6ac135` | `aa91820d7d192593efd340f2809280824705e6ae4816f75814f23c91f7640dae` | result-neutral: the merge of main brought commit `a7803256`, which reads the `few_cluster_reference` IID control as a paired two-clause verdict and adds the `S9m` clause. The `simultaneous_coverage` rule and the reference-gain reading this study applies did not change. `tests/unit/test_method_evidence.py` recomputes this study's verdicts from its committed rows with the current module |
 | `hazard-mtp` | `tests/studies/canonical_hazard_mtp.py` | `261b796587a6fb82c977e597d417ebd5e36e156f1c878564bcadb48e22db5fe9` | `ecd6c26af4bfccd33b23608255003e3bd1f83d7aaa92d014e4682cefabc81d13` | result-neutral: registration sets the record's `anchor` to the level-one heading of its evidence page, which the document generator fills. No fit, draw, seed or summary reads `anchor`. Every fit set of this study (`hazard_mtp_properties.FIT_SETS`) and every primary draw declares a wrong treatment or censoring model on `levels` only, so no fit reached the classifier route's `DoseOnlyRatio` or the density route's `marginal=True` Gaussian. That classifier read the stacked design's last column, `W2`, not the dose. It is removed, and `learners` now refuses a wrong mechanism off `levels`. The `levels` branches and every learner a fit set builds are unchanged |
@@ -290,8 +322,14 @@ Remove the row when you regenerate the study. No test parses this table.
 | `hazard-multinode` | `tests/studies/evidence/property_verdicts.py` | `80dd5aa45bdb65f5b8526861035d1012c389d0e6e492eb46febc40fa65a2316e` | `7328e6f3799ffef9128afab0fc2be147bfc7e6907b93230cacaa4a92c8c81cfa` | result-neutral: the merge of main brings `1b495c44`, `a11bcf62` (band-t-reference) and `4c313cda` (the stopping-rule studies), which add rules for families this study does not declare. `tests/unit/test_method_evidence.py` re-summarizes the committed `property-replicates.parquet` with this module and reads the committed `passed` and `property_passed` on every row of `properties.csv`. Witness: on one machine, 154 property rows (four replicates of each of the three calibration fit labels `base`, `four` and `msm`, two of each of the four robustness configurations, of the route `mechanism_correct` fit and of the node-only hazard learner, two, two and one of the rungs of the rate ladder, two of each iterated-mean fit set, and one one-step walk; power and targeting necessity read the shared fits) and the first four primary draws of each of the three scenarios (204 rows) were refit at the run commit `5ba870d8` and at this tree. The run commit reproduces the committed rows bitwise. Every estimate, standard error, `rejected`, `converged`, final score and iteration count is bitwise equal at this tree, except the ungated `simultaneous_coverage/*__pointwise_joint_control` rows (at most 0.060 standard errors) and the primary interval ends of 108 bounded-mean risk rows, which move with the shipped logit interval of a bounded mean (#637). One primary `covered` flips at an equal estimate and standard error, and `tests/canonical/interval-audit-screen.csv` screens the study neutral |
 | `hazard-multinode` | `tests/studies/evidence/simultaneous.py` | `0407058d966ab0c455baeab27608b8090015271c512b779e966165e79a97ffc5` | `38c1817a29aef9d6e39b4a45649bc4a3bad226d9aa7182a5f91ef720b398906f` | result-neutral: the merge of main brings Fix-3 `8a94b611`, `5171b3d3` and the band-t-reference commits `1b495c44` and `f36b2ca6`, which add the small-sample and t-band readings behind options this study does not set. Its band cells are refit bitwise equal, apart from the ungated pointwise-joint controls (witness below). `tests/unit/test_method_evidence.py` re-summarizes the committed `property-replicates.parquet` with this module and reads the committed `passed` and `property_passed` on every row of `properties.csv`. Witness: on one machine, 154 property rows (four replicates of each of the three calibration fit labels `base`, `four` and `msm`, two of each of the four robustness configurations, of the route `mechanism_correct` fit and of the node-only hazard learner, two, two and one of the rungs of the rate ladder, two of each iterated-mean fit set, and one one-step walk; power and targeting necessity read the shared fits) and the first four primary draws of each of the three scenarios (204 rows) were refit at the run commit `5ba870d8` and at this tree. The run commit reproduces the committed rows bitwise. Every estimate, standard error, `rejected`, `converged`, final score and iteration count is bitwise equal at this tree, except the ungated `simultaneous_coverage/*__pointwise_joint_control` rows (at most 0.060 standard errors) and the primary interval ends of 108 bounded-mean risk rows, which move with the shipped logit interval of a bounded mean (#637). One primary `covered` flips at an equal estimate and standard error, and `tests/canonical/interval-audit-screen.csv` screens the study neutral |
 | `hazard-multinode` | `tests/studies/canonical_hazard_multinode.py` | `db75eac89b37590502c49ebb02609dd8664b08a824e22f6f46de70292d284d3b` | `c39a692104a5b1d38d8b1ffb83f22e0f6d77c10bd9b2b7ecee205e5fc623fafa` | result-neutral: after X54 part (i) an estimate that reads a held prefix cell keeps the `influence_curve` status and carries `node`, the boundary-node supplement, where the run saw `constant_node_plugin`. `refuse_held_cells` now also raises `HeldCellError` when an estimate carries `node`, so a held draw stays the lost replicate it was when the study ran, as `canonical_survival_node_bounds.refuse_constant_nodes` does. An estimate carries `node` exactly when a regimen it reads holds a cell with followers, the case that gave `constant_node_plugin` before, so the same draws are lost. Witness: `TestTheHeldCells.test_the_held_fit_is_a_recorded_lost_replicate` |
-| `hazard-time-varying` | `tests/studies/canonical_hazard_time_varying.py` | `0a7f1e345847cd10bc468be49e7e453e4e27455df42b1bcb3697392e477e8527` | `1689e891c2b5903ab31cf51af4e694d59abea7ef9c62c9bfd02a61af4646d272` | result-neutral: `refuse_held_cells` also raises `HeldCellError` when an estimate carries `node`, the boundary-node supplement of X54 part (i). The study's fits have covariates after baseline, which the supplement's reach leaves out (`hazard_later_covariates`), so a held cell gives `constant_node_plugin` as when the study ran and the new branch never fires there. It keeps a held draw a lost replicate if that reach changes. Witness: `TestTheHeldCells.test_the_held_fit_is_a_recorded_lost_replicate` |
+| `hazard-time-varying` | `tests/studies/canonical_hazard_time_varying.py` | `0a7f1e345847cd10bc468be49e7e453e4e27455df42b1bcb3697392e477e8527` | `1a38e66d989547d2fd2bd2fdaec1dac952ef1075ae443f26358cf379e4b1c165` | result-neutral: `refuse_held_cells` also raises `HeldCellError` when an estimate carries `node`, the boundary-node supplement of X54 part (i). The study's fits have covariates after baseline, which the supplement's reach leaves out (`hazard_later_covariates`), so a held cell gives `constant_node_plugin` as when the study ran and the new branch never fires there. It keeps a held draw a lost replicate if that reach changes. Witness: `TestTheHeldCells.test_the_held_fit_is_a_recorded_lost_replicate`. The current hash also carries X117's anchor edit, recorded in "Title, anchor and docstring edits of X117" below |
 | `hazard-time-varying-multinode` | `tests/studies/canonical_hazard_time_varying_multinode.py` | `76817c19b8f1c61a4e32574ff8b0cf2a0f0ee425c50d204a245aec8ec321fdf1` | `7565d2819dc6e09282804f6e8f531dec846a54d3c56a7112d2675574c4a7bba3` | result-neutral: registration sets the record's `anchor` to the level-one heading of its evidence page, which the document generator fills, adds `G63_MULTINODE_FITS`, `G63_MULTINODE_BANDED` and `support_rows()`, which reads the registered rows, adds `multinode_rule` to the cells of `G63.multinode.in_sample`, and rewrites the module docstring and the comments on the support rows. No fit, draw, seed or summary reads `anchor`, the docstring or the support rows. Every other module the manifest hashes, `src/cleverly/longitudinal/hazard.py` and `src/cleverly/longitudinal/hazard_backward.py` among them, is byte-identical to the run at `10d19ab9` on this tree. Witness: on one machine, two replicates of each of the 12 property fit sets (78 committed property rows: both calibration fit labels, every robustness configuration and the untargeted arm, each rate rung and the iterated-mean fit set; the necessity and power cells read these fits) and the first three primary draws (63 rows) were refit at this tree, and every truth, estimate, standard error, final score, `covered`, `rejected` and `converged` is bitwise equal to the committed rows, as is every primary interval end and initial estimate. The lost replicate 14,254 of the `crossfit` calibration fit set refits to the same stalled walk, final relative score 0.008868 |
+| `point-shift-learned-density` | `tests/studies/point_shift_learned_density.py` | `52538065a7f3e53a92e81f411e48395127a1dcccce2b3d8fc20f5a9654c729fa` | `00611cf39b481a6768a9bdb76a192487b187f83dd65d7a08e9d8698ff51fee81` | result-neutral: registration narrowed `support_row()` (its options gain `density_learner`, the measured booster's signature, and `density_bins`), rewrote `ROW_LIMITS` and its docstring. Only the support-row registry and the design tests read them; no draw, fit, seed, cell or verdict does, so a regeneration would write the same rows |
+| `point-shift-learned-density` | `src/cleverly/_support.py` | `f84bfe58fa1d438dd85d3a14a674078ddfcf1ff264c831fc3e4fea7b9bb66722` | `91b04ab069814ae57f08db8672404cc99de5ea2125b56af8f997661ecf219996` | result-neutral: `point_key` adds the options `density_learner` and `density_bins` to a cross-fitted continuous density-route policy fit, from the new `density_learner_signature`. The key decides only the support label; no estimate, standard error, interval or study verdict reads it |
+| `point-mtp-tuning` | `tests/studies/point_mtp_tuning_properties.py` | `11e2b72baa1844e689d8b2e5f25bd0860e04c13676531eb3d3a0a283c6be2224` | `e84dce1e33852c0fe681e696afc78af601190d816c2565fc580d87d5cac3d6a2` | result-neutral: registration gives `DeclaredLaw` a truth-substitution control, so `declared_cells()` reports the substituted truth of the `pooled_tuner_truth_control` and `respondent_truth_control` rows. Only `tests/unit/test_method_evidence.py` reads `declared_cells()`; the run path scores those rows through `substituted_truth` in `_fit_rows`, which did not change |
+| `continuous-survival-bootstrap` | `tests/studies/continuous_survival_bootstrap.py` | `f5918886c0e965176bda4d4687c9887a6249ac1836fd0a2613f0df9b4989f428` | `c5b6d99d3a1bd697712d3e1564a8bf6ced7fb2f30e82aa791214ff5cab8a734e` | result-neutral: the registration adds `account_failures`, which returns an empty audit frame, and two docstring sentences. No draw, fit, seed or published table reads it; only the accounting of a lost fit does, and "The recounted hook accounting of `continuous-survival-bootstrap`" records what it changed |
+| `continuous-survival-bootstrap` | `tests/studies/canonical_stratified_incremental_msm.py` | `c53a6365f91e03ab6876c36624e6034390a0510288f4eac0c5a186bf96b98f04` | `1f01201cc69d136589dc721ebdec747a50349db537aafdc9d7eb190a14818afd` | result-neutral: the merge of main renames the record's `anchor` string. The study imports the module only through `tests/studies/continuous_survival.py` and calls nothing in it |
+| `continuous-survival-bootstrap` | `tests/discrete_law.py` | `71a2e5d3c64d0018c2615e4f5b26568edc70ce6d9cce5f1495484f55a80675af` | `60f51afac1ae331d4243795d81360440232bcd11c9502403f320e09097c5e48e` | result-neutral: the merge of main adds the natural course beside the learned rule (`NATURAL_COURSE_LABEL` and its truth branch). The study imports the module only through `tests/studies/continuous_survival.py` and draws from its own continuous-time law |
 
 ## The two band-t-reference runs
 
@@ -306,6 +344,36 @@ no computation reads, and `tests/unit/test_band_t_reference_design.py`, which ga
 no configuration key names a record field. No module the main study's manifest lists changed
 between the two commits, and every other module the held-out manifest lists has the same bytes at
 both, so the two runs drew and fitted with the same code.
+
+## The constant-arm skip in `joint_coverage_rows` (Fix-9)
+
+Fix-9 changed `tests/studies/evidence/simultaneous.py` from
+`f5963ad424b9c2372bfa48c08927b3db012c07d7e9ffce553802fc9a43b0661b` to
+`e127a51b6de3e6b502755d649f9b1047643bd7692a8f2b858b6c014f4ce03f85`. Since Fix-3 the package builds
+no band over a family that holds a `constant_arm_cell_plugin` estimate. `joint_coverage_rows` then
+raised `AssertionError`, which is not a recordable failure, so the property phase stopped. The
+`canonical-stratified-incremental-msm` run at `58538bfa` stopped this way at the ipsi calibration
+replicate 398, whose treated arm of stratum `V=2` has one observed outcome value. The row builder
+now counts such a skipped band as not covered, with the refused-band sentinel, as
+`band-t-reference` already does. It also raises if a fit builds a band over a constant arm cell.
+The edit is result-neutral for every committed record: the new branch runs only
+where the old code raised, and a run that raised wrote no record.
+
+## The plain-form `longitudinal-mtp` regeneration (Fix-9)
+
+`longitudinal-mtp` is a planned study of the band wave, so `band_rerun.REGENERATED` holds its
+Fix-9 regeneration to a full run at the listed commit `58538bfa`. Its driver has only the plain
+form, which writes the artifacts into the study directory before `write_manifest` reads
+`git status`. Its manifest therefore records `cleverly_worktree_clean: false`, as every plain-form
+manifest does. `band_rerun.PLAIN_FORM` accepts that flag for this study alone, and only while every
+hash in its `study_module_sha256` and `reference_sha256` equals the file at `58538bfa`. All 27 do.
+Witness: on Linux, replicates 0 and 1 of each of the 20 fit sets and the band (48 rows) were
+refit at `58538bfa` and compared with the committed `property-replicates.parquet`, which Windows
+wrote. 46 rows agree within 1e-12 standard errors in estimate and standard error. The two
+`crossfit_overfitting/in_sample_control` rows, which interpolate with in-sample extra-trees, differ
+by 0.067 and 0.007 standard errors. Every `covered` is equal. A code change on a path these 48 fits run would have moved those
+rows; a change on a path they do not reach would not show here. The hash check reads git history,
+so it runs locally; CI's shallow checkout skips it, as it skips the ancestry check.
 
 ## Completed manifest provenance
 
@@ -660,6 +728,17 @@ primary `failures.csv`. So no bound decided any primary verdict, and a run at 0.
 same rows. The property phase's own bound, `property_failure_bound` 0.05, is a separate key and is
 unchanged.
 
+## The compact encoding of `few-cluster-floor-tmle`'s property rows
+
+The declared run at `a28732b7` wrote `property-replicates.parquet` as 105.4 MB (sha256
+`317f4d4a…7e5a1`, recorded in `run.log`), over GitHub's 100 MB file limit. `write_rows` in
+`tests/studies/evidence/manifest.py` now rewrites a row file above `COMPACT_BYTES` (90 MB) with
+the float columns byte-stream split, one row group and zstd level 19. The committed file is that
+encoding of the run's own file: 93.4 MB, sha256 `01c78004…71b49ed0`, which is what the manifest
+now records. The decoded table equals the run's table (`pyarrow.Table.equals` with metadata),
+and the CSV text of the rows has the same digest before and after (`cedd3489…01800560`). No row,
+verdict or seed changed; only the bytes of the encoding did.
+
 ## Unit weights dropped from the EP final learner
 
 `final_stage` in `src/cleverly/estimators/ep.py` now passes no `sample_weight` to a declared
@@ -701,3 +780,338 @@ the first merge's output line for line.
 Registration added `SHRUNKEN_SE_FACTOR` to `tests/studies/projection_compositions_properties.py`,
 a constant equal to the study's `SHRUNKEN_FACTOR` that `claims.thresholds` reads for the measured-values
 table. It is read by no verdict, seed or fit, so a regeneration would write the same rows.
+
+## Registration edit after the `mtp-density-tails` run (Fix-9)
+
+Registration set `calibration_efficiency_ratio=False` on the `StudyRecord` in
+`tests/studies/canonical_mtp_density_tails.py`. The study uses its efficiency bound only to scale
+the noise controls and the influence-curve gap, and no calibration cell publishes an efficiency
+ratio. The field is read by the documentation gate and the measured-values table, and by no
+verdict, seed or fit, so a regeneration would write the same rows.
+
+## Registration edits after the `projection-evidence` and `score-assessment-compositions` runs (P1)
+
+The declared runs ran at `f60abdf7` (`projection-evidence`, recorded at `0635530b`) and at
+`0635530b` (`score-assessment-compositions`, recorded at `30a15543`). Registration then edited
+modules their manifests record, and none of the edits reaches a seed, a fit or a verdict:
+
+- `tests/studies/projection_evidence_properties.py` and
+  `tests/studies/score_assessment_compositions_properties.py` gain `SHRUNKEN_SE_FACTOR`, a
+  constant equal to the study's `SHRUNKEN_FACTOR` that `claims.thresholds` reads for the
+  measured-values table.
+- `tests/studies/projection_evidence.py` renames the study record's `name` from "Projection
+  evidence" to "Projection evidence (CDE, pooled regression, band)", which the validation grid
+  needs at 20 characters or more; the manifest's `study` field keeps the name the run wrote.
+  Both study modules' docstrings now name their declared runs.
+- `src/cleverly/_support_rows.py` adds the `T49.intermediate`, `T50.intermediate`, `T49.pooled`
+  and `T50.pooled` rows and the band table `PROJECTION_BAND_CELLS`, and
+  `src/cleverly/effect_curves.py` fills `SCORE_COMPOSITIONS_MEASURED`, keeps two measured
+  compositions together experimental, and extends `SCORE_LIMITS`. These set support labels,
+  which neither study's rows record.
+
+The seed-0 witness of the next section covers these edits too.
+
+## Main merged into `projection-evidence` and `score-assessment-compositions` after their runs
+
+Merging main at `7b4d0f08` after the runs changed one module both manifests record,
+`src/cleverly/effect_curves.py`: main adds the curve's sensitivity facade, `replayability`,
+`validate()` and `assess()`, and rewords the diagnostics docstring. None of it is called by a
+fit. The evidence: at seed 0 every one of the 15 groups of the two studies (10 and 5), fitted
+through `fit_group` at `30a15543` and again at the merge with the registration edits of the
+previous section, gives the same point, standard error and band or control values, 375 numbers
+equal bit for bit. Only the five score groups' support labels moved, from experimental to
+supported, which is the registration and enters no recorded row.
+
+## Main merged into `projection-evidence` and `score-assessment-compositions` with X54 part (d)
+
+Merging main at `d5d0d80c` (X54 part (d), the per-estimand few-cluster floors) changed modules
+both manifests record: `src/cleverly/_inference_status.py`, `src/cleverly/_support_rows.py`,
+`src/cleverly/estimators/base.py`, `src/cleverly/estimators/tmle.py`,
+`src/cleverly/inference/influence.py`, `src/cleverly/inference/multiplier.py`,
+`src/cleverly/inference/results.py`, `tests/studies/evidence/properties.py` and
+`tests/studies/evidence/property_verdicts.py`. The floors act on fits with few clusters, and the
+two studies' clustered groups (`band_clustered_4k`, `assess_clustered_4k`) have 800 clusters of
+5 rows. The evidence: at seed 0 every one of the 15 groups, fitted through `fit_group` at
+`9956b496` and at the merge `55573892`, gives the same 375 points, standard errors, band values
+(critical value, limits) and control values, bit for bit, with the same support labels. The
+same 375 numbers equal those of `30a15543`, the commit before registration, so the earlier
+merge at `9956b496`, which changed no recorded module, moved nothing either.
+
+## Main merged into `projection-evidence` and `score-assessment-compositions` with X106 G1 and G2
+
+Merging main at `c5ed4083` (X106 parts G1 and G2: one placebo draw at a time in `refute()`, and
+`planned_refits()`) changed one module both manifests record, `src/cleverly/estimators/tmle.py`.
+Its edits are to the planned-fit counts (a `nominal` flag and the counted label), which no fit
+reads. The evidence: at seed 0 every one of the 15 groups, fitted through `fit_group` at
+`85ac45e0` and at the merge `4e73ebf5`, gives the same 375 points, standard errors, band values and
+control values, bit for bit.
+
+## Main merged into `hazard-mtp` after its gated run (Fix-9)
+
+The declared run ran at `336bac14`. Landing it merges main through `cb17f08f`, which changes four
+modules the manifest records: `src/cleverly/longitudinal/hazard.py`,
+`tests/studies/evidence/properties.py`, `tests/studies/evidence/property_verdicts.py` and
+`tests/studies/fractional_glm.py`. Each is identical at `1231ef9c`, `58538bfa` and `336bac14`, so
+main's edits since `1231ef9c` are the whole difference. The hazard edits (X106 J2c, J2e, J2g)
+free each horizon's state, share one read-only clever weight per regimen and count held cells
+by key, and the counts are the same cells. The evidence modules gather bootstrap indices from the
+same stream and add the `shown_only` few-cluster readings, which this study does not declare.
+`fractional_glm.py` changes only its docstring. The evidence: two primary replicates of each
+scenario and one replicate of every property fit set (96 primary and 57 property rows, the
+untruncated density fit included), refit at `58538bfa` and at the merged tree, are bitwise
+equal in every column. `tests/unit/test_method_evidence.py` re-summarizes the committed
+`property-replicates.parquet` with the merged modules and reads the committed `passed` and
+`property_passed` on every row of `properties.csv`.
+
+## Main merged into `vector-mtp` after its Fix-9 run
+
+The run ran at `58538bfa`. Landing it on a branch that merged main through `cb17f08f` changes
+three modules the manifest records: `tests/studies/evidence/properties.py`,
+`tests/studies/evidence/property_verdicts.py` and `tests/studies/fractional_glm.py`. Each is
+identical at `1231ef9c` and `58538bfa`, so main's edits since `1231ef9c` are the whole difference,
+the same edits the `hazard-mtp` section above describes: bootstrap indices gathered from the same
+stream, the `shown_only` few-cluster readings this study does not declare, and a docstring. The
+evidence: two primary samples of each scenario and one replicate of every property fit set (40
+primary and 36 property rows), refit at `58538bfa` and at the merged tree, are bitwise equal in
+every column. `tests/unit/test_method_evidence.py` re-summarizes the committed rows with the
+merged modules and reads the committed verdicts.
+
+## Main merged into the last six Fix-9 regenerations
+
+`mtp-boundaries`, `longitudinal-sdr`, `longitudinal-mtp`, `policy-point-mtp` and
+`dose-response-npcausal` ran at `58538bfa`, and `canonical-stratified-incremental-msm` at
+`9bb2e749`. Landing them on a branch that merged main through `cb17f08f` changes recorded
+modules of five of them: `tests/studies/evidence/properties.py` and
+`tests/studies/evidence/property_verdicts.py` for all five, and `tests/studies/fractional_glm.py`
+for all but `canonical-stratified-incremental-msm`, which does not record it.
+`dose-response-npcausal` records none of the three. Each module is identical at `1231ef9c`,
+`58538bfa` and `9bb2e749`, so main's edits since `1231ef9c` are the whole difference, the edits the
+`hazard-mtp` and `vector-mtp` sections above describe: `ratio_draws` gathers the bootstrap indices
+from the same stream column by column, `property_verdicts` adds the `shown_only` few-cluster
+readings and reads an empty property table from the declaration, and `fractional_glm.py` changes
+only its docstring. None of the six studies declares a few-cluster family, and no fit calls these
+functions: they summarize committed replicate rows. The evidence:
+`tests/unit/test_method_evidence.py`, run with `-k` on each slug, re-summarizes the committed
+replicate rows with the merged modules and reads the committed `passed` and `property_passed` on
+every row; the same edits refit bitwise equal for `hazard-mtp` and `vector-mtp`. The
+`longitudinal-sdr` and `longitudinal-mtp` manifests also record
+`tests/studies/evidence/simultaneous.py`, whose Fix-9 edit the constant-arm section above covers.
+Merging main again at `a5d13ce6` (#743 to #747: sampled refutation, the 0.2.8 release and the
+band-less bootstrap replicate of the continuous-time TMLE) changes no module that any Fix-9
+study's manifest records, and neither does merging main at `d30703e6` (#750, the
+`learned-rule-ep-declared` registration). Merging main at `f14f1a02` (#749 and #751) adds one
+class attribute, `cleverly_learner_family = "parametric"`, to `KnownLongitudinalMechanism` in
+`tests/studies/canonical_ltmle.py` and to `QuasiBinomialGLM` in `tests/studies/fractional_glm.py`.
+Only `cleverly._support.learner_family` reads it, to set support labels and keys, and no Fix-9
+study row records one, so no seed, fit or verdict moves.
+
+## The `CONFIGURATION` publish step of `learned-rule-ep-declared`
+
+The declared run of `learned-rule-ep-declared` ran at `9bd7aa90` on a clean tree, fitted every
+primary and property replication, and stopped in `write_manifest` because
+`tests/studies/learned_rule_ep_declared.py` defined no `CONFIGURATION`. The publish step was
+finished by a wrapper kept with the plans (`rows/P1/ep-declared-publish/publish.py` in the
+plans repository), which set `CONFIGURATION` on the imported module in memory, from the
+dictionary in `configuration.py` beside it, and then ran the declared entry point
+`tests.canonical.learned_rule_ep_declared.regenerate` unchanged. HEAD stayed `9bd7aa90` and the
+tree stayed clean, so the resume key was the run's own, and the log records
+`resumed from ... reused the Python phase`. No replication was refitted. The wrapper rewrites
+`sys.argv` before it runs the module, so `run.log` records the entry point's command line with
+the wrapper's arguments. `CONFIGURATION` is descriptive text that no seed, fit or verdict reads.
+Registration commits that dictionary verbatim to the study module, and
+`tests/unit/test_learned_rule_ep_declared_design.py` checks it against the manifest's
+`configuration`. The module's recorded hash is the hash of the file without it.
+
+## Registration edits after the `learned-rule-ep-declared` run (P1)
+
+The declared run ran at `9bd7aa90` (artifacts `6ee7121f`). Registration then edited modules its
+manifest records, and none of the edits reaches a seed, a fit or a verdict:
+
+- `tests/studies/learned_rule_ep_declared.py` gains `CONFIGURATION` (previous section), and its
+  docstring now names the declared `R` and the registered run.
+- `tests/studies/learned_rule_ep_declared_properties.py` gains `SHRUNKEN_SE_FACTOR`, equal to the
+  study's own factor, which `claims.thresholds` reads for the measured-values table.
+- `src/cleverly/interventions/learned.py` narrows `ep_rule_condition` to the optimal value with a
+  declared final learner, and `src/cleverly/estimators/tmle.py` rewords the comment at its call.
+  The condition sets a support label, which no recorded row holds.
+
+The seed-0 witness of the next section, rerun on the tree with these edits, gives the same
+numbers bit for bit.
+
+## Main merged into `learned-rule-ep-declared` after its run
+
+Merging main at `05487679` after the run changed six modules the manifest records:
+`src/cleverly/effect_modification.py`, `src/cleverly/estimators/ep.py`,
+`src/cleverly/estimators/tmle.py`, `src/cleverly/inference/influence.py`,
+`tests/studies/evidence/properties.py` and `tests/studies/evidence/property_verdicts.py`. Main
+adds the projection of a controlled direct effect and the declared log-ratio final learner of the
+EP curve (P1 PR 2), the per-estimand few-cluster floors (X54 part (d)), the planned-fit counts
+(X106 G2), the continuous-time survival switched standard error and the published verdict
+families (X6 part (a)). None of these is reachable from a cross-fitted difference-scale EP rule
+fit on unclustered rows. The evidence: at seed 0 (sample and fold seed 0, the verified harness
+path) one replication of every cell, the four primaries and the six calibration cells at
+n = 4,000, the shrunken-SE control and the fold-locality control at n = 2,000, fitted through the
+study's own `primary_rows` and property `_replicate` at `537d9c53`, again at the merge and
+again with the registration edits, gives the same 12 rows: 176 numbers (estimates, standard errors, truths, oracle SEs, regrets and
+the paired limit fits) equal bit for bit. The committed verdicts recomputed under main's
+`property_verdicts.py` are unchanged, which `tests/unit/test_method_evidence.py` checks.
+
+## Registration edits after the `projection-methods` run (P1)
+
+The second declared run ran at `d2e5a0e5` and was recorded at `32ac8489`. Registration then
+edited two modules its manifest records, and neither edit reaches a seed, a fit or a verdict:
+
+- `tests/studies/projection_methods.py`: the docstring now names the declared run and the
+  registration.
+- `src/cleverly/_support_rows.py` adds the `T49.drtmle.known`, `T49.drtmle` and `T49.ctmle_oat`
+  rows. They set support labels, which the study's rows do not record.
+
+The seed-0 witness of the next section covers these edits too.
+
+## Main merged into `projection-methods` after its run
+
+Merging main at `95b494c8` after the run changed three modules the manifest records:
+`src/cleverly/_inference_status.py` and `src/cleverly/_support_rows.py` gain the measured
+cluster counts of `few-cluster-adaptive-learners` and its support rows, and
+`src/cleverly/estimators/tmle.py` rewords the comment at the EP rule condition. These set notes
+and support labels; no fit reads them. The evidence: at seed 0 (sample seed 0,
+`random_state=0`, n = 2,000) every one of the seven groups, fitted through `fit_group` at
+`32ac8489` and again at the merge `d1fa0fac` with the registration edits of the previous section,
+gives the same 39 numbers bit for bit: 14 points, 14 plug-in standard errors, the two Wald
+standard errors of `dr_known_4k`, three control values and six readings. The other 12 standard
+errors are withheld on both trees. Only the support labels moved, from experimental to the
+`T49.drtmle.known`, `T49.drtmle` and `T49.ctmle_oat` rows, which is the registration and enters
+no recorded row.
+
+## Title, anchor and docstring edits of X117
+
+X117 retitled 47 study pages to their record names and edited the 48 Python modules below, which
+study manifests record in `study_module_sha256`, after those studies ran. Each edit is
+result-neutral, and no recorded hash is rewritten. `tests/studies/evidence/manifest.py` writes the
+record's `name` to the manifest as `study` and never writes `anchor`. `comparator_findings` reads
+neither, and no draw, fit, seed, cell or verdict reads either one, a docstring, or a deleted
+function that nothing calls, so a regeneration would write the same rows. Four rows of "Study
+module edits after a run" whose `current` hash is one of these modules now carry its post-edit
+hash, and "Descriptive manifest text" records the renamed `drtmle-foldwise-n1500` record. Remove a
+module's row when every study that records it is regenerated. No test parses this table.
+
+| module | edit |
+| --- | --- |
+| `tests/studies/band_t_reference.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/band_t_reference_held_out.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_adaptive_iptw.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_composite_drtmle.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_ctmle_oat_per_arm_parametric.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_ctmle_oat_per_arm_parametric_crossfit.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_ctmle_oat_per_arm_parametric_extensions.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_ctmle_oat_per_arm_strata_missing.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_deterministic_regimes.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_drtmle.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_hazard_msm.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_hazard_mtp.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_hazard_time_varying.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_hazard_time_varying_multinode.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_incremental_interventions.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_learned_weighted_tmle.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_longitudinal_incremental.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_longitudinal_sdr.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_ltmle.py` | deletes `untargeted` and `untargeted_estimands`, which nothing calls (their docstring cited a test module that does not exist), and the `regimen_initials` docstring states the contrast-name rule in place of naming the deleted function |
+| `tests/studies/canonical_mar_tmle.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_mtp_boundaries.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_mtp_density_tails.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_mtp_policy_variance.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_mtp_pricing.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_mtp_tuning.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_multi_arm_drtmle.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_multi_arm_tmle.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_point_msm.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_point_survival_curve.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_point_survival_curve_crossfit.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_point_survival_hazard.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_point_survival_policies.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_policy_point_mtp.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_shift_policies.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_stochastic_categorical_ltmle.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_stochastic_regimes.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_stratified_drtmle.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_stratified_incremental_msm.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_stratified_msm_identity.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_stratified_tmle.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_survival_node_bounds.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_tmle.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/canonical_weighted_tmle.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/default_bands.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/drtmle_foldwise_n1500.py` | the record's `name` drops the internal label "RM18" and reads "DR-TMLE fold-wise default on the binary complete-data law at 1,500 observations"; `anchor` follows the retitled page heading |
+| `tests/studies/projection_evidence.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/projection_methods.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+| `tests/studies/targeting_curves.py` | the record's `anchor` follows the page heading, retitled to the record's `name` |
+
+## The recounted hook accounting of `continuous-time-longitudinal`
+
+The declared run at `9a45ef35` wrote `failure-accounting.csv` with sha256 `236b3864…5dc7f1`
+(recorded in `run.log`). Its two hook rows, the calibration rule and the shrunk-SE control,
+counted the one lost fit (`cont_cf` replicate 936) once per estimand of that scenario, 18 times.
+`account_failures` in `tests/studies/continuous_time_longitudinal.py` now counts lost fits, and
+the committed file is the accounting recomputed from the committed rows and `failures.csv` by
+`failures.hook_accounting`: sha256 `cecc96fe…edaf21`, which the manifest now records. Each of
+the two rows reads one failing fit in place of 18 and stays red ("worst case fails"); every
+other row is unchanged. No fit was rerun, and no replicate, verdict or seed changed.
+
+## The recounted hook accounting of `continuous-survival-bootstrap`
+
+The declared run at `f43bf6af` wrote `failure-accounting.csv` with sha256 `d4a785b1…e8e3995d9`
+(recorded in `run.log`). Its last row, a hook row with the reason "failures not accountable",
+read the two lost fits (replicates 27 and 2,894, each a bootstrap withheld by the failure rule)
+against no audit. The module had lost `account_failures` with its calibration gate before the
+run (#744), and `failures.hook_accounting` reads a module with extra artifacts and no
+`account_failures` as not accountable. None of the record's four extra tables carries a verdict, so
+`account_failures` in `tests/studies/continuous_survival_bootstrap.py` now returns no audit, as the
+cross-fitted record's does, and a lost fit counts against the failure bound only. The committed
+file is the accounting recomputed by `failures.hook_accounting` from the committed `failures.csv`
+and extra artifacts: the hook row is gone, sha256 `45b6c03b…7d043dde2`, which the manifest now
+records. Every other row is byte for byte the run's. No fit was rerun, and no replicate, verdict
+or seed changed.
+
+The module edit is recorded in "Study module edits after a run".
+
+## Main merged into `continuous-survival-bootstrap` after its run
+
+The declared run of `continuous-survival-bootstrap` ran at `f43bf6af`. Main was merged into its
+registration branch afterwards (`0b8a6d05`), and among other changes it edited the continuous-time
+engine (`src/cleverly/survival/`), which the manifest does not record. The edits add the
+continuous-time longitudinal TMLE beside the engine and leave the point-treatment fit's path in
+place. The evidence: replicates 0 and 27 of `b1_in_sample`, refitted on Linux through the study's
+own draw, engine and `registered.fit_with` at `f43bf6af` and at the merge, give identical bootstrap
+draws (one SHA-256 over every refit's estimates), identical refit failure records, and
+bit-identical published rows. Replicate 0's rows also equal the committed Windows rows to within
+3e-16. Replicate 27 withholds its bootstrap at both commits, with the same 9 failed refits of 500.
+
+## Shared seed roots recorded in study docstrings
+
+`tests/unit/test_study_seed_roots.py` lists every seed root that two studies, pilots or helpers
+hold. Three study modules that manifests record in `study_module_sha256` claimed a root no other
+study used, and the claim was false, so their comments now name the other holder. Each edit
+changes a docstring or a comment only. No seed, draw, fit, cell or verdict reads either one, so a
+regeneration would write the same rows. The `ovb-limit-coverage` row of "Study module edits after
+a run" now carries the post-edit hash of its module.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/small_sample_wald.py` | the "Seeds" paragraph says `SEED` is also `drtmle-foldwise-n1500`'s seed, and that this study re-seeds at its next run |
+| `tests/studies/drtmle_foldwise_n1500.py` | the comment on `SEED` says the root was fresh when declared, and that `small-sample-wald` declared it later the same day |
+| `tests/studies/ovb_limit_coverage.py` | the comment on `SEED` says `marginal-bound-limit-coverage` holds the same seed, and that this study re-seeds at its next run |
+
+## Registration edits of `option-ratio-trim-hazard` (X80)
+
+The X80 registration edited three Python modules that the study's manifest records in
+`study_module_sha256`, or that its pilot ran, after the declared run. Each edit is
+result-neutral, and no recorded hash is rewritten. The run read each share cell's truth from its
+own setting, so the committed truths are the law's; only the declared-truth map of the property
+module keyed the 0.95 and 0.99 shares by one name. No artifact holds an estimand name, and no
+draw, fit, seed, cell or verdict reads a docstring.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/option_ratio_trim_hazard_properties.py` | `share_name` carries the trim quantile, so the declared truths of the 0.95 and 0.99 share cells no longer overwrite one another |
+| `tests/studies/canonical_option_ratio_trim_hazard.py` | the module docstring says the study is registered |
+| `tests/studies/option_ratio_trim_hazard_pilot.py` | the module docstring says the pilot ran |

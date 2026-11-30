@@ -26,6 +26,7 @@ from scipy import stats
 from cleverly._inference_status import OUT_OF_RANGE_STATUS
 from cleverly.inference import make_estimate
 from tests.studies.evidence import interval_audit as audit
+from tests.studies.evidence import verification
 from tests.studies.evidence.registry import registered
 
 SHIPPED = ["trigger", "scale", "covered_shipped", "rejected_shipped"]
@@ -152,31 +153,6 @@ def test_the_quoted_composite_numbers() -> None:
     assert audit.coverage(frame, "covered_shipped")[key] == pytest.approx(0.92625)
     rows = frame.loc[(frame["scenario"] + "/" + frame["estimand"]) == key]
     assert _cp_lower(rows["covered_shipped"]) == pytest.approx(0.8992, abs=5e-5)
-
-
-def test_the_quoted_pricing_numbers() -> None:
-    """`mtp-pricing-calibration`: the five-node `price_down` levels pass their floor on logit."""
-    frame = audit.read(audit.record_for("mtp-pricing"))
-    for scenario, before, after, lower in (
-        ("pricing_ltmle_tau5", 0.917, 0.933, 0.9100),
-        ("pricing_sdr_tau5", 0.923, 0.935, 0.9123),
-    ):
-        key = f"{scenario}/ey_regimen[price_down]"
-        assert audit.coverage(frame, "covered_committed")[key] == pytest.approx(before)
-        assert audit.coverage(frame, "covered_shipped")[key] == pytest.approx(after)
-        rows = frame.loc[(frame["scenario"] + "/" + frame["estimand"]) == key]
-        assert _cp_lower(rows["covered_shipped"]) == pytest.approx(lower, abs=5e-5)
-        assert _cp_lower(rows["covered_shipped"]) >= 0.90 > _cp_lower(rows["covered_committed"])
-    # The binary-outcome calibration cells: the largest move, quoted on the study page.
-    cells = frame.loc[frame["source"] == "property"]
-    moves = (
-        audit.coverage(cells, "covered_shipped") - audit.coverage(cells, "covered_committed")
-    ).abs()
-    assert len(moves) == 11
-    key = "interval_calibration/up_learned_density_tau5__correctly_specified"
-    assert moves.idxmax() == key
-    assert audit.coverage(cells, "covered_committed")[key] == pytest.approx(0.9610)
-    assert audit.coverage(cells, "covered_shipped")[key] == pytest.approx(0.9655)
 
 
 def test_the_quoted_stratified_drtmle_foldwise_numbers() -> None:
@@ -316,13 +292,31 @@ def test_the_screen_lists_every_registered_study_once(screen: pd.DataFrame) -> N
     assert screen["study"].is_unique
 
 
+@pytest.mark.verification
 @pytest.mark.parametrize("slug", sorted(record.slug for record in registered()))
 def test_each_screen_row_recomputes_from_the_committed_rows(
     screen: pd.DataFrame, slug: str
 ) -> None:
     """A new cell or a regenerated study changes its row; refresh with ``--screen``."""
     committed_row = screen.loc[screen["study"] == slug].iloc[0].to_dict()
-    again = audit.screen_row(audit.record_for(slug))
+    record = audit.record_for(slug)
+    if verification.budget_of(record) is not None:
+        # The fast tier screens a budgeted study on its verified cells, which find the
+        # committed flips and crossings that fall on them; the counts are the whole study's.
+        cells = verification.verified_cells(record)
+        again = audit.screen_row(record, cells=cells)
+        for column in ("flips", "crossings"):
+            named = [key for key in committed_row[column].split(";") if key]
+            kept = [
+                key
+                for key in named
+                if key.split("/", 1)[0] not in record.property_cells
+                or tuple(key.split("/", 1)) in cells
+            ]
+            assert [key for key in again[column].split(";") if key] == kept, column
+        assert again["max_coverage_change"] <= committed_row["max_coverage_change"] + 1e-6
+        return
+    again = audit.screen_row(record)
     assert committed_row["max_coverage_change"] == pytest.approx(
         again.pop("max_coverage_change"), abs=1e-6
     )

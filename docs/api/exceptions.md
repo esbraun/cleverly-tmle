@@ -18,6 +18,7 @@ or lifecycle use. Treat warnings as requests to inspect convergence, overlap, or
    cleverly.ParameterSpaceWarning
    cleverly.PositivityWarning
    cleverly.SparseInfluenceWarning
+   cleverly.TuningEdgeWarning
    cleverly.VersionMismatchWarning
    cleverly.WeightingWarning
    cleverly.exceptions.RefusalReason

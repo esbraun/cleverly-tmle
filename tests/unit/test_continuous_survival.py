@@ -754,6 +754,52 @@ def test_the_study_route_reports_every_risk_and_contrast() -> None:
     assert 0.0 <= result["cif_regimen[control, relapse @ t=1]"].psi <= 1.0
 
 
+def test_a_study_fit_stamps_its_protocol_and_the_engine_its_data_and_folds() -> None:
+    from tests.unit.summary_fixtures.setup import protocol
+
+    frame = _sample(n=300)
+    contrast = RegimeContrast({"treated": 1, "control": 0}, reference="control", horizons=[1.0])
+    results = []
+    for declared in (protocol(), protocol(horizon="60 days after discharge"), None):
+        study = CausalStudy(frame, design=_design_continuous(), protocol=declared)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            results.append(study.identify(contrast).estimate(random_state=0, cross_fit=False))
+    first, second, plain = (result.provenance for result in results)
+    assert first.protocol_fingerprint == protocol().fingerprint
+    assert second.protocol_fingerprint not in (None, first.protocol_fingerprint)
+    assert plain.protocol_fingerprint is None
+    assert first.data_fingerprint == plain.data_fingerprint
+    assert first.fold_fingerprint == plain.fold_fingerprint
+    assert (first.n, first.n_covariates, first.random_state) == (300, 1, 0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        moved = (
+            CausalStudy(frame.assign(X3=frame["X3"] + 1.0), design=_design_continuous())
+            .identify(contrast)
+            .estimate(random_state=0, cross_fit=False)
+        )
+    assert moved.provenance.data_fingerprint != plain.data_fingerprint
+
+
+def test_the_fold_digest_reads_the_folds_and_the_run_id_and_seed_are_the_callers() -> None:
+    from cleverly.provenance import fold_fingerprint
+
+    frame = _sample(n=300)
+    contrast = RegimeContrast({"treated": 1, "control": 0}, reference="control", horizons=[1.0])
+    question = CausalStudy(frame, design=_design_continuous()).identify(contrast)
+    fits = {}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for seed in (0, 1, None):
+            fits[seed] = question.estimate(random_state=seed, n_folds=2, run_id="job-42")
+    zero, one, unseeded = fits[0], fits[1], fits[None]
+    assert zero.provenance.fold_fingerprint == fold_fingerprint([zero.estimator._outer_folds])
+    assert zero.provenance.fold_fingerprint != one.provenance.fold_fingerprint
+    assert zero.provenance.run_id == "job-42"
+    assert unseeded.provenance.random_state is None
+
+
 def test_a_polars_frame_comes_back_as_polars_and_the_result_saves(tmp_path: Any) -> None:
     pl = pytest.importorskip("polars")
     import cleverly
@@ -921,20 +967,40 @@ def test_a_target_past_one_arms_follow_up_is_refused() -> None:
 
 
 @pytest.mark.parametrize(
-    ("jump", "match"), [(0.5, "combined jump of one or more"), (0.45, "survival falls below")]
+    ("jump", "bounded", "match"),
+    [
+        (0.5, True, "survival falls below"),
+        (0.45, False, "survival falls below"),
+        (np.inf, False, "infinite hazard jump"),
+    ],
 )
 def test_an_initial_fit_that_breaks_the_product_limit_is_a_data_failure(
-    jump: float, match: str, monkeypatch: pytest.MonkeyPatch
+    jump: float, bounded: bool, match: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Both checks read the fitted hazards of one draw, so they raise DataError, which a study
-    # records as a failed replicate; a CapabilityError would stop the whole run.
+    # records as a failed replicate; a CapabilityError would stop the whole run.  Two causes at
+    # 0.5 each sum to one at every cell: the jump bound scales every cell to 1 - 1e-8, and the
+    # survival then underflows, as it does unbounded at 0.45 each.  An infinite jump has no
+    # share to keep, so it is refused before any survival.
     from cleverly.survival import _chunked
 
+    acted: list[bool] = []
+    bound = _chunked.bound_jumps
+
+    def recording(dlam: np.ndarray) -> np.ndarray | None:
+        scaled = bound(dlam)
+        acted.append(scaled is not None)
+        return scaled
+
     monkeypatch.setattr(_chunked, "_jumps", lambda cumulative: np.full(cumulative.shape, jump))
-    with pytest.raises(DataError, match=match):
+    monkeypatch.setattr(_chunked, "bound_jumps", recording)
+    with pytest.raises(DataError, match=match) as caught:
         ContinuousSurvivalTMLE([2.0], cross_fit=False).fit(
             _sample(), time="time", event="event", treatment="Z", baseline=["X3"]
         )
+    assert acted and all(value == bounded for value in acted)
+    # An underflow after the bound names the bound and the extrapolation.
+    assert ("The hazard model also put a combined jump" in str(caught.value)) is bounded
 
 
 def test_a_declared_cause_with_no_event_is_refused() -> None:
@@ -1019,8 +1085,22 @@ def test_the_support_reads_the_measured_configuration_and_times() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         refit = in_sample.fit(frame, time="time", event="event", treatment="Z", baseline=["X3"])
-    assert all(estimate.support.label == "experimental" for estimate in refit.values())
-    assert all("in-sample" in estimate.support.reason for estimate in refit.values())
+    # The variance study's in-sample cell measures this configuration at n = 1,000 (Eric,
+    # 2026-11-25): risks and differences read supported and name that study alone.
+    for name, estimate in refit.items():
+        if name.startswith("rr_regimen"):
+            assert estimate.support.label == "experimental", name
+        else:
+            assert estimate.support.label == "supported", name
+            assert estimate.support.evidence == ("continuous-survival-variance",), name
+    smaller = ContinuousSurvivalTMLE([middle], cross_fit=False, random_state=0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        half = smaller.fit(
+            frame.iloc[:999], time="time", event="event", treatment="Z", baseline=["X3"]
+        )
+    assert all(estimate.support.label == "experimental" for estimate in half.values())
+    assert all("in-sample and has 999 units" in e.support.reason for e in half.values())
     changed = ContinuousSurvivalTMLE([middle], step_size=0.05, random_state=0)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")

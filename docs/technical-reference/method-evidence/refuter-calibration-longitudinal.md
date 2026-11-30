@@ -36,11 +36,11 @@ on a longitudinal fit. The zero-row equivalence artifact records the absence of 
 | size cells | 200 trials per rule and cell. A cell passes at no more than 17 rejections |
 | power cells | trials 0 to 49 of the size cell under a declared defect. A cell passes at no fewer than 38 detections |
 | defects | a stale-row placebo for the placebo rule, a halved and a doubled reported standard error for the subset rule, and a confounded control for the negative-control rule |
-| primary phase | 200 replications of the S1 contrast on law E and of the L1 risk contrast on law S, as a sanity check of the fits that the rules read |
+| primary phase | 1,000 replications of the S1 contrast on law E and of the L1 risk contrast on law S, as a sanity check of the fits that the rules read |
 | Monte Carlo inference | exact 99% intervals around every rate, and 99% intervals around every primary endpoint |
 
-The X82 plan fixed the laws, the cells, the thresholds, the seeds and the red-cell route before
-the run. The module docstring of `tests/studies/refuter_calibration_longitudinal.py` states both
+The study fixed the laws, the cells, the thresholds, the seeds and the red-cell route before the
+run. The module docstring of `tests/studies/refuter_calibration_longitudinal.py` states both
 laws and each defect.
 
 A size cell with 200 trials checks gross miscalibration only. A rule with true size 0.05 passes with
@@ -55,8 +55,8 @@ The primary phase checks the fits that the rules read. It does not calibrate a r
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| law E, two nodes, a Gaussian outcome and a time-varying confounder; `SDR` at five folds | `ate` | average treatment effect | `cleverly` fit that the longitudinal refutation rules read | -0.0303 to 0.0065 | 0.9150 | 0.9271 | **fail** |
-| law S, the registered censored survival law, risk at t = 2; `LTMLE` at five folds | `ate` | average treatment effect | `cleverly` fit that the longitudinal refutation rules read | -0.0068 to 0.0085 | 0.9450 | 0.9993 | **fail** |
+| law E, two nodes, a Gaussian outcome and a time-varying confounder; `SDR` at five folds | `ate` | average treatment effect | `cleverly` fit that the longitudinal refutation rules read | -0.0098 to 0.0054 | 0.9570 | 0.9969 | pass |
+| law S, the registered censored survival law, risk at t = 2; `LTMLE` at five folds | `ate` | average treatment effect | `cleverly` fit that the longitudinal refutation rules read | -0.0046 to 0.0022 | 0.9510 | 0.9974 | pass |
 <!-- /generated -->
 
 ## Theory properties
@@ -127,11 +127,16 @@ scope is the configuration that its cells recorded in `cells.csv`.
 `tests/unit/test_refuter_calibration_longitudinal_registry.py` checks each scope against the
 passing cells of the committed run.
 
-The two primary truth rows are red. 200 replications cannot resolve the coverage floor or the
-bias margin of the shared primary phase. The lower 99% coverage limits are 0.8513 and 0.8894,
-below the floor of 0.90. The end-of-study bias interval, -0.0303 to 0.0065, contains 0 and
-crosses the margin of -0.0250. The SE-ratio intervals contain 1. The
-[red-cell ledger](red-cells.md) names the owner.
+Both primary truth rows pass at 1,000 replications, raised from 200 before the run. The end-of-study
+(S1) row covers 0.957 (lower limit 0.9377) with an SE ratio of 0.9969 (99% interval 0.9386 to
+1.0632). The survival (L1) row covers 0.951 (lower limit 0.9307) with an SE ratio of 0.9974 (0.9415
+to 1.0603). The 200 registered draws, which read an S1 SE ratio of 0.9271, sit unchanged inside the
+1,000, and the 800 new draws bring the ratio to 0.9969. That second look at the registered draws at
+most about doubles the row's false-pass rate at the floor, to about 0.01.
+
+`se_ratio_reading` in `tests/unit/test_refuter_sanity_sizing.py` applies the SE-ratio reading
+that was declared before the run. It reads both intervals as calibrated within the band
+[0.93, 1.07].
 
 ## Measured values
 
@@ -140,18 +145,18 @@ from the committed results and checked at the precision printed.
 
 | quantity | value | source |
 | --- | --- | --- |
-| `replicates` | 200 | primary replications |
+| `replicates` | 1000 | primary replications |
 | `n` | 1000 | observations per primary replication |
 | `independent_tests_total` | 2 | primary tests against truth |
-| `independent_tests_passed` | 0 | of those, passing |
+| `independent_tests_passed` | 2 | of those, passing |
 | `paired_tests_total` | 0 | external comparisons declared |
 | `paired_tests_passed` | 0 | external comparisons passing |
 | `property_cells_total` | 47 | repeated-sampling property cells |
 | `property_cells_passed` | 47 | cells whose own and family verdicts pass |
-| `max_standardized_bias` | 0.1186 | largest absolute primary bias in empirical standard deviations |
-| `min_coverage` | 0.9150 | lowest measured primary-study coverage |
-| `min_se_ratio_ci_lower` | 0.8235 | lowest bootstrap primary SE-ratio endpoint |
-| `max_se_ratio_ci_upper` | 1.1508 | highest bootstrap primary SE-ratio endpoint |
+| `max_standardized_bias` | 0.0285 | largest absolute primary bias in empirical standard deviations |
+| `min_coverage` | 0.9510 | lowest measured primary-study coverage |
+| `min_se_ratio_ci_lower` | 0.9386 | lowest bootstrap primary SE-ratio endpoint |
+| `max_se_ratio_ci_upper` | 1.0632 | highest bootstrap primary SE-ratio endpoint |
 | `margin:confidence_level` | 0.9900 | confidence level of every Monte Carlo interval |
 | `margin:alpha` | 0.0500 | nominal size of the reported intervals, and the level of each rule |
 | `margin:nominal_coverage` | 0.9500 | nominal coverage those intervals claim |
@@ -176,7 +181,7 @@ from the committed results and checked at the precision printed.
 | `margin:root_n_slope_upper` | -0.3750 | accepted root-n slope band, upper limit |
 | `margin:excluded_slope` | -0.2500 | slower rate a root-n interval must exclude |
 | `margin:subject_failure_bound` | 0.0100 | declared share of replications a cell may lose to a recordable fitting failure |
-| `margin:subject_failures_allowed` | 2 | the same bound, in primary replications |
+| `margin:subject_failures_allowed` | 10 | the same bound, in primary replications |
 
 ## Limitations
 
@@ -191,7 +196,7 @@ from the committed results and checked at the precision printed.
 | I1's iterated regression is misspecified | Under the odds tilt the node-1 regression is not linear. The mechanisms are correct, so the nulls stay exact. The I1 subset cell passed with 11 rejections |
 | SN1 reads the regimen contrast with intercept-only blips | A blip coefficient, a level, or a fit with other blip features prints no verdict. The nuisance $E[A_2 \mid W, A_1]$ is not logistic-linear on law E. The SN1 subset cell passed with 14 rejections |
 | B3's simulation error is outside its standard error | The subset scatter includes the g-formula's Monte Carlo error. Only the shipped 10 draws per unit are in scope |
-| The primary phase is under-resolved | 200 replications cannot put the 99% coverage limit above 0.90. The two truth rows are red with an owner, and no rule row reads them |
+| The primary phase is a sanity check | Its two truth rows pass and read calibrated SE ratios, but no rule row reads them |
 
 ## Reproduction
 

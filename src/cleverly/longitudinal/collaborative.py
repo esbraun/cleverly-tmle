@@ -1615,7 +1615,8 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     :mod:`cleverly.longitudinal.collaborative` states the search, the loss and the penalty.
     Every estimate is a point: ``std_error``, ``ci`` and ``pvalue`` raise, and
     ``plugin_std_error`` and ``plugin_interval`` keep the hazard influence curve at the
-    selected state as a diagnostic.
+    selected state as a diagnostic.  The memory guard of :class:`LTMLE` does not check this
+    fit: its memory is outside that guard's calibration.
 
     Parameters
     ----------
@@ -1706,9 +1707,12 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     #: The support-record engine, read in place of :attr:`_estimator`, which keeps ``"tmle"``
     #: for the status and the hazard machinery.
     _support_engine: ClassVar[tuple[str, ...]] = ("collaborative_tmle", "greedy")
+    _density_only_ratio: ClassVar[str | None] = "this estimator reads static arms only"
     #: A constant node keeps the constant-node status: the mechanism is selected along the
     #: fit, and no study measures the boundary-node supplement with that selection.
     _boundary_kind: ClassVar[str | None] = "collaborative"
+    #: Not guarded: its memory is its own (X106 J1), outside the J2d calibration.
+    _retention_guard: ClassVar[bool] = False
 
     def __init__(
         self,
@@ -1757,7 +1761,7 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         censoring_learner: Learner | None = None,
         competing_learner: Learner | None = None,
         density_bins: int | None = None,
-        ratio: str = "density",
+        ratio: str | None = None,
         strategy: str = "greedy",
         patience: int | None = None,
         candidates: Any = None,
@@ -1786,6 +1790,13 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         self.selection_estimand = selection_estimand
         self.loss = loss
         self._pending: dict[tuple[str, int], SurvivalSelection] | None = None
+        if refused.pop("max_memory_bytes", None) is not None:
+            # Its memory is its own, outside the guard's calibration, and it fits static arms
+            # only, so the hazard path limit never runs: the budget would be read by nothing.
+            from ..exceptions import MethodConfigurationError
+            from ..methods import memory_budget_refusal
+
+            raise MethodConfigurationError.from_refusal(memory_budget_refusal("SurvivalCTMLE"))
         super().__init__(
             regimens,
             reference=reference,
@@ -1922,7 +1933,7 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
             )
         ):
             return LEARNERS_REFUSAL
-        if self.density_bins is not None or self.ratio != "density":
+        if self.density_bins is not None or self.ratio == "classifier":
             return DOSE_SETTINGS_REFUSAL
         return None
 

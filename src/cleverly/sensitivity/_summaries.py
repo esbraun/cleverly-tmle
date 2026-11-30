@@ -185,18 +185,48 @@ def _joint_note(features: Sequence[str]) -> Note | None:
     return note("joint_strength", TEXTS["joint_strength"].format(mechanisms=named))
 
 
-def _learned_rule_note(features: Sequence[str], optimal: bool = False) -> Note | None:
+def _learned_rule_note(
+    features: Sequence[str],
+    optimal: bool = False,
+    natural: bool = False,
+    limit_scale: str | None = None,
+) -> Note | None:
     """How a bound of a rule's value reads, or ``None`` on any other bound.
 
     A bound of a learned-rule value holds the fold rules fixed.  A bound of the value of
     the optimal rule (``optimal``, X11 (f3)) reads the strengths uniformly over every rule
-    and is asymmetric.
+    and is asymmetric.  Its contrast with the natural course reads them over fixed rules and
+    the fold rules' average regime only, because over every random regime the short model's
+    own natural course would make the treatment share 1 (X11 (n2)).  With a ``limit_scale``
+    the note adds what the limits read: the fold-norm scale of a cross-fitted fit, and on the
+    value of the optimal rule the exact or majorant scale of its wide side.
     """
     if "learned_rule" not in features:
         return None
-    if optimal:
-        return note("optimal_rule_bound", TEXTS["optimal_rule_bound"])
-    return note("learned_rule_bound", TEXTS["learned_rule_bound"])
+    key = "optimal_rule_bound" if optimal else "learned_rule_bound"
+    text = TEXTS["optimal_rule_bound_natural_course" if optimal and natural else key]
+    if limit_scale is not None:
+        parts = limit_scale.split("+")
+        text = f"{text} {TEXTS['rule_limits']}"
+        if "fold_norm_mean" in parts:
+            text = f"{text} {TEXTS['rule_limits_fold']}"
+        if "exact_known" in parts:
+            text = f"{text} {TEXTS['optimal_rule_limits_exact']}"
+        if "majorant" in parts:
+            text = f"{text} {TEXTS['optimal_rule_limits_majorant']}"
+    return note(key, text)
+
+
+def _sup_side_name(side: float) -> str:
+    """The side the sup scale of the value of the optimal rule bounds, in words."""
+    return "upper" if side > 0.0 else "lower"
+
+
+def _sup_estimator(nu2_estimator: str) -> str:
+    """How ``nu^2_sup`` was estimated, in words: by plug-in, or doubly robust at a known g."""
+    if nu2_estimator == "doubly_robust":
+        return "doubly robust at the known vertex regime"
+    return "by plug-in"
 
 
 def _status_note(status: str, names: str, label: str) -> Note:
@@ -225,10 +255,14 @@ def _limits_withheld(refusal: MechanismRefusal | None) -> Note:
         return note("limits_withheld", TEXTS["limits_withheld_zero"])
     if refusal.key == "consistent_mechanism":
         key = "limits_withheld_consistent"
-    elif refusal.key == "learned_rule":
-        key = "limits_withheld_learned_rule"
-    elif refusal.key == "optimal_rule":
-        key = "limits_withheld_optimal_rule"
+    elif refusal.key == "jackknife":
+        key = "limits_withheld_jackknife"
+    elif refusal.key == "fold_norm":
+        key = "limits_withheld_fold_norm"
+    elif refusal.key == "fold_norm_mechanism":
+        key = "limits_withheld_fold_mechanism"
+    elif refusal.key == "fold_norm_precision":
+        key = "limits_withheld_fold_precision"
     elif refusal.key == "configuration":
         key = "limits_withheld_configuration"
     elif refusal.key in _CORRECTION_KEYS:
@@ -396,10 +430,19 @@ def bounds_summary(bounds: SensitivityBounds, detail: Detail) -> Summary:
         notes.append(_limits_withheld(bounds.limit_refusal))
     elif bounds.limit_descriptive:
         notes.append(_descriptive("one-sided limits"))
+    elif bounds.rva_descriptive:
+        # The limits are licensed at the bound's strength, but the robustness value of the
+        # limits reads them at its own, larger strength (X11 (n2)).
+        notes.append(_descriptive(f"robustness value of the {level} limit"))
     joint = _joint_note(bounds.features)
     if joint is not None:
         notes.append(joint)
-    learned = _learned_rule_note(bounds.features, bounds.max_bias_upper is not None)
+    learned = _learned_rule_note(
+        bounds.features,
+        bounds.max_bias_upper is not None,
+        bounds.natural_course,
+        bounds.limit_scale,
+    )
     if learned is not None:
         notes.append(learned)
     if bounds.assumption is not None:
@@ -418,8 +461,10 @@ def bounds_summary(bounds: SensitivityBounds, detail: Detail) -> Summary:
                 ()
                 if bounds.max_bias_upper is None
                 else (
-                    "Bias scale of the upper side sqrt(sigma^2 nu^2_sup), with nu^2_sup = "
-                    f"E[max_a 1/g(a | W)] by plug-in: {bounds.max_bias_upper:.4g}.",
+                    f"Bias scale of the {_sup_side_name(bounds.sup_side)} side "
+                    "sqrt(sigma^2 nu^2_sup), with nu^2_sup the largest second moment over "
+                    "regimes in the parameter's setting, estimated "
+                    f"{_sup_estimator(bounds.nu2_upper_estimator)}: {bounds.max_bias_upper:.4g}.",
                 )
             ),
             _nu2_setting(bounds.nu2_estimator, bounds.nu2_correction, bounds.plugin_mechanism),
@@ -431,6 +476,11 @@ def bounds_summary(bounds: SensitivityBounds, detail: Detail) -> Summary:
             settings.append(f"Why the limits are withheld: {_formal(reason)}")
         if bounds.limit_reading is not None and derived:
             settings.append(f"Evidence for the limits: {_formal(bounds.limit_reading.sentence)}")
+        rva_reading = bounds.rva_reading
+        if rva_reading is not None and not rva_reading.licensed and derived:
+            settings.append(
+                f"Evidence for the robustness value of the limit: {_formal(rva_reading.sentence)}"
+            )
         sections = [
             SummarySection(V.SECTION_ASSUMPTIONS, tuple(assumptions)),
             SummarySection(V.SECTION_SETTINGS, tuple(settings)),
@@ -517,19 +567,24 @@ def robustness_summary(value: RobustnessValue, detail: Detail) -> Summary:
         notes.append(_limit_status_note(status, value.estimand, V.SPREAD_LABELS[limit_key]))
     if not derived:
         notes.append(_limits_withheld(value.refusal))
-        if value.refusal is not None and value.refusal.key == "learned_rule":
-            notes.append(note("learned_rule_bound", TEXTS["learned_rule_bound"]))
-        if value.refusal is not None and value.refusal.key == "optimal_rule":
-            notes.append(note("optimal_rule_bound", TEXTS["optimal_rule_bound"]))
     elif value.get("limit_licensed") is False:
         notes.append(_descriptive("limit robustness value"))
+    learned = _learned_rule_note(
+        ("learned_rule",) if value.get("learned_rule") else (),
+        value.get("side") is not None,
+        bool(value.get("natural_course")),
+        value.get("rule_limits"),
+    )
+    if learned is not None:
+        notes.append(learned)
     sections: list[SummarySection] = []
     if detail == "full":
         settings = [
             (
-                "Bias scale of the upper side sqrt(sigma^2 nu^2_sup), with nu^2_sup = "
-                f"E[max_a 1/g(a | W)]: {value['max_bias']:.4g}."
-                if value.get("side") == "upper"
+                f"Bias scale of the {value.get('side', 'upper')} side sqrt(sigma^2 nu^2_sup), "
+                "with nu^2_sup the largest second moment over regimes in the parameter's "
+                f"setting: {value['max_bias']:.4g}."
+                if value.get("sup_scale")
                 else f"Bias scale sqrt(sigma^2 nu^2): {value['max_bias']:.4g}."
             ),
             _nu2_setting(value.get("nu2_estimator", "doubly_robust"), value.get("nu2_correction")),
@@ -599,7 +654,10 @@ def elements_summary(elements: SensitivityElements, detail: Detail) -> Summary:
                 _label("largest average squared weight of any rule"),
                 _number(elements.nu2_upper, decimals),
             ),
-            (_label("bias scale of the upper side"), _number(elements.max_bias_upper, decimals)),
+            (
+                _label(f"bias scale of the {_sup_side_name(elements.sup_side)} side"),
+                _number(elements.max_bias_upper, decimals),
+            ),
         ]
     if elements.nu2_correction is not None:
         rows.append((_label("plug-in correction"), _number(elements.nu2_correction, decimals)))
@@ -610,7 +668,12 @@ def elements_summary(elements: SensitivityElements, detail: Detail) -> Summary:
     joint = _joint_note(elements.features)
     if joint is not None:
         notes.append(joint)
-    learned = _learned_rule_note(elements.features, elements.max_bias_upper is not None)
+    learned = _learned_rule_note(
+        elements.features,
+        elements.max_bias_upper is not None,
+        elements.natural_course,
+        elements.limit_scale,
+    )
     if learned is not None:
         notes.append(learned)
     sections: list[SummarySection] = []
@@ -725,6 +788,11 @@ def benchmark_summary(record: BenchmarkResult, detail: Detail) -> Summary:
     joint = _joint_note(record.features)
     if joint is not None:
         notes.append(joint)
+    if "optimal_rule" in record.features:
+        # The uniform benchmark of the value of the optimal rule (X11 (n2)).
+        notes.append(
+            note("uniform_benchmark", TEXTS["uniform_benchmark"].format(covariates=covariates))
+        )
     sections: list[SummarySection] = []
     if detail == "full":
         sections = [
@@ -1364,9 +1432,9 @@ def _surface_caveats(result: SimulatedConfoundingResult) -> list[Note]:
     notes = []
     if result.estimand.startswith(("ey_ipsi[", "ate_ipsi[")):
         notes.append(note("incremental_reading", TEXTS["incremental_reading"]))
-    if result.estimand.startswith("ey_learned_rule["):
+    if result.rule_replay == "frozen":
         notes.append(note("learned_rule_reading", TEXTS["learned_rule_reading"]))
-    if result.estimand.startswith("ey_optimal_rule["):
+    if result.rule_replay == "relearned":
         notes.append(note("optimal_rule_reading", TEXTS["optimal_rule_reading"]))
     if result.observation_reads is not None:
         reads = _names(result.observation_reads) or "nothing"

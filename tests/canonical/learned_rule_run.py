@@ -62,10 +62,12 @@ def declared_sample_seeds() -> set[int]:
 
     That is every learned-rule study, ``learned-rule-strata`` (X11 PR E2),
     ``learned-rule-stacked`` (X11 PR F1), ``learned-rule-in-sample`` (X11 PR F2),
-    ``learned-rule-contrast`` (X11 PR G), ``learned-rule-arms`` (X11 PR H),
+    ``learned-rule-contrast`` (X11 PR G), ``learned-rule-contrast-comparators`` (T58),
+    ``learned-rule-arms`` (X11 PR H),
     ``learned-rule-optimal-value`` (X11 PR I), ``learned-rule-optimal-compositions`` (X11
     (f3), PR 2), ``learned-rule-intermediate`` (X11 PR J),
-    ``learned-regimen-ltmle`` (X11 PR K) and ``learned-rule-ep`` (P1 PR-c) among them, and
+    ``learned-regimen-ltmle`` (X11 PR K), ``learned-rule-ep`` (P1 PR-c) and
+    ``learned-rule-ovb-limits`` (X11 (n2)) among them, and
     ``fold-evaluated-strata``, whose target is not a learned rule: a smoke run of any of them
     must avoid the declared seeds of all of them.
     """
@@ -78,6 +80,8 @@ def declared_sample_seeds() -> set[int]:
     from tests.studies import learned_rule_compositions as compositions
     from tests.studies import learned_rule_compositions_properties as composition_properties
     from tests.studies import learned_rule_contrast as contrast
+    from tests.studies import learned_rule_contrast_comparators as comparators
+    from tests.studies import learned_rule_contrast_comparators_properties as comparator_properties
     from tests.studies import learned_rule_contrast_properties as contrast_properties
     from tests.studies import learned_rule_cvtmle as gated
     from tests.studies import learned_rule_cvtmle_boundary as boundary
@@ -94,6 +98,8 @@ def declared_sample_seeds() -> set[int]:
     from tests.studies import learned_rule_optimal_compositions_properties as f3_properties
     from tests.studies import learned_rule_optimal_value as optimal
     from tests.studies import learned_rule_optimal_value_properties as optimal_properties
+    from tests.studies import learned_rule_ovb_limits as ovb_limits
+    from tests.studies import learned_rule_ovb_limits_properties as ovb_limits_properties
     from tests.studies import learned_rule_split_mean as split_mean
     from tests.studies import learned_rule_split_mean_properties as split_mean_properties
     from tests.studies import learned_rule_stacked as stacked
@@ -156,6 +162,12 @@ def declared_sample_seeds() -> set[int]:
         contrast_properties.suffixes(contrast.STUDY),
     )
     seeds |= law.declared_sample_seeds(
+        comparators.STUDY,
+        comparators.PRIMARY_REPLICATES,
+        comparator_properties.PROPERTY_DRAWS,
+        comparator_properties.suffixes(comparators.STUDY),
+    )
+    seeds |= law.declared_sample_seeds(
         arms.STUDY,
         arms.PRIMARY_REPLICATES,
         arms_properties.PROPERTY_DRAWS,
@@ -190,6 +202,12 @@ def declared_sample_seeds() -> set[int]:
         ep.PRIMARY_REPLICATES,
         ep_properties.PROPERTY_DRAWS,
         ep_properties.suffixes(ep.STUDY),
+    )
+    seeds |= law.declared_sample_seeds(
+        ovb_limits.STUDY,
+        ovb_limits.PRIMARY_REPLICATES,
+        ovb_limits_properties.PROPERTY_DRAWS,
+        ovb_limits_properties.suffixes(ovb_limits.STUDY),
     )
     return seeds
 

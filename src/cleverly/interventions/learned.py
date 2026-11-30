@@ -67,21 +67,15 @@ __all__ = [
     "EP_OPTIMAL_MODIFIERS_REFUSAL",
     "EP_RULE_MODIFIER_REFUSAL",
     "LEARNED_RULE_ARM_REMEDY",
-    "LEARNED_RULE_BENCHMARK_REFUSAL",
     "LEARNED_RULE_CONFIGURATION",
     "LEARNED_RULE_EVALUE_REFUSAL",
-    "LEARNED_RULE_IN_SAMPLE_BENCHMARK_REFUSAL",
-    "LEARNED_RULE_LIMITS",
     "LEARNED_RULE_REMEDY",
     "LEARNED_RULE_TILT_REFUSAL",
     "LOSSES",
+    "NATURAL_COURSE_TARGET",
     "OPTIMAL_CONTRAST_TARGET",
     "OPTIMAL_REPLAY_TARGET_KIND",
-    "OPTIMAL_RULE_BENCHMARK_REFUSAL",
     "OPTIMAL_RULE_DOUBLY_ROBUST_NU2",
-    "OPTIMAL_RULE_LIMITS",
-    "OPTIMAL_RULE_REPLAY_REGIMES_REFUSAL",
-    "OPTIMAL_RULE_REPLAY_STRATA_REFUSAL",
     "OPTIMAL_RULE_TARGET",
     "OPTIMAL_TARGET_KIND",
     "RULE_CLASS",
@@ -99,7 +93,9 @@ __all__ = [
     "freeze_learned_rule",
     "frozen_level_refusal",
     "frozen_rule_replay",
+    "has_comparator",
     "in_sample_learner_condition",
+    "learned_rule_benchmark_refusal",
     "learned_rule_configuration_refusal",
     "learned_rule_estimands",
     "learned_rule_record",
@@ -109,10 +105,13 @@ __all__ = [
     "learned_rule_splits_refusal",
     "learned_rule_treat",
     "mean_over_splits",
+    "natural_course_intermediate_refusal",
+    "natural_course_of",
     "optimal_rule_requested",
     "realized_arms",
     "refuse_learned_rule_composition",
     "reports_optimal_rule",
+    "rule_inputs",
     "stacked_fold_estimates",
 ]
 
@@ -221,9 +220,6 @@ LEARNED_RULE_REMEDY = LEARNED_RULE_IN_SAMPLE
 #: rare arm.  A one-unit arm gives no sound fit under either scheme.
 LEARNED_RULE_ARM_REMEDY = f"collect more observations at the rare arm, or {LEARNED_RULE_IN_SAMPLE}"
 
-#: The roadmap part that holds the limits and the benchmark of the learned-rule bound.
-_X11_N2 = "X11 (n2) in docs/roadmap.md"
-
 #: The reason every sensitivity analysis of a learned-rule fit shares.  Each analysis
 #: appends the roadmap row that holds its own missing work.
 _LEARNED_RULE_TARGET = (
@@ -232,48 +228,66 @@ _LEARNED_RULE_TARGET = (
     "fit estimates a different target"
 )
 
-#: Why ``benchmark`` refuses a cross-fitted learned-rule fit.  The omitted-variable bound
-#: itself reads the fit's own fold rules, held fixed, and needs no refit.
-LEARNED_RULE_BENCHMARK_REFUSAL = Refusal(
-    RefusalReason.IMPLEMENTATION_GAP,
-    "benchmark refits the model without the named covariates, and on a learned-rule fit the "
-    "refit relearns the rule inside each training fold, so the short model would estimate "
-    "the value of other rules. A short model that holds the fit's rules fixed needs every "
-    "fold's rule at every row, and the frozen-rule replay holds one realized rule per row "
-    f"({_X11_N2}).",
-    alternative=(
-        "Read omitted_variable_bounds() and robustness_value() at declared strengths, which "
-        "hold the fit's fold rules fixed and refit nothing."
-    ),
-    roadmap="X11",
-)
 
-#: Why ``benchmark`` refuses an in-sample learned-rule fit (``cross_fit=False``).  Its one
-#: rule is every row's rule, so the frozen-rule replay holds it, and a short model that keeps
-#: it fixed is well posed.  That benchmark is not built.
-LEARNED_RULE_IN_SAMPLE_BENCHMARK_REFUSAL = Refusal(
-    RefusalReason.IMPLEMENTATION_GAP,
-    "benchmark refits the model without the named covariates, and on a learned-rule fit the "
-    "refit relearns the rule, so the short model would estimate the value of another rule. "
-    "This in-sample fit (cross_fit=False) has one rule, the rule of every row, so a short "
-    "model that holds it fixed, as the frozen-rule replay does, is well posed. That "
-    f"benchmark is not built ({_X11_N2}).",
-    alternative=(
-        "Read omitted_variable_bounds() and robustness_value() at declared strengths, which "
-        "hold the fit's rule fixed and refit nothing."
-    ),
-    roadmap="X11",
-)
+def rule_inputs(rule: LearnedRule, covariates: Sequence[str]) -> tuple[str, ...]:
+    """Return the covariates among ``covariates`` that the learned rule reads.
 
-#: Why the omitted-variable bound of a learned-rule fit publishes no confidence limit.
-LEARNED_RULE_LIMITS = (
-    "a learned-rule fit: the omitted-variable bound of its value is a point bound. Its estimate of "
-    "nu^2 evaluates every fold's rule at every row, so V - 1 of the V rules read rows they "
-    "were learned on, and a standard error would need a Donsker-type condition on the rule "
-    "learners, which condition C5 of the learned-rule contract does not make. Replacing the "
-    "fold rules by their common limit would instead need a margin rate, which condition C3 "
-    f"does not give ({_X11_N2})."
-)
+    Every loss but ``"ep"`` learns from the outcome regression or a pseudo-outcome given every
+    adjustment covariate, so its rules read each one.  ``loss="ep"`` reads its ``modifiers``
+    only.
+
+    Parameters
+    ----------
+    rule : LearnedRule
+        The declared rule.
+    covariates : sequence of str
+        Adjustment covariates, named as the fit's ``adjustment`` names them.
+
+    Returns
+    -------
+    tuple of str
+        The covariates the rule reads, in the order of ``covariates``.
+    """
+    if rule.loss != "ep":
+        return tuple(covariates)
+    modifiers = set(rule.modifiers.columns)
+    return tuple(name for name in covariates if name in modifiers)
+
+
+def learned_rule_benchmark_refusal(read: Sequence[str]) -> Refusal:
+    """Return why a benchmark that drops covariates the learned rules read is refused.
+
+    With the dropped covariates observed, the value of rules that read them is, on the short
+    model, the value of the rules averaged over the dropped covariates given the rest, which
+    is another target.  The benchmark reads the long and short fits as one functional under
+    Assumption 2 and Theorem 2 of Chernozhukov et al. (arXiv:2112.13398v6, Sec 3.1), which
+    need the functional at the short regression to read the remaining covariates only.
+
+    Parameters
+    ----------
+    read : sequence of str
+        The named covariates that the rules read, at least one.
+
+    Returns
+    -------
+    Refusal
+        An ``INVALID_DECLARATION`` record.
+    """
+    names = ", ".join(repr(name) for name in read)
+    return Refusal(
+        RefusalReason.INVALID_DECLARATION,
+        f"benchmark refits the model without {names}, and this fit's learned rules read "
+        f"{'it' if len(read) == 1 else 'them'}, so the short model would estimate another "
+        "target: the value of the rules averaged over the dropped covariates given the rest, "
+        "not the value of the rules. The benchmark compares two fits of one parameter.",
+        alternative=(
+            "Benchmark covariates the rules do not read: fit LearnedRule(loss='ep', "
+            "modifiers=...) with modifiers that exclude them, or benchmark the value of the "
+            "optimal rule (OptimalRuleValue), whose gains are uniform over rules of the "
+            "remaining covariates."
+        ),
+    )
+
 
 #: Why the E-value refuses a learned-rule fit.  No E-value of a regime contrast ships.
 LEARNED_RULE_EVALUE_REFUSAL = (
@@ -290,71 +304,27 @@ LEARNED_RULE_TILT_REFUSAL = (
 _X11 = "X11 ({part}) in docs/roadmap.md"
 _F27 = "F27 in docs/roadmap.md"
 
-#: Why ``benchmark`` refuses a fit of the value of the optimal rule (X11 (f3)).  The bound
-#: itself reads the fit's fold rules and the treatment mechanism and needs no refit.
-OPTIMAL_RULE_BENCHMARK_REFUSAL = Refusal(
-    RefusalReason.IMPLEMENTATION_GAP,
-    "benchmark of the value of the optimal rule is not built. It refits the model without "
-    "the named covariates, and on a learned-rule fit the refit relearns the rule, so the "
-    "short model's gain statistics would compare the values of different rules, and no "
-    "witness relates them to the uniform strengths the bound of the optimal value reads "
-    f"({_X11_N2}).",
-    alternative=(
-        "Read omitted_variable_bounds() and robustness_value() at declared strengths, which "
-        "refit nothing."
-    ),
-    roadmap="X11",
-)
-
-#: Why the omitted-variable bound of the value of the optimal rule publishes no confidence
-#: limit (X11 (f3)).  The in-sample fit refuses them too, unlike the learned-rule value.
-OPTIMAL_RULE_LIMITS = (
-    "a fit of the value of the optimal rule: its omitted-variable bound is a point bound. The "
-    "upper side reads nu^2_sup = E[max_a 1/g(a | W)], a maximum over arms that is not "
-    "differentiable where two arms' probabilities tie, so it has no influence curve, and the "
-    "lower side is the learned-rule point bound, whose fold rules read rows they were learned "
-    f"on ({_X11_N2})."
-)
-
-#: Why ``nu2_estimator="doubly_robust"`` refuses the bound of the optimal value (X11 (f3)).
+#: Why ``nu2_estimator="doubly_robust"`` refuses the bound of the optimal value with an
+#: estimated mechanism (X11 (n2)).  With every mechanism known the estimate is exact and runs.
 OPTIMAL_RULE_DOUBLY_ROBUST_NU2 = Refusal(
     RefusalReason.INFERENCE_GAP,
-    "the omitted-variable bound of the value of the optimal rule reads nu^2_sup = "
-    "E[max_a 1/g(a | W)] on its upper side, and a doubly robust estimate of it needs the "
-    "influence function of a maximum over arms, which is not differentiable where two arms' "
-    f"probabilities tie ({_X11_N2}).",
+    "nu2_estimator='doubly_robust' on the bound of the value of the optimal rule with an "
+    "estimated mechanism: the side the rule's value pushes reads the setting's nu^2_sup, the "
+    "mean over W of the largest second moment over arms. A doubly robust estimate scores the "
+    "arm at which the setting's second moment is largest under the estimated mechanism. Where "
+    "two arms tie at that maximum, as at every row of a balanced randomized design, the "
+    "estimated choice has no limit, so the estimate has no limiting influence curve. Near a "
+    "tie it falls short of nu^2_sup by the regret of that choice, which is negligible only "
+    "under a margin condition on the mechanism, an assumption the fit cannot check (F27 in "
+    "docs/roadmap.md).",
     alternative=(
-        "Pass nu2_estimator='auto', which reads the plug-in nu^2_sup on the upper side and the "
-        "doubly robust learned-rule nu^2 on the lower side, or nu2_estimator='plugin' for both."
+        "Pass nu2_estimator='auto', which reads the plug-in nu^2_sup for the point bound "
+        "and the doubly robust majorant M_K >= nu^2_sup, which has a curve, for that side's "
+        "limit. Without an intermediate, supplying the known treatment mechanism "
+        "(treatment_probabilities=) makes the doubly robust estimate exact. With an "
+        "intermediate its mechanism is always estimated, so 'auto' is the only route."
     ),
-    roadmap="X11",
-)
-
-#: Why ``simulated_confounding`` refuses a fit of the value of the optimal rule beside known
-#: regimes (X11 (f4)).
-OPTIMAL_RULE_REPLAY_REGIMES_REFUSAL = Refusal(
-    RefusalReason.IMPLEMENTATION_GAP,
-    "simulated_confounding of the value of the optimal rule beside known regimes "
-    "(interventions=) is not built. Each cell relearns the rule, and the replay would also "
-    "rebuild every known regime and its contrast with the relearned rule on the perturbed "
-    f"table, which no witness checks ({_X11.format(part='f4')}).",
-    alternative=(
-        "Replay the value of the optimal rule on a fit without interventions=, and each known "
-        "regime on a fit of TMLE(interventions=[...])."
-    ),
-    roadmap="X11",
-)
-
-#: Why ``simulated_confounding`` refuses a fit of the value of the optimal rule with
-#: baseline strata (X11 (f4)).
-OPTIMAL_RULE_REPLAY_STRATA_REFUSAL = Refusal(
-    RefusalReason.IMPLEMENTATION_GAP,
-    "simulated_confounding of the value of the optimal rule with baseline strata (strata=) is "
-    "not built. Each cell would relearn the rule and report every stratum's fold-evaluated "
-    "optimal value on the perturbed table, and no witness checks a relearning replay of "
-    f"stratum values ({_X11.format(part='f4')}).",
-    alternative="Replay the value of the optimal rule on a fit without strata=.",
-    roadmap="X11",
+    roadmap="F27",
 )
 
 
@@ -692,11 +662,24 @@ class FrozenLearnedRule(LearnedRule):
         without one.  Each level of a controlled-direct-effect fit learns its own rules
         (X11 (j)), so a replay at another level, or without the intermediate, refuses
         (:func:`frozen_level_refusal`).
+    fold_rules : tuple of numpy.ndarray or None
+        Every fold's rule at every row, one ``(n, V)`` ``int8`` matrix of arm codes per split
+        of the original fit, in the order of ``result.repeats``, or ``None`` for the replay
+        of one realized rule per row.  With them a refit on the original folds evaluates the
+        split's report with every fold rule held fixed, so the omitted-variable bound and
+        :func:`~cleverly.sensitivity.benchmark` read the same combined regime as on the
+        original fit (``freeze_learned_rule(result, fold_rules=True)``).  ``treat`` is then
+        the realized rule of the first split.
+    folds : tuple of Folds
+        The outer folds of each split, the columns of the matching ``fold_rules`` matrix.
+        A refit picks the matrix whose folds equal its own.  Empty without ``fold_rules``.
     """
 
     treat: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=np.int8), compare=False)
     levels: tuple[Any, ...] = field(default=(), compare=False)
     intermediate_level: float | None = field(default=None, compare=False)
+    fold_rules: tuple[np.ndarray, ...] | None = field(default=None, compare=False)
+    folds: tuple[Folds, ...] = field(default=(), compare=False)
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -705,6 +688,25 @@ class FrozenLearnedRule(LearnedRule):
             raise DataError("FrozenLearnedRule treat= holds one int8 arm code per row")
         object.__setattr__(self, "treat", values.copy())
         object.__setattr__(self, "levels", tuple(self.levels))
+        object.__setattr__(self, "folds", tuple(self.folds))
+        if self.fold_rules is None:
+            if self.folds:
+                raise DataError("FrozenLearnedRule folds= goes with fold_rules= only")
+            return
+        matrices = tuple(np.asarray(matrix).copy() for matrix in self.fold_rules)
+        if not matrices or len(matrices) != len(self.folds):
+            raise DataError(
+                "FrozenLearnedRule fold_rules= holds one matrix per split, and folds= the "
+                f"folds of each; got {len(matrices)} matrices and {len(self.folds)} splits"
+            )
+        for matrix, folds in zip(matrices, self.folds, strict=True):
+            shape = (values.size, int(folds.n_folds))
+            if matrix.dtype != np.int8 or matrix.shape != shape or np.any(matrix < 0):
+                raise DataError(
+                    "each FrozenLearnedRule fold_rules= matrix holds int8 arm codes, one row "
+                    f"per row of treat= and one column per fold: shape {shape}"
+                )
+        object.__setattr__(self, "fold_rules", matrices)
 
     def rows(self, rows: np.ndarray) -> FrozenLearnedRule:
         """Return the frozen rule of the rows ``rows`` of the original fit, in that order.
@@ -719,7 +721,17 @@ class FrozenLearnedRule(LearnedRule):
         -------
         FrozenLearnedRule
             The rule of the selected rows.
+
+        Raises
+        ------
+        DataError
+            If the rule holds fold rules, whose columns are the original fit's folds.
         """
+        if self.fold_rules is not None:
+            raise DataError(
+                "a FrozenLearnedRule with fold_rules= replays the rows of the original fit in "
+                "place, because each matrix's columns are that fit's folds"
+            )
         return replace(self, treat=self.treat[np.asarray(rows, dtype=int)])
 
 
@@ -770,29 +782,50 @@ def learned_rule_splits_refusal(
     )
 
 
-def freeze_learned_rule(result: Any) -> FrozenLearnedRule:
+def freeze_learned_rule(result: Any, *, fold_rules: bool = False) -> FrozenLearnedRule:
     """Return the realized fold rules of a learned-rule fit, one value per row.
 
     Parameters
     ----------
     result : TMLEResult
-        A learned-rule fit of one split.
+        A learned-rule fit of one split, or of any number of splits with ``fold_rules``.
+    fold_rules : bool
+        Also hold every fold's rule at every row of every split, with the folds of each, so
+        that a refit on those folds evaluates the fit's own report with its rules fixed.
+        :func:`~cleverly.sensitivity.benchmark` reads it.
 
     Returns
     -------
     FrozenLearnedRule
         The rule of the fit under its own name, loss and learner. ``treat`` is the arm
-        code that each row's fold rule assigns, and ``levels`` the fit's treatment levels.
+        code that each row's fold rule assigns (of the first split, with ``fold_rules``), and
+        ``levels`` the fit's treatment levels.
 
     Raises
     ------
     CapabilityError
-        If the fit combines more than one split (:func:`learned_rule_splits_refusal`).
+        If the fit combines more than one split and ``fold_rules`` is false
+        (:func:`learned_rule_splits_refusal`), or if ``fold_rules`` is true and the fit
+        stores no fold rule, as a replay of one realized rule per row does.
     """
-    refusal = learned_rule_splits_refusal("freeze_learned_rule", result.n_repeats)
-    if refusal is not None:
-        raise CapabilityError.from_refusal(refusal)
-    values = realized_arms(result.nuisance.regimes)
+    matrices: tuple[np.ndarray, ...] | None = None
+    folds: tuple[Folds, ...] = ()
+    if fold_rules:
+        stored = [_stored_fold_rules(repeat.nuisance) for repeat in result.repeats]
+        if any(matrix is None for matrix in stored):
+            raise CapabilityError(
+                "freeze_learned_rule(fold_rules=True) reads every fold's rule at every row, "
+                "and this fit evaluates a FrozenLearnedRule of one realized rule per row, "
+                "which stores no fold rule. Freeze the learned-rule fit it was frozen from.",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+        matrices = tuple(np.asarray(matrix, dtype=np.int8) for matrix in stored)
+        folds = tuple(repeat.nuisance.folds for repeat in result.repeats)
+    else:
+        refusal = learned_rule_splits_refusal("freeze_learned_rule", result.n_repeats)
+        if refusal is not None:
+            raise CapabilityError.from_refusal(refusal)
+    values = realized_arms(result.repeats[0].nuisance.regimes)
     rule = result.estimator.learned_rule
     level = getattr(result, "intermediate_value", None)
     return FrozenLearnedRule(
@@ -800,6 +833,8 @@ def freeze_learned_rule(result: Any) -> FrozenLearnedRule:
         values,
         tuple(result.data.treatment_levels),
         None if level is None else float(level),
+        matrices,
+        folds,
         loss=rule.loss,
         learner=rule.learner,
         modifiers=rule.modifiers,
@@ -954,6 +989,8 @@ def learned_rule_treat(
                 f"{list(rule.levels)}, and the refit has {list(levels)}, so its arm codes "
                 "would name other arms"
             )
+        if rule.fold_rules is not None:
+            return _frozen_fold_rules(data, nuisance, rule)
         if int(np.max(rule.treat, initial=0)) >= data.n_arms:
             raise DataError(
                 f"the frozen learned rule assigns an arm code above {data.n_arms - 1}, the "
@@ -981,6 +1018,39 @@ def learned_rule_treat(
         sieve=rule.sieve,
         alpha=alpha,
     )
+
+
+def _frozen_fold_rules(
+    data: CausalData, nuisance: NuisanceEstimates, rule: FrozenLearnedRule
+) -> tuple[np.ndarray, None, np.ndarray]:
+    """The stored fold rules of the split whose folds are the refit's, and its realized rule.
+
+    A refit on the original folds (``refit(frozen_folds=...)``) draws, split by split, the
+    folds that one stored matrix's columns follow, so the matrix is picked by its folds.
+    """
+    assert rule.fold_rules is not None
+    assignment = np.asarray(nuisance.folds.assignment)
+    matches = [
+        matrix
+        for matrix, folds in zip(rule.fold_rules, rule.folds, strict=True)
+        if folds.n_folds == nuisance.folds.n_folds
+        and np.array_equal(np.asarray(folds.assignment), assignment)
+    ]
+    if not matches or any(not np.array_equal(matrix, matches[0]) for matrix in matches[1:]):
+        raise DataError(
+            "the frozen learned rule holds the fold rules of the original folds, and this "
+            "refit's folds are "
+            + ("none of them" if not matches else "those of two splits with other rules")
+            + ". Refit on the original folds (frozen_folds=) to replay them."
+        )
+    matrix = matches[0]
+    if int(np.max(matrix, initial=0)) >= data.n_arms:
+        raise DataError(
+            f"the frozen learned rule assigns an arm code above {data.n_arms - 1}, the "
+            f"last code of the refit's {data.n_arms} arms"
+        )
+    realized = matrix[np.arange(assignment.size), assignment.astype(int)]
+    return np.asarray(realized, dtype=np.int8), None, matrix
 
 
 @dataclass(frozen=True)
@@ -1133,6 +1203,9 @@ class LearnedRuleRecord:
     known_regimes : tuple of str
         The names of the known regimes declared beside the rule (``interventions=``), or
         ``()``.
+    natural_course : str or None
+        The name of the :class:`~cleverly.interventions.NaturalCourse` declared beside the
+        rule, or ``None``.
 
     Attributes
     ----------
@@ -1154,6 +1227,7 @@ class LearnedRuleRecord:
     weighted: bool = False
     strata: tuple[str, ...] = ()
     known_regimes: tuple[str, ...] = ()
+    natural_course: str | None = None
 
     @property
     def n_splits(self) -> int:
@@ -1434,11 +1508,15 @@ class LearnedRuleRecord:
                 "restricted to a stratum is that stratum's optimal rule, and the marginal "
                 "estimate is the share mixture of the stratum values."
             )
-        if self.known_regimes:
+        comparators = (
+            *self.known_regimes,
+            *(() if self.natural_course is None else (self.natural_course,)),
+        )
+        if comparators:
             out += (
                 " Each contrast ate_optimal_rule[...] targets the optimal value minus the "
-                f"value of a known regime ({', '.join(self.known_regimes)}), and it inherits "
-                "the regret of the learned rules, while the known regime's value carries "
+                f"value of a comparator ({', '.join(comparators)}), and it inherits "
+                "the regret of the learned rules, while the comparator's value carries "
                 "none."
             )
         return out
@@ -1671,6 +1749,11 @@ def fold_rules(nuisance: NuisanceEstimates) -> np.ndarray | None:
         raise ValueError("realized_arms needs the regime set of a learned-rule fit")
     values = np.asarray(regimes.values)
     return check_fold_rules(rules, realized_arms(regimes), nuisance.folds, n_arms=values.shape[1])
+
+
+#: :func:`fold_rules` under a name that the ``fold_rules=`` keyword of
+#: :func:`freeze_learned_rule` does not shadow.
+_stored_fold_rules = fold_rules
 
 
 def check_fold_rules(
@@ -1926,6 +2009,7 @@ def learned_rule_record(
     weighted: bool = False,
     strata: Sequence[str] = (),
     known_regimes: Sequence[str] = (),
+    natural_course: str | None = None,
 ) -> LearnedRuleRecord:
     """Build the record of a learned-rule fit from the records of its splits.
 
@@ -1950,6 +2034,8 @@ def learned_rule_record(
         The baseline strata columns, or ``()``.
     known_regimes : sequence of str
         The names of the known regimes beside the rule, or ``()``.
+    natural_course : str or None
+        The name of the natural course beside the rule, or ``None``.
 
     Returns
     -------
@@ -1970,6 +2056,7 @@ def learned_rule_record(
         weighted=bool(weighted),
         strata=tuple(str(name) for name in strata),
         known_regimes=tuple(str(name) for name in known_regimes),
+        natural_course=None if natural_course is None else str(natural_course),
     )
 
 
@@ -1998,7 +2085,98 @@ CONTRAST_TARGETS: tuple[str, ...] = (
     "ey_known_regime",
     "ate_learned_rule",
     OPTIMAL_CONTRAST_TARGET,
+    "ey_natural_course",
 )
+
+#: The target of the natural-course mean declared beside a learned rule
+#: (:class:`~cleverly.interventions.NaturalCourse`).  It is reported only when one is declared.
+NATURAL_COURSE_TARGET = "ey_natural_course"
+
+
+def natural_course_of(estimator: Any) -> Any:
+    """The :class:`~cleverly.interventions.NaturalCourse` declared beside the rule, or ``None``.
+
+    Parameters
+    ----------
+    estimator : TMLE
+        The estimator.
+
+    Returns
+    -------
+    NaturalCourse or None
+        The declared natural course of a learned-rule fit, or ``None``.
+    """
+    if getattr(estimator, "learned_rule", None) is None:
+        return None
+    return getattr(estimator, "natural_course", None)
+
+
+def has_comparator(estimator: Any) -> bool:
+    """Whether a learned-rule fit declares any comparator beside the rule.
+
+    A comparator is a known regime of ``interventions=`` or a natural course.  Every check
+    of the learned-rule path that asks whether the fit reports contrasts reads this, so a
+    fit whose one comparator is the natural course reports its contrast.
+
+    Parameters
+    ----------
+    estimator : TMLE
+        The estimator.
+
+    Returns
+    -------
+    bool
+        ``True`` when a known regime or a natural course is declared.
+    """
+    return bool(getattr(estimator, "interventions", ())) or natural_course_of(estimator) is not None
+
+
+def natural_course_intermediate_refusal(
+    intermediate_name: str, *, holder: str, level: float | None = None
+) -> Refusal:
+    """The refusal of a natural course beside a learned rule that holds an intermediate.
+
+    The learned rule's value holds the intermediate at a level, and the natural course reads
+    the observed course, in which it is not held, so their difference is not a contrast of
+    two interventions.
+
+    Parameters
+    ----------
+    intermediate_name : str
+        The name of the intermediate column.
+    holder : str
+        The declaration that holds the level, such as
+        ``"LearnedRuleContrast(intermediate=1)"``.
+    level : float or None
+        The held level, or ``None`` when the fit holds each level in turn.
+
+    Returns
+    -------
+    Refusal
+        A ``different_estimand`` record.
+    """
+    held = "at each level z" if level is None else f"at {level:g}"
+    return Refusal(
+        RefusalReason.DIFFERENT_ESTIMAND,
+        f"{holder} holds {intermediate_name} {held} in the learned rule's value, and "
+        f"NaturalCourse() reads the observed course, in which {intermediate_name} is not "
+        "held. Their difference mixes a controlled value with an uncontrolled one, which is "
+        "not a contrast of two interventions.",
+        alternative=(
+            "Compare with a known regime at the held level, such as Static(0), or drop "
+            "intermediate= to compare with the natural course."
+        ),
+    )
+
+
+def _comparator_names(estimator: Any) -> list[str]:
+    """The names of the declared comparators: the known regimes, then the natural course."""
+    names = [str(item.name) for item in tuple(getattr(estimator, "interventions", ()) or ())]
+    natural = natural_course_of(estimator)
+    if natural is not None:
+        names.append(str(natural.name))
+    return names
+
 
 #: The names that read the learned column as the value of the learned rules.  A fit of the
 #: value of the optimal rule reports none of them (X11 (f), (f3)).
@@ -2040,12 +2218,17 @@ def learned_rule_estimands(estimator: Any, names: Sequence[str]) -> tuple[str, .
     """
     if getattr(estimator, "learned_rule", None) is None:
         return tuple(names)
-    known = bool(getattr(estimator, "interventions", ()))
+    known = has_comparator(estimator)
+    natural = natural_course_of(estimator) is not None
     if optimal_rule_requested(estimator):
         if not known:
             return (OPTIMAL_RULE_TARGET,)
         written = _requested(getattr(estimator, "estimands", None))
-        contrasts = ("ey_known_regime", OPTIMAL_CONTRAST_TARGET)
+        contrasts = (
+            "ey_known_regime",
+            *((NATURAL_COURSE_TARGET,) if natural else ()),
+            OPTIMAL_CONTRAST_TARGET,
+        )
         asked = tuple(name for name in contrasts if name in written)
         return (OPTIMAL_RULE_TARGET, *(asked or contrasts))
     rest = [
@@ -2053,6 +2236,7 @@ def learned_rule_estimands(estimator: Any, names: Sequence[str]) -> tuple[str, .
         for name in names
         if name not in ("ey_learned_rule", OPTIMAL_RULE_TARGET)
         and (known or name not in CONTRAST_TARGETS)
+        and (natural or name != NATURAL_COURSE_TARGET)
     ]
     return ("ey_learned_rule", *rest)
 
@@ -2109,7 +2293,9 @@ def learned_rule_retarget_refusal(estimator: Any, requested: Sequence[str]) -> R
     family = _family_refusal(estimator, requested)
     if family is not None:
         return family
-    if getattr(estimator, "interventions", ()):
+    if has_comparator(estimator) and (
+        natural_course_of(estimator) is not None or NATURAL_COURSE_TARGET not in requested
+    ):
         return None
     if not any(name in CONTRAST_TARGETS for name in requested):
         return None
@@ -2166,16 +2352,21 @@ def _contrast_refusal(estimator: Any, requested: Sequence[str] | None = None) ->
     refused too, because every reported name would be ambiguous.  ``requested`` replaces
     the estimator's ``estimands=`` for a retarget, which names its own targets.
     """
-    interventions = tuple(getattr(estimator, "interventions", ()) or ())
     reference = getattr(estimator, "reference", None)
     rule = estimator.learned_rule
-    names = [str(item.name) for item in interventions]
-    if not interventions:
-        written = (
-            _requested(getattr(estimator, "estimands", None))
-            if requested is None
-            else tuple(requested)
+    names = _comparator_names(estimator)
+    written = (
+        _requested(getattr(estimator, "estimands", None)) if requested is None else tuple(requested)
+    )
+    if NATURAL_COURSE_TARGET in written and natural_course_of(estimator) is None:
+        # R-d9: the natural-course mean is reported only beside a declared natural course.
+        return Refusal(
+            RefusalReason.INVALID_DECLARATION,
+            "estimands= names ey_natural_course, and interventions= declares no "
+            "NaturalCourse(), so the fit has no natural-course mean to report.",
+            alternative="Add NaturalCourse() to interventions= beside the learned rule.",
         )
+    if not has_comparator(estimator):
         asked = [name for name in written if name in CONTRAST_TARGETS]
         if asked or reference is not None:
             named = [
@@ -2184,16 +2375,25 @@ def _contrast_refusal(estimator: Any, requested: Sequence[str] | None = None) ->
             ]
             return Refusal(
                 RefusalReason.INVALID_DECLARATION,
-                f"{' and '.join(named)} on a learned-rule fit read a known regime declared "
-                "beside the rule with interventions=, and this fit declares none. Its one "
-                "estimand is the value of its learned column, which has no contrast.",
+                f"{' and '.join(named)} on a learned-rule fit read a comparator declared "
+                "beside the rule with interventions=, a known regime or NaturalCourse(), and "
+                "this fit declares none. Its one estimand is the value of its learned column, "
+                "which has no contrast.",
                 alternative=(
-                    "Declare the known regimes to compare against, for example "
-                    "interventions=[Static(1)], or drop "
+                    "Declare the comparators, for example interventions=[Static(1)] or "
+                    "interventions=[NaturalCourse()], or drop "
                     f"{' and '.join(named)} to fit the learned-rule value alone."
                 ),
             )
         return None
+    if len(set(names)) != len(names):
+        repeated = next(name for name in names if names.count(name) > 1)
+        return Refusal(
+            RefusalReason.INVALID_DECLARATION,
+            f"two comparators of interventions= are both named {repeated!r}, so the reported "
+            "values and contrasts could not tell them apart.",
+            alternative="Give each comparator its own name=.",
+        )
     if rule.name in names:
         return Refusal(
             RefusalReason.INVALID_DECLARATION,
@@ -2329,7 +2529,12 @@ def _optimal_configuration_refusal(estimator: Any) -> Refusal | None:
     rule, refuses as it does for the learned-rule value.
     """
     names = list(_requested(getattr(estimator, "estimands", None)))
-    admitted = (OPTIMAL_RULE_TARGET, "ey_known_regime", OPTIMAL_CONTRAST_TARGET)
+    admitted = (
+        OPTIMAL_RULE_TARGET,
+        "ey_known_regime",
+        NATURAL_COURSE_TARGET,
+        OPTIMAL_CONTRAST_TARGET,
+    )
     others = [name for name in names if name not in admitted]
     if others:
         contrast = (
@@ -2354,7 +2559,11 @@ def _optimal_configuration_refusal(estimator: Any) -> Refusal | None:
 
 
 def _data_refusal(
-    data: CausalData, rule: LearnedRule | None = None, *, optimal: bool = False
+    data: CausalData,
+    rule: LearnedRule | None = None,
+    *,
+    optimal: bool = False,
+    natural_course: bool = False,
 ) -> Refusal | None:
     """The data rows of the learned-rule refusal table: the declarations no setting repairs.
 
@@ -2362,6 +2571,8 @@ def _data_refusal(
     ``rule`` is the declared rule, which the row of a rule learner on more than two arms
     reads.  ``None`` skips that row.  ``optimal`` is whether the fit targets the value of
     the optimal rule, which the row of an EP rule's modifiers reads (R12).
+    ``natural_course`` is whether a natural course is declared beside the rule, which the
+    row of an intermediate reads.
     """
     if data.is_continuous_treatment:
         return _gap(
@@ -2452,6 +2663,10 @@ def _data_refusal(
     ep_refusal = _ep_modifier_refusal(data, rule, optimal=optimal)
     if ep_refusal is not None:
         return ep_refusal
+    if data.has_intermediate and natural_course:
+        return natural_course_intermediate_refusal(
+            str(data.intermediate_name or "Z"), holder="TMLE(learned_rule=...)"
+        )
     if data.has_strata and data.cluster is not None:
         return _gap(
             "a learned rule with baseline strata (strata=) and clusters (id=) is refused under "
@@ -2769,11 +2984,13 @@ def ep_rule_condition(estimator: Any) -> Refusal | None:
     """Return the support condition of a cross-fitted EP rule fit that no study measured.
 
     The registered ``learned-rule-ep`` study fits ``LearnedRule(loss="ep", modifiers=...)``
-    with ``sieve=None``, which reads ``Sieve.default(modifiers)`` with its size chosen by
-    cross-validation, and ``learner=None``, the least-squares final stage.  A declared sieve
-    (another basis, a fixed size or a schedule) or a declared final learner changes the curve
-    each fold's rule reads, and no study measured it.  Such a fit runs, labelled
-    experimental.  The support key holds neither choice, so the rows ``T51`` and
+    with the default sieve and the least-squares final stage. The registered
+    ``learned-rule-ep-declared`` study fits a declared fixed-size sieve and a declared final
+    learner, for the learned-rule value at both laws and, with the declared sieve, for the value
+    of the optimal rule. Its optimal-value cell with the declared learner states no verdict:
+    its truth is the value of the optimal rule, and no limit is claimed for a final learner, so
+    it measures that learner's regret, which no claim covers. That fit runs, labelled
+    experimental. The support key holds neither the sieve nor the learner, so the row
     ``T51.optimal`` would otherwise cover it.
 
     Parameters
@@ -2784,32 +3001,26 @@ def ep_rule_condition(estimator: Any) -> Refusal | None:
     Returns
     -------
     Refusal or None
-        An ``INFERENCE_GAP`` condition that names the declared choices, or ``None`` for a fit
-        that is not a cross-fitted EP rule fit or that uses the measured curve.
+        An ``INFERENCE_GAP`` condition for a cross-fitted EP rule fit of the optimal value with a
+        declared final learner, or ``None`` for every other fit.
     """
     rule = getattr(estimator, "learned_rule", None)
     if rule is None or rule.loss != "ep" or not estimator.cross_fit:
         return None
-    from ..bases import Sieve
-
-    declared = []
-    if rule.sieve is not None and rule.sieve != Sieve.default(rule.modifiers):
-        declared.append("a declared sieve=")
-    if rule.learner is not None:
-        declared.append("a declared final learner (learner=)")
-    if not declared:
+    if rule.learner is None or not optimal_rule_requested(estimator):
         return None
     return Refusal(
         RefusalReason.INFERENCE_GAP,
-        f"This EP rule fit uses {' and '.join(declared)}. The registered learned-rule-ep "
-        "study measures the default sieve, Sieve.default(modifiers) with its size chosen by "
-        "cross-validation, with the least-squares final stage, and no study measures another "
-        "curve.",
+        "This EP rule fit of the value of the optimal rule uses a declared final learner "
+        "(learner=). The interval covers the optimal value only up to the regret of the rules "
+        "the learner sets, and no limit is claimed for a final learner. The registered "
+        "learned-rule-ep-declared study measured this fit without a verdict.",
         alternative=(
-            "LearnedRule(loss='ep', modifiers=...) with sieve=None and learner=None is the "
-            "measured fit."
+            "learner=None, the least-squares final stage, with the default or a declared "
+            "sieve= is the measured fit of the optimal value; a declared final learner is "
+            "measured for the learned-rule value (LearnedRuleValue)."
         ),
-        roadmap="P1",
+        roadmap="F42",
     )
 
 
@@ -2845,6 +3056,7 @@ def refuse_learned_rule_composition(
             ``loss="ep"`` with a modifier outside ``W`` (R6)     none, a declaration
             ``ey_optimal_rule`` with ``loss="ep"`` and           none, another estimand
             modifiers narrower than ``W`` (R12)
+            ``NaturalCourse()`` with ``intermediate=``           none, another estimand
     7       ``strata=`` with clusters, ``id=``                   X28
     8       ``repeats`` above 1 with clusters, ``id=``           X11 (i2)
     9       ``n_bootstrap`` above 0                              F27
@@ -2902,7 +3114,8 @@ def refuse_learned_rule_composition(
         rule = estimator.learned_rule
         optimal = optimal_rule_requested(estimator)
     if refusal is None:
-        refusal = _data_refusal(data, rule, optimal=optimal)
+        natural = estimator is not None and natural_course_of(estimator) is not None
+        refusal = _data_refusal(data, rule, optimal=optimal, natural_course=natural)
     if refusal is None and estimator is not None:
         refusal = learned_rule_scheme_refusal(estimator, data)
     if refusal is None and estimator is not None:

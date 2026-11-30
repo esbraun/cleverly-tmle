@@ -11,6 +11,9 @@ a `RiskRatioTilt`, which `cleverly.estimators.TMLE(policies=...)` fits. A vector
 
 A `DoseQuantile` or a `SupportBoundary` tunes the cap of a `Shift` or a `Scale` from the treatment
 law, and `LinearQuantileRegression` is the linear boundary learner of a `SupportBoundary`. A
+`FittedPolicy` takes a fitting step in place of a policy: the fit calls it on each outer fold's
+training rows and estimates the average over folds of the means under each fold's returned
+policy. A
 `Support` declares the interval of doses that a node can take given its history. The fit refuses,
 before any learner, an observed dose outside it and a policy that assigns a dose outside it.
 
@@ -44,6 +47,7 @@ for each split of the folds.
    cleverly.interventions.Static
    cleverly.interventions.Rule
    cleverly.interventions.Stochastic
+   cleverly.interventions.NaturalCourse
    cleverly.longitudinal.DynamicRegimen
    cleverly.longitudinal.each_node
    cleverly.longitudinal.NodeRule
@@ -62,6 +66,7 @@ for each split of the folds.
    cleverly.interventions.DoseQuantile
    cleverly.interventions.SupportBoundary
    cleverly.interventions.LinearQuantileRegression
+   cleverly.interventions.FittedPolicy
    cleverly.interventions.Piecewise
    cleverly.interventions.Piece
    cleverly.interventions.Support

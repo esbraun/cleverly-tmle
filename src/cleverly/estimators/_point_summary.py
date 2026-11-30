@@ -20,8 +20,9 @@ import numpy as np
 
 from .._inference_status import (
     BOUNDARY_NODE_BAND_NOTE,
-    MINIMUM_INTERVAL_CLUSTERS,
+    DEFAULT_POINT_INTERVAL_CLUSTERS,
     NO_CONSTANT_ARM_BANDS,
+    NO_JACKKNIFE_BANDS,
     NO_KNOWN_REGIME_BANDS,
     NO_LOGIT_RANGE_BANDS,
     NO_SIMULTANEOUS_BANDS,
@@ -54,6 +55,7 @@ from ..inference.cluster import (
     positive_mass_clause,
     unequal_cluster_sizes,
 )
+from ..inference.cluster_jackknife import jackknife_summary_line
 from ..inference.influence import (
     BOOTSTRAP_INTERVAL_LABELS,
     bootstrap_diagnostic_reason,
@@ -127,6 +129,8 @@ def base_summary_facts(result: TMLEResult) -> SummaryFacts:
             # The design restricts what the treatment model reads.
             treatment_model += " on " + (", ".join(sources) if sources else "no covariates")
     header: list[tuple[str, str]] = []
+    if config.ratio_route is not None:
+        header.append((vocabulary.POLICY_RATIO, config.ratio_route.describe()))
     data = result.data
     if specs is not None:
         if data.has_missing_outcome:
@@ -228,6 +232,10 @@ def _meaning(result: TMLEResult, name: str) -> str:
     key = result.parameter_keys.get(name)
     target = _target_name(result, name)
     axis = getattr(key, "axis", "arm")
+    if result.intermediate_value is not None and target in vocabulary.CDE_PROJECTION_MEANINGS:
+        return vocabulary.CDE_PROJECTION_MEANINGS[target].format(
+            Z=result.data.intermediate_name or "Z", z=f"{result.intermediate_value:g}"
+        )
     template = vocabulary.ESTIMAND_MEANINGS.get(target or "")
     if template is not None and axis == "arm":
         return _fill(template, result, key, target)
@@ -459,7 +467,7 @@ def _bootstrap(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTa
     assert bootstrap is not None
     rows: list[tuple[Cell, ...]] = []
     diagnostic: dict[str, list[str]] = {}
-    floor = MINIMUM_INTERVAL_CLUSTERS
+    floor = DEFAULT_POINT_INTERVAL_CLUSTERS
     experimental: list[str] = []
     interval_name = ""
     for name, estimate in result.estimates.items():
@@ -551,11 +559,15 @@ class _Clipping:
 def _bounded(result: TMLEResult) -> bool:
     """Whether a treatment-probability bound applies to this fit at all."""
     config = result.config
-    return (
-        config.fits_treatment
-        and config.treatment_mechanism != "known"
-        and not (config.parameter_axis == "policy" and config.continuous_treatment)
-    )
+    if config.parameter_axis == "policy":
+        # A policy's ratio reads the bound only through a categorical factor it changes
+        # (PolicySet.reads_bounded_probability); otherwise no bound moves the estimate.
+        policies = getattr(result.nuisance, "policies", None)
+        if config.continuous_treatment or (
+            policies is not None and not policies.reads_bounded_probability
+        ):
+            return False
+    return config.fits_treatment and config.treatment_mechanism != "known"
 
 
 def _clipping(result: TMLEResult) -> _Clipping:
@@ -931,6 +943,9 @@ def _settings(result: TMLEResult, clipping: _Clipping) -> SummarySection:
         )
     if data.cluster is not None:
         lines.append(f"Clusters: {_cluster_fact(data)}.")
+        jackknife = jackknife_summary_line(result.estimates)
+        if jackknife is not None:
+            lines.append(jackknife)
     if config.treatment_mechanism == "known":
         lines.append("Treatment probabilities are the declared known values; no limit moved one.")
         if getattr(config, "conditional_form", "arm_mean") == "known_score":
@@ -1077,6 +1092,8 @@ def _band_settings(result: TMLEResult) -> list[str]:
         return [NO_SIMULTANEOUS_BANDS]
     if t_reference:
         return [NO_T_REFERENCE_BANDS]
+    if any(getattr(estimate, "jackknife", None) is not None for estimate in estimates.values()):
+        return [NO_JACKKNIFE_BANDS]
     if known_regime_estimates(estimates):
         return [NO_KNOWN_REGIME_BANDS]
     constant = constant_arm_members(estimates)

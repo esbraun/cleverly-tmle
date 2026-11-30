@@ -284,7 +284,7 @@ inherit them through `inference_status`.
 | --- | --- |
 | `smooth_contrast` | the status of its inputs, through `inference_status`. A mix of two fit statuses raises `ValueError`. A mix of a fit status and a parameter status takes the earlier one in `STATUS_RECORDS` |
 | `median_estimates` | the status of its repeats. Any mix raises `ValueError`, a parameter status included, because a median would report one draw's refusal under another draw's name |
-| `variable_importance` | none. Under either `keep_fits` setting, and in `variable_importance_plan`, which shares its checks, it raises the fold-policy refusal first. On each candidate's prepared data it raises the outcome-scale refusal, then asks the hook. It refuses before the first fit. A cross-fitted run of a continuous outcome with no `q_bounds` meets the scale refusal first in two cases. With `delta=`, its fit would raise the arm-indexed refusal first. With a `CTMLE` template, the hook would give its collaborative status |
+| `rank_exposures` | none. Under either `keep_fits` setting, and in `rank_exposures_plan`, which shares its checks, it raises the fold-policy refusal first. On each candidate's prepared data it raises the outcome-scale refusal, then asks the hook. Under `adjustment="max_t"` it then refuses `weights_estimated=True`, then fewer than 40 clusters. It refuses before the first fit. A cross-fitted run of a continuous outcome with no `q_bounds` meets the scale refusal first in two cases. With `delta=`, its fit would raise the arm-indexed refusal first. With a `CTMLE` template, the hook would give its collaborative status |
 | a longitudinal estimator | `cluster_inference_status` on the prepared cluster labels and weights. The fit and the truncation-curve replay pass it through `_estimates` and `_msm_estimates` to each `make_estimate` call. The replay computes the status again from the data and folds of each draw, so the replay of each draw at the fitted bound equals that draw in every field that `_fitted_replay_matches` compares |
 | a longitudinal parameter | `_parameter_status` in `_estimates`: `constant_node_plugin` when `constant_nodes` of its fit, or of its reference fit for a contrast, is not empty and the fit's `boundary_reach` names a kind outside the supplement's reach. Inside the reach the estimate keeps the fit status and carries `node` (`boundary_loadings`). `_msm_estimates` never meets it, because `msm=` refuses a constant cell in the backward pass |
 | a longitudinal parameter, or a point-treatment projection coefficient, under `repeats` above 1 | `with_precedent_status` over the draws, then `median_estimates`. Each draw's estimate of a name takes `precedent_status` of that name's draws, so a `constant_node_plugin` in one draw reaches the report. `median_derived`, `median_covariance` and `median_bands` apply the same stamp before they combine draws. `result.repeats[r].estimates` keep their own statuses |
@@ -445,6 +445,7 @@ axis-keyed consumer decides explicitly. The table gives the rules the fit keeps.
 | fold evaluation | `cv_evaluation=True`, with one pooled fluctuation or one per validation fold; every other report refuses before any learner |
 | the estimate is the `1/V` average of the fold plug-ins | the fold-evaluated report, with each fold's curve centred at its own estimate |
 | no row is refitted | `refute`, the full-refit bootstrap and `repeats` above 1 refuse, because a refit relearns the rules. Every sensitivity analysis refuses too, because no derivation for this target was reviewed |
+| the natural course is not a regime | `NaturalCourse()` sits on the learned-rule state (`TMLE.natural_course`), outside the regime set, the joint fluctuation and the density array. Every reader of `nuisance.regimes` and of the fluctuation sees the fit without it, and a regime fit, a regime target or a longitudinal regimen refuses it before any learner |
 
 [Learned rules](technical-reference/point-treatment-tmle.md#learned-rules) states the contract, and
 [RM30](https://github.com/esbraun/cleverly-tmle/blob/4ce96cda2bda93ba9233026977e3ff63ea3e0003/docs/roadmap.md#rm30-learned-policy-value-evaluation) records its delivery. *Reconsider when* the
@@ -641,6 +642,14 @@ it needs in `requires_replay`, and the shared base applies that gate to every ro
 patch one row by name. `refute` read its slot only while running, and so reported `available=True`
 on a result that carries no estimator.
 
+An exposure-ranking run composes its facades from its candidates' own facades
+(`cleverly._exposure_ranking_assessment`). Each row is composed from the candidates' rows for the same
+request, and each call runs on each candidate's facade, so every gate is the candidate fit's own.
+No gate runs at the level of the run, and the run's `replayability` is a summary that no row
+reads. Anything that reads a run's fits refuses a `keep_fits=False` run with
+`KEEP_FITS_REFUSAL`, the record that `result.fits` raises. A plot that draws one fit's nuisance
+models redirects to `result.fits[candidate]`.
+
 A replay slot reads the checks that its call runs before any learner. The slot `refit_nuisances`
 reads `TMLE._refit_configuration_refusal`. That method runs `_configured_for_refit` and then
 `_preflight_fit_configuration`, which includes `_resolve_estimands_for_data` with every subclass
@@ -744,6 +753,14 @@ moved, that value is the untrimmed one, so a trim never changes a row it does no
 The support rows `G56` cover the trimmed point only, with `LinearRegression` outcome and
 pseudo-outcome regressions, because the trim removes double robustness on the trimmed share;
 their limit says so and that no interval is given (F30).
+
+The hazard path is the second reader. `trimmed_level_weights` in
+`cleverly.longitudinal.ratio_trim` caps every per-node factor of the hazard clever weight at the
+same threshold, at every arm and path slot, and composes the capped product with `g_bounds`
+through `bound_implied`, the composition `Mechanism.cumulative_with_unbounded` applies. So a
+hazard fit and an iterated-mean fit of one regimen read one threshold, and a weight the trim never
+moved is the untrimmed one. `tests/unit/test_longitudinal_ratio_trim_hazard.py` pins it. The
+support rows `G65` cover the trimmed hazard point estimate only, for the same reason.
 
 A Markov order (`markov_order=k`) restricts the nuisance designs only. Each mechanism and
 outcome design at node $t$ reads `W` and a window of the last nodes. The `history_frame` and
@@ -1009,6 +1026,20 @@ is measured. A Vale rule that failed the build on an em dash produced a sweep th
 mechanically, leaving six sentences without a predicate, two enumerations broken mid-list, five
 altered technical claims and four deleted evidence clauses. The rule was correct and the
 enforcement mode did the damage.
+
+**Docs impact is routed and waivable, and it reads no prose.** `.github/workflows/docs-impact.yml`
+runs `tests/docs_impact.py` on every pull request, which fails when the change touches code that
+`tests/docs_map.py` routes to a page and the pull request neither edits the page nor waives it
+with a stated reason, when a page still quotes a public name the change removed or an old default,
+and when a new public name of a published module appears on no page. It is the one documentation
+check that reads the pull request's diff and body, so it cannot run in the fast tier; the map's
+coverage, which needs neither, is checked in the fast tier by `tests/unit/test_docs_map.py`. It
+is not the dispatch ruled out above: it reads paths, names and waiver reasons, never sentences, so
+it cannot push a writer into the mechanical sweep that the prose gate produced; a waiver is a
+passing outcome, as `accepted: <reason>` is in the prose ledger, and the review reads it. It exists
+because the review of 2026-11-25 found 579 places where pages had drifted from code that no
+fact-specific test reads. *Reconsider when* waivers read as boilerplate in review, or when the map
+routes most changes to pages that need nothing.
 
 Development-tool versions have one declaration: exact Ruff and mypy pins in the `dev` extra,
 resolved by `uv.lock`. Nox and CI install that extra; they do not restate versions in session or

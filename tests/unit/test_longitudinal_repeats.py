@@ -1101,6 +1101,10 @@ X33_OPTIONS = {
         {"survival_model": "hazard"},
     ),
     "ratio_trim": ({"ratio_trim": 0.9}, {}),
+    "ratio_trim_hazard": (
+        {"survival_model": "hazard", "ratio_trim": 0.9},
+        {"survival_model": "hazard"},
+    ),
 }
 
 
@@ -1217,6 +1221,15 @@ def test_repeats_refuse_the_bootstrap(cls: Any) -> None:
         "split-adjusted median interval."
     )
     assert _fit("ltmle", repeats=3).bootstrap is None
+
+
+def test_repeats_refuse_the_cluster_jackknife() -> None:
+    """A leave-one-cluster-out refit cannot reproduce the median over fold draws (X54 R5)."""
+    with pytest.raises(CapabilityError) as raised:
+        LTMLE({"always": 1}, repeats=2, cluster_variance="jackknife")
+    assert "a repeated split, whose median over splits no leave-one-out refit reproduces" in (
+        str(raised.value)
+    )
 
 
 def test_a_per_draw_refusal_names_its_draw() -> None:
@@ -1557,6 +1570,11 @@ KEYWORDS: dict[str, tuple[str, str, str | None]] = {
     "regimens": _witness(EACH_DRAW, "ltmle"),
     "reference": _witness(EACH_DRAW, "ltmle"),
     "horizons": _witness(EACH_DRAW, "survival"),
+    "restricted_horizons": (
+        "tests.unit.test_restricted_mean_estimand",
+        "test_each_draw_of_a_repeated_fit_stores_its_own_restricted_means",
+        None,
+    ),
     "msm": _witness(EACH_DRAW, "msm"),
     "outcome_learner": _witness(EACH_DRAW, "ltmle"),
     "pseudo_learner": _witness(EACH_DRAW, "sdr"),
@@ -1582,6 +1600,7 @@ KEYWORDS: dict[str, tuple[str, str, str | None]] = {
     "n_jobs": _witness(EACH_DRAW, "settings"),
     "max_memory_bytes": _witness(EACH_DRAW, "settings"),
     "n_bootstrap": _witness("test_repeats_refuse_the_bootstrap"),
+    "cluster_variance": _witness("test_repeats_refuse_the_cluster_jackknife"),
     "bootstrap_resampling": _witness(EACH_DRAW, "settings"),
     "bootstrap_interval": _witness("test_repeats_refuse_the_bootstrap"),
     "stopping": _witness(EACH_DRAW, "settings"),
@@ -1644,6 +1663,21 @@ _REFUTE = _witness("test_refute_reruns_every_draw_with_its_own_seed")
 RESULT_SURFACE: dict[str, tuple[str, str, str | None]] = {
     "estimates": _witness("test_point_is_the_median_of_draws"),
     "bootstrap_band": _witness("test_repeats_refuse_the_bootstrap"),
+    "restricted_horizons": (
+        "tests.unit.test_restricted_mean_estimand",
+        "test_each_draw_of_a_repeated_fit_stores_its_own_restricted_means",
+        None,
+    ),
+    "restricted_index": (
+        "tests.unit.test_restricted_mean_estimand",
+        "test_each_draw_of_a_repeated_fit_stores_its_own_restricted_means",
+        None,
+    ),
+    "restricted_weights": (
+        "tests.unit.test_restricted_mean_estimand",
+        "test_each_draw_of_a_repeated_fit_stores_its_own_restricted_means",
+        None,
+    ),
     "simulation": (
         "tests.unit.test_sequential_baselines_repeats",
         "test_a_baseline_refuses_repeats_above_one",

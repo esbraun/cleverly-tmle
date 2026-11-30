@@ -286,7 +286,9 @@ def _dropped_weights(monkeypatch: pytest.MonkeyPatch) -> None:
         regimen_module, "fit_tuner", lambda t, d, f, r, w=None: fit_tuner(t, d, f, r, None)
     )
     monkeypatch.setattr(
-        regimen_module, "tuner_influence", lambda f, d, fr, r, w=None: influence(f, d, fr, r, None)
+        regimen_module,
+        "tuner_influence",
+        lambda f, d, fr, r, w=None, atoms=(): influence(f, d, fr, r, None, atoms),
     )
 
 
@@ -364,9 +366,9 @@ def test_censoring_m_share_dropping_the_at_risk_share_fails(
     original = tuning_module.tuner_influence
 
     def without_share(
-        fitted: Any, doses: Any, frame: Any, at_risk: Any, weights: Any = None
+        fitted: Any, doses: Any, frame: Any, at_risk: Any, weights: Any = None, atoms: Any = ()
     ) -> Any:
-        out = original(fitted, doses, frame, at_risk, weights)
+        out = original(fitted, doses, frame, at_risk, weights, atoms)
         return out * float(np.mean(np.asarray(at_risk, dtype=bool)))
 
     monkeypatch.setattr(regimen_module, "tuner_influence", without_share)
@@ -512,14 +514,16 @@ def test_truncation_replay_reproduces_a_tuned_fit(atoms: bool) -> None:
             n_folds=1,
             g_bounds=(0.01, 1.0),
         )
+    # A continuous node carries no bound, so the curve sweeps ratio_trim=. Its fitted row
+    # re-resolves the tuned map: an untuned plan could not give the estimate.
     curve = longitudinal_truncation_curve(
-        result, [(0.01, 1.0), (0.2, 1.0)], estimands=["ey_regimen[tuned]"]
+        result, [None, 0.95], estimands=["ey_regimen[tuned]"]
     ).set_index("is_fitted_bound")
     psi = result.psi("ey_regimen[tuned]")
     assert curve.loc[True, "psi"] == pytest.approx(psi, abs=1e-12)
-    # A continuous node carries no bound, so the swept bound moves nothing, and the replay
-    # re-resolves the tuned map to do it: an untuned plan could not give the estimate.
-    assert curve.loc[False, "psi"] == pytest.approx(psi, abs=1e-12)
+    # The trim at 0.95 binds and moves the estimate, so the sweep is not flat.
+    assert curve.loc[False, "trimmed_share"] > 0.0
+    assert abs(curve.loc[False, "delta_from_fitted"]) > 1e-8
 
 
 def test_dumps_and_loads_keep_a_tuned_result_with_a_support_and_atoms() -> None:

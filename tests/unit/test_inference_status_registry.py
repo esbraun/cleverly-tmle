@@ -31,6 +31,7 @@ from cleverly._inference_status import (
 from cleverly._summary.vocabulary import SPREAD_LABELS
 from cleverly.inference import influence
 from cleverly.inference.influence import spread_name
+from cleverly.inference.policy import VarianceSource
 
 ROOT = Path(__file__).resolve().parents[2]
 INFERENCE_PAGE = ROOT / "docs" / "technical-reference" / "inference.md"
@@ -43,14 +44,17 @@ PRECEDENCE = (
     "working_mechanism_plugin",
     "generated_design_plugin",
     "estimated_mechanism_plugin",
+    "reduced_regression_plugin",
     "estimated_weight_plugin",
     "trimmed_ratio_plugin",
     "adaptive_baseline_plugin",
     "no_cluster_variance_plugin",
     "few_cluster_plugin",
+    "few_cluster_estimand_plugin",
     "low_dose_support_plugin",
     "constant_node_plugin",
     "stack_failure_plugin",
+    "jackknife_refit_plugin",
     "constant_arm_cell_plugin",
     "out_of_range_plugin",
     "working_model_projection",
@@ -58,10 +62,13 @@ PRECEDENCE = (
 
 #: The statuses whose interval is shown under the experimental label. Eric's answer of
 #: 2026-10-15 keeps the other labelled statuses point-only. The adaptive TMLE of a trial
-#: with external data (X90) shows its working-model projection interval.
+#: with external data (X90) shows its working-model projection interval. An estimate of a
+#: measured few-cluster family other than its measured contrast shows its interval as the
+#: few-cluster status does (X54 post-run ruling 2, R1).
 SHOWN = (
     "estimated_weight_plugin",
     "few_cluster_plugin",
+    "few_cluster_estimand_plugin",
     "low_dose_support_plugin",
     "working_model_projection",
 )
@@ -289,7 +296,7 @@ class TestTheFewClusterThreshold:
         # clustered-few-cluster-tmle measures 10, 20 and 30 clusters.
         from tests.studies.clustered_few_cluster_tmle import CLUSTER_COUNTS
 
-        assert _inference_status.MINIMUM_INTERVAL_CLUSTERS == min(CLUSTER_COUNTS) == 10
+        assert _inference_status.DEFAULT_POINT_INTERVAL_CLUSTERS == min(CLUSTER_COUNTS) == 10
 
     def test_the_longitudinal_floor_is_the_smallest_measured_ltmle_count(self) -> None:
         from tests.studies.clustered_few_cluster_tmle import fits_at
@@ -297,30 +304,121 @@ class TestTheFewClusterThreshold:
         measured = [
             count for count in (10, 20, 30) if "ltmle_in_sample" in fits_at(count, "equal10")
         ]
-        assert _inference_status.MINIMUM_LONGITUDINAL_INTERVAL_CLUSTERS == min(measured) == 20
+        assert _inference_status.DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS == min(measured) == 20
+
+    def test_no_family_floor_is_below_the_t_floor_or_above_the_default(self) -> None:
+        """A family floor lies in [4, default]: R1 keeps 3 clusters labelled at every family."""
+        floors = _inference_status.CLUSTER_INTERVAL_FLOORS
+        assert set(floors) == set(_inference_status.FLOOR_FAMILY_NAMES)
+        for family, floor in floors.items():
+            default = (
+                _inference_status.DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS
+                if family.startswith("ltmle")
+                else _inference_status.DEFAULT_POINT_INTERVAL_CLUSTERS
+            )
+            assert _inference_status.MINIMUM_T_REFERENCE_CLUSTERS < floor <= default, family
 
     def test_the_reason_states_the_floor_and_the_threshold_it_applies(self) -> None:
         threshold = _inference_status.FEW_CLUSTER_THRESHOLD
-        floor = _inference_status.MINIMUM_INTERVAL_CLUSTERS
         reason = STATUS_RECORDS["few_cluster_plugin"].reason
         t_floor = _inference_status.MINIMUM_T_REFERENCE_CLUSTERS
         assert (
-            f"from {t_floor} clusters with positive weight mass up to one below {floor}" in reason
+            f"from {t_floor} clusters with positive weight mass up to one below its interval floor"
+            in reason
         )
-        longitudinal = _inference_status.MINIMUM_LONGITUDINAL_INTERVAL_CLUSTERS
-        assert f"one below {longitudinal} on a longitudinal fit" in reason
-        assert "no registered study measures an interval below those counts" in reason
+        table = _inference_status.floor_table()
+        assert f"The floors by fit are: {table}." in reason
+        for family, floor in _inference_status.CLUSTER_INTERVAL_FLOORS.items():
+            assert f"{_inference_status.FLOOR_FAMILY_NAMES[family]} {floor}" in table
+        point = _inference_status.DEFAULT_POINT_INTERVAL_CLUSTERS
+        longitudinal = _inference_status.DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS
+        assert table.endswith(
+            "every other estimate of a point-treatment fit, and every other point-treatment fit, "
+            f"{point}, every other estimate of a longitudinal fit, and every other longitudinal "
+            f"fit, {longitudinal}"
+        )
+        for family, contrast in _inference_status.MEASURED_CONTRASTS.items():
+            floor = _inference_status.CLUSTER_INTERVAL_FLOORS[family]
+            default = longitudinal if family.startswith("ltmle") else point
+            if floor != default:
+                assert f"{floor} for {contrast}" in table
+        assert "the floor holds for that contrast alone" in reason
+        assert "below it a measured count fails or no study measures it" in reason
         assert (
             f"fewer than {t_floor} clusters" in STATUS_RECORDS["no_cluster_variance_plugin"].reason
         )
         assert f"fewer than {threshold}" in _inference_status.T_REFERENCE_NOTE
         assert f"fewer than {threshold}" in _inference_status.NO_T_REFERENCE_BANDS
 
+    def test_every_arm_mean_floor_is_a_measured_count_of_a_measured_family(self) -> None:
+        """X54 (k): an arm-mean floor belongs to a floor family, lies in [its contrast floor,
+        40], and names the two arm means of a point family or the two static plans of an
+        ``LTMLE`` family on its measured design. The map ships empty until the arm-mean studies
+        register."""
+        status = _inference_status
+        assert frozenset({"ey0", "ey1"}) == status.ARM_MEAN_POINT_ESTIMANDS
+        for family, floor in status.ARM_MEAN_INTERVAL_FLOORS.items():
+            assert family in status.CLUSTER_INTERVAL_FLOORS
+            if family.startswith("ltmle"):
+                assert family in status.MEASURED_LONGITUDINAL_DESIGNS
+            assert status.CLUSTER_INTERVAL_FLOORS[family] <= floor
+            assert floor <= status.FEW_CLUSTER_THRESHOLD
+        for family in (*status.CLUSTER_INTERVAL_FLOORS, None):
+            for longitudinal in (False, True):
+                default = (
+                    status.DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS
+                    if longitudinal
+                    else status.DEFAULT_POINT_INTERVAL_CLUSTERS
+                )
+                assert (
+                    status.estimand_interval_floor(
+                        family, arm_mean=False, longitudinal=longitudinal
+                    )
+                    == default
+                )
+                arm = status.estimand_interval_floor(
+                    family, arm_mean=True, longitudinal=longitudinal
+                )
+                assert arm == status.ARM_MEAN_INTERVAL_FLOORS.get(family, default)
+
+    def test_the_floor_table_prints_an_arm_mean_floor_off_the_default(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """X54 (k): the table adds a family's arm-mean floor after its contrast floor where it
+        differs from the default, below or above it, and prints nothing for an entry at the
+        default or a family without one. The shipped reason holds the shipped table."""
+        names = _inference_status.FLOOR_FAMILY_NAMES
+        shipped = _inference_status.floor_table()
+        assert ("for its two arm means" in shipped) == any(
+            floor
+            != (
+                _inference_status.DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS
+                if family.startswith("ltmle")
+                else _inference_status.DEFAULT_POINT_INTERVAL_CLUSTERS
+            )
+            for family, floor in _inference_status.ARM_MEAN_INTERVAL_FLOORS.items()
+        )
+        monkeypatch.setattr(
+            _inference_status,
+            "ARM_MEAN_INTERVAL_FLOORS",
+            MappingProxyType({"tmle_in_sample": 8, "tmle_stacked": 10, "ltmle_in_sample": 25}),
+        )
+        table = _inference_status.floor_table()
+        floors = _inference_status.CLUSTER_INTERVAL_FLOORS
+        in_sample = f"{names['tmle_in_sample']} {floors['tmle_in_sample']}"
+        lowered = f"{names['tmle_in_sample']} 8 for its two arm means"
+        assert lowered in table and table.index(in_sample) < table.index(lowered)
+        assert f"{names['ltmle_in_sample']} 25 for its two arm means" in table
+        assert f"{names['tmle_stacked']} 10 for its two arm means" not in table
+        assert table.count("for its two arm means") == 2
+        assert table.endswith(shipped.split(", ")[-1])
+        assert f"The floors by fit are: {shipped}." in STATUS_RECORDS["few_cluster_plugin"].reason
+
     @pytest.mark.parametrize(
         ("literal", "constant"),
         [
             ("40", "FEW_CLUSTER_THRESHOLD: Final[int] = 40"),
-            ("10", "MINIMUM_INTERVAL_CLUSTERS: Final[int] = 10"),
+            ("10", "DEFAULT_POINT_INTERVAL_CLUSTERS: Final[int] = 10"),
         ],
     )
     def test_no_count_is_written_by_hand_in_the_module(self, literal: str, constant: str) -> None:
@@ -329,3 +427,12 @@ class TestTheFewClusterThreshold:
         code = [line for line in source.splitlines() if not line.lstrip().startswith("#")]
         written = [line for line in code if re.search(rf"\b{literal}\b", line)]
         assert written == [constant]
+
+
+class TestVarianceSourcesAreDocumented:
+    def test_every_variance_source_is_named_where_the_page_routes_them(self) -> None:
+        """``inference.md`` names each ``VarianceSource`` value where it routes the variance rules."""
+        text = INFERENCE_PAGE.read_text(encoding="utf-8")
+        section = text.split("## What is not on this page", 1)[1].split("\n## ", 1)[0]
+        named = set(re.findall(r'`"([a-z_]+)"`', section))
+        assert set(get_args(VarianceSource)) <= named

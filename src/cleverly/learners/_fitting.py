@@ -171,7 +171,7 @@ def _qualified(param: str, step_name: str | None) -> str:
     """The name a fit parameter must take to reach a pipeline's final step.
 
     Screening wraps a learner in a :class:`~sklearn.pipeline.Pipeline`
-    (:func:`cleverly.estimators._nuisance._screened`), and a bare ``groups=`` handed to
+    (:func:`cleverly.learners.screeners.learner_for_rows`), and a bare ``groups=`` handed to
     a pipeline is not an error -- it is silently ignored.  Every fit parameter therefore
     goes through here rather than being spelled out at the call site, so a wrapped
     learner cannot quietly stop receiving one.
@@ -194,6 +194,23 @@ def supports_sample_weight(estimator: Learner) -> bool:
     return any(
         param.kind is inspect.Parameter.VAR_KEYWORD for param in signature.parameters.values()
     )
+
+
+def names_sample_weight(estimator: Learner) -> bool:
+    """Whether ``estimator.fit`` (or its pipeline's final step) names ``sample_weight``.
+
+    Stricter than :func:`supports_sample_weight`: a ``fit(**kwargs)`` may drop the weights,
+    which is harmless where they only buy efficiency and wrong where they carry the targets.
+    """
+    target, _ = _final_estimator(estimator)
+    fit = getattr(target, "fit", None)
+    if fit is None:
+        return False
+    try:
+        signature = inspect.signature(fit)
+    except (TypeError, ValueError):  # pragma: no cover - exotic callables
+        return False
+    return "sample_weight" in signature.parameters
 
 
 def accepts_groups(estimator: Learner) -> bool:

@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from cleverly._inference_status import CLUSTER_INTERVAL_FLOORS
 from cleverly._support import (
     KEY_AXES,
     REGIMEN_KINDS,
@@ -58,6 +59,9 @@ KINDS = {
     "derived",
     # Fix-5: ``variance="policy_weighted"``, licensed from ``mtp-policy-variance``.
     "wald_policy",
+    # X123 (g): the binned restricted means, licensed from their RMST cells.
+    "restricted_mean",
+    "restricted_mean_difference",
 }
 OUTCOME_KINDS = {"end_of_study", "survival", "competing", "repeated"}
 #: The options of X76 in a point key, at the values of a fit that declares none of them.
@@ -74,6 +78,12 @@ X76_POINT_DEFAULTS: dict[str, Any] = {
 X76_POINT_ROW_OPTIONS: dict[str, dict[str, Any]] = {
     "T49": {"outcome_by_arm": True},
     "T50": {"outcome_by_arm": True},
+    # projection-evidence measured the pooled outcome regression on these keys.
+    "T49.pooled": {"outcome_by_arm": False},
+    "T50.pooled": {"outcome_by_arm": False},
+    # projection-methods fits DR-TMLE and the per-arm C-TMLE with one pooled outcome regression.
+    "T49.drtmle": {"outcome_by_arm": False},
+    "T49.ctmle_oat": {"outcome_by_arm": False},
     "T53": {"outcome_by_arm": True},
     "T54": {"treatment_adjustment": True},
     "T52.scaled_var": {"stopping": "scaled_var"},
@@ -90,9 +100,11 @@ X76_LONGITUDINAL_DEFAULTS: dict[str, Any] = {
 #: The longitudinal rows, by id prefix, whose study declares an X76 option.
 X76_LONGITUDINAL_ROW_OPTIONS: dict[str, dict[str, Any]] = {
     "G56": {"ratio_trim": True},
+    "G65": {"ratio_trim": True},
     "G57": {"markov_order": True},
     "G55.scaled_var": {"stopping": "scaled_var"},
     "G55.sample_size": {"stopping": "sample_size"},
+    "G41.ltmle_cross_fitted_stopping": {"stopping": "sample_size", "step_bound": "search"},
 }
 
 
@@ -233,31 +245,35 @@ class TestControls:
         assert classified(wrong).row.id != wrong.row  # type: ignore[union-attr]
 
     @pytest.mark.parametrize(
-        ("row", "attribute", "value"),
+        ("row", "changes"),
         [
-            ("T01.binary", "cross_fit", True),
-            ("T01.binary", "fluctuation", "linear"),
-            ("T02.binary", "cv_evaluation", True),
-            ("T05.binary", "repeats", 1),
-            ("T06", "target_weights", True),
-            ("D01", "guard", ("Q",)),
-            ("D08", "randomized", False),
-            ("C03", "oat_design", "per_arm"),
-            ("T22", "ratio", "classifier"),
+            ("T01.binary", {"cross_fit": True}),
+            ("T01.binary", {"fluctuation": "linear"}),
+            ("T02.binary", {"cv_evaluation": True}),
+            ("T05.binary", {"repeats": 1}),
+            ("T06", {"target_weights": True}),
+            ("D01", {"guard": ("Q",)}),
+            ("D08", {"randomized": False}),
+            ("C03", {"oat_design": "per_arm"}),
+            # The classifier route fits no binned density and refuses a bin count, so the
+            # control drops the row's density setting with the route.
+            ("T22", {"ratio": "classifier", "density_bins": None}),
         ],
     )
-    def test_one_changed_setting_leaves_the_row(self, row: str, attribute: str, value: Any) -> None:
+    def test_one_changed_setting_leaves_the_row(self, row: str, changes: dict[str, Any]) -> None:
         case = self.case(row)
         estimator, data, estimands = case.build()
         assert classify(estimator, data, estimands).row.id == row  # type: ignore[union-attr]
         changed = copy.copy(estimator)
-        setattr(changed, attribute, value)
+        for attribute, value in changes.items():
+            setattr(changed, attribute, value)
         moved = classify(changed, data, estimands)
         assert moved.row is None or moved.row.id != row
 
     def test_a_cluster_count_below_the_floor_leaves_the_row(self) -> None:
         estimator, _, _ = self.case("T11.in_sample").build()
-        _, data, _ = _build(estimator, frame(clusters=8, n=240), ("ate",))
+        clusters = CLUSTER_INTERVAL_FLOORS["tmle_in_sample"] - 1
+        _, data, _ = _build(estimator, frame(clusters=clusters, n=30 * clusters), ("ate",))
         small = classify(estimator, data, ("ate",))
         assert small.row is None
         assert small.nearest is not None and "dependence" in small.nearest[1]
@@ -423,11 +439,24 @@ class TestLongitudinalControls:
             ("G01", "treatment", ("2", "2", "2")),
             ("G01", "outcome", ("gaussian", "unbounded")),
             ("G01", "missing", ("complete",)),
-            ("G01", "qualifiers", frozenset({"A1"})),
+            ("G01", "qualifiers", frozenset({"known_treatment@1"})),
             ("G01", "engine", ("sdr",)),
             ("G01", "family", frozenset({"end_of_study", "regimens", "mtp"})),
             ("G01", "family", frozenset({"survival", "regimens", "static"})),
-            ("G21", "qualifiers", frozenset({"A1", "A2"})),
+            ("G21", "qualifiers", frozenset({"known_treatment@1", "known_treatment@2"})),
+            # A partial declaration: both treatments, but retention at node 1 only.
+            (
+                "G21",
+                "qualifiers",
+                frozenset({"known_treatment@1", "known_treatment@2", "known_censoring@1"}),
+            ),
+            # The full declaration keyed without the node index, or without the role.
+            ("G21", "qualifiers", frozenset({"known_treatment", "known_censoring"})),
+            ("G21", "qualifiers", frozenset({"known@1", "known@2"})),
+            # Retention declared at node 2 instead of node 1.
+            ("G45.mean_model", "qualifiers", frozenset({"known_censoring@2"})),
+            ("G45.hazard_model", "qualifiers", frozenset({"known_censoring@2"})),
+            ("G45.mean_model", "qualifiers", frozenset({"known_treatment@1"})),
             ("G28.d2.ipw.hajek", "options", (("normalization", "hajek"),)),
             ("G10.continuous", "treatment", ("continuous", "2")),
             ("G35.density", "treatment", ("continuous", "continuous")),
@@ -439,6 +468,102 @@ class TestLongitudinalControls:
         assert classify_key(built.key, built.learners).row.id == row  # type: ignore[union-attr]
         moved = classify_key(replace(built.key, **{axis: value}), built.learners)
         assert moved.row is None or moved.row.id != row
+
+    @pytest.mark.parametrize(
+        ("row", "slug", "family", "other"),
+        [
+            ("G10.continuous", "longitudinal-mtp", "known", "adaptive"),
+            ("G10.continuous", "mtp-boundaries", "known", "parametric"),
+            ("G24.mtp.in_sample", "longitudinal-sdr", "known", "adaptive"),
+            ("G41.ltmle", "mtp-tuning", "known", "adaptive"),
+            ("G40.tau2", "mtp-pricing", "parametric", "adaptive"),
+            ("G61.density", "hazard-mtp", "parametric", "adaptive"),
+            ("G35.density", "vector-mtp", "known", "adaptive"),
+        ],
+    )
+    def test_an_in_sample_density_row_covers_only_its_density_family(
+        self, row: str, slug: str, family: str, other: str
+    ) -> None:
+        """As on the point key (X121): a row of one density family never covers another.
+
+        The swapped key leaves the row. It may land on a row that measured the other family,
+        as the two-node known and learned densities do (``G10.continuous`` and ``G40.tau2``).
+        """
+        built = self.observed(row, slug)
+        assert dict(built.key.options)["density_learner_family"] == family
+        assert classify_key(built.key, built.learners).row.id == row  # type: ignore[union-attr]
+        options = tuple(
+            (name, other if name == "density_learner_family" else value)
+            for name, value in built.key.options
+        )
+        moved = classify_key(replace(built.key, options=options), built.learners)
+        if moved.row is not None:
+            assert moved.row.id != row
+            assert dict(moved.row.key.options)["density_learner_family"] == other
+        else:
+            # The nearest row may tie with a neighbour; if it is this row, only options differ.
+            assert moved.nearest is not None
+            assert moved.nearest[0] != row or moved.nearest[1] == ("options",), moved.nearest
+
+    @pytest.mark.parametrize(
+        ("row", "slug", "learner", "bins"),
+        [
+            ("G10.continuous_cross_fitted", "longitudinal-mtp", "known", 320),
+            ("G24.mtp.cross_fitted", "longitudinal-sdr", "known", 320),
+            ("G41.ltmle_cross_fitted", "mtp-tuning", "known", 320),
+            ("G41.ltmle_cross_fitted_atoms", "mtp-tuning-extensions", "known", 320),
+        ],
+    )
+    def test_a_cross_fitted_density_row_covers_only_its_density_learner(
+        self, row: str, slug: str, learner: str, bins: int
+    ) -> None:
+        """As on the point key (X121): out of fold a row covers only its learner and bins."""
+        built = self.observed(row, slug)
+        options = dict(built.key.options)
+        assert (options["density_learner"], options["density_bins"]) == (learner, bins)
+        assert classify_key(built.key, built.learners).row.id == row  # type: ignore[union-attr]
+        learned = "sklearn.ensemble._hist_gradient_boosting.gradient_boosting."
+        for name, value in (
+            ("density_learner", f"{learned}HistGradientBoostingClassifier()"),
+            ("density_bins", bins + 10),
+        ):
+            moved = classify_key(
+                replace(
+                    built.key,
+                    options=tuple((k, value if k == name else v) for k, v in built.key.options),
+                ),
+                built.learners,
+            )
+            assert moved.row is None, (name, moved.row)
+
+    def test_every_density_row_at_a_dose_node_declares_its_density(self) -> None:
+        for row in LONGITUDINAL_ROWS:
+            options = dict(row.key.options)
+            route = (
+                options.get("ratio") == "density"
+                and row.key.engine in (("tmle",), ("sdr",))
+                and any(kind in ("continuous", "mixed") for kind in row.key.treatment)
+            )
+            in_sample = route and row.key.splitting == ("in_sample",)
+            out_of_fold = route and row.key.splitting[0] == "cross_fitted"
+            assert in_sample == ("density_learner_family" in options), row.id
+            assert out_of_fold == ("density_learner" in options), row.id
+            assert out_of_fold == ("density_bins" in options), row.id
+
+    def test_a_guarded_row_without_its_family_is_refused(self) -> None:
+        from cleverly._support_rows import long_row
+
+        with pytest.raises(ValueError, match="declares density_learner_family"):
+            long_row("X", ["s"], regimens=("mtp",), treatment=("continuous", "continuous"))
+        with pytest.raises(ValueError, match="declares density_learner_family"):
+            long_row("X", ["s"], density_learner_family="adaptive")
+        dose = {"regimens": ("mtp",), "treatment": ("continuous", "continuous")}
+        with pytest.raises(ValueError, match="declares density_learner"):
+            long_row("X", ["s"], splitting=("cross_fitted",), **dose)  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="declares density_learner"):
+            long_row("X", ["s"], splitting=("cross_fitted",), density_learner="known")
+        with pytest.raises(ValueError, match="density_bins is read only"):
+            long_row("X", ["s"], density_bins=110)
 
     def test_a_longitudinal_case_with_no_row_names_its_nearest_row(self) -> None:
         built = self.observed("G01")
@@ -495,6 +620,8 @@ class TestLongitudinalControls:
             ("ratio_trim", True),
             ("markov_order", True),
             ("tuned_cap", True),
+            ("tuned_atoms", True),
+            ("fitted_policy", True),
             ("stopping", "scaled_var"),
             ("stopping", "sample_size"),
             ("step_bound", "search"),
@@ -608,10 +735,17 @@ class TestLongitudinalControls:
 
 class TestRegimenKinds:
     @staticmethod
-    def plan(*, mtp: bool = False, tilt: bool = False, policy: bool = False) -> Any:
+    def plan(
+        *, mtp: bool = False, tilt: bool = False, policy: bool = False, rule: bool = False
+    ) -> Any:
         from types import SimpleNamespace
 
-        return SimpleNamespace(has_mtp=mtp, has_tilt=tilt, has_policy=policy)
+        return SimpleNamespace(
+            has_mtp=mtp,
+            has_tilt=tilt,
+            has_policy=policy,
+            regimen=SimpleNamespace(has_rule=rule),
+        )
 
     def test_each_kind_has_a_plan_that_makes_it(self) -> None:
         make = self.plan
@@ -619,6 +753,16 @@ class TestRegimenKinds:
         assert regimen_kinds([make(policy=True)]) == {"stochastic"}
         assert regimen_kinds([make(mtp=True, policy=True)]) == {"mtp"}
         assert regimen_kinds([make(tilt=True, policy=True)]) == {"tilt"}
+        assert regimen_kinds([make(rule=True)], simulated_rules=True) == {"rule"}
+
+    def test_a_rule_is_static_unless_the_fit_simulates_it(self) -> None:
+        make = self.plan
+        assert regimen_kinds([make(rule=True)]) == {"static"}
+        assert regimen_kinds([make(rule=True), make()], simulated_rules=True) == {"rule", "static"}
+        assert regimen_kinds([make(rule=True, policy=True)], simulated_rules=True) == {
+            "stochastic",
+            "rule",
+        }
 
     def test_mixed_plans_hold_every_kind(self) -> None:
         make = self.plan
@@ -630,9 +774,8 @@ class TestRegimenKinds:
 
     def test_the_kinds_are_the_declared_ones(self) -> None:
         make = self.plan
-        assert regimen_kinds([make(), make(mtp=True), make(tilt=True), make(policy=True)]) <= set(
-            REGIMEN_KINDS
-        )
+        plans = [make(), make(mtp=True), make(tilt=True), make(policy=True), make(rule=True)]
+        assert regimen_kinds(plans, simulated_rules=True) <= set(REGIMEN_KINDS)
 
 
 class TestTheoryAndOptions:

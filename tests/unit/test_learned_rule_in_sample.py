@@ -194,14 +194,18 @@ class TestWa1Reduction:
         assert a.limit_refusal is None
         assert a.limit_descriptive
 
-    def test_the_cross_fitted_bound_still_withholds_its_limits(self) -> None:
-        """The control: a fold-evaluated fit keeps the X11 (n2) refusal of its limits."""
+    def test_the_cross_fitted_bound_reads_the_fold_norm_scale(self) -> None:
+        """The control: a fold-evaluated fit's limits read the fold-norm scale (X11 (n2)),
+        while the in-sample limits read the point scale."""
         bounds = omitted_variable_bounds(
             support.fit(), support.NAME, cf_y=0.05, cf_d=0.05, nu2_estimator="doubly_robust"
         )
-        assert bounds.limit_refusal is not None
-        with pytest.raises(Exception, match="point bound"):
-            _ = bounds.ci_lower
+        assert bounds.limit_refusal is None and bounds.limit_scale == "fold_norm_mean"
+        learned, _ = _reduction()
+        in_sample = omitted_variable_bounds(
+            learned, support.NAME, cf_y=0.05, cf_d=0.05, nu2_estimator="doubly_robust"
+        )
+        assert in_sample.limit_scale is None
 
 
 # ------------------------------------------------------------------------------- W-a2

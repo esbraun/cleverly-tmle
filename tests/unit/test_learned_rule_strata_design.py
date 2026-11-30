@@ -427,6 +427,8 @@ def _other_x11_sample_seeds() -> set[int]:
     from tests.studies import learned_rule_compositions as compositions
     from tests.studies import learned_rule_compositions_properties as composition_properties
     from tests.studies import learned_rule_contrast as g
+    from tests.studies import learned_rule_contrast_comparators as g2
+    from tests.studies import learned_rule_contrast_comparators_properties as g2_properties
     from tests.studies import learned_rule_contrast_properties as g_properties
     from tests.studies import learned_rule_cvtmle as gated
     from tests.studies import learned_rule_cvtmle_boundary as boundary
@@ -443,6 +445,8 @@ def _other_x11_sample_seeds() -> set[int]:
     from tests.studies import learned_rule_optimal_compositions_properties as f3_properties
     from tests.studies import learned_rule_optimal_value as i
     from tests.studies import learned_rule_optimal_value_properties as i_properties
+    from tests.studies import learned_rule_ovb_limits as n2
+    from tests.studies import learned_rule_ovb_limits_properties as n2_properties
     from tests.studies import learned_rule_split_mean as split_mean
     from tests.studies import learned_rule_split_mean_properties as split_mean_properties
     from tests.studies import learned_rule_stacked as f1
@@ -455,6 +459,7 @@ def _other_x11_sample_seeds() -> set[int]:
         (split_mean, split_mean_properties),
         (learners, learner_properties),
         (ep_rule, ep_rule_properties),
+        (n2, n2_properties),
         (e1, e1_properties),
         (f1, f1_properties),
         (f2, f2_properties),
@@ -462,6 +467,7 @@ def _other_x11_sample_seeds() -> set[int]:
         (h, h_properties),
         (i, i_properties),
         (f3, f3_properties),
+        (g2, g2_properties),
         (j, j_properties),
         (k, k_properties),
     ):

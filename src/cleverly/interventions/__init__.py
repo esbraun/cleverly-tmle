@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from .base import (
     Intervention,
+    NaturalCourse,
     RegimeSet,
     Rule,
     Static,
@@ -19,6 +20,7 @@ from .base import (
     as_interventions,
     refuse_mixed_interventions,
 )
+from .fitted import FittedPolicy
 from .incremental import (
     Incremental,
     IncrementalSupport,
@@ -47,6 +49,7 @@ from .tuning import DoseQuantile, LinearQuantileRegression, SupportBoundary
 
 __all__ = [
     "POLICY_TYPES",
+    "FittedPolicy",
     "IPSISet",
     "Incremental",
     "IncrementalSupport",
@@ -56,6 +59,7 @@ __all__ = [
     "LearnedRuleRecord",
     "LearnedRuleSplit",
     "ModifiedPolicy",
+    "NaturalCourse",
     "Piece",
     "Piecewise",
     "Policy",

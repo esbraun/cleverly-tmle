@@ -218,6 +218,9 @@ def test_an_inflated_standard_error_control_must_rise_above_the_band() -> None:
         "share_dropped_control": "below",
         "interpolating_control": "below",
         "mar_variance_control": "below",
+        "atom_term_dropped_control": "below",
+        "atom_normalisation_control": "below",
+        "continuity_form_control": "above",
     }
     with pytest.raises(ValueError, match="unknown side"):
         se_ratio_leaves_band(Interval(1.0, 1.1), (0.93, 1.07), "beside")  # type: ignore[arg-type]
@@ -268,6 +271,8 @@ def test_a_validation_rule_control_must_cover_below_the_band() -> None:
     assert COVERAGE_CONTROLS == {
         "wrong_gamma_control": "wrong-gamma coverage below band",
         "validation_rule_control": "validation-rule coverage below band",
+        "pooled_tuner_truth_control": "pooled-tuner-truth coverage below band",
+        "respondent_truth_control": "respondent-truth coverage below band",
     }
     summary = pd.DataFrame(
         {
@@ -1270,3 +1275,33 @@ def test_cell_groups_select_what_a_mask_selects() -> None:
     for cell, group in groups.items():
         masked = rows.loc[(rows["property"] == "a") & (rows["cell"] == cell)]
         pd.testing.assert_frame_equal(group, masked)
+
+
+def test_a_study_s_row_files_are_read_on_their_first_lookup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A document or a claim that reads no replication row holds none."""
+    record = next(
+        study
+        for study in registered()
+        if study.artifact("property-replicates.parquet").exists()
+        and study.artifact("replicates.parquet").exists()
+    )
+    read: list[str] = []
+    original = claims.read_rows
+
+    def counted(path: Path, columns: list[str] | None = None) -> pd.DataFrame:
+        read.append(path.name)
+        return original(path, columns)
+
+    monkeypatch.setattr(claims, "read_rows", counted)
+    data = claims.load(record)
+    assert read == []
+    assert "property_replicates" in data and "replicates" in data
+    assert data.get("absent") is None
+    rows = data["property_replicates"]
+    assert read == ["property-replicates.parquet"]
+    assert data["property_replicates"] is rows
+    pd.testing.assert_frame_equal(rows, original(record.artifact("property-replicates.parquet")))
+    with pytest.raises(KeyError):
+        data["absent"]

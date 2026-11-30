@@ -1,6 +1,6 @@
 """V13 and V14: how strong would hidden confounding need to be, and how far does it move us.
 
-Two analyses answer the question and neither is an interval:
+Three analyses answer the question and none is an interval:
 
 - :class:`~cleverly.sensitivity.SensitivityContour` holds the bias-adjusted bound of the
   estimate over a grid of two confounder strengths, in the parametrisation of Chernozhukov,
@@ -12,9 +12,13 @@ Two analyses answer the question and neither is an interval:
 - :class:`~cleverly.sensitivity.SimulatedConfoundingResult` holds the refitted estimate under
   a simulated common cause of declared strengths, in the units of its own perturbation laws.
   It is a qualitative stress surface, not a bound.
+- :class:`~cleverly.sensitivity.EValue` holds the E-values of an estimate and of its
+  confidence limit nearest the null. The module ``_evalue`` draws the level sets of Ding and
+  VanderWeele's bounding factor at the two stored risk ratios.
 
-Both draw cells the object holds and nothing between them that the object does not. The
-null each outlines comes from the scale the object records, never from the estimand's name.
+The first two draw cells the object holds and nothing between them that the object does
+not. The null each outlines comes from the scale the object records, never from the
+estimand's name.
 """
 
 from __future__ import annotations
@@ -337,7 +341,12 @@ def _check_robustness(data: Any, robustness: Any) -> float | None:
 
 
 def _check_benchmark(data: Any, record: Any) -> None:
-    """Refuse a benchmark of another estimand, estimate or second moment than the contour."""
+    """Refuse a benchmark of another estimand, estimate or second moment than the contour.
+
+    The uniform benchmark of the value of the optimal rule is held to the estimand and the
+    estimate only, because its second moments are those of the worst regime of the remaining
+    covariates and no side of the contour reads them.
+    """
     if record.estimand != data.estimand:
         raise ValueError(
             f"a benchmark is for {record.estimand!r} but the contour bounds {data.estimand!r}"
@@ -347,6 +356,10 @@ def _check_benchmark(data: Any, record: Any) -> None:
             f"the benchmark of {', '.join(record.covariates)} describes another estimate "
             f"({record.psi_long:.4g}) than the contour ({data.psi:.4g})"
         )
+    if "optimal_rule" in record.features:
+        # The uniform benchmark of the value of the optimal rule reads its second moments at
+        # the worst regime of the remaining covariates, which neither side's scale is (X11 (n2)).
+        return
     if _core.finite(data.nu2) and not math.isclose(record.nu2_long, data.nu2, rel_tol=1e-7):
         raise CapabilityError(
             f"the benchmark of {', '.join(record.covariates)} reads a Riesz second moment of "
@@ -668,6 +681,12 @@ def contour(
             "Triangles: left-out variables as strong as the named covariates, at the gains in "
             "fit from adjusting for them (Chernozhukov et al., Remark 8), read at this map's "
             f"\u03c1 = {data.rho:g}, not at each benchmark's own implied \u03c1 ({implied})."
+        )
+    if any("optimal_rule" in r.features for r in marks):
+        found.append(
+            "The value of the best rule is benchmarked uniformly: its treatment gain is the "
+            "largest over every rule of the remaining variables, so no single rule's \u03c1 "
+            "applies and its own \u03c1 is 1."
         )
     if any(float(k) != 1.0 for k in multiples) and marks:
         found.append(
@@ -1316,16 +1335,21 @@ def confounding(obj: Any, **kwargs: Any) -> Figure:
     covariates marked at their gains. For a
     :class:`~cleverly.sensitivity.SimulatedConfoundingResult` it maps the refitted estimate
     over the declared strengths of a simulated common cause, in the units of its own
-    perturbation laws, and says it is qualitative.
+    perturbation laws, and says it is qualitative. For an
+    :class:`~cleverly.sensitivity.EValue` it draws the pairs of confounder associations, on the
+    risk-ratio scale, that could explain the estimate away, and those that could move the
+    confidence limit nearest the null to the null, with each E-value where the two
+    associations are equal.
 
     Parameters
     ----------
-    obj : SensitivityContour or SimulatedConfoundingResult
+    obj : SensitivityContour, SimulatedConfoundingResult or EValue
         The analysis to draw.
     **kwargs
         For a contour: ``robustness=``, ``benchmarks=``, ``multiples=``, ``null=`` and
-        ``ax=``. For a surface: ``at=``, ``null=`` and ``ax=``. Both take the formatting
-        keywords ``title=``, ``subtitle=``, ``xlabel=``, ``ylabel=``, ``legend=`` and
+        ``ax=``. For a surface: ``at=``, ``null=`` and ``ax=``. For an E-value:
+        ``max_strength=``, the largest association both axes show, and ``ax=``. All take the
+        formatting keywords ``title=``, ``subtitle=``, ``xlabel=``, ``ylabel=``, ``legend=`` and
         ``figsize=``, as :func:`~cleverly.plotting.forest` describes them. ``xlabel=`` and
         ``ylabel=`` replace the words on the two strength axes, such as ``"Weight side"``
         and ``"Score side"`` for a page that names the two strengths that way.
@@ -1338,13 +1362,20 @@ def confounding(obj: Any, **kwargs: Any) -> Figure:
     Raises
     ------
     TypeError
-        When ``obj`` is neither analysis.
+        When ``obj`` is none of these analyses.
+    CapabilityError
+        When ``obj`` holds one report per candidate of an exposure-ranking run, or an
+        E-value has no curve to draw because its estimate's E-value is not above 1.
+    ValueError
+        When an E-value's stored values do not match its risk ratio, or ``max_strength`` is
+        not a finite number above the estimate's E-value.
 
     See Also
     --------
     cleverly.plotting.sensitivity : Estimates across a declared sensitivity parameter.
     cleverly.sensitivity.contour_data : Build the grid of bias-adjusted bounds.
     cleverly.sensitivity.simulated_confounding : Build the simulated-confounding surface.
+    cleverly.sensitivity.evalue : Build the E-values of an estimate and its confidence limit.
 
     Notes
     -----
@@ -1353,7 +1384,9 @@ def confounding(obj: Any, **kwargs: Any) -> Figure:
     condition applies, such as too few clusters: read :func:`~cleverly.plotting.notes` on
     the figure before you publish it. For this plot the notes define the two strengths, list
     benchmarks or calibrations that are not marked and why, and say that a
-    simulated-confounding map is qualitative: not a bound or an interval.
+    simulated-confounding map is qualitative: not a bound or an interval. For an E-value they
+    define the curves and repeat the E-value's own notes: its assumption, any conversion to
+    the risk-ratio scale, and whether its limit is descriptive or the estimate experimental.
 
     Examples
     --------
@@ -1382,14 +1415,27 @@ def confounding(obj: Any, **kwargs: Any) -> Figure:
     'Sensitivity to hidden confounding'
     >>> plt.close(fig)
     """
-    from ..sensitivity import SensitivityContour, SimulatedConfoundingResult
+    from ..assessment import CandidateReports
+    from ..sensitivity import EValue, SensitivityContour, SimulatedConfoundingResult
+    from ._evalue import evalue_curves
 
     if isinstance(obj, SensitivityContour):
         return contour(obj, **kwargs)
     if isinstance(obj, SimulatedConfoundingResult):
         return surface(obj, **kwargs)
+    if isinstance(obj, EValue):
+        return evalue_curves(obj, **kwargs)
+    if isinstance(obj, CandidateReports):
+        raise CapabilityError(
+            "confounding() draws the analysis of one estimate, and an exposure-ranking run "
+            f"holds one {obj.operation} report per candidate.",
+            reason=RefusalReason.API_REDIRECTION,
+            alternative=(
+                "Call cleverly.plotting.confounding(reports[candidate]) for one candidate."
+            ),
+        )
     raise TypeError(
-        "confounding() takes a SensitivityContour or SimulatedConfoundingResult; "
+        "confounding() takes a SensitivityContour, SimulatedConfoundingResult or EValue; "
         f"got {type(obj).__name__}"
     )
 

@@ -50,9 +50,8 @@ point at -0.120 stacked SDs and the stacked point at about -0.01 SD at 200 clust
 and at -0.29 and -0.03 SD at 40 clusters. `tests/unit/test_learned_rule_stacked_design.py` pins
 the law's constants, the oracle, the seeds and the sizing.
 
-The X11 plan, its review and the study design record fixed the settings, the learners, the
-budgets, the seeds, the truth rule, the variance rules and the `unequal_clusters` rule before any
-run. `tests/unit/test_learned_rule_stacked.py` holds the unit witnesses of the construction, and
+The settings, the learners, the budgets, the seeds, the truth rule, the variance rules and the
+`unequal_clusters` rule were fixed before any run. `tests/unit/test_learned_rule_stacked.py` holds the unit witnesses of the construction, and
 `tests/unit/test_learned_rule_stacked_harness.py` checks the laws, the harness, the stored
 variance rules and the variance terms.
 
@@ -276,7 +275,7 @@ the committed results and checked at the precision printed.
 | Unequal cluster sizes at the measured scope only | The cell draws about 200 clusters of size 5 to 15 in 10 folds, the size rising with the outcome effect (size-curve correlation 0.891, curve ICC 0.077), with no weights. Fits with 40 to 199 clusters share the key. The oracle puts the stacked ratio bias at about -0.03 SD at 40 clusters, and the interval was not measured there. A fit under the $t$ reference matches no row |
 | The fold-evaluated report keeps `unequal_clusters` by theory | Its ratio bias grows as $V/\sqrt{J}$ in SDs: -0.11 stacked SDs here and about -0.29 SD at 40 clusters by the oracle. At 200 clusters its interval would pass the same bands, so the reporting row shows the size of that bias, not a failure |
 | The weighted shortfall belongs to the law | The `weighted` SE ratio of 0.986 matches the fold-evaluated compositions cell of the same law, 0.969 |
-| The omitted-variable bound refuses | The bound of a stacked fit refuses as part (n2) of [X11](../../roadmap.md#x11-learned-policy-follow-ups) |
+| The omitted-variable bound is not measured | The point bound of a stacked fit weights each fold rule by its fold's share of the weight mass, and this study does not measure it. Its limits are licensed by the `learned_rule+stacked_report` row of [learned-rule omitted-variable bound limits](learned-rule-ovb-limits.md) on the fit that study measured, and print as descriptive elsewhere |
 | Binary treatment and outcome | Every setting has a binary treatment and a binary outcome |
 
 ## Reproduction

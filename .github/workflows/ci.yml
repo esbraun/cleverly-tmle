@@ -6,9 +6,14 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A newer push to a pull request cancels its older run. On main a run always finishes: every
+# merge used to cancel the run before it, so on 2026-11-29 main went hours without one full
+# run, and its failures, timings and budget readings came only from runs that never ended.
+# A run still waiting for a runner is replaced by the newest one, so main runs at most one
+# behind.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   lint:
@@ -52,7 +57,7 @@ jobs:
   # after the merge, and a broken docstring would surface at release time rather than failing a
   # pull request.
   #
-  # 3.12 is the interpreter `pages.yml` deploys from, so this job answers the question that
+  # 3.13 is the interpreter `pages.yml` deploys from, so this job answers the question that
   # matters: does the site that will ship build clean. The `docs` extra is what that build needs,
   # and this job is the one that installs it.
   docs:
@@ -61,52 +66,66 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
         with:
-          python-version: "3.12"
+          python-version: "3.13"
           extra: docs
       - run: sphinx-build -W --keep-going -b html docs docs/_build/html
 
+  # The fast tier runs in two parts (`tests/tiers.py`). The `every` tier checks the library's own
+  # behavior, which can differ between Python versions, so it runs on each supported interpreter.
+  # The `once` tier checks committed artifacts, study declarations and documents, whose answer
+  # does not depend on the interpreter, so it runs once, on 3.13, the default interpreter (Eric,
+  # 2026-11-29). Before the split, 3.11, 3.12 and 3.13 each ran both, and 3.12 alone recomputed
+  # the published verdicts (`test_method_evidence.py`).
   #
-  # Each interpreter's run is split across runners (`tests/conftest.py`), because one runner took
-  # 2 hours 1 minute on 3.12 (November 2026) and the repository's rule is a CI run under 1.5
-  # hours. Every interpreter has four shards. With two, 3.11's and 3.13's second shard ran 40 to
-  # 65 minutes, and on 2026-11-18 four of them lost their runner at 50 minutes with no log (main
-  # and three pull requests), while no shorter job did. A shard holds whole `xdist_group`s.
-  # `tests-verdict` below reports them as one check.
+  # 3.11 and 3.12 install the locked versions. The 3.13 `every` row installs the newest releases
+  # the floors allow (Eric, 2026-11-06: let library versions move, and pin only when a release
+  # breaks a method). A red there that the locked rows do not share is a new release changing
+  # behaviour: fix the code, or add an upper bound in `pyproject.toml` with the failure named
+  # beside it. The `once` row is locked, so last-digit rounding from a new release cannot move a
+  # published verdict.
+  #
+  # Each row is split across runners (`tests/conftest.py`), balanced by the seconds each unit
+  # took (`tests/ci-durations.json`), and sized so that a shard takes about 25 minutes. A runner
+  # of 50 minutes and more has lost its runner with no log (2026-11-18, 2026-11-25), and the same
+  # shard's time has differed by a factor of two between runs, so shards stay well below that.
+  # A shard holds whole `xdist_group`s. `tests-verdict` below reports them as one check.
   tests:
-    name: tests (${{ matrix.python-version }}, shard ${{ matrix.shard }}/${{ matrix.shards }})
+    name: tests (${{ matrix.python-version }} ${{ matrix.tier }}, shard ${{ matrix.shard }}/${{ matrix.shards }})
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # Each test's memory is recorded here, and the step after the tests reads it
+    # (`tests/memory_budget.py`).
+    env:
+      CLEVERLY_MEMORY_REPORT: ${{ github.workspace }}/../memory
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {python-version: "3.11", shard: 1, shards: 4}
-          - {python-version: "3.11", shard: 2, shards: 4}
-          - {python-version: "3.11", shard: 3, shards: 4}
-          - {python-version: "3.11", shard: 4, shards: 4}
-          - {python-version: "3.12", shard: 1, shards: 4}
-          - {python-version: "3.12", shard: 2, shards: 4}
-          - {python-version: "3.12", shard: 3, shards: 4}
-          - {python-version: "3.12", shard: 4, shards: 4}
-          - {python-version: "3.13", shard: 1, shards: 4}
-          - {python-version: "3.13", shard: 2, shards: 4}
-          - {python-version: "3.13", shard: 3, shards: 4}
-          - {python-version: "3.13", shard: 4, shards: 4}
+          - {python-version: "3.11", resolution: locked, tier: every, shard: 1, shards: 4}
+          - {python-version: "3.11", resolution: locked, tier: every, shard: 2, shards: 4}
+          - {python-version: "3.11", resolution: locked, tier: every, shard: 3, shards: 4}
+          - {python-version: "3.11", resolution: locked, tier: every, shard: 4, shards: 4}
+          - {python-version: "3.12", resolution: locked, tier: every, shard: 1, shards: 4}
+          - {python-version: "3.12", resolution: locked, tier: every, shard: 2, shards: 4}
+          - {python-version: "3.12", resolution: locked, tier: every, shard: 3, shards: 4}
+          - {python-version: "3.12", resolution: locked, tier: every, shard: 4, shards: 4}
+          - {python-version: "3.13", resolution: latest, tier: every, shard: 1, shards: 4}
+          - {python-version: "3.13", resolution: latest, tier: every, shard: 2, shards: 4}
+          - {python-version: "3.13", resolution: latest, tier: every, shard: 3, shards: 4}
+          - {python-version: "3.13", resolution: latest, tier: every, shard: 4, shards: 4}
+          - {python-version: "3.13", resolution: locked, tier: once, shard: 1, shards: 5}
+          - {python-version: "3.13", resolution: locked, tier: once, shard: 2, shards: 5}
+          - {python-version: "3.13", resolution: locked, tier: once, shard: 3, shards: 5}
+          - {python-version: "3.13", resolution: locked, tier: once, shard: 4, shards: 5}
+          - {python-version: "3.13", resolution: locked, tier: once, shard: 5, shards: 5}
     steps:
       - uses: actions/checkout@v4
       # The matrix version is threaded through to `uv venv --python`; without that, every
       # row of the matrix would install into `/usr`'s interpreter and exercise the same one.
-      #
-      # 3.11 and 3.12 install the locked versions. 3.13 installs the newest releases the
-      # floors allow (Eric, 2026-11-06: let library versions move, and pin only when a release
-      # breaks a method). A red here that the locked rows do not share is a new release
-      # changing behaviour: fix the code, or add an upper bound in `pyproject.toml` with the
-      # failure named beside it. It never runs `test_method_evidence.py`, so last-digit
-      # rounding in a published table cannot turn it red.
       - uses: ./.github/actions/setup-env
         with:
           python-version: ${{ matrix.python-version }}
-          resolution: ${{ matrix.python-version == '3.13' && 'latest' || 'locked' }}
+          resolution: ${{ matrix.resolution }}
       # `-n auto` resolves through psutil, else `os.cpu_count()` -- neither of which reads a
       # container's CFS quota, so on a quota-limited runner it asks for the *host's* cores.
       # `tests.parallel` goes through joblib/loky, which does read it.
@@ -114,37 +133,116 @@ jobs:
         run: |
           echo "PYTEST_XDIST_AUTO_NUM_WORKERS=$(python -m tests.parallel --workers)" >> "$GITHUB_ENV"
           python -m tests.parallel
+      # A runner that runs out of memory or disk dies with no log. These steps print what the
+      # runner has, sample the headroom once a minute, and report the lowest at the end.
+      - name: Describe the runner and start sampling its headroom
+        run: |
+          scripts/ci_resources.sh describe
+          scripts/ci_resources.sh start
       # Behavioral examples belong in this fast unit/integration/e2e tier, and so do the
       # static documentation checks -- links resolve, every `python` fence parses. Neither
-      # executes an example, and both are cheap, so there is no documentation dispatch.
-      #
-      # `test_method_evidence.py` runs on 3.12 alone (Eric, 2026-10-16). It recomputes every
-      # published study verdict from committed CSVs with test-side code, which is about half of
-      # this job, and it does not exercise the library across interpreters. 3.12 is the
-      # interpreter of the `docs` and `property-differential` jobs. The cost is accepted: a
-      # verdict that moved only under 3.11's scipy 1.17 would go unseen.
+      # executes an example, and both are cheap, so there is no documentation dispatch. Whether a
+      # pull request updated the pages its change affects is `docs-impact.yml`'s question.
       - run: >-
           pytest -q -n auto --dist loadgroup --durations=25
-          ${{ matrix.python-version != '3.12' && '--ignore=tests/unit/test_method_evidence.py' || '' }}
+          --basetemp="$RUNNER_TEMP/pytest"
         env:
           CLEVERLY_TEST_SHARD: ${{ matrix.shard }}/${{ matrix.shards }}
+          CLEVERLY_TEST_TIER: ${{ matrix.tier }}
+          CLEVERLY_TEST_TIMINGS: ${{ runner.temp }}/timings
+      # Four workers share the runner's 16 GB. A test that alone raises its worker by more than
+      # `LIMIT_MIB` fails this step unless `HEAVY` lists it, and the listed tests take turns.
+      - name: Check the memory each test used
+        if: always()
+        run: python -m tests.memory_budget "$CLEVERLY_MEMORY_REPORT"
+      - name: Report the least headroom the runner had
+        if: always()
+        run: scripts/ci_resources.sh report
+      # The seconds each scheduling unit took, and the digest of the units the shard collected.
+      # `tests-verdict` compares the digests; `python -m tests.ci_timings merge` turns a main
+      # run's files into `tests/ci-durations.json`, which balances the shards.
+      - name: Keep this shard's timings
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: timings-tests-${{ matrix.python-version }}-${{ matrix.tier }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/timings/
+          if-no-files-found: error
+          retention-days: 30
+          # A re-run of a failed shard uploads again under the same name.
+          overwrite: true
+
+  # The `torch`-marked tests of `cleverly.learners.torch` (roadmap X94). The `torch` extra is in
+  # neither `all` nor `dev`, because PyPI's Linux wheel pulls the CUDA runtime, so the `tests`
+  # job skips them. This job installs the CPU wheel over the locked environment and runs them,
+  # and `CLEVERLY_REQUIRE_TORCH=1` turns a missing install into a failure rather than a skip
+  # (`docs/development/contributing.md`, "Add an optional dependency").
+  torch-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+        with:
+          python-version: "3.13"
+          packages: torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Size the worker pool from the cores this job may actually use
+        run: echo "PYTEST_XDIST_AUTO_NUM_WORKERS=$(python -m tests.parallel --workers)" >> "$GITHUB_ENV"
+      - run: pytest -q -n auto --dist loadgroup -m torch --basetemp="$RUNNER_TEMP/pytest"
+        env:
+          CLEVERLY_REQUIRE_TORCH: "1"
 
   # One check for branch protection: green only when every shard of every interpreter passed.
+  #
+  # `!cancelled()` rather than `always()`: the verdict still runs, and fails, when a shard fails,
+  # but a cancelled run (superseded by a newer push, or its pull request closed) no longer creates
+  # it. Under `always()` it was created at the moment of cancelling and then waited for a runner
+  # behind every queued job. Until it ran, the cancelled run stayed open and held the concurrency
+  # group, so the newer push sat `pending` for over an hour (2026-11-26). Cancelling does not
+  # remove such a job either. A run cancelled by hand on the head commit therefore reports this
+  # check as skipped: re-run it rather than reading skipped as green.
   tests-verdict:
     name: tests
-    if: always()
-    needs: tests
+    if: ${{ !cancelled() }}
+    needs: [tests, torch-tests]
     runs-on: ubuntu-latest
+    # The shard and budget checks run first and each runs even when the step before it failed,
+    # so a run with a failing test still reports a broken partition or a unit past the budget.
     steps:
-      - name: Every shard passed
-        run: test "${{ needs.tests.result }}" = success
+      # The shards are balanced from the set of units each collected, so they partition the
+      # tests only when every shard of an interpreter collected the same set.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            tests/ci_timings.py
+            tests/ci-budget.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: timings-tests-*
+          path: timings
+      - name: Every shard of an interpreter collected the same units
+        run: >-
+          python3 tests/ci_timings.py check timings
+          --expect tests-every@3.11 tests-every@3.12 tests-every@3.13 tests-once@3.13
+      # A unit runs on one worker, so it sets the floor of its shard. `tests/ci-budget.json`
+      # caps it, and lists each unit allowed past the cap with an owner.
+      - name: Every unit kept within the time budget
+        if: ${{ !cancelled() }}
+        run: python3 tests/ci_timings.py budget timings
+      - name: Every shard passed, and the torch tests
+        if: ${{ !cancelled() }}
+        run: |
+          test "${{ needs.tests.result }}" = success
+          test "${{ needs.torch-tests.result }}" = success
 
   # The slow tier: every tutorial notebook runs whole, refit cells included, and each callback's
   # `check_refits` reads the results. The `tests` job above skips the refit cells, which were
   # about 90% of the notebook gate's cost (Eric, 2026-10-23). `pyproject.toml` deselects the
   # `slow` marker by default, and the `-m slow` here replaces that. The job runs on every change
   # with no path filter: the callbacks read `src/`, `docs/examples/` and probe logs under
-  # `reviews/`, and a filter would drift from that list. 3.12 matches the `docs` job.
+  # `reviews/`, and a filter would drift from that list. 3.13 is the default interpreter
+  # (`tests/tiers.py`).
   slow-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -152,7 +250,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
         with:
-          python-version: "3.12"
+          python-version: "3.13"
       - name: Size the worker pool from the cores this job may actually use
         run: echo "PYTEST_XDIST_AUTO_NUM_WORKERS=$(python -m tests.parallel --workers)" >> "$GITHUB_ENV"
       - run: pytest -q -n auto --dist loadgroup -m slow
@@ -161,21 +259,27 @@ jobs:
   # committed study's property rows are perturbed and summarized by the study's own code, and
   # the declared failure-accounting rules must give the same verdicts. It runs here (the R3-2
   # fallback) and never as a sample. On one four-core runner it reached 2 hours 8 minutes
-  # (about 30,700 CPU-seconds, 9,858 cases, November 2026), so it is split into four parts on
-  # four runners. `PROPERTY_DIFFERENTIAL_PART` selects a part, and `property_differential.parts`
-  # assigns each worker group to exactly one part, balanced by estimated work, so the four
-  # parts run every case between them. Each part has 90 minutes. The fast tier checks that the
+  # (about 30,700 CPU-seconds, 9,858 cases, November 2026), so it is split into parts on
+  # separate runners. With four parts, each ran 54 to 69 minutes on main (2026-11-25), close to
+  # where the `tests` shards lost their runners, so there are six. `PROPERTY_DIFFERENTIAL_PART`
+  # selects a part, and `property_differential.parts` assigns each worker group to exactly one
+  # part, balanced by the seconds each group took (`tests/ci-durations.json`, scaled estimated
+  # work for a group the table lacks), so the parts run every case between them. The part count
+  # is the matrix's `strategy.job-total`. Each part has 90 minutes. The fast tier checks that the
   # parametrization lists every committed study. The job always reports, so it can be a required
   # check: on a pull request that touches none of the paths below its steps are skipped, and
   # `property-differential-verdict` reports the parts as one check named `property-differential`.
   property-differential:
-    name: property-differential (part ${{ matrix.part }} of 4)
+    name: property-differential (part ${{ matrix.part }} of 6)
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # Every part decides the same scope; the verdict reads it to know whether parts must report.
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -200,23 +304,63 @@ jobs:
       - uses: ./.github/actions/setup-env
         if: steps.scope.outputs.run == 'true'
         with:
-          python-version: "3.12"
+          python-version: "3.13"
       - name: Size the worker pool from the cores this job may actually use
         if: steps.scope.outputs.run == 'true'
         run: echo "PYTEST_XDIST_AUTO_NUM_WORKERS=$(python -m tests.parallel --workers)" >> "$GITHUB_ENV"
+      - name: Describe the runner and start sampling its headroom
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          scripts/ci_resources.sh describe
+          scripts/ci_resources.sh start
       # `--durations` names the slowest cases, so a part that grows shows where.
       - if: steps.scope.outputs.run == 'true'
         env:
           PROPERTY_DIFFERENTIAL_PART: ${{ matrix.part }}/${{ strategy.job-total }}
+          CLEVERLY_TEST_TIMINGS: ${{ runner.temp }}/timings
         run: pytest -q -n auto --dist loadgroup --durations=20 tests/canonical/property_differential.py
+      - name: Report the least headroom the runner had
+        if: always() && steps.scope.outputs.run == 'true'
+        run: scripts/ci_resources.sh report
+      - name: Keep this part's timings
+        if: always() && steps.scope.outputs.run == 'true'
+        uses: actions/upload-artifact@v5
+        with:
+          name: timings-property-differential-${{ matrix.part }}
+          path: ${{ runner.temp }}/timings/
+          if-no-files-found: error
+          retention-days: 30
+          # A re-run of a failed shard uploads again under the same name.
+          overwrite: true
   # One check for branch protection: green only when every part of the differential succeeded.
+  # `!cancelled()` for the reason given at `tests-verdict`.
   property-differential-verdict:
     name: property-differential
-    if: always()
+    if: ${{ !cancelled() }}
     needs: property-differential
     runs-on: ubuntu-latest
+    # Ordered as in `tests-verdict`: the checks first, the parts' result last.
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            tests/ci_timings.py
+            tests/ci-budget.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: timings-property-differential-*
+          path: timings
+      - name: Every group kept within the time budget
+        if: ${{ !cancelled() && needs.property-differential.outputs.run == 'true' }}
+        run: python3 tests/ci_timings.py budget timings
+      - name: Every part assigned the groups the same way
+        if: ${{ !cancelled() }}
+        run: >-
+          python3 tests/ci_timings.py check timings
+          ${{ needs.property-differential.outputs.run == 'true' && '--expect property-differential@3.13' || '--allow-empty' }}
       - name: Every part of the differential passed
+        if: ${{ !cancelled() }}
         run: test "${{ needs.property-differential.result }}" = success
 
   # One backend at a time, which the `tests` job above cannot check: it installs `.[dev]`,

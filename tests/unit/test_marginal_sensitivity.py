@@ -741,8 +741,15 @@ def refused_with(result: Any, reason: str, owner: str | None) -> None:
 def test_an_adaptive_iptw_fit_is_redirected() -> None:
     from cleverly.estimators import AdaptiveIPTW
 
+    # The redirection reads the method alone, so a linear reduced regression fitted in
+    # sample shows it. The default Super Learner took six minutes and tested nothing more.
     fit = (
-        AdaptiveIPTW(treatment_learner=LogisticRegression(), random_state=0)
+        AdaptiveIPTW(
+            treatment_learner=LogisticRegression(),
+            reduced_outcome_learner=LinearRegression(),
+            cross_fit=False,
+            random_state=0,
+        )
         .fit(binary_frame(), outcome="Y", treatment="A", covariates=["W1", "W2"])
         .single()
     )

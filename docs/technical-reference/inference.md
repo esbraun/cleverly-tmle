@@ -313,14 +313,17 @@ status. A shown status returns the plug-in interval and the estimate carries the
 | `"working_mechanism_plugin"` | a `CTMLE` fit with `strategy="greedy"`, `"ordered"`, `"discrete"`, `"lasso"`, or `"learners"`. A `discrete` fit with one declared candidate, equal to the set the treatment mechanism reads, takes the TMLE status instead. That set is the full adjustment set, or the `treatment_adjustment=` subset. `patience=` leaves the status unchanged. A `learners` fit with an empty declared list does the same. A `"derivative"` fit (C-TMLE0) selects nothing and takes the TMLE status. [Collaborative TMLE](collaborative-tmle.md) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F18](../roadmap.md#f18-selector-path-c-tmle-inference) |
 | `"generated_design_plugin"` | every `CTMLE` fit with `strategy="oat"` that `per_arm_parametric_support` refuses, of either `oat_design=`. This includes a fit with `strata=`, `delta=` or `treatment_delta=`, a fit with a scikit-learn learner, and a fit that requests one arm mean outside the admitted set. [Collaborative TMLE](collaborative-tmle.md#the-applied-revert) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F19](../roadmap.md#f19-outcome-adaptive-c-tmle-generated-design-inference) |
 | `"estimated_mechanism_plugin"` | an `AdaptiveIPTW` fit with an estimated treatment or missingness mechanism in any reported key. A key has a known mechanism only on complete data that declares the treatment probabilities. A complete-data natural-course mean alone reads no key and keeps `"influence_curve"`. Theorem 1 of van der Laan (2012), WP302, then needs a term that is linear in the mechanism error to vanish, and no fit can check it. [When an interval is reported](adaptive-iptw.md#when-an-interval-is-reported) gives the derivation, and a user fits the known-mechanism keys on their own to get their intervals | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [X36](../roadmap.md#x36-projected-variance-for-adaptiveiptw-with-a-declared-parametric-mechanism) |
+| `"reduced_regression_plugin"` | a `DRTMLE` fit of a conditional contrast's projection with a non-empty `guard` and an estimated treatment mechanism. For each basis term the remainder keeps the conditioning term of the reduced regressions, which is linear in the mechanism error and which no fit can check. A declared mechanism (`treatment_probabilities=`) removes it, and that fit keeps `"influence_curve"`. [The conditioning terms are linear in one error](dr-tmle/theorem.md#the-conditioning-terms-are-linear-in-one-error) gives the scalar term, which holds per basis term with the weight inside | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F5](../roadmap.md#f5-other-refused-c-tmle-and-dr-tmle-compositions) |
 | `"estimated_weight_plugin"` | a `DRTMLE` fit with a non-empty `guard` and varying weights declared estimated (`weights_estimated=True`). A fit with `guard=()` keeps `"influence_curve"`. Constant weights fit the unweighted estimator, so they keep it too. A per-arm `CTMLE` fit that `per_arm_parametric_support` admits takes it too with weights declared estimated, because its stacked curve conditions on the weights. That curve equals the fixed-weight curve, and no registered cell measures estimated weights. A `SequentialGComputation` or `SequentialIPW` fit with weights declared estimated takes it too, for the same reason. A `StructuralNestedMean` fit with weights declared estimated takes it too. An `AdaptiveIPTW` fit with a known treatment mechanism and weights declared estimated takes it too, because its curve rests on the reduced regression of the weighted law and holds the weights fixed. [DR-TMLE supported estimands](dr-tmle/supported-estimands.md#refused-by-name) gives the reason | shown: return the plug-in values under the experimental label. The interval conditions on the weights | `std. error` |  [X50](../roadmap.md#x50-further-dr-tmle-compositions) |
-| `"trimmed_ratio_plugin"` | an `LTMLE` or `SDR` fit with `ratio_trim=` whose trim moves a positive per-node density ratio of any regimen. A trim that moves no ratio keeps the fit status. [Ratio trimming](longitudinal-tmle.md#ratio-trimming) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F30](../roadmap.md#f30-inference-after-quantile-ratio-trimming) |
+| `"trimmed_ratio_plugin"` | an `LTMLE` or `SDR` fit with `ratio_trim=`, on either survival model, whose trim moves a positive per-node density ratio of any regimen. A trim that moves no ratio keeps the fit status. [Ratio trimming](longitudinal-tmle.md#ratio-trimming) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F30](../roadmap.md#f30-inference-after-quantile-ratio-trimming) |
 | `"adaptive_baseline_plugin"` | a `SequentialGComputation`, `SequentialIPW` or `ParametricGFormula` fit that reads a model fitted by a learner other than `GLM`. A g-computation fit reads its outcome regressions, an IPW fit reads its treatment and censoring models, and a parametric g-formula fit reads its covariate, outcome, hazard and natural-treatment models. [Sequential baselines](sequential-baselines.md#inference) and [parametric g-formula](parametric-gformula.md#status) give the reason. A `StructuralNestedMean` fit with `n_folds=1` and a learner other than `GLM` takes it too. [Structural dynamic effects](structural-dynamic-effects.md#status) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | none; fit `LTMLE` or `SDR` |
 | `"no_cluster_variance_plugin"` | a `TMLE`, `DRTMLE`, `AdaptiveIPTW` or `CTMLE(strategy="derivative")` fit with `id=` and fewer than 3 clusters with positive weight mass in the fit or one reported baseline stratum, or an `LTMLE` fit with fewer than 3. A Student t reference with $J - 2$ degrees of freedom has none left. [Clusters](#clusters) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
-| `"few_cluster_plugin"` | a `TMLE`, `DRTMLE`, `AdaptiveIPTW` or `CTMLE(strategy="derivative")` fit with `id=` and 3 to 9 clusters with positive weight mass in the fit or one reported baseline stratum, or an `LTMLE` fit with 3 to 19. The `LTMLE` range applies in sample and under cross-fitting. [Clusters](#clusters) gives the reason | shown: return the plug-in values on a Student t reference with $J - 2$ degrees of freedom, under the experimental label | `std. error` | [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) |
+| `"few_cluster_plugin"` | a `TMLE`, `DRTMLE`, `AdaptiveIPTW` or `CTMLE(strategy="derivative")` fit with `id=`, or a longitudinal fit, with 3 clusters with positive weight mass, in the fit or one reported baseline stratum, up to one below the fit's interval floor. A measured family's floor is the count from which its measured contrast passes. Every other fit takes 10 (point treatment) or 20 (longitudinal). [Clusters](#clusters) gives the floors and the reason | shown: return the plug-in values on a Student t reference with $J - 2$ degrees of freedom, under the experimental label | `std. error` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
+| `"few_cluster_estimand_plugin"` | an estimate other than the measured contrast of a measured fit family, on a fit that reads at least the family's floor but fewer than 10 (point treatment) or 20 (longitudinal) positive-mass clusters. The measured contrast is the ATE, or always against never for `LTMLE`. A parameter status: the measured contrast of the same fit keeps the ordinary status. [Clusters](#clusters) gives the reason | shown: return the plug-in values on a Student t reference with $J - 2$ degrees of freedom, under the experimental label | `std. error` | [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) |
 | `"low_dose_support_plugin"` | a `DoseResponseTMLE` pair whose clever covariate has a Kish effective size below the declaration's `support_floor` (default 50). The pair stays in the simultaneous band. [Support](dose-response.md#support) gives the reason | shown: return the influence-curve values under the experimental label | `std. error` | [X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) |
 | `"constant_node_plugin"` | a longitudinal parameter whose recursion read a node regression as a constant 0 or 1, such as a horizon at a grid node with no event among the regimen's followers at risk, on a fit outside the reach of the boundary-node supplement (SDR, IPSI, the IPW and g-formula baselines, repeated fold draws, `variance="policy_weighted"` and the other kinds [A node with no event](longitudinal-tmle.md#a-node-with-no-event) lists), and every contrast or restricted mean that reads it. An `LTMLE` iterated-mean or hazard fit inside the reach keeps its status and adds the node variance instead. The simultaneous band leaves it out. The other parameters of the fit keep their status | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F31](../roadmap.md#f31-inference-at-a-boundary-node-estimate) |
 | `"stack_failure_plugin"` | an estimate of an admitted per-arm `CTMLE` fit whose arm stack failed on the sample. The arm mean of a sound arm keeps its status. The fit emits a `DataWarning` that names the arm and the failed condition. [Parametric per-arm intervals](collaborative-tmle.md#parametric-per-arm-intervals) gives the three conditions | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [X58](../roadmap.md#x58-per-arm-outcome-adaptive-c-tmle-intervals-with-a-parametric-outcome) |
+| `"jackknife_refit_plugin"` | an estimate of a fit with `cluster_variance="jackknife"` whose leave-one-cluster-out refit raised or withheld that estimate's interval on at least one cluster. The fit emits a `DataWarning` that names each cluster and what happened, and the estimate's jackknife record lists them. The other estimates keep their status. [Cluster jackknife](#cluster-jackknife) gives the construction | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"constant_arm_cell_plugin"` | a mean of a yes/no outcome from `TMLE`, `DRTMLE`, `CTMLE` or another point-treatment TMLE-family fit with a discrete treatment, an arm mean or a mean under a regime, learned rule, IPSI tilt, policy or risk-ratio tilt, that reads a treatment arm holding a single observed outcome value (among rows of positive weight) in the stratum the estimate reads, and every contrast or ratio that reads it, `rr`, `or` and `paf` included. A working-model or projection coefficient of such a fit reads every arm and takes it too, and a coefficient of a model saturated over its arm-by-modifier cells also takes it when a cell it reads holds one outcome value. A difference reported by the same fit takes it too. The fit builds no simultaneous band. The other estimates keep their status. [Small-sample scale](#small-sample-scale) gives the reason | raise `CapabilityError` with the reason of the status. `plugin_interval` is `(nan, nan)` and no p-value is computed | `plug-in SE (diagnostic)` | [F41](../roadmap.md#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
 | `"out_of_range_plugin"` | an estimate of a mean or a difference of a yes/no outcome, clustered or not, whose value lies on or outside the range the parameter can take, `(0, 1)` or `(-1, 1)` in float arithmetic, and every contrast or ratio that reads it. A constant arm cell takes precedence. The estimate stays in a band with `band_scale="identity"`. [Small-sample scale](#small-sample-scale) gives the reason | raise `CapabilityError` with the reason of the status. `plugin_interval` is `(nan, nan)` and no p-value is computed | `plug-in SE (diagnostic)` | [F41](../roadmap.md#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
 | `"working_model_projection"` | every `AdaptiveTMLEMethod` fit (`method="atmle"`) of `TrialATE` on a `TrialWithExternalData` design. The interval covers the projection of the trial effect onto the working models the fit selected. It covers the trial effect itself only under the oracle-approximation condition of arXiv:2405.07186v2, Theorem 1, which no data check confirms | shown: return the values from the influence curve of the projection, under the experimental label | `std. error` | [F40](../roadmap.md#f40-adaptive-tmle-the-oracle-approximation-condition-and-the-underived-scope) |
@@ -391,7 +394,7 @@ is an inference claim, so a non-inferential status publishes that number as `boo
 `summary()` labels `bootstrap SD (diagnostic)`.
 `BootstrapSummary.diagnostic` is `True` when the bootstrap columns take the diagnostic names. A
 bootstrap is a diagnostic when its estimate supplies no inference, when the fit reads fewer
-clusters than the interval floor (10, or 20 for `LTMLE`), or when the summary says so. The cluster
+clusters than the fit's interval floor ([Clusters](#clusters)), or when the summary says so. The cluster
 count decides the second case, so a fit with estimated weights and few clusters is a diagnostic
 too. `BootstrapSummary.below_floor` records it. `bootstrap_is_diagnostic` in
 `inference/influence.py` applies the rule, and `bootstrap_column` names the column. A C-TMLE
@@ -520,8 +523,9 @@ this package at unequal sizes.
 
 A clustered fit that reads $J$ clusters with positive weight mass, with $3 \le J < 40$, reports
 its intervals and p-values on a Student $t$ reference with $J-2$ degrees of freedom. A fit with
-$J$ below 10 ($20$ for `LTMLE`) carries the experimental label and the status
-`"few_cluster_plugin"`.
+$J$ below its interval floor carries the experimental label and the status
+`"few_cluster_plugin"`. The floor is 10 for a point-treatment fit and 20 for a longitudinal one,
+and lower for the measured contrast of some fit families (the floor table below).
 Nugent et al. (2024), Section 2.2, last paragraph, give the rule. At 40 clusters or more the normal
 reference stays, except for a fold-evaluated estimate, which takes $J-V$ at every cluster count.
 `ParameterEstimate.reference_df` holds the degrees of freedom, or `None` for the normal reference.
@@ -544,7 +548,7 @@ missingness tilt and the omitted-variable limits read it through `wald_ci` and
 | --- | --- |
 | the default simultaneous band | skipped. The summary states the reason. No source gives a $t$-calibrated band. A clustered fold-evaluated fit carries a $t$ reference at every cluster count, so it has no simultaneous band at 40 clusters or more either; the stacked report keeps its band there |
 | `simultaneous_bands()` | `CapabilityError` |
-| the cluster bootstrap | printed as a percentile range from 3 to 9 clusters (3 to 19 for `LTMLE`), whatever the status. From 10 clusters it keeps the interval names and carries the label `experimental`, because no support row lists the `bootstrap` kind for a clustered fit |
+| the cluster bootstrap | printed as a percentile range from 3 clusters up to the estimate's interval floor ([Clusters](#clusters)), whatever the status. An estimate under `few_cluster_estimand_plugin` reads the default floor of its kind, not its family's. From the floor it keeps the interval names and carries the label `experimental`, because no support row lists the `bootstrap` kind for a clustered fit |
 
 $J-2$ is the rule that Nugent et al. (2024) and Benitez et al. (2023), Sections 3.1.2 and 3.2.1,
 state for cluster-randomized trials. A classical one-sample mean of independent normal cluster
@@ -579,9 +583,9 @@ A validation fold of 2 clusters passes when its complement is large, so the limi
 complement and not the validation fold. `MINIMUM_FOLD_TRAINING_CLUSTERS` holds the floor per
 treatment mechanism (4 estimated, 4 known), and a fold-evaluated `TMLE` whose smallest training
 complement holds fewer positive-mass clusters takes `"few_cluster_plugin"`. With the whole-fit
-floor of 10, that happens only when weights leave almost every positive-mass cluster in one
-validation fold. The whole-fit floor still labels a fit below 10 positive-mass clusters, so the
-passing cells below 10 clusters keep `"few_cluster_plugin"`.
+floor of 8 for the ATE, that happens only when weights leave almost every positive-mass cluster in
+one validation fold. The whole-fit floor still labels a fit below 8 positive-mass clusters, so the
+passing training cells below 8 clusters keep `"few_cluster_plugin"`.
 
 `cv_evaluation=True` refuses a clustered fit, before any learner, when the clusters differ in the
 denominator mass of a requested estimand: the total weight (the row count when unweighted) for
@@ -593,22 +597,101 @@ the same parameter. A learned-rule fit is exempt, because its target is defined 
 average. [CV-TMLE](cv-tmle.md#clusters-of-unequal-mass) gives the trigger, the measured bias and
 the reason the stacked point is the only fold aggregation without it.
 
-Wang et al. (2024), Remark 3, caution against complex nuisance learners at about 20 clusters. The
-registered few-cluster evidence uses parametric nuisance learners only.
+Wang et al. (2024), Remark 3, caution against complex nuisance learners at about 20 clusters.
+[`few-cluster-adaptive-learners`](method-evidence/few-cluster-adaptive-learners.md) measures the
+default learner library for every nuisance at 10, 20 and 40 clusters. Stacked `TMLE` on two laws,
+one with both nuisances nonlinear, and cross-fitted `LTMLE` at 20 clusters pass every gated
+clause: the coverage floor, the bias margin, a variance-ratio lower end of 0.8649, a shown-coverage
+lower end of 0.92 and, on the first law, paired non-inferiority to a GLM fit on the same draws.
+The measured ground is stacked `TMLE` at 10 to 40 clusters and cross-fitted `LTMLE` at 20
+clusters, with the default library: there a fit keeps its row's label (`T11.stacked` below 40
+clusters, or `G07` from 20 clusters). The study covers equal clusters of 10 rows (40 units for
+`LTMLE`) and binary outcomes only, so Remark 3 remains the source's caution for other designs.
+
+On the $t$ tier every other fit with a data-adaptive outcome or treatment learner is experimental
+with its interval shown; the reduced-regression learners of `DRTMLE` are not read. A
+scikit-learn pipeline of fixed polynomial or scaling transforms before a parametric model counts
+as parametric (`cleverly._support.nuisance_family`). A cross-fitted
+fit outside the measured ground reads "not measured with an adaptive learner": another adaptive
+learner (a scikit-learn tree, or a Super Learner with a library named), cross-fitted `LTMLE`
+below 20 clusters, and the fold-evaluated, `DRTMLE` and `SDR` fits with an adaptive outcome or
+treatment learner. An in-sample fit, the default library among them, has no Donsker
+argument: each learner, and each Super Learner candidate, predicts from its fit to the full
+sample, so the residuals the interval reads shrink at any cluster count. The study's in-sample
+cells read coverage 0.906 to 0.919 and a variance ratio of 0.72 to 0.88. The support key records
+the cases as the qualifiers `adaptive_nuisance` and `adaptive_nuisance_measured`
+(`cleverly._support.adaptive_nuisance_shortfall`).
 
 The `"few_cluster_plugin"` range counts clusters with positive weight mass in the fit or in one
-reported baseline stratum. Its upper bound, 9 (19 for `LTMLE`), is
-one below the smallest count that the registered few-cluster study measures for that fit
-(`MINIMUM_INTERVAL_CLUSTERS` and `MINIMUM_LONGITUDINAL_INTERVAL_CLUSTERS`).
-[X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) holds
-the counts from 3 to each bound. With fewer than 3 clusters (`MINIMUM_T_REFERENCE_CLUSTERS`), a
-$t$ reference has no degree of freedom left. The fit takes `"no_cluster_variance_plugin"` and
-withholds its interval, and
-[F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) holds those counts.
+reported baseline stratum. Its upper bound is one below the fit's interval floor.
+`CLUSTER_INTERVAL_FLOORS` holds one floor per measured fit family. Each is the smallest count from
+which every count of the family passes in
+[`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md),
+[`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md) or
+[`few-cluster-floor-cross-fitted-ltmle`](method-evidence/few-cluster-floor-cross-fitted-ltmle.md).
+Every cell of those studies reads one contrast, so a floor holds for that contrast alone.
+`ARM_MEAN_INTERVAL_FLOORS` holds the floor of the family's two arm means, from
+[`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md) and
+[`few-cluster-arm-means-cross-fitted-ltmle`](method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md),
+where it differs from the default. It can lie above the default too. Every other estimate of the
+fit keeps the default of its kind, `DEFAULT_POINT_INTERVAL_CLUSTERS` (10) or
+`DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS` (20), and so does every fit outside the families.
+
+| fit family | measured contrast and its floor | the two arm means | every other estimate |
+| --- | --- | --- | --- |
+| in-sample `TMLE` | ATE, 6 | 10 | 10 |
+| stacked cross-fitted `TMLE` | ATE, 6 | 10 | 10 |
+| fold-evaluated `TMLE` (`cv_evaluation=True`) | ATE, 8 | 8 | 10 |
+| cross-fitted foldwise `DRTMLE` with a declared treatment mechanism | ATE, 8 | 15 | 10 |
+| in-sample `LTMLE`, one binary treatment node, no censoring | always against never, 6 | 12 | 20 |
+| cross-fitted `LTMLE`, two binary treatment nodes, censoring | always against never, 4 | 9 | 20 |
+
+The arm means are `ey1` and `ey0` of a point fit, and `ey_regimen[...]` of the plan that treats at
+every node and of the plan that treats at none for an `LTMLE` fit. A stacked fit takes its floor of
+6 with a declared mechanism, or with an estimated one truncated at `g_bounds="auto"` or at fixed
+bounds at least as wide as `STACKED_MEASURED_G_BOUNDS`, `(0.01, 0.99)`
+(`measured_truncation`). A narrower fixed bound adds a truncation bias that no cell measured, so
+that fit keeps 10 for every estimate; its support key carries the qualifier
+`unmeasured_truncation`.
+
+For `LTMLE` the measured contrast is the difference between the static plan that treats at every
+node and the static plan that treats at none, on an outcome without horizons or causes and
+without `variance="policy_weighted"`. It holds only on the design its study measured
+(`MEASURED_LONGITUDINAL_DESIGNS`): the in-sample cells fit one binary node without censoring and
+the cross-fitted cells two binary nodes with censoring. On any other design, such as more nodes,
+a node with three levels or a censoring pattern the cells did not have, the contrast keeps the
+default floor of 20 too, and so do the arm means. Any other mean, an ATT, an ATC, a ratio, a curve,
+a working-model coefficient or any other contrast is an estimate the studies did not measure. On a fit at or
+above its family's floor but below that estimate's own floor (the default of its kind, or an arm
+mean's arm-mean floor), the estimate takes the parameter status `"few_cluster_estimand_plugin"`. Its interval is shown on $t_{J-2}$ under the experimental
+label, and the fit's measured contrast keeps the ordinary status.
+
+A contrast built after the fit with `result.contrast(...)` takes the most restrictive status of
+the estimates it reads. So below the arm-mean floor a difference of the two arm means, which is
+numerically the fit's own measured contrast, carries `"few_cluster_estimand_plugin"` while the
+reported contrast does not.
+The label errs on the conservative side; read the reported contrast for the measured interval.
+
+An arm-mean floor sits at or above its family's contrast floor. A cluster effect partly cancels in
+a contrast and enters an arm mean in full: on `few-cluster-floor-tmle`'s primary, in-sample
+`LTMLE` at 10 clusters, `ey_regimen[never]` covers 0.914 [0.889, 0.935] against 0.931 for the ATE
+on the same draws. The arm-mean study's cell at that count passes, but `ey_regimen[never]` on
+unequal cluster sizes covers 0.908 at 11 clusters, so the floor is 12. A declared-mechanism
+`DRTMLE` arm mean's floor of 15 lies above the default because its IID control at 10 clusters
+cannot be read: the positive's SE-ratio upper end is 1.82, above the ceiling of 1.20.
+[F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) records the measured limits
+below each floor.
+[X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) holds the
+cells that would measure the other estimates.
+
+With fewer than 3 clusters (`MINIMUM_T_REFERENCE_CLUSTERS`), a $t$ reference has no degree of freedom
+left. The fit takes `"no_cluster_variance_plugin"` and withholds its interval, and F28 holds those
+counts.
 
 The status is determined from prepared cluster labels, strata, and weights, and on a
 fold-evaluated fit from its folds, without reading a fitted quantity. A fit has one status, so the stratum with the fewest clusters sets it for every
-estimate. Each estimate keeps the degrees of freedom of the rows it reads. The rule applies to
+estimate. `"few_cluster_estimand_plugin"` is a parameter status beside it, read from the same
+count. Each estimate keeps the degrees of freedom of the rows it reads. The rule applies to
 the in-sample and the cross-fitted `LTMLE` fit too, whose data hold no baseline strata.
 
 The rule counts contributing clusters, and it reads no row count. So 30 rows with `id=` and one
@@ -635,11 +718,80 @@ when some have zero mass, and the fewest contributing clusters in one stratum.
 `LongitudinalResult.summary()` prints the cluster count too. It adds the count of clusters with
 positive weight mass when some clusters have zero mass.
 
-`FEW_CLUSTER_THRESHOLD` and `MINIMUM_INTERVAL_CLUSTERS` in `cleverly._inference_status` hold
-the counts 40 and 10, and `MINIMUM_T_REFERENCE_CLUSTERS` holds 3. `tests/unit/test_cluster_status.py`,
-`tests/unit/test_longitudinal_cluster_status.py` and `tests/unit/test_few_cluster_reference.py`
-hold a witness, a control, and a mutation for each rule.
+`FEW_CLUSTER_THRESHOLD` in `cleverly._inference_status` holds the count 40, and
+`MINIMUM_T_REFERENCE_CLUSTERS` holds 3. `tests/unit/test_cluster_status.py`,
+`tests/unit/test_longitudinal_cluster_status.py`, `tests/unit/test_few_cluster_reference.py` and
+`tests/unit/test_cluster_interval_floors.py` hold a witness, a control, and a mutation for each
+rule.
 [References](../references.md#grouped-folds-and-clustered-cross-fitting) gives the sources.
+
+### Cluster jackknife
+
+`LTMLE(cluster_variance="jackknife")`, or `Inference(cluster_variance="jackknife")` on a study,
+replaces the cluster influence-curve variance of every reported estimate with the delete-one-cluster
+jackknife. `TMLE` takes the same argument on a stacked cross-fitted fit from 10 positive-mass
+clusters, and refuses it otherwise (the last table of this section). For each of the $J$
+positive-mass clusters the fit refits every nuisance and redoes the targeting with that cluster
+removed, giving $\hat\theta^{-g}$ on each estimate's inference scale.
+The reported covariance is
+$\frac{J-1}{J}\sum_g(\hat\theta^{-g}-\bar\theta)(\hat\theta^{-g}-\bar\theta)^\top$, and the
+interval keeps the $t_{J-2}$ reference of [Few clusters](#few-clusters). A contrast, a ratio or a
+transform takes its variance from that covariance through its gradient. Fang et al. (2025),
+Section 3.3, use the cluster jackknife as a small-sample variance for cluster-randomized trials
+with Cox models, and prove no result.
+
+With every nuisance a finite-dimensional model fitted by smooth estimating equations, the
+estimator is an M-estimator over independent clusters. A one-step expansion then gives
+$\hat\theta^{-g}-\hat\theta=-\tilde\psi_g/(J-1)+o_P(J^{-1})$, with $\tilde\psi_g$ the cluster
+total of the stacked influence function, nuisance scores included. The jackknife variance is
+therefore the cluster variance of $\tilde\psi$ to first order, and the interval has the limit of
+the shipped one. With an estimated, correctly specified parametric propensity and a misspecified
+outcome regression, $\tilde\psi$ is the efficient curve minus its projection on the propensity
+scores, so the reported influence-curve variance is conservative and the jackknife is not. A
+data-adaptive learner would need a stability bound on its refits that no source read here gives.
+
+The option therefore runs only where that argument holds, and refuses the rest before any
+learner with code `inference_gap` and roadmap
+[F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals):
+
+| condition | why |
+| --- | --- |
+| each nuisance in use is `LogisticRegression`, `LinearRegression`, `GLM`, a Super Learner of those, a learner whose class declares `cleverly_learner_family = "parametric"`, or a declared known mechanism | the expansion needs finite-dimensional smooth estimating equations |
+| a cross-fitted fit's drawn split puts at least 2 positive-mass clusters in every fold | a refit holds the split fixed and removes one cluster from its fold, so a fold must not empty |
+| a plain `"tmle"` fit with one split: not fold-evaluated, not fold-targeted, `repeats=1`, no learned rule, incremental intervention, effect-modification projection, policy-weighted variance, or vector or continuous treatment | each of these centres its variance within folds, aggregates over splits, or moves its target with the refit |
+| `n_bootstrap=0` | the bootstrap and the jackknife both replace the variance (`invalid_declaration`) |
+
+`SDR` and `IPSI` take no `cluster_variance` argument, and `SDRMethod` and `IPSIMethod` refuse
+`Inference(cluster_variance="jackknife")` at construction with the same reason.
+
+A refit that raises, or that withholds an estimate's interval for a reason other than an
+estimate outside its bounds, leaves that estimate's jackknife undefined. The estimate then takes
+the status `"jackknife_refit_plugin"`, which withholds its interval, and the fit emits a
+`DataWarning` naming each cluster. A jackknife fit reports no simultaneous band, and
+`simultaneous_bands()` refuses it. The truncation curve, the marginal sensitivity bounds and the
+omitted-variable confidence limits read the influence-curve variance at refitted or re-targeted
+nuisances, so each refuses a jackknife fit with its reason. `to_frame()` adds `variance_source`,
+`influence_curve_std_err`, `jackknife_std_err` and `jackknife_failed_refits`.
+
+The two floor studies compare the jackknife (C) with the shipped reference (A) and with Wang et
+al.'s inflated variance (B), $\frac{J}{J-p}\hat\sigma^2$ on $t_{J-p}$, on the same draws:
+
+| fit family | jackknife | as shipped |
+| --- | --- | --- |
+| in-sample `TMLE` | not admissible: the paired coverage gain over (A) at `equal10`, 6 clusters, has lower end -0.07 against the margin -0.03 | refused before any learner, code `inference_gap`, roadmap F28 |
+| stacked cross-fitted `TMLE` | admissible from 10 clusters, at `g_bounds="auto"` ([`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md)) | an option from 10 positive-mass clusters (`STACKED_JACKKNIFE_CLUSTERS`) under the experimental label. Below 10 it is refused before any learner, code `inference_gap`, roadmap F28 |
+| in-sample `LTMLE` | admissible from 6 clusters | an option under the experimental label |
+| cross-fitted `LTMLE` | admissible from 10 clusters | an option under the experimental label |
+
+No support row lists the jackknife, so its intervals stay experimental. (B) is the most often
+calibrated construction for in-sample `TMLE` and both `LTMLE` fits, but (A) is for stacked
+`TMLE`, and the declared rule adopts (B) only when it wins every compared family. The package keeps
+(A). [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) gives the counts, and
+[`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md) re-measures the stacked
+jackknife at the default bounds.
+`tests/unit/test_cluster_jackknife.py` checks the formula, the leave-one-out values against
+independent refits, the fixed split, the nuisance term at 100 clusters, each refusal, and a
+mutation for each.
 
 ## Transformed parameters
 
@@ -689,14 +841,22 @@ estimates a familywise critical value.
 
 | choice | what it does |
 | --- | --- |
-| `simultaneous=` | turns the familywise band on. It is on by default |
+| `simultaneous=` | turns the familywise band on. The default depends on the estimator (below) |
 | `n_multiplier=` | the number of draws: 10,000 by default on every engine |
 | `multiplier_kind=` | the multiplier distribution: `mammen` (the default), `rademacher`, or `normal` |
 | `band_scale=` | the scale of the band of a probability or of a difference of two probabilities: `logit` (the default) or `identity` |
 | `band_reference=` | the reference each estimate's band slice is read on: `normal` (the default) or `t`, a Student $t$ per estimate ([The t reference](#the-t-reference)) |
 
-The default band (Mammen multiplier, logit scale, 10,000 draws) is the same for `simultaneous_bands()`,
-`median_bands()`, every estimator and `Inference`. The logit scale maps only an estimate that carries
+| estimator | the band by default |
+| --- | --- |
+| `TMLE` and the estimators built on it (`DRTMLE`, `CTMLE`, `AdaptiveIPTW`); `LTMLE`, `SDR`, `IPSI` and the sequential baselines; `StructuralNestedMean` | on (`simultaneous=True`). A fit whose status withholds the interval, such as a selector-path `CTMLE`, builds no band |
+| `DoseResponseTMLE` | always on, over every declared pair; the estimator takes no `simultaneous=` |
+| `ContinuousSurvivalTMLE`, `SurvivalDRTMLE` | off; pass `simultaneous=True` |
+| `SurvivalCTMLE` | off, and `simultaneous=True` is refused: no result supports a confidence statement after the collaborative selection |
+| the adaptive TMLE of a trial with external data | none; the method takes no band settings |
+
+The band's settings (Mammen multiplier, logit scale, 10,000 draws) are the same for
+`simultaneous_bands()`, `median_bands()`, every estimator and `Inference`. The logit scale maps only an estimate that carries
 its range. `DoseResponseTMLE` passes none, so its band is the Mammen band at 10,000 draws on the
 identity scale, and a limit can leave [0, 1]. The module docstring of
 [`inference/multiplier.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/inference/multiplier.py)
@@ -840,7 +1000,10 @@ Implementation:
 [`inference/multiplier.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/inference/multiplier.py)
 and
 [`inference/bootstrap.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/inference/bootstrap.py).
-Benjamini and Hochberg (1995) is the reference for the FDR-adjusted reporting; see
+`rank_exposures` adjusts its rows with a step-down max-T on the correlation of their
+curves by default, after van der Laan, Dudoit and Pollard (2004), and with Benjamini and Hochberg
+(1995) under `adjustment="bh"`
+([exposure ranking](validation-methods.md#exposure-ranking)); see
 [multiple testing](../references.md#multiple-testing).
 
 ### The t reference
@@ -986,22 +1149,74 @@ These fit shapes publish no default band.
 | the C-TMLE selector and outcome-adaptive paths | their status supplies no inference, so no band is built |
 | a status that withholds its interval, or a $t$ reference | no band is built. A status that shows its interval with no $t$ reference builds a band that carries `support` |
 
+## Bootstrap
+
+`n_bootstrap=B` adds a full-refit bootstrap beside the influence-curve interval. Each replicate
+draws the units with replacement and reruns the whole estimator on them: the split, every nuisance
+fit and the targeting. Holding the nuisance fits fixed would leave their estimation out of the
+spread. The module docstring of
+[`inference/bootstrap.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/inference/bootstrap.py)
+states the construction. The rules below are shared, and each method page states where its
+bootstrap runs, what a replicate refits and which support rows license the interval:
+[longitudinal TMLE](longitudinal-tmle.md#the-full-refit-bootstrap),
+[continuous-time survival](continuous-time-survival.md#the-full-refit-bootstrap) and
+[conditional effects](conditional-effects.md#bootstrap). The
+[full-refit bootstrap study](method-evidence/full-refit-bootstrap-and-derived-contrasts.md)
+measures the longitudinal intervals and their derived contrasts.
+
+| question | rule |
+| --- | --- |
+| the resampled unit | a row, or with `id=` a whole cluster (`bootstrap_resampling="auto"`; `"iid"` or `"cluster"` overrides it). Each drawn occurrence of a cluster gets its own code, so two draws of one source cluster are two clusters in the replicate |
+| weights | resampled with their rows and renormalized within the replicate. They are not derived again, so on weights from a fitted selection or calibration model the bootstrap interval conditions on that fit, as the influence-curve interval does |
+| a replicate that cannot run | dropped, not drawn again, and counted in `n_failed`. The interval is conditional on the replicates that ran. Under a rare arm the dropped replicates are those in which the arm is rarest, so the surviving spread can be narrower than the unconditional one |
+| the standard error | the sample standard deviation of the finite replicate estimates |
+| the percentile interval, `bootstrap_interval="percentile"` (the default) | `np.quantile` of the finite draws at $\alpha/2$ and $1 - \alpha/2$ |
+| the BCa interval, `bootstrap_interval="bca"` | the bias-corrected and accelerated limits below. `LTMLE`, `SDR`, `IPSI` and `ContinuousSurvivalTMLE` admit it. A point-treatment fit and the sequential baselines refuse it ([engine settings on a method object](scope-and-refusals.md#engine-settings-on-a-method-object)), and `SurvivalCTMLE` and `SurvivalDRTMLE` refuse any bootstrap |
+| the diagnostic names | the [inference status](#inference-status) section gives the column names a bootstrap takes when its estimate supplies no inference or the fit reads fewer clusters than its interval floor |
+
+The BCa limits are those of DiCiccio and Efron (1996), with the nonparametric acceleration of
+their display (6.6) read from the influence curve ([references](../references.md)). The bias correction is
+$z_0 = \Phi^{-1}(\#\{\psi^*_b < \hat\psi\} / B)$, with a draw equal to $\hat\psi$ counted as one
+half. The acceleration is $\hat a = \sum_i D_i^3 / \bigl(6 (\sum_i D_i^2)^{3/2}\bigr)$, with $D_i$
+the centred influence curve of the estimate, summed within each cluster under a cluster bootstrap.
+That is the skewness of the curve over $6\sqrt n$.
+
+Each limit is read at the level $\Phi\bigl(z_0 + (z_0 + z_q) / (1 - \hat a (z_0 + z_q))\bigr)$ for
+$q = \alpha/2$ and $1 - \alpha/2$. The lower limit is the
+$\lfloor \text{level}\,(B + 1) \rfloor$-th order statistic of the draws and the upper limit the
+$\lceil \text{level}\,(B + 1) \rceil$-th, so each limit is a replicate value. The limits are `nan`
+when every draw lies on one side of $\hat\psi$, or when $1 - \hat a (z_0 + z_q)$ is not positive.
+With fewer than two finite draws neither interval has limits.
+`tests/unit/test_bootstrap_intervals.py` checks the limits against a hand computation, the ranks at
+the boundary, the tie rule and the one-sided case.
+
 ## Reporting a subset of a family
 
 When the public layer reports a subset of the parameters an engine computed, the inference it
 reports is the inference for that subset. A joint band is a statement about a family. Narrowing the
 family and keeping the critical value would assert a coverage property over parameters the result
 no longer contains. `cleverly` recomputes from the retained influence curves under the same
-significance level, draw count, multiplier distribution, seed, and cluster structure.
+significance level, draw count, multiplier distribution, seed, and cluster structure. A
+longitudinal fit's studentized bootstrap band is rebuilt the same way, from the retained
+parameters' replicate estimates and replicate standard errors at the same level. Below two
+retained parameters neither band exists. A narrowed band of either kind is `experimental`, because
+no study measures a band over the subset.
 
 ## What is not on this page
 
-Two inference rules belong to one method each, and each method entry states its own.
+Some inference rules belong to one method each, and each method entry states its own.
+`ParameterEstimate.variance_source` names the variance an estimate reports, and `to_frame()`
+carries it as a column when a rule other than the influence curve applies. Its five values are `"influence_curve"`, the curve's variance on this
+page; `"jackknife"`, the [cluster jackknife](#cluster-jackknife) above; and the three method rules
+in the table.
 
 | rule | where it is stated |
 | --- | --- |
 | the cross-validated variance under fold evaluation, and why it is not a fold-averaged second moment | [CV-TMLE](cv-tmle.md#variations) |
 | the plug-in influence-curve variance for `LTMLE`, and what it does not absorb | [Longitudinal TMLE](longitudinal-tmle.md#validation-issues-special-to-this-method) |
+| `"policy_weighted"`: the larger of the curve's variance and a policy-weighted one, under `variance="policy_weighted"` on `LTMLE` and `SDR` | [the interval under heavy cumulative density ratios](longitudinal-tmle.md#the-interval-under-heavy-cumulative-density-ratios) |
+| `"boundary_node"`: the curve's variance plus the node-variance supplement, at a node whose regression reads a constant, inside the supplement's reach | [a node with no event](longitudinal-tmle.md#a-node-with-no-event) |
+| `"predictable_variation"`: the larger of the curve's variance and the predictable variation of its martingale part, when the curve is sparse, under the default `variance="switched"` of `ContinuousSurvivalTMLE` | [the switched variance](continuous-time-survival.md#the-switched-variance) |
 
 The corrected curve `DRTMLE` reports is the estimator's own influence function rather than the
 efficient one. [DR-TMLE](dr-tmle/index.md#what-this-solves) says what follows from that.

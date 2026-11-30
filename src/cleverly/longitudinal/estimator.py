@@ -62,9 +62,10 @@ from __future__ import annotations
 
 import copy
 from abc import ABCMeta, abstractmethod
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, fields, is_dataclass, replace
+from itertools import pairwise
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, NamedTuple, NoReturn, TypeAlias
 
@@ -76,20 +77,33 @@ from .._inference_status import (
     ADAPTIVE_BASELINE_STATUS,
     BOUNDARY_NODE_OUT_OF_REACH,
     CONSTANT_NODE_STATUS,
-    MINIMUM_LONGITUDINAL_INTERVAL_CLUSTERS,
+    DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
+    MEASURED_LONGITUDINAL_DESIGNS,
     PARAMETER_STATUSES,
     TRIMMED_RATIO_STATUS,
     InferenceStatus,
+    cluster_interval_floor,
+    estimand_interval_floor,
     is_labelled,
+    longitudinal_floor_family,
     precedent_status,
     status_record,
     supplies_inference,
 )
-from .._planned_fits import FitCounter, PlanBuilder, PlannedFits
+from .._planned_fits import Count, FitCounter, PlanBuilder, PlannedFits
+from .._ratio_route import (
+    REQUESTED,
+    RatioRoute,
+    check_ratio,
+    refuse_classifier_settings,
+    resolve_ratio,
+    warn_isolated_clusters,
+)
 from .._summary._learners import learner_name
 from .._support import (
     UNCLASSIFIED,
     Classification,
+    Kind,
     Support,
     SupportKey,
     band_shape,
@@ -104,11 +118,13 @@ from .._typing import (
     BoolArray,
     CumulativeGBounds,
     FloatArray,
+    IntArray,
     IterateChoice,
     Learner,
     StoppingRule,
 )
 from .._warnings import FitWarning, records_fit
+from .._warnings import suppressed as _suppressed
 from .._warnings import warn as _warn
 from ..data.known_mechanism import (
     MechanismLaw,
@@ -153,6 +169,21 @@ from ..inference.cluster import (
     cluster_reference_df,
     influence_covariance,
     influence_variance,
+    unmeasured_estimand_status,
+)
+from ..inference.cluster_jackknife import (
+    CLUSTER_VARIANCES,
+    IPSI_JACKKNIFE_CONSTRUCTION,
+    JACKKNIFE_TRUNCATION_REFUSAL,
+    SDR_JACKKNIFE_CONSTRUCTION,
+    jackknife_estimates,
+    jackknife_fit,
+    jackknife_fold_refusal,
+    jackknife_learner,
+    jackknife_learner_refusal,
+    leave_one_cluster_out,
+    positive_mass_clusters,
+    refit_folds,
 )
 from ..inference.delta import Transform
 from ..inference.influence import (
@@ -208,6 +239,7 @@ from ..inference.sparse import influence_report, warn_sparse_influence
 from ..interventions import RiskRatioTilt
 from ..utils.memory import check_max_memory_bytes
 from ..utils.random import note_fresh_entropy
+from . import _memory_guard
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..assessment import AssessmentReport
@@ -216,6 +248,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 from .._summary import Detail, Summary, check_detail
 from ..interventions.learned import _unweighted_member
 from ..interventions.policy import Support as DeclaredSupport
+from ..interventions.policy import declares_fitted, tuned_maps
 from ..learners._fitting import seed_unset, supports_sample_weight
 from ..learners.crossfit import (
     CrossFitPlan,
@@ -229,10 +262,13 @@ from ..learners.glm import GLM
 from ..learners.library import _validate_learner
 from ..learners.super_learner import SuperLearner, resolve_learner
 from ..methods import (
+    BASELINE_BCA_REFUSAL,
     BASELINE_HAZARD_POOLING_REFUSAL,
+    BASELINE_POLICY_VARIANCE_REFUSAL,
     BASELINE_RATIO_TRIM_REFUSAL,
     IPSI_NO_FLUCTUATION,
     IPSI_POINT_REFUSAL,
+    IPSI_POLICY_VARIANCE_REFUSAL,
     IPSI_RATIO_TRIM_REFUSAL,
     LTMLE_TILT_REFUSAL,
     NODE_BOUNDS_MSM_REFUSAL,
@@ -252,6 +288,7 @@ from ..utils.bounds import (
     policy_scale_refusal,
     resolve_cumulative_g_bounds,
 )
+from ..utils.parallel import map_parallel
 from ..utils.phases import PhaseProfile, phase, profile_phases
 from ._fit_cache import in_fit_cache
 from .baselines import (
@@ -295,6 +332,7 @@ from .hazard import (
     target_hazard_msm,
     target_mtp,
     target_regimens,
+    trimmed_weights,
 )
 from .hazard_backward import (
     hazard_replay_refusal,
@@ -330,9 +368,12 @@ from .pooled_hazards import check_hazard_pooling, refuse_pooled_designs
 from .ratio_trim import check_ratio_trim, trim_ratios
 from .regimen import (
     Plan,
+    Regimen,
     RegimenSpec,
     attach_policy_numerators,
-    declares_tuned,
+    declares_data_dependent,
+    declares_fold_average,
+    plan_fitted_nodes,
     plan_tuned_fits,
     refuse_regimen_rules,
     resolve_plans,
@@ -342,9 +383,13 @@ from .regimen import (
 )
 from .sdr import FoldMechanism, SDRCell, fit_cells_sdr, fit_fold_mechanisms
 from .separable import (
+    SEPARABLE_COMBINATION_REFUSAL,
+    SEPARABLE_ENGINE_REFUSAL,
+    SEPARABLE_RATIO_TRIM_REFUSAL,
     SeparablePlan,
     refuse_separable_companions,
     resolve_separable,
+    separable_data_refusal,
     split_separable,
     target_separable,
 )
@@ -673,13 +718,28 @@ def baseline_cross_fit_refusal(estimator: str) -> Refusal:
     )
 
 
-#: The warning when the diagnostic mechanism of a g-computation fit does not fit.
+#: The warning when the diagnostic mechanism of a g-computation fit does not fit.  The
+#: estimate reads only the outcome regressions, which need not be GLMs, and the fit reports
+#: an interval only when every regression is one, so the text conditions on both.
 GCOMP_MECHANISM_WARNING = (
     "the diagnostic treatment and censoring mechanism of this g-computation fit did not fit "
     "({error}). The g-computation estimate does not read it, so the fit continues. Where no "
-    "unit follows the regimen, the outcome GLMs extrapolate, and the interval holds only if "
-    "they are correct there. The positivity diagnostics and the diagnostic curve read the "
-    "mechanism, so they are unavailable (nan)"
+    "unit follows the regimen, the outcome regressions extrapolate, and an interval, where "
+    "the fit reports one, holds only if they are correct there. The positivity diagnostics "
+    "and the diagnostic curve read the mechanism, so they are unavailable (nan).{remedy}"
+)
+
+#: The remedy :data:`GCOMP_MECHANISM_WARNING` adds on the classifier route.  A policy that
+#: never assigns some recorded doses, such as a shift held inside a declared band, gives
+#: the stacked rows of those doses one label, and the policy's step columns then separate
+#: the two classes: the true ratio there is exactly zero, a limit an unpenalized GLM cannot
+#: reach.
+GCOMP_CLASSIFIER_REMEDY = (
+    " On the classifier route, a policy that never assigns some recorded doses, such as one "
+    "held inside a declared band, can separate the stacked observed and policy rows, and an "
+    "unpenalized GLM, the default treatment learner, cannot fit a separated design. Pass a "
+    "penalized classifier as treatment_learner, such as scikit-learn's LogisticRegression, "
+    "to compute the diagnostics"
 )
 
 
@@ -1043,6 +1103,173 @@ REPEATED_NOT_A_RISK = (
 )
 #: What a caller can do instead, in the same refusals.
 REPEATED_ALTERNATIVE = "Use contrast() for a linear functional of the means."
+
+
+#: What one stored restricted mean is: ``(regimen, versus, cause, node, measure)``, with
+#: ``versus`` the second regimen of a difference (``None`` for a level), ``cause`` the cause
+#: of an RMTL (``None`` for an RMST and for the one event of a survival fit), ``node`` the
+#: node index :math:`m` of the restriction time :math:`\tau = g_m`, and ``measure``
+#: ``"rmst"`` or ``"rmtl"``.
+RestrictedKey = tuple[str, str | None, str | None, int, str]
+
+
+def refuse_curve_functional(
+    data: LongitudinalData, *, msm: bool, what: str, subject: str = "this fit"
+) -> None:
+    """Refuse a functional of the survival curve on a fit that reports no curve.
+
+    One text for :meth:`LongitudinalResult.rmst`, :meth:`LongitudinalResult.rmtl` and the
+    ``restricted_horizons=`` field of a study estimand, which reads the held data before any
+    fit.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared data of the fit.
+    msm : bool
+        Whether the fit projects onto a working model.
+    what : str
+        The functional, as the condition names it, such as ``"RMST"``.
+    subject : str, default="this fit"
+        What reports the outcome: the fit, or the design on the study route.
+
+    Raises
+    ------
+    CapabilityError
+        Code ``different_estimand``, when the fit reports no risk curve.
+    """
+    if msm:
+        reported = "the coefficients of a working model"
+    elif data.is_repeated:
+        raise CapabilityError(
+            f"{what} sums a survival curve, and {subject} reports {REPEATED_NOT_A_RISK}",
+            reason=RefusalReason.DIFFERENT_ESTIMAND,
+            alternative=REPEATED_ALTERNATIVE,
+        )
+    elif not data.is_survival:
+        reported = f"one end-of-study mean of {data.outcome_name!r}"
+    else:
+        return
+    raise CapabilityError(
+        f"{what} sums a survival curve, and {subject} reports {reported}.",
+        reason=RefusalReason.DIFFERENT_ESTIMAND,
+        alternative="Declare an outcome sequence to estimate a curve.",
+    )
+
+
+def restriction(
+    horizon: Any, n_times: int, grid: tuple[float, ...] | None, what: str
+) -> tuple[int, tuple[float, ...]]:
+    r"""The node index :math:`m` of a restriction time, and the grid spacings below it.
+
+    On the wide path, and on a unit grid, the time is the node index ``m`` from 2 to
+    ``n_times + 1`` and every spacing is one.  On any other grid the time is a grid value
+    :math:`g_m` with :math:`2 \le m \le K`, and the spacings are :math:`g_k - g_{k-1}` for
+    :math:`k = 2, \ldots, m`.  :meth:`LongitudinalResult.rmst`, the fit's
+    ``restricted_horizons=`` and the study's identify step all read it.
+
+    Parameters
+    ----------
+    horizon : int or float
+        The restriction time :math:`\tau`.
+    n_times : int
+        The number of nodes :math:`K`.
+    grid : tuple of float or None
+        The fit's time grid, ``None`` on the wide path.
+    what : str
+        The functional, as the message names it, such as ``"RMST"``.
+
+    Returns
+    -------
+    tuple
+        The node index and the spacings :math:`g_{k+1} - g_k`, :math:`k = 1, \ldots, m-1`.
+
+    Raises
+    ------
+    DataError
+        When the time is not a node index from 2 to ``n_times + 1`` (wide or unit grid) or
+        not a grid time from the second to the last.
+    """
+    if grid is None or grid == tuple(float(k) for k in range(1, n_times + 1)):
+        if (
+            isinstance(horizon, bool)
+            or not isinstance(
+                horizon, (int, np.integer) if grid is None else (int, float, np.number)
+            )
+            or not np.isfinite(float(horizon))
+            or float(horizon) != int(horizon)
+            or not 2 <= int(horizon) <= n_times + 1
+        ):
+            raise DataError(
+                f"restricted horizon must be an integer from 2 to {n_times + 1}; {what} up to "
+                "t=1 is the constant 1"
+            )
+        return int(horizon), (1.0,) * (int(horizon) - 1)
+    values = np.asarray(grid, dtype=float)
+    matches = (
+        np.flatnonzero(values == float(horizon))
+        if isinstance(horizon, (int, float, np.number)) and not isinstance(horizon, bool)
+        else np.array([], dtype=int)
+    )
+    if matches.size != 1 or int(matches[0]) == 0:
+        shown = ", ".join(f"{g:g}" for g in grid[1:])
+        raise DataError(
+            f"restricted horizon {horizon!r} is not a reported grid time; this fit's grid is "
+            f"{', '.join(f'{g:g}' for g in grid)}. {what} takes a grid time from the second "
+            f"to the last, {shown}: up to the first grid time it is that time times one"
+        )
+    m = int(matches[0]) + 1
+    return m, tuple(float(values[k] - values[k - 1]) for k in range(1, m))
+
+
+def _restricted_times(times: Any) -> tuple[float, ...]:
+    """``restricted_horizons=`` as a tuple, each time a number, strictly increasing.
+
+    An integer stays an integer, because on the wide layout a restriction time is a node
+    index.  The grid checks wait for the data (:func:`restriction`).
+    """
+    if isinstance(times, (str, bytes)) or not isinstance(times, Iterable):
+        raise DataError(
+            f"restricted_horizons is a sequence of restriction times; got {type(times).__name__}"
+        )
+    values = tuple(times)
+    for value in values:
+        if isinstance(value, bool) or not isinstance(value, (int, float, np.number)):
+            raise DataError(
+                f"restricted_horizons are numbers, the restriction times; got {value!r}"
+            )
+    if any(not np.isfinite(float(t)) or float(t) <= 0 for t in values):
+        raise DataError("restricted_horizons are positive finite restriction times")
+    if any(float(b) <= float(a) for a, b in pairwise(values)):
+        raise DataError("restricted_horizons are strictly increasing")
+    return tuple(int(t) if isinstance(t, (int, np.integer)) else float(t) for t in values)
+
+
+def _restricted_estimates(
+    result: LongitudinalResult, estimates: Mapping[str, ParameterEstimate]
+) -> dict[str, ParameterEstimate]:
+    """Each stored restricted mean of ``result``, rebuilt from the risks in ``estimates``.
+
+    The single-draw sum of :meth:`LongitudinalResult.rmst`, with the weights the fit
+    recorded (:attr:`LongitudinalResult.restricted_weights`).  A repeated fit's draws and a
+    truncation replay read it, so a replay at the fitted bound reproduces the stored value.
+    """
+    rebuilt: dict[str, ParameterEstimate] = {}
+    for name, (constant, weights) in result.restricted_weights.items():
+        key = result.restricted_index[name]
+        rebuilt[name] = linear_functional(
+            estimates,
+            weights,
+            constant=constant,
+            n=result.n,
+            cluster=result.data.cluster,
+            alpha=result.config.alpha_sig,
+            name=name,
+            scale="level" if key[1] is None else "difference",
+            support_kind="restricted_mean" if key[1] is None else "restricted_mean_difference",
+        )
+    return rebuilt
+
 
 #: The head name of a *contrast* between two regimens, whatever the outcome is.  A
 #: difference of risks and a difference of survivals are the same number up to a sign, so
@@ -1552,21 +1779,37 @@ def _replay_recipe(
     )
 
 
-def _known_factors(data: LongitudinalData) -> tuple[str, ...]:
-    """The treatment and censoring columns whose declared factor the fit divides by.
+def _known_declarations(data: LongitudinalData) -> tuple[tuple[str, int, str], ...]:
+    """The ``(role, node, column)`` of each factor whose declared value the fit divides by.
 
-    A declaration read in the sample beside weights that tilt the law is not one: its
-    factor is estimated from it (:func:`~cleverly.data.known_mechanism.tilted_treatment_at`).
+    ``role`` is ``"treatment"`` or ``"censoring"`` and ``node`` the 1-based node index. A
+    declaration read in the sample beside weights that tilt the law is not one: its factor is
+    estimated from it (:func:`~cleverly.data.known_mechanism.tilted_treatment_at`).
     """
     if data.known_mechanisms is None:
         return ()
-    names: list[str] = []
+    declared: list[tuple[str, int, str]] = []
     for time in range(1, data.n_times + 1):
         if not data.is_held_node(time) and divided_treatment_at(data, time) is not None:
-            names.append(data.decision_name(time))
+            declared.append(("treatment", time, data.decision_name(time)))
         if data.censoring_names and divided_censoring_at(data, time) is not None:
-            names.append(data.censoring_names[time - 1])
-    return tuple(names)
+            declared.append(("censoring", time, data.censoring_names[time - 1]))
+    return tuple(declared)
+
+
+def _known_factors(data: LongitudinalData) -> tuple[str, ...]:
+    """The treatment and censoring columns whose declared factor the fit divides by."""
+    return tuple(column for _, _, column in _known_declarations(data))
+
+
+def _known_nodes(data: LongitudinalData) -> tuple[str, ...]:
+    """The support qualifiers of the declared factors: ``known_<role>@<node>``.
+
+    The support key holds the role and node index, never the column name, so a fit's label
+    does not depend on what the user called the columns. The node is the loop index, not a
+    value parsed from a generated name such as ``time>=g``, whose ``g`` is a grid value.
+    """
+    return tuple(f"known_{role}@{node}" for role, node, _ in _known_declarations(data))
 
 
 @dataclass(frozen=True)
@@ -1666,6 +1909,9 @@ class LongitudinalConfig:
     #: The variance of the reported intervals: ``"influence_curve"``, or
     #: ``"policy_weighted"`` for the larger of that and the policy-weighted variance.
     variance: str = "influence_curve"
+    #: The route each continuous node's policy ratio was estimated by, and the rule that
+    #: chose it; ``None`` on a fit with no continuous or vector node.
+    ratio_route: RatioRoute | None = None
 
 
 @dataclass(frozen=True)
@@ -1758,8 +2004,8 @@ class _HazardBlock(NamedTuple):
 
 
 def _tuned_regimen(regimen: Any) -> bool:
-    """Whether ``regimen`` holds a data-tuned cap."""
-    return declares_tuned((regimen,))
+    """Whether ``regimen`` holds a data-tuned cap or a fitted policy."""
+    return declares_data_dependent((regimen,))
 
 
 @dataclass(frozen=True)
@@ -1803,6 +2049,11 @@ class _Preflight(NamedTuple):
     resolved_bounds: dict[str | None, dict[int, NodeBound]] | None
     declared_bounds: Any
     horizons: tuple[int, ...]
+    #: The estimator that ran the checks: a copy with ``ratio`` resolved where it was ``None``.
+    estimator: Any
+    #: The memory guard's prediction the call was admitted with (X106 J2d); ``None`` for an
+    #: estimator or a bootstrap replicate the guard does not check.
+    memory: _memory_guard.Prediction | None = None
 
 
 @dataclass(frozen=True)
@@ -1873,6 +2124,18 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
     fit_warnings : tuple of FitWarning
         The package warnings the fit raised, in first-seen order. Set by the fit entry
         point.  Keyword-only.
+    restricted_horizons : tuple of float
+        The restriction times of the fit's ``restricted_horizons=``, as given.
+        Empty on a fit that declared none.  Keyword-only.
+    restricted_index : dict of str to tuple
+        ``name -> (regimen, versus, cause, node, measure)`` for every stored restricted
+        mean: the regimen, the second regimen of a difference or ``None``, the cause of an
+        RMTL or ``None``, the node index ``m`` of the restriction time ``g_m``, and ``"rmst"`` or
+        ``"rmtl"``.  :meth:`rmst` and :meth:`rmtl` look a stored estimate up by this key.
+        Keyword-only.
+    restricted_weights : dict of str to tuple
+        ``name -> (constant, weights)`` for every stored restricted mean: the constant and
+        the weight of each reported risk in its sum.  Keyword-only.
 
     Attributes
     ----------
@@ -1976,6 +2239,16 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
     #: The warnings the fit raised (:mod:`cleverly._warnings`), so a summary printed later
     #: still names them.
     fit_warnings: tuple[FitWarning, ...] = field(default=(), kw_only=True)
+    #: The restriction times of ``restricted_horizons=``, as the fit was given them.
+    restricted_horizons: tuple[float, ...] = field(default=(), kw_only=True)
+    #: ``name -> (regimen, versus, cause, node, measure)`` for every stored restricted mean,
+    #: composed when the name was built (:data:`RestrictedKey`).
+    restricted_index: dict[str, RestrictedKey] = field(default_factory=dict, kw_only=True)
+    #: ``name -> (constant, {risk name: weight})`` of every stored restricted mean: the
+    #: linear combination of the reported risks it is, which a truncation replay rebuilds.
+    restricted_weights: dict[str, tuple[float, dict[str, float]]] = field(
+        default_factory=dict, kw_only=True
+    )
     #: One complete single-draw fit per draw of the cross-fitting split.
     repeats: tuple[LongitudinalRepeat, ...] = field(kw_only=True)
     #: The studentized bootstrap sup-t band over the estimates that supply inference, when
@@ -2307,23 +2580,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
 
     def _refuse_curve_functional(self, what: str) -> None:
         """Refuse a functional of the survival curve on a fit that reports no curve."""
-        if self.msm is not None:
-            reported = "the coefficients of a working model"
-        elif self.data.is_repeated:
-            raise CapabilityError(
-                f"{what} sums a survival curve, and this fit reports {REPEATED_NOT_A_RISK}",
-                reason=RefusalReason.DIFFERENT_ESTIMAND,
-                alternative=REPEATED_ALTERNATIVE,
-            )
-        elif not self.data.is_survival:
-            reported = f"one end-of-study mean of {self.data.outcome_name!r}"
-        else:
-            return
-        raise CapabilityError(
-            f"{what} sums a survival curve, and this fit reports {reported}.",
-            reason=RefusalReason.DIFFERENT_ESTIMAND,
-            alternative="Declare an outcome sequence to estimate a curve.",
-        )
+        refuse_curve_functional(self.data, msm=self.msm is not None, what=what)
 
     def ratio(
         self,
@@ -2499,51 +2756,68 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         return f"{prefix}{kind}[{numerator} vs {denominator}]"
 
     def _restriction(self, horizon: float, what: str) -> tuple[int, tuple[float, ...]]:
-        r"""The node index :math:`m` of a restriction time, and the grid spacings below it.
+        """The node index of a restriction time and the spacings below it (:func:`restriction`)."""
+        return restriction(horizon, self.data.n_times, self.data.time_grid, what)
 
-        On the wide path, and on a unit grid, the time is the node index ``m`` from 2 to
-        ``n_times + 1`` and every spacing is one.  On any other grid the time is a grid
-        value :math:`g_m` with :math:`2 \le m \le K`, and the spacings are
-        :math:`g_k - g_{k-1}` for :math:`k = 2, \ldots, m`.
-        """
-        n_times = self.data.n_times
+    def _restriction_time(self, node: int) -> float:
+        """The restriction time of node ``node``: its grid time, or the index itself."""
         grid = self.data.time_grid
-        if grid is None or grid == tuple(float(k) for k in range(1, n_times + 1)):
-            if (
-                isinstance(horizon, bool)
-                or not isinstance(
-                    horizon, (int, np.integer) if grid is None else (int, float, np.number)
-                )
-                or float(horizon) != int(horizon)
-                or not 2 <= int(horizon) <= n_times + 1
-            ):
-                raise ValueError(
-                    f"horizon must be an integer from 2 to {n_times + 1}; {what} up to t=1 is "
-                    "the constant 1"
-                )
-            return int(horizon), (1.0,) * (int(horizon) - 1)
-        values = np.asarray(grid, dtype=float)
-        matches = np.flatnonzero(values == float(horizon))
-        if isinstance(horizon, bool) or matches.size != 1 or int(matches[0]) == 0:
-            shown = ", ".join(f"{g:g}" for g in grid[1:])
-            raise ValueError(
-                f"horizon {horizon!r} is not a reported grid time; this fit's grid is "
-                f"{', '.join(f'{g:g}' for g in grid)}. {what} takes a grid time from the second "
-                f"to the last, {shown}: up to the first grid time it is that time times one"
-            )
-        m = int(matches[0]) + 1
-        return m, tuple(float(values[k] - values[k - 1]) for k in range(1, m))
+        if grid is None or grid == tuple(float(k) for k in range(1, self.data.n_times + 1)):
+            return float(node)
+        return float(grid[node - 1])
 
     def _risk_names(
-        self, regimen: str, horizon: int, causes: Sequence[str | None], what: str
+        self,
+        regimen: str,
+        horizon: int,
+        causes: Sequence[str | None],
+        what: str,
+        *,
+        versus: str | None = None,
     ) -> list[str]:
         """The names of the levels at nodes ``1`` to ``horizon - 1``, one per cause.
 
-        ``horizon`` is the node index :math:`m` that :meth:`_restriction` returns.
+        ``horizon`` is the node index :math:`m` that :meth:`_restriction` returns, and
+        ``versus`` the comparison regimen of the read, which only the refusal names.
         """
         levels = self._levels()
         regimens = sorted({key[0] for key in levels})
         if regimen not in regimens:
+            reference = self.config.reference
+            contrasts = {
+                key[0] for key in (self.parameter_index or {}).values() if " vs " in key[0]
+            }
+            sides = {side for label in contrasts for side in label.split(" vs ")}
+            if regimen in sides:
+                # A contrast study result holds the risk differences only (R-g8), so no
+                # regimen on either side of a contrast, the reference included, has a curve.
+                if versus is None:
+                    alternative = (
+                        f"Read result.rmst(regimen, tau, versus={reference!r}) from "
+                        "RegimeContrast(..., restricted_horizons=(tau,)), or declare "
+                        "RegimeMean(..., restricted_horizons=(tau,)) for each regimen's own "
+                        "restricted mean."
+                    )
+                elif regimen == reference:
+                    tau = f"{self._restriction_time(horizon):g}"
+                    alternative = (
+                        f"Read result.rmst({versus!r}, {tau}, versus={reference!r}), declared "
+                        f"with RegimeContrast(..., restricted_horizons=({tau},)), and negate it."
+                    )
+                else:
+                    tau = f"{self._restriction_time(horizon):g}"
+                    alternative = (
+                        f"Declare RegimeContrast(..., restricted_horizons=({tau},)) to store "
+                        f"this difference against {reference!r}, or declare "
+                        f"RegimeMean(..., restricted_horizons=({tau},)) for each regimen's own "
+                        "restricted mean."
+                    )
+                raise CapabilityError(
+                    f"this result reports contrasts against {reference!r} only, so it holds "
+                    f"no risk curve of {regimen!r} to sum.",
+                    reason=RefusalReason.API_REDIRECTION,
+                    alternative=alternative,
+                )
             raise KeyError(f"unknown regimen {regimen!r}; this fit reports {regimens}")
         reported = sorted({key[2] for key in levels if key[0] == regimen})
         missing = [t for t in range(1, int(horizon)) if t not in reported]
@@ -2551,7 +2825,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
             raise ValueError(
                 f"{what} up to t={horizon} needs the risk at every horizon 1 to "
                 f"{horizon - 1}, and this fit reports {reported}. Refit with horizons=None "
-                f"or include {missing}"
+                f"or include {missing}, or declare restricted_horizons=(tau,) on the estimand"
             )
         return [levels[(regimen, cause, t)] for t in range(1, int(horizon)) for cause in causes]
 
@@ -2574,16 +2848,25 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
 
         with the curve :math:`-\sum_{t=1}^{\tau-1} IC_{F(t)}`. The unit is the node
         index. For nodes spaced :math:`\Delta` apart, the RMST in calendar time is
-        :math:`\Delta \times \mathrm{RMST}`. On a competing-risk fit, :math:`F` is the
-        sum of the cause-specific incidences. The estimate inherits the inference status
-        of the risks it sums.
+        :math:`\Delta \times \mathrm{RMST}`. On a time grid :math:`\tau` is a grid time
+        :math:`g_m` and each risk :math:`F(g_k)` is weighted by the gap
+        :math:`g_{k+1} - g_k`. On a competing-risk fit, :math:`F` is the sum of the
+        cause-specific incidences. The estimate inherits the inference status of the risks
+        it sums, and is ``supported`` only when the support row of those risks lists the
+        ``restricted_mean`` kind (``restricted_mean_difference`` with ``versus=``).
+
+        When the fit stored this restricted mean (``restricted_horizons=`` on the fit or on
+        the study estimand), it returns the stored estimate, which is the same sum: the
+        restriction time is first read as its node index, so ``7``, ``7.0`` and, on a unit
+        grid, the node itself find one entry.
 
         Parameters
         ----------
         regimen : str
             The regimen label.
         horizon : int
-            The restriction time :math:`\tau`, an integer from 2 to ``n_times + 1``.
+            The restriction time :math:`\tau`: an integer from 2 to ``n_times + 1`` on the
+            wide layout or a unit grid, a grid time from the second to the last otherwise.
         versus : str or None, default=None
             A second regimen. The result is then the difference of the two RMSTs.
         name : str or None, default=None
@@ -2597,9 +2880,13 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
 
         Raises
         ------
+        CapabilityError
+            When the fit reports no survival curve, or when a contrast result holds no risk
+            curve of ``regimen`` (read ``versus=`` instead).
+        DataError
+            When the restriction time is not one this grid can take.
         ValueError
-            When the fit reports no survival curve, when the horizon is outside the
-            range, or when the fit omits a horizon below it.
+            When the fit omits a horizon below the restriction time.
 
         Examples
         --------
@@ -2630,26 +2917,72 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
             from .drift import RMST_REFUSAL
 
             raise CapabilityError(refusal=RMST_REFUSAL)
-        causes: tuple[str | None, ...] = self.data.cause_labels or (None,)
         node, spacings = self._restriction(horizon, "RMST")
-        names = self._risk_names(regimen, node, causes, "RMST")
-        per_name = [spacing for spacing in spacings for _ in causes]
-        weights = {key: -spacing for key, spacing in zip(names, per_name, strict=True)}
-        constant = float(horizon)
-        label = regimen
-        scale: Scale = "level"
-        if versus is not None:
-            others = self._risk_names(versus, node, causes, "RMST")
-            for other, spacing in zip(others, per_name, strict=True):
-                weights[other] = weights.get(other, 0.0) + spacing
-            constant = 0.0
-            label = f"{regimen} vs {versus}"
-            scale = "difference"
+        return self._restricted((regimen, versus, None, node, "rmst"), spacings, name)
+
+    def _stored_restricted(self, key: RestrictedKey) -> str | None:
+        """The name of the stored restricted mean filed under ``key``, if the fit holds one."""
+        for stored, entry in self.restricted_index.items():
+            if entry == key and stored in self.estimates:
+                return stored
+        return None
+
+    def _restricted(
+        self, key: RestrictedKey, spacings: Sequence[float], name: str | None
+    ) -> ParameterEstimate:
+        """The stored restricted mean filed under ``key``, or its sum of the reported risks."""
+        stored = self._stored_restricted(key)
+        if stored is not None:
+            estimate = self.estimates[stored]
+            return estimate if name is None or name == stored else replace(estimate, name=name)
+        label, weights, constant, scale = self._restricted_weights(key, spacings)
         return self._linear(
             weights,
             constant=constant,
-            name=name or parameter_name("rmst_regimen", arm=_index(label, None, node, True)),
+            name=name or label,
             scale=scale,
+            support_kind="restricted_mean" if key[1] is None else "restricted_mean_difference",
+        )
+
+    def _restricted_weights(
+        self, key: RestrictedKey, spacings: Sequence[float]
+    ) -> tuple[str, dict[str, float], float, Scale]:
+        r"""The name, the weights on the reported risks, the constant and the scale of one
+        restricted mean.
+
+        The RMST of regimen :math:`d` up to :math:`\tau = g_m` is
+        :math:`\tau - \sum_{k=1}^{m-1} (g_{k+1} - g_k) F_d(g_k)`, with :math:`F` the sum of
+        the cause-specific incidences, and the RMTL to cause :math:`j` is
+        :math:`\sum_{k=1}^{m-1} (g_{k+1} - g_k) F_{d,j}(g_k)`.  A difference against
+        ``versus`` subtracts the second regimen's sum.
+        """
+        regimen, versus, cause, node, measure = key
+        causes: tuple[str | None, ...] = (
+            (self.data.cause_labels or (None,)) if measure == "rmst" else (cause,)
+        )
+        what = measure.upper()
+        sign = -1.0 if measure == "rmst" else 1.0
+        names = self._risk_names(regimen, node, causes, what, versus=versus)
+        per_name = [spacing for spacing in spacings for _ in causes]
+        weights: dict[str, float] = {}
+        for risk, spacing in zip(names, per_name, strict=True):
+            weights[risk] = weights.get(risk, 0.0) + sign * spacing
+        constant = self._restriction_time(node) if measure == "rmst" else 0.0
+        label = regimen
+        scale: Scale = "level"
+        if versus is not None:
+            others = self._risk_names(versus, node, causes, what, versus=regimen)
+            for other, spacing in zip(others, per_name, strict=True):
+                weights[other] = weights.get(other, 0.0) - sign * spacing
+            constant = 0.0
+            label = f"{regimen} vs {versus}"
+            scale = "difference"
+        head = "rmst_regimen" if measure == "rmst" else "rmtl_regimen"
+        return (
+            parameter_name(head, arm=_index(label, cause, node, True)),
+            weights,
+            constant,
+            scale,
         )
 
     def _linear(
@@ -2659,6 +2992,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         constant: float = 0.0,
         name: str,
         scale: Scale,
+        support_kind: Kind = "derived",
     ) -> ParameterEstimate:
         """A constant plus a weighted sum of the estimates, per draw on a repeated fit."""
         if self.n_repeats > 1:
@@ -2673,6 +3007,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     alpha=self.config.alpha_sig,
                     name=name,
                     scale=scale,
+                    support_kind=support_kind,
                 )
 
             return median_derived(self._draw_estimates(), per_draw, cluster=self.data.cluster)
@@ -2685,6 +3020,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
             alpha=self.config.alpha_sig,
             name=name,
             scale=scale,
+            support_kind=support_kind,
         )
         return with_derived_bootstrap(
             derived,
@@ -2715,14 +3051,15 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
             = \sum_{t=1}^{\tau - 1} F_j(t),
 
         with the curve :math:`\sum_{t=1}^{\tau-1} IC_{F_j(t)}`. On a one-event fit it
-        is :math:`\tau - \mathrm{RMST}(\tau)`. The unit is the node index.
+        is :math:`\tau - \mathrm{RMST}(\tau)`. The unit is the node index, or the time
+        of a grid. A stored restricted mean is returned as :meth:`rmst` returns one.
 
         Parameters
         ----------
         regimen : str
             The regimen label.
         horizon : int
-            The restriction time :math:`\tau`, an integer from 2 to ``n_times + 1``.
+            The restriction time :math:`\tau`, as for :meth:`rmst`.
         cause : str or None, default=None
             The cause. Required on a fit with two or more causes.
         versus : str or None, default=None
@@ -2739,10 +3076,14 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
 
         Raises
         ------
+        CapabilityError
+            When the fit reports no survival curve, or when a contrast result holds no risk
+            curve of ``regimen``.
+        DataError
+            When the restriction time is not one this grid can take.
         ValueError
-            When the fit reports no survival curve, when the horizon is outside the
-            range, when the fit omits a horizon below it, or when the cause is missing
-            or unknown.
+            When the fit omits a horizon below the restriction time, or when the cause is
+            missing or unknown.
 
         Examples
         --------
@@ -2770,37 +3111,30 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         3.0
         """
         self._refuse_curve_functional("RMTL")
+        if self.drift is not None:
+            from .drift import RMST_REFUSAL
+
+            raise CapabilityError(refusal=RMST_REFUSAL)
+        chosen = self._rmtl_cause(cause)
+        node, spacings = self._restriction(horizon, "RMTL")
+        return self._restricted((regimen, versus, chosen, node, "rmtl"), spacings, name)
+
+    def _rmtl_cause(self, cause: str | None) -> str | None:
+        """The cause an RMTL reads: the named one, or the one event of the fit."""
         declared = self.data.cause_labels
         if cause is None:
             if len(declared) > 1:
                 raise ValueError(
                     f"this fit declares the causes {list(declared)}; name one with cause="
                 )
-            chosen: str | None = declared[0] if declared else None
-        else:
-            if cause not in declared:
-                raise ValueError(
-                    f"unknown cause {cause!r}; this fit declares {list(declared)}"
-                    if declared
-                    else "this fit declares no causes; leave cause=None for its one event"
-                )
-            chosen = cause
-        node, spacings = self._restriction(horizon, "RMTL")
-        names = self._risk_names(regimen, node, (chosen,), "RMTL")
-        weights = dict(zip(names, spacings, strict=True))
-        label = regimen
-        scale: Scale = "level"
-        if versus is not None:
-            others = self._risk_names(versus, node, (chosen,), "RMTL")
-            for other, spacing in zip(others, spacings, strict=True):
-                weights[other] = weights.get(other, 0.0) - spacing
-            label = f"{regimen} vs {versus}"
-            scale = "difference"
-        return self._linear(
-            weights,
-            name=name or parameter_name("rmtl_regimen", arm=_index(label, chosen, node, True)),
-            scale=scale,
-        )
+            return declared[0] if declared else None
+        if cause not in declared:
+            raise ValueError(
+                f"unknown cause {cause!r}; this fit declares {list(declared)}"
+                if declared
+                else "this fit declares no causes; leave cause=None for its one event"
+            )
+        return cause
 
     def _names(self, names: Sequence[str] | None) -> tuple[str, ...]:
         return select_estimates(self.estimates, names)
@@ -3065,6 +3399,9 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         The ``time`` column lives here rather than on :meth:`to_frame`, which keeps the
         column names a point-treatment fit reports.
 
+        A restricted mean that ``restricted_horizons=`` stored sums the curve, so it has no
+        row here; :meth:`to_frame` lists it.
+
         On ``scale="survival"`` a level row's ``estimand`` is **not** a key of this
         result: the complement of ``risk_regimen[always @ t=2]`` is reported as
         ``survival_regimen[always @ t=2]``, which the fit never estimated under that
@@ -3209,6 +3546,9 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         # regimen that does not exist rather than failing.
         index_of = self.parameter_index or {}
         for name, estimate in self.estimates.items():
+            if name in self.restricted_index:
+                # A stored restricted mean is a sum over the curve, not a point on it.
+                continue
             label, cause, horizon = index_of[name]
             # The plug-in bodies, which ``ci`` and ``std_error`` also read, so an ordinary
             # fit's numbers are unchanged and a diagnostic fit's are the same arithmetic.
@@ -3433,12 +3773,15 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         payload: dict[str, list[Any]] = {
             key: [row.get(key, np.nan) for row in rows] for key in keys
         }
-        if self.data.time_grid is not None and self.parameter_index:
+        if self.data.time_grid is not None and (self.parameter_index or self.restricted_index):
             # A fit with a time grid reports each horizon's grid time beside its name, which
-            # carries the node index.
+            # carries the node index; a stored restricted mean reports its restriction time.
+            index = self.parameter_index or {}
             payload["time"] = [
-                self._time_of(self.parameter_index[name][2])
-                if name in self.parameter_index
+                self._time_of(index[name][2])
+                if name in index
+                else self._restriction_time(self.restricted_index[name][3])
+                if name in self.restricted_index
                 else None
                 for name in self.estimates
             ]
@@ -3823,8 +4166,53 @@ def _run_hazard(
     -------
     tuple
         The fits keyed by :func:`_fit_key`, and one projection per cause of a working-model
-        fit, empty without one.
+        fit, empty without one.  On a fit with ``ratio_trim=`` every fit carries its plan's
+        trim, whichever engine targeted it.  When the trim moves a weight, each regimen of a
+        fit without ``msm=`` is targeted by its own walk, so its fit equals the fit of that
+        regimen alone.
     """
+    if (
+        len(plans) > 1
+        and mechanism.ratio_trims
+        and not separable
+        and msm is None
+        and not any(plan.has_mtp for plan in plans)
+    ):
+        # Under a binding trim the remainder does not vanish, so a regimen's limit would
+        # depend on which other scores one set of hazards solves, and the trimmed static and
+        # policy targets are nearly collinear, which stalls a joint one-step walk.  Each
+        # regimen is then targeted by its own walk on its own copy of the initial hazards, as
+        # each modified treatment policy is below, so its fit is its fit alone.  A trim that
+        # moves no weight keeps the shared walk, bit for bit.
+        owner = path_slots(data, plans, capped=False).owner if is_multinode(data) else None
+        own = [_own_slots(levels, owner, r) for r in range(len(plans))]
+        if any(
+            trimmed_weights(data, [plan], slots, mechanism, g_bounds) is not None
+            for plan, slots in zip(plans, own, strict=True)
+        ):
+            apart: dict[str, RegimenFit] = {}
+            for r, (plan, slots) in enumerate(zip(plans, own, strict=True)):
+                alone, _ = _run_hazard(
+                    data,
+                    [plan],
+                    slots,
+                    mechanism,
+                    _own_hazards(initial, owner, r),
+                    horizons=horizons,
+                    g_bounds=g_bounds,
+                    alpha=alpha,
+                    algorithm=algorithm,
+                    max_iter=max_iter,
+                    tol=tol,
+                    step_size=step_size,
+                    node_bounds=node_bounds,
+                    stopping=stopping,
+                    step_bound=step_bound,
+                    step_search=step_search,
+                    iterate=iterate,
+                )
+                apart.update(alone)
+            return apart, ()
     pairs = [mechanism.cumulative_with_unbounded(data, level, g_bounds) for level in levels]
     node_scale = hazard_bounds(node_bounds, data.n_times, data.cause_labels or (None,))
     stop = None if stopping == "relative" else StopContext(data.cluster, 1.0)
@@ -3892,7 +4280,8 @@ def _run_hazard(
                 for (label, cause, horizon), fit in walk.items()
             }
         # Report order: regimen-outer, as the shared walk files its fits.
-        return {key: fit for plan in plans for key, fit in by_label[plan.label].items()}, ()
+        ordered = {key: fit for plan in plans for key, fit in by_label[plan.label].items()}
+        return _with_trims(ordered, mechanism), ()
     if is_multinode(data):
         unbounded, bounded = _observed_cumulative(data, mechanism, g_bounds)
     else:
@@ -3900,6 +4289,8 @@ def _run_hazard(
         observed = np.asarray(np.nan_to_num(data.treatment[:, 0], nan=0.0), dtype=np.int64)
         unbounded = np.stack([pair[0] for pair in pairs], axis=2)[rows, :, observed]
         bounded = np.stack([pair[1] for pair in pairs], axis=2)[rows, :, observed]
+    # Separable regimens refuse ratio_trim=, so only the shared walk and msm= read the trim.
+    trimmed = None if separable else trimmed_weights(data, plans, levels, mechanism, g_bounds)
     if separable:
         # The separable refusals refuse msm= beside a Separable regimen.
         assert msm is None
@@ -3936,11 +4327,13 @@ def _run_hazard(
             stopping=stopping,
             stop=stop,
             iterate=iterate,
+            trimmed=trimmed,
         )
-        return {
+        keyed = {
             _fit_key(label, cause, horizon, True): fit
             for (label, cause, horizon), fit in cells.items()
-        }, msm_fits
+        }
+        return _with_trims(keyed, mechanism), msm_fits
     fits = target_regimens(
         data,
         plans,
@@ -3959,10 +4352,49 @@ def _run_hazard(
         step_bound=step_bound,
         step_search=step_search,
         iterate=iterate,
+        trimmed=trimmed,
     )
-    return {
+    keyed = {
         _fit_key(label, cause, horizon, True): fit for (label, cause, horizon), fit in fits.items()
-    }, ()
+    }
+    return _with_trims(keyed, mechanism), ()
+
+
+def _own_slots(levels: Sequence[Plan], owner: IntArray | None, regimen: int) -> list[Plan]:
+    """The level plans, or on a design with several treatment nodes the regimen's own path slots.
+
+    ``owner`` is :attr:`~cleverly.longitudinal.hazard.PathSlots.owner`, ``None`` on a held
+    design, whose regimens all read every level.
+    """
+    if owner is None:
+        return list(levels)
+    return [levels[int(u)] for u in np.flatnonzero(owner == regimen)]
+
+
+def _own_hazards(initial: InitialHazards, owner: IntArray | None, regimen: int) -> InitialHazards:
+    """The initial hazards at the regimen's own path slots, or all of them on a held design.
+
+    A regimen's slots come from regressions fitted on the observed rows, so they hold the
+    values a fit of that regimen alone predicts.
+    """
+    if owner is None:
+        return initial
+    slots = np.flatnonzero(owner == regimen)
+    return replace(initial, hazards=np.asarray(initial.hazards[:, :, slots, :], dtype=float))
+
+
+def _with_trims(fits: dict[str, RegimenFit], mechanism: Mechanism) -> dict[str, RegimenFit]:
+    """The hazard fits, each with its plan's trim on a fit with ``ratio_trim=``.
+
+    Every other field is kept, so the ``node_ratio`` that a modified treatment policy's walk
+    and the backward pass file stays.
+    """
+    if not mechanism.ratio_trims:
+        return fits
+    return {
+        key: replace(fit, ratio_trim=mechanism.ratio_trims.get(fit.regimen.label))
+        for key, fit in fits.items()
+    }
 
 
 def _project_fits(
@@ -4271,6 +4703,121 @@ def _with_node_ratio(fit: RegimenFit, ratio: FloatArray | None, mechanism: Mecha
     return replace(fit, node_ratio=ratio, ratio_trim=trim)
 
 
+def _declared_nodes(data: LongitudinalData, horizons: Sequence[float]) -> set[int]:
+    """The node indices of declared ``horizons=``: grid times on a grid, nodes otherwise.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The fitted container, whose time grid maps a grid time to its node.
+    horizons : sequence of float
+        The declared horizons.
+
+    Returns
+    -------
+    set of int
+        The one-based node index of each horizon.
+    """
+    grid = data.time_grid
+    if grid is None:
+        return {int(horizon) for horizon in horizons}
+    values = np.asarray(grid, dtype=float)
+    return {int(np.flatnonzero(values == float(horizon))[0]) + 1 for horizon in horizons}
+
+
+@dataclass(frozen=True)
+class _ReportedRows:
+    """The rows of a longitudinal fit that a study keeps in its result.
+
+    A :class:`~cleverly.CausalEffect` fits an engine that builds every level and contrast of
+    its regimens, then keeps the rows of the quantity it identified. The engine reads this
+    rule only to say, in a sparse-influence warning, which flagged rows the result does not
+    report; the study narrows its result by the same rule, so the two cannot disagree.
+
+    Parameters
+    ----------
+    prefixes : tuple of str
+        The name prefixes of the identified quantity, such as ``("ate_regimen[",)``.
+    horizons : tuple of float or None, default=None
+        The declared horizons, when the fit also added grid times for restricted means
+        only. The risks at those added times are then not reported. ``None`` keeps every
+        horizon the prefixes match.
+    """
+
+    prefixes: tuple[str, ...]
+    horizons: tuple[float, ...] | None = None
+
+    def select(
+        self,
+        names: Iterable[str],
+        parameter_index: Mapping[str, tuple[Any, ...]] | None,
+        data: LongitudinalData,
+    ) -> list[str]:
+        """The reported names among ``names``, in their order.
+
+        Parameters
+        ----------
+        names : iterable of str
+            The names the fit built.
+        parameter_index : mapping of str to tuple, or None
+            ``name -> (regimen, cause, horizon node)`` of the fit, or ``None`` on a
+            working-model fit.
+        data : LongitudinalData
+            The fitted container, which maps the declared horizons to nodes.
+
+        Returns
+        -------
+        list of str
+            Each name the result reports.
+        """
+        kept = [name for name in names if name.startswith(self.prefixes)]
+        if self.horizons is None or parameter_index is None:
+            return kept
+        declared = _declared_nodes(data, self.horizons)
+        return [name for name in kept if parameter_index[name][2] in declared]
+
+
+def _unreported_readers(
+    rule: _ReportedRows | None,
+    estimates: Mapping[str, ParameterEstimate],
+    parameter_index: Mapping[str, tuple[Any, ...]] | None,
+    data: LongitudinalData,
+) -> dict[str, tuple[str, ...]] | None:
+    """Each built row a study does not report, and the reported rows whose interval reads it.
+
+    A reported bounded contrast reads its two levels' intervals by correlated MOVER, which
+    :func:`~cleverly.inference.with_components` records as its ``components``; that is the
+    only way a reported interval reads another row. A contrast without components (an
+    unbounded outcome, or a working-model fit) reads its own curve, so it names no row.
+
+    Parameters
+    ----------
+    rule : _ReportedRows or None
+        The study's rule, or ``None`` when the caller sees every row.
+    estimates : mapping of str to ParameterEstimate
+        The built estimates.
+    parameter_index : mapping of str to tuple, or None
+        The fit's parameter index.
+    data : LongitudinalData
+        The fitted container.
+
+    Returns
+    -------
+    dict of str to tuple of str, or None
+        ``None`` without a rule; otherwise each unreported name and its readers.
+    """
+    if rule is None:
+        return None
+    shown = rule.select(estimates, parameter_index, data)
+    readers: dict[str, list[str]] = {name: [] for name in estimates if name not in shown}
+    for name in shown:
+        components = getattr(estimates[name], "components", None) or ()
+        for component in components:
+            if component.name in readers:
+                readers[component.name].append(name)
+    return {name: tuple(values) for name, values in readers.items()}
+
+
 @dataclass(frozen=True)
 class _Reported:
     """What one recursion reports: the names, their index, and the fits behind each.
@@ -4291,11 +4838,16 @@ class _Reported:
         parameters are indexed by term.
     contributors : dict of str to tuple of RegimenFit
         The fits that produced each reported name.
+    floors : dict of str to int, default empty
+        The interval floor of each estimate whose floor is not the default of its kind: the
+        always-treat and never-treat levels of a measured design, which keep the family's
+        arm-mean floor. The bootstrap summary of such a level reads it.
     """
 
     estimates: dict[str, ParameterEstimate]
     index: dict[str, tuple[str, str | None, int]] | None
     contributors: dict[str, tuple[RegimenFit, ...]]
+    floors: dict[str, int] = field(default_factory=dict)
 
 
 def _inference_status(
@@ -4304,6 +4856,7 @@ def _inference_status(
     *,
     estimator: str = "tmle",
     parametric: bool = True,
+    repeated: bool = False,
 ) -> InferenceStatus:
     """The fit status that every estimate of a longitudinal fit starts from.
 
@@ -4312,11 +4865,11 @@ def _inference_status(
 
     The point-treatment cluster rule applies to the prepared cluster labels and, on a weighted fit,
     to the unit weights. It reads nothing fitted. ``LongitudinalData`` carries no baseline strata,
-    so the count is the number of clusters with positive weight mass in the whole fit, and
-    :data:`~cleverly._inference_status.MINIMUM_LONGITUDINAL_INTERVAL_CLUSTERS` is the
-    threshold, in sample and cross-fitted: the registered few-cluster studies measure
-    ``LTMLE`` from 20 clusters, in sample (``clustered-few-cluster-tmle``) and cross-fitted
-    (``few-cluster-cross-fitted-ltmle``).
+    so the count is the number of clusters with positive weight mass in the whole fit. The
+    threshold is the floor of the fit's floor family
+    (:func:`~cleverly._inference_status.longitudinal_floor_family`): ``LTMLE`` in sample and
+    cross-fitted each have their own, and SDR, IPSI, the baselines and a repeated split keep
+    :data:`~cleverly._inference_status.DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS`.
 
     The targeting pools every follower, so the curve is centred at the pooled estimate and
     the folds do not enter the status or the degrees of freedom.  This status can be
@@ -4342,6 +4895,8 @@ def _inference_status(
         The recursion the fit ran.
     parametric : bool
         On a g-computation or IPW fit, whether every regression it reads is a GLM.
+    repeated : bool
+        Whether the fit combines several fold draws (``repeats`` above 1).
 
     Returns
     -------
@@ -4349,10 +4904,13 @@ def _inference_status(
         One of :data:`~cleverly.inference.influence.InferenceStatus`.
         ``"influence_curve"`` on an unclustered fit.
     """
+    family = longitudinal_floor_family(
+        estimator, cross_fitted=not folds.is_single, repeated=repeated
+    )
     cluster = cluster_inference_status(
         data.cluster,
         weights=data.weights if data.is_weighted else None,
-        minimum=MINIMUM_LONGITUDINAL_INTERVAL_CLUSTERS,
+        minimum=cluster_interval_floor(family, longitudinal=True),
     )
     if estimator not in _BASELINES:
         return cluster
@@ -4425,6 +4983,8 @@ def _estimates(
     classification: Classification | None = None,
     policy: _PolicyMatrix | None = None,
     boundary_reach: str | None = None,
+    measured: bool = False,
+    family: str | None = None,
 ) -> _Reported:
     """Compose every reported name, its estimate, its index and its fits, in one pass.
 
@@ -4458,12 +5018,48 @@ def _estimates(
         else the key of :data:`~cleverly._inference_status.BOUNDARY_NODE_OUT_OF_REACH` under
         which it keeps the constant-node status.  Under ``policy`` it is
         ``"policy_weighted"``.
+    measured : bool, default False
+        Whether the fit has its floor family's measured design (:func:`measured_design`).
+        Only then does its always-versus-never contrast read the family's floor; otherwise
+        every estimate keeps the default longitudinal floor.
+    family : str or None, default None
+        The fit's floor family (:func:`~cleverly._inference_status.longitudinal_floor_family`).
+        On a measured design, the means of the always-treat and never-treat static plans read
+        its arm-mean floor (:data:`~cleverly._inference_status.ARM_MEAN_INTERVAL_FLOORS`).
 
     Returns
     -------
     object
         The estimates, the parameter index, and the fits behind each name.
     """
+    # A floor family's floor holds for the contrast its study measured at every count, the
+    # always-treat versus never-treat difference (measured_contrast). Every other estimate keeps
+    # the default longitudinal floor.
+    general = unmeasured_estimand_status(
+        inference,
+        data.cluster,
+        weights=data.weights if data.is_weighted else None,
+        longitudinal=True,
+    )
+    # On the measured design the always-treat and never-treat levels keep the family's
+    # arm-mean floor, measured at every count by few-cluster-arm-means (X54 part (k)).
+    arm_floor = (
+        estimand_interval_floor(family, arm_mean=True, longitudinal=True)
+        if measured and not data.reports_curve and policy is None
+        else None
+    )
+    arm_general = (
+        general
+        if arm_floor is None
+        else unmeasured_estimand_status(
+            inference,
+            data.cluster,
+            weights=data.weights if data.is_weighted else None,
+            longitudinal=True,
+            floor=arm_floor,
+        )
+    )
+    floors: dict[str, int] = {}
     if policy is not None:
         return _policy_estimates(
             data,
@@ -4471,7 +5067,7 @@ def _estimates(
             scaler,
             reference,
             alpha_sig=alpha_sig,
-            inference=inference,
+            inference=general,
             classification=classification,
             policy=policy,
         )
@@ -4532,8 +5128,16 @@ def _estimates(
         contributors[name] = (fit,)
         level = scaler.unscale_level(fit.psi_scaled)
         bounds = parameter_bounds("mean", data.family)
+        arm_mean = arm_floor is not None and _static_arm(fit.regimen) is not None
+        own_level = arm_general if arm_mean else general
+        if (
+            arm_mean
+            and arm_floor is not None
+            and arm_floor != DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS
+        ):
+            floors[name] = arm_floor
         status = bounded_status(
-            _parameter_status(inference, fit, supplemented=supplemented), level, bounds
+            _parameter_status(own_level, fit, supplemented=supplemented), level, bounds
         )
         estimates[name] = make_estimate(
             name,
@@ -4566,13 +5170,27 @@ def _estimates(
         difference = scaler.unscale_difference(fit.psi_scaled - base.psi_scaled)
         bounds = parameter_bounds("difference", data.family)
         # A contrast reads both levels and takes the status of either, an estimate on its
-        # bound included, before its own range check.
+        # bound included, before its own range check. The measured contrast reads its levels
+        # at the family's floor, which holds for it alone.
+        if measured and not curve and measured_contrast(fit.regimen, base.regimen):
+            mean_bounds = parameter_bounds("mean", data.family)
+            levels = tuple(
+                bounded_status(
+                    _parameter_status(inference, read, supplemented=supplemented),
+                    level_of[id(read)].psi,
+                    mean_bounds,
+                )
+                for read in (fit, base)
+            )
+            own = inference
+        else:
+            levels = (level_of[id(fit)].inference, level_of[id(base)].inference)
+            own = general
         status = bounded_status(
             precedent_status(
                 (
-                    _parameter_status(inference, fit, base, supplemented=supplemented),
-                    level_of[id(fit)].inference,
-                    level_of[id(base)].inference,
+                    _parameter_status(own, fit, base, supplemented=supplemented),
+                    *levels,
                 )
             ),
             difference,
@@ -4597,7 +5215,81 @@ def _estimates(
         # A bounded contrast is the difference of the two levels in its estimate and its
         # curve, so its interval reads them (correlated MOVER on their logit intervals).
         estimates[name] = with_components(estimates[name], level_of[id(fit)], level_of[id(base)])
-    return _Reported(estimates=estimates, index=index, contributors=contributors)
+    return _Reported(estimates=estimates, index=index, contributors=contributors, floors=floors)
+
+
+def measured_contrast(first: RegimenSpec, second: RegimenSpec) -> bool:
+    """Whether a contrast of two plans is the one the LTMLE floor studies measured.
+
+    ``few-cluster-floor-tmle`` and ``few-cluster-floor-cross-fitted-ltmle`` measure, at every
+    count, the difference between the static plan that treats at every node and the static plan
+    that treats at none, on an outcome without horizons or causes. A floor family's floor
+    (:data:`~cleverly._inference_status.CLUSTER_INTERVAL_FLOORS`) holds for that contrast alone,
+    in either order, since the interval of a negated difference is the negated interval, and
+    only on the design its study measured (:func:`measured_design`).
+
+    Parameters
+    ----------
+    first, second : Regimen or DynamicRegimen
+        The two plans the contrast reads.
+
+    Returns
+    -------
+    bool
+        ``True`` when one plan assigns treatment 1 at every node and the other 0 at every node.
+    """
+    arms = {_static_arm(first), _static_arm(second)}
+    return arms == {0, 1}
+
+
+def measured_design(data: LongitudinalData, family: str | None) -> bool:
+    """Whether a fit's panel has the design its floor family's study measured.
+
+    The in-sample ``LTMLE`` cells fit one binary treatment node without censoring; the
+    cross-fitted cells fit two binary nodes with censoring
+    (:data:`~cleverly._inference_status.MEASURED_LONGITUDINAL_DESIGNS`). A fit of another
+    design keeps the default longitudinal floor for every estimate, its always-versus-never
+    contrast included.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The fit's prepared panel.
+    family : str or None
+        The fit's floor family (:func:`~cleverly._inference_status.longitudinal_floor_family`).
+
+    Returns
+    -------
+    bool
+        ``True`` when the family has a measured design and the panel matches its treatment
+        node count and censoring, with every treatment node categorical and coded 0 or 1.
+    """
+    design = MEASURED_LONGITUDINAL_DESIGNS.get(family) if family is not None else None
+    if design is None:
+        return False
+    nodes, censored = design
+    if data.n_times != nodes or data.treatment_held or data.has_censoring is not censored:
+        return False
+    for time in range(1, data.n_times + 1):
+        if data.node_kind(time) != "categorical":
+            return False
+        values = np.asarray(data.treatment[:, time - 1], dtype=float)
+        if not set(np.unique(values[np.isfinite(values)]).tolist()) <= {0.0, 1.0}:
+            return False
+    return True
+
+
+def _static_arm(regimen: RegimenSpec) -> int | None:
+    """``1`` or ``0`` for a static plan that assigns that arm at every node, else ``None``."""
+    if not isinstance(regimen, Regimen):
+        return None
+    for arm in (0, 1):
+        if all(
+            isinstance(value, (bool, int, float, np.integer, np.floating)) and value == arm
+            for value in regimen.values
+        ):
+            return arm
+    return None
 
 
 def _policy_estimates(
@@ -4858,6 +5550,10 @@ def _warn_parameter_statuses(
     """
     _warn_boundary_nodes(estimates)
     for status in sorted(PARAMETER_STATUSES):
+        if status_record(status).interval == "shown":
+            # A shown parameter status labels its interval, as a fit-level cluster status does,
+            # and the summary says so; it is not a lost interval to warn about.
+            continue
         names = [name for name, estimate in estimates.items() if estimate.inference == status]
         if not names:
             continue
@@ -5003,6 +5699,13 @@ def _msm_estimates(
     estimates: dict[str, ParameterEstimate] = {}
     contributors: dict[str, tuple[RegimenFit, ...]] = {}
     reference_df = _reference_df(data, inference)
+    # No floor study measured a working-model coefficient, so each keeps the default floor.
+    inference = unmeasured_estimand_status(
+        inference,
+        data.cluster,
+        weights=data.weights if data.is_weighted else None,
+        longitudinal=True,
+    )
     for msm_fit in msm_fits:
         for column, term in enumerate(msm_fit.model.terms):
             # Composed forward, as every other name here is: a term may contain a
@@ -5053,18 +5756,41 @@ class _SequentialEstimator:
     isotonic: bool = False
     #: The declared node bounds.  Only :class:`LTMLE` takes them.
     node_bounds: Mapping[Any, Any] | None = None
-    #: The traced-memory limit of a multi-node hazard fit, ``None`` for the fixed limit.  Only
+    #: The variance of a clustered fit, ``"influence_curve"`` or ``"jackknife"``. Only
     #: :class:`LTMLE` takes it.
+    cluster_variance: str = "influence_curve"
+    #: The memory budget of the J2d guard and the traced-memory limit of a multi-node hazard
+    #: path fit, ``None`` for the memory available and the fixed limit.  :class:`LTMLE`,
+    #: :class:`SDR` and :class:`IPSI` take it.
     max_memory_bytes: int | None = None
 
     #: Whether a fixed dose, or a known rule that sets a dose, at a continuous node is a
     #: regimen this estimator fits.  Only a model-based estimator accepts one.
     _allow_set_dose: ClassVar[bool] = False
+    #: Whether the fit evaluates a known rule on simulated histories, which gives the rule its
+    #: own support kind (:func:`~cleverly._support.regimen_kinds`).
+    _simulated_rules: ClassVar[bool] = False
     #: Whether the fit reads a density ratio at a continuous node, which R-b4 of X40 guards.
     _reads_density_ratio: ClassVar[bool] = True
+    #: Why ``ratio=None`` resolves to the density route on this estimator whatever the data,
+    #: as the result records it; ``None`` where the default can be the classifier.
+    _density_only_ratio: ClassVar[str | None] = None
+    #: The rule that chose ``ratio`` on a resolved copy; a set ``ratio`` was requested.
+    _resolved_reason: str = REQUESTED
 
+    #: The restriction times whose restricted means the fit stores (``restricted_horizons=``).
+    #: Only :class:`LTMLE`, :class:`SDR` and the classes built on them take the parameter.
+    restricted_horizons: tuple[float, ...] = ()
     #: Whether a fit classifies itself for the support record. A bootstrap replicate sets it off.
     _record_support: bool = True
+    #: The rows a study keeps from this fit (``_ReportedRows``); ``None`` keeps every row.
+    #: Only the sparse-influence warning reads it, to name a flagged row the result drops.
+    _reported_rows: _ReportedRows | None = None
+    #: Whether this class runs the memory guard (X106 J2d): ``LTMLE``, ``SDR`` and ``IPSI``.
+    _retention_guard: ClassVar[bool] = False
+    #: Whether this fit runs it.  A bootstrap replicate does not: the call that runs the
+    #: replicates counted them before its first learner.
+    _check_memory: bool = True
     #: One outer split per draw that a refit uses instead of drawing its own (:meth:`refit`).
     _frozen_folds: tuple[Folds, ...] | None = None
     #: One seed per draw that a refit uses instead of the seeds of ``random_state``.
@@ -5099,7 +5825,7 @@ class _SequentialEstimator:
         bootstrap_resampling: Resampling = "auto",
         bootstrap_interval: BootstrapInterval = "percentile",
         density_bins: int | None = None,
-        ratio: str = "density",
+        ratio: str | None = None,
         ratio_trim: float | None = None,
         hazard_pooling: str = "node",
         repeats: int = 1,
@@ -5209,12 +5935,8 @@ class _SequentialEstimator:
                 "full-refit bootstrap, and n_bootstrap=0 runs none. Pass n_bootstrap= too, "
                 "such as n_bootstrap=199"
             )
-        if self.ratio not in ("density", "classifier"):
-            raise ValueError(
-                f"ratio must be 'density' or 'classifier'; got {self.ratio!r}. It is how a "
-                "continuous node's policy ratio is estimated: a binned conditional density, or "
-                "a stacked classification (Diaz et al. 2023, Section 5.4)"
-            )
+        check_ratio(self.ratio)
+        refuse_classifier_settings(self.ratio, self.density_bins, self.treatment_learner)
         check_ratio_trim(self.ratio_trim)
         check_hazard_pooling(self.hazard_pooling)
         if self.density_bins is not None and self.density_bins < 3:
@@ -5233,8 +5955,17 @@ class _SequentialEstimator:
             isotonic=self.isotonic,
             msm=self.msm is not None,
             step_bound=getattr(self, "step_bound", None),
-            ratio_trim=self.ratio_trim,
         )
+        if self.cluster_variance not in CLUSTER_VARIANCES:
+            raise ValueError(
+                f"cluster_variance must be one of {list(CLUSTER_VARIANCES)}; got "
+                f"{self.cluster_variance!r}"
+            )
+        # Before the policy-weighted refusals: two variances for one interval is the first
+        # thing wrong with that request.
+        refusal = self._jackknife_configuration_refusal()
+        if refusal is not None:
+            raise CapabilityError.from_refusal(refusal)
         self._validate_variance()
         if self.msm is not None and self.reference is not None:
             raise ValueError(
@@ -5245,6 +5976,168 @@ class _SequentialEstimator:
                 "design makes it. A difference of two coefficients comes from "
                 "result.contrast()."
             )
+
+    def _jackknife_configuration_refusal(self) -> Refusal | None:
+        """The R5 refusal ``cluster_variance="jackknife"`` meets in the configuration alone.
+
+        Returns
+        -------
+        Refusal or None
+            The refusal, or ``None`` under the default variance and for a configuration the
+            jackknife covers.
+        """
+        if self.cluster_variance != "jackknife":
+            return None
+        engine = getattr(self, "_support_engine", (self._estimator,))[0]
+        if engine != "tmle":
+            names = {"sdr": SDR_JACKKNIFE_CONSTRUCTION, "ipsi": IPSI_JACKKNIFE_CONSTRUCTION}
+            return jackknife_learner_refusal(names.get(engine, f"the {engine} construction"))
+        if self.repeats != 1:
+            return jackknife_learner_refusal(
+                "a repeated split, whose median over splits no leave-one-out refit reproduces"
+            )
+        if self.variance != "influence_curve" or self.n_bootstrap:
+            other = "n_bootstrap" if self.n_bootstrap else f"variance={self.variance!r}"
+            return Refusal(
+                RefusalReason.INVALID_DECLARATION,
+                f"cluster_variance='jackknife' and {other} both replace the influence-curve "
+                "variance, so the fit would report two variances for one interval.",
+                alternative=(
+                    "Choose one variance: the default variance= and n_bootstrap=0, or "
+                    "cluster_variance='influence_curve'."
+                ),
+            )
+        return None
+
+    def _jackknife_data_refusal(self, data: LongitudinalData, learned: object) -> Refusal | None:
+        """The R5 refusal ``cluster_variance="jackknife"`` meets on ``data``, before any learner.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared data.
+        learned : object
+            The learned regimen, or ``None``.
+
+        Returns
+        -------
+        Refusal or None
+            The refusal, or ``None`` when the jackknife covers the fit.
+        """
+        if self.cluster_variance != "jackknife":
+            return None
+        if data.cluster is None:
+            return Refusal(
+                RefusalReason.INVALID_DECLARATION,
+                "cluster_variance='jackknife' leaves out one cluster at a time, and the data "
+                "declare no clusters.",
+                alternative="Pass id= to the fit, or use the default cluster variance.",
+            )
+        if learned is not None:
+            return jackknife_learner_refusal(
+                "a learned regimen, which every refit would learn again"
+            )
+        if data.has_continuous_node:
+            return jackknife_learner_refusal(
+                "a continuous treatment node, whose density-ratio nuisance is not a GLM"
+            )
+        known = set(_known_factors(data))
+        decisions = [
+            data.decision_name(time)
+            for time in range(1, data.n_times + 1)
+            if not data.is_held_node(time)
+        ]
+        roles: list[tuple[str, Any]] = [("outcome", self.outcome_learner)]
+        if any(name not in known for name in decisions):
+            roles.append(("treatment", self.treatment_learner))
+        if data.censoring_names and any(name not in known for name in data.censoring_names):
+            roles.append(("censoring", self.censoring_learner))
+        if data.is_competing:
+            roles.append(("competing", self.competing_learner))
+        for role, learner in roles:
+            if not jackknife_learner(learner):
+                name = "the default library" if learner is None else type(learner).__name__
+                return jackknife_learner_refusal(f"the {role} learner {name}")
+        return None
+
+    def _jackknife(
+        self,
+        data: LongitudinalData,
+        estimates: dict[str, ParameterEstimate],
+        draw: tuple[Folds, int | None],
+        classification: Classification | None,
+    ) -> dict[str, ParameterEstimate]:
+        """The estimates with the delete-one-cluster jackknife variance.
+
+        Refits once per positive-mass cluster with that cluster's units removed, on the
+        drawn split less those units and with the same seed, so no split is redrawn. A refit
+        that raises is recorded with its error, never ignored, and a
+        :class:`~cleverly.exceptions.DataWarning` names the clusters whose refit failed.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared data of the full fit.
+        estimates : dict of str to ParameterEstimate
+            The full fit's estimates.
+        draw : tuple of Folds and int or None
+            The full fit's split and seed.
+        classification : Classification or None
+            The fit's support classification, read for an estimate a failed refit withholds.
+
+        Returns
+        -------
+        dict of str to ParameterEstimate
+            :func:`~cleverly.inference.cluster_jackknife.jackknife_estimates` of the refits.
+        """
+        assert data.cluster is not None
+        weights = data.weights if data.is_weighted else None
+        codes = positive_mass_clusters(data.cluster, weights)
+        if codes.size < 2 or not any(item.supplies_inference for item in estimates.values()):
+            return estimates
+        folds, seed = draw
+        refitter = copy.copy(self)
+        refitter.cluster_variance = "influence_curve"
+        refitter.n_jobs = 1
+        cluster = data.cluster
+
+        def one(code: int) -> tuple[int, dict[str, ParameterEstimate] | None, str]:
+            keep = leave_one_cluster_out(cluster, code)
+            try:
+                with _suppressed():
+                    result = refitter.refit(
+                        data.subset(keep),
+                        frozen_folds=(refit_folds(folds, keep),),
+                        frozen_seeds=(seed,),
+                    )
+            except Exception as error:  # recorded on the estimate, never ignored
+                return code, None, f"{type(error).__name__}: {str(error)[:80]}"
+            return code, dict(result.estimates), ""
+
+        refits = map_parallel(one, [int(code) for code in codes], n_jobs=self.n_jobs)
+        out = jackknife_estimates(
+            estimates,
+            refits,
+            support_of=lambda status: support_for(classification, status, kind=None),
+        )
+        failed = sorted(
+            {
+                code
+                for item in out.values()
+                if item.jackknife is not None
+                for code in item.jackknife.failed_refits
+            }
+        )
+        if failed:
+            _warn(
+                f"cluster_variance='jackknife': the refit without cluster(s) {failed} raised "
+                "or withheld an estimate, so the estimates that read it withhold their "
+                "interval (status 'jackknife_refit_plugin'). result[name].jackknife.failures "
+                "says what happened.",
+                DataWarning,
+                stacklevel=3,
+            )
+        return out
 
     def _validate_variance(self) -> None:
         """Refuse an unknown ``variance=`` and each setting the policy-weighted variance refuses."""
@@ -5381,12 +6274,7 @@ class _SequentialEstimator:
 
         gap = RefusalReason.IMPLEMENTATION_GAP
         if self._estimator != "tmle" or getattr(self, "survival_model", None) != "hazard":
-            refuse(
-                "a Separable regimen needs the cause-specific hazards at two treatment "
-                "levels, which only LTMLE(survival_model='hazard') fits.",
-                "Fit LTMLE(survival_model='hazard', targeting='one_step').",
-                reason=RefusalReason.API_REDIRECTION,
-            )
+            raise CapabilityError.from_refusal(SEPARABLE_ENGINE_REFUSAL)
         if getattr(self, "targeting", None) != "one_step":
             refuse(
                 "a Separable regimen targets the two hazard factors at every horizon at "
@@ -5396,43 +6284,10 @@ class _SequentialEstimator:
                 reason=RefusalReason.API_REDIRECTION,
             )
         if learned is not None or self.msm is not None:
-            refuse(
-                "a Separable regimen is not combined with a learned regimen or a marginal "
-                "structural model.",
-                "Fit the separable regimens in their own fit.",
-                reason=gap,
-            )
-        if data.eliminated:
-            refuse(
-                "a Separable regimen is not combined with eliminate=: eliminating the "
-                "competing cause removes it, so no component of the treatment acts on it.",
-                "Fit the separable regimens without eliminate=.",
-                reason=RefusalReason.DIFFERENT_ESTIMAND,
-            )
-        later = [name for block in data.time_varying_names for name in block]
-        if later:
-            refuse(
-                "a Separable regimen is identified with baseline covariates only here. With "
-                f"covariates measured after baseline ({', '.join(later)}), Stensrud et al. "
-                "(2021), Equation (19), identify the separable effects, but no source gives "
-                "the efficient influence curve of that formula.",
-                "Fit the separable regimens with baseline covariates only.",
-                reason=RefusalReason.INFERENCE_GAP,
-            )
-        if is_multinode(data):
-            # H18: the separable engine targets the two hazard factors of one held baseline
-            # treatment, and a design with a treatment at several nodes has none.
-            raise CapabilityError(
-                "a Separable regimen is built for one baseline treatment held over every node, "
-                f"and this design declares a treatment at {data.n_decisions} nodes. A separable "
-                "effect splits that one treatment into the components that act on each cause.",
-                reason=RefusalReason.API_REDIRECTION,
-                alternative=(
-                    "Declare one baseline treatment held over every node, as treatment='A', for "
-                    "separable effects. A treatment at several nodes takes static regimens, "
-                    "known rules and known policies."
-                ),
-            )
+            raise CapabilityError.from_refusal(SEPARABLE_COMBINATION_REFUSAL)
+        refusal = separable_data_refusal(data)
+        if refusal is not None:
+            raise CapabilityError.from_refusal(refusal)
         settings = (
             (getattr(self, "node_bounds", None) is not None, "node_bounds="),
             (getattr(self, "stopping", "relative") != "relative", "stopping="),
@@ -5553,7 +6408,7 @@ class _SequentialEstimator:
             folds=folds,
             n_jobs=self.n_jobs,
             density_bins=self.density_bins,
-            ratio=self.ratio,
+            ratio=self._route,
             hazard_pooling=self.hazard_pooling,
             shifted_ratios=self.variance == "policy_weighted",
         )
@@ -5630,11 +6485,11 @@ class _SequentialEstimator:
         preflight_declared_doses(
             prepared,
             regimens,
-            ratio=self.ratio,
+            ratio=self.ratio_route(prepared).route,
             density_bins=self.density_bins,
             undeclared_atoms=self._reads_density_ratio,
         )
-        if declares_tuned(regimens):
+        if declares_data_dependent(regimens):
             resolve_tuned_plans(regimens, prepared, self._draws(prepared)[0][0])
         else:
             resolve_plans(regimens, prepared, allow_set_dose=self._allow_set_dose)
@@ -5761,11 +6616,12 @@ class _SequentialEstimator:
         ``(w / E[w]) D*(P_w)``.  See :mod:`cleverly.data.weighting`.
 
         ``id=`` names a cluster column, and the variance is then cluster robust.  A fit
-        with fewer than
-        :data:`~cleverly._inference_status.MINIMUM_LONGITUDINAL_INTERVAL_CLUSTERS`
-        clusters with positive weight mass reports no interval, p-value or standard error:
-        every estimate takes the ``"few_cluster_plugin"`` status, as a point-treatment fit
-        does.  From that count up to
+        with fewer clusters with positive weight mass than its interval floor
+        (:data:`~cleverly._inference_status.CLUSTER_INTERVAL_FLOORS` for ``LTMLE`` in sample
+        and cross-fitted, else
+        :data:`~cleverly._inference_status.DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS`) shows an
+        experimental interval: every estimate takes the ``"few_cluster_plugin"`` status, as a
+        point-treatment fit does.  From that count up to
         :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` it reports Student t
         intervals with ``J - 2`` degrees of freedom, in sample and cross-fitted.
         The point estimate stands.  The inference reference, section *Clusters*, gives
@@ -5878,6 +6734,12 @@ class _SequentialEstimator:
             dose_atoms=dose_atoms,
             eliminate=eliminate,
         )
+        # ``ratio=None`` resolved in the preflight; the resolved copy fits, so the result it
+        # keeps reads the same route on a refit.
+        return state.estimator._fit_preflighted(state)
+
+    def _fit_preflighted(self, state: _Preflight) -> LongitudinalResult:
+        """:meth:`fit` after :meth:`_preflight`, by the estimator whose ``ratio`` it resolved."""
         prepared, learned, separable = state.prepared, state.learned, state.separable
         regimens, reference, plans = state.regimens, state.reference, state.plans
         tuned_folds, draws, policy_available = (
@@ -5899,9 +6761,18 @@ class _SequentialEstimator:
                 outcome_kind=outcome_kind(prepared),
                 cross_fitted=not draws[0][0].is_single,
                 known_factors=_known_factors(prepared),
+                known_nodes=_known_nodes(prepared),
                 has_msm=self.msm is not None,
-                regimen_kinds=regimen_kinds(plans) | ({"separable"} if separable else set()),
-                tuned_cap=tuned_folds is not None,
+                regimen_kinds=(
+                    regimen_kinds(plans, simulated_rules=self._simulated_rules)
+                    | ({"separable"} if separable else set())
+                ),
+                # A fitted-only regimen tunes no cap: the key reads each kind apart.
+                tuned_cap=any(plan.tuning for plan in plans),
+                tuned_atoms=any(tuning.atoms for plan in plans for tuning in plan.tuning),
+                fitted_policy=declares_fitted(
+                    node for regimen in regimens for node in getattr(regimen, "plan", ())
+                ),
                 # Every plan of one fit shares its first cause (``resolve_separable``).
                 separable_first=separable[0].first + 1 if separable else None,
             )
@@ -5916,10 +6787,18 @@ class _SequentialEstimator:
             None if self.msm is None else evaluate_regimen_msm(self.msm, prepared, plans, horizons)
         )
         repeated = len(draws) > 1
+        # A tuned plan holds the maps of its split's folds (the classifier route stacks the
+        # map at each fold's tuner), so each further draw resolves its own (X75 part (g)).
+        draw_plans = [plans] + [
+            self._resolve_tilts(prepared, resolve_tuned_plans(regimens, prepared, folds))
+            if tuned_folds is not None
+            else plans
+            for folds, _ in draws[1:]
+        ]
         outcomes = [
             self._fit_draw(
                 prepared,
-                plans,
+                draw_plans[index],
                 folds,
                 seed,
                 # At one draw the learners keep ``random_state``, unchanged.  Each draw of a
@@ -5942,7 +6821,7 @@ class _SequentialEstimator:
                     separable=bool(separable),
                 ),
             )
-            for folds, seed in draws
+            for index, (folds, seed) in enumerate(draws)
         ]
         repeats = tuple(outcome.draw for outcome in outcomes)
         parameter_index = outcomes[0].parameter_index
@@ -5992,6 +6871,14 @@ class _SequentialEstimator:
             support_key=None if classification is None else classification.key,
             estimator=self._estimator,
             normalization=self._normalization(),
+            ratio_route=(
+                self._route_record()
+                if any(
+                    prepared.node_kind(time) in ("continuous", "mixed")
+                    for time in range(1, prepared.n_decisions + 1)
+                )
+                else None
+            ),
             msm_terms=None if model is None else model.terms,
             msm_link=None if model is None else str(model.link),
             # The evaluated arrays rather than the design, for the reason the plans are
@@ -6018,6 +6905,8 @@ class _SequentialEstimator:
             else median_estimates(with_precedent_status([r.estimates for r in repeats]))
         )
         _warn_parameter_statuses(estimates, repeats[0].replay_recipe.boundary_reach)
+        if self.cluster_variance == "jackknife" and prepared.cluster is not None:
+            estimates = self._jackknife(prepared, dict(estimates), draws[0], classification)
         if self._estimator in _RANGE_CAUSE and parameter_index is not None:
             # Without a working model every draw files each name under the same
             # (regimen, cause, horizon) index, so draw 0's index gives each level's horizon.
@@ -6027,7 +6916,11 @@ class _SequentialEstimator:
             }
             _warn_parameter_space(estimates, ranges, estimator=self._estimator)
         with phase("inference"):
-            if repeated and self.isotonic:
+            if any(estimate.jackknife is not None for estimate in estimates.values()):
+                # The multiplier draws read the influence curves, which do not carry the
+                # jackknife variance, so no band matches the pointwise intervals.
+                bands = None
+            elif repeated and self.isotonic:
                 # Each draw projects its levels, and the median of non-decreasing curves is
                 # non-decreasing.  The limits of a median band have no projection rule: the
                 # rule of Westling et al. (2020, Theorem 1 (iv)) is for one estimator, and
@@ -6080,6 +6973,9 @@ class _SequentialEstimator:
                 percentile_bootstrap=bool(self.n_bootstrap),
                 policy_variance=self.variance == "policy_weighted",
                 policy_available=policy_available and self._estimator in ("tmle", "sdr"),
+                unreported=_unreported_readers(
+                    self._reported_rows, estimates, parameter_index, prepared
+                ),
             )
         result = self._finish(result, first.reported, repeats[0].fits)
         if self.n_bootstrap:
@@ -6095,7 +6991,9 @@ class _SequentialEstimator:
                 g_bounds=bounds,
                 classification=classification,
                 status=status,
+                floors=first.reported.floors,
             )
+        result = self._with_restricted(result)
         record_fit(classification, result, source=f"{type(self).__name__}.fit")
         return result
 
@@ -6210,6 +7108,34 @@ class _SequentialEstimator:
         refuse_ambiguous_node_declaration(prepared.known_mechanisms, prepared.weights)
         self._refuse_unweighted_tilt(prepared)
         self._refuse_prepared(prepared)
+        if self.ratio is None:
+            # ``ratio=None`` resolves once, on the prepared data, before any check reads it:
+            # the resolved copy runs every check and returns itself as ``estimator``.
+            return self._resolved(prepared)._preflight(
+                prepared,
+                outcome=None,
+                treatment=None,
+                baseline=None,
+                time_varying=None,
+                censoring=None,
+                id=None,
+                weights=None,
+                weights_type="probability",
+                weights_estimated=False,
+                family="auto",
+                continuous_treatment=(),
+                treatment_probabilities=None,
+                censoring_probabilities=None,
+                mechanism_law=None,
+                dose_atoms=None,
+                eliminate=(),
+                preview=preview,
+            )
+        if self.ratio == "classifier" and not preview:
+            self._warn_dose_clusters(prepared)
+        refusal = self._jackknife_data_refusal(prepared, learned)
+        if refusal is not None:
+            raise CapabilityError.from_refusal(refusal)
         if learned is not None:
             refuse_learned_regimen_data(prepared)
         if prepared.is_repeated:
@@ -6218,6 +7144,8 @@ class _SequentialEstimator:
         separable: tuple[SeparablePlan, ...] = ()
         if separable_specs:
             self._refuse_separable(prepared, learned)
+            if self.ratio_trim is not None:
+                raise CapabilityError.from_refusal(SEPARABLE_RATIO_TRIM_REFUSAL)
             separable = resolve_separable(prepared, separable_specs)
         regimens: tuple[Any, ...] = (
             (learned,)
@@ -6268,7 +7196,7 @@ class _SequentialEstimator:
         preflight_declared_doses(
             prepared,
             regimens,
-            ratio=self.ratio,
+            ratio=self._route,
             density_bins=self.density_bins,
             undeclared_atoms=self._reads_density_ratio,
         )
@@ -6280,15 +7208,25 @@ class _SequentialEstimator:
             # The plan holds no rule until each training fold learns one, so the preflights
             # below read the four static plans whose followers the fold regressions need.
             plans: tuple[Plan, ...] | None = (learned_plan(learned, prepared),)
-        elif declares_tuned(regimens):
-            if self.repeats > 1:
+        elif declares_data_dependent(regimens):
+            if self.repeats > 1 and declares_fold_average(regimens):
+                # R75-4: the population target is one parameter, which each split estimates
+                # (X75 part (g)); a fold-average target is a parameter of its split.
                 raise CapabilityError(
-                    "repeats above 1 is not combined with a data-tuned policy cap: the cap "
-                    "is fitted on the training rows of one outer split, and the policy of a "
-                    "second draw would need its own fit.",
-                    reason=RefusalReason.IMPLEMENTATION_GAP,
-                    roadmap="X75",
-                    alternative="Fit the tuned policy with repeats=1.",
+                    "repeats above 1 is not combined with target='fold_average': each split "
+                    "defines its own fold-average parameter, so a median over splits "
+                    "estimates none of them.",
+                    reason=RefusalReason.DIFFERENT_ESTIMAND,
+                    alternative=(
+                        "Set repeats=1, or declare target='population' with a "
+                        "finite-dimensional tuner."
+                        if any(
+                            tuned_maps(node)
+                            for regimen in regimens
+                            for node in getattr(regimen, "plan", ())
+                        )
+                        else "Set repeats=1: a fitted policy has the fold-average target only."
+                    ),
                 )
             # A tuned cap is fitted before any learner, on each outer fold's training rows as
             # well as on every row at risk, so the split is drawn first (X40 part (e)).
@@ -6339,6 +7277,7 @@ class _SequentialEstimator:
             )
         )
         checked: tuple[Plan, ...] | None = None
+        policy_paths: int | None = None
         if plans is not None:
             if (
                 getattr(self, "survival_model", None) == "hazard"
@@ -6350,7 +7289,14 @@ class _SequentialEstimator:
                 # check are raised here (X70 part (a)).  With covariates after baseline the
                 # backward pass evaluates every node at the observed history and builds no path
                 # (part (b2)).
-                path_slots(prepared, plans, max_memory_bytes=self.max_memory_bytes)
+                slots = path_slots(
+                    prepared,
+                    plans,
+                    max_memory_bytes=self.max_memory_bytes,
+                    trimmed=self.ratio_trim is not None,
+                )
+                if any(slots.draws):
+                    policy_paths = slots.n_slots
             checked = branch_plans(plans[0]) if learned is not None else plans
             # Every declared factor is checked against the bounds before any learner.
             preflight_known_mechanisms(
@@ -6365,6 +7311,21 @@ class _SequentialEstimator:
             raise ValueError("resampling='cluster' requires the data to carry cluster ids")
         if draws is None:
             draws = self._draws(prepared)
+        if self.cluster_variance == "jackknife" and prepared.cluster is not None:
+            # The jackknife holds the drawn split fixed, after the fold count was reduced to
+            # the cluster count, so every fold must keep a positive-mass cluster after any one
+            # removal. The check reads the drawn labels, before any learner.
+            for folds, _ in draws:
+                if folds.is_single:
+                    continue
+                refusal = jackknife_fold_refusal(
+                    prepared.cluster,
+                    prepared.weights if prepared.is_weighted else None,
+                    folds.assignment,
+                    folds.n_folds,
+                )
+                if refusal is not None:
+                    raise CapabilityError.from_refusal(refusal)
         # One seed for every multiplier draw, fixed before any fold draw.
         multiplier_seed = self._multiplier_seed()
         scaler = self._scaler(prepared)
@@ -6375,6 +7336,8 @@ class _SequentialEstimator:
         # heuristic, and every other accepted value is an explicit scalar or pair.
         bounds = resolve_cumulative_g_bounds(self.g_bounds)
         horizons = self._horizons(prepared)
+        if self.restricted_horizons:
+            self._refuse_restricted(prepared, horizons)
         if self.hazard_pooling == "pooled" and (
             plans is not None or self.survival_model != "hazard"
         ):
@@ -6391,13 +7354,29 @@ class _SequentialEstimator:
         masks = prepared.regimen_masks(prepared.treatment)
         for index, (folds, _) in enumerate(draws, start=1):
             try:
-                preflight_mechanism_support(prepared, masks, folds, ratio=self.ratio)
+                preflight_mechanism_support(prepared, masks, folds, ratio=self._route)
                 if checked is not None:
                     self._preflight_followers(prepared, checked, horizons, folds)
             except Exception as error:
                 if len(draws) == 1:
                     raise
                 raise _named_draw(error, index, len(draws)) from error
+        memory: _memory_guard.Prediction | None = None
+        if self._retention_guard and self._check_memory:
+            # Before any learner, and after every other preflight: the predicted peak of the
+            # whole call against the budget (X106 J2d).
+            memory = _memory_guard.check_fit(
+                self,
+                prepared,
+                plans=(len(regimens) if checked is None else len(checked) + len(separable)),
+                horizons=horizons,
+                folds=draws[0][0].n_folds,
+                repeats=len(draws),
+                paths=policy_paths,
+                multinode=is_multinode(prepared),
+                later=bool(later_covariates(prepared)),
+                separable=len(separable) if separable else 0,
+            )
         return _Preflight(
             prepared=prepared,
             learned=learned,
@@ -6414,6 +7393,8 @@ class _SequentialEstimator:
             resolved_bounds=resolved_bounds,
             declared_bounds=declared_bounds,
             horizons=horizons,
+            estimator=self,
+            memory=memory,
         )
 
     def _planned_fits(
@@ -6436,6 +7417,7 @@ class _SequentialEstimator:
         mechanism_law: MechanismLaw | None = None,
         dose_atoms: Mapping[str, Sequence[float]] | None = None,
         eliminate: Sequence[str] = (),
+        nominal: bool = False,
         **refused: Any,
     ) -> PlannedFits:
         """The learner fits :meth:`fit` would make on the same arguments, counted unfitted.
@@ -6446,7 +7428,9 @@ class _SequentialEstimator:
         cross-fitted SDR or IPSI fit, and the regressions of every regimen, cause and
         horizon.  A tuner whose boundary is a learner is counted, not fitted, and the checks
         that read the tuned plans are left to the fit and named in
-        :attr:`~cleverly.PlannedFits.unpreviewed`.
+        :attr:`~cleverly.PlannedFits.unpreviewed`.  ``nominal`` counts every draw at the
+        learners' nominal counts with no constant-fold skip, as a bootstrap replicate is
+        counted, so the record bounds a fit of any panel drawn like ``data`` (X106 part G2).
         """
         refuse_unsupported(refused, where=f"{type(self).__name__}.fit")
         state = self._preflight(
@@ -6469,7 +7453,7 @@ class _SequentialEstimator:
             eliminate=eliminate,
             preview=True,
         )
-        return self._plan_state(state)
+        return state.estimator._plan_state(state, nominal=nominal)
 
     def _plan_fold_state(self) -> Literal["realized", "outer realized", "one draw"]:
         """What the counted folds describe: see :attr:`~cleverly.PlannedFits.folds`."""
@@ -6530,7 +7514,9 @@ class _SequentialEstimator:
             ),
         }
 
-    def _unpreviewed_checks(self, prepared: LongitudinalData) -> tuple[str, ...]:
+    def _unpreviewed_checks(
+        self, prepared: LongitudinalData, *, fitted: bool = False, tuned: bool = True
+    ) -> tuple[str, ...]:
         """The checks a preview of a learner-backed tuned cap leaves to the fit.
 
         :meth:`_preflight` with ``preview=True`` stops before the tuner's fit.  The fit then
@@ -6541,10 +7527,19 @@ class _SequentialEstimator:
         the profiler witness of ``tests/unit/test_planned_fits_parity.py`` finds, with the
         hazard paths and the pooled designs added where the fit reaches them.
 
+        A :class:`~cleverly.interventions.FittedPolicy` node adds the per-fold call of its
+        ``fit`` with R75-6, and the policy frame of each fold's training rows, which a preview
+        never builds; the tuner fits and the policies built from the tuned values are listed
+        only when a regimen has a tuned node.
+
         Parameters
         ----------
         prepared : LongitudinalData
             The prepared panel.
+        fitted : bool
+            Whether a regimen holds a fitted node.
+        tuned : bool
+            Whether a regimen holds a tuned node.
 
         Returns
         -------
@@ -6552,6 +7547,7 @@ class _SequentialEstimator:
             The qualified names, for :attr:`~cleverly.PlannedFits.unpreviewed`.
         """
         from .._planned_fits import qualified_names
+        from ..interventions.fitted import fit_policy
         from ..interventions.policy import (
             ModifiedPolicy,
             Piece,
@@ -6561,12 +7557,12 @@ class _SequentialEstimator:
             _per_row,
         )
         from ..interventions.tuning import fit_tuner
+        from .data import LongitudinalData as Panel
         from .regimen import _guarded, _resolve_tuned_plan
         from .sequential import _check_policy_arm_support, _require_regimen_followers
 
         cls = type(self)
-        checks: list[Any] = [
-            _resolve_tuned_plan,
+        tuner_checks: list[Any] = [
             _guarded,
             fit_tuner,
             Piece.__post_init__,
@@ -6575,6 +7571,10 @@ class _SequentialEstimator:
             _check_partition,
             _check_monotone,
             _per_row,
+        ]
+        checks: list[Any] = [
+            _resolve_tuned_plan,
+            *(tuner_checks if tuned else ()),
             cls._refuse_fold_average_compositions,
             cls._resolve_tilts,
             preflight_known_mechanisms,
@@ -6586,13 +7586,16 @@ class _SequentialEstimator:
             # A subclass's design refusal reads the resolved plans, which the preview does
             # not resolve under a learner-backed cap; the base check refuses nothing.
             checks.append(cls._refuse_design)
+        if fitted:
+            # A fitted node's per-fold call of its fit and R75-6 (X75 part (e)).
+            checks.extend((fit_policy, Panel.policy_frame))
         if self.survival_model == "hazard" and is_multinode(prepared):
             checks.append(path_slots)
         if self.survival_model == "hazard" and self.hazard_pooling == "pooled":
             checks.append(refuse_pooled_designs)
         return qualified_names(*checks)
 
-    def _plan_state(self, state: _Preflight) -> PlannedFits:
+    def _plan_state(self, state: _Preflight, *, nominal: bool = False) -> PlannedFits:
         """The record of :meth:`_planned_fits` from the resolved preflight."""
         prepared = state.prepared
         if state.learned is not None:
@@ -6615,7 +7618,14 @@ class _SequentialEstimator:
         plans: tuple[Any, ...]
         unresolved: tuple[Any, ...] = ()
         if state.plans is None:
-            builder.defer(*self._unpreviewed_checks(prepared))
+            nodes = [node for r in state.regimens for node in getattr(r, "plan", ())]
+            builder.defer(
+                *self._unpreviewed_checks(
+                    prepared,
+                    fitted=declares_fitted(nodes),
+                    tuned=any(tuned_maps(node) for node in nodes),
+                )
+            )
             declared = tuple(r for r in state.regimens if not _tuned_regimen(r))
             plans = tuple(resolve_plans(declared, prepared, allow_set_dose=self._allow_set_dose))
             unresolved = tuple(
@@ -6630,7 +7640,10 @@ class _SequentialEstimator:
         repeated = len(draws) > 1
         for folds, seed in draws:
             counter = FitCounter(
-                weights=prepared.weights, groups=prepared.cluster, seed_fixed=seed_fixed
+                weights=prepared.weights,
+                groups=prepared.cluster,
+                seed_fixed=seed_fixed and not nominal,
+                nominal=nominal,
             )
             self._plan_draw(
                 state,
@@ -6640,8 +7653,21 @@ class _SequentialEstimator:
                 self._plan_learners(prepared, seed if repeated else self.random_state),
                 counter,
                 builder,
+                replicates=int(nominal),
+                label="drawn-data refit",
             )
-        if state.tuned_folds is not None:
+        if state.tuned_folds is not None and nominal:
+            folds = state.tuned_folds
+            per = 0 if folds.is_single else folds.n_folds
+            builder.add(
+                "tuner",
+                "tuned cap fitted on every row at risk and per fold, per drawn-data refit",
+                _tuner_label(state.regimens),
+                plan_tuned_fits(state.regimens, prepared, folds, nominal_folds=per),
+                upper="drawn-data refits are counted at their nominal folds",
+                min_fits=0,
+            )
+        elif state.tuned_folds is not None:
             count = plan_tuned_fits(state.regimens, prepared, state.tuned_folds)
             builder.add(
                 "tuner",
@@ -6649,9 +7675,71 @@ class _SequentialEstimator:
                 _tuner_label(state.regimens),
                 count,
             )
+        if state.tuned_folds is not None and not nominal:
+            # A preview never calls a fitted node's fit; it counts the calls (X75 part (e)).
+            calls = plan_fitted_nodes(state.regimens, state.tuned_folds)
+            builder.add(
+                "fitted policy",
+                "fit called per fold at each fitted node",
+                "fitted policy",
+                Count(fits=calls),
+            )
         if self.n_bootstrap:
             self._plan_bootstrap(state, plans, unresolved, builder)
+        if self.cluster_variance == "jackknife" and prepared.cluster is not None:
+            self._plan_jackknife(state, plans, unresolved, builder)
+        if state.memory is not None:
+            builder.note(_memory_guard.preview_note(state.memory))
         return builder.build(fold_state)
+
+    def _plan_jackknife(
+        self,
+        state: _Preflight,
+        plans: tuple[Any, ...],
+        unresolved: tuple[Any, ...],
+        builder: PlanBuilder,
+    ) -> None:
+        """The fits of :meth:`_jackknife`, one refit per positive-mass cluster, as an upper bound.
+
+        Each refit leaves one cluster out and refits the whole draw on the full fit's folds
+        restricted to the kept rows. It is counted at the full fit's outer folds, the
+        learners' nominal inner folds and no constant-fold skip, and its minimum is zero
+        because no refit runs when no estimate shows an interval.
+        """
+        prepared = state.prepared
+        assert prepared.cluster is not None
+        weights = prepared.weights if prepared.is_weighted else None
+        clusters = int(positive_mass_clusters(prepared.cluster, weights).size)
+        if clusters < 2:
+            return
+        builder.multiply("left-out clusters", clusters)
+        folds = state.draws[0][0]
+        learners = self._plan_learners(prepared, self.random_state)
+        nominal = FitCounter(
+            weights=prepared.weights, groups=prepared.cluster, seed_fixed=False, nominal=True
+        )
+        self._plan_draw(
+            state,
+            plans,
+            unresolved,
+            folds,
+            learners,
+            nominal,
+            builder,
+            replicates=clusters,
+            jackknife=True,
+        )
+        if state.tuned_folds is not None:
+            per = 0 if folds.is_single else folds.n_folds
+            count = plan_tuned_fits(state.regimens, prepared, folds, nominal_folds=per)
+            builder.add(
+                "tuner",
+                "tuned cap fitted on every row at risk and per fold, per left-out cluster",
+                _tuner_label(state.regimens),
+                count.scaled(clusters),
+                upper="cluster-jackknife refits are counted at their nominal folds",
+                min_fits=0,
+            )
 
     def _plan_draw(
         self,
@@ -6664,15 +7752,29 @@ class _SequentialEstimator:
         builder: PlanBuilder,
         *,
         replicates: int = 0,
+        label: str = "bootstrap replicate",
+        jackknife: bool = False,
     ) -> None:
-        """The fits of one draw of :meth:`_fit_draw`, or of ``replicates`` bootstrap draws."""
+        """The fits of one draw of :meth:`_fit_draw`, or of ``replicates`` resampled draws.
+
+        ``label`` names what each of ``replicates`` counted draws is. With ``jackknife=True``
+        the replicates are the leave-one-cluster-out refits of :meth:`_jackknife`.
+        """
         prepared = state.prepared
         roles = self._plan_roles()
-        suffix = "per bootstrap replicate, fold and repeat" if replicates else "per fold and repeat"
-        why = (
-            "bootstrap replicates are counted at their nominal folds, with no fold of a binary "
-            "target fitted as a constant and no replicate dropped"
-        )
+        if jackknife:
+            suffix = "per left-out cluster, fold and repeat"
+            why = (
+                "cluster-jackknife refits are counted at their nominal folds, with no fold of a "
+                "binary target fitted as a constant, and none runs when no estimate shows an "
+                "interval"
+            )
+        else:
+            suffix = f"per {label}, fold and repeat" if replicates else "per fold and repeat"
+            why = (
+                f"{label}s are counted at their nominal folds, with no fold of a binary "
+                "target fitted as a constant and no replicate dropped"
+            )
 
         def add(
             key: str,
@@ -6711,7 +7813,12 @@ class _SequentialEstimator:
             and not later_covariates(prepared)
             and state.plans is not None
         ):
-            levels = path_slots(prepared, state.plans, max_memory_bytes=self.max_memory_bytes).plans
+            levels = path_slots(
+                prepared,
+                state.plans,
+                max_memory_bytes=self.max_memory_bytes,
+                trimmed=self.ratio_trim is not None,
+            ).plans
         elif hazard and prepared.node_kind(1) == "categorical" and not is_multinode(prepared):
             levels = level_plans(prepared)
         if hazard:
@@ -6768,7 +7875,7 @@ class _SequentialEstimator:
             folds=folds,
             counter=counter,
             density_bins=self.density_bins,
-            ratio=self.ratio,
+            ratio=self._route,
             fit_rows=fit_rows,
             hazard_pooling=self.hazard_pooling,
             unresolved=unresolved,
@@ -7103,10 +8210,13 @@ class _SequentialEstimator:
                     targeting["tol"],
                 ),
             )
-            fits = {
-                _fit_key(label, cause, horizon, True): fit
-                for (label, cause, horizon), fit in walked.items()
-            }
+            fits = _with_trims(
+                {
+                    _fit_key(label, cause, horizon, True): fit
+                    for (label, cause, horizon), fit in walked.items()
+                },
+                mechanism,
+            )
             return _HazardBlock(mechanism, fits, initial, replay_recipe, plans, parametric, ())
         initial = fit_hazards(
             prepared,
@@ -7185,7 +8295,13 @@ class _SequentialEstimator:
             :func:`_inference_status`, then :func:`_trimmed_status`.
         """
         return _trimmed_status(
-            _inference_status(prepared, folds, estimator=self._estimator, parametric=parametric),
+            _inference_status(
+                prepared,
+                folds,
+                estimator=self._estimator,
+                parametric=parametric,
+                repeated=getattr(self, "repeats", 1) != 1,
+            ),
             mechanism,
         )
 
@@ -7277,7 +8393,12 @@ class _SequentialEstimator:
             # A design with a treatment at several nodes: one internal static plan per
             # treatment path of every regimen (X70 part (a)), at which the mechanism and the
             # hazards are evaluated.
-            levels = path_slots(prepared, plans, max_memory_bytes=self.max_memory_bytes).plans
+            levels = path_slots(
+                prepared,
+                plans,
+                max_memory_bytes=self.max_memory_bytes,
+                trimmed=self.ratio_trim is not None,
+            ).plans
         elif hazard and prepared.node_kind(1) == "categorical" and not is_multinode(prepared):
             levels = level_plans(prepared)
         # A multi-node design with covariates after baseline keeps no level plan: its backward
@@ -7368,7 +8489,7 @@ class _SequentialEstimator:
                     competing_learner=competing_learner,
                     folds=folds,
                     density_bins=self.density_bins,
-                    ratio=self.ratio,
+                    ratio=self._route,
                     hazard_pooling=self.hazard_pooling,
                     n_jobs=self.n_jobs,
                 )
@@ -7429,6 +8550,12 @@ class _SequentialEstimator:
                 )
         parametric = self._simulated_parametric(parametric, fits)
         status = self._draw_status(prepared, folds, parametric, mechanism)
+        floor_family = longitudinal_floor_family(
+            self._estimator,
+            cross_fitted=not folds.is_single,
+            repeated=getattr(self, "repeats", 1) != 1,
+        )
+        measured = measured_design(prepared, floor_family)
         unprojected_fits = fits
         moves: tuple[tuple[str, str | None, int, float, float], ...] = ()
         if self.isotonic:
@@ -7451,6 +8578,8 @@ class _SequentialEstimator:
                     classification=classification,
                     policy=policy,
                     boundary_reach=boundary_reach,
+                    measured=measured,
+                    family=floor_family,
                 )
                 if model is None
                 else _msm_estimates(
@@ -7473,6 +8602,8 @@ class _SequentialEstimator:
                     inference=status,
                     classification=classification,
                     boundary_reach=boundary_reach,
+                    measured=measured,
+                    family=floor_family,
                 ).estimates
                 if moves
                 else None
@@ -7515,6 +8646,7 @@ class _SequentialEstimator:
         g_bounds: tuple[float, float],
         classification: Classification | None,
         status: InferenceStatus,
+        floors: Mapping[str, int] | None = None,
     ) -> LongitudinalResult:
         """Run the full-refit bootstrap and attach its intervals and band to ``result``.
 
@@ -7558,7 +8690,11 @@ class _SequentialEstimator:
         # ``bootstrap_band``) licenses it, and every other fit that publishes it is
         # experimental.
         result = attach_bootstrap(
-            result, bootstrap, classification=classification, interval=self.bootstrap_interval
+            result,
+            bootstrap,
+            classification=classification,
+            interval=self.bootstrap_interval,
+            estimand_floors=floors,
         )
         # An estimate that adds the boundary-node supplement stays out of the bootstrap band:
         # every resample keeps its flagged node's one value, as for the multiplier band.
@@ -7714,7 +8850,7 @@ class _SequentialEstimator:
                 censoring_learner=censoring_learner,
                 folds=Folds.single(data.n),
                 density_bins=self.density_bins,
-                ratio=self.ratio,
+                ratio=self._route,
             )
             return tuple(resolved), mechanism
 
@@ -7741,20 +8877,200 @@ class _SequentialEstimator:
         """
         replicate = copy.copy(self)
         replicate._record_support = False
+        replicate._check_memory = False
         replicate.n_bootstrap = 0
         replicate.simultaneous = False
         replicate.n_jobs = 1
+        # The fit adds each restricted mean's draws as its combination of the risks' draws.
+        replicate.restricted_horizons = ()
         return replicate
+
+    def ratio_route(self, data: LongitudinalData) -> RatioRoute:
+        """The route this estimator estimates a policy ratio by on ``data``, and why.
+
+        ``ratio=None`` resolves to the classifier when a node holds a continuous dose or a
+        vector with one, and to the binned density otherwise, and in these cases even with
+        such a node: ``density_bins`` set, a treatment learner that declares ``bin_design``,
+        and an estimator that reads the density only.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared container.
+
+        Returns
+        -------
+        RatioRoute
+            The route and the rule that chose it.
+        """
+        if self.ratio is not None and self._resolved_reason != REQUESTED:
+            # A resolved copy, as a result records it: the rule that chose its route.
+            return RatioRoute(str(self.ratio), self._resolved_reason)
+        dose = any(
+            data.node_kind(time) in ("continuous", "mixed")
+            for time in range(1, data.n_decisions + 1)
+        )
+        return resolve_ratio(
+            self.ratio,
+            policy_dose=dose,
+            density_bins=self.density_bins,
+            learner=self.treatment_learner,
+            density_only=self._density_only_ratio,
+        )
+
+    def _resolved(self, data: LongitudinalData) -> _SequentialEstimator:
+        """A copy of this estimator with ``ratio`` resolved on ``data``, so this instance
+        keeps ``ratio=None`` and the result records the copy."""
+        route = self.ratio_route(data)
+        resolved = copy.copy(self)
+        resolved.ratio = route.route
+        resolved._resolved_reason = route.reason
+        return resolved
+
+    def _route_record(self) -> RatioRoute | None:
+        """The resolved route this estimator fits by, or ``None`` before resolution."""
+        if self.ratio is None:
+            return None
+        return RatioRoute(str(self.ratio), self._resolved_reason)
+
+    @property
+    def _route(self) -> str:
+        """The resolved ``ratio``; a fit reads it only after :meth:`_resolved`."""
+        return "density" if self.ratio is None else str(self.ratio)
+
+    def _warn_dose_clusters(self, data: LongitudinalData) -> None:
+        """Warn of isolated clusters among each continuous node's doses at risk.
+
+        The rows at risk of node ``t`` are uncensored and event-free through ``t - 1`` and
+        hold a treatment at ``t``; a row not at risk holds no dose, and its filler is never
+        read.
+        """
+        doses: dict[str, FloatArray] = {}
+        for time in range(1, data.n_decisions + 1):
+            kind = data.node_kind(time)
+            if kind not in ("continuous", "mixed"):
+                continue
+            rows = (
+                data.node_present(time)
+                & data.uncensored_through(time - 1)
+                & data.event_free_through(time - 1)
+            )
+            if kind == "continuous":
+                doses[data.decision_name(time)] = data.node_codes(time)[rows]
+                continue
+            values = data.node_values(time)
+            for index, component in enumerate(data.node_components(time)):
+                if not component.levels:
+                    doses[f"{component.name} at node {time}"] = values[rows, index]
+        warn_isolated_clusters(doses)
+
+    def _refuse_restricted(self, prepared: LongitudinalData, horizons: Sequence[int]) -> None:
+        """Refuse ``restricted_horizons=`` that this fit cannot sum, before any learner.
+
+        The fit must report a risk curve, and every node below each restriction time must be
+        one of its horizons.
+        """
+        refuse_curve_functional(prepared, msm=self.msm is not None, what="restricted_horizons=")
+        for tau in self.restricted_horizons:
+            node, _ = restriction(tau, prepared.n_times, prepared.time_grid, "RMST")
+            missing = [t for t in range(1, node) if t not in horizons]
+            if missing:
+                shown = [
+                    t if prepared.time_grid is None else prepared.time_grid[t - 1] for t in missing
+                ]
+                raise MethodConfigurationError(
+                    f"restricted_horizons=({tau!r},) sums the risk at every grid time below "
+                    f"it, and horizons= omits {shown}.",
+                    reason=RefusalReason.INVALID_DECLARATION,
+                    alternative=f"Pass horizons=None, or add {shown} to horizons=.",
+                )
+
+    def _with_restricted(self, result: LongitudinalResult) -> LongitudinalResult:
+        """``result`` with the restricted means of ``restricted_horizons=`` stored.
+
+        Each is the existing sum of the reported risks (:meth:`LongitudinalResult.rmst`,
+        :meth:`LongitudinalResult.rmtl`): the median over draws on a repeated fit, and the
+        derived percentile interval on a bootstrapped one.  Every draw stores its own, and the
+        bootstrap draws gain each one's linear combination of the risks' draws.  The names
+        stay out of :attr:`LongitudinalResult.parameter_index`, which lists risks.
+        """
+        if not self.restricted_horizons:
+            return result
+        reference = result.config.reference
+        labels = [plan.label for plan in result.config.regimens]
+        labels += [plan.label for plan in result.config.separable]
+        reported = {key[0] for key in result._levels()}
+        labels = [label for label in dict.fromkeys(labels) if label in reported]
+        causes: tuple[str | None, ...] = result.data.cause_labels or (None,)
+        keys: list[tuple[RestrictedKey, tuple[float, ...]]] = []
+        for tau in self.restricted_horizons:
+            node, spacings = result._restriction(tau, "RMST")
+            for versus in (None, reference):
+                for label in labels:
+                    if versus is not None and label == versus:
+                        continue
+                    keys.append(((label, versus, None, node, "rmst"), spacings))
+                    for cause in causes:
+                        keys.append(((label, versus, cause, node, "rmtl"), spacings))
+        index: dict[str, RestrictedKey] = {}
+        weights: dict[str, tuple[float, dict[str, float]]] = {}
+        built: dict[str, ParameterEstimate] = {}
+        for key, spacings in keys:
+            name, combination, constant, scale = result._restricted_weights(key, spacings)
+            built[name] = result._linear(
+                combination,
+                constant=constant,
+                name=name,
+                scale=scale,
+                support_kind="restricted_mean" if key[1] is None else "restricted_mean_difference",
+            )
+            index[name] = key
+            weights[name] = (constant, combination)
+        stored = replace(
+            result,
+            restricted_horizons=self.restricted_horizons,
+            restricted_index=index,
+            restricted_weights=weights,
+        )
+        estimates = {**result.estimates, **built}
+        repeats: tuple[LongitudinalRepeat, ...]
+        if result.n_repeats == 1:
+            repeats = (
+                replace(result.repeats[0], estimates={**result.repeats[0].estimates, **built}),
+            )
+        else:
+            repeats = tuple(
+                replace(
+                    repeat,
+                    estimates={
+                        **repeat.estimates,
+                        **_restricted_estimates(stored, repeat.estimates),
+                    },
+                )
+                for repeat in result.repeats
+            )
+        bootstrap = result.bootstrap
+        if bootstrap is not None:
+            draws = dict(bootstrap.draws)
+            for name, (constant, combination) in weights.items():
+                matrix = np.column_stack(
+                    [np.asarray(draws[risk], dtype=float) for risk in combination]
+                )
+                draws[name] = constant + matrix @ np.asarray(list(combination.values()))
+            bootstrap = replace(bootstrap, draws=draws)
+        return replace(stored, estimates=estimates, repeats=repeats, bootstrap=bootstrap)
 
     def _refit_template(self) -> _SequentialEstimator:
         """The configuration a result keeps, so that a refutation can refit it.
 
         A copy, so a later change to this instance does not change what the result says it
         was fitted with. It runs no bootstrap and builds no simultaneous band, so a refit
-        costs one fit, and it records no support classification. It holds no frozen split.
+        costs one fit, and it records no support classification. It holds no frozen split,
+        and no study's reported rows, since a refit returns every row it builds.
         """
         template = copy.copy(self)
         template._record_support = False
+        template._reported_rows = None
         template.n_bootstrap = 0
         template.simultaneous = False
         template._frozen_folds = None
@@ -7806,16 +9122,18 @@ class _SequentialEstimator:
         random_state: int | None = None,
         frozen_folds: Sequence[Folds] | None = None,
         frozen_seeds: Sequence[int | None] | None = None,
+        nominal: bool = False,
     ) -> PlannedFits:
         """The learner fits :meth:`refit` would make on the same arguments, counted unfitted.
 
         :func:`cleverly._planned_fits.refit_plan` reads it.  It refuses what :meth:`refit`
-        refuses and previews the fit of the same configured copy.
+        refuses and previews the fit of the same configured copy.  ``nominal`` counts at the
+        learners' nominal counts, as :meth:`_planned_fits` does.
         """
         estimator = self._refit_estimator(
             random_state=random_state, frozen_folds=frozen_folds, frozen_seeds=frozen_seeds
         )
-        return estimator._planned_fits(data)
+        return estimator._planned_fits(data, nominal=nominal)
 
     def _refit_estimator(
         self,
@@ -8424,11 +9742,13 @@ class _SequentialEstimator:
         return next((key for key, applies in checks if applies), None)
 
     def _refuse_fold_average_compositions(self, plans: Sequence[Plan]) -> None:
-        """Refuse a fold-average target with a working model, the bootstrap, or a targeting option.
+        """Refuse a fold-average target with a working model or the bootstrap.
 
         Each outer fold's map is fitted on that fold's training rows, so the target depends
         on the split.  A working model would project
-        split-dependent targets, and each bootstrap resample refits every fold's map.
+        split-dependent targets, and each bootstrap resample refits every fold's map.  A
+        declared stopping rule, step bound and iterate apply to each fold's own walk (X75
+        part (f), :func:`~cleverly.longitudinal.sequential._fold_fluctuations`).
         """
         if not any(plan.fold_average for plan in plans):
             return
@@ -8441,6 +9761,8 @@ class _SequentialEstimator:
                 alternative=(
                     "Fit the fold-average target without msm=, or tune the map with a "
                     "finite-dimensional tuner and declare target='population'."
+                    if any(plan.tuning for plan in plans)
+                    else "Fit the fitted policy without msm=: it has the fold-average target only."
                 ),
             )
         if self.n_bootstrap:
@@ -8451,24 +9773,6 @@ class _SequentialEstimator:
                 alternative=(
                     "The fit reports the fold-average variance of Hubbard, Kherad-Pajouh and "
                     "van der Laan (2016), Theorem 1."
-                ),
-            )
-        options = {
-            "stopping": getattr(self, "stopping", "relative") != "relative",
-            "step_bound": getattr(self, "step_bound", None) is not None,
-            "iterate": getattr(self, "iterate", "last") != "last",
-        }
-        declared = [name for name, set_ in options.items() if set_]
-        if declared:
-            raise CapabilityError(
-                f"target='fold_average' is not combined with {', '.join(declared)}=: each "
-                "fold's map is targeted by its own intercept fluctuation, and that solve runs "
-                "the shipped rule only.",
-                reason=RefusalReason.IMPLEMENTATION_GAP,
-                roadmap="X75",
-                alternative=(
-                    "Fit the fold-average target with the default stopping rule, no step "
-                    "bound and the last iterate, or declare target='population'."
                 ),
             )
 
@@ -8832,16 +10136,28 @@ class LTMLE(_SequentialEstimator):
         influence curve, standard error and critical value is unchanged.  A curve with no
         violation is returned bit for bit.
     density_bins : int or None
-        The bin count of a continuous node's conditional density.
-    ratio : {"density", "classifier"}
-        How a continuous node's policy ratio is estimated.
+        The core bin count of a continuous node's conditional density; its wide outer bins
+        are refined (:func:`~cleverly.learners.bin_edges`).  Setting it makes ``ratio=None``
+        resolve to the density route.
+    ratio : {"density", "classifier"} or None
+        How a continuous node's policy ratio is estimated: a binned conditional density, or
+        a stacked classification (Diaz et al. 2023, Section 5.4).  ``None`` chooses per
+        fit: the classifier where a node holds a continuous dose or a vector with one, and
+        the density otherwise, or when ``density_bins`` is set or the treatment learner
+        declares ``bin_design``.  ``"classifier"`` with either of those is refused.  The
+        result records the route and the rule that chose it.
     ratio_trim : float or None
         A quantile in ``(0, 1)`` at which every per-node density ratio is trimmed, as
         ``lmtp``'s ``.trim`` does (:mod:`cleverly.longitudinal.ratio_trim`).  A fit whose
-        trim moves a ratio reports no interval.  ``None`` trims nothing.
-        ``survival_model="hazard"`` refuses it with
-        :class:`~cleverly.exceptions.CapabilityError`, because the hazard targeting has no
-        density-ratio matrix to trim.
+        trim moves a ratio reports no interval.  ``None`` trims nothing.  On a trimmed
+        row of a plan with a policy node only the lower limit of ``g_bounds`` applies, so
+        the trim reaches a continuous node's ratio.
+        With ``survival_model="hazard"`` the same threshold caps every per-node factor of the
+        hazard clever covariate, at the observed arm and at the regimen's other arms or
+        paths (:func:`~cleverly.longitudinal.ratio_trim.trimmed_level_weights`).  A
+        :class:`~cleverly.longitudinal.Separable` regimen refuses it with
+        :class:`~cleverly.exceptions.CapabilityError`: its weight has no single matrix of
+        per-node density ratios.
     hazard_pooling : {"node", "pooled"}
         ``"pooled"`` fits one censoring model over every node's at-risk rows, with the node
         time as a column (:mod:`cleverly.longitudinal.pooled_hazards`).  Under
@@ -8887,22 +10203,67 @@ class LTMLE(_SequentialEstimator):
         needs an exact or known ratio, or, with a learned ratio, a consistent outcome model.
         The registered study ``mtp-policy-variance`` measures it, and an estimate reads
         ``supported`` only where a support row licenses the option.
+    cluster_variance : {"influence_curve", "jackknife"}
+        The variance of a clustered fit's estimates. ``"influence_curve"`` (default) is the
+        cluster-robust variance of the influence curve. ``"jackknife"`` refits the whole
+        estimator once per cluster with that cluster's rows removed, every node's nuisances
+        refitted and the targeting redone, on the drawn split less those rows, and reports the
+        delete-one-cluster jackknife variance with the same Student t reference
+        (:mod:`cleverly.inference.cluster_jackknife`). A boundary-node supplement is added to
+        it. It needs ``id=``, GLM nuisances (``LogisticRegression``, ``LinearRegression``,
+        :class:`~cleverly.learners.GLM`, a Super Learner of those, or a declared mechanism),
+        ``repeats=1``, no bootstrap, the default ``variance``, no learned regimen and no
+        continuous node, and, when cross-fitted, a split whose every fold holds two clusters
+        after the fold count is reduced to the cluster count. Anything else raises
+        :class:`~cleverly.exceptions.CapabilityError` before any learner. The fit costs one
+        refit per cluster and builds no simultaneous band. The option is experimental until
+        its validation study is registered.
     max_memory_bytes : int or None
-        The traced-memory limit of a ``survival_model="hazard"`` fit with a treatment
-        decision at several nodes, no covariate after baseline and a regimen that draws from
-        a known policy, which holds the hazards of every treatment path for every unit.
-        Before any learner the fit predicts its traced peak from the units, nodes, paths,
-        causes and design columns (:func:`~cleverly.longitudinal.hazard.path_peak`) and raises
-        :class:`~cleverly.exceptions.CapabilityError` when the prediction exceeds the limit.
-        ``None`` keeps the fixed limit of 2 GiB
-        (:data:`~cleverly.longitudinal.hazard.PATH_PEAK_LIMIT`).  A positive integer
-        replaces it, higher or lower.  Every other fit ignores it.
+        The memory budget, in bytes, that two guards read before any learner.  The memory
+        guard of ``LTMLE``, ``SDR`` and ``IPSI`` predicts the peak of the whole call from the
+        units, nodes, regimens, horizons, causes, folds, design columns, density bins,
+        repeats, bootstrap replicates and workers, and raises ``LongitudinalMemoryError``, a
+        :class:`~cleverly.exceptions.MethodConfigurationError`, when the prediction exceeds
+        the budget.  With ``None`` it reads the memory available when the fit starts
+        (:func:`~cleverly.utils.memory.available_memory`), and checks nothing where the
+        platform does not report it, as on macOS.  The prediction counts the arrays the
+        estimator holds, calibrated with GLM, logistic and linear learners, plus an allowance
+        for the default learner library as treatment learner on the binned density route.
+        Other learners' own memory is not counted, so a fit with heavier learners can pass the
+        check and still run out of memory.  Outside the calibrated ranges, which the "Memory"
+        section of ``docs/technical-reference/longitudinal-tmle.md`` lists, the prediction is
+        an extrapolation and the refusal says so.  Its worker constants assume workers that
+        start cold, so a repeated call with ``n_jobs > 1`` can be over-counted by about
+        ``n_jobs`` times 324 MiB.  The second guard is the traced-memory limit of a
+        ``survival_model="hazard"`` fit with a treatment decision at several nodes, no
+        covariate after baseline and a regimen that draws from a known policy, which holds the
+        hazards of every treatment path for every unit
+        (:func:`~cleverly.longitudinal.hazard.path_peak`); it raises
+        :class:`~cleverly.exceptions.CapabilityError`, and with ``None`` keeps its fixed
+        limit of 2 GiB (:data:`~cleverly.longitudinal.hazard.PATH_PEAK_LIMIT`).  A positive
+        integer replaces both, higher or lower.  The binned density's own refusal during the
+        fit reads the available memory only, and this setting does not override it.
+    restricted_horizons : sequence of float, default=()
+        Restriction times :math:`\tau`, given as grid times (node indices on the wide
+        layout or a unit grid).  Each adds every regimen's restricted mean survival time
+        and its restricted mean time lost to each cause, and their differences against the
+        reference, to :attr:`~LongitudinalResult.estimates`: ``rmst_regimen[d @ t=m]``,
+        ``rmtl_regimen[d, cause @ t=m]`` (``rmtl_regimen[d @ t=m]`` with one event) and
+        ``rmst_regimen[d vs ref @ t=m]``, with ``m`` the node index of :math:`\tau`.  Each
+        is read from the targeted risks at the grid times below :math:`\tau` by the
+        arithmetic of :meth:`LongitudinalResult.rmst`, which by linearity is the TMLE of the
+        restricted mean.  On the iterated mean, the iterative hazard walk and :class:`SDR`
+        the extra times change no declared risk; on the one-step hazard walk
+        (``survival_model="hazard", targeting="one_step"``) they join the walk and move the
+        declared risks slightly.  The fit refuses a :math:`\tau` whose lower grid times are
+        not in ``horizons=``, and a fit that reports no risk curve.
     **refused : Any
         A point-treatment keyword.  Each one raises :class:`CapabilityError` with the
         reason that a longitudinal fit does not support it.
     """
 
     _estimator: ClassVar[str] = "tmle"
+    _retention_guard: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -8936,7 +10297,7 @@ class LTMLE(_SequentialEstimator):
         bootstrap_resampling: Resampling = "auto",
         bootstrap_interval: BootstrapInterval = "percentile",
         density_bins: int | None = None,
-        ratio: str = "density",
+        ratio: str | None = None,
         repeats: int = 1,
         stopping: StoppingRule = "relative",
         step_bound: float | None = None,
@@ -8950,11 +10311,15 @@ class LTMLE(_SequentialEstimator):
         hazard_pooling: str = "node",
         node_bounds: Mapping[Any, Any] | None = None,
         variance: str = "influence_curve",
+        cluster_variance: str = "influence_curve",
         max_memory_bytes: int | None = None,
+        restricted_horizons: Sequence[float] = (),
         **refused: Any,
     ) -> None:
         self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
+        self.restricted_horizons = _restricted_times(restricted_horizons)
         self.node_bounds = node_bounds
+        self.cluster_variance = cluster_variance
         self.alpha = alpha
         self.max_iter = max_iter
         self.tol = tol
@@ -9129,18 +10494,20 @@ class SDR(_SequentialEstimator):
     n_jobs : int
         Worker count for the parallel fan-out.
     n_bootstrap : int
-        Full-refit bootstrap replicates, ``0`` for none.  No registered row lists a
-        bootstrap kind for an ``SDR`` fit, so its intervals carry the label
-        ``experimental``.  The replicates are computed as for :class:`LTMLE`.
+        Full-refit bootstrap replicates, ``0`` for none, computed as for :class:`LTMLE`.
+        The registered long-horizon SDR rows (``G46.sdr``) license the BCa interval of an
+        in-sample fit in their settings at the gated size; every other bootstrap interval,
+        and every bootstrap band, carries the label ``experimental``.
     bootstrap_resampling : {"auto", "iid", "cluster"}
         ``"auto"`` resamples clusters when ``id=`` is declared, and rows otherwise.
     bootstrap_interval : {"percentile", "bca"}, default="percentile"
-        The pointwise bootstrap interval, as for :class:`LTMLE`.  It carries the label
-        ``experimental``.
+        The pointwise bootstrap interval, as for :class:`LTMLE`.  ``"bca"`` reads supported
+        where a ``G46.sdr`` row licenses it, as ``n_bootstrap`` says.
     density_bins : int or None
         The bin count of a continuous node's conditional density, as for :class:`LTMLE`.
-    ratio : {"density", "classifier"}
-        How a continuous node's policy ratio is estimated, as for :class:`LTMLE`.
+    ratio : {"density", "classifier"} or None
+        How a continuous node's policy ratio is estimated, as for :class:`LTMLE`.  ``None``
+        chooses per fit.
     ratio_trim : float or None
         The per-node ratio trim, as for :class:`LTMLE`.  Each partial weight
         :math:`W_{t,s}` is then the product of the trimmed ratios, as in ``lmtp``
@@ -9153,6 +10520,22 @@ class SDR(_SequentialEstimator):
         as for :class:`LTMLE`.
     variance : {"influence_curve", "policy_weighted"}
         The variance of every reported interval, as for :class:`LTMLE`.
+    max_memory_bytes : int or None
+        The budget of the memory guard, as for :class:`LTMLE`: the fit predicts the peak of
+        the whole call before any learner and raises ``LongitudinalMemoryError``, a
+        :class:`~cleverly.exceptions.MethodConfigurationError`, when the prediction exceeds
+        the budget.  ``None`` reads the memory available when the fit starts and checks
+        nothing where the platform does not report it.  The prediction counts the arrays the
+        estimator holds, calibrated with GLM, logistic and linear learners, plus an allowance
+        for the default learner library as treatment learner on the binned density route;
+        other learners' own memory is not counted.  Outside the calibrated ranges, which the
+        "Memory" section of ``docs/technical-reference/longitudinal-tmle.md`` lists, it is an
+        extrapolation.  The hazard path limit that :class:`LTMLE` also applies does not arise
+        here.
+    restricted_horizons : sequence of float, default=()
+        Restriction times :math:`\tau`, as for :class:`LTMLE`.  Each adds every regimen's
+        restricted means and their differences, read from the SDR risks at the grid times
+        below :math:`\tau`, which by linearity is the SDR estimate of the restricted mean.
     **refused : Any
         ``alpha``, ``max_iter``, ``tol``, ``stopping``, ``step_bound``, ``step_search`` and
         ``iterate``, which raise :class:`MethodConfigurationError` because the estimator fits no
@@ -9190,6 +10573,7 @@ class SDR(_SequentialEstimator):
     """
 
     _estimator: ClassVar[str] = "sdr"
+    _retention_guard: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -9220,13 +10604,17 @@ class SDR(_SequentialEstimator):
         bootstrap_resampling: Resampling = "auto",
         bootstrap_interval: BootstrapInterval = "percentile",
         density_bins: int | None = None,
-        ratio: str = "density",
+        ratio: str | None = None,
         ratio_trim: float | None = None,
         hazard_pooling: str = "node",
         repeats: int = 1,
         variance: str = "influence_curve",
+        max_memory_bytes: int | None = None,
+        restricted_horizons: Sequence[float] = (),
         **refused: Any,
     ) -> None:
+        self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
+        self.restricted_horizons = _restricted_times(restricted_horizons)
         if "node_bounds" in refused:
             raise MethodConfigurationError.from_refusal(node_bounds_refusal("the SDR estimator"))
         named = [name for name in SDR_REFUSED_SETTINGS if name in refused]
@@ -9426,15 +10814,27 @@ class IPSI(_SequentialEstimator):
     n_jobs : int
         Worker count for the parallel fan-out.
     n_bootstrap : int
-        Full-refit bootstrap replicates, ``0`` for none.  No registered study measures the
-        IPSI bootstrap, so the draws report a bootstrap sd and no percentile inference.
+        Full-refit bootstrap replicates, ``0`` for none.  The bootstrap publishes the
+        interval that ``bootstrap_interval`` names and a sup-t band beside the fit's own
+        interval.  No registered row lists a bootstrap kind for an ``IPSI`` fit, so they carry
+        the label ``experimental``.
     bootstrap_resampling : {"auto", "iid", "cluster"}
         ``"auto"`` resamples clusters when ``id=`` is declared, and rows otherwise.
+    bootstrap_interval : {"percentile", "bca"}
+        The bootstrap interval, as for :class:`LTMLE`.  ``"bca"`` needs ``n_bootstrap``.
     hazard_pooling : {"node", "pooled"}
         The pooling, as for :class:`LTMLE`.
     repeats : int
         How many independent draws of the outer split the fit combines by their median,
         as for :class:`LTMLE`.
+    variance : {"influence_curve"}
+        The variance of the reported intervals.  ``"policy_weighted"`` raises
+        :class:`~cleverly.exceptions.CapabilityError`
+        (:data:`~cleverly.methods.IPSI_POLICY_VARIANCE_REFUSAL`): that variance reads node
+        residuals only, and IPSI's influence function adds a term for the estimated treatment
+        mechanism.
+    max_memory_bytes : int or None
+        The budget of the memory guard, as for :class:`SDR`.
     **refused : Any
         ``alpha``, ``max_iter``, ``tol``, ``stopping``, ``step_bound``, ``step_search``,
         ``iterate``, ``targeting`` and ``fluctuation``, which raise
@@ -9476,6 +10876,8 @@ class IPSI(_SequentialEstimator):
     """
 
     _estimator: ClassVar[str] = "ipsi"
+    _retention_guard: ClassVar[bool] = True
+    _density_only_ratio: ClassVar[str | None] = "this estimator reads the density route only"
 
     def __init__(
         self,
@@ -9504,10 +10906,16 @@ class IPSI(_SequentialEstimator):
         n_jobs: int = 1,
         n_bootstrap: int = 0,
         bootstrap_resampling: Resampling = "auto",
+        bootstrap_interval: BootstrapInterval = "percentile",
         hazard_pooling: str = "node",
         repeats: int = 1,
+        variance: str = "influence_curve",
+        max_memory_bytes: int | None = None,
         **refused: Any,
     ) -> None:
+        self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
+        if variance == "policy_weighted":
+            raise CapabilityError.from_refusal(IPSI_POLICY_VARIANCE_REFUSAL)
         if "node_bounds" in refused:
             raise MethodConfigurationError.from_refusal(node_bounds_refusal("IPSI"))
         if any(name in refused for name in IPSI_REFUSED_SETTINGS):
@@ -9539,8 +10947,10 @@ class IPSI(_SequentialEstimator):
             n_jobs=n_jobs,
             n_bootstrap=n_bootstrap,
             bootstrap_resampling=bootstrap_resampling,
+            bootstrap_interval=bootstrap_interval,
             hazard_pooling=hazard_pooling,
             repeats=repeats,
+            variance=variance,
             **refused,
         )
 
@@ -9713,10 +11123,15 @@ class _Baseline(_SequentialEstimator, metaclass=ABCMeta):
                 folds=folds,
                 n_jobs=self.n_jobs,
                 density_bins=self.density_bins,
-                ratio=self.ratio,
+                ratio=self._route,
             )
         except DataError as error:
-            _warn(GCOMP_MECHANISM_WARNING.format(error=error), PositivityWarning, stacklevel=5)
+            remedy = GCOMP_CLASSIFIER_REMEDY if self._route == "classifier" else ""
+            _warn(
+                GCOMP_MECHANISM_WARNING.format(error=error, remedy=remedy),
+                PositivityWarning,
+                stacklevel=5,
+            )
             return _unavailable_mechanism(data, plans)
 
     @abstractmethod
@@ -9775,7 +11190,7 @@ class _Baseline(_SequentialEstimator, metaclass=ABCMeta):
         n_bootstrap: int = 0,
         bootstrap_resampling: Resampling = "auto",
         density_bins: int | None = None,
-        ratio: str = "density",
+        ratio: str | None = None,
         msm: MSM | None = None,
         **refused: Any,
     ) -> None:
@@ -9792,6 +11207,12 @@ class _Baseline(_SequentialEstimator, metaclass=ABCMeta):
             raise CapabilityError(refusal=BASELINE_RATIO_TRIM_REFUSAL)
         if refused.get("hazard_pooling", "node") != "node":
             raise CapabilityError(refusal=BASELINE_HAZARD_POOLING_REFUSAL)
+        # Both leak through ``**refused`` to the shared constructor, which would accept and
+        # ignore the first and publish an interval no baseline offers for the second.
+        if refused.get("variance", "influence_curve") == "policy_weighted":
+            raise CapabilityError(refusal=BASELINE_POLICY_VARIANCE_REFUSAL)
+        if refused.get("bootstrap_interval", "percentile") != "percentile":
+            raise CapabilityError(refusal=BASELINE_BCA_REFUSAL)
         super().__init__(
             regimens,
             reference=reference,
@@ -9927,14 +11348,25 @@ class SequentialGComputation(_Baseline):  # numpydoc ignore=PR01,PR02
     n_jobs : int
         Worker count for the parallel fan-out.
     n_bootstrap : int
-        Full-refit bootstrap replicates, ``0`` for none.  The draws report a bootstrap sd and
-        no percentile inference.
+        Full-refit bootstrap replicates, ``0`` for none.  When the fit publishes its interval
+        (every model a :class:`~cleverly.learners.GLM`), the bootstrap publishes a
+        percentile interval and a sup-t band, with the label ``experimental``: no registered
+        row lists a bootstrap kind for this estimator.  When the fit withholds its interval
+        (``"adaptive_baseline_plugin"``), the bootstrap sd and percentile range are reported
+        as diagnostics only.
     bootstrap_resampling : {"auto", "iid", "cluster"}
         ``"auto"`` resamples clusters when ``id=`` is declared, and rows otherwise.
+    bootstrap_interval : {"percentile"}, default="percentile"
+        The bootstrap interval.  The baselines report the percentile interval only;
+        ``"bca"`` raises :class:`~cleverly.exceptions.CapabilityError`
+        (:data:`~cleverly.methods.BASELINE_BCA_REFUSAL`): fit :class:`LTMLE` or :class:`SDR`
+        for the BCa interval.
     density_bins : int or None
-        The bin count of a continuous node's diagnostic density.
-    ratio : {"density", "classifier"}
-        How a continuous node's diagnostic policy ratio is estimated.
+        The bin count of a continuous node's diagnostic density.  Setting it makes
+        ``ratio=None`` resolve to the density route.
+    ratio : {"density", "classifier"} or None
+        How a continuous node's diagnostic policy ratio is estimated.  ``None`` chooses
+        per fit, as for :class:`LTMLE`.
     msm : None
         Refused: a working model over regimens is fitted by :class:`LTMLE` or :class:`SDR`.
     **refused : Any
@@ -10152,10 +11584,19 @@ class SequentialIPW(_Baseline):  # numpydoc ignore=PR01,PR02
     n_jobs : int
         Worker count for the parallel fan-out.
     n_bootstrap : int
-        Full-refit bootstrap replicates, ``0`` for none.  The draws report a bootstrap sd and
-        no percentile inference.
+        Full-refit bootstrap replicates, ``0`` for none.  When the fit publishes its interval
+        (every model a :class:`~cleverly.learners.GLM`), the bootstrap publishes a
+        percentile interval and a sup-t band, with the label ``experimental``: no registered
+        row lists a bootstrap kind for this estimator.  When the fit withholds its interval
+        (``"adaptive_baseline_plugin"``), the bootstrap sd and percentile range are reported
+        as diagnostics only.
     bootstrap_resampling : {"auto", "iid", "cluster"}
         ``"auto"`` resamples clusters when ``id=`` is declared, and rows otherwise.
+    bootstrap_interval : {"percentile"}, default="percentile"
+        The bootstrap interval.  The baselines report the percentile interval only;
+        ``"bca"`` raises :class:`~cleverly.exceptions.CapabilityError`
+        (:data:`~cleverly.methods.BASELINE_BCA_REFUSAL`): fit :class:`LTMLE` or :class:`SDR`
+        for the BCa interval.
     **refused : Any
         ``outcome_learner``, ``pseudo_learner``, ``density_bins``, ``ratio`` and ``msm``,
         which raise because the estimator fits no outcome regression and no density ratio;
@@ -10190,6 +11631,7 @@ class SequentialIPW(_Baseline):  # numpydoc ignore=PR01,PR02
     """
 
     _estimator: ClassVar[str] = "ipw"
+    _density_only_ratio: ClassVar[str | None] = "this estimator reads the density route only"
 
     def __init__(
         self,
@@ -10209,7 +11651,7 @@ class SequentialIPW(_Baseline):  # numpydoc ignore=PR01,PR02
                 IPW_DENSITY_REFUSAL.format(name="density_bins"),
                 reason=RefusalReason.INVALID_DECLARATION,
             )
-        if kwargs.get("ratio", "density") != "density":
+        if kwargs.get("ratio") not in (None, "density"):
             raise CapabilityError(
                 IPW_DENSITY_REFUSAL.format(name="ratio"),
                 reason=RefusalReason.INVALID_DECLARATION,
@@ -10419,8 +11861,11 @@ class ParametricGFormula(_Baseline):
         mechanism), ``censoring_learner``, ``competing_learner``, ``g_bounds``, ``q_bounds``,
         ``alpha_sig``, ``simultaneous``, ``n_multiplier``, ``multiplier_kind``, ``band_scale``,
         ``band_reference``, ``random_state``, ``run_id``, ``n_jobs``, ``n_bootstrap``,
-        ``bootstrap_resampling``, ``density_bins`` and ``ratio``.  ``n_folds`` must be ``1``.
-        ``msm``, ``alpha``, ``max_iter`` and ``tol`` are refused.
+        ``bootstrap_resampling``, ``bootstrap_interval``, ``density_bins`` and ``ratio``.
+        ``n_folds`` must be ``1``.  ``msm``, ``alpha``, ``max_iter`` and ``tol`` are refused.
+        The bootstrap behaves as for :class:`SequentialGComputation`: a percentile interval
+        and a sup-t band, labelled ``experimental``, when the fit publishes its
+        interval, and diagnostics only when it withholds it.
 
     See Also
     --------
@@ -10467,8 +11912,10 @@ class ParametricGFormula(_Baseline):
 
     _estimator: ClassVar[str] = "parametric_gformula"
     _allow_set_dose: ClassVar[bool] = True
+    _simulated_rules: ClassVar[bool] = True
     #: The simulation draws the natural dose from its fitted law and reads no ratio.
     _reads_density_ratio: ClassVar[bool] = False
+    _density_only_ratio: ClassVar[str | None] = "this estimator reads the density route only"
 
     def __init__(
         self,
@@ -10999,11 +12446,20 @@ def _refit_bound(
     # The fit reports the projected levels, so the replay projects them too.
     if recipe.isotonic:
         fits, _ = _project_fits(fits)
+    replay_family = longitudinal_floor_family(
+        recipe.estimator,
+        cross_fitted=not draw.folds.is_single,
+        repeated=result.config.repeats != 1,
+    )
     # The status the fit stamped, recomputed from the same data and folds, so the replay at
     # the fitted bound equals the fit in every field ``_fitted_replay_matches`` compares.
     status = _trimmed_status(
         _inference_status(
-            result.data, draw.folds, estimator=recipe.estimator, parametric=recipe.parametric
+            result.data,
+            draw.folds,
+            estimator=recipe.estimator,
+            parametric=recipe.parametric,
+            repeated=result.config.repeats != 1,
         ),
         draw.mechanism,
     )
@@ -11019,6 +12475,8 @@ def _refit_bound(
             alpha_sig=result.config.alpha_sig,
             inference=status,
             boundary_reach=recipe.boundary_reach,
+            measured=measured_design(result.data, replay_family),
+            family=replay_family,
             policy=(
                 _policy_matrix(
                     result.data,
@@ -11035,19 +12493,31 @@ def _refit_bound(
         reported = _msm_estimates(
             result.data, msm_fits, alpha_sig=result.config.alpha_sig, inference=status
         )
-    missing = [name for name in result.estimates if name not in reported.estimates]
+    replayed = dict(reported.estimates)
+    contributors = dict(reported.contributors)
+    if result.restricted_weights and all(
+        risk in replayed for _, weights in result.restricted_weights.values() for risk in weights
+    ):
+        # A stored restricted mean is a sum of the replayed risks, rebuilt as the fit built
+        # it, so each bound's row carries it and the fitted bound reproduces it.
+        replayed.update(_restricted_estimates(result, replayed))
+        for name, (_, weights) in result.restricted_weights.items():
+            contributors[name] = tuple(
+                {id(fit): fit for risk in weights for fit in contributors[risk]}.values()
+            )
+    missing = [name for name in result.estimates if name not in replayed]
     if missing:
         raise RuntimeError(
             f"longitudinal replay at bounds {bounds} omitted reported parameters {missing}"
         )
     return _BoundReplay(
         estimates={
-            name: _with_support_of(reported.estimates[name], result.estimates[name])
+            name: _with_support_of(replayed[name], result.estimates[name])
             for name in result.estimates
         },
         fits=fits,
         msm_fits=msm_fits,
-        contributors={name: reported.contributors[name] for name in result.estimates},
+        contributors={name: contributors[name] for name in result.estimates},
     )
 
 
@@ -11243,6 +12713,8 @@ def longitudinal_truncation_refusal(result: Any) -> Refusal | None:
 
         return DRIFT_TRUNCATION_REFUSAL
     estimator = getattr(result.config, "estimator", None)
+    if jackknife_fit(result):
+        return JACKKNIFE_TRUNCATION_REFUSAL
     if estimator == "gcomp":
         return GCOMP_TRUNCATION_REFUSAL
     if estimator == "parametric_gformula":
@@ -11290,6 +12762,156 @@ def hazard_replay(result: LongitudinalResult) -> Refusal | None:
     return None
 
 
+def _fitted_ratio_trim(result: LongitudinalResult) -> float | None:
+    """The ``ratio_trim=`` quantile a fit used, or ``None`` when it trimmed nothing."""
+    for trim in result.repeats[0].mechanism.ratio_trims.values():
+        return float(trim.quantile)
+    return None
+
+
+def _bound_reaches_a_factor(result: LongitudinalResult) -> bool:
+    """Whether the cumulative bound reaches a factor of the fit's mechanism.
+
+    It does on a censored panel, whose censoring factor it bounds; at a categorical node;
+    and at a mixed node on the density route, whose categorical factor it bounds.  At a
+    continuous node, and at a mixed node on the classifier route, the policy's ratio sits in
+    the numerator and no bound reaches it.
+    """
+    data = result.data
+    if data.has_censoring:
+        return True
+    route = result.config.ratio_route
+    density = route is not None and route.route == "density"
+    for time in range(1, data.n_decisions + 1):
+        kind = data.node_kind(time)
+        if kind not in ("continuous", "mixed") or (kind == "mixed" and density):
+            return True
+    return False
+
+
+def _ratio_trim_curve(
+    result: LongitudinalResult,
+    bounds: Sequence[Any],
+    estimands: Sequence[str] | None,
+) -> Any:
+    """:func:`longitudinal_truncation_curve` of a fit with a modified treatment policy.
+
+    Each entry of ``bounds`` is a ``ratio_trim=`` quantile in ``(0, 1)``, or ``None`` for no
+    trim.  Each draw is replayed on its stored mechanism with every plan's per-node ratios
+    trimmed at that quantile and the targeting run again, at the fit's own cumulative
+    bounds and with no nuisance refit.  The replay at the fit's own quantile must reproduce
+    the fit.  A row reports the largest trimmed share of the plans behind its estimand and
+    the inference status a fit with that trim takes.
+    """
+    estimator = result.config.estimator
+    if estimator in ("gcomp", "parametric_gformula", "ipw"):
+        raise CapabilityError(refusal=BASELINE_RATIO_TRIM_REFUSAL)
+    if estimator == "ipsi":
+        raise CapabilityError.from_refusal(IPSI_RATIO_TRIM_REFUSAL)
+    omissions = tuple(
+        dict.fromkeys(item for draw in result.repeats for item in draw.replay_recipe.omissions)
+    )
+    if omissions:
+        _refuse_replay(*omissions, reason=RefusalReason.INVALID_DECLARATION)
+    try:
+        quantiles = tuple(dict.fromkeys(None if q is None else float(q) for q in bounds))
+        for quantile in quantiles:
+            check_ratio_trim(quantile)
+    except (TypeError, ValueError) as error:
+        raise CapabilityError.from_refusal(
+            _caught_refusal(
+                "a longitudinal truncation curve of a modified treatment policy sweeps "
+                "ratio_trim=, so its bounds are quantiles in (0, 1), or None for no trim: ",
+                error,
+            )
+        ) from error
+    if not quantiles:
+        raise CapabilityError(
+            "a longitudinal truncation curve needs at least one ratio_trim quantile; the "
+            "requested grid is empty.",
+            reason=RefusalReason.INVALID_DECLARATION,
+        )
+    try:
+        reported = select_estimates(result.estimates, estimands)
+    except (KeyError, ValueError) as error:
+        raise CapabilityError.from_refusal(
+            _caught_refusal(
+                "a longitudinal truncation curve cannot report the requested estimands: ",
+                error,
+            )
+        ) from error
+    fitted_quantile = _fitted_ratio_trim(result)
+    fitted_bounds = result.config.g_bounds
+    fitted_replays = []
+    for draw in result.repeats:
+        replay = _refit_bound(result, draw, fitted_bounds)
+        if not _fitted_replay_matches(result, draw, replay):
+            _refuse_replay(
+                LONGITUDINAL_REPLAY_FITTED_BOUND_MISMATCH,
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+        fitted_replays.append(replay)
+    rows: list[dict[str, Any]] = []
+    for quantile in quantiles:
+        if quantile == fitted_quantile:
+            draws = list(result.repeats)
+            replays = fitted_replays
+        else:
+            draws = []
+            for draw in result.repeats:
+                untrimmed = replace(draw.mechanism, ratio_trims={})
+                trims = (
+                    {} if quantile is None else _quantile_trims(result, draw, untrimmed, quantile)
+                )
+                draws.append(replace(draw, mechanism=replace(untrimmed, ratio_trims=trims)))
+            replays = [_refit_bound(result, draw, fitted_bounds) for draw in draws]
+        if len(replays) == 1:
+            estimates = replays[0].estimates
+        else:
+            estimates = median_estimates(
+                with_precedent_status([replay.estimates for replay in replays])
+            )
+        for name in reported:
+            shares = [
+                draw.mechanism.ratio_trims[fit.regimen.label].trimmed_share
+                for draw, replay in zip(draws, replays, strict=True)
+                for fit in replay.contributors[name]
+                if fit.regimen.label in draw.mechanism.ratio_trims
+            ]
+            fitted = float(result.estimates[name].psi)
+            estimate = float(estimates[name].psi)
+            rows.append(
+                {
+                    "ratio_trim": quantile,
+                    "estimand": name,
+                    "psi": estimate,
+                    "is_fitted_bound": quantile == fitted_quantile,
+                    "fitted_ratio_trim": fitted_quantile,
+                    "fitted_psi": fitted,
+                    "delta_from_fitted": estimate - fitted,
+                    "trimmed_share": max(shares, default=0.0),
+                    "inference_status": str(estimates[name].inference),
+                }
+            )
+    return result.data.frame_like({name: [row[name] for row in rows] for name in rows[0]})
+
+
+def _quantile_trims(
+    result: LongitudinalResult,
+    draw: LongitudinalRepeat,
+    mechanism: Mechanism,
+    quantile: float,
+) -> dict[str, Any]:
+    """Every plan's trim at ``quantile`` on one draw's untrimmed mechanism, refused as a fit
+    would refuse it."""
+    try:
+        return trim_ratios(result.data, draw.replay_recipe.plans, mechanism, quantile)
+    except DataError as error:
+        raise CapabilityError.from_refusal(
+            _caught_refusal("a longitudinal truncation curve cannot trim at this quantile: ", error)
+        ) from error
+
+
 def longitudinal_truncation_curve(
     result: LongitudinalResult,
     bounds: Sequence[CumulativeGBounds],
@@ -11298,13 +12920,22 @@ def longitudinal_truncation_curve(
 ) -> Any:
     """Refit the complete longitudinal recursion at explicit cumulative bounds.
 
+    On a fit with a modified treatment policy whose cumulative bound reaches no factor of
+    the mechanism (every node continuous, or mixed on the classifier route), the curve
+    sweeps ``ratio_trim=`` instead: each entry of ``bounds`` is a
+    quantile in ``(0, 1)``, or ``None`` for no trim, and each row reports the estimate with
+    every plan's per-node ratios trimmed there, its trimmed share and the inference status
+    a fit with that trim takes.  An engine that refuses ``ratio_trim=`` refuses this curve
+    with the same reason.
+
     Parameters
     ----------
     result : LongitudinalResult
         The fit to replay.
     bounds : sequence
         The cumulative bound grid. A scalar ``b`` means ``(b, 1)``, and a pair is kept
-        exactly. Repeated entries are replayed once and reported once.
+        exactly. Repeated entries are replayed once and reported once.  On a fit that sweeps
+        ``ratio_trim=``, the quantiles.
     estimands : sequence of str or None
         Reported estimands to include. All of them are the default.
 
@@ -11345,6 +12976,12 @@ def longitudinal_truncation_curve(
     if refusal is not None:
         # After the method's own refusal, as the capability row reads them (H31, H25).
         raise CapabilityError.from_refusal(refusal)
+    if any(
+        plan.has_mtp for draw in result.repeats for plan in draw.replay_recipe.plans
+    ) and not _bound_reaches_a_factor(result):
+        # A cumulative bound acts on no continuous node's ratio, so a curve of a modified
+        # treatment policy sweeps the one ratio truncation the engines have, ratio_trim=.
+        return _ratio_trim_curve(result, bounds, estimands)
     omissions = tuple(
         dict.fromkeys(item for draw in result.repeats for item in draw.replay_recipe.omissions)
     )

@@ -65,6 +65,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
+from .._continuous_longitudinal_family import refuse_continuous_longitudinal
 from .._inference_status import status_record
 from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
 from .._support import UNCLASSIFIED, Support, combine_support, record_refusal_site
@@ -362,6 +363,49 @@ class EValue:
         from ._summaries import evalue_summary
 
         return evalue_summary(self, detail)
+
+    def plot(self, **kwargs: Any) -> Any:
+        """Plot the confounder strengths that could explain the estimate or its limit away.
+
+        Parameters
+        ----------
+        **kwargs
+            Passed to :func:`cleverly.plotting.confounding`: ``max_strength=``, ``ax=`` and
+            the formatting keywords ``title=``, ``subtitle=``, ``xlabel=``, ``ylabel=``,
+            ``legend=`` and ``figsize=``.
+
+        Returns
+        -------
+        Figure
+            One curve for the estimate and one for the confidence limit nearest the null, each
+            with its E-value on the diagonal of equal strengths.
+
+        Examples
+        --------
+        >>> import matplotlib
+        >>> matplotlib.use("Agg")
+        >>> import matplotlib.pyplot as plt
+        >>> from sklearn.linear_model import LinearRegression, LogisticRegression
+        >>> from cleverly import ATE, CausalStudy, PointTreatment
+        >>> from cleverly.datasets import make_linear_ate
+        >>> frame, _ = make_linear_ate(n=200, seed=0)
+        >>> design = PointTreatment(
+        ...     outcome="Y", treatment="A", adjustment=("W1", "W2", "W3", "W4")
+        ... )
+        >>> result = CausalStudy(frame, design=design).identify(ATE()).estimate(
+        ...     outcome_learner=LinearRegression(),
+        ...     treatment_learner=LogisticRegression(max_iter=1000),
+        ...     cross_fit=False,
+        ...     random_state=0,
+        ... )
+        >>> fig = result.sensitivity.evalue().plot()
+        >>> fig.axes[0].get_title(loc="left")
+        'Confounding that could explain the estimate away'
+        >>> plt.close(fig)
+        """
+        from ..plotting import confounding
+
+        return confounding(self, **kwargs)
 
     def __repr__(self) -> str:
         from ._summaries import evalue_repr
@@ -886,6 +930,7 @@ def evalue(result: TMLEResult, estimand: str | tuple[str, str] | None = None) ->
         per arm; a result that names only one half of that variable refuses.
     """
     refuse_augmented_trial(result, "evalue", "bound")
+    refuse_continuous_longitudinal(result, "evalue")
     return _evalue_from_selection(result, _select_evalue(result, estimand))
 
 

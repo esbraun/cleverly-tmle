@@ -147,9 +147,10 @@ def committed_comparisons() -> pd.DataFrame:
     return paired.comparisons(paired.committed_paired(), CROSSFIT, 1)
 
 
-def test_step_1_native_reproduces_the_committed_equivalence(
+def test_step_1_the_registered_convention_reproduces_the_committed_equivalence(
     committed_comparisons: pd.DataFrame,
 ) -> None:
+    """Since Fix-7 part C, ``equivalence.csv`` reads the Hajek convention."""
     held, largest, compared = paired.reproduces_committed(committed_comparisons)
     assert held and compared == 3, largest
 

@@ -364,6 +364,8 @@ def _x11_modules() -> list[tuple[Any, Any]]:
     from tests.studies import learned_rule_compositions as compositions
     from tests.studies import learned_rule_compositions_properties as composition_properties
     from tests.studies import learned_rule_contrast as g
+    from tests.studies import learned_rule_contrast_comparators as g2
+    from tests.studies import learned_rule_contrast_comparators_properties as g2_properties
     from tests.studies import learned_rule_contrast_properties as g_properties
     from tests.studies import learned_rule_cvtmle as gated
     from tests.studies import learned_rule_cvtmle_properties as gated_properties
@@ -379,6 +381,8 @@ def _x11_modules() -> list[tuple[Any, Any]]:
     from tests.studies import learned_rule_optimal_compositions_properties as f3_properties
     from tests.studies import learned_rule_optimal_value as optimal
     from tests.studies import learned_rule_optimal_value_properties as optimal_properties
+    from tests.studies import learned_rule_ovb_limits as n2
+    from tests.studies import learned_rule_ovb_limits_properties as n2_properties
     from tests.studies import learned_rule_split_mean as split_mean
     from tests.studies import learned_rule_split_mean_properties as split_mean_properties
     from tests.studies import learned_rule_stacked as f1
@@ -392,6 +396,7 @@ def _x11_modules() -> list[tuple[Any, Any]]:
         (split_mean, split_mean_properties),
         (learners, learner_properties),
         (ep_rule, ep_rule_properties),
+        (n2, n2_properties),
         (e1, e1_properties),
         (e2, e2_properties),
         (f1, f1_properties),
@@ -399,6 +404,7 @@ def _x11_modules() -> list[tuple[Any, Any]]:
         (g, g_properties),
         (optimal, optimal_properties),
         (f3, f3_properties),
+        (g2, g2_properties),
         (j, j_properties),
         (k, k_properties),
     ]

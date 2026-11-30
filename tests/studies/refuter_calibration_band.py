@@ -223,7 +223,7 @@ PROPERTY_CELLS = {
 #: The primary phase: the PJ1 fit's contrast against its exact truth. It is a sanity row on
 #: law P; no verdict of this study reads it.
 SCENARIOS = {"point": ("ate",)}
-PRIMARY_REPLICATES = 200
+PRIMARY_REPLICATES = 1_000
 
 STUDY = StudyRecord(
     name="band-rank placebo verdict rule",
@@ -493,6 +493,10 @@ class QuadraticLogistic(BaseEstimator, ClassifierMixin):
         ``"point"`` (stacked ``[A, W1, W2]``) or ``"panel"`` (stacked
         ``[A_t, W, L_1..L_t, A_1..A_{t-1}]``).
     """
+
+    #: Reads the stacked design by position, so it takes the design without the policy's
+    #: step columns (``classifier_ratio(steps=)``).
+    policy_steps = "omit"
 
     def __init__(self, law: str = "point") -> None:
         self.law = law

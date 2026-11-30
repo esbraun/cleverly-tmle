@@ -21,9 +21,18 @@ from .._inference_status import (
     is_labelled,
     supplies_inference,
 )
+from .._ratio_route import RatioRoute
 from .._refusal import Refusal
 from .._summary import Detail, Summary, check_detail
-from .._support import Classification, SupportKey, combine_support
+from .._support import (
+    Classification,
+    Support,
+    SupportKey,
+    band_shape,
+    band_support,
+    classify_point_fit,
+    combine_support,
+)
 from .._typing import FloatArray, ParameterAxis
 from .._warnings import FitWarning
 from ..data.causal_data import CausalData
@@ -167,6 +176,9 @@ class TMLEConfig:
     #: (:attr:`~cleverly.data.CausalData.known_treatment`), else ``"estimated"``.  Recorded
     #: so a result read back from disk says which one its interval rests on.
     treatment_mechanism: str = "estimated"
+    #: The route of a policy fit's density ratio and the rule that chose it
+    #: (:func:`~cleverly._ratio_route.resolve_ratio`); ``None`` for a fit with no policy.
+    ratio_route: RatioRoute | None = None
     #: Whether the outcome regression was fitted once per treatment arm
     #: (``outcome_by_arm=True``) rather than once on the covariates and the treatment.
     outcome_by_arm: bool = False
@@ -379,7 +391,7 @@ class CVTargeting:
 
     def stamped(
         self,
-        status: InferenceStatus,
+        status: InferenceStatus | Mapping[str, InferenceStatus],
         reference: ClusterReference | None = None,
         classification: Classification | None = None,
     ) -> CVTargeting:
@@ -390,8 +402,9 @@ class CVTargeting:
 
         Parameters
         ----------
-        status : str
-            One of :data:`~cleverly.inference.influence.InferenceStatus`.
+        status : str or mapping of str to str
+            One of :data:`~cleverly.inference.influence.InferenceStatus`, or one per estimand
+            (:func:`~cleverly.inference.influence.stamp_inference`).
         reference : ClusterReference or None, default=None
             The rows each estimate reads on a clustered fit, which set the Student t
             reference of an inferential estimate. The fold-evaluated report reads it with
@@ -1728,6 +1741,8 @@ class TMLEResult:
                 random_state=random_state,
             )
         )
+        if band is not None:
+            band = replace(band, support=self._projection_band_support(names, band, draws))
         lower, upper = self.nuisance.scaler.unscale_levels(np.array([0.0, 1.0]))
         support = combine_support(self.estimates[name].support for name in names)
         stem = (
@@ -1746,6 +1761,12 @@ class TMLEResult:
                 f"the projection of the {stem} given {given} onto the declared basis "
                 f"({', '.join(contrast.terms)})"
                 + ("" if stratum is None else f", within the baseline stratum {stratum}")
+                + (
+                    ""
+                    if self.intermediate_value is None
+                    else f", with the intermediate {self.data.intermediate_name or 'Z'} held "
+                    f"at {self.intermediate_value:g}"
+                )
             ),
             inference_status=str(self.inference_status),
             status=support.label,
@@ -1757,11 +1778,42 @@ class TMLEResult:
             identified_effect=self.identified_effect,
             provenance=self.provenance,
             fit=self,
+            fitted_method=self.fitted_method,
         )
         register = getattr(self.identified_effect, "_register_curve", None)
         if register is not None:
             register(result.in_sample)
         return result
+
+    def _projection_band_support(
+        self, names: Sequence[str], band: Any, draws: Sequence[Any]
+    ) -> Support | None:
+        """The support of a projection band: the coefficients' row read for kind ``band``.
+
+        The fit is classified again from its estimator, which reads no learner, so the band
+        meets the row its coefficients were labelled under.  The triple is the multiplier, the
+        identity scale (a projection curve is not transformed) and the normal reference.
+        ``None`` when the result carries no estimator.
+        """
+        if self.estimator is None:
+            return None
+        classification = classify_point_fit(
+            self.estimator,
+            self.data,
+            self.config.estimands,
+            source="TMLEResult.effect_curve",
+            conditions=self.config.support_conditions,
+        )
+        return band_support(
+            classification,
+            str(self.inference_status),
+            (self.estimates[name].support for name in names),
+            options=(band.kind, "identity", "normal"),
+            draws=int(band.n_replicates),
+            shape=band_shape(
+                cluster=self.data.cluster, weighted=self.data.is_weighted, repeated=bool(draws)
+            ),
+        )
 
     def influence_frame(self) -> Any:
         """One column per estimand of per-observation influence-curve values.

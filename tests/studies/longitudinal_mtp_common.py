@@ -484,6 +484,9 @@ class OracleDoseHazard(BaseEstimator):
         Leading noise columns the history carries before ``W``, read past.
     """
 
+    #: The exact law's hazards: the support key reads this learner as a known density. The
+    #: misspecified ``marginal=True`` instance reads it too; it is a study control no row cites.
+    cleverly_density = "known"
     #: The oracle reads only the bin index, so the density layer omits the indicator block.
     bin_design = "index"
 
@@ -679,6 +682,10 @@ class OracleLogOdds(BaseEstimator):
     label : str
         The plan whose node ratio is the feature.
     """
+
+    #: Reads the stacked design by position, so it takes the design without the policy's
+    #: step columns (``classifier_ratio(steps=)``).
+    policy_steps = "omit"
 
     def __init__(self, label: str = "up") -> None:
         self.label = label

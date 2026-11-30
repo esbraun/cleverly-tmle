@@ -33,6 +33,7 @@ from unittest import mock
 
 import numpy as np
 import pandas as pd
+from sklearn.linear_model import LogisticRegression
 
 from cleverly._support import (
     Classification,
@@ -364,6 +365,17 @@ THREE = ("ey", "ate", "rr", "or")
 ATE = ("ey0", "ey1", "ate")
 
 _ST = "tests/studies/"
+
+
+class _KnownDensity(LogisticRegression):
+    """A stand-in for a study's oracle density: the support key reads only its marker.
+
+    T21 and T22 cover a known density (the shift studies pass the law's exact density), so a
+    case of either row declares one. A fit of the same configuration with a learned density
+    reads experimental (X121).
+    """
+
+    cleverly_density = "known"
 
 
 def _tmle(**kwargs: Any) -> Callable[[], TMLE]:
@@ -713,6 +725,7 @@ def _t_cases() -> tuple[RowCase, ...]:
                 cross_fit=False,
                 policies=(Shift(0.0, cap=None), Shift(0.25, cap=None)),
                 density_bins=5,
+                treatment_learner=_KnownDensity(max_iter=1000),
             ),
             {"y": "continuous", "dose": True},
             dose=True,
@@ -728,6 +741,7 @@ def _t_cases() -> tuple[RowCase, ...]:
                 cross_fit=False,
                 policies=(Shift(0.0, cap=None), Scale(1.25, cap=5.0, name="x1.25")),
                 density_bins=5,
+                treatment_learner=_KnownDensity(max_iter=1000),
             ),
             {"dose": True},
             dose=True,
@@ -1614,6 +1628,22 @@ def _long_cases() -> tuple[RowCase, ...]:
     seeded(
         "G07", "few-cluster-cross-fitted-ltmle", few, "few_cluster_crossfit_ltmle.py:192", few, 800
     )
+    # few-cluster-adaptive-learners: the study's own gated fits with the default learner
+    # library, stopped where the classifier reads the key. Stacked TMLE lands on T11.stacked
+    # below 40 clusters and cross-fitted LTMLE on G07. At 40 clusters the stacked fit is on the
+    # clustered tier, whose row T10.unweighted rests on its own unequal-size evidence.
+    for row, fit, law, clusters in (
+        ("T11.stacked", "tmle_stacked", "equal10", 20),
+        ("G07", "ltmle_crossfit", "equal40", 20),
+    ):
+        observed(
+            row,
+            "few-cluster-adaptive-learners",
+            f"{fit}__{law}__j{clusters}__t_reference",
+            "few_cluster_adaptive_learners.py:452",
+            lambda study, law=law, clusters=clusters: study.draw(law, clusters, 0),
+            lambda study, frame, fit=fit: study.fit_one(fit, frame),
+        )
     cat = "categorical_end_of_study"
     seeded(
         "G08.in_sample",
@@ -1655,7 +1685,8 @@ def _long_cases() -> tuple[RowCase, ...]:
             scenario,
             "canonical_longitudinal_mtp.py:382",
             scenario,
-            400,
+            # The cross-fitted key reads the bin count, oracle_bins(n): the study's 320 at 2,000.
+            2000 if suffix == "continuous_cross_fitted" else 400,
             lambda study, frame, scenario=scenario: study.fit(frame, scenario),
         )
     survival = "censored_survival_curve"
@@ -2218,33 +2249,6 @@ def _band_t_reference_cases() -> tuple[RowCase, ...]:
     )
 
 
-def _plugin_limit_cases() -> tuple[RowCase, ...]:
-    """The cases of ``omitted-variable-bound-plugin-se`` (X26): each scenario runs the study's fit."""
-    where = "omitted_variable_bound_plugin.py:612"
-    module = "omitted_variable_bound_plugin"
-    return tuple(
-        _observed(
-            row,
-            "omitted-variable-bound-plugin-se",
-            scenario,
-            where,
-            module,
-            lambda study, scenario=scenario: study.draw_from_seed(scenario, 400, 0)[0],
-            lambda study, frame, scenario=scenario: study.fit(frame, scenario),
-        )
-        for row, scenario in (
-            ("T01.continuous", "binary_logistic"),
-            ("T01.continuous", "binary_logistic_ridge"),
-            ("T01.continuous", "binary_unbalanced"),
-            ("T02.continuous", "binary_logistic_crossfit"),
-            ("T02.continuous", "binary_logistic_ridge_crossfit"),
-            ("T36.three_arm", "multinomial_logistic"),
-            ("T36.three_arm_stacked", "multinomial_logistic_crossfit"),
-            ("T36.known", "binary_known"),
-        )
-    )
-
-
 def _vector_cases() -> tuple[RowCase, ...]:
     """The ``vector-mtp`` cases: a primary scenario fit, or a calibration cell's fit (X31)."""
     slug = "vector-mtp"
@@ -2468,6 +2472,96 @@ def _learned_rule_ep_cases() -> tuple[RowCase, ...]:
     return (case("non_exceptional"), case("misspecified_limit"), optimal)
 
 
+def _point_shift_learned_density_cases() -> tuple[RowCase, ...]:
+    """The case of ``point-shift-learned-density`` (X121 b2): ``T-point-shift-learned-density``.
+
+    The study's cross-fitted learned-density fit on a draw at the primary size, up to the
+    classifier. One fit holds the three contrasts the row's cells name.
+    """
+    return (
+        _observed(
+            "T-point-shift-learned-density",
+            "point-shift-learned-density",
+            "crossfit_learned_capped",
+            "_point_shift_learned_density_law.py:185",
+            "_point_shift_learned_density_law",
+            lambda law: law.draw(law.N, 0),
+            lambda law, frame: law.fit("crossfit_learned", frame, 0),
+        ),
+    )
+
+
+def _point_mtp_tuning_cases() -> tuple[RowCase, ...]:
+    """The cases of ``point-mtp-tuning`` (X75 S2): one fit of each setting, up to the classifier.
+
+    The strata and fitted cells draw at their declared sizes (the fitted row pins the bins that
+    2,000 rows give); the others at 400.
+    """
+    cases = []
+    for row, cell, label, n in (
+        ("T-point-mtp-tuning", "base", "population_quantile_tau2", 400),
+        ("T-point-mtp-tuning.strata", "strata", "population_quantile_stratum0_tau2", 6000),
+        ("T-point-mtp-tuning.missing", "missing", "population_quantile_missing_tau2", 400),
+        (
+            "T-point-mtp-tuning.intermediate",
+            "intermediate",
+            "population_quantile_level0_tau2",
+            400,
+        ),
+        ("T-point-mtp-tuning.atoms", "atoms", "population_quantile_atoms_tau2", 400),
+        ("T-point-mtp-tuning.fitted", "fitted", "fold_average_fitted_tau2", 2000),
+    ):
+        cases.append(
+            _observed(
+                row,
+                "point-mtp-tuning",
+                f"interval_calibration/{label}__correctly_specified",
+                "canonical_point_mtp_tuning.py:273",
+                "canonical_point_mtp_tuning",
+                lambda study, cell=cell, n=n: study.sample(cell, n, 0),
+                lambda study, frame, cell=cell: study.fit(cell, frame),
+            )
+        )
+    return tuple(cases)
+
+
+def _learned_rule_ep_declared_cases() -> tuple[RowCase, ...]:
+    """The cases of ``learned-rule-ep-declared`` (P1 PR 1): ``T51`` and ``T51.optimal``.
+
+    ``T51`` runs the study's own fit of each declared curve (``S``, the declared sieve, and
+    ``L``, the declared final learner) on a draw of each law at the primary size, and
+    ``T51.optimal`` its optimal-value fit with the declared sieve and ``g0`` supplied, each up
+    to the classifier. The optimal-value fit with the declared learner states no verdict, so it
+    has no case.
+    """
+    module, slug = "learned_rule_ep_declared", "learned-rule-ep-declared"
+
+    def case(cell: str) -> RowCase:
+        return _observed(
+            "T51",
+            slug,
+            cell,
+            "learned_rule_ep_declared.py:419",
+            module,
+            lambda study: study.draw_from_seed(cell, 2_000, 0)[0],
+            lambda study, frame: study.measured(frame, *study.scenario_of(cell), 0),
+        )
+
+    optimal = _observed(
+        "T51.optimal",
+        slug,
+        "optimal__S",
+        "learned_rule_ep_declared.py:419",
+        module,
+        lambda study: study.base.draw("non_exceptional", 2_000, 0),
+        lambda study, frame: study.measured(frame, "S", "non_exceptional", 0, optimal=True),
+    )
+    return (
+        *(case(cell) for cell in ("S_nonexc_2k", "S_misspec_2k", "L_nonexc_2k", "L_misspec_2k")),
+        optimal,
+    )
+
+
 def _fold_evaluated_strata_cases() -> tuple[RowCase, ...]:
     """The cases of ``fold-evaluated-strata`` (X11 PR E1, X28).
 
@@ -2610,6 +2704,61 @@ def _learned_rule_contrast_cases() -> tuple[RowCase, ...]:
     return (
         case("fold_evaluated", "non_exceptional"),
         case("stacked", "misspecified_limit"),
+    )
+
+
+def _learned_rule_contrast_comparators_cases() -> tuple[RowCase, ...]:
+    """The cases of ``learned-rule-contrast-comparators`` (X123 (d)): ``T58``.
+
+    Each runs the study's own fit, beside ``Static(0)``, two known stochastic regimes and the
+    natural course (``combined``) or beside the natural course alone (``natural_course``), under
+    one report on a draw of its law at the primary size, up to the classifier. The stochastic
+    case drops the natural course from the combined fit's comparators.
+    """
+    module, slug = "_learned_rule_contrast_comparators_law", "learned-rule-contrast-comparators"
+
+    def case(setting: str, report: str, scenario: str) -> RowCase:
+        def fit(study: Any, frame: Any) -> Any:
+            if setting != "stochastic":
+                return study.fit_one(
+                    frame,
+                    study.base.outcome_learner(),
+                    0,
+                    setting,
+                    cv_evaluation=study.REPORTS[report],
+                )
+            estimator = study.TMLE(
+                learned_rule=study.LearnedRule(),
+                interventions=study.regimes("combined")[:-1],
+                n_folds=study.base.N_FOLDS,
+                cv_evaluation=study.REPORTS[report],
+                targeting_scheme="pooled",
+                g_bounds="auto",
+                outcome_learner=study.base.outcome_learner(),
+                treatment_learner=study.base.treatment_learner(),
+                random_state=0,
+            )
+            return estimator.fit(
+                frame, outcome="Y", treatment="A", covariates=list(study.base.COVARIATES)
+            ).single()
+
+        return _observed(
+            f"T58.{setting}.{report}",
+            slug,
+            scenario,
+            f"{module}.py:165",
+            module,
+            lambda study: study.base.draw(scenario, 2_000, 0),
+            fit,
+        )
+
+    return (
+        case("combined", "fold_evaluated", "non_exceptional"),
+        case("combined", "stacked", "misspecified_limit"),
+        case("stochastic", "fold_evaluated", "misspecified_limit"),
+        case("stochastic", "stacked", "non_exceptional"),
+        case("natural_course", "fold_evaluated", "non_exceptional"),
+        case("natural_course", "stacked", "misspecified_limit"),
     )
 
 
@@ -3008,6 +3157,65 @@ def _projection_composition_cases() -> tuple[RowCase, ...]:
     )
 
 
+def _projection_evidence_cases() -> tuple[RowCase, ...]:
+    """The cases of ``projection-evidence`` (P1 PR 2): the CDE and pooled ``T49``/``T50`` rows.
+
+    Each runs the study's own fit of one calibration group, on a draw of its law at the
+    group's size, up to the classifier: the engine fit of the CDE projection at both levels,
+    or the identified projection with one pooled outcome regression.
+    """
+    module, slug = "projection_evidence", "projection-evidence"
+
+    def case(row: str, label: str, where: str, fit: str) -> RowCase:
+        return _observed(
+            row,
+            slug,
+            label,
+            f"{module}.py:{where}",
+            module,
+            lambda study: study.draw_from_seed(label, study.GROUP_BY_LABEL[label].n, 0)[0],
+            lambda study, frame: getattr(study, fit)(study.GROUP_BY_LABEL[label], frame, 0),
+        )
+
+    return (
+        case("T49.intermediate", "cde_4k", "568", "fit_cde"),
+        case("T50.intermediate", "cde_crr_4k", "568", "fit_cde"),
+        case("T49.pooled", "pooled_4k", "600", "fit_projection"),
+        case("T50.pooled", "pooled_crr_4k", "600", "fit_projection"),
+        case("T49", "band_obs_4k", "600", "fit_projection"),
+        case("T50", "band_crr_4k", "600", "fit_projection"),
+        case("T49.clustered", "band_clustered_4k", "600", "fit_projection"),
+        case("T49.repeats", "band_rep3_4k", "600", "fit_projection"),
+    )
+
+
+def _projection_method_cases() -> tuple[RowCase, ...]:
+    """The cases of ``projection-methods`` (P1 PR 3): the DR-TMLE and per-arm C-TMLE ``T49`` rows.
+
+    Each runs the study's own in-sample fit of one group, on a draw of law P at the group's size,
+    up to the classifier: the DR-TMLE projection with the declared mechanism, with the correct
+    logistic mechanism, and the per-arm outcome-adaptive C-TMLE projection.
+    """
+    module, slug = "projection_methods", "projection-methods"
+
+    def case(row: str, label: str) -> RowCase:
+        return _observed(
+            row,
+            slug,
+            label,
+            f"{module}.py:529",
+            module,
+            lambda study: study.draw_from_seed(label, study.GROUP_BY_LABEL[label].n, 0)[0],
+            lambda study, frame: study.fit(study.GROUP_BY_LABEL[label], frame, 0),
+        )
+
+    return (
+        case("T49.drtmle.known", "dr_known_4k"),
+        case("T49.drtmle", "dr_both_4k"),
+        case("T49.ctmle_oat", "ctmle_points_4k"),
+    )
+
+
 def _continuous_dose_cases() -> tuple[RowCase, ...]:
     """The continuous-policy cases (X40): the three studies' primary fits and calibration fits."""
     cases: list[RowCase] = []
@@ -3015,6 +3223,8 @@ def _continuous_dose_cases() -> tuple[RowCase, ...]:
     for row, scenario in (
         ("G10.continuous", "boundaries_ltmle"),
         ("G24.mtp.in_sample", "boundaries_sdr"),
+        ("G10.continuous_atoms", "atom_ltmle"),
+        ("G24.mtp.in_sample_atoms", "atom_sdr"),
     ):
         cases.append(
             _seeded(
@@ -3053,7 +3263,7 @@ def _continuous_dose_cases() -> tuple[RowCase, ...]:
         )
     properties = "mtp_pricing_properties"
     for row, label in (
-        ("G10.continuous", "up_learned_density_tau2"),
+        ("G40.tau2", "up_learned_density_tau2"),
         ("G40.tau3", "up_learned_density_tau3"),
         ("G40.tau5", "up_learned_density_tau5"),
         ("G39.ltmle.tau3_cross_fitted", "crossfit_ltmle_learned_classifier_tau3"),
@@ -3132,6 +3342,29 @@ def _continuous_dose_cases() -> tuple[RowCase, ...]:
                 ),
             )
         )
+    extensions = "canonical_mtp_tuning_extensions"
+    for row, label in (
+        ("G41.ltmle_atoms", "population_quantile_atoms"),
+        ("G41.ltmle_cross_fitted_atoms", "fold_average_quantile_atoms"),
+        ("G41.ltmle_cross_fitted_fitted", "fold_average_fitted"),
+        ("G41.ltmle_cross_fitted_stopping", "fold_average_stopping"),
+        ("G41.ltmle_repeated_classifier", "population_quantile_repeats"),
+    ):
+        cases.append(
+            _observed(
+                row,
+                "mtp-tuning-extensions",
+                f"interval_calibration/{label}__correctly_specified",
+                f"{extensions}.py:500",
+                extensions,
+                # The cross-fitted density key reads the bin count, oracle_bins(n): the study's
+                # 320 at 2,000.
+                lambda study, label=label, n=2000 if "cross_fitted" in row else 400: study.sample(
+                    label, n, 0
+                ),
+                lambda study, frame, label=label: study.fit(frame, label),
+            )
+        )
     tuning_properties = "mtp_tuning_properties"
     for row, label in (
         ("G41.ltmle_cross_fitted", "population_dose_quantile_crossfit_tau2"),
@@ -3144,9 +3377,10 @@ def _continuous_dose_cases() -> tuple[RowCase, ...]:
                 f"{label}__correctly_specified",
                 f"{tuning_properties}.py:133",
                 tuning_properties,
-                lambda module: _study(tuning).draw_from_seed("population_quantile_ltmle", 400, 0)[
-                    0
-                ],
+                # The density key reads the bin count, oracle_bins(n): the study's 320 at 2,000.
+                lambda module, n=2000 if row == "G41.ltmle_cross_fitted" else 400: _study(
+                    tuning
+                ).draw_from_seed("population_quantile_ltmle", n, 0)[0],
                 lambda module, frame, label=label: module.calibration_fit(label, frame),
             )
         )
@@ -3192,10 +3426,41 @@ def _adaptive_iptw_cases() -> tuple[RowCase, ...]:
         case("AI.points_clustered", "cl_known", "cl_estimated", 495),
         case("AI.points_stratified", "st_known", "st_estimated", 514),
         case("AI.points_regime", "pd_rate", "pd_regimes_estimated", 413),
-        case("AI.points_regime_missing", "rm", "rm", 559),
+        case("AI.points_regime_missing.in_sample", "rm", "rm", 559),
         case("AI.points_missing_treatment.cross_fit", "ma_crossfit", "ma_crossfit", 575),
         case("AI.points_missing_treatment.in_sample", "ma_insample", "ma_arms", 575),
         case("AI.points_missing_treatment.in_sample", "ma_insample", "ma_regime", 575),
+    )
+
+
+def _adaptive_iptw_regime_missing_crossfit_cases() -> tuple[RowCase, ...]:
+    """The cases of ``adaptive-iptw-regime-missing-crossfit`` (X81 (b)).
+
+    Each runs the study's own cross-fitted fit of one scene on a small draw of its law up to
+    the classifier: the saturated fit of law C ``l1`` with the rule and the tilt, and law MA
+    with the rule.
+    """
+    module = "adaptive_iptw_regime_missing_crossfit"
+    slug = "adaptive-iptw-regime-missing-crossfit"
+
+    def case(row: str, scene: str, fit: str, line: int) -> RowCase:
+        def draw(study: Any) -> Any:
+            declared = study.SCENES[scene]
+            return study.gate.draw_frame(declared.law, min(declared.n, 1_200), 0)
+
+        def run(study: Any, frame: Any) -> Any:
+            return study.FITS[fit](frame, study.SCENES[scene].n, 0)
+
+        return _observed(row, slug, fit, f"{module}.py:{line}", module, draw, run)
+
+    return (
+        case("AI.points_regime_missing.cross_fit", "rm_crossfit", "rm_cf", 152),
+        case(
+            "AI.points_regime_missing_treatment.cross_fit",
+            "ma_regime_crossfit",
+            "ma_regime_cf",
+            176,
+        ),
     )
 
 
@@ -3541,6 +3806,31 @@ def _x76_trim_cases() -> tuple[RowCase, ...]:
     )
 
 
+def _x80_trim_hazard_cases() -> tuple[RowCase, ...]:
+    """The cases of ``option-ratio-trim-hazard`` (X80): ``G65``.
+
+    Each runs the study's own trimmed fit with the correct hazards on a draw of law ``LH``.
+    """
+    module, slug = "_option_trim_hazard_law", "option-ratio-trim-hazard"
+
+    def case(row: str, setting: str) -> RowCase:
+        return _observed(
+            row,
+            slug,
+            setting,
+            f"{module}.py:474",
+            module,
+            lambda law: law.sample(400, 0),
+            lambda law, frame: law.fit(frame, law.SETTINGS[setting]),
+        )
+
+    return tuple(
+        case(f"G65.{targeting}.{splitting}", f"{targeting}_{cell}_right_trim95")
+        for targeting in ("iterative", "one_step")
+        for splitting, cell in (("in_sample", "in_sample"), ("cross_fitted", "stacked"))
+    )
+
+
 def _x76_markov_cases() -> tuple[RowCase, ...]:
     """The case of ``option-markov-order`` (X76 part (f)): ``G57``, the order-1 fit on ``LF1``."""
     module = "_option_markov_law"
@@ -3579,7 +3869,6 @@ CASES: tuple[RowCase, ...] = (
     *_d_cases(),
     *_c_cases(),
     *_gap_cases(),
-    *_plugin_limit_cases(),
     *_band_t_reference_cases(),
     *_long_cases(),
     *_vector_cases(),
@@ -3588,6 +3877,9 @@ CASES: tuple[RowCase, ...] = (
     *_learned_rule_split_mean_cases(),
     *_learned_rule_learners_cases(),
     *_learned_rule_ep_cases(),
+    *_learned_rule_ep_declared_cases(),
+    *_point_shift_learned_density_cases(),
+    *_point_mtp_tuning_cases(),
     *_fold_evaluated_strata_cases(),
     *_learned_rule_strata_cases(),
     *_learned_rule_stacked_cases(),
@@ -3596,6 +3888,7 @@ CASES: tuple[RowCase, ...] = (
     *_learned_rule_optimal_value_cases(),
     *_learned_rule_intermediate_cases(),
     *_learned_rule_optimal_compositions_cases(),
+    *_learned_rule_contrast_comparators_cases(),
     *_learned_regimen_cases(),
     *_eliminated_cases(),
     *_separable_cases(),
@@ -3609,8 +3902,11 @@ CASES: tuple[RowCase, ...] = (
     *_hazard_time_varying_multinode_cases(),
     *_projection_cases(),
     *_projection_composition_cases(),
+    *_projection_evidence_cases(),
+    *_projection_method_cases(),
     *_continuous_dose_cases(),
     *_adaptive_iptw_cases(),
+    *_adaptive_iptw_regime_missing_crossfit_cases(),
     *_long_horizon_cases(),
     *_x76_stopping_point_cases(),
     *_x76_by_arm_cases(),
@@ -3619,6 +3915,7 @@ CASES: tuple[RowCase, ...] = (
     *_x35_known_score_cases(),
     *_x76_stopping_long_cases(),
     *_x76_trim_cases(),
+    *_x80_trim_hazard_cases(),
     *_x76_markov_cases(),
     *_x76_isotonic_cases(),
 )

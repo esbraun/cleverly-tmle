@@ -12,6 +12,8 @@ rows as a dataframe.
    cleverly.estimators.TMLEResult
    cleverly.estimators.DoseResponseResult
    cleverly.estimators.PairSupport
+   cleverly.estimators.dose_response.DoseResponseSupportReport
+   cleverly.estimators.dose_response.DoseResponseScoreReport
    cleverly.longitudinal.LongitudinalResult
    cleverly.AdaptiveTMLEResult
    cleverly.estimators.atmle_result.AdaptiveTMLESupport
@@ -33,11 +35,12 @@ rows as a dataframe.
    cleverly.ValidationReport
    cleverly.Replayability
    cleverly.TruncationCurve
-   cleverly.VariableImportanceEntry
-   cleverly.VariableImportanceResult
-   cleverly.ImportanceFacts
-   cleverly.variable_importance
-   cleverly.variable_importance_plan
+   cleverly.ExposureRankingEntry
+   cleverly.ExposureRankingResult
+   cleverly.ExposureRankingFacts
+   cleverly.assessment.CandidateReports
+   cleverly.rank_exposures
+   cleverly.rank_exposures_plan
    cleverly.load
    cleverly.effect_curves.EffectCurveResult
    cleverly.effect_curves.CurveBand
@@ -55,6 +58,11 @@ rows as a dataframe.
 `TMLEResult.fluctuations` returns one `Fluctuation` for each target group. A fold-targeted
 cross-validated fit fills that record's `folds` field with one `FoldFluctuation` for each
 validation fold.
+
+`DoseResponseResult.diagnostics.support()` returns a `DoseResponseSupportReport`, and
+`score_equations()` returns a `DoseResponseScoreReport`. On an `ExposureRankingResult`, each
+`diagnostics` and `sensitivity` call runs on every candidate's fit and returns a
+`CandidateReports`, which maps each candidate to its own report.
 
 `TMLEResult.effect_curve()` returns an `EffectCurveResult` for a fit of a `ConditionalContrast`,
 and `TMLEResult.heterogeneity_test()` returns a `HeterogeneityTest`.

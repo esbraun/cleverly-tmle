@@ -95,7 +95,14 @@ def bounds(obj: Any, text: str) -> None:
     """A :class:`~cleverly.sensitivity.SensitivityBounds` summary."""
     _estimate_fact(obj, text, obj.estimand, obj.psi)
     labels, rows = table(text, None)
-    ((name, psi, span, *limits),) = rows
+    # A long estimand name wraps onto a line of its own, whose one cell continues the name.
+    joined: list[list[str]] = []
+    for row in rows:
+        if len(row) == 1 and joined:
+            joined[-1][0] += " " + row[0]
+        else:
+            joined.append(list(row))
+    ((name, psi, span, *limits),) = joined
     assert name == obj.estimand
     assert close(psi, obj.psi)
     pair(span, obj.lower, obj.upper)

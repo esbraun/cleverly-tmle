@@ -29,10 +29,13 @@ from pathlib import Path
 from typing import Any, Final, Literal
 
 from ._inference_status import (
+    ADAPTIVE_MEASURED_CLUSTERS,
     FEW_CLUSTER_THRESHOLD,
-    MINIMUM_INTERVAL_CLUSTERS,
-    MINIMUM_LONGITUDINAL_INTERVAL_CLUSTERS,
     STATUS_RECORDS,
+    cluster_interval_floor,
+    longitudinal_floor_family,
+    measured_truncation,
+    point_floor_family,
     supplies_inference,
 )
 from ._refusal import Refusal
@@ -43,14 +46,21 @@ from .data.known_mechanism import (
 )
 
 __all__ = [
+    "ADAPTIVE_IN_SAMPLE_REASON",
+    "ADAPTIVE_MEASURED",
+    "ADAPTIVE_MEASURED_CLUSTERS",
+    "ADAPTIVE_NUISANCE",
+    "ADAPTIVE_UNMEASURED_REASON",
     "DEFAULT_BAND_OPTION",
     "KEY_AXES",
     "LEARNER_FAMILY_MARKER",
     "RECORD_ENVIRONMENT_VARIABLE",
     "REGIMEN_KINDS",
+    "SOFT_QUALIFIERS",
     "T_BAND_OPTION",
     "UNCLASSIFIED",
     "UNMEASURED_BAND_OPTION",
+    "UNMEASURED_TRUNCATION",
     "BandOption",
     "BandShape",
     "Classification",
@@ -60,6 +70,8 @@ __all__ = [
     "SupportKey",
     "SupportLabel",
     "SupportRow",
+    "adaptive_nuisance",
+    "adaptive_nuisance_shortfall",
     "band_shape",
     "classify",
     "classify_key",
@@ -67,9 +79,12 @@ __all__ = [
     "classify_point_fit",
     "classify_structural_fit",
     "combine_support",
+    "default_library_learner",
+    "density_learner_signature",
     "in_sample_learned_rule_learners",
     "learner_family",
     "longitudinal_key",
+    "nuisance_family",
     "point_key",
     "record_fit",
     "record_refusal_site",
@@ -87,11 +102,16 @@ SupportLabel = Literal["supported", "experimental"]
 
 #: What a support row can license for an estimate: a point estimate, a Wald interval on the
 #: normal or the t reference, a simultaneous band, a percentile bootstrap interval, a BCa
-#: bootstrap interval, a studentized bootstrap sup-t band, a derived estimate, or a Wald
+#: bootstrap interval, a studentized bootstrap sup-t band, a derived estimate, a Wald
 #: interval at the larger of the influence-curve and policy-weighted variances
-#: (``variance="policy_weighted"``, :mod:`cleverly.inference.policy`).
-#: A derived estimate is a ratio, a contrast, a restricted mean or an E-value built from
-#: estimates of one fit. No row lists a hypothesis-test kind, because a test statistic is the
+#: (``variance="policy_weighted"``, :mod:`cleverly.inference.policy`), or the Wald interval
+#: of a restricted mean of a binned survival curve: of one regimen's restricted mean
+#: (``"restricted_mean"``) or of the difference of two regimens' restricted means
+#: (``"restricted_mean_difference"``). A derived estimate is a ratio, a contrast or an
+#: E-value built from estimates of one fit. A restricted mean has its own kinds because a
+#: cell that measured it licenses it without licensing every ratio and contrast, and because
+#: a common bias of two arms cancels in their difference, so a difference cell does not
+#: license a level. No row lists a hypothesis-test kind, because a test statistic is the
 #: ``wald`` interval read against a null and carries the support of that interval.
 Kind = Literal[
     "point",
@@ -103,6 +123,8 @@ Kind = Literal[
     "bootstrap_band",
     "derived",
     "wald_policy",
+    "restricted_mean",
+    "restricted_mean_difference",
 ]
 
 
@@ -184,7 +206,9 @@ def combine_support(supports: Iterable[Support], kind: Kind | None = None) -> Su
         The support of each input estimate. At least one is required.
     kind : str or None, default None
         A member of :data:`Kind`: the kind the new estimate needs from the rows of its
-        inputs. A derived estimate passes ``"derived"``. ``None`` combines the inputs only.
+        inputs. A derived estimate passes ``"derived"``, and a restricted mean of a binned
+        survival curve passes ``"restricted_mean"`` or ``"restricted_mean_difference"``.
+        ``None`` combines the inputs only.
 
     Returns
     -------
@@ -330,18 +354,26 @@ class SupportKey:
         1) and ``supplied_plan`` where they apply.
     dependence : {"iid", "clustered", "t", "below_floor"}
         ``clustered`` from 40 clusters with positive weight mass, ``t`` from the interval floor
-        to 39, ``below_floor`` under the floor. The floor is 10 for a point fit and 20 for a
-        longitudinal one.
+        to 39, ``below_floor`` under the floor. The floor is the fit's floor family's
+        (:func:`interval_floor`).
     qualifiers : frozenset of str
         ``strata``, ``known_mechanism``, ``tilted_mechanism`` (a declaration read in the
         weighted sample, ``mechanism_law="sample"``, which the fit estimates as a tilt) and, on a
         learned-rule fit with clusters of unequal
         sizes, ``unequal_clusters``. A learned-rule fit with a rule learner adds
         ``rule_learner_blip``, ``rule_learner_weighted_classification`` or
-        ``rule_learner_ep``, and one with known
-        regimes beside the rule (``interventions=``) adds ``known_regimes``. A longitudinal key
-        holds the known factors, and ``tilted_mechanism`` when a declared node is read in the
-        weighted sample.
+        ``rule_learner_ep``, and one with a comparator beside the rule (a known regime of
+        ``interventions=`` or a :class:`~cleverly.interventions.NaturalCourse`) adds
+        ``known_regimes``. Beside it, ``known_stochastic_regimes`` unless every known regime is
+        a ``Static`` level or a known ``Rule`` (:func:`stochastic_comparators`), and
+        ``natural_course`` when a natural course is declared. A longitudinal key holds
+        ``known_treatment@t`` or ``known_censoring@t`` for each factor the data declare known,
+        by role and 1-based node ``t`` and never by column name, and ``tilted_mechanism`` when
+        a declared node is read in the weighted sample. A clustered key on the ``t`` tier adds
+        ``adaptive_nuisance`` when a nuisance learner the fit uses is data-adaptive
+        (:func:`adaptive_nuisance`), and with it ``adaptive_nuisance_measured`` inside the
+        ground ``few-cluster-adaptive-learners`` measured (:data:`ADAPTIVE_MEASURED`); a row
+        that does not declare either still covers the fit (:data:`SOFT_QUALIFIERS`).
     options : tuple of tuple
         Sorted ``(name, value)`` pairs of the options that change the estimator's arithmetic. A
         point key holds the ``stopping`` rule, whether the fit declares ``outcome_by_arm=True``, the
@@ -350,15 +382,16 @@ class SupportKey:
         the ``step_bound`` (``"none"``, ``"search"`` or ``"fixed"``) and the reported
         ``iterate``; under ``stopping="relative"`` those two read ``"none"`` and ``"last"``,
         because the walk then stops only at a solved score equation. A point key on the policy
-        axis holds the policy density ``ratio``, and ``tuned_cap`` when a policy has a cap tuned
-        on the data. A longitudinal key holds the inverse-probability ``normalization``, the
-        policy density ``ratio``, the ``survival_model``, the hazard ``targeting`` algorithm,
-        the ``isotonic`` projection, whether the fit declares ``node_bounds``, the
+        axis holds the policy density ``ratio``, ``tuned_cap`` when a policy has a cap tuned
+        on the data, and ``fitted_policy`` when a policy is fitted on each fold. A
+        longitudinal key holds the inverse-probability ``normalization``, the policy density
+        ``ratio``, the ``survival_model``, the hazard ``targeting`` algorithm, the
+        ``isotonic`` projection, whether the fit declares ``node_bounds``, the
         ``hazard_pooling``, whether it declares a ``ratio_trim``, whether the data declare a
-        ``markov_order``, whether a regimen has a ``tuned_cap``, the ``stopping``,
-        ``step_bound`` and ``iterate`` of a point key, and ``later_covariates``: whether a
-        hazard fit (``survival_model="hazard"``) has a covariate block at a node after the
-        first. No key holds the band's
+        ``markov_order``, whether a regimen has a ``tuned_cap`` or a ``fitted_policy``, the
+        ``stopping``, ``step_bound`` and ``iterate`` of a point key, and
+        ``later_covariates``: whether a hazard fit (``survival_model="hazard"``) has a
+        covariate block at a node after the first. No key holds the band's
         ``multiplier_kind`` or ``band_scale``: pointwise inference never reads them, so they
         are checked against the row's ``band_options`` by :func:`band_support` alone.
     """
@@ -392,8 +425,9 @@ class SupportKey:
     def is_covered_by(self, row_key: SupportKey) -> bool:
         """Whether ``row_key`` covers this key.
 
-        Every axis must be equal, except the family axis: the row covers the fit when the row's
-        families include every family of the fit.
+        Every axis must be equal, except the family axis, where the row covers the fit when the
+        row's families include every family of the fit, and the qualifier axis, where a soft
+        qualifier (:data:`SOFT_QUALIFIERS`) the row does not declare is ignored.
 
         Parameters
         ----------
@@ -429,6 +463,11 @@ class SupportKey:
             if name == "family":
                 if not self.family <= other.family:
                     differing.append(name)
+            elif name == "qualifiers":
+                # A soft qualifier the row does not declare is not a difference.
+                soft = SOFT_QUALIFIERS - other.qualifiers
+                if self.qualifiers - soft != other.qualifiers:
+                    differing.append(name)
             elif mine[name] != theirs[name]:
                 differing.append(name)
         return tuple(differing)
@@ -453,8 +492,42 @@ def _jsonable(value: Any) -> Any:
     return repr(value)
 
 
+def floor_family(key: SupportKey) -> str | None:
+    """The floor family of the fit ``key`` describes, or ``None`` for an unmeasured one.
+
+    It reads the axes the estimators' own floor hooks read: the engine, the splitting scheme,
+    the ``known_mechanism`` qualifier and DR-TMLE's ``reduced_crossfit`` option.
+
+    Parameters
+    ----------
+    key : SupportKey
+        The fit's key.
+
+    Returns
+    -------
+    str or None
+        A key of :data:`~cleverly._inference_status.CLUSTER_INTERVAL_FLOORS`, or ``None``.
+    """
+    scheme = key.splitting[0] if key.splitting else ""
+    repeated = "repeated" in key.splitting
+    if key.kind == "point":
+        return point_floor_family(
+            key.engine[0] if key.engine else "",
+            scheme,
+            repeated=repeated,
+            known_mechanism="known_mechanism" in key.qualifiers,
+            foldwise=dict(key.options).get("reduced_crossfit") == "foldwise",
+            truncation_measured=UNMEASURED_TRUNCATION not in key.qualifiers,
+        )
+    return longitudinal_floor_family(
+        key.engine[0] if key.engine else "",
+        cross_fitted=scheme == "cross_fitted",
+        repeated=repeated,
+    )
+
+
 def interval_floor(key: SupportKey) -> int:
-    """The cluster count below which ``key`` reads ``below_floor``: 10 for a point fit, else 20.
+    """The cluster count below which ``key`` reads ``below_floor``: its floor family's floor.
 
     Parameters
     ----------
@@ -464,11 +537,10 @@ def interval_floor(key: SupportKey) -> int:
     Returns
     -------
     int
-        The interval floor of the fit's kind.
+        The interval floor of the fit's family (:func:`floor_family`), or the default floor of
+        its kind.
     """
-    if key.kind == "point":
-        return MINIMUM_INTERVAL_CLUSTERS
-    return MINIMUM_LONGITUDINAL_INTERVAL_CLUSTERS
+    return cluster_interval_floor(floor_family(key), longitudinal=key.kind != "point")
 
 
 def _dependence(clusters: int | None, floor: int) -> str:
@@ -480,6 +552,11 @@ def _dependence(clusters: int | None, floor: int) -> str:
     if clusters >= floor:
         return "t"
     return "below_floor"
+
+
+def _with_dependence(key: SupportKey, data: Any) -> SupportKey:
+    """``key`` with its dependence tier, read against the floor of its floor family."""
+    return replace(key, dependence=_dependence(_positive_mass_clusters(data), interval_floor(key)))
 
 
 def _positive_mass_clusters(data: Any) -> int | None:
@@ -511,6 +588,68 @@ def _option(value: Any) -> Any:
 #: The class attribute by which a learner declares its family to :func:`learner_family`. The
 #: value ``"parametric"`` declares a fixed-dimension model that selects nothing from the data.
 LEARNER_FAMILY_MARKER: Final[str] = "cleverly_learner_family"
+
+#: The class attribute a density learner sets to ``"known"`` when it returns the exact
+#: conditional density of the data's law rather than one fitted from the data.
+DENSITY_MARKER: Final[str] = "cleverly_density"
+
+
+def density_learner_family(learner: Any) -> Literal["known", "parametric", "adaptive"]:
+    """The family of the treatment learner of an in-sample density-route policy fit.
+
+    ``"known"`` when the learner's class declares :data:`DENSITY_MARKER` as ``"known"``: it
+    returns the exact conditional density, as the oracle learners of the shift studies do,
+    and a user who passes the true density may declare it the same way. Otherwise the
+    :func:`learner_family` of the learner, ``"parametric"`` or ``"adaptive"``. The default
+    learner (``None``) is ``"adaptive"``.
+
+    Parameters
+    ----------
+    learner : object or None
+        The treatment learner as passed to the estimator.
+
+    Returns
+    -------
+    str
+        ``"known"``, ``"parametric"`` or ``"adaptive"``.
+    """
+    if learner is not None and getattr(type(learner), DENSITY_MARKER, None) == "known":
+        return "known"
+    return learner_family(learner)
+
+
+def density_learner_signature(learner: Any) -> str:
+    """The class and settings of the treatment learner of a cross-fitted density-route policy fit.
+
+    A learned density's ratio error moves the interval of a policy fit, and how much depends on
+    the learner's settings as well as its class: a cross-fitted default booster reports an SE
+    several times the spread that the regularized booster of ``point-shift-learned-density``
+    reports correctly (X121). The signature is the learner's qualified class name and every
+    constructor parameter except ``random_state``, so a row of one measured learner covers only
+    fits with exactly those settings. The default learner (``None``) reads ``"default"`` and a
+    learner whose class declares :data:`DENSITY_MARKER` as ``"known"`` reads ``"known"``.
+
+    Parameters
+    ----------
+    learner : object or None
+        The treatment learner as passed to the estimator.
+
+    Returns
+    -------
+    str
+        The signature.
+    """
+    if learner is None:
+        return "default"
+    cls = type(learner)
+    if getattr(cls, DENSITY_MARKER, None) == "known":
+        return "known"
+    get_params = getattr(learner, "get_params", None)
+    params = get_params(deep=False) if callable(get_params) else {}
+    settings = ", ".join(
+        f"{name}={value!r}" for name, value in sorted(params.items()) if name != "random_state"
+    )
+    return f"{cls.__module__}.{cls.__qualname__}({settings})"
 
 
 def _parametric_classes() -> tuple[type, ...]:
@@ -547,6 +686,235 @@ def learner_family(learner: Any) -> Literal["parametric", "adaptive"]:
     if getattr(type(learner), LEARNER_FAMILY_MARKER, None) == "parametric":
         return "parametric"
     return "parametric" if type(learner) in _parametric_classes() else "adaptive"
+
+
+#: The qualifier of a clustered fit on the ``t`` tier whose nuisance learners include a
+#: data-adaptive one (X54 part (h)). :func:`adaptive_nuisance` decides it. A row that does not
+#: declare it still covers a fit that carries it (:data:`SOFT_QUALIFIERS`), so the qualifier
+#: changes a label only through :func:`adaptive_nuisance_shortfall`.
+ADAPTIVE_NUISANCE: Final[str] = "adaptive_nuisance"
+
+#: The qualifier of an ``adaptive_nuisance`` fit inside the ground that
+#: ``few-cluster-adaptive-learners`` measured: every adaptive learner is the default library
+#: (:func:`default_library_learner`), and the fit reads at least
+#: :data:`~cleverly._inference_status.ADAPTIVE_MEASURED_CLUSTERS` positive-mass clusters for
+#: its kind. The rows the study
+#: reaches (:data:`cleverly._support_rows.ADAPTIVE_LEARNER_CELLS`) keep their label only for a
+#: fit that carries it.
+ADAPTIVE_MEASURED: Final[str] = "adaptive_nuisance_measured"
+
+#: Qualifiers that a row which does not declare them still covers. Each records a property of
+#: the fit that a registered study reads as a measured limit, not as a configuration the rows
+#: must name.
+#: The qualifier of a stacked TMLE fit that estimates its treatment mechanism and truncates it at
+#: a fixed bound narrower than ``few-cluster-floor-stacked`` measured
+#: (:func:`~cleverly._inference_status.measured_truncation`): its floor family is ``None``, so
+#: the fit keeps the default point floor.
+UNMEASURED_TRUNCATION: Final[str] = "unmeasured_truncation"
+
+SOFT_QUALIFIERS: Final[frozenset[str]] = frozenset(
+    {ADAPTIVE_NUISANCE, ADAPTIVE_MEASURED, UNMEASURED_TRUNCATION}
+)
+
+#: The theory reason of an in-sample ``t``-tier fit with an adaptive nuisance learner.
+ADAPTIVE_IN_SAMPLE_REASON: Final[str] = (
+    "Row {row} is measured with parametric nuisance learners only below 40 clusters, and an "
+    "in-sample fit with an adaptive nuisance learner has no Donsker argument: each learner, "
+    "and each Super Learner candidate, predicts from its fit to the full sample, so the "
+    "residuals the interval reads shrink at any cluster count. Cross-fitting "
+    "(cross_fit=True) removes that term: few-cluster-adaptive-learners measures stacked TMLE "
+    "at 10 to 40 clusters and cross-fitted LTMLE at 20 clusters, with the default library, "
+    "and reports its in-sample cells below nominal coverage."
+)
+
+#: The reason of a cross-fitted ``t``-tier fit with an adaptive nuisance learner outside the
+#: measured ground.
+ADAPTIVE_UNMEASURED_REASON: Final[str] = (
+    "Row {row} is measured with parametric nuisance learners only below 40 clusters, and this "
+    "composition is not measured with an adaptive learner. few-cluster-adaptive-learners "
+    "measures stacked TMLE at 10 to 40 clusters and cross-fitted LTMLE at 20 clusters, with "
+    "the default library (a SuperLearner with no library named). Another adaptive learner, "
+    "fewer clusters, and the fold-evaluated, DR-TMLE and SDR estimators with an adaptive "
+    "outcome or treatment learner have no measurement."
+)
+
+
+def _fixed_basis_transforms() -> tuple[type, ...]:
+    """The pipeline transforms :func:`nuisance_family` reads as a fixed basis.
+
+    Each maps a row to a fixed number of features chosen by its settings, not by the data's
+    outcome: a fixed-degree polynomial or interaction expansion, and a column standardization.
+    """
+    from sklearn.preprocessing import PolynomialFeatures, StandardScaler
+
+    return (PolynomialFeatures, StandardScaler)
+
+
+def nuisance_family(learner: Any) -> Literal["parametric", "adaptive"]:
+    """The family of a nuisance learner, with a Super Learner of parametric candidates parametric.
+
+    :func:`learner_family` reads every Super Learner as adaptive, because it selects. For the
+    few-cluster reading of X54 part (h) a Super Learner whose every candidate is parametric is
+    a convex combination of finite-dimensional fits, which the registered parametric evidence
+    covers. A Super Learner without a library uses the default library,
+    which is adaptive. A scikit-learn ``Pipeline`` of fixed-basis transforms
+    (:func:`_fixed_basis_transforms`) before a parametric final step is parametric too: a
+    logistic regression on fixed pairwise interactions has a fixed dimension and selects
+    nothing, so it is the fit the registered parametric evidence measures (the outcome learner
+    of ``learned-rule-compositions``, for one). A pipeline with any other step is adaptive.
+
+    Parameters
+    ----------
+    learner : object or None
+        The learner as passed to the estimator. ``None`` selects the default library.
+
+    Returns
+    -------
+    str
+        ``"parametric"`` or ``"adaptive"``.
+
+    Examples
+    --------
+    >>> from sklearn.tree import DecisionTreeRegressor
+    >>> from cleverly._support import nuisance_family
+    >>> from cleverly.learners import GLM, SuperLearner
+    >>> nuisance_family(SuperLearner(library=[GLM(), GLM(family="gaussian")]))
+    'parametric'
+    >>> nuisance_family(SuperLearner(library=[GLM(), DecisionTreeRegressor()]))
+    'adaptive'
+    >>> nuisance_family(None)
+    'adaptive'
+    """
+    from sklearn.pipeline import Pipeline
+
+    from .learners.super_learner import SuperLearner
+
+    if type(learner) is Pipeline:
+        *transforms, (_, final) = learner.steps
+        fixed = all(
+            step == "passthrough" or type(step) in _fixed_basis_transforms()
+            for _, step in transforms
+        )
+        return "parametric" if fixed and nuisance_family(final) == "parametric" else "adaptive"
+
+    if type(learner) is SuperLearner:
+        library = learner.library
+        if library is None:
+            return "adaptive"
+        candidates = [
+            item[1] if isinstance(item, tuple) and len(item) == 2 else item for item in library
+        ]
+        if candidates and all(learner_family(c) == "parametric" for c in candidates):
+            return "parametric"
+        return "adaptive"
+    return learner_family(learner)
+
+
+def adaptive_nuisance(learners: Iterable[Any]) -> bool:
+    """Whether any learner a fit uses is data-adaptive, by :func:`nuisance_family`.
+
+    Parameters
+    ----------
+    learners : iterable of object or None
+        The learners the fit uses, as passed to the estimator, with each fallback resolved.
+
+    Returns
+    -------
+    bool
+        ``True`` when one of them is adaptive.
+    """
+    return any(nuisance_family(learner) == "adaptive" for learner in learners)
+
+
+def default_library_learner(learner: Any) -> bool:
+    """Whether ``learner`` is the default learner library.
+
+    The default library is ``None``, or a SuperLearner with no library named.
+
+    Parameters
+    ----------
+    learner : object or None
+        The learner as passed to the estimator.
+
+    Returns
+    -------
+    bool
+        ``True`` for the default library.
+    """
+    from .learners.super_learner import SuperLearner
+
+    return learner is None or (type(learner) is SuperLearner and learner.library is None)
+
+
+def _adaptive_qualifiers(key: SupportKey, learners: Sequence[Any], data: Any) -> frozenset[str]:
+    """The X54 part (h) qualifiers of a ``t``-tier fit that uses ``learners``.
+
+    ``adaptive_nuisance`` when one of them is adaptive, and with it ``adaptive_nuisance_measured``
+    when every adaptive one is the default library and the fit reads at least
+    :data:`~cleverly._inference_status.ADAPTIVE_MEASURED_CLUSTERS` clusters for its kind.
+    """
+    if key.dependence != "t" or not adaptive_nuisance(learners):
+        return frozenset()
+    adaptive = [learner for learner in learners if nuisance_family(learner) == "adaptive"]
+    floor = ADAPTIVE_MEASURED_CLUSTERS["point" if key.kind == "point" else "longitudinal"]
+    clusters = _positive_mass_clusters(data)
+    if all(default_library_learner(learner) for learner in adaptive) and (
+        clusters is not None and clusters >= floor
+    ):
+        return frozenset({ADAPTIVE_NUISANCE, ADAPTIVE_MEASURED})
+    return frozenset({ADAPTIVE_NUISANCE})
+
+
+def _point_nuisance_learners(estimator: Any, data: Any) -> list[Any]:
+    """The learners a point fit uses: outcome, then treatment, missingness and intermediate.
+
+    The treatment learner is not used when the data declare the treatment probabilities. The
+    missingness learner falls back to the treatment learner, as the estimator resolves it, and
+    is used only with a missing outcome or treatment. The DR-TMLE reduced regressions are not
+    read: a DR-TMLE row is never one ``few-cluster-adaptive-learners`` reaches, so a DR-TMLE fit
+    with an adaptive outcome or treatment learner already takes the unmeasured shortfall.
+    """
+    used = [estimator.outcome_learner]
+    treatment = getattr(estimator, "treatment_learner", None)
+    if getattr(data, "known_treatment", None) is None:
+        used.append(treatment)
+    if getattr(data, "has_missing_outcome", False) or getattr(data, "has_missing_treatment", False):
+        missingness = getattr(estimator, "missingness_learner", None)
+        used.append(treatment if missingness is None else missingness)
+    if getattr(data, "has_intermediate", False):
+        used.append(getattr(estimator, "intermediate_learner", None))
+    return used
+
+
+def _longitudinal_nuisance_learners(
+    estimator: Any, data: Any, known_factors: Iterable[str]
+) -> list[Any]:
+    """The learners a longitudinal fit uses, with each fallback resolved as the estimator does.
+
+    The pseudo-outcome learner falls back to the outcome learner, and the censoring learner to
+    the treatment learner. A mechanism whose every factor the data declare known is not fitted.
+    """
+    known = set(known_factors)
+    outcome = estimator.outcome_learner
+    pseudo = getattr(estimator, "pseudo_learner", None)
+    used = [outcome, outcome if pseudo is None else pseudo]
+    treatment = getattr(estimator, "treatment_learner", None)
+    decisions = [
+        data.decision_name(time)
+        for time in range(1, data.n_times + 1)
+        if not data.is_held_node(time)
+    ]
+    if getattr(data, "treatment_held", False) or not set(decisions) <= known:
+        used.append(treatment)
+    censoring_names = list(getattr(data, "censoring_names", None) or ())
+    if censoring_names and not set(censoring_names) <= known:
+        censoring = getattr(estimator, "censoring_learner", None)
+        used.append(treatment if censoring is None else censoring)
+    if getattr(data, "eliminated", ()):
+        competing = getattr(estimator, "competing_learner", None)
+        if competing is not None:
+            used.append(competing)
+    return used
 
 
 def _adaptive_iptw_learners(estimator: Any, data: Any) -> dict[str, str]:
@@ -658,6 +1026,34 @@ _AXIS_FAMILIES: Final[Mapping[str, str]] = {
 #: axis and arithmetic, and it is another target, so no ``P11`` row covers it.
 OPTIMAL_RULE_FAMILY: Final = "P12"
 
+
+def stochastic_comparators(regimes: Sequence[Any]) -> bool:
+    """Whether a known regime beside a learned rule is not a ``Static`` level or a known ``Rule``.
+
+    A whitelist, by exact type: a subclass of either, a ``Stochastic`` and a user-written
+    known density all count, because only the two shipped one-hot kinds reduce to a column
+    the ``learned-rule-contrast`` study measured.
+
+    Parameters
+    ----------
+    regimes : sequence
+        The known regimes of ``interventions=``.
+
+    Returns
+    -------
+    bool
+        ``True`` when some regime is outside the whitelist.
+    """
+    from .interventions import Rule, Static
+
+    def one_hot(item: Any) -> bool:
+        if type(item) is Static:
+            return True
+        return type(item) is Rule and getattr(item, "rule_kind", None) == "known"
+
+    return not all(one_hot(item) for item in regimes)
+
+
 #: The target family of the log-CRR projection (P1 part (a)).  It shares the
 #: effect-modification axis with the CATE projection (``P13``), and its fluctuation
 #: alternates with the projection, so no ``P13`` row covers it.
@@ -725,6 +1121,80 @@ def _stopping_options(estimator: Any) -> dict[str, str]:
     }
 
 
+def point_scheme(estimator: Any) -> str:
+    """The splitting scheme of a point-treatment fit, the first entry of its key's ``splitting``.
+
+    Parameters
+    ----------
+    estimator : TMLE
+        The estimator, as constructed.
+
+    Returns
+    -------
+    str
+        ``"in_sample"``, ``"stacked"``, ``"fold_evaluated"``, ``"fold_targeted"`` or
+        ``"fold_targeted_evaluated"``.
+    """
+    if not estimator.cross_fit:
+        return "in_sample"
+    folded = estimator.targeting_scheme != "pooled"
+    if estimator.cv_evaluation:
+        return "fold_targeted_evaluated" if folded else "fold_evaluated"
+    return "fold_targeted" if folded else "stacked"
+
+
+def point_interval_floor(estimator: Any, data: Any) -> int:
+    """The interval floor of a point-treatment fit, read from its configuration before any learner.
+
+    It reads what :func:`point_key` reads for :func:`floor_family`, so the status an estimator
+    stamps and the dependence tier of its key agree. The treatment mechanism does not enter
+    for TMLE: the floor study measures each TMLE family with a declared and an estimated
+    mechanism, and a count passes only when both do.
+
+    Parameters
+    ----------
+    estimator : TMLE
+        The estimator, as constructed.
+    data : CausalData
+        The prepared data.
+
+    Returns
+    -------
+    int
+        The floor of the fit's floor family, or
+        :data:`~cleverly._inference_status.DEFAULT_POINT_INTERVAL_CLUSTERS`.
+    """
+    return cluster_interval_floor(point_fit_floor_family(estimator, data), longitudinal=False)
+
+
+def point_fit_floor_family(estimator: Any, data: Any) -> str | None:
+    """The floor family of a point-treatment fit, read from its configuration before any learner.
+
+    Parameters
+    ----------
+    estimator : TMLE
+        The estimator, as constructed.
+    data : CausalData
+        The prepared data.
+
+    Returns
+    -------
+    str or None
+        A key of :data:`~cleverly._inference_status.CLUSTER_INTERVAL_FLOORS`, or ``None`` for a
+        configuration no floor study measured.
+    """
+    method = str(getattr(estimator, "_assessment_method", type(estimator).__name__))
+    foldwise = getattr(estimator, "_foldwise", None)
+    return point_floor_family(
+        method,
+        point_scheme(estimator),
+        repeated=getattr(estimator, "repeats", 1) != 1,
+        known_mechanism=divides_by_declaration(data),
+        foldwise=bool(foldwise()) if callable(foldwise) else False,
+        truncation_measured=measured_truncation(getattr(estimator, "g_bounds", "auto")),
+    )
+
+
 def point_key(
     estimator: Any, data: Any, estimands: Sequence[str]
 ) -> tuple[SupportKey, dict[str, type | None]]:
@@ -755,14 +1225,7 @@ def point_key(
             # engine: a row for it never matches a per-arm fit that keeps the shipped curve.
             engine += ("parametric_stack",)
 
-    if estimator.cross_fit:
-        folded = estimator.targeting_scheme != "pooled"
-        if estimator.cv_evaluation:
-            scheme = "fold_targeted_evaluated" if folded else "fold_evaluated"
-        else:
-            scheme = "fold_targeted" if folded else "stacked"
-    else:
-        scheme = "in_sample"
+    scheme = point_scheme(estimator)
     splitting = [scheme]
     if estimator.repeats != 1:
         splitting.append("repeated")
@@ -790,6 +1253,16 @@ def point_key(
         qualifiers.add("strata")
     if divides_by_declaration(data):
         qualifiers.add("known_mechanism")
+    if (
+        scheme == "stacked"
+        and str(getattr(estimator, "_assessment_method", type(estimator).__name__)) == "tmle"
+        and not divides_by_declaration(data)
+        and not measured_truncation(getattr(estimator, "g_bounds", "auto"))
+    ):
+        # X54 part (j): the stacked floor holds for an estimated mechanism at the bounds
+        # few-cluster-floor-stacked measured. The qualifier keeps the dependence tier on the
+        # default floor, as point_fit_floor_family keeps the stamped status.
+        qualifiers.add(UNMEASURED_TRUNCATION)
     if estimates_declared_tilt(data):
         # ``mechanism_law="sample"`` beside tilting weights: the mechanism is the declaration
         # times a weighted classification, a construction of its own, so only a row of a study
@@ -802,10 +1275,21 @@ def point_key(
         # with the outcome effect, passed the pre-declared rule (X11 (e)).
         qualifiers.add("unequal_clusters")
     known_regimes = tuple(getattr(estimator, "interventions", None) or ())
-    if getattr(estimator, "learned_rule", None) is not None and known_regimes:
-        # Known regimes beside a learned rule (X11 (c)) add regime values and contrasts that
-        # no learned-rule row measured, so a row covers such a fit only if it declares them.
+    natural_course = getattr(estimator, "natural_course", None)
+    if getattr(estimator, "learned_rule", None) is not None and (
+        known_regimes or natural_course is not None
+    ):
+        # A comparator beside a learned rule (X11 (c)) adds values and contrasts that no
+        # learned-rule row measured, so a row covers such a fit only if it declares them.
         qualifiers.add("known_regimes")
+        if stochastic_comparators(known_regimes):
+            # T44 measured static comparators, and a known Rule reduces bit for bit to a
+            # measured one-hot column. A density that is not one-hot changes the column's
+            # clever covariate and its covariance with the learned column, so only a row that
+            # declares it covers it.
+            qualifiers.add("known_stochastic_regimes")
+        if natural_course is not None:
+            qualifiers.add("natural_course")
     loss = getattr(getattr(estimator, "learned_rule", None), "loss", "plug_in")
     if loss != "plug_in":
         # A learned-rule row of the plug-in rule never covers a fit whose rule a blip, a
@@ -823,6 +1307,10 @@ def point_key(
         "patience": getattr(estimator, "patience", None) is not None,
         "treatment_adjustment": getattr(data, "treatment_covariate_names", None) is not None,
     }
+    if getattr(estimator, "cluster_variance", "influence_curve") == "jackknife":
+        # The delete-one-cluster jackknife is another variance of the interval (X54 (c)). No
+        # registered row lists it, so the fit reads experimental until its study registers.
+        options["cluster_variance"] = "jackknife"
     if method == "drtmle":
         for name in ("guard", "reduction", "update_order", "randomized"):
             options[name] = getattr(estimator, name)
@@ -844,14 +1332,50 @@ def point_key(
     if str(estimator._axis) == "policy":
         # The policy density ratio changes the clever covariate, so a classifier fit never
         # matches a row whose study fitted the density route.
-        options["ratio"] = estimator.ratio
+        # A ratio left unset reads the route it resolves to on this data.
+        options["ratio"] = estimator.ratio_route(data).route
+        if (
+            options["ratio"] == "density"
+            and scheme == "in_sample"
+            and (treatment == ("vector",) or data.is_continuous_treatment)
+        ):
+            # The in-sample interval of the density route reads the fitted density ratio,
+            # and the shift studies give the method the exact density. A learned density
+            # adds error the influence-curve SE omits (X121), so a row of a known density
+            # never covers a learned one.
+            options["density_learner_family"] = density_learner_family(estimator.treatment_learner)
+        elif (
+            options["ratio"] == "density"
+            and scheme != "in_sample"
+            and treatment != ("vector",)
+            and data.is_continuous_treatment
+        ):
+            # Out of fold the interval depends on the learned density's settings and bins as
+            # well as its class (X121 b2): the learned-density row measured one regularized
+            # booster on 40 core bins, so a row covers only those settings.
+            options["density_learner"] = density_learner_signature(estimator.treatment_learner)
+            options["density_bins"] = getattr(estimator, "density_bins", None)
         from .estimators._tuned_policies import declares_tuned
+        from .interventions.policy import declares_fitted, tuned_maps
 
-        if declares_tuned(tuple(getattr(estimator, "policies", None) or ())):
-            # A cap tuned on the data adds a derivative term to the curve. No point study fits
-            # one (the tuned-cap study, mtp-tuning, is longitudinal), so a row of declared caps
-            # never covers it.
+        declared = tuple(getattr(estimator, "policies", None) or ())
+        if declares_tuned(declared):
+            # A cap tuned on the data adds a derivative term to the curve, so a row of declared
+            # caps never covers it. Only the point-mtp-tuning rows (X75) do.
             options["tuned_cap"] = True
+            atoms = data.component_atoms if data.treatment_components is not None else {}
+            if any(
+                (data.dose_atoms if component is None else atoms.get(component))
+                for policy in declared
+                for component, _, _ in tuned_maps(policy)
+            ):
+                # The tuner and the derivative term read the atoms apart (X75 part (a)), so a
+                # row of a tuned cap on a dose with no atoms never covers it.
+                options["tuned_atoms"] = True
+        if declares_fitted(declared):
+            # A fitted policy is a fold-average parameter (X75 part (e)), so a row of
+            # declared policies never covers it.
+            options["fitted_policy"] = True
 
     key = SupportKey(
         kind="point",
@@ -862,10 +1386,14 @@ def point_key(
         treatment=treatment,
         weighting=_weighting(data),
         splitting=tuple(splitting),
-        dependence=_dependence(_positive_mass_clusters(data), MINIMUM_INTERVAL_CLUSTERS),
+        dependence="",
         qualifiers=frozenset(qualifiers),
         options=tuple(sorted((name, _option(value)) for name, value in options.items())),
     )
+    key = _with_dependence(key, data)
+    # X54 part (h): the clustered evidence of every row fits parametric nuisances.
+    adaptive = _adaptive_qualifiers(key, _point_nuisance_learners(estimator, data), data)
+    key = replace(key, qualifiers=key.qualifiers | adaptive)
     learners = {
         "outcome": _learner_type(estimator.outcome_learner),
         "treatment": _learner_type(estimator.treatment_learner),
@@ -885,16 +1413,20 @@ REGIMEN_KINDS: Final[tuple[str, ...]] = (
     "tilt",
     "learned",
     "separable",
+    "rule",
 )
 
 
-def regimen_kinds(plans: Iterable[Any]) -> frozenset[str]:
+def regimen_kinds(plans: Iterable[Any], *, simulated_rules: bool = False) -> frozenset[str]:
     """The kinds of regimen in resolved longitudinal plans.
 
     Parameters
     ----------
     plans : iterable of RegimenPlan
         The resolved plans. Each one is read for ``has_mtp``, ``has_tilt`` and ``has_policy``.
+    simulated_rules : bool, default=False
+        Whether the fit evaluates a rule on simulated histories, as the parametric g-formula
+        does.  A plan with a rule node is then ``rule`` instead of ``static``.
 
     Returns
     -------
@@ -904,6 +1436,14 @@ def regimen_kinds(plans: Iterable[Any]) -> frozenset[str]:
         a :class:`~cleverly.longitudinal.LearnedRegimen` is ``learned``.  A fit with a
         :class:`~cleverly.longitudinal.Separable` adds ``separable`` itself: its static arms go
         through the factor-wise engine, so no static-arm row covers them.
+
+        An estimator that reads a rule on observed histories (LTMLE, SDR, ICE, IPW) follows it
+        through the indicator that the observed treatment equals the rule's, the mechanism of a
+        fixed plan, so a known deterministic rule shares the ``static`` key there.  A forward
+        simulation instead evaluates the rule on simulated covariates, so each covariate model
+        reaches the estimate through the treatment it assigns, which no fixed plan exercises.
+        With ``simulated_rules`` such a plan is ``rule``, and only a row with a rule cell
+        covers it.
     """
     kinds: set[str] = set()
     for plan in plans:
@@ -915,9 +1455,46 @@ def regimen_kinds(plans: Iterable[Any]) -> frozenset[str]:
             kinds.add("mtp")
         if tilt:
             kinds.add("tilt")
+        rule = simulated_rules and bool(getattr(getattr(plan, "regimen", None), "has_rule", False))
+        if rule:
+            kinds.add("rule")
         if not (mtp or tilt):
-            kinds.add("stochastic" if plan.has_policy else "static")
+            if plan.has_policy:
+                kinds.add("stochastic")
+            elif not rule:
+                kinds.add("static")
     return frozenset(kinds)
+
+
+def _resolved_ratio(estimator: Any, data: Any) -> str:
+    """The route a fit reads its policy ratio by: ``ratio=None`` as it resolves on ``data``."""
+    route = getattr(estimator, "ratio_route", None)
+    if route is None:
+        return str(getattr(estimator, "ratio", "density"))
+    return str(route(data).route)
+
+
+def declares_dose_atoms(data: Any) -> bool:
+    """Whether any node of a panel declares a dose atom, a vector node's components included.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared panel.
+
+    Returns
+    -------
+    bool
+        ``True`` if a node, or a component of a vector node, has a declared atom.
+    """
+    for node in getattr(data, "dose_atoms", ()) or ():
+        for entry in node:
+            if isinstance(entry, tuple) and len(entry) == 2 and isinstance(entry[0], str):
+                if entry[1]:
+                    return True
+            else:
+                return True
+    return False
 
 
 def longitudinal_key(
@@ -927,9 +1504,12 @@ def longitudinal_key(
     outcome_kind: str,
     cross_fitted: bool,
     known_factors: Iterable[str],
+    known_nodes: Iterable[str],
     has_msm: bool,
     regimen_kinds: Iterable[str],
     tuned_cap: bool = False,
+    tuned_atoms: bool = False,
+    fitted_policy: bool = False,
     separable_first: int | None = None,
 ) -> tuple[SupportKey, dict[str, type | None]]:
     """The key and the learner classes of a longitudinal fit.
@@ -945,7 +1525,12 @@ def longitudinal_key(
     cross_fitted : bool
         Whether the outer split holds more than one fold.
     known_factors : iterable of str
-        The treatment and censoring columns whose factor the data declares known.
+        The treatment and censoring columns whose factor the data declares known. They decide
+        which mechanism learners the fit uses; the key does not hold them.
+    known_nodes : iterable of str
+        The same factors as qualifiers, ``known_treatment@t`` or ``known_censoring@t`` by role
+        and 1-based node. The key holds these, so a fit's label does not depend on its column
+        names.
     has_msm : bool
         Whether the fit reports working-model coefficients.
     regimen_kinds : iterable of str
@@ -953,6 +1538,13 @@ def longitudinal_key(
     tuned_cap : bool, default False
         Whether a regimen has a policy cap tuned on the data. The cap adds a derivative term to
         the curve, so only a row of a tuned-cap study covers it.
+    tuned_atoms : bool, default False
+        Whether a tuned cap moves a dose with declared atoms. The tuner's influence function
+        and the derivative term then read the continuous part and the atoms apart (X75 part
+        (a)), so only a row of a study at atoms covers it.
+    fitted_policy : bool, default False
+        Whether a regimen has a :class:`~cleverly.interventions.FittedPolicy` node, a
+        fold-average parameter that only a row of a fitted-policy study covers.
     separable_first : int or None, default None
         The cause a ``Separable`` regimen counts first, as its 1-based position among the
         data's causes, or ``None`` without one. Swapping the order changes which hazard the
@@ -970,9 +1562,30 @@ def longitudinal_key(
             (data.node_kind(time), node) for time, node in enumerate(data.treatment_levels, 1)
         )
     )
+    engine = getattr(estimator, "_support_engine", None) or (str(estimator._estimator),)
+    ratio = _resolved_ratio(estimator, data)
+    # As on the point key (X121): the interval of the density route reads the fitted density
+    # ratio at each dose node. In sample a learned density adds error the influence-curve SE
+    # omits, so a row of a known density never covers a learned one. Out of fold the interval
+    # also depends on the learner's settings and bins, so a row covers only those it measured.
+    density_route = (
+        ratio == "density"
+        and engine in (("tmle",), ("sdr",))
+        and any(kind in ("continuous", "mixed") for kind in levels)
+    )
+    density_family: tuple[tuple[str, Any], ...] = (
+        (
+            ("density_learner", density_learner_signature(estimator.treatment_learner)),
+            ("density_bins", getattr(estimator, "density_bins", None)),
+        )
+        if density_route and cross_fitted
+        else (("density_learner_family", density_learner_family(estimator.treatment_learner)),)
+        if density_route
+        else ()
+    )
     key = SupportKey(
         kind="longitudinal",
-        engine=getattr(estimator, "_support_engine", None) or (str(estimator._estimator),),
+        engine=engine,
         family=frozenset(
             (
                 outcome_kind,
@@ -999,12 +1612,10 @@ def longitudinal_key(
             if cross_fitted
             else ("in_sample",)
         ),
-        dependence=_dependence(
-            _positive_mass_clusters(data), MINIMUM_LONGITUDINAL_INTERVAL_CLUSTERS
-        ),
+        dependence="",
         qualifiers=frozenset(
             (
-                *known_factors,
+                *known_nodes,
                 *(
                     (f"separable_first_cause_{separable_first}",)
                     if separable_first is not None
@@ -1017,7 +1628,8 @@ def longitudinal_key(
         ),
         options=(
             ("normalization", _option(estimator._normalization())),
-            ("ratio", _option(getattr(estimator, "ratio", "density"))),
+            ("ratio", _option(ratio)),
+            *density_family,
             ("survival_model", _option(estimator.survival_model)),
             ("targeting", _option(estimator.targeting)),
             ("isotonic", _option(estimator.isotonic)),
@@ -1025,7 +1637,13 @@ def longitudinal_key(
             ("hazard_pooling", _option(getattr(estimator, "hazard_pooling", "node"))),
             ("ratio_trim", getattr(estimator, "ratio_trim", None) is not None),
             ("markov_order", getattr(data, "markov_order", None) is not None),
+            # A node with declared atoms reads its law as atoms and a continuous part, and a
+            # policy can move mass between atoms, whether or not that node's cap is tuned, so
+            # only a row of a study at atoms covers it (X75).
+            ("dose_atoms", declares_dose_atoms(data)),
             ("tuned_cap", tuned_cap),
+            ("tuned_atoms", tuned_atoms),
+            ("fitted_policy", fitted_policy),
             *_stopping_options(estimator).items(),
             # A hazard fit with a covariate block at a node after the first runs the backward
             # pass (X70 parts (b1) and (b2)), a different estimator from the baseline hazard
@@ -1035,8 +1653,22 @@ def longitudinal_key(
                 estimator.survival_model == "hazard"
                 and any(getattr(data, "time_varying_names", ())[1:]),
             ),
+            # The delete-one-cluster jackknife (X54 (c)). No registered row lists it, so the
+            # fit reads experimental until its study registers.
+            *(
+                (("cluster_variance", "jackknife"),)
+                if getattr(estimator, "cluster_variance", "influence_curve") == "jackknife"
+                else ()
+            ),
         ),
     )
+    key = _with_dependence(key, data)
+    # X54 part (h), as for a point fit.
+    # The learners are chosen by column name; the key holds node positions.
+    adaptive = _adaptive_qualifiers(
+        key, _longitudinal_nuisance_learners(estimator, data, known_factors), data
+    )
+    key = replace(key, qualifiers=key.qualifiers | adaptive)
     learners = {
         "outcome": _learner_type(estimator.outcome_learner),
         "pseudo": _learner_type(estimator.pseudo_learner),
@@ -1103,12 +1735,11 @@ def structural_key(
         treatment=levels,
         weighting=_weighting(data),
         splitting=("cross_fitted",) if cross_fitted else ("in_sample",),
-        dependence=_dependence(
-            _positive_mass_clusters(data), MINIMUM_LONGITUDINAL_INTERVAL_CLUSTERS
-        ),
+        dependence="",
         qualifiers=frozenset(),
         options=(("covariate_features", bool(covariate_features)),),
     )
+    key = _with_dependence(key, data)
     learners = {
         "outcome": _learner_type(estimator.outcome_learner),
         "treatment": _learner_type(estimator.treatment_learner),
@@ -1322,6 +1953,8 @@ _KIND_NAMES: Final[Mapping[str, str]] = {
     "bootstrap_band": "studentized bootstrap band",
     "derived": "derived estimate",
     "wald_policy": "Wald interval, policy-weighted variance",
+    "restricted_mean": "restricted mean",
+    "restricted_mean_difference": "restricted mean difference",
 }
 
 
@@ -1441,6 +2074,10 @@ def support_for(
             reasons.append(f"Row {row.id} licenses no {_KIND_NAMES[kind]} for this estimate.")
     else:
         reasons.extend(text for shortfall_kind, text in row.shortfalls if shortfall_kind == kind)
+        adaptive = adaptive_nuisance_shortfall(classification, kind)
+        if adaptive is not None:
+            reasons.append(adaptive)
+            evidence.append("F28")
     for condition in classification.conditions:
         reasons.append(_sentence(condition.condition))
         if condition.roadmap is not None:
@@ -1470,6 +2107,47 @@ def support_for(
         row=row.id,
         limits=row.limits,
     )
+
+
+def adaptive_nuisance_shortfall(classification: Classification, kind: Kind) -> str | None:
+    """The shortfall of a clustered fit with an adaptive nuisance learner, if any.
+
+    It applies to every kind but ``point``, on a ``t``-tier fit whose key carries
+    ``adaptive_nuisance`` and has a row. An in-sample fit takes
+    :data:`ADAPTIVE_IN_SAMPLE_REASON`, by theory: no Donsker argument covers it at any cluster
+    count. A cross-fitted fit takes none when its row is one
+    ``few-cluster-adaptive-learners`` reaches
+    (:data:`cleverly._support_rows.ADAPTIVE_LEARNER_CELLS`) and its key carries
+    ``adaptive_nuisance_measured``: stacked ``TMLE`` at 10 to 40 clusters and cross-fitted
+    ``LTMLE`` at 20 or more, with the default library. Every other one takes
+    :data:`ADAPTIVE_UNMEASURED_REASON`. The sentence makes the estimate experimental; its
+    interval stays shown.
+
+    Parameters
+    ----------
+    classification : Classification
+        The fit's classification.
+    kind : str
+        The kind the estimate needs from its row.
+
+    Returns
+    -------
+    str or None
+        The sentence, or ``None`` when no shortfall applies.
+    """
+    from ._support_rows import ADAPTIVE_LEARNER_CELLS
+
+    row = classification.row
+    key = classification.key
+    if row is None or kind == "point" or ADAPTIVE_NUISANCE not in key.qualifiers:
+        return None
+    if key.dependence != "t":
+        return None
+    if "in_sample" in key.splitting:
+        return ADAPTIVE_IN_SAMPLE_REASON.format(row=row.id)
+    if row.id in ADAPTIVE_LEARNER_CELLS and ADAPTIVE_MEASURED in key.qualifiers:
+        return None
+    return ADAPTIVE_UNMEASURED_REASON.format(row=row.id)
 
 
 def classify(
@@ -1847,9 +2525,12 @@ def classify_longitudinal_fit(
     outcome_kind: str,
     cross_fitted: bool,
     known_factors: Iterable[str],
+    known_nodes: Iterable[str],
     has_msm: bool,
     regimen_kinds: Iterable[str],
     tuned_cap: bool = False,
+    tuned_atoms: bool = False,
+    fitted_policy: bool = False,
     separable_first: int | None = None,
 ) -> Classification | None:
     """Classify a longitudinal fit before any mechanism is fitted.
@@ -1869,13 +2550,19 @@ def classify_longitudinal_fit(
     cross_fitted : bool
         Whether the outer split holds more than one fold.
     known_factors : iterable of str
-        The known treatment and censoring factors.
+        The treatment and censoring columns whose factor the data declares known.
+    known_nodes : iterable of str
+        The same factors by role and node, ``known_treatment@t`` or ``known_censoring@t``.
     has_msm : bool
         Whether the fit reports working-model coefficients.
     regimen_kinds : iterable of str
         The kinds of regimen the fit reports: members of :data:`REGIMEN_KINDS`.
     tuned_cap : bool, default False
         Whether a regimen has a policy cap tuned on the data.
+    tuned_atoms : bool, default False
+        Whether a tuned cap moves a dose with declared atoms.
+    fitted_policy : bool, default False
+        Whether a regimen has a fitted-policy node.
     separable_first : int or None, default None
         The 1-based position of the cause a ``Separable`` regimen counts first, or ``None``.
 
@@ -1891,9 +2578,12 @@ def classify_longitudinal_fit(
             outcome_kind=outcome_kind,
             cross_fitted=cross_fitted,
             known_factors=known_factors,
+            known_nodes=known_nodes,
             has_msm=has_msm,
             regimen_kinds=regimen_kinds,
             tuned_cap=tuned_cap,
+            tuned_atoms=tuned_atoms,
+            fitted_policy=fitted_policy,
             separable_first=separable_first,
         )
         classification = classify_key(key, learners)

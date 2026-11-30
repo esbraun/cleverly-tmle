@@ -1,0 +1,21 @@
+=== option-ratio-trim-hazard declared run
+command: /home/user/cleverly-tmle/.venv/bin/python tests/canonical/option_ratio_trim_hazard/regenerate.py --output /root/x80-run-1 --jobs 4
+commit: dc1e5cdaa087ad73475a9d2b32b7fefa4963a389; upstream dc1e5cdaa087ad73475a9d2b32b7fefa4963a389
+clean tree: True
+cleverly 0.2.9 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 bb9eb63db07dc0b627f7b98803baea54f200738789af9d71a5472283fef5aafc
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-11-29T04:46:54+00:00
+finished: 2026-11-29T05:23:47+00:00
+wall seconds: 2212.5
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: 01043430f0b68e983c3a84756a7e733cc77699e763dc3a4345fbf4a83e7affe8
+sha256 performance-tests.csv: 9cbc4e1b8b6af226100573424f1896f4f4d043940125b034879aa8a1eaefb381
+sha256 properties.csv: d270d442e937b588764db548b21165aa9f9aab9ad1be9b40e72807e12dcaf151
+sha256 property-replicates.parquet: d4d2d5cc611bac44b726a67b21f8b08fd030370973625fad2600a8a4101f6d9b
+sha256 replicates.parquet: c0fde0609009c17067ce4b722be9a251993766a9685b24c1675dead623089924
+sha256 summary.csv: 237ccc680905a1eae3e2b976c9c06ef5e843dac882484ae1a72acbb056792f31
+

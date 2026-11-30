@@ -27,11 +27,13 @@ Reach for a different entry in four cases.
 | the adjustment set is large and mostly irrelevant | [collaborative TMLE](collaborative-tmle.md) |
 | you expect one nuisance to be inconsistent and still want an interval | a declared [known treatment mechanism](#known-treatment-mechanism), or [DR-TMLE](dr-tmle/index.md), whose one-wrong interval is established only in [the listed cases](dr-tmle/theorem.md#the-conditioning-terms-are-linear-in-one-error) |
 
-Three worked applied analyses cover this entry. The
+Four worked applied analyses cover this entry. The
 [point-treatment tutorial](../examples/point-treatment-tmle.ipynb) is the main one, and it also
 demonstrates the conditional-population effects below. The intervention axes have their own
 tutorial, [choosing a navigation policy](../examples/interventions.ipynb). Missing outcomes have theirs in
-[survey non-response](../examples/survey-nonresponse.ipynb).
+[survey non-response](../examples/survey-nonresponse.ipynb), and sampling weights, baseline
+strata and a missing treatment have theirs in
+[an interview of a sample of patients](../examples/sampling-weights.ipynb).
 
 ## The algorithm as implemented
 
@@ -267,7 +269,9 @@ strata and the bootstrap are admitted, with the rules of the next section.
 For a declared intermediate $Z$, `ControlledDirectEffect(intermediate=z)` targets the treatment
 contrast with $Z$ fixed at $z$. Its clever covariate composes the treatment, intermediate, and
 observation mechanisms. This is a controlled direct effect at a specified level. It is not a
-mediation decomposition.
+mediation decomposition. Its projection onto a basis of baseline modifiers,
+`ControlledDirectEffect(intermediate=z, contrast=ConditionalContrast(..., model=basis))`, is in
+[Conditional effects](conditional-effects.md#controlled-direct-effects).
 
 **Double robustness differs between these targets.** The natural-course mean is consistent if
 $m$ is right or if $\pi$ is right. An arm-indexed target with missingness is consistent if $Q$ is
@@ -485,9 +489,10 @@ $c = 2$.
 The last row follows from the package `SuperLearner`. For a classification task, its inner split
 stratifies on the learner target (`src/cleverly/learners/super_learner.py`), and the fold resolver
 raises when a class has one member (`src/cleverly/learners/crossfit.py`). With two rows in each
-class, every inner training set holds both classes. A `SuperLearner` with `task=None` counts when
-it infers a classification task from its target. The default learner for a binary role is a
-classification `SuperLearner`, so the rule applies when you pass no learner.
+class, every inner training set holds both classes. A classification role passes its task to a
+`SuperLearner` with `task=None` (`resolve_learner`), so that learner counts too, at any number of
+arms. The default learner for a binary role is a classification `SuperLearner`, so the rule
+applies when you pass no learner.
 
 The preflight reads the resolved learner of each role and fits nothing. It cannot see a
 `SuperLearner` nested inside a user pipeline or another wrapper. That learner can still fail
@@ -516,6 +521,8 @@ The [learned-nuisance weighted study](method-evidence/learned-weighted-point-tre
 also fits both nuisance regressions with those weights. Its learner-only control separates the
 target and selected plug-ins, while weighted targeting repairs the control under a correct
 treatment mechanism.
+[An interview of a sample of patients](../examples/sampling-weights.ipynb) fits the weighted ATE
+on a sample selected by a recorded covariate.
 
 `strata=` produces stratum-specific parameters. A stratum parameter is the marginal parameter of
 the law given $S=s$, for a fixed partition $S$ of the adjustment columns with $P(S=s)>0$. Every
@@ -527,7 +534,16 @@ Each stratum curve is $I(S=s) D_s / P_n(S=s)$. The table gives the construction 
 | arm means and contrasts, ATT, ATC, PAR, regimes, shifts, MSMs under every link, the natural-course mean in sample and stacked | the blocks in one pooled fluctuation |
 | incremental interventions (`incremental=`) | outcome blocks and treatment-mechanism blocks, alternating until both settle |
 | continuous-dose MSMs | as the MSMs above; a dose has no arm share |
+| a shift with a data-tuned cap | the blocks in one pooled fluctuation, with each stratum's tuner fitted on that stratum's rows and its tuning term added to the stratum curve |
 | `DRTMLE` at a non-empty `guard` | every equation and tilt in blocks, with every reduced regression fitted inside each stratum |
+
+A tuned cap inside strata estimates $\Phi_s(\theta_s)$, the mean under the cap tuned on the
+stratum's own dose law. Its tuning term is $\partial\Phi_s/\partial\theta_s'\,\mathrm{IF}_{\theta,s}$
+with the stratum's conditional quantile influence function, so the prefactor $I(S=s)/P_n(S=s)$
+enters once. The marginal row, labelled `ey_policy[<name>, stratum caps]`, is the
+$P_n(S=s)$-weighted mixture. It estimates the mean under the policy whose cap is each stratum's
+own quantile, which is not the parameter of the unstratified `DoseQuantile` fit, whose cap is the
+pooled quantile.
 
 The marginal estimate of an alternating group is the $P_n(S=s)$-weighted mixture of the stratum
 estimates. A linked MSM is the exception: its marginal coefficients come from their own
@@ -618,7 +634,7 @@ counts, so each arm must appear in two distinct clusters. See
 | `target_weights=` | whether the fluctuation carries the covariate as a weight or as a regressor | no. The weighted and clever-covariate forms solve the same equation |
 | `g_bounds=` | the treatment-mechanism truncation. `"auto"` is target-aware | it changes the finite-sample procedure. Report it with the support diagnostics |
 | `q_bounds=`, `submodel_alpha=` | the outcome scaling, and the logistic submodel bound | no. A cross-fitted fit of a continuous outcome refuses `q_bounds=None` |
-| `screen_treatment=`, `screen_threshold=`, `min_retain=` | covariate screening for the treatment mechanism | no |
+| `screen_treatment=`, `min_retain=` | keeps the treatment-mechanism covariates that predict the outcome with the treatment held fixed. See [covariate screening](#covariate-screening) | no. It changes the treatment-mechanism estimator |
 | `stopping=` | the rule that decides the score equation is solved. `"relative"` is the shipped test | it changes when the targeting stops and how the result judges the residual. See [stopping rules](#stopping-rules-step-bound-and-best-iterate) |
 | `step_bound=`, `step_search=` | the longest step of one iteration, and whether a line search sets its length | it changes the path of the iteration. The score equation is the same |
 | `iterate=` | which iterate of the walk the fit reports | it changes the reported fit only when the walk oscillates |
@@ -626,8 +642,12 @@ counts, so each arm must appear in two distinct clusters. See
 | `conditional_form=` | the ATT and ATC plug-in: the mean over the conditioning arm (`"arm_mean"`), or the declared-score weighted mean (`"known_score"`) | **yes.** The second is the TMLE of the model with a known mechanism and needs one. See [known treatment mechanism](#known-treatment-mechanism) |
 | `treatment_adjustment=` | the adjustment columns the treatment mechanism reads | **yes.** It restricts the statistical model. See [treatment-mechanism covariates](#treatment-mechanism-covariates) |
 | `cross_fit=`, `n_folds=`, `repeats=` | sample splitting for the nuisances | **yes.** See [CV-TMLE](cv-tmle.md). `cross_fit=True` with fewer than two folds is refused at construction |
+| `cluster_variance=` | `"jackknife"` replaces the cluster influence-curve variance with the delete-one-cluster jackknife. `TMLE` takes it on a stacked cross-fitted fit from 10 positive-mass clusters, under the experimental label, and refuses it before any learner in sample and below 10 ([cluster jackknife](inference.md#cluster-jackknife)) | no. It changes the variance estimator only |
 
 `submodel_alpha` bounds the logistic submodel. `alpha` is the interval's significance level.
+The interval's shape follows the estimate: [small-sample scale](inference.md#small-sample-scale)
+states when an unclustered estimate takes the logit interval, correlated MOVER or the skew-widened
+$t$, and the `interval_scale` column of `to_frame()` names the one each estimate used.
 
 ### Stopping rules, step bound and best iterate
 
@@ -726,11 +746,13 @@ $$
 \hat\psi \pm \bigl(z\,\widehat{\mathrm{se}} + \lvert r_n\rvert\bigr),
 $$
 
-on the scale the interval is built on: the logit or log scale for a transformed estimate, the
-log scale for a ratio. On an unclustered mean of a binary outcome, whose interval is built on the
-logit scale ([small-sample scale](inference.md#small-sample-scale)), the residual enters as
+on the scale the interval is built on ([small-sample scale](inference.md#small-sample-scale)):
+the logit or log scale for a transformed estimate, the log scale for a ratio. On an unclustered
+mean of a binary outcome, whose interval is built on the logit scale, the residual enters as
 $\lvert r_n\rvert / \bigl(\hat\psi(1 - \hat\psi)\bigr)$, the slope that carries the standard
-error. It covers whenever $\lvert Z\rvert \le z$, whatever $B$ is, so it keeps
+error. On an unclustered difference of two such means with recorded components (correlated
+MOVER) and on an unclustered estimate of a continuous outcome (the skew-widened $t$),
+$\lvert r_n\rvert$ is added to each side's half-width. It covers whenever $\lvert Z\rvert \le z$, whatever $B$ is, so it keeps
 its level asymptotically. `ParameterEstimate.rule_widened` records the widening, which every
 fit under `scaled_var` or `sample_size` sets. Each derived estimate inherits it with its own
 curve's mean: a contrast, a ratio, a transform, a stratum, a fold average, the median over
@@ -791,10 +813,14 @@ in sample at n = 2,000 on the `canonical-tmle` binary and continuous laws, under
 the Newton and the one-step walk. The widened interval covers 0.949 to 0.957 of the ATE. On the
 one-step walk a `scaled_var` residual reaches 0.01 SE on 0.854 (binary) and 0.999 (continuous) of
 draws. With every threshold eight times larger, so that the rule binds hard, the plain interval
-of the mean under treatment covers 0.837 and the widened one 0.977. The
-support rows `T52` cover these fits; a rule with `step_bound=` or `iterate="best"` reads
-`experimental`. The binary-outcome interval rows will be recomputed with the composed half-width
-when the planned small-sample interval for bounded estimates ships.
+of the mean under treatment covers 0.837 and the widened one 0.977.
+
+The support rows `T52` cover these fits; a rule with `step_bound=` or `iterate="best"` reads
+`experimental`. The committed rows record the identity interval. Read under the logit interval
+of a binary mean, they move no verdict (`tests/canonical/interval-audit-screen.csv`). A refit of
+the committed draws under MOVER and the skew-widened $t$ moves none either
+(`tests/canonical/asymmetric-audit-screen.csv`, with the refits in
+`tests/canonical/asymmetric-refit/option-stopping-point/`).
 
 #### What the result reports
 
@@ -1087,9 +1113,8 @@ the full set.
 
 The declaration restricts the observed-data model, and it does not change the estimand. The
 design carries a pinned text in `Identification.model_restrictions`. Every estimator on the design
-prints it as the first item under Assumptions in `summary(detail="full")`, and a low-level fit
-prints the same text from the data. The text
-reads, with $W_g$ written as `{name, name}`:
+prints it under Assumptions in `summary(detail="full")`, and a low-level fit prints the same text
+from the data. The text reads, with $W_g$ written as `{name, name}`:
 
 > statistical-model restriction, treatment-mechanism covariates {Wg}: the treatment mechanism
 > depends on the adjustment covariates only through {Wg}. It restricts the observed-data model and
@@ -1221,6 +1246,58 @@ A refusal covers each composition that has no meaning.
 The R fixture `ctmle_wg.json` checks the candidate pool of the restriction. See
 [treatment-mechanism covariates and the candidate pool](collaborative-tmle.md#treatment-mechanism-covariates-and-the-candidate-pool).
 
+### Covariate screening
+
+`screen_treatment=True` fits the treatment mechanism on a subset of $W_g$ chosen by the outcome.
+Inside each training set, $Y$ and every column of $[W_g,\ W_g \cdot T]$ are regressed on a basis
+$B(A)$ of the treatment, and a lasso of the outcome residual on the covariate residuals, weighted
+and standardized, chooses its penalty by cross-validation at the minimum (`lambda.min`). A
+covariate is kept when its main term or any of its products with $T$ is nonzero.
+`min_retain=` is the fewest kept; `None` is R's `min(ceil(n_eff / 20), p)`, with
+`n_eff = min(5 * smallest arm count, n)` on a discrete treatment and `n_eff = n` otherwise, so the
+default keeps every covariate unless $p$ is large next to the effective sample size. Below the
+floor, covariates are added in the order they enter the lasso path, then by their residual
+correlation with the outcome.
+
+| treatment | $B(A)$, held fixed | $T$, the interaction terms |
+| --- | --- | --- |
+| binary or categorical | intercept and drop-first arm indicators | the arm indicators |
+| continuous dose | intercept and a cubic spline with four interior quantile knots | the centred dose |
+| vector | each component's basis above | each component's terms above |
+
+The rule holds the treatment fixed because an exposure-only covariate (an instrument) predicts
+the outcome marginally through $A$, so a marginal outcome screen keeps it. Shortreed and
+Ertefaie (2017, Section 3) weight their propensity penalty by an outcome regression on $X$ and
+$A$ for this reason, adding treatment-covariate interactions under effect heterogeneity
+(Section 5). Brookhart et al. (2006, pages 1152 and 1155 to 1156) define the covariate roles by
+an outcome model that includes the exposure. Both report that exposure-only covariates inflate
+the variance without reducing bias, and that outcome-only covariates reduce it.
+
+A confounder dropped from the treatment mechanism leaves the estimate consistent when the
+outcome regression is consistent. The remainder is then first order in the outcome-regression
+error, so the influence-curve interval also needs that error to be $o_P(n^{-1/2})$, which a
+data-adaptive regression does not give ([DR-TMLE](dr-tmle/index.md) addresses this case). The
+estimate is biased when the outcome regression is not consistent. Brookhart et al. (2006, page 1156) advise
+against excluding an exposure-related covariate in a moderate-sized study unless it is known to
+be unrelated to the outcome. `lambda.min` errs towards keeping covariates, which reduces the
+risk of that bias and lets some exposure-only or noise covariates through. The
+selection is data-adaptive, so the plug-in robustness value refuses it (`screened` and
+`treatment_design` in [validation methods](validation-methods.md)).
+
+| | R `tmle` 2.1.1 `.prescreenW.g` | this package |
+| --- | --- | --- |
+| outcome model | lasso of $Y^\*$ on $W$ alone, family of $Q$ | lasso of the residuals after $B(A)$, squared loss, with $W \cdot T$ |
+| floor default | `min(ceil(n_eff / 20), p)` | the same; `n_eff = n` for a dose or vector, where R's binary rule gives 5 |
+| fill below the floor | `order(abs(cor(A, W)))`, ascending | lasso path entry, then residual correlation |
+| outcome-missingness model | screened with the same set | not screened |
+| where | the whole sample | each training set; the reported set is the whole-sample support |
+
+Partialling on $B(A)$ is done once per training set, and the penalty search then runs on the
+residuals. Inner folds keep each cluster whole and otherwise assign a unit by a fixed hash of
+its index, so the screen reads neither treatment nor outcome to split. The witnesses with their
+mutation controls are in `tests/unit/test_outcome_screen.py`: each law was checked on 200 seeds,
+the witness holding on every seed and each control failing on every seed.
+
 ### Known treatment mechanism
 
 A randomized trial fixes its treatment mechanism $g_0(a\mid W)$ by design. Declare it with
@@ -1348,8 +1425,8 @@ $g^d/g$, and the plug-in reads the observed treatment. A declared $g_0$ is the d
 $g_n=g_0$. The remainder is a product of the ratio error and the outcome error, so it is zero.
 The shipped curve at $(\bar Q_\infty,g_0)$ is therefore exact. The fit evaluates the discrete formula at the
 declaration. `tests/unit/test_known_treatment_mechanism.py` checks that the fit equals the fit
-whose learner returns $g_0$, at two and three arms. `ratio="classifier"` learns the ratio, so it
-is refused beside a declaration.
+whose learner returns $g_0$, at two and three arms. An explicit `ratio="classifier"` learns the ratio, so it
+is refused beside a declaration, and the default `ratio=None` resolves to the density route.
 
 **Weights.** A weighted fit estimates the parameter of the tilted law $dP_w = w\,dP/E[w]$
 (see the module docstring of `cleverly.data.weighting`) and divides by that law's mechanism. By Bayes' rule
@@ -1436,7 +1513,7 @@ rows.
 | replay and `refit` | carried. A refit of a known-mechanism fit reproduces it bit for bit |
 | `retarget`, the truncation curve, the MNAR tilt, and the omitted-variable bound | read the cached declared mechanism |
 | the omitted-variable `benchmark` | refused. A declared mechanism does not change when a covariate is dropped. Under `mechanism_law="sample"` it is refused too, because a refit without the covariates would still divide by the declaration that reads them |
-| `variable_importance` | not carried. Each candidate is a different treatment with no declaration |
+| `rank_exposures` | not carried. Each candidate is a different treatment with no declaration |
 
 A fit with `conditional_form="known_score"` (below) keeps that form in every reader that refits
 or re-solves through the estimator: the bootstrap, `refit`, `retarget`, the truncation curve, and
@@ -1446,7 +1523,7 @@ declared probability of the conditioning arm, the functional that form estimates
 the omitted-variable bound (with its contour, elements and robustness value) and the marginal
 sensitivity bound rebuild the ATT and ATC as the mean
 over the conditioning arm, so they refuse those two estimands of a known-score fit, and run on
-its other estimands. `variable_importance` fits each candidate treatment with the arm-mean form,
+its other estimands. `rank_exposures` fits each candidate treatment with the arm-mean form,
 because a candidate declares no mechanism. The figures read what the fit reports: the influence
 plot of the ATT draws the known-score curve, and the truncation-curve figure draws the carried
 sweep.
@@ -1457,7 +1534,7 @@ sweep.
 | --- | --- | --- |
 | `CTMLE`, or `CollaborativeTMLEMethod` on a declaring design | `CapabilityError` | C-TMLE selects or fits the mechanism, and the declaration leaves nothing to select or fit |
 | a continuous treatment | `CapabilityError` | the declaration gives arm probabilities, and a dose has a conditional density |
-| `policies=` with `ratio="classifier"` | `CapabilityError` | the classifier learns the ratio that the declaration fixes. Pass `ratio="density"` |
+| `policies=` with an explicit `ratio="classifier"` | `CapabilityError` | the classifier learns the ratio that the declaration fixes. Pass `ratio="density"` |
 | `treatment_delta=` | `CapabilityError` | a missing treatment needs $P(A=a\mid\Delta_A=1,W)$, which equals the design mechanism only when recording is independent of treatment given $W$ |
 | `screen_treatment=True` | `ValueError` | the screen selects covariates for the treatment learner, which the declaration replaces |
 | `DRTMLE(evaluation=...)` whose companion declares no mechanism | `CapabilityError` | the companion's mechanism must be its own declaration. Declare the same columns on an evaluation frame, or pass a `CausalData` companion that declares its own |
@@ -1570,6 +1647,12 @@ The conditions come from JCI, Theorem 6 and Corollary 3. The data cannot confirm
 C3 fails at an exceptional law, where the effect is zero for a share of units and the learner is
 consistent. The fold rules then have no fixed limit, and the interval can under-cover. Two
 registered studies measure the interval. The table gives their readings.
+
+The omitted-variable bound's limits need three more conditions of their own, stated with the bound
+([the bound of a learned-rule value](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)).
+C3ν: the Lemma 3 score of each fold's rule converges in $L^2$ to the score of a fixed rule. C4ν:
+$\lVert\hat g_v - g_0\rVert^2 = o_P(n^{-1/2})$ in each fold. C6ν: each fold norm $\nu_v^2$ stays
+away from 0.
 
 | study | laws | reading |
 | --- | --- | --- |
@@ -1802,12 +1885,15 @@ The key carries `rule_learner_ep`. The registered, gated
 [EP rule-learner study](method-evidence/learned-rule-ep.md) measures the default sieve with
 least squares, on unweighted rows with pooled targeting, `repeats=1` and no `id=`, at both RM30
 laws. Rows `T51` (the learned-rule value) and `T51.optimal` (the value of the optimal rule with
-the treatment mechanism supplied, `treatment_probabilities=`) label those fits supported. A
-declared sieve, fixed size, schedule or final learner reads experimental through its own
-condition, because the key holds neither choice; the declared `learned-rule-ep-declared` study
-(`tests/studies/learned_rule_ep_declared.py`, not yet run; its declared run
-`python -m tests.canonical.learned_rule_ep_declared.regenerate` holds the red-cell readings) measures a fixed-size B-spline sieve and
-a shallow gradient-boosting final learner, and the condition goes when it is registered. An EP
+the treatment mechanism supplied, `treatment_probabilities=`) label those fits supported.
+
+The registered, gated [declared-curve study](method-evidence/learned-rule-ep-declared.md) measures a
+fixed-size B-spline sieve and a shallow gradient-boosting final learner at both laws, and both
+rows cite it. The key holds neither choice, so any declared sieve, fixed size, schedule or final
+learner reads supported, and the interval then needs the fold rules to converge to a fixed rule
+(C3), which the package cannot check for the user's learner. The value of the optimal rule with
+a declared final learner reads experimental through its own condition: no limit is claimed for a
+final learner, and the study's cell for it states no verdict. An EP
 rule fit reports `rule_disagreement` for each split, as every learned rule does. Weights, clusters, fold targeting, `repeats`
 above 1, known regimes, a continuous outcome and, for the optimal value, an estimated $g$ read
 experimental too.
@@ -1827,6 +1913,12 @@ about 13% (SD 9%) of the error variance at n = 2,000 and 6.5% (SD 3%) at 4,000. 
 declared run each calibration draw also fits the fit whose rule is fixed at the EP limit rule,
 on the same draws. Its error variance is within about 1% of the learned fit's at both laws and
 about 2% for the optimal value, and its own SE ratios are 1.004, 1.011 and 0.996.
+
+With the declared sieve and the declared learner the interval is calibrated at n = 16,000 too:
+SE ratios 0.9965 and 0.9919 for the sieve and 0.9980 and 0.9956 for the learner at the two laws,
+and 0.9967 for the optimal value with the sieve, with coverage 0.9469 to 0.9501 (12,000 draws
+each). At n = 2,000 the SE ratios are 0.9289 and 0.9522 for the sieve and 1.0096 and 0.9544 for
+the learner, so a declared curve at that size can give an interval up to about 7% narrow.
 
 At the RM30 `exceptional` law the effect is zero everywhere, so C3 fails, and the interval
 under-covers: coverage 0.901 (99% interval 0.885 to 0.916) and SE ratio 0.833 at n = 2,000. No
@@ -1899,7 +1991,7 @@ learner, and its remedy names the stacked report or fewer strata, as for an arm 
 | the stacked report, `cv_evaluation=False` | admitted, experimental. Stratum $s$ targets $\sum_v (W_{v,s}/W_s)\Psi_{s,d_{nv}}(P_0)$ ([the stacked report](#learned-rules)) |
 | `id=` | refused before any learner under either report, [X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata): the clustered stratum variance and its $t$ reference are unchecked |
 | `targeting_scheme="fold"` | refused before any learner, [X61](../roadmap.md#x61-fold-targeting-and-fold-evaluation) part (b), as for every stratified fit |
-| the omitted-variable bound | refused, [X11](../roadmap.md#x11-learned-policy-follow-ups) part (n2): a stratum value needs the combined representer restricted to each fold's stratum rows, and no witness checks the marginal mixture's bias against the combined representer |
+| the omitted-variable bound | runs, with its limits. A stratum value reads the combined representer restricted to its stratum, $1\{S = s\} g^\star / (g\, p_s)$, and the marginal value the unrestricted one. Its limits' curve adds the stratum share's term |
 | `freeze_learned_rule`, the frozen-rule replay, `simulated_confounding`, the `refute` tests that hold the rules, `placebo` | admitted on one split, for the marginal and for each stratum. The placebo of a stratum reads against the stratum's outcome mean $E[Y \mid S = s]$, the value of every rule inside the stratum under the placebo law |
 
 `tests/unit/test_learned_rule_strata.py` checks the construction on an exact discrete law whose
@@ -1976,7 +2068,7 @@ $\tilde\psi^{s}_{0n}$.
 | `repeats` above 1 with `id=` | refused, row 8 of the table below |
 | `strata=` | admitted, experimental. Stratum $s$ targets $\sum_v (W_{v,s}/W_s)\,\Psi_{s,d_{nv}}(P_0)$, with $W_{v,s}$ the weight mass of fold $v$ in the stratum, and the shipped stratified fluctuation solves each stratum's pooled score under that weighting |
 | `strata=` with `id=` | refused, row 7 of the table below, as under fold evaluation |
-| the omitted-variable bound | refused as an implementation gap, [X11](../roadmap.md#x11-learned-policy-follow-ups) part (n2): its combined representer would average the fold rules with the weights $W_v/W$, and no witness checks its bias |
+| the omitted-variable bound | runs, with its limits. Its combined representer averages the fold rules with the weights $W_v/W$, and the limits' curve carries the estimated fold weights |
 
 The stacked report motivates its own use with clusters. When cluster sizes depend on the outcome,
 the fold-evaluated point carries a ratio bias of order $V/J$, and the stacked point a smaller one:
@@ -2096,7 +2188,9 @@ and a fit with an estimated $g$ moves the point by more than 0.01. A cross-fitte
 #### Contrasts with known regimes
 
 `TMLE(learned_rule=LearnedRule(), interventions=[Static(1)])` fits the learned rule beside known
-regimes. Each known regime $K$ of `interventions=` is one more column of the fit's regime set,
+regimes. The typed spelling is `LearnedRuleContrast(against=(Static(1),))`, and
+`OptimalRuleContrast(against=...)` is the same fit for the value of the optimal rule. Each
+estimates the engine fit bit for bit, and reports the same names. Each known regime $K$ of `interventions=` is one more column of the fit's regime set,
 after the learned rule, on the same folds, and one fluctuation targets every column. The fit
 reports three kinds of parameter. `ey_learned_rule[...]` is the learned-rule value of the
 fit's report, `ey_known_regime[K]` targets $\Psi_K(P_0)$, and `ate_learned_rule[... vs K]`
@@ -2139,12 +2233,14 @@ the record describes it.
 
 | composition | result |
 | --- | --- |
-| either report on rows, with pooled targeting, the plug-in rule and `repeats=1` | supported (rows `T44.fold_evaluated` and `T44.stacked`), measured by the [contrast study](method-evidence/learned-rule-contrast.md) beside `Static(1)` and `Static(0)` at n = 2,000 with ten folds. Each row labels the learned value, every known value and every contrast |
-| the in-sample fit, fold targeting, known weights, `id=`, `strata=`, a rule learner, `repeats` above 1, supplied treatment probabilities | admitted, experimental. The key carries the qualifier `known_regimes` beside an axis or qualifier that neither `T44` row declares |
+| either report on rows, with pooled targeting, the plug-in rule and `repeats=1`, beside `Static` regimes and known `Rule`s | supported (rows `T44.fold_evaluated` and `T44.stacked`), measured by the [contrast study](method-evidence/learned-rule-contrast.md) beside `Static(1)` and `Static(0)` at n = 2,000 with ten folds. Each row labels the learned value, every known value and every contrast |
+| any other known regime beside the rule, such as a `Stochastic` regime, on rows under either report with the same settings | supported (rows `T58.stochastic.<report>`, and `T58.combined.<report>` beside a natural course too), measured by the [comparators study](method-evidence/learned-rule-contrast-comparators.md). The key adds the qualifier `known_stochastic_regimes` (see "Stochastic regimes and the natural course beside a learned rule" under [Learned rules](#learned-rules)) |
+| `NaturalCourse()` beside the rule, on rows under either report with the same settings | supported (rows `T58.natural_course.<report>`), measured by the same study. The key adds the qualifier `natural_course` (see "Stochastic regimes and the natural course beside a learned rule" under [Learned rules](#learned-rules)) |
+| the in-sample fit, fold targeting, known weights, `id=`, `strata=`, a rule learner, `repeats` above 1, supplied treatment probabilities | admitted, experimental. The key carries the qualifier `known_regimes` beside an axis or qualifier that no `T44` or `T58` row declares |
 | `simultaneous=True`, the default | no band over a known value or a contrast, [X11](../roadmap.md#x11-learned-policy-follow-ups) (c2). The fit skips the band and `summary()` says why, as for a Student $t$ reference, and `simultaneous_bands()` called on those estimates raises `CapabilityError` (`inference_gap`). The stratified band of the learned-rule value alone still runs when only `ey_learned_rule` is requested |
 | `policies=`, `incremental=` or `msm=` | refused, X11 (c2), row 2 of the table below |
 | `repeats` above 1 with `id=`, and `strata=` with `id=` | refused, rows 8 and 7 |
-| the omitted-variable bound | the bound of each value runs, the learned-rule value as a point bound and each known value as a regime bound. The bound of a contrast refuses, X11 (n2) |
+| the omitted-variable bound | the bound of each value runs, the learned-rule value with its limits and each known value as a regime bound. The bound of a contrast runs, with its limits, and representer $(g^\star - K)/g$ |
 
 `tests/unit/test_learned_rule_contrast.py` holds the witnesses. At unequal folds with a
 misspecified outcome regression, the contrast's point, variance and curve equal the difference
@@ -2174,6 +2270,69 @@ contrasts cover 0.04 to 0.09, and as if independent their SE ratios are 1.34 to 
 counts, `reference=` naming the rule, dynamic known rules and more than two known regimes share
 the rows' key and rest on the witnesses above.
 
+#### Stochastic regimes and the natural course beside a learned rule
+
+A known `Stochastic` regime is one more column of the regime set, with density $g^\star$, so its
+curve is the shipped regime curve
+$D_K = g^\star(A \mid W)/g_n(A \mid W)\,(Y - \bar Q^*_K(A, W)) + \sum_a g^\star(a \mid W)\bar
+Q^*_K(a, W) - \psi_K$. Every check that admits a known regime admits it, and the contrast is the
+difference of curves as above. A known `Rule` reduces bit for bit to a one-hot column, which T44
+measures. A density that is not one-hot changes the clever covariate, the variance and the
+covariance with the learned column, so the support key marks it with the qualifier
+`known_stochastic_regimes` unless every regime is exactly a `Static` or a known `Rule`.
+
+`NaturalCourse()` declares the mean of the observed outcome, $\mu_0 = E_0 Y$, as a comparator.
+`LearnedRuleContrast(against=(NaturalCourse(),))` reports `ey_learned_rule[...]`,
+`ey_natural_course[natural course]` and `ate_learned_rule[... vs natural course]`, which targets
+$\tilde\psi_{0n} - \mu_0$. Under consistency that is $E[Y^{d}] - E[Y^{g_0}]$, the gain over
+current practice. The engine spelling passes it in `interventions=` beside a `learned_rule=`.
+
+The natural course stays outside the regime set, the joint fluctuation and the density array.
+Its point is the fold mean $\sum_v (1/V)\bar Y_v$ under fold evaluation and $\bar Y$ under the
+stacked report or in sample, with the curve $D_N = Y - \bar Y_{v(i)}$ or $Y - \bar Y$. The
+contrast's curve is $D_L - D_N$ under the report's variance rule. Because the natural course
+never enters the fluctuation, a fit beside `[Static(0), coin, NaturalCourse()]` reports the
+learned and regime columns of the fit beside `[Static(0), coin]` bit for bit.
+
+The variance results differ from the shared-$g$ case above. Write $P = \Pi(D_L \mid T_g)$.
+
+| case | reported variance of the natural-course contrast |
+| --- | --- |
+| $\bar Q$ consistent | consistent, since $P = 0$ |
+| $g$ known (`treatment_probabilities=`) | consistent, since no projection arises |
+| $\bar Q$ misspecified, $g$ by maximum likelihood in a correct model | no conservativeness result. $\bar Y$ reads no $g$, so the true curve is $(D_L - P) - D_N$, and the reported $\mathrm{Var}(D_L - D_N)$ exceeds the true variance by $\mathrm{Var}(P) - 2\,\mathrm{Cov}(D_N, P)$, which can take either sign. On RM30's `misspecified_limit` law the predicted reported over true SE is about 0.998 (`tests/unit/test_learned_rule_contrast_comparators_design.py`) |
+| flexible or misspecified $g$ | neither result, as for T44 |
+
+The contrasts against `Static`, `Rule` and `Stochastic` regimes keep the shared-$g$ argument
+above.
+
+| composition | result |
+| --- | --- |
+| `NaturalCourse()` as the only regime of a fit without `learned_rule=` | refused (`api_redirection`) to `NaturalCourseMean()`, which estimates $E[Y]$ |
+| `NaturalCourse()` beside known regimes without a learned rule, in `RegimeMean`, `RegimeContrast` or a longitudinal regimen | refused (`implementation_gap`): a regime fit has no natural-course column. A known regime against the natural course is [X11](../roadmap.md#x11-learned-policy-follow-ups) part (c4), and `PopulationAttributableRisk(reference=a)` gives $E[Y] - E[Y^a]$ for a static arm |
+| two natural courses (`DataError`), or two comparators with one name | refused as declaration errors |
+| `intermediate=` beside a natural course | refused (`different_estimand`). The learned value holds the intermediate at a level and the natural course does not hold it |
+| `ey_natural_course` without a declared natural course | refused as a declaration error |
+| fold-evaluated `strata=` | refused with the stratified fold-evaluated refusal, [X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata) |
+| the omitted-variable bound | `ey_natural_course` refuses, since it has no confounding to bound. Its contrast runs, with its limits, and representer $g^\star/g - 1$ |
+| `simulated_confounding` | the contrast replays: the frozen rule (or, for the optimal rule, the relearned rule) beside the natural course, whose cell is the perturbed outcome mean. `ey_natural_course` refuses (`invalid_declaration`): it is $E[Y]$, which no simulated common cause moves |
+
+`tests/unit/test_learned_rule_natural_course.py` and `tests/unit/test_learned_rule_contrast_study.py`
+hold the witnesses. The natural course's point is the fold-weighted mean outcome exactly, under
+both reports. The natural-course-only fit equals a stub-rule fit's value minus
+$\sum_v (1/V)\bar Y_v$, built longhand.
+
+The combined fit's learned and regime columns equal the fit
+without the natural course bit for bit, and dropping $D_N$ from the curve fails the Gateaux
+check in `tests/unit/test_influence_gateaux_learned_rule_contrast.py`. A one-hot `Stochastic`
+equals the known `Rule` of the same plan bit for bit, and the offer
+$0.5\,\mathbb 1\{W_1 > 0\}$ differs from its one-hot rounding. The
+[comparators study](method-evidence/learned-rule-contrast-comparators.md) (`T58`) passed every
+verdict at n = 2,000 beside `Static(0)`, two known stochastic regimes and the natural course, so
+its rows `T58.combined`, `T58.stochastic` and `T58.natural_course` are registered for each report.
+The contrast against the stochastic `offer` regime reads an SE about 2% small (SE ratio 0.977, 99%
+interval 0.959 to 0.996), inside the calibration band, and the rows' limits say so.
+
 #### More than two arms
 
 On a treatment with $K > 2$ arms the plug-in rule is
@@ -2199,7 +2358,7 @@ assigns that arm.
 | the plug-in rule under the fold-evaluated report on rows, at three arms | admitted, experimental. The key's treatment reads `arms3` in place of `binary`. The [three-arm study](method-evidence/learned-rule-arms.md) registered row `T45` for it, and the row was withdrawn when the study's conservative coverage cell failed under the shipped logit interval |
 | the plug-in rule under the stacked report or in sample, fold targeting, known weights, `id=`, `strata=`, `repeats` above 1 on rows, and known regimes beside the rule; and every fit over four or more arms | admitted, experimental. The key's treatment reads `arms3` or `arms4` and above, and no row declares these compositions |
 | `LearnedRule(loss="blip")` or `loss="weighted_classification"` | refused, row 4 of the table below, [X11](../roadmap.md#x11-learned-policy-follow-ups) (d2). Both pseudo-outcomes compare two arms. The remedy is the plug-in rule `LearnedRule()`, or a fixed rule `TMLE(interventions=[Rule(..., rule_kind="known")])` |
-| the omitted-variable bound | refused, X11 (n2): no witness checks the bias of a learned argmax rule against the combined representer over every arm. A fixed rule's regime bound covers every arm |
+| the omitted-variable bound | runs, with its limits, and the combined representer averages the fold rules' one-hot densities over every arm |
 | `simulated_confounding` and the `refute` tests that hold the rules | run, with each row's realized arm held fixed. Over more than two arms `simulated_confounding` swaps one declared `arm_pair`, as for any multi-arm fit |
 
 `tests/unit/test_learned_rule_arms.py` holds the witnesses. At two arms six configurations
@@ -2284,13 +2443,13 @@ estimator, which is valid there, is a different estimator, and
 | `weights=`, fixed, with known $g$ supplied as the weighted population's $g_w$ | supported, row `T57.weighted` of the [optimal-compositions study](method-evidence/learned-rule-optimal-compositions.md). The target is the optimal value of the weighted population, $\Psi^w_{d_0^w}(P_w)$ below. The key cannot tell $g_w$ from the design $g_0$, the Fix-16 case below |
 | `weights=`, estimated, or with an estimated $g$ | admitted, experimental |
 | `strata=` | with known $g$ under the fold-evaluated report, supported, row `T57.strata`; otherwise experimental. Each stratum targets its own optimal value, and the marginal estimate $\Psi_{d_0}$ |
-| known regimes beside it (`interventions=`, `reference=`) | with known $g$ under the fold-evaluated report, supported, row `T57.known_regimes`; otherwise experimental. The fit reports `ey_known_regime[...]` and the contrasts `ate_optimal_rule[...]`, $\Psi_{d_0} - \Psi_{d_k}$ |
+| known regimes beside it (`interventions=`, `reference=`, or `OptimalRuleContrast(against=...)`) | with known $g$ under the fold-evaluated report, `Static` regimes and known `Rule`s, supported, row `T57.known_regimes`; otherwise experimental. The fit reports `ey_known_regime[...]` and the contrasts `ate_optimal_rule[...]`, $\Psi_{d_0} - \Psi_{d_k}$. A `Stochastic` regime or `NaturalCourse()` beside it adds a qualifier that no row declares, so it reads experimental |
 | `cross_fit=False` | with known $g$ and a parametric outcome learner, supported, row `T57.in_sample`; otherwise experimental. The in-sample TMLE of the full-sample rule's value, under C5a |
 | `intermediate=` with the plug-in rule, and `OptimalRuleValue(intermediate=z)` | with known $g$ under the fold-evaluated report, supported, row `T57.intermediate`; otherwise experimental. Each level targets $\Psi^z_{d_0^z}$ |
 | `ey_learned_rule` or `ate_learned_rule` beside it, or `ate_optimal_rule` without it | refused as a declaration, row 2: the names would read one estimate as two targets |
 | strata with `id=`, a rule learner with `intermediate=`, and every other row of the table below | refused as for the learned-rule value with the same setting, with the same text |
-| the omitted-variable bound | an asymmetric point bound on rows, known weights, clusters, fold targeting and in sample, with the strengths read uniformly over every regime. Its lower side is the learned-rule bound and its upper side reads $\nu^2_{\sup} = E[\max_a 1/g(a \mid W)]$ ([the point bound of the value of the optimal rule](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)). The limits and `benchmark()` refuse, and strata, known regimes, an intermediate and the other learned-rule (n2) settings refuse with the learned-rule reason |
-| `simulated_confounding` | each cell relearns the rule on the fit's folds and repeat seeds, so it reads the optimal value of its perturbed law ([the simulated common-cause surface](validation-methods.md#simulated-common-cause-stress-surface)). Known regimes, strata and an intermediate refuse. The E-value and the missingness tilt keep their F27 rows. The `refute` tests run as on the learned-rule value |
+| the omitted-variable bound | an asymmetric bound in every setting of the learned-rule bound and beside known regimes, with the strengths read uniformly over every regime; for the contrast with the natural course, over every deterministic rule and the fold rules' average regime only. One side is the learned-rule bound, and the side the rule's value pushes (the lower side of comparator minus rule) reads the largest second moment over regimes at each row, $\nu^2_{\sup} = E[\max_a 1/g(a \mid W)]$ for the plain value ([the bound of the value of the optimal rule](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)). Its limits run: the learned-rule side reads the learned-rule limits, and the other side the exact known $\nu^2_{\sup}$ or, with an estimated mechanism, a doubly robust majorant of it. `benchmark()` runs with an estimated mechanism, with gains uniform over every regime of the remaining covariates and `rho = 1`, and keeps the known-treatment refusal with a known one ([benchmarks of learned-rule values](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)) |
+| `simulated_confounding` | each cell relearns the rule on the fit's folds and repeat seeds, so it reads the optimal value of its perturbed law ([the simulated common-cause surface](validation-methods.md#simulated-common-cause-stress-surface)). Beside known regimes or a natural course the comparators stay at their stored densities; with strata the rule is relearned once per fold for every stratum; at a level of the intermediate the level's rules are relearned. The E-value and the missingness tilt keep their F27 rows. The `refute` tests run as on the learned-rule value |
 
 Every composition decomposes the error as above, under the setting's law:
 
@@ -2442,6 +2601,18 @@ $q_0(z \mid a, W)$ is bounded away from 0 at every arm $a$. C3 asks for a limiti
 level separately, and C6 admits the intermediate on complete data. Missing outcomes keep row 5 of
 the table below.
 
+The fit at level $z$ needs a positive-weight row, with an observed outcome under `delta=`, in
+every (arm, $Z = z$) cell it reads, and it refuses with a `DataError` before any learner
+otherwise, because $\bar Q_0(a, z, \cdot)$ and so the level's value are not identified on an empty
+cell. Inside each baseline stratum it reads every arm. In the whole sample it reads every arm,
+except that a fit of known-regime values and contrasts reads only the arms its regimes assign,
+and a fit of `ey1` or `ey0` only that arm. The check applies to every controlled-direct-effect
+fit, each bootstrap replicate included (a refused replicate is dropped and counted in
+`n_failed`). The two levels are different parameters: a study estimand at one level fits that
+level only, and `TMLE.fit`, which reports both, refuses when either is not identified and names
+the other level as a fit of its own when it passes. `tests/unit/test_learned_rule_intermediate.py`
+(`TestTheEmptyLevelCell`) holds the witnesses.
+
 | composition | result |
 | --- | --- |
 | the plug-in rule under the fold-evaluated report on rows | admitted, supported at each level (row `T47`) |
@@ -2451,9 +2622,9 @@ the table below.
 | missing outcomes, `delta=` | refused, row 5, [F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions) |
 | `strata=` under `cv_evaluation=True` | refused, the [X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata) refusal of an intermediate variable beside fold-evaluated strata. The remedy is the stacked report |
 | `LearnedRuleValue(intermediate=z)` beside `PointTreatment(intermediate=...)` | runs: the method layer fits the engine's level-$z$ result, the same numbers bit for bit. A learned-rule estimand without `intermediate=` on such a design, or with it on a design without one, refuses as a declaration error. `OptimalRuleValue(intermediate=z)` runs the same way |
-| the omitted-variable bound of every name of the fit | refused, X11 (n2). No witness checks the bias of a learned rule at a level of $Z$ against its combined representer. A fixed rule's regime bound covers the controlled direct effect |
-| `simulated_confounding` and the E-value | refused. An engine fit records no identification metadata for `simulated_confounding`. A method-layer fit (`LearnedRuleValue(intermediate=z)`) refuses with X11 (j4): the replay would freeze the rules learned at the level and flip the treatment or the intermediate, and no witness checks that. The E-value keeps its F27 row |
-| `refute`, and a `FrozenLearnedRule` replay | run at the level the rules were frozen from. A replay at another level, or `TMLE.fit` with `intermediate=` and a frozen rule, refuses, because each level learns its own rules. The placebo of a level, a known-regime value beside it or a stratum alias refuses, X11 (j4): the placebo permutes $A$ alone, so every rule's value at $z$ is $E_W E(Y \mid Z = z, W)$, not $E[Y]$, and that value needs its own regression. The placebo of a contrast beside a known regime runs against 0. `random_common_cause` and `subset` run |
+| the omitted-variable bound of every name of the fit | runs, with its limits. At level $z$ the representer is $1\{Z = z\} g^\star_z(A \mid W) / (g(A \mid W)\, q(z \mid A, W))$ |
+| `simulated_confounding` and the E-value | a method-layer fit (`LearnedRuleValue(intermediate=z)`) replays the rules frozen at the level, and `OptimalRuleValue(intermediate=z)` relearns them, with every cell holding $Z = z$; a treatment strength keeps the F15 refusal. An engine fit records no identification metadata for `simulated_confounding`. The E-value keeps its F27 row |
+| `refute`, and a `FrozenLearnedRule` replay | run at the level the rules were frozen from. A replay at another level, or `TMLE.fit` with `intermediate=` and a frozen rule, refuses, because each level learns its own rules. The placebo permutes $A$ alone, so every rule's value at $z$ is $E_W E(Y \mid Z = z, W)$, not $E[Y]$; the placebo of a level, a known-regime value beside it or a stratum alias reads against a TMLE of that value with $Z$ as the treatment, and the reading is descriptive ([refutation operations](validation-methods.md#refutation-operations)). The placebo of a contrast beside a known regime runs against 0. `random_common_cause` and `subset` run |
 
 Each level's result records its rules under `result.extra["learned_rule"]`, whose
 `intermediate_name` and `intermediate_level` name the level, and whose summary line says that the
@@ -2561,38 +2732,47 @@ A fit of several splits has one rule per row in each split. So `freeze_learned_r
 `truncation_curve` refuses it too, because its sweep combines the splits by their median. Each
 refusal names a refit with `repeats=1`, and `placebo` runs on every split.
 
-The omitted-variable bound holds the fold rules of one split fixed. The value is then the regime
-functional of the stochastic regime that averages the $V$ rules, and the bound reads its
-representer from `fold_rules`
+The omitted-variable bound holds the fold rules fixed. The value is then the regime functional of
+the stochastic regime that averages the $V$ rules with the report's fold weights, and the bound
+reads its representer from `fold_rules`
 ([omitted-variable bounds](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)).
 
-The bound of a cross-fitted fit is a point bound: its limits and `benchmark()` refuse. The
-in-sample fit's bound publishes its limits ([one rule fitted on all rows](#learned-rules)),
-and its `benchmark()` refuses too. Its one rule is every row's rule, so a short model that holds
-it fixed is well posed, and that benchmark is not built.
+Each limit adds to its end of the bound the sampling uncertainty of the estimate and of the bias.
+Under cross-fitting the bias it reads is a fold-norm scale, each fold's rule scored only on the
+rows it was not learned from, and a limit is clamped at the end of its point bound. The limits
+are refused (C6ν) when fewer than 10 effective held-out units carry a fold norm, or when a fold
+norm estimate is not more than two standard errors above 0. The units are the rows where the rule
+differs from a contrast's comparator, or a value's rows in its population, and they are clusters
+on a clustered fit
+([the fold-norm scale](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)). The in-sample fit's limits read
+the point scale ([one rule fitted on all rows](#learned-rules)). `benchmark()` refits the short
+model with every fold rule held fixed, or with the in-sample fit's one rule, so both models value
+the same rules. It runs when no rule reads a dropped covariate, and otherwise refuses with
+`invalid_declaration`: an EP rule reads its modifiers, and every other rule reads every covariate
+([benchmarks of learned-rule values](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)).
 
-The bound of a fit of several splits refuses as
-an implementation gap, because the bound of their mean would read the average of every split's fold
-rules, which is not built. So does a fit with baseline strata
-([baseline strata of a learned rule](#learned-rules)), and so does the stacked report, whose
-value averages the fold rules with the weights $W_v/W$ rather than $1/V$.
-On a fit with known regimes the bound of each value runs, and the bound of a contrast refuses
-([contrasts with known regimes](#learned-rules)).
-So does a fit over more than two arms ([more than two arms](#learned-rules)), and so does a fit
-with an intermediate ([an intermediate held at each level](#learned-rules)).
-[X11](../roadmap.md#x11-learned-policy-follow-ups) part (n2) holds the limits, the benchmark, the
-mean over splits, the strata, the stacked report, the contrasts, more than two arms and the
-intermediate. A
-`FrozenLearnedRule` replay refuses, because it holds no fold rule.
+The bound and its limits run in every setting the fit admits. The bound of a fit of several splits reads
+the mean of every split's regime as one draw and is centred at the reported mean. The stacked
+report weights each fold's rule by its fold's share $W_v/W$ of the weight mass. A stratum value
+restricts the representer to its stratum, a fit over more than two arms averages the rules over
+every arm, and at a level of an intermediate the representer divides by the level's mechanism too.
+A contrast with a known regime or the natural course reads the difference of the two
+representers.
 
-A fit of the value of the optimal rule gets an asymmetric point bound in the same settings: its
-lower side is the learned-rule bound above, and its upper side adds the bound over every rule,
-with $\nu^2_{\sup} = E[\max_a 1/g(a \mid W)]$
-([the point bound of the value of the optimal rule](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)).
-Its limits refuse, the in-sample fit's included, and so do `benchmark()` and the settings above
-that the learned-rule bound refuses, each with the learned-rule reason, and known regimes beside
-it. Its `simulated_confounding` relearns the rule in every cell on the fit's folds and repeat seeds, at any
-`repeats`, and refuses known regimes, strata and an intermediate.
+The [learned-rule omitted-variable bound limits](method-evidence/learned-rule-ovb-limits.md) study licenses the limits on the fits it measured, and any other fit reads them as descriptive. A `FrozenLearnedRule` replay refuses, because it holds no fold rule.
+
+A fit of the value of the optimal rule gets an asymmetric bound in the same settings: one side is
+the learned-rule bound above, and the side the rule's value pushes adds the bound over every rule,
+with $\nu^2_{\sup} = E[\max_a 1/g(a \mid W)]$ for the plain value
+([the bound of the value of the optimal rule](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)).
+Its limits read the learned-rule limits on one side, and on the other the exact $\nu^2_{\sup}$ when
+the mechanism is known or a doubly robust majorant of it when it is estimated. With an estimated
+mechanism `benchmark()` reads the largest treatment gain over every regime of the remaining
+covariates, with `rho = 1`, and with a known one it refuses. Beside known regimes
+the contrast `ate_optimal_rule` gets the same asymmetric bound. The doubly robust estimate of
+$\nu^2_{\sup}$ runs only with a known treatment mechanism and no intermediate, and refuses
+otherwise ([F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions)). Its `simulated_confounding` relearns the rule in every cell on the fit's folds and repeat seeds, at any
+`repeats`, beside known regimes or a natural course, with strata and at a level of the intermediate.
 
 The E-value and the missingness tilt read `unavailable`, because the package does not implement
 them for this target, and
@@ -2641,16 +2821,68 @@ declared derivative of the inverse must equal $1 / d'(a)$ from a central differe
 depend on the observed-data law, and a fit accepts no other value. A policy that fails these
 checks is refused before any nuisance fit.
 
+A cap may instead come from the data through a tuner, `Shift(delta, cap=DoseQuantile(q),
+target=...)` or `cap=SupportBoundary(...)`, with the two targets and the atom rules stated in
+[data-tuned caps and fitted policies](longitudinal-tmle.md#data-tuned-caps-and-fitted-policies).
+At a point treatment the tuned cap composes with `dose_atoms=`, `strata=` (above), a missing
+outcome and an intermediate. With `delta=` every dose is observed, so the tuner reads every row
+and its influence function is unchanged, and the derivative of the mean in the cap is the kernel
+average at the respondent outcome regression. A tuner fitted on the respondents alone would
+estimate the quantile of the respondent dose law, which differs from the dose law when response
+depends on the dose. With `intermediate=` the tuner reads the dose law, which $Z$ does not change,
+and each level $z$ carries its own term
+$\partial\Phi_z/\partial\theta'\,\mathrm{IF}_\theta$ with the outcome regression read at
+$(c(W), z, W)$. A `FittedPolicy` takes the fold-average target as at a longitudinal node: `fit`
+reads each outer fold's training covariates, treatment and outcome, and fold $v$'s held-out rows
+are evaluated under fold $v$'s returned policy.
+
 On a categorical treatment the ratio is the discrete formula
 $g^d(b \mid w) = \sum_a 1\{d(a, w) = b\}\, g(a \mid w)$, and a map must return a level of the
 treatment. `RiskRatioTilt` reports on its own axis, `ey_rr_tilt` and `ate_rr_tilt`, and needs the
 levels 0 and 1. A randomized policy reports one mean. That mean and its influence curve are the
 mixtures of the branch means and curves, with the known probabilities as weights.
 
-`ratio="classifier"` replaces the density with the stacked classification of Section 5.4 of
-Díaz et al. (2023). The treatment learner classifies an observed row against its policy copy,
-and the ratio is the odds $u / (1 - u)$. This route fits no density, so the support report gives
+The mixture needs a randomizer with finitely many values of known probability, the
+`Randomizer` of Díaz, Williams, Hoffman and Schenck (2023), Section 2. A `randomizer=` that is
+not a `Randomizer`, such as a continuous draw, raises `CapabilityError` (`implementation_gap`)
+when the `ModifiedPolicy` is built, before any data are read. A uniform draw compared with
+`delta` is the two-point randomizer `Randomizer((True, False), (delta, 1 - delta))`, which the
+fit accepts. [X64](../roadmap.md#x64-intervention-and-policy-declarations) tracks a continuous
+randomizer (`tests/unit/test_policy_randomizer_refusal.py`).
+
+On a continuous or vector dose the default `ratio=None` resolves to `ratio="classifier"`, which
+replaces the density with the stacked classification of Section 5.4 of Díaz et al. (2023). The
+treatment learner classifies an observed row against its policy copy, and the ratio is the odds
+$u / (1 - u)$. `ratio="density"`, a set `density_bins=`, a learner that declares `bin_design`,
+and the estimators that read the density only resolve to the binned density instead.
+[The density-ratio route](scope-and-refusals.md#density-ratio-route) gives every rule, the record
+the result keeps, and the warning of an isolated dose cluster on the classifier route. This route fits no density, so the support report gives
 `min_density` and `unsupported` as `None` and says that they are not measured.
+
+On a dose of one column the stacked design is $[a$, the declared atoms' indicators, the step
+columns, $h]$. By Equation (3) the true ratio jumps in $a$ only where an indicator jumps: per
+smooth piece $k$ of a branch's lowered map, $s_k(a) = 1\{b_k(a)$ finite, $b_k(a) \in I_k,
+L \le b_k(a) \le U\}$, and per identity piece $j$, $t_j(a) = 1\{a \in J_j\}$. A smooth
+classifier cannot place those jumps from $a$ alone, so they are appended as columns (a learner
+with `policy_steps = "omit"` gets none).
+
+$[L, U]$ is the declared support. Without one, each fold
+reads a side of its fitted training rows' observed range, off the declared atoms and at risk at a
+longitudinal node, only when some training row's image $b_k(a)$ passes it, and reads the other
+side as infinite. The heuristic keeps the step one shift inside a bounded dose's edge, which the
+sample's extreme approaches, and leaves a held-out row beyond a side no training row reaches
+without a spurious zero; the columns are features, so the estimand does not change. A column
+constant on a fold's training rows, or equal there to an atom indicator, is dropped. A vector
+dose takes no step columns. Witnesses W11a to W11e are in `tests/unit/test_classifier_policy_steps.py`.
+
+The study that will gate this default, `mtp-density-tails`, is declared and has not run yet. It
+gates the classifier route's interval calibration on two laws: G, a Gaussian dose with an
+unbounded ratio, and T, the same dose truncated with a capped shift. S is a dose with Student-t
+tails of 5 degrees of freedom, whose influence curve has an infinite fourth moment. Its SE ratio
+then spreads more widely than the calibration rule's sizing allows at any feasible replicate
+count.
+The study therefore reports calibration on S as a reading with no verdict, and makes no gated
+claim for it ([`tests/studies/canonical_mtp_density_tails.py`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/canonical_mtp_density_tails.py)).
 
 Evidence: `tests/unit/test_policy_point_exact.py` checks the ratio and the influence curve of each
 class on the exact laws of `tests/discrete_law_policy_point.py`. Its mutation controls drop the
@@ -2658,19 +2890,23 @@ inverse and the Jacobian, and each control fails. `tests/unit/test_influence_gat
 checks the tilt on `tests/discrete_law.py`. The registered study is
 [`policy-point-mtp`](method-evidence/point-modified-treatment-policies.md).
 
-The bin count limits the density route at a point treatment as it does at a longitudinal node. The
-default `density_bins=None` grows the count with the sample, `max(20, ceil(2 n^(1/3)))`. A
-growing count is necessary for a consistent density, and the hazard learner must also be
-consistent.
+The density route at a point treatment uses the grid and the reading of a longitudinal node
+([the grid and reading paragraphs](longitudinal-tmle.md#modified-treatment-policies-at-a-node)):
+an equal-mass core of `density_bins` bins, refined in the outer bins, read as a corrected log
+frequency polygon whose segments break at empty bins, at bins of probability at most $10^{-10}$
+and at a declared support. The default `density_bins=None` grows the core count with the sample,
+`max(20, ceil(2 n^(1/3)))`, and the hazard learner must also be consistent. An explicit
+`density_bins=` is used as given, and the memory paragraph there applies here too.
 
-An explicit `density_bins=` is used as given. The memory paragraph of the
-[longitudinal section](longitudinal-tmle.md#modified-treatment-policies-at-a-node) applies here
-too. A coarse count
-inflates the influence curve where the tail bins are wide, so the intervals are conservative.
-When efficiency matters, use `ratio="classifier"` with a flexible classifier, or set
-`density_bins=` higher. The
-[longitudinal section](longitudinal-tmle.md#modified-treatment-policies-at-a-node) gives the
-measurements.
+`treatment_support=Support(lower, upper)` declares the support of the dose given the covariates.
+Besides the refusals of a dose or a policy outside it, it drives the reading: each row's bins are
+cut at its own bounds and the density is zero outside them, so a support edge that moves with the
+covariates is not read as a thin tail (`tests/unit/test_density_reconstruction.py`, W9). Where few
+bins cover a region in which the density changes fast, the reading's discretisation error enters
+the ratio. Set `density_bins=` higher there, or use the classifier route with a flexible
+classifier. The ratio enters the clever covariate unnormalised: the fit does not
+divide by its sample mean, so it is not the self-normalised weighting of Haneuse and Rotnitzky
+(2013), which is a different estimator.
 
 The implementation fits a conditional density, targets the outcome regression as a function of
 dose, and evaluates it at $d(A,W)$. Missingness and intermediate mechanisms multiply the density
@@ -2712,6 +2948,17 @@ estimator applies no bound to the ratio, and the first row is its behavior. The 
 3000 rows on seed 9000. The influence curve matched an independent recomputation to 5e-12 in
 every fit, so the cause is the ratio and not the formula.
 
+The registered [learned-density study](method-evidence/point-shift-learned-density.md) fits a
+regularized booster (`max_depth=2`, `learning_rate=0.05`, `max_iter=200`,
+`l2_regularization=1.0`) with a degree-2 least-squares outcome model on 1,200 draws of the same
+law. For the `+1.0` shift the in-sample SE ratio is 0.8025 with coverage 0.8967, the cross-fitted
+SE ratio 1.0382 with coverage 0.9583 under a declared outcome range, and the exact density fitted
+in sample 0.9570. Its support row covers a cross-fitted density-route fit whose density
+learner has exactly those settings on 40 bins; the default booster of the probe, or any other
+setting or bin count, reads experimental. The row does not read the outcome learner or the policy
+kind, and the study fitted an outcome model that is correct for the law. An in-sample fit that
+learns its density reads experimental.
+
 The table gives the expected ratio at the observed dose under the true density.
 An upper cap alone does not preserve conditional support for negative shifts or support gaps.
 
@@ -2729,8 +2976,8 @@ A fold mean far from its reference value can signal density estimation error, bu
 Estimated zero densities at assigned doses flag model support failures.
 These diagnostics do not establish true conditional support or identification.
 
-No source here calibrates a threshold, so the report gives the number and no warning. No
-registered study covers an estimated or cross-fitted shift density.
+No source here calibrates a threshold, so the report gives the number and no warning. The
+learned-density study above measures one learned shift density and calibrates no threshold.
 
 Evidence: the probe scripts and logs in `reviews/notebook-review/probes/iv-n3/` (`probe_ic.py`,
 `summary_ic.log`, `fold_check.log`), the analysis in
@@ -2760,16 +3007,18 @@ node of `LTMLE` and `SDR`.
 | declaration | what `CausalData` stores | what the fit reports |
 | --- | --- | --- |
 | `treatment=["A1", "A2"]`, all columns categorical | one categorical treatment over the observed tuples. Each tuple is a level, and there are at most 20 | every estimand of a categorical treatment, with tuple levels. `policies=` takes a `JointPolicy` or a `ModifiedPolicy` that maps tuples |
-| `treatment=["flag", "dose"]` with `continuous_treatment=["dose"]` | the components in an $(n, d)$ array, with `treatment_kind == "vector"` | `ey_policy` and `ate_policy` of `TMLE(policies=[JointPolicy(...)])`, and nothing else |
-| the same, with `treatment_support={"dose": Support(lower, upper)}` | the declared support of the dose, given the covariates, the categorical components and the earlier doses | the same estimands. Before any learner, the fit refuses an observed dose outside the support and a branch that assigns a dose outside the support at the components the branch assigns (`tests/unit/test_mtp_vector_support.py`) |
+| `treatment=["flag", "dose"]` with `continuous_treatment=["dose"]` | the components in an $(n, d)$ array, with `treatment_kind == "vector"` | `ey_policy` and `ate_policy` of `TMLE(policies=[JointPolicy(...)])`, or of `ModifiedTreatmentPolicy` and `ModifiedTreatmentPolicyEffect` with `JointPolicy` declarations on a `CausalStudy`, and nothing else |
+| the same, with `treatment_support={"dose": Support(lower, upper)}` | the declared support of the dose, given the covariates, the categorical components and the earlier doses | the same estimands. Before any learner, the fit refuses an observed dose outside the support and a branch that assigns a dose outside the support at the components the branch assigns (`tests/unit/test_mtp_vector_support.py`). The density of the dose is read over each row's support |
 
 `from_arrays` and `PointTreatment` take the same two keywords. A vector names two or more
 distinct columns. `treatment_kind=` describes a treatment of one column, so a vector refuses it.
 The treatment name joins the columns with `+`.
 
-A vector with a dose has no arms. Every reader of an arm raises `CapabilityError`, and the
-message names `TMLE(policies=[JointPolicy(...)])`. An all-categorical vector is one categorical
-treatment, so it has arms and every arm-indexed estimand runs. A level is a tuple, and
+A vector with a dose has no arms. Every reader of an arm raises `CapabilityError`. On a
+`CausalStudy` the message names `ModifiedTreatmentPolicy` and `ModifiedTreatmentPolicyEffect`
+with `JointPolicy` declarations, and on `CausalData` it names
+`TMLE(policies=[JointPolicy(...)])`. An all-categorical vector is one categorical treatment, so it
+has arms and every arm-indexed estimand runs. A level is a tuple, and
 `ey[(1, 2.0)]` is the mean when the intervention sets every component. The fit of every default
 estimand equals the fit of the same data with the tuples pre-combined into one column
 (`tests/unit/test_point_vector_treatment.py`, W12).
@@ -2847,8 +3096,9 @@ the same data read as a scalar dose, where that reading exists
 | assessment and sensitivity rows | the capability table of a vector fit equals that of a scalar dose fit. A truncation row equals the refit at its bound. The simulated common-cause surface takes one strength axis for each component. The placebo permutes whole component rows | `tests/unit/test_point_vector_assessment.py`, `tests/unit/test_vector_simulated_confounding.py` |
 | `CausalStudy` | `PointTreatment(treatment=[...], continuous_treatment=[...])` with `ModifiedTreatmentPolicy`. `ModelSpec(ratio=...)` selects the route, and `density_bins` reaches the density route | `tests/unit/test_vector_study_spine.py` |
 
-`ModelSpec(ratio="classifier")` and the shortcut `ratio="classifier"` on a method reach both the
-point and the longitudinal engine. A study refuses `ratio="classifier"` where it estimates no
+`ModelSpec(ratio=...)` and the shortcut `ratio=` on a method reach both the
+point and the longitudinal engine, and the default `None` resolves per fit as an estimator does. A
+study refuses an explicit `ratio="classifier"` where it estimates no
 policy ratio, such as an `ATE`, a declared mechanism, `DRTMLEMethod`, `CollaborativeTMLEMethod`
 and `IPSIMethod`. Each refusal runs before any learner.
 
@@ -2866,7 +3116,7 @@ The mutation controls are in `tests/unit/test_point_vector_mutations.py` and
 `tests/unit/test_vector_density_mutations.py`. Each control moves a witness by more than
 $10^{-4}$. The registered study is
 [`vector-mtp`](method-evidence/vector-modified-treatment-policies.md). The
-[schedules and service doses example](../examples/schedules-and-intensity.ipynb) raises two capped
+[more contacts and more service time example](../examples/schedules-and-intensity.ipynb) raises two capped
 doses, alone and together, on the classifier route.
 
 ### Incremental propensity-score interventions
@@ -2951,7 +3201,7 @@ surface rule in [the architecture invariants](../architecture-invariants.md).
 the estimate, the curve and the remainder, deliberate-mutation controls, and the registered study
 [categorical incremental policies](method-evidence/categorical-incremental.md). The rows `T35` match a three-level treatment with a continuous outcome, complete data, no weights and independent units, in sample or cross-fitted, and cross-fitted with a declared mechanism or with `strata=` (`_categorical_point_rows` in `src/cleverly/_support_rows.py`). The study fitted saturated learners, in sample and at five folds, and the rows match any learner and fold count. A categorical fit outside
 those rows has the support label `experimental`. No external comparator exists for the categorical
-tilt. The [schedules and service doses example](../examples/schedules-and-intensity.ipynb)
+tilt. The [more contacts and more service time example](../examples/schedules-and-intensity.ipynb)
 fits two tilts of a three-level schedule with parametric learners, in sample.
 
 `tests/unit/test_categorical_incremental_compositions.py` checks four compositions against

@@ -14,7 +14,8 @@ the tuned component set to the boundary and to the last moved dose.
 - T-e7: each outer fold trains at its own tuner on both routes.
 - T-e1: the fold average at two mixed nodes of the exact grid law is the average of the
   exact fold functionals; M-e1 holds one fold map everywhere.
-- The refusals: declared atoms (M3), and a tuner that reads the tuned dose.
+- Declared atoms on the component (X75 T75-a7), and the refusal of a tuner that reads the
+  tuned dose.
   ``tests/unit/test_mtp_joint_tuning.py`` covers two tuned doses and a randomizer, and
   ``tests/unit/test_point_tuned_components.py`` the point vector.
 """
@@ -23,7 +24,6 @@ from __future__ import annotations
 
 import ast
 import importlib
-import re
 import warnings
 from pathlib import Path
 from typing import Any
@@ -34,7 +34,7 @@ import pytest
 from scipy import stats
 from sklearn.linear_model import LinearRegression, LogisticRegression, QuantileRegressor
 
-from cleverly.exceptions import CapabilityError, DataError
+from cleverly.exceptions import DataError
 from cleverly.interventions import (
     DoseQuantile,
     JointPolicy,
@@ -104,7 +104,7 @@ def _regimen(
 
 
 def _settings(**overrides: Any) -> dict[str, Any]:
-    return {
+    settings = {
         "q_bounds": (0.0, 1.0),
         "outcome_learner": LinearRegression(),
         "pseudo_learner": LinearRegression(),
@@ -114,6 +114,10 @@ def _settings(**overrides: Any) -> dict[str, Any]:
         "simultaneous": False,
         **overrides,
     }
+    if settings.get("ratio") == "classifier":
+        # The classifier fits no binned density, so it refuses density_bins.
+        del settings["density_bins"]
+    return settings
 
 
 def _fit(estimator: type, regimens: Any, frame: pd.DataFrame, **settings: Any) -> Any:
@@ -660,18 +664,121 @@ def _node2(components: dict[str, Any], **declared: Any) -> DynamicRegimen:
 TUNED = Shift(1.0, cap=DoseQuantile(0.5), target="population")
 
 
-def test_a_tuned_component_with_declared_atoms_is_refused(frame: Any) -> None:
-    """M3 kept: the derivative term has no form where the boundary meets an atom."""
-    from cleverly.interventions.tuning import tuned_cap_at_atoms
+def _two_atom_frame(frame: pd.DataFrame) -> pd.DataFrame:
+    """The Q2A pattern on component ``A2``: 15% of its doses at 0 and 15% at 1.
 
+    The outcome is drawn again at the doses set here, from the law's mean, so it depends
+    on the atom a row sits at and the atom term's jump :math:`m(b_k) - m(a_k)` is material.
+    """
     data = frame.copy()
-    data.loc[data.index[::5], "A2"] = 0.0
-    text = tuned_cap_at_atoms("component 'A2' of the node 'F2+A2'", (0.0,)).message()
-    with pytest.raises(CapabilityError, match=re.escape(text)), warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        LTMLE([_node2({"A2": TUNED})], **_settings(n_folds=1)).fit(
-            data, dose_atoms={"A2": (0.0,)}, **COLUMNS
+    rng = np.random.default_rng(8)
+    u = rng.uniform(size=len(data))
+    data.loc[u < 0.15, "A2"] = 0.0
+    data.loc[(u >= 0.15) & (u < 0.3), "A2"] = 1.0
+    mean = qv.LawQV().m(*(data[name].to_numpy() for name in ("W", "A1", "L2", "F2", "A2")))
+    data["Y"] = rng.beta(30.0 * mean, 30.0 * (1.0 - mean))
+    return data
+
+
+def _atom_node2() -> DynamicRegimen:
+    # At level 0.65 the boundary runs from about 0.07 to 1.5 on the fixture, crossing the
+    # image 1 of atom 0 near W = 0.7 and staying below the image 2 of atom 1.
+    cap = SupportBoundary(LinearQuantileRegression(["W"]), 0.65)
+    return _node2({"F2": FLAG, "A2": Shift(1.0, cap=cap, target="population")})
+
+
+def _record_terms(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[np.ndarray]]:
+    from cleverly.interventions import tuning
+
+    seen: dict[str, list[Any]] = {"continuous": [], "atom": [], "atoms": [], "calls": []}
+    continuous, atom = tuning.cap_derivative, tuning.atom_cap_derivative
+
+    def cap(**kwargs: Any) -> np.ndarray:
+        out = continuous(**kwargs)
+        seen["continuous"].append(out)
+        seen["atoms"].append(np.asarray(kwargs.get("atoms", ())))
+        return out
+
+    def atom_term(**kwargs: Any) -> np.ndarray:
+        out = atom(**kwargs)
+        seen["atom"].append(out)
+        seen["calls"].append(kwargs)
+        return out
+
+    monkeypatch.setattr(tuning, "cap_derivative", cap)
+    monkeypatch.setattr(tuning, "atom_cap_derivative", atom_term)
+    return seen
+
+
+@pytest.mark.parametrize("estimator", [LTMLE, SDR])
+def test_t75_a7_a_tuned_component_with_two_atoms_adds_its_atom_term(
+    estimator: type, frame: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T75-a7 (X75 part (a)): the boundary of ``A2`` crosses the image 1 of atom 0 and stays
+    below the image 2 of atom 1, so R-b3 holds and the atom term at the component is
+    material.  M75-a7 (the atom term dropped) and M75-a7b (atom rows kept in the
+    component's continuous kernel) each move the curve by more than ``CAUGHT``."""
+    from cleverly.interventions import tuning
+
+    data = _two_atom_frame(frame)
+    atoms = {"A2": (0.0, 1.0)}
+
+    def fit() -> Any:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return estimator([_atom_node2()], **_settings(n_folds=1)).fit(
+                data, dose_atoms=atoms, **COLUMNS
+            )
+
+    seen = _record_terms(monkeypatch)
+    kept = fit()
+    curve = kept.influence_curves["ey_regimen[tuned]"]
+    node2 = [out for out in seen["atom"] if out.size == 2]
+    assert node2, "no atom term at the component"
+    continuous_term = next(out for out in seen["continuous"] if out.size == 2)
+    assert float(np.linalg.norm(node2[0])) > 0.1 * float(np.linalg.norm(continuous_term))
+    assert any(set(a.tolist()) == {0.0, 1.0} for a in seen["atoms"])
+    # The value, sign and probe pairing of the node's term (IR1-3).  The map moves atom 0
+    # onto the image 1, and the law's outcome rises with the dose, so the regression at the
+    # image exceeds the regression at the atom on every atom row: a swap of the two probes,
+    # or of the atom and its image, flips the sign of the term.
+    (call,) = [kw for kw, out in zip(seen["calls"], seen["atom"], strict=True) if out.size == 2]
+    assert (call["atom"], call["image"]) == (0.0, 1.0)
+    risk = np.asarray(call["at_risk"], dtype=bool)
+    on_atom = risk & (np.asarray(call["dose"]) == 0.0)
+    assert on_atom.sum() > 0.1 * risk.sum()
+    np.testing.assert_array_equal(np.asarray(call["dose"])[risk], data["A2"].to_numpy()[risk])
+    jump = (np.asarray(call["moved"]) - np.asarray(call["held"]))[on_atom]
+    assert np.all(jump > 0.0)
+    # The term longhand: a normal kernel at the bandwidth of the at-risk boundary.
+    c = np.asarray(call["boundary"], dtype=float)
+    w = np.asarray(call["weights"], dtype=float)
+    h = tuning.kernel_bandwidth(c[risk], w[risk], rule=call["rule"])
+    kernel = stats.norm.pdf((c - 1.0) / h) / h
+    rows = np.where(on_atom, w * np.asarray(call["prefix"]) * kernel, 0.0)
+    longhand = (
+        (rows * (np.asarray(call["moved"]) - np.asarray(call["held"])))
+        @ np.asarray(call["gradient"])
+        / w.size
+    )
+    np.testing.assert_allclose(node2[0], longhand, rtol=1e-8)
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            tuning,
+            "atom_cap_derivative",
+            lambda **kwargs: np.zeros(np.asarray(kwargs["gradient"]).shape[1]),
         )
+        dropped = fit().influence_curves["ey_regimen[tuned]"]
+    assert float(np.max(np.abs(dropped - curve))) > CAUGHT
+    continuous = tuning.cap_derivative
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            tuning,
+            "cap_derivative",
+            lambda **kwargs: continuous(**{**kwargs, "atoms": ()}),
+        )
+        kernel = fit().influence_curves["ey_regimen[tuned]"]
+    assert float(np.max(np.abs(kernel - curve))) > CAUGHT
 
 
 def test_a_tuner_reads_only_what_its_map_reads(frame: Any) -> None:

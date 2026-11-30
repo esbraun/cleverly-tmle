@@ -518,13 +518,38 @@ def test_the_count_of_a_filled_cache_is_at_most_twice_what_clearing_it_releases(
         gc.collect()
         cache = result.assessment_cache
         counted = cache.nbytes
+        start = tracemalloc.take_snapshot()
         before, _ = tracemalloc.get_traced_memory()
         cache.clear()
         gc.collect()
         after, _ = tracemalloc.get_traced_memory()
+        end = tracemalloc.take_snapshot()
     finally:
         tracemalloc.stop()
-    assert counted <= 2 * (before - after)
+    assert counted <= 2 * (before - after), _release_report(counted, start, end)
+
+
+def _release_report(counted: int, start: tracemalloc.Snapshot, end: tracemalloc.Snapshot) -> str:
+    """What clearing freed and what was allocated meanwhile, by site, for a failure message.
+
+    The check fails on 3.11 in CI alone (2026-11-29, a ratio of 2.01 where a local run of the
+    same locked versions gives 1.87). The traced totals cannot say whether the cache freed less
+    or something allocated during the window; the sites can.
+    """
+    diff = end.compare_to(start, "lineno")
+    freed = [d for d in diff if d.size_diff < 0]
+    grown = [d for d in diff if d.size_diff > 0]
+
+    def sites(stats: list[tracemalloc.StatisticDiff]) -> str:
+        return "; ".join(f"{d.size_diff:+d} {d.traceback[0]}" for d in stats[:8])
+
+    return (
+        f"counted {counted}, freed {-sum(d.size_diff for d in freed)}, "
+        f"allocated {sum(d.size_diff for d in grown)} on {sys.version.split()[0]} "
+        f"({sys.platform}, {sys.implementation.cache_tag}); "
+        f"freed at {sites(sorted(freed, key=lambda d: d.size_diff))}; "
+        f"allocated at {sites(sorted(grown, key=lambda d: -d.size_diff))}"
+    )
 
 
 def test_the_count_stops_at_a_result_and_counts_a_shared_array() -> None:
@@ -774,6 +799,7 @@ _DRAWS = re.compile(r"(SeedSequence|default_rng|RandomState|check_random_state)\
 _MARKS = {
     "utils/random.py",
     "survival/engine.py",
+    "survival/longitudinal.py",
     "learners/crossfit.py",
     "longitudinal/estimator.py",
     "validation/simulation.py",
@@ -786,7 +812,12 @@ _MARKS = {
 _SAFE = {
     ("_curve_assessment.py", "default_rng(seed)"): "seed from _seed(), an int",
     ("survival/engine.py", "default_rng(seed)"): "seed resolved by _resolved_seed",
+    ("survival/longitudinal.py", "default_rng(self.seed)"): "seed resolved by _resolved_seed",
     ("survival/engine.py", "default_rng()"): "state set from the stored rng_state next line",
+    (
+        "utils/random.py",
+        "twin = np.random.default_rng()",
+    ): "state set from a recorded state next line (replay)",
     ("sensitivity/_simulated_confounding_survival.py", "SeedSequence([root_seed"): "list seed",
     ("sensitivity/_simulated_confounding_survival.py", "default_rng(seed)"): "spawned int",
     ("sensitivity/_simulated_confounding_continuous.py", "default_rng(seed)"): "coupling int",
@@ -796,13 +827,21 @@ _SAFE = {
     ("learners/crossfit.py", "SeedSequence(self.random_state)"): "only when random_state is set",
     ("targeting_curves.py", "default_rng([0 if random_state"): "list seed",
     ("inference/bootstrap.py", "default_rng(draw.sequence)"): "spawned sequence",
+    ("survival/engine.py", "default_rng(sequence)"): "a bootstrap draw's spawned sequence",
     ("validation/_seeds.py", "SeedSequence(root)"): "validated root",
     ("validation/_seeds.py", "SeedSequence([root"): "list seed",
     ("validation/_continuous_survival_refute.py", "default_rng(seed)"): "resolved seed",
     ("validation/outcome_processes.py", "default_rng(seed)"): "child seed",
     ("validation/_point_generated.py", "default_rng(seed)"): "child seed",
+    ("validation/_sampled_refute.py", "default_rng(seed)"): "the sample's child seed",
     ("validation/_longitudinal_plasmode.py", "default_rng(seed)"): "child seed",
     ("validation/refute.py", "SeedSequence([root_seed"): "list seed",
+    ("validation/_planned_refits.py", "np.random.default_rng(root),"): (
+        "refute's resolved root, replayed for the banded preflight"
+    ),
+    ("validation/_planned_refits.py", "np.random.default_rng(0), 0"): (
+        "constant: the noise frame's columns only, for counting"
+    ),
     ("validation/refute.py", "default_rng(seed)"): "child seed from the resolved root",
     ("validation/refute.py", "np.random.default_rng(seed), observed"): "child seed",
     ("longitudinal/structural.py", "SeedSequence([int(random_state)"): "list seed",
@@ -811,6 +850,9 @@ _SAFE = {
     ("interventions/_rule_learners.py", "SeedSequence([int(seed)"): "list seed",
     ("estimators/ep.py", "SeedSequence(entropy)"): "list seed",
     ("estimators/atmle.py", "default_rng(random_state)"): "seed resolved by its only caller",
+    ("exposure_ranking.py", "default_rng(seed).standard_normal"): (
+        "multiplier_seed, validated as an integer by _check_adjustment"
+    ),
 }
 
 
@@ -921,7 +963,9 @@ _DIRECT_FITS = {
     "estimators/atmle.py": (1, "fit time"),
     "estimators/ep.py": (2, "fit time"),
     "estimators/tmle.py": (1, "fit time"),
+    "interventions/fitted.py": (1, "fit time: the user's fit, one call per outer fold"),
     "interventions/tuning.py": (2, "fit time"),
+    "learners/screeners.py": (1, "fit time and refit rows, the screen inside a nuisance fit"),
     "learners/super_learner.py": (1, "inside fit_learner's own learner"),
     "longitudinal/drift.py": (8, "fit time"),
     "longitudinal/estimator.py": (10, "fit time and the refit truncation curve"),
@@ -931,15 +975,25 @@ _DIRECT_FITS = {
     "sensitivity/_simulated_confounding_longitudinal.py": (1, "simulated_confounding, a refit"),
     "sensitivity/_simulated_confounding_survival.py": (2, "simulated_confounding, a refit"),
     "sensitivity/simulated_confounding.py": (3, "simulated_confounding, a refit"),
-    "study.py": (5, "fit time"),
+    "study.py": (6, "fit time"),
     "survival/cox.py": (2, "fit time and the refit truncation curve"),
     "survival/engine.py": (3, "fit time and the refit truncation curve"),
+    "survival/_longitudinal_nuisance.py": (6, "fit time; the engine refuses every refit"),
+    "survival/longitudinal.py": (1, "fit time; the engine refuses every refit"),
+    "datasets/two_decisions.py": (
+        2,
+        "learned_regimen_truth, the tutorial's truth of a fitted rule, not an assessment",
+    ),
     "validation/_band_placebo.py": (1, "refute, a refit"),
     "validation/_longitudinal_plasmode.py": (6, "refute, a refit"),
+    "validation/_planned_refits.py": (
+        1,
+        "planned_refits: the Markov kernel refute's placebo check reads",
+    ),
     "validation/_point_generated.py": (3, "refute, a refit"),
     "validation/refute.py": (5, "refute, a refit"),
     "validation/simulation.py": (1, "simulation studies, not an assessment"),
-    "variable_importance.py": (1, "fit time"),
+    "exposure_ranking.py": (1, "fit time"),
 }
 
 _FIT_CALL = re.compile(r"\.fit\(")

@@ -178,6 +178,24 @@ def refute_future_treatment() -> Any:
         )
 
 
+@functools.cache
+def refute_sampled() -> Any:
+    """A point fit refuted on a sample of 150 of its 300 units: the sampled note fires."""
+    import warnings
+
+    from cleverly.validation import refute
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return refute(
+            point_tmle.single_ate(),
+            tests=("placebo",),
+            n_replicates=5,
+            sample_limit=150,
+            random_state=2,
+        )
+
+
 def _quiet(build: Any) -> Any:
     """Build without the warnings a compact fit raises."""
 
@@ -233,6 +251,17 @@ def regime_report_unsupported() -> Any:
 
 
 @_quiet
+def regime_report_natural_course() -> Any:
+    """The overlap of three regimes beside a learned rule and the natural course.
+
+    The natural course has no treatment density, so it has no row; the note names it.
+    """
+    from tests.unit.test_learned_rule_natural_course import _fit
+
+    return _fit("stochastic_natural").diagnostics.support()
+
+
+@_quiet
 def policy_row_unsupported() -> Any:
     """The overlap of a dose-shifting policy with two rows whose shifted dose has no density."""
     from . import longitudinal_records as records
@@ -260,7 +289,7 @@ def surface_incremental() -> Any:
 def surface_learned_rule() -> Any:
     """A simulated-confounder surface for the value of a learned rule."""
     surface = _sensitivity("surface")
-    return dataclasses.replace(surface, estimand="ey_learned_rule[tree]")
+    return dataclasses.replace(surface, estimand="ey_learned_rule[tree]", rule_replay="frozen")
 
 
 @_quiet
@@ -342,6 +371,11 @@ FIXTURES = {
     "regime_report_unsupported": Case(
         regime_report_unsupported, names=("screen",), fidelity=read.read_support_report
     ),
+    "regime_report_natural_course": Case(
+        regime_report_natural_course,
+        names=("learned rule", "always 0", "coin", "offer", "natural course"),
+        fidelity=read.read_support_report,
+    ),
     "policy_row_unsupported": Case(
         policy_row_unsupported, names=("up",), fidelity=read.read_policy_support
     ),
@@ -373,6 +407,9 @@ FIXTURES = {
         refute_future_treatment,
         names=("W", "U", "A1", "A2", "L2", "Y1", "Y2"),
         fidelity=read_refutation,
+    ),
+    "refute_sampled": Case(
+        refute_sampled, names=("Y", "A", "W1", "W2", "W3", "W4"), fidelity=read_refutation
     ),
     "diagnostics_facade": Case(
         diagnostics_facade,

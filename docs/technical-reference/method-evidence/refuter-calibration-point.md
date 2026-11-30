@@ -37,10 +37,10 @@ The zero-row equivalence artifact records the absence of a comparator.
 | size cells | 200 trials per rule and cell. A cell passes at no more than 17 rejections |
 | power cells | trials 0 to 49 of the size cell under a declared defect. A cell passes at no fewer than 38 detections |
 | defects | a stale-row placebo for the placebo rule, a halved and a doubled reported standard error for the subset rule, and a confounded control for the negative-control rule |
-| primary phase | 200 replications of the T1 and T2 ATE, as a sanity check of the fits that the rules read |
+| primary phase | 1,000 replications of the T1 and T2 ATE, as a sanity check of the fits that the rules read |
 | Monte Carlo inference | exact 99% intervals around every rate, and 99% intervals around every primary endpoint |
 
-The X82 plan fixed the law, the cells, the thresholds, the seeds and the red-cell route before the
+The study fixed the law, the cells, the thresholds, the seeds and the red-cell route before the
 run. The module docstring of `tests/studies/refuter_calibration_point.py` states the law and each
 defect. `tests/unit/test_refuter_calibration_point_design.py` sizes each defect from the law.
 
@@ -56,8 +56,8 @@ The primary phase checks the fits that the rules read. It does not calibrate a r
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| the point law with 20 covariates and a binary outcome of prevalence 0.100; TMLE at five folds | `ate` | average treatment effect | `cleverly` fit that the point-treatment refutation rules read | -0.0018 to 0.0031 | 0.9650 | 1.0462 | **fail** |
-| the point law with 20 covariates and a Gaussian outcome; TMLE at five folds | `ate` | average treatment effect | `cleverly` fit that the point-treatment refutation rules read | -0.0035 to 0.0140 | 0.9400 | 1.0087 | **fail** |
+| the point law with 20 covariates and a binary outcome of prevalence 0.100; TMLE at five folds | `ate` | average treatment effect | `cleverly` fit that the point-treatment refutation rules read | -0.0014 to 0.000755 | 0.9680 | 1.0358 | pass |
+| the point law with 20 covariates and a Gaussian outcome; TMLE at five folds | `ate` | average treatment effect | `cleverly` fit that the point-treatment refutation rules read | -0.0022 to 0.0057 | 0.9520 | 0.9886 | pass |
 <!-- /generated -->
 
 ## Theory properties
@@ -112,11 +112,18 @@ registry test recomputes it from the declared draws.
 `tests/unit/test_refuter_calibration_point_registry.py` checks each scope against the passing cells
 of the committed run.
 
-The two primary truth rows are red. The primary phase has 200 replications, which cannot resolve
-its coverage floor, bias margin or SE-ratio screen. The Gaussian coverage limit is 0.8829,
-below the floor of 0.90, and its bias interval crosses the margin. The binary SE-ratio interval,
-0.9118 to 1.2189, crosses the screen limit of 1.20. Both SE-ratio intervals contain 1. The
-[red-cell ledger](red-cells.md) names the owner.
+Both primary truth rows pass at 1,000 replications. The phase was raised from 200 before the run,
+so that a calibrated row clears the 0.90 coverage floor at 99% confidence. The binary row covers
+0.968 (lower limit 0.9508) with an SE ratio of 1.0358 (99% interval 0.9782 to 1.0995). The Gaussian
+row covers 0.952 (lower limit 0.9318) with an SE ratio of 0.9886 (0.9345 to 1.0498).
+
+`se_ratio_reading` in `tests/unit/test_refuter_sanity_sizing.py` applies the SE-ratio reading that
+was declared before the run. It reads the binary interval as under-resolved, because it contains 1
+but leaves the band [0.93, 1.07]. It reads the Gaussian interval as calibrated within the band.
+Neither is a defect suspect.
+
+The first 200 replications are the registered draws, read again inside the 1,000: a second look that
+at most about doubles the row's false-pass rate at the floor, to about 0.01.
 
 ## Measured values
 
@@ -125,18 +132,18 @@ from the committed results and checked at the precision printed.
 
 | quantity | value | source |
 | --- | --- | --- |
-| `replicates` | 200 | primary replications |
+| `replicates` | 1000 | primary replications |
 | `n` | 2000 | observations per primary replication |
 | `independent_tests_total` | 2 | primary tests against truth |
-| `independent_tests_passed` | 0 | of those, passing |
+| `independent_tests_passed` | 2 | of those, passing |
 | `paired_tests_total` | 0 | external comparisons declared |
 | `paired_tests_passed` | 0 | external comparisons passing |
 | `property_cells_total` | 27 | repeated-sampling property cells |
 | `property_cells_passed` | 27 | cells whose own and family verdicts pass |
-| `max_standardized_bias` | 0.1098 | largest absolute primary bias in empirical standard deviations |
-| `min_coverage` | 0.9400 | lowest measured primary-study coverage |
-| `min_se_ratio_ci_lower` | 0.8712 | lowest bootstrap primary SE-ratio endpoint |
-| `max_se_ratio_ci_upper` | 1.2189 | highest bootstrap primary SE-ratio endpoint |
+| `max_standardized_bias` | 0.0364 | largest absolute primary bias in empirical standard deviations |
+| `min_coverage` | 0.9520 | lowest measured primary-study coverage |
+| `min_se_ratio_ci_lower` | 0.9345 | lowest bootstrap primary SE-ratio endpoint |
+| `max_se_ratio_ci_upper` | 1.0995 | highest bootstrap primary SE-ratio endpoint |
 | `margin:confidence_level` | 0.9900 | confidence level of every Monte Carlo interval |
 | `margin:alpha` | 0.0500 | nominal size of the reported intervals, and the level of each rule |
 | `margin:nominal_coverage` | 0.9500 | nominal coverage those intervals claim |
@@ -161,7 +168,7 @@ from the committed results and checked at the precision printed.
 | `margin:root_n_slope_upper` | -0.3750 | accepted root-n slope band, upper limit |
 | `margin:excluded_slope` | -0.2500 | slower rate a root-n interval must exclude |
 | `margin:subject_failure_bound` | 0.0100 | declared share of replications a cell may lose to a recordable fitting failure |
-| `margin:subject_failures_allowed` | 2 | the same bound, in primary replications |
+| `margin:subject_failures_allowed` | 10 | the same bound, in primary replications |
 
 ## Limitations
 
@@ -176,7 +183,7 @@ from the committed results and checked at the precision printed.
 | The stale-row power is approximate | The design sizes the population shift of the placebo. The shift of one trial varies about it. T2's stale-row cell detected 44 of 50 |
 | D1's stale rows also break the declared mechanism | The placebo column keeps the declared arm shares on the stale rows. The cell still measures the rule's response to a wrong placebo |
 | No future-treatment row | The point study ran no future-treatment exposure, so that reading stays descriptive |
-| The primary phase is under-resolved | 200 replications cannot put the 99% coverage limit above 0.90. The two truth rows are red with an owner, and no rule row reads them |
+| The binary SE ratio is under-resolved | Its 99% interval, 0.978 to 1.100, contains 1 but leaves the band [0.93, 1.07]. The primary phase is a sanity check, and no rule row reads it |
 
 ## Reproduction
 

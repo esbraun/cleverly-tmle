@@ -35,10 +35,11 @@ SUMMARY_CLASSES = (
     "ParameterEstimate",
     "CVTargeting",
     "CTMLESelection",
-    "VariableImportanceResult",
+    "ExposureRankingResult",
     "LongitudinalResult",
     "StructuralNestedMeanResult",
     "AdaptiveTMLEResult",
+    "DoseResponseResult",
     "StructuralModelCheck",
     "GFormulaReport",
     "SupportReport",
@@ -80,16 +81,15 @@ REPR_CLASSES = (
     "CurveCalibration",
     "CurveRiskComparison",
     "ModifierStability",
+    "DoseResponseSupportReport",
+    "DoseResponseScoreReport",
+    "CandidateReports",
 )
 
 #: Classes with a ``summary``, ``to_frame`` or ``to_dict`` that no fixture can build, and why.
 EXEMPT = {
     "CausalResult": "a Protocol; each class that implements it has fixtures",
     "NodeWeights": "per-unit arrays of one fitted regimen with a to_frame; no summary to print",
-    "DoseResponseResult": (
-        "a fitted curve with a to_frame and no summary; tests/unit/test_dose_response.py checks "
-        "its estimates, band and support report"
-    ),
     "PredictableCovariance": (
         "a value object with a to_dict and no summary; "
         "tests/unit/test_continuous_survival_variance.py checks its matrix, quadratic and to_dict "
@@ -141,10 +141,12 @@ def _built(keys: typing.Iterable[str]) -> set[str]:
 
 def _repr_only() -> dict[str, Any]:
     """An instance of each Repr class that no fixture builds, from the parent that holds it."""
-    from tests.unit.summary_fixtures import conditional, point_tmle
+    from tests.unit.summary_fixtures import conditional, point_methods, point_tmle
+    from tests.unit.test_dose_response_assessment import _binary, _curve, _fit
 
     fit = _fitted("point_tmle:canonical")
     study = setup_fixtures.point_study()
+    dose = _fit(_curve(1.0), _binary()).diagnostics
     return {
         "MethodAvailability": setup_fixtures.ate_methods()[0],
         "NuisanceModelReport": _fitted("models:models_cross_fitted").models[0],
@@ -159,6 +161,9 @@ def _repr_only() -> dict[str, Any]:
         "Provenance": fit.provenance,
         "DiagnosticsFacade": point_tmle.single_ate().diagnostics,
         "SensitivityFacade": point_tmle.single_ate().sensitivity,
+        "DoseResponseSupportReport": dose.support(),
+        "DoseResponseScoreReport": dose.score_equations(),
+        "CandidateReports": point_methods.exposure_ranking().diagnostics.support(),
         **conditional.curve_checks(),
     }
 
