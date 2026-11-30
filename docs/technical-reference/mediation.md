@@ -242,9 +242,10 @@ levels, and its functional and outcome type are among those `MEDIATION_MEASURED`
 | natural | binary | `mediation-static`, law S0, difference scale only |
 
 The natural effects on the ratio scale read `experimental`, with a reason that names the missing
-ratio row; the blocks of that fit are measured and read `supported`. The registered study validates the interval with correctly specified nuisances, so the label
-claims an interval that holds under the rate conditions above, which a user checks for their own
-learners. Any other configuration reads `experimental` with each reason.
+ratio row; the blocks of that fit are measured and read `supported`. The registered study
+validates the interval with correctly specified nuisances, so the label claims an interval that
+holds under the rate conditions above, which a user checks for their own learners. Any other
+configuration reads `experimental` with each reason.
 
 ## Differences from `medoutcon` and `medshift`
 

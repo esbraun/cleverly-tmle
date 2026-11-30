@@ -220,7 +220,7 @@ def test_the_natural_effects_on_the_ratio_scale_read_experimental() -> None:
     keywords = {"outcome": "binary", "cross_fitted": True, "arms": 2}
     natural = mediation.mediation_support(functional="natural", scale="ratio", **keywords)
     assert natural.label == "experimental"
-    assert "no ratio calibration row" in natural.reason
+    assert "no natural-effect law has a ratio calibration row" in natural.reason
     assert natural.evidence == ("X5",)
     assert (
         mediation.mediation_support(functional="natural", scale="difference", **keywords).label

@@ -119,8 +119,8 @@ the time at 2,000 rows. With a wrong treatment model, or a wrong model of the co
 mediators, the estimate stayed close to the truth but was up to 1.8 times as variable as with
 correct models. With a wrong model of the treatment given the mediators
 (`mediated_treatment_learner`), the estimate of the indirect effect stayed close to the truth, but
-its reported standard error was about half its real spread, and the 95% interval covered only 68%
-to 73% of the time.
+its reported standard error fell to between half and two-thirds of its real spread, and the 95%
+interval covered 73% to 81% of the time (as little as 68% with a second model also wrong).
 
 ## What is not supported yet
 

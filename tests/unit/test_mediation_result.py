@@ -130,4 +130,4 @@ def test_a_natural_ratio_fit_labels_its_effects_experimental_and_its_blocks_supp
         "nie_rr": "experimental",
         "nte_rr": "experimental",
     }
-    assert "no ratio calibration row" in result["nie_rr"].support.reason
+    assert "no natural-effect law has a ratio calibration row" in result["nie_rr"].support.reason

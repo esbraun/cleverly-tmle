@@ -767,9 +767,10 @@ and [X66](#x66-simulated-confounding-beyond-x82-part-f) part (m).
 
 Mediation under an incremental tilt is a further target of this row: the incremental (IPSI)
 direct and indirect effects of a binary treatment, with or without the confounder. Hejazi,
-Rudolph, van der Laan and Díaz (2023), *Biostatistics* 24(3), Theorem 2.1, Theorem 3.1 with Lemma 3.4, and
-Theorems 4.1 and 4.2, give their identification and efficient estimators, and part (aw) of the
-[natural-extension verdicts](technical-reference/natural-extension-verdicts.md) records the audit.
+Rudolph, van der Laan and Díaz (2023), *Biostatistics* 24(3), Theorem 2.1, Theorem 3.1 with
+Lemma 3.4, and Theorems 4.1 and 4.2, give their identification and efficient estimators, and
+part (aw) of the [natural-extension verdicts](technical-reference/natural-extension-verdicts.md)
+records the audit.
 The [contract page](technical-reference/mediation.md) states the shipped static effects.
 
 ### X6. Continuous-time survival and competing risks

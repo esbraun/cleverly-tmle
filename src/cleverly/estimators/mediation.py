@@ -182,7 +182,7 @@ def mediation_support(
     if scale not in MEDIATION_MEASURED_SCALES.get(functional, frozenset()):
         reasons.append(
             f"No registered study measures {functional} mediation effects on the {scale} "
-            "scale: the study's natural-effect law has no ratio calibration row."
+            f"scale: no {functional}-effect law has a {scale} calibration row."
         )
     if not cross_fitted:
         reasons.append("The fit is in-sample; Theorem 3 of Díaz et al. (2021) needs cross-fitting.")
@@ -975,7 +975,7 @@ class MediationTMLE:
                     estimates, top, bottom, kind="rr", n=data.n, alpha=self.alpha, name=effect
                 )
                 if effect_support != support:
-                    # The blocks are measured; the ratio of the natural effects is not.
+                    # The effects' scale adds a reason the blocks do not have.
                     estimates[effect] = replace(estimates[effect], support=effect_support)
             else:
                 estimates[effect] = smooth_contrast(
