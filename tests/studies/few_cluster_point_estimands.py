@@ -32,6 +32,7 @@ of both control clauses.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import math
 import warnings
 from collections.abc import Callable
@@ -379,9 +380,11 @@ def grid() -> tuple[tuple[str, str, str, int], ...]:
 # ------------------------------------------------------------------------------------ truths
 
 
+@functools.cache
 def truths(option: str, spec: laws.PointLaw) -> dict[str, float]:
     """The truth of every name ``option`` reports on ``spec`` (the learned-rule fit's value and
-    contrasts per draw come from :func:`learned_rule_truths`)."""
+    contrasts per draw come from :func:`learned_rule_truths`). Cached: the integrals are
+    computed once per process, and no caller mutates the result."""
     if option == "plain":
         return laws.binary_truth(spec)
     if option.startswith("msm_"):
@@ -449,7 +452,7 @@ def _shift_label(delta: float) -> str:
 def learned_rule_truths(result: Any, spec: laws.PointLaw) -> tuple[dict[str, float], int]:
     """The learned-rule fit's per-draw truths and the folds that fell back to Monte Carlo."""
     rule = learned.harness(result, learned.outcome_learner(), spec, LEARNED_RULE)
-    plain = laws.binary_truth(spec)
+    plain = truths("plain", spec)
     return (
         {
             f"ey_learned_rule[{LEARNED_RULE}]": rule.truth,
