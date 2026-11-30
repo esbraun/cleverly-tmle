@@ -64,9 +64,10 @@ from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_
 #: (``test_learned_regimen_three_node_design``).
 PRIMARY_REPLICATES = 1_200
 PRIMARY_N = law.DECLARED_N
-#: The record seeds.
-SEED = 20271971
-RESAMPLING_SEED = 20271972
+#: The record seeds: the first pair from 20271971 on, in steps of two, whose declared sample seeds
+#: are no other X11 study's (``test_the_first_seed_candidates_were_refused``).
+SEED = 20271989
+RESAMPLING_SEED = 20271990
 PRIMARY_SCENARIO = law.LAW
 SCENARIOS = {PRIMARY_SCENARIO: (law.ESTIMAND,)}
 

@@ -85,10 +85,9 @@ CALIBRATION_N = PRIMARY_N
 #: the 2,000 pooled ``three_node`` pilot draws (guide/studies.md, Sizing: the arm-pooled rule,
 #: whose one arm here is the declared fit).
 CALIBRATION_REPLICATES = 7_200
-#: The ``conservative_coverage`` draws: the 400-draw pilot leaves the predictive rule unable to
-#: size the cell, so its count is the at-target one (bias 0 and coverage 0.95, with the control's
-#: pilot coverage), and the plug-in pass at that count is at least 0.90 (guide/studies.md, Sizing).
-COVERAGE_REPLICATES = 2_000
+#: The ``conservative_coverage`` draws: the predictive per-cell rule on the 2,000 ``squared_w1``
+#: pilot draws (labels 20271962 and 20271966). The binding leg is the positive's coverage floor.
+COVERAGE_REPLICATES = 4_800
 #: The ``targeting_necessity`` draws of each label and the ``fold_locality`` draws (two fits
 #: each): the floor, at which each label's predictive pass is above 0.98 on its pilot.
 NECESSITY_REPLICATES = 1_200

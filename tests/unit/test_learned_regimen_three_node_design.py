@@ -240,6 +240,10 @@ def test_no_sample_seed_is_another_x11_studys() -> None:
     own = _own_sample_seeds()
     declared = learned_rule_run.declared_sample_seeds()
     assert own <= declared
+    assert own & _other_x11_seeds() == set()
+
+
+def _other_x11_seeds() -> set[int]:
     from tests.studies import learned_regimen_ltmle as two_node
     from tests.studies import learned_regimen_ltmle_properties as two_node_properties
 
@@ -256,7 +260,39 @@ def test_no_sample_seed_is_another_x11_studys() -> None:
             module_properties.PROPERTY_DRAWS,
             module_properties.suffixes(module.STUDY),
         )
-    assert own & others == set()
+    return others
+
+
+#: The candidates refused before 20271989, each with the number of declared sample seeds of another
+#: X11 study it would draw at the declared counts. A later X11 study can only add to them.
+REFUSED_CANDIDATES = {
+    20271971: 2,
+    20271973: 3,
+    20271975: 5,
+    20271977: 3,
+    20271979: 5,
+    20271981: 3,
+    20271983: 2,
+    20271985: 1,
+    20271987: 2,
+}
+
+
+def test_the_first_seed_candidates_were_refused() -> None:
+    import dataclasses
+
+    others = _other_x11_seeds()
+    for seed, clashes in REFUSED_CANDIDATES.items():
+        record = dataclasses.replace(study.STUDY, seed=seed, resampling_seed=seed + 1)
+        seeds = base.declared_sample_seeds(
+            record,
+            study.PRIMARY_REPLICATES,
+            properties.PROPERTY_DRAWS,
+            properties.suffixes(record),
+        )
+        assert len(seeds & others) >= clashes, seed
+    assert max(REFUSED_CANDIDATES) + 2 == study.SEED
+    assert study.RESAMPLING_SEED == study.SEED + 1
 
 
 def test_the_smoke_record_draws_no_declared_seed() -> None:
@@ -281,28 +317,32 @@ def test_no_pilot_seed_is_a_declared_seed() -> None:
 
 # ---------------------------------------------------------------------------- the sizing
 
-#: The pilot's readings (``rows/X11/scripts/b2-pilot/readings.py`` on the 2,800 rows of
+#: The pilot's readings (``rows/X11/scripts/b2-pilot/readings.py`` on the 4,400 rows of
 #: ``pilot.jsonl``; no failed fit and no solver warning, rule L4 on every row). ``three_node``
-#: pools the 400 paired draws of label 20271961 with the 1,600 of 20271963; the paired families
-#: read their own pilots. Each bias is in its own arm's SD, each displacement in positive-arm SDs.
+#: pools the 400 paired draws of label 20271961 with the 1,600 of 20271963, and
+#: ``squared_w1_three_node`` the 400 of 20271962 with the 1,600 of 20271966; the locality family
+#: reads its own pilot. Each bias is in its own arm's SD, each displacement in positive-arm SDs.
+#: A positive's coverage reads the reported range-logit interval; a control's coverage reads the
+#: symmetric Wald interval at SE x 0.80, as the study builds it.
 PILOT = {
-    "three_node": ({"ratio": 1.01526, "bias": 0.003521, "coverage": 0.949}, 2_000),
+    "three_node": ({"ratio": 1.01526, "bias": 0.003521, "coverage": 0.9605}, 2_000),
     "squared_w1_three_node": (
-        {"ratio": 0.980622, "bias": -0.045391, "coverage": 0.9525, "control_coverage": 0.89},
-        400,
+        {"ratio": 0.982186, "bias": -0.04418, "coverage": 0.941, "control_coverage": 0.8725},
+        2_000,
     ),
 }
 PILOT_CONTROLS = {"shrunken": (0.812208, 0.8845), "noise": (0.750938, 0.856)}
 PILOT_NECESSITY = {
     "squared_w1_three_node": (
-        {"positive": -0.045391, "control": 4.646931, "displacement": 3.202189},
-        400,
+        {"positive": -0.04418, "control": 4.591045, "displacement": 3.23967},
+        2_000,
     ),
     "three_node": ({"positive": 0.003521, "control": 1.060941, "displacement": 0.90485}, 2_000),
 }
 PILOT_LOCALITY = ({"positive": -0.011423, "control": 4.835062, "displacement": 6.280534}, 400)
-#: The mean seconds per fit, harness included (5 processes on 4 cores).
-PILOT_SECONDS = 5.63
+#: The mean seconds per fit, harness included, of label 20271966 (4 processes on 4 cores, so
+#: CPU-seconds per fit; the earlier labels ran 5 processes on 4 cores).
+PILOT_SECONDS = 4.27
 
 
 def _design() -> Any:
@@ -325,7 +365,7 @@ def test_the_primary_count() -> None:
 
 
 def test_the_calibration_count() -> None:
-    """The predictive per-cell rule on the 2,000 pooled draws gives 7,200 (0.951); with the
+    """The predictive per-cell rule on the 2,000 pooled draws gives 7,200 (0.950); with the
     readings as known it passes at 0.9998. On the first 400 draws alone no count reached 0.95, and
     the at-target count (2,800) had a plug-in pass of 0.893, under 0.90, so the arm's pilot was
     extended."""
@@ -333,7 +373,7 @@ def test_the_calibration_count() -> None:
     reading, pilot = PILOT["three_node"]
     count = properties.CALIBRATION_REPLICATES
     assert count == rules._smallest(lambda r: rules.calibration_pass(r, reading, pilot)) == 7_200
-    assert rules.calibration_pass(count, reading, pilot) == pytest.approx(0.951, abs=1e-3)
+    assert rules.calibration_pass(count, reading, pilot) == pytest.approx(0.950, abs=1e-3)
     assert rules.calibration_pass(count, reading, None) > 0.999
 
 
@@ -347,22 +387,55 @@ def test_the_controls_fail_at_the_declared_count() -> None:
 
 
 def test_the_coverage_count() -> None:
-    """At target (bias 0, coverage 0.95, the control at its pilot coverage) 2,000 is the smallest
-    count at 0.95; the plug-in pass there is 0.976, at least 0.90."""
+    """The predictive per-cell rule on the 2,000 ``squared_w1_three_node`` draws gives 4,800
+    (0.958); the binding leg is the positive's coverage floor. On the first 400 draws alone the
+    rule passed only 0.67 at 2,000 (study design review S1)."""
     rules = _design()
-    reading, _ = PILOT["squared_w1_three_node"]
+    reading, pilot = PILOT["squared_w1_three_node"]
     floor = study.STUDY.margins.calibration_coverage[0]
 
-    def passes(replicates: int, bias: float, coverage: float) -> float:
+    def passes(replicates: int, pilot: int | None = pilot) -> float:
         return (
-            rules.bias_pass(bias, replicates, None)
-            * rules.floor_pass(coverage, replicates, floor, None)
-            * rules.ceiling_pass(reading["control_coverage"], replicates, floor, None)
+            rules.bias_pass(reading["bias"], replicates, pilot)
+            * rules.floor_pass(reading["coverage"], replicates, floor, pilot)
+            * rules.ceiling_pass(reading["control_coverage"], replicates, floor, pilot)
         )
 
     count = properties.COVERAGE_REPLICATES
-    assert count == rules._smallest(lambda r: passes(r, 0.0, 0.95)) == 2_000
-    assert passes(count, reading["bias"], reading["coverage"]) == pytest.approx(0.976, abs=1e-3)
+    assert count == rules._smallest(passes) == 4_800
+    assert passes(count) == pytest.approx(0.958, abs=1e-3)
+    assert passes(count, None) > 0.999
+
+
+def _family_pass() -> float:
+    """The chance that every gated cell passes, as the product of the cells' predictive passes."""
+    rules = _design()
+    reading, pilot = PILOT["three_node"]
+    margins = study.STUDY.margins
+    primary = rules.bias_pass(reading["bias"], study.PRIMARY_REPLICATES, pilot) * rules.floor_pass(
+        reading["coverage"], study.PRIMARY_REPLICATES, margins.coverage_floor, pilot
+    )
+    calibration = rules.calibration_pass(properties.CALIBRATION_REPLICATES, reading, pilot)
+    squared, spilot = PILOT["squared_w1_three_node"]
+    count = properties.COVERAGE_REPLICATES
+    floor = margins.calibration_coverage[0]
+    coverage = (
+        rules.bias_pass(squared["bias"], count, spilot)
+        * rules.floor_pass(squared["coverage"], count, floor, spilot)
+        * rules.ceiling_pass(squared["control_coverage"], count, floor, spilot)
+    )
+    paired = 1.0
+    for necessity, npilot in PILOT_NECESSITY.values():
+        paired *= rules.paired_pass(necessity, properties.NECESSITY_REPLICATES, npilot)
+    locality, lpilot = PILOT_LOCALITY
+    paired *= rules.paired_pass(locality, properties.LOCALITY_REPLICATES, lpilot)
+    return primary * calibration * coverage * paired
+
+
+def test_the_family_pass() -> None:
+    """Every gated cell passes together with probability about 0.91 (review S1 asked for the
+    product; the cells' draws are disjoint, so the product is the family's chance)."""
+    assert _family_pass() == pytest.approx(0.907, abs=1e-3)
 
 
 def test_the_paired_counts() -> None:
@@ -384,7 +457,7 @@ def test_the_paired_counts() -> None:
 
 
 def test_the_budget() -> None:
-    """15,200 fits (``fold_locality`` fits twice per draw), about 24 CPU-hours at the pilot's
+    """18,000 fits (``fold_locality`` fits twice per draw), about 21 CPU-hours at the pilot's
     rate."""
     fits = (
         study.PRIMARY_REPLICATES
@@ -393,5 +466,5 @@ def test_the_budget() -> None:
         + len(study.NECESSITY_LABELS) * properties.NECESSITY_REPLICATES
         + 2 * properties.LOCALITY_REPLICATES
     )
-    assert fits == 15_200
-    assert fits * PILOT_SECONDS / 3600 == pytest.approx(23.8, abs=0.1)
+    assert fits == 18_000
+    assert fits * PILOT_SECONDS / 3600 == pytest.approx(21.4, abs=0.1)
