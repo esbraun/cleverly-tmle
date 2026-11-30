@@ -69,6 +69,7 @@ COLUMNS: Final[tuple[str, ...]] = (
     "declared_df",
     "reference_se_ratio",
     "reference_allowance",
+    "g0_gated",
 )
 
 
@@ -285,6 +286,7 @@ def replicate_variance_verdicts(
         summary.loc[index, "shown_draws"] = len(shown)
         summary.loc[index, "declared_df"] = nu
         if spec.gated and summary.loc[index, "role"] == study.POSITIVE:
+            summary.loc[index, "g0_gated"] = float(spec.name not in study.G0_REPORTING_ONLY)
             reference, _, allowance = study.reference_of(spec.name, arm, oracle)
             summary.loc[index, "reference_se_ratio"] = reference
             summary.loc[index, "reference_allowance"] = allowance
@@ -336,8 +338,10 @@ def replicate_variance_verdicts(
                 float(summary.loc[index, "se_ratio_ci_lower"]),
                 float(summary.loc[index, "se_ratio_ci_upper"]),
             )
+            # A reporting-only cell's G0 reports and does not gate (design review 4, N2).
+            gated = cell_of_name(cell).name not in study.G0_REPORTING_ONLY
             passed = bool(
-                ratio.within(*margins.calibration_se_ratio)
+                (ratio.within(*margins.calibration_se_ratio) or not gated)
                 and summary.loc[index, "coverage_ci_lower"] >= margins.coverage_floor
                 and summary.loc[index, "bias_equivalent"]
             )

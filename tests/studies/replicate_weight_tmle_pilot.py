@@ -32,7 +32,8 @@ file                          contents
                               whether that factor lies outside its class allowance
 ``pilot-plan.csv``            each part's planned, fitted and capped draws
 ``pilot-sizing.csv``          each gated cell's R, predictive G0 pass and status (``sized``,
-                              ``extend``, ``power_fallback`` or ``diagnose``), each counted
+                              ``extend``, ``power_fallback``, ``reporting_only`` or
+                              ``diagnose``), each counted
                               arm's predictive pass, the family's predictive false red with
                               every cell at its count, each shard's work, G1 and each
                               control's power
@@ -547,6 +548,8 @@ def statuses(
     its extension cap; the trigger reads the SE alone, whether or not the cell is sized.
     ``sized`` meets the rule. ``power_fallback`` misses it with every fit factor inside its
     allowance: the cell runs at its count with its gate kept and its designed pass stated.
+    ``reporting_only`` is a fallback whose designed pass is below
+    :data:`~study.POWER_FALLBACK_FLOOR`: its G0 rows report and do not gate (design review 4).
     """
     sized, centre_map, centre_ses, spread, kurt = sizing
     unsized = set(study.unsized_cells(sized, centre_map, kurt, spread, centre_ses))
@@ -565,7 +568,18 @@ def statuses(
         elif name not in unsized:
             out[name] = ("sized", "")
         else:
-            out[name] = ("power_fallback", "misses the sizing rule on power alone")
+            designed = study.cell_pass(
+                study.CELLS[name],
+                sized[name],
+                centre_map[name],
+                kurt[name],
+                spread.get(name),
+                centre_ses[name],
+            )
+            if designed < study.POWER_FALLBACK_FLOOR:
+                out[name] = ("reporting_only", f"designed pass {designed:.3f} below the floor")
+            else:
+                out[name] = ("power_fallback", "misses the sizing rule on power alone")
     return out
 
 
@@ -614,7 +628,16 @@ def sizing(
             "kind": "family_false_red",
             "item": "family of ten",
             "replicates": sum(sized.values()),
-            "value": study.family_false_red(sized, centre_map, kurt, spread, centre_ses),
+            "value": study.family_false_red(
+                sized,
+                centre_map,
+                kurt,
+                spread,
+                centre_ses,
+                reporting_only=[
+                    name for name, (state, _) in status.items() if state == "reporting_only"
+                ],
+            ),
         }
     )
     for index in range(1, study.SHARDS + 1):

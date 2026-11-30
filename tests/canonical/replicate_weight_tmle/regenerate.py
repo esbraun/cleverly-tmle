@@ -42,15 +42,16 @@ The reference holds no fit of the arm, so an arm's own defect cannot move it.
   ``[oracle (1 - a), oracle (1 + a)]``, the upper end of its exact coverage interval is at or
   above 0.95, and the diagnosis finds no defect. It then goes to ``reporting`` with an owner row.
 * A red G0 row of a cell the pilot routed to ``power_fallback`` (it missed the sizing rule at
-  ``R_CAP`` on power alone, every fit factor inside its allowance), with the upper end of its
-  exact coverage interval at or above 0.95 and no defect found, is a power-shortfall red: it is
-  reported with its designed predictive pass, it is not a defect suspect, and it moves no
-  ``REPLICATE_DF_FLOOR``. The gate stays a gate (design review 3, S1).
+  ``R_CAP`` on power alone, every fit factor inside its allowance) that is a finite-sample red
+  by the clause above is a power-shortfall red: it is reported with its designed predictive
+  pass and is not a defect suspect. An interval wholly outside the allowance band stays a
+  defect suspect, and the df-floor clause reads the row as any other. The gate stays a gate
+  (design reviews 3 and 4, S1). A fallback cell whose designed pass is below 0.5 has its G0
+  rows reporting-only from the start (``G0_REPORTING_ONLY``, design review 4, N2).
 * A red df-15 row that is a calibration failure (SE-ratio interval wholly below 0.93 or wholly
   below the reference's lower 99% bound ``oracle (1 - a) - 2.576 se_oracle``, or the coverage
-  interval's lower end below 0.90), with green df-31 and df-63 rows of the same arm and its cell
-  not ``power_fallback``, sets ``REPLICATE_DF_FLOOR`` to 31, with no rerun. No other row moves
-  the floor.
+  interval's lower end below 0.90), with green df-31 and df-63 rows of the same arm, sets
+  ``REPLICATE_DF_FLOOR`` to 31, with no rerun. No other row moves the floor.
 * A red (R) arm with green (L) arms on its cell, and no defect, withdraws that type's (R) row.
   On A31m, which has no (L) positive, the comparison is A31's (L) arms.
 * A red control, or any other red row, is a defect suspect. The Fay ``(1 - rho)`` swap and the

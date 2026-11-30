@@ -66,7 +66,7 @@ from __future__ import annotations
 import hashlib
 import math
 import warnings
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
 from typing import Any, Final, Literal
 
@@ -184,7 +184,14 @@ PILOT_ROUTE: Final[dict[str, str]] = {
         "a power_fallback cell runs at its sized count with its G0 gate kept as a gate; the "
         "declaration and the report state its designed predictive pass and the family's "
         "false-red chance with it, and its red G0 row is read by RED_READING's power_fallback "
-        "clause"
+        "clause; a fallback cell whose designed pass is below POWER_FALLBACK_FLOOR has its G0 "
+        "rows reporting-only from the start (G0_REPORTING_ONLY): they gate on G1 and G2 alone, "
+        "and the family's false red is stated without them"
+    ),
+    "shards": (
+        "if the sized counts carry a shard past ONE_RUNNER_WORK_CEILING (the first sizing stage "
+        "alone can), SHARD_PLAN is rebalanced by cell before the brief, or SHARDS grows by one "
+        "when no rebalance fits; neither moves a count or a seed, and no cell falls back for it"
     ),
     "merge": (
         "every extension is fitted and merged before SIZED_REPLICATES is set from the pilot; "
@@ -219,6 +226,12 @@ SHARD_PLAN: Final[dict[str, int]] = {
 #: and the design test recomputes them from the committed files.
 POWER_FALLBACK_PASSES: Final[dict[str, float]] = {}
 STATED_FAMILY_FALSE_RED: Final[float | None] = None
+#: The floor on a fallback cell's designed pass (design review 4, N2). Below it the cell's G0
+#: rows are reporting-only from the start: a gate whose red is likely carries no evidence.
+POWER_FALLBACK_FLOOR: Final[float] = 0.5
+#: Each cell whose G0 rows are reporting-only, with its designed pass. Empty before the pilot;
+#: the commit that reads the pilot fills it, and the design test recomputes it.
+G0_REPORTING_ONLY: Final[dict[str, float]] = {}
 #: Whether the committed pilot has been read into this declaration. A declared run refuses
 #: while it is ``False``; the commit that reads the pilot sets the levers, R and this flag.
 PILOT_READ: Final[bool] = False
@@ -1389,10 +1402,16 @@ def family_false_red(
     kurtosis: Mapping[str, float] | float = 3.5,
     influence_sds: Mapping[str, Mapping[str, float]] | None = None,
     centre_ses: Mapping[str, Mapping[str, float]] | None = None,
+    reporting_only: Collection[str] = (),
 ) -> float:
-    """The predictive chance a correct estimator turns at least one gated cell red on G0."""
+    """The predictive chance a correct estimator turns at least one gated cell red on G0.
+
+    A cell in ``reporting_only`` has no G0 gate and does not enter it.
+    """
     product = 1.0
     for name in GATED_CELLS:
+        if name in reporting_only:
+            continue
         product *= cell_pass(
             CELLS[name],
             replicates[name],
@@ -1553,18 +1572,20 @@ RED_READING: Final[dict[str, str]] = {
         "an owner row in the roadmap's Red-cell owners table"
     ),
     "power_fallback": (
-        "a red G0 row of a cell the pilot routed to power_fallback (pilot-sizing.csv), whose "
-        "exact coverage interval's upper end is at or above 0.95 and whose diagnosis finds no "
-        "defect, is a power-shortfall red: it goes to reporting with its designed predictive "
-        "pass stated, it is not a defect suspect, and it moves no REPLICATE_DF_FLOOR"
+        "a red G0 row of a cell the pilot routed to power_fallback (pilot-sizing.csv) that is a "
+        "finite-sample red by the g0 clause (its SE-ratio interval meets [oracle (1 - a), "
+        "oracle (1 + a)], its exact coverage interval's upper end is at or above 0.95, and its "
+        "diagnosis finds no defect) is a power-shortfall red: it goes to reporting with its "
+        "designed predictive pass stated and is not a defect suspect; an interval wholly above "
+        "or below that band stays a defect suspect, and the df_floor clause reads the row as "
+        "it reads any other"
     ),
     "df_floor": (
         "a red df-15 row that is a calibration failure (its SE-ratio interval wholly below 0.93, "
         "or wholly below the reference's lower 99% bound oracle (1 - a) - 2.576 se_oracle, or "
         "the lower end of its exact coverage interval below 0.90), with green df-31 and df-63 "
         "rows of the same arm, sets REPLICATE_DF_FLOOR to 31, a declared outcome with no rerun; "
-        "no green row, no row of a power_fallback cell, and no red df-15 row that is not a "
-        "calibration failure, moves the floor"
+        "no green row, and no red df-15 row that is not a calibration failure, moves the floor"
     ),
     "refit": (
         "a red (R) arm with green (L) arms on the same cell, and no defect found, withdraws "
@@ -1615,31 +1636,31 @@ def finite_sample_red(row: Mapping[str, Any], oracle: float, allowance: float) -
     return bool(meets and float(row["coverage_ci_upper"]) >= 1.0 - ALPHA)
 
 
-def power_shortfall_red(row: Mapping[str, Any], status: str) -> bool:
+def power_shortfall_red(
+    row: Mapping[str, Any], status: str, oracle: float, allowance: float
+) -> bool:
     """Whether a red G0 row meets the power_fallback clause's measurable conditions.
 
-    Its cell's pilot status is ``power_fallback`` and its exact coverage interval reaches 0.95.
+    Its cell's pilot status is ``power_fallback`` and it is a :func:`finite_sample_red`: the
+    status adds the statement of the designed pass, never a looser interval (design review 4).
     The clause's diagnosis that finds no defect is the row thread's.
     """
     return bool(
         status == "power_fallback"
         and not bool(row["passed"])
-        and float(row["coverage_ci_upper"]) >= 1.0 - ALPHA
+        and finite_sample_red(row, oracle, allowance)
     )
 
 
 def calibration_failure(
-    row: Mapping[str, Any],
-    oracle: float,
-    allowance: float,
-    oracle_se: float,
-    status: str = "sized",
+    row: Mapping[str, Any], oracle: float, allowance: float, oracle_se: float
 ) -> bool:
     """Whether a red row fails calibration in the df-floor clause's sense, not G0's power.
 
-    A green row, and a row of a ``power_fallback`` cell, is never a calibration failure.
+    A green row is never a calibration failure. A row of a ``power_fallback`` cell is read as
+    any other (design review 4, S1): each condition lies beyond a shortfall inside the allowance.
     """
-    if bool(row["passed"]) or status == "power_fallback":
+    if bool(row["passed"]):
         return False
     high = float(row["se_ratio_ci_upper"])
     lower_bound = oracle * (1.0 - allowance) - stats.norm.ppf(0.995) * oracle_se
@@ -1867,6 +1888,8 @@ CONFIGURATION: Final[dict[str, Any]] = {
     "shard_plan": dict(SHARD_PLAN),
     "power_fallback_passes": dict(POWER_FALLBACK_PASSES),
     "stated_family_false_red": STATED_FAMILY_FALSE_RED,
+    "power_fallback_floor": POWER_FALLBACK_FLOOR,
+    "g0_reporting_only": dict(G0_REPORTING_ONLY),
     "pilot_files": pilot_file_hashes(),
     "primary_replicates": PRIMARY_REPLICATES,
     "budget_cpu_hours": BUDGET_CPU_HOURS,

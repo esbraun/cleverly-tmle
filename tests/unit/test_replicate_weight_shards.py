@@ -7,8 +7,10 @@ in the fast tier (design review 3, S2).
 
 from __future__ import annotations
 
+import dataclasses
 import gzip
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -16,10 +18,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from tests.canonical import regenerate as driver
 from tests.canonical.replicate_weight_tmle import regenerate
 from tests.studies import replicate_weight_tmle as study
 from tests.studies import replicate_weight_tmle_properties as properties
-from tests.studies.evidence import replication
+from tests.studies.evidence import manifest, replication
 from tests.studies.evidence.manifest import write_csv
 
 REPLICATES = 3
@@ -172,6 +175,65 @@ def test_the_merge_refuses_smoke_shards_for_a_declared_run(stand_in: Path) -> No
         f"shard {index}/{study.SHARDS} in {shard} is a smoke shard"
         for index, shard in enumerate(shards, 1)
     ]
+
+
+def test_the_declared_merge_joins_every_checkpoint_where_the_declared_run_reads_it(
+    stand_in: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Design review 4, N4: the declared path, its guards and the pilot flag stood in.
+
+    The merge joins the declared shards' checkpoints in the scratch the shared driver keys by
+    the declared run's resume key, then calls the declared run inside ``merged_shards``. The
+    stand-in run opens that scratch as the driver does and reads the property phase from it,
+    with fitting refused, so every property key is read and none is fitted.
+    """
+    small = {
+        name: dataclasses.replace(cell, replicates=REPLICATES) for name, cell in study.CELLS.items()
+    }
+    monkeypatch.setattr(study, "CELLS", small)
+    monkeypatch.setattr(study, "PILOT_READ", True)
+    monkeypatch.setattr(regenerate, "_guard", lambda smoke: None)
+    shards = []
+    for index in range(1, study.SHARDS + 1):
+        directory = stand_in / f"declared-{index}"
+        regenerate.main(
+            ["--shard", f"{index}/{study.SHARDS}", "--output", str(directory), "--jobs", "2"]
+        )
+        record = json.loads((directory / regenerate.SHARD_FILE).read_text(encoding="utf-8"))
+        assert record["declared"] and record["complete"] and record["budget"] is None
+        shards.append(directory)
+    seen: dict[str, Any] = {}
+
+    def declared_run(study_module: Any, properties_module: Any, *, here: Path) -> None:
+        assert study_module is study and properties_module is properties
+        assert here == regenerate.HERE
+        key = regenerate.driver_key()
+        scratch = driver.runs_root() / study.STUDY.slug / driver.digest(key)[:12]
+        claimed = json.loads((scratch / "_key.json").read_text(encoding="utf-8"))
+        seen["claimed"] = claimed == json.loads(json.dumps(driver.canonical(key)))
+        seen["shards"] = [entry["shard"] for entry in manifest._SHARDS or []]
+        seen["argv"] = list(sys.argv[1:])
+        monkeypatch.setattr(properties, "_fit_key", _refuse)
+        with (
+            replication.checkpoints(scratch / driver.CHECKPOINTS),
+            replication.recording(study.STUDY.implementation) as recorded,
+        ):
+            seen["rows"] = properties.generate_property_rows(n_jobs=2)
+        seen["failures"] = recorded.failures
+
+    monkeypatch.setattr(regenerate, "run", declared_run)
+    output = stand_in / "declared-run"
+    regenerate.main(["--merge", *map(str, shards), "--output", str(output), "--jobs", "2"])
+    assert seen["claimed"]
+    assert seen["shards"] == [f"{index}/{study.SHARDS}" for index in range(1, study.SHARDS + 1)]
+    assert seen["argv"] == ["--output", str(output), "--jobs", "2"]
+    every = properties.keys(None)
+    assert len(every) == len(regenerate.checkpoint_files(None, "property", None))
+    fitted = sum(len(study.part_arms(small[key[0]], key[2])) for key in every)
+    failed = {key for key in every if (key[0], key[1], key[2]) == FAILED}
+    lost = sum(len(study.part_arms(small[key[0]], key[2])) for key in failed)
+    assert len(seen["rows"]) == fitted - lost
+    assert seen["failures"] is not None and len(seen["failures"]) == len(failed) == 1
 
 
 def test_a_declared_shard_refuses_before_the_pilot_is_read() -> None:
