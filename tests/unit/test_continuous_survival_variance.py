@@ -352,7 +352,6 @@ def test_the_relative_sd_floor_labels_risks_and_differences(
             n=1_000,
             causes=2,
             cross_fitted=True,
-            default_nuisances=True,
             settings=result_module.MEASURED_DEFAULTS,
             variance_rel_sd=value,
             **extra,
@@ -384,7 +383,6 @@ def test_an_in_sample_fit_reads_supported_only_in_the_variance_studys_cell() -> 
             "n": result_module.IN_SAMPLE_N,
             "causes": 2,
             "cross_fitted": False,
-            "default_nuisances": True,
             "settings": result_module.MEASURED_DEFAULTS,
             "variance_rel_sd": 0.1,
         }
@@ -404,7 +402,6 @@ def test_an_in_sample_fit_reads_supported_only_in_the_variance_studys_cell() -> 
     assert "targets a restricted horizon" in horizon.reason
     assert support(scale="ratio").label == "experimental"
     assert support(event_share=0.3).label == "experimental"
-    assert support(default_nuisances=False).label == "experimental"
 
 
 def test_the_in_sample_floor_is_the_variance_studys_passed_cell() -> None:

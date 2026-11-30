@@ -36,7 +36,6 @@ from cleverly.survival import longitudinal_result as labels
 from cleverly.survival.diagnostics import continuous_truncation_curve
 from cleverly.survival.longitudinal_result import (
     LONGITUDINAL_DEFAULTS,
-    USER_LEARNER_REASON,
     continuous_longitudinal_support,
 )
 from cleverly.validation import refute
@@ -231,7 +230,6 @@ MEASURED: dict[str, Any] = {
     "n": 1_000,
     "causes": 2,
     "cross_fitted": True,
-    "default_nuisances": True,
     "settings": dict(LONGITUDINAL_DEFAULTS),
     "event_share": 0.15,
     "variance_rel_sd": 0.15,
@@ -294,7 +292,6 @@ _FLOOR = labels.LONGITUDINAL_PAST_CAP_SHARE
         ({"jump_bounded": False}, {"jump_bounded": True}, labels.JUMP_BOUND_REASON),
         ({"visit_bounded": False}, {"visit_bounded": True}, labels.VISIT_BOUND_REASON),
         ({"cross_fitted": True}, {"cross_fitted": False}, "in sample"),
-        ({"default_nuisances": True}, {"default_nuisances": False}, USER_LEARNER_REASON),
     ],
 )
 def test_each_condition_has_a_witness_on_each_side(
@@ -345,7 +342,6 @@ def test_each_estimate_reads_its_own_time_cause_and_regimes(result: Any) -> None
             n=result.n,
             causes=len(result.causes),
             cross_fitted=False,
-            default_nuisances=False,
             settings=settings,
             event_share=float(np.mean((data.event == int(cause)) & (data.time <= float(time)))),
             variance_rel_sd=influence_row(name, estimate.influence_curve).variance_rel_sd,
@@ -363,15 +359,16 @@ def test_each_estimate_reads_its_own_time_cause_and_regimes(result: Any) -> None
         assert estimate.support.label == "experimental"
 
 
-def test_a_chosen_shipped_library_names_the_user_learner_reason(result: Any) -> None:
-    """Review S6: the label reads the default libraries, not any shipped learner class.
+def test_a_chosen_shipped_library_reads_no_learner_reason(result: Any) -> None:
+    """The label does not read which hazard libraries the fit used (X129).
 
     The fixture's one-member Cox libraries are shipped learners, which C13 lets through in
-    sample, but they are not the default libraries a study would measure.
+    sample. The library does not certify nuisance learners, so the label names no learner; the
+    fixture reads experimental only because it is in sample.
     """
-    assert all(USER_LEARNER_REASON in e.support.reason for e in result.values())
-    assert ContinuousLongitudinalTMLE([10.0], regimes=REGIMES)._defaults
-    assert not ContinuousLongitudinalTMLE([10.0], regimes=REGIMES, **COX)._defaults
+    for estimate in result.values():
+        assert "learner" not in estimate.support.reason
+        assert "in sample" in estimate.support.reason
 
 
 def test_restricted_means_and_assessments_refuse(result: Any) -> None:

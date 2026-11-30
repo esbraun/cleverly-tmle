@@ -473,11 +473,11 @@ class TestLongitudinalControls:
         ("row", "slug", "family", "other"),
         [
             ("G10.continuous", "longitudinal-mtp", "known", "adaptive"),
-            ("G10.continuous", "mtp-boundaries", "known", "parametric"),
+            ("G10.continuous", "mtp-boundaries", "known", "donsker"),
             ("G24.mtp.in_sample", "longitudinal-sdr", "known", "adaptive"),
             ("G41.ltmle", "mtp-tuning", "known", "adaptive"),
-            ("G40.tau2", "mtp-pricing", "parametric", "adaptive"),
-            ("G61.density", "hazard-mtp", "parametric", "adaptive"),
+            ("G40.tau2", "mtp-pricing", "donsker", "adaptive"),
+            ("G61.density", "hazard-mtp", "donsker", "adaptive"),
             ("G35.density", "vector-mtp", "known", "adaptive"),
         ],
     )
@@ -631,8 +631,9 @@ class TestLongitudinalControls:
     )
     def test_an_x33_option_leaves_a_default_row(self, name: str, value: Any) -> None:
         # Each option moves a default fit off its row. A stopping rule on the G01 key lands on
-        # its own G55 row (study option-stopping-ltmle); every other move matches no row,
-        # because the option rows pin keys or learners these fits do not carry.
+        # its own G55 row (study option-stopping-ltmle), and a ratio trim on its G56 row (study
+        # option-ratio-trim), which names no learner (X129); every other move matches no row,
+        # because the option rows pin keys these fits do not carry.
         for row in ("G01", "G14.survival"):
             built = self.observed(row)
             assert classify_key(built.key, built.learners).row.id == row  # type: ignore[union-attr]
@@ -640,6 +641,8 @@ class TestLongitudinalControls:
             moved = classify_key(replace(built.key, options=options), built.learners).row
             if name == "stopping" and row == "G01":
                 assert moved is not None and moved.id == f"G55.{value}.end_of_study"
+            elif name == "ratio_trim" and row == "G01":
+                assert moved is not None and moved.id == "G56.ltmle.in_sample"
             else:
                 assert moved is None
 

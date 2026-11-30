@@ -239,12 +239,12 @@ def test_the_support_row_options() -> None:
     """The row the registering change may add names both nuisance families and nothing else:
     no cell fits a rule learner or passes ``treatment_probabilities=``."""
     assert study.SUPPORT_OPTIONS == {
-        "outcome_learner_family": "parametric",
-        "treatment_learner_family": "parametric",
+        "outcome_learner_family": "donsker",
+        "treatment_learner_family": "donsker",
     }
     assert law.FAMILIES["declared"] == {
-        "outcome_learner_family": "parametric",
-        "treatment_learner_family": "parametric",
+        "outcome_learner_family": "donsker",
+        "treatment_learner_family": "donsker",
     }
 
 
