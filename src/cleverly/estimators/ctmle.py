@@ -368,6 +368,7 @@ from ..inference.delta import log_odds_ratio_influence, log_ratio_influence, wal
 from ..inference.influence import counterfactual_means
 from ..interventions.learned import learned_rule_configuration_refusal
 from ..learners._fitting import Task, predict_mean, predict_probabilities
+from ..learners._keeping import CTMLE_REFUSAL, check_keep_learners, refuse_keeping
 from ..learners._l1_logistic import (
     check_penalty_grid,
     cv_penalty,
@@ -743,6 +744,7 @@ PER_ARM_PARAMETRIC_OPTIONS: Final[dict[str, tuple[Callable[[Any], bool], str]]] 
         "with cross_fit=True, a fold count inside the fold-count cap (checked on the data)",
     ),
     "learner_folds": (_anything, "any value; the parametric learners have no inner folds"),
+    "keep_learners": (_anything, "any value; keeping fitted learners changes no reported number"),
     "repeats": (
         lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 1,
         "a positive integer repeats; each draw is a V-fold stack, and the fit reports their median",
@@ -2479,6 +2481,8 @@ default="greedy"
         self.strategy = strategy
         if kwargs.get("conditional_form", "arm_mean") != "arm_mean":
             raise MethodConfigurationError.from_refusal(known_score_engine_refusal("CTMLE"))
+        if check_keep_learners(kwargs.get("keep_learners", False)):
+            refuse_keeping(CTMLE_REFUSAL)
         super().__init__(**kwargs)
         self.preorder = preorder
         self.ordering = ordering

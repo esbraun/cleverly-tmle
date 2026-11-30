@@ -128,6 +128,9 @@ class BinaryComplementMechanism(BaseEstimator):
     makes the mutation reach the reported estimand rather than an arm nobody publishes.
     """
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> BinaryComplementMechanism:
         self.base_ = KnownCategoricalMechanism().fit(X, y, sample_weight=sample_weight)
         self.classes_ = np.asarray(self.base_.classes_, dtype=float)
@@ -176,6 +179,9 @@ class KnownCategoricalMechanism(BaseEstimator):
     at both nodes, and requires any two-column swap to move a probability by far more than the
     tolerance it is held to.
     """
+
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> KnownCategoricalMechanism:
         del X, y, sample_weight

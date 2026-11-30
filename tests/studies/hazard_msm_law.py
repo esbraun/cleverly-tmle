@@ -592,6 +592,9 @@ class InteractionLogistic(BaseEstimator, ClassifierMixin):
     every fit.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def _features(self, X: Any) -> np.ndarray:
         matrix = np.asarray(X, dtype=float)
         if matrix.shape[1] != 3:
@@ -615,6 +618,9 @@ class NoW2Logistic(InteractionLogistic):
     is misspecified and confounded by ``W2``.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def _features(self, X: Any) -> np.ndarray:
         return super()._features(X)[:, [0, 2]]
 
@@ -625,6 +631,9 @@ class TreatmentLogistic(BaseEstimator, ClassifierMixin):
     A treatment design is ``[W1, W2]``.  The model holds :math:`P(A = 1 \\mid W)` of both
     study laws with four coefficients over eight strata, so it is correct and not saturated.
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def _features(self, X: Any) -> np.ndarray:
         matrix = np.asarray(X, dtype=float)
@@ -648,6 +657,9 @@ class CensoringLogistic(TreatmentLogistic):
     A censoring design is ``[W1, W2, A]``.  The model holds the retention of both study laws
     with four coefficients over sixteen cells, so it is correct and not saturated.
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def _features(self, X: Any) -> np.ndarray:
         matrix = np.asarray(X, dtype=float)

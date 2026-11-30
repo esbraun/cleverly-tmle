@@ -235,6 +235,9 @@ class Logistic(BaseEstimator, ClassifierMixin):
     quadrature law, where a quasi-Newton solver stops at its own tolerance.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> Logistic:
         y = np.asarray(target, dtype=float)
         weight = np.ones(len(y)) if sample_weight is None else np.asarray(sample_weight, float)
@@ -250,6 +253,9 @@ class Logistic(BaseEstimator, ClassifierMixin):
 
 class Intercept(Logistic):
     """The control's mechanism learner: an intercept-only logistic fit, blind to the history."""
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> Intercept:
         super().fit(np.zeros((len(np.asarray(target)), 0)), target, sample_weight)

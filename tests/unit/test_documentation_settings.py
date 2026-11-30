@@ -150,7 +150,13 @@ SAMPLE: dict[str, dict[str, Any]] = {
         "cluster_variance": "jackknife",
         "replicate_variance": "refit",
     },
-    "runtime": {"random_state": 3, "run_id": "label", "n_jobs": 2, "max_memory_bytes": 10**9},
+    "runtime": {
+        "random_state": 3,
+        "run_id": "label",
+        "n_jobs": 2,
+        "max_memory_bytes": 10**9,
+        "keep_learners": True,
+    },
 }
 EXTRA: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
     ("targeting", "step_search"): {"targeting": {"step_bound": 0.5}},

@@ -14,7 +14,7 @@ the study red for the one reason that is not a defect.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -122,6 +122,53 @@ def bootstrap(
         sampled = {name: array[indices] for name, array in arrays.items()}
         for name, statistic in statistics.items():
             out[name][start:stop] = statistic(sampled)
+    return out
+
+
+def bootstrap_each(
+    candidates: Sequence[Mapping[str, np.ndarray]],
+    statistic: Callable[[dict[str, np.ndarray]], np.ndarray],
+    *,
+    replicates: int,
+    seed: int,
+    batch_size: int = 1_000,
+) -> list[np.ndarray]:
+    """:func:`bootstrap` of one statistic over several candidate columns of one length and seed.
+
+    Each candidate's samples are those ``bootstrap(candidate, {name: statistic}, ...)`` returns:
+    the index draws depend only on the seed and the length, so the candidates share them, and
+    each batch's draw is made once rather than once a candidate.  A candidate's columns are
+    resampled in turn, so the memory held is one batch of indices and one candidate's draw.  An
+    array that several candidates pass as the same object is resampled once a batch.
+    """
+    lengths = {len(array) for candidate in candidates for array in candidate.values()}
+    if len(lengths) > 1:
+        raise ValueError(f"bootstrap columns have different lengths: {sorted(lengths)}")
+    if not lengths:
+        return []
+    count = lengths.pop()
+    rng = np.random.default_rng(seed)
+    out = [np.empty(replicates, dtype=float) for _ in candidates]
+    seen: set[int] = set()
+    repeated: set[int] = set()
+    for candidate in candidates:
+        for array in candidate.values():
+            (repeated if id(array) in seen else seen).add(id(array))
+    for start in range(0, replicates, batch_size):
+        stop = min(start + batch_size, replicates)
+        indices = rng.integers(0, count, size=(stop - start, count))
+        shared: dict[int, np.ndarray] = {}
+        for samples, candidate in zip(out, candidates, strict=True):
+            sampled = {}
+            for name, array in candidate.items():
+                if id(array) in repeated:
+                    if id(array) not in shared:
+                        shared[id(array)] = array[indices]
+                    sampled[name] = shared[id(array)]
+                else:
+                    sampled[name] = array[indices]
+            samples[start:stop] = statistic(sampled)
+            del sampled
     return out
 
 

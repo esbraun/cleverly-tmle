@@ -753,6 +753,17 @@ class EffectCurveResult:
     assessment_family: ClassVar[str] = "effect_modification"
 
     @property
+    def fitted_learners(self) -> Any:
+        """The fit's fitted fold learners under ``keep_learners=True``, else ``None``.
+
+        Returns
+        -------
+        FittedLearners or None
+            The reported draw's (:class:`~cleverly.learners.kept.FittedLearners`).
+        """
+        return getattr(self.fit, "fitted_learners", None)
+
+    @property
     def diagnostics(self) -> CurveDiagnostics:
         """The curve's assessment: support, out-of-fold calibration, risk and stability.
 

@@ -1108,7 +1108,9 @@ class TestPublishedVerdicts:
         if study.slug not in verification.VERIFICATION_BUDGETS:
             pytest.skip("the fast tier recomputes every cell of this study")
         published = property_verdicts.read_property_table(study)
-        declared = {(cell.property, cell.cell) for cell in study.properties().declared_cells()}
+        declared = {
+            (family, cell) for family, cells in study.property_cells.items() for cell in cells
+        }
         assert set(zip(published["property"], published["cell"], strict=True)) == declared
 
     def test_the_exact_bound_flag_agrees_with_the_module_and_the_published_columns(

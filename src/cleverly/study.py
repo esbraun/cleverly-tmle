@@ -303,6 +303,10 @@ class CausalResult(Protocol):
         Saved diagnostic and sensitivity artifacts.
     assessment_family : str
         Result-owned capability family declaration.
+    fitted_learners : FittedLearners or None
+        The reported fit's fold learners under ``keep_learners=True``
+        (:mod:`cleverly.learners.kept`), else ``None``. A family that keeps none returns
+        ``None``.
     estimate : ParameterEstimate
         The sole parameter estimate. A concrete result raises ``ValueError`` here when it
         reports more than one parameter, so ``isinstance`` does not presence-check it.
@@ -327,6 +331,7 @@ class CausalResult(Protocol):
     provenance: Any
     assessment_cache: Mapping[str, Any]
     assessment_family: str
+    fitted_learners: Any
 
     if TYPE_CHECKING:  # pragma: no cover - kept out of the runtime presence check
 

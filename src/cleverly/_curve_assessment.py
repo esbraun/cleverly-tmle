@@ -1205,6 +1205,8 @@ def _ate_kwargs(estimator: Any, *, reference: float, seed: int) -> dict[str, Any
             "effect_modification": None,
             "split_plan": None,
             "random_state": seed,
+            # A check's fit keeps nothing: the result's learners are the reported fit's.
+            "keep_learners": False,
         }
     )
     return kwargs

@@ -201,6 +201,9 @@ class SplineFirst(BaseEstimator):
     The design is ``[W, A1]``.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def _basis(self, X: Any, fit: bool) -> np.ndarray:
         x = np.asarray(X, dtype=float)
         if fit:

@@ -457,6 +457,9 @@ class LawOutcome(BaseEstimator):
     misspecified regression.  Any columns after ``W`` are ignored.
     """
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def __init__(self, law: Law, mu: np.ndarray | None = None) -> None:
         self.law = law
         self.mu = mu
@@ -510,6 +513,9 @@ class LawTreatmentObservation(BaseEstimator):
 
     ``recorded`` replaces the law's own vector, indexed by ``w``.
     """
+
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
 
     def __init__(self, law: Law, recorded: np.ndarray | None = None) -> None:
         self.law = law

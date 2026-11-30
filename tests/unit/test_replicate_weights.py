@@ -28,6 +28,8 @@ from cleverly._inference_status import (
     STATUS_RECORDS,
 )
 from cleverly._support import (
+    ADAPTIVE_NUISANCE,
+    IN_SAMPLE_ADAPTIVE,
     REPLICATE_BELOW_FLOOR_REASON,
     _adaptive_qualifiers,
     unbalanced_psu_folds,
@@ -1914,8 +1916,12 @@ def test_t20_the_dependence_readers(J: int, dependence: str) -> None:
     assert key.dependence == dependence
     assert dict(key.options)["replicate_type"] == "JK1"
     assert dict(key.options)["replicate_variance"] == "linearized"
-    # The X54 (h) qualifier reads the t tier only.
-    assert _adaptive_qualifiers(key, [RandomForestClassifier()], data) == frozenset()
+    # The X54 (h) qualifier reads the t tier only, so a replicate key never carries it. The
+    # X129 Donsker gate reads the splitting, not the dependence tier: an in-sample replicate
+    # fit with a forest still needs a Donsker nuisance, as the linearized variance does.
+    assert _adaptive_qualifiers(key, [RandomForestClassifier()]) == frozenset({IN_SAMPLE_ADAPTIVE})
+    assert ADAPTIVE_NUISANCE not in _adaptive_qualifiers(key, [RandomForestClassifier()])
+    assert _adaptive_qualifiers(key, [LogisticRegression()]) == frozenset()
     assert adaptive_nuisance_shortfall(classification, "point") is None
     reason = support_for(classification, "influence_curve", J - 1).reason
     assert (REPLICATE_BELOW_FLOOR_REASON in reason) == (dependence == "replicate_below_floor")

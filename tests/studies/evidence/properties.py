@@ -1108,6 +1108,27 @@ def ratio_intervals(
     }
 
 
+def ratio_intervals_each(
+    groups: Sequence[pd.DataFrame],
+    *,
+    replicates: int,
+    confidence_level: float,
+    seed: int,
+    bound: float | None = None,
+    truth_varies: bool = False,
+) -> list[dict[str, Interval]]:
+    """:func:`ratio_intervals` of several frames of one length, on one seed (:func:`ratio_draws_each`)."""
+    return [
+        {
+            name: percentile_interval(values, confidence_level=confidence_level)
+            for name, values in draws.items()
+        }
+        for draws in ratio_draws_each(
+            groups, replicates=replicates, seed=seed, bound=bound, truth_varies=truth_varies
+        )
+    ]
+
+
 def ratio_draws(
     group: pd.DataFrame,
     *,
@@ -1124,30 +1145,92 @@ def ratio_draws(
 
     ``truth_varies`` resamples each row's error and its SE together, by row.
     """
-    if truth_varies:
-        values = np.column_stack(
-            [spread_values(group, truth_varies=True), group["std_error"].to_numpy(dtype=float)]
-        )
-    else:
-        values = group[["estimate", "std_error"]].to_numpy(dtype=float)
-    rng = np.random.default_rng(seed)
+    (draws,) = ratio_draws_each(
+        [group], replicates=replicates, seed=seed, bound=bound, truth_varies=truth_varies
+    )
+    return draws
+
+
+def ratio_draws_each(
+    groups: Sequence[pd.DataFrame],
+    *,
+    replicates: int,
+    seed: int,
+    bound: float | None = None,
+    truth_varies: bool = False,
+) -> list[dict[str, np.ndarray]]:
+    """:func:`ratio_draws` of several frames of one length, on one seed.
+
+    Each frame's draws are those ``ratio_draws(frame, ...)`` returns: the index blocks depend
+    only on the seed and the length, so the frames share them and each block is drawn once
+    rather than once a frame.  A column whose values equal an earlier frame's is gathered once
+    a block, as the candidate fills of a lost cell share their SE column.
+
+    Parameters
+    ----------
+    groups : Sequence of pandas.DataFrame
+        The frames, all of one length.
+    replicates : int
+        Bootstrap replicates.
+    seed : int
+        The seed every frame's draws use.
+    bound : float or None
+        The efficiency bound, as :func:`ratio_draws` takes it.
+    truth_varies : bool
+        Whether the spread reads each row's error.
+
+    Returns
+    -------
+    list of dict
+        Each frame's draws, in order.
+    """
+    if not groups:
+        return []
+    if len({len(group) for group in groups}) != 1:
+        raise ValueError("ratio_draws_each takes frames of one length")
     # Each column is gathered on its own from the shared indices: the same values, reduced
     # along a contiguous axis, which is the same pairwise sum as the strided column of one
     # gather of both, and a third faster on the studies of thousands of replications.
-    errors = np.ascontiguousarray(values[:, 0])
-    ses = np.ascontiguousarray(values[:, 1])
-    blocks = [
-        (np.take(errors, index).std(axis=1, ddof=1), np.take(ses, index).mean(axis=1))
-        for index in bootstrap_index_blocks(len(values), 2, replicates=replicates, rng=rng)
-    ]
-    spread = np.concatenate([block[0] for block in blocks])
-    reported = np.concatenate([block[1] for block in blocks])
-    draws = {"se_ratio": reported / spread}
-    if bound is not None:
-        scale = float(np.sqrt(int(group["n"].iloc[0]))) / bound
-        draws["efficiency_empirical"] = spread * scale
-        draws["efficiency_reported"] = reported * scale
-    return draws
+    columns: list[np.ndarray] = []
+    pairs: list[tuple[int, int]] = []
+
+    def column(values: np.ndarray) -> int:
+        for index, seen in enumerate(columns):
+            # Equal bytes, not equal values: a shared column must give the same draws exactly.
+            if seen.dtype == values.dtype and seen.tobytes() == values.tobytes():
+                return index
+        columns.append(np.ascontiguousarray(values))
+        return len(columns) - 1
+
+    for group in groups:
+        if truth_varies:
+            errors = spread_values(group, truth_varies=True)
+        else:
+            errors = group["estimate"].to_numpy(dtype=float)
+        pairs.append(
+            (column(np.asarray(errors, dtype=float)), column(group["std_error"].to_numpy(float)))
+        )
+    spread_of = {pair[0] for pair in pairs}
+    reported_of = {pair[1] for pair in pairs}
+    rng = np.random.default_rng(seed)
+    spreads: dict[int, list[np.ndarray]] = {index: [] for index in spread_of}
+    reporteds: dict[int, list[np.ndarray]] = {index: [] for index in reported_of}
+    for index in bootstrap_index_blocks(len(groups[0]), 2, replicates=replicates, rng=rng):
+        for at in spread_of:
+            spreads[at].append(np.take(columns[at], index).std(axis=1, ddof=1))
+        for at in reported_of:
+            reporteds[at].append(np.take(columns[at], index).mean(axis=1))
+    out = []
+    for group, (spread_at, reported_at) in zip(groups, pairs, strict=True):
+        spread = np.concatenate(spreads[spread_at])
+        reported = np.concatenate(reporteds[reported_at])
+        draws = {"se_ratio": reported / spread}
+        if bound is not None:
+            scale = float(np.sqrt(int(group["n"].iloc[0]))) / bound
+            draws["efficiency_empirical"] = spread * scale
+            draws["efficiency_reported"] = reported * scale
+        out.append(draws)
+    return out
 
 
 def se_ratio_interval(
