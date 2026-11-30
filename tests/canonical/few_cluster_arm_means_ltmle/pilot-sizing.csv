@@ -1,0 +1,13 @@
+family,kind,cell,reading,expected_floor,predicted_floor,replicates,plugin,predictive,target_met,g1_pass
+ltmle_cross_fitted,family,,,40.0,14.0,6000.0,0.9200981060440644,0.46991649216604164,False,
+ltmle_cross_fitted,predicted red,few_cluster_reference/ltmle_cross_fitted-never__equal40__j7__t_reference,below floor (finite-sample),,,,,,,
+ltmle_cross_fitted,predicted red,few_cluster_reference/ltmle_cross_fitted-always__unequal40__j4__iid_t_control,control power,,,,,,,
+ltmle_cross_fitted,predicted red,few_cluster_reference/ltmle_cross_fitted-always__unequal40__j6__t_reference,below floor (finite-sample),,,,,,,
+ltmle_cross_fitted,predicted red,few_cluster_reference/ltmle_cross_fitted-always__unequal40__j7__t_reference,below floor (finite-sample),,,,,,,
+ltmle_cross_fitted,predicted red,few_cluster_reference/ltmle_cross_fitted-always__unequal40__j11__t_reference,below floor (finite-sample),,,,,,,
+ltmle_cross_fitted,predicted red,few_cluster_reference/ltmle_cross_fitted-never__unequal40__j5__t_reference,below floor (finite-sample),,,,,,,
+ltmle_cross_fitted,predicted red,few_cluster_reference/ltmle_cross_fitted-never__unequal40__j6__t_reference,below floor (finite-sample),,,,,,,
+ltmle_cross_fitted,predicted red,few_cluster_reference/ltmle_cross_fitted-never__unequal40__j7__t_reference,below floor (finite-sample),,,,,,,
+ltmle_cross_fitted,predicted red,few_cluster_reference/ltmle_cross_fitted-never__unequal40__j10__t_reference,below floor (finite-sample),,,,,,,
+ltmle_cross_fitted,predicted red,few_cluster_reference/ltmle_cross_fitted-never__unequal40__j13__t_reference,below floor (finite-sample),,,,,,,
+ltmle_cross_fitted,primary,ltmle_cross_fitted-always__equal40__j10__t_reference,,,,1000.0,,,,0.9521537516793566

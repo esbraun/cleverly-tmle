@@ -40,7 +40,7 @@ install the same extra. Do not restate a tool version anywhere else.
 
 Runtime libraries are not pinned tightly, and their versions float between releases. Each
 library dependency has a floor and no upper bound. `uv.lock` records the versions most CI jobs
-install, and the Python 3.13 row of the `tests` job installs the newest releases instead. A test
+install, and the Python 3.13 `every` row of the `tests` job installs the newest releases instead. A test
 must tolerate the rounding changes a new library version can bring, such as a value that prints
 one last digit apart, and fail only when the evidence or the behavior really changes. The
 published study tables compare that way in `tests/unit/test_method_evidence.py`.
@@ -248,6 +248,13 @@ and a fast test checks the result against the committed artifacts.
 Put a new extra inside the `dev` extra, or give it a CI job that installs it and runs its tests. An
 extra that no session installs makes its tests skip, and a skipped correctness check reads exactly
 like a passing one.
+
+The `torch` extra is the example of the second route. It stays out of `dev`, because the PyTorch
+wheel is large, and the `torch-tests` job of `.github/workflows/ci.yml` installs the CPU wheel and
+runs `pytest -m torch` with `CLEVERLY_REQUIRE_TORCH=1`. Under that variable a missing torch fails
+the torch test modules instead of skipping them (`tests/unit/_torch_support.py`). Mark each test
+that needs the extra with `pytest.mark.torch`; a sweep kind that needs it goes in
+`TORCH_KINDS` of `tests/unit/_capability_sweep_support.py`, never in `KINDS`.
 
 ## AI-assisted contributions
 

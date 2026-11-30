@@ -1016,7 +1016,7 @@ class AdaptiveIPTW(TMLE):
     #: classifier route of its own.
     _density_only_ratio = "this estimator reads the density route only"
     #: ``refit`` refits the targeted propensity on new data, so the simulated common cause
-    #: replays an arm-axis fit (X82 part I).  A regime replay is refused (X81 (d)).
+    #: replays an arm-axis fit and, with each density frozen per row, a regime fit.
     simulated_confounding_replay = True
 
     def __init__(

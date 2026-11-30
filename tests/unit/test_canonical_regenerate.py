@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import inspect
+import io
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,10 +13,12 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pytest
 
 from tests.canonical import regenerate
 from tests.studies import canonical_tmle, fold_evaluated_cvtmle
+from tests.studies.evidence import manifest
 from tests.studies.evidence.manifest import read_rows, write_rows
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
 
@@ -91,6 +94,158 @@ def _stub_primary(monkeypatch: pytest.MonkeyPatch, tmp_path: Any, record: Any) -
         "write_manifest",
         lambda *args, **kwargs: pytest.fail("primary-only wrote a publishable manifest"),
     )
+
+
+@pytest.mark.filterwarnings("ignore::pandas.errors.DtypeWarning")
+@pytest.mark.parametrize("compact", [False, True])
+def test_a_large_row_file_written_through_its_spooled_text_has_the_same_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, compact: bool
+) -> None:
+    # 150,000 rows of 8 columns read in two parser chunks, and ``trigger`` is missing in all of
+    # the first and text in the second: the spooled path must infer each column in the chunks
+    # a read of the whole text uses.
+    n = 150_000
+    rng = np.random.default_rng(0)
+    frame = pd.DataFrame(
+        {
+            "property": "fam",
+            "cell": [f"cell_{index % 97}" for index in range(n)],
+            "replicate": np.arange(n),
+            "estimate": rng.normal(size=n),
+            "half_width": np.where(np.arange(n) % 5 == 0, np.nan, rng.random(n)),
+            "trigger": ["" if index < 140_000 else "constant_node" for index in range(n)],
+            "failed_refits": np.arange(n) % 2,
+            "jackknife_error": "",
+        }
+    )
+    if compact:
+        monkeypatch.setattr(manifest, "COMPACT_BYTES", 0)
+    whole = tmp_path / "whole.parquet"
+    write_rows(frame, whole, dtype={"jackknife_error": str})
+    monkeypatch.setattr(manifest, "SPOOL_CELLS", 0)
+    for pass_bytes in (1, 1 << 30):
+        monkeypatch.setattr(manifest, "SPOOL_PASS_BYTES", pass_bytes)
+        spooled = tmp_path / f"spooled-{pass_bytes}.parquet"
+        write_rows(frame, spooled, dtype={"jackknife_error": str})
+        assert spooled.read_bytes() == whole.read_bytes()
+    # The spooled text and the memory-mapped columns are gone.
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "spooled-1.parquet",
+        "spooled-1073741824.parquet",
+        "whole.parquet",
+    ]
+
+
+def _cells_frame(cells: int, rows: int) -> pd.DataFrame:
+    rng = np.random.default_rng(1)
+    names = np.repeat([f"cell_{index:03d}" for index in range(cells)], rows)
+    return pd.DataFrame(
+        {
+            "property": np.where(np.arange(cells * rows) < cells * rows // 2, "a", "b"),
+            "cell": names,
+            "replicate": np.tile(np.arange(rows), cells),
+            "estimate": rng.normal(size=cells * rows),
+            "std_error": rng.random(cells * rows),
+        }
+    )
+
+
+def test_a_row_file_too_large_in_compact_form_is_published_in_whole_cells(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = _cells_frame(40, 500)
+    whole = tmp_path / "whole.parquet"
+    write_rows(frame, whole)
+    size = whole.stat().st_size
+    monkeypatch.setattr(manifest, "COMPACT_BYTES", 0)
+    monkeypatch.setattr(manifest, "PART_BYTES", size // 3)
+    monkeypatch.setattr(manifest, "PART_TARGET_BYTES", size // 5)
+    path = tmp_path / "rows.parquet"
+    write_rows(frame, path)
+    parts = manifest.row_parts(path)
+    assert not path.exists() and manifest.row_file_exists(path)
+    assert [part.name for part in parts] == [
+        f"rows.part-{number:03d}.parquet" for number in range(1, len(parts) + 1)
+    ]
+    assert len(parts) >= 4
+    assert all(part.stat().st_size <= size // 3 for part in parts)
+    # Each part holds whole cells, in the published order.
+    cells = [read_rows(part, columns=["property", "cell"]) for part in parts]
+    keys = [list(zip(part["property"], part["cell"], strict=True)) for part in cells]
+    assert not set(keys[0]) & {key for later in keys[1:] for key in later}
+    assert [key for part in keys for key in part] == list(
+        zip(frame["property"], frame["cell"], strict=True)
+    )
+    pd.testing.assert_frame_equal(read_rows(path), read_rows(whole))
+    pd.testing.assert_frame_equal(
+        read_rows(path, columns=["cell", "estimate"]),
+        read_rows(whole, columns=["cell", "estimate"]),
+    )
+    assert manifest.row_count(path) == len(frame)
+    assert list(manifest.hashes([path])) == [part.name for part in parts]
+    # Under the limit, the rewrite is one file again and the parts are gone.
+    monkeypatch.setattr(manifest, "PART_BYTES", 10 * size)
+    write_rows(frame, path)
+    assert manifest.row_parts(path) == [path]
+    assert sorted(item.name for item in tmp_path.iterdir()) == ["rows.parquet", "whole.parquet"]
+
+
+def test_a_few_columns_read_with_text_codes_group_as_the_whole_rows_do(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = _cells_frame(40, 500).sample(frac=1.0, random_state=3).reset_index(drop=True)
+    whole = tmp_path / "whole.parquet"
+    write_rows(frame, whole)
+    size = whole.stat().st_size
+    monkeypatch.setattr(manifest, "COMPACT_BYTES", 0)
+    monkeypatch.setattr(manifest, "PART_BYTES", size // 3)
+    monkeypatch.setattr(manifest, "PART_TARGET_BYTES", size // 5)
+    parted = tmp_path / "rows.parquet"
+    write_rows(frame.sort_values(["property", "cell"], kind="stable", ignore_index=True), parted)
+    assert len(manifest.row_parts(parted)) > 1
+    for path in (whole, parted):
+        rows = read_rows(path)
+        columns = manifest.read_row_columns(path, ["cell", "property", "estimate"])
+        assert isinstance(columns["cell"].dtype, pd.CategoricalDtype)
+        assert list(columns["cell"].cat.categories) == sorted(set(rows["cell"]))
+        pd.testing.assert_series_equal(
+            columns["cell"].astype(str), rows["cell"].astype(str), check_dtype=False
+        )
+        pd.testing.assert_series_equal(columns["estimate"], rows["estimate"])
+        expected = rows.groupby(["property", "cell"], sort=True).indices
+        found = columns.groupby(["property", "cell"], sort=True).indices
+        assert list(found) == list(expected)
+        assert all(np.array_equal(found[key], expected[key]) for key in expected)
+
+
+def test_a_cell_larger_than_a_part_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = _cells_frame(2, 5_000)
+    monkeypatch.setattr(manifest, "COMPACT_BYTES", 0)
+    monkeypatch.setattr(manifest, "PART_BYTES", 1_000)
+    with pytest.raises(ValueError, match="over the part limit"):
+        write_rows(frame, tmp_path / "rows.parquet")
+
+
+def test_a_row_file_below_the_part_limit_keeps_its_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The control: a compact file under the part limit is the same one file as before."""
+    frame = _cells_frame(40, 500)
+    monkeypatch.setattr(manifest, "COMPACT_BYTES", 0)
+    before = tmp_path / "before.parquet"
+    manifest._write_compact(
+        pa.Table.from_pandas(
+            pd.read_csv(io.BytesIO(manifest.csv_text(frame)), float_precision="round_trip"),
+            preserve_index=False,
+        ).replace_schema_metadata(None),
+        before,
+    )
+    path = tmp_path / "rows.parquet"
+    write_rows(frame, path)
+    assert manifest.row_parts(path) == [path]
+    assert path.read_bytes() == before.read_bytes()
 
 
 @pytest.mark.parametrize(

@@ -1,0 +1,21 @@
+=== few-cluster-arm-means-cross-fitted-ltmle declared run
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/few_cluster_arm_means_ltmle/regenerate.py --output /tmp/sk2-out-1 --jobs 4
+commit: dd6df4413f282cc8eb05a5cc484516af47570e24; upstream dd6df4413f282cc8eb05a5cc484516af47570e24
+clean tree: True
+cleverly 0.2.8 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.18; numpy 2.5.5; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 118, sha256 76928f45de3a24565a63a29e1f0cadca0f7dd275bf45d2a13bca6f45bf6b0552
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-11-28T22:27:32+00:00
+finished: 2026-11-28T23:38:45+00:00
+wall seconds: 4273.3
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: 75c97b447a5b520f56f1f513e6a095b49ad04de85aa7b72bd207ba775d93a465
+sha256 performance-tests.csv: edd71d2bba524bb7fe78eb4eb376b2a4bfd58192a5273248d5dcf7f506492b54
+sha256 properties.csv: e7582468832f909995be9cb4b33c5592f63630880d54c7af4ef26fb6ad5d4829
+sha256 property-replicates.parquet: 9967df216aa5bb338c40634ea8e331ee86e2730609e58675d7356bfaef8afb48
+sha256 replicates.parquet: f11f5a4aae80bb7c21fe02fd8fb2534f0dc95c29ca2f29f86c989bf33f97acfd
+sha256 summary.csv: f5cefc5feb5eedc69767fb52c69d128116bf7748ac7865b3a6b257f252147285
+

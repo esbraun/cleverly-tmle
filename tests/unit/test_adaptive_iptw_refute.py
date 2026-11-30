@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib
 import itertools
 import warnings
+from copy import copy
 from dataclasses import replace
 from typing import Any
 
@@ -20,11 +21,13 @@ import pandas as pd
 import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
-from cleverly import ATE, CausalStudy, PointTreatment
+from cleverly import ATE, CausalStudy, PointTreatment, RegimeContrast, RegimeMean
 from cleverly.assessment import assessment_capabilities
 from cleverly.estimators import AdaptiveIPTW
+from cleverly.interventions import Rule, Static, Stochastic
 from cleverly.sensitivity import ConfounderStrengthGrid, simulated_confounding
 from cleverly.sensitivity._derived import _derived_risk_ratio
+from cleverly.sensitivity._simulated_confounding_fixed import validate_fixed_replay
 from cleverly.sensitivity.simulated_confounding import flipped_mechanism
 from cleverly.validation import (
     BootstrapMeasurementError,
@@ -41,9 +44,12 @@ from cleverly.validation._interpretation import (
     resolve,
 )
 from tests.unit import _capability_sweep_support as sweep
+from tests.unit._confounding_support import Counter
+from tests.unit._confounding_support import replacement as _replacement
 
 #: The module, not the function that ``cleverly.validation`` re-exports under its name.
 refute_module = importlib.import_module("cleverly.validation.refute")
+simulated_confounding_module = importlib.import_module("cleverly.sensitivity.simulated_confounding")
 
 # --------------------------------------------------------------------------- fixtures
 
@@ -366,6 +372,81 @@ class TestCrossFittedRegimeWithMissingData:
         assert "the fit reports no interval" in test.detail
 
 
+# ---------------------------------------------------------- the diagnostics facade
+
+
+def _fresh(fit: Any) -> Any:
+    """A copy of ``fit`` with an empty assessment cache, so no answer is a cached one."""
+    return replace(fit)
+
+
+class TestTheDiagnosticsFacade:
+    """X82 part I through ``fit.diagnostics``: the row and the call agree with ``refute()``.
+
+    The point ``refute`` row once listed the three TMLE methods alone, so the method gate
+    refused every AdaptiveIPTW fit while :func:`cleverly.validation.refute` ran on it.
+    """
+
+    @pytest.fixture(scope="class", params=["direct", "sweep_known"])
+    def fit(self, request: pytest.FixtureRequest, estimated: Any) -> Any:
+        if request.param == "direct":
+            return estimated
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return sweep.fit_iptw_known()
+
+    def test_the_row_reads_available(self, fit: Any) -> None:
+        row = _fresh(fit).diagnostics.capability("refute")
+        assert row.available and row.refusal is None, row
+        assert "adaptive_iptw" in row.methods
+        (declared,) = (item for item in assessment_capabilities(fit) if item.operation == "refute")
+        assert "adaptive_iptw" in declared.methods
+
+    def test_the_facade_call_equals_the_function(self, fit: Any) -> None:
+        options: dict[str, Any] = {
+            "estimand": "ate",
+            "tests": ("placebo", "random_common_cause", "subset"),
+            "n_replicates": 3,
+            "random_state": 7,
+        }
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            through_facade = _fresh(fit).diagnostics.refute(**options)
+            direct = refute(_fresh(fit), **options)
+        assert [test.name for test in through_facade.tests] == list(options["tests"])
+        for left, right in zip(through_facade.tests, direct.tests, strict=True):
+            assert left.name == right.name and left.passed == right.passed
+            np.testing.assert_array_equal(left.values, right.values)
+            np.testing.assert_array_equal(left.statistic, right.statistic)
+        # The nonzero witness: the placebo refits moved the estimate off the fit's own.
+        placebo = through_facade.tests[0]
+        assert np.all(np.isfinite(placebo.values))
+        assert np.max(np.abs(np.asarray(placebo.values) - fit["ate"].psi)) > 1e-6
+
+    def test_a_test_the_function_refuses_is_refused_by_the_row(self) -> None:
+        # The natural-course mean fits no treatment mechanism, so placebo has nothing to
+        # permute: the function refuses it, and the facade raises the same sentence.
+        from cleverly.exceptions import CapabilityError
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            fit = sweep.fit_iptw_natural_course()
+        request: dict[str, Any] = {"estimand": "ey_obs", "tests": ("placebo",), "n_replicates": 2}
+        with pytest.raises(CapabilityError) as from_function:
+            refute(_fresh(fit), **request)
+        with pytest.raises(CapabilityError) as from_facade:
+            _fresh(fit).diagnostics.refute(**request)
+        assert "does not support this operation" not in str(from_facade.value)
+        assert from_function.value.refusal.condition in str(from_facade.value)
+        # The tests the function runs on that fit run through the facade too.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            ran = _fresh(fit).diagnostics.refute(
+                estimand="ey_obs", tests=("subset",), n_replicates=2, random_state=1
+            )
+        assert np.isfinite(ran.tests[0].statistic)
+
+
 # ------------------------------------------------------------------ negative control
 
 
@@ -630,6 +711,382 @@ class TestSimulatedConfounding:
             direct = study_known.estimator.refit(flipped, random_state=3)
         assert direct["ate"].inference == "influence_curve"
         assert cell.estimate == pytest.approx(direct["ate"].psi, abs=1e-12)
+
+
+# --------------------------------------------- simulated confounding of a regime
+
+
+def _rule() -> Rule:
+    return Rule(lambda w: np.where(np.asarray(w["W"]) > 0, 1, 0), name="rule", rule_kind="known")
+
+
+def _stochastic_density(w: Any) -> np.ndarray:
+    p = 0.3 + 0.4 * (np.asarray(w["W"]) > 0)
+    return np.column_stack((1.0 - p, p))
+
+
+def _stochastic(density: Any = _stochastic_density) -> Stochastic:
+    return Stochastic(density, name="tilt", density_kind="known")
+
+
+def _regime_study(*, known: bool = False, strata: bool = False, missing: bool = False) -> Any:
+    """A Gaussian regime law whose effect varies with ``W``, so every regime mean differs."""
+    rng = np.random.default_rng(29)
+    n = 240
+    w = rng.normal(size=n)
+    v = np.where(np.arange(n) % 3 == 0, "small", "large")
+    p = 1.0 / (1.0 + np.exp(-0.7 * w))
+    a = rng.binomial(1, p)
+    y = 0.4 + 0.8 * w + a * (0.9 + 1.6 * w) + rng.normal(scale=0.35, size=n)
+    frame = pd.DataFrame(
+        {"W": w, "V": v, "A": a, "Y": y, "p0": 1.0 - p, "p1": p, "Delta": rng.binomial(1, 0.8, n)}
+    )
+    design = PointTreatment(
+        outcome="Y",
+        treatment="A",
+        adjustment=("W", "V"),
+        strata=("V",) if strata else (),
+        treatment_probabilities={0: "p0", 1: "p1"} if known else None,
+        missingness="Delta" if missing else None,
+    )
+    return CausalStudy(frame, design=design)
+
+
+def _regime_method(*, cross_fit: bool) -> Any:
+    from cleverly import AdaptiveIPTWMethod, CrossFitting, Inference, ModelSpec, Runtime
+
+    return AdaptiveIPTWMethod(
+        models=ModelSpec(
+            treatment_learner=LogisticRegression(max_iter=1000),
+            outcome_learner=LinearRegression(),
+        ),
+        cross_fitting=CrossFitting(enabled=True, n_folds=3)
+        if cross_fit
+        else CrossFitting(enabled=False),
+        inference=Inference(simultaneous=False),
+        runtime=Runtime(random_state=3),
+    )
+
+
+#: The three surfaces of the regime replay: a deterministic mean (key S9), a stochastic mean
+#: (key S11), and a deterministic contrast against the static ``never``.
+_REGIME_TARGETS = {
+    "ey_regime[rule]": lambda: RegimeMean((_rule(),)),
+    "ey_regime[tilt]": lambda: RegimeMean((_stochastic(),)),
+    "ate_regime[rule vs never]": lambda: RegimeContrast(
+        (Static(0, name="never"), _rule()), reference="never"
+    ),
+}
+
+_REGIME_GRID = ConfounderStrengthGrid(treatment=(0.0, 0.2), outcome=(0.0, 0.3))
+_REGIME_SEED = 1
+
+
+def _regime_fit(alias: str, *, cross_fit: bool = False, **study: bool) -> Any:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        effect = _regime_study(**study).identify(_REGIME_TARGETS[alias]())
+        return effect.estimate(method=_regime_method(cross_fit=cross_fit))
+
+
+def _surface(result: Any, alias: str, **options: Any) -> Any:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return simulated_confounding(
+            result, alias, grid=_REGIME_GRID, random_state=_REGIME_SEED, **options
+        )
+
+
+def _corner(surface: Any) -> Any:
+    """The cell that moves both the treatment and the outcome."""
+    (cell,) = (cell for cell in surface.cells if cell.treatment_strength and cell.outcome_strength)
+    assert cell.failure is None, cell.failure
+    return cell
+
+
+class TestRegimeSimulatedConfounding:
+    """The frozen-regime replay of ``simulated_confounding`` on an ``AdaptiveIPTW`` regime fit.
+
+    Each cell is the ``AdaptiveIPTW`` regime fit on the cell's perturbed table, with every
+    regime density frozen per row.  The density freezing is shared with ``TMLE``, and its
+    mutation controls live in ``test_simulated_confounding_policies.py``.  The surface
+    changes only ``A`` and ``Y``, and a declared density reads only ``W``, so freezing
+    cannot move an ``AdaptiveIPTW`` cell on any exact law, and no witness here claims to.
+    """
+
+    @pytest.mark.parametrize("alias", list(_REGIME_TARGETS))
+    @pytest.mark.parametrize("cross_fit", [False, True], ids=["in_sample", "cross_fit"])
+    @pytest.mark.parametrize("known_mechanism", [False, True], ids=["estimated", "known"])
+    def test_the_zero_cell_is_the_fit_and_the_frozen_replay_reproduces_it(
+        self, alias: str, cross_fit: bool, known_mechanism: bool
+    ) -> None:
+        result = _regime_fit(alias, cross_fit=cross_fit, known=known_mechanism)
+        surface = _surface(result, alias)
+        assert surface.complete
+        anchor = surface.cells[0]
+        assert (anchor.treatment_strength, anchor.outcome_strength) == (0.0, 0.0)
+        assert anchor.estimate == result[alias].psi
+        # The anchor is the stored estimate, so the replay is checked on its own: the frozen
+        # estimator refitted on the unperturbed table returns the fit bit for bit.
+        replay = validate_fixed_replay(result, alias, result.parameter_keys[alias])
+        assert type(replay) is AdaptiveIPTW
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            reproduced = replay.refit(result.data, random_state=result.estimator.random_state)
+        assert reproduced[alias].psi == result[alias].psi
+        assert reproduced[alias].inference == result[alias].inference
+        assert abs(_corner(surface).estimate - result[alias].psi) > 1e-3
+
+    def test_a_baseline_stratum_alias_replays(self) -> None:
+        result = _regime_fit("ey_regime[rule]", strata=True)
+        alias = "ey_regime[rule][V='small']"
+        surface = _surface(result, alias)
+        assert surface.complete
+        assert surface.cells[0].estimate == result[alias].psi
+        assert abs(_corner(surface).estimate - result[alias].psi) > 1e-3
+
+    def test_a_cross_fitted_missing_outcome_regime_replays_under_declared_reads(self) -> None:
+        result = _regime_fit("ey_regime[tilt]", cross_fit=True, missing=True)
+        alias = "ey_regime[tilt]"
+        assert result.data.has_missing_outcome
+        surface = _surface(result, alias, observation_reads=("W",))
+        assert surface.complete
+        assert abs(_corner(surface).estimate - result[alias].psi) > 1e-3
+
+    @pytest.mark.parametrize("alias", list(_REGIME_TARGETS))
+    @pytest.mark.parametrize("cross_fit", [False, True], ids=["in_sample", "cross_fit"])
+    def test_a_nonzero_cell_is_a_direct_fit_with_the_frozen_densities(
+        self, alias: str, cross_fit: bool
+    ) -> None:
+        result = _regime_fit(alias, cross_fit=cross_fit)
+        surface = _surface(result, alias)
+        cell = _corner(surface)
+        perturbed = _replacement(result, surface, cell.treatment_strength, cell.outcome_strength)
+        # The longhand passes each density as a known Stochastic over the stored arrays, in
+        # place of the frozen regimes the surface builds.
+        densities = result.nuisances[0].regimes
+        direct = copy(result.estimator)
+        direct.interventions = tuple(
+            Stochastic(
+                lambda _w, values=densities.values[:, :, index].copy(): values,
+                name=str(name),
+                density_kind="known",
+            )
+            for index, name in enumerate(densities.names)
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            fitted = direct.refit(perturbed, random_state=surface.refit_seed)
+        assert cell.estimate == fitted[alias].psi
+
+    def test_the_regime_callback_is_read_once_then_frozen_for_every_cell(self) -> None:
+        density = Counter(_stochastic_density)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            result = (
+                _regime_study()
+                .identify(RegimeMean((_stochastic(density),)))
+                .estimate(method=_regime_method(cross_fit=True))
+            )
+        density.calls, density.limit = 0, 1
+        surface = _surface(result, "ey_regime[tilt]")
+        assert surface.complete and density.calls == 1
+
+    def test_a_known_mechanism_cell_declares_the_flipped_mechanism(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        alias = "ey_regime[tilt]"
+        result = _regime_fit(alias, known=True)
+        assert result[alias].inference == "influence_curve"
+        refits: list[tuple[Any, Any]] = []
+        original = AdaptiveIPTW.refit
+
+        def spy(self: Any, data: Any, *args: Any, **kwargs: Any) -> Any:
+            refitted = original(self, data, *args, **kwargs)
+            refits.append((data, refitted))
+            return refitted
+
+        treatment_fits: list[int] = []
+        learner_fit = LogisticRegression.fit
+
+        def counting_fit(self: Any, *args: Any, **kwargs: Any) -> Any:
+            treatment_fits.append(1)
+            return learner_fit(self, *args, **kwargs)
+
+        monkeypatch.setattr(AdaptiveIPTW, "refit", spy)
+        monkeypatch.setattr(LogisticRegression, "fit", counting_fit)
+        surface = _surface(result, alias)
+        assert surface.complete and surface.known_mechanism_carried
+        # The logistic regression is the treatment learner, and a declared mechanism fits none.
+        assert treatment_fits == []
+        cell = _corner(surface)
+        ((data, refitted),) = (
+            (data, refitted)
+            for data, refitted in refits
+            if not np.array_equal(data.treatment, result.data.treatment)
+            and not np.array_equal(data.outcome, result.data.outcome)
+        )
+        declared = result.data.known_treatment.values
+        strength = cell.treatment_strength
+        np.testing.assert_allclose(
+            data.known_treatment.values,
+            (1.0 - strength) * declared + strength * declared[:, ::-1],
+            rtol=0,
+            atol=1e-15,
+        )
+        assert refitted[alias].inference == "influence_curve"
+        assert cell.estimate == refitted[alias].psi
+
+    def test_a_replay_that_declares_the_unflipped_mechanism_moves_the_cell(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Mutation control for the flip: the cell must read the flipped declaration."""
+        alias = "ey_regime[tilt]"
+        result = _regime_fit(alias, known=True)
+        honest = _corner(_surface(result, alias)).estimate
+        monkeypatch.setattr(
+            simulated_confounding_module,
+            "flipped_mechanism",
+            lambda values, strength: np.asarray(values, dtype=float).copy(),
+        )
+        mutated = _corner(_surface(result, alias)).estimate
+        assert abs(mutated - honest) > 1e-6
+
+    def test_a_replay_that_reuses_the_source_mechanism_moves_the_cell(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """D1: each cell refits the treatment mechanism on its perturbed treatment."""
+        alias = "ey_regime[tilt]"
+        result = _regime_fit(alias)
+        assert result.data.known_treatment is None
+        honest = _corner(_surface(result, alias)).estimate
+        source = np.asarray(result.nuisances[0].propensity.values, dtype=float).copy()
+        original = AdaptiveIPTW.refit
+
+        def reuse(self: Any, data: Any, *args: Any, **kwargs: Any) -> Any:
+            return original(self, data.with_known_mechanism(source), *args, **kwargs)
+
+        monkeypatch.setattr(AdaptiveIPTW, "refit", reuse)
+        mutated = _corner(_surface(result, alias)).estimate
+        assert abs(mutated - honest) > 1e-6
+
+    def test_the_stochastic_key_reads_the_perturbed_outcome(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """D2: the S11 target ``g*(a | W) Y'`` reads the cell's outcome, not the fit's."""
+        alias = "ey_regime[tilt]"
+        result = _regime_fit(alias)
+        surface = _surface(result, alias)
+        (outcome_only,) = (
+            cell
+            for cell in surface.cells
+            if cell.treatment_strength == 0.0 and cell.outcome_strength != 0.0
+        )
+        assert abs(outcome_only.estimate - result[alias].psi) > 1e-3
+        source_outcome = result.data.outcome.copy()
+        original = AdaptiveIPTW._specs
+
+        def stale_outcome(self: Any, data: Any, *args: Any, **kwargs: Any) -> Any:
+            stale = data.with_outcome(source_outcome, family=data.family)
+            return original(self, stale, *args, **kwargs)
+
+        monkeypatch.setattr(AdaptiveIPTW, "_specs", stale_outcome)
+        mutated = _surface(result, alias)
+        (stale,) = (
+            cell
+            for cell in mutated.cells
+            if cell.treatment_strength == 0.0 and cell.outcome_strength != 0.0
+        )
+        assert abs(stale.estimate - outcome_only.estimate) > 1e-6
+
+    def test_the_confounding_plot_draws_a_regime_surface(self) -> None:
+        import matplotlib.pyplot as plt
+        from matplotlib.figure import Figure
+
+        from cleverly import plotting
+
+        alias = "ate_regime[rule vs never]"
+        figure = plotting.confounding(_surface(_regime_fit(alias), alias))
+        assert isinstance(figure, Figure)
+        plt.close(figure)
+
+
+#: Every AdaptiveIPTW fit kind the surface replays: the arm and regime axes, in sample and
+#: cross-fitted, with an estimated or a declared mechanism.
+_FACADE_KINDS = {
+    "arm/in_sample/estimated": (lambda: _study_fit(known=False), "ate"),
+    "arm/in_sample/known": (lambda: _study_fit(known=True), "ate"),
+    "arm/cross_fit/estimated": (
+        lambda: _regime_study().identify(ATE()).estimate(method=_regime_method(cross_fit=True)),
+        "ate",
+    ),
+    "regime/in_sample/estimated": (lambda: _regime_fit("ey_regime[tilt]"), "ey_regime[tilt]"),
+    "regime/cross_fit/known": (
+        lambda: _regime_fit("ate_regime[rule vs never]", cross_fit=True, known=True),
+        "ate_regime[rule vs never]",
+    ),
+}
+
+
+class TestTheSensitivityFacadeAgreesWithTheFreeFunction:
+    """``result.sensitivity`` admits AdaptiveIPTW for the replay the free function runs.
+
+    The facade's method gate once listed TMLE, C-TMLE and DR-TMLE alone for this row, so
+    every AdaptiveIPTW fit read ``not_applicable`` while the free function replayed it.
+    """
+
+    @pytest.mark.parametrize("kind", list(_FACADE_KINDS))
+    def test_the_row_the_call_and_the_battery_read_the_free_function(self, kind: str) -> None:
+        from cleverly.assessment import AssessmentStatus, _simulated_item
+
+        build, alias = _FACADE_KINDS[kind]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            result = build()
+        assert result.fitted_method == "adaptive_iptw"
+        row = result.sensitivity.capability("simulated_confounding")
+        assert row.status is not AssessmentStatus.NOT_APPLICABLE, row.refusal
+        assert "adaptive_iptw" in row.methods
+        free = _surface(result, alias)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            facade = result.sensitivity.simulated_confounding(
+                estimand=alias, grid=_REGIME_GRID, random_state=_REGIME_SEED
+            )
+            report = result.assess(
+                include_refits=True,
+                arguments={"simulated_confounding": {"estimand": alias, "grid": _REGIME_GRID}},
+                random_state=_REGIME_SEED,
+            )
+        assert facade == free
+        (item,) = (i for i in report.sensitivity.items if i.name == "simulated_confounding")
+        expected = _simulated_item(free, result)
+        assert (item.status, item.detail) == (expected.status, expected.detail)
+
+    def test_the_msm_redirect_reads_the_same_record_on_the_row_and_the_call(self) -> None:
+        """The predicate the row quotes and the call both give the R3 redirect.
+
+        An AdaptiveIPTW MSM fit cannot exist (R3), so a TMLE MSM fit carries the class.  The
+        facade itself refuses that synthetic artifact earlier, at its replay gate, because
+        its estimator no longer matches its configuration.
+        """
+        from cleverly.estimators.iptw import target_refusal
+        from cleverly.exceptions import CapabilityError
+        from cleverly.sensitivity._simulated_confounding_request import (
+            simulated_confounding_refusal,
+        )
+        from tests.unit._simulated_confounding_support import _alias, _fit_msm
+
+        source = _fit_msm()
+        stub = copy(source.estimator)
+        stub.__class__ = AdaptiveIPTW
+        result = replace(source, estimator=stub)
+        alias = _alias(result)
+        record = target_refusal("an MSM")
+        with pytest.raises(CapabilityError) as raised:
+            simulated_confounding(result, alias, grid=_REGIME_GRID, random_state=_REGIME_SEED)
+        assert record.condition in str(raised.value)
+        assert simulated_confounding_refusal(result, alias) == record
 
 
 # ---------------------------------------------------------------- derived E-value

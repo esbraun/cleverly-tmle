@@ -158,6 +158,7 @@ categorized API tables.
    cleverly.ParameterSpaceWarning
    cleverly.PositivityWarning
    cleverly.SparseInfluenceWarning
+   cleverly.TuningEdgeWarning
    cleverly.VersionMismatchWarning
    cleverly.WeightingWarning
    cleverly.exceptions.Refusal
@@ -179,6 +180,12 @@ categorized API tables.
    cleverly.learners.thread_limit
    cleverly.learners.set_thread_limit
    cleverly.learners.get_thread_limit
+   cleverly.learners.torch.TorchMLPRegressor
+   cleverly.learners.torch.TorchMLPClassifier
+   cleverly.learners.torch.ModuleSpec
+   cleverly.learners.torch.TrainingData
+   cleverly.learners.torch.TrainStep
+   cleverly.learners.torch.TrainingRecord
    cleverly.interventions.Intervention
    cleverly.interventions.Static
    cleverly.interventions.Rule
@@ -202,6 +209,7 @@ categorized API tables.
    cleverly.interventions.DoseQuantile
    cleverly.interventions.SupportBoundary
    cleverly.interventions.LinearQuantileRegression
+   cleverly.interventions.FittedPolicy
    cleverly.interventions.Piecewise
    cleverly.interventions.Piece
    cleverly.interventions.Support

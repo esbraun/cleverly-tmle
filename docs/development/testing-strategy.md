@@ -37,11 +37,58 @@ took about 90% of the notebook gate's time, so they moved out of the fast tier (
 | slow run | a later `-m slow` replaces that option |
 | other `-m` expressions | any other `-m` also replaces it, so add `and not slow` to keep the tier out |
 | a node id | a slow test named by its node id still needs `-m slow`. Without it, pytest deselects the test and exits with status 5 |
-| interpreter | the `slow-tests` job runs on 3.12 only. The refit cells ran on 3.11, 3.12, and 3.13 before |
+| interpreter | the `slow-tests` job runs on 3.13 only. The refit cells ran on 3.11, 3.12, and 3.13 before |
 | what the fast tier keeps | every other notebook cell, the execution stamp, the stored outputs, and the narration check |
 
 A pull request can pass the fast tests while an API change breaks a refit cell. The `slow-tests`
 job runs on every pull request without a path filter, so CI still sees that break.
+
+## The torch tier
+
+The `torch` marker holds the tests of the optional `cleverly[torch]` learners. The fast suite
+runs without PyTorch, so those tests skip there (`tests/unit/_torch_support.py`). The
+`torch-tests` CI job installs the CPU wheel and runs `pytest -m torch` with
+`CLEVERLY_REQUIRE_TORCH=1`, under which a missing torch fails rather than skips. Run the tier
+locally after installing the CPU wheel:
+`CLEVERLY_REQUIRE_TORCH=1 pytest -q -n auto --dist loadgroup -m torch`.
+A documentation example that needs PyTorch opens its `python` fence with the line
+`# Needs PyTorch`. The fast tier skips that fence, and the torch-marked
+`test_the_pytorch_examples_run` in `tests/unit/test_documentation_runtime.py` runs its page whole.
+
+## Studies verified on a subset
+
+One study's property rows are too large for the fast tier to recompute whole. The declared run of
+`few-cluster-arm-means` holds about 29 million rows, and one summary of them takes about 9 GB and
+40 minutes. `VERIFICATION_BUDGETS` in `tests/studies/evidence/verification.py` lists such studies.
+For each one, the fast tier reads and recomputes a fixed set of whole cell groups, chosen from the
+committed `properties.csv`:
+
+| part | reason |
+| --- | --- |
+| every gated cell within two ladder counts of its family's floor | these cells decide the published floor |
+| every red cell | a red cell is owned, accounted and reported, so a wrong one changes a claim |
+| every seventh remaining group, in the grid's order | a defect in shared code also reaches cells far from the floor; the module docstring explains why seven |
+
+The tests that recompute the property summary read only those cells. These are the verdict
+recomputation, the mutation controls, the failure accounting, the SE-ratio and S7 pair checks, the
+shared-rule differential and the interval screen. Each part is a whole group, because a cell's
+verdict reads its own group and no other cell. A group's summary rows are therefore the same in
+the subset as in the whole. The fast tier still checks every part's hash, and that the committed
+summary publishes every declared cell.
+
+These tests carry the `verification` marker. The `verification` workflow
+(`.github/workflows/verification.yml`) runs them on every cell of each budgeted study, with
+`CLEVERLY_VERIFY_ALL_CELLS=1`. It runs on a pull request that touches a budgeted study's
+artifacts or modules or the shared evidence code, and by hand (`workflow_dispatch`). To run it locally, use this command:
+
+```bash
+CLEVERLY_VERIFY_ALL_CELLS=1 pytest -q -n 0 -m verification \
+  tests/unit/test_method_evidence.py tests/unit/test_interval_audit.py
+```
+
+In that mode `tests/conftest.py` deselects the marked tests of every other study. To budget a
+new study, add a `VerificationBudget` to `VERIFICATION_BUDGETS` rather than to the property
+module, whose bytes the study's manifest records.
 
 ## What belongs in the fast suite
 
@@ -59,8 +106,59 @@ behavior. This includes these checks:
 Use `tests.conftest.FAST_KWARGS` and explicit parametric learners for estimator tests. Use a
 flexible learner only when flexible learning is the subject.
 
-Do not add another expensive pytest marker. A claim that needs repeated sampling, large samples,
+Do not add another expensive pytest marker. The `verification` marker selects fast-tier tests
+for the every-cell run, and it is not a tier of its own. A claim that needs repeated sampling, large samples,
 many flexible fits, or an external implementation belongs in a registered validation study.
+
+## CI tiers and the time budget
+
+CI runs the fast tests in two tiers. Each test module belongs to one, and `tests/tiers.py` lists
+the modules of the `once` tier.
+
+| tier | what it checks | where it runs |
+| --- | --- | --- |
+| `every` | the library's behavior, which can differ between Python versions | 3.11, 3.12 and 3.13 |
+| `once` | committed study artifacts and their recomputed verdicts, study declarations, documents | 3.13, the default interpreter, with the locked versions |
+
+A new module that imports study code (`tests.studies` or `tests.canonical`) must join a list in
+`tests/tiers.py`: `ONCE` when its subject is a committed artifact, a declaration, or a document,
+and `EVERY_WITH_STUDY_IMPORTS` when it checks the library and borrows a study's law or helpers.
+`tests/unit/test_test_tiers.py` fails until it does. Any other module runs on every interpreter.
+
+A shard keeps each `xdist_group` whole, so the slowest group sets the floor of its shard's time.
+`tests/ci-budget.json` caps the seconds one group or ungrouped test may take on CI, and the `tests`
+check fails when a unit passes the cap. Make the unit faster or split its group. The budget lists a
+unit allowed past the cap only with an owner, and that unit fails when it passes twice its
+recorded seconds. Remove the entry once the unit is under the cap.
+
+Each shard uploads the seconds of its units as a `timings-*` artifact. To rebalance the shards,
+download the artifacts of a main run and merge them into the committed table:
+
+```text
+python -m tests.ci_timings merge <artifact directories> --python 3.13
+```
+
+A stale table only unbalances the shards. The assignment depends on the tests each shard
+collects, and the `tests` check fails when two shards of one row collected different tests, so no
+test is dropped or run twice.
+
+## Memory in the fast suite
+
+A CI shard runs four workers on a 16 GB runner, and every worker imports every test module while
+it collects. When the workers fill the runner, the longitudinal memory guard refuses the next
+guarded fit, or the runner dies with no log. `tests/memory_budget.py` keeps the suite inside it:
+
+- Load nothing large at import. Read a committed pilot through `tests.pilot_rows.Pilot`, and
+  build a table that fits an exact law on first use, not as a module constant.
+- A test may raise its worker's memory by at most 1.5 GiB over its start. The `tests` job records
+  every test's memory and fails when an unlisted test goes over, naming it. Read the rows in
+  blocks or load fewer columns. A test that cannot do so goes in `HEAVY` with its measured rise,
+  and the `HEAVY` tests on one machine take turns.
+- A module whose module-scoped fixture holds more than a few hundred MB is one `xdist_group`, so
+  one worker builds it once.
+
+To read a run's figures locally, set `CLEVERLY_MEMORY_REPORT` to a directory, run the tests, and
+run `python -m tests.memory_budget <directory>`.
 
 ## Choose affected studies
 

@@ -1,0 +1,64 @@
+name: verification
+
+# The fast tier recomputes a study listed in `tests/studies/evidence/verification.py` on a
+# declared subset of its cells: the cells near each floor, the red cells and a stride of the
+# rest. This workflow recomputes those studies on every cell, by running the tests marked
+# `verification` with `CLEVERLY_VERIFY_ALL_CELLS=1`; `tests/conftest.py` deselects the marked
+# tests of every other study, which the fast tier already recomputes whole. It is its own
+# workflow rather than a job of `ci.yml` because it runs only when a change can move a budgeted
+# study's verdicts (or by hand), and one summary of the largest study takes about 40 minutes
+# and 9 GB.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verification-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-env
+        with:
+          python-version: "3.12"
+      # A pull request runs the job when it touches a budgeted study's artifacts or modules or
+      # the shared evidence code (`verification.scope_paths`); the step always reports, so the
+      # check is never left pending. A failed `git diff` fails the step rather than skip the job.
+      - name: Decide whether the change can move a budgeted study's verdicts
+        id: scope
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed="$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")"
+          printf '%s\n' "$changed" | python -m tests.studies.evidence.verification >> "$GITHUB_OUTPUT"
+      - name: Describe the runner and start sampling its headroom
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          scripts/ci_resources.sh describe
+          scripts/ci_resources.sh start
+      # One process: a whole summary of the largest study holds about 9 GB, so two at once would
+      # not fit the runner. Exit status 5 is pytest's "no test collected", which means no
+      # budgeted study is registered yet.
+      - name: Recompute every cell of each budgeted study
+        if: steps.scope.outputs.run == 'true'
+        env:
+          CLEVERLY_VERIFY_ALL_CELLS: "1"
+        run: |
+          status=0
+          pytest -q -n 0 -m verification --durations=20 \
+            tests/unit/test_method_evidence.py tests/unit/test_interval_audit.py || status=$?
+          if [ "$status" -ne 0 ] && [ "$status" -ne 5 ]; then exit "$status"; fi
+      - name: Report the least headroom the runner had
+        if: always() && steps.scope.outputs.run == 'true'
+        run: scripts/ci_resources.sh report

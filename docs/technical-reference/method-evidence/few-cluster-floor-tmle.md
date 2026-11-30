@@ -11,12 +11,12 @@ No other implementation computes these intervals at these counts, so the study h
 The publication policy is `reporting`. Every property cell reads one contrast: the ATE for the point
 fits, and always against never for `LTMLE`. `CLUSTER_INTERVAL_FLOORS` ships each measured floor for
 that contrast alone, and every other estimate keeps 10 or 20. 74 property cells and one primary row
-are red. The [red-cell ledger](red-cells.md) holds 73 cells and the primary row under
-`X54-cluster-floor`, and one cell under `X54-stacked-d5-redeclaration`.
+are red. The [red-cell ledger](red-cells.md) holds all 74 cells and the primary row under
+`X54-cluster-floor`, one of them as `superseded (study defect)`.
 
 | part | what it is | status |
 | --- | --- | --- |
-| primary | in-sample `LTMLE` at 10 clusters of `unequal_informative`, 1,000 replications: the two arm means and always against never | the accuracy table below. The arm mean `ey_regimen[never]` is red, below the arm-mean floor of 20 |
+| primary | in-sample `LTMLE` at 10 clusters of `unequal_informative`, 1,000 replications: the two arm means and always against never | the accuracy table below. The arm mean `ey_regimen[never]` is red, below in-sample `LTMLE`'s arm-mean floor of 12 |
 | property family `few_cluster_reference` | each fit at each count of its ladder on two size laws, 4,000 draws or more per cell: the shipped interval (A), its IID control and reported references | the tables below give the verdicts |
 | property families `few_cluster_candidate` and `few_cluster_candidate_pooled` | (B) and (C) against a copy of (A) on the first 2,000 draws of each cell, per cell and pooled | the part (c) decision below |
 | comparator runs | none | no other implementation computes these intervals |
@@ -1553,27 +1553,36 @@ which every count of its ladder passes.
 | family | route | floor of the measured contrast | red cells, owner and reading |
 | --- | --- | --- | --- |
 | in-sample `TMLE` | lowered | 6 | `t_reference` at 4 and 5 on `equal10`, both mechanisms: `X54-cluster-floor`, `below floor (finite-sample)` |
-| stacked `TMLE` | redeclaration | 10 | `t_reference` at 4, and to 6 in the five-covariate estimated configuration; `iid_t_control` to 6, and to 9 in that configuration (`control power`); that configuration's control at 10: `X54-stacked-d5-redeclaration` |
+| stacked `TMLE` | redeclaration | 10 | `t_reference` at 4, and to 6 in the five-covariate estimated configuration; `iid_t_control` to 6, and to 9 in that configuration (`control power`); that configuration's control at 10: `X54-cluster-floor`, `superseded (study defect)` |
 | fold-evaluated `TMLE` | lowered | 8 | `t_reference` at 4 and 5 (one `below floor (availability)`); `iid_t_control` to 7 (`control power`) |
 | declared-mechanism `DRTMLE` | lowered | 8 | `t_reference` at 4 on `unequal_informative`; `iid_t_control` to 7 (`control power`) |
 | in-sample `LTMLE` | lowered | 6 | `t_reference` at 4 and 5 on `equal10` and 4 on `unequal_informative` |
 
 Every cell of the family reads one contrast, so the floor certifies that contrast and no other
-estimate. The arm means, the ATT, the ATC, the ratios and any other contrast keep the old floor,
-10 for a point fit and 20 for `LTMLE`, and take `few_cluster_estimand_plugin` below it. The one
-arm-mean measurement below an old floor is the primary's: in-sample `LTMLE` at 10 clusters, where
+estimate. The ATT, the ATC, the ratios and any other contrast keep the old floor, 10 for a point
+fit and 20 for `LTMLE`, and take `few_cluster_estimand_plugin` below it. The one arm-mean
+measurement below an old floor is the primary's: in-sample `LTMLE` at 10 clusters, where
 `ey_regimen[never]` covers 0.914 with a 99% lower end of 0.889 and SE ratio 0.887. The contrast
 covers 0.931 on the same draws. This rule and the primary's reading were added after the run, as
-corrections of two omissions in the declaration. Neither moves a gate, a threshold, a replication
-count or a verdict.
+corrections of two omissions in the declaration, and neither moves a gate, a threshold, a
+replication count or a verdict.
 
-**The stacked floor stays 10, pending a redeclaration.** The two-covariate stacked cells alone
+[`few-cluster-arm-means`](few-cluster-arm-means.md) and
+[`few-cluster-arm-means-cross-fitted-ltmle`](few-cluster-arm-means-cross-fitted-ltmle.md) have
+since measured the arm means at every count, and the arm means take the floors they set.
+In-sample `LTMLE`'s arm-mean floor is 12, so the primary's red at 10 stays below it.
+
+**The stacked floor was redeclared.** The two-covariate stacked cells alone
 would give 7. The five-covariate estimated configuration at 10 clusters reads SE ratio 1.158
 [1.062, 1.390]: its cluster SE is conservative, its coverage holds (0.956, lower end 0.949), but
 the positive's SE-ratio upper end exceeds 1.20, so its IID control cannot be licensed. No committed
 cell measures a five-covariate stacked fit, so the declared route sends the family to a
 redeclaration ([X54](../../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes)
-part (j)). The same configuration reads 1.048 at 15 and 20 clusters.
+part (j)). The same configuration reads 1.048 at 15 and 20 clusters. This study fitted every
+estimated mechanism with the exact-propensity bounds `(1e-9, 1 - 1e-9)`, which put weights near
+1e9 in the influence curve on a near-separated fold, a study defect.
+[`few-cluster-floor-stacked`](few-cluster-floor-stacked.md) re-measured the family at the
+package's default bounds, where that control passes, and sets the stacked floor at 6.
 
 ## Part (c): the reference and the candidates
 
@@ -1584,7 +1593,7 @@ each construction is calibrated, and adopts (B) only if it wins every compared f
 | family | calibrated cells (A, B, C) | winner | jackknife (C) | as shipped |
 | --- | --- | --- | --- | --- |
 | in-sample `TMLE` | 4, 9, - | (B) | not admissible: the paired coverage gain at `equal10`, 6 clusters, has lower end -0.07 against -0.03 | refused, roadmap F28 |
-| stacked `TMLE` | 5, 2, 5 | (A) | admissible from 10 | refused while the family is redeclared (a declared departure) |
+| stacked `TMLE` | 5, 2, 5 | (A) | admissible from 10 | an option from 10 clusters, under the experimental label, after [`few-cluster-floor-stacked`](few-cluster-floor-stacked.md) re-measured (C) |
 | in-sample `LTMLE` | 9, 17, 17 | (B) | admissible from 6 | an option under the experimental label at every count, below 6 too, with no support row (a declared departure) |
 
 (B) loses stacked `TMLE`, so the package keeps (A) for every family.
@@ -1597,8 +1606,9 @@ floor and its control reading. So a later stacked comparison cannot make (B) win
 move the floors registered here. Second, the declaration ships an admissible (C) as an option.
 The stacked jackknife is withheld anyway, as a declared departure: its admissibility was read
 against the stacked (A) on the same configurations, the five-covariate one included, and that (A)
-is under redeclaration. The departure withholds a construction and widens no claim, and the
-redeclaration decides the stacked jackknife.
+was under redeclaration. The departure withheld a construction and widened no claim.
+`few-cluster-floor-stacked` decided the stacked jackknife: admissible from 10 clusters, so it ships
+as an option from there.
 
 The `LTMLE` jackknife departs from the declaration too. The declared rule would have listed an
 admissible (C) in a support row from its admissible count to 39 clusters. No support row lists
@@ -1626,7 +1636,8 @@ The study is registered under `reporting`. The red-cell readings and every famil
 declared before the run in `tests/canonical/few_cluster_floor_tmle/regenerate.py`. Each red row
 and its owner is computed from the committed results by `red_owners` and `primary_owners` in
 `tests/studies/few_cluster_floor.py`. A red that no reading holds fails the design test, unless
-`REDECLARED_REDS` names it.
+`SUPERSEDED_REDS` names it: the five-covariate estimated control at 10 clusters, which
+`few-cluster-floor-stacked` re-measures.
 
 ## Measured values
 
@@ -1695,5 +1706,6 @@ from the committed results and checked at the precision printed.
   treatment, no weights, strata or missing outcomes; the fold-evaluated fit on equal sizes only.
 - **One-node in-sample `LTMLE`.** The in-sample `LTMLE` cells fit one binary treatment node
   without censoring, so the floor of 6 holds on that design alone and any other keeps 20.
-- **Stacked floor under redeclaration.** The stacked floor and its jackknife wait for X54 part (j).
+- **Stacked floor re-measured elsewhere.** The stacked floor and its jackknife are those of
+  [`few-cluster-floor-stacked`](few-cluster-floor-stacked.md), not this study's.
 - **No comparator.** No other implementation computes these intervals at these counts.

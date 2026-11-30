@@ -906,6 +906,13 @@ learned-rule-optimal-value,interval_calibration,noise se ratio below band,se_hig
 learned-rule-optimal-value,interval_calibration,se ratio below band,se_high
 learned-rule-optimal-value,interval_calibration,se ratio in calibration band,affine
 learned-rule-optimal-value,optimal_target_control,wrong-limit coverage below the calibration floor,shift/3
+learned-rule-ovb-limits,interval_calibration,bias equivalent,bias
+learned-rule-ovb-limits,interval_calibration,coverage in calibration band,coverage/0.5
+learned-rule-ovb-limits,interval_calibration,se ratio above band,se_low
+learned-rule-ovb-limits,interval_calibration,se ratio in calibration band,se/0.05
+learned-rule-ovb-limits,rule_bound_necessity,bias discriminated,pair_collapse
+learned-rule-ovb-limits,rule_bound_necessity,bias equivalent,bias
+learned-rule-ovb-limits,rule_bound_necessity,least displacement over labels,control_concentrated
 learned-rule-split-mean,interval_calibration,coverage in calibration band,bias
 learned-rule-split-mean,interval_calibration,independent splits se ratio below band,pair_collapse
 learned-rule-split-mean,interval_calibration,noise se ratio below band,se_high
@@ -1349,6 +1356,15 @@ mtp-tuning,interval_calibration,population truth se ratio below band,se_high
 mtp-tuning,interval_calibration,se ratio below band,se_high
 mtp-tuning,interval_calibration,se ratio in calibration band,affine
 mtp-tuning,interval_calibration,term dropped se ratio below band,se_high
+mtp-tuning-extensions,interval_calibration,atom normalisation se ratio below band,se_high
+mtp-tuning-extensions,interval_calibration,atom term dropped se ratio below band,se_high
+mtp-tuning-extensions,interval_calibration,continuity form se ratio above band,se_low
+mtp-tuning-extensions,interval_calibration,coverage in calibration band,bias
+mtp-tuning-extensions,interval_calibration,noise se ratio below band,se_high
+mtp-tuning-extensions,interval_calibration,population truth se ratio below band,se/2
+mtp-tuning-extensions,interval_calibration,se ratio below band,se_high
+mtp-tuning-extensions,interval_calibration,se ratio in calibration band,affine
+mtp-tuning-extensions,interval_calibration,term dropped se ratio below band,se_high
 multi-arm-mar-drtmle,corrected_mar_inference,bias clears the both-wrong floor,shift/0.15
 multi-arm-mar-drtmle,corrected_mar_inference,bias discriminated,mixed/0
 multi-arm-mar-drtmle,corrected_mar_inference,bias equivalent,bias
@@ -1401,6 +1417,13 @@ point-msm,targeting_necessity,bias equivalent,bias
 point-msm,targeting_necessity,least displacement over labels,control_concentrated
 point-msm,type_i_error,coverage floor,coverage/0.5
 point-msm,type_i_error,rejection ceiling,rejection/0.1
+point-mtp-tuning,interval_calibration,coverage in calibration band,bias
+point-mtp-tuning,interval_calibration,noise se ratio below band,se_high
+point-mtp-tuning,interval_calibration,pooled-tuner-truth coverage below band,coverage/0.925
+point-mtp-tuning,interval_calibration,respondent-truth coverage below band,coverage/0.925
+point-mtp-tuning,interval_calibration,se ratio below band,se_high
+point-mtp-tuning,interval_calibration,se ratio in calibration band,se/0.05
+point-mtp-tuning,interval_calibration,term dropped se ratio below band,se_high
 point-shift-learned-density,interval_calibration,coverage in calibration band,shift/0.7
 point-shift-learned-density,interval_calibration,noise se ratio below band,se_high
 point-shift-learned-density,interval_calibration,se ratio below band,se_high
@@ -2169,3 +2192,17 @@ tests.studies.variable_importance_properties,interval_calibration,noise se ratio
 tests.studies.variable_importance_properties,interval_calibration,se ratio below band,se_high
 tests.studies.variable_importance_properties,interval_calibration,coverage in calibration band,bias
 tests.studies.variable_importance_properties,family_wise_error,control FWER above the ceiling,pair_collapse
+few-cluster-arm-means-cross-fitted-ltmle,few_cluster_reference,bias equivalent,none
+few-cluster-arm-means-cross-fitted-ltmle,few_cluster_reference,coverage floor,none
+few-cluster-arm-means-cross-fitted-ltmle,few_cluster_reference,paired iid/cluster se ratio under its ceiling,pair_collapse
+few-cluster-arm-means-cross-fitted-ltmle,few_cluster_reference,paired positive se ratio at most the sanity ceiling,se_high
+few-cluster-arm-means,few_cluster_reference,bias equivalent,none
+few-cluster-arm-means,few_cluster_reference,coverage floor,none
+few-cluster-arm-means,few_cluster_reference,paired iid/cluster se ratio under its ceiling,none
+few-cluster-arm-means,few_cluster_reference,paired positive se ratio at most the sanity ceiling,none
+few-cluster-floor-stacked,few_cluster_candidate,candidate coverage gain over the reference,none
+few-cluster-floor-stacked,few_cluster_candidate_pooled,pooled candidate coverage gain over the reference,none
+few-cluster-floor-stacked,few_cluster_reference,bias equivalent,none
+few-cluster-floor-stacked,few_cluster_reference,coverage floor,none
+few-cluster-floor-stacked,few_cluster_reference,paired iid/cluster se ratio under its ceiling,none
+few-cluster-floor-stacked,few_cluster_reference,paired positive se ratio at most the sanity ceiling,none

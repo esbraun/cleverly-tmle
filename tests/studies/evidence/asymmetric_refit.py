@@ -84,7 +84,7 @@ import numpy as np
 import pandas as pd
 
 from tests.studies.evidence import band_rerun, replication
-from tests.studies.evidence.manifest import read_rows
+from tests.studies.evidence.manifest import read_rows, row_file_exists
 from tests.studies.evidence.registry import ROOT, StudyRecord
 
 #: One directory per audited study.
@@ -504,7 +504,7 @@ def capture_primary(record: StudyRecord) -> list[Job]:
 def capture_properties(record: StudyRecord) -> list[Job]:
     """Every ``fit_properties`` call of the study's property phase, without a fit."""
     path = record.artifacts / "property-replicates.parquet"
-    if not path.exists():
+    if not row_file_exists(path):
         return []
     rows = read_rows(path)
     index = band_rerun.committed_index(rows)
@@ -607,7 +607,7 @@ def committed_rows(record: StudyRecord) -> dict[tuple[str, str, int], tuple[floa
     """``(phase, group, replicate)`` to the committed ``(estimate, std_error)``."""
     out: dict[tuple[str, str, int], tuple[float, float]] = {}
     path = record.artifacts / "replicates.parquet"
-    if path.exists():
+    if row_file_exists(path):
         rows = read_rows(path)
         rows = rows.loc[rows["implementation"] == record.implementation]
         for row in rows.itertuples():
@@ -616,7 +616,7 @@ def committed_rows(record: StudyRecord) -> dict[tuple[str, str, int], tuple[floa
                 float(row.std_error),
             )
     path = record.artifacts / "property-replicates.parquet"
-    if path.exists():
+    if row_file_exists(path):
         rows = read_rows(path)
         rows = rows.loc[rows["role"] == "positive"]
         for row in rows.itertuples():
@@ -746,7 +746,7 @@ def settle_groups(
 def _property_cells(slug: str) -> set[str]:
     """The study's committed positive property cells, ``property/cell``."""
     path = band_rerun.record_for(slug).artifacts / "property-replicates.parquet"
-    if not path.exists():
+    if not row_file_exists(path):
         return set()
     rows = read_rows(path)
     rows = rows.loc[rows["role"] == "positive"]

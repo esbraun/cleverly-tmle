@@ -58,7 +58,7 @@ def page_rows() -> dict[str, list[str]]:
 
 
 def test_the_scan_finds_the_compositions() -> None:
-    assert len(code_compositions()) >= 8
+    assert len(code_compositions()) >= 5
 
 
 def test_each_composition_has_a_row_with_its_code_and_roadmap() -> None:

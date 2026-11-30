@@ -53,7 +53,6 @@ from cleverly.exceptions import CapabilityError, RefusalReason
 from cleverly.interventions import LearnedRule, Static
 from cleverly.interventions.learned import (
     OPTIMAL_REPLAY_TARGET_KIND,
-    OPTIMAL_RULE_BENCHMARK_REFUSAL,
     OPTIMAL_RULE_TARGET,
     OPTIMAL_TARGET_KIND,
     TARGET_KIND,
@@ -759,20 +758,17 @@ class TestTheRuleDisagreement:
 
 
 class TestTheAssessments:
-    """The bound and the relearning replay run (X11 (f3)); benchmark keeps (n2)."""
+    """The bound, the relearning replay and the uniform benchmark run (X11 (f3), (n2))."""
 
     @pytest.fixture(scope="class")
     def result(self) -> Any:
         return support.fit(estimands=[OPTIMAL_RULE_TARGET])
 
-    def test_the_bound_runs_and_benchmark_refuses(self, result: Any) -> None:
+    def test_the_bound_and_benchmark_run(self, result: Any) -> None:
         assert fit_wide_bound_refusal(result) is None
-        assert benchmark_refusal(result, ["W2"]) is OPTIMAL_RULE_BENCHMARK_REFUSAL
-        for operation in ("omitted_confounding", "robustness_value", "contour"):
+        assert benchmark_refusal(result, ["W2"]) is None
+        for operation in ("omitted_confounding", "robustness_value", "contour", "benchmark"):
             assert result.sensitivity.capability(operation).available, operation
-        row = result.sensitivity.capability("benchmark")
-        assert not row.available
-        assert "X11 (n2) in docs/roadmap.md" in (row.reason or "")
 
     def test_the_replay_admits_the_optimal_value_and_its_splits(self, result: Any) -> None:
         # The relearning replay holds no rule per row, so repeats above 1 pass; the frozen

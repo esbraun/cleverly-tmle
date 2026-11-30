@@ -36,7 +36,7 @@ jobs:
         with:
           enable-cache: true
       - name: Install Python
-        run: uv python install 3.12
+        run: uv python install 3.13
       - name: Install documentation dependencies
         run: uv sync --locked --extra docs
       - name: Build documentation

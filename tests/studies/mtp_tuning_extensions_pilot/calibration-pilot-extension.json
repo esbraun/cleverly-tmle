@@ -1,0 +1,52 @@
+{
+  "arms": {
+    "fold_average_fitted": {
+      "confirmed": false,
+      "controls": {},
+      "coverage": 0.9525,
+      "draws": 2000,
+      "interval": [
+        0.9557489760690501,
+        1.0428418224100864
+      ],
+      "noise_sd": 0.3389200443530321,
+      "se_ratio": 0.9992953992395682,
+      "seconds": 5.543030300926001,
+      "standardized_bias": 0.007805792731734591
+    },
+    "fold_average_stopping": {
+      "confirmed": false,
+      "controls": {},
+      "coverage": 0.957,
+      "draws": 2000,
+      "interval": [
+        0.9530042485813215,
+        1.0400970949223578
+      ],
+      "noise_sd": 0.32594058374807017,
+      "se_ratio": 0.9965506717518396,
+      "seconds": 2.742833584425992,
+      "standardized_bias": -0.006946748220769015
+    },
+    "population_quantile_in_jump": {
+      "confirmed": false,
+      "controls": {
+        "continuity_form_control": {
+          "coverage": 0.9935,
+          "se_ratio": 1.402604918466662
+        }
+      },
+      "coverage": 0.953,
+      "draws": 2000,
+      "interval": [
+        0.99053383250477,
+        1.0776266788458064
+      ],
+      "noise_sd": 0.27915087800669613,
+      "se_ratio": 1.0340802556752882,
+      "seconds": 1.8655155174600015,
+      "standardized_bias": 0.018746817766619385
+    }
+  },
+  "draws": 2000
+}
