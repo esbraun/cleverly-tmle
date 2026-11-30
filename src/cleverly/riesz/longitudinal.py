@@ -158,13 +158,6 @@ class RieszRegimenFit(RegimenFit):
 # ------------------------------------------------------------------ the representers
 
 
-def _followed_at(data: LongitudinalData, plan: Plan, time: int) -> BoolArray:
-    """Rows whose observed treatment at node ``time`` is the regimen's assignment."""
-    observed = np.asarray(data.treatment[:, time - 1], dtype=float)
-    assigned = np.asarray(plan.values[:, time - 1], dtype=float)
-    return np.asarray(observed == assigned, dtype=bool)
-
-
 def analytic_regimen_representer(
     data: LongitudinalData,
     plan: Plan,
@@ -213,9 +206,10 @@ def analytic_regimen_representer(
         products.append((clever, counterfactual))
         treatment = np.asarray(mechanism.treatment[time - 1][plan.label], dtype=float)
         inverse = np.where(at_risk, 1.0 / np.where(at_risk, treatment, 1.0), 0.0)
-        factors = [
-            Component("treatment", np.where(_followed_at(data, plan, time), inverse, 0.0), inverse)
-        ]
+        # Followed through ``t``: on the rows at risk, which followed through ``t - 1``, it is
+        # ``A_t = d_t``, read from the shipped prefix scan, which dispatches on the node kind.
+        followed = np.asarray(masks.followed[:, time], dtype=bool)
+        factors = [Component("treatment", np.where(followed, inverse, 0.0), inverse)]
         if data.censoring_names:
             retention = np.asarray(mechanism.censoring[time - 1][plan.label], dtype=float)
             kept = np.where(at_risk, 1.0 / np.where(at_risk, retention, 1.0), 0.0)
@@ -879,11 +873,13 @@ class RieszLTMLE(LTMLE):
             LTMLE._warn_on_truncation(draws)
 
     def _preflight(self, data: Any, **declaration: Any) -> Any:
-        """The shipped preflight, with no in-sample remedy in its refusals.
+        """The shipped preflight, the Riesz catalog's design refusals, and no in-sample remedy.
 
         ``LTMLE`` offers an in-sample fit beside the remedy of a refusal about one outer
         training fold (a regimen no unit follows, a level a training set lacks); a Riesz fit
         refuses one (R-L1), so the sentence names the cross-fitting the fit requires instead.
+        Before any learner it refuses what the catalog refuses on the study route: a
+        survival, competing-risk or repeated outcome (R-X4), and an in-sample split (R-L1).
 
         Parameters
         ----------
@@ -901,16 +897,20 @@ class RieszLTMLE(LTMLE):
         ------
         LongitudinalError
             Every refusal of the shipped preflight, reworded where it offered an in-sample fit.
+        CapabilityError
+            R-X4 on a survival, competing-risk or repeated outcome, and R-L1 on an in-sample
+            split.
         """
         from ..exceptions import LongitudinalError
         from ..longitudinal.sequential import _CROSS_FIT_NODE_REMEDY
+        from ._refusals import R_X4
 
         in_sample = (
             "Fit in sample"
             + _CROSS_FIT_NODE_REMEDY.split("Fit in sample", 1)[1].split("{alternative}", 1)[0]
         )
         try:
-            return super()._preflight(data, **declaration)
+            state = super()._preflight(data, **declaration)
         except LongitudinalError as error:
             refusal = error.refusal
             if in_sample not in refusal.condition:
@@ -919,6 +919,12 @@ class RieszLTMLE(LTMLE):
                 in_sample, "A riesz_tmle fit is cross-fitted (R-L1), so "
             )
             raise LongitudinalError.from_refusal(replace(refusal, condition=condition)) from error
+        prepared = state.prepared
+        if prepared.is_survival or prepared.is_competing or prepared.is_repeated:
+            raise CapabilityError.from_refusal(R_X4)
+        if any(folds.is_single for folds, _ in state.draws):
+            raise CapabilityError.from_refusal(R_L1)
+        return state
 
     def _plan_draw(
         self,
