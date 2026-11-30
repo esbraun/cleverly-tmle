@@ -4512,15 +4512,16 @@ def long_row(
     later_covariates : bool, default False
         Whether the row's fits are hazard fits (``survival_model="hazard"``) with a covariate
         block at a node after the first, which run the backward pass of X70 parts (b1) and (b2).
-    density_learner_family : {"known", "parametric", "adaptive"} or None, default None
-        The family of the dose density learner the row's study fitted. An in-sample
-        ``tmle`` or ``sdr`` row of the density route at a continuous or mixed node must
-        declare it, since the fit key holds it there (:func:`cleverly._support.longitudinal_key`);
-        every other row leaves it ``None``.
-    density_learner : str or None, default None
-        The signature of the dose density learner the row's study fitted
-        (:func:`cleverly._support.density_learner_signature`). A cross-fitted ``tmle`` or
-        ``sdr`` row of the density route at a continuous or mixed node must declare it, with
+    density_learner_family : {"known", "donsker", "adaptive"} or None, default None
+        The class of the dose density learner the row's study fitted
+        (:func:`cleverly._support.density_learner_family`). An in-sample ``tmle`` or ``sdr``
+        row of the density route at a continuous or mixed node must declare it, since the fit
+        key holds it there (:func:`cleverly._support.longitudinal_key`); every other row leaves
+        it ``None``.
+    density_learner : {"known", "learned"} or None, default None
+        Whether the row's study gave the dose density or learned it
+        (:func:`cleverly._support.density_learner_kind`). A cross-fitted ``tmle`` or ``sdr``
+        row of the density route at a continuous or mixed node must declare it, with
         ``density_bins``; every other row leaves it ``None``.
     density_bins : int or None, default None
         The core bin count of that density, read with ``density_learner``.
