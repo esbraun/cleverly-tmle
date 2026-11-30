@@ -995,7 +995,13 @@ def test_a_crossing_reading_is_reported_not_shown_inside(
                 learned_law=_known(),
                 n_replicates=10,
                 random_state=3,
+                # Calibrated at 10 draws, so the licence sentence prints too.
+                outcome_bands=EquivalenceBands(minimum_draws=10),
             ).tests[0]
+        sentence = "standardized bias (the bias over the standard deviation of the draws) "
+        assert sentence + ("is not shown inside" if shift == 0.0 else "lies outside") in (
+            test.scope_sentence
+        )
         label = test.detail.split("; ")[0]
         assert label.startswith("known: standardized bias"), test.detail
         assert f"] {place} [" in label

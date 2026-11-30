@@ -961,6 +961,12 @@ def test_a_crossing_generated_reading_is_reported_not_shown_inside(
             simulated_outcome=GaussianAdjustmentOutcome(),
             n_replicates=10,
             random_state=12,
+            # Calibrated at 10 draws, so the licence sentence prints too.
+            outcome_bands=EquivalenceBands(minimum_draws=10),
         )["simulated_outcome"]
+        sentence = "the standard deviation of the draws) "
+        assert sentence + ("is not shown inside" if shift == 0.0 else "lies outside") in (
+            test.scope_sentence
+        ), test.scope_sentence
         first = test.detail.split("; ")[0]
         assert f"] {place} [" in first, test.detail
