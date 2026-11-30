@@ -232,11 +232,11 @@ maps a fold label to the fitted learner. A result that keeps nothing returns `No
 
 | key field | what it indexes |
 | --- | --- |
-| `nuisance` | the name the fit's diagnostics give the nuisance: `"propensity"`, `"outcome"`, `"missingness"`, `"treatment_observation"`, `"intermediate"`, `"density"`, `"ratio"`, `"tuner"`, `"rule"`, a reduced regression, A-TMLE's `"g"`, `"pi"`, `"pibar"`, `"theta"`, `"qt"`, `"q"` and `"delta"`, EP's `"final"`, and the structural nested mean's `"outcome"` and `"treatment"` |
+| `nuisance` | the name the fit's diagnostics give the nuisance: `"propensity"`, `"outcome"`, `"missingness"`, `"treatment_observation"`, `"intermediate"`, `"density"`, `"ratio"`, `"tuner"`, `"rule"`, a reduced regression, A-TMLE's `"g"`, `"pi"`, `"pibar"`, `"theta"`, `"qt"`, `"q"` and `"delta"`, EP's `"final"`, or `"ratio"` on the log-ratio scale, and the structural nested mean's `"outcome"` and `"treatment"` |
 | `node`, `horizon` | the time node, and the horizon, of a structural nested mean's nuisance |
 | `arm`, `level`, `regimen`, `stratum` | the arm, intermediate level, regimen or baseline stratum of a nuisance fit separately for each |
-| `component` | a dose component of a vector treatment, or `"cells"` for its cell classifier |
-| `round`, `term` | the round of a reduced regression refitted in every round, and the basis term that weights it |
+| `component` | a dose component of a vector treatment, `"cells"` for its cell classifier, or the factor of a structural nested mean's treatment model |
+| `round`, `term` | the alternation iteration of an iterated reduced regression (DR-TMLE's, adaptive IPTW's), `0` for the initial fit, and the basis term that weights it. Every round is kept, and the highest round of a family is its last refit |
 | `scope` | tells apart two fits of one nuisance on the same rows |
 
 Fold label `k` is a learner trained without fold `k` of the draw's split (`fits.folds`), so it
@@ -263,13 +263,15 @@ names no reason, and on a not-kept frame without a reason.
 The kept learners do not depend on `n_jobs` or the joblib backend: each task returns its
 learners with its value, and the parent files them in task order. A learner fitted in a worker
 process must pickle; one that cannot is refused with a message naming its class, and fits at
-`n_jobs=1` or under the threading backend. A class defined in a notebook comes back from a
-worker process as a pickled copy. `result.save()` and `cleverly.load()` round-trip the kept
+`n_jobs=1` or under the threading backend. A learner whose class was defined in the session,
+such as in a notebook, comes back from a worker process as an instance of that same class.
+`result.save()` and `cleverly.load()` round-trip the kept
 learners. A load that cannot import a module raises `ImportError` naming it, and says when the
 result keeps its fold learners, which then need the learner's library.
 
 No memory guard counts kept learners. They cost about draws × folds × kept nuisances fitted
-learners, a Super Learner holding its library and its out-of-fold predictions;
+learners, times the rounds of an iterated reduced regression, which a DR-TMLE or adaptive IPTW
+fit can run up to its iteration cap, and a Super Learner holding its library and its out-of-fold predictions;
 `fitted_learners.pickled_size()` gives the uncompressed pickled size in bytes.
 
 The option is refused (`MethodConfigurationError`, reason `IMPLEMENTATION_GAP`) where the fit

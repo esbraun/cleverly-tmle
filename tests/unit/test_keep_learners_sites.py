@@ -23,6 +23,7 @@ FIT_METHODS = frozenset({"fit", "partial_fit", "fit_transform", "fit_predict"})
 
 _ESTIMATOR = "an estimator's or a study's fit, not a learner fit"
 _INSIDE = "inside a learner's own fit, which its kept outer learner holds"
+_SCREEN = "the screen's selection fit, held by the kept screened learner"
 _LONGITUDINAL = "the longitudinal family, which refuses keep_learners=True until K2"
 _CONTINUOUS = "the continuous-time survival engine, which refuses keep_learners=True"
 _CHECK = "a post-fit tool or check, which keeps nothing"
@@ -40,8 +41,8 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("cleverly.exposure_ranking", "rank_exposures"): "a ranking, which refuses keep_learners",
     ("cleverly.interventions.fitted", "fit_policy"): "a FittedPolicy, part of the intervention",
     ("cleverly.learners.library", "fit"): _INSIDE,
-    ("cleverly.learners.screeners", "build"): _INSIDE,
-    ("cleverly.learners.screeners", "_lasso_screen"): _INSIDE,
+    ("cleverly.learners.screeners", "build"): _SCREEN,
+    ("cleverly.learners.screeners", "_lasso_screen"): _SCREEN,
     ("cleverly.learners.super_learner", "_fit_one_vs_rest"): _INSIDE,
     ("cleverly.longitudinal.drift", "e_r"): _LONGITUDINAL,
     ("cleverly.longitudinal.drift", "e_l"): _LONGITUDINAL,

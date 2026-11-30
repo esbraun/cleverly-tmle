@@ -1013,7 +1013,8 @@ class Runtime:
     keep_learners : bool, default=False
         Keep each fold's fitted learner of every nuisance on the result, as
         ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`). Keeping
-        changes no reported number. The continuous-time survival engine and CTMLE refuse it.
+        changes no reported number. CTMLE, the longitudinal estimators, the continuous-time
+        survival engine and :func:`cleverly.rank_exposures` refuse it.
 
     See Also
     --------

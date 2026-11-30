@@ -175,7 +175,6 @@ from ..exceptions import (
     RefusalReason,
 )
 from ..learners._fitting import Task, estimator_type
-from ..learners._keeping import kept_as, next_round
 from ..learners.crossfit import Folds
 from ..learners.library import _validate_learner
 from ..learners.super_learner import SuperLearnerDiagnostics
@@ -1630,18 +1629,17 @@ class DRTMLE(TMLE):
                 self.reduced_mechanism_residual_learner, "mechanism_residual", "outcome"
             ),
         }
-        with kept_as(round=next_round("reduced")):
-            return self._fit_reduced_at(
-                data,
-                nuisance,
-                g_bounds,
-                regression,
-                classification,
-                mechanism_residual,
-                kept_roles,
-                missingness_bound=missingness_bound,
-                families=families,
-            )
+        return self._fit_reduced_at(
+            data,
+            nuisance,
+            g_bounds,
+            regression,
+            classification,
+            mechanism_residual,
+            kept_roles,
+            missingness_bound=missingness_bound,
+            families=families,
+        )
 
     def _fit_reduced_at(
         self,
@@ -1661,7 +1659,7 @@ class DRTMLE(TMLE):
         tuple[ReducedSet | MissingOutcomeReducedSet, ...],
         tuple[ReducedSet, ...],
     ]:
-        """:meth:`_fit_reduced` with its learners resolved, in one round's kept frame."""
+        """:meth:`_fit_reduced` with its learners resolved."""
         if (
             not data.composite_view
             and missing_data_route(self, data) == "randomized_missing_outcome"

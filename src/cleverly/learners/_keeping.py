@@ -9,12 +9,14 @@ fold with :func:`held_out` (or :func:`in_sample` for a fit on every row), and
 :func:`run_in_frame` and merges the filed learners back in task order, so the store is the
 same at any ``n_jobs`` and under any joblib backend.
 
-With no store, every function here does one :class:`~contextvars.ContextVar` read and
-returns, so a default fit runs no check of its own.  Under a store a fit either files under
-a unique key and fold label or raises :class:`KeepingError`, a defect in the package and not
-a refusal: a fit with no key, a fit with no label, two fits under one key and label, an
-unrecognized split, and an estimator ``fit`` nested in a store without :func:`engine_fit` or
-:func:`not_kept`.
+With no store, every function here reads one :class:`~contextvars.ContextVar` and returns,
+so a default fit makes no check and files nothing.  The arguments a call site passes, such
+as a stratum's label, are still evaluated; each is cheap and draws nothing.
+
+Under a store a fit either files under a unique key and fold label or raises
+:class:`KeepingError`, a defect in the package and not a refusal: a fit with no key, a fit
+with no label, two fits under one key and label, an unrecognized split, and an estimator
+``fit`` nested in a store without :func:`engine_fit` or :func:`not_kept`.
 
 Nested fits follow one rule.  Only the outermost estimator ``fit`` opens a store.  An engine
 fit whose nuisances are the outer estimator's runs under :func:`engine_fit` and writes into

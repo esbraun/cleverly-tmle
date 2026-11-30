@@ -76,7 +76,7 @@ from ..data.causal_data import CausalData
 from ..exceptions import CapabilityError, CleverlyError, RefusalReason
 from ..fluctuation.iterative import InitialFit
 from ..learners._fitting import Task, predict_mean
-from ..learners._keeping import file_fit, held_out, kept_as
+from ..learners._keeping import file_fit, held_out, kept_as, next_round
 from ..learners.crossfit import _POST_DRAW_REMEDY
 from ..learners.super_learner import SuperLearnerDiagnostics
 from ..utils.bounds import bound
@@ -380,6 +380,8 @@ def fit_missing_outcome_reduced(
         name: [] for name in ("gamma_a", "gamma_m", "r_a", "r_m", "e")
     }
     columns: dict[str, list[FloatArray]] = {name: [] for name in diagnostics}
+    # Every alternation iteration refits all five, so one count numbers the iteration.
+    round_ = next_round("reduced")
 
     for j, arm in enumerate(nuisance.arms):
         indicator = (treatment == float(arm)).astype(float)
@@ -431,7 +433,9 @@ def fit_missing_outcome_reduced(
             ("e", regression_learner, "regression", joint_design, scaled - q_a, complete, None),
         )
         for name, learner, task, design, target, fit_mask, clip in roles:
-            with kept_as(nuisance=name, arm=float(arm), role=_kept_role(kept_roles, name)):
+            with kept_as(
+                nuisance=name, arm=float(arm), round=round_, role=_kept_role(kept_roles, name)
+            ):
                 values, _ = _reduced_column(
                     learner,
                     design=design,
@@ -708,6 +712,9 @@ def fit_reduced(
             own if companion_strata is None else np.concatenate([companion_strata, own])
         )
     names = selected
+    # The alternation refits one family at a time, so each family counts its own rounds:
+    # round ``r`` of every family is the ``r``-th alternation iteration, ``0`` the initial fit.
+    rounds = {name: next_round(f"reduced {name}") for name in names}
     diagnostics: dict[str, list[SuperLearnerDiagnostics]] = {name: [] for name in names}
     columns: dict[str, list[FloatArray]] = {name: [] for name in names}
     # ``(K, m)`` per role per arm, assembled into one ``ReducedSet`` per fold at the end.
@@ -812,6 +819,7 @@ def fit_reduced(
                 with kept_as(
                     nuisance=name,
                     arm=float(arm),
+                    round=rounds[name],
                     role=None if kept_roles is None else kept_roles[spec.learner],
                     term=term if weighted else None,
                 ):

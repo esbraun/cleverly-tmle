@@ -8,8 +8,12 @@ mean fit. Each case is fitted with ``keep_learners`` on and off, at ``n_jobs=1``
 (a) every kept nuisance holds a learner for every fold label of its draw;
 (b) per role, the fits filed under a keeping frame are the kept learners, and they and the
     fits filed under a ``not_kept`` frame are every fit the role made, which the planned-fits
-    tests equate with ``planned_fits()``; every ``not_kept`` fit names its reason;
+    tests equate with ``planned_fits()``; every ``not_kept`` fit names its reason, a case
+    fits under ``not_kept`` for the listed reasons only, and the nuisances the result's
+    ``nuisance_models()`` reports are nuisances of the store;
 (c) the store has the same keys and labels at ``n_jobs=1`` and ``n_jobs=2``;
+(d) a fold's learner never trained on that fold's rows: moving a covariate on them leaves
+    every learner that held the fold out bitwise unchanged and moves every other one;
 
 and that keeping changes no reported number, that ``keep_learners=False`` is the default,
 and the refusals of the estimators that do not keep their learners yet.
@@ -28,6 +32,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from typing import Any
 
+import cloudpickle
 import joblib
 import numpy as np
 import pandas as pd
@@ -36,7 +41,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly
 from cleverly.estimators import CTMLE, DRTMLE, TMLE, AdaptiveIPTW
-from cleverly.estimators._nuisance import ConstantFit
+from cleverly.estimators._nuisance import ConstantFit, KnownPropensity
 from cleverly.estimators.serialize import dumps, loads
 from cleverly.exceptions import MethodConfigurationError, RefusalReason
 from cleverly.learners import _keeping
@@ -55,6 +60,7 @@ from cleverly.longitudinal import (
 from cleverly.longitudinal.collaborative import SurvivalCTMLE
 from cleverly.longitudinal.drift import SurvivalDRTMLE
 from cleverly.methods import Runtime, TMLEMethod
+from cleverly.validation.nuisance import NuisanceDiagnostics
 
 from . import _planned_fits_support as support
 from . import test_planned_fits as routes
@@ -286,15 +292,62 @@ def test_every_nuisance_keeps_every_fold(name: str) -> None:
         _check_every_fold(store)
 
 
+#: The cases that fit a learner under a ``not_kept`` frame, and its reasons. Every other
+#: counted case keeps every fit it makes.
+NOT_KEPT: dict[str, set[str]] = {
+    **{
+        name: {"bootstrap replicate"}
+        for name in (
+            "drtmle:drtmle_bootstrap",
+            "tmle:bootstrap_no_binding_cap",
+            "tmle:bootstrap_repeats",
+            "tmle:cde_bootstrap",
+        )
+    },
+    **{
+        name: {"EP size selection"}
+        for name in ("study:ep_cv", "study:ep_cv_inner_cap", "study:ep_cv_least_squares")
+    },
+    **{
+        name: {"tuned cap preflight"}
+        for name in (
+            "tmle:tuned_cap_learner",
+            "tmle:tuned_cap_learner_strata",
+            "tmle:tuned_cap_weight_retry",
+        )
+    },
+    "tmle:learned_rule_blip": {"learned rule's inner cross-fit"},
+    "tmle:learned_rule_ep_fixed": {"learned rule's inner cross-fit"},
+    "tmle:learned_rule_ep_cv": {"EP rule's size step", "learned rule's inner cross-fit"},
+}
+
+
 @pytest.mark.parametrize("name", COUNTED)
 def test_the_kept_and_not_kept_fits_are_every_fit_each_role_made(name: str) -> None:
-    """(b), with the static check's runtime half: every not_kept fit carries a reason."""
+    """(b), with the static check's runtime half: every not_kept fit carries a reason.
+
+    A case fits under ``not_kept`` only for the reasons :data:`NOT_KEPT` names, so a keeping
+    frame replaced by a ``not_kept`` one fails here, and every nuisance the result's
+    ``nuisance_models()`` reports is a nuisance of the store.
+    """
     support.reset()
     with _filings() as calls:
         result = CASES[name](True, 1)
     counts = Counter(support.COUNTS)
     kept: Counter[str] = Counter()
     excluded: Counter[str] = Counter()
+    reasons = {reason for mode, reason, _ in calls if mode == "not_kept"}
+    assert reasons == NOT_KEPT.get(name, set()), reasons
+    for each in _results(result):
+        report = each.diagnostics.nuisance_models()
+        if isinstance(report, NuisanceDiagnostics):
+            # A multi-arm report names one row per arm, ``propensity[arm]``; a declared
+            # mechanism has a row and no learner.
+            models = {str(model).split("[")[0] for model in report.to_frame()["model"]}
+            repeats = getattr(each, "repeats", None)
+            if repeats and isinstance(repeats[0].nuisance.propensity, KnownPropensity):
+                models.discard("propensity")
+            assert models <= {key.nuisance for key in each.fitted_learners}, models
     for mode, reason, model in calls:
         label = _label(model)
         if mode == "not_kept":
@@ -477,6 +530,95 @@ def test_fold_k_learner_predicts_fold_k_held_out_rows_as_stitched() -> None:
         # Deliberate mutation: the next fold's learner does not predict fold k as stitched.
         other = fits[(k + 1) % folds.n_folds].predict_proba(x[rows])[:, 1]
         assert not np.allclose(other[inside], stitched[rows][inside], rtol=1e-6)
+
+
+#: One case per fold loop of the point family, and the covariate each one moves.
+ISOLATED: dict[str, str] = {
+    "tmle:ate_cross_fit": "W1",
+    "tmle:outcome_by_arm": "W1",
+    "tmle:ensembles": "W1",
+    "tmle:three_arms_one_vs_rest": "W1",
+    "tmle:mtp_density": "W1",
+    "tmle:vector_density": "W",
+    "tmle:mtp_classifier_two_branches": "W1",
+    "tmle:learned_rule_blip": "W1",
+    "tmle:tuned_cap_learner": "W",
+    "drtmle:drtmle_foldwise": "W1",
+    "adaptiveiptw:iptw_cross_fit": "W1",
+    "adaptiveiptw:iptw_regime_missing_cross_fit": "W1",
+    "study:atmle_cv": "W",
+    "study:ep_cv": "W2",
+}
+_STUDY_FRAMES: dict[str, tuple[Callable[[], pd.DataFrame], Callable[[pd.DataFrame], Any]]] = {
+    "atmle_cv": (routes._trial_frame, routes._trial_effect),
+    "ep_cv": (routes._ep_frame, routes._ep_effect),
+}
+
+
+def _isolation_fit(name: str, change: Callable[[pd.DataFrame], pd.DataFrame]) -> Any:
+    family, route = name.split(":")
+    if family == "study":
+        frame, effect = _STUDY_FRAMES[route]
+        _, method, settings = routes.STUDY_ROUTES[route]
+        return _study(lambda: effect(change(frame())), method, settings)(True, 1)
+    if family == "tmle":
+        engine: Any = TMLE
+        settings, frame, columns = routes.ROUTES[route]
+    else:
+        engine, settings, frame, columns, _ = routes.VARIANT_ROUTES[route]
+    data = change(frame())
+    named = columns or routes._arm_columns(data)
+    return engine(**settings(), keep_learners=True).fit(data, **named)
+
+
+def _holds_out(label: Any, fold: int) -> bool:
+    """Whether the learner under ``label`` held fold ``fold`` out of its training rows."""
+    if isinstance(label, tuple):
+        return fold in label
+    return label == fold
+
+
+@pytest.mark.parametrize("name", sorted(ISOLATED))
+def test_a_fold_learner_never_saw_its_held_out_rows(name: str) -> None:
+    """Fold isolation: move a covariate on fold ``k``'s rows and refit.
+
+    Every learner filed under a label that holds fold ``k`` out is bitwise unchanged, and
+    every other one moves. A model filed under the wrong fold's label fails one of the two:
+    the label ``k`` then holds a model that trained on the moved rows. A later round of an
+    iterated fit reads the pooled targeting step, which reads every row, so only round 0
+    takes part, and a pooled reduced regression, whose design is every row's out-of-fold
+    prediction, is left out the same way.
+    """
+    fold = 1
+    column = ISOLATED[name]
+    store = _stores(_isolation_fit(name, lambda frame: frame))[0]
+    assert store is not None
+    assignment = next(iter(store.values())).folds.assignment
+    assert assignment is not None
+    moved = np.flatnonzero(np.asarray(assignment) == fold)
+
+    def change(frame: pd.DataFrame) -> pd.DataFrame:
+        frame = frame.copy()
+        frame.loc[frame.index[moved], column] += 0.37
+        return frame
+
+    again = _stores(_isolation_fit(name, change))[0]
+    assert again is not None
+
+    def first(store: FittedLearners) -> set[LearnerKey]:
+        # The alternation's length moves with the data; its first round does not.
+        return {key for key in store if key.round in (None, 0)}
+
+    assert first(again) == first(store)
+    checked = 0
+    for key in first(store):
+        fits = store[key]
+        assert np.array_equal(again[key].folds.assignment, assignment), key
+        for label, model in fits.items():
+            same = cloudpickle.dumps(model) == cloudpickle.dumps(again[key][label])
+            assert same is _holds_out(label, fold), (key, label, same)
+            checked += 1
+    assert checked >= 2 * len(first(store))
 
 
 def test_a_one_class_fold_keeps_its_constant() -> None:
@@ -763,7 +905,12 @@ def _runtime_class() -> type:
 def _runtime_fit(cls: type, keep: bool, jobs: int) -> Any:
     settings, frame, columns = routes.ROUTES["ate_cross_fit"]
     data = frame()
-    values = {**settings(), "treatment_learner": cls(max_iter=1000)}
+    # No counting learner: the control rebuilds every run-time class the fit keeps.
+    values = {
+        **settings(),
+        "treatment_learner": cls(max_iter=1000),
+        "outcome_learner": LinearRegression(),
+    }
     return TMLE(**values, keep_learners=keep, n_jobs=jobs).fit(
         data, **(columns or routes._arm_columns(data))
     )
