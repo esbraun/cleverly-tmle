@@ -1200,10 +1200,28 @@ _POINT_CELLS: Final[
 _POINT_CELL_READINGS: Final[dict[str, tuple[str, ...]]] = {
     "T1": ("placebo", "subset", "negative_control_outcome"),
     "T2": ("placebo", "subset", "negative_control_outcome"),
-    "T3": ("placebo",),
+    # T3's placebo cells back T2's placebo row: without the learner axis the two rows would
+    # cover the same fits (X129 PR 4), and T2's event floor is the higher one.
+    "T3": (),
     "C1": ("placebo",),
     "D1": ("placebo", "subset", "negative_control_outcome"),
     "D2": ("placebo",),
+}
+
+#: What a subset or negative-control row says of a learner its cells did not run (X129 PR 4).
+#: The placebo null does not depend on the learner: it shuffles the treatment's own marginal.
+_UNMEASURED_LEARNER_SIZE: Final[str] = (
+    " Another learner is covered under the rate condition; its size with that learner was not "
+    "measured."
+)
+
+#: A cell whose passing cells of one instrument also back another cell's row, and the clause
+#: its row's sentence adds.
+_POINT_SHARED: Final[dict[tuple[str, str], tuple[str, str]]] = {
+    ("T2", "placebo"): (
+        "T3",
+        " The same check on a depth-2 HistGradientBoosting fit with early stopping off passed too.",
+    ),
 }
 
 #: Per instrument: rule, size reading, power readings, refit count, plan section, defect.
@@ -1246,6 +1264,9 @@ def _point_rows() -> tuple[VerdictEvidence, ...]:
             # A negative-control reading is scoped by the control's own event count; the
             # control has the outcome's family.
             floor = control_events if instrument == "negative_control_outcome" else events
+            shared = _POINT_SHARED.get((cell, instrument))
+            shared_cells = () if shared is None else (shared[0],)
+            shared_clause = "" if shared is None else shared[1]
             rows.append(
                 VerdictEvidence(
                     instrument=instrument,
@@ -1277,11 +1298,19 @@ def _point_rows() -> tuple[VerdictEvidence, ...]:
                         f"with a {family} outcome at n = 2,000 with 20 covariates: {fit}, "
                         "five-fold cross-fitting. A rule with true size 0.15 fails this check "
                         "with probability above 0.99."
+                        + shared_clause
+                        + ("" if instrument == "placebo" else _UNMEASURED_LEARNER_SIZE)
                     ),
                     study=(
                         _POINT_STUDY,
-                        f"refuter_size/{cell}__{size}",
-                        *(f"refuter_power/{cell}__{power}" for power in powers),
+                        *(
+                            name
+                            for source in (cell, *shared_cells)
+                            for name in (
+                                f"refuter_size/{source}__{size}",
+                                *(f"refuter_power/{source}__{power}" for power in powers),
+                            )
+                        ),
                     ),
                 )
             )
@@ -1591,7 +1620,8 @@ def _sg_rows() -> tuple[VerdictEvidence, ...]:
                 sentence=(
                     f"The 95% limits of this bound covered at the nominal level on {law} at "
                     "n = 2,000: in-sample TMLE, saturated logistic nuisances, cf_y 0.3, cf_d "
-                    "0.2. Another law or learner is not covered."
+                    "0.2. Another learner is covered under the rate condition, which no cell "
+                    "measured; another law is not covered."
                 ),
                 study=(
                     "ovb-limit-coverage",
@@ -1622,7 +1652,8 @@ def _sg_rows() -> tuple[VerdictEvidence, ...]:
             sentence=(
                 "The risk-ratio interval behind this limit covered at the nominal level in "
                 "each of three strata of a binary law at n = 2,000: in-sample TMLE, logistic "
-                "nuisances. Another law or learner is not covered."
+                "nuisances. Another learner is covered under the rate condition, which no cell "
+                "measured; another law is not covered."
             ),
             study=(
                 "evalue-limit-coverage",
@@ -1653,7 +1684,8 @@ def _sg_rows() -> tuple[VerdictEvidence, ...]:
                 "The risk-ratio interval behind this limit covered at the nominal level for "
                 "two static regimens at t = 5 on the registered point-treatment survival law "
                 "at n = 2,000: in-sample hazard LTMLE, unpenalized logistic hazards. Another "
-                "law or learner is not covered."
+                "learner is covered under the rate condition, which no cell measured; another "
+                "law is not covered."
             ),
             study=("evalue-limit-coverage", "interval_calibration/E4_rr_t5__correctly_specified"),
         )
@@ -1868,9 +1900,11 @@ def _lr_rows() -> tuple[VerdictEvidence, ...]:
                     "with logistic nuisances on a binary treatment at n = 2,000, cf_y 0.3, "
                     "cf_d 0.2. A weaker confounder is licensed on the pointwise theory and was "
                     "not measured; at zero strength the limits are the estimate's own interval "
-                    "at the matching level. Another rule learner, nuisance "
-                    "learner, fold count, weighting, targeting scheme or a stronger confounder "
-                    "is not covered, and the law of the data is not checked."
+                    "at the matching level. Another nuisance learner is covered under the rate "
+                    "condition, which no cell measured, and an optimal rule also needs the rule "
+                    "to converge under a margin condition. Another rule learner, fold count, "
+                    "weighting, targeting scheme or a stronger confounder is not covered, and "
+                    "the law of the data is not checked."
                 ),
                 study=(
                     "learned-rule-ovb-limits",
@@ -1911,8 +1945,9 @@ def _sh_rows() -> tuple[VerdictEvidence, ...]:
             sentence=(
                 f"The 95% limits of each end of the ATE bound covered at the nominal level on "
                 f"{law} at Gamma = 1.5 and n = 8,000: five-fold cross-fitted TMLE, correctly "
-                "specified GLM nuisances, the default quantile and tail learners. Another law "
-                "or learner is not covered."
+                "specified GLM nuisances, the default quantile and tail learners. Another "
+                "learner is covered under the rate condition, which no cell measured; another "
+                "law is not covered."
             ),
             study=(
                 "marginal-bound-limit-coverage",
@@ -2010,8 +2045,9 @@ def _tilt_rows() -> tuple[VerdictEvidence, ...]:
                 "The 95% interval of the targeted tilt covered the tilted parameter at the "
                 "nominal level at gamma = -1, 1 and 2 and n = 1,000 on a binary outcome missing "
                 "at random given treatment and two covariates, with correctly specified GLM "
-                "nuisances. Another learner, law or composition is not covered, and the tilted "
-                "parameter is not doubly robust in the outcome regression."
+                "nuisances. Another learner is covered under the rate condition, which no cell "
+                "measured. Another law or composition is not covered, and the tilted parameter "
+                "is not doubly robust in the outcome regression."
             ),
             study=(
                 "missingness-tilt-inference",
