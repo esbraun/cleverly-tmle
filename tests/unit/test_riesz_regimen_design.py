@@ -1,4 +1,4 @@
-"""The pre-run design of the ``riesz-regimen`` draft (R1 plan 5.4).
+"""The pre-run design of the ``riesz-regimen`` study (R1 plan 5.4).
 
 Recomputed here without a fit:
 
@@ -9,7 +9,7 @@ Recomputed here without a fit:
 - the outcome GLMs' population limits (exact at node 2, under ``1e-6`` at node 1), each with a
   witness that drops the jump feature;
 - C-invalid's plug-in-only ratio;
-- the declared cells, the seeds, the record's module list and the draft regenerate entry;
+- the declared cells, the seeds, the record's module list and the declared run form;
 - the failure accounting on a synthetic run that loses a draw of every group.
 
 The pilot checks read :data:`tests.studies.riesz_regimen_pilot.DRAWS_CSV` and skip until the
@@ -287,8 +287,15 @@ def test_the_record_lists_every_study_specific_module() -> None:
     assert required <= set(record.modules), sorted(required - set(record.modules))
 
 
-def test_the_draft_regenerate_entry_reads_the_study() -> None:
+def test_the_declared_run_form_regenerates_the_study() -> None:
+    """The entry point is the declared run form, and the driver reads the declared sizes."""
+    import inspect
+
     from tests.canonical.riesz_regimen import regenerate
+
+    source = inspect.getsource(regenerate)
+    assert "from tests.canonical.declared_run import run" in source
+    assert study.STUDY.reference is None
 
     assert study.STUDY.artifacts.resolve() == Path(regenerate.__file__).resolve().parent
     assert (study.PRIMARY_REPLICATES, study.PRIMARY_N) == (1_200, study.CALIBRATION_N)
@@ -451,12 +458,12 @@ def test_the_pilot_covers_every_cell() -> None:
     assert set(extension) == {pilot.EXTENSION_DRAWS}
     assert len(extension) == len(study.CORRECT_ARMS) * len(study.ESTIMANDS) + 1
     # One direct node-2 solve of ``s11`` (draw 685 at n = 1,000, both direct arms, c1 at the
-    # grid's low edge) met no stopping rule: an interval the run would withhold and account,
-    # far inside the failure bound.
+    # grid's low edge) met no stopping rule. The fit is kept with an inflated SE (0.032 against
+    # A-both's 0.016), and the run records it in ``solved`` and counts it per cell.
     unsolved = table.loc[~table["solved"]].drop_duplicates(["n", "replicate", "arm"])
     assert set(zip(unsolved["n"], unsolved["replicate"], strict=True)) == {(1_000, 685)}
     assert set(unsolved["arm"]) == {"D-both", "D-Qwrong"}
-    assert 1 / pilot.PILOT_DRAWS < study.FAILURE_BOUND / 10
+    assert "solved" in properties.ROW_COLUMNS
 
 
 def test_the_calibration_family_passes_on_the_control_variate_leg() -> None:
@@ -734,7 +741,16 @@ def _synthetic_cells() -> list[tools.SyntheticCell]:
             shift = sd if family == "regimen_bias" and role == "control" else 0.0
             out.append(
                 tools.SyntheticCell(
-                    family, name, role, f"{group}_n{n}", n, study.TRUTHS[e], sd, shift, factor
+                    family,
+                    name,
+                    role,
+                    f"{group}_n{n}",
+                    n,
+                    study.TRUTHS[e],
+                    sd,
+                    shift,
+                    factor,
+                    extra={"solved": 1},
                 )
             )
     return out
@@ -834,3 +850,25 @@ def test_a_lost_draws_oracle_is_regenerated_from_its_seed() -> None:
     assert properties.oracle_of(study.STUDY, name, replicate)["oracle"] == pytest.approx(
         expected, rel=1e-12
     )
+
+
+def test_an_unsolved_fit_is_kept_and_counted() -> None:
+    """Design review N-a: an unsolved draw stays in its cell's rows and is counted in the
+    ``unsolved_fits`` reading; a solved run reads zero."""
+    cells = _synthetic_cells()
+    rows = tools.synthetic_rows(cells, 40, seed=5)
+    name = study.cell("D-both", "s11", 1_000)
+    clean = {
+        r["cell"]: r["mean"]
+        for r in properties.reported_rows(rows)
+        if r["property"] == "unsolved_fits"
+    }
+    assert set(clean.values()) == {0.0}
+    rows.loc[(rows["cell"] == name) & (rows["replicate"] == 3), "solved"] = 0
+    counted = {
+        r["cell"]: r["mean"]
+        for r in properties.reported_rows(rows)
+        if r["property"] == "unsolved_fits"
+    }
+    assert counted[name] == pytest.approx(1 / 40)
+    assert len(rows.loc[rows["cell"] == name]) == 40

@@ -1,4 +1,4 @@
-"""The sizing pilot of the ``riesz-regimen`` draft (R1 plan 5.1, 5.4).
+"""The sizing pilot of the ``riesz-regimen`` study (R1 plan 5.1, 5.4).
 
 A pilot, not a result. :data:`PILOT_DRAWS` draws of law RL per rung on the stream
 ``riesz-regimen-pilot`` (``stream_seed(STUDY, "riesz-regimen-pilot", n, r)``, fit seed under

@@ -1,4 +1,4 @@
-"""Repeated-sampling properties of the ``riesz-regimen`` draft (R1 plan 5.4).
+"""Repeated-sampling properties of the ``riesz-regimen`` study (R1 plan 5.4).
 
 Three draw groups, each on its own named stream (``stream_seed(record, "property_sample",
 group, n, replicate)``, fit seed under ``"fit_seed"``):
@@ -22,8 +22,8 @@ positives, and its interval wholly below the band for C-invalid, with the leg's 
 re-run on the run's rows (``oracle_condition``); the shared bias-role rule on
 ``regimen_bias`` (a positive's standardized-bias interval inside 0.25, a control's wholly
 outside it). Reported, with no verdict: D-both's mean SE over
-A-both's per rung and estimand (``direct_analytic_se``) and the ``c1`` edge shares
-(``c1_edges``).
+A-both's per rung and estimand (``direct_analytic_se``), the ``c1`` edge shares
+(``c1_edges``) and each cell's share of unsolved fits (``unsolved_fits``).
 
 Failure accounting (:data:`PROPERTY_RULES`): ``regimen_bias`` reads the shared bias-role rule;
 ``interval_calibration`` the control-variate rule, whose lost draws' ``L`` is regenerated from
@@ -60,7 +60,10 @@ REPLICATES: Final = study.PROPERTY_REPLICATES
 FAILURE_BOUND: Final = study.FAILURE_BOUND
 PROPERTY_WITNESS: Final = property_verdicts.SAMPLE_WITNESS
 TRUTHS: Final = study.TRUTHS
-ROW_COLUMNS: Final[tuple[str, ...]] = (*tools.ORACLE_COLUMNS, *tools.EDGE_COLUMNS)
+#: The row columns beyond the shared schema: the oracle term, the ``c1`` edges, and whether
+#: every node score equation and direct solve met its tolerance (an unsolved direct fit is kept,
+#: with its estimate and SE as reported, and counted in ``unsolved_fits``).
+ROW_COLUMNS: Final[tuple[str, ...]] = (*tools.ORACLE_COLUMNS, *tools.EDGE_COLUMNS, "solved")
 
 #: The draw groups and their sizes.
 GROUPS: Final[tuple[tuple[str, int], ...]] = (
@@ -148,6 +151,7 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
                 **reading,
                 **oracle[estimand],
                 **edges[arm],
+                "solved": int(study.solved(result)),
             }
         )
     return rows
@@ -204,7 +208,8 @@ def var_eff_of_cells() -> dict[str, float]:
 
 
 def reported_rows(rows: pd.DataFrame) -> list[dict[str, Any]]:
-    """The reported readings: D-both's mean SE over A-both's, and the ``c1`` edge shares."""
+    """The reported readings: D-both's mean SE over A-both's, the ``c1`` edge shares, and each
+    cell's share of unsolved fits."""
     out: list[dict[str, Any]] = []
     for n in study.LADDER:
         for e in study.ESTIMANDS:
@@ -221,6 +226,16 @@ def reported_rows(rows: pd.DataFrame) -> list[dict[str, Any]]:
                     "passed": True,
                 }
             )
+    for cell, group in rows.groupby("cell"):
+        out.append(
+            {
+                "property": "unsolved_fits",
+                "cell": cell,
+                "role": "diagnostic",
+                "mean": float(1.0 - group["solved"].mean()),
+                "passed": True,
+            }
+        )
     for cell, group in rows.groupby("cell"):
         if group["c1_low_edge"].isna().all():
             continue

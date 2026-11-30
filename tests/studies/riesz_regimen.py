@@ -1,8 +1,8 @@
-r"""Draft evidence for ``riesz_tmle`` on static and dynamic regimen means.
+r"""Evidence for ``riesz_tmle`` on static and dynamic regimen means.
 
-R1 plan 5.4 (rev 9), freeze 2. **An undeclared draft**: the record below is not in the
-register, and no draw of the declared seeds has been seen. R = 3,200, sized from the committed
-pilot of :mod:`tests.studies.riesz_regimen_pilot` (:data:`PROPERTY_REPLICATES`).
+R1 plan 5.4 (rev 9), freeze 2. **Declared, not yet run or registered**: the declared run is
+``tests/canonical/riesz_regimen/regenerate.py``. No draw of the declared seeds has been seen.
+R = 3,200, sized from the committed pilot of :mod:`tests.studies.riesz_regimen_pilot` (:data:`PROPERTY_REPLICATES`).
 
 **Law RL** (:mod:`tests.studies._riesz_regimen_law`): two nodes, censoring at node 2, with
 ``L1`` logit ``-0.3 + 2.5 A1 + 1.5 W`` and ``Y`` logit ``-1.5 + 0.6 A1 + 0.8 A2 + 4 L1 + 2 W
@@ -10,7 +10,9 @@ pilot of :mod:`tests.studies.riesz_regimen_pilot` (:data:`PROPERTY_REPLICATES`).
 0)``, and dynamic ``d = (1(W > 0), L1)``. The estimands are the three means and the contrast
 ``s11 - s00``. The ladder is n = 1,000, 2,000 and 4,000. At n = 1,000 about 163 rows of an
 outer training fold follow ``s00`` uncensored through node 2 (47 with ``L1 = 1``), enough for
-per-fold GLMs.
+per-fold GLMs. In about 7% of n = 1,000 draws some training fold has no ``Y = 0`` among the
+``s00`` ``L1 = 1`` followers, so only the ``1e-8`` ridge holds that fold's ``L1`` coefficient;
+every positive's pilot bias at n = 1,000 is at most 0.046 SD, so no bias is seen from it.
 
 **Node 1 shows.** Node 1's curve term ``alpha_1 (Q_2^d - Q_1^d)`` holds 25-29% of each
 estimand's efficient variance, so the SE ratio with it dropped is 0.84-0.86 (the design test's
@@ -50,8 +52,10 @@ node-2 and mechanism GLMs; node-1 fixed sieve, population error under 1e-6" (pla
 arms show"). A-Qwrong reads the union model's representer half: its outcome misses ``L1``, so
 only the representer removes the bias. D-Qwrong is consistent too, but its standardized bias
 does not vanish: it is the product of an outcome error of order 1 and the learned
-representer's shrinkage, and the pilot reads 0.44, 0.42 and 0.34 SD on the contrast (raw bias
-falling) and -0.38 to -0.32 on ``s00``. Its cells are ``reported`` (bias, coverage and SE
+representer's shrinkage, and the pilot reads 0.44, 0.42 and 0.34 SD on the contrast and
+-0.38 to -0.32 on ``s00``, with the raw bias falling on the contrast and the static means. On
+``d`` the bias sits at the fixed-dictionary limit across the ladder (about -0.0014: node 2's
+``J = 4`` cosine span misses the jump of ``d``'s representer at ``W = 0``). Its cells are ``reported`` (bias, coverage and SE
 ratio, no verdict). The study makes no outcome-misspecification robustness claim for the
 direct arm: with a sieve representer the remainder is a product of rates, and the pilot shows
 0.34-0.44 SD bias at n up to 4,000. C-bothwrong misses both halves. The study's
