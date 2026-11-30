@@ -894,6 +894,35 @@ def fit_iptw_known() -> Any:
     )
 
 
+def fit_iptw_repeats_known() -> Any:
+    """The declared-mechanism arm fit, cross-fitted on three folds over three draws (X81 (a)).
+
+    Each estimate is the median of the draws, with its Wald interval (H2). A band over the
+    three estimates is refused under repeats, so the fit asks for none.
+    """
+    frame = known_mechanism.point_frame()
+    return (
+        _iptw(cross_fit=True, n_folds=3, repeats=3, simultaneous=False)
+        .fit(
+            frame,
+            outcome="Y",
+            treatment="A",
+            covariates=["W1", "W2"],
+            treatment_probabilities=frame[["p0", "p1"]].to_numpy(dtype=float),
+        )
+        .single()
+    )
+
+
+def fit_iptw_repeats() -> Any:
+    """The estimated-mechanism arm fit over three cross-fitting draws: medians of points."""
+    return (
+        _iptw(cross_fit=True, n_folds=3, repeats=3)
+        .fit(_linear_frame(), outcome="Y", treatment="A")
+        .single()
+    )
+
+
 def fit_tmle_known_sample_weights() -> Any:
     """A weighted TMLE whose declared mechanism is read in the sample (Fix-16).
 
@@ -1896,6 +1925,23 @@ def _fit_ltmle_jackknife(n_folds: int) -> Any:
         censoring=["C1", "C2"],
         id="site",
     )
+
+
+def fit_tmle_stacked_jackknife() -> Any:
+    """Stacked two-fold TMLE with the cluster jackknife on 20 clusters of 20 rows (X54 (j)).
+
+    A binary ``make_clustered(400, cluster_size=20, seed=7)``. ``few-cluster-floor-stacked`` admits the
+    stacked jackknife from :data:`cleverly.inference.cluster_jackknife.STACKED_JACKKNIFE_CLUSTERS`
+    clusters, so the fit reports its jackknife intervals.
+    """
+    frame, _ = make_clustered(n=400, cluster_size=20, seed=7, family="binomial")
+    settings = linear_in_sample(
+        outcome_learner=LogisticRegression(max_iter=1000),
+        cross_fit=True,
+        n_folds=2,
+        cluster_variance="jackknife",
+    )
+    return TMLE(**settings).fit(frame, outcome="Y", treatment="A", id="cluster").single()
 
 
 def fit_ltmle_jackknife() -> Any:
@@ -3319,25 +3365,32 @@ _MTP_ROWS: dict[str, tuple[str, ...]] = {
 KINDS: dict[str, Kind] = {
     "ordinary": _kind(fit_ordinary, "marginal_bounds", *_ARM),
     "tmle_known_sample_weights": _kind(fit_tmle_known_sample_weights, *_LIVE, *_BOUND),
-    # AdaptiveIPTW fits no outcome regression: the bound, tilt and truncation rows refuse
-    # it by name, and the rows that read the treatment mechanism run. Refute refits the
-    # estimator on every kind (X82 part I). The E-value runs on the fit whose mechanism is
-    # declared, because it needs an interval.
-    "iptw": _kind(fit_iptw, *_READ, "refute"),
-    "iptw_known": _kind(fit_iptw_known, *_READ, "refute", "evalue"),
-    "iptw_regime": _kind(fit_iptw_regime, *_READ, "refute"),
-    "iptw_stochastic": _kind(fit_iptw_stochastic, *_READ, "refute"),
+    # AdaptiveIPTW fits no outcome regression: the bound and tilt rows refuse it by name, and
+    # the rows that read the treatment mechanism run. Refute refits the estimator on every
+    # kind (X82 part I). The truncation curve retargets, refitting the reduced regressions at
+    # each bound. The E-value runs on the fit whose mechanism is declared, because it needs an
+    # interval.
+    "iptw": _kind(fit_iptw, *_READ, *_POINT),
+    "iptw_known": _kind(fit_iptw_known, *_READ, *_POINT, "evalue"),
+    "iptw_regime": _kind(fit_iptw_regime, *_READ, *_POINT),
+    "iptw_stochastic": _kind(fit_iptw_stochastic, *_READ, *_POINT),
+    # The natural course fits no treatment mechanism, so its curve sweeps the response bound.
     "iptw_natural_course": _kind(
-        fit_iptw_natural_course, "nuisance_models", "score_equations", "refute"
+        fit_iptw_natural_course, "nuisance_models", "score_equations", *_POINT
     ),
-    "iptw_missing": _kind(fit_iptw_missing, *_READ, "refute"),
-    "iptw_missing_treatment": _kind(fit_iptw_missing_treatment, *_READ, "refute"),
-    "iptw_missing_treatment_crossfit": _kind(fit_iptw_missing_treatment_crossfit, *_READ, "refute"),
-    "iptw_regime_missing": _kind(fit_iptw_regime_missing, *_READ, "refute"),
-    "iptw_regime_missing_crossfit": _kind(fit_iptw_regime_missing_crossfit, *_READ, "refute"),
+    "iptw_missing": _kind(fit_iptw_missing, *_READ, *_POINT),
+    "iptw_missing_treatment": _kind(fit_iptw_missing_treatment, *_READ, *_POINT),
+    "iptw_missing_treatment_crossfit": _kind(fit_iptw_missing_treatment_crossfit, *_READ, *_POINT),
+    "iptw_regime_missing": _kind(fit_iptw_regime_missing, *_READ, *_POINT),
+    "iptw_regime_missing_crossfit": _kind(fit_iptw_regime_missing_crossfit, *_READ, *_POINT),
     "iptw_regime_missing_treatment_crossfit": _kind(
-        fit_iptw_regime_missing_treatment_crossfit, *_READ, "refute"
+        fit_iptw_regime_missing_treatment_crossfit, *_READ, *_POINT
     ),
+    # Repeated splits: the rows read draw 0's nuisances, refute refits every draw, the
+    # truncation curve takes the median of every draw's retarget, and the E-value reads the
+    # median estimate and interval of the declared mechanism.
+    "iptw_repeats_known": _kind(fit_iptw_repeats_known, *_READ, *_POINT, "evalue"),
+    "iptw_repeats": _kind(fit_iptw_repeats, *_READ, *_POINT),
     "binary": _kind(fit_binary, "marginal_bounds", *_ARM),
     # A withheld interval (Fix-3 PR 3): the E-value, which needs an interval, refuses by the
     # status; the plug-in bound rows and the benchmark answer.
@@ -3567,8 +3620,14 @@ KINDS: dict[str, Kind] = {
     "ltmle_jackknife": _kind(fit_ltmle_jackknife, *_READ, "refute"),
     "ltmle_jackknife_cross_fitted": _kind(fit_ltmle_jackknife_cross_fitted, *_READ, "refute"),
     # A refit that raises makes the jackknife undefined: every estimate withholds its interval.
-    # The point-TMLE jackknife is refused by the registered measurement (few-cluster-floor-tmle).
     "ltmle_jackknife_refit_withheld": _kind(fit_ltmle_jackknife_refit_withheld, *_READ, "refute"),
+    # The in-sample point-TMLE jackknife is refused by the registered measurement
+    # (few-cluster-floor-tmle); the stacked one is an option from 10 clusters
+    # (few-cluster-floor-stacked).
+    # The truncation replay reads the influence-curve variance at each bound, so it refuses.
+    "tmle_stacked_jackknife": _kind(
+        fit_tmle_stacked_jackknife, *_READ, "refute", *_BOUND, "benchmark"
+    ),
     # X123: the engine options a study declares on the method object. Each study kind
     # answers the rows its engine twin answers (STUDY_TWINS, checked in
     # test_capability_row_sweep.py); TestParity in test_method_engine_options.py compares
@@ -4260,6 +4319,9 @@ MUTATIONS: dict[str, Mutation] = {
                 "incremental",
                 "incremental+missing",
                 "reconfigured_unbounded_scale",
+                # The stacked jackknife fit: without the gate the operation's own refusal
+                # names the influence-curve variance the curve replays.
+                "tmle_stacked_jackknife",
                 *_POINT_POLICY_KINDS,
                 # Over several splits the curve would read the rules of one split (X11).
                 "learned_rule+repeats",
@@ -4335,6 +4397,14 @@ MUTATIONS: dict[str, Mutation] = {
                 # The default continuous-time request reads cif_regimen, a risk with no
                 # fixed null, so the placebo declines there (X101).
                 "continuous_survival",
+                # AdaptiveIPTW fits that report a regime, natural-course or policy mean
+                # first: the mean has no fixed null, so the placebo declines there.
+                "iptw_stochastic",
+                "iptw_regime",
+                "iptw_natural_course",
+                "iptw_regime_missing",
+                "iptw_regime_missing_crossfit",
+                "iptw_regime_missing_treatment_crossfit",
                 "continuous_survival+restricted",
                 "continuous_survival+influence_curve",
                 "continuous_survival+bootstrap",

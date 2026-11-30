@@ -596,6 +596,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.adaptive_iptw_regime_missing_crossfit import (
         STUDY as ADAPTIVE_IPTW_REGIME_MISSING_CROSSFIT,
     )
+    from tests.studies.adaptive_iptw_repeats import STUDY as ADAPTIVE_IPTW_REPEATS
     from tests.studies.adaptive_tmle_selective import STUDY as ADAPTIVE_TMLE_SELECTIVE
     from tests.studies.adaptive_tmle_trial import STUDY as ADAPTIVE_TMLE_TRIAL
     from tests.studies.asymmetric_wald import STUDY as ASYMMETRIC_WALD
@@ -787,8 +788,11 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.ep_crr import STUDY as EP_CRR
     from tests.studies.evalue_limit_coverage import STUDY as EVALUE_LIMIT_COVERAGE
     from tests.studies.few_cluster_adaptive_learners import STUDY as FEW_CLUSTER_ADAPTIVE_LEARNERS
+    from tests.studies.few_cluster_arm_means import STUDY as FEW_CLUSTER_ARM_MEANS
+    from tests.studies.few_cluster_arm_means_ltmle import STUDY as FEW_CLUSTER_ARM_MEANS_LTMLE
     from tests.studies.few_cluster_crossfit_ltmle import STUDY as FEW_CLUSTER_CROSSFIT_LTMLE
     from tests.studies.few_cluster_floor_ltmle import STUDY as FEW_CLUSTER_FLOOR_LTMLE
+    from tests.studies.few_cluster_floor_stacked import STUDY as FEW_CLUSTER_FLOOR_STACKED
     from tests.studies.few_cluster_floor_tmle import STUDY as FEW_CLUSTER_FLOOR_TMLE
     from tests.studies.few_cluster_fold_variance import STUDY as FEW_CLUSTER_FOLD_VARIANCE
     from tests.studies.fold_evaluated_cvtmle import STUDY as FOLD_EVALUATED_CVTMLE
@@ -988,6 +992,9 @@ def registered() -> tuple[StudyRecord, ...]:
         FEW_CLUSTER_FOLD_VARIANCE,
         FEW_CLUSTER_FLOOR_TMLE,
         FEW_CLUSTER_FLOOR_LTMLE,
+        FEW_CLUSTER_FLOOR_STACKED,
+        FEW_CLUSTER_ARM_MEANS,
+        FEW_CLUSTER_ARM_MEANS_LTMLE,
         FEW_CLUSTER_ADAPTIVE_LEARNERS,
         POINT_SURVIVAL,
         POINT_SURVIVAL_CROSSFIT,
@@ -999,6 +1006,7 @@ def registered() -> tuple[StudyRecord, ...]:
         ADAPTIVE_IPTW,
         ADAPTIVE_IPTW_PAIRING,
         ADAPTIVE_IPTW_REGIME_MISSING_CROSSFIT,
+        ADAPTIVE_IPTW_REPEATS,
         ADAPTIVE_TMLE_TRIAL,
         ADAPTIVE_TMLE_SELECTIVE,
         KNOWN_MECHANISM,

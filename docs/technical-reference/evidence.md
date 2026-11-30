@@ -152,6 +152,8 @@ unit-test instruments and what each one cannot see.
 | `tests/unit/test_adaptive_iptw_exact.py` | on exact finite laws, the shipped value, tilt steps and score equal values that the test computes from the law tables. A GLM reduced regression makes the refit and the one-step form differ from the targeted value | the truth at a fitted learner |
 | `tests/unit/test_adaptive_iptw_composite.py`, `_regimes.py` | the composite, regime and natural-course keys, with strata and clusters, equal test-side values, in sample and cross-fitted, also a cross-fitted regime with missing data | the $\epsilon$-path condition of S5 |
 | `tests/unit/test_adaptive_iptw_status.py` | the status of each construction, the withheld accessors, and the validity identity with a nonzero term | the size of the validity term at a fitted nuisance |
+| `tests/unit/test_adaptive_iptw_repeats.py` | each draw of a repeated cross-fitted fit equals its single-draw fit at the draw's seed, and the report is the median over draws with the displacement term, on the log scale for a ratio. A mean of the draws or a rule without displacement fails | coverage of the median interval, and the $\epsilon$-path condition of S5 |
+| the registered [repeated-splits study](method-evidence/adaptive-iptw-repeats.md) | the coverage and SE ratio of the twenty known-mechanism cells at `repeats=5`, the bias with an estimated mechanism, a level-set-breaking control that must fail, and the spread of the five-draw report across fold seeds. It has no comparator | another repeat count, an interval with an estimated mechanism, and weights, clusters, strata or missing data with repeats |
 | the registered [cross-fitted regime study](method-evidence/adaptive-iptw-regime-missing-crossfit.md) | the bias of the cross-fitted point estimates of the rule and the stochastic regime with a missing outcome, and of the rule with a missing treatment, on finite laws with estimated factors, and a targeting-necessity control under a rule-aligned mechanism perturbation. It has no comparator | an interval, the $\epsilon$-path condition of S5, a learner of continuous covariates, and a stochastic regime with a missing treatment |
 
 `AdaptiveTMLE` estimates the trial's effect from a trial pooled with external rows and has no row
@@ -565,6 +567,24 @@ Those tests do not establish interval coverage, a preferred bound, positivity cl
 external implementation parity under active truncation. The registered rows above remain evidence
 for their fixed-bound point estimates and stated inference regimes only.
 
+### Descriptive `AdaptiveIPTW` truncation curve
+
+The `AdaptiveIPTW` truncation curve adds no new parameter or influence-curve claim, so it has no
+registry row or coverage study. Each point is the fit at that bound, and its only intervals are
+those of a known complete-data mechanism at the pairs the grid admits, which leave the declared
+mechanism unclipped. `tests/unit/test_adaptive_iptw_truncation.py` is its fast implementation
+instrument. It checks each point against a fresh fit at its pair on eleven configurations,
+including cross-fitted and repeated fits, and the exact fitted-bound replay. An active bound on a
+law where 0.2 clips the mechanism carries three mutation controls: ignoring the bound, reusing the
+fitted reduced regression, and reporting the one-step value. A pair that touches a declared
+mechanism checks the bounded solver, its score and a longhand of the standard error. The
+[contract page](adaptive-iptw.md#truncation-curve) gives the reading of a point at a bound that
+clips the mechanism.
+
+Those tests do not establish interval coverage, a preferred bound, positivity clearance, or
+external implementation parity under active truncation. The registered `AdaptiveIPTW` rows remain
+evidence for their fixed-bound points only.
+
 ## Post-fit functionals of reported estimates
 
 These outputs are computed from the influence curves of a fitted result. None is a `Target`, so
@@ -660,7 +680,13 @@ uniform on 2 to 18, with the size in the outcome. It measures the row-weighted a
 cluster-average estimands, the stacked and DR-TMLE pairs, a fold-evaluated pair at 40 equal
 clusters in 10 folds on $t_{30}$, and the cluster-mean rule of R `tmle`. The [few-cluster study](method-evidence/clustered-few-cluster-tmle.md) measures the
 $t$ reference at 10, 20 and 30 clusters on five fits (in-sample `LTMLE` from 20), and pairs in-sample `LTMLE` with R `ltmle`
-1.3-0 at 20 clusters.
+1.3-0 at 20 clusters. Below those counts the five floor studies set each family's interval floor
+([few clusters](inference.md#few-clusters)): [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md),
+[`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md) and
+[`few-cluster-floor-cross-fitted-ltmle`](method-evidence/few-cluster-floor-cross-fitted-ltmle.md)
+for the measured contrast, and [`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md)
+and [`few-cluster-arm-means-cross-fitted-ltmle`](method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md)
+for the two arm means.
 
 ## What this table says is missing
 

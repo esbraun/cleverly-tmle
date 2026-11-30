@@ -249,6 +249,13 @@ Put a new extra inside the `dev` extra, or give it a CI job that installs it and
 extra that no session installs makes its tests skip, and a skipped correctness check reads exactly
 like a passing one.
 
+The `torch` extra is the example of the second route. It stays out of `dev`, because the PyTorch
+wheel is large, and the `torch-tests` job of `.github/workflows/ci.yml` installs the CPU wheel and
+runs `pytest -m torch` with `CLEVERLY_REQUIRE_TORCH=1`. Under that variable a missing torch fails
+the torch test modules instead of skipping them (`tests/unit/_torch_support.py`). Mark each test
+that needs the extra with `pytest.mark.torch`, and keep it out of the shared sweeps, such as
+`KINDS` of `tests/unit/_capability_sweep_support.py`, which the fast suite builds without torch.
+
 ## AI-assisted contributions
 
 AI-assisted work is welcome, and this project uses it. You own the correctness of what you submit,

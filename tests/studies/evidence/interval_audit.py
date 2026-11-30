@@ -48,13 +48,19 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-import pyarrow.parquet as pq
 from scipy import stats
 from scipy.special import expit, logit
 
 from tests.studies.evidence import properties as properties_module
-from tests.studies.evidence.manifest import read_rows, write_rows
+from tests.studies.evidence.manifest import (
+    read_row_columns,
+    read_rows,
+    row_file_exists,
+    row_schema,
+    write_rows,
+)
 from tests.studies.evidence.registry import ROOT, StudyRecord, registered
+from tests.studies.evidence.verification import read_cells
 
 #: The audit file's name inside a study's artefact directory.
 AUDIT_FILE = "interval-audit.parquet"
@@ -480,6 +486,18 @@ SCREEN_REASONS: dict[str, str] = {
         "root_n_and_efficiency/n_2000 and n_4000 read the marginal ate, a difference, which this "
         "screen does not model; asymmetric_audit reads it under MOVER"
     ),
+    "few-cluster-arm-means": (
+        "the flagged rows are arm means (ey0, ey1, ey_regimen[...]) of clustered fits: every fit "
+        "of the arm-mean study is clustered (id=), and a clustered mean keeps the identity "
+        "interval on its t reference; the range-logit scale applies to an unclustered mean only "
+        "(ParameterEstimate.interval_scale)"
+    ),
+    "few-cluster-arm-means-cross-fitted-ltmle": (
+        "the flagged rows are arm means (ey_regimen[...], bounded means) of clustered fits: every "
+        "fit of the arm-mean study is clustered (id=), and a clustered mean keeps the identity "
+        "interval on its t reference; the range-logit scale applies to an unclustered mean only "
+        "(ParameterEstimate.interval_scale)"
+    ),
     "few-cluster-floor-cross-fitted-ltmle": (
         "the flagged rows are arm means (ey_regimen[...], bounded means) of clustered fits: every "
         "fit of the few-cluster floor study is clustered (id=), and a clustered mean keeps the "
@@ -552,19 +570,21 @@ def _screen_groups(
     property group keeps their index, so a caller can write a recomputed column back.
     """
     path = record.artifacts / "replicates.parquet"
-    if path.exists():
+    if row_file_exists(path):
         rows = read_rows(path)
         rows = rows.loc[rows["implementation"] == record.implementation]
         for (scenario, estimand), group in rows.groupby(["scenario", "estimand"], sort=True):
             if str(estimand).split("[", 1)[0] in heads:
                 yield f"{scenario}/{estimand}", group, "truth"
     path = record.artifacts / "property-replicates.parquet"
-    if property_rows is None and path.exists():
+    if property_rows is None and row_file_exists(path):
         property_rows = read_rows(path)
     if property_rows is not None:
         rows = property_rows.loc[property_rows["role"] == "positive"]
-        for (prop, cell), group in rows.groupby(["property", "cell"], sort=True):
-            yield f"{prop}/{cell}", group, "property"
+        # Positions, not the groupby's iteration, which copies every row before the first group.
+        grouped = rows.groupby(["property", "cell"], sort=True).indices
+        for (prop, cell), positions in grouped.items():
+            yield f"{prop}/{cell}", rows.iloc[positions], "property"
 
 
 def _crosses(before: tuple[float, float], after: tuple[float, float], margins: Any) -> bool:
@@ -632,12 +652,13 @@ def _moved_verdicts(
     summarize = record.properties().summarize_properties
     columns = ["property", "cell", "passed"]
     within = committed["property"].isin(list(families)).to_numpy()
+    whole = bool(within.all())
     with _shared_ratio_draws():
         try:
-            before = summarize(committed.loc[within].copy())
-            after = summarize(recomputed.loc[within].copy())
+            before = summarize(_handed(committed if whole else committed.loc[within]))
+            after = summarize(_handed(recomputed if whole else recomputed.loc[within]))
         except Exception:  # a family whose rule reads another family's rows
-            before, after = summarize(committed.copy()), summarize(recomputed.copy())
+            before, after = summarize(_handed(committed)), summarize(_handed(recomputed))
     before = before.loc[:, columns].set_index(["property", "cell"])
     after = after.loc[:, columns].set_index(["property", "cell"])
     joined = before.join(after, how="outer", lsuffix="_before", rsuffix="_after")
@@ -652,10 +673,34 @@ WITNESS_SUFFIX = "__witness"
 WIDENED_SUFFIX = "__widened"
 
 
+#: Whether pandas copies on write, so that a shallow copy is one no write can reach through.
+_COPY_ON_WRITE = int(pd.__version__.split(".", 1)[0]) >= 3
+
+
+def _handed(frame: pd.DataFrame) -> pd.DataFrame:
+    """A frame a summary may write to without reaching ``frame``.
+
+    Under copy-on-write that is a shallow copy, and a study of millions of rows is not held
+    twice more; before pandas 3 it is a deep one.
+    """
+    return frame.copy(deep=not _COPY_ON_WRITE)
+
+
+def _groups_holding(record: StudyRecord, keys: set[tuple[str, str]]) -> set[tuple[str, str]]:
+    """``keys`` with every member of each declared group (``PROPERTY_GROUPS``) that holds one."""
+    out = set(keys)
+    for family, declared in getattr(record.properties(), "PROPERTY_GROUPS", {}).items():
+        for members in declared:
+            group = {(str(family), str(cell)) for cell in members}
+            if group & keys:
+                out |= group
+    return out
+
+
 def _stopping_rule_study(record: StudyRecord) -> bool:
     """Whether the study's property rows carry the residual of a declared stopping rule."""
     path = record.artifacts / "property-replicates.parquet"
-    return path.exists() and "residual" in pq.read_schema(path).names
+    return row_file_exists(path) and "residual" in row_schema(path).names
 
 
 def _screen_margin(key: str, group: Any, alpha: float, *, stopping_rule: bool) -> Any:
@@ -687,13 +732,42 @@ def _screen_margin(key: str, group: Any, alpha: float, *, stopping_rule: bool) -
 
 def _pointwise_joint_controls(record: StudyRecord) -> int:
     path = record.artifacts / "property-replicates.parquet"
-    if not path.exists():
+    if not row_file_exists(path):
         return 0
-    cells = read_rows(path)["cell"].drop_duplicates()
+    # The names alone, as categories: a study of tens of millions of rows has a few thousand.
+    column = read_row_columns(path, ["cell"])["cell"]
+    names = (
+        column.cat.categories
+        if isinstance(column.dtype, pd.CategoricalDtype)
+        else column.dropna().drop_duplicates()
+    )
+    cells = pd.Series(names, dtype=object).astype(str)
     return int(cells.str.endswith("__pointwise_joint_control").sum())
 
 
-def screen_row(record: StudyRecord, heads: frozenset[str] | None = None) -> dict[str, Any]:
+#: The property columns the screen reads: a group's keys, its interval and its margin.
+SCREEN_READS = frozenset(
+    {
+        "property",
+        "cell",
+        "role",
+        "estimate",
+        "truth",
+        "std_error",
+        "covered",
+        "residual",
+        "inference_scale",
+        "ci_lower",
+        "ci_upper",
+    }
+)
+
+
+def screen_row(
+    record: StudyRecord,
+    heads: frozenset[str] | None = None,
+    cells: frozenset[tuple[str, str]] | None = None,
+) -> dict[str, Any]:
     """One study's screen row, recomputed from its committed rows.
 
     A candidate is a package truth-row group whose estimand head is a bounded level
@@ -710,6 +784,11 @@ def screen_row(record: StudyRecord, heads: frozenset[str] | None = None) -> dict
     (:func:`_moved_verdicts`). A crossing that is not a flip is a cell whose verdict does not
     move. Every audited flip is audited, and every other flip needs a reason in
     :data:`SCREEN_REASONS`.
+
+    With ``cells``, the fast tier's verified cells of a budgeted study
+    (:mod:`~tests.studies.evidence.verification`), only those property cells are screened, and
+    the verdicts are recomputed on the groups that hold a moved cell: the budget rests on each
+    verdict reading its own group alone.  The counts then describe the subset, not the study.
     """
     slug = record.slug
     if slug in RERUN:
@@ -731,12 +810,21 @@ def screen_row(record: StudyRecord, heads: frozenset[str] | None = None) -> dict
     flips: list[str] = []
     stopping_rule = _stopping_rule_study(record)
     path = record.artifacts / "property-replicates.parquet"
-    committed_rows = read_rows(path) if path.exists() else None
-    # Copied on the first moved property cell: a study of six million rows held the copy beside
-    # the rows on every screen, moved or not.
-    property_rows: pd.DataFrame | None = None
+    # The screen reads a few columns; the whole rows are read only for a moved verdict.
+    if cells is not None:
+        committed_rows = read_cells(
+            path, cells, [name for name in row_schema(path).names if name in SCREEN_READS]
+        )
+    elif row_file_exists(path):
+        committed_rows = read_row_columns(
+            path, [name for name in row_schema(path).names if name in SCREEN_READS]
+        )
+    else:
+        committed_rows = None
+    recomputed: list[tuple[Any, np.ndarray]] = []
     crossings: list[str] = []
     families: set[str] = set()
+    moved_cells: set[tuple[str, str]] = set()
     for key, group, kind in _screen_groups(record, heads, committed_rows):
         if stopping_rule and key.endswith(WITNESS_SUFFIX):
             continue
@@ -772,15 +860,34 @@ def screen_row(record: StudyRecord, heads: frozenset[str] | None = None) -> dict
             if (before[0] >= floor) != (after[0] >= floor):
                 flips.append(key)
         else:
-            assert committed_rows is not None
-            if property_rows is None:
-                property_rows = committed_rows.copy()
-            property_rows.loc[group.index[finite], "covered"] = covered
+            recomputed.append((group.index[finite], covered))
+            moved_cells.add((str(group["property"].iloc[0]), str(group["cell"].iloc[0])))
             if _crosses(before, after, margins):
                 crossings.append(key)
                 families.add(str(group["property"].iloc[0]))
     if families:
-        assert committed_rows is not None and property_rows is not None
+        if cells is None:
+            committed_rows = read_rows(path)
+        else:
+            # Each verdict reads its own group, so the groups that hold a moved cell decide.
+            held = _groups_holding(record, moved_cells)
+            committed_rows = read_cells(path, cells)
+            keys = pd.Series(
+                list(
+                    zip(
+                        committed_rows["property"].astype(str),
+                        committed_rows["cell"].astype(str),
+                        strict=True,
+                    )
+                ),
+                index=committed_rows.index,
+                dtype=object,
+            )
+            committed_rows = committed_rows.loc[keys.isin(held).to_numpy()]
+        shipped = committed_rows["covered"].to_numpy(copy=True)
+        for index, covered in recomputed:
+            shipped[committed_rows.index.get_indexer(index)] = covered
+        property_rows = _handed(committed_rows).assign(covered=shipped)
         flips.extend(_moved_verdicts(record, committed_rows, property_rows, sorted(families)))
     if slug in AUDITS:
         disposition, reason = "audited", AUDIT_FILE

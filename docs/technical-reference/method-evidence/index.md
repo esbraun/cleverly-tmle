@@ -87,8 +87,11 @@ clustered-few-cluster-tmle
 clustered-point-treatment-cv-tmle
 clustered-unequal-cv-tmle
 few-cluster-adaptive-learners
+few-cluster-arm-means
+few-cluster-arm-means-cross-fitted-ltmle
 few-cluster-cross-fitted-longitudinal-tmle
 few-cluster-floor-cross-fitted-ltmle
+few-cluster-floor-stacked
 few-cluster-floor-tmle
 few-cluster-fold-variance
 ```
@@ -135,6 +138,7 @@ stratified-dr-tmle-foldwise
 adaptive-iptw
 adaptive-iptw-pairing
 adaptive-iptw-regime-missing-crossfit
+adaptive-iptw-repeats
 adaptive-tmle-selective
 adaptive-tmle-trial
 ```

@@ -549,7 +549,6 @@ def test_the_causes_condition_of_the_support_rule(
         n=1_000,
         causes=causes,
         cross_fitted=True,
-        default_nuisances=True,
         settings=MEASURED_DEFAULTS,
         variance_rel_sd=0.05,
     )
@@ -583,7 +582,6 @@ def test_the_shipped_measured_causes_are_one_to_three() -> None:
         "scale": "level",
         "event_share": 0.6,
         "cross_fitted": True,
-        "default_nuisances": True,
         "settings": MEASURED_DEFAULTS,
         "variance_rel_sd": 0.05,
     }
@@ -600,7 +598,6 @@ def test_a_measured_number_of_causes_keeps_its_own_size_floor_and_no_restricted_
     common: dict[str, Any] = {
         "event_share": 0.6,
         "cross_fitted": True,
-        "default_nuisances": True,
         "settings": MEASURED_DEFAULTS,
         "variance_rel_sd": 0.05,
     }

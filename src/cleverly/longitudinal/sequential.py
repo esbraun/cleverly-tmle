@@ -136,7 +136,7 @@ from ..data.known_mechanism import (
     tilted_censoring_at,
     tilted_treatment_at,
 )
-from ..data.validate import arm_indicators
+from ..data.validate import arm_indicators, component_dose_layout
 from ..data.weighting import effective_sample_size
 from ..estimators._nuisance import cross_fit_predictions, fit_mixed_density
 from ..exceptions import (
@@ -1857,7 +1857,7 @@ def plan_mechanism(
             treatment_learner, target, folds, task="classification", fit_mask=fit_at
         )
 
-    def ratio_classifier(fit_at: BoolArray) -> Any:
+    def ratio_classifier(fit_at: BoolArray, dose_columns: tuple[int, ...]) -> Any:
         return plan_classifier_ratio(
             treatment_learner,
             data.n,
@@ -1866,6 +1866,7 @@ def plan_mechanism(
             groups=data.cluster,
             seed_fixed=seed_fixed,
             nominal_folds=nominal,
+            dose_columns=dose_columns,
         )
 
     def retention(target: BoolArray, fit_at: BoolArray, learner: Learner) -> Any:
@@ -1906,9 +1907,22 @@ def plan_mechanism(
             ):
                 out.append(("treatment", what, count))
         elif kind == "mixed" or ratio == "classifier":
+            dose_columns = (
+                component_dose_layout(
+                    data.component_levels[time - 1],
+                    data.component_names(time),
+                    data.component_atoms(time),
+                )[0]
+                if kind == "mixed"
+                else (0,)
+            )
             for _ in range(len(plans) + unresolved):
                 out.append(
-                    ("treatment", "treatment density-ratio classifier", ratio_classifier(fit_at))
+                    (
+                        "treatment",
+                        "treatment density-ratio classifier",
+                        ratio_classifier(fit_at, dose_columns),
+                    )
                 )
         else:
             dose = np.nan_to_num(data.node_codes(time), nan=0.0)
@@ -2927,6 +2941,7 @@ def _classifier_numerator(
         atoms=atoms,
         assigned_by_fold=by_fold,
         steps=steps,
+        dose_columns=(0,),
     )
     return numerator
 
@@ -2992,6 +3007,7 @@ def _classifier_numerators(
         atoms=atoms,
         assigned_by_fold=by_fold,
         steps=steps,
+        dose_columns=(0,),
     )
 
 
@@ -3019,6 +3035,9 @@ def _mixed_node_ratios(
         raise ValueError("the density route at a mixed node is _mixed_node_density")
     history = data.history_design(time)
     observed = data.component_design(time)
+    dose_columns, atom_columns = component_dose_layout(
+        data.component_levels[time - 1], data.component_names(time), data.component_atoms(time)
+    )
     for plan in plans:
         targets = plan.carry_targets(time)
         assert targets is not None
@@ -3055,6 +3074,8 @@ def _mixed_node_ratios(
             groups=data.cluster,
             n_jobs=n_jobs,
             assigned_by_fold=by_fold,
+            dose_columns=dose_columns,
+            atom_columns=atom_columns,
         )
         numerators[plan.label][time] = np.where(at_risk, numerator, 0.0)
 

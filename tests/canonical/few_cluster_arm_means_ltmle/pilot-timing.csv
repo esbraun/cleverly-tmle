@@ -1,0 +1,21 @@
+fit,clusters,main_seconds,package_seconds,jackknife_seconds,laws,projected_cpu_hours,declared_cpu_hours,within_tolerance
+ltmle_cross_fitted-never,4.0,0.04831025849124987,0.0,0.0,2.0,,,
+ltmle_cross_fitted-never,5.0,0.044130454137500455,0.0,0.0,2.0,,,
+ltmle_cross_fitted-never,6.0,0.04504047576749979,0.0,0.0,2.0,,,
+ltmle_cross_fitted-never,7.0,0.04231382257999992,0.0,0.0,2.0,,,
+ltmle_cross_fitted-never,8.0,0.04185441391625008,0.0,0.0,2.0,,,
+ltmle_cross_fitted-never,9.0,0.04325341455500015,0.0,0.0,2.0,,,
+ltmle_cross_fitted-never,10.0,0.0427466669025004,0.0,0.0,2.0,,,
+ltmle_cross_fitted-never,11.0,0.045832736313750164,0.0,0.0,2.0,,,
+ltmle_cross_fitted-never,12.0,0.04364052454624971,0.0,0.0,2.0,,,
+ltmle_cross_fitted-never,13.0,0.045968247511250324,0.0,0.0,2.0,,,
+ltmle_cross_fitted-never,14.0,0.044937424234999926,0.0,0.0,2.0,,,
+ltmle_cross_fitted-never,15.0,0.04867540341999972,0.0,0.0,2.0,,,
+ltmle_cross_fitted-never,16.0,0.0477358631624999,0.0,0.0,2.0,,,
+ltmle_cross_fitted-never,17.0,0.05097817047500002,0.0,0.0,2.0,,,
+ltmle_cross_fitted-never,18.0,0.0507018554262495,0.0,0.0,2.0,,,
+ltmle_cross_fitted-never,19.0,0.04779898374499962,0.0,0.0,2.0,,,
+ltmle_cross_fitted-never,20.0,0.049248444977500104,0.0,0.0,2.0,,,
+ltmle_cross_fitted-never,30.0,0.054366078778750715,0.0,0.0,2.0,,,
+total at the sized R,,,,,,2.791777463137501,10.0,True
+total at R = 6000,,,,,,2.791777463137501,10.0,True

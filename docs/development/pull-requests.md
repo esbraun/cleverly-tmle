@@ -116,7 +116,7 @@ cannot affect a fitted result.
 
 ## What CI runs on your pull request
 
-`.github/workflows/ci.yml` runs on every pull request. It has eight jobs.
+`.github/workflows/ci.yml` runs on every pull request. It has nine jobs.
 
 | job | Python | command |
 | --- | --- | --- |
@@ -124,6 +124,7 @@ cannot affect a fitted result.
 | `typecheck` | 3.12 | `mypy` |
 | `docs` | 3.13 | `sphinx-build -W --keep-going -b html docs docs/_build/html` |
 | `tests` | the `every` tier on 3.11, 3.12 and 3.13 in 4 shards each, the `once` tier on 3.13 in 5 | `pytest -q -n auto --dist loadgroup` with `CLEVERLY_TEST_TIER` and `CLEVERLY_TEST_SHARD=i/N`. The `tests` check reports every shard together, and fails when two shards of a row collected different tests or a test broke the time budget. It runs both checks even when a test failed |
+| `torch-tests` | 3.13 | installs the CPU wheel of PyTorch, then `pytest -q -n auto --dist loadgroup -m torch` with `CLEVERLY_REQUIRE_TORCH=1`: the tests of the optional `cleverly[torch]` training core, which fail rather than skip without torch. The `tests` check reports it with the shards |
 | `slow-tests` | 3.13 | `pytest -q -n auto --dist loadgroup -m slow`: each tutorial notebook with its refit cells |
 | `property-differential` | 3.13, in 6 parts | `pytest -q -n auto --dist loadgroup tests/canonical/property_differential.py` with `PROPERTY_DIFFERENTIAL_PART=i/N`, when the change touches a study, `tests/canonical/`, `src/cleverly`, the dependency pins, or the CI files |
 | `minimal-install` | 3.11 | `python scripts/smoke_backend.py pandas`, and the same for `polars` |
@@ -156,9 +157,13 @@ run stays open until its summary job finds a runner, and holds back the next pus
 request. A run cancelled on the head commit therefore shows those two checks as skipped,
 which branch protection counts as passing. Re-run it before you merge.
 
+A newer push cancels a pull request's older run. A run on `main` is never cancelled once it
+starts, but a run still waiting for a runner is replaced by a newer merge's run, so `main` runs
+at most one merge behind.
+
 `nox` with no argument runs the `lint`, `typecheck`, `docs`, `tests`, and `slow` sessions, which
-mirror the first five jobs. `minimal-install` has no session, because it installs one dataframe
-backend and nothing else. The package job builds both distribution formats before it creates clean smoke-test
+mirror the jobs of the same names. `minimal-install` has no session, because it installs one dataframe
+backend and nothing else, and `torch-tests` has none, because no session installs the extra. The package job builds both distribution formats before it creates clean smoke-test
 environments.
 
 A release-bearing pull request changes `src/cleverly/_version.py` to the next unused `0.2.N`

@@ -80,13 +80,18 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pyarrow as pa
-import pyarrow.parquet as pq
 import pytest
 from scipy.stats import norm
 
 from tests import ci_timings
 from tests.studies.evidence import property_failures
-from tests.studies.evidence.manifest import read_rows
+from tests.studies.evidence.manifest import (
+    read_rows,
+    row_count,
+    row_file_exists,
+    row_parts,
+    row_schema,
+)
 from tests.studies.evidence.registry import StudyRecord, registered
 
 #: The bootstrap count of every differential summary (rev 3 R3-2).
@@ -97,10 +102,10 @@ DIFFERENTIAL_BOOTSTRAP = property_failures.DIFFERENTIAL_BOOTSTRAP
 #: ``longitudinal_sdr_properties``, whose committed rows leave the clause ``P_D large-size bias
 #: bound under the small`` without a binding witness. The three X40 studies (``mtp-boundaries``,
 #: ``mtp-pricing`` and ``mtp-tuning``), the three X39 long-horizon studies,
-#: ``boundary-node-ltmle``, ``few-cluster-fold-variance``, the two few-cluster floor studies,
-#: ``few-cluster-adaptive-learners`` and ``adaptive-iptw-regime-missing-crossfit`` bind to their
-#: committed rows, so they are subjects by slug; the floor studies read their declared subset of
-#: those rows (:func:`declared_subset`).
+#: ``boundary-node-ltmle``, ``few-cluster-fold-variance``, the five few-cluster floor and
+#: arm-mean studies, ``few-cluster-adaptive-learners``, ``adaptive-iptw-regime-missing-crossfit``
+#: and ``adaptive-iptw-repeats`` bind to their committed rows, so they are subjects by slug; the
+#: floor and arm-mean studies read their declared subset of those rows (:func:`declared_subset`).
 SYNTHETIC_MODULES = (
     "tests.studies.longitudinal_sdr_properties",
     "tests.studies.mtp_density_tails_properties",
@@ -127,7 +132,7 @@ SUBJECTS = (
     *(
         slug
         for slug, record in _STUDIES.items()
-        if record.artifact("property-replicates.parquet").exists()
+        if row_file_exists(record.artifact("property-replicates.parquet"))
     ),
     *SYNTHETIC_MODULES,
 )
@@ -174,7 +179,7 @@ def kind_count(subject: str) -> int:
     path = _STUDIES[subject].artifact("property-replicates.parquet")
     numeric = [
         field.name
-        for field in pq.read_schema(path)
+        for field in row_schema(path)
         if pa.types.is_integer(field.type) or pa.types.is_floating(field.type)
     ]
     rows = read_rows(path, columns=["property", "cell", *numeric])
@@ -200,7 +205,7 @@ def estimated_cost(subject: str) -> int:
     if subject in SYNTHETIC_MODULES:
         return len(KINDS)
     path = _STUDIES[subject].artifact("property-replicates.parquet")
-    return max(1, pq.read_metadata(path).num_rows * kind_count(subject))
+    return max(1, row_count(path) * kind_count(subject))
 
 
 @functools.cache
@@ -405,7 +410,8 @@ def declared_subset(module: ModuleType, rows: pd.DataFrame) -> pd.DataFrame:
 def synthetic_rows(module: ModuleType) -> pd.DataFrame:
     """Rows built from a module's declared cells, through its own ``generate_property_rows``.
 
-    The module's ``fit_properties`` is replaced by a function that returns, for each key, one
+    The module's ``fit_properties`` (or ``fit_property_rows``, which then builds the frame of
+    those rows) is replaced by a function that returns, for each key, one
     row per cell the key fills, at the declared budget.  Each row's truth is zero and its
     estimate a seeded normal draw with standard error ``n ** -0.5``, centred on zero in a
     positive cell and on :data:`SYNTHETIC_CONTROL_BIAS` standard errors in a control, or on
@@ -417,7 +423,8 @@ def synthetic_rows(module: ModuleType) -> pd.DataFrame:
     Parameters
     ----------
     module : module
-        A property module that declares ``declared_cells`` and fits through ``fit_properties``.
+        A property module that declares ``declared_cells`` and fits through ``fit_properties``
+        or ``fit_property_rows``.
         It may also declare ``synthetic_scale(cell)``, the standard deviation of a cell's
         estimates when the default ``n ** -0.5`` is not its efficiency bound over ``sqrt(n)``,
         ``synthetic_columns(cell, rng)``, the extra row columns of a cell, and
@@ -498,8 +505,26 @@ def synthetic_rows(module: ModuleType) -> pd.DataFrame:
             out.append(rows)
         return out
 
-    original = getattr(module, "fit_properties")  # noqa: B009
-    setattr(module, "fit_properties", fit_properties)  # noqa: B010
+    def fit_property_rows(
+        keys: Any, fit_one: Any, *, columns: Any, sort_by: Any, **options: Any
+    ) -> pd.DataFrame:
+        values = fit_properties(keys, fit_one, **options)
+        rows = pd.DataFrame([row for value in values for row in value])
+        rows = rows.reindex(columns=list(columns))
+        return rows if sort_by is None else rows.sort_values(list(sort_by), ignore_index=True)
+
+    # A module fits through one of the two loops; each is replaced while the rows are built.
+    replaced = {
+        name: getattr(module, name)
+        for name in ("fit_properties", "fit_property_rows")
+        if hasattr(module, name)
+    }
+    for name, fake in (
+        ("fit_properties", fit_properties),
+        ("fit_property_rows", fit_property_rows),
+    ):
+        if name in replaced:
+            setattr(module, name, fake)
     # A module that refuses a declared run while its pilot tables are placeholders
     # (``require_recorded_pilots``) fits nothing here, so the guard has nothing to protect.
     guard = getattr(module, "require_recorded_pilots", None)
@@ -509,7 +534,8 @@ def synthetic_rows(module: ModuleType) -> pd.DataFrame:
         sized = {} if budget is None else {"budget": budget}
         rows: pd.DataFrame = module.generate_property_rows(n_jobs=1, **sized)
     finally:
-        setattr(module, "fit_properties", original)  # noqa: B010
+        for name, original in replaced.items():
+            setattr(module, name, original)
         if guard is not None:
             setattr(module, "require_recorded_pilots", guard)  # noqa: B010
     return rows
@@ -536,7 +562,14 @@ def subject_rows(subject: str) -> pd.DataFrame:
     if subject in SYNTHETIC_MODULES:
         with reduced(record):
             return declared_subset(module, synthetic_rows(module))
-    return declared_subset(module, read_rows(record.artifact("property-replicates.parquet")))
+    path = record.artifact("property-replicates.parquet")
+    parts = row_parts(path)
+    if len(parts) > 1 and getattr(module, "DIFFERENTIAL_BUDGET", None) is not None:
+        # The subset keeps or drops each row alone, so a file in parts is read a part at a
+        # time: the declared run of few-cluster-arm-means holds tens of millions of rows.
+        kept = [declared_subset(module, read_rows(part)) for part in parts]
+        return pd.concat(kept, ignore_index=True)
+    return declared_subset(module, read_rows(path))
 
 
 def kinds(subject: str) -> tuple[str, ...]:

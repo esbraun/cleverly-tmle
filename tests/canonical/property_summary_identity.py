@@ -36,7 +36,7 @@ import numpy as np
 import pandas as pd
 
 from tests.studies.evidence import property_failures
-from tests.studies.evidence.manifest import read_rows, write_csv
+from tests.studies.evidence.manifest import read_rows, row_file_exists, write_csv
 from tests.studies.evidence.registry import registered
 
 
@@ -148,7 +148,7 @@ def main(argv: list[str] | None = None) -> int:
         record.slug
         for record in registered()
         if record.artifact("properties.csv").exists()
-        and record.artifact("property-replicates.parquet").exists()
+        and row_file_exists(record.artifact("property-replicates.parquet"))
         and (not arguments.slugs or record.slug in arguments.slugs)
     ]
     tasks = [(slug, arguments.dump, arguments.against) for slug in slugs]

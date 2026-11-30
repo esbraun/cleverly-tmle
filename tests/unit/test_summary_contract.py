@@ -630,6 +630,9 @@ def _point_qualifiers() -> set[str]:
         (argument,) = node.args
         if isinstance(argument, ast.Constant):
             found.add(str(argument.value))
+        elif isinstance(argument, ast.Name):
+            # A module constant of _support, such as UNMEASURED_TRUNCATION.
+            found.add(str(getattr(_support, argument.id)))
         elif isinstance(argument, ast.JoinedStr):
             prefix = "".join(
                 str(part.value) for part in argument.values if isinstance(part, ast.Constant)

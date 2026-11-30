@@ -3,8 +3,9 @@ r"""Every public call on an AdaptiveIPTW result returns a value or refuses by na
 Each fit of :mod:`tests.unit._capability_sweep_support` is built once: an arm fit with an
 estimated and with a known mechanism, a deterministic regime fit, a stochastic regime fit, the
 natural course, a composite fit with a missing outcome, a missing treatment in sample and
-cross-fitted, and a regime fit with missing outcomes, in sample and cross-fitted, also with a
-missing treatment. The test calls every public method of the result, of ``result.diagnostics``
+cross-fitted, a regime fit with missing outcomes, in sample and cross-fitted, also with a
+missing treatment, and an arm fit over three cross-fitting draws with a known and with an
+estimated mechanism. The test calls every public method of the result, of ``result.diagnostics``
 and of ``result.sensitivity`` with no arguments, and ``assess()``.
 A call returns a value or raises :class:`~cleverly.exceptions.CapabilityError`. The calls never
 raise ``AttributeError``, ``RuntimeError``, ``ValueError`` or ``NotImplementedError``, and the
@@ -38,6 +39,8 @@ FITS: dict[str, Callable[[], Any]] = {
     "regime_missing": sweep.fit_iptw_regime_missing,
     "regime_missing_crossfit": sweep.fit_iptw_regime_missing_crossfit,
     "regime_missing_treatment_crossfit": sweep.fit_iptw_regime_missing_treatment_crossfit,
+    "repeats_known": sweep.fit_iptw_repeats_known,
+    "repeats": sweep.fit_iptw_repeats,
 }
 
 #: Methods whose no-argument call raises ``ValueError`` on any fit with several estimates.
@@ -153,17 +156,22 @@ def test_the_ambiguous_accessors_raise_what_a_tmle_fit_raises() -> None:
             getattr(tmle, name)()
 
 
-def test_the_outcome_regression_rows_refuse_by_name_on_every_fit(result: Any) -> None:
-    """No fit has an outcome regression, so the rows that read one refuse on all of them.
+def test_the_point_rows_run_and_the_outcome_bound_rows_refuse_on_every_fit(result: Any) -> None:
+    """The two point rows that compute run on every fit; the outcome-bound rows refuse.
 
     ``refute`` refits the estimator itself and reads no outcome regression, so its row is
-    available on every fit (X82 part I); a bare request defers only on the estimand.
+    available on every fit (X82 part I); a bare request defers only on the estimand. The
+    truncation curve retargets the propensity and refits the reduced regressions at each
+    bound, so its row is available on every fit, priced as a refit. The sensitivity bounds
+    read an outcome regression, which no fit has, so they refuse by name.
     """
-    assert not result.diagnostics.capability("truncation_curve").available
     refute_row = result.diagnostics.capability("refute")
     assert refute_row.available or refute_row.status.value == "deferred", refute_row
     if not refute_row.available:
         assert refute_row.requires_arguments == ("estimand",), refute_row
+    curve = result.diagnostics.capability("truncation_curve")
+    assert curve.available
+    assert (curve.execution, curve.cost) == ("refit", "expensive")
     for operation in ("omitted_confounding", "contour", "robustness_value", "benchmark"):
         assert not result.sensitivity.capability(operation).available
     assert result.diagnostics.capability("nuisance_models").available

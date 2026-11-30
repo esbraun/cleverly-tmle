@@ -50,7 +50,10 @@ from cleverly.longitudinal.estimator import _SequentialEstimator
 from cleverly.longitudinal.structural import StructuralNestedMean
 from cleverly.survival.engine import ContinuousSurvivalTMLE
 from tests.unit import _planned_fits_support as support
-from tests.unit._capability_sweep_support import KINDS, fit_continuous_survival
+from tests.unit._capability_sweep_support import (
+    KINDS,
+    fit_continuous_survival,
+)
 
 SOURCE = Path(cleverly.__file__).parent
 
@@ -76,7 +79,8 @@ def _final_estimators() -> tuple[type, ...]:
             for value in vars(module).values()
             if inspect.isclass(value) and "fit" in vars(value)
         )
-    return (*found, GLM, L1Logistic, _ParametricLogistic, CoxHazard, StratifiedNelsonAalen)
+    own = (GLM, L1Logistic, _ParametricLogistic, CoxHazard, StratifiedNelsonAalen)
+    return (*found, *own)
 
 
 @contextlib.contextmanager

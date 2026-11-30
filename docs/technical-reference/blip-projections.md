@@ -200,7 +200,7 @@ After the node the remainder is the shipped product of the outcome-regression an
 so a fit with either the regressions or the mechanisms right is exact on an exact law (test B11).
 The Wald intervals are asymptotic. They need that remainder to be $o_P(n^{-1/2})$ at each node,
 the Theorem 3 rate condition of Díaz, Williams, Hoffman and Schenck (2023) that the
-[conditions row (av)](natural-extension-verdicts.md#the-conditions-each-part-inherits) records,
+[conditions row (aw)](natural-extension-verdicts.md#the-conditions-each-part-inherits) records,
 together with the identification conditions above. No linearity of the blip is needed.
 
 ## Refusals

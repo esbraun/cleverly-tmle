@@ -93,12 +93,14 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, cast, get_args
 import numpy as np
 
 from .._inference_status import (
+    ARM_MEAN_POINT_ESTIMANDS,
     CONSTANT_ARM_CELL_STATUS,
     HELD_OUT_SCALE,
     MEASURED_POINT_ESTIMAND,
     MINIMUM_FOLD_TRAINING_CLUSTERS,
     OUT_OF_RANGE_STATUS,
     InferenceStatus,
+    estimand_interval_floor,
     supplies_inference,
 )
 from .._planned_fits import FitCounter, PlanBuilder, PlanItem, PlannedFits
@@ -117,6 +119,7 @@ from .._support import (
     band_shape,
     band_support,
     classify_point_fit,
+    point_fit_floor_family,
     point_interval_floor,
     record_fit,
     record_refusal_site,
@@ -215,6 +218,7 @@ from ..inference.cluster import (
 from ..inference.cluster_jackknife import (
     CLUSTER_VARIANCES,
     ClusterVariance,
+    jackknife_count_refusal,
     jackknife_estimates,
     jackknife_family_refusal,
     jackknife_fold_refusal,
@@ -1322,10 +1326,11 @@ class TMLE:
         :class:`~cleverly.learners.GLM`, a Super Learner of those, or a declared treatment
         mechanism) and one stacked or in-sample split whose every fold holds two clusters,
         and it is refused otherwise. The fit would cost one refit per cluster and build no
-        simultaneous band. ``TMLE`` refuses ``"jackknife"`` on every fit today, before any
-        learner: the in-sample family failed its floor study (roadmap F28), and the stacked
-        cross-fitted family waits for its interval floor to be redeclared (roadmap X54).
-        ``LTMLE`` offers the option.
+        simultaneous band. ``TMLE`` refuses ``"jackknife"`` on an in-sample fit, before any
+        learner, because the in-sample family failed its floor study (roadmap F28). A stacked
+        cross-fitted fit takes it from 10 positive-mass clusters, the count from which its floor
+        study admits it, and refuses fewer. Its intervals stay experimental. ``LTMLE`` offers
+        the option too.
     random_state, n_jobs:
         Reproducibility and parallelism. ``n_jobs`` also runs the jackknife refits in
         parallel.
@@ -1702,8 +1707,8 @@ class TMLE:
             what = "an effect-modification projection"
         if what is not None:
             return jackknife_learner_refusal(what)
-        # The registered measurement refuses the in-sample family and defers the stacked one
-        # (few-cluster-floor-tmle, X54 part (c)).
+        # The registered measurement refuses the in-sample family (few-cluster-floor-tmle, X54
+        # part (c)); the stacked one takes the option from 10 clusters (_jackknife_data_refusal).
         measured = jackknife_family_refusal("tmle_stacked" if self.cross_fit else "tmle_in_sample")
         if measured is not None:
             return measured
@@ -2326,9 +2331,10 @@ class TMLE:
             level_estimands = self._single_preflight(data, level).estimands
             self._plan_in_sample_tuners(data, builder)
             config = self._config(data, level_estimands, scaler, draws[0][0])
+            flags = self._plan_flags(data, config.estimands)
             if self.n_bootstrap:
-                flags = self._plan_flags(data, config.estimands)
                 self._plan_bootstrap(data, draws, flags, builder, config=config, level=level)
+            self._plan_jackknife(data, draws, flags, builder, config=config, level=level)
         return builder.build(state)
 
     def _plan_single(
@@ -2359,6 +2365,7 @@ class TMLE:
             self._plan_bootstrap(
                 data, draws, flags, builder, config=config, level=intermediate_value
             )
+        self._plan_jackknife(data, draws, flags, builder, config=config, level=intermediate_value)
 
     def _plan_flags(self, data: CausalData, estimands: Sequence[str]) -> dict[str, bool]:
         """Which nuisances :meth:`_nuisances` asks :func:`fit_nuisances` for.
@@ -2775,6 +2782,43 @@ class TMLE:
             curve(rows.n, sizes)
         curve(inner.n, 1)
 
+    def _plan_jackknife(
+        self,
+        data: CausalData,
+        draws: Sequence[tuple[Folds, int]],
+        flags: dict[str, bool],
+        builder: PlanBuilder,
+        *,
+        config: TMLEConfig,
+        level: float | None,
+    ) -> None:
+        """The fits of :meth:`_jackknife`, one refit per positive-mass cluster, as an upper bound.
+
+        Each refit leaves one cluster out and refits the first draw on its folds restricted
+        to the kept rows. It is counted as :meth:`_plan_bootstrap` counts a replicate, at
+        the nominal folds, and its minimum is zero because no refit runs when no estimate
+        shows an interval.
+        """
+        if getattr(self, "cluster_variance", "influence_curve") != "jackknife":
+            return
+        if data.cluster is None:
+            return
+        weights = data.weights if data.is_weighted else None
+        clusters = int(positive_mass_clusters(data.cluster, weights).size)
+        if clusters < 2:
+            return
+        builder.multiply("left-out clusters", clusters)
+        self._plan_bootstrap(
+            data,
+            draws[:1],
+            flags,
+            builder,
+            config=config,
+            level=level,
+            label="cluster-jackknife refit",
+            total=clusters,
+        )
+
     def _plan_bootstrap(
         self,
         data: CausalData,
@@ -2786,6 +2830,7 @@ class TMLE:
         level: float | None,
         label: str = "bootstrap replicate",
         per_draw: int | None = None,
+        total: int | None = None,
     ) -> None:
         """The fits of :meth:`_bootstrap_point_estimates` over every replicate, as an upper bound.
 
@@ -2794,9 +2839,15 @@ class TMLE:
         skip.  Its minimum is one fit per fold for each role whose target is continuous.
         ``label`` names what each counted fit is and ``per_draw`` how many there are per
         repeat (``n_bootstrap`` by default); a refit of drawn data, whose rows a preview does
-        not draw ahead, is counted the same way (X106 part G2).
+        not draw ahead, is counted the same way (X106 part G2). ``total`` replaces the
+        replicate count across every repeat and sets every minimum to zero: the cluster
+        jackknife's refits, which run only when an estimate shows an interval
+        (:meth:`_plan_jackknife`).
         """
-        replicates = (int(self.n_bootstrap) if per_draw is None else per_draw) * len(draws)
+        if total is None:
+            replicates = (int(self.n_bootstrap) if per_draw is None else per_draw) * len(draws)
+        else:
+            replicates = total
         nominal = max(folds.n_folds for folds, _ in draws)
         single = all(folds.is_single for folds, _ in draws)
         fewest = nominal if (single or data.cluster is None) else 2
@@ -2817,7 +2868,7 @@ class TMLE:
                 self._plan_tuner_label(),
                 count,
                 upper=why,
-                min_fits=count.fits * low // per,
+                min_fits=0 if total is not None else count.fits * low // per,
             )
         if self.policies and self.ratio == "classifier":
             if declares_data_dependent(self.policies):
@@ -2847,7 +2898,7 @@ class TMLE:
         )
         for item in roles:
             count = item.count.scaled(replicates)
-            low = count.fits * fewest // nominal if item.continuous else 0
+            low = count.fits * fewest // nominal if item.continuous and total is None else 0
             builder.add(
                 item.role,
                 f"{item.what}, per {label}, fold and repeat",
@@ -3395,6 +3446,29 @@ class TMLE:
             continuous_treatment=continuous_treatment,
         )
 
+    def _would_build_band(self, data: CausalData, estimands: Sequence[str]) -> bool:
+        """Whether a fit of ``estimands`` on ``data`` could build a simultaneous band.
+
+        The repeated-fit band refusal of :meth:`_preflight_fit_configuration` reads it, so a
+        fit that supplies no inference is not refused before any learner for a band it never
+        builds.  Every TMLE fit may build one.  The construction site in :meth:`_fit_single`
+        refuses again once the reported estimates are known.
+
+        Parameters
+        ----------
+        data : CausalData
+            The prepared data.
+        estimands : sequence of str
+            The resolved names the fit reports.
+
+        Returns
+        -------
+        bool
+            ``True`` on this class.
+        """
+        del data, estimands
+        return True
+
     def _preflight_fit_configuration(self, data: CausalData) -> Preflight:
         """Resolve targets and run every configuration guard before fitting learners.
 
@@ -3484,7 +3558,12 @@ class TMLE:
             refusal = fold_evaluated_strata_refusal(data, estimands)
             if refusal is not None:
                 raise refusal
-        if self.simultaneous and len(estimands) > 1 and self.learned_rule is None:
+        if (
+            self.simultaneous
+            and len(estimands) > 1
+            and self.learned_rule is None
+            and self._would_build_band(data, estimands)
+        ):
             # Guarded by the band's own construction condition, not by ``simultaneous``
             # alone.  ``simultaneous`` defaults to True and a band needs two estimates, so
             # refusing on the flag would refuse every single-estimand repeated fit over a
@@ -4011,11 +4090,15 @@ class TMLE:
                 random_state=self.random_state,
                 n_jobs=self.n_jobs,
             )
+            arm_floor = estimand_interval_floor(
+                point_fit_floor_family(self, data), arm_mean=True, longitudinal=False
+            )
             result = attach_bootstrap(
                 result,
                 bootstrap,
                 diagnostic=self._bootstrap_diagnostic(data),
                 classification=classification,
+                estimand_floors=dict.fromkeys(ARM_MEAN_POINT_ESTIMANDS, arm_floor),
                 experimental_reason=(
                     None
                     if classification is None or "in_sample" in classification.key.splitting
@@ -5933,6 +6016,14 @@ class TMLE:
                 )
                 if refusal is not None:
                     raise CapabilityError.from_refusal(refusal)
+            # few-cluster-floor-stacked admits the stacked jackknife from 10 clusters (X54
+            # (j)); every other cross-fitted scheme is refused with the configuration.
+            refusal = jackknife_count_refusal(
+                "tmle_stacked" if self.cross_fit else None,
+                len(positive_mass_clusters(data.cluster, weights)),
+            )
+            if refusal is not None:
+                raise CapabilityError.from_refusal(refusal)
         if self.cv_evaluation:
             # The fold-evaluated stratum estimate needs every stratum, and every arm inside
             # it, in every validation fold of every draw (X28).
@@ -6998,16 +7089,26 @@ class TMLE:
             headline_reference = cluster_reference.with_fold_evaluated(
                 fold_evaluated_report, len(indices)
             )
-        # A floor family's floor holds for the ATE its study measured at every count; every
-        # other estimate keeps the default floor (unmeasured_estimand_status).
-        general = unmeasured_estimand_status(
-            status,
-            prepared.cluster,
-            strata=prepared.strata,
-            weights=prepared.weights if prepared.is_weighted else None,
-        )
+        # A floor family's floor holds for the ATE its study measured at every count, and its
+        # arm-mean floor for ey0 and ey1; every other estimate keeps the default floor
+        # (unmeasured_estimand_status).
+        family = point_fit_floor_family(self, data)
+
+        def estimand_status(name: str) -> InferenceStatus:
+            if name == MEASURED_POINT_ESTIMAND:
+                return status
+            return unmeasured_estimand_status(
+                status,
+                prepared.cluster,
+                strata=prepared.strata,
+                weights=prepared.weights if prepared.is_weighted else None,
+                floor=estimand_interval_floor(
+                    family, arm_mean=name in ARM_MEAN_POINT_ESTIMANDS, longitudinal=False
+                ),
+            )
+
         statuses = {
-            name: status if name == MEASURED_POINT_ESTIMAND else general
+            name: estimand_status(name)
             for report in (estimates, pooled_report, fold_evaluated_report)
             for name in report
         }

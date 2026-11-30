@@ -924,4 +924,4 @@ def test_the_support_constants_are_the_committed_floors() -> None:
     assert {key: getattr(subject, key) for key in labels.LONGITUDINAL_DEFAULTS} == dict(
         labels.LONGITUDINAL_DEFAULTS
     )
-    assert subject.cross_fit and subject._defaults
+    assert subject.cross_fit and subject._default_nuisances_only()

@@ -642,7 +642,7 @@ counts, so each arm must appear in two distinct clusters. See
 | `conditional_form=` | the ATT and ATC plug-in: the mean over the conditioning arm (`"arm_mean"`), or the declared-score weighted mean (`"known_score"`) | **yes.** The second is the TMLE of the model with a known mechanism and needs one. See [known treatment mechanism](#known-treatment-mechanism) |
 | `treatment_adjustment=` | the adjustment columns the treatment mechanism reads | **yes.** It restricts the statistical model. See [treatment-mechanism covariates](#treatment-mechanism-covariates) |
 | `cross_fit=`, `n_folds=`, `repeats=` | sample splitting for the nuisances | **yes.** See [CV-TMLE](cv-tmle.md). `cross_fit=True` with fewer than two folds is refused at construction |
-| `cluster_variance=` | `"jackknife"` would replace the cluster influence-curve variance with the delete-one-cluster jackknife. `TMLE` refuses it on every fit today, before any learner ([cluster jackknife](inference.md#cluster-jackknife)) | no. It changes the variance estimator only |
+| `cluster_variance=` | `"jackknife"` replaces the cluster influence-curve variance with the delete-one-cluster jackknife. `TMLE` takes it on a stacked cross-fitted fit from 10 positive-mass clusters, under the experimental label, and refuses it before any learner in sample and below 10 ([cluster jackknife](inference.md#cluster-jackknife)) | no. It changes the variance estimator only |
 
 `submodel_alpha` bounds the logistic submodel. `alpha` is the interval's significance level.
 The interval's shape follows the estimate: [small-sample scale](inference.md#small-sample-scale)
@@ -2131,21 +2131,28 @@ need not converge there, so C3a can fail. A misspecified outcome model whose lim
 nonzero almost everywhere can restore it. No data check confirms C5a, so the support label
 carries it.
 
-Under the in-sample scheme only, the support key
-reads the family of each learner the fit uses (`outcome_learner_family`,
-`treatment_learner_family`, which is `known` under `treatment_probabilities=`, and
-`rule_learner_family` for a rule learner), as the `AdaptiveIPTW` key does. A parametric learner
-is the exact class `LogisticRegression`, `LinearRegression` or `GLM`, or a fixed-dimension class
-that declares `cleverly_learner_family = "parametric"`, and it meets C5a. Every other learner is
-adaptive, a scikit-learn `Pipeline` included. An adaptive in-sample fit reads experimental with
-a condition that names its adaptive learners, and it warns (`InSampleLearnerWarning`) that the
-interval needs a Donsker class and that cross-fitting removes that condition. Cross-fitted learned-rule keys hold no
-family, so the rows of the cross-fitted studies keep matching their fits.
+Under the in-sample scheme only, the support key reads the family of each learner the fit uses
+(`outcome_learner_family`, `treatment_learner_family`, which is `known` under
+`treatment_probabilities=`, and `rule_learner_family` for a rule learner). Each reads `donsker`
+when the learner's class is Donsker by `nuisance_class` (a parametric or penalized generalized
+linear model on a fixed design, a fixed-basis `Pipeline` before one, a fixed library of them, or a
+class that declares `cleverly_learner_family = "donsker"`), and it meets C5a. Every other learner
+reads `adaptive` ([nuisance learners](nuisance-learners.md) lists the classes).
+
+An EP sieve of fixed size is a fixed-dimension class and reads `donsker`. A size scheduled before
+the fit is a non-random sieve that meets C5a when its dimension $k_n$ grows slowly enough (roughly
+$\delta_n \sqrt{k_n \log n} \to 0$, with $\delta_n$ the fit's $L^2$ rate), and reads `donsker`
+too. A size chosen by cross-validation is selected from the outcome and reads `adaptive`. An
+adaptive in-sample fit reads experimental with a condition that names its adaptive learners, and
+it warns (`InSampleLearnerWarning`) that the interval needs a Donsker class and that
+cross-fitting removes that condition. Cross-fitted learned-rule keys hold no family, so the rows
+of the cross-fitted studies keep matching their fits.
 
 The [in-sample study](method-evidence/learned-rule-in-sample.md) calibrates the plug-in rule with
 a parametric outcome learner and a parametric treatment learner at n = 2,000, on a correctly
-specified and a misspecified RM30 law, so such a fit on rows reads supported (row `T43`). Every
-other in-sample learned-rule fit reads experimental. The point leans optimistic, by +0.16 and
+specified and a misspecified RM30 law. Its row `T43` covers any in-sample fit whose learners read
+`donsker`, since C5a is a Donsker condition, and every other in-sample learned-rule fit reads
+experimental; the learner's rate is the analyst's to judge. The point leans optimistic, by +0.16 and
 +0.21 error SDs at that size, because the rule is chosen and scored on the same rows; theory makes
 the lean vanish beside the SE once the rule settles (C3a), and it was measured at n = 2,000 only.
 The study's weak-limit diagnostic shows C3a failing for a parametric learner: with a limit blip
@@ -2953,11 +2960,12 @@ regularized booster (`max_depth=2`, `learning_rate=0.05`, `max_iter=200`,
 `l2_regularization=1.0`) with a degree-2 least-squares outcome model on 1,200 draws of the same
 law. For the `+1.0` shift the in-sample SE ratio is 0.8025 with coverage 0.8967, the cross-fitted
 SE ratio 1.0382 with coverage 0.9583 under a declared outcome range, and the exact density fitted
-in sample 0.9570. Its support row covers a cross-fitted density-route fit whose density
-learner has exactly those settings on 40 bins; the default booster of the probe, or any other
-setting or bin count, reads experimental. The row does not read the outcome learner or the policy
-kind, and the study fitted an outcome model that is correct for the law. An in-sample fit that
-learns its density reads experimental.
+in sample 0.9570. Its support row covers a cross-fitted density-route fit with any learned
+density on 40 bins, because the library does not certify nuisance learners; another bin count, or
+an in-sample learned density, reads experimental. The default booster of the probe matches the row too, and its limits state the
+3.91 ratio above, so the density learner is the analyst's to judge on their own data. The row reads
+neither the outcome learner nor the policy kind, though the study fitted an outcome model that is
+correct for the law.
 
 The table gives the expected ratio at the observed dose under the true density.
 An upper cap alone does not preserve conditional support for negative shifts or support gaps.

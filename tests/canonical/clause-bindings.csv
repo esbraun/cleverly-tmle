@@ -13,6 +13,10 @@ adaptive-iptw-regime-missing-crossfit,bias,bias equivalent,bias
 adaptive-iptw-regime-missing-crossfit,targeting_necessity,bias discriminated,pair_collapse
 adaptive-iptw-regime-missing-crossfit,targeting_necessity,bias equivalent,bias
 adaptive-iptw-regime-missing-crossfit,targeting_necessity,least displacement over labels,control_concentrated
+adaptive-iptw-repeats,bias,bias discriminated,bias
+adaptive-iptw-repeats,bias,bias equivalent,bias
+adaptive-iptw-repeats,interval_calibration,coverage in calibration band,two_point/1.06/1.05
+adaptive-iptw-repeats,interval_calibration,se ratio in calibration band,none
 asymmetric-wald,heldout_coverage,"coverage lower leg, first 2,000",se_low
 asymmetric-wald,heldout_coverage,"coverage upper leg, first 2,000, shown only",se_high
 asymmetric-wald,heldout_coverage,"tail clause, above",se/0.8
@@ -2188,3 +2192,17 @@ tests.studies.variable_importance_properties,interval_calibration,noise se ratio
 tests.studies.variable_importance_properties,interval_calibration,se ratio below band,se_high
 tests.studies.variable_importance_properties,interval_calibration,coverage in calibration band,bias
 tests.studies.variable_importance_properties,family_wise_error,control FWER above the ceiling,pair_collapse
+few-cluster-arm-means-cross-fitted-ltmle,few_cluster_reference,bias equivalent,none
+few-cluster-arm-means-cross-fitted-ltmle,few_cluster_reference,coverage floor,none
+few-cluster-arm-means-cross-fitted-ltmle,few_cluster_reference,paired iid/cluster se ratio under its ceiling,pair_collapse
+few-cluster-arm-means-cross-fitted-ltmle,few_cluster_reference,paired positive se ratio at most the sanity ceiling,se_high
+few-cluster-arm-means,few_cluster_reference,bias equivalent,none
+few-cluster-arm-means,few_cluster_reference,coverage floor,none
+few-cluster-arm-means,few_cluster_reference,paired iid/cluster se ratio under its ceiling,none
+few-cluster-arm-means,few_cluster_reference,paired positive se ratio at most the sanity ceiling,none
+few-cluster-floor-stacked,few_cluster_candidate,candidate coverage gain over the reference,none
+few-cluster-floor-stacked,few_cluster_candidate_pooled,pooled candidate coverage gain over the reference,none
+few-cluster-floor-stacked,few_cluster_reference,bias equivalent,none
+few-cluster-floor-stacked,few_cluster_reference,coverage floor,none
+few-cluster-floor-stacked,few_cluster_reference,paired iid/cluster se ratio under its ceiling,none
+few-cluster-floor-stacked,few_cluster_reference,paired positive se ratio at most the sanity ceiling,none
