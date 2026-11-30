@@ -4,10 +4,10 @@ r"""Law RL of ``riesz-regimen`` (R1 plan 5.4): two nodes with censoring, exact b
 
     W  ~ U(-1, 1)
     A1 | W          ~ Bern(expit(0.2 + 0.8 W))
-    L1 | A1, W      ~ Bern(expit(-0.3 + 0.7 A1 + 0.6 W))
+    L1 | A1, W      ~ Bern(expit(-0.3 + 2.5 A1 + 1.5 W))
     C2 | L1, A1, W  ~ Bern(expit(-2.2 + 0.4 L1 - 0.3 A1))
     A2 | L1, A1, W  ~ Bern(expit(-0.2 + 0.9 L1 + 0.5 A1 - 0.4 W))
-    Y  | ...        ~ Bern(expit(-0.5 + 0.6 A1 + 0.8 A2 + 0.7 L1 + 0.5 W - 0.4 A2 L1))
+    Y  | ...        ~ Bern(expit(-1.5 + 0.6 A1 + 0.8 A2 + 4 L1 + 2 W - 0.4 A2 L1))
 
 ``C2`` and ``A2`` are independent given ``(W, A1, L1)``, so the law is the same whichever is
 drawn first. The panel is drawn in the library's layout, where node 2's censoring indicator is
@@ -61,7 +61,7 @@ def g1(w: np.ndarray) -> np.ndarray:
 
 def l1_prob(a1: np.ndarray, w: np.ndarray) -> np.ndarray:
     """``P(L1 = 1 | A1, W)``."""
-    return np.asarray(expit(-0.3 + 0.7 * a1 + 0.6 * w))
+    return np.asarray(expit(-0.3 + 2.5 * a1 + 1.5 * w))
 
 
 def c2_prob(l1: np.ndarray, a1: np.ndarray) -> np.ndarray:
@@ -76,7 +76,7 @@ def g2(l1: np.ndarray, a1: np.ndarray, w: np.ndarray) -> np.ndarray:
 
 def q2(w: np.ndarray, a1: np.ndarray, l1: np.ndarray, a2: np.ndarray) -> np.ndarray:
     """``E[Y | W, A1, L1, C2 = 0, A2]``."""
-    return np.asarray(expit(-0.5 + 0.6 * a1 + 0.8 * a2 + 0.7 * l1 + 0.5 * w - 0.4 * a2 * l1))
+    return np.asarray(expit(-1.5 + 0.6 * a1 + 0.8 * a2 + 4.0 * l1 + 2.0 * w - 0.4 * a2 * l1))
 
 
 def bern(p: np.ndarray, x: np.ndarray) -> np.ndarray:
@@ -246,13 +246,20 @@ def _phi_regimen(
     truth: float,
     *,
     drop_residual: bool = False,
+    drop_node1: bool = False,
 ) -> np.ndarray:
-    """``phi_0`` of one regimen mean on given coordinates (``y`` read only where observed)."""
+    """``phi_0`` of one regimen mean on given coordinates (``y`` read only where observed).
+
+    ``drop_residual`` removes the outcome residual term and ``drop_node1`` node 1's term
+    ``alpha_1 (Q_2^d - Q_1^d)``: the mutations the design test reads.
+    """
     d1 = RULES[regimen][0](w)
     followed1 = (a1 == d1).astype(float)
     node1 = q1(regimen, w, d1) - truth
     q1_observed = q1(regimen, w, a1)
     node2 = followed1 * alpha1(regimen, w) * (q2_regimen(regimen, w, a1, l1) - q1_observed)
+    if drop_node1:
+        node2 = 0.0 * node2
     if drop_residual:
         return np.asarray(node1 + node2)
     followed2 = followed1 * observed * follow2(regimen, w, l1, a2)
@@ -267,14 +274,22 @@ def _phi(
     truth_of: Mapping[str, float],
     *,
     drop_residual: bool = False,
+    drop_node1: bool = False,
 ) -> np.ndarray:
     args = (columns["W"], columns["A1"], columns["L1"], columns["O2"], columns["A2"], columns["Y"])
-    if estimand == "contrast":
-        treated, reference = CONTRAST
+
+    def one(regimen: str) -> np.ndarray:
         return _phi_regimen(
-            treated, *args, truth_of[treated], drop_residual=drop_residual
-        ) - _phi_regimen(reference, *args, truth_of[reference], drop_residual=drop_residual)
-    return _phi_regimen(estimand, *args, truth_of[estimand], drop_residual=drop_residual)
+            regimen,
+            *args,
+            truth_of[regimen],
+            drop_residual=drop_residual,
+            drop_node1=drop_node1,
+        )
+
+    if estimand == "contrast":
+        return one(CONTRAST[0]) - one(CONTRAST[1])
+    return one(estimand)
 
 
 def phi(frame: pd.DataFrame, estimand: str, *, drop_residual: bool = False) -> np.ndarray:
@@ -316,3 +331,21 @@ def closed_variance(regimen: str, points: int = POINTS) -> float:
         q = q2_regimen(regimen, w, d1, l1)
         third += np.sum(v * p_l * q * (1.0 - q) * alpha1(regimen, w) * alpha2(regimen, w, d1, l1))
     return float(first + second + third)
+
+
+@cache
+def dropped_node1_ratios(points: int = POINTS) -> dict[str, float]:
+    """The SE ratio an estimator would read whose curve lacks node 1's term, at the law.
+
+    ``sqrt(E[phi_0^2 without alpha_1 (Q_2^d - Q_1^d)] / E[phi_0^2])`` per estimand: the
+    martingale terms are orthogonal, so it is ``sqrt(1 - share)`` of node 1's share of the
+    efficient variance.
+    """
+    g = grid(points)
+    columns = {"W": g.w, "A1": g.a1, "L1": g.l1, "A2": g.a2, "O2": 1.0 - g.c2, "Y": g.y}
+    t = truths(points)
+    full = efficient_variances(points)
+    return {
+        e: float(np.sqrt(np.sum(g.mass * _phi(e, columns, t, drop_node1=True) ** 2) / full[e]))
+        for e in ESTIMANDS
+    }

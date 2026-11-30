@@ -4,11 +4,20 @@ R1 plan 5.4 (rev 9), freeze 2. **An undeclared draft**: the record below is not 
 register, and no draw of the declared seeds has been seen. R = 3,200, sized from the committed
 pilot of :mod:`tests.studies.riesz_regimen_pilot` (:data:`PROPERTY_REPLICATES`).
 
-**Law RL** (:mod:`tests.studies._riesz_regimen_law`): two nodes, censoring at node 2. The
-regimens are static ``s11 = (1, 1)`` and ``s00 = (0, 0)``, and dynamic ``d = (1(W > 0), L1)``.
-The estimands are the three means and the contrast ``s11 - s00``. The ladder is n = 1,000,
-2,000 and 4,000. At n = 1,000 about 160 rows of an outer training fold follow ``s00``
-uncensored through node 2, enough for per-fold GLMs.
+**Law RL** (:mod:`tests.studies._riesz_regimen_law`): two nodes, censoring at node 2, with
+``L1`` logit ``-0.3 + 2.5 A1 + 1.5 W`` and ``Y`` logit ``-1.5 + 0.6 A1 + 0.8 A2 + 4 L1 + 2 W
+- 0.4 A2 L1`` (design review B1). The regimens are static ``s11 = (1, 1)`` and ``s00 = (0,
+0)``, and dynamic ``d = (1(W > 0), L1)``. The estimands are the three means and the contrast
+``s11 - s00``. The ladder is n = 1,000, 2,000 and 4,000. At n = 1,000 about 163 rows of an
+outer training fold follow ``s00`` uncensored through node 2 (47 with ``L1 = 1``), enough for
+per-fold GLMs.
+
+**Node 1 shows.** Node 1's curve term ``alpha_1 (Q_2^d - Q_1^d)`` holds 25-29% of each
+estimand's efficient variance, so the SE ratio with it dropped is 0.84-0.86 (the design test's
+witness requires at most 0.90 on every calibration estimand), and a missing node-1 term fails
+calibration. On A-Qwrong a skipped node-1 fluctuation, or node 1 targeted toward node 2's
+untargeted fit, moves ``s00``, ``d`` and the contrast by -4.2, +2.3 and +4.4 SDs at n = 4,000,
+so it fails ``regimen_bias`` (the pilot records both readings, :func:`mutation_readings`).
 
 **The node histories.** The engine's history at node ``t`` is the covariate history
 ``[W, L_1, ..., L_t]``, without past treatments (:func:`cleverly.riesz.longitudinal._stage_history`).
@@ -20,30 +29,49 @@ dynamic one's, so the four cells add no function the two-level span lacks. The d
 computes each node's exact projection error per rung on the span the engine builds; the plan
 requires each below 0.10.
 
-**Arms** (:data:`ARMS`). Both arms fit the same correct outcome GLMs. The arms of one draw share
-it, and the fit seed of the draw fixes the outer folds, so they share the regression phase:
+**Arms** (:data:`ARMS`). The arms of one draw share the fit seed, which fixes the outer folds:
 
-==========  ==========================================  ===========================================
-arm         representer                                 gate
-==========  ==========================================  ===========================================
-A-both      analytic (covariate submodel), correct GLMs  calibration (n = 2,000); bias at every rung
-D-both      direct, default dictionary                  calibration (n = 2,000); bias at every rung
-C-invalid   A-both with the plug-in-only SE             must fail calibration
-==========  ==========================================  ===========================================
+===========  ==========================  ================================  =======================================================
+arm          node-2 outcome              representer                       gate
+===========  ==========================  ================================  =======================================================
+A-both       correct GLM                 analytic, correct mechanisms      calibration (n = 2,000); bias at every rung
+D-both       correct GLM                 direct, default dictionary        calibration (n = 2,000); bias at every rung
+A-Qwrong     GLM without ``L1``          analytic, correct mechanisms      bias at every rung
+D-Qwrong     GLM without ``L1``          direct, default dictionary        pilot only, no gate (below)
+C-bothwrong  GLM without ``L1``          analytic, intercept-only          must fail bias at n = 4,000 (``s00``, ``d``, contrast)
+C-invalid    correct GLM                 A-both with the plug-in-only SE   must fail calibration
+===========  ==========================  ================================  =======================================================
 
-The outcome GLMs (:class:`RegimenGLM`) are correct for every regimen at node 2. Node 1's
-pseudo-outcome regression ``Q_1^d(W)`` is a mixture of two logistic curves, which no GLM
-spans exactly. The node-1 learner is a quasi-binomial logistic fit on a cubic in ``W`` on
-each side of the jump of ``d``. The design test bounds its population error, which is under
-``1e-6``. The arms are correctly specified only (plan 5.1, "What the arms show"). The
-study's claim, the nested composition and the node-wise representers, is stated for them,
-and its ``limits`` name the GLMs it fitted, as information.
+Every arm's node-1 pseudo-outcome fit is the same fixed sieve (:class:`PseudoGLM`): ``Q_1^d(W)``
+is a mixture of two logistic curves, which no GLM spans exactly, and the learner is a
+quasi-binomial logistic fit on a sextic in ``W`` on each side of the jump of ``d``, whose
+population error the design test bounds under ``1e-6``. The correct arms are therefore "correct
+node-2 and mechanism GLMs; node-1 fixed sieve, population error under 1e-6" (plan 5.1, "What the
+arms show"). A-Qwrong reads the union model's representer half: its outcome misses ``L1``, so
+only the representer removes the bias. D-Qwrong is consistent too, but its standardized bias
+does not vanish: it is the product of an outcome error of order 1 and the learned
+representer's shrinkage, and the pilot reads 0.44, 0.42 and 0.34 SD on the contrast (raw bias
+falling) and -0.38 to -0.32 on ``s00``. It would fail the 0.25 gate, so the pilot fits it and
+the record does not; a gate on it would be a paired separation from a both-wrong control on
+the same draws, as in ``riesz-point``. C-bothwrong misses both halves. The study's
+claim, the nested composition and the node-wise representers, is stated for these arms, and its
+``limits`` name the GLMs it fitted, as information.
 
 **Calibration family** (K = 6): A-both and D-both on ``s11``, ``d`` and ``contrast`` at
 n = 2,000, read on the control-variate leg of plan 5.1 (``phi_0`` of law RL by enumeration over
-``(A1, L1, C2, A2)`` and quadrature in ``W``). **Bias**: every arm, estimand and rung
-(``regimen_bias``, standardized bias within 0.25 SD). **Reported**: D-both's mean SE over
-A-both's on shared draws, per rung and estimand.
+``(A1, L1, C2, A2)`` and quadrature in ``W``). **Bias**: every ladder arm, estimand and rung
+(``regimen_bias``, standardized-bias interval inside 0.25 SD), and the control's interval
+wholly outside it. **Reported**: D-both's mean SE over A-both's on shared draws, per rung and
+estimand.
+
+**The oracle condition** (``oracle_condition``, plan 5.1) pools ``R x 2,000`` rows per
+calibration row. ``phi_0`` here has kurtosis 5.7 (``d``), 9.2 (contrast) and 14.9 (``s11``),
+so the variance leg's tolerance of 0.005 is 3.4 (``s11``), 4.4 (contrast) and 5.9 (``d``) SEs at R = 3,200, not the 7.6-14 that
+:func:`tests.studies.riesz_sizing.oracle_condition` states for the freeze-1 laws. Its false-fail
+chance is about 7e-4 on ``s11``, 1e-5 on the contrast and under 1e-8 on ``d``. The mean leg's 4-SE test fails falsely with probability 6e-5 per
+estimand. A-both and D-both read the same draws, so their rows fail together. The condition's
+false fail over the seven rows is about 1e-3, which the designed pass probability
+includes.
 
 **Reading, declared before any run.** guide/studies.md "Red cells", verbatim:
 
@@ -61,9 +89,30 @@ The SE ratio this reading names is the control-variate ratio the calibration ver
 (plan 5.1). No conservative reading is declared. A control that passes is a defect in the
 study.
 
+**Owner note: the direct rows.** At R = 3,200 no D-both calibration interval can contain 1:
+the pilot reads 0.969 ± 0.007 (``s11``), 0.964 ± 0.005 (``d``) and 0.975 ± 0.007 (contrast). Any red D-both calibration row is therefore a defect
+suspect by the rule above, never a finite-sample red. Its diagnosis is the paired A-both twin
+on the same draws (built in: the same folds and outcome fits, so a defect specific to the
+direct representer shows as D-both red with A-both green), and a shrinkage reading of the
+node representers (the learned ``alpha_t`` against the analytic one per node, whose shortfall
+in the representer's second moment is the SE deficit). The pilot shows the second-order trend
+the diagnosis expects: D-both ``d``'s control-variate ratio 0.960, 0.964 and 0.971 at n = 1,000, 2,000 and
+4,000, and D-both's mean SE over A-both's on the contrast 1.002, 0.979 and 0.987.
+
+**The most likely single red: D-both on ``d``** (design review S1). Its control-variate ratio,
+0.964, puts its normal-theory coverage at 0.941, near the coverage band's pass edge at R
+(0.9325), so it passes with probability 0.978, the family's lowest. Read from the coverage the
+pilot observed instead of the normal-theory centre, the family reads 0.48 on the 1,200 sizing
+draws (D-both ``d`` covers 0.936, ``s11`` 0.941) and 0.82 on 2,000 fresh draws at n = 2,000
+(D-both ``s11`` 0.947, ``d`` 0.940, contrast 0.951; A-both 0.948-0.960), which confirm D-both
+``s11``'s coverage. A red D-both ``d`` is a defect suspect under the owner note above.
+
 **Comparator.** RieszCML 892c9b0's two-stage composed curve on A-both's static ``s11`` mean at
-n = 2,000, the primary scenario, pending until the local R run (``pending_reference``). The
-shipped ``LTMLE`` parity is exact (T-PAR-L) and is not repeated here.
+n = 2,000, the primary scenario, pending until the local R run (``pending_reference``). Its
+learners, bounds and paired tolerance are defined in its own later change, which adds the
+reference with its runner (R1 plan 5.6); a declaration needs the reference's runner bytes, so
+until then the pending comparator stays in this undeclared draft only. Nothing gates on it.
+The shipped ``LTMLE`` parity is exact (T-PAR-L) and is not repeated here.
 """
 
 from __future__ import annotations
@@ -114,17 +163,24 @@ def _jump(w: np.ndarray) -> np.ndarray:
     return (w > law.JUMP).astype(float)
 
 
+#: The degree of node 1's pseudo-outcome polynomial on each side of the jump.
+PSEUDO_DEGREE: Final = 6
 #: Feature maps by the learner's input layout.
 FEATURES: Final[dict[str, Callable[[np.ndarray], np.ndarray]]] = {
     # Node 2's outcome regression on the followers, X = (W, L1): (1, W, L1, 1(W > 0)).
     # Correct for every regimen: Q_2(W, d1(W), L1, d2(W, L1)) is logistic in these.
     "outcome": lambda X: np.column_stack([np.ones(len(X)), X[:, 0], X[:, 1], _jump(X[:, 0])]),
-    # Node 1's pseudo-outcome regression, X = (W,): a cubic on each side of the jump.
+    # Node 1's pseudo-outcome regression, X = (W,): a sextic on each side of the jump.
     "pseudo": lambda X: np.column_stack(
-        [X[:, 0] ** k for k in range(4)] + [_jump(X[:, 0]) * X[:, 0] ** k for k in range(4)]
+        [X[:, 0] ** k for k in range(PSEUDO_DEGREE + 1)]
+        + [_jump(X[:, 0]) * X[:, 0] ** k for k in range(PSEUDO_DEGREE + 1)]
     ),
     # Every mechanism factor: main terms of its history, which are the law's.
     "mechanism": lambda X: np.column_stack([np.ones(len(X)), X]),
+    # The misspecified node-2 outcome of the Qwrong arms: L1 dropped, (1, W, 1(W > 0)).
+    "outcome_wrong": lambda X: np.column_stack([np.ones(len(X)), X[:, 0], _jump(X[:, 0])]),
+    # The misspecified mechanisms of the both-wrong control: an intercept only.
+    "intercept": lambda X: np.ones((len(X), 1)),
 }
 
 
@@ -197,10 +253,16 @@ class Arm:
         The cell's name in the plan.
     representer : {"analytic", "direct"}
         The representer strategy.
+    outcome : str
+        The node-2 outcome GLM's feature map (a key of :data:`FEATURES`).
+    mechanism : str
+        An analytic arm's treatment and censoring feature map.
     """
 
     name: str
     representer: str
+    outcome: str = "outcome"
+    mechanism: str = "mechanism"
 
     @property
     def direct(self) -> bool:
@@ -209,9 +271,26 @@ class Arm:
 
 
 ARMS: Final[dict[str, Arm]] = {
-    arm.name: arm for arm in (Arm("A-both", "analytic"), Arm("D-both", "direct"))
+    arm.name: arm
+    for arm in (
+        Arm("A-both", "analytic"),
+        Arm("D-both", "direct"),
+        Arm("A-Qwrong", "analytic", outcome="outcome_wrong"),
+        Arm("D-Qwrong", "direct", outcome="outcome_wrong"),
+        Arm("C-bothwrong", "analytic", outcome="outcome_wrong", mechanism="intercept"),
+    )
 }
-LADDER_ARMS: Final[tuple[str, ...]] = tuple(ARMS)
+#: The correctly specified arms: calibration and bias.
+CORRECT_ARMS: Final[tuple[str, ...]] = ("A-both", "D-both")
+#: The arms every ladder draw fits: the correct pair and the analytic union-half arm (bias).
+LADDER_ARMS: Final[tuple[str, ...]] = ("A-both", "D-both", "A-Qwrong")
+#: The direct union-half arm, fitted by the pilot only: its standardized bias does not vanish
+#: (see the module docstring), so it is no bias positive.
+PILOT_ONLY_ARMS: Final[tuple[str, ...]] = ("D-Qwrong",)
+CONTROL_ARM: Final = "C-bothwrong"
+CONTROL_N: Final = 4_000
+#: The both-wrong control's estimands: ``s11`` is left out, as its limit bias is small.
+CONTROL_ESTIMANDS: Final[tuple[str, ...]] = ("s00", "d", "contrast")
 
 
 def regimens() -> dict[str, Any]:
@@ -236,7 +315,7 @@ def fit_arm(arm: Arm, frame: pd.DataFrame, seed: int) -> Any:
     """
     kwargs: dict[str, Any] = {
         "reference": law.CONTRAST[1],
-        "outcome_learner": RegimenGLM("outcome"),
+        "outcome_learner": RegimenGLM(arm.outcome),
         "pseudo_learner": PseudoGLM(),
         "n_folds": tools.N_FOLDS,
         "random_state": seed,
@@ -246,8 +325,8 @@ def fit_arm(arm: Arm, frame: pd.DataFrame, seed: int) -> Any:
         kwargs["representer"] = DirectRiesz()
     else:
         kwargs["representer"] = AnalyticRepresenter()
-        kwargs["treatment_learner"] = RegimenGLM("mechanism")
-        kwargs["censoring_learner"] = RegimenGLM("mechanism")
+        kwargs["treatment_learner"] = RegimenGLM(arm.mechanism)
+        kwargs["censoring_learner"] = RegimenGLM(arm.mechanism)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return RieszLTMLE(regimens(), **kwargs).fit(
@@ -298,6 +377,56 @@ def plugin_only_row(result: Any, estimand: str) -> dict[str, float]:
     }
 
 
+def _by_regimen(estimand: str, of: Callable[[str], np.ndarray]) -> np.ndarray:
+    if estimand == "contrast":
+        return of(law.CONTRAST[0]) - of(law.CONTRAST[1])
+    return of(estimand)
+
+
+def node1_term(result: Any, estimand: str) -> np.ndarray:
+    """Node 1's term of the reported curve per row, ``omega_1 (Q_2^* - Q_1^*)`` on its
+    followers, read from the stored stage arrays."""
+
+    def of(regimen: str) -> np.ndarray:
+        stage = result.fits[regimen].stages[-1]
+        residual = stage.residual_source - stage.targeted_observed
+        return np.where(stage.residual_rows, stage.omega_observed * residual, 0.0)
+
+    return _by_regimen(estimand, of)
+
+
+def mutation_readings(result: Any, estimand: str) -> dict[str, float]:
+    """Readings of three broken node-1 steps on a fitted draw, without refitting.
+
+    - ``se_without_node1``: the SE of the reported curve with node 1's term removed (the
+      curve's own rows, exact).
+    - ``estimate_without_node1_fluctuation``: node 1's untargeted plug-in mean, the estimate a
+      skipped node-1 fluctuation reports (exact).
+    - ``estimate_untargeted_handoff``: the estimate when node 1 is targeted toward node 2's
+      untargeted plug-in in place of its targeted one, to first order: the estimate plus the
+      mean of ``omega_1 (Q_2^{init} - Q_2^*)`` over node 1's followers.
+    """
+    influence = np.asarray(result.influence_curves[KEYS[estimand]], dtype=float)
+    removed = influence - node1_term(result, estimand)
+    n = len(influence)
+
+    def initial(regimen: str) -> np.ndarray:
+        return np.asarray(result.fits[regimen].stages[-1].initial_plugin, dtype=float)
+
+    def handoff(regimen: str) -> np.ndarray:
+        stages = result.fits[regimen].stages
+        node1, node2 = stages[-1], stages[0]
+        gap = node2.initial_plugin - node2.targeted_plugin
+        return np.where(node1.residual_rows, node1.omega_observed * gap, 0.0)
+
+    estimate = float(result.estimates[KEYS[estimand]].psi)
+    return {
+        "se_without_node1": float(np.std(removed, ddof=0) / np.sqrt(n)),
+        "estimate_without_node1_fluctuation": float(np.mean(_by_regimen(estimand, initial))),
+        "estimate_untargeted_handoff": estimate + float(np.mean(_by_regimen(estimand, handoff))),
+    }
+
+
 def c1_selections(result: Any) -> dict[str, list[float]]:
     """A direct fit's selected ``c1`` per outer fold, keyed ``<regimen>:node<t>``; empty if analytic."""
     out: dict[str, list[float]] = {}
@@ -341,15 +470,15 @@ def oracle(frame: pd.DataFrame) -> dict[str, dict[str, float]]:
 #: The efficient variance of each estimand (``E[phi_0^2]``), by enumeration.
 VAR_EFF: Final[dict[str, float]] = law.efficient_variances()
 TRUTHS: Final[dict[str, float]] = law.truths()
-#: The plug-in-only SE over the efficient SD of the contrast at the law: the design test
-#: recomputes it and requires it far below the band.
+#: A ceiling on the plug-in-only SE over the efficient SD of the contrast (0.145 at the law,
+#: 0.152 in the pilot): the design test recomputes it and requires it far below the band.
 PLUGIN_ONLY_CEILING: Final = 0.5
 
 #: Replications of every property cell, sized from the pilot: the seed-averaged study reading
-#: (the 24 bias cells jointly times the calibration family) is 0.968 at 3,200 and 0.939 at
-#: 2,800, so the sized R equals the floor of 3,200 (plan 5.1). D-both on ``d`` binds the
-#: calibration family (control-variate ratio 0.962). ``test_riesz_regimen_design`` recomputes
-#: it.
+#: (the 36 bias positives jointly, the calibration family, the controls' power and the oracle
+#: condition) is 0.963 at 3,200 and 0.929 at 2,800, so the sized R equals the floor of 3,200
+#: (plan 5.1). D-both on ``d`` binds the calibration family (control-variate ratio 0.964).
+#: ``test_riesz_regimen_design`` recomputes it.
 PROPERTY_REPLICATES: Final = 3_200
 #: The primary: A-both at n = 2,000, the comparator's scenario.
 PRIMARY_REPLICATES: Final = 1_200
@@ -371,13 +500,14 @@ PROPERTY_CELLS: Final[dict[str, tuple[str, ...]]] = {
     "interval_calibration": (
         *(
             cell(arm, e, CALIBRATION_N, "declared")
-            for arm in LADDER_ARMS
+            for arm in CORRECT_ARMS
             for e in CALIBRATION_ESTIMANDS
         ),
         cell("C-invalid", CONTROL_ESTIMAND, CALIBRATION_N, "plugin_only_control"),
     ),
-    "regimen_bias": tuple(
-        cell(arm, e, n) for arm in LADDER_ARMS for e in ESTIMANDS for n in LADDER
+    "regimen_bias": (
+        *(cell(arm, e, n) for arm in LADDER_ARMS for e in ESTIMANDS for n in LADDER),
+        *(cell(CONTROL_ARM, e, CONTROL_N) for e in CONTROL_ESTIMANDS),
     ),
 }
 
@@ -444,11 +574,16 @@ CONFIGURATION: Final[dict[str, Any]] = {
         "RieszLTMLE (method='riesz_tmle'), regimens s11, s00, d, reference s00, "
         "n_folds=10, random_state=<fit seed>"
     ),
-    "arms": {name: {"representer": arm.representer} for name, arm in ARMS.items()},
+    "arms": {
+        name: {"representer": arm.representer, "outcome": arm.outcome}
+        | ({} if arm.direct else {"mechanism": arm.mechanism})
+        for name, arm in ARMS.items()
+    },
     "glms": (
-        "unpenalized logistic regression by Newton: node-2 outcome on (1, W, L1, 1(W > 0)); "
-        "node-1 pseudo-outcome quasi-binomial on a cubic in W each side of 0; mechanisms on "
-        "main terms"
+        "unpenalized logistic regression by Newton: node-2 outcome on (1, W, L1, 1(W > 0)) "
+        "('outcome') or (1, W, 1(W > 0)) ('outcome_wrong'); node-1 pseudo-outcome "
+        "quasi-binomial on a sextic in W each side of 0; mechanisms on main terms "
+        "('mechanism') or an intercept ('intercept')"
     ),
     "ladder": list(LADDER),
     "truths": dict(TRUTHS),

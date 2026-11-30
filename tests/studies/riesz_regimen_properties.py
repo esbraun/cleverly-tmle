@@ -1,11 +1,16 @@
 """Repeated-sampling properties of the ``riesz-regimen`` draft (R1 plan 5.4).
 
-Two draw groups, each on its own named stream (``stream_seed(record, "property_sample",
+Three draw groups, each on its own named stream (``stream_seed(record, "property_sample",
 group, n, replicate)``, fit seed under ``"fit_seed"``):
 
 ``ladder`` (n = 1,000, 2,000, 4,000)
-    One law-RL draw fits A-both and D-both with one fit seed. It writes the ``regimen_bias``
-    cells of every arm, estimand and rung, and the calibration positives at n = 2,000.
+    One law-RL draw fits A-both, D-both, A-Qwrong and D-Qwrong with one fit seed. It writes
+    the ``regimen_bias`` positives of every such arm, estimand and rung, and the calibration
+    positives of A-both and D-both at n = 2,000.
+``bothwrong`` (n = 4,000)
+    C-bothwrong (intercept-only mechanisms, node-2 outcome without ``L1``) on ``s00``, ``d``
+    and the contrast: ``regimen_bias`` controls, whose bias interval must lie wholly outside
+    0.25.
 ``invalid`` (n = 2,000)
     A-both read with the plug-in-only SE on the contrast (C-invalid), which must fail
     calibration.
@@ -13,8 +18,9 @@ group, n, replicate)``, fit seed under ``"fit_seed"``):
 Verdicts (:func:`summarize_properties`): calibration on the control-variate leg (plan 5.1;
 :func:`~tests.studies.riesz_sizing.cv_verdicts`, the empirical verdict kept beside it) on the
 positives, and its interval wholly below the band for C-invalid, with the leg's condition
-re-run on the run's rows (``oracle_condition``); the shared bias-row rule on ``regimen_bias``
-(a standardized-bias interval inside 0.25). Reported, with no verdict: D-both's mean SE over
+re-run on the run's rows (``oracle_condition``); the shared bias-role rule on
+``regimen_bias`` (a positive's standardized-bias interval inside 0.25, a control's wholly
+outside it). Reported, with no verdict: D-both's mean SE over
 A-both's per rung and estimand (``direct_analytic_se``) and the ``c1`` edge shares
 (``c1_edges``).
 
@@ -58,6 +64,7 @@ ROW_COLUMNS: Final[tuple[str, ...]] = (*tools.ORACLE_COLUMNS, *tools.EDGE_COLUMN
 #: The draw groups and their sizes.
 GROUPS: Final[tuple[tuple[str, int], ...]] = (
     *(("ladder", n) for n in study.LADDER),
+    ("bothwrong", study.CONTROL_N),
     ("invalid", study.CALIBRATION_N),
 )
 
@@ -69,13 +76,18 @@ def _cells(group: str, n: int) -> list[tuple[str, str, str, str, str]]:
     if group == "invalid":
         name = study.cell("C-invalid", study.CONTROL_ESTIMAND, n, "plugin_only_control")
         return [("interval_calibration", name, "control", "A-both", study.CONTROL_ESTIMAND)]
+    if group == "bothwrong":
+        return [
+            ("regimen_bias", study.cell(study.CONTROL_ARM, e, n), "control", study.CONTROL_ARM, e)
+            for e in study.CONTROL_ESTIMANDS
+        ]
     out = [
         ("regimen_bias", study.cell(arm, e, n), "positive", arm, e)
         for arm in study.LADDER_ARMS
         for e in study.ESTIMANDS
     ]
     if n == study.CALIBRATION_N:
-        for arm in study.LADDER_ARMS:
+        for arm in study.CORRECT_ARMS:
             for e in study.CALIBRATION_ESTIMANDS:
                 name = study.cell(arm, e, n, "declared")
                 out.append(("interval_calibration", name, "positive", arm, e))
@@ -83,7 +95,11 @@ def _cells(group: str, n: int) -> list[tuple[str, str, str, str, str]]:
 
 
 def _arms(group: str) -> tuple[str, ...]:
-    return ("A-both",) if group == "invalid" else study.LADDER_ARMS
+    if group == "invalid":
+        return ("A-both",)
+    if group == "bothwrong":
+        return (study.CONTROL_ARM,)
+    return study.LADDER_ARMS
 
 
 def _draw(key: _Key) -> pd.DataFrame:
@@ -188,7 +204,7 @@ def reported_rows(rows: pd.DataFrame) -> list[dict[str, Any]]:
         for e in study.ESTIMANDS:
             means = {
                 arm: float(rows.loc[rows["cell"] == study.cell(arm, e, n), "std_error"].mean())
-                for arm in study.LADDER_ARMS
+                for arm in study.CORRECT_ARMS
             }
             out.append(
                 {
