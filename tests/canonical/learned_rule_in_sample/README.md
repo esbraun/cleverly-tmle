@@ -9,7 +9,7 @@ one rule (van der Laan and Luedtke 2015, Theorem 5, conditions C3a, C4a and C5a)
 
 | part | declaration |
 | --- | --- |
-| learners | outcome: `InteractionLogistic`, RM30's interaction logistic regression on `(A, W1, W2)` in a class marked `cleverly_learner_family = "parametric"`; treatment: RM30's logistic regression on `(W1, W2)`. Every fit's support key is checked: `splitting ("in_sample",)`, both learner families `parametric` |
+| learners | outcome: `InteractionLogistic`, RM30's interaction logistic regression on `(A, W1, W2)` in a class marked `cleverly_learner_family = "parametric"`; treatment: RM30's logistic regression on `(W1, W2)`. Every fit's support key is checked: `splitting ("in_sample",)`, both learner families `parametric` (now `donsker`) |
 | scenarios | RM30 `non_exceptional` (correctly specified) and `misspecified_limit` (the outcome model cannot represent the blip; the correct treatment model carries the remainder), one size n = 2,000 |
 | primary | 14,400 replications of each law. The count is set by the bias leg: the readings of the optimism bias are +0.12 error SDs (`non_exceptional`, 4,000 pilot draws) and +0.21 (`misspecified_limit`, 8,000 pilot and design-review probe draws pooled), and 14,400 is the smallest multiple of 400 at which both 99% intervals of the mean error fall inside 0.25 SD with predictive probability 0.95 (0.9529). The first declaration read the pilot alone and set 8,400; the pooled reading moved it before any run (design record, D6) |
 | stored variance | `{n (n - 1)}^-1 sum_i (phi_i - phibar)^2` with `phi_i = Z_i - psi`, `phibar = 0` to solver tolerance; a factor `n / (n - 1) = 1.0005` over `n^-2 sum_i phi_i^2`. The interval is `psi +/- 1.96 SE` |
@@ -25,7 +25,8 @@ one rule (van der Laan and Luedtke 2015, Theorem 5, conditions C3a, C4a and C5a)
 
 Declared before any run (`SUPPORT_OPTIONS` in `tests/studies/learned_rule_in_sample.py`). The
 registering change adds a P11 row with `splitting` `in_sample` and the options
-`outcome_learner_family = "parametric"` and `treatment_learner_family = "parametric"` if and only
+`outcome_learner_family = "parametric"` and `treatment_learner_family = "parametric"` (renamed
+`donsker` by X129, which changes no fit) if and only
 if these verdicts pass as declared: the primary performance tests of both laws (bias leg,
 coverage floor, SE sanity), every `interval_calibration` verdict, and the `targeting_necessity`
 verdicts. No cell fits a rule learner or passes `treatment_probabilities=`, so the row declares
