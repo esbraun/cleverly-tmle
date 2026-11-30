@@ -3691,7 +3691,8 @@ law is often rejected: in a pre-study measurement on the X130 study's law at `n 
 `R = 120`, `sd(log rho)` was 0.135 to 0.154 and valid pipelines were rejected in 43% to 50% of data
 sets. The X130 study's subsample cell will register these rates. A small p-value is a reason to look
 further. The record reads the largest fraction. A scalar `subset_fraction` on a point fit is a
-reading too: [Verdicts and evidence](#verdicts-and-evidence) gives the measurement.
+reading too: "Verdicts and evidence" under
+[Refutation operations](#refutation-operations) gives the measurement.
 
 `learners(checks=("subsample",))` uses `(0.7, (b + 0.5) / n)` with `b = max(200, ceil(n^(2/3)))`
 when `4b <= n`, and 0.7 alone otherwise (`_subsample_ladder.py`). The small rung reads the reported
@@ -3904,7 +3905,7 @@ on a fit inside a calibrated scope. Every other test prints its numbers with `pa
 [longitudinal refutation study](method-evidence/refuter-calibration-longitudinal.md) calibrates
 the placebo, subset and negative-control rules on seven configurations. Its subset rows were
 withdrawn, so the subset test on a longitudinal fit is a reading: see
-[Verdicts and evidence](#verdicts-and-evidence).
+"Verdicts and evidence" under [Refutation operations](#refutation-operations).
 
 | test | longitudinal draw | reference |
 | --- | --- | --- |
