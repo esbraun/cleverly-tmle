@@ -240,11 +240,22 @@ def test_a_summary_has_a_heading_a_table_and_fits_the_width(key: str, detail: st
 
 
 #: The fixtures whose unbreakable cells pass :data:`WIDTH`: the all-experimental in-sample
-#: SNMM table, whose long coefficient names and df column cannot print narrower than 85.
+#: SNMM table, whose long coefficient names and df column cannot print narrower than 85, and
+#: the exposure rankings fitted in sample by a tree (X129, B2), whose support column joins the
+#: df and adjusted p-value columns and cannot print narrower than 88.
 WIDER_THAN_WIDTH: frozenset[tuple[str, str]] = frozenset(
     {
         ("longitudinal_records:snmm_in_sample", "short"),
         ("longitudinal_records:snmm_in_sample", "full"),
+        *(
+            (f"point_methods:{case}", detail)
+            for case in (
+                "exposure ranking",
+                "exposure ranking under bh",
+                "exposure ranking without fits",
+            )
+            for detail in ("short", "full")
+        ),
     }
 )
 

@@ -157,7 +157,7 @@ class TestTheRegimenDeclarationIsRequired:
             PATHWISE,
             "data-adaptive target",
             # The shared text names the longitudinal route, LearnedRegimen, beside the point one.
-            "For two longitudinal nodes, LTMLE(regimens=LearnedRegimen()) estimates the value",
+            "For two or more longitudinal nodes, LTMLE(regimens=LearnedRegimen()) estimates the value",
             "A DynamicRegimen with rule_kind='estimated' is refused for the same reason",
         )
 

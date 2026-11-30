@@ -293,6 +293,9 @@ class OraclePointHazard(BaseEstimator):
 class QuadraticOutcome(BaseEstimator):
     """The correctly specified logistic regression on ``[A, A^2, W1, W2]``."""
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> QuadraticOutcome:
         self.model_ = QuasiBinomialGLM().fit(self._design(X), y, sample_weight=sample_weight)
         self.classes_ = np.array([0.0, 1.0])

@@ -3366,3 +3366,32 @@ def test_a_killed_accounting_worker_fails_the_call_rather_than_hang(
     with pytest.raises(BrokenProcessPool):
         items: Any = [0, 1, 2]
         property_failures._account_in_forks(None, items, 0.1, n_jobs=2)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("truth_varies", [False, True])
+def test_shared_ratio_draws_are_each_frame_s_own(truth_varies: bool) -> None:
+    """``ratio_draws_each`` returns, byte for byte, what ``ratio_draws`` returns for each frame."""
+    from tests.studies.evidence.properties import ratio_draws, ratio_draws_each
+
+    rng = np.random.default_rng(5)
+    group = pd.DataFrame(
+        {
+            "estimate": rng.normal(size=301),
+            "std_error": rng.uniform(0.5, 1.5, size=301),
+            "truth": rng.normal(size=301) if truth_varies else 0.0,
+            "n": 400,
+            "property": "interval_calibration",
+            "cell": "c",
+        }
+    )
+    frames = [
+        frame for _, frame in property_failures.se_ratio_sets(group, 4, truth_varies=truth_varies)
+    ]
+    each = ratio_draws_each(frames, replicates=1_300, seed=9, bound=0.8, truth_varies=truth_varies)
+    for frame, draws in zip(frames, each, strict=True):
+        alone = ratio_draws(frame, replicates=1_300, seed=9, bound=0.8, truth_varies=truth_varies)
+        assert draws.keys() == alone.keys()
+        for name in alone:
+            assert draws[name].tobytes() == alone[name].tobytes(), name
+    with pytest.raises(ValueError, match="one length"):
+        ratio_draws_each([frames[0], frames[0].iloc[1:]], replicates=10, seed=9)

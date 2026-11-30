@@ -94,6 +94,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
         SensitivityFacade,
         ValidationReport,
     )
+    from ..learners.kept import FittedLearners
     from ..validation.score import ScoreCheck
     from .ctmle import CTMLEDerivativeFit, CTMLEOutcomeAdaptiveFit, CTMLESelection
 
@@ -651,6 +652,15 @@ class TMLEResult:
         thing to compute a reported number from.  Use :attr:`repeats` for the latter.
         """
         return self.repeats[0].nuisance
+
+    @property
+    def fitted_learners(self) -> FittedLearners | None:
+        """The first draw's fitted fold learners under ``keep_learners=True``, else ``None``.
+
+        Each draw's are on :attr:`repeats` (``result.repeats[r].nuisance.fitted_learners``);
+        see :mod:`cleverly.learners.kept`.
+        """
+        return self.repeats[0].nuisance.fitted_learners
 
     @property
     def fluctuations(self) -> dict[str, Fluctuation]:

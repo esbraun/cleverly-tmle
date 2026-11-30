@@ -601,6 +601,9 @@ class CellMeans(BaseEstimator):
     quietly become an approximation.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> CellMeans:
         matrix = np.asarray(X, dtype=float)
         target = np.asarray(y, dtype=float).reshape(-1)

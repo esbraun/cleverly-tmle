@@ -243,6 +243,7 @@ def continuous_kwargs(method: Any) -> dict[str, Any]:
     ``"covariance"``. ``hazard_library`` and ``censoring_library`` left at ``None`` take the
     default library of three Cox models.
     """
+    from ..learners._keeping import CONTINUOUS_REFUSAL, refuse_keeping
     from ..methods import SHORTCUTS, TMLEMethod, _differs_from_default
 
     if type(method) is not TMLEMethod:
@@ -254,6 +255,8 @@ def continuous_kwargs(method: Any) -> dict[str, Any]:
             alternative=_ALTERNATIVE,
             roadmap=ROADMAP,
         )
+    if method.runtime.keep_learners:
+        refuse_keeping(CONTINUOUS_REFUSAL.format(cls="ContinuousSurvivalTMLE"))
     defaults = TMLEMethod()
     refused = []
     for group in _GROUPS:

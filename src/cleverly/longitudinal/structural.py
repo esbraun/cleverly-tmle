@@ -105,8 +105,11 @@ from ..inference.results import (
     smooth_contrast,
     sole_estimate,
 )
+from ..learners._keeping import check_keep_learners, keeps_learners, kept_as
+from ..learners._keeping import draw as keeping_draw
 from ..learners.crossfit import Folds, _fresh_seed, check_integrity, random_partition
 from ..learners.glm import GLM
+from ..learners.kept import FittedLearners
 from ..learners.library import _validate_learner
 from ..learners.super_learner import SuperLearner, resolve_learner
 from ..provenance import Provenance, fingerprint_array
@@ -634,6 +637,12 @@ class _Learners:
                 )
         return self._cache[key]
 
+    def field(self, role: str) -> str:
+        """The method field a role's learner is read from, for its kept key."""
+        if role == "regression" and self._specs["regression"] is None:
+            role = "outcome"
+        return f"{role}_learner"
+
     @property
     def used(self) -> list[Learner]:
         return list(self._cache.values())
@@ -691,18 +700,19 @@ def _regress(
     # for a binary outcome.  Any regression is the regression learner's, which defaults to the
     # outcome learner, because a treatment learner may be a classifier that takes no target
     # outside {0, 1}.
-    predictions, diagnostics = cross_fit_predictions(
-        learners.get(role if classification else "regression", task),
-        design,
-        target,
-        data.weights,
-        folds,
-        task=task,  # type: ignore[arg-type]
-        predict_designs={"history": design},
-        groups=data.cluster,
-        n_jobs=1,
-        constant_folds=constant if classification else None,
-    )
+    with kept_as(role=learners.field(role if classification else "regression")):
+        predictions, diagnostics = cross_fit_predictions(
+            learners.get(role if classification else "regression", task),
+            design,
+            target,
+            data.weights,
+            folds,
+            task=task,  # type: ignore[arg-type]
+            predict_designs={"history": design},
+            groups=data.cluster,
+            n_jobs=1,
+            constant_folds=constant if classification else None,
+        )
     sink.n_constant += len(constant)
     sink.diagnostics.extend(diagnostics)
     return np.asarray(predictions["history"], dtype=float)
@@ -726,9 +736,12 @@ def _fit_nuisances(
     y = np.asarray(data.outcome, dtype=float)
     codings = {node.time: _coding(data, node.time) for node in nodes}
     for t in range(1, len(nodes) + 1):
-        sink.q.append(
-            _regress(data, learners, "outcome", _outcome_design(data, t), y, folds, n_jobs, sink)
-        )
+        with kept_as(nuisance="outcome", node=t):
+            sink.q.append(
+                _regress(
+                    data, learners, "outcome", _outcome_design(data, t), y, folds, n_jobs, sink
+                )
+            )
         design = _treatment_design(data, t)
         cache: dict[tuple[int, tuple[_Factor, ...], int], FloatArray] = {}
         for j in range(t, len(nodes) + 1):
@@ -742,16 +755,22 @@ def _fit_nuisances(
                 for l in range(node.d):
                     key = (j, rest, l)
                     if key not in cache:
-                        cache[key] = _regress(
-                            data,
-                            learners,
-                            "treatment",
-                            design,
-                            undetermined * codings[j][:, l],
-                            folds,
-                            n_jobs,
-                            sink,
-                        )
+                        with kept_as(
+                            nuisance="treatment",
+                            node=t,
+                            horizon=j,
+                            component=_factor_label(rest, l),
+                        ):
+                            cache[key] = _regress(
+                                data,
+                                learners,
+                                "treatment",
+                                design,
+                                undetermined * codings[j][:, l],
+                                folds,
+                                n_jobs,
+                                sink,
+                            )
                     mean[:, k * node.d + l] = determined * cache[key]
             sink.m[(t, j)] = mean
         if not nodes[t - 1].continuous:
@@ -1323,6 +1342,10 @@ class StructuralNestedMean:
         A label for the provenance record.
     n_jobs : int, default=1
         Workers for the nuisance fits.
+    keep_learners : bool, default=False
+        Keep each fold's fitted nuisance learner on the result, as
+        ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
+        Keeping changes no reported number.
     msm : None
         Refused.  A working model over regimens is declared on ``LTMLE`` or ``SDR``.
     pseudo_learner : None
@@ -1396,6 +1419,7 @@ class StructuralNestedMean:
         random_state: int | None = None,
         run_id: str | None = None,
         n_jobs: int = 1,
+        keep_learners: bool = False,
         msm: Any = None,
         pseudo_learner: Any = None,
         censoring_learner: Any = None,
@@ -1450,10 +1474,12 @@ class StructuralNestedMean:
         self.random_state = random_state
         self.run_id = run_id
         self.n_jobs = n_jobs
+        self.keep_learners = check_keep_learners(keep_learners)
 
     # ------------------------------------------------------------------ fit
 
     @records_fit
+    @keeps_learners
     def fit(
         self,
         data: Any,
@@ -1564,7 +1590,8 @@ class StructuralNestedMean:
             random_state=fit_seed,
             regression=self.regression_learner,
         )
-        nuisances = _fit_nuisances(prepared, nodes, learners, folds, self.n_jobs)
+        with keeping_draw(folds, self) as kept:
+            nuisances = _fit_nuisances(prepared, nodes, learners, folds, self.n_jobs)
         stage = _build_stage(prepared, nodes, nuisances)
         eigenvalues = self._check_positivity(nodes, stage, prepared)
         solution = _solve(stage, prepared.weights)
@@ -1621,6 +1648,7 @@ class StructuralNestedMean:
             static_regimens=regimens,
             estimator=self._template(),
             label=SNMM_LABEL,
+            fitted_learners=None if kept is None else kept.learners,
         )
         record_fit(classification, result, source="StructuralNestedMean.fit")
         return result
@@ -1790,6 +1818,8 @@ class StructuralNestedMean:
         """The configured copy :meth:`refit` fits."""
         settings = copy.copy(self)
         settings.simultaneous = False
+        # A refit is not the reported fit: it keeps no learners.
+        settings.keep_learners = False
         if random_state is not None:
             settings.random_state = int(random_state)
         if frozen_folds is not None:
@@ -2344,6 +2374,9 @@ class StructuralNestedMeanResult:
     fit_warnings : tuple of FitWarning
         The package warnings the fit raised, in first-seen order. Set by the fit entry
         point.
+    fitted_learners : FittedLearners or None
+        Each fold's fitted nuisance learners under ``keep_learners=True``
+        (:class:`~cleverly.learners.kept.FittedLearners`), else ``None``.
 
     Attributes
     ----------
@@ -2373,6 +2406,7 @@ class StructuralNestedMeanResult:
     #: The warnings the fit raised (:mod:`cleverly._warnings`), so a summary printed later
     #: still names them.
     fit_warnings: tuple[FitWarning, ...] = ()
+    fitted_learners: FittedLearners | None = field(default=None, repr=False, compare=False)
     #: Assessment results keyed by operation and normalized arguments. ``init=False``, as
     #: on :class:`~cleverly.longitudinal.LongitudinalResult`, so a mapping handed to the
     #: constructor by ``dataclasses.replace`` cannot answer for another fit.
@@ -3053,3 +3087,9 @@ def snmm(
         family=family,
         continuous_treatment=continuous_treatment,
     )
+
+
+def _factor_label(rest: tuple[_Factor, ...], level: int) -> str:
+    """The kept-learner name of one treatment-side regression: its factors and coding level."""
+    factors = "*".join(f"{f.kind}{f.node}.{f.index}" for f in rest) or "1"
+    return f"{factors}[{level}]"

@@ -1628,22 +1628,6 @@ def _long_cases() -> tuple[RowCase, ...]:
     seeded(
         "G07", "few-cluster-cross-fitted-ltmle", few, "few_cluster_crossfit_ltmle.py:192", few, 800
     )
-    # few-cluster-adaptive-learners: the study's own gated fits with the default learner
-    # library, stopped where the classifier reads the key. Stacked TMLE lands on T11.stacked
-    # below 40 clusters and cross-fitted LTMLE on G07. At 40 clusters the stacked fit is on the
-    # clustered tier, whose row T10.unweighted rests on its own unequal-size evidence.
-    for row, fit, law, clusters in (
-        ("T11.stacked", "tmle_stacked", "equal10", 20),
-        ("G07", "ltmle_crossfit", "equal40", 20),
-    ):
-        observed(
-            row,
-            "few-cluster-adaptive-learners",
-            f"{fit}__{law}__j{clusters}__t_reference",
-            "few_cluster_adaptive_learners.py:452",
-            lambda study, law=law, clusters=clusters: study.draw(law, clusters, 0),
-            lambda study, frame, fit=fit: study.fit_one(fit, frame),
-        )
     cat = "categorical_end_of_study"
     seeded(
         "G08.in_sample",
@@ -2833,7 +2817,7 @@ def _learned_rule_optimal_compositions_cases() -> tuple[RowCase, ...]:
 
 
 def _learned_regimen_cases() -> tuple[RowCase, ...]:
-    """The case of ``learned-regimen-ltmle`` (X11 PR K, X11 (b)).
+    """The cases of ``learned-regimen-ltmle`` (X11 PR K, X11 (b)) and its three-node study.
 
     It runs the study's own declared fit, ``LTMLE(LearnedRegimen(), n_folds=10)`` with the
     declared learners, on a draw of its law at the declared size, up to the classifier (G47).
@@ -2848,6 +2832,24 @@ def _learned_regimen_cases() -> tuple[RowCase, ...]:
             module,
             lambda study: study.draw(2_000, 0),
             lambda study, frame: study.fit(frame, "declared", 0),
+        ),
+        _observed(
+            "G66",
+            "learned-regimen-ltmle-three-node",
+            "three_node",
+            "_learned_regimen_k3_law.py:532",
+            "_learned_regimen_k3_law",
+            lambda study: study.draw(3_200, 0),
+            lambda study, frame: study.fit(frame, "declared", 0),
+        ),
+        _observed(
+            "G66",
+            "learned-regimen-ltmle-three-node-adaptive",
+            "adaptive_three_node",
+            "_learned_regimen_k3_law.py:532",
+            "_learned_regimen_k3_law",
+            lambda study: study.draw(3_200, 0),
+            lambda study, frame: study.fit(frame, "adaptive", 0),
         ),
     )
 

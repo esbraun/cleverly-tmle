@@ -15,6 +15,9 @@ that truth.
 [A truth that varies by replication](../../development/method-benchmarking.md#a-truth-that-varies-by-replication)
 gives the rule.
 
+The [three-node study](learned-regimen-ltmle-three-node.md) measures the same estimator at three
+nodes.
+
 **No canonical implementation is compared.** No maintained package fits a learned two-node regimen
 by cross-validated TMLE. A zero-row equivalence artifact records the absence of a comparator.
 
@@ -217,7 +220,7 @@ committed results and checked at the precision printed.
 | The outcome regressions are approximations | The node-2 learner is a correct model of each stratum in the Q-learning that learns the rules. The estimator's own outcome regressions pool the followers' strata with no treatment column, so the logistic and the cubic node-1 learner are approximations there. `squared_w1` adds a misspecified node-1 learner with $g$ correct, and claims coverage only |
 | Targeting necessity | Targeting removes the plug-in's bias for `squared_w1`, a limit bias, and for the declared learners, a finite-sample bias at n = 2,000 whose limit is about 0 |
 | A margin at both nodes | The law's limit rules have a margin. A learner whose limit rule has no margin gives a nonregular target whose interval under-covers, and no cell measures that regime |
-| Compositions outside the row | Node bounds, `ratio_trim=`, a stopping rule, `treatment_probabilities=`, an uncensored panel and a continuous outcome with `q_bounds=` read experimental. More than two nodes, `repeats` above 1, `n_folds=1`, weights, clusters, a selecting node-1 learner and the refit surfaces refuse |
+| Compositions outside the row | Node bounds, `ratio_trim=`, a stopping rule, `treatment_probabilities=`, an uncensored panel and a continuous outcome with `q_bounds=` read experimental. More than two nodes are keyed apart (row `G66` at three); `repeats` above 1, `n_folds=1`, weights, clusters, a selecting node-1 learner and the refit surfaces refuse |
 
 ## Reproduction
 

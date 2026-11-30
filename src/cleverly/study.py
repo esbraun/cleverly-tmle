@@ -301,6 +301,10 @@ class CausalResult(Protocol):
         Saved diagnostic and sensitivity artifacts.
     assessment_family : str
         Result-owned capability family declaration.
+    fitted_learners : FittedLearners or None
+        The reported fit's fold learners under ``keep_learners=True``
+        (:mod:`cleverly.learners.kept`), else ``None``. A family that keeps none returns
+        ``None``.
     estimate : ParameterEstimate
         The sole parameter estimate. A concrete result raises ``ValueError`` here when it
         reports more than one parameter, so ``isinstance`` does not presence-check it.
@@ -325,6 +329,7 @@ class CausalResult(Protocol):
     provenance: Any
     assessment_cache: Mapping[str, Any]
     assessment_family: str
+    fitted_learners: Any
 
     if TYPE_CHECKING:  # pragma: no cover - kept out of the runtime presence check
 
@@ -5871,13 +5876,14 @@ class ExplicitAdjustmentProvider:
         assert isinstance(design, (LongitudinalTreatment, TimeToEvent, LongPanel))
         if isinstance(estimand, LEARNED_RULE_ESTIMANDS):
             raise CapabilityError(
-                f"{type(estimand).__name__} is a point-treatment target. A learned two-node "
+                f"{type(estimand).__name__} is a point-treatment target. A learned "
                 "regimen (X11 (b)) has no study estimand: CausalStudy.identify does not "
                 "declare one (X11 (b2) in docs/roadmap.md).",
                 reason=RefusalReason.IMPLEMENTATION_GAP,
                 alternative=(
                     "LTMLE(regimens=LearnedRegimen()) from cleverly.longitudinal fits a learned "
-                    "two-node regimen, and DynamicRegimen(..., rule_kind='known') a fixed one."
+                    "regimen at two or more nodes, and DynamicRegimen(..., rule_kind='known') a "
+                    "fixed one."
                 ),
                 roadmap="X11",
             )

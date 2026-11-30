@@ -209,6 +209,9 @@ def oracle_density(cell: str, frame: pd.DataFrame) -> OracleDose:
 class LogisticResponse(BaseEstimator):
     """The correctly specified logistic regression of a binary indicator on its design."""
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> LogisticResponse:
         self.model_ = QuasiBinomialGLM().fit(
             np.asarray(X, dtype=float), np.asarray(y, dtype=float), sample_weight=sample_weight

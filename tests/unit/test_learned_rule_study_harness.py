@@ -135,6 +135,11 @@ class TestTheSeedRules:
         # X11's learned-rule-ovb-limits (X11 (n2)) adds 24,000 primary and 42,000 property
         # seeds, none of which equals another X11 study's seed
         # (``test_learned_rule_ovb_limits_design``).
+        # X11's learned-regimen-ltmle-three-node (X11 (b2)(1)) adds 1,200 primary and 15,600
+        # property seeds, and its adaptive arm learned-regimen-ltmle-three-node-adaptive 1,200
+        # primary and 8,400 property seeds, none of which equals another X11 study's seed
+        # (``test_learned_regimen_three_node_design``,
+        # ``test_learned_regimen_three_node_adaptive_design``).
         assert len(declared) == (
             46_310
             + 6_000
@@ -155,6 +160,8 @@ class TestTheSeedRules:
             + 73_200
             + 16_800
             + 66_000
+            + 16_800
+            + 9_600
         )
         for study in (
             gated,

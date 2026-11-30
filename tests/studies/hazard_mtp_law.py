@@ -686,6 +686,9 @@ def efficiency_sd(law: Law, target: Target) -> float:
 class _Logistic(BaseEstimator, ClassifierMixin):
     """An unpenalised logistic regression on the columns :meth:`_features` picks."""
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def _features(self, X: Any) -> np.ndarray:
         return np.asarray(X, dtype=float)
 
@@ -726,6 +729,9 @@ class HazardLogistic(_Logistic):
         The law's kind.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(self, kind: str = "levels") -> None:
         self.kind = kind
 
@@ -741,6 +747,9 @@ class HazardLogistic(_Logistic):
 class NoWLogistic(HazardLogistic):
     """The wrong hazard learner: unpenalised logistic on the dose (and the arm), no ``W``."""
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def _features(self, X: Any) -> np.ndarray:
         return super()._features(X)[:, 2:]
 
@@ -751,6 +760,9 @@ class LevelsTreatment(_Logistic):
     The law's log odds of level ``a`` against level ``0`` are linear in ``W``, so the model is
     correct, with fifteen coefficients over forty free cell probabilities.
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def _features(self, X: Any) -> np.ndarray:
         matrix = np.asarray(X, dtype=float)
@@ -767,6 +779,9 @@ class CensoringLogistic(_Logistic):
     kind : str
         The law's kind.
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def __init__(self, kind: str = "levels") -> None:
         self.kind = kind
@@ -787,6 +802,9 @@ class RatioLogistic(_Logistic):
     :math:`\\log g(a - \\delta \\mid f, W) - \\log g(a \\mid f, W)`, linear in ``a`` and ``W``
     under a Gaussian location model with a constant scale.
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
 
 class GaussianDoseHazard(BaseEstimator):

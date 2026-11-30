@@ -318,6 +318,15 @@ from ..interventions.policy import (
     whole_vector_refusal,
 )
 from ..learners._fitting import Task, infer_task
+from ..learners._keeping import (
+    DrawHandle,
+    check_keep_learners,
+    continued_by,
+    keeps_learners,
+    not_kept,
+    reopened,
+)
+from ..learners._keeping import draw as keeping_draw
 from ..learners.crossfit import (
     _POST_DRAW_REMEDY,
     CrossFitPlan,
@@ -1335,6 +1344,10 @@ class TMLE:
     random_state, n_jobs:
         Reproducibility and parallelism. ``n_jobs`` also runs the jackknife refits in
         parallel.
+    keep_learners:
+        ``True`` keeps each fold's fitted learner of every nuisance, in every draw, on the
+        result as ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
+        ``False`` (default) keeps none. Keeping changes no reported number.
 
     Notes
     -----
@@ -1574,6 +1587,7 @@ class TMLE:
         run_id: str | None = None,
         n_jobs: int = 1,
         cluster_variance: ClusterVariance = "influence_curve",
+        keep_learners: bool = False,
     ) -> None:
         if not isinstance(outcome_by_arm, (bool, np.bool_)):
             raise MethodConfigurationError(
@@ -1657,6 +1671,7 @@ class TMLE:
         self.iterate = iterate
         self.random_state = random_state
         self.n_jobs = n_jobs
+        self.keep_learners = check_keep_learners(keep_learners)
         self.cluster_variance = cluster_variance
         self._validate_settings()
 
@@ -1977,6 +1992,7 @@ class TMLE:
     # ------------------------------------------------------------------- fit
 
     @records_fit
+    @keeps_learners
     def fit(
         self,
         data: Any,
@@ -2143,7 +2159,8 @@ class TMLE:
         )
         resolved = self._resolved(prepared)
         resolved._warn_dose_clusters(prepared)
-        return resolved._fit_prepared(prepared)
+        with continued_by(resolved):
+            return resolved._fit_prepared(prepared)
 
     def _fit_levels(self, data: CausalData, levels: Sequence[float]) -> TMLEResultSet:
         """:meth:`fit` on prepared data with an intermediate, at the levels ``levels`` only.
@@ -2157,7 +2174,8 @@ class TMLE:
         prepared = self._prepare_for_fit(data, **_fit_defaults())
         resolved = self._resolved(prepared)
         resolved._warn_dose_clusters(prepared)
-        return resolved._fit_prepared(prepared, levels)
+        with continued_by(resolved):
+            return resolved._fit_prepared(prepared, levels)
 
     def _fit_prepared(
         self, prepared: CausalData, levels: Sequence[float] = (0.0, 1.0)
@@ -3073,15 +3091,13 @@ class TMLE:
         scaler = self._scaler(data)
         draws = []
         for folds, seed in self._repeat_draws(data, estimands):
-            draws.append(
-                (
-                    folds,
-                    self._fit_nuisances(
-                        data, folds, scaler, levels[0], tuple(levels[1:]), seed=seed
-                    ),
-                    seed,
+            with keeping_draw(folds, self) as kept:
+                nuisance = self._fit_nuisances(
+                    data, folds, scaler, levels[0], tuple(levels[1:]), seed=seed
                 )
-            )
+            if kept is not None:
+                nuisance = replace(nuisance, fitted_learners=kept.learners)
+            draws.append((folds, nuisance, seed))
         return scaler, tuple(draws)
 
     def refit(
@@ -3853,6 +3869,7 @@ class TMLE:
         )
 
         extra: dict[str, Any] = {}
+        handles: list[DrawHandle | None] = []
         if shared is not None:
             scaler, pooled = shared
             fold_draws = [folds for folds, _, _ in pooled]
@@ -3867,9 +3884,13 @@ class TMLE:
             draw_seeds = [seed for _, seed in draws]
             nuisances = []
             for index, (folds, seed) in enumerate(draws):
-                nuisance, draw_extra = self._nuisances(
-                    data, folds, scaler, config, intermediate_value, seed=seed
-                )
+                with keeping_draw(folds, self) as kept:
+                    handles.append(kept)
+                    nuisance, draw_extra = self._nuisances(
+                        data, folds, scaler, config, intermediate_value, seed=seed
+                    )
+                if kept is not None:
+                    nuisance = replace(nuisance, fitted_learners=kept.learners)
                 nuisances.append(nuisance)
                 if index == 0:
                     extra = draw_extra
@@ -3883,7 +3904,7 @@ class TMLE:
         per_repeat: list[dict[str, ParameterEstimate]] = []
         repeats: list[RepeatFit] = []
         details: list[CVTargeting | None] = []
-        for nuisance, seed in zip(nuisances, draw_seeds, strict=True):
+        for index, (nuisance, seed) in enumerate(zip(nuisances, draw_seeds, strict=True)):
             # ``_retarget_detailed`` applies ``_inference_status`` to what it returns, and to
             # both fold-level reports, so ``per_repeat``, ``median_estimates``,
             # ``result.repeats`` and ``result.cv_targeting`` all carry it.
@@ -3897,8 +3918,10 @@ class TMLE:
                 g_bounds_conditional=config.g_bounds_conditional,
                 classification=classification,
             )
-            # The record is read before the median, so each draw keeps its own status.
-            estimates, fluctuations, detail, draw_record = self._targeted_draw(data, retarget)
+            # The record is read before the median, so each draw keeps its own status. A
+            # targeting step that refits a nuisance (a reduced regression) files into the draw.
+            with reopened(handles[index] if handles else None):
+                estimates, fluctuations, detail, draw_record = self._targeted_draw(data, retarget)
             per_repeat.append(estimates)
             repeats.append(
                 RepeatFit(
@@ -4158,6 +4181,7 @@ class TMLE:
         if codes.size < 2 or not any(item.supplies_inference for item in estimates.values()):
             return estimates
         refitter = copy.copy(self)
+        refitter.keep_learners = False
         refitter.cluster_variance = "influence_curve"
         refitter.simultaneous = False
         refitter.n_jobs = 1
@@ -4166,7 +4190,7 @@ class TMLE:
         def one(code: int) -> tuple[int, dict[str, ParameterEstimate] | None, str]:
             keep = leave_one_cluster_out(cluster, code)
             try:
-                with _suppressed():
+                with _suppressed(), not_kept("cluster jackknife refit"):
                     result = refitter.refit(
                         data.subset(keep),
                         intermediate_value=intermediate_value,
