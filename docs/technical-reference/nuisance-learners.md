@@ -414,7 +414,7 @@ show. None returns a verdict that a learner is adequate.
 
 | check | measures | flag rule | blind to |
 | --- | --- | --- | --- |
-| `calibration` | the calibration slope of each out-of-fold nuisance, with one intercept per fold | a Bonferroni interval over the tested models that excludes 1 | a calibrated learner that is the wrong function of the covariates, or too slow |
+| `calibration` | the calibration slope of each out-of-fold nuisance, with one intercept per fold | a Bonferroni interval over the tested models that lies above 0 and excludes 1, or lies wholly below 0 | a calibrated learner that is the wrong function of the covariates, or too slow |
 | `overfit_gap` | one refit with the other evaluation (in sample if the fit is cross-fitted, and the reverse): the estimate gap and each nuisance's in-sample to out-of-fold risk ratio | none; descriptive | bias of the cross-fitted estimate |
 | `drift` | $\Delta(f)$, the mean change of the estimate when every learner trains on a random share $f \in \{1/2, 1/4\}$ of its training rows, on the fit's own folds and seeds. Draws start at 5 per share and stop at a 95% half-width of 0.05 SE or 40 draws | the $\Delta(1/2)$ interval lies wholly beyond $\tau = 0.1$ SE | a learner that converges to the wrong function |
 | `swaps` | the shift and SE ratio of each alternative learner set over 3 seeds, against the fit's own set at the same seeds | none; descriptive | which learner is right |

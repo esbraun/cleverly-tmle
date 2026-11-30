@@ -503,8 +503,10 @@ without fitting.
 
 The first four run by default. `checks="all"` adds the two expensive ones, which are the same
 [refutation tests](refutation.md#check-against-a-known-answer) `learned_plasmode` and the subset
-ladder. `alternatives={"forest": RandomForestClassifier(...)}` chooses the swaps; without it the
-check swaps to the default library and to `GLM` where they differ from yours. A combined report (`result.assess()`) lists these checks but leaves them unrun until you
+ladder. `alternatives=` chooses the swaps. A single learner replaces both nuisance learners, so it must
+suit both tasks (`GLM()` does); a mapping by role swaps each one, as in
+`alternatives={"forest": {"outcome": RandomForestRegressor(), "treatment": RandomForestClassifier()}}`.
+Without it the check swaps to the default library and to `GLM` where they differ from yours. A combined report (`result.assess()`) lists these checks but leaves them unrun until you
 call `learners()` with `checks=`. [Learners as nuisance models](../technical-reference/nuisance-learners.md)
 states what each check assumes and what its flag rule is.
 

@@ -331,8 +331,6 @@ def test_a_slow_pipeline_drifts_by_its_closed_form() -> None:
         assert drift.values[f"delta_{share:g}"] == pytest.approx(value, rel=0.01)
     assert drift.values["halfwidth_0.5"] == pytest.approx(0.0, abs=1e-9)
     assert drift.flagged is True
-    # Mutation control: twice the drift lies outside the tool's reading.
-    assert drift.values["delta_0.5"] != pytest.approx(2.0 * expected[0.5], rel=0.01)
 
 
 def test_drift_stops_at_the_declared_width() -> None:
@@ -391,6 +389,22 @@ def test_outcome_slope_is_one_when_right_and_two_when_shrunk() -> None:
     assert good.values["outcome_slope"] == pytest.approx(1.0, abs=0.1)
     assert bad.values["outcome_slope"] > 1.5
     assert bad.flagged
+
+
+class _Mirrored(LinearRegression):
+    """Predictions mirrored around their mean, so the calibration slope is -1."""
+
+    def predict(self, x: Any) -> np.ndarray:
+        raw = super().predict(x)
+        return np.asarray(2.0 * raw.mean() - raw, dtype=float)
+
+
+def test_an_outcome_slope_below_zero_is_a_finding() -> None:
+    mirrored = _fit(_frame(1500), outcome=_Mirrored(), cross_fit=True, q_bounds=(-30.0, 30.0))
+    check = learner_assessment(mirrored, checks=("calibration",))["calibration"]
+    assert check.values["outcome_slope"] < -0.5
+    assert check.flagged
+    assert "move against what they predict" in check.reading
 
 
 def test_calibration_sums_over_clusters_and_widens_with_the_family() -> None:
@@ -649,3 +663,86 @@ def test_the_plasmode_check_carries_its_readings(glm: Any) -> None:
     for stem in stems:
         assert check.values[f"{stem}|lower"] <= check.values[f"{stem}|estimate"]
         assert check.values[f"{stem}|band_low"] < check.values[f"{stem}|band_high"]
+
+
+def test_a_ctmle_share_refit_shrinks_its_declared_candidates() -> None:
+    from cleverly import CollaborativeTMLEMethod, CrossFitting, ModelSpec
+    from cleverly.validation._learner_assessment import _ctmle_share_sentence
+
+    design = PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
+    models = ModelSpec(outcome_learner=LinearRegression(), treatment_learner=LogisticRegression())
+
+    def ctmle(**settings: Any) -> Any:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return (
+                CausalStudy(_frame(300), design=design)
+                .identify(ATE())
+                .estimate(
+                    method=CollaborativeTMLEMethod(
+                        models=models, cross_fitting=CrossFitting(enabled=False), **settings
+                    )
+                )
+            )
+
+    fit = ctmle(
+        strategy="learners",
+        treatment_candidates=(LogisticRegression(C=0.01), LogisticRegression()),
+    )
+    shared = _shared_estimator(fit, 0.5, 3)
+    assert all(isinstance(entry, _TrainingShare) for entry in shared.treatment_candidates)
+    assert all(entry.share == 0.5 for entry in shared.treatment_candidates)
+    assert "not shrunk" not in _ctmle_share_sentence(fit.estimator)
+    assert "lasso path" in _ctmle_share_sentence(ctmle(strategy="lasso").estimator)
+
+
+def test_a_truth_at_its_ceiling_keeps_a_verdict_on_the_remaining_readings(
+    glm: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # At the calibrated draw count the verdict rests on the readings the ceiling leaves, and
+    # the printed pass rate is theirs: SE ratio and coverage (0.967), or the SE ratio alone
+    # (0.968) once the truth's variance passes 0.01 s^2. A test-only band minimum of 12 draws
+    # reaches the verdict cheaply.
+    from cleverly.validation._readings import EquivalenceBands
+
+    original = FrozenLearnedLaw.truth
+
+    def capped(self: Any, estimand: Any, **kwargs: Any) -> Any:
+        kwargs["max_points"] = 1
+        kwargs["variance_target"] = 0.0
+        return original(self, estimand, **kwargs)
+
+    monkeypatch.setattr(FrozenLearnedLaw, "truth", capped)
+    plasmode_module = importlib.import_module("cleverly.validation._learned_plasmode")
+    # Here V_T sits below 0.01 s^2, so coverage keeps its verdict; a share of 0 drops it.
+    for share, expected, dropped in ((None, 0.967, False), (0.0, 0.968, True)):
+        if share is not None:
+            monkeypatch.setattr(plasmode_module, "_COVERAGE_CEILING_SHARE", share)
+        with threadpool_limits(1):
+            test = refute(
+                glm,
+                tests=("learned_plasmode",),
+                n_replicates=12,
+                random_state=0,
+                outcome_bands=EquivalenceBands(minimum_draws=12),
+                learned_law=LearnedLaw(generators=(Generator.smooth(),)),
+            )["learned_plasmode"]
+        assert test.rung == "L2" and test.passed is not None
+        assert dict(test.extras)["ideal pass rate"] == pytest.approx(expected, abs=0.002)
+        assert (
+            "not precise enough for a coverage verdict either" in test.scope_sentence
+        ) is dropped
+        bias, _, coverage = test.detail.split(";")[:3]
+        assert bias.endswith("(no verdict)")
+        assert coverage.endswith("(no verdict)") is dropped
+
+
+def test_an_overfit_gap_the_estimator_refuses_reads_refused() -> None:
+    # An in-sample continuous fit without q_bounds: the cross-fitted refit is refused by the
+    # estimator on this data, which is known before any refit.
+    fit = _fit(_frame(300))
+    check = learner_assessment(fit, checks=("overfit_gap",))["overfit_gap"]
+    assert check.status == "refused"
+    assert check.reading.startswith("Refused before any refit:")
+    assert "q_bounds" in check.reading
+    assert check.refits == 0

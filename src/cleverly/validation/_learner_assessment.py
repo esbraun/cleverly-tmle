@@ -408,7 +408,52 @@ def _shared_estimator(result: Any, share: float, seed: int) -> Any:
                 resolved, share=share, seed=seed, classification=role_task == "classification"
             ),
         )
+    candidates = getattr(estimator, "treatment_candidates", None)
+    if candidates:
+        # A CTMLE's declared propensity candidates train on the share too. A precomputed
+        # PropensityArrays pair is data, not a learner, and stays as declared.
+        from ..estimators.ctmle import PropensityArrays
+
+        estimator.treatment_candidates = tuple(
+            entry
+            if isinstance(entry, PropensityArrays)
+            else _TrainingShare(
+                resolve_learner(entry, task="classification", n_folds=folds),
+                share=share,
+                seed=seed,
+                classification=True,
+            )
+            for entry in candidates
+        )
     return estimator
+
+
+def _ctmle_share_sentence(estimator: Any) -> str:
+    """What a CTMLE share refit shrinks, by strategy."""
+    strategy = getattr(estimator, "strategy", None)
+    built = {
+        "lasso": "the lasso path's L1-penalized logistic candidates are fitted in house",
+        "ordered": "the logistic preorder's one-covariate models are fitted in house",
+    }
+    if strategy == "ordered" and getattr(estimator, "preorder", None) != "logistic":
+        built.pop("ordered")
+    arrays = any(
+        type(entry).__name__ == "PropensityArrays"
+        for entry in getattr(estimator, "treatment_candidates", None) or ()
+    )
+    sentence = (
+        "CTMLE: the share applies to the initial outcome fit, the treatment learner and each "
+        "declared treatment candidate"
+    )
+    unshrunk = [built[strategy]] if strategy in built else []
+    if arrays:
+        unshrunk.append("a precomputed PropensityArrays candidate is data")
+    if unshrunk:
+        sentence += "; not shrunk, so the drift does not read them: " + "; ".join(unshrunk)
+    return (
+        sentence + ". The collaborative selection reruns on all rows, so the drift includes the "
+        "selection's response to worse nuisances."
+    )
 
 
 def _fit_seed(result: Any) -> int | None:
@@ -495,10 +540,19 @@ def _calibration_check(result: Any) -> LearnerCheck:
         values[f"{model.name}_slope"] = slope
         values[f"{model.name}_slope_se"] = se
         parts = _calibration_parts(model, len(tested))
-        found = found or parts is not None
+        # The shared rule gates at 0 for the propensity's low-AUC note; here an interval
+        # wholly below 0, predictions that move against what they predict, is a finding too.
+        reversed_ = slope + half < 0.0
+        found = found or parts is not None or reversed_
         lines.append(
             f"{model.name}: slope {slope:.3f} (interval {slope - half:.3f} to {slope + half:.3f})"
-            + (" - a finding" if parts is not None else "")
+            + (
+                " - a finding"
+                if parts is not None
+                else " - a finding: the predictions move against what they predict"
+                if reversed_
+                else ""
+            )
         )
     if not tested:
         reading = (
@@ -517,8 +571,10 @@ def _calibration_check(result: Any) -> LearnerCheck:
         ),
         reading=reading,
         would_show=(
-            "A slope whose interval excludes 1 says the predictions are more extreme or more "
-            "moderate than the outcomes they predict."
+            "A slope whose interval excludes 1 and lies above 0 says the predictions are more "
+            "extreme or more moderate than the outcomes they predict; one wholly below 0 says "
+            "they move against them. An interval that reaches 0 shows no detectable signal and "
+            "is no finding."
         ),
         cannot_show=(
             "A slope of 1 is necessary, not sufficient: a learner can be calibrated and still "
@@ -560,8 +616,24 @@ def _overfit_gap_check(result: Any, estimand: str, seed: int) -> LearnerCheck:
     repeats = getattr(result, "repeats", None) or ()
     options = {"frozen_seeds": [repeats[0].seed]} if repeats and repeats[0].seed is not None else {}
     fit_seed = _fit_seed(result)
-    refitted = _refit(
-        result, estimator, seed=seed if fit_seed is None else fit_seed, options=options, replicate=0
+    # A cross-fitted refit the estimator refuses on this data (a continuous outcome without
+    # a declared q_bounds) is a refusal known before any refit, not a failure.
+    scale_refusal = getattr(estimator, "_outcome_scale_refusal", None)
+    refusal = (
+        scale_refusal(result.data)
+        if scale_refusal is not None and getattr(estimator, "cross_fit", False)
+        else None
+    )
+    refitted = (
+        None
+        if refusal is not None
+        else _refit(
+            result,
+            estimator,
+            seed=seed if fit_seed is None else fit_seed,
+            options=options,
+            replicate=0,
+        )
     )
     measured = (
         f"One {other} refit with the same learners: the estimate gap (in sample minus "
@@ -576,6 +648,16 @@ def _overfit_gap_check(result: Any, estimand: str, seed: int) -> LearnerCheck:
     cannot_show = (
         "No verdict: a small gap does not show that the cross-fitted estimate is unbiased."
     )
+    if refusal is not None:
+        return LearnerCheck(
+            name="overfit_gap",
+            status="refused",
+            measured=measured,
+            reading=f"Refused before any refit: {refusal.message()}",
+            would_show=would_show,
+            cannot_show=cannot_show,
+        )
+    assert refitted is not None
     if isinstance(refitted, ReplicationFailure):
         return LearnerCheck(
             name="overfit_gap",
@@ -826,11 +908,7 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
             detail.append(f"RMS change of out-of-fold predictions at f = {share:g}: {moved}.")
     method = str(getattr(result, "fitted_method", "tmle"))
     if method == "collaborative_tmle":
-        detail.append(
-            "CTMLE: the share applies to the initial outcome fit and the propensity "
-            "candidates; the collaborative selection reruns on all rows, so the drift includes "
-            "the selection's response to worse nuisances."
-        )
+        detail.append(_ctmle_share_sentence(result.estimator))
     elif method == "drtmle":
         detail.append(
             "DRTMLE: the share applies to the outcome and treatment learners; the secondary "

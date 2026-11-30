@@ -1518,7 +1518,8 @@ its TMLE counterpart, because no tool here extends a non-TMLE estimator.
 | part | request | the evidence that accepts it |
 | --- | --- | --- |
 | (A) | on point-treatment TMLE fits: the learned law and the `learned_plasmode` refutation, the subsample ladder (a tuple `subset_fraction`), and `result.diagnostics.learners()` with outcome calibration, the overfit gap, training-size drift and learner swaps | unit witnesses with mutation controls for each part, and a registered study that measures the plasmode's verdict and the drift flag's rates on laws where the pipeline is and is not adequate |
-| (B) | the density checks of a continuous treatment: the probability integral transform and the ratio balance | the same kind of evidence, on a dose law |
+| (A2) | a checkpoint for the subsample ladder's refits, which `subset` lacks because it draws from the call's shared generator and keeps estimate and SE pairs rather than stored refit records | a resume test that reproduces an interrupted ladder |
+| (B) | the learned law for a continuous treatment, an observation process and a clustered fit, and the density checks of a continuous treatment: the probability integral transform and the ratio balance | the same kind of evidence, on a dose law, a law with missing outcomes and a clustered law |
 | (C) | the longitudinal families: the learned law over time and the per-node checks | the same kind of evidence, on a longitudinal law |
 | (D) | the augmented-trial, effect-modification, continuous-time, dose-response and mediation families | the same kind of evidence, family by family |
 

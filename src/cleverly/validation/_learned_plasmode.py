@@ -21,6 +21,7 @@ import numpy as np
 from .._refusal import Refusal, RefusalReason
 from ..exceptions import CapabilityError
 from ._learned_law import (
+    IDEAL_RATE_DRAWS,
     TRUTH_KAPPA,
     FrozenLearnedLaw,
     Generator,
@@ -344,7 +345,7 @@ def learned_plasmode_test(
                     else " It is not precise enough for a coverage verdict either."
                 )
             )
-        kept_sets.append(kept)
+        licensed_names: set[str] = set()
         stopped.append(truth.variance > 0.0)
         for reading in shown:
             labelled = BandReading(
@@ -364,8 +365,11 @@ def learned_plasmode_test(
             if resolution.licensed:
                 licensed_plain = licensed_plain or resolution.plain
             if resolution.licensed and calibrated:
+                licensed_names.add(reading.name)
                 licensed_inside.append(reading.inside)
                 sentences.append(f"{name}: " + _band_sentence(resolution.sentence, reading.inside))
+        # The pass rate reads only the readings the verdict used.
+        kept_sets.append(licensed_names)
         details.append(
             f"{name}: "
             + "; ".join(
@@ -401,9 +405,15 @@ def learned_plasmode_test(
         rung = "L2"
         rate = ideal_pass_rate(kept_sets, stopped)
         extras.append(("ideal pass rate", rate))
+        at = (
+            ""
+            if n_replicates == IDEAL_RATE_DRAWS
+            else f" (computed at {IDEAL_RATE_DRAWS} draws per generator; at {n_replicates} it "
+            "differs)"
+        )
         sentences.append(
-            f"A valid pipeline passes these readings with probability about {rate:.2f}, from "
-            "the bands alone, so a failure is evidence and not proof of a problem."
+            f"A valid pipeline passes these readings with probability about {rate:.2f}{at}, "
+            "from the bands alone, so a failure is evidence and not proof of a problem."
         )
     elif not calibrated:
         rung = "L1"

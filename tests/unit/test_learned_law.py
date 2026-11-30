@@ -205,6 +205,59 @@ def test_smoothed_ate_is_not_a_source_row_lookup() -> None:
     assert abs(float((source[:, 0] ** 4).mean()) - brute) > 3.0 * tolerance
 
 
+def _uniform_fit(estimand: Any) -> Any:
+    rng = np.random.default_rng(3)
+    frame = _frame(300)
+    frame["W1"] = rng.uniform(-np.sqrt(3.0), np.sqrt(3.0), size=300)
+    return _fit(frame, estimand)
+
+
+def test_smoothed_rule_truth_reads_the_rule_at_the_new_point() -> None:
+    # A static rule of a continuous covariate, d(W) = 1(W1 > 0), is rebuilt on each drawn
+    # point: E[m(d(W~), W~)]. Reading the rule at the source row instead mixes arms at points
+    # whose W1 crossed zero under the smoothing.
+    from cleverly import RegimeMean
+    from cleverly.interventions import Rule
+
+    rule = Rule(lambda f: (f["W1"] > 0).astype(int), "pos", rule_kind="known")
+    fit = _fit(_frame(300), RegimeMean((rule,)))
+    alias = next(iter(fit.estimates))
+    frozen = _known(bandwidth=1.5).fit(fit)
+    truth = frozen.truth(alias, variance_target=1e-6)
+    rows, w = frozen.sampler.draw(np.random.default_rng(37), 400_000)
+    chosen = (w[:, 0] > 0).astype(float)
+    values = _linear(1.0, w) * chosen + _linear(0.0, w) * (1.0 - chosen)
+    brute, brute_se = float(values.mean()), float(values.std() / np.sqrt(values.size))
+    tolerance = 4.0 * np.sqrt(truth.variance + brute_se**2)
+    assert abs(truth.value - brute) <= tolerance
+    # Mutation: the rule read at the source row.
+    source = (np.asarray(fit.data.covariates, dtype=float)[rows][:, 0] > 0).astype(float)
+    lookup = float((_linear(1.0, w) * source + _linear(0.0, w) * (1.0 - source)).mean())
+    assert abs(lookup - brute) > 3.0 * tolerance
+
+
+def test_smoothed_msm_truth_is_the_projection_on_the_new_points() -> None:
+    # A linear MSM in the arm projects the arm means onto (1, a): its slope is E[m(1, W~)] -
+    # E[m(0, W~)] = E[W1~^4], which smoothing moves away from the source rows' value.
+    from cleverly import MSMProjection
+    from cleverly.msm import MSM
+
+    fit = _uniform_fit(MSMProjection(MSM.linear()))
+    frozen = LearnedLaw(
+        generators=(Generator("fourth", outcome=_fourth, treatment=LogisticRegression()),),
+        bandwidth=1.0,
+    ).fit(fit)
+    slope_alias = list(fit.estimates)[1]
+    truth = frozen.truth(slope_alias, variance_target=1e-6)
+    rows, w = frozen.sampler.draw(np.random.default_rng(41), 400_000)
+    effect = w[:, 0] ** 4
+    brute, brute_se = float(effect.mean()), float(effect.std() / np.sqrt(effect.size))
+    tolerance = 4.0 * np.sqrt(truth.variance + brute_se**2)
+    assert abs(truth.value - brute) <= tolerance
+    source = np.asarray(fit.data.covariates, dtype=float)[rows]
+    assert abs(float((source[:, 0] ** 4).mean()) - brute) > 3.0 * tolerance
+
+
 # ---------------------------------------------------------------------- 3. truth variance
 
 
@@ -679,6 +732,24 @@ def test_declarations_the_law_cannot_honour_are_refused(binary: Any) -> None:
     assert "treatment learner" in str(_refused(LearnedLaw(generators=(regressor,)), binary))
     outcome = Generator("bad", outcome=LinearRegression(), treatment=LogisticRegression())
     assert "outcome learner" in str(_refused(LearnedLaw(generators=(outcome,)), binary))
+    # A user's sampler cannot carry a stratum with its drawn point.
+    stratified = _frame(300)
+    stratified["V"] = (stratified["W1"] > 0).astype(float)
+    design = PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2", "V"), strata=("V",))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        by_stratum = (
+            CausalStudy(stratified, design=design)
+            .identify(ATE())
+            .estimate(
+                outcome_learner=LinearRegression(),
+                treatment_learner=LogisticRegression(),
+                cross_fit=False,
+                random_state=1,
+            )
+        )
+    drawn = _known(covariates=lambda n, rng: rng.normal(size=(n, 3)))
+    assert "stratum" in str(_refused(drawn, by_stratum))
 
 
 def test_a_smoothed_target_refusal_comes_before_any_refit(

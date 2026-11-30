@@ -652,6 +652,14 @@ def learned_law_refusal(result: Any, law: LearnedLaw) -> CapabilityError | None:
             alternative="Run tests=('plasmode',) with a declared outcome process.",
             roadmap="X130",
         )
+    if callable(law.covariates) and data.strata is not None:
+        return CapabilityError(
+            "a stratum is recorded per row of the data, and a user's covariate sampler draws "
+            "points with no source row to carry it from, so a drawn stratum would be "
+            "independent of the drawn covariates; declare covariates='empirical' or "
+            "'smoothed', where each point keeps its source row's stratum",
+            reason=RefusalReason.INVALID_DECLARATION,
+        )
     known = data.known_treatment
     if known is not None and callable(law.covariates):
         return CapabilityError(
@@ -1166,20 +1174,29 @@ class FrozenLearnedLaw:
         frame[drawn.treatment_name] = labels
         return frame
 
-    def as_dgp(self, estimand: str) -> Callable[[int, int], tuple[Any, dict[str, float]]]:
+    def as_dgp(
+        self, estimand: str, *, variance_target: float | None = None
+    ) -> Callable[[int, int], tuple[Any, dict[str, float]]]:
         """A ``(n, seed) -> (frame, truth)`` callable that ``CoverageStudy`` accepts.
+
+        ``CoverageStudy`` reads the truth as exact. Under smoothing it is a streamed
+        population mean with variance ``LawTruth.variance``; pass a ``variance_target`` well
+        below the squared Monte Carlo SE of the study's bias (about ``0.01 s^2 / R`` for ``R``
+        replicates with SD ``s``) so its error does not show in the bias.
 
         Parameters
         ----------
         estimand : str
             The fit's reported alias whose truth the callable returns.
+        variance_target : float or None
+            The truth's target variance; ``None`` streams the default ten chunks.
 
         Returns
         -------
         callable
             The generator.
         """
-        truth = self.truth(estimand)
+        truth = self.truth(estimand, variance_target=variance_target)
 
         def dgp(n: int, seed: int) -> tuple[Any, dict[str, float]]:
             return self.frame(n, seed), {estimand: truth.value}
@@ -1591,6 +1608,10 @@ def _params(learner: Any) -> Any:
         return repr(sorted((key, value) for key, value in items if key not in _SEED_PARAMS))
     except Exception:  # pragma: no cover - a learner without parameters
         return None
+
+
+#: The draws per generator the ideal pass rates were computed at.
+IDEAL_RATE_DRAWS: Final = 400
 
 
 def ideal_pass_rate(readings: Sequence[set[str]], stopped: Sequence[bool]) -> float:
