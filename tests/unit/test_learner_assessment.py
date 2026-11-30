@@ -22,8 +22,7 @@ from threadpoolctl import threadpool_limits
 from cleverly import ATE, CausalStudy, PointTreatment
 from cleverly.exceptions import CapabilityError, RefusalReason
 from cleverly.learners._training_share import _TrainingShare, unwrap_share
-from cleverly.validation import LearnedLaw, planned_refits, refute
-from cleverly.validation._learned_law import FrozenLearnedLaw, Generator
+from cleverly.validation import planned_refits, refute
 from cleverly.validation._learner_assessment import (
     DRIFT_BLIND_SPOT,
     DRIFT_MAX_DRAWS,
@@ -531,16 +530,37 @@ def test_non_tmle_fits_are_redirected(glm: Any) -> None:
 
     assert not row.available and row.refusal == learner_tools_refusal(iptw, "learners()")
     assert caught.value.refusal.alternative == row.refusal.alternative
-    for call in (
-        lambda: refute(iptw, tests=("learned_plasmode",), n_replicates=10),
-        lambda: planned_refits(iptw, tests=("learned_plasmode",), n_replicates=10),
-        lambda: refute(iptw, tests=("subset",), subset_fraction=(0.7, 0.3), n_replicates=3),
-    ):
-        with pytest.raises(CapabilityError) as other:
-            call()
-        assert other.value.refusal.reason is RefusalReason.API_REDIRECTION
+    with pytest.raises(CapabilityError) as other:
+        refute(iptw, tests=("subset",), subset_fraction=(0.7, 0.3), n_replicates=3)
+    assert other.value.refusal.reason is RefusalReason.API_REDIRECTION
     # The scalar subset test keeps running on a non-TMLE fit.
     refute(iptw, tests=("subset",), n_replicates=3)
+
+
+def test_a_refused_subsample_check_reads_refused_and_runs_nothing(
+    glm: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A refusal the ladder meets before its first refit must read as refused, plan nothing and
+    # run nothing, and the assessment row must name the check as not read.
+    from cleverly._refusal import Refusal
+    from cleverly.assessment import AssessmentStatus, _learners_item
+
+    refute_module = importlib.import_module("cleverly.validation.refute")
+    refusal = Refusal(RefusalReason.INVALID_DECLARATION, "an injected refusal")
+
+    def no_refit(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("a refused check ran refute")
+
+    monkeypatch.setattr(refute_module, "refute_refusal", lambda *_a, **_k: refusal)
+    monkeypatch.setattr(refute_module, "refute", no_refit)
+    for plan_only in (False, True):
+        check = learner_assessment(glm, checks=("subsample",), plan_only=plan_only)["subsample"]
+        assert check.status == "refused"
+        assert check.reading == f"Refused before any refit: {refusal.message()}"
+        assert check.refits == 0
+    item = _learners_item(learner_assessment(glm, checks=("subsample",)), glm)
+    assert item.status is AssessmentStatus.WARNING
+    assert "not read: subsample refused" in item.detail
 
 
 @pytest.mark.parametrize("kind", ["ltmle", "continuous_survival"])
@@ -568,136 +588,7 @@ def test_the_ladder_is_refused_on_later_part_families(kind: str) -> None:
         assert scalar.refusal.roadmap != "X130"
 
 
-def test_weighted_and_clustered_fits_are_refused() -> None:
-    frame = _frame(300)
-    frame["w"] = np.random.default_rng(0).uniform(0.5, 2.0, size=300)
-    frame["c"] = np.repeat(np.arange(60), 5)
-    weighted = PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"), weights="w")
-    clustered = PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"), cluster="c")
-    expected = {"X82": weighted, "X130": clustered}
-    for roadmap, design in expected.items():
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            fit = (
-                CausalStudy(frame, design=design)
-                .identify(ATE())
-                .estimate(
-                    outcome_learner=LinearRegression(),
-                    treatment_learner=LogisticRegression(),
-                    cross_fit=False,
-                    random_state=1,
-                )
-            )
-        with pytest.raises(CapabilityError) as caught:
-            refute(fit, tests=("learned_plasmode",), n_replicates=10)
-        assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-        assert caught.value.refusal.roadmap == roadmap
-        with pytest.raises(CapabilityError) as planned:
-            planned_refits(fit, tests=("learned_plasmode",), n_replicates=10)
-        assert planned.value.refusal == caught.value.refusal
-
-
-def test_a_refused_opt_in_check_reads_refused_and_runs_nothing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # The learned law refuses a clustered fit (X130); the plasmode check must say so before
-    # any refit, plan nothing, and the assessment row must name it as not read.
-    from cleverly.assessment import AssessmentStatus, _learners_item
-
-    refute_module = importlib.import_module("cleverly.validation.refute")
-
-    frame = _frame(300)
-    frame["c"] = np.repeat(np.arange(60), 5)
-    design = PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"), cluster="c")
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        fit = (
-            CausalStudy(frame, design=design)
-            .identify(ATE())
-            .estimate(
-                outcome_learner=LinearRegression(),
-                treatment_learner=LogisticRegression(),
-                cross_fit=False,
-                random_state=1,
-            )
-        )
-
-    def no_refit(*_args: Any, **_kwargs: Any) -> Any:
-        raise AssertionError("a refused check ran refute")
-
-    monkeypatch.setattr(refute_module, "refute", no_refit)
-    for plan_only in (False, True):
-        report = learner_assessment(fit, checks=("plasmode",), n_replicates=10, plan_only=plan_only)
-        check = report["plasmode"]
-        assert check.status == "refused"
-        assert check.reading.startswith("Refused before any refit:")
-        assert "X130" in check.reading
-        assert check.refits == 0
-    item = _learners_item(learner_assessment(fit, checks=("plasmode",), n_replicates=10), fit)
-    assert item.status is AssessmentStatus.WARNING
-    assert "not read: plasmode refused" in item.detail
-
-
-def test_learned_plasmode_budget_and_bands_are_refused(glm: Any) -> None:
-    with pytest.raises(CapabilityError, match="at least 10"):
-        refute(glm, tests=("learned_plasmode",), n_replicates=5)
-    with pytest.raises(CapabilityError, match="LearnedLaw"):
-        refute(glm, tests=("learned_plasmode",), n_replicates=10, learned_law="smooth")
-
-
-# ---------------------------------------------------------------------- the test itself
-
-
-def test_learned_plasmode_reads_each_generator(glm: Any) -> None:
-    # The rough generator and the two-sample tests use gradient boosting; one thread each
-    # keeps parallel test workers from oversubscribing the cores.
-    with threadpool_limits(1):
-        report = refute(glm, tests=("learned_plasmode",), n_replicates=12, random_state=0)
-        again = refute(
-            glm,
-            tests=("learned_plasmode",),
-            n_replicates=12,
-            random_state=0,
-            learned_law=LearnedLaw(),
-        )["learned_plasmode"]
-    test = report["learned_plasmode"]
-    assert {reading.label for reading in test.readings} == {"smooth", "rough"}
-    assert len(test.values) == 24
-    # 12 draws are below the calibrated 400, so no verdict.
-    assert test.passed is None and test.rung == "L1"
-    assert "not on the law that produced it" in test.scope_sentence
-    assert again.values == test.values
-
-
-def test_a_truth_at_its_ceiling_withholds_the_bias_verdict(
-    glm: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # A truth that stops at its point ceiling is too noisy to judge bias against; the bias
-    # reading must lose its verdict and the scope must say why. A ceiling of one chunk and a
-    # target variance of zero force the path.
-    original = FrozenLearnedLaw.truth
-
-    def capped(self: Any, estimand: Any, **kwargs: Any) -> Any:
-        kwargs["max_points"] = 1
-        kwargs["variance_target"] = 0.0
-        return original(self, estimand, **kwargs)
-
-    monkeypatch.setattr(FrozenLearnedLaw, "truth", capped)
-    with threadpool_limits(1):
-        test = refute(
-            glm,
-            tests=("learned_plasmode",),
-            n_replicates=12,
-            random_state=0,
-            learned_law=LearnedLaw(generators=(Generator.smooth(),)),
-        )["learned_plasmode"]
-    assert "truth reached its ceiling" in test.scope_sentence
-    assert "bias" in test.detail
-    bias_part = test.detail.split(";")[0]
-    assert bias_part.endswith("(no verdict)")
-
-
-def test_the_plot_draws_the_drift_ladder_and_the_plasmode_readings() -> None:
+def test_the_plot_draws_the_drift_ladder() -> None:
     import matplotlib
 
     matplotlib.use("Agg")
@@ -705,53 +596,15 @@ def test_the_plot_draws_the_drift_ladder_and_the_plasmode_readings() -> None:
 
     drift_values = {"delta_0.5": 0.4, "delta_0.25": 0.9, "halfwidth_0.5": 0.1}
     drift_values["halfwidth_0.25"] = 0.2
-    plasmode_values = {
-        "smooth|bias|estimate": 0.0,
-        "smooth|bias|lower": -0.05,
-        "smooth|bias|upper": 0.05,
-        "smooth|bias|band_low": -0.1,
-        "smooth|bias|band_high": 0.1,
-        "rough|coverage|estimate": 0.80,
-        "rough|coverage|lower": 0.76,
-        "rough|coverage|upper": 0.84,
-        "rough|coverage|band_low": 0.90,
-        "rough|coverage|band_high": 0.99,
-    }
-    checks = tuple(
-        LearnerCheck(name, "ran", "", "", "", "", values=values)
-        for name, values in (("drift", drift_values), ("plasmode", plasmode_values))
-    )
-    report = LearnerAssessment("ate", 1.0, 0.1, checks, 0, False)
-    figure = report.plot()
-    drift_ax, plasmode_ax = figure.axes
-    assert drift_ax.get_title() == "Training-size drift"
-    assert [label.get_text() for label in plasmode_ax.get_yticklabels()] == [
-        "smooth: bias",
-        "rough: coverage",
-    ]
-    # The bias reading sits at the centre of its band; the coverage one far below it.
-    points = [container.lines[0].get_xdata()[0] for container in plasmode_ax.containers]
-    assert points[0] == pytest.approx(0.0)
-    assert points[1] == pytest.approx((0.80 - 0.945) / 0.045)
+    drift = LearnerCheck("drift", "ran", "", "", "", "", values=drift_values)
+    figure = LearnerAssessment("ate", 1.0, 0.1, (drift,), 0, False).plot()
+    (ax,) = figure.axes
+    assert ax.get_title() == "Training-size drift"
+    assert list(ax.lines[0].get_ydata()) == [0.0, 0.4, 0.9]
     plt.close(figure)
-    alone = LearnerAssessment("ate", 1.0, 0.1, checks[:1], 0, False).plot()
-    assert len(alone.axes) == 1
-    plt.close(alone)
-
-
-def test_the_plasmode_check_carries_its_readings(glm: Any) -> None:
-    with threadpool_limits(1):
-        check = learner_assessment(glm, checks=("plasmode",), n_replicates=12, random_state=0)[
-            "plasmode"
-        ]
-    assert check.status == "ran"
-    assert check.reading.startswith("No verdict: its 12 repeats")
-    assert "truth" in check.reading and "Realism of smooth" in check.reading
-    stems = {key.rsplit("|", 1)[0] for key in check.values}
-    assert {"smooth|bias", "rough|bias"} <= stems
-    for stem in stems:
-        assert check.values[f"{stem}|lower"] <= check.values[f"{stem}|estimate"]
-        assert check.values[f"{stem}|band_low"] < check.values[f"{stem}|band_high"]
+    empty = LearnerAssessment("ate", 1.0, 0.1, (), 0, False).plot()
+    assert not empty.axes[0].axison
+    plt.close(empty)
 
 
 def test_a_ctmle_share_refit_shrinks_its_declared_candidates() -> None:
@@ -799,47 +652,6 @@ def test_a_ctmle_share_refit_shrinks_its_declared_candidates() -> None:
     assert report["calibration"].status == "ran"
 
 
-def test_a_truth_at_its_ceiling_keeps_a_verdict_on_the_remaining_readings(
-    glm: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # At the calibrated draw count the verdict rests on the readings the ceiling leaves, and
-    # the printed pass rate is theirs: SE ratio and coverage (0.967), or the SE ratio alone
-    # (0.968) once the truth's variance passes 0.01 s^2. A test-only band minimum of 12 draws
-    # reaches the verdict cheaply.
-    from cleverly.validation._readings import EquivalenceBands
-
-    original = FrozenLearnedLaw.truth
-
-    def capped(self: Any, estimand: Any, **kwargs: Any) -> Any:
-        kwargs["max_points"] = 1
-        kwargs["variance_target"] = 0.0
-        return original(self, estimand, **kwargs)
-
-    monkeypatch.setattr(FrozenLearnedLaw, "truth", capped)
-    plasmode_module = importlib.import_module("cleverly.validation._learned_plasmode")
-    # Here V_T sits below 0.01 s^2, so coverage keeps its verdict; a share of 0 drops it.
-    for share, expected, dropped in ((None, 0.967, False), (0.0, 0.968, True)):
-        if share is not None:
-            monkeypatch.setattr(plasmode_module, "_COVERAGE_CEILING_SHARE", share)
-        with threadpool_limits(1):
-            test = refute(
-                glm,
-                tests=("learned_plasmode",),
-                n_replicates=12,
-                random_state=0,
-                outcome_bands=EquivalenceBands(minimum_draws=12),
-                learned_law=LearnedLaw(generators=(Generator.smooth(),)),
-            )["learned_plasmode"]
-        assert test.rung == "L2" and test.passed is not None
-        assert dict(test.extras)["ideal pass rate"] == pytest.approx(expected, abs=0.002)
-        assert (
-            "not precise enough for a coverage verdict either" in test.scope_sentence
-        ) is dropped
-        bias, _, coverage = test.detail.split(";")[:3]
-        assert bias.endswith("(no verdict)")
-        assert coverage.endswith("(no verdict)") is dropped
-
-
 def test_an_overfit_gap_the_estimator_refuses_reads_refused() -> None:
     # An in-sample continuous fit without q_bounds: the cross-fitted refit is refused by the
     # estimator on this data, which is known before any refit.
@@ -878,7 +690,6 @@ def test_the_small_rung_is_labelled_nearer_b_over_n_only_below_the_share(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # The label follows refute's own share rule, so moving the share moves both together.
-    import importlib
 
     monkeypatch.setattr(
         importlib.import_module("cleverly.validation.refute"), "_SMALL_RUNG_SHARE", 0.3
@@ -971,38 +782,6 @@ def test_the_implied_rate_needs_a_ratio_above_two() -> None:
 def _report_is_log(fit: Any, alias: str) -> bool:
     report = learner_assessment(fit, checks=("calibration",), estimand=alias)
     return report.log_scale and "Standard error (log scale)" in str(report.summary())
-
-
-def test_a_failed_plasmode_refit_names_the_reason_for_no_verdict(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # One failed refit out of 400 leaves the generator undefined; the record must say so, not
-    # blame the draw count (implementation review 9, m2).
-    import importlib
-
-    from cleverly.validation import LearnedLaw
-    from cleverly.validation._learned_law import Generator
-    from cleverly.validation.simulation import ReplicationFailure
-
-    module = importlib.import_module("cleverly.validation.refute")
-    original = module._run_empirical_refits
-
-    def one_fails(*args: Any, **kwargs: Any) -> Any:
-        records, failures = original(*args, **kwargs)
-        bad = records[0]
-        failure = ReplicationFailure(
-            replicate=bad.replicate, seed=bad.seed, error_type="ValueError", message="injected"
-        )
-        return records[1:], (*failures, failure)
-
-    monkeypatch.setattr(module, "_run_empirical_refits", one_fails)
-    fit = _fit(_frame(300, seed=3), q_bounds=(-30.0, 30.0))
-    law = LearnedLaw(generators=(Generator.smooth(),), covariates="empirical")
-    test = refute(
-        fit, tests=("learned_plasmode",), n_replicates=400, learned_law=law, random_state=1
-    )["learned_plasmode"]
-    assert test.passed is None
-    assert test.withheld.startswith("a generator's readings are undefined")
 
 
 def test_a_band_reading_has_three_places() -> None:

@@ -26,7 +26,7 @@ from tests.unit.tutorial_semantics import (
 
 #: The refit cells the rule derives from this notebook today, in notebook order.  A change here is
 #: a change in what the fast gate skips, so it shows in the diff of the pull request that causes it.
-REFIT_CELLS = ("refutation", "learner-checks", "drawn-copy")
+REFIT_CELLS = ("refutation", "learner-checks")
 
 NOTEBOOK = EXAMPLES / "learner-choice.ipynb"
 
@@ -230,7 +230,7 @@ def check(namespace: dict[str, Any]) -> None:
 
 
 def check_refits(namespace: dict[str, Any]) -> None:
-    """Check the refutation, learner-check and drawn-copy cells."""
+    """Check the refutation and learner-check cells."""
     frame = namespace["checks"].to_frame()
     assert list(frame["test"]) == ["placebo", "random_common_cause", "subset"]
     assert set(frame["verdict"]) == {"descriptive"}
@@ -260,14 +260,3 @@ def check_refits(namespace: dict[str, Any]) -> None:
     assert round(estimate.psi - truth, 3) == 0.011
     assert round(truth - main_terms, 3) == 0.015
     assert namespace["learner_plan"].planned_refits == 90
-
-    # The drawn copy: "0.0027 above the drawn law's 0.1689, within the simulation error of
-    # 0.0026", an SE ratio of 0.88, and 17 of 20 intervals. The drawn law's truth is its own,
-    # not the population's 0.163.
-    reading = namespace["copy_study"].summaries["ate"]
-    assert reading.n_replicates == 20
-    assert round(reading.truth, 4) == 0.1689
-    assert abs(reading.truth - truth) > 0.005
-    assert round(reading.bias, 4) == 0.0027 and abs(reading.bias) < 1.1 * reading.bias_se
-    assert round(reading.se_ratio, 2) == 0.88
-    assert namespace["covered"] == 17

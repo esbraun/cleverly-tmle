@@ -280,11 +280,6 @@ categorized API tables.
    cleverly.validation.PlannedRefitTest
    cleverly.validation.RefutationCheckpoint
    cleverly.validation.RefutationProgress
-   cleverly.validation.LearnedLaw
-   cleverly.validation.Generator
-   cleverly.validation.FrozenLearnedLaw
-   cleverly.validation.LawTruth
-   cleverly.validation.RealismTest
    cleverly.validation.LearnerAssessment
    cleverly.validation.LearnerCheck
    cleverly.validation.CoverageStudy

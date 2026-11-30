@@ -143,14 +143,6 @@ adds confounding the analysis must remove and random noise. `plasmode` also resa
 rows and draws the treatment from a model fitted to your data, then draws the outcome the same way,
 so the test runs on simulated data built to resemble yours.
 
-`learned_plasmode` goes one step further: it learns the outcome too. It fits flexible models of
-the treatment and the outcome to your data, draws data sets of your size from them, and refits
-your whole analysis on each, so the true effect is the one those models imply. It reads the same
-three numbers for two such laws, one smooth and one rough, because the answer depends on which law
-generated the data. It says how your analysis behaves on data like yours, not that it is right on
-yours. [Choosing and checking learners](methods-learners.md#choosing-and-checking-learners) shows it
-beside the other learner checks.
-
 ```python
 from cleverly.validation import GaussianAdjustmentOutcome
 
@@ -530,7 +522,6 @@ which fits get a pass or fail.
 | `dummy_outcome` | replaces the outcome with noise unrelated to the treatment and covariates | a simulated outcome, except on a continuous fit with no `q_bounds` | 400 |
 | `simulated_outcome` | replaces the outcome with one whose effect you set | a simulated outcome, except on a continuous fit with no `q_bounds` | 400 |
 | `plasmode` | also resamples the covariates and redraws the treatment | as `simulated_outcome` | 400 |
-| `learned_plasmode` | draws whole data sets from treatment and outcome models learned from your data | nothing; `learned_law=` sets the models | 400 for each of two laws |
 | `bootstrap_measurement_error` | resamples people and adds declared noise to covariates | `bootstrap_measurement_error=` | 100 |
 | `bootstrap_stability` | resamples people with no noise | nothing | 100 |
 | `future_treatment` | estimates the effect of a later treatment on a control measured before it | `future_treatment_control=` | one fit |
@@ -541,7 +532,6 @@ which fits get a pass or fail.
 | `tests` | which tests run |
 | `n_replicates` | the draws of each test that draws |
 | `subset_fraction` | the share of people each `subset` refit keeps, or a tuple of shares |
-| `learned_law` | the learned laws of `learned_plasmode` (a `LearnedLaw`) |
 | `placebo_mode` | shuffle (`"permute"`), draw (`"draw"`), or draw a treatment history (`"markov"`) |
 | `seed_spread` | extra `random_common_cause` refits at fresh seeds |
 | `noise_nodes` | a noise column at every time point of a fit over time |

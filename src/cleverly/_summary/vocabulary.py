@@ -894,7 +894,6 @@ T3_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "test_bootstrap_stability": "note",
         "test_plasmode": "note",
         "test_future_treatment": "note",
-        "test_learned_plasmode": "note",
         "refit_failures": "warning",
         "refit_spread_diagnostic": "warning",
         "ratio_scale": "note",
@@ -968,7 +967,6 @@ REFUTATION_NAMES: Final[Mapping[str, str]] = MappingProxyType(
         "bootstrap_stability": "bootstrap stability",
         "plasmode": "plasmode outcome",
         "future_treatment": "future treatment",
-        "learned_plasmode": "learned plasmode",
     }
 )
 
@@ -1004,11 +1002,6 @@ REFUTATION_PURPOSES: Final[Mapping[str, str]] = MappingProxyType(
             "cleverly resamples your covariates, draws treatment from a frozen treatment "
             "model and the outcome from the process you declared, with a known effect, and "
             "checks {readings} against it."
-        ),
-        "learned_plasmode": (
-            "cleverly learns laws from your data with two generators, draws data sets of your "
-            "size from each, refits your pipeline on every draw, and checks {readings} "
-            "against each law's known truth."
         ),
         "bootstrap_measurement_error": (
             "cleverly resamples the rows, adds the measurement error you declared to "
@@ -5350,7 +5343,6 @@ LEARNER_CHECK_NAMES: Final[Mapping[str, str]] = MappingProxyType(
         "overfit_gap": "overfit gap",
         "drift": "training-size drift",
         "swaps": "learner swaps",
-        "plasmode": "learned plasmode",
         "subsample": "subsample ladder",
     }
 )
@@ -5366,7 +5358,6 @@ LEARNER_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "learner_overfit_gap": "note",
         "learner_drift": "note",
         "learner_swaps": "note",
-        "learner_plasmode": "note",
         "learner_subsample": "note",
         "learner_scope": "note",
     }

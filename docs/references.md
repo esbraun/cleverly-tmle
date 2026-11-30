@@ -2419,35 +2419,6 @@ sizes only the cluster sum is the delta-method variance of the row mean
   Its measurement-error control flow supplies secondary implementation evidence. The package
   does not copy its dtype check, categorical probability reuse, or shared simulation seed. The
   source locator is an implementation reference and not acceptance evidence.
-- Franklin, Schneeweiss, Polinski & Rassen (2014), [*Plasmode simulation for the evaluation of
-  pharmacoepidemiologic methods in complex healthcare databases*](https://doi.org/10.1016/j.csda.2013.10.018),
-  *Computational Statistics & Data Analysis* 72:219-226. Read in the author manuscript,
-  PMC3935334. Sections 2 to 2.6 keep the covariates and exposure and simulate outcomes with a set
-  effect; Section 4 says the conclusions are specific to the source cohort. It is the design of
-  `plasmode` and the scope sentence of `learned_plasmode`.
-- Schuler, Jung, Tibshirani, Hastie & Shah (2017), [*Synth-validation: selecting the best causal
-  inference method for a given dataset*](https://arxiv.org/abs/1711.00083), arXiv:1711.00083v1.
-  Section 3.1 (equations 4 to 7) builds laws anchored on the data with a set effect, and Section
-  6.1.1 shows that the generator's class biases which method looks best, the reason
-  `learned_plasmode` reads two generators and warns when a generator equals an analysis learner.
-- Athey, Imbens, Metzger & Munro (2024), [*Using Wasserstein generative adversarial networks for
-  the design of Monte Carlo simulations*](https://arxiv.org/abs/1909.02210), *Journal of
-  Econometrics* 240(2); read in arXiv:1909.02210v3. Section 3.1 notes that homoscedastic residual
-  noise loses the data's heteroscedasticity, which the local residual pool of `LearnedLaw` keeps,
-  and Section 5 reads robustness across generators.
-- Neal, Huang & Raghupathi (2020), [*RealCause: realistic causal inference
-  benchmarking*](https://arxiv.org/abs/2011.15007), arXiv:2011.15007v2. Section 4 fits a separate
-  outcome head per arm and defines overlap and effect knobs; Table 2 shows the realism tests
-  beside a weak generator. `LearnedLaw` fits per arm and prints the weak generator's tests; its
-  overlap knob scales the logit rather than interpolating.
-- Parikh, Varjao, Xu & Tchetgen Tchetgen (2022), [*Validating causal inference
-  methods*](https://proceedings.mlr.press/v162/parikh22a.html), *Proceedings of the 39th
-  International Conference on Machine Learning*, PMLR 162. Section 2.1 (equation 1) sets the
-  conditional effect `f(x)` by the user, the form of `LearnedLaw`'s effect knob.
-- Lopez-Paz & Oquab (2017), [*Revisiting classifier two-sample tests*](https://arxiv.org/abs/1610.06545),
-  ICLR 2017; read in arXiv:1610.06545v4. Section 3.1 (page 3) takes the held-out accuracy as
-  Binomial(`n_te`, 1/2) under the null. `LearnedLaw.realism` uses that design with the split by
-  source row.
 - Politis & Romano (1994), [*Large sample confidence regions based on subsamples under minimal
   assumptions*](https://doi.org/10.1214/aos/1176325770), *Annals of Statistics* 22(4):2031-2050.
   Theorem 2.1 (pages 2033-2034) makes subsampling valid given a limit law at a known rate with

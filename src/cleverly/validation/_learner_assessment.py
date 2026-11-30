@@ -18,8 +18,7 @@ inadequate, and what it cannot show. None of them says that a learner is adequat
 - **Learner swaps** refit with alternative learner sets at three seeds each, and the fit's own
   learners at the same seeds as the fold-noise baseline.
 
-The opt-in checks, the learned plasmode and the subsample ladder, run through
-:func:`~cleverly.validation.refute`.
+The opt-in check, the subsample ladder, runs through :func:`~cleverly.validation.refute`.
 """
 
 from __future__ import annotations
@@ -76,12 +75,12 @@ SWAP_SEEDS: Final = 3
 DEFAULT_CHECKS: Final = ("calibration", "overfit_gap", "drift", "swaps")
 
 #: Every check ``learners()`` knows, in report order.
-ALL_CHECKS: Final = (*DEFAULT_CHECKS, "plasmode", "subsample")
+ALL_CHECKS: Final = (*DEFAULT_CHECKS, "subsample")
 
 #: The blind-spot sentence every drift reading prints.
 DRIFT_BLIND_SPOT: Final = (
-    "Drift does not see a learner that converges to the wrong function; the learned plasmode "
-    "and the swaps are the checks for that."
+    "Drift does not see a learner that converges to the wrong function; the swaps are the "
+    "check for that."
 )
 
 CheckStatus = Literal["ran", "planned", "refused", "failed"]
@@ -94,8 +93,8 @@ class LearnerCheck:
     Parameters
     ----------
     name : str
-        The check: ``"calibration"``, ``"overfit_gap"``, ``"drift"``, ``"swaps"``,
-        ``"plasmode"`` or ``"subsample"``.
+        The check: ``"calibration"``, ``"overfit_gap"``, ``"drift"``, ``"swaps"``
+        or ``"subsample"``.
     status : {"ran", "planned", "refused", "failed"}
         Whether it ran, was only planned (``plan_only=True`` or an opt-in check not asked
         for), was refused on this fit, or failed in every refit.
@@ -287,7 +286,7 @@ class LearnerAssessment:
         )
 
     def plot(self, **kwargs: Any) -> Any:
-        """Draw the drift ladder and, when it ran, the plasmode readings per generator.
+        """Draw the drift ladder, when drift ran.
 
         Parameters
         ----------
@@ -302,33 +301,22 @@ class LearnerAssessment:
         import matplotlib.pyplot as plt
 
         drift = next((c for c in self.checks if c.name == "drift" and c.status == "ran"), None)
-        plasmode = next(
-            (c for c in self.checks if c.name == "plasmode" and c.status == "ran" and c.values),
-            None,
-        )
-        panels = (drift is not None) + (plasmode is not None)
-        fig, axes = plt.subplots(1, max(panels, 1), squeeze=False, **kwargs)
-        if not panels:
-            axes[0, 0].text(0.5, 0.5, "neither drift nor the plasmode ran", ha="center")
-            axes[0, 0].set_axis_off()
+        fig, ax = plt.subplots(**kwargs)
+        if drift is None:
+            ax.text(0.5, 0.5, "drift did not run", ha="center")
+            ax.set_axis_off()
             return fig
-        column = 0
-        if drift is not None:
-            ax = axes[0, column]
-            column += 1
-            shares = [1.0, *DRIFT_SHARES]
-            deltas = [0.0] + [drift.values[f"delta_{s:g}"] for s in DRIFT_SHARES]
-            widths = [0.0] + [drift.values[f"halfwidth_{s:g}"] for s in DRIFT_SHARES]
-            ax.errorbar(shares, deltas, yerr=widths, fmt="o-", capsize=4)
-            ax.axhline(0.0, color="grey", linewidth=0.8)
-            for sign in (1.0, -1.0):
-                ax.axhline(sign * DRIFT_FLAG_TAU, color="grey", linestyle=":", linewidth=0.8)
-            ax.set_xscale("log", base=2)
-            ax.set_xlabel("training share f")
-            ax.set_ylabel("Delta(f) / SE")
-            ax.set_title("Training-size drift")
-        if plasmode is not None:
-            _plot_plasmode(axes[0, column], plasmode.values)
+        shares = [1.0, *DRIFT_SHARES]
+        deltas = [0.0] + [drift.values[f"delta_{s:g}"] for s in DRIFT_SHARES]
+        widths = [0.0] + [drift.values[f"halfwidth_{s:g}"] for s in DRIFT_SHARES]
+        ax.errorbar(shares, deltas, yerr=widths, fmt="o-", capsize=4)
+        ax.axhline(0.0, color="grey", linewidth=0.8)
+        for sign in (1.0, -1.0):
+            ax.axhline(sign * DRIFT_FLAG_TAU, color="grey", linestyle=":", linewidth=0.8)
+        ax.set_xscale("log", base=2)
+        ax.set_xlabel("training share f")
+        ax.set_ylabel("Delta(f) / SE")
+        ax.set_title("Training-size drift")
         return fig
 
     def __repr__(self) -> str:
@@ -346,31 +334,6 @@ class LearnerAssessment:
 
     def _repr_html_(self) -> str:
         return self.summary().as_html()
-
-
-def _plot_plasmode(ax: Any, values: Mapping[str, float]) -> None:
-    """Draw each plasmode reading's interval on the scale of its band, which spans -1 to 1."""
-    stems = list(dict.fromkeys(key.rsplit("|", 1)[0] for key in values))
-    for row, stem in enumerate(stems):
-        low, high = values[f"{stem}|band_low"], values[f"{stem}|band_high"]
-        centre, half = 0.5 * (low + high), 0.5 * (high - low)
-        lower, estimate, upper = (
-            (values[f"{stem}|{part}"] - centre) / half for part in ("lower", "estimate", "upper")
-        )
-        ax.errorbar(
-            [estimate],
-            [row],
-            xerr=[[estimate - lower], [upper - estimate]],
-            fmt="o",
-            color="tab:blue" if lower >= -1.0 and upper <= 1.0 else "tab:red",
-            capsize=4,
-        )
-    ax.axvspan(-1.0, 1.0, color="grey", alpha=0.15)
-    ax.set_yticks(range(len(stems)))
-    ax.set_yticklabels([stem.replace("|", ": ") for stem in stems])
-    ax.invert_yaxis()
-    ax.set_xlabel("reading on its band's scale (band: -1 to 1)")
-    ax.set_title("Learned plasmode")
 
 
 # ------------------------------------------------------------------ refit machinery
@@ -1195,28 +1158,7 @@ def _opt_in_reading(test: Any) -> str:
     return " ".join(part for part in parts if part.strip(". "))
 
 
-def _opt_in_check(name: str, refits: int, reading: str) -> LearnerCheck:
-    if name == "plasmode":
-        return LearnerCheck(
-            name="plasmode",
-            status="planned",
-            measured=(
-                "The learned plasmode: the stored pipeline refit on draws of a semi-synthetic "
-                "law learned from the data, under two generators, with bias, SE ratio and "
-                "coverage against the law's known truth."
-            ),
-            reading=reading,
-            would_show=(
-                "A reading wholly outside its band is strong evidence of a problem of this "
-                "pipeline on a law like the data; a reading not shown inside its band is common "
-                "for a valid pipeline."
-            ),
-            cannot_show=(
-                "The reading is the pipeline's behaviour on a law built from the data, not on "
-                "the law that produced it."
-            ),
-            refits=refits,
-        )
+def _subsample_planned(refits: int, reading: str) -> LearnerCheck:
     return LearnerCheck(
         name="subsample",
         status="planned",
@@ -1241,8 +1183,6 @@ def learner_assessment(
     checks: Sequence[str] | str | None = None,
     *,
     estimand: str | None = None,
-    n_replicates: int | None = None,
-    learned_law: Any = None,
     alternatives: Mapping[str, Any] | None = None,
     random_state: int | None = None,
     plan_only: bool = False,
@@ -1257,10 +1197,6 @@ def learner_assessment(
         The checks, ``"all"``, or ``None`` for the cheap and moderate ones.
     estimand : str or None
         The reported alias the checks read. ``None`` reads the first.
-    n_replicates : int or None
-        Draws per generator of the plasmode. ``None`` is 400.
-    learned_law : LearnedLaw or None
-        The law of the plasmode. ``None`` is the default two-generator law.
     alternatives : mapping or None
         Name to learner (or role to learner mapping) for the swaps. ``None`` swaps to the
         library default and to ``GLM`` where they differ from the fit's.
@@ -1325,15 +1261,7 @@ def learner_assessment(
             found.append(_swaps_check(result, estimand, seed_of[name], alternatives, plan_only))
         else:
             found.append(
-                _run_opt_in(
-                    result,
-                    name,
-                    estimand=estimand,
-                    n_replicates=n_replicates,
-                    learned_law=learned_law,
-                    seed=seed_of[name],
-                    plan_only=plan_only,
-                )
+                _subsample_check(result, estimand=estimand, seed=seed_of[name], plan_only=plan_only)
             )
     original = result[estimand]
     return LearnerAssessment(
@@ -1348,19 +1276,8 @@ def learner_assessment(
     )
 
 
-def _opt_in_request(
-    result: Any, name: str, *, estimand: str, n_replicates: int | None, learned_law: Any
-) -> dict[str, Any]:
-    """The :func:`~cleverly.validation.refute` keywords of an opt-in check."""
-    if name == "plasmode":
-        from ._learned_law import LearnedLaw
-
-        return {
-            "estimand": estimand,
-            "tests": ("learned_plasmode",),
-            "learned_law": LearnedLaw() if learned_law is None else learned_law,
-            "n_replicates": 400 if n_replicates is None else int(n_replicates),
-        }
+def _subsample_request(result: Any, estimand: str) -> dict[str, Any]:
+    """The :func:`~cleverly.validation.refute` keywords of the subsample ladder."""
     from ._subsample_ladder import LADDER_DRAWS, ladder_fractions
 
     data = result.data
@@ -1373,61 +1290,17 @@ def _opt_in_request(
     }
 
 
-def opt_in_refusal(
-    result: Any, name: str, *, estimand: str, n_replicates: int | None, learned_law: Any
-) -> Any:
-    """The refusal an opt-in check meets before its first refit, or ``None``.
-
-    Parameters
-    ----------
-    result : TMLEResult
-        The fit.
-    name : {"plasmode", "subsample"}
-        The check.
-    estimand : str
-        The alias it reads.
-    n_replicates : int or None
-        The plasmode's draws per generator.
-    learned_law : LearnedLaw or None
-        The plasmode's law.
-
-    Returns
-    -------
-    Refusal or None
-        The record.
-    """
-    from .refute import refute_refusal
-
-    request = _opt_in_request(
-        result, name, estimand=estimand, n_replicates=n_replicates, learned_law=learned_law
-    )
-    return refute_refusal(result, **request)
-
-
-def _run_opt_in(
-    result: Any,
-    name: str,
-    *,
-    estimand: str,
-    n_replicates: int | None,
-    learned_law: Any,
-    seed: int,
-    plan_only: bool,
-) -> LearnerCheck:
-    """The plasmode or subsample check, through :func:`~cleverly.validation.refute`."""
+def _subsample_check(result: Any, *, estimand: str, seed: int, plan_only: bool) -> LearnerCheck:
+    """The subsample ladder, through :func:`~cleverly.validation.refute`."""
     from ._planned_refits import planned_refits
-    from .refute import refute
+    from .refute import refute, refute_refusal
 
-    request = _opt_in_request(
-        result, name, estimand=estimand, n_replicates=n_replicates, learned_law=learned_law
-    )
-    refusal = opt_in_refusal(
-        result, name, estimand=estimand, n_replicates=n_replicates, learned_law=learned_law
-    )
+    request = _subsample_request(result, estimand)
+    refusal = refute_refusal(result, **request)
     if refusal is not None:
-        base = _opt_in_check(name, 0, "")
+        base = _subsample_planned(0, "")
         return LearnerCheck(
-            name=name,
+            name="subsample",
             status="refused",
             measured=base.measured,
             reading=f"Refused before any refit: {refusal.message()}",
@@ -1436,32 +1309,19 @@ def _run_opt_in(
         )
     planned = int(planned_refits(result, **request).total_refits)
     if plan_only:
-        what = (
-            f"{len(request['learned_law'].generators)} generators"
-            if name == "plasmode"
-            else f"fractions {request['subset_fraction']}"
+        return _subsample_planned(
+            planned, f"Plans {planned} refits (fractions {request['subset_fraction']})."
         )
-        return _opt_in_check(name, planned, f"Plans {planned} refits ({what}).")
     report = refute(result, random_state=seed, **request)
     test = report.tests[0]
-    base = _opt_in_check(name, planned, "")
-    # Each band reading of the plasmode, keyed "generator|reading|part", for the plot.
-    values: dict[str, float] = {}
-    for item in getattr(test, "readings", ()) if name == "plasmode" else ():
-        stem = f"{item.label}|{item.name}"
-        values[f"{stem}|estimate"] = float(item.estimate)
-        values[f"{stem}|lower"] = float(item.lower)
-        values[f"{stem}|upper"] = float(item.upper)
-        values[f"{stem}|band_low"] = float(item.band[0])
-        values[f"{stem}|band_high"] = float(item.band[1])
+    base = _subsample_planned(planned, "")
     return LearnerCheck(
-        name=name,
+        name="subsample",
         status="ran",
         measured=base.measured,
         reading=_opt_in_reading(test),
         would_show=base.would_show,
         cannot_show=base.cannot_show,
         refits=planned,
-        values=values,
         flagged=None if getattr(test, "passed", None) is None else not bool(test.passed),
     )

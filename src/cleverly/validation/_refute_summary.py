@@ -55,8 +55,6 @@ def _null(test: RefutationTest) -> str:
 def _expected(test: RefutationTest) -> str:
     """The ``expected`` cell: today's expectation with its symbols read out."""
     text = test.expectation.strip()
-    if text.startswith("readings inside their bands around each generator's truth"):
-        return "each law's truth, see bands"
     if text.startswith("readings inside their bands around "):
         return f"about {text.rsplit(' ', 1)[-1]}, see bands"
     if text.startswith("spread ") and text.endswith(" around the original fit"):
@@ -83,7 +81,7 @@ def _purpose(test: RefutationTest) -> str:
     if template is None:
         return f"cleverly runs the {_name(test)} test."
     variables = getattr(test.declaration, "variables", ())
-    words = list(dict.fromkeys(vocabulary.READING_WORDS[reading.name] for reading in test.readings))
+    words = [vocabulary.READING_WORDS[reading.name] for reading in test.readings]
     return template.format(
         null=_null(test),
         variables=", ".join(map(str, variables)),
@@ -180,11 +178,7 @@ def _readings_table(report: RefutationResult) -> SummaryTable | None:
             rows.append(
                 (
                     Cell(test.name, _name(test)),
-                    Cell(
-                        reading.name,
-                        _statistic_label(test, reading.name)
-                        + (f" ({reading.label})" if reading.label else ""),
-                    ),
+                    Cell(reading.name, _statistic_label(test, reading.name)),
                     number_cell(reading.estimate, 3),
                     Cell(
                         (reading.lower, reading.upper),

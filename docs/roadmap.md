@@ -160,7 +160,7 @@ different pages and run in parallel.
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
 | [X94](#x94-pytorch-training-core-and-deep-ltmle) PyTorch training core and Deep LTMLE | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so an interval rests on cross-fitting and the stated rate assumption. The package ships no network nuisance learner: part (a), the training core, is accepted on unit tests, part (b) is dropped, and only part (c) registers a study, for the joint-learner row | the shipped [learner library](technical-reference/nuisance-learners.md) and `LTMLE` per-node targeting |
-| [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Part A ships: published sources for the learned plasmode, subsampling and two-sample tests; the drift bound is this item's derivation. Parts B to D extend the tools to further families | the shipped `refute` tests and `nuisance_diagnostics` |
+| [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Part A ships: a published source for subsampling; the drift bound is this item's derivation. The learned plasmode was withdrawn from Part A after a pilot and needs a redesign (A3). Parts B to D extend the tools to further families | the shipped `refute` tests and `nuisance_diagnostics` |
 
 ### Riesz representers
 
@@ -1516,16 +1516,16 @@ its TMLE counterpart, because no tool here extends a non-TMLE estimator.
 
 | part | request | the evidence that accepts it |
 | --- | --- | --- |
-| (A) | on point-treatment TMLE fits: the learned law and the `learned_plasmode` refutation, the subsample ladder (a tuple `subset_fraction`), and `result.diagnostics.learners()` with outcome calibration, the overfit gap, training-size drift and learner swaps | unit witnesses with mutation controls for each part, and a registered study that measures the plasmode's verdict and the drift flag's rates on laws where the pipeline is and is not adequate |
+| (A) | on point-treatment TMLE fits: the subsample ladder (a tuple `subset_fraction`), and `result.diagnostics.learners()` with outcome calibration, the overfit gap, training-size drift and learner swaps | unit witnesses with mutation controls for each part, and a registered study that measures the drift flag's rates on laws where the pipeline is and is not adequate |
 | (A2) | a checkpoint for the subsample ladder's refits, which `subset` lacks because it draws from the call's shared generator and keeps estimate and SE pairs rather than stored refit records | a resume test that reproduces an interrupted ladder |
-| (B) | the learned law for a continuous treatment, an observation process and a clustered fit, and the density checks of a continuous treatment: the probability integral transform and the ratio balance | the same kind of evidence, on a dose law, a law with missing outcomes and a clustered law |
-| (C) | the longitudinal families: the learned law over time and the per-node checks | the same kind of evidence, on a longitudinal law |
+| (A3) | a learned plasmode: refits of the stored pipeline on draws from a law learned from the data, read against that law's truth. The first design read a misspecified pipeline as adequate on a binary-outcome pilot law, so the generators need a redesign that keeps the pipeline's error on the learned law | a pilot that separates an adequate from a misspecified pipeline on each declared law, then a registered study of the verdict's agreement with the real law |
+| (B) | the tools for a continuous treatment, an observation process and a clustered fit (the learned plasmode there once A3 lands), and the density checks of a continuous treatment: the probability integral transform and the ratio balance | the same kind of evidence, on a dose law, a law with missing outcomes and a clustered law |
+| (C) | the longitudinal families: the per-node checks, and a learned plasmode over time once A3 lands | the same kind of evidence, on a longitudinal law |
 | (D) | the augmented-trial, effect-modification, continuous-time, dose-response and mediation families | the same kind of evidence, family by family |
 
 Part A ships ([checks of one fit's learners](technical-reference/nuisance-learners.md#checks-of-one-fits-learners),
-[refutation operations](technical-reference/validation-methods.md#refutation-operations), "The learned plasmode"). The
-plasmode's verdict is exact for its learned law; until the study registers, its agreement with the
-pipeline's behaviour on the real law and the drift flag's rates are unmeasured. A family that a later part reaches refuses with this item's id.
+[refutation operations](technical-reference/validation-methods.md#refutation-operations), "The subsample ladder"). Until the
+study registers, the drift flag's rates are unmeasured. A family that a later part reaches refuses with this item's id.
 
 ### X82. Refutation and sensitivity checks for every estimator
 

@@ -69,14 +69,6 @@ The tests, and what a reading means:
     longitudinal panel the plasmode draws the whole history from frozen node models, and its
     truth is the sequential g-formula of that law.
 
-``learned_plasmode``
-    Learn a law from the data (:class:`~cleverly.validation.LearnedLaw`): smoothed
-    covariates, a frozen treatment learner and per-arm outcome learners with a local residual
-    pool. For each generator, refit the stored pipeline on draws of the fit's ``n`` and read
-    bias, standard-error ratio and coverage against the law's truth. The readings describe the
-    pipeline on a law built from the data, not on the law that produced it, and never certify
-    a learner (X130).
-
 ``bootstrap_stability``
     Refit on bootstrap samples with no added noise.  Each copy of a unit keeps the unit's
     original fold and every refit reuses the original fit's seeds, so the shift of the mean
@@ -867,7 +859,6 @@ _KNOWN_TESTS = (
     "bootstrap_stability",
     "plasmode",
     "future_treatment",
-    "learned_plasmode",
 )
 #: The negative-control outcome forms: ``None`` for an outcome measured after treatment, and
 #: ``"pre_treatment"`` for one measured before the first treatment (X82 plan 5.7.1).
@@ -1058,8 +1049,6 @@ class _RefuteRequest:
         The most independent units a sampled refutation reads, or ``None`` for the full data.
     sampling : str or None
         The inclusion rule of a sampled refutation, or ``None`` for the fit's own unit.
-    learned_law : LearnedLaw or None
-        The law of the ``learned_plasmode`` test, or ``None`` for the default law.
     subset_ladder : bool
         Whether ``subset_fraction`` was given as a tuple, a ladder of fractions.
     placebo_bands : dict
@@ -1084,7 +1073,6 @@ class _RefuteRequest:
     negative_control_floor: float = 0.01
     sample_limit: int | None = None
     sampling: str | None = None
-    learned_law: Any = None
     subset_ladder: bool = False
     placebo_bands: dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
 
@@ -1141,26 +1129,16 @@ def _invalid(text: str) -> Refusal:
 
 
 def _refuse_learner_tools(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
-    """Refuse a learner tool of X130 that this fit's family does not have yet.
+    """Refuse the subset ladder (a tuple ``subset_fraction``) on a family X130 does not reach yet.
 
-    The tools are ``learned_plasmode`` and the subset ladder (a tuple ``subset_fraction``).
     The rule runs before every family's own rules, so a non-TMLE fit meets the redirect to
     its TMLE counterpart and a later-part family meets its X130 part, not another rule's text.
     """
     if request.subset_ladder and "subset" in request.tests:
         from ._learner_refusals import learner_tools_refusal
 
-        refusal = learner_tools_refusal(result, "the subset ladder (a tuple subset_fraction)")
-        if refusal is not None:
-            return refusal
-    if "learned_plasmode" not in request.tests:
-        return None
-    from ._learned_plasmode import learned_plasmode_refusal
-
-    draws = DEFAULT_OUTCOME_REPLICATES if request.n_replicates is None else request.n_replicates
-    return learned_plasmode_refusal(
-        result, request.estimand, request.learned_law, int(draws), request.outcome_bands
-    )
+        return learner_tools_refusal(result, "the subset ladder (a tuple subset_fraction)")
+    return None
 
 
 def _refuse_missing_estimator(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
@@ -2038,7 +2016,6 @@ def refute_refusal(
     future_treatment_node: int = 1,
     sample_limit: int | None = None,
     sampling: str | None = None,
-    learned_law: Any = None,
     subset_fraction: float | tuple[float, ...] = 0.7,
 ) -> Refusal | None:
     """Return the refusal a :func:`refute` request meets before any refit.
@@ -2093,8 +2070,6 @@ BoundedAdjustmentOutcome, LogisticHazardOutcome, MultinomialHazardOutcome or Non
         The most independent units a sampled refutation reads.
     sampling : str or None
         The inclusion rule of a sampled refutation.
-    learned_law : LearnedLaw or None
-        The law of the ``learned_plasmode`` test.
     subset_fraction : float or tuple of float
         The subset test's fraction, or a ladder of fractions.
 
@@ -2140,7 +2115,6 @@ BoundedAdjustmentOutcome, LogisticHazardOutcome, MultinomialHazardOutcome or Non
         negative_control_floor=float(negative_control_floor),
         sample_limit=None if sample_limit is None else int(sample_limit),
         sampling=sampling,
-        learned_law=learned_law,
         subset_ladder=isinstance(subset_fraction, (tuple, list)),
     )
     if is_continuous_survival(result):
@@ -2865,11 +2839,7 @@ def _validate_generated_eligibility(
     """
     if _is_longitudinal(result):
         return _longitudinal_generated_target(result, estimand, process, name, build=build)
-    # The learned plasmode (X130) declares no process: its outcome law is learned, so only
-    # the target checks below apply to it.
-    learned = process is None
-    if not learned:
-        _validate_generated_process(process, name)
+    _validate_generated_process(process, name)
     if name == "plasmode":
         _validate_plasmode_eligibility(result)
     from ..study import (
@@ -2903,7 +2873,7 @@ def _validate_generated_eligibility(
             reason=RefusalReason.INVALID_DECLARATION,
         )
     data = result.data
-    if not learned and data.family != process.family:
+    if data.family != process.family:
         raise CapabilityError(
             f"{name} cannot replace an original outcome family={data.family!r} with the "
             f"registered {process.family!r} process {type(process).__name__}; declare the "
@@ -2915,7 +2885,7 @@ def _validate_generated_eligibility(
         )
     estimator = result.estimator
     configured_family = getattr(estimator, "family", "auto")
-    if not learned and configured_family not in {"auto", process.family}:
+    if configured_family not in {"auto", process.family}:
         raise CapabilityError(
             f"{name} cannot refit an estimator configured with family={configured_family!r} "
             f"under the declared {process.family!r} process",
@@ -2923,7 +2893,7 @@ def _validate_generated_eligibility(
         )
     q_bounds = getattr(estimator, "q_bounds", None)
     bounded = isinstance(process, BoundedAdjustmentOutcome)
-    if not learned and q_bounds is not None and process.family == "gaussian" and not bounded:
+    if q_bounds is not None and process.family == "gaussian" and not bounded:
         raise CapabilityError(
             f"{name} replaces the outcome with a draw from the registered Gaussian "
             "process, whose support is the whole real line, and this fit declares "
@@ -2941,7 +2911,7 @@ def _validate_generated_eligibility(
             "q_bounds=None",
             reason=RefusalReason.INVALID_DECLARATION,
         )
-    if not learned and process.family == "gaussian":
+    if process.family == "gaussian":
         outcome_learner = getattr(estimator, "outcome_learner", None)
         incompatible_learner = _classification_only_learner(outcome_learner)
         if incompatible_learner is not None:
@@ -2958,7 +2928,7 @@ def _validate_generated_eligibility(
             alternative=NO_ALTERNATIVE,
             roadmap="X82",
         )
-    if getattr(data, "is_continuous_treatment", False) and not learned:
+    if getattr(data, "is_continuous_treatment", False):
         _refuse_continuous_point_target(functional, process, name)
     if getattr(process, "history_effect", 0.0):
         raise CapabilityError(
@@ -2998,7 +2968,7 @@ def _validate_generated_eligibility(
             f"{name} found inconsistent registered target provenance: an MSM on the {axis!r} axis",
             reason=RefusalReason.INVALID_DECLARATION,
         )
-    if axis == "ipsi" and name not in ("plasmode", "learned_plasmode"):
+    if axis == "ipsi" and name != "plasmode":
         raise CapabilityError(
             f"{name} has no truth for an incremental tilt: the tilt multiplies the odds of "
             "the true treatment mechanism, which the held design does not know.",
@@ -3008,11 +2978,7 @@ def _validate_generated_eligibility(
                 "mechanism of its generated law."
             ),
         )
-    if (
-        axis == "policy"
-        and name not in ("plasmode", "learned_plasmode")
-        and getattr(data, "has_missing_treatment", False)
-    ):
+    if axis == "policy" and name != "plasmode" and getattr(data, "has_missing_treatment", False):
         # A policy moves each row's natural arm, and the held design reads the held arm as
         # that natural arm. An unrecorded row has none.
         raise CapabilityError(
@@ -3178,8 +3144,7 @@ def _validate_generated_eligibility(
             reference_code=reference_code,
             **shared,
         )
-    if not learned:
-        _validate_generated_law(target, process, data, name)
+    _validate_generated_law(target, process, data, name)
     return target
 
 
@@ -4254,7 +4219,7 @@ def _band_place(reading: Any) -> str:
 def _band_sentence(sentence: str, reading: Any) -> str:
     """The registry sentence of a band reading, stated for where its interval fell.
 
-    Every ``generated_outcome``, ``plasmode`` and ``learned_plasmode`` row words its sentence
+    Every ``generated_outcome`` and ``plasmode`` row words its sentence
     for a reading that lies inside its band. The band rule fails a reading whose interval is
     not wholly inside, which a valid pipeline often is, so the sentence has three states: an
     interval wholly outside the band reads ``lies outside``, and one that crosses an edge reads
@@ -5684,7 +5649,6 @@ def _refute_preflight(
     measurement_error_rule: EmpiricalInclusionRule,
     sample_limit: int | None = None,
     sampling: str | None = None,
-    learned_law: Any = None,
     subset_fraction: float | tuple[float, ...] = 0.7,
 ) -> _RefuteRequest:
     """Every check :func:`refute` runs before its first draw, in order; the parsed request.
@@ -5738,7 +5702,6 @@ def _refute_preflight(
         negative_control_floor=float(negative_control_floor),
         sample_limit=None if sample_limit is None else int(sample_limit),
         sampling=sampling,
-        learned_law=learned_law,
         subset_ladder=isinstance(subset_fraction, (tuple, list)),
     )
     if is_continuous_survival(result):
@@ -5803,7 +5766,7 @@ def stored_draws(
     root_seed : int
         The call's root seed.
     process : Any
-        A generated test's process, or the learned law of ``learned_plasmode``.
+        A generated test's process.
     bands : Any
         A generated test's bands.
     declaration : Any
@@ -5819,12 +5782,6 @@ def stored_draws(
     if name in _GENERATED_TESTS:
         parts = _generated_parts(n_replicates, process, bands)
         draws = tuple(enumerate(_generated_child_seeds(root_seed, name, n_replicates)))
-    elif name == "learned_plasmode":
-        from ._learned_plasmode import learned_draws, learned_parts
-
-        # ``process`` carries the learned law.
-        parts = learned_parts(n_replicates, process, bands)
-        draws = learned_draws(root_seed, process, n_replicates)
     else:
         measurement = name == "bootstrap_measurement_error"
         data = (
@@ -5962,7 +5919,6 @@ def refute(
     measurement_error_rule: EmpiricalInclusionRule = EmpiricalInclusionRule(),
     sample_limit: int | None = None,
     sampling: Literal["units", "clusters"] | None = None,
-    learned_law: Any = None,
     random_state: int | None = None,
     checkpoint: RefutationCheckpoint | None = None,
     progress: Callable[[RefutationProgress], Any] | None = None,
@@ -6087,10 +6043,6 @@ def refute(
         The inclusion rule of ``sample_limit``: subjects or whole clusters. ``None`` draws the
         fit's own independent unit, clusters on a clustered fit. A rule that disagrees with
         the fit is refused before any refit.
-    learned_law : LearnedLaw or None
-        The law the ``learned_plasmode`` test draws from. ``None`` is ``LearnedLaw()``: two
-        generators, ``smooth`` and ``rough``, on smoothed covariates. Each generator reads
-        ``n_replicates`` draws (400 by default).
     random_state : int or None
         Seed for the randomised tests.  ``None`` uses the seed the fit was run with, so a
         seeded fit gives the same refutation every time.  An unseeded fit draws a seed, and
@@ -6150,7 +6102,6 @@ def refute(
         measurement_error_rule=measurement_error_rule,
         sample_limit=sample_limit,
         sampling=sampling,
-        learned_law=learned_law,
         subset_fraction=subset_fraction,
     )
     # The package convention for a stochastic operation on a fitted object: an explicit seed
@@ -6525,7 +6476,7 @@ def _refute_fit(
     for name in requested:
         if n_replicates is not None:
             replicate_count = n_replicates
-        elif name in _GENERATED_TESTS or name == "learned_plasmode":
+        elif name in _GENERATED_TESTS:
             replicate_count = DEFAULT_OUTCOME_REPLICATES
         elif name in ("bootstrap_measurement_error", "bootstrap_stability"):
             replicate_count = _DEFAULT_MEASUREMENT_REPLICATES
@@ -6922,22 +6873,6 @@ def _refute_fit(
                     root_seed=seed,
                     fit=fit,
                     target=contrasts[name],
-                    session=session,
-                )
-            )
-        elif name == "learned_plasmode":
-            from ._learned_plasmode import learned_plasmode_test
-
-            outcomes.append(
-                learned_plasmode_test(
-                    result,
-                    estimand=estimand,
-                    original=original,
-                    law=request.learned_law,
-                    bands=outcome_bands,
-                    n_replicates=replicate_count,
-                    root_seed=seed,
-                    fit=fit,
                     session=session,
                 )
             )

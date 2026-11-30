@@ -261,7 +261,6 @@ show. None returns a verdict that a learner is adequate.
 | `overfit_gap` | one refit with the other evaluation (in sample if the fit is cross-fitted, and the reverse): the estimate gap and each nuisance's in-sample to out-of-fold risk ratio | none; descriptive | bias of the cross-fitted estimate |
 | `drift` | $\Delta(f)$, the mean change of the estimate when every learner trains on a random share $f \in \{1/2, 1/4\}$ of its training rows, on the fit's own folds and seeds. Draws start at 5 per share and stop at a 95% half-width of 0.05 SE or 40 draws | the $\Delta(1/2)$ interval lies wholly beyond $\tau = 0.1$ SE | a learner that converges to the wrong function |
 | `swaps` | the shift and SE ratio of each alternative learner set over 3 seeds, against the fit's own set at the same seeds | none; descriptive | which learner is right |
-| `plasmode` | the `learned_plasmode` refutation: bias, SE ratio and coverage of the stored pipeline on draws from a law learned from the data, under two generators | the refutation's bands around each generator's truth | the pipeline's behaviour on the law that produced the data |
 | `subsample` | the `subset` refutation at fraction 0.7 and a small fraction $b/n$, $b = \max(200, \lceil n^{2/3} \rceil)$ when $4b \le n$, 120 draws each | none: a ladder is a reading, because the scatter ratio varies across data sets enough that a valid pipeline is often rejected; each rung's ratio, interval and p-value are printed | bias |
 
 Under a power-law remainder $R(m) \propto m^{-b}$ with $b \le 1$, the vanishing part of the
@@ -271,12 +270,10 @@ sign can differ from the trend across data sets, and a fit whose SE is too small
 readily. The reading also prints the extrapolation $\Delta(1/2)/(\sqrt{2}-1)$, the remainder at the rate
 $n^{-1/2}$, which never sets the flag. Clustered fits subsample clusters.
 
-The plasmode's verdict
-is exact for the learned law, because its draws come from a known law. What no theorem gives is
-how often that verdict agrees with the pipeline's behaviour on the law that produced the data, or
-how often the declared threshold $\tau$ flags a slow and an adequate pipeline; the X130 study
-will measure both. [Refutation operations](validation-methods.md#refutation-operations), "The learned plasmode",
-states the law, its truth and its realism check.
+No theorem gives how often the declared threshold $\tau$ flags a slow and an adequate pipeline;
+the X130 study will measure it. A learned plasmode, which would refit the pipeline on draws from
+a law learned from the data, was withdrawn from this part: a pilot showed it reading a
+misspecified pipeline as adequate on a binary-outcome law, and X130 plans its redesign.
 
 ## What the checks do not establish
 

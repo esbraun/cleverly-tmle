@@ -425,12 +425,10 @@ without fitting.
 | `"overfit_gap"` | the estimate and each model's error with in-sample instead of cross-fitted predictions, or the reverse | 1 | a small gap does not show the cross-fitted estimate is unbiased |
 | `"drift"` | how far the estimate moves when every model trains on a half or a quarter of its rows; a large move means the models are still learning at this sample size | 10 to 80, stopping once the move is measured to 0.05 standard errors, plus 1 when the fit set no `random_state` | a model that settles on the wrong answer does not drift |
 | `"swaps"` | how far the estimate moves when you swap in other learners, against its own spread across seeds | 3 per learner set, plus 3 | which learner is right |
-| `"plasmode"` | bias, standard-error ratio and coverage on data simulated from a law learned from your data, where the answer is known | 2 × `n_replicates`, 800 by default | how the method does on the law that produced your data |
 | `"subsample"` | whether the reported standard error matches the scatter of refits on random subsets of the rows, at 70% and at a small share | 120 per subset size | bias |
 
-The first four run by default. `checks="all"` adds the two expensive ones, which are the same
-[refutation tests](refutation.md#check-against-a-known-answer) `learned_plasmode` and the subset
-ladder. `alternatives=` chooses the swaps. A single learner replaces both nuisance learners, so it must
+The first four run by default. `checks="all"` adds the expensive one, the subset ladder of the
+[refutation tests](refutation.md#run-the-default-checks). `alternatives=` chooses the swaps. A single learner replaces both nuisance learners, so it must
 suit both tasks (`GLM()` does); a mapping by role swaps each one, as in
 `alternatives={"forest": {"outcome": RandomForestRegressor(), "treatment": RandomForestClassifier()}}`.
 Without it the check swaps to the default library and to `GLM` where they differ from yours. A combined report (`result.assess()`) lists these checks but leaves them unrun until you

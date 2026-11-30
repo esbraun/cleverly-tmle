@@ -7,8 +7,8 @@ TMLE family that a later part of X130 reaches refuses with
 :attr:`~cleverly._refusal.RefusalReason.IMPLEMENTATION_GAP` until that part ships.
 
 One function answers for every surface: :meth:`~cleverly.assessment.DiagnosticsFacade.learners`,
-the ``learned_plasmode`` test, the tuple ``subset_fraction`` of the subset test, and the
-``learners`` capability row, so a row and a raise never disagree.
+the tuple ``subset_fraction`` of the subset test, and the ``learners`` capability row, so a
+row and a raise never disagree.
 """
 
 from __future__ import annotations

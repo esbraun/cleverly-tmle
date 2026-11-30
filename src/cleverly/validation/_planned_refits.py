@@ -321,28 +321,6 @@ def _point_plasmode_preparation(data: Any) -> int:
     return fits
 
 
-def _learned_law_preparation(data: Any) -> int:
-    """The models :meth:`LearnedLaw.fit` fits for one generator on a point fit's data.
-
-    A treatment model unless the fit declares a known mechanism, one outcome model per arm,
-    and for a non-binary outcome a 5-fold cross-fit per arm of the residual pool.
-    """
-    arms = len(tuple(data.arm_codes))
-    fits = 0 if data.known_treatment is not None else 1
-    fits += arms
-    if str(data.family) != "binomial":
-        fits += 5 * arms
-    return fits
-
-
-#: The note of a learned plasmode count.
-_LEARNED_LAW_NOTE = (
-    "learned_plasmode counts draws for every generator; its preparation counts each "
-    "generator's and its weak baseline's model fits and the three two-sample classifiers of "
-    "each, and the truth's population draws fit nothing."
-)
-
-
 def _longitudinal_plasmode_preparation(data: Any) -> int:
     """The models :meth:`LongitudinalPlasmodeLaw.fit` fits on a panel."""
     from ._longitudinal_plasmode import _binary
@@ -515,7 +493,6 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
         measurement_error_rule=a["measurement_error_rule"],
         sample_limit=a["sample_limit"],
         sampling=a["sampling"],
-        learned_law=a["learned_law"],
         subset_fraction=a["subset_fraction"],
     )
     estimator = result.estimator
@@ -554,7 +531,7 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
     def count(name: str) -> int:
         if n_replicates is not None:
             return int(n_replicates)
-        if name in module._GENERATED_TESTS or name == "learned_plasmode":
+        if name in module._GENERATED_TESTS:
             return int(module.DEFAULT_OUTCOME_REPLICATES)
         if name in ("bootstrap_measurement_error", "bootstrap_stability"):
             return int(module._DEFAULT_MEASUREMENT_REPLICATES)
@@ -780,22 +757,6 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
                 )
                 if longitudinal:
                     notes.append(_BUILD_NOTE)
-        elif name == "learned_plasmode":
-            from ._learned_law import LearnedLaw
-
-            law = a["learned_law"] if a["learned_law"] is not None else LearnedLaw()
-            generators = len(law.generators)
-            test = _Test(name, draws * generators)
-            test.upper = True
-            test.stored = stored(name, draws, a["learned_law"])
-            test.add(
-                _preview(estimator, data, random_state=root, nominal=True, **intermediate),
-                draws * generators - test.stored,
-            )
-            # Each generator and its weak baseline fit their models; each reads three
-            # two-sample classifiers.
-            test.preparation = (generators * 2) * (_learned_law_preparation(data) + 3)
-            test.notes.append(_LEARNED_LAW_NOTE)
         else:  # the bootstrap tests
             test = _Test(name, draws)
             test.upper = True

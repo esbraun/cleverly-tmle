@@ -908,7 +908,7 @@ def test_every_band_sentence_is_stated_for_the_side_the_reading_fell_on() -> Non
     rows = [
         row
         for row in _interpretation.VERDICT_EVIDENCE
-        if row.instrument in ("generated_outcome", "plasmode", "learned_plasmode")
+        if row.instrument in ("generated_outcome", "plasmode")
     ]
     assert {(row.instrument, row.rule) for row in rows} >= {
         (instrument, rule)

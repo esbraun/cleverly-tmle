@@ -870,9 +870,6 @@ _SAFE = {
         "constant: the noise frame's columns only, for counting"
     ),
     ("validation/refute.py", "default_rng(seed)"): "child seed from the resolved root",
-    ("validation/_learned_law.py", "default_rng(seed)"): "an int from the plasmode's child seeds",
-    ("validation/_learned_law.py", "SeedSequence([seed, 7130])"): "list seed",
-    ("validation/_learned_plasmode.py", "SeedSequence([root_seed"): "list seed",
     ("validation/_learner_assessment.py", "default_rng(seed)"): (
         "resolve_assessment_seed's root or its child ints"
     ),
@@ -1022,8 +1019,6 @@ _DIRECT_FITS = {
         "learned_regimen_truth, the tutorial's truth of a fitted rule, not an assessment",
     ),
     "validation/_band_placebo.py": (1, "refute, a refit"),
-    "validation/_learned_law.py": (1, "the realism test's classifier, not an estimator fit"),
-    "validation/_learned_plasmode.py": (2, "freezing a learned law, not an estimator fit"),
     "validation/_longitudinal_plasmode.py": (6, "refute, a refit"),
     "validation/_planned_refits.py": (
         1,

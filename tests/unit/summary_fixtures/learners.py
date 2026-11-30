@@ -1,8 +1,7 @@
 """The learner assessment of X130 Part A: ``result.diagnostics.learners()``.
 
 One small GLM fit runs every check, so each check's note fires: calibration, the overfit gap,
-the training-size drift, the swaps, the learned plasmode at the fewest draws it accepts, and
-the subsample ladder. A second fixture plans the default checks without running them.
+the training-size drift, the swaps and the subsample ladder. A second fixture plans the default checks without running them.
 """
 
 from __future__ import annotations
@@ -14,7 +13,6 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from sklearn.linear_model import LinearRegression, LogisticRegression
-from threadpoolctl import threadpool_limits
 
 from cleverly import ATE, CausalStudy, PointTreatment
 from cleverly._summary import vocabulary
@@ -55,14 +53,11 @@ def _fit() -> Any:
 @functools.cache
 def every_check() -> Any:
     """Every check run, so every check's note prints."""
-    # The plasmode's generators use gradient boosting; one thread keeps parallel test
-    # workers from oversubscribing the cores.
-    with threadpool_limits(1), warnings.catch_warnings():
+    with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return _fit().diagnostics.learners(
             checks="all",
             alternatives={"main terms": GLM()},
-            n_replicates=10,
             random_state=0,
         )
 
