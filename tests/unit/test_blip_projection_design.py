@@ -576,6 +576,9 @@ def test_every_stream_is_its_own() -> None:
 
     A paired scene (SNM-S, SNM-P0's paired fit) reads its source's stream by design; the
     ladder's record and the primary's replicate seeds are disjoint from every property stream.
+    Disjointness is by label hashing: across the run's roughly 1.1e5 sample and fit seeds,
+    32-bit seeds can still coincide (about 1.5 pairs expected), which is harmless because a
+    coincidence across cells joins two independent readings.  This checks replicates 0 and 1.
     """
     from tests.studies import blip_projection_ladder as ladder
     from tests.studies.evidence.seeds import replicate_seed
