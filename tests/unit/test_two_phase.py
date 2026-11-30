@@ -294,6 +294,28 @@ class TestEquations:
         result = _glm().fit(frame, **_design()).single()
         assert np.max(np.abs(_phase_one_sums(result))) > 100 * SETTLED
 
+    def test_an_unsolved_tilt_is_a_recordable_data_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A tilt that does not solve is a numerical failure on the sample, not a refusal.
+
+        A study records a ``DataError`` against its arm and goes on; a ``CapabilityError``
+        stops it.  The GLM's own fit already solves the equations, so the witness scales each
+        equation's tolerance down by 1e20, below what floating point reaches.
+        """
+        from cleverly.validation._failures import recordable
+
+        original = two_phase.sampling_tilt
+
+        def strict(selected: Any, initial: Any, fit: Any, free: Any, lower: Any, sigma: Any) -> Any:
+            return original(selected, initial, fit, free, lower, sigma * 1e-20)
+
+        monkeypatch.setattr(two_phase, "sampling_tilt", strict)
+        with pytest.raises(DataError, match="did not solve its score equations in 25") as caught:
+            _glm().fit(law.cohort(2000, 5), **_design())
+        assert not isinstance(caught.value, CapabilityError)
+        assert recordable(caught.value)
+
 
 class TestReductions:
     """T-A3: a constant design reduces to the complete-case fit, a full one to the TMLE."""

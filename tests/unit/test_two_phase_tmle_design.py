@@ -392,6 +392,50 @@ def test_a_pilot_records_a_failed_arm_and_goes_on(monkeypatch: Any) -> None:
     assert summary["failure_errors"] == "DataError"
 
 
+#: The pilot draw on which the case-cohort booster's tilt did not solve (1.79 times its
+#: tolerance after 25 steps), and one on which every arm fitted.
+UNSOLVED_TILT_DRAW, FITTED_DRAW = 743, 0
+
+
+@pytest.mark.parametrize("mutation", [False, True])
+def test_an_unsolved_tilt_costs_its_replicate_and_the_run_goes_on(
+    monkeypatch: Any, mutation: bool
+) -> None:
+    """The primary loop records the tilt's non-solve against the draw instead of stopping.
+
+    The draw is the pilot's own failure, refit at the pilot's seeds through the declared
+    primary loop on the case-cohort family.  The mutation raises the tilt's message as the
+    ``CapabilityError`` it once was, which stops the loop: the check fails if the class goes back.
+    """
+    from cleverly.estimators import two_phase
+    from cleverly.exceptions import CapabilityError
+
+    draws = (UNSOLVED_TILT_DRAW, FITTED_DRAW)
+    monkeypatch.setattr(
+        study, "replicate_seed", lambda _, family, r: pilot.sample_seed(family, draws[r])
+    )
+    monkeypatch.setattr(study, "stream_seed", lambda *key: pilot.fit_seed(key[-2], draws[key[-1]]))
+    record = study.replace(
+        study.STUDY, scenarios={"case_cohort": study.STUDY.scenarios["case_cohort"]}
+    )
+    if mutation:
+        monkeypatch.setattr(
+            two_phase,
+            "DataError",
+            lambda message: CapabilityError.from_refusal(two_phase._invalid(message)),
+        )
+        with pytest.raises(CapabilityError, match="did not solve its score equations"):
+            study.draw_and_fit(replicates=2, n=law.N, n_jobs=1, record=record)
+        return
+    phase = study.draw_and_fit(replicates=2, n=law.N, n_jobs=1, record=record)
+    assert phase.failures is not None and len(phase.failures) == 1
+    failure = phase.failures.iloc[0]
+    assert failure["replicates"] == "0" and failure["class"] == "fitting_failure"
+    assert failure["message"].startswith("DataError: The sampling tilt did not solve")
+    assert set(phase.rows["replicate"]) == {1}
+    assert len(phase.rows) == len(study.PRIMARY_ARMS)
+
+
 def test_the_pilot_sets_every_thread_variable() -> None:
     assert set(pilot.THREAD_VARIABLES) == {
         "OMP_NUM_THREADS",

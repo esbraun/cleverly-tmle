@@ -80,7 +80,7 @@ UPPER_BOUND: Final = 1.0 - 1e-6
 #: columns, and of the residual check of every reported curve against the basis.
 RANK_TOLERANCE: Final = 1e-10
 
-#: The most steps the sampling tilt takes before it refuses.
+#: The most steps the sampling tilt takes before it raises ``DataError``.
 MAX_TILT_STEPS: Final = 25
 
 _ALTERNATIVE: Final = (
@@ -1487,8 +1487,9 @@ def sampling_tilt(
 
     Raises
     ------
-    CapabilityError
-        When the equations are not solved within :data:`MAX_TILT_STEPS` steps.
+    DataError
+        When the equations are not solved within :data:`MAX_TILT_STEPS` steps: the sample
+        violates the assumption that the tilt can reach the phase-one sums from :math:`\\pi_n`.
     """
     from ..fluctuation.iterative import _newton_logistic
 
@@ -1522,13 +1523,14 @@ def sampling_tilt(
             if solved and settled:
                 break
     if not bool(np.all(np.abs(scores) <= tolerance)):
-        _raise(
-            _invalid(
-                f"The sampling tilt did not solve its score equations in {MAX_TILT_STEPS} "
-                f"steps (largest score {float(np.max(np.abs(scores / tolerance))):.3g} times "
-                "its tolerance). The sampling probability may sit at its lower bound on many "
-                "rows; check the sampling model or sampling_bounds."
-            )
+        # A numerical failure on this sample, as a Newton fit that does not converge is
+        # (``learners/parametric.py``): no declaration the user could change would fix it.
+        raise DataError(
+            f"The sampling tilt did not solve its score equations in {MAX_TILT_STEPS} "
+            f"steps (largest score {float(np.max(np.abs(scores / tolerance))):.3g} times "
+            "its tolerance). On this sample the fitted sampling probability sits at its "
+            "lower bound on too many rows for the tilt to move it; check the sampling model "
+            "or sampling_bounds."
         )
     at_lower = free & (current <= lower)
     record = {
