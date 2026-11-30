@@ -37,7 +37,9 @@ stream (400 draws each), ``--pilot extpilot`` on the ``extpilot`` stream (2,000)
 when rerun into the same ``DIR``; it writes ``<stage>-rows.csv.gz``, ``<stage>-failures.csv``,
 ``<stage>-rows-read.csv`` (:func:`pilot_readings`, one line per row) and ``<stage>-cells.csv``
 (per cell, with the step-4 reading over the rows present).  ``--read DIR ...`` recomputes the
-readings from written rows.  Every thread variable must be 1.
+readings from written rows.  Every thread variable must be 1.  The plain pilot of the six
+fixed-learner cells (at ``88ad9e50``) is committed in ``tests/studies/blip_projection_pilot/``;
+N-sl's pilot and every extended pilot run on a cloud runner.
 """
 
 from __future__ import annotations
