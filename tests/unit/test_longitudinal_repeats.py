@@ -1663,6 +1663,11 @@ _REFUTE = _witness("test_refute_reruns_every_draw_with_its_own_seed")
 RESULT_SURFACE: dict[str, tuple[str, str, str | None]] = {
     "estimates": _witness("test_point_is_the_median_of_draws"),
     "bootstrap_band": _witness("test_repeats_refuse_the_bootstrap"),
+    "fitted_learners": (
+        "tests.unit.test_keep_learners",
+        "test_the_longitudinal_family_refuses_until_a_later_release",
+        None,
+    ),
     "restricted_horizons": (
         "tests.unit.test_restricted_mean_estimand",
         "test_each_draw_of_a_repeated_fit_stores_its_own_restricted_means",
