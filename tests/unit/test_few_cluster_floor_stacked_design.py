@@ -108,7 +108,9 @@ def test_the_ladder_arms_and_mechanism_bounds():
 
 
 def test_the_differential_reads_a_declared_subset_of_whole_groups():
-    assert properties.__name__ in differential.SYNTHETIC_MODULES
+    # Registered: the bindings are searched on the committed declared subset, by slug.
+    assert properties.__name__ not in differential.SYNTHETIC_MODULES
+    assert study.STUDY.slug in differential.SUBJECTS
     assert properties.DIFFERENTIAL_BUDGET == 200
     cells = properties.differential_cells()
     for family in (floor.FAMILY, floor.CANDIDATE_FAMILY):
@@ -116,7 +118,7 @@ def test_the_differential_reads_a_declared_subset_of_whole_groups():
             assert len({f"{family}/{cell}" in cells for cell in group}) == 1, group
     assert {name.split("/")[0] for name in cells} == {floor.FAMILY, floor.CANDIDATE_FAMILY}
     bound = differential.read_bindings()
-    assert (bound["subject"] == properties.__name__).any()
+    assert (bound["subject"] == study.STUDY.slug).any()
 
 
 # ------------------------------------------------------------------------------------ pilot
