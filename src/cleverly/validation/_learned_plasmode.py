@@ -61,9 +61,10 @@ SCOPE_SENTENCE: Final = (
     "The readings describe your pipeline on laws learned from your data, not on the law that "
     "produced it. The truth is the generated law's truth, not the real effect, and no "
     "unmeasured confounding is generated. A reading whose interval lies wholly outside its "
-    "band shows a problem on a law like your data; a reading not shown inside its band is "
-    "common even for a valid pipeline. A misspecified pipeline can read much less biased here "
-    "than on the real law, so neither a pass nor the size of a bias reading bounds its bias."
+    "band is strong evidence of a problem on a law like your data; a reading not shown "
+    "inside its band is common even for a valid pipeline. A misspecified pipeline can read "
+    "much less biased here than on the real law, so neither a pass nor the size of a bias "
+    "reading bounds its bias."
 )
 
 #: What the two-sample tests cannot see.

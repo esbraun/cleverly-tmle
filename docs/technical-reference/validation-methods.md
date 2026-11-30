@@ -3663,7 +3663,7 @@ smoothing's noise share `h^2 / (1 + h^2)` and the sibling share also print.
 
 **Scope.** The reading is the pipeline's behaviour on a law built from the data, not on the law
 that produced it, and the truth is that law's. No unmeasured confounding is generated. A reading
-whose interval lies wholly outside its band shows a problem on a law like the data. A reading not
+whose interval lies wholly outside its band is strong evidence of a problem on a law like the data. A reading not
 shown inside its band is common even for a valid pipeline, so it is not a problem on its own. A
 misspecified pipeline can read much less biased on a learned law than on the real one, and a
 standard error that is too small can read less short, so neither a pass nor the size of a reading
