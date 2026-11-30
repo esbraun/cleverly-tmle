@@ -1,0 +1,611 @@
+r"""S-l1 ``few-cluster-point-estimands`` (X54 (l), plan 5.1): the fits, cells and truths.
+
+Every other estimate of the four clustered point floor families, measured per kind below the
+default floor. A draw of a law at a count is fitted once per configuration and option, and
+every reported estimate writes the ``few_cluster_reference`` arms of
+:mod:`tests.studies.few_cluster_floor` (the positive ``t_reference``, the control
+``iid_t_control`` and the reported diagnostics) against its exact truth
+(:mod:`tests.studies.few_cluster_point_laws`; the learned rule's per-draw truth from
+:mod:`tests.studies.few_cluster_learned_rule`).
+
+**Configurations** (:data:`CONFIGURATIONS`): in-sample and stacked ``TMLE`` with the known and
+the estimated mechanism, the stacked five-covariate pair on the unequal binary laws, fold-
+evaluated ``TMLE`` (equal laws only) and the declared-mechanism ``DRTMLE``, all through
+:func:`tests.studies.few_cluster_floor_tmle.point_result`.
+
+**Options** (:data:`OPTIONS`), each a fit per draw: the plain fit; one working model per link;
+the ten-regime fit; IPSI; the risk-ratio tilt; the two projections; on the rule laws the
+learned-rule fit; on the three-arm laws the multi-arm fit; on the dose laws the shift fit; on
+the strata laws the row- and cluster-stratum fits. :func:`options_of` says which option runs
+for which configuration and law, from the package's own refusals (``diag/l-step3`` and the
+plan's 1.1): fold-evaluated fits refuse ``rr``, ``or``, ``msm=`` and the projections, and admit
+ATT and ATC only on ``equal10_crd``, and refuse strata with clusters; ``DRTMLE`` runs the plain (no ATT, ATC), stratified and
+difference-projection fits.
+
+**Kinds.** Each row records the estimate's kind as the package reads it
+(``cleverly.estimators._estimand_kinds.point_estimand_kind``), so the study's keys are the
+package's by construction. A learned-rule estimate with a zero standard error (a constant
+learned rule against the matching static arm) is withheld (plan 5.0): a miss under G1, and out
+of both control clauses.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import math
+import warnings
+from collections.abc import Callable
+from typing import Any, Final
+
+import numpy as np
+import pandas as pd
+from scipy.special import expit
+from sklearn.linear_model import LogisticRegression
+
+from cleverly.bases import Linear, Modifiers
+from cleverly.effect_modification import EffectModification
+from cleverly.estimators._estimand_kinds import point_estimand_kind
+from cleverly.interventions import (
+    Incremental,
+    LearnedRule,
+    NaturalCourse,
+    RiskRatioTilt,
+    Rule,
+    Shift,
+    Static,
+    Stochastic,
+)
+from cleverly.learners import GLM
+from cleverly.msm import MSM
+from tests.studies import few_cluster_floor as floor
+from tests.studies import few_cluster_floor_tmle as source
+from tests.studies import few_cluster_learned_rule as learned
+from tests.studies import few_cluster_point_laws as laws
+
+#: The configurations and their floor families (``few_cluster_floor_tmle.FITS`` names).
+CONFIGURATIONS: Final[dict[str, str]] = {
+    fit: family for fit, family in source.FITS.items() if family != "ltmle_in_sample"
+}
+#: The package floor family of each study family.
+PACKAGE_FAMILIES: Final[dict[str, str]] = dict(floor.PACKAGE_FAMILIES)
+#: The ladder of each family (plan 5.1).
+LADDERS: Final[dict[str, tuple[int, ...]]] = {
+    "tmle_in_sample": (6, 7, 8, 9, 10, 15, 20, 30, 39),
+    "tmle_stacked": (6, 7, 8, 9, 10, 15, 20, 30, 39),
+    "tmle_fold_evaluated": (8, 9, 10, 15, 20, 30, 39),
+    "drtmle_known": (8, 9, 10, 15, 20, 30, 39),
+}
+#: The laws by role (plan 5.1).
+ATE_LAWS: Final[tuple[str, ...]] = ("equal10", "unequal_informative")
+ARM_MEAN_LAWS: Final[tuple[str, ...]] = ("equal10_arms", "unequal_arms")
+NEW_BINARY_LAWS: Final[tuple[str, ...]] = ("equal10_share", "unequal_share", "equal10_crd")
+BINARY_LAWS: Final[tuple[str, ...]] = (*ATE_LAWS, *ARM_MEAN_LAWS, *NEW_BINARY_LAWS)
+RULE_LAWS: Final[tuple[str, ...]] = (
+    "equal10_rule",
+    "unequal_rule",
+    "equal10_ruleweak",
+    "unequal_ruleweak",
+    "equal10_ruleanti",
+    "unequal_ruleanti",
+)
+THREE_ARM_LAWS: Final[tuple[str, ...]] = ("equal10_share3", "unequal_share3")
+DOSE_LAWS: Final[tuple[str, ...]] = ("equal10_dose", "unequal_dose")
+STRATA_LAWS: Final[tuple[str, ...]] = ("equal10_strata", "unequal_strata")
+LAWS: Final[tuple[str, ...]] = (
+    *BINARY_LAWS,
+    *RULE_LAWS,
+    *THREE_ARM_LAWS,
+    *DOSE_LAWS,
+    *STRATA_LAWS,
+)
+#: The plain fit's estimands, before each family's refusals.
+PLAIN: Final[tuple[str, ...]] = (
+    "ey0",
+    "ey1",
+    "ate",
+    "att",
+    "atc",
+    "rr",
+    "or",
+    "ey_obs",
+    "par",
+    "paf",
+)
+LINKS: Final[tuple[str, ...]] = ("identity", "log", "logit")
+SCALES: Final[tuple[str, ...]] = ("difference", "log_ratio")
+#: The IPSI and tilt values, the natural course first so each contrast is against it.
+DELTAS: Final[tuple[float, ...]] = (1.0, 2.0, 0.5)
+#: The dose laws' shifts, the natural course first.
+SHIFTS: Final[tuple[float, ...]] = (0.0, 0.5, -0.5)
+#: The label of the learned rule in the fit's regimes.
+LEARNED_RULE: Final[str] = "learned rule"
+#: The withheld trigger of a learned-rule estimate with a zero standard error (plan 5.0).
+ZERO_SE: Final[str] = "zero standard error"
+#: The estimates the learned-rule fit reports without a truth (plan 1.3).
+REPORTED_ONLY: Final[tuple[str, ...]] = ("ey_optimal_rule", "ate_optimal_rule")
+#: The learned-rule kinds, whose zero-SE estimates are withheld.
+LEARNED_KINDS: Final[frozenset[str]] = frozenset(
+    {
+        "learned_rule_mean",
+        "learned_rule_contrast_static",
+        "learned_rule_contrast_natural",
+        "known_regime_mean",
+        "natural_course_mean",
+    }
+)
+
+
+def law(name: str) -> laws.PointLaw:
+    """The declared law ``name``."""
+    return laws.LAWS[name]
+
+
+def family_of(fit: str) -> str:
+    """The floor family of a configuration."""
+    return CONFIGURATIONS[fit]
+
+
+def mechanism(fit: str) -> str:
+    """``"known"`` or ``"estimated"``."""
+    return "estimated" if fit.endswith("_estimated") else "known"
+
+
+def ladder(fit: str) -> tuple[int, ...]:
+    """The counts a configuration runs at."""
+    return LADDERS[family_of(fit)]
+
+
+# ------------------------------------------------------------------------------- the options
+
+
+def _indicator(column: str, threshold: float, above: bool = True) -> Callable[[Any], np.ndarray]:
+    def rule(w: Any) -> np.ndarray:
+        values = np.asarray(w[column], dtype=float)
+        return (values > threshold if above else values < threshold).astype(float)
+
+    return rule
+
+
+def _index_rule(spec: laws.PointLaw) -> Callable[[Any], np.ndarray]:
+    coefficients = dict(zip(("W1", "W2", "V"), spec.propensity.tolist(), strict=True))
+
+    def rule(w: Any) -> np.ndarray:
+        index = sum(c * np.asarray(w[name], dtype=float) for name, c in coefficients.items() if c)
+        return (np.asarray(index) < 0.0).astype(float)
+
+    return rule
+
+
+def _stochastic(intercept: float) -> Callable[[Any], np.ndarray]:
+    def density(w: Any) -> np.ndarray:
+        treated = expit(intercept + 0.5 * np.asarray(w["W1"], dtype=float))
+        return np.column_stack([1.0 - treated, treated])
+
+    return density
+
+
+def regimes(spec: laws.PointLaw) -> list[Any]:
+    """The regime fit's ten regimes, ``Static(1)`` first, labelled as
+    :func:`~tests.studies.few_cluster_point_laws.regime_truth` keys them."""
+    out: list[Any] = [Static(1.0, "treat"), Static(0.0, "never")]
+    out += [
+        Rule(_indicator("W1", t), f"w1 > {t:.4f}", rule_kind="known") for t in laws.RULE_THRESHOLDS
+    ]
+    out += [
+        Stochastic(_stochastic(b), f"q {b:g}", density_kind="known")
+        for b in laws.STOCHASTIC_INTERCEPTS
+    ]
+    out.append(Rule(_indicator("W1", 0.0, above=False), "w1 < 0", rule_kind="known"))
+    out.append(Rule(_index_rule(spec), "index < 0", rule_kind="known"))
+    return out
+
+
+def _msm_design(a: Any, w: Any) -> np.ndarray:
+    w1 = np.asarray(w["W1"], dtype=float)
+    arm = float(a)
+    return np.column_stack([np.ones_like(w1), np.full_like(w1, arm), w1, arm * w1])
+
+
+def working_model(link: str) -> MSM:
+    """The working model on :math:`(1, a, W_1, a W_1)` under ``link``."""
+    return MSM(
+        design=_msm_design,
+        terms=("(intercept)", "a", "W1", "a:W1"),
+        design_kind="known",
+        link=link,
+    )
+
+
+@dataclasses.dataclass(frozen=True)
+class Option:
+    """One fit per draw.
+
+    Parameters
+    ----------
+    name : str
+        The option's tag in a cell name.
+    overrides : callable
+        The estimator overrides for a law.
+    roles : callable or None
+        Extra ``fit()`` roles for a law and configuration, or ``None``.
+    clusters : int
+        The multiple of the count the option's draw holds (2 for the cluster-stratum fit).
+    """
+
+    name: str
+    overrides: Callable[[laws.PointLaw, str], dict[str, Any]]
+    roles: Callable[[laws.PointLaw, str], dict[str, Any]] | None = None
+    clusters: int = 1
+
+
+def _plain(spec: laws.PointLaw, fit: str) -> dict[str, Any]:
+    family = family_of(fit)
+    names = list(PLAIN)
+    if family == "drtmle_known" or (family == "tmle_fold_evaluated" and spec.name != "equal10_crd"):
+        names = [n for n in names if n not in ("att", "atc")]
+    if family == "tmle_fold_evaluated":
+        names = [n for n in names if n not in ("rr", "or")]
+    return {"estimands": tuple(names)}
+
+
+def shift_classifier() -> LogisticRegression:
+    """The classifier of the shift fit's ratio route: a near-unpenalized logistic regression.
+
+    The plan named the package ``GLM`` classifier; on the dose laws its information matrix is
+    singular (``diag/l-step3``), so the study declares this one, an estimator-isolating arm.
+    """
+    return LogisticRegression(C=1e6, max_iter=5000)
+
+
+def _three_arm_roles(spec: laws.PointLaw, fit: str) -> dict[str, Any]:
+    if mechanism(fit) != "known":
+        return {}
+    return {"treatment_probabilities": {float(a): f"g{int(a)}" for a in spec.arms}}
+
+
+OPTIONS: Final[dict[str, Option]] = {
+    "plain": Option("plain", _plain),
+    **{
+        f"msm_{link}": Option(
+            f"msm_{link}",
+            lambda spec, fit, link=link: {"estimands": None, "msm": working_model(link)},
+        )
+        for link in LINKS
+    },
+    "regime": Option(
+        "regime", lambda spec, fit: {"estimands": None, "interventions": regimes(spec)}
+    ),
+    "ipsi": Option(
+        "ipsi",
+        lambda spec, fit: {
+            "estimands": None,
+            "incremental": [Incremental(d) for d in DELTAS],
+            "g_bounds": "auto",
+        },
+    ),
+    "tilt": Option(
+        "tilt",
+        lambda spec, fit: {"estimands": None, "policies": [RiskRatioTilt(d) for d in DELTAS]},
+    ),
+    **{
+        f"projection_{scale}": Option(
+            f"projection_{scale}",
+            lambda spec, fit, scale=scale: {
+                "estimands": None,
+                "effect_modification": EffectModification(Linear(["W1"]), Modifiers(["W1"]), scale),
+            },
+        )
+        for scale in SCALES
+    },
+    "learned_rule": Option(
+        "learned_rule",
+        lambda spec, fit: {
+            "estimands": None,
+            "learned_rule": LearnedRule(loss="plug_in"),
+            "interventions": [Static(1.0, "treat"), NaturalCourse()],
+            "outcome_learner": learned.outcome_learner(),
+        },
+    ),
+    "three_arm": Option(
+        "three_arm",
+        lambda spec, fit: {
+            "estimands": ("ey", "ate", "rr", "or")
+            if family_of(fit) != "tmle_fold_evaluated"
+            else ("ey", "ate"),
+            "treatment_learner": GLM(family="multinomial"),
+        },
+        _three_arm_roles,
+    ),
+    "shift": Option(
+        "shift",
+        lambda spec, fit: {
+            "estimands": None,
+            "policies": [Shift(d, cap=None) for d in SHIFTS],
+            "ratio": "classifier",
+            "treatment_learner": shift_classifier(),
+        },
+        lambda spec, fit: {"treatment_kind": "continuous"},
+    ),
+    "stratum_row": Option("stratum_row", _plain, lambda spec, fit: {"strata": ["S_row"]}),
+    "stratum_cluster": Option(
+        "stratum_cluster", _plain, lambda spec, fit: {"strata": ["S_cluster"]}, clusters=2
+    ),
+}
+
+
+def options_of(fit: str, name: str) -> tuple[str, ...]:
+    """The options a configuration runs on law ``name`` (plan 5.1 and the package's refusals)."""
+    family = family_of(fit)
+    if family == "tmle_fold_evaluated" and not law(name).equal:
+        return ()  # it refuses every estimand at unequal total mass
+    if fit in source.D5_FITS:
+        return ("plain",) if name in BINARY_LAWS and not law(name).equal else ()
+    if name in BINARY_LAWS:
+        if family == "drtmle_known":
+            return ("plain", "projection_difference")
+        out = ["plain"]
+        if family in ("tmle_in_sample", "tmle_stacked"):
+            out += [f"msm_{link}" for link in LINKS]
+        out += ["regime", "ipsi", "tilt"]
+        if family != "tmle_fold_evaluated":
+            out += [f"projection_{scale}" for scale in SCALES]
+        return tuple(out)
+    if name in RULE_LAWS:
+        return () if family == "drtmle_known" else ("learned_rule",)
+    if name in THREE_ARM_LAWS:
+        return ("three_arm",)
+    if name in DOSE_LAWS:
+        return ("shift",) if family != "drtmle_known" and mechanism(fit) == "estimated" else ()
+    if name in STRATA_LAWS:
+        # Fold-evaluated fits refuse strata with clusters ("rows as the independent units"):
+        # the step-3 probe adds that refusal to 1.1, and its cells drop.
+        if family == "tmle_fold_evaluated":
+            return ()
+        return ("stratum_row", "stratum_cluster")
+    raise KeyError(name)
+
+
+def grid() -> tuple[tuple[str, str, str, int], ...]:
+    """Every ``(configuration, option, law, J)`` of the study."""
+    return tuple(
+        (fit, option, name, clusters)
+        for fit in CONFIGURATIONS
+        for name in LAWS
+        for option in options_of(fit, name)
+        for clusters in ladder(fit)
+    )
+
+
+# ------------------------------------------------------------------------------------ truths
+
+
+def truths(option: str, spec: laws.PointLaw) -> dict[str, float]:
+    """The truth of every name ``option`` reports on ``spec`` (the learned-rule fit's value and
+    contrasts per draw come from :func:`learned_rule_truths`)."""
+    if option == "plain":
+        return laws.binary_truth(spec)
+    if option.startswith("msm_"):
+        beta = laws.msm_truth(spec, option.removeprefix("msm_"))
+        return {
+            f"msm[{t}]": float(b)
+            for t, b in zip(("(intercept)", "a", "W1", "a:W1"), beta, strict=True)
+        }
+    if option == "regime":
+        means = laws.regime_truth(spec)
+        out = {f"ey_regime[{label}]": value for label, value in means.items()}
+        out.update(
+            {
+                f"ate_regime[{label} vs treat]": value - means["treat"]
+                for label, value in means.items()
+                if label != "treat"
+            }
+        )
+        return out
+    if option in ("ipsi", "tilt"):
+        means = laws.ipsi_truth(spec) if option == "ipsi" else laws.tilt_truth(spec)
+        stem = "ipsi" if option == "ipsi" else "rr_tilt"
+        label = (lambda d: f"odds x{d:g}") if option == "ipsi" else (lambda d: f"rr {d:g}")
+        out = {f"ey_{stem}[natural course]": means[1.0]}
+        for d in DELTAS[1:]:
+            out[f"ey_{stem}[{label(d)}]"] = means[d]
+            out[f"ate_{stem}[{label(d)} vs natural course]"] = means[d] - means[1.0]
+        return out
+    if option.startswith("projection_"):
+        scale = option.removeprefix("projection_")
+        stem = "cate_projection" if scale == "difference" else "log_crr_projection"
+        beta = laws.projection_truth(spec, scale)
+        return {f"{stem}[(intercept)]": float(beta[0]), f"{stem}[W1]": float(beta[1])}
+    if option == "three_arm":
+        means = laws.three_arm_truth(spec)
+        out = {f"ey[{a}]": m for a, m in means.items()}
+        for a in (1.0, 2.0):
+            out[f"ate[{a} vs 0.0]"] = means[a] - means[0.0]
+            out[f"rr[{a} vs 0.0]"] = means[a] / means[0.0]
+            out[f"or[{a} vs 0.0]"] = (means[a] / (1 - means[a])) / (means[0.0] / (1 - means[0.0]))
+        return out
+    if option == "shift":
+        means = {d: laws.shift_truth(spec, d) for d in SHIFTS}
+        out = {}
+        for d, value in means.items():
+            out[f"ey_policy[{_shift_label(d)}]"] = value
+            if d:
+                out[f"ate_policy[{_shift_label(d)} vs {_shift_label(0.0)}]"] = value - means[0.0]
+        return out
+    if option in ("stratum_row", "stratum_cluster"):
+        level = option.removeprefix("stratum_")
+        column = "S_row" if level == "row" else "S_cluster"
+        out = {}
+        for s in (0.0, 1.0):
+            for name, value in laws.stratum_truth(spec, level, s).items():
+                out[f"{name}[{column}={s}]"] = value
+        return out
+    raise KeyError(option)
+
+
+def _shift_label(delta: float) -> str:
+    return "natural course" if delta == 0.0 else f"{delta:+g}"
+
+
+def learned_rule_truths(result: Any, spec: laws.PointLaw) -> tuple[dict[str, float], int]:
+    """The learned-rule fit's per-draw truths and the folds that fell back to Monte Carlo."""
+    rule = learned.harness(result, learned.outcome_learner(), spec, LEARNED_RULE)
+    plain = laws.binary_truth(spec)
+    return (
+        {
+            f"ey_learned_rule[{LEARNED_RULE}]": rule.truth,
+            "ey_known_regime[treat]": plain["ey1"],
+            "ey_natural_course[natural course]": plain["ey_obs"],
+            f"ate_learned_rule[{LEARNED_RULE} vs treat]": rule.truth - plain["ey1"],
+            f"ate_learned_rule[{LEARNED_RULE} vs natural course]": rule.truth - plain["ey_obs"],
+        },
+        rule.fallbacks,
+    )
+
+
+# ----------------------------------------------------------------------------------- the fit
+
+
+def fit_result(fit: str, option: str, name: str, frame: pd.DataFrame, clusters: int) -> Any:
+    """One fit of one draw."""
+    spec = law(name)
+    chosen = OPTIONS[option]
+    overrides = chosen.overrides(spec, fit)
+    if family_of(fit) != "drtmle_known" and "g_bounds" not in overrides:
+        overrides["g_bounds"] = source.G_BOUNDS if mechanism(fit) == "known" else "auto"
+    roles = {} if chosen.roles is None else chosen.roles(spec, fit)
+    if option == "shift":
+        roles.pop("treatment_probabilities", None)
+    columns = (
+        (*spec.covariates, *source.NOISE_COLUMNS) if fit in source.D5_FITS else spec.covariates
+    )
+    # A baseline stratum is also an adjustment covariate (the package requires it).
+    columns = (*columns, *roles.get("strata", ()))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return source.point_result(
+            fit, frame, clusters, covariate_columns=columns, roles=roles, **overrides
+        )
+
+
+_STEM_KINDS: Final[dict[str, str]] = {
+    "ey0": "arm_mean",
+    "ey1": "arm_mean",
+    "ey_regime": "regime_mean",
+    "ate_regime": "regime_contrast",
+    "ey_ipsi": "ipsi_mean",
+    "ate_ipsi": "ipsi_contrast",
+    "ey_rr_tilt": "tilt_mean",
+    "ate_rr_tilt": "tilt_contrast",
+    "ey_known_regime": "known_regime_mean",
+    "ey_natural_course": "natural_course_mean",
+    "ey_learned_rule": "learned_rule_mean",
+    "ey_policy": "shift_mean",
+    "ate_policy": "shift_contrast",
+    "cate_projection": "cate_projection",
+    "log_crr_projection": "log_crr_projection",
+}
+_THREE_ARM_KINDS: Final[dict[str, str]] = {
+    "ey": "arms3_mean",
+    "ate": "arms3_contrast",
+    "rr": "arms3_rr",
+    "or": "arms3_or",
+}
+
+
+def declared_kind(option: str, estimand: str) -> str:
+    """The kind a cell is keyed on: the package's kind of the estimate at the law's population
+    magnitudes. A draw's realized magnitude can fall outside a kind's range (a rule declared at
+    treated share 0.2 treats 0.19 of one draw's rows), where the package reads ``None`` for that
+    draw; the row records both, and the cell keeps its declared kind (plan 1.2)."""
+    stem, _, inside = estimand.partition("[")
+    if option.startswith("msm_"):
+        return option
+    if option == "three_arm":
+        return _THREE_ARM_KINDS[stem]
+    if option.startswith("stratum_"):
+        return f"stratum_{_STEM_KINDS.get(stem, stem)}"
+    if stem == "ate_learned_rule":
+        side = "natural" if inside.endswith("vs natural course]") else "static"
+        return f"learned_rule_contrast_{side}"
+    return _STEM_KINDS.get(stem, stem)
+
+
+def cell_name(fit: str, option: str, estimand: str, name: str, clusters: int, arm: str) -> str:
+    """The published name of one cell."""
+    return f"{fit}-{option}-{estimand}__{name}__j{clusters}__{arm}"
+
+
+def _readings(estimate: Any, clusters: int, fit: str, kind: str | None) -> dict[str, Any]:
+    arms = [arm for arm, _ in source.arms(fit, clusters)]
+    se = float(estimate.plugin_std_error)
+    if kind in LEARNED_KINDS and math.isfinite(se) and se == 0.0:
+        df = float(estimate.reference_df) if estimate.reference_df is not None else math.inf
+        reading = floor.Reading(float(estimate.psi), float("nan"), math.nan, df, ZERO_SE)
+        return dict.fromkeys(arms, reading)
+    return floor.reference_readings(
+        estimate, clusters=clusters, covariates=len(source.covariates(fit)), arms=arms
+    )
+
+
+def fit_rows(
+    fit: str,
+    option: str,
+    name: str,
+    clusters: int,
+    replicate: int,
+    frame: pd.DataFrame,
+    *,
+    requested: int,
+) -> list[dict[str, Any]]:
+    """Every row of one fit of one draw: each reported estimate's arms, with its kind."""
+    spec = law(name)
+    count = clusters * OPTIONS[option].clusters
+    result = fit_result(fit, option, name, frame, count)
+    if option == "learned_rule":
+        truth, fallbacks = learned_rule_truths(result, spec)
+    else:
+        truth, fallbacks = truths(option, spec), 0
+    rows = []
+    names = list(result.estimates)
+    for estimand, estimate in result.estimates.items():
+        if estimand.startswith(REPORTED_ONLY):
+            continue  # an optimal-rule value is reported, not gated (plan 1.3)
+        if option.startswith("stratum_") and "[" not in estimand:
+            continue  # the plain fit gates the margins; this fit's count is the stratum's
+        if estimand not in truth:
+            raise KeyError(f"{fit} {option} on {name}: no truth for {estimand!r}")
+        kind, _, follow = point_estimand_kind(
+            estimand,
+            estimator=result.estimator,
+            data=result.data,
+            regimes=getattr(result.nuisance, "regimes", None),
+            names=names,
+            family=PACKAGE_FAMILIES[family_of(fit)],
+        )
+        readings = _readings(estimate, clusters, fit, declared_kind(option, estimand))
+        for arm, role in source.arms(fit, clusters):
+            row = floor.arm_row(
+                readings[arm],
+                cell=cell_name(fit, option, estimand, name, clusters, arm),
+                role=role,
+                replicate=replicate,
+                n=len(frame),
+                requested=requested,
+                truth=truth[estimand],
+                clusters=clusters,
+            )
+            row.update(
+                kind=declared_kind(option, estimand),
+                package_kind=kind,
+                follow_share=follow,
+                fallbacks=fallbacks,
+            )
+            rows.append(row)
+    return rows
+
+
+def draw(name: str, clusters: int, option: str, seed: int) -> pd.DataFrame:
+    """One draw for ``option`` (twice the clusters for the cluster-stratum fit), with the
+    noise columns of the five-covariate configurations."""
+    frame = laws.draw(name, clusters * OPTIONS[option].clusters, seed)
+    return source.with_noise(frame, seed)
