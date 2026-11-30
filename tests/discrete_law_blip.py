@@ -24,6 +24,16 @@ a fit with saturated learners returns the population solution.
 The laws follow ``rows/X99`` section 5.2 of the plan: P (censoring at nodes 2 and 3), P0 (P
 without censoring), P2 (P with the product feature), K (a three-level node 2) and S (linear
 conditionals, every blip in the span of its features).
+
+A curve law (``Law.kind`` ``"survival"`` or ``"repeated"``) has no end-of-study ``Y``.  Its node
+:math:`s` ends with an event ``Y<s>`` (kind ``Y``: absorbing, a unit with the event leaves) or a
+repeated outcome ``Y<s>`` (kind ``O``: not absorbing, and part of the history after it), and the
+blip is taken on the risk, or the mean, at a horizon :math:`h`.  A variable of kind ``D`` is a
+second absorbing cause: with ``Law.eliminated`` it is prevented, as censoring is, and otherwise it
+competes.  On a survival law the projection weight carries :math:`1\{\text{at risk at } t\}`,
+so the projection is over the histories of the units still at risk at the node.  Laws V
+(survival), R (repeated) and El (survival with node-1 censoring and an eliminated second cause)
+are of this kind.
 """
 
 from __future__ import annotations
@@ -69,17 +79,37 @@ class Var:
 
 @dataclass(frozen=True)
 class Law:
-    """A finite longitudinal law with a binary end-of-study outcome."""
+    """A finite longitudinal law: a binary end-of-study outcome, or a curve outcome."""
 
     name: str
     variables: tuple[Var, ...]
-    outcome: Callable[[Path], float]
+    outcome: Callable[[Path], float] | None
     #: Per declared node, the feature names, the intercept first.
     features: Mapping[int, tuple[str, ...]]
     #: The projection weight of every node, a function of the history.
     weight: Callable[[Path], float] = field(default=lambda h: 1.0 + 0.5 * h["W"])
     #: The reference level of every node.
     reference: float = 0.0
+    #: ``"end_of_study"``, ``"survival"`` or ``"repeated"``.
+    kind: str = "end_of_study"
+    #: Whether the variables of kind ``D`` are prevented, as ``eliminate=`` declares.
+    eliminated: bool = False
+    #: The horizons of a curve law's fit, each a node counted from one.
+    horizons: tuple[int, ...] = ()
+
+    @property
+    def curve(self) -> bool:
+        return self.kind != "end_of_study"
+
+    @property
+    def events(self) -> list[str]:
+        """The event (or repeated outcome) columns of a curve law, in node order."""
+        return [v.name for v in self.variables if v.kind in ("Y", "O")]
+
+    @property
+    def competing(self) -> list[str]:
+        """The columns of the second cause, in node order."""
+        return [v.name for v in self.variables if v.kind == "D"]
 
     @property
     def n_nodes(self) -> int:
@@ -118,13 +148,16 @@ class Law:
         return sorted(found)
 
     def history(self, node: int) -> list[str]:
-        """The names of :math:`H_t`: baseline, covariates through ``node``, earlier treatments."""
+        """The names of :math:`H_t`: baseline, covariates through ``node``, earlier treatments.
+
+        A repeated outcome before ``node`` is a covariate of the history.
+        """
         return [
             v.name
             for v in self.variables
             if v.kind == "W"
             or (v.kind == "L" and v.node <= node)
-            or (v.kind == "A" and v.node < node)
+            or (v.kind in ("A", "O") and v.node < node)
         ]
 
     def phi(self, node: int, history: Mapping[str, Any]) -> np.ndarray:
@@ -167,6 +200,9 @@ def _observed(law: Law) -> list[tuple[Path, float]]:
 
     def grow(index: int, path: Path, mass: float) -> None:
         if index == len(law.variables):
+            if law.outcome is None:
+                out.append((path, mass))
+                return
             q = law.outcome(path)
             for y, p in ((0.0, 1.0 - q), (1.0, q)):
                 if p > 0.0:
@@ -177,7 +213,10 @@ def _observed(law: Law) -> list[tuple[Path, float]]:
             if p <= 0.0:
                 continue
             step = {**path, variable.name: value}
-            if variable.kind == "C" and value == 0.0:
+            stops = (variable.kind == "C" and value == 0.0) or (
+                variable.kind in ("Y", "D") and value == 1.0
+            )
+            if stops:
                 out.append((step, mass * p))
             else:
                 grow(index + 1, step, mass * p)
@@ -188,8 +227,8 @@ def _observed(law: Law) -> list[tuple[Path, float]]:
 
 
 def columns(law: Law) -> list[str]:
-    """The frame's columns, in time order, then ``Y``."""
-    return [v.name for v in law.variables] + ["Y"]
+    """The frame's columns, in time order, then ``Y`` on an end-of-study law."""
+    return [v.name for v in law.variables] + ([] if law.curve else ["Y"])
 
 
 def frame(law: Law, *, copies: int = 1, observation: Any = None) -> pd.DataFrame:
@@ -205,6 +244,10 @@ def frame(law: Law, *, copies: int = 1, observation: Any = None) -> pd.DataFrame
     for copy in range(copies):
         for (path, mass), extra in zip(law.support, tilt, strict=True):
             row = {name: path.get(name, np.nan) for name in names}
+            for event, second in zip(law.events, law.competing, strict=False):
+                # The node of a second-cause event records the first cause as not happening.
+                if row[second] == 1.0:
+                    row[event] = 0.0
             row["p"] = mass * float(extra) / copies
             row["fold"] = copy
             rows.append(row)
@@ -235,6 +278,9 @@ class _Table:
         mask = np.ones(len(self.probs), dtype=bool)
         for name in self.law.censoring[:node]:
             mask &= self.values[name] == 1.0
+        if self.law.eliminated:
+            for name in self.law.competing[:node]:
+                mask &= self.values[name] == 0.0
         return mask
 
     def matching(self, fixed: Mapping[str, float]) -> np.ndarray:
@@ -257,9 +303,24 @@ def _node_names(law: Law, node: int) -> tuple[list[str], str, str | None]:
     return later, law.treatments[node - 1], censoring
 
 
-def mu(table: _Table, node: int, history: Mapping[str, float], level: float) -> Any:
-    r""":math:`\mu_t(h, a)`: the sequential regression with every later node at its reference."""
+def mu(
+    table: _Table,
+    node: int,
+    history: Mapping[str, float],
+    level: float,
+    *,
+    horizon: int | None = None,
+    cause: str = "Y",
+) -> Any:
+    r""":math:`\mu_t(h, a)`: the sequential regression with every later node at its reference.
+
+    On a curve law it is the risk of ``cause`` by ``horizon`` (survival) or the mean of the
+    outcome at ``horizon`` (repeated), given :math:`H_t = h` at risk.
+    """
     law = table.law
+    if law.curve:
+        assert horizon is not None
+        return _curve_mean(table, node, history, level, horizon, cause)
 
     def regress(s: int, path: Mapping[str, float], a: float) -> Any:
         later, treatment, censoring = _node_names(law, s)
@@ -281,9 +342,94 @@ def mu(table: _Table, node: int, history: Mapping[str, float], level: float) -> 
     return regress(node, history, level)
 
 
+def _support_of(values: np.ndarray, mask: np.ndarray) -> list[float]:
+    found = values[mask]
+    return sorted(float(x) for x in set(found[~np.isnan(found)]))
+
+
+def _curve_mean(
+    table: _Table, node: int, history: Mapping[str, float], level: float, horizon: int, cause: str
+) -> Any:
+    """The g-formula of a curve law from ``A_node`` on: every later node at its reference.
+
+    Censoring and an eliminated cause are prevented: each is conditioned on not happening, as
+    the sequential regressions condition on :math:`C_s = 1`.  Every other variable is drawn
+    from its conditional law in the table, as a ratio of sums of the trajectory probabilities.
+    """
+    law = table.law
+    variables = law.variables
+    start = next(i for i, v in enumerate(variables) if v.kind == "A" and v.node == node)
+
+    def walk(index: int, mask: np.ndarray) -> Any:
+        if index == len(variables):
+            return 0.0
+        v = variables[index]
+        values = table.values[v.name]
+        if v.node > horizon:
+            return 0.0
+        if v.kind == "A":
+            fixed = level if v.node == node else law.reference
+            return walk(index + 1, mask & (values == fixed))
+        if v.kind == "C" or (v.kind == "D" and law.eliminated):
+            kept = 1.0 if v.kind == "C" else 0.0
+            return walk(index + 1, mask & (values == kept))
+        if v.kind == "O" and v.node == horizon:
+            return table.mean(values, mask)
+        total: Any = 0.0
+        for x in _support_of(values, mask):
+            cell = mask & (values == x)
+            share = table.mass(cell) / table.mass(mask)
+            if v.kind in ("Y", "D") and x == 1.0:
+                # An absorbing event: the risk of ``cause`` is one if it is this cause.
+                total = total + share * (1.0 if _cause_of(v) == cause else 0.0)
+            else:
+                total = total + share * walk(index + 1, cell)
+        return total
+
+    return walk(start, table.matching(history))
+
+
+def _cause_of(variable: Var) -> str:
+    """``"Y"`` or ``"D"``: the cause an absorbing event column belongs to."""
+    return "D" if variable.kind == "D" else "Y"
+
+
+def _curve_history(table: _Table, node: int) -> list[tuple[Path, Any]]:
+    r"""The histories at ``node`` of a curve law at risk, censoring before ``node`` prevented.
+
+    Each history's mass is its probability under the prevented law times the probability of
+    reaching ``node`` without an event, so the masses sum to the risk set's share: a unit with
+    an event before ``node`` carries no history, which is the weight's
+    :math:`1\{\text{at risk at } t\}`.  The path holds the prevented values (``C = 1``, an
+    eliminated ``D = 0``, ``Y = 0``), so :func:`mu` conditions on them.
+    """
+    law = table.law
+    rows: list[tuple[Path, np.ndarray, Any]] = [({}, np.ones(len(table.probs), dtype=bool), 1.0)]
+    for v in law.variables:
+        if v.kind == "A" and v.node == node:
+            break
+        values = table.values[v.name]
+        grown: list[tuple[Path, np.ndarray, Any]] = []
+        for path, mask, mass in rows:
+            if v.kind == "C" or (v.kind == "D" and law.eliminated):
+                kept = 1.0 if v.kind == "C" else 0.0
+                grown.append(({**path, v.name: kept}, mask & (values == kept), mass))
+                continue
+            for x in _support_of(values, mask):
+                if v.kind in ("Y", "D") and x == 1.0:
+                    continue
+                cell = mask & (values == x)
+                share = table.mass(cell) / table.mass(mask)
+                grown.append(({**path, v.name: x}, cell, mass * share))
+        rows = grown
+    return [(path, mass) for path, _, mass in rows]
+
+
 def history_law(table: _Table, node: int) -> list[tuple[Path, Any]]:
     """The law of :math:`H_t` with censoring before ``node`` prevented."""
     law = table.law
+    if law.curve:
+        return _curve_history(table, node)
     first = [v.name for v in law.variables if v.kind == "W" or (v.kind == "L" and v.node == 1)]
     rows: list[tuple[Path, Any]] = []
     full = np.ones(len(table.probs), dtype=bool)
@@ -313,28 +459,62 @@ def history_law(table: _Table, node: int) -> list[tuple[Path, Any]]:
     return rows
 
 
+def outcomes(law: Law, node: int) -> list[tuple[str, int | None]]:
+    """The ``(cause, horizon)`` slots node ``node`` reports, in the fit's order.
+
+    One ``("Y", None)`` slot on an end-of-study law; on a curve law one per horizon of
+    :attr:`Law.horizons` at or after the node, per cause (cause-outer), the second cause only
+    when it competes.
+    """
+    if not law.curve:
+        return [("Y", None)]
+    causes = ["Y"] if law.eliminated or not law.competing else ["Y", "D"]
+    return [(cause, h) for cause in causes for h in law.horizons if h >= node]
+
+
 def projection(
     law: Law,
     node: int,
     probs: np.ndarray | None = None,
     *,
     weight: Callable[[Path], float] | None = None,
+    horizon: int | None = None,
+    cause: str = "Y",
 ) -> Any:
-    """:math:`\\beta_t`, ``(p_t, J_t - 1)``: one column per non-reference level."""
+    """:math:`\\beta_t`, ``(p_t, J_t - 1)``: one column per non-reference level.
+
+    On a curve law, of the blip on the risk of ``cause`` by ``horizon``, or on the mean of the
+    repeated outcome at ``horizon``; ``None`` is the law's first slot (:func:`outcomes`).
+    """
+    if law.curve and horizon is None:
+        cause, horizon = outcomes(law, node)[0]
     table = _Table(law, probabilities(law) if probs is None else probs)
     weight = law.weight if weight is None else weight
     contrasts = [level for level in law.levels(node) if level != law.reference]
     p = len(law.features[node])
     gram: Any = np.zeros((p, p), dtype=table.probs.dtype)
     moment: Any = np.zeros((p, len(contrasts)), dtype=table.probs.dtype)
+    options: dict[str, Any] = {"horizon": horizon, "cause": cause}
     for history, mass in history_law(table, node):
         phi = law.phi(node, history)
         w = weight(history)
         gram = gram + mass * w * np.outer(phi, phi)
-        base = mu(table, node, history, law.reference)
+        base = mu(table, node, history, law.reference, **options)
         for j, level in enumerate(contrasts):
-            moment[:, j] = moment[:, j] + mass * w * phi * (mu(table, node, history, level) - base)
+            moment[:, j] = moment[:, j] + mass * w * phi * (
+                mu(table, node, history, level, **options) - base
+            )
     return np.linalg.solve(gram, moment)
+
+
+def projections(law: Law, node: int, probs: np.ndarray | None = None, **options: Any) -> Any:
+    """Every slot of :func:`outcomes` side by side: ``(p_t, S (J_t - 1))``, slot-major."""
+    return np.hstack(
+        [
+            projection(law, node, probs, horizon=horizon, cause=cause, **options)
+            for cause, horizon in outcomes(law, node)
+        ]
+    )
 
 
 def gateaux(
@@ -346,12 +526,12 @@ def gateaux(
     base: np.ndarray | None = None,
     step: float = 1e-30,
 ) -> np.ndarray:
-    """The derivative of :func:`projection` toward the point mass at trajectory ``point``."""
+    """The derivative of :func:`projections` toward the point mass at trajectory ``point``."""
     probs = np.asarray(probabilities(law) if base is None else base, dtype=complex)
     mass = np.zeros_like(probs)
     mass[point] = 1.0
     perturbed = (1.0 - 1j * step) * probs + 1j * step * mass
-    return np.asarray(np.imag(projection(law, node, perturbed, weight=weight)) / step).ravel(
+    return np.asarray(np.imag(projections(law, node, perturbed, weight=weight)) / step).ravel(
         order="F"
     )
 
@@ -615,6 +795,192 @@ def law_mk4() -> Law:
     return Law("Mk4", tuple(variables), outcome, {4: ("intercept", "L1")})
 
 
+def _with_events(
+    base: tuple[Var, ...], events: Mapping[int, Var], after: Mapping[int, Sequence[Var]] = {}
+) -> tuple[Var, ...]:
+    """``base`` with each node's event inserted after its censoring, and ``after[s]`` before it."""
+    out: list[Var] = []
+    for v in base:
+        out.append(v)
+        if v.kind == "C":
+            out.extend(after.get(v.node, ()))
+            out.append(events[v.node])
+    return tuple(out)
+
+
+def _survival_events() -> dict[int, Var]:
+    def y1(h: Path) -> Distribution:
+        return bern(expit(-2.0 + 0.5 * h["W"] + 0.4 * h["A1"]))
+
+    def y2(h: Path) -> Distribution:
+        return bern(
+            expit(
+                -1.5
+                + 0.4 * h["W"]
+                + 0.6 * h["L2"]
+                + h["A1"] * (0.3 + 0.5 * h["W"])
+                + h["A2"] * (0.4 - 0.9 * h["L2"] + 0.9 * h["W"])
+            )
+        )
+
+    def y3(h: Path) -> Distribution:
+        return bern(
+            expit(
+                -1.4
+                + 0.4 * h["W"]
+                + 0.5 * h["L3"]
+                + 0.3 * h["A1"]
+                + h["A2"] * (0.5 + 0.9 * h["L2"] * h["A1"] - 0.6 * h["L2"] + 1.0 * h["W"])
+                + h["A3"] * (0.3 + 0.5 * h["L3"])
+            )
+        )
+
+    return {1: Var("Y1", "Y", 1, y1), 2: Var("Y2", "Y", 2, y2), 3: Var("Y3", "Y", 3, y3)}
+
+
+def law_v() -> Law:
+    """V: the survival version of P, an absorbing ``Y_s`` after ``C_s``, horizons 2 and 3.
+
+    Censoring at nodes 2 and 3 only, so no node runs the pre-node stage, but an event at node
+    1 takes a unit out of node 2's risk set.
+    """
+    return Law(
+        "V",
+        _with_events(_base(censoring=True), _survival_events()),
+        None,
+        {1: FEATURES[1], 2: FEATURES[2]},
+        kind="survival",
+        horizons=(2, 3),
+    )
+
+
+def law_r() -> Law:
+    """R: P with a repeated outcome ``Y_s`` after ``C_s``, horizons 2 and 3.
+
+    ``Y1`` is a covariate of the history at node 2, and node 2's features read it.
+    """
+
+    def o1(h: Path) -> Distribution:
+        return bern(expit(-0.5 + 0.4 * h["W"] + 0.5 * h["A1"]))
+
+    def o2(h: Path) -> Distribution:
+        return bern(
+            expit(
+                -0.4
+                + 0.3 * h["W"]
+                + 0.5 * h["L2"]
+                + 0.6 * h["Y1"]
+                + 0.4 * h["A1"]
+                + h["A2"] * (0.5 - 0.6 * h["L2"] + 1.2 * h["W"] - 0.8 * h["Y1"])
+            )
+        )
+
+    def o3(h: Path) -> Distribution:
+        return bern(_outcome_p(h) * (0.6 + 0.4 * h["Y2"]))
+
+    events = {1: Var("Y1", "O", 1, o1), 2: Var("Y2", "O", 2, o2), 3: Var("Y3", "O", 3, o3)}
+    return Law(
+        "R",
+        _with_events(_base(censoring=True), events),
+        None,
+        {1: FEATURES[1], 2: ("intercept", "L2", "Y1")},
+        kind="repeated",
+        horizons=(2, 3),
+    )
+
+
+def law_el(*, eliminated: bool = True) -> Law:
+    r"""El: V's skeleton with Q's node-1 censoring and a second cause ``D_1`` at node 1.
+
+    The order within node 1 is :math:`C_1`, then :math:`D_1`, then :math:`Y_1`, as the
+    competing factor :math:`P(D_t = 0 \mid H_t, C_t = 1)` reads it.  Declared in
+    ``eliminate=``, the prevented law removes both the censoring and :math:`D_1` before node 2,
+    so the pre-node retention at node 1 is their product.  Only node 1 censors or has the
+    second cause; the others carry the columns at their one value.  The conditionals are
+    ``rows/X99/design_numbers.py``'s ``make_el``; ``A_3`` does not reach ``Y_3``.  With
+    ``eliminated=False`` the second cause competes, and the fit reports both causes.
+    """
+
+    def a1(h: Path) -> Distribution:
+        return bern(expit(-0.3 + 0.6 * h["W"]))
+
+    def c1(h: Path) -> Distribution:
+        return bern(expit(2.0 - 2.0 * h["W"] + 1.5 * h["A1"]))
+
+    def d1(h: Path) -> Distribution:
+        return bern(expit(-1.6 + 0.8 * h["W"] - 0.9 * h["A1"]))
+
+    def y1(h: Path) -> Distribution:
+        return bern(expit(-2.2 + 0.5 * h["W"] + 0.4 * h["A1"]))
+
+    def l2(h: Path) -> Distribution:
+        return bern(expit(-0.2 + 0.5 * h["W"] + 0.7 * h["A1"]))
+
+    def a2(h: Path) -> Distribution:
+        return bern(expit(-0.4 + 0.8 * h["L2"] + 0.5 * h["A1"] - 0.3 * h["W"]))
+
+    def y2(h: Path) -> Distribution:
+        return bern(
+            expit(
+                -1.4
+                + 0.6 * h["L2"]
+                + 0.3 * h["A1"]
+                + 0.4 * h["W"]
+                + h["A2"] * (0.6 - 0.9 * h["L2"] + 0.8 * h["W"])
+            )
+        )
+
+    def l3(h: Path) -> Distribution:
+        return bern(expit(-0.1 + 0.6 * h["L2"] + 0.6 * h["A2"] - 0.3 * h["A1"]))
+
+    def a3(h: Path) -> Distribution:
+        return bern(expit(-0.2 + 0.7 * h["L3"] + 0.4 * h["A2"]))
+
+    def y3(h: Path) -> Distribution:
+        return bern(expit(-1.6 + 0.5 * h["L3"] + 0.3 * h["A2"] + 0.4 * h["W"]))
+
+    def kept(h: Path) -> Distribution:
+        del h
+        return [(1.0, 1.0)]
+
+    def later(s: int) -> Callable[[Path], Distribution]:
+        # Eliminated, the second cause happens at node 1 only; competing, at every node, so
+        # that each cause has events at every horizon.
+        def law(h: Path) -> Distribution:
+            if eliminated:
+                return [(0.0, 1.0)]
+            return bern(expit(-2.0 + 0.5 * h["W"] + 0.3 * h[f"A{s}"]))
+
+        return law
+
+    variables = (
+        Var("W", "W", 0, lambda h: bern(0.5)),
+        Var("A1", "A", 1, a1),
+        Var("C1", "C", 1, c1),
+        Var("D1", "D", 1, d1),
+        Var("Y1", "Y", 1, y1),
+        Var("L2", "L", 2, l2),
+        Var("A2", "A", 2, a2),
+        Var("C2", "C", 2, kept),
+        Var("D2", "D", 2, later(2)),
+        Var("Y2", "Y", 2, y2),
+        Var("L3", "L", 3, l3),
+        Var("A3", "A", 3, a3),
+        Var("C3", "C", 3, kept),
+        Var("D3", "D", 3, later(3)),
+        Var("Y3", "Y", 3, y3),
+    )
+    return Law(
+        "El" if eliminated else "Ec",
+        variables,
+        None,
+        {1: FEATURES[1], 2: FEATURES[2]},
+        kind="survival",
+        eliminated=eliminated,
+        horizons=(3,),
+    )
+
+
 LAWS: dict[str, Callable[[], Law]] = {
     "P": law_p,
     "P0": law_p0,
@@ -623,18 +989,36 @@ LAWS: dict[str, Callable[[], Law]] = {
     "K": law_k,
     "S": law_s,
     "Mk4": law_mk4,
+    "V": law_v,
+    "R": law_r,
+    "El": law_el,
 }
 
 
-def fit_columns(law: Law) -> dict[str, Any]:
-    """The column roles of :meth:`BlipProjection.fit` for ``law``'s frame."""
-    return {
-        "outcome": "Y",
+def fit_columns(law: Law, *, repeated: Callable[[list[str]], Any] | None = None) -> dict[str, Any]:
+    """The column roles of :meth:`BlipProjection.fit` for ``law``'s frame.
+
+    A survival law names one event column per node, a law with a second cause names both
+    causes (``eliminate=["D"]`` when it is eliminated), and a repeated law wraps its outcome
+    columns in ``repeated``, the caller's ``Repeated`` (this module reads nothing of
+    :mod:`cleverly`).
+    """
+    outcome: Any = "Y"
+    if law.kind == "survival":
+        outcome = {"Y": law.events, "D": law.competing} if law.competing else law.events
+    elif law.kind == "repeated":
+        assert repeated is not None, "a repeated law's outcome needs the caller's Repeated"
+        outcome = repeated(law.events)
+    columns: dict[str, Any] = {
+        "outcome": outcome,
         "treatment": law.treatments,
         "baseline": law.baseline,
         "time_varying": law.time_varying,
         "censoring": law.censoring if any(_censors(law)) else None,
     }
+    if law.eliminated:
+        columns["eliminate"] = ["D"]
+    return columns
 
 
 def _censors(law: Law) -> list[bool]:
@@ -659,10 +1043,20 @@ def frame_features(law: Law) -> dict[int, list[Any]]:
 DELTA = 1e-3
 
 
-def retention(law: Law, node: int, path: Mapping[str, float]) -> float:
-    """:math:`P(C_t = 1 \\mid H_t, A_t)` read from the law's own conditional."""
+def retention(law: Law, node: int, path: Mapping[str, float], *, factor: str = "product") -> float:
+    """:math:`P(C_t = 1 \\mid H_t, A_t)` read from the law's own conditional.
+
+    On a law that eliminates its second cause the retention is the product with
+    :math:`P(D_t = 0 \\mid H_t, A_t, C_t = 1)`; ``factor`` picks ``"censoring"`` or
+    ``"competing"`` alone (mutations M17 and M20).
+    """
     variable = next(v for v in law.variables if v.kind == "C" and v.node == node)
-    return dict(variable.law(dict(path))).get(1.0, 0.0)
+    kept = dict(variable.law(dict(path))).get(1.0, 0.0)
+    if not law.eliminated:
+        return kept
+    second = next(v for v in law.variables if v.kind == "D" and v.node == node)
+    spared = dict(second.law({**path, variable.name: 1.0})).get(0.0, 0.0)
+    return {"product": kept * spared, "censoring": kept, "competing": spared}[factor]
 
 
 def _support_values(law: Law) -> tuple[dict[str, np.ndarray], np.ndarray]:
@@ -676,11 +1070,29 @@ def _support_values(law: Law) -> tuple[dict[str, np.ndarray], np.ndarray]:
 
 
 def observed_through(law: Law, node: int) -> np.ndarray:
-    """The support rows with :math:`\\bar C_{node} = 1` (every row at ``node = 0``)."""
+    """The support rows with :math:`\\bar C_{node} = 1` (every row at ``node = 0``).
+
+    An eliminated cause is part of the censoring: :math:`\\bar C` is then the composite.
+    """
     values, _ = _support_values(law)
     mask = np.ones(len(law.support), dtype=bool)
     for name in law.censoring[:node]:
         mask &= values[name] == 1.0
+    if law.eliminated:
+        for name in law.competing[:node]:
+            mask &= values[name] == 0.0
+    return mask
+
+
+def alive_through(law: Law, node: int) -> np.ndarray:
+    """The support rows with no event of either cause through ``node`` (``nan`` reads as none)."""
+    values, _ = _support_values(law)
+    mask = np.ones(len(law.support), dtype=bool)
+    if law.kind != "survival":
+        return mask
+    names = law.events[:node] + ([] if law.eliminated else law.competing[:node])
+    for name in names:
+        mask &= values[name] != 1.0
     return mask
 
 
@@ -710,28 +1122,46 @@ def blip_targets(law: Law, node: int) -> np.ndarray:
     """``(N, q)`` :math:`F = (w\\varphi\\gamma, \\mathrm{vech}(w\\varphi\\varphi^\\top))` per row.
 
     ``nan`` on a row not observed through ``node - 1``.  The blip is the law's own, so this is
-    the stage-B target of a fit whose stage A is exact.
+    the stage-B target of a fit whose stage A is exact.  On a curve law the :math:`b` blocks
+    run over the slots of :func:`outcomes`, slot-major, and a row observed through
+    ``node - 1`` whose unit had an event is zero: the weight carries
+    :math:`1\\{\\text{at risk at } t\\}`.
     """
     table = _Table(law, probabilities(law))
     values = table.values
     contrasts = [level for level in law.levels(node) if level != law.reference]
+    slots = outcomes(law, node)
     p = len(law.features[node])
     upper = np.triu_indices(p)
-    risk = table.observed_through(node - 1)
+    reached = table.observed_through(node - 1)
+    alive = alive_through(law, node - 1)
+    risk = reached & alive
     names = law.history(node)
-    out = np.full((len(law.support), p * len(contrasts) + len(upper[0])), np.nan)
+    # The prevented values a history at the node holds, for the curve law's regressions.
+    held: dict[str, float] = {}
+    if law.curve:
+        for v in law.variables:
+            if v.node < node and v.kind == "C":
+                held[v.name] = 1.0
+            elif v.node < node and v.kind in ("Y", "D"):
+                held[v.name] = 0.0
+    out = np.full((len(law.support), p * len(contrasts) * len(slots) + len(upper[0])), np.nan)
+    out[reached & ~alive] = 0.0
     cache: dict[tuple[float, ...], np.ndarray] = {}
     for row in np.flatnonzero(risk):
         key = tuple(float(values[name][row]) for name in names)
         if key not in cache:
-            history = dict(zip(names, key, strict=True))
+            history = {**dict(zip(names, key, strict=True)), **held}
             phi = law.phi(node, history)
             w = law.weight(history)
-            base = mu(table, node, history, law.reference)
-            blocks = [
-                w * phi * float(np.real(mu(table, node, history, level) - base))
-                for level in contrasts
-            ]
+            blocks = []
+            for cause, horizon in slots:
+                options: dict[str, Any] = {"horizon": horizon, "cause": cause}
+                base = mu(table, node, history, law.reference, **options)
+                blocks.extend(
+                    w * phi * float(np.real(mu(table, node, history, level, **options) - base))
+                    for level in contrasts
+                )
             blocks.append((w * np.outer(phi, phi))[upper])
             cache[key] = np.concatenate(blocks)
         out[row] = cache[key]
@@ -797,13 +1227,13 @@ def logistic_retention(law: Law, node: int, cols: Sequence[str]) -> np.ndarray:
     return 1.0 / (1.0 + np.exp(-(design @ coef)))
 
 
-def true_retention(law: Law, node: int) -> np.ndarray:
+def true_retention(law: Law, node: int, *, factor: str = "product") -> np.ndarray:
     """``(N,)`` :math:`\\pi_{node}(H_s, A_s)` on every row that reached the node (``nan`` else)."""
     out = np.full(len(law.support), np.nan)
-    reached = observed_through(law, node - 1)
+    reached = observed_through(law, node - 1) & alive_through(law, node - 1)
     for row, (path, _) in enumerate(law.support):
         if reached[row]:
-            out[row] = retention(law, node, path)
+            out[row] = retention(law, node, path, factor=factor)
     return out
 
 
@@ -852,9 +1282,18 @@ def prefix_stage(
     targeting at node ``s`` solves, per component, one logistic fluctuation of the scaled
     initial on the rows observed after ``s``, loss weight :math:`1/\\hat{\\bar\\pi}_s`, or
     :math:`1/\\hat{\\bar\\pi}_{s-1}` with ``previous`` (mutation M15).  ``padding`` widens the
-    scale by that share of each component's width on each side.
+    scale by that share of each component's width on each side.  On a survival law a unit
+    whose event fell at node ``s`` is observed after ``s`` with :math:`R_{s+1} = 0`, and one
+    whose event fell before is zero at every later node.
     """
     F = blip_targets(law, node) if target is None else target
+
+    def dead(s: int) -> np.ndarray:
+        return observed_through(law, s) & ~alive_through(law, s)
+
+    def reached(s: int) -> np.ndarray:
+        return observed_through(law, s) & alive_through(law, s)
+
     _, probs = _support_values(law)
     risk = observed_through(law, node - 1)
     lower, upper = np.nanmin(F[risk], axis=0), np.nanmax(F[risk], axis=0)
@@ -867,21 +1306,23 @@ def prefix_stage(
         cumulative[s] = cumulative[s - 1] * np.nan_to_num(factors[s], nan=1.0)
     initial: dict[int, np.ndarray] = {node: F}
     for s in range(node - 1, 0, -1):
-        fitted = observed_through(law, s)
+        fitted = observed_through(law, s) & alive_through(law, s - 1)
+        initial[s + 1] = np.where(dead(s)[:, None], 0.0, initial[s + 1])
         scaled = np.clip((initial[s + 1] - lower) / span, 0.0, 1.0)
         scaled = np.where(fitted[:, None], scaled, 0.0)
         initial[s] = lower + span * regressions[s](scaled, fitted)
     targeted: dict[int, np.ndarray] = {node: F}
     for s in range(node - 1, 0, -1):
-        fitted = observed_through(law, s)
-        reached = observed_through(law, s - 1)
+        fitted = observed_through(law, s) & alive_through(law, s - 1)
+        here = reached(s - 1)
+        targeted[s + 1] = np.where(dead(s)[:, None], 0.0, targeted[s + 1])
         weight = probs / cumulative[s - 1 if previous else s]
         start = np.clip((initial[s] - lower) / span, DELTA, 1.0 - DELTA)
         logit = np.log(start / (1.0 - start))
         out = np.full(F.shape, np.nan)
         for j in range(F.shape[1]):
             if constant[j]:
-                out[reached, j] = F[risk, j][0]
+                out[here, j] = F[risk, j][0]
                 continue
             goal = (targeted[s + 1][:, j] - lower[j]) / span[j]
 
@@ -898,16 +1339,16 @@ def prefix_stage(
 
             epsilon = _brentq(score, -30.0, 30.0)
             moved = 1.0 / (1.0 + np.exp(-(logit[:, j] + epsilon)))
-            out[reached, j] = lower[j] + span[j] * moved[reached]
+            out[here, j] = lower[j] + span[j] * moved[here]
         targeted[s] = out
     means = probs @ targeted[1]
     curve = targeted[1] - means
     for s in range(1, node):
-        fitted = observed_through(law, s)
+        fitted = observed_through(law, s) & alive_through(law, s - 1)
         residual = np.where(fitted[:, None], targeted[s + 1] - targeted[s], 0.0)
         curve = curve + np.nan_to_num(residual) / cumulative[s][:, None]
     p = len(law.features[node])
-    levels = len(law.levels(node)) - 1
+    levels = (len(law.levels(node)) - 1) * len(outcomes(law, node))
     return PrefixRun(_beta(means, p, levels), means, curve, targeted)
 
 
@@ -918,7 +1359,7 @@ def prefix_curve_gap(law: Law, node: int, run: PrefixRun, reference: PrefixRun) 
     :math:`M^{-1}\\{D_{pre}(F_\\beta)\\}` evaluated on the two stage-B targets.
     """
     p = len(law.features[node])
-    levels = len(law.levels(node)) - 1
+    levels = (len(law.levels(node)) - 1) * len(outcomes(law, node))
     beta = reference.beta
     gram = _vech_matrix(reference.means[p * levels :], p)
 
@@ -1060,3 +1501,25 @@ def mk4_gaps(law: Law, node: int = 4) -> dict[str, Any]:
         - truth,
         "curve": prefix_curve_gap(law, node, oracle, exact),
     }
+
+
+def el_gaps(law: Law, node: int = 2) -> dict[str, tuple[np.ndarray, float]]:
+    """M17 and M20 on El: stage B with one retention factor in place of the product.
+
+    Per factor (``"product"``, ``"censoring"`` alone for M17, ``"competing"`` alone for M20),
+    the B1 error under branch (ii), main-terms linear stage-B regressions on ``(1, W, A1)``,
+    and the largest gap at a support point between the pre-node coefficient curve at oracle
+    regressions and the exact one.  The product gives ``(0, 0)``.
+    """
+    truth = np.asarray(projections(law, node)).real
+    right = {s: true_retention(law, s) for s in range(1, node)}
+    full = {s: saturated(law, stage_columns(law, s)) for s in range(1, node)}
+    main = {s: linear(law, stage_columns(law, s)) for s in range(1, node)}
+    exact = prefix_stage(law, node, regressions=full, factors=right)
+    out: dict[str, tuple[np.ndarray, float]] = {}
+    for factor in ("product", "censoring", "competing"):
+        factors = {s: true_retention(law, s, factor=factor) for s in range(1, node)}
+        run = prefix_stage(law, node, regressions=main, factors=factors)
+        oracle = prefix_stage(law, node, regressions=full, factors=factors)
+        out[factor] = (run.beta - truth, prefix_curve_gap(law, node, oracle, exact))
+    return out
