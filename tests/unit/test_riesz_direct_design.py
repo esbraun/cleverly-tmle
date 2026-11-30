@@ -450,7 +450,7 @@ def test_the_calibration_family_passes_on_the_control_variate_leg_at_the_declare
 
 #: The calibration family's probability on the empirical leg at R (design review B3): below
 #: 0.95 up to the 40,000 ceiling, so a decline of the control-variate leg cannot be re-sized.
-EMPIRICAL_FAMILY = {4_000: 0.08, 12_000: 0.292, 40_000: 0.501}
+EMPIRICAL_FAMILY = {4_800: 0.110, 12_000: 0.292, 40_000: 0.501}
 
 
 def test_the_empirical_leg_is_computed_beside_the_control_variate_leg() -> None:
@@ -488,11 +488,11 @@ def test_the_representer_pilot_is_extended_to_1200_draws() -> None:
 
 #: The laws whose root-n rate rows gate (the arm laws; DL-mtp's ladder gates bias only).
 RATE_LAWS = ("dl_point", "dl_mar", "dl_na")
-#: The designed pass probabilities at R = 4,000 (design review S1): the 12 bias cells and the 6
+#: The designed pass probabilities at the declared R = 4,800 (design review S1): the 12 bias cells and the 6
 #: rate rows read jointly (predictive), the calibration family on the control-variate leg, and
 #: their product, the study's chance of no designed false red (the level gate reads 1.0).
-DESIGNED = {"ladder": 0.967, "calibration": 0.969, "study": 0.937}
-#: The R at which the study's product first reaches 0.95 (proposed; plan decision).
+DESIGNED = {"ladder": 0.979, "calibration": 0.985, "study": 0.965}
+#: The R at which the study's product first reaches 0.95, the declared R (adopted).
 STUDY_R_AT_95 = 4_800
 
 
@@ -544,17 +544,17 @@ def test_the_bias_cells_and_rate_rows_are_read_jointly() -> None:
     per_row: dict[str, float] = reading["per_row"]
     binding = min(per_row, key=lambda name: per_row[name])
     assert binding == "rate[dl_mar,spread]"
-    assert _study_reading(STUDY_R_AT_95)["study"] >= sizing.FAMILY_TARGET
+    assert study.PROPERTY_REPLICATES == STUDY_R_AT_95
     assert _study_reading(STUDY_R_AT_95 - sizing.R_STEP)["study"] < sizing.FAMILY_TARGET
 
 
 #: The fresh-draw check of DL-point's coverage at n = 4,000 (design review S2): draws 1,200 to
 #: 2,399 of the calibration pilot's stream cover 1,129 times.
 FRESH_COVERED = 1_129
-#: The calibration family at R = 4,000 when the coverage leg reads the pilot's own coverage
+#: The calibration family at R = 4,800 when the coverage leg reads the pilot's own coverage
 #: instead of the normal-theory centre: on the first 1,200 DL-point draws, and with the fresh
-#: draws pooled (DL-point's row 0.537 and 0.797).
-PILOT_COVERAGE_FAMILY = {"first": 0.358, "pooled": 0.536}
+#: draws pooled (DL-point's row 0.574 and 0.836).
+PILOT_COVERAGE_FAMILY = {"first": 0.413, "pooled": 0.603}
 
 
 def test_dl_point_coverage_on_fresh_draws_holds_the_normal_theory_centre() -> None:

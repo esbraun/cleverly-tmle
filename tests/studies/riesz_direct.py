@@ -1,6 +1,6 @@
 r"""Draft evidence for the direct representer's consistency and coverage beside ``FLEX``.
 
-R1 plan 5.3 (rev 6), freeze 1. **An undeclared draft**: not in the register, R = 4,000 from
+R1 plan 5.3 (rev 6), freeze 1. **An undeclared draft**: not in the register, R = 4,800 from
 the pilots of :mod:`tests.studies.riesz_direct_pilot` (plan rev 8, 5.7), fixed before the
 declaration commit. No draw of the declared seeds has been seen.
 
@@ -50,7 +50,7 @@ The SE ratio this reading names is the control-variate ratio the calibration ver
 the study.
 
 For the owner (design review S3): D-sieve's control-variate ratio reads about 0.97 at
-n = 4,000 (pilot 0.966-0.983), so its 99% interval at R = 4,000 (about [0.958, 0.982]) does not
+n = 4,000 (pilot 0.966-0.983), so its 99% interval at R = 4,800 (about [0.959, 0.981]) does not
 contain 1, and any red direct calibration row is a defect suspect by this rule, although rev 7
 diagnosed the shortfall as second order. The diagnosis that closes such a red is the paired
 analytic twin (A-both on the same draws, whose ratio sits at 1) and the shrinkage probe
@@ -130,9 +130,10 @@ R_ADDITIVE_EXPECTED: Final[dict[str, tuple[float, float]]] = {
     "se_ratio": (1.053, 1.053),
 }
 
-#: Replications of every property cell (plan rev 8, 5.3): the calibration family's joint
-#: probability on the control-variate leg reaches 0.95 here (DL-mar binds).
-PROPERTY_REPLICATES: Final = 4_000
+#: Replications of every property cell (design review S1): the study's chance of no designed
+#: false red (the joint bias-and-rate family, 0.979, times the calibration family on the
+#: control-variate leg, 0.985) first reaches 0.95 here, at 0.965; at 4,000 it reads 0.937.
+PROPERTY_REPLICATES: Final = 4_800
 PRIMARY_REPLICATES: Final = 1_200
 PRIMARY_N: Final = CALIBRATION_N
 SCENARIO: Final = f"dl_point_n{PRIMARY_N}"
