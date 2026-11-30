@@ -322,14 +322,8 @@ outcome, which needs its support declared there.
 
 ## Learner choices
 
-Every nuisance slot takes a scikit-learn-compatible estimator object. The model need not come
-from scikit-learn: any object that follows scikit-learn's estimator interface works, in a slot or
-in a Super Learner library. That interface is `fit(X, y)`, then `predict(X)` for a mean or
-`predict_proba(X)` for a probability, plus `get_params()` and `set_params()`, which the package
-uses to copy an unfitted learner for each fold. XGBoost, LightGBM and a class you write yourself
-all qualify. An object without `get_params()` is refused with a message that names it. Strings
-such as `"glm"` and `"default"` are rejected so the configuration always identifies the actual
-model being fitted.
+Every nuisance slot takes an sklearn-compatible estimator object. Strings such as `"glm"` and
+`"default"` are rejected so the configuration always identifies the actual model being fitted.
 
 When learners are omitted, cleverly constructs a task-appropriate `SuperLearner` over three
 concrete sklearn candidates: histogram gradient boosting, a random forest, and lasso (`LassoCV`
