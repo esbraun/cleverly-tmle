@@ -619,9 +619,6 @@ class ContinuousSurvivalTMLE:
             tuple(censoring_library) if censoring_library else default_library()
         )
         self.treatment_learner = treatment_learner
-        self._default_nuisances = (
-            hazard_library is None and censoring_library is None and treatment_learner is None
-        )
         self.norm: Norm = norm
         self.g_bounds = g_bounds
         self.max_iter = int(max_iter)
@@ -1792,7 +1789,6 @@ class ContinuousSurvivalTMLE:
                 n=n,
                 causes=J,
                 cross_fitted=self.cross_fit,
-                default_nuisances=self._default_nuisances,
                 settings=settings,
                 restricted=q >= len(self.horizons),
                 restricted_horizons=len(restricted),

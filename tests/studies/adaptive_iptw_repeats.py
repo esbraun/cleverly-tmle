@@ -1,10 +1,11 @@
 r"""Declared evidence for ``AdaptiveIPTW`` over repeated cross-fitting splits (X81 (a)).
 
-**Status: declared, not yet run.**  The calibration family's replication count is not yet
-declared: the sizing stage (:mod:`tests.studies.adaptive_iptw_repeats_sizing`) sets it, and
-:data:`R_CAL` stays ``None`` until the declaration commit records it.  The property phase
-refuses to run at the declared size while it is ``None``.  Until the study registers, a repeated
-fit reads ``experimental``: no support row covers it.
+**Status: declared, not yet run.**  Sizing stage 1 (:mod:`tests.studies.adaptive_iptw_repeats_sizing`,
+4,000 fresh frames, ``sizing-replicates.parquet``) declared the calibration family's count,
+:data:`R_CAL` = 6,400: ``per_arm_replicates`` returned 6,400 and the pooled twenty-row rule
+4,400, the duplicate check read 0.9936, no row or family met a diagnosis trigger, and stage 2
+did not run.  Until the study registers, a repeated fit reads ``experimental``: no support row
+covers it.
 
 The subject is :class:`~cleverly.estimators.AdaptiveIPTW` with ``repeats=5``: each draw fits and
 targets the whole cross-fitted construction on its own outer split, and the report is the median
@@ -55,12 +56,18 @@ replications (the project's floor for a primary).
 **Comparator.**  None: ``drtmle`` 1.1.2 has no repeat aggregate.  The record declares
 ``reference=None`` and writes an empty equivalence artifact.
 
-**Budget.**  One and a half times the work, rounded up (:func:`budget_cpu_hours`): 15 CPU-hours
-for sizing stage 1 (4,000 frames), 72 more if stage 2 (20,000 frames) runs.  At the planning
-count it is 68 CPU-hours in all with stage 1 alone and 140 with stage 2.  At the simulated 95th
-percentile of ``R``, which is mostly a stage-2 outcome, it is 120 with stage 1 alone and 192 with
-stage 2.  The ceiling, both stages and ``R`` = 40,000, is 212.  The declaration commit fixes the
-budget from the ``R`` the rule returns and the stages that ran.
+**Budget.**  One and a half times the work, rounded up (:func:`budget_cpu_hours`).  The sizing
+stage was declared on its own before it ran: 15 CPU-hours for stage 1 (4,000 frames), 72 more
+if stage 2 (20,000 frames) ran.  Before the sizing ran, the budget at the planning count was 68
+CPU-hours with stage 1 alone and 140 with stage 2; at the simulated 95th percentile of ``R`` it
+was 120 and 192, and the ceiling, both stages and ``R`` = 40,000, was 212.  At the declared
+``R`` = 6,400 after stage 1 alone, the declared formula gives 39 CPU-hours
+(:data:`FORMULA_BUDGET_CPU_HOURS`).  The plan checks the rate at the first checkpoint, and the
+cloud runners of stage 1 measured 11.2 to 12.75 CPU-s per sizing frame against the 8.62 the
+formula prices, about 13.4 CPU-hours for the stage against 9.6.  Priced at that measured rate,
+every per-draw cost scaled by :data:`MEASURED_RATE` = 1.4, the budget is 54 CPU-hours
+(:data:`MEASURED_BUDGET_CPU_HOURS`).  The declared budget is the larger of the two,
+:data:`BUDGET_CPU_HOURS` = 54.
 
 **Publication policy** is ``reporting``, as for the gate study.  :data:`RED_READING` is the
 reading of a red row, declared before any run.
@@ -96,11 +103,12 @@ N_PD = gate.N_PD
 N_P = gate.N_P
 N_VL = gate.N_VL
 
-#: The calibration family's count.  ``None`` until the sizing stage declares it at the
-#: declaration commit; the planning value of the design is :data:`PLANNING_R_CAL`, the mean
-#: ``R`` of the simulated sizing runs under the moment truth rounded up to a multiple of 400
+#: The calibration family's count, which sizing stage 1 declared
+#: (``tests.studies.adaptive_iptw_repeats_sizing.declare``).
+R_CAL = 6_400
+#: The planning value of the design, before the sizing ran: the mean ``R`` of the simulated
+#: sizing runs under the moment truth rounded up to a multiple of 400
 #: (:data:`tests.studies.adaptive_iptw_repeats_sizing.OPERATING_CHARACTERISTICS`).
-R_CAL: int | None = None
 PLANNING_R_CAL = 16_000
 #: The 95th percentile of ``R`` over those runs.
 P95_R_CAL = 33_200
@@ -164,10 +172,14 @@ def work_cpu_hours(calibration_replicates: int) -> float:
     return seconds / 3600
 
 
-def budget_cpu_hours(calibration_replicates: int, sizing_frames: int) -> int:
-    """The declared budget: 1.5 times the sizing CPU that ran plus the study's work, rounded up."""
+def budget_cpu_hours(calibration_replicates: int, sizing_frames: int, rate: float = 1.0) -> int:
+    """1.5 times the sizing CPU that ran plus the study's work, rounded up.
+
+    ``rate`` scales every per-draw cost, so ``rate=1`` is the declared formula and
+    :data:`MEASURED_RATE` prices it at the cloud rate measured by sizing stage 1.
+    """
     sizing = sizing_frames * SIZING_FRAME_SECONDS / 3600
-    return math.ceil(1.5 * (sizing + work_cpu_hours(calibration_replicates)))
+    return math.ceil(1.5 * rate * (sizing + work_cpu_hours(calibration_replicates)))
 
 
 #: The budget at :data:`PLANNING_R_CAL` and at :data:`P95_R_CAL`, each as ``(stage 1 alone, with
@@ -176,6 +188,18 @@ def budget_cpu_hours(calibration_replicates: int, sizing_frames: int) -> int:
 PLANNING_BUDGET_CPU_HOURS = (68, 140)
 P95_BUDGET_CPU_HOURS = (120, 192)
 CEILING_BUDGET_CPU_HOURS = 212
+
+#: The sizing frames that ran: stage 1 alone.
+SIZING_FRAMES_RAN = SIZING_STAGES[0]
+#: The cloud CPU-hours sizing stage 1 used on four 4-core runners, duplicate work not counted,
+#: and their ratio to the formula's price of the same frames, rounded to 1.4.
+SIZING_CPU_HOURS_MEASURED = 13.4
+MEASURED_RATE = 1.4
+#: The budget at :data:`R_CAL` and the frames that ran, by the declared formula and at the
+#: measured rate.  The declared budget is the larger.
+FORMULA_BUDGET_CPU_HOURS = 39
+MEASURED_BUDGET_CPU_HOURS = 54
+BUDGET_CPU_HOURS = max(FORMULA_BUDGET_CPU_HOURS, MEASURED_BUDGET_CPU_HOURS)
 
 PD_ARM_KEYS = gate.PD_ARM_KEYS
 PD_REGIME_KEYS = gate.PD_REGIME_KEYS
@@ -271,13 +295,13 @@ PD_PAIRS: dict[str, str] = {
 
 def _scenes() -> tuple[gate.Scene, ...]:
     return (
-        gate.Scene("pd_repeats", "pd", N_PD, R_CAL or PLANNING_R_CAL, tuple(PD_PAIRS)),
+        gate.Scene("pd_repeats", "pd", N_PD, R_CAL, tuple(PD_PAIRS)),
         gate.Scene("p_correct_repeats", "p", N_P, R_BIAS, ("p_correct_repeats",)),
         gate.Scene("vl1_repeats", "vl1", N_VL, R_BIAS, ("vl1_lsb_repeats", "vl1_glm_repeats")),
     )
 
 
-#: The sampled scenes.  ``pd_repeats`` carries the planning count until :data:`R_CAL` is set.
+#: The sampled scenes.
 SCENES: dict[str, gate.Scene] = {scene.name: scene for scene in _scenes()}
 
 #: The cell stem of each ``pd_repeats`` fit, as the gate names its single-draw sibling.

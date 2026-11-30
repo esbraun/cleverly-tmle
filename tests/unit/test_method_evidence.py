@@ -43,6 +43,7 @@ from tests.studies.evidence.claims import (
     citation,
     load,
     quantities,
+    repeat_stability_gated,
     targeting_displacement,
     thresholds,
     value,
@@ -325,6 +326,11 @@ def _verified_part(study: StudyRecord, frame: pd.DataFrame) -> pd.DataFrame:
     return frame if cells is None else verification.within(frame, cells)
 
 
+#: A row file with more rows than this is rewritten one column at a time, whatever its size
+#: on disk, so that the rewrite stays under the memory gate of ``tests/memory_budget.py``.
+COLUMN_WISE_ROWS = 1_000_000
+
+
 @_one_study_at_a_time
 def _property_rows(slug: str) -> pd.DataFrame:
     """Load immutable property rows once per study and worker, as :func:`_artifacts` read them.
@@ -539,11 +545,15 @@ class TestArtifacts:
             }
             assert codecs <= {"ZSTD"}, f"{name} uses {codecs}"
             dtype = property_failures.WITNESS_DTYPE if witnesses.name == name else None
-            if in_parts or path.stat().st_size > COMPACT_BYTES:
+            large = path.stat().st_size > COMPACT_BYTES or groups.num_rows > COLUMN_WISE_ROWS
+            if in_parts or large:
                 # A file this large holds millions of rows, and one rewrite holds the frame,
                 # its CSV text and the table at once, several gigabytes. The CSV reader infers
                 # each column alone, so the rewrite of one column at a time decodes to the same
-                # table column by column.
+                # table column by column. A file that compresses well is large by its row
+                # count: the 3.2 million rows of few-cluster-arm-means-cross-fitted-ltmle take
+                # 51 MB on disk and raised a worker by 3.5 GB when rewritten whole, and the 1.7
+                # million of few-cluster-floor-stacked, 27 MB, also tripped the gate's 1.5 GB.
                 for field in schema:
                     column = read_rows(path, columns=[field.name])
                     kept = (
@@ -775,6 +785,33 @@ def _check_repeat_stability(study: StudyRecord, stability: pd.DataFrame) -> None
         assert bool(control["passed"]) is control_ok, label
         assert group["property_passed"].nunique() == 1, label
         assert bool(group["property_passed"].iloc[0]) is (positive_ok and control_ok), label
+
+
+def _check_diagnostic_repeat_stability(stability: pd.DataFrame) -> None:
+    """A diagnostic ``repeat_stability`` family: two arms per key, one shared ratio, no verdict.
+
+    The five-draw arm and the one-draw arm of a key publish the paired spread ratio
+    ``SD(five_draws) / SD(one_draw)`` across fold seeds on one fixed sample, with its interval.
+    Each row passes, because a diagnostic states no verdict.
+    """
+    cells = stability["cell"].astype(str)
+    labels = cells.map(lambda cell: cell.rpartition("__")[0])
+    arms = cells.map(lambda cell: cell.rpartition("__")[2])
+    assert set(arms) == {"five_draws", "one_draw"}
+    assert set(stability["role"]) == {property_verdicts.DIAGNOSTIC_ROLE}
+    assert stability["passed"].astype(bool).all()
+    for label in sorted(set(labels)):
+        group = stability.loc[labels == label].set_index(arms[labels == label])
+        assert len(group) == 2, label
+        for column in ("spread_ratio", "spread_ratio_ci_lower", "spread_ratio_ci_upper"):
+            assert group.loc["five_draws", column] == group.loc["one_draw", column], (label, column)
+        low, ratio, high = (
+            float(group.loc["five_draws", column])
+            for column in ("spread_ratio_ci_lower", "spread_ratio", "spread_ratio_ci_upper")
+        )
+        assert low <= ratio <= high, label
+        five, one = (float(group.loc[arm, "empirical_se"]) for arm in ("five_draws", "one_draw"))
+        assert math.isclose(ratio, five / one, rel_tol=1e-9), label
 
 
 def _stability_study(floor: float | None = 1e-8) -> Any:
@@ -2095,7 +2132,11 @@ class TestPublishedVerdicts:
                 )
 
         stability = published.loc[published["property"] == "repeat_stability"]
-        if not stability.empty:
+        if not stability.empty and not repeat_stability_gated(study):
+            # ``adaptive-iptw-repeats`` declares the family a diagnostic: each key's two arms
+            # share the one paired spread ratio, which states no verdict.
+            _check_diagnostic_repeat_stability(stability)
+        elif not stability.empty:
             population_sampling_columns = [
                 "truth",
                 "mean_estimate",
@@ -5168,7 +5209,6 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
 
 #: The property modules with no committed rows, which declare their cells but publish none.
 UNCOMMITTED_MODULES: tuple[str, ...] = (
-    "tests.studies.adaptive_iptw_repeats_properties",
     "tests.studies.mtp_density_tails_properties",
     "tests.studies.variable_importance_properties",
 )

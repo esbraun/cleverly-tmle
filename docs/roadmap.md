@@ -134,7 +134,7 @@ different pages and run in parallel.
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
 | [X54](#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) Small-sample evidence for clustered intervals and boundary nodes | 3 | [no new theory](technical-reference/hard-stop-review.md) | the shipped clustered intervals and `constant_node_plugin` status |
-| [X81](#x81-adaptiveiptw-follow-ups) AdaptiveIPTW follow-ups | 3 | every part has shipped; the repeated-splits study is declared and has not run | the shipped `AdaptiveIPTW` |
+| [X81](#x81-adaptiveiptw-follow-ups) AdaptiveIPTW follow-ups | 3 | every part has shipped; the item closes when its references are cleaned up | the shipped `AdaptiveIPTW` |
 | [X36](#x36-projected-variance-for-adaptiveiptw-with-a-declared-parametric-mechanism) Projected variance for AdaptiveIPTW with a declared parametric mechanism | 6 | natural extension; the base result is van der Laan (2012), WP302, Section 2.1 | the shipped `AdaptiveIPTW` |
 | [X55](#x55-bootstrap-extensions) Bootstrap extensions | 6 | [published support](technical-reference/hard-stop-review.md); the book chapter of part (c) is not read | the shipped full-refit bootstrap; a HAL learner for part (b) |
 
@@ -160,7 +160,7 @@ different pages and run in parallel.
 
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
-| [X94](#x94-pytorch-nuisance-learners) PyTorch nuisance learners | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so each interval claim needs cross-fitting and a registered study | the shipped [learner library](technical-reference/nuisance-learners.md), `LTMLE` per-node targeting, and `survival_model="hazard"` |
+| [X94](#x94-pytorch-training-core-and-deep-ltmle) PyTorch training core and Deep LTMLE | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so an interval rests on cross-fitting and the stated rate assumption. The package ships no network nuisance learner: part (a), the training core, is accepted on unit tests, part (b) is dropped, and only part (c) registers a study, for the joint-learner row | the shipped [learner library](technical-reference/nuisance-learners.md) and `LTMLE` per-node targeting |
 
 ### Riesz representers
 
@@ -1487,18 +1487,22 @@ Acceptance: a source audit that names the base result, exact-law checks of the i
 with a nonzero witness for each history feature, a mutation control that drops the later-node
 terms, and a registered study.
 
-### X94. PyTorch nuisance learners
+### X94. PyTorch training core and Deep LTMLE
 
-Neural-network learners for the nuisance fits, in the optional extra `cleverly[torch]`. PyTorch is
-imported only when one of these learners is used, and the extra adds no lightning, pycox or optuna.
-The estimators stay TMLE: a network supplies an initial fit, and the shipped targeting step makes
-the estimate.
+The package ships no neural-network nuisance learner: a user who wants one brings their own
+scikit-learn-compatible estimator, which may wrap a PyTorch model. The optional extra
+`cleverly[torch]` holds a shared training core. PyTorch is imported only when a fit uses it, and
+the extra adds no lightning, pycox or optuna. The estimators stay TMLE: a network supplies an
+initial fit, and the shipped targeting step makes the estimate.
 
 | part | request | the evidence that accepts it |
 | --- | --- | --- |
-| (a) | a multilayer perceptron learner for any nuisance (outcome regression, treatment mechanism, censoring mechanism), usable alone or as a Super Learner candidate | fixed-seed reproducibility on CPU, and a registered study whose cross-fitted fits with the learner cover at their level on a law where a main-terms learner is misspecified |
-| (b) | a discrete-time cause-specific hazard network for `survival_model="hazard"`, one output per cause and time interval | the same, on a competing-risks law, with the hazard learner beside the shipped hazard fits on the same draws |
-| (c) | the Deep LTMLE joint learner: one decoder-only transformer whose heads give every node's treatment mechanism and sequential mean, trained with a temporal-difference loss. Shirakawa, Li, Wu, Qiu, Li, Zhao, Iso and van der Laan (2024), PMLR 235, Algorithm 1 and equations (11) to (17) | targeting starts from the network's per-node fits with no re-regression, which solves the efficient influence function equation (Lemma 4.4, Algorithm 3), so the shipped per-node step needs no common fluctuation. The paper fits without cross-fitting and states no theorem that the transformer meets the remainder conditions (Theorems C.1 and C.2), and its coverage on the complex survival law falls to 0.78 at 30 periods (Table 1, 100 replications). An interval ships only for cross-fitted fits that pass a registered study at the horizons it claims |
+| (a) | the shared PyTorch training core (`cleverly.learners.torch`): one-seed fits that leave the caller's generator and thread count alone, early stopping on training rows only, and the access hooks with their refusals. It ships no learner | unit tests that drive the core through a test-only regressor (`tests/unit/test_torch_core.py`): fixed-seed reproducibility on CPU, weights, early stopping, out-of-fold fits, the access hooks and pickling. No study is registered |
+| (b) | dropped (owner decision, 2026-11-30): the package ships no hazard network for `survival_model="hazard"`, and a user brings their own hazard learner | none |
+| (c) | the Deep LTMLE joint learner: one decoder-only transformer whose heads give every node's treatment mechanism and sequential mean, trained with a temporal-difference loss on the core of part (a). Shirakawa, Li, Wu, Qiu, Li, Zhao, Iso and van der Laan (2024), PMLR 235, Algorithm 1 and equations (11) to (17) | targeting starts from the network's per-node fits with no re-regression, which solves the efficient influence function equation (Lemma 4.4, Algorithm 3), so the shipped per-node step needs no common fluctuation. The paper fits without cross-fitting and states no theorem that the transformer meets the remainder conditions (Theorems C.1 and C.2), and its coverage on the complex survival law falls to 0.78 at 30 periods (Table 1, 100 replications). An interval ships only for cross-fitted fits that pass the reduced registered study `deep-ltmle-crossfit` at T = 5, which registers the joint-learner row |
+
+Part (a) ships the core ([neural-network learners](technical-reference/nuisance-learners.md#neural-network-learners)).
+Part (c) remains.
 
 The source covers one cause, discrete time and binary treatment with static or precomputed rules
 (Section 6). Competing risks and a visit process under part (c) are outside it and stay refused. A
@@ -1507,9 +1511,9 @@ network learner never lifts a refusal that a hard stop or a missing condition im
 ### X81. AdaptiveIPTW follow-ups
 
 Every request of this item has shipped: `repeats > 1`, a cross-fitted regime with missing data,
-`truncation_curve`, and `simulated_confounding` of a regime. One step remains. The
-repeated-splits study `adaptive-iptw-repeats` is declared and has not run, so a fit with
-`repeats > 1` carries the `experimental` label until it registers.
+`truncation_curve`, and `simulated_confounding` of a regime. The repeated-splits study
+`adaptive-iptw-repeats` is registered, so a fit with `repeats > 1` reads `supported` where one of
+its rows matches. The item moves to the delivered list once the references to it are cleaned up.
 
 Acceptance: a pre-fit refusal test for each request that stays refused; a registered study for
 each request that ships.

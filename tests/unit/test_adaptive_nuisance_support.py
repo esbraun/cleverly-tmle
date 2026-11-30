@@ -37,6 +37,7 @@ from cleverly._support import (
     ADAPTIVE_NUISANCE,
     ADAPTIVE_UNMEASURED_REASON,
     SOFT_QUALIFIERS,
+    UNMEASURED_TRUNCATION,
     adaptive_nuisance,
     adaptive_nuisance_shortfall,
     classify,
@@ -164,8 +165,10 @@ def test_a_row_without_the_qualifier_still_covers_the_fit() -> None:
     assert ADAPTIVE_NUISANCE in adaptive.key.qualifiers
     assert adaptive.row is not None and parametric.row is not None
     assert adaptive.row.id == parametric.row.id == "T11.in_sample"
-    assert frozenset({ADAPTIVE_NUISANCE, ADAPTIVE_MEASURED}) == SOFT_QUALIFIERS
-    # No registered row declares either qualifier, so neither narrows a row's coverage.
+    assert frozenset({ADAPTIVE_NUISANCE, ADAPTIVE_MEASURED, UNMEASURED_TRUNCATION}) == (
+        SOFT_QUALIFIERS
+    )
+    # No registered row declares a soft qualifier, so none narrows a row's coverage.
     assert not any(SOFT_QUALIFIERS & row.key.qualifiers for row in registered_rows())
 
 

@@ -26,10 +26,6 @@ no draw repeats a draw of the gate study.  The stability scene draws its one sam
 ``stream_seed(STUDY, "repeat_stability", "sample")`` and the base seed of trial ``r`` at
 ``stream_seed(STUDY, "repeat_stability", "fold_seed", r)``.  A replicate that raises is not
 redrawn; it costs each cell of its scene one replicate, judged at :data:`FAILURE_BOUND`.
-
-**Before the declaration.**  :func:`require_recorded_pilots` refuses the declared run while
-:data:`~tests.studies.adaptive_iptw_repeats.R_CAL` is ``None``: the calibration family's count
-comes from the sizing stage.  A smoke (``budget=``) runs without it.
 """
 
 from __future__ import annotations
@@ -84,25 +80,6 @@ _Key = tuple[str, int, int]
 _BY_FIT: dict[tuple[str, str], list[gate.Reader]] = {}
 for _reader in READERS:
     _BY_FIT.setdefault((_reader.scene, _reader.fit), []).append(_reader)
-
-
-def require_recorded_pilots(what: str) -> None:
-    """Refuse ``what`` before the declaration commit sets the calibration count.
-
-    The property differential replaces this guard while it builds synthetic rows, which fit
-    nothing.
-
-    Raises
-    ------
-    RuntimeError
-        While :data:`~tests.studies.adaptive_iptw_repeats.R_CAL` is ``None``.
-    """
-    if study.R_CAL is None:
-        raise RuntimeError(
-            f"{study.SLUG} is declared and has not run: {what} waits for the declaration "
-            "commit, which sets R_CAL from the sizing stage "
-            "(tests/studies/adaptive_iptw_repeats_sizing.py)"
-        )
 
 
 def _sample_seed(scene: str, replicate: int) -> int:
@@ -269,33 +246,39 @@ def stability_payloads(budget: int | None, start: int = 0) -> list[tuple[Any, ..
     ]
 
 
-def generate_property_rows(*, n_jobs: int = STUDY_JOBS, budget: int | None = None) -> pd.DataFrame:
-    """Fit every property replication; ``budget`` caps each cell for a pre-run check.
+#: The checkpoint label of the stability loop; the main loop's is ``properties``.
+STABILITY_LABEL = "properties/repeat_stability"
 
-    Raises
-    ------
-    RuntimeError
-        At the declared size before the declaration commit (:func:`require_recorded_pilots`).
-    """
-    if budget is None:
-        require_recorded_pilots("the declared property run")
-    outcomes = fit_properties(
-        payloads(budget),
-        fit_drawn,
-        cells_of=cells_of,
-        cell_of=cell_of,
-        replicate_of=replicate_of,
-        n_jobs=n_jobs,
-        draw=_draw,
+
+def _fit_loops(
+    keys: Sequence[_Key], trials: Sequence[tuple[Any, ...]], n_jobs: int
+) -> pd.DataFrame:
+    """Fit ``keys`` in the main loop and ``trials`` in the stability loop; either may be empty."""
+    outcomes = (
+        fit_properties(
+            keys,
+            fit_drawn,
+            cells_of=cells_of,
+            cell_of=cell_of,
+            replicate_of=replicate_of,
+            n_jobs=n_jobs,
+            draw=_draw,
+        )
+        if keys
+        else []
     )
-    stability = fit_properties(
-        stability_payloads(budget),
-        splat(_stability_trial),
-        cells_of=_stability_cells_of,
-        cell_of=_stability_cell_of,
-        replicate_of=_stability_replicate_of,
-        n_jobs=n_jobs,
-        label="properties/repeat_stability",
+    stability = (
+        fit_properties(
+            trials,
+            splat(_stability_trial),
+            cells_of=_stability_cells_of,
+            cell_of=_stability_cell_of,
+            replicate_of=_stability_replicate_of,
+            n_jobs=n_jobs,
+            label=STABILITY_LABEL,
+        )
+        if trials
+        else []
     )
     rows = pd.DataFrame(
         [row for result in outcomes for row in result]
@@ -304,6 +287,62 @@ def generate_property_rows(*, n_jobs: int = STUDY_JOBS, budget: int | None = Non
     return rows.reindex(columns=[*REPLICATE_COLUMNS, *CONVERGENCE_COLUMNS]).sort_values(
         ["property", "cell", "replicate"], ignore_index=True
     )
+
+
+def generate_property_rows(*, n_jobs: int = STUDY_JOBS, budget: int | None = None) -> pd.DataFrame:
+    """Fit every property replication; ``budget`` caps each cell for a pre-run check."""
+    return _fit_loops(payloads(budget), stability_payloads(budget), n_jobs)
+
+
+def shard_payloads(
+    shard: tuple[int, int], budget: int | None = None
+) -> tuple[list[_Key], list[tuple[Any, ...]]]:
+    """The main-loop keys and the stability trials of shard ``(index, total)`` of the run.
+
+    Shard ``i`` holds the ``i``-th contiguous block of the ``pd_repeats`` replicates.  The last
+    shard also holds every key of the smaller scenes and every stability trial, so the shards
+    are disjoint and cover :func:`payloads` and :func:`stability_payloads`.
+
+    Raises
+    ------
+    ValueError
+        When ``shard`` is not one of ``1/k`` to ``k/k``, or ``k`` does not divide the
+        ``pd_repeats`` count.
+    """
+    index, total = shard
+    if not 1 <= index <= total:
+        raise ValueError(f"shard {index}/{total} is not one of 1/{total} to {total}/{total}")
+    keys = payloads(budget)
+    calibration = [key for key in keys if key[0] == "pd_repeats"]
+    if len(calibration) % total:
+        raise ValueError(f"{total} shards do not divide {len(calibration)} pd_repeats replicates")
+    size = len(calibration) // total
+    mine = calibration[(index - 1) * size : index * size]
+    if index < total:
+        return mine, []
+    return mine + [key for key in keys if key[0] != "pd_repeats"], stability_payloads(budget)
+
+
+def generate_shard_rows(
+    shard: tuple[int, int], *, n_jobs: int = STUDY_JOBS, budget: int | None = None
+) -> pd.DataFrame:
+    """Fit one shard's property replications (:func:`shard_payloads`), for a split run."""
+    keys, trials = shard_payloads(shard, budget)
+    return _fit_loops(keys, trials, n_jobs)
+
+
+def shard_checkpoints(
+    shard: tuple[int, int] | None, budget: int | None = None
+) -> list[tuple[str, str, int]]:
+    """The ``(label, cell, replicate)`` of every property checkpoint of one shard, or the run."""
+    if shard is None:
+        keys, trials = payloads(budget), stability_payloads(budget)
+    else:
+        keys, trials = shard_payloads(shard, budget)
+    return [("properties", cell_of(key), replicate_of(key)) for key in keys] + [
+        (STABILITY_LABEL, _stability_cell_of(trial), _stability_replicate_of(trial))
+        for trial in trials
+    ]
 
 
 def smoke_keys(draws: int, start: int = 0) -> list[_Key]:
@@ -485,7 +524,9 @@ __all__ = [
     "fit_keys",
     "fit_stability",
     "generate_property_rows",
-    "require_recorded_pilots",
+    "generate_shard_rows",
+    "shard_checkpoints",
+    "shard_payloads",
     "smoke_keys",
     "summarize_properties",
 ]

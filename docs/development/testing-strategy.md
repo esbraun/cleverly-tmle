@@ -43,6 +43,15 @@ took about 90% of the notebook gate's time, so they moved out of the fast tier (
 A pull request can pass the fast tests while an API change breaks a refit cell. The `slow-tests`
 job runs on every pull request without a path filter, so CI still sees that break.
 
+## The torch tier
+
+The `torch` marker holds the tests of the optional `cleverly[torch]` training core. The fast suite
+runs without PyTorch, so those tests skip there (`tests/unit/_torch_support.py`). The
+`torch-tests` CI job installs the CPU wheel and runs `pytest -m torch` with
+`CLEVERLY_REQUIRE_TORCH=1`, under which a missing torch fails rather than skips. Run the tier
+locally after installing the CPU wheel:
+`CLEVERLY_REQUIRE_TORCH=1 pytest -q -n auto --dist loadgroup -m torch`.
+
 ## Studies verified on a subset
 
 One study's property rows are too large for the fast tier to recompute whole. The declared run of

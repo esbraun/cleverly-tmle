@@ -6,8 +6,8 @@ distinct cells, the sizing rule's reading at today's readings, the red-row readi
 control pass probabilities and the budget.  The study modules carry the results as constants,
 and this test fails when one differs from the computation.
 
-The sizing stage's own replicates do not exist before it runs, so the rule's wiring is checked
-on synthetic sizing rows built from gate replicates (:func:`synthetic_rows`).  The simulated
+The rule's wiring is also checked on synthetic sizing rows built from gate replicates
+(:func:`synthetic_rows`).  The simulated
 operating characteristics take minutes; :func:`tests.studies.adaptive_iptw_repeats_sizing.
 operating_characteristics` recomputes them, and :class:`TestOperatingCharacteristics` checks the
 recorded values against the declared criterion.
@@ -108,27 +108,37 @@ def gate_reading(cell: str, column: str) -> float:
 
 
 class TestTheRecord:
-    def test_the_study_is_declared_and_not_yet_registered(self) -> None:
-        """Registration comes with the declared run's artifacts; this test then changes."""
-        assert study.SLUG not in {record.slug for record in registered()}
-        assert not (study.STUDY.artifacts / "manifest.json").exists()
-        assert not sizing.SIZING_REPLICATES.exists()
+    def test_the_study_is_registered_with_the_declared_runs_artifacts(self) -> None:
+        """The declared run's manifest and rows are committed, and the registry holds the study."""
+        assert study.SLUG in {record.slug for record in registered()}
+        assert (study.STUDY.artifacts / "manifest.json").exists()
+        assert sizing.SIZING_REPLICATES.exists()
 
-    def test_the_calibration_count_waits_for_the_sizing_stage(self) -> None:
-        assert study.R_CAL is None
-        assert study.SCENES["pd_repeats"].replicates == study.PLANNING_R_CAL
-        assert study.PLANNING_R_CAL % study.R_STEP == 0
-        with pytest.raises(RuntimeError, match="declared and has not run"):
-            properties.generate_property_rows(n_jobs=1)
+    def test_the_calibration_count_is_the_one_sizing_stage_1_declared(self) -> None:
+        """The committed sizing frames give R = 6,400 at stage 1, with no stop and no diagnosis."""
+        rows = pd.read_parquet(sizing.SIZING_REPLICATES)
+        assert sorted(rows["frame"].unique()) == list(range(study.SIZING_FRAMES_RAN))
+        assert len(rows) == 2 * len(sizing.CELLS) * study.SIZING_FRAMES_RAN
+        stage, outcome = sizing.declare(rows)
+        assert stage == 1
+        assert outcome.reason == "ok"
+        assert outcome.replicates == outcome.per_arm == study.R_CAL == 6_400
+        assert outcome.pooled == 4_400
+        assert outcome.check is not None and outcome.check >= 0.95
+        assert outcome.diagnosed == ()
+        assert not outcome.family_diagnosed
+        assert study.SCENES["pd_repeats"].replicates == study.R_CAL
+        assert study.R_CAL % study.R_STEP == 0
 
-    def test_the_differential_runs_the_module_on_synthetic_rows_until_it_registers(self) -> None:
+    def test_the_differential_binds_the_committed_rows_by_slug(self) -> None:
         from tests.canonical import property_differential
         from tests.unit.test_method_evidence import UNCOMMITTED_MODULES
 
-        assert properties.__name__ in UNCOMMITTED_MODULES
-        assert properties.__name__ in property_differential.SYNTHETIC_MODULES
+        assert properties.__name__ not in UNCOMMITTED_MODULES
+        assert properties.__name__ not in property_differential.SYNTHETIC_MODULES
         bound = property_differential.read_bindings()
-        clauses = set(bound.loc[bound["subject"] == properties.__name__, "clause"])
+        assert not (bound["subject"] == properties.__name__).any()
+        clauses = set(bound.loc[bound["subject"] == study.SLUG, "clause"])
         assert clauses == {
             "bias equivalent",
             "bias discriminated",
@@ -457,6 +467,19 @@ class TestBudget:
             )
         assert study.P95_BUDGET_CPU_HOURS == (120, 192)
         assert study.budget_cpu_hours(40_000, both) == study.CEILING_BUDGET_CPU_HOURS == 212
+
+    def test_the_declared_budget_is_the_larger_of_the_formula_and_the_measured_rate(self) -> None:
+        """At R = 6,400 after stage 1: 39 CPU-hours by the formula, 54 at the measured rate."""
+        assert study.SIZING_STAGES[0] == study.SIZING_FRAMES_RAN
+        formula = study.budget_cpu_hours(study.R_CAL, study.SIZING_FRAMES_RAN)
+        measured = study.budget_cpu_hours(
+            study.R_CAL, study.SIZING_FRAMES_RAN, rate=study.MEASURED_RATE
+        )
+        assert formula == study.FORMULA_BUDGET_CPU_HOURS == 39
+        assert measured == study.MEASURED_BUDGET_CPU_HOURS == 54
+        assert study.BUDGET_CPU_HOURS == max(formula, measured) == 54
+        priced = study.SIZING_FRAMES_RAN * study.SIZING_FRAME_SECONDS / 3600
+        assert round(study.SIZING_CPU_HOURS_MEASURED / priced, 1) == study.MEASURED_RATE
 
 
 class TestOperatingCharacteristics:
