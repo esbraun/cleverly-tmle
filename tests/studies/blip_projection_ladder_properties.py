@@ -66,7 +66,7 @@ def declared_cells() -> tuple[PropertyCell, ...]:
 
 
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
-    return PLAN.summarize(rows)
+    return PLAN.summarize(rows, STUDY)
 
 
 __all__ = [

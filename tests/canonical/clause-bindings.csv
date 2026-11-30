@@ -1769,6 +1769,14 @@ few-cluster-fold-variance,fold_variance_calibration,deflated variance fails the 
 few-cluster-fold-variance,fold_variance_calibration,median paired iid/cluster se ratio under its ceiling,pair_collapse
 few-cluster-fold-variance,fold_variance_calibration,shown coverage in band,none
 few-cluster-fold-variance,fold_variance_calibration,variance ratio lower end,se/0.05
+tests.studies.blip_projection_properties,bias,bias discriminated,pair_collapse
+tests.studies.blip_projection_properties,bias,bias equivalent,bias
+tests.studies.blip_projection_properties,double_robustness,bias equivalent,none
+tests.studies.blip_projection_properties,double_robustness,se ratio in union band,se/0.05
+tests.studies.blip_projection_properties,interval_calibration,coverage in calibration band,none
+tests.studies.blip_projection_properties,interval_calibration,se ratio in calibration band,none
+tests.studies.blip_projection_properties,interval_calibration,term dropped se ratio below band,none
+tests.studies.blip_projection_properties,simultaneous_coverage,joint coverage in calibration band,se_low
 tests.studies.longitudinal_sdr_properties,clustered_calibration,coverage in calibration band,shift/0.7
 tests.studies.longitudinal_sdr_properties,clustered_calibration,se ratio below band,se_high
 tests.studies.longitudinal_sdr_properties,clustered_calibration,se ratio in calibration band,se/0.05

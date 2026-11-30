@@ -72,7 +72,7 @@ def test_every_family_is_read_by_its_role() -> None:
     summary = properties.summarize_properties(property_differential.synthetic_rows(properties))
     # The synthetic bias controls sit 5 SE off: each is discriminated.
     controls = summary.loc[(summary["property"] == study.BIAS) & (summary["role"] == "control")]
-    assert len(controls) == 5 and controls["passed"].all()
+    assert len(controls) == 2 and controls["passed"].all()
     assert set(summary["property"]) == {
         study.CALIBRATION,
         study.JOINT,

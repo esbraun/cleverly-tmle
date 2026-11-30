@@ -88,8 +88,15 @@ PROPERTY_CELLS = study.property_cells(study.READERS)
 PROPERTY_WITNESS = property_verdicts.SAMPLE_WITNESS
 BIAS_FAMILIES = (study.BIAS,)
 REPORTED_FAMILIES = (study.RELATED,)
-#: The differential's replicate cap: every cell keeps its shape at this size.
-DIFFERENTIAL_BUDGET: Final[int] = 400
+#: The differential's replicate cap.  At 1,600 a synthetic positive row passes its bias and
+#: SE-ratio bands unperturbed (99% half-widths 0.064 SD and 0.046), so a perturbation of the
+#: union band or the SE ratio alone can decide a verdict; at 400 every positive row failed its
+#: bias clause first and the union band could not be bound.
+DIFFERENTIAL_BUDGET: Final[int] = 1_600
+#: The scenes whose verdict cells the differential reads: one of each kind of row (P-cf's
+#: coefficient and joint rows, D-Q's robustness rows, C-later's term-dropped controls, C-pre's
+#: bias controls and SNM-P0's paired positives).  Every cell of one kind reads one rule.
+DIFFERENTIAL_SCENES = ("p_cf", "d_q", "c_later", "c_pre", "snm_p0")
 #: The families a pilot fits: each calibration cell's coefficient rows and its joint row.
 PILOT_FAMILIES = (study.CALIBRATION, study.JOINT)
 #: The replicates of a key's cell at each stage, before any budget.
@@ -339,10 +346,15 @@ class Plan:
             if reader.role != property_verdicts.DIAGNOSTIC_ROLE
         )
 
-    def summarize(self, rows: pd.DataFrame) -> pd.DataFrame:
-        """The shared verdicts, each family read by the rule its role answers to."""
-        margins = self.record.margins
-        summary, rates = apply_shared_verdicts(rows, self.record, rate_labels=())
+    def summarize(self, rows: pd.DataFrame, record: StudyRecord) -> pd.DataFrame:
+        """The shared verdicts, each family read by the rule its role answers to.
+
+        ``record`` is the module's ``STUDY`` read at the call, not :attr:`record`: the property
+        differential swaps the module attribute for a copy with fewer bootstrap replicates
+        (``property_failures.reduced``), and the summary must read the copy its rules read.
+        """
+        margins = record.margins
+        summary, rates = apply_shared_verdicts(rows, record, rate_labels=())
         calibration_verdicts(summary, margins=margins, positive_suffix=study.CALIBRATION_SCENES)
         simultaneous_coverage_verdicts(summary, margins=margins)
         families = set(summary["property"])
@@ -419,12 +431,19 @@ def declared_cells() -> tuple[PropertyCell, ...]:
 
 
 def differential_cells() -> frozenset[str]:
-    return PLAN.differential_cells()
+    """The verdict cells of :data:`DIFFERENTIAL_SCENES`, which the property differential reads."""
+    return frozenset(
+        _name(reader)
+        for reader in study.READERS
+        if reader.scene in DIFFERENTIAL_SCENES
+        and reader.role != property_verdicts.DIAGNOSTIC_ROLE
+        and _name(reader) in PLAN.differential_cells()
+    )
 
 
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     """The shared verdicts and the study's bias and reported families."""
-    return PLAN.summarize(rows)
+    return PLAN.summarize(rows, STUDY)
 
 
 #: The failure accounting's declared rules.  The calibration, joint and robustness families
