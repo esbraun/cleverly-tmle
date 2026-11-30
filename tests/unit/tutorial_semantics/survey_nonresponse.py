@@ -397,8 +397,8 @@ def _check_refutation(namespace: dict[str, Any]) -> None:
         assert len(test.values) == 20 and test.original == pytest.approx(original)
     assert refutation.passed is None
     report = " ".join(refutation.summary(detail="full").section(vocabulary.SECTION_COMPARED).lines)
-    # The full summary names the nearest registered row, a TMLE row with GLM nuisances, and the
-    # learner on which this fit differs.  Nonzero witness: the first registered row is a
+    # The full summary names the nearest registered row, a TMLE row that recorded every outcome,
+    # and the axis on which this fit differs.  Nonzero witness: the first registered row is a
     # longitudinal one.
     assert "The nearest fits studied: method TMLE," in report and "LTMLE" not in report
     assert "Where this fit differs, it has missing or censored outcomes" in report

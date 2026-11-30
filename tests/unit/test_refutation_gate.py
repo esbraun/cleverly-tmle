@@ -405,6 +405,7 @@ class TestScopeContainment:
                 outcome_families=frozenset({fit.outcome_family}),
                 treatment_kinds=frozenset({fit.treatment_kind}),
                 in_sample_adaptive=False,
+                coarsened=False,
                 cross_fitting=frozenset({fit.cross_fitting}),
                 inference=frozenset({fit.inference}),
                 known_mechanism=frozenset({False}),
@@ -434,7 +435,9 @@ class TestScopeContainment:
         band_draw = replace(
             row, scope=replace(row.scope, placebo_draws=frozenset({"permute", "band_permute"}))
         )
-        for mutated in (extra_learner, smaller_n, more_covariates, band_draw):
+        # The row would cover a missing or censored outcome, which no cell ran.
+        coarsened = replace(row, scope=replace(row.scope, coarsened=True))
+        for mutated in (extra_learner, coarsened, smaller_n, more_covariates, band_draw):
             assert check_scope_containment(mutated, cells)
         without_power = {key: cell for key, cell in cells.items() if key != "p1"}
         assert check_scope_containment(row, without_power)
@@ -485,6 +488,40 @@ class TestScopeContainment:
         assert "an in-sample fit with a learner outside the Donsker classes" in (
             interpretation.plain_mismatches(row.scope, adaptive)
         )
+
+    def test_a_missing_outcome_fit_mismatches_every_fully_observed_row(self) -> None:
+        # Before X129 PR 4 only the learner fingerprints kept a fit with missing outcomes off
+        # rows whose cells recorded every outcome; an all-logistic fit was covered.  Nonzero
+        # witness: the same fit with every outcome recorded reads no coarsening.
+        frame, _ = make_binary_outcome(n=400, seed=3)
+        missing = frame.copy()
+        dropped = np.random.default_rng(3).random(len(frame)) < 0.2
+        missing.loc[dropped, "Y"] = np.nan
+        missing["R"] = (~dropped).astype(int)
+        frame["R"] = 1
+        configurations = {}
+        for name, data in (("full", frame), ("missing", missing)):
+            design = PointTreatment(
+                outcome="Y", treatment="A", adjustment=("W1", "W2", "W3"), missingness="R"
+            )
+            study = CausalStudy(data, design=design)
+            result = study.identify(ATE()).estimate(
+                outcome_learner=LogisticRegression(max_iter=1000),
+                treatment_learner=LogisticRegression(max_iter=1000),
+                missingness_learner=LogisticRegression(max_iter=1000),
+                n_folds=2,
+                simultaneous=False,
+                random_state=3,
+            )
+            configurations[name] = interpretation.fit_configuration(result, "ate")
+        assert configurations["missing"].coarsened and not configurations["full"].coarsened
+        rows = [row for row in interpretation.VERDICT_EVIDENCE if not row.scope.coarsened]
+        assert rows
+        for row in rows:
+            assert "missing or censored outcomes" in row.scope.mismatches(configurations["missing"])
+            assert "missing or censored outcomes" not in row.scope.mismatches(
+                configurations["full"]
+            )
 
     def test_a_row_at_one_replicate_count_covers_no_other(
         self, monkeypatch: pytest.MonkeyPatch

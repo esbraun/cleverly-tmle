@@ -77,6 +77,9 @@ def _cells() -> dict[str, CalibrationCell]:
             replicates=REFITS[instrument],
             nodes=int(recorded["nodes"]),
             placebo_draw=PLACEBO_DRAW if instrument == "placebo" else None,
+            # Law S censors and law E does not (the study's docstring); the recorded L1
+            # fingerprints hold the censoring learner the others lack.
+            coarsened=str(recorded["outcome_family"]) == "survival",
         )
         kind: Literal["size", "power"] = "size" if row.property == "refuter_size" else "power"
         cells[f"{row.property}/{row.cell}"] = CalibrationCell(
