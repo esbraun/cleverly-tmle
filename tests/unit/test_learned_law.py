@@ -258,6 +258,40 @@ def test_smoothed_msm_truth_is_the_projection_on_the_new_points() -> None:
     assert abs(float((source[:, 0] ** 4).mean()) - brute) > 3.0 * tolerance
 
 
+def _cubic(a: float, w: np.ndarray) -> np.ndarray:
+    """A mean whose effect, a W1^3, a projection on a W1 reads through the third moment."""
+    return 1.0 + a * w[:, 0] ** 3 + w[:, 1]
+
+
+def test_smoothed_msm_projects_on_the_modifier_at_the_new_point() -> None:
+    # With a modifier the MSM design (1, a, W1, a W1) is rebuilt at each drawn point. The
+    # a:W1 coefficient is the projection of W1~^3 on W1~, which reads the fourth moment of the
+    # smoothed law; evaluating the design at the source row instead moves it by about 0.6.
+    from cleverly import MSMProjection
+    from cleverly.msm import MSM
+
+    fit = _uniform_fit(MSMProjection(MSM.linear(modifiers=("W1",))))
+    frozen = LearnedLaw(
+        generators=(Generator("cubic", outcome=_cubic, treatment=LogisticRegression()),),
+        bandwidth=1.0,
+    ).fit(fit)
+    truth = frozen.truth("msm[a:W1]", variance_target=1e-6)
+    rows, w = frozen.sampler.draw(np.random.default_rng(9), 400_000)
+    source = np.asarray(fit.data.covariates, dtype=float)[rows]
+
+    def projected(modifier: np.ndarray) -> float:
+        design = [
+            np.column_stack([np.ones(len(w)), np.full(len(w), a), modifier, a * modifier])
+            for a in (0.0, 1.0)
+        ]
+        target = np.concatenate([_cubic(a, w) for a in (0.0, 1.0)])
+        return float(np.linalg.lstsq(np.vstack(design), target, rcond=None)[0][3])
+
+    brute = projected(w[:, 0])
+    assert truth.value == pytest.approx(brute, abs=0.02)
+    assert abs(projected(source[:, 0]) - brute) > 0.3
+
+
 # ---------------------------------------------------------------------- 3. truth variance
 
 
@@ -632,7 +666,7 @@ def test_callable_outcome_draws_refit_and_export(continuous: Any) -> None:
         warnings.simplefilter("ignore")
         refitted = continuous.estimator.refit(drawn, random_state=1)
     assert np.isfinite(refitted["ate"].psi)
-    dgp = frozen.as_dgp("ate")
+    dgp = frozen.as_dgp("ate", variance_target=1e-6)
     frame, truth = dgp(200, 1)
     assert truth == {"ate": frozen.truth("ate").value}
     assert set(frame.columns) >= {"W1", "W2", "A", "Y"}
@@ -641,7 +675,7 @@ def test_callable_outcome_draws_refit_and_export(continuous: Any) -> None:
 def test_as_dgp_runs_in_a_coverage_study(continuous: Any) -> None:
     frozen = _known(covariates="empirical").fit(continuous)
     study = CoverageStudy(
-        dgp=frozen.as_dgp("ate"),
+        dgp=frozen.as_dgp("ate", variance_target=1e-6),
         estimator=lambda: TMLE(
             outcome_learner=LinearRegression(),
             treatment_learner=LogisticRegression(),
@@ -673,8 +707,8 @@ def test_two_sample_null_rate_and_power() -> None:
         right = rng.normal(size=(150, 3))
         test = _two_sample("x", "g", left, right, np.arange(150), seed, classifier=fast)
         rejections += test.p_value < 0.05
-    _, high = stats.binom.interval(0.99, seeds, 0.05)
-    assert rejections <= high
+    low, high = stats.binom.interval(0.99, seeds, 0.05)
+    assert low <= rejections <= high
     rng = np.random.default_rng(1)
     with threadpool_limits(1):
         boosted = _two_sample(
@@ -792,3 +826,39 @@ def test_a_generator_matching_a_default_library_member_is_noted() -> None:
     assert len(notes) == 1 and "outcome learner is the analysis's own" in notes[0]
     other = Generator("other", outcome=LinearRegression(), treatment=LogisticRegression(C=0.5))
     assert _same_learner_notes(result, other, binary=False) == []
+
+
+def test_a_target_that_closes_over_the_rows_is_refused_before_any_refit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A stochastic intervention whose density is an array of the fit's own rows has no value
+    # at a drawn point; the plasmode must say so before its first refit.
+    import importlib
+
+    from cleverly import RegimeMean
+    from cleverly.interventions import Stochastic
+    from cleverly.validation import refute
+
+    share = np.random.default_rng(0).uniform(0.2, 0.8, size=300)
+    policy = Stochastic(
+        name="rows",
+        density_kind="known",
+        density_fn=lambda frame: np.column_stack([1.0 - share, share]),
+    )
+    fit = _fit(_frame(300), RegimeMean((policy,)))
+    refute_module = importlib.import_module("cleverly.validation.refute")
+
+    def no_refit(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("a refit ran before the refusal")
+
+    monkeypatch.setattr(refute_module, "_run_empirical_refits", no_refit)
+    with pytest.raises(CapabilityError) as caught:
+        refute(
+            fit,
+            estimand=next(iter(fit.estimates)),
+            tests=("learned_plasmode",),
+            n_replicates=10,
+            learned_law=_known(),
+        )
+    assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+    assert "drawn from the learned law" in str(caught.value)

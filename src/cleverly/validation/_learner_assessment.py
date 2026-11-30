@@ -416,7 +416,7 @@ def _shared_estimator(result: Any, share: float, seed: int) -> Any:
 
         estimator.treatment_candidates = tuple(
             entry
-            if isinstance(entry, PropensityArrays)
+            if isinstance(entry, PropensityArrays) or not hasattr(entry, "fit")
             else _TrainingShare(
                 resolve_learner(entry, task="classification", n_folds=folds),
                 share=share,
@@ -428,6 +428,21 @@ def _shared_estimator(result: Any, share: float, seed: int) -> Any:
     return estimator
 
 
+def _precomputed_refusal(result: Any) -> str | None:
+    """Why no check that refits can run on this fit, or ``None``.
+
+    A CTMLE treatment candidate given as precomputed propensities was fitted outside the
+    estimator, so the estimator refuses every refit, even on the fit's own rows.
+    """
+    candidates = getattr(getattr(result, "estimator", None), "treatment_candidates", None) or ()
+    if any(not hasattr(entry, "fit") for entry in candidates):
+        return (
+            "a treatment candidate is a precomputed propensity, which the estimator cannot "
+            "refit; pass learners as treatment_candidates to run the checks that refit"
+        )
+    return None
+
+
 def _ctmle_share_sentence(estimator: Any) -> str:
     """What a CTMLE share refit shrinks, by strategy."""
     strategy = getattr(estimator, "strategy", None)
@@ -437,17 +452,19 @@ def _ctmle_share_sentence(estimator: Any) -> str:
     }
     if strategy == "ordered" and getattr(estimator, "preorder", None) != "logistic":
         built.pop("ordered")
-    arrays = any(
-        type(entry).__name__ == "PropensityArrays"
-        for entry in getattr(estimator, "treatment_candidates", None) or ()
-    )
+    candidates = getattr(estimator, "treatment_candidates", None) or ()
+    if strategy == "derivative" and not candidates:
+        built["derivative"] = (
+            "the derivative strategy's mechanism and partner L1 logistic fits are fitted in house"
+        )
+    arrays = any(not hasattr(entry, "fit") for entry in candidates)
     sentence = (
         "CTMLE: the share applies to the initial outcome fit, the treatment learner and each "
         "declared treatment candidate"
     )
     unshrunk = [built[strategy]] if strategy in built else []
     if arrays:
-        unshrunk.append("a precomputed PropensityArrays candidate is data")
+        unshrunk.append("a precomputed candidate (PropensityArrays or an array) is data")
     if unshrunk:
         sentence += "; not shrunk, so the drift does not read them: " + "; ".join(unshrunk)
     return (
@@ -612,6 +629,10 @@ def _overfit_gap_check(result: Any, estimand: str, seed: int) -> LearnerCheck:
             estimator.cv_evaluation = False
         if getattr(estimator, "targeting_scheme", "pooled") == "fold":
             estimator.targeting_scheme = "pooled"
+        if getattr(estimator, "repeats", 1) != 1:
+            # Repeats combine independent splits, and an in-sample fit has none: the gap reads
+            # one in-sample fit against the fit's repeat aggregate.
+            estimator.repeats = 1
         other = "in-sample"
     repeats = getattr(result, "repeats", None) or ()
     options = {"frozen_seeds": [repeats[0].seed]} if repeats and repeats[0].seed is not None else {}
@@ -1060,6 +1081,32 @@ def _swaps_check(
     )
 
 
+def _opt_in_reading(test: Any) -> str:
+    """The refutation test's numbers and its verdict, as the check's reading."""
+    if test.passed is None:
+        verdict = "No verdict"
+        if test.withheld:
+            verdict += f": {test.withheld}"
+        elif test.rung == "L0":
+            verdict += ": no registered study licenses a verdict for this draw count"
+    else:
+        verdict = "Inside every licensed band" if test.passed else "Outside a licensed band"
+    parts = [f"{verdict}.", f"{test.detail}."]
+    if test.name == "subset":
+        # The ladder's rho at each rung, with its 95% interval, from the test's extras.
+        extras = dict(test.extras)
+        rungs = [key for key in extras if key.startswith("rho at") and "," not in key]
+        parts.extend(
+            f"{key}: {extras[key]:.3f} (95% interval {extras[key + ', 95% lower']:.3f} to "
+            f"{extras[key + ', 95% upper']:.3f})."
+            for key in rungs
+            if key + ", 95% lower" in extras
+        )
+    else:
+        parts.append(test.scope_sentence)
+    return " ".join(part for part in parts if part.strip(". "))
+
+
 def _opt_in_check(name: str, refits: int, reading: str) -> LearnerCheck:
     if name == "plasmode":
         return LearnerCheck(
@@ -1153,11 +1200,23 @@ def learner_assessment(
     seeds = np.random.default_rng(seed).integers(0, 2**31 - 1, size=len(ALL_CHECKS))
     seed_of = {name: int(value) for name, value in zip(ALL_CHECKS, seeds, strict=True)}
     found: list[LearnerCheck] = []
+    precomputed = _precomputed_refusal(result)
     for name in ALL_CHECKS:
         if name not in requested:
             continue
         if name == "calibration":
             found.append(_calibration_check(result))
+        elif precomputed is not None:
+            found.append(
+                LearnerCheck(
+                    name=name,
+                    status="refused",
+                    measured="Refits of the fit.",
+                    reading=f"Refused before any refit: {precomputed}",
+                    would_show="",
+                    cannot_show="",
+                )
+            )
         elif name == "overfit_gap":
             if plan_only:
                 found.append(
@@ -1310,7 +1369,7 @@ def _run_opt_in(
         name=name,
         status="ran",
         measured=base.measured,
-        reading=str(getattr(test, "interpretation", "")) or str(test),
+        reading=_opt_in_reading(test),
         would_show=base.would_show,
         cannot_show=base.cannot_show,
         refits=planned,

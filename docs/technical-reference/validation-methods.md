@@ -3638,7 +3638,7 @@ learned mean and mechanism in place of the declared ones, and `V_T = 0`. Under s
 streamed average over independent covariate draws in chunks of `20n`, with the outcome mean exact
 at each point (for a bounded outcome, the average of the clipped mean over the point's residual
 pool). The stream stops when `V_T <= 0.1 s^2 / R`, with `s` the SD of the `R` estimates, or at
-`5 x 10^7` points or 600 seconds. `V_T` widens the bias interval and stays out of the coverage
+`5 x 10^7` points; there is no time ceiling, so a seed reproduces the truth. `V_T` widens the bias interval and stays out of the coverage
 count (`band_readings(..., truth_in_coverage=False)`): the truth's error shifts every interval
 alike, and at the stop its SD is at most `0.016 s`, so coverage around the exact truth of 95% reads
 at least 94.99%. At the ceiling the bias reading prints without a verdict, and coverage does too

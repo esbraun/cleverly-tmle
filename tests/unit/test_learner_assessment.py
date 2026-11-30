@@ -658,6 +658,8 @@ def test_the_plasmode_check_carries_its_readings(glm: Any) -> None:
             "plasmode"
         ]
     assert check.status == "ran"
+    assert check.reading.startswith("No verdict: its 12 repeats")
+    assert "truth" in check.reading and "Realism of smooth" in check.reading
     stems = {key.rsplit("|", 1)[0] for key in check.values}
     assert {"smooth|bias", "rough|bias"} <= stems
     for stem in stems:
@@ -694,6 +696,20 @@ def test_a_ctmle_share_refit_shrinks_its_declared_candidates() -> None:
     assert all(entry.share == 0.5 for entry in shared.treatment_candidates)
     assert "not shrunk" not in _ctmle_share_sentence(fit.estimator)
     assert "lasso path" in _ctmle_share_sentence(ctmle(strategy="lasso").estimator)
+    assert "derivative strategy" in _ctmle_share_sentence(ctmle(strategy="derivative").estimator)
+    # Precomputed propensities cannot be refit, so every check that refits is refused.
+    p = 1.0 / (1.0 + np.exp(-0.7 * _frame(300)["W1"].to_numpy()))
+    arrays = ctmle(
+        strategy="derivative",
+        treatment_candidates=(
+            np.column_stack([1 - p, p]),
+            np.column_stack([0.95 - 0.8 * p, 0.05 + 0.8 * p]),
+        ),
+    )
+    report = learner_assessment(arrays, checks=("drift", "swaps", "calibration"), random_state=0)
+    assert report["drift"].status == "refused" and report["swaps"].status == "refused"
+    assert "precomputed propensity" in report["drift"].reading
+    assert report["calibration"].status == "ran"
 
 
 def test_a_truth_at_its_ceiling_keeps_a_verdict_on_the_remaining_readings(
@@ -746,3 +762,20 @@ def test_an_overfit_gap_the_estimator_refuses_reads_refused() -> None:
     assert check.reading.startswith("Refused before any refit:")
     assert "q_bounds" in check.reading
     assert check.refits == 0
+
+
+def test_the_subsample_check_prints_each_rung_and_no_verdict() -> None:
+    fit = _fit(_frame(900), q_bounds=(-30.0, 30.0))
+    check = learner_assessment(fit, checks=("subsample",), random_state=0)["subsample"]
+    assert check.status == "ran" and check.flagged is None
+    assert check.reading.startswith("No verdict: no registered study")
+    assert "rho at fraction 0.7 (630 units)" in check.reading
+    assert "rho at fraction 0.223 (200 units)" in check.reading
+    assert "95% interval" in check.reading
+
+
+def test_the_overfit_gap_of_a_repeated_fit_refits_once_in_sample() -> None:
+    fit = _fit(_frame(400), cross_fit=True, repeats=2, q_bounds=(-30.0, 30.0))
+    check = learner_assessment(fit, checks=("overfit_gap",))["overfit_gap"]
+    assert check.status == "ran", check.reading
+    assert abs(check.values["gap_se"]) < 1.0

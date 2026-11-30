@@ -419,7 +419,7 @@ show. None returns a verdict that a learner is adequate.
 | `drift` | $\Delta(f)$, the mean change of the estimate when every learner trains on a random share $f \in \{1/2, 1/4\}$ of its training rows, on the fit's own folds and seeds. Draws start at 5 per share and stop at a 95% half-width of 0.05 SE or 40 draws | the $\Delta(1/2)$ interval lies wholly beyond $\tau = 0.1$ SE | a learner that converges to the wrong function |
 | `swaps` | the shift and SE ratio of each alternative learner set over 3 seeds, against the fit's own set at the same seeds | none; descriptive | which learner is right |
 | `plasmode` | the `learned_plasmode` refutation: bias, SE ratio and coverage of the stored pipeline on draws from a law learned from the data, under two generators | the refutation's bands around each generator's truth | the pipeline's behaviour on the law that produced the data |
-| `subsample` | the `subset` refutation at fraction 0.7 and a small fraction $b/n$, $b = \max(200, \lceil n^{2/3} \rceil)$ when $4b \le n$, 120 draws each | the refutation's scatter-ratio interval | bias |
+| `subsample` | the `subset` refutation at fraction 0.7 and a small fraction $b/n$, $b = \max(200, \lceil n^{2/3} \rceil)$ when $4b \le n$, 120 draws each | none until the X130 study registers the 120-draw scope; the scatter ratio and its interval are printed as a reading | bias |
 
 Under a power-law remainder $R(m) \propto m^{-b}$ with $b \le 1$, the vanishing part of the
 remainder at $n$ is at least $\Delta(1/2)$, so a flagged drift says that part is at least 0.1 SE.

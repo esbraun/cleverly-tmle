@@ -14,6 +14,7 @@ data, which are not the law that produced it (X130 plan 2.1, "What it cannot sho
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, Any, Final
 
 import numpy as np
@@ -273,6 +274,22 @@ def learned_plasmode_test(
     for index, generator in enumerate(chosen.generators):
         law_seed, seeds = _seeds(root_seed, index, n_replicates)
         frozen = chosen.fit(result, generator, seed=law_seed)
+        if index == 0:
+            # One chunk of the truth before any refit: a target that cannot be valued on drawn
+            # points (a user intervention that closes over the fit's own rows) stops here.
+            try:
+                frozen.truth(estimand, variance_target=math.inf, seed=law_seed + 1)
+            except CapabilityError:
+                raise
+            except Exception as error:
+                raise CapabilityError(
+                    f"learned_plasmode cannot value {estimand!r} on points drawn from the "
+                    f"learned law ({type(error).__name__}: {error}). A target defined row by row "
+                    "on the fitted data, such as an intervention that closes over the fit's own "
+                    "arrays, has no value at a new point",
+                    reason=RefusalReason.INVALID_DECLARATION,
+                    alternative="Write the intervention as a function of the covariate frame.",
+                ) from error
         offset = index * n_replicates
 
         def replacement(_replicate: int, seed: int, frozen: FrozenLearnedLaw = frozen) -> Any:
@@ -408,8 +425,8 @@ def learned_plasmode_test(
         at = (
             ""
             if n_replicates == IDEAL_RATE_DRAWS
-            else f" (computed at {IDEAL_RATE_DRAWS} draws per generator; at {n_replicates} it "
-            "differs)"
+            else f" (computed at {IDEAL_RATE_DRAWS} draws per generator; this test ran "
+            f"{n_replicates}, where the rate is not computed)"
         )
         sentences.append(
             f"A valid pipeline passes these readings with probability about {rate:.2f}{at}, "

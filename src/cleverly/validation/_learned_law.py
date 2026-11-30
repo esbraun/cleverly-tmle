@@ -58,9 +58,10 @@ SIBLING_EPSILON: Final = 0.10
 #: The truth's stopping constant: the population grows until ``V_T <= kappa s^2 / R``.
 TRUTH_KAPPA: Final = 0.1
 
-#: The truth's ceiling, in population points and in seconds.
+#: The truth's ceiling in population points. There is no default ceiling in seconds: one would
+#: make the truth, and which readings keep a verdict, depend on the machine's speed.
 TRUTH_MAX_POINTS: Final = 50_000_000
-TRUTH_MAX_SECONDS: Final = 600.0
+TRUTH_MAX_SECONDS: Final = math.inf
 
 #: The population chunk, as a multiple of the fit's ``n``.
 TRUTH_CHUNK: Final = 20
@@ -857,7 +858,12 @@ class FrozenLearnedLaw:
         covariates = np.asarray(data.covariates, dtype=float)
         mode: CovariateMode = "empirical" if law.covariates == "empirical" else "smoothed"
         covariate_callable = law.covariates if callable(law.covariates) else None
-        sampler, smoothing = _covariate_sampler(covariates, mode, law.epsilon, law.bandwidth)
+        # A user's sampler replaces the smoothing, so no bandwidth is searched or reported.
+        sampler, smoothing = _covariate_sampler(
+            covariates, mode, law.epsilon, law.bandwidth if covariate_callable is None else 0.0
+        )
+        if covariate_callable is not None:
+            smoothing = {"continuous_columns": smoothing["continuous_columns"]}
         codes = tuple(float(code) for code in data.arm_codes)
         binary_outcome = data.family == "binomial"
         recorded = getattr(getattr(result, "config", None), "g_bounds", None)
@@ -1175,21 +1181,22 @@ class FrozenLearnedLaw:
         return frame
 
     def as_dgp(
-        self, estimand: str, *, variance_target: float | None = None
+        self, estimand: str, *, variance_target: float
     ) -> Callable[[int, int], tuple[Any, dict[str, float]]]:
         """A ``(n, seed) -> (frame, truth)`` callable that ``CoverageStudy`` accepts.
 
         ``CoverageStudy`` reads the truth as exact. Under smoothing it is a streamed
-        population mean with variance ``LawTruth.variance``; pass a ``variance_target`` well
-        below the squared Monte Carlo SE of the study's bias (about ``0.01 s^2 / R`` for ``R``
-        replicates with SD ``s``) so its error does not show in the bias.
+        population mean with variance ``LawTruth.variance``, so ``variance_target`` is
+        required: set it well below the squared Monte Carlo SE of the study's bias (about
+        ``0.01 s^2 / R`` for ``R`` replicates with SD ``s``) so its error does not show in the
+        bias. The empirical law's truth is an exact finite sum and ignores it.
 
         Parameters
         ----------
         estimand : str
             The fit's reported alias whose truth the callable returns.
-        variance_target : float or None
-            The truth's target variance; ``None`` streams the default ten chunks.
+        variance_target : float
+            The truth's target variance.
 
         Returns
         -------
@@ -1300,7 +1307,8 @@ class FrozenLearnedLaw:
         max_points : int
             The ceiling on population points.
         max_seconds : float
-            The ceiling on seconds.
+            The ceiling on seconds, unbounded by default. A finite value makes the truth
+            depend on the machine's speed, so a seed no longer reproduces it.
         seed : int
             Seed of the population, independent of the replicate draws.
 
