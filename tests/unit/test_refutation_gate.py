@@ -481,9 +481,7 @@ class TestScopeContainment:
     def test_an_in_sample_adaptive_fit_mismatches_a_parametric_row(self) -> None:
         row, base = self._row(), _fit_configuration()
         adaptive = replace(base, in_sample_adaptive=True)
-        assert row.scope.mismatches(adaptive) == [
-            "in-sample learner outside the Donsker classes"
-        ]
+        assert row.scope.mismatches(adaptive) == ["in-sample learner outside the Donsker classes"]
         assert "an in-sample fit with a learner outside the Donsker classes" in (
             interpretation.plain_mismatches(row.scope, adaptive)
         )
