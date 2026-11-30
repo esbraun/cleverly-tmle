@@ -5,8 +5,9 @@ group, n, replicate)``, fit seed under ``"fit_seed"``):
 
 ``ladder`` (n = 1,000, 2,000, 4,000)
     One law-RL draw fits A-both, D-both, A-Qwrong and D-Qwrong with one fit seed. It writes
-    the ``regimen_bias`` positives of every such arm, estimand and rung, and the calibration
-    positives of A-both and D-both at n = 2,000.
+    the ``regimen_bias`` positives of the first three at every estimand and rung, D-Qwrong's
+    ``reported`` rows (bias, coverage and SE ratio, no verdict), and the calibration positives
+    of A-both and D-both at n = 2,000.
 ``bothwrong`` (n = 4,000)
     C-bothwrong (intercept-only mechanisms, node-2 outcome without ``L1``) on ``s00``, ``d``
     and the contrast: ``regimen_bias`` controls, whose bias interval must lie wholly outside
@@ -83,7 +84,12 @@ def _cells(group: str, n: int) -> list[tuple[str, str, str, str, str]]:
         ]
     out = [
         ("regimen_bias", study.cell(arm, e, n), "positive", arm, e)
-        for arm in study.LADDER_ARMS
+        for arm in study.BIAS_ARMS
+        for e in study.ESTIMANDS
+    ]
+    out += [
+        ("reported", study.cell(arm, e, n), "diagnostic", arm, e)
+        for arm in study.REPORTED_ARMS
         for e in study.ESTIMANDS
     ]
     if n == study.CALIBRATION_N:
@@ -245,6 +251,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
         se_band=margins.calibration_se_ratio,
     )
     bias_role_verdicts(summary, families=["regimen_bias"])
+    summary.loc[summary["property"] == "reported", "passed"] = True
     return finish(
         sizing.with_extra_rows(summary, [conditions, pd.DataFrame(reported_rows(rows))]), rates
     )

@@ -7,7 +7,7 @@ Each draw fits every ladder arm with one fit seed, so the arms share the outer f
 
 - at n = 1,000, 2,000 and 4,000, A-both, D-both and A-Qwrong on every estimand, for the bias
   cells' pass probabilities and the paired direct-over-analytic SE ratio, and D-Qwrong, whose
-  bias shows why it is not a bias positive;
+  cells are reported with no verdict;
 - at n = 2,000, C-invalid, A-both's contrast read with the plug-in-only SE;
 - at n = 4,000, the both-wrong control C-bothwrong.
 
@@ -52,8 +52,8 @@ FIT_STREAM: Final = "riesz-regimen-pilot-fit"
 PILOT_DRAWS: Final = 1_200
 EXTENSION_DRAWS: Final = 2_000
 RUNGS: Final[tuple[int, ...]] = study.LADDER
-#: The arms every ladder unit fits: the study's ladder arms and the pilot-only D-Qwrong.
-PILOT_ARMS: Final[tuple[str, ...]] = (*study.LADDER_ARMS, *study.PILOT_ONLY_ARMS)
+#: The arms every ladder unit fits.
+PILOT_ARMS: Final[tuple[str, ...]] = study.LADDER_ARMS
 INVALID: Final = "C-invalid"
 DRAWS_CSV: Final = Path(__file__).with_name("riesz_regimen_pilot_draws.csv.gz")
 SELECTIONS_CSV: Final = Path(__file__).with_name("riesz_regimen_pilot_selections.csv")

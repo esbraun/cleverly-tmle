@@ -264,6 +264,7 @@ def test_the_declared_cells_are_what_the_driver_writes() -> None:
     assert written == {family: set(cells) for family, cells in study.PROPERTY_CELLS.items()}
     assert len(study.PROPERTY_CELLS["interval_calibration"]) == 7
     assert len(study.PROPERTY_CELLS["regimen_bias"]) == 39
+    assert len(study.PROPERTY_CELLS["reported"]) == 12
     assert set(study.KEYS) == set(study.ESTIMANDS)
 
 
@@ -341,7 +342,7 @@ def _calibration_rows(
 
 
 def _bias_draws(
-    table: pd.DataFrame, estimate: str = "estimate", arms: tuple[str, ...] = study.LADDER_ARMS
+    table: pd.DataFrame, estimate: str = "estimate", arms: tuple[str, ...] = study.BIAS_ARMS
 ) -> dict[tuple[str, int], tuple[np.ndarray, np.ndarray]]:
     out = {}
     for arm in arms:
@@ -633,7 +634,7 @@ def test_d_qwrong_is_no_bias_positive() -> None:
     """D-Qwrong (node-2 outcome without ``L1``, direct representer) is consistent but its
     standardized bias does not vanish: the bias is the product of an outcome error of order 1
     and the learned representer's error, so it stays near 0.3-0.4 SD while the raw bias falls.
-    It would fail the 0.25 gate at R, so the study fits it in the pilot only."""
+    It would fail the 0.25 gate at R, so its cells are reported with no verdict."""
     table = _ladder(_pilot())
     raw = []
     for n, expected in D_QWRONG_CONTRAST.items():
@@ -644,6 +645,7 @@ def test_d_qwrong_is_no_bias_positive() -> None:
         raw.append(abs(errors.mean()))
     assert raw == sorted(raw, reverse=True)
     assert "D-Qwrong" not in {name.split("_")[0] for name in study.PROPERTY_CELLS["regimen_bias"]}
+    assert {name.split("_")[0] for name in study.PROPERTY_CELLS["reported"]} == {"D-Qwrong"}
 
 
 def test_c_invalid_fails_on_the_same_leg() -> None:

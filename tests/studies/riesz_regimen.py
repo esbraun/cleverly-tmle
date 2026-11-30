@@ -37,7 +37,7 @@ arm          node-2 outcome              representer                       gate
 A-both       correct GLM                 analytic, correct mechanisms      calibration (n = 2,000); bias at every rung
 D-both       correct GLM                 direct, default dictionary        calibration (n = 2,000); bias at every rung
 A-Qwrong     GLM without ``L1``          analytic, correct mechanisms      bias at every rung
-D-Qwrong     GLM without ``L1``          direct, default dictionary        pilot only, no gate (below)
+D-Qwrong     GLM without ``L1``          direct, default dictionary        reported at every rung, no verdict
 C-bothwrong  GLM without ``L1``          analytic, intercept-only          must fail bias at n = 4,000 (``s00``, ``d``, contrast)
 C-invalid    correct GLM                 A-both with the plug-in-only SE   must fail calibration
 ===========  ==========================  ================================  =======================================================
@@ -51,9 +51,10 @@ arms show"). A-Qwrong reads the union model's representer half: its outcome miss
 only the representer removes the bias. D-Qwrong is consistent too, but its standardized bias
 does not vanish: it is the product of an outcome error of order 1 and the learned
 representer's shrinkage, and the pilot reads 0.44, 0.42 and 0.34 SD on the contrast (raw bias
-falling) and -0.38 to -0.32 on ``s00``. It would fail the 0.25 gate, so the pilot fits it and
-the record does not; a gate on it would be a paired separation from a both-wrong control on
-the same draws, as in ``riesz-point``. C-bothwrong misses both halves. The study's
+falling) and -0.38 to -0.32 on ``s00``. Its cells are ``reported`` (bias, coverage and SE
+ratio, no verdict). The study makes no outcome-misspecification robustness claim for the
+direct arm: with a sieve representer the remainder is a product of rates, and the pilot shows
+0.34-0.44 SD bias at n up to 4,000. C-bothwrong misses both halves. The study's
 claim, the nested composition and the node-wise representers, is stated for these arms, and its
 ``limits`` name the GLMs it fitted, as information.
 
@@ -107,12 +108,12 @@ draws (D-both ``d`` covers 0.936, ``s11`` 0.941) and 0.82 on 2,000 fresh draws a
 (D-both ``s11`` 0.947, ``d`` 0.940, contrast 0.951; A-both 0.948-0.960), which confirm D-both
 ``s11``'s coverage. A red D-both ``d`` is a defect suspect under the owner note above.
 
-**Comparator.** RieszCML 892c9b0's two-stage composed curve on A-both's static ``s11`` mean at
-n = 2,000, the primary scenario, pending until the local R run (``pending_reference``). Its
-learners, bounds and paired tolerance are defined in its own later change, which adds the
-reference with its runner (R1 plan 5.6); a declaration needs the reference's runner bytes, so
-until then the pending comparator stays in this undeclared draft only. Nothing gates on it.
-The shipped ``LTMLE`` parity is exact (T-PAR-L) and is not repeated here.
+**Comparator.** None in this record. RieszCML 892c9b0's two-stage composed curve on A-both's
+static ``s11`` mean at n = 2,000 joins in its own later change, after every merge-gating Python
+item (R1 plan 5.6). That change adds the reference, its Dockerfile and runner, states its
+learners, bounds and paired tolerance, and regenerates ``riesz-regimen``. A missing comparator
+does not block the study (CLAUDE.md, "Theory and comparators"). The shipped ``LTMLE`` parity
+is exact (T-PAR-L) and is not repeated here.
 """
 
 from __future__ import annotations
@@ -282,11 +283,13 @@ ARMS: Final[dict[str, Arm]] = {
 }
 #: The correctly specified arms: calibration and bias.
 CORRECT_ARMS: Final[tuple[str, ...]] = ("A-both", "D-both")
-#: The arms every ladder draw fits: the correct pair and the analytic union-half arm (bias).
-LADDER_ARMS: Final[tuple[str, ...]] = ("A-both", "D-both", "A-Qwrong")
-#: The direct union-half arm, fitted by the pilot only: its standardized bias does not vanish
-#: (see the module docstring), so it is no bias positive.
-PILOT_ONLY_ARMS: Final[tuple[str, ...]] = ("D-Qwrong",)
+#: The arms every ladder draw fits.
+LADDER_ARMS: Final[tuple[str, ...]] = ("A-both", "D-both", "A-Qwrong", "D-Qwrong")
+#: The ladder arms gated on ``regimen_bias``: the correct pair and the analytic union-half arm.
+BIAS_ARMS: Final[tuple[str, ...]] = ("A-both", "D-both", "A-Qwrong")
+#: The ladder arms whose cells are ``reported`` with no verdict: the direct union-half arm,
+#: whose standardized bias does not vanish (see the module docstring).
+REPORTED_ARMS: Final[tuple[str, ...]] = ("D-Qwrong",)
 CONTROL_ARM: Final = "C-bothwrong"
 CONTROL_N: Final = 4_000
 #: The both-wrong control's estimands: ``s11`` is left out, as its limit bias is small.
@@ -506,9 +509,10 @@ PROPERTY_CELLS: Final[dict[str, tuple[str, ...]]] = {
         cell("C-invalid", CONTROL_ESTIMAND, CALIBRATION_N, "plugin_only_control"),
     ),
     "regimen_bias": (
-        *(cell(arm, e, n) for arm in LADDER_ARMS for e in ESTIMANDS for n in LADDER),
+        *(cell(arm, e, n) for arm in BIAS_ARMS for e in ESTIMANDS for n in LADDER),
         *(cell(CONTROL_ARM, e, CONTROL_N) for e in CONTROL_ESTIMANDS),
     ),
+    "reported": tuple(cell(arm, e, n) for arm in REPORTED_ARMS for e in ESTIMANDS for n in LADDER),
 }
 
 #: The efficient-influence-curve SD of each estimand.
@@ -528,12 +532,6 @@ STUDY: Final = StudyRecord(
     margins=Margins(),
     implementation="cleverly-riesz-regimen",
     reference=None,
-    pending_reference="RieszCML 892c9b0",
-    comparison="matching implementation",
-    pending_reason=(
-        "The RieszCML two-stage composed curve on A-both's static mean runs in the local R "
-        "queue after every merge-gating Python item (R1 plan 5.6)."
-    ),
     failure_bound={"cleverly-riesz-regimen": FAILURE_BOUND},
     modules=(
         "tests/studies/riesz_regimen.py",
