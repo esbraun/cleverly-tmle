@@ -20,6 +20,16 @@ a Super Learner's cross-validation. The cluster codes reach only a `fit` that na
 (`fit_learner`, `supports_sample_weight` and `accepts_groups` in
 `src/cleverly/learners/_fitting.py`).
 
+The classifier ratio route stacks each unit's observed and policy rows, and its inner folds must
+keep a unit's copies together. Every Super Learner fit records whether it received codes
+(`SuperLearner.grouped_`). After each fit the route warns when a fitted Super Learner inside the
+classifier received none, as behind a wrapper whose `fit` takes `*args, **kwargs`. It also warns
+for a classifier, or a candidate of a Super Learner's own library, that cross-validates
+internally and whose `fit` takes no `groups`, such as a bare `LogisticRegressionCV`. The estimate
+is still defined, but those folds score candidates on rows correlated with their training rows
+(`_warn_ungrouped_ensemble` and `_warn_ungrouped_cv` in `src/cleverly/learners/density_ratio.py`;
+tests in `tests/unit/test_ratio_dose_candidates.py`).
+
 When an estimator carries a seed, every `random_state` of the learner that is `None`, at any depth
 of `get_params(deep=True)`, takes that seed on a clone, and an explicit seed is kept
 (`seed_unset` in `src/cleverly/learners/_fitting.py`). A seeded fit is then a function of its data
@@ -39,6 +49,19 @@ its task, that learner reads only a 0/1 target as classification. On a treatment
 arms, it would fit a regression ensemble with no class probabilities
 (`tests/unit/test_untasked_super_learner_roles.py`). A regression role leaves `task=None` to the
 target. Several slots never reach that default.
+
+On the classifier density-ratio route of a continuous, vector or mixed dose, a `SuperLearner`
+whose `library` is `None` fits the default library plus two candidates,
+`dose_second_order_c1` and `dose_second_order_c100`. Each is a ridge-penalized logistic
+regression, at `C = 1` and `C = 100`, in each centred dose and its square, their products with
+every other design column, and pairwise dose products. Its lasso's inner folds are grouped by unit
+(`UnitGroupedLogisticCV`).
+
+For a location-scale dose under an affine policy, the stacked label's log odds have that form.
+Elsewhere the candidates are two more members, weighted by grouped
+cross-validation (`ratio_library` in `src/cleverly/learners/library.py`; tests in
+`tests/unit/test_ratio_dose_candidates.py`). An explicit library, or any other learner, is fitted
+as given. A categorical treatment's route is unchanged.
 
 | empty slot | what it fits | code |
 | --- | --- | --- |

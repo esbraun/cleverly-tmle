@@ -286,8 +286,24 @@ class WithoutW1(BaseEstimator):
 
 
 def default_stack() -> SuperLearner:
-    """The classifier route's default stack: :class:`SuperLearner` over the default library."""
-    return SuperLearner(random_state=0)
+    """The classifier route's stack as registered: :class:`SuperLearner` over the default
+    library, named explicitly.  An omitted library would gain the route's dose candidates
+    (:func:`~cleverly.learners.library.ratio_library`), which this study did not run with."""
+    return SuperLearner(library=default_library("classification", random_state=0), random_state=0)
+
+
+def registered_treatment_learner(learner_folds: int) -> SuperLearner:
+    """The default treatment learner the registered rows ran with, the package default before
+    the ratio route's dose candidates: an estimator's resolved :class:`SuperLearner` over the
+    default library, named explicitly so the route does not augment it.  The estimator's seed
+    reaches the ensemble and its candidates as it reached the omitted default."""
+    return SuperLearner(
+        library=default_library("classification"),
+        task="classification",
+        n_folds=learner_folds,
+        clip=(0.0, 1.0),
+        n_jobs=1,
+    )
 
 
 def booster() -> HistGradientBoostingClassifier:
@@ -510,8 +526,8 @@ def density_estimator(
 
 
 def classifier_estimator(case: str, *, outcome: str = "correct", without_w1: bool = False) -> TMLE:
-    """The estimator of :func:`fit_classifier`: ``ratio=None``, no treatment learner."""
-    learner: Any = WithoutW1(default_stack()) if without_w1 else None
+    """The estimator of :func:`fit_classifier`: ``ratio=None``, the registered default learner."""
+    learner: Any = WithoutW1(default_stack()) if without_w1 else registered_treatment_learner(5)
     return TMLE(
         policies=(policy(case),),
         outcome_learner=law.CorrectOutcome() if outcome == "correct" else WrongOutcome(),
@@ -860,7 +876,7 @@ def longitudinal_estimator(estimator: str) -> Any:
         reference="natural",
         outcome_learner=QuasiBinomialGLM(),
         pseudo_learner=LinearRegression(),
-        treatment_learner=None,
+        treatment_learner=registered_treatment_learner(longitudinal_study.LEARNER_FOLDS),
         n_folds=LONGITUDINAL_FOLDS,
         learner_folds=longitudinal_study.LEARNER_FOLDS,
         g_bounds=longitudinal_study.G_BOUNDS,
