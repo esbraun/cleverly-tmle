@@ -128,13 +128,14 @@ def test_a_failed_size_cell_would_withdraw_the_row() -> None:
 
 
 def test_a_wider_row_fails_containment() -> None:
-    # A row that claimed n = 500 or a second learner would reach fits no cell ran.
+    # A row that claimed n = 500, or an in-sample fit with an adaptive learner, would reach
+    # fits no cell ran.
     row = _rows()[0]
     wider = replace(row, scope=replace(row.scope, n_min=500))
     assert check_scope_containment(wider, _cells())
-    assert row.scope.learners is not None
-    learners = replace(row, scope=replace(row.scope, learners=row.scope.learners | {"Lasso()"}))
-    assert check_scope_containment(learners, _cells())
+    assert not row.scope.in_sample_adaptive
+    adaptive = replace(row, scope=replace(row.scope, in_sample_adaptive=True))
+    assert check_scope_containment(adaptive, _cells())
 
 
 def _ipw_placebo(n: int) -> bool | None:

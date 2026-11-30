@@ -2,7 +2,8 @@
 
 Each ``ovb_limit`` and ``evalue_limit`` row must cover the configuration that ``cells.csv``
 recorded for each cell it names, and each named cell must have passed in ``properties.csv``.
-The mutation controls show that a smaller fit or another learner stays descriptive.
+The mutation controls show that a smaller fit or an in-sample adaptive learner stays
+descriptive.
 
 An ``ovb_limit`` row's event floor is read against the cell's 1,600 primary draws, not against
 the one configuration draw: it must lie between their minimum and their 5th percentile, so
@@ -167,13 +168,19 @@ def test_a_floor_above_the_fifth_percentile_fails() -> None:
 
 
 @pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.instrument}-{row.rule}")
-def test_a_smaller_fit_or_another_learner_stays_descriptive(row: VerdictEvidence) -> None:
+def test_a_smaller_fit_or_an_in_sample_adaptive_learner_stays_descriptive(
+    row: VerdictEvidence,
+) -> None:
     # Deliberate-mutation controls: the row reaches no fit that no cell ran.
     _, configuration = _named(row)[0]
     smaller = replace(configuration, n=configuration.n - 500)
     assert row.scope.mismatch(smaller) == f"n = {smaller.n} (below {row.scope.n_min})"
+    # X129 PR 4: another learner is not an axis; an in-sample one outside the Donsker
+    # classes is.
     other = replace(configuration, learners=("Lasso()", *configuration.learners[1:]))
-    assert row.scope.mismatch(other) == "learner Lasso()"
+    assert row.scope.mismatch(other) is None
+    adaptive = replace(configuration, in_sample_adaptive=True)
+    assert row.scope.mismatch(adaptive) == "in-sample learner outside the Donsker classes"
     folded = replace(configuration, cross_fitting="folds=5")
     assert row.scope.mismatch(folded) == "cross-fitting 'folds=5'"
 

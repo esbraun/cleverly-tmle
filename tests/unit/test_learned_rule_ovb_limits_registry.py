@@ -3,8 +3,8 @@
 Each row must name cells that passed in the committed ``properties.csv`` and cover the
 configuration that a declared fit of each named cell records. Its event floor must lie
 between the minimum and the 5th percentile of the smallest arm event count over the named
-cells' property draws. The mutation controls show that a smaller fit, another learner or
-another fold count stays descriptive, and that an experimental estimate under any of the rows
+cells' property draws. The mutation controls show that a smaller fit, an in-sample adaptive
+learner or another fold count stays descriptive, and that an experimental estimate under any of the rows
 prints unlicensed (plan W17 (d)). The reporting cells S8 to S10 add no row, and their fits'
 limits print unlicensed.
 """
