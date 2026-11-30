@@ -1598,6 +1598,11 @@ KEYWORDS: dict[str, tuple[str, str, str | None]] = {
     "random_state": _witness("test_none_seed_draws_fresh_concrete_seeds"),
     "run_id": _witness(EACH_DRAW, "settings"),
     "n_jobs": _witness(EACH_DRAW, "settings"),
+    "keep_learners": (
+        "tests.unit.test_keep_learners_longitudinal",
+        "test_each_draw_of_a_repeated_tuned_fit_keeps_its_own_learners",
+        None,
+    ),
     "max_memory_bytes": _witness(EACH_DRAW, "settings"),
     "n_bootstrap": _witness("test_repeats_refuse_the_bootstrap"),
     "cluster_variance": _witness("test_repeats_refuse_the_cluster_jackknife"),
