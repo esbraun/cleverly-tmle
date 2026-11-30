@@ -87,7 +87,8 @@ CONTINUOUS_LIMITS: Final[tuple[str, ...]] = (
     "independent censoring, n = 1,000, the default libraries, cross-fitted. The double "
     "robustness cells add covariate-dependent censoring. At n = 4,000 the same fit covered "
     "0.918 to 0.963 over 400 draws (reported, not gated).",
-    "The label does not read the hazard, censoring or treatment learners. The risk is "
+    "The label does not certify the hazard, censoring or treatment learners; in sample it "
+    "reads only whether the hazard and censoring learners are Donsker classes. The risk is "
     "consistent when the event hazards are consistent, or when the treatment model and the "
     "censoring hazard together are, and the interval needs the product of their errors to be "
     "o(n^-1/2). With all three wrong the study measured a bias of 0.0158 to 0.0173 in the "
@@ -262,6 +263,16 @@ def jump_bound_reason(pairs: int) -> str:
     )
 
 
+#: Why an in-sample fit with an adaptive hazard or censoring learner reads experimental.
+IN_SAMPLE_ADAPTIVE_REASON: Final = (
+    "The fit is in-sample with a hazard or censoring learner outside the Donsker classes. "
+    "Fitted and predicted on the same rows, its remainder vanishes only for a Donsker class: "
+    "a parametric or penalized fit, a fixed basis, or a Super Learner of them. Cross-fit "
+    "(cross_fit=True), or set cleverly_learner_family = 'donsker' on a learner class that is "
+    "one."
+)
+
+
 def _in_sample_reasons(n: int, causes: int, functionals: bool) -> list[str]:
     """Why an in-sample estimate falls outside :data:`VARIANCE_STUDY`'s in-sample cell.
 
@@ -309,6 +320,7 @@ def continuous_survival_support(
     variance_rel_sd: float | None = None,
     past_last_time: bool = False,
     jump_bound_pairs: int = 0,
+    donsker_nuisances: bool = True,
 ) -> Support:
     """The support of one continuous-time estimate.
 
@@ -332,7 +344,9 @@ def continuous_survival_support(
     An in-sample fit (``cross_fitted=False``) is measured by the registered
     ``continuous-survival-variance`` study's in-sample cell only: its risks and risk differences
     read ``supported`` under the conditions above with two causes, no restricted horizon and at
-    least :data:`IN_SAMPLE_N` units, and name that study alone.
+    least :data:`IN_SAMPLE_N` units, and name that study alone.  An in-sample fit also needs
+    hazard and censoring libraries of Donsker classes (``donsker_nuisances``): fitted and
+    predicted on the same rows, its remainder vanishes only there.
     A fit whose initial hazards the engine bounded (``jump_bound_pairs``) reads experimental:
     no registered study gates a fit in which the bound acted.  Otherwise the estimate reads
     ``experimental`` with every reason that applies.
@@ -372,6 +386,10 @@ def continuous_survival_support(
         The (unit, arm) pairs whose initial cause hazard jumps summed to one or more at some
         time and that the engine scaled below one
         (:attr:`~cleverly.survival.ContinuousSurvivalRecord.jump_bound_share`).
+    donsker_nuisances : bool
+        Whether every hazard and censoring learner is in a Donsker class
+        (:func:`cleverly._support.donsker`).  An in-sample fit with a learner outside one reads
+        experimental; a cross-fitted fit does not read it.
 
     Returns
     -------
@@ -474,6 +492,8 @@ def continuous_survival_support(
         reasons.append(jump_bound_reason(jump_bound_pairs))
     if not cross_fitted:
         reasons.extend(_in_sample_reasons(n, causes, functionals))
+        if not donsker_nuisances:
+            reasons.append(IN_SAMPLE_ADAPTIVE_REASON)
     changed = sorted(key for key, value in MEASURED_DEFAULTS.items() if settings[key] != value)
     if changed:
         reasons.append(

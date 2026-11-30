@@ -87,9 +87,14 @@ left follow-up.
 
 Any other setting you change from its default, such as `n_folds=` or
 `variance="influence_curve"`, makes the estimate `experimental`, and so does a fit with four or
-more kinds of event. The label does not check your choice of models. The studies used the default
-models, so if you pass your own, check that they predict the event, censoring and treatment
-well on your data: the interval is valid only when they do. Each estimate's `support.reason` names the condition it missed, and the
+more kinds of event. The label does not check how well your models fit. The studies used the
+default models, so if you pass your own, check that they predict the event, censoring and
+treatment well on your data: the interval is valid only when they do.
+
+With `cross_fit=False` the label reads one thing about your models: an event or censoring model
+more flexible than a regression with fixed terms (a Cox model, Nelson-Aalen in a few groups, a
+penalized regression) makes the estimate `experimental`, because a flexible model fitted and
+checked on the same people can make the interval too narrow. Each estimate's `support.reason` names the condition it missed, and the
 [Evidence](../technical-reference/continuous-time-survival.md#evidence) section gives every
 condition. In the example, about a fifth of the events had happened by time 0.5, so the first line
 reads `experimental`. The treated arm's risk of death by time 2, and the difference in that risk,

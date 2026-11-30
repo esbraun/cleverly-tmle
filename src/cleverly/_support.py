@@ -767,12 +767,13 @@ def nuisance_class(learner: Any) -> NuisanceClass:
 
     A linear or GLM-link class of fixed dimension is VC-subgraph. With bounded covariates and
     coefficients bounded with probability tending to one it has a square-integrable envelope and
-    is Donsker (van der Vaart and Wellner 1996, Sections 2.6 and 2.10). The convex hull of a
-    fixed, finite number of Donsker classes is Donsker, which covers a Super Learner with a fixed
-    library. Selecting a penalty keeps the fit in the class but loses the regular score, so a
-    selecting fit reads ``"donsker"`` and not ``"parametric"``. An influence curve built from
-    these fits is Donsker too only with the treatment mechanism bounded away from zero, which
-    the fit's ``g_bounds`` give.
+    is Donsker (van der Vaart and Wellner 1996, Sections 2.6 and 2.10). A Lipschitz map of a
+    fixed, finite number of Donsker classes with bounded weights is Donsker, which covers a
+    Super Learner with a fixed library: its convex, non-negative least-squares and logit-scale
+    combinations are each such a map. Selecting a penalty keeps the fit in the class but loses
+    the regular score, so a selecting fit reads ``"donsker"`` and not ``"parametric"``. An
+    influence curve built from these fits is Donsker too only with the treatment mechanism
+    bounded away from zero, which the fit's ``g_bounds`` give.
 
     Parameters
     ----------
@@ -1141,10 +1142,12 @@ def in_sample_learned_rule_learners(estimator: Any, data: Any) -> dict[str, str]
     the fit uses is Donsker: ``outcome_learner_family``, ``treatment_learner_family``
     (``"known"`` when the data declare the treatment probabilities, which the fit then does not
     learn), and ``rule_learner_family`` for a pseudo-outcome loss. An EP rule without a final
-    learner reads ``"donsker"`` at a fixed or scheduled sieve size, a fixed-dimension class, and
-    ``"adaptive"`` when the size is chosen by cross-validation, because that size grows with
-    the sample. A cross-fitted learned-rule key holds none of them, so the rows of
-    the cross-fitted studies keep matching their fits.
+    learner reads ``"donsker"`` at a fixed sieve size, a fixed-dimension class, and at a size
+    scheduled before the fit, a non-random sieve that meets C5a when its dimension :math:`k_n`
+    grows slowly enough (roughly :math:`\\delta_n \\sqrt{k_n \\log n} \\to 0`, with
+    :math:`\\delta_n` the fit's :math:`L^2` rate). It reads ``"adaptive"`` when the size is chosen
+    by cross-validation, which selects it from the outcome. A cross-fitted learned-rule key
+    holds none of them, so the rows of the cross-fitted studies keep matching their fits.
 
     Parameters
     ----------
@@ -1166,8 +1169,9 @@ def in_sample_learned_rule_learners(estimator: Any, data: Any) -> dict[str, str]
     }
     rule = estimator.learned_rule
     if rule.loss == "ep" and rule.learner is None:
-        # Least squares on a sieve of fixed or scheduled size is a fixed-dimension class
-        # that selects nothing; a size chosen by cross-validation selects.
+        # A fixed size is a fixed-dimension class, and a scheduled size a non-random sieve
+        # that meets C5a under a growth condition; a size chosen by cross-validation is
+        # selected from the outcome.
         cv = rule.sieve is None or rule.sieve.chosen_by_cv
         families["rule_learner_family"] = "adaptive" if cv else "donsker"
     elif rule.loss != "plug_in":

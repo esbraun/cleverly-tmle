@@ -257,7 +257,8 @@ class CoxHazard:
 
     #: A Cox fit with a Breslow baseline, or a Nelson-Aalen estimator in finitely many strata,
     #: lies in a Donsker class under bounded coefficients and a bounded cumulative hazard
-    #: (:func:`cleverly._support.nuisance_class`).
+    #: (:func:`cleverly._support.nuisance_class`).  The Nelson-Aalen strata are finite only
+    #: when the ``by`` columns are discrete; on a continuous one the class is not Donsker.
     cleverly_learner_family = "donsker"
 
     def __init__(self, terms: CoxTerms = "main", penalty: float = 0.0) -> None:
@@ -541,7 +542,8 @@ class StratifiedNelsonAalen:
 
     #: A Cox fit with a Breslow baseline, or a Nelson-Aalen estimator in finitely many strata,
     #: lies in a Donsker class under bounded coefficients and a bounded cumulative hazard
-    #: (:func:`cleverly._support.nuisance_class`).
+    #: (:func:`cleverly._support.nuisance_class`).  The Nelson-Aalen strata are finite only
+    #: when the ``by`` columns are discrete; on a continuous one the class is not Donsker.
     cleverly_learner_family = "donsker"
 
     def __init__(self, by: Sequence[int] = (0,)) -> None:
