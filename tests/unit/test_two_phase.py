@@ -1391,3 +1391,102 @@ class TestReport:
 def test_case_control_and_two_phase_are_exclusive() -> None:
     with pytest.raises(DataError, match="two different sampling designs"):
         _refusing().fit(law.cohort(200, 1), **_design(case_control=CaseControl(prevalence=0.3)))
+
+
+class TestStudyRoute:
+    """``CausalStudy.estimate`` passes the design learners and bound through to the point TMLE."""
+
+    #: The study-route fit and the engine fit run the same code on the same rows.
+    RTOL = 1e-12
+
+    @staticmethod
+    def _study_fit(frame: pd.DataFrame, **learners: Any) -> Any:
+        from cleverly import ATE, CausalStudy, PointTreatment
+
+        design = PointTreatment(
+            outcome="Y",
+            treatment="A",
+            adjustment=("W1", "W2"),
+            phase_two="C",
+            phase_one=("W1", "Y"),
+        )
+        return CausalStudy(frame, design=design).estimate(
+            ATE(),
+            outcome_learner=LogisticRegression(max_iter=1000),
+            treatment_learner=LogisticRegression(max_iter=1000),
+            cross_fit=False,
+            random_state=0,
+            **learners,
+        )
+
+    def test_both_learners_match_the_engine_fit(self) -> None:
+        frame = law.cohort(1000, 5)
+        learners = {
+            "sampling_learner": LogisticRegression(max_iter=1000),
+            "phase_one_learner": LinearRegression(),
+        }
+        study = self._study_fit(frame, **copy.deepcopy(learners))
+        # The basis of G_n is read off the reported curves, so the engine reports the same set.
+        engine = (
+            _glm(estimands=study.estimator.estimands, **copy.deepcopy(learners))
+            .fit(frame, **_design())
+            .single()
+        )
+        assert type(study.estimator.sampling_learner) is LogisticRegression
+        assert type(study.estimator.phase_one_learner) is LinearRegression
+        assert sorted(study.estimates) == sorted(engine.estimates)
+        for name in study.estimates:
+            ours, theirs = study.estimates[name], engine.estimates[name]
+            np.testing.assert_allclose(ours.psi, theirs.psi, rtol=self.RTOL)
+            np.testing.assert_allclose(ours.std_error, theirs.std_error, rtol=self.RTOL)
+            np.testing.assert_allclose(
+                ours.influence_curve, theirs.influence_curve, rtol=self.RTOL, atol=1e-14
+            )
+
+    @pytest.mark.parametrize("name", ["sampling_learner", "phase_one_learner"])
+    def test_each_learner_reaches_the_fit(self, name: str) -> None:
+        """A witness: another learner in the slot moves the estimate, so it is not dropped."""
+        frame = law.cohort(1000, 5)
+        learners: dict[str, Any] = {
+            "sampling_learner": LogisticRegression(max_iter=1000),
+            "phase_one_learner": LinearRegression(),
+        }
+        reference = self._study_fit(frame, **copy.deepcopy(learners)).estimates["ate"].psi
+        learners[name] = (
+            HistGradientBoostingClassifier(max_iter=20, random_state=0)
+            if name == "sampling_learner"
+            else HistGradientBoostingRegressor(max_iter=20, random_state=0)
+        )
+        moved = self._study_fit(frame, **learners).estimates["ate"].psi
+        assert abs(moved - reference) > 1e-6
+
+    def test_the_sampling_bound_reaches_the_fit(self) -> None:
+        frame = law.cohort(1000, 5)
+        learners = {
+            "sampling_learner": LogisticRegression(max_iter=1000),
+            "phase_one_learner": LinearRegression(),
+        }
+        fit = self._study_fit(frame, sampling_bounds=0.1, **learners)
+        assert fit.estimator.sampling_bounds == 0.1
+        assert fit.extra["two_phase"]["sampling_bounds"][0] == 0.1
+        default = self._study_fit(frame, **learners).extra["two_phase"]["sampling_bounds"][0]
+        assert default == pytest.approx(5.0 / (np.sqrt(1000) * np.log(1000)))
+
+    @pytest.mark.parametrize(
+        ("group", "name", "value"),
+        [
+            ("models", "sampling_learner", LogisticRegression()),
+            ("models", "phase_one_learner", LinearRegression()),
+            ("targeting", "sampling_bounds", 0.02),
+        ],
+    )
+    def test_a_longitudinal_translation_refuses_each_setting(
+        self, group: str, name: str, value: Any
+    ) -> None:
+        from cleverly import ModelSpec, Targeting, TMLEMethod
+        from cleverly.exceptions import MethodConfigurationError
+
+        kind = {"models": ModelSpec, "targeting": Targeting}[group]
+        method = TMLEMethod(**{group: kind(**{name: value})})
+        with pytest.raises(MethodConfigurationError, match=name):
+            method.estimator_kwargs(longitudinal=True)

@@ -443,10 +443,9 @@ Leave out `sampling_probability=` when the chance is not known: the fit then est
 phase-one columns. Units sampled with certainty, such as every case of a case-cohort study, are
 declared with `certain=`, a 0/1 column that is a function of the phase-one columns. The outcome
 cannot be that column itself, so copy it into a separate 0/1 column, list the copy in `phase_one=`
-and pass it as `certain=`. `CausalStudy.estimate` fits the selection chance and the phase-one
-predictions with the default learners. To choose them, fit with `TMLE(sampling_learner=...,
-phase_one_learner=...)` and `TMLE.fit(..., phase_two=..., phase_one=...)`, which takes the same
-columns.
+and pass it as `certain=`. The fit estimates the selection chance with `sampling_learner=` and
+the phase-one predictions with `phase_one_learner=`, which `estimate` takes beside the other
+learners ([settings](settings.md)). Each defaults to the default library.
 
 The design needs two conditions. Selection may depend only on the phase-one columns, and each unit
 is selected on its own, given those columns. A phase two drawn as a fixed number of units without
