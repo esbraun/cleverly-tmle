@@ -28,18 +28,30 @@ writes each finished chunk to its own compressed CSV, and skips a chunk whose fi
 run that a container restart stops resumes where it stopped.  The assembled rows do not depend
 on the chunking.  A study's own property loop runs through ``fit_properties``, which
 checkpoints each key (:func:`property_checkpoint`).
+
+**Sizing at target, and the pilot's exit** (``two-phase-tmle`` and
+``case-control-known-prevalence``, after X99 plan Section 5).  When a pilot cannot size a family
+by either predictive rule, each cell is sized at target (:func:`at_target`) and the declared
+count follows from the pilot's spread constant alone (:func:`calibration_count`).  The pilot then
+runs unconditionally to :data:`EXTENDED_PILOT_DRAWS` draws on its own stream, with no second
+extension; a cell's plug-in pass probability is reported, never read.  A departure is confirmed
+per cell, with a Bonferroni bound over every leg (:func:`confirmed_departures`), and a primary
+bias leg the pilot cannot power is confirmed the same way (:func:`bias_departures`).  An
+unconfirmed cell runs at the declared count; a confirmed one is diagnosed before the
+declaration.
 """
 
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Hashable, Sequence
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
-from scipy.stats import chi2, norm
+from scipy import optimize
+from scipy.stats import beta, chi2, norm
 
 from cleverly.utils.parallel import map_parallel
 
@@ -494,3 +506,165 @@ def exactness_table(
 def exactness_failures(table: pd.DataFrame) -> dict[str, pd.DataFrame]:
     """The ``scientific_failures`` frame of a study with exactness witnesses."""
     return {EXACTNESS_AUDIT: table.loc[~table["passed"].astype(bool)]}
+
+
+# ------------------------------------------------------------- sizing at target, the exit
+
+#: The draws per family or design of an unconditionally extended pilot: the SD of a pilot SE
+#: ratio is then about ``C_FIT / sqrt(2 * 2,000) = 0.017``.  There is no second extension.
+EXTENDED_PILOT_DRAWS = 2_000
+#: The family-wise level of the pilot's confirmation reading.
+CONFIRMATION_LEVEL = 0.01
+#: The nominal coverage a coverage leg is read against.
+NOMINAL_COVERAGE = 0.95
+
+
+def at_target(c: float, cells: int) -> int | None:
+    """The smallest multiple of 400 at which ``cells`` calibrated cells pass as a family.
+
+    A cell at SE ratio 1 passes with probability ``p = cell_pass(1, R, c)``; the count is the
+    smallest ``R`` with ``p ** cells >= 0.95`` and ``p >= 0.90``, or ``None`` below
+    :data:`R_MAX` (``guide/studies.md``, "Calibration budgets across arms": each arm sized at
+    target when the pilot cannot size the family).
+
+    Parameters
+    ----------
+    c : float
+        The spread constant.
+    cells : int
+        The gated cells of the family.
+
+    Returns
+    -------
+    int or None
+        The count, or ``None`` when no count up to :data:`R_MAX` reaches the target.
+    """
+    for replicates in range(R_STEP, R_MAX + 1, R_STEP):
+        p = float(cell_pass(np.array([1.0]), replicates, c)[0])
+        if p**cells >= FAMILY_TARGET and p >= CELL_TARGET:
+            return replicates
+    return None
+
+
+def calibration_count(
+    se_ratios: Mapping[str, float], implied_c: Mapping[str, float], ceiling: int
+) -> dict[str, Any]:
+    """The declared count from a pilot, with each cell's plug-in pass probability.
+
+    The count is :func:`at_target` for the cells of ``se_ratios`` at ``max(C_FIT, pilot c)``,
+    never above ``ceiling``.  The plug-in pass probability of each cell at its pilot ratio and
+    that count is reported only: at 400 draws a calibrated cell falls below 0.90 more often than
+    not, so the pilot is extended unconditionally and a departure is read by
+    :func:`confirmed_departures`.
+
+    Parameters
+    ----------
+    se_ratios : mapping of str to float
+        Each gated cell's pilot SE ratio.
+    implied_c : mapping of str to float
+        Each gated cell's pilot spread constant.
+    ceiling : int
+        The count's ceiling, fixed before the pilot.
+
+    Returns
+    -------
+    dict
+        ``c``, ``target`` (``None`` above :data:`R_MAX`), ``declared`` and ``plug_in``.
+    """
+    c = max(C_FIT, *implied_c.values())
+    target = at_target(c, len(se_ratios))
+    declared = ceiling if target is None else min(target, ceiling)
+    plug_in = {
+        cell: float(cell_pass(np.array([ratio]), declared, c)[0])
+        for cell, ratio in se_ratios.items()
+    }
+    return {"c": c, "target": target, "declared": declared, "plug_in": plug_in}
+
+
+def confirmation_z(legs: int, level: float = CONFIRMATION_LEVEL) -> float:
+    """The two-sided normal critical value of one leg at level ``1 - level / legs``."""
+    return float(norm.ppf(1.0 - level / (2.0 * legs)))
+
+
+def clopper_pearson(covered: int, draws: int, level: float) -> tuple[float, float]:
+    """The exact two-sided interval of a coverage at level ``1 - level``."""
+    low = 0.0 if covered == 0 else float(beta.ppf(level / 2.0, covered, draws - covered + 1))
+    high = (
+        1.0 if covered == draws else float(beta.ppf(1 - level / 2.0, covered + 1, draws - covered))
+    )
+    return low, high
+
+
+def confirmed_departures(pilot: pd.DataFrame) -> dict[str, list[str]]:
+    """The gated cells whose extended pilot confirms a departure, by leg.
+
+    Each cell has an SE-ratio leg and a coverage leg, each read at level ``1 - 0.01 / legs``
+    over the ``2 * cells`` legs of ``pilot``, so a calibrated family confirms falsely with
+    probability at most 0.01.  The SE-ratio leg is confirmed when ``se_ratio +/- z
+    se_ratio_bootstrap_sd`` excludes 1, the coverage leg when the exact interval of
+    ``coverage`` on ``draws`` excludes 0.95.
+
+    Parameters
+    ----------
+    pilot : DataFrame
+        One row per gated cell, indexed by cell, with ``draws``, ``se_ratio``,
+        ``se_ratio_bootstrap_sd`` and ``coverage``.
+
+    Returns
+    -------
+    dict
+        ``se_ratio`` and ``coverage``: the cells confirmed on each leg, sorted.
+    """
+    legs = 2 * len(pilot)
+    z = confirmation_z(legs)
+    level = CONFIRMATION_LEVEL / legs
+    ratio, coverage = [], []
+    for cell, row in pilot.iterrows():
+        centre, sd = float(row["se_ratio"]), float(row["se_ratio_bootstrap_sd"])
+        if abs(centre - 1.0) > z * sd:
+            ratio.append(str(cell))
+        draws = int(row["draws"])
+        low, high = clopper_pearson(round(float(row["coverage"]) * draws), draws, level)
+        if not low <= NOMINAL_COVERAGE <= high:
+            coverage.append(str(cell))
+    return {"se_ratio": sorted(ratio), "coverage": sorted(coverage)}
+
+
+def bias_leg_bound(replicates: int, power: float = 0.95, margin: float = 0.25) -> float:
+    """The largest ``|standardized bias|`` at which the bias leg has ``power`` at ``replicates``."""
+    return float(
+        optimize.brentq(lambda b: equivalence_power(b, replicates, margin) - power, 0.0, margin)
+    )
+
+
+def bias_departures(pilot: pd.DataFrame, replicates: int) -> dict[str, Any]:
+    """The gated cells whose pilot bias leaves the primary's bias leg unpowered.
+
+    A cell is ``flagged`` when its pilot ``|standardized_bias|`` exceeds :func:`bias_leg_bound`
+    at ``replicates`` (0.128 at 1,200), and ``confirmed`` when ``|b| - z / sqrt(draws)`` exceeds
+    it too, with ``z`` the one-sided value at level ``1 - 0.01 / cells``.  A flagged cell that is
+    not confirmed runs as declared, and a red bias leg is then routed as the study's reading
+    routes a red with no defect; a confirmed cell is diagnosed before the declaration.
+
+    Parameters
+    ----------
+    pilot : DataFrame
+        One row per gated cell, indexed by cell, with ``draws`` and ``standardized_bias``.
+    replicates : int
+        The primary's replicates per scenario.
+
+    Returns
+    -------
+    dict
+        ``bound``, and the ``flagged`` and ``confirmed`` cells, sorted.
+    """
+    bound = bias_leg_bound(replicates)
+    z = float(norm.ppf(1.0 - CONFIRMATION_LEVEL / len(pilot)))
+    size = pilot["standardized_bias"].abs()
+    flagged = size > bound
+    confirmed = flagged & (size - z / np.sqrt(pilot["draws"].astype(float)) > bound)
+    return {
+        "bound": bound,
+        "flagged": sorted(str(c) for c in pilot.index[flagged]),
+        "confirmed": sorted(str(c) for c in pilot.index[confirmed]),
+    }

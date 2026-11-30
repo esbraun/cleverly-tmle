@@ -444,6 +444,17 @@ class CausalData:
     #: The resolved replicate-weight design, or ``None``.  Its groups are :attr:`cluster`, and
     #: :mod:`cleverly.inference.replicate` replaces every estimate's variance with it.
     replicates: ReplicateWeights | None = None
+    #: The two-phase sampling record of a cohort whose phase-2 columns were measured on a
+    #: subsample, or ``None``: a :class:`~cleverly.estimators.two_phase.TwoPhaseRecord`.
+    #: The point TMLE fits such data with the augmented two-phase TMLE
+    #: (:func:`~cleverly.estimators.two_phase.fit_two_phase`), and every reader that subsets
+    #: rows carries the matching rows.
+    two_phase: Any = None
+    #: The case-control design record, or ``None``: a
+    #: :class:`~cleverly.estimators.two_phase.CaseControlRecord`.  The weights are the
+    #: design's, and the point TMLE fits such data with
+    #: :func:`~cleverly.estimators.two_phase.fit_case_control`.
+    case_control: Any = None
 
     # ------------------------------------------------------------------ build
 
@@ -1678,7 +1689,7 @@ class CausalData:
         )
         selected = self.weights[idx]
         mean = float(selected.mean())
-        return replace(
+        subset = replace(
             self,
             outcome=self.outcome[idx],
             treatment=self.treatment[idx],
@@ -1700,6 +1711,45 @@ class CausalData:
             ),
             source=None if self.source is None else self.source[idx],
             replicates=None if self.replicates is None else self.replicates.subset(idx),
+            two_phase=None if self.two_phase is None else self.two_phase.subset(idx),
+        )
+        if self.case_control is not None:
+            # The design fixes the weights from the case and control counts, so a subset
+            # (whole matched sets, or cases and controls at one rate) reads its own counts.
+            record = self.case_control.subset(idx)
+            subset = replace(
+                subset,
+                case_control=record,
+                weights=check_weights(record.weights(subset.outcome, subset.cluster), idx.size),
+            )
+        return subset
+
+    def with_weights(self, weights: Any, *, estimated: bool) -> CausalData:
+        """A copy whose observation weights are replaced, normalised to mean one.
+
+        The internal step of a sampling design: the two-phase engine fits each pass at its
+        own weights, the phase-two indicator over the sampling probability.
+
+        Parameters
+        ----------
+        weights : array-like
+            ``(n,)`` the new weights, before normalisation.  Zero weights are kept.
+        estimated : bool
+            What :attr:`WeightSpec.estimated` records.
+
+        Returns
+        -------
+        CausalData
+            The copy.
+        """
+        values = check_weights(np.asarray(weights, dtype=float), self.n, "weights")
+        spec = self.weight_spec
+        return replace(
+            self,
+            weights=values,
+            weight_spec=WeightSpec(
+                kind=spec.kind, estimated=bool(estimated), name=spec.name, scale=spec.scale
+            ),
         )
 
     def with_replicate_weights(self, r: int) -> CausalData:
@@ -2282,6 +2332,12 @@ class CausalData:
             # The new column joins the treatment mechanism's covariates, so a refit that adds
             # a covariate (the common-cause refutation) keeps the restriction on the rest.
             treatment_covariate_names=None if mechanism is None else (*mechanism, name),
+            # A column recorded on every row is a phase-one column of a two-phase design.
+            two_phase=(
+                None
+                if self.two_phase is None
+                else self.two_phase.with_phase_one_column(column[:, 0], name)
+            ),
         )
 
     def without_covariates(self, names: Sequence[str]) -> CausalData:
@@ -2324,6 +2380,9 @@ class CausalData:
         numpy arrays), which makes it easy to inspect exactly what the estimator
         saw after encoding and validation.
 
+        On a two-phase cohort the phase-two-only columns hold ``NaN`` outside phase two, as
+        they arrived: the fill values the container carries there are read by no fit.
+
         Parameters
         ----------
         rows : ndarray of bool or None
@@ -2355,6 +2414,15 @@ class CausalData:
             payload[self.intermediate_name or "Z"] = self.intermediate
         if self.source is not None:
             payload[self.source_name or "S"] = self.source.astype(float)
+        if self.two_phase is not None:
+            off = ~np.asarray(self.two_phase.phase_two, dtype=bool)
+            source = {name: enc.column for enc in self.encodings for name in enc.generated}
+            for key in list(payload):
+                if source.get(key, key) in self.two_phase.filled:
+                    values = np.array(payload[key], dtype=float, copy=True)
+                    values[off] = np.nan
+                    payload[key] = values
+            payload.update(self.two_phase.columns())
         if rows is not None:
             keep = np.asarray(rows, dtype=bool)
             payload = {name: np.asarray(column)[keep] for name, column in payload.items()}

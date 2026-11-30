@@ -493,6 +493,7 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
         measurement_error_rule=a["measurement_error_rule"],
         sample_limit=a["sample_limit"],
         sampling=a["sampling"],
+        subset_fraction=a["subset_fraction"],
     )
     estimator = result.estimator
     random_state = a["random_state"]
@@ -674,7 +675,9 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
                         )
                     )
         elif name == "subset":
-            test = _Test(name, draws)
+            # A ladder refits ``draws`` subsamples at each of its fractions (X130 plan 2.2).
+            rungs = len(module.subset_fractions(a["subset_fraction"]))
+            test = _Test(name, draws * rungs)
             test.upper = True
             test.add(
                 _preview(
@@ -685,7 +688,7 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
                     frozen_folds=module._sliced_folds(result, rows),
                     **intermediate,
                 ),
-                draws,
+                draws * rungs,
             )
         elif name == "negative_control_outcome":
             test = _Test(name, 1)

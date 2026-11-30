@@ -152,7 +152,7 @@ different pages and run in parallel.
 | --- | --- | --- | --- |
 | [X5](#x5-natural-and-interventional-mediation-effects) Natural and interventional mediation effects | 5 | the static and natural effects ship; published support for the incremental effects | the shipped `MediationTMLE` |
 | [X2](#x2-replicate-weight-designs) Replicate-weight designs | 5 | [natural extension](technical-reference/natural-extension-verdicts.md); point-treatment part delivered and its study registered (rows `T59`); open: longitudinal designs | the shipped observation weights and cluster variance |
-| [X7](#x7-two-phase-and-outcome-dependent-sampling) Two-phase and outcome-dependent sampling | 5 | published support; pending source read | observed-data likelihood and influence correction |
+| [X7](#x7-two-phase-and-outcome-dependent-sampling) Two-phase and outcome-dependent sampling | 5 | published support for the shipped designs; each remaining part needs its own identity test or adapter | the shipped two-phase and case-control designs |
 | [X63](#x63-missing-data-intermediates-and-designs) Missing data, intermediates and designs | 6 | natural extension for parts (a), (b) and (e); no new theory for parts (c) and (d) | the shipped controlled direct effect and known treatment mechanism |
 
 ### Nuisance learners
@@ -160,6 +160,7 @@ different pages and run in parallel.
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
 | [X94](#x94-pytorch-training-core-and-deep-ltmle) PyTorch training core and Deep LTMLE | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so an interval rests on cross-fitting and the stated rate assumption. The package ships no network nuisance learner: part (a), the training core, is accepted on unit tests, part (b) is dropped, and only part (c) registers a study, for the joint-learner row | the shipped [learner library](technical-reference/nuisance-learners.md) and `LTMLE` per-node targeting |
+| [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Part A ships: a published source for subsampling; the drift bound is this item's derivation. The learned plasmode was withdrawn from Part A after a pilot and needs a redesign (A3). Parts B to D extend the tools to further families | the shipped `refute` tests and `nuisance_diagnostics` |
 
 ### Riesz representers
 
@@ -829,16 +830,32 @@ name no method today, must exclude continuous-time configurations until a study 
 
 ### X7. Two-phase and outcome-dependent sampling
 
-A two-phase design measures some variables on a subsample only. An outcome-dependent design samples
-on the outcome itself. Each design changes the observed-data likelihood, so each needs its own
-influence-function correction.
+The point `TMLE` reads a two-phase cohort (`phase_two=`, `phase_one=`, a declared or fitted
+sampling probability, a certainty stratum) with the augmented two-phase TMLE of Hejazi, van der
+Laan, Janes, Gilbert and Benkeser (2021), and a case-control sample with a known prevalence,
+unmatched or matched, with the weights and influence curve of van der Laan (2008)
+([two-phase and case-control samples](technical-reference/point-treatment-tmle.md#two-phase-and-case-control-samples)).
+The registered studies `two-phase-tmle` and `case-control-known-prevalence` back the support rows
+`T-two-phase-tmle` and `T-case-control`. R `txshift` 0.3.8 implements the two-phase correction of
+a shift; its comparator study waits on the local R queue and is not a precondition of either
+study.
 
-Hejazi, van der Laan, Janes, Gilbert and Benkeser (2021) derive the
-two-phase correction, and R `txshift` 0.3.8 implements it. Van der Laan (2008) derives case-control
-weighting under a known prevalence. Fixed observation weights do not replace either correction.
-The comparator survey rejects `txshift` as a second opinion on
-continuous shifts. That verdict does not carry here, because the two-phase correction is a
-different feature.
+This item holds the compositions the shipped designs refuse with an `implementation_gap` that
+names X7. Each starts on demand.
+
+| part | what to add | base |
+| --- | --- | --- |
+| (a) clusters | two-phase or case-control sampling of rows inside clusters (`id=`): the sampling unit becomes the cluster, with $C$ constant within it and $V$ a cluster-level record | the shipped two-phase curve with the cluster as the row |
+| (b) other estimators | the designs beside `DRTMLE`, `CTMLE`, `AdaptiveIPTW`, `EP`, `DoseResponseTMLE`, `LTMLE` and the survival designs: each needs its full-data curve shown to be the design weight times a curve at the tilted law | an identity test per estimator, as the point TMLE's |
+| (c) other options | `cv_evaluation=True`, `repeats` above 1, learned rules, `msm=`, `incremental=`, effect modification, conditional forms, `strata=`, `intermediate=`, natural-course targets, regimes and `interventions=`, fold or weight targeting, a vector treatment on the density route and the classifier density-ratio route | the identity test of the admitted families |
+| (d) the bootstrap | `n_bootstrap` and the bootstrap refutations: a two-phase replicate redraws cohort units and refits the sampling model and both passes; a case-control replicate resamples within the outcome strata or the matched sets | the shipped full-refit bootstrap |
+| (e) generated outcomes and the placebo | the generated-outcome refutations, and the placebo of a two-phase fit whose treatment is a phase-one column: an adapter that keeps the original column as a sampling variable, and for case-control a draw that keeps the strata | the shipped refutation adapters |
+| (f) omitted-variable and marginal bounds | the omitted-variable bounds and the marginal sensitivity bounds read with the augmented or stratified curve, not the i.i.d.-row variance | the shipped sensitivity catalog |
+
+Out of scope: a second phase that depends on unrecorded variables, which is not identified;
+multi-wave adaptive sampling and sampling without replacement, for which no source has been read;
+and survey designs with strata and primary sampling units, which [X2](#x2-replicate-weight-designs)
+and the survey rows hold.
 
 ### X10. Continuous-dose MSM with a second mechanism
 
@@ -1066,8 +1083,11 @@ Weights declared estimated (`weights_estimated=True`, part (k2)) now run with th
 reading that the ordinary TMLE gives them: the target is the value on the population the
 supplied weights describe, the interval treats them as fixed, and every number equals the
 known-weight fit's. No study measures estimated weights, so such a fit reads experimental. A
-variance that credits the weight estimate against the whole population needs the weight model,
-which [X7](#x7-two-phase-and-outcome-dependent-sampling) holds.
+variance that credits the weight estimate against the whole population needs the weight model.
+The shipped two-phase design supplies it for the targets it admits
+([two-phase and case-control samples](technical-reference/point-treatment-tmle.md#two-phase-and-case-control-samples)),
+and a learned rule under that design is part (c) of
+[X7](#x7-two-phase-and-outcome-dependent-sampling).
 
 The rule learners of [learned rules](technical-reference/point-treatment-tmle.md#learned-rules),
 `LearnedRule(loss="blip")` and `LearnedRule(loss="weighted_classification")`, learn each fold's
@@ -1530,6 +1550,27 @@ baselines, the parametric g-formula, `SurvivalCTMLE` and `SurvivalDRTMLE`), whos
 node, regimen, horizon and cause. `CTMLE`, the continuous-time survival engine and
 `rank_exposures` refuse it. The joint learner of part (c) is filed with the same machinery when
 it ships.
+
+### X130. Learner-assessment tools
+
+The user brings the nuisance learners and owns their validation; the library ships the tools for
+it and tracks no learner. The tools cover TMLE estimators only. A non-TMLE fit is redirected to
+its TMLE counterpart, because no tool here extends a non-TMLE estimator.
+
+| part | request | the evidence that accepts it |
+| --- | --- | --- |
+| (A) | on point-treatment TMLE fits of a binary or categorical treatment: the subsample ladder (a tuple `subset_fraction`), and `result.diagnostics.learners()` with outcome calibration, the overfit gap, training-size drift and learner swaps | unit witnesses with mutation controls for each part, and a registered study that measures how the subsample ladder and the drift read on laws where the pipeline is and is not adequate |
+| (A2) | a checkpoint for the subsample ladder's refits, which `subset` lacks because it draws from the call's shared generator and keeps estimate and SE pairs rather than stored refit records | a resume test that reproduces an interrupted ladder |
+| (A3) | a learned plasmode: refits of the stored pipeline on draws from a law learned from the data, read against that law's truth. The first design read a misspecified pipeline as adequate on a binary-outcome pilot law, so the generators need a redesign that keeps the pipeline's error on the learned law | a pilot that separates an adequate from a misspecified pipeline on each declared law, then a registered study of the verdict's agreement with the real law |
+| (B) | the tools for a continuous treatment, an observation process and a clustered fit (the learned plasmode there once A3 lands), and the density checks of a continuous treatment: the probability integral transform and the ratio balance | the same kind of evidence, on a dose law, a law with missing outcomes and a clustered law |
+| (C) | the longitudinal families: the per-node checks, and a learned plasmode over time once A3 lands | the same kind of evidence, on a longitudinal law |
+| (D) | the augmented-trial, effect-modification, continuous-time, dose-response and mediation families | the same kind of evidence, family by family |
+
+Part A ships ([checks of one fit's learners](technical-reference/nuisance-learners.md#checks-of-one-fits-learners),
+[refutation operations](technical-reference/validation-methods.md#refutation-operations), "The subsample ladder"). Until the
+study registers, the spread of the ladder and of the drift on valid pipelines is unmeasured. The drift
+ships as a reading: on the study's tuning sets no declared setting of the slow pipeline reached the flag
+rate the plan required. A family that a later part reaches refuses with this item's id.
 
 ### X82. Refutation and sensitivity checks for every estimator
 

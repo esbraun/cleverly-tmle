@@ -417,6 +417,10 @@ def marginal_bound_refusal(result: Any) -> Refusal | None:
         return augmented_trial_refusal("marginal_sensitivity_bounds", "bound")
     data = result.data
     config = result.config
+    if getattr(data, "two_phase", None) is not None or getattr(data, "case_control", None):
+        from ..estimators.two_phase import BOUND_REFUSAL
+
+        return BOUND_REFUSAL
     if getattr(config, "continuous_treatment", False) or getattr(data, "policies", None):
         return Refusal(
             RefusalReason.DIFFERENT_ESTIMAND,
@@ -1354,18 +1358,14 @@ def _median_rule(values: FloatArray, variances: FloatArray) -> tuple[float, floa
     return centre, float(np.median(variances + (values - centre) ** 2))
 
 
-def _limit_reading(
-    result: TMLEResult, outcome_kind: str, target: _Target, custom_learners: bool
-) -> Resolution:
+def _limit_reading(result: TMLEResult, outcome_kind: str, target: _Target) -> Resolution:
     from ..validation._interpretation import fit_configuration, resolve
 
-    # Study SH covers the default quantile and tail learners and the marginal ATE of an
+    # Study SH covers the marginal ATE of an
     # unweighted, fully observed two-arm fit with one draw. Each other feature names a rule
     # of its own, which no row covers.
     data = result.data
     features = [outcome_kind]
-    if outcome_kind == "continuous" and custom_learners:
-        features.append("custom_learners")
     if not data.is_binary_treatment:
         features.append("multi_arm")
     if target.stem in ("att", "atc"):
@@ -1583,7 +1583,6 @@ def marginal_sensitivity_bounds(
             result,
             outcome_kind,
             target,
-            custom_learners=quantile_learner is not None or pseudo_outcome_learner is not None,
         ),
         backend=result.data.backend,
         scale="log" if target.ratio else "identity",

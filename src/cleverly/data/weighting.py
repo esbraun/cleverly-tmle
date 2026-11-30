@@ -189,6 +189,10 @@ design except what ``id=`` captures.  See "complex survey designs" below.
 *Outcome-dependent sampling with known sampling fractions* (case-control).
 **Supported**, and the tilt identity holds even though :math:`w` depends on :math:`Y` --
 but only if the fractions are genuinely known.  They are not estimable from the sample.
+As ``weights=`` the point estimate is right, and the i.i.d.-row variance treats the case
+count as random.  ``PointTreatment(case_control=CaseControl(prevalence=...))`` builds the
+weights from the design and centres the variance within each outcome stratum, or reads the
+matched sets as the units (:mod:`cleverly.estimators.two_phase`).
 
 *Estimated selection or non-response weights*.  **Variance conditions on**
 :math:`\hat w`, and is conservative under the conditions given below.
@@ -230,6 +234,12 @@ neither statement is guaranteed, because the weights are not a likelihood-based 
 selection mechanism.  There the honest options are a bootstrap that re-derives the
 weights inside each replicate (which this library's bootstrap does *not* do: it resamples
 rows and renormalises the weights it was given), or a design-based package.
+
+When the weights are one over the chance that a cohort unit was measured, declare the cohort
+instead: ``phase_two=``, ``phase_one=`` and, when it is known, ``sampling_probability=`` on the
+design.  The point TMLE then fits the augmented two-phase TMLE, whose influence curve is
+:math:`D_{\text{2-phase}}` above with the selection indicator :math:`C` for :math:`S`, and
+fits :math:`\pi` itself when it is not declared (:mod:`cleverly.estimators.two_phase`).
 
 Four things called "weights", and which of them differ
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

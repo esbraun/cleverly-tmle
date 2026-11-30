@@ -10,6 +10,7 @@ Use these objects to declare the observed data, identify a causal quantity, and 
    cleverly.CausalStudy
    cleverly.StudyProtocol
    cleverly.PointTreatment
+   cleverly.CaseControl
    cleverly.MediatedTreatment
    cleverly.ReplicateDesign
    cleverly.TrialWithExternalData

@@ -343,6 +343,7 @@ AREAS: tuple[Area, ...] = (
             S + "estimators/_strata.py",
             S + "estimators/composite.py",
             S + "estimators/direct_effect.py",
+            S + "estimators/two_phase.py",
             S + "_pooled_targeting.py",
             S + "targets/*",
         ),
@@ -611,6 +612,17 @@ AREAS: tuple[Area, ...] = (
             S + "validation/_planned_refits.py",
         ),
         (UG + "refutation.md",),
+        see=(TR + "validation-methods.md", API + "sensitivity-validation.md"),
+    ),
+    _area(
+        "learner assessment",
+        (
+            S + "validation/_learner_assessment.py",
+            S + "validation/_learner_refusals.py",
+            S + "validation/_subsample_ladder.py",
+            S + "learners/_training_share.py",
+        ),
+        (UG + "methods-learners.md", UG + "refutation.md"),
         see=(TR + "validation-methods.md", API + "sensitivity-validation.md"),
     ),
     _area(

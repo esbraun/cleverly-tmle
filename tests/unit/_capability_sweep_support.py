@@ -947,6 +947,50 @@ def fit_tmle_known_sample_weights() -> Any:
     )
 
 
+def fit_tmle_two_phase() -> Any:
+    """An augmented two-phase TMLE on an outcome-dependent subsample (X7 part A)."""
+    from tests.unit import _two_phase_support as two_phase_law
+
+    return (
+        TMLE(
+            **linear_in_sample(
+                outcome_learner=LogisticRegression(max_iter=1000),
+                # Explicit single-fit design learners, as for the outcome and treatment, so
+                # the refit plan prices one candidate per fit.
+                sampling_learner=LogisticRegression(max_iter=1000),
+                phase_one_learner=LinearRegression(),
+            )
+        )
+        .fit(
+            two_phase_law.cohort(600, 5),
+            outcome="Y",
+            treatment="A",
+            covariates=["W1", "W2"],
+            phase_two="C",
+            phase_one=["W1", "Y"],
+        )
+        .single()
+    )
+
+
+def fit_tmle_case_control() -> Any:
+    """A design I case-control TMLE with a known prevalence (X7 part B)."""
+    from cleverly import CaseControl
+    from tests.unit import _two_phase_support as two_phase_law
+
+    return (
+        TMLE(**linear_in_sample(outcome_learner=LogisticRegression(max_iter=1000)))
+        .fit(
+            two_phase_law.case_control_sample(200, 300, 2),
+            outcome="Y",
+            treatment="A",
+            covariates=["W1", "W2"],
+            case_control=CaseControl(prevalence=two_phase_law.prevalence()),
+        )
+        .single()
+    )
+
+
 def fit_known_score() -> Any:
     """A TMLE fit with a declared mechanism and the known-score ATT and ATC (X35).
 
@@ -3550,6 +3594,10 @@ KINDS: dict[str, Kind] = {
     "replicate_drtmle_known": _kind(
         fit_replicate_drtmle_known, "marginal_bounds", *_LIVE, "corrections"
     ),
+    # The sampling designs (X7) answer the rows that read their curves; the omitted-variable
+    # and marginal bounds refuse with the X7 bound refusal.
+    "tmle_two_phase": _kind(fit_tmle_two_phase, *_LIVE, "evalue"),
+    "tmle_case_control": _kind(fit_tmle_case_control, *_LIVE, "evalue"),
     # AdaptiveIPTW fits no outcome regression: the bound and tilt rows refuse it by name, and
     # the rows that read the treatment mechanism run. Refute refits the estimator on every
     # kind (X82 part I). The truncation curve retargets, refitting the reduced regressions at
@@ -4217,7 +4265,12 @@ def sweep_arguments(
     refusal: the rows and the calls resolve the axis alone. ``kind_arguments`` is the
     kind's own (:attr:`Kind.arguments`), laid over these.
     """
-    arguments: dict[str, dict[str, Any]] = {"refute": {"n_replicates": 1}}
+    # The learner checks run in their cheapest form, the calibration check, which reads the
+    # fit and refits nothing, so the sweep's group stays within its CI budget (X130 test 18).
+    arguments: dict[str, dict[str, Any]] = {
+        "refute": {"n_replicates": 1},
+        "learners": {"checks": ("calibration",)},
+    }
     curve = result.diagnostics.capability("truncation_curve")
     if curve.result_family in ("point", "exposure_ranking") and curve.execution == "refit":
         arguments["truncation_curve"] = {"bounds": (0.05,)}

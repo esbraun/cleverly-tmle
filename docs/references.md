@@ -2454,6 +2454,17 @@ sizes only the cluster sum is the delta-method variance of the row mean
   Its measurement-error control flow supplies secondary implementation evidence. The package
   does not copy its dtype check, categorical probability reuse, or shared simulation seed. The
   source locator is an implementation reference and not acceptance evidence.
+- Franklin, Schneeweiss, Polinski & Rassen (2014), [*Plasmode simulation for the evaluation of
+  pharmacoepidemiologic methods in complex healthcare databases*](https://doi.org/10.1016/j.csda.2013.10.018),
+  *Computational Statistics & Data Analysis* 72:219-226. Read in the author manuscript,
+  PMC3935334. Sections 2 to 2.6 keep the covariates and exposure and simulate outcomes with a set
+  effect; Section 4 says the conclusions are specific to the source cohort. It is the design of
+  `plasmode`.
+- Politis & Romano (1994), [*Large sample confidence regions based on subsamples under minimal
+  assumptions*](https://doi.org/10.1214/aos/1176325770), *Annals of Statistics* 22(4):2031-2050.
+  Theorem 2.1 (pages 2033-2034) makes subsampling valid given a limit law at a known rate with
+  `b -> infinity` and `b / n -> 0`; Remark 2.1 says `b` of order `n` does not work in general. The
+  small rung of the subsample ladder is sized by it.
 
 ## Neural-network learners
 
@@ -2979,11 +2990,24 @@ support a shipped claim. Each item states the remaining source work.
 - Hejazi, van der Laan, Janes, Gilbert & Benkeser (2021), [*Efficient nonparametric inference on
   the effects of stochastic interventions under two-phase sampling, with applications to vaccine
   efficacy trials*](https://doi.org/10.1111/biom.13375), *Biometrics* 77(4):1241–1253, DOI
-  10.1111/biom.13375. Cited by roadmap item X7.
+  10.1111/biom.13375. Sections 2.3 and 3.2.2 give the two-phase influence curve and the augmented
+  TMLE that `estimators/two_phase.py` implements. Cited by roadmap item X7.
 - van der Laan (2008), [*Estimation Based on Case-Control Designs with Known Prevalence
   Probability*](https://doi.org/10.2202/1557-4679.1114), *International Journal of Biostatistics*
-  4(1), Article 17, DOI 10.2202/1557-4679.1114. Cited by roadmap item X7 for the case-control
-  weighting that `TMLE.jl` implements.
+  4(1), Article 17, DOI 10.2202/1557-4679.1114. Definition 1 gives the weights and the
+  Appendix the term of an estimated prevalence that `estimators/two_phase.py` implements, and
+  `TMLE.jl` implements the same weighting. Cited by roadmap item X7.
+- Rose & van der Laan (2008), [*Simple Optimal Weighting of Cases and Controls in Case-Control
+  Studies*](https://doi.org/10.2202/1557-4679.1115), *International Journal of Biostatistics* 4(1),
+  Article 19, DOI 10.2202/1557-4679.1115. Section 3.1 applies the case-control weights in every
+  fit, and Section 3.2.6 gives the variance over case sets. Cited by the case-control design of
+  `estimators/two_phase.py`.
+- Rose & van der Laan (2011), [*A Targeted Maximum Likelihood Estimator for Two-Stage
+  Designs*](https://doi.org/10.2202/1557-4679.1217), *International Journal of Biostatistics* 7(1),
+  Article 17, DOI 10.2202/1557-4679.1217. Section 3.2 gives the inverse-probability-weighted
+  TMLE for a general phase-one $V$, and Section 3.2.1 the efficient influence curve and the
+  iterated update of the sampling mechanism. Cited by the two-phase design of
+  `estimators/two_phase.py`.
 
 The [hard-stop review](technical-reference/hard-stop-review.md) read the sources below. Each entry
 gives the version whose locators the review used. A review entry supports a roadmap verdict and

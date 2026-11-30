@@ -601,10 +601,10 @@ learner. It is not evidence that the estimate is biased.
 
 | term | definition |
 | --- | --- |
-| calibration slope | the last coefficient of a weighted logistic regression of the label on one indicator for each validation fold and on $\operatorname{logit} \hat p$, with no other intercept. A slope below 1 means the predictions are more extreme than the observed rates. A slope above 1 means they are more moderate. An in-sample fit has one fold, which gives the pooled recalibration of Cox (1958) |
-| standard error | the sandwich. With $B = X^\top \operatorname{diag}(w \mu (1 - \mu)) X$ and the score $s_i = w_i (y_i - \mu_i) x_i$, the curve of the slope is $n (B^{-1} s_i)_{\mathrm{slope}}$. `influence_variance` reads the curve with the fit's cluster codes |
+| calibration slope | the last coefficient of a weighted logistic regression of the label on one indicator for each validation fold and on $\operatorname{logit} \hat p$, with no other intercept. A slope below 1 means the predictions are more extreme than the observed rates. A slope above 1 means they are more moderate. An in-sample fit has one fold, which gives the pooled recalibration of Cox (1958). For the conditional-mean report of a continuous or bounded outcome the regression is weighted least squares of the outcome on the fold indicators and the out-of-fold prediction, and the slope reads the same way (`_linear_recalibration`) |
+| standard error | the sandwich. With $B = X^\top \operatorname{diag}(w \mu (1 - \mu)) X$ ($B = X^\top \operatorname{diag}(w) X$ for the least-squares slope) and the score $s_i = w_i (y_i - \mu_i) x_i$, the curve of the slope is $n (B^{-1} s_i)_{\mathrm{slope}}$. `influence_variance` reads the curve with the fit's cluster codes |
 | omission | `NuisanceModelReport.calibration_omission` names why a report has no slope, and `summary()` prints it under the table. `to_frame()` has no column for it. `CALIBRATION_CONSTANT_WITHIN_FOLDS` is the state of a mean-only learner or an intercept-only mechanism. `CALIBRATION_SEPARATED` means that in every fold one threshold on $\operatorname{logit} \hat p$ splits the labels, the same way in each fold. The likelihood then rises without bound in the slope. A Newton fit that does not converge, a singular information matrix, or a standard error that is not finite also removes the slope |
-| tested models | every probability report with a finite slope and standard error, except a C-TMLE working mechanism, on an out-of-fold fit. An in-sample fit tests none |
+| tested models | every probability report and every conditional-mean report of the outcome with a finite slope and standard error, except a C-TMLE working mechanism, on an out-of-fold fit, so $K$ counts the outcome regression. An in-sample fit tests none |
 | level | with $K$ tested models, the interval is the slope plus or minus $z_{1 - 0.05 / (2K)}$ standard errors. That is a Bonferroni split of `CALIBRATION_FAMILY_ALPHA` over the report |
 | finding | the interval lies above 0 and excludes 1 |
 | no finding | the interval contains 1, reaches 0, or lies below 0 |
@@ -636,7 +636,7 @@ calibration table and the AUC beside the slope.
 | witness | what it checks |
 | --- | --- |
 | `tests/unit/test_calibration_slope_rule.py` | the slope and its standard error on weighted data with three folds equal an independent fit to 1e-10. The weights, the clusters and the fold intercepts each move the result. The file also checks the truth table of the rule, the Bonferroni divisor, the gate at 0 and the in-sample gate. A correct weak-signal fit at a seed where the old band fired gives no finding, and a doubled or halved logit gives one |
-| [calibration-slope warning](method-evidence/calibration-slope-warning.md) | the standard error of the slope for a known propensity, the rule's false-warning rate on five laws, the old band's rate on the same fits, and detection on two tempered learners, over 10,000 samples each |
+| [calibration-slope warning](method-evidence/calibration-slope-warning.md) | the standard error of the slope for a known propensity, the rule's false-warning rate on five laws with a binary outcome (a continuous-outcome fit adds its outcome regression to $K$, which no measured law had), the old band's rate on the same fits, and detection on two tempered learners, over 10,000 samples each |
 
 ### Score equations
 
@@ -727,6 +727,7 @@ status.
 | `stability` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
 | `modifier_stability` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
 | `targeting_curve` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
+| `learners` | runs with `checks=` | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable |
 
 The methods row lists the `method=` values of each family; in the `longitudinal` column `tmle` is
 `LTMLE`. A curve (`effect_modification`) rewrites three of its rows by the method that produced it
@@ -3185,12 +3186,11 @@ arm's own mechanism column, or the refitted mechanism moves the value.
 
 **Confidence limits.** The limits resolve through the evidence registry with the instrument
 `msm_bound_limit`. The rule is `continuous` or `binary`, followed by one feature per
-composition, in this order: `+custom_learners` (a continuous outcome with a caller-supplied
-learner), `+multi_arm`, `+conditional` (`att`, `atc`), `+ratio`, `+stratum`, `+weighted`,
+composition, in this order: `+multi_arm`, `+conditional` (`att`, `atc`), `+ratio`, `+stratum`, `+weighted`,
 `+missing_outcome`, `+refit_mechanism`, `+repeats` (more than one cross-fitting draw) and
 `+clustered`. Study [SH](method-evidence/marginal-bound-limit-coverage.md) registers the
 `continuous` and `binary` rows. Each row covers the ATE of a five-fold cross-fitted `TMLE` with
-the study's GLM nuisances, two arms, $n \ge 8000$ and at most 0.0025 adjustment columns per row.
+two arms, $n \ge 8000$ and at most 0.0025 adjustment columns per row.
 The `binary` row also needs at least 875 events and non-events in each arm. Every other fit prints
 its limits as descriptive.
 
@@ -3434,7 +3434,7 @@ reading, and one note per test with its purpose, its conditions and its rung in 
 | --- | --- | --- | --- |
 | `placebo` | permutes the treatment column and refits. A dose whose declared support is a function moves each dose's position within its band instead (below) | one-sample t of the deviations from the exact null, on R - 1 degrees of freedom | the pipeline, not the data |
 | `random_common_cause` | adds an irrelevant covariate and refits | the paired shift against the original fit, in standard errors | how far the learners move when a noise column joins the adjustment set |
-| `subset` | refits on random subsamples | the scatter ratio rho against `SE * sqrt((n/m - 1) * n/(n - 1))`; `(R - 1) * rho^2` follows a chi-square law on R - 1 degrees of freedom | the reported standard error is the right size |
+| `subset` | refits on random subsamples; a tuple `subset_fraction` refits at each fraction (the ladder below) | the scatter ratio rho against `SE * sqrt((n/m - 1) * n/(n - 1))`; `(R - 1) * rho^2` follows a chi-square law on R - 1 degrees of freedom | the reported standard error is the right size |
 | `negative_control_outcome` | refits on an outcome the treatment cannot affect | the control refit's own Wald test of the exact null, on its interval scale and reference distribution (a few-cluster t, `tests/unit/test_refutation_reference.py`) | the design, under the control assumptions the paragraph below states |
 | `dummy_outcome` | draws an outcome independent of `W` and `A` and refits | bias, standard-error ratio, and coverage against equivalence bands | outcome replacement and the full estimator pipeline |
 | `simulated_outcome` | draws `Y` from a declared mean `m(a, W)` and refits | the same three readings, against the exact truth of the target | adjustment and treatment terms in the full pipeline |
@@ -3633,6 +3633,27 @@ stored test and family, including a stop and resume in fresh processes; stored d
 refit, with a mutation control; each mismatch refuses; and the calls without the keywords equal a
 copy of the loop they replaced.
 
+#### The subsample ladder
+
+A tuple `subset_fraction` refits at each fraction and gives no verdict:
+every rung is a reading. Over data sets `rho` scatters enough that a valid pipeline on a realistic
+law is often rejected: in a pre-study measurement on the X130 study's law at `n = 1000` and
+`R = 120`, `sd(log rho)` was 0.135 to 0.154 and valid pipelines were rejected in 43% to 50% of data
+sets. The X130 study's subsample cell will register these rates. A small p-value is a reason to look
+further. The record reads the largest fraction. A scalar `subset_fraction` on a point fit is a
+reading too: "Verdicts and evidence" under
+[Refutation operations](#refutation-operations) gives the measurement.
+
+`learners(checks=("subsample",))` uses `(0.7, (b + 0.5) / n)` with `b = max(200, ceil(n^(2/3)))`
+when `4b <= n`, and 0.7 alone otherwise (`_subsample_ladder.py`). The small rung reads the reported
+SE at `m = b`. The subsample estimator is consistent there whenever the estimator has a limit law
+and `b / n -> 0` (Politis and Romano, 1994), so the reading labels the rung nearer that regime only
+when `b <= 0.1 n`, from about `n = 2000`; below that the small rung is only a smaller fraction. At
+0.7 the reference also needs the variance to scale as `1 / m` between `m` and `n`. Each rung prints
+`rho` with the interval `rho * sqrt((R - 1) / chi^2_{R-1})` at its two quantiles and its p-value.
+Without a `random_state`, `learners()` uses the fit's own seed, or draws one for an unseeded fit,
+and records it on the assessment.
+
 #### Refuting a sample of the units
 
 `refute(result, sample_limit=m, sampling=None)` draws a simple random sample `S` of `m` of the
@@ -3817,7 +3838,7 @@ weighted arm-mean contrast, and the mean is not exactly 0, because a weighted me
 `tests/unit/test_adaptive_iptw_refute.py` holds these witnesses.
 
 The registry axis `method` reads `AdaptiveIPTW`, or `AdaptiveIPTW[one_step]` for the one-step
-form. The learner axis fingerprints the reduced-regression learner. A row for these fits waits on
+form. A row for these fits waits on
 the follow-up study SI, so every study-backed reading prints descriptively until then.
 
 #### Longitudinal refutation
@@ -3832,7 +3853,9 @@ and the survival, competing-risk, repeated-outcome, and MSM fits.
 A test prints a verdict only
 on a fit inside a calibrated scope. Every other test prints its numbers with `passed=None`. The
 [longitudinal refutation study](method-evidence/refuter-calibration-longitudinal.md) calibrates
-the placebo, subset and negative-control rules on seven configurations.
+the placebo, subset and negative-control rules on seven configurations. Its subset rows were
+withdrawn, so the subset test on a longitudinal fit is a reading: see
+"Verdicts and evidence" under [Refutation operations](#refutation-operations).
 
 | test | longitudinal draw | reference |
 | --- | --- | --- |
@@ -4241,9 +4264,15 @@ tie, the first row in `VERDICT_EVIDENCE` order wins.
 | `L3` | an `L2` reading with a comparator or an external truth beside it |
 
 A verdict needs `L2` or above. A `CalibrationScope` has these axes: method, estimand kind, outcome
-family, treatment kind, learner fingerprints, cross-fitting, inference status, known mechanism, arm
-count, bounds on n, covariates per row, minimum event count, and cluster count. An unset axis
-covers every value.
+family, treatment kind, cross-fitting, inference status, known mechanism, arm count, bounds on n,
+covariates per row, minimum event count, and cluster count. Two flags restrict it further: whether
+the row covers an in-sample fit with a learner outside the Donsker classes
+(`in_sample_adaptive`), and whether it covers a missing or censored outcome (`coarsened`). An
+unset axis covers every value.
+
+No axis pins a nuisance learner. A cross-fitted fit with another
+learner is covered under the product-rate condition, which no cell measured, and each row's
+sentence says so. The fit still records its learners' fingerprints.
 
 `passed` has three values. `RefutationResult.passed` is `False` when any test failed. It is `None`
 when any test is descriptive and none failed. It is `True` when every test passed. `bool(report)`
@@ -4254,10 +4283,12 @@ raises `TypeError` for `None`, so a descriptive report never reads as a pass.
 | `dummy_outcome`, `simulated_outcome` | bias band | `L2` on a point fit, at 400 draws or more |
 | `dummy_outcome`, `simulated_outcome` | standard-error ratio band and coverage band | `L2` on a point fit where the covariate part of the influence curve is zero, and at 400 draws or more. Not printed on a fit whose status withholds an interval |
 | `dummy_outcome`, `simulated_outcome` on a longitudinal fit | all three bands | descriptive until a registered study adds a row |
-| `placebo`, `subset` on a longitudinal fit | t, rho | `L2` on the seven configurations of the [longitudinal refutation study](method-evidence/refuter-calibration-longitudinal.md): `LTMLE`, `SDR`, `IPSI`, the three baselines and `StructuralNestedMean`, two nodes, GLM nuisances, $n \ge 1000$ |
+| `placebo` on a longitudinal fit | t | `L2` on the seven configurations of the [longitudinal refutation study](method-evidence/refuter-calibration-longitudinal.md): `LTMLE`, `SDR`, `IPSI`, the three baselines and `StructuralNestedMean`, two nodes, $n \ge 1000$; the cells ran GLM nuisances |
+| `subset` on a longitudinal fit | rho | descriptive. The same study registered it on all seven configurations, and the rows were withdrawn: its size there was 0.045 for `SDR`, but on another two-node law inside that configuration (nonlinear outcome regressions, treatment models correct through basis columns, $n = 2500$; a valid pipeline: bias 0.04 SD, SE ratio 0.96, coverage 0.946) it rejected 76 of 600 data sets (0.127) |
 | `negative_control_outcome` on a longitudinal fit | z | `L2` on the six end-of-study configurations of the same study, for a Gaussian control |
 | `placebo` on a point fit | t | `L2` on the six configurations of the [point refutation study](method-evidence/refuter-calibration-point.md): `TMLE` with GLM nuisances on a Gaussian and a binary outcome, `TMLE` with a depth-2 booster, greedy `CTMLE`, and `DRTMLE` with a declared and an estimated mechanism. Each covers the ATE of two arms, five folds and $n \ge 2000$ |
-| `subset`, `negative_control_outcome` on a point fit | rho, z | `L2` on the T1, T2 and D1 configurations of the same study: `TMLE` with GLM nuisances on either outcome, and `DRTMLE` with a declared mechanism |
+| `negative_control_outcome` on a point fit | z | `L2` on the T1, T2 and D1 configurations of the same study: `TMLE` with GLM nuisances on either outcome, and `DRTMLE` with a declared mechanism |
+| `subset` on a point fit | rho | descriptive. The same study registered it on T1, T2 and D1, and the rows were withdrawn: its size there was 0.025 to 0.045, but on another law inside T1's configuration (X130's law L1 with GLM nuisances on its basis columns, a valid pipeline: bias 0.008 SD, SE ratio 0.97, coverage 0.94) it rejected 165 of 1,200 data sets (0.14) at $n = 2000$ and 4000. No scope axis separates the two laws |
 | `placebo` with the band-rank draw | t | `L2` on the PJ1 and LJ1 configurations of the [band-rank placebo study](method-evidence/refuter-calibration-band.md): `TMLE` of the policy `up` on a covariate band, and `LTMLE` with three banded nodes. Each covers a classifier density ratio, five folds and $n \ge 2000$ |
 | `placebo`, `subset` on a continuous-time survival fit | t, rho | `L2` on a risk difference of the [continuous-time survival refutation study](method-evidence/refuter-calibration-continuous-survival.md)'s configuration: the default `ContinuousSurvivalTMLE` with two causes, its switched variance, ten folds, $n \ge 1000$, and a target time holding 43% to 79% of the observed events. Its size rule allows 68 rejections in 600 trials, a looser tolerance than the other rows, and the subset rule's measured false-alarm rate is 0.080 to 0.095 |
 | `placebo`, `subset`, `random_common_cause`, `negative_control_outcome`, `future_treatment` on any other fit | t, rho, paired shift, z | descriptive until a registered study adds a row |

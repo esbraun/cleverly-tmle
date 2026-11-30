@@ -604,7 +604,9 @@ class TestTheRefuteRowResolvesEachRequest:
         assert [name for name, _ in _REQUEST_RULES] == [
             "estimator",
             "estimand",
+            "learner_tools",
             "structural_tests",
+            "sampling_design",
             "longitudinal_tests",
             "placebo_mode",
             "placebo_kernel",

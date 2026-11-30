@@ -4476,6 +4476,124 @@ def _x35_known_score_rows() -> tuple[SupportRow, ...]:
     )
 
 
+#: What each ``T-two-phase-tmle`` row states beyond its key: the family's law (study
+#: ``two-phase-tmle``, X7 S1).
+_TWO_PHASE_FAMILY_LIMITS: Final[Mapping[str, str]] = {
+    "shift": (
+        "Measured at a cohort of n = 4,000 on one law (Hejazi et al. 2021's covariates, normal "
+        "dose and logistic outcome; cases oversampled, phase-two share 0.30, smallest sampling "
+        "probability about 0.04) for the mean under an additive shift of +0.5, with a logistic "
+        "outcome model correct for the law, the known dose density on 320 bins, and a "
+        "phase-one regression that is a degree-2 least-squares pipeline "
+        "(make_pipeline(PolynomialFeatures(2), LinearRegression())). A learned dose density is "
+        "not covered."
+    ),
+    "case_cohort": (
+        "Measured at a cohort of n = 4,000 on one case-cohort law (prevalence 0.15, every case "
+        "sampled, controls sampled at a mean rate of 0.25 on a phase-one covariate, a "
+        "confounder recorded on phase two only) for the ATE, with logistic outcome and "
+        "treatment models correct for the law, and a phase-one regression that is a degree-2 "
+        "least-squares pipeline (make_pipeline(PolynomialFeatures(2), LinearRegression()))."
+    ),
+}
+#: What each ``T-two-phase-tmle`` row states of its sampling route.
+_TWO_PHASE_ROUTE_LIMITS: Final[Mapping[str, str]] = {
+    "declared": "The sampling probability is declared (sampling_probability=).",
+    "fitted": (
+        "The sampling probability is fitted. The study measured two sampling learners on the "
+        "phase-one variables and the outcome: an unpenalized LogisticRegression, correct for "
+        "the design, and a regularized HistGradientBoostingClassifier (max_depth 2, learning "
+        "rate 0.05, 200 iterations, l2 1.0). The booster arm exercises the estimator with an "
+        "adaptive learner and certifies no learner class or settings. The interval assumes a "
+        "sampling fit that meets the rate condition, which the analyst checks for the learner "
+        "chosen."
+    ),
+}
+#: The augmented arms of ``two-phase-tmle`` that measured each sampling route.
+_TWO_PHASE_ROUTE_ARMS: Final[Mapping[str, tuple[str, ...]]] = {
+    "declared": ("declared",),
+    "fitted": ("parametric", "booster"),
+}
+
+
+def _two_phase_rows() -> tuple[SupportRow, ...]:
+    """The augmented two-phase TMLE (``T-two-phase-tmle``, study ``two-phase-tmle``, X7 S1).
+
+    One row per family and sampling route, keyed on the two-phase weighting, a binary outcome,
+    in-sample fitting and ``sampling`` (``"declared"`` or ``"fitted"``); on the shift family the
+    density route with the known density, on the case-cohort family a binary treatment. No row
+    names a learner class (X129). ``tests/unit/test_two_phase_tmle_design.py`` checks these rows
+    against the study's declared ``support_rows``.
+    """
+    keys: dict[str, dict[str, Any]] = {
+        "shift": {
+            "families": ("P7",),
+            "treatment": ("continuous",),
+            "options": {"ratio": "density", "density_learner_family": "known"},
+        },
+        "case_cohort": {"families": ("P1",), "treatment": ("binary",)},
+    }
+    rows = []
+    for family in ("shift", "case_cohort"):
+        for route, arms in _TWO_PHASE_ROUTE_ARMS.items():
+            key = keys[family]
+            rows.append(
+                point_row(
+                    f"T-two-phase-tmle.{family.replace('_', '-')}.{route}",
+                    ["two-phase-tmle"],
+                    outcome=BINARY,
+                    weighting="two_phase",
+                    cells=[f"augmented_{arm}_{family}" for arm in arms],
+                    limits=[_TWO_PHASE_FAMILY_LIMITS[family], _TWO_PHASE_ROUTE_LIMITS[route]],
+                    **{**key, "options": {**key.get("options", {}), "sampling": route}},
+                )
+            )
+    return tuple(rows)
+
+
+#: The limit of both ``T-case-control`` rows (study ``case-control-known-prevalence``, X7 S2).
+_CASE_CONTROL_LIMITS: Final[str] = (
+    "Measured on one logistic population (prevalence 0.10, a binary treatment, two "
+    "covariates, a three-level band of one of them as the matching variable) at 2,000 cases, "
+    "for the arm means, the ATE and the risk ratio, with logistic outcome and treatment "
+    "models on the covariates and the band's indicators, and a prevalence declared exactly "
+    "(prevalence_se = 0). Design I at one and three controls per case, design II at two "
+    "controls matched per case. An estimated prevalence (prevalence_se > 0) is not measured "
+    "here."
+)
+
+
+def _case_control_rows() -> tuple[SupportRow, ...]:
+    """The case-control TMLE at a known prevalence (``T-case-control``, X7 S2).
+
+    Design I (independent rows) and design II (matched sets, clustered), each keyed on the
+    case-control weighting with a binary outcome and treatment and on a prevalence declared
+    exactly (``prevalence="declared"``): a fit with ``prevalence_se`` above 0 reads experimental.
+    ``tests/unit/test_case_control_known_prevalence_design.py`` checks these rows against the
+    study's declared ``support_rows``.
+    """
+    targets = ("ey1", "ey0", "ate", "rr")
+
+    def row(kind: str, dependence: str, designs: tuple[str, ...]) -> SupportRow:
+        return point_row(
+            f"T-case-control.design-{kind.lower()}",
+            ["case-control-known-prevalence"],
+            families=("P1", "P2"),
+            outcome=BINARY,
+            treatment=("binary",),
+            weighting="case_control",
+            dependence=dependence,
+            options={"prevalence": "declared"},
+            cells=[f"case_control_{design}_{t}" for design in designs for t in targets],
+            limits=[_CASE_CONTROL_LIMITS],
+        )
+
+    return (
+        row("I", "iid", ("design_i_j1", "design_i_j3")),
+        row("II", "clustered", ("design_ii_j2",)),
+    )
+
+
 POINT_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
     (
         *_t_rows(),
@@ -4493,6 +4611,8 @@ POINT_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
         *_known_sample_weights_point_rows(),
         *_x35_known_score_rows(),
         *_replicate_point_rows(),
+        *_two_phase_rows(),
+        *_case_control_rows(),
     )
 )
 
@@ -7973,6 +8093,17 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "It pairs the gate study's fits with R drtmle replicate by replicate, has no property "
         "cell, and licenses no configuration. The gate study adaptive-iptw is the evidence of "
         "the AI rows."
+    ),
+    "two-phase-tmle-small": (
+        "It publishes the two-phase-tmle law, arms and primary reading at n = 1,000 under the "
+        "reporting policy, has no property cell, and licenses no configuration. The gated "
+        "record two-phase-tmle is the evidence of the T-two-phase-tmle rows."
+    ),
+    "case-control-known-prevalence-small": (
+        "It publishes the case-control-known-prevalence law, designs and primary reading at 500 "
+        "cases under the reporting policy, has no property cell, and licenses no configuration. "
+        "The gated record case-control-known-prevalence is the evidence of the T-case-control "
+        "rows."
     ),
     "variable-importance": (
         "It measures the step-down max-T adjustment of rank_exposures, a joint claim over "

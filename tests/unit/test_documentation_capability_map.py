@@ -25,6 +25,7 @@ MAP_ROWS: dict[str, str] = {
     "Counterfactual means; ATE; risk and odds ratios; multi-arm contrasts": "What would the average outcome be if everyone got each option (each arm), and how do the options compare?",
     "ATT and ATC": "What was the effect among the people who got the treatment, or among those who did not?",
     "Known treatment mechanism": "The chance of treatment was set by design, as in a randomized trial. Can the analysis use it?",
+    "Two-phase and case-control samples": "Only a sample chosen by design was fully measured: a subsample of a cohort, or cases and controls drawn separately",
     "Natural-course mean, PAR, and PAF": "How much of the outcome would go away if no one were exposed?",
     "Missing outcomes and controlled direct effects": "Some outcomes are missing, or you want the effect with a later variable held at one value (a controlled direct effect)",
     "Deterministic and dynamic regimes": 'What if everyone followed a rule, such as "treat when the score is above 5"?',

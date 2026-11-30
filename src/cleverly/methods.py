@@ -493,6 +493,14 @@ class ModelSpec:
     competing_learner : estimator or None
         Learner of the prevented-cause factor of a design that declares ``eliminate=``.
         ``None`` uses the censoring learner.
+    sampling_learner : estimator or None
+        Classifier of the phase-two indicator on the phase-one columns of a two-phase design,
+        fitted when no ``sampling_probability=`` is declared.  ``None`` uses the default
+        library.  Only the point TMLE reads it; see :mod:`cleverly.estimators.two_phase`.
+    phase_one_learner : estimator or None
+        Regression of each full-data curve on the phase-one columns among the phase-two rows
+        of a two-phase design.  ``None`` uses the default library.  Only the point TMLE reads
+        it.
     density_bins : int or None
         The core bin count of a continuous-treatment conditional density: that many
         equal-mass bins, whose wide outer bins are then refined so that each refined bin
@@ -578,6 +586,8 @@ class ModelSpec:
     mediated_intermediate_learner: Any = None
     censoring_learner: Any = None
     competing_learner: Any = None
+    sampling_learner: Any = None
+    phase_one_learner: Any = None
     density_bins: int | None = None
     ratio: Literal["density", "classifier"] | None = None
     screen_treatment: bool = False
@@ -616,6 +626,8 @@ class ModelSpec:
             "mediated_intermediate_learner",
             "censoring_learner",
             "competing_learner",
+            "sampling_learner",
+            "phase_one_learner",
         ):
             _validate_learner(getattr(self, name), name)
         if self.ratio not in (None, "density", "classifier"):
@@ -817,6 +829,10 @@ class Targeting:
         :class:`~cleverly.survival.ContinuousSurvivalTMLE`. ``None`` is that engine's default,
         ``"covariance"``. Any other design refuses a value, because no other fit walks a
         universal submodel.
+    sampling_bounds : float or None, default=None
+        The lower bound of the sampling probability of a two-phase design, on the rows not
+        declared certain.  ``None`` takes ``5 / (sqrt(n) log n)`` at the cohort ``n``.  Only
+        the point TMLE reads it; see :mod:`cleverly.estimators.two_phase`.
 
     See Also
     --------
@@ -861,6 +877,7 @@ class Targeting:
     ratio_trim: float | None = None
     node_bounds: Mapping[Any, Any] | None = None
     norm: Literal["covariance", "variance", "euclidean"] | None = None
+    sampling_bounds: float | None = None
 
     def __post_init__(self) -> None:
         if self.norm not in (None, "covariance", "variance", "euclidean"):
@@ -1168,6 +1185,8 @@ SHORTCUTS: dict[str, dict[str, str]] = {
         "mediated_intermediate_learner": "mediated_intermediate_learner",
         "censoring_learner": "censoring_learner",
         "competing_learner": "competing_learner",
+        "sampling_learner": "sampling_learner",
+        "phase_one_learner": "phase_one_learner",
         "density_bins": "density_bins",
         "ratio": "ratio",
         "screen_treatment": "screen_treatment",
@@ -1208,6 +1227,7 @@ SHORTCUTS: dict[str, dict[str, str]] = {
         "isotonic": "isotonic",
         "node_bounds": "node_bounds",
         "norm": "norm",
+        "sampling_bounds": "sampling_bounds",
     },
     "inference": {
         "alpha": "alpha",
@@ -1241,6 +1261,8 @@ SHORTCUTS: dict[str, dict[str, str]] = {
 _LONGITUDINAL_POINT_ONLY: tuple[tuple[str, str, str], ...] = (
     ("models", "missingness_learner", "missingness_learner"),
     ("models", "intermediate_learner", "intermediate_learner"),
+    ("models", "sampling_learner", "sampling_learner"),
+    ("models", "phase_one_learner", "phase_one_learner"),
     ("models", "screen_treatment", "screen_treatment"),
     ("models", "min_retain", "min_retain"),
     ("models", "outcome_by_arm", "outcome_by_arm"),
@@ -1252,6 +1274,7 @@ _LONGITUDINAL_POINT_ONLY: tuple[tuple[str, str, str], ...] = (
     ("targeting", "nuisance_bound", "nuisance_bound"),
     ("targeting", "target_weights", "target_weights"),
     ("targeting", "conditional_form", "conditional_form"),
+    ("targeting", "sampling_bounds", "sampling_bounds"),
 )
 
 
@@ -1829,6 +1852,8 @@ class TMLEMethod:
                 "treatment_learner": models.treatment_learner,
                 "missingness_learner": models.missingness_learner,
                 "intermediate_learner": models.intermediate_learner,
+                "sampling_learner": models.sampling_learner,
+                "phase_one_learner": models.phase_one_learner,
                 "density_bins": models.density_bins,
                 "ratio": models.ratio,
                 "screen_treatment": models.screen_treatment,
@@ -1850,6 +1875,7 @@ class TMLEMethod:
                 "step_search": targeting.step_search,
                 "iterate": targeting.iterate,
                 "conditional_form": targeting.conditional_form,
+                "sampling_bounds": targeting.sampling_bounds,
                 "n_bootstrap": inference.n_bootstrap,
                 "bootstrap_resampling": inference.bootstrap_resampling,
                 "cluster_variance": inference.cluster_variance,

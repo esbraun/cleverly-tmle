@@ -728,6 +728,15 @@ primary `failures.csv`. So no bound decided any primary verdict, and a run at 0.
 same rows. The property phase's own bound, `property_failure_bound` 0.05, is a separate key and is
 unchanged.
 
+## The pending comparator's failure bound of `two-phase-tmle`
+
+The declared run at `40dab1b5` stated a primary `failure_bound` for `cleverly-two-phase-tmle`
+alone. RM39b2 (`tests/unit/test_failure_accounting.py`) has every registered study declare 0.01
+for each side, its pending comparator included, before that side's first run. The record and the
+manifest's `configuration.failure_bound` now also state 0.01 for `txshift`. The `txshift` side has
+not run, so the bound decides no committed verdict, and the run lost no primary replicate: the
+study commits no primary `failures.csv`. A run at the new configuration would write the same rows.
+
 ## The compact encoding of `few-cluster-floor-tmle`'s property rows
 
 The declared run at `a28732b7` wrote `property-replicates.parquet` as 105.4 MB (sha256

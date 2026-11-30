@@ -97,6 +97,8 @@ SAMPLE: dict[str, dict[str, Any]] = {
         "mediated_intermediate_learner": LogisticRegression(),
         "censoring_learner": LogisticRegression(),
         "competing_learner": LogisticRegression(),
+        "sampling_learner": LogisticRegression(),
+        "phase_one_learner": LinearRegression(),
         "density_bins": 10,
         "ratio": "density",
         "screen_treatment": True,
@@ -137,6 +139,7 @@ SAMPLE: dict[str, dict[str, Any]] = {
         "ratio_trim": 0.99,
         "node_bounds": {1: (0.0, 1.0)},
         "norm": "variance",
+        "sampling_bounds": 0.02,
     },
     "inference": {
         "alpha": 0.1,

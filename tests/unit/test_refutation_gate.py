@@ -79,7 +79,6 @@ def _covering_row(instrument: str, rule: str) -> VerdictEvidence:
             estimand_kinds=frozenset({"ate"}),
             outcome_families=frozenset({"gaussian", "binomial"}),
             treatment_kinds=frozenset({"discrete"}),
-            learners=None,
             cross_fitting=frozenset({"off", "folds=2", "folds=3"}),
             inference=frozenset({"influence_curve"}),
             known_mechanism=frozenset({False, True}),
@@ -405,7 +404,8 @@ class TestScopeContainment:
                 estimand_kinds=frozenset({fit.estimand_kind}),
                 outcome_families=frozenset({fit.outcome_family}),
                 treatment_kinds=frozenset({fit.treatment_kind}),
-                learners=frozenset(fit.learners),
+                in_sample_adaptive=False,
+                coarsened=False,
                 cross_fitting=frozenset({fit.cross_fitting}),
                 inference=frozenset({fit.inference}),
                 known_mechanism=frozenset({False}),
@@ -428,15 +428,16 @@ class TestScopeContainment:
 
     def test_the_mutations_are_rejected(self) -> None:
         row, cells = self._row(), self._cells()
-        extra_learner = replace(
-            row, scope=replace(row.scope, learners=row.scope.learners | {"Booster()"})
-        )
+        # The row would cover an in-sample fit with an adaptive learner, which no cell ran.
+        extra_learner = replace(row, scope=replace(row.scope, in_sample_adaptive=True))
         smaller_n = replace(row, scope=replace(row.scope, n_min=row.scope.n_min - 1))
         more_covariates = replace(row, scope=replace(row.scope, covariates_per_row_max=0.5))
         band_draw = replace(
             row, scope=replace(row.scope, placebo_draws=frozenset({"permute", "band_permute"}))
         )
-        for mutated in (extra_learner, smaller_n, more_covariates, band_draw):
+        # The row would cover a missing or censored outcome, which no cell ran.
+        coarsened = replace(row, scope=replace(row.scope, coarsened=True))
+        for mutated in (extra_learner, coarsened, smaller_n, more_covariates, band_draw):
             assert check_scope_containment(mutated, cells)
         without_power = {key: cell for key, cell in cells.items() if key != "p1"}
         assert check_scope_containment(row, without_power)
@@ -469,21 +470,58 @@ class TestScopeContainment:
         assert any("TMLE" in item and "binomial" in item for item in findings)
         assert any("CTMLE" in item and "gaussian" in item for item in findings)
 
-    def test_learners_are_checked_per_fit_not_pooled(self) -> None:
+    def test_the_learners_are_not_an_axis(self) -> None:
+        """X129 PR 4: cells that ran other learners cover the same combination."""
         row, base = self._row(), _fit_configuration()
         other = replace(base, learners=("Ridge()", "Lasso()"))
-        pooled = replace(
-            row,
-            scope=replace(row.scope, learners=frozenset({*base.learners, *other.learners})),
-            study=("study", "s1", "s2", "p1", "p2"),
-        )
         cells = {
-            "s1": CalibrationCell("size", True, base),
-            "s2": CalibrationCell("size", True, other),
-            "p1": CalibrationCell("power", True, base),
-            "p2": CalibrationCell("power", True, other),
+            "s1": CalibrationCell("size", True, other),
+            "p1": CalibrationCell("power", True, other),
         }
-        assert check_scope_containment(pooled, cells)
+        assert check_scope_containment(row, cells) == []
+        assert row.scope.mismatches(other) == []
+
+    def test_an_in_sample_adaptive_fit_mismatches_a_parametric_row(self) -> None:
+        row, base = self._row(), _fit_configuration()
+        adaptive = replace(base, in_sample_adaptive=True)
+        assert row.scope.mismatches(adaptive) == ["in-sample learner outside the Donsker classes"]
+        assert "an in-sample fit with a learner outside the Donsker classes" in (
+            interpretation.plain_mismatches(row.scope, adaptive)
+        )
+
+    def test_a_missing_outcome_fit_mismatches_every_fully_observed_row(self) -> None:
+        # Before X129 PR 4 only the learner fingerprints kept a fit with missing outcomes off
+        # rows whose cells recorded every outcome; an all-logistic fit was covered.  Nonzero
+        # witness: the same fit with every outcome recorded reads no coarsening.
+        frame, _ = make_binary_outcome(n=400, seed=3)
+        missing = frame.copy()
+        dropped = np.random.default_rng(3).random(len(frame)) < 0.2
+        missing.loc[dropped, "Y"] = np.nan
+        missing["R"] = (~dropped).astype(int)
+        frame["R"] = 1
+        configurations = {}
+        for name, data in (("full", frame), ("missing", missing)):
+            design = PointTreatment(
+                outcome="Y", treatment="A", adjustment=("W1", "W2", "W3"), missingness="R"
+            )
+            study = CausalStudy(data, design=design)
+            result = study.identify(ATE()).estimate(
+                outcome_learner=LogisticRegression(max_iter=1000),
+                treatment_learner=LogisticRegression(max_iter=1000),
+                missingness_learner=LogisticRegression(max_iter=1000),
+                n_folds=2,
+                simultaneous=False,
+                random_state=3,
+            )
+            configurations[name] = interpretation.fit_configuration(result, "ate")
+        assert configurations["missing"].coarsened and not configurations["full"].coarsened
+        rows = [row for row in interpretation.VERDICT_EVIDENCE if not row.scope.coarsened]
+        assert rows
+        for row in rows:
+            assert "missing or censored outcomes" in row.scope.mismatches(configurations["missing"])
+            assert "missing or censored outcomes" not in row.scope.mismatches(
+                configurations["full"]
+            )
 
     def test_a_row_at_one_replicate_count_covers_no_other(
         self, monkeypatch: pytest.MonkeyPatch
@@ -603,12 +641,89 @@ class TestVerdictThroughACoveringRow:
         broken = refute(result, tests=("placebo",), n_replicates=20, random_state=3)
         assert broken["placebo"].passed is False
 
-    def test_the_subset_rule_reads_both_tails(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_a_covering_row_gives_a_point_subset_test_no_verdict(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # On a point fit the subset test is a reading even where a row covers it: its
+        # false-reject rate depends on the data law, which no scope axis reads (X130 plan 2.2).
         monkeypatch.setattr(interpretation, "VERDICT_EVIDENCE", (_covering_row("subset", "rho"),))
         result = _binary_fit(cross_fit=False)
         report = refute(result, tests=("subset",), n_replicates=20, random_state=4)
-        assert report["subset"].passed is not None
+        assert report["subset"].passed is None
+        assert report["subset"].withheld == (
+            "the subset test is a reading on this fit and gives no verdict (pilots on other laws)"
+        )
         assert report["subset"].statistic_pvalue is not None
+
+    def test_a_covering_row_gives_a_longitudinal_subset_test_no_verdict(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The longitudinal subset rows were withdrawn too (X130 plan 2.2): even a row that
+        # covers the fit gives no verdict, and the record says why.
+        import importlib
+        from dataclasses import replace
+
+        from tests.unit._capability_sweep_support import KINDS
+
+        module = importlib.import_module("cleverly.validation.refute")
+        fit = KINDS["ltmle"].build()
+        estimand = next(iter(fit.estimates))
+        configuration = module._read_configuration(fit, estimand)
+        assert configuration.nodes is not None
+        row = _covering_row("subset", "rho")
+        scope = replace(
+            row.scope,
+            methods=frozenset({configuration.method}),
+            estimand_kinds=frozenset({configuration.estimand_kind}),
+            outcome_families=frozenset({configuration.outcome_family}),
+            treatment_kinds=frozenset({configuration.treatment_kind}),
+            cross_fitting=frozenset({configuration.cross_fitting}),
+            inference=frozenset({configuration.inference}),
+            known_mechanism=frozenset({configuration.known_mechanism}),
+            arms=frozenset({configuration.arms}),
+            nodes=frozenset({configuration.nodes}),
+        )
+        monkeypatch.setattr(interpretation, "VERDICT_EVIDENCE", (replace(row, scope=scope),))
+        report = refute(fit, estimand=estimand, tests=("subset",), n_replicates=20, random_state=1)
+        assert report["subset"].passed is None
+        assert report["subset"].withheld == (
+            "the subset test is a reading on this fit and gives no verdict (pilots on other laws)"
+        )
+
+    def test_the_reading_only_flag_alone_withholds_a_licensed_subset_verdict(self) -> None:
+        # Mutation control of the flag: with the same licensed resolution and reading, the
+        # continuous-time survival path (no flag) prints a pass or fail, and the flag removes it.
+        import importlib
+
+        from cleverly.validation._interpretation import PLAIN_LICENSED, Resolution
+        from cleverly.validation._readings import subset_reading
+
+        module = importlib.import_module("cleverly.validation.refute")
+        row = _covering_row("subset", "rho")
+        licensed = Resolution(
+            rung="L2", licensed=True, sentence=row.sentence, evidence=row, plain=PLAIN_LICENSED
+        )
+        values = np.random.default_rng(0).normal(0.0, 0.1, size=20)
+        fits = [(float(v), 0.1) for v in values]
+        options: dict[str, Any] = {
+            "estimand": "ate",
+            "original": 0.0,
+            "fits": fits,
+            "reading": subset_reading(values, std_error=0.1, n=1000, m=700),
+            "resolution": licensed,
+            "is_ratio": False,
+            "units": 1000,
+            "size": 700,
+            "status": "influence_curve",
+        }
+        kept = module._subset_record(**options)
+        withheld = module._subset_record(**options, reading_only=True)
+        assert kept.passed is not None and kept.withheld == ""
+        assert withheld.passed is None
+        assert (
+            withheld.withheld
+            == "the subset test is a reading on this fit and gives no verdict (pilots on other laws)"
+        )
 
     def test_the_negative_control_rule_uses_z(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(

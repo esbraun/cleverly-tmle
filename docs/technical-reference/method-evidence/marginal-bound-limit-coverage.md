@@ -140,7 +140,7 @@ from the committed results and checked at the precision printed.
 | There is no cross-implementation evidence | No maintained Python implementation computes these bounds. The R code of the authors fits other learners |
 | One law, size and learner per rule | A fit outside the covered configuration prints the descriptive sentence and names the covered one |
 | The `ate` only | The arm means, `att`, `atc`, the ratios and every composition rule stay descriptive |
-| The default quantile and tail learners only | A caller learner reads `continuous+custom_learners`, which no row covers |
+| The default quantile and tail learners were the only ones run | A caller's quantile, tail or pseudo-outcome learner is covered under the product-rate condition, which no cell measured |
 | One cross-fitting draw | A fit with `repeats` above 1 reads `+repeats`, which no row covers |
 | No sharpness claim for the ATE set | The arm-mean ends are sharp. The ATE set is their difference, and the page claims coverage of that set only |
 

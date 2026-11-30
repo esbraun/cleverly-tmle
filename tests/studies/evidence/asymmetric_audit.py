@@ -206,6 +206,14 @@ CURRENT: dict[str, str] = {
     # Regenerated in full at 0.2.9 with the sanity phase at 1,000 replications (Fix-7 part D).
     "refuter-calibration-longitudinal": "regenerated under the shipped intervals (Fix-7 part D)",
     "refuter-calibration-point": "regenerated under the shipped intervals (Fix-7 part D)",
+    # X7: every row reads the package interval (``reported_inference``), and each run's commit
+    # already shipped MOVER and the skew-widened t.
+    "two-phase-tmle": "run under the shipped intervals (X7 S1 declared run at 40dab1b5)",
+    "two-phase-tmle-small": "run under the shipped intervals (X7 S1 declared run at 0fba614d)",
+    "case-control-known-prevalence": "run under the shipped intervals (X7 S2 declared run at "
+    "cf4e6f22)",
+    "case-control-known-prevalence-small": "run under the shipped intervals (X7 S2 declared run "
+    "at 914d8b49)",
 }
 
 #: Why a study holds no verdict the shipped intervals move, for each study whose screen row

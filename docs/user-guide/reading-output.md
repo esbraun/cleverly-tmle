@@ -154,12 +154,12 @@ they got.
 `Out-of-fold predictions: no` means both models were fitted and scored on every row
 (`cross_fit=False`). That is sound for simple models like these linear and logistic regressions.
 With flexible models, such as random forests, boosting or the default library, it can make the
-interval too narrow, so the interval then carries the `experimental` label. For those, keep the default, cross-fitting: each row's predictions come from
-models trained without that row, like out-of-fold predictions in cross-validation. A cross-fitted
-continuous outcome needs the range its values can take by how it is measured, such as
-`q_bounds=(0, 100)` for a 0-to-100 score, passed to `estimate()`. The quickstart's score has no such
-range, so fitting on every row with simple models is its only route ([quickstart, on your own
-data](../getting-started/quickstart.md)).
+interval too narrow, so the estimate then reads `experimental`. For those, keep the default,
+cross-fitting: each row's predictions come from models trained without that row, like out-of-fold
+predictions in cross-validation. A cross-fitted continuous outcome needs the range its values can
+take by how it is measured, such as `q_bounds=(0, 100)` for a 0-to-100 score, passed to
+`estimate()`. The quickstart's score has no such range, so fitting on every row with simple models
+is its only route ([quickstart, on your own data](../getting-started/quickstart.md)).
 
 The `Probability limits` cap each predicted chance, so that no patient gets an extreme weight. When
 the cap changes some patients' weights, a note says so; no such note prints here, so the cap changed
@@ -231,17 +231,20 @@ not request the label, and no argument turns it off.
 
 A `supported` label means that a simulation study checked a setup like your fit and passed. The
 label names the study, and `result["ate"].support.limits` lists any conditions the study set, such
-as the models it used for the outcome and the treatment or the smallest number of rows. An
-`experimental` label means that the package computes the estimate but makes no coverage claim: no
+as the smallest number of rows. Limits may also say which models the study used, as information
+about the study, not as a condition on your fit.
+
+An `experimental` label means that the package computes the estimate but makes no coverage claim: no
 study checked this setup, or a stated condition applies, such as too few clusters (groups of related
 rows). The label carries the reason. The quickstart's `ate` reads `supported`, with no extra
 conditions.
 
 A `supported` label does not check your models for the outcome and the treatment. You choose them,
 and the interval assumes their predictions get close to the truth fast enough as the sample grows.
-The reason of a `supported` interval from most methods says so and points to `result.assess()`, whose checks include how
-well those models predict rows they were not fitted on. A model that predicts poorly can make a `supported`
-interval wrong.
+The reason of a `supported` interval from most methods says so and points to `result.assess()`,
+whose checks include how well those models predict rows they were not fitted on. A model that
+predicts poorly can make a `supported` interval wrong. [Choosing and checking
+learners](methods-learners.md#choosing-and-checking-learners) lists the checks.
 
 An `experimental` label does not mean the estimate is wrong. It means no simulation has checked the
 number you read: the interval, a band over several estimates ([bands](inference.md#bands-that-cover-several-estimates-at-once)), or a value computed

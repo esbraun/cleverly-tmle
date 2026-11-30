@@ -309,6 +309,9 @@ def _treatment_fact(result: TMLEResult) -> tuple[str, str]:
     if data.is_continuous_treatment:
         dose = np.asarray(data.treatment, dtype=float)
         mean = float(np.average(dose, weights=data.weights))
+        if data.two_phase is not None:
+            # Off phase two the dose is a fill value at weight zero, not a recorded dose (X7).
+            dose = dose[np.asarray(data.two_phase.phase_two, dtype=bool)]
         fact = f"mean {mean:.4g}, range [{dose.min():.3g}, {dose.max():.3g}]"
         return vocabulary.DOSE + weighted, fact
     if data.is_binary_treatment and _zero_one_arms(data):
@@ -380,14 +383,23 @@ def _header(
                 data.cluster, data.strata, data.weights if data.is_weighted else None
             )
             left.append((vocabulary.FEWEST_IN_STRATUM, f"{fewest} clusters"))
+    design = _design_fact(result)
+    if design is not None:
+        left.append((vocabulary.DESIGN, design))
     if data.is_weighted:
         report = data.weight_report()
         kind = ", estimated" if report.estimated else ""
+        name = report.name or "weights"
+        if getattr(data, "two_phase", None) is not None:
+            # The fit's final weights are C u / pi*, which the design builds; a user weight
+            # beside it is one factor of them.
+            name = "C / pi* (two-phase design)"
+        elif getattr(data, "case_control", None) is not None:
+            name = "case-control design weights"
         left.append(
             (
                 vocabulary.WEIGHTS,
-                f"{report.name or 'weights'}{kind}; effective sample size "
-                f"{report.effective_n:,.0f}",
+                f"{name}{kind}; effective sample size {report.effective_n:,.0f}",
             )
         )
     right: list[tuple[str, str]] = [
@@ -618,9 +630,37 @@ def _mechanism_words(labels: Sequence[str]) -> str:
     return _listed(dict.fromkeys(words))
 
 
+def _design_fact(result: TMLEResult) -> str | None:
+    """The sampling design of a two-phase or case-control fit, or ``None`` on any other."""
+    two_phase = result.extra.get("two_phase")
+    if two_phase is not None:
+        certain = two_phase["n_certain"]
+        return (
+            f"two-phase; cohort {count_text(two_phase['n'])}, phase two "
+            f"{count_text(two_phase['n_phase_two'])}"
+            + (f", {count_text(certain)} certain" if certain else "")
+            + f"; sampling probability {two_phase['sampling_route']}"
+        )
+    case_control = result.extra.get("case_control")
+    if case_control is not None:
+        if case_control["design"] == "matched":
+            return (
+                f"matched case-control; {count_text(case_control['n_sets'])} sets, "
+                f"{count_text(case_control['n_cases'])} cases"
+            )
+        se = case_control["prevalence_se"]
+        return (
+            f"case-control; {count_text(case_control['n_cases'])} cases, "
+            f"{count_text(case_control['n_controls'])} controls; prevalence "
+            f"{case_control['prevalence']:.3g}" + (f" (SE {se:.3g})" if se else "")
+        )
+    return None
+
+
 def _capped_note(result: TMLEResult, clipping: _Clipping) -> Note | None:
     """The note on rows whose weights a bound capped, or ``None`` when no bound moved one."""
-    n = count_text(result.data.n)
+    record = getattr(result.data, "two_phase", None)
+    n = count_text(result.data.n if record is None else record.n_phase_two)
     split = " in one split" if result.n_repeats > 1 else ""
     up_to = "up to " if result.n_repeats > 1 else ""
     sentences = []
@@ -697,7 +737,12 @@ def _fit_notes(
     if capped is not None:
         notes.append(capped)
     if result.data.is_weighted:
-        notes.append(note("weighted_population", vocabulary.NOTE_TEXTS["weighted_population"]))
+        text = vocabulary.NOTE_TEXTS["weighted_population"]
+        if result.data.two_phase is not None:
+            text = vocabulary.WEIGHTED_POPULATION_DESIGN["two_phase"]
+        elif result.data.case_control is not None:
+            text = vocabulary.WEIGHTED_POPULATION_DESIGN["case_control"]
+        notes.append(note("weighted_population", text))
     if result.n_repeats > 1:
         if result.config.parameter_axis != "learned_rule":
             text = "repeated_splits"

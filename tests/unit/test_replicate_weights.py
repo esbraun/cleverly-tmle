@@ -1933,3 +1933,37 @@ def test_the_new_statuses_are_registered_parameter_statuses() -> None:
         record = STATUS_RECORDS[status]
         assert record.interval == "withheld"
         assert record.reopened_by == "F28"
+
+
+def test_a_sampling_design_beside_replicates_refuses_naming_the_replicates() -> None:
+    """A two-phase design replaces the full-sample weight the replicate columns replicate.
+
+    The replicate PSU groups are the data's clusters, so without its own refusal the fit met
+    the two-phase cluster refusal, which names a declaration the user did not make.
+    """
+    from cleverly import ATE, CausalStudy, PointTreatment, TMLEMethod
+    from cleverly.estimators.two_phase import CLUSTER_REFUSAL, REPLICATES_REFUSAL
+
+    frame, design = _brr_frame(L=16, per=4)
+    frame["c"] = (np.arange(len(frame)) % 2).astype(int)
+    study = CausalStudy(
+        frame,
+        design=PointTreatment(
+            outcome="y",
+            treatment="a",
+            adjustment=("w1",),
+            weights="wt",
+            replicates=design,
+            phase_two="c",
+            phase_one=("w1", "a"),
+        ),
+    )
+    with pytest.raises(CapabilityError) as raised:
+        study.estimate(
+            ATE(),
+            TMLEMethod(),
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(),
+        )
+    assert raised.value.refusal == REPLICATES_REFUSAL
+    assert raised.value.refusal != CLUSTER_REFUSAL
