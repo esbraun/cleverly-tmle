@@ -799,6 +799,10 @@ def _pickled(model: Any) -> bytes:
         ) from exc
 
 
+#: cloudpickle's skeleton builders, and the position of their tracker id.
+_SKELETONS = {"_make_skeleton_class": 4, "_make_skeleton_enum": 5}
+
+
 class _KeepingUnpickler(pickle.Unpickler):
     """An unpickler that rebuilds no class this process already holds.
 
@@ -817,21 +821,26 @@ class _KeepingUnpickler(pickle.Unpickler):
         found = super().find_class(module, name)
         if module != "cloudpickle.cloudpickle":
             return found
-        if name == "_make_skeleton_class":
-            return self._skeleton(found)
+        if name in _SKELETONS:
+            return self._skeleton(found, _SKELETONS[name])
         if name == "_class_setstate":
             return self._setstate(found)
         return found
 
-    def _skeleton(self, make: Callable[..., Any]) -> Callable[..., Any]:
+    def _skeleton(self, make: Callable[..., Any], position: int) -> Callable[..., Any]:
         from cloudpickle import cloudpickle as pickler
 
         def skeleton(*args: Any) -> Any:
-            tracker = args[4] if len(args) > 4 else None
+            tracker = args[position] if len(args) > position else None
+            # A strong reference, held across ``make``: the registry is weak, so a class it
+            # lists may be collected before ``make`` looks it up, and ``make`` then builds a
+            # new one that must take its state. Only the same object counts as existing.
             with pickler._DYNAMIC_CLASS_TRACKER_LOCK:
-                held = tracker is not None and tracker in pickler._DYNAMIC_CLASS_TRACKER_BY_ID
+                prior = (
+                    None if tracker is None else pickler._DYNAMIC_CLASS_TRACKER_BY_ID.get(tracker)
+                )
             cls = make(*args)
-            if held:
+            if prior is not None and cls is prior:
                 self._existing.add(id(cls))
             return cls
 

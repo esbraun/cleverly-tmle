@@ -952,14 +952,95 @@ def test_the_cloudpickle_names_the_loader_wraps_exist() -> None:
     from cloudpickle import cloudpickle as pickler
 
     for name in (
-        "_make_skeleton_class",
+        *_keeping._SKELETONS,
         "_class_setstate",
         "_DYNAMIC_CLASS_TRACKER_BY_ID",
         "_DYNAMIC_CLASS_TRACKER_LOCK",
     ):
         assert hasattr(pickler, name), name
-    parameters = list(inspect.signature(pickler._make_skeleton_class).parameters)
-    assert parameters[4] == "class_tracker_id"
+    for name, position in _keeping._SKELETONS.items():
+        parameters = list(inspect.signature(getattr(pickler, name)).parameters)
+        assert parameters[position] == "class_tracker_id", name
+
+
+class _MembershipUnpickler(_keeping._KeepingUnpickler):
+    """The mutation: a class counts as existing when the weak registry lists its id."""
+
+    def _skeleton(self, make: Callable[..., Any], position: int) -> Callable[..., Any]:
+        from cloudpickle import cloudpickle as pickler
+
+        def skeleton(*args: Any) -> Any:
+            tracker = args[position]
+            with pickler._DYNAMIC_CLASS_TRACKER_LOCK:
+                held = tracker in pickler._DYNAMIC_CLASS_TRACKER_BY_ID
+            cls = make(*args)
+            if held:
+                self._existing.add(id(cls))
+            return cls
+
+        return skeleton
+
+
+def _load_after_collecting_the_old_class(load: Callable[[bytes], Any]) -> type:
+    """Load a run-time class whose earlier copy is collected while cloudpickle rebuilds it."""
+    import gc
+
+    from cloudpickle import cloudpickle as pickler
+
+    blob = cloudpickle.dumps(_runtime_class()(max_iter=1000))
+    first = load(blob)
+    tracker = pickler._DYNAMIC_CLASS_TRACKER_BY_CLASS[type(first)]
+    enabled = gc.isenabled()
+    gc.disable()
+    try:
+        del first
+        # The old class is now cyclic garbage that the weak registry still lists.
+        assert tracker in pickler._DYNAMIC_CLASS_TRACKER_BY_ID
+        build = types.new_class
+
+        def collecting(*args: Any, **kwargs: Any) -> Any:
+            gc.collect()  # an automatic collection during the allocation
+            return build(*args, **kwargs)
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(types, "new_class", collecting)
+            return type(load(blob))
+    finally:
+        if enabled:
+            gc.enable()
+
+
+def test_a_class_collected_during_the_load_still_takes_its_state() -> None:
+    cls = _load_after_collecting_the_old_class(_keeping.load_kept)
+    assert "fit" in vars(cls)
+    # Deliberate mutation: deciding "existing" by registry membership leaves it empty.
+    import io
+
+    mutated = _load_after_collecting_the_old_class(
+        lambda blob: _MembershipUnpickler(io.BytesIO(blob)).load()
+    )
+    assert "fit" not in vars(mutated)
+
+
+def test_a_run_time_enum_is_kept_as_it_is() -> None:
+    import enum
+
+    def make() -> Any:
+        class Colour(enum.Enum):
+            RED = 1
+
+            def shade(self) -> str:
+                return "red"
+
+        return Colour
+
+    colour = make()
+    shade = colour.shade
+    blob = cloudpickle.dumps(colour.RED)
+    assert _keeping.load_kept(blob) is colour.RED
+    assert colour.shade is shade
+    pickle.loads(blob)
+    assert colour.shade is not shade  # the control: a plain load replaces the method
 
 
 # ------------------------------------------------- learners that fit cleverly learners
