@@ -61,7 +61,6 @@ from tests.studies.evidence.document import (
 )
 from tests.studies.evidence.inference import clopper_pearson, student_interval
 from tests.studies.evidence.manifest import (
-    COMPACT_BYTES,
     comparator_findings,
     csv_text,
     read_row_columns,
@@ -429,6 +428,13 @@ def _cheap(study: StudyRecord) -> StudyRecord:
     return dataclasses.replace(study, margins=margins, paired_role="gated")
 
 
+#: The largest row file the parquet test rewrites whole through ``write_rows``; a larger one is
+#: rewritten one column at a time. A whole rewrite of ``fold-evaluated-strata``'s 25 MB file
+#: raised its worker by 1537 to 1548 MiB on CI, past ``tests/memory_budget.py``'s limit, and
+#: one column at a time peaks at half that.
+WHOLE_REWRITE_BYTES = 8_000_000
+
+
 class TestArtifacts:
     def test_targeted_composites_attribute_carried_and_replaced_evidence(
         self, study: StudyRecord
@@ -539,11 +545,11 @@ class TestArtifacts:
             }
             assert codecs <= {"ZSTD"}, f"{name} uses {codecs}"
             dtype = property_failures.WITNESS_DTYPE if witnesses.name == name else None
-            if in_parts or path.stat().st_size > COMPACT_BYTES:
-                # A file this large holds millions of rows, and one rewrite holds the frame,
-                # its CSV text and the table at once, several gigabytes. The CSV reader infers
-                # each column alone, so the rewrite of one column at a time decodes to the same
-                # table column by column.
+            if in_parts or path.stat().st_size > WHOLE_REWRITE_BYTES:
+                # One rewrite holds the frame, its CSV text and the table at once: about 1.5 GB
+                # for a 25 MB file, and several gigabytes for a compact one. The CSV reader
+                # infers each column alone, so the rewrite of one column at a time decodes to
+                # the same table column by column.
                 for field in schema:
                     column = read_rows(path, columns=[field.name])
                     kept = (
