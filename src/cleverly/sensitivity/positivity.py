@@ -1394,11 +1394,15 @@ def refits_reduced_regressions(result: TMLEResult) -> bool:
     -------
     bool
         ``True`` for a DR-TMLE fit that solved its correction equations, and for every
-        ``AdaptiveIPTW`` fit.
+        ``AdaptiveIPTW`` fit except the complete-data natural-course mean alone, which is the
+        sample mean of the outcome and refits nothing.
     """
     method = getattr(result, "fitted_method", None)
     if method == "adaptive_iptw":
-        return True
+        from ..estimators.iptw import AdaptiveIPTW
+
+        # A complete-data ``ey_obs`` alone reads no key, so its curve fits no learner.
+        return not AdaptiveIPTW._closed_form_only(result.data, tuple(result.estimates))
     return method == "drtmle" and bool(getattr(result, "solved_corrections", False))
 
 

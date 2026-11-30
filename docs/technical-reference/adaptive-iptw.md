@@ -291,11 +291,13 @@ its interval. The grid admits only pairs that move no declared value, so at ever
 the declared $g_0$ lies in $[l, u]$ and H2 holds. Every other fit reports the plug-in spread as a
 diagnostic, because the package cannot tell whether a bound clips an estimated $g_0$.
 
-At a pair that touches the declared mechanism, which a design probability of 0.05, 0.1 or 0.2
-does on the default grid, the targeted tilt can cross the bound and the bounded solver runs. The
-interval there rests on the argument above, as a direct fit at that `g_bounds` does. The
-registered calibration cells measured only bounds that do not bind, where the bounded solver
-returns the unconstrained root.
+A pair touches the declared mechanism when a declared value equals one of its bounds, lower or
+upper. The default grid holds the pairs $(l, 1 - l)$ for $l$ in 0.001, 0.005, 0.01, 0.025, 0.05,
+0.1 and 0.2, and the fitted pair joins it, so a design probability such as 0.05, 0.1, 0.2, 0.8,
+0.9 or 0.95 touches a grid pair, which the grid keeps when it moves no declared value. There the
+targeted tilt can cross the bound and the bounded solver runs. The interval there rests on the
+argument above, as a direct fit at that `g_bounds` does. The registered calibration cells
+measured only bounds that do not bind, where the bounded solver returns the unconstrained root.
 
 The tests do not establish interval coverage, a preferred bound, positivity clearance, or external
 implementation parity under active truncation. The registered rows remain evidence for their
@@ -427,7 +429,7 @@ result on thirteen fits, two of them over repeated splits.
 | `diagnostics.support`, `nuisance_models`, `score_equations` | supported. The outcome row reads "not fitted" |
 | `sensitivity.evalue` | supported on a fit that reports inference, including the risk ratio derived from an ATE or odds ratio on a binary outcome. Refused on a fit with an estimated mechanism |
 | `validate` | refused: `api_redirection` to `diagnostics.nuisance_models` |
-| `diagnostics.truncation_curve` | supported on both axes, priced as refitting work. Each point is the fit at that bound, and the curve is descriptive ([Truncation curve](#truncation-curve)) |
+| `diagnostics.truncation_curve` | supported on the treatment axis, and on the observation axis of a missing-data fit, priced as refitting work. Each point is the fit at that bound, and the curve is descriptive ([Truncation curve](#truncation-curve)) |
 | `diagnostics.refute` | supported for every point test. [Refutation operations](validation-methods.md#refutation-operations) gives, under "Adaptive-propensity IPTW refutation", the readings that differ from TMLE |
 | `sensitivity.omitted_confounding`, `robustness_value`, `elements`, `benchmark`, `contour` | refused: `api_redirection` to TMLE. The bound needs an outcome regression |
 | `sensitivity.simulated_confounding` | supported on the arm axis (arm means, ATE, risk ratio and odds ratio) and on the regime axis (`ey_regime` and `ate_regime`, with each declared density frozen per row), marginal or in a baseline stratum. [The stress surface](validation-methods.md#simulated-common-cause-stress-surface) states the replay. The estimator fits no MSM, so an MSM request is `api_redirection` to TMLE (R3) |

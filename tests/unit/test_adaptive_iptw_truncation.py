@@ -248,14 +248,18 @@ class TestEachPointIsTheFitAtThatBound:
                 for column, value in spread.items():
                     assert _same(getattr(row, column), value), (name, lower, column)
 
-    def test_some_bound_moves_an_estimate(self, case: tuple[str, Case, Any, pd.DataFrame]) -> None:
-        """The nonzero witness of the identity: a bound that moves the point it checks."""
+    def test_some_bound_moves_each_estimate(
+        self, case: tuple[str, Case, Any, pd.DataFrame]
+    ) -> None:
+        """The nonzero witness of the identity: a bound that moves each estimand it checks."""
         name, item, _, frame = case
-        moved = float(np.max(np.abs(frame["delta_from_fitted"])))
-        if item.moves:
-            assert moved > 1e-6, name
-        else:
-            assert moved == 0.0, name
+        moved = frame.groupby("estimand")["delta_from_fitted"].agg(lambda d: np.max(np.abs(d)))
+        assert len(moved) == frame["estimand"].nunique()
+        for estimand, value in moved.items():
+            if item.moves:
+                assert value > 1e-6, (name, estimand)
+            else:
+                assert value == 0.0, (name, estimand)
 
     def test_the_fitted_bound_reproduces_the_fit(
         self, case: tuple[str, Case, Any, pd.DataFrame]
@@ -566,6 +570,9 @@ class TestTheNaturalCourse:
         assert result.estimates["ey_obs"].psi == pytest.approx(mean, abs=1e-12, rel=0)
         assert len(curve) >= 5
         assert np.allclose(curve["psi"], result.estimates["ey_obs"].psi, rtol=0, atol=1e-12)
+        # It reads no key, so the curve refits nothing and is priced as a retarget.
+        row = result.diagnostics.capability("truncation_curve")
+        assert (row.execution, row.cost) == ("retarget", "moderate")
 
 
 # ------------------------------------------------------------------------------- columns

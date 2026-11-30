@@ -2717,8 +2717,7 @@ implementation provenance and the origin of the one-step form.
   (WP302 numbers no equations); the worked super learner example, pp. 4-7; Section 2.1, p. 7; the
   proof preamble, p. 26; Lemma 1, p. 27; Lemma 2, p. 28; the remark after Theorem 1, p. 6, the
   paper's only positivity condition, which the truncation curve reads. Five defects are recorded.
-  The
-  influence curve prints the term $H_0 (A - g_0)$ with a plus sign on p. 6 and again in
+  The influence curve prints the term $H_0 (A - g_0)$ with a plus sign on p. 6 and again in
   Section 2.1. The proof, p. 26, and the efficient influence function of p. 7 give a minus sign,
   and the package uses minus. The gloss on p. 6 says that the second and third conditions again
   need $g_n$ at rate $o(n^{-1/4})$, which is false for the second condition. The claim of
