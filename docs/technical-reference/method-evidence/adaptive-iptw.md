@@ -366,7 +366,6 @@ cross-fitted row also names the open $\epsilon$-path condition of S5 in
 | an in-sample natural-course fit | no in-sample natural-course cell |
 | a treatment adjustment, or declared-estimated weights with a declared mechanism | a group-A condition or a shown status |
 | fewer than 40 clusters | the study has no cell below 200 clusters |
-| an in-sample fit whose mechanism learner is outside the Donsker classes | the qualifier `in_sample_adaptive` ([nuisance learners](../nuisance-learners.md#what-the-checks-do-not-establish)) |
 | a selecting reduced regression, such as the default | outside the configuration of every row. No cell fits one |
 
 The three flexible-learner cells are red. Their readings are stated in the rows' limits for

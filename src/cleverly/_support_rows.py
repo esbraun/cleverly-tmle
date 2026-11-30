@@ -3124,13 +3124,13 @@ TAIL_NOTES: Final[Mapping[str, tuple[str, ...]]] = {
 ADAPTIVE_LEARNER_NOTES: Final[Mapping[str, tuple[str, ...]]] = {
     "T11.stacked": (
         "For information, few-cluster-adaptive-learners measured stacked TMLE with the default "
-        "learner library at 10, 20 and 40 clusters on two laws: coverage 0.927 to 0.961, SE "
+        "learner library at 10, 20 and 40 clusters on two laws: coverage 0.937 to 0.953, SE "
         "ratio 1.009 to 1.034, and every gated cell passed. Below 40 clusters the label does "
         "not cover an adaptive learner.",
     ),
     "G07": (
         "For information, few-cluster-adaptive-learners measured cross-fitted LTMLE with the "
-        "default learner library at 20 clusters: coverage 0.931 to 0.950, SE ratio 0.972, and "
+        "default learner library at 20 clusters: coverage 0.941, SE ratio 0.972, and "
         "every gated cell passed. Below 40 clusters the label does not cover an adaptive "
         "learner.",
     ),
@@ -3271,8 +3271,8 @@ _AI_LEARNERS: Final[str] = (
     "estimator's remainder is linear in the mechanism's error, so the point estimate is only "
     "as accurate as the mechanism fit, which the analyst checks: with a cross-fitted "
     "gradient-boosting mechanism on law P the study measured standardized biases of -0.73, "
-    "0.81 and 1.17 (cells bias/*__flexible). An in-sample fit with a mechanism learner outside "
-    "the Donsker classes reads experimental."
+    "0.81 and 1.17 (cells bias/*__flexible). An estimated-mechanism row licenses the point "
+    "estimate only, which keeps the row with any mechanism learner."
 )
 _AI_PLUGIN: Final[str] = (
     "Under an estimated mechanism the row licenses the point estimate only. The plug-in "

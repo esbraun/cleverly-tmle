@@ -11,13 +11,14 @@ precedence, and an in-sample learned rule reads its learners itself (condition C
 
 from __future__ import annotations
 
+import dataclasses
 import warnings
 from typing import Any
 
 import numpy as np
 import pytest
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
-from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.linear_model import LassoCV, LinearRegression, LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import SplineTransformer
 
@@ -30,6 +31,7 @@ from cleverly._support import (
 )
 from cleverly.datasets import make_longitudinal
 from cleverly.estimators import DRTMLE, TMLE
+from cleverly.interventions import LearnedRule
 from cleverly.longitudinal import LTMLE, SDR
 from tests.studies import support_cases
 
@@ -40,9 +42,28 @@ def _forest_q() -> RandomForestClassifier:
     return RandomForestClassifier(n_estimators=10, max_depth=3, random_state=0)
 
 
-def _point(estimator: Any, clusters: int | None = None) -> Any:
-    frame = support_cases.frame(400, clusters=clusters)
+def _point(estimator: Any, clusters: int | None = None, *, known: bool = False) -> Any:
+    frame = support_cases.frame(400, clusters=clusters, known=known)
     return classify(*support_cases._build(estimator, frame, ("ate",)))
+
+
+class _DuckClassifier:
+    """A learner with only ``fit`` and ``predict_proba``: no ``get_params``, no tags."""
+
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> _DuckClassifier:
+        self.p_ = float(np.mean(y))
+        self.classes_ = np.array([0.0, 1.0])
+        return self
+
+    def predict_proba(self, X: Any) -> Any:
+        p = np.full(len(X), self.p_)
+        return np.column_stack([1 - p, p])
+
+
+class _DeclaredDuckClassifier(_DuckClassifier):
+    """The same learner, declared Donsker by the analyst."""
+
+    cleverly_learner_family = "donsker"
 
 
 # ------------------------------------------------------------------------------ point keys
@@ -116,6 +137,83 @@ def test_drtmle_reads_its_explicit_reduced_regressions() -> None:
     assert IN_SAMPLE_ADAPTIVE not in _point(plain).key.qualifiers
 
 
+def test_drtmle_reads_its_reduced_treatment_regression_under_a_known_mechanism() -> None:
+    """Mutation control: DR-TMLE fits the treatment-side reduced regression on the fitted
+    outcome regression even with declared treatment probabilities, falling back to the
+    treatment learner, so the gate reads that fallback."""
+    common = {
+        "cross_fit": False,
+        "simultaneous": False,
+        "outcome_learner": LogisticRegression(),
+        "reduced_outcome_learner": LinearRegression(),
+        "reduced_mechanism_residual_learner": LinearRegression(),
+    }
+    forest = DRTMLE(treatment_learner=_forest_q(), **common)
+    assert IN_SAMPLE_ADAPTIVE in _point(forest, known=True).key.qualifiers
+    explicit = DRTMLE(
+        treatment_learner=_forest_q(), reduced_treatment_learner=LogisticRegression(), **common
+    )
+    assert IN_SAMPLE_ADAPTIVE not in _point(explicit, known=True).key.qualifiers
+    plain = DRTMLE(treatment_learner=LogisticRegression(), **common)
+    assert IN_SAMPLE_ADAPTIVE not in _point(plain, known=True).key.qualifiers
+
+
+def test_a_duck_typed_learner_reads_adaptive_unless_declared() -> None:
+    adaptive = TMLE(
+        cross_fit=False,
+        simultaneous=False,
+        outcome_learner=LogisticRegression(),
+        treatment_learner=_DuckClassifier(),
+    )
+    assert IN_SAMPLE_ADAPTIVE in _point(adaptive).key.qualifiers
+    declared = TMLE(
+        cross_fit=False,
+        simultaneous=False,
+        outcome_learner=LogisticRegression(),
+        treatment_learner=_DeclaredDuckClassifier(),
+    )
+    assert IN_SAMPLE_ADAPTIVE not in _point(declared).key.qualifiers
+
+
+def test_a_learned_rule_key_reads_its_learners_itself() -> None:
+    """B2 adds no second reason to an in-sample learned rule, which reads C5a in its key."""
+    estimator = TMLE(
+        cross_fit=False,
+        simultaneous=False,
+        learned_rule=LearnedRule(),
+        outcome_learner=LogisticRegression(),
+        treatment_learner=LogisticRegression(),
+    )
+    frame = support_cases.frame(400)
+    classification = classify(*support_cases._build(estimator, frame))
+    assert classification.row is not None
+    assert "outcome_learner_family" in dict(classification.key.options)
+    forced = dataclasses.replace(
+        classification,
+        key=dataclasses.replace(
+            classification.key, qualifiers=classification.key.qualifiers | {IN_SAMPLE_ADAPTIVE}
+        ),
+    )
+    assert adaptive_nuisance_shortfall(forced, "wald") is None
+
+
+def test_on_the_t_tier_a_donsker_selecting_learner_takes_the_regime_reason() -> None:
+    """LassoCV is Donsker, so in sample it reads the few-cluster reason, not the theory one."""
+    classification = _point(
+        TMLE(
+            cross_fit=False,
+            simultaneous=False,
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LassoCV(),
+        ),
+        clusters=20,
+    )
+    assert classification.key.dependence == "t"
+    assert IN_SAMPLE_ADAPTIVE not in classification.key.qualifiers
+    reason = adaptive_nuisance_shortfall(classification, "wald_t")
+    assert reason == _support.ADAPTIVE_UNMEASURED_REASON.format(row=classification.row.id)
+
+
 def test_on_the_t_tier_the_few_cluster_reason_takes_precedence() -> None:
     classification = _point(
         TMLE(cross_fit=False, simultaneous=False, outcome_learner=_forest_q()), clusters=20
@@ -126,10 +224,13 @@ def test_on_the_t_tier_the_few_cluster_reason_takes_precedence() -> None:
     assert reason == _support.ADAPTIVE_IN_SAMPLE_REASON.format(row=classification.row.id)
 
 
-def test_mutation_a_gate_restricted_to_the_t_tier_misses_the_iid_forest(
+def test_mutation_an_iid_forest_reads_supported_without_the_donsker_reading(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The control: without the B2 qualifier, an iid in-sample forest fit reads supported."""
+    """The control: with every learner read as Donsker, an iid in-sample forest fit is supported.
+
+    Before B2 only the ``t`` tier read the learner, so this is the label the gate moves.
+    """
     estimator = TMLE(cross_fit=False, simultaneous=False, outcome_learner=_forest_q())
     assert adaptive_nuisance_shortfall(_point(estimator), "wald") is not None
     monkeypatch.setattr(_support, "donsker", lambda learner: True)
@@ -216,3 +317,33 @@ def test_an_in_sample_longitudinal_fit_reads_its_learners(cls: type) -> None:
     assert not any(
         "outside the Donsker classes" in estimate.support.reason for _, estimate in plain.items()
     )
+
+
+# ------------------------------------------------------------------------------- registry
+
+
+def test_no_registered_study_label_moves() -> None:
+    """Every observed study fit keeps each kind its row licenses; a built case that carries the
+    qualifier does so only through the default library, which its builder leaves unset."""
+    for case in support_cases.CASES:
+        built = case.build()
+        classification = support_cases.classification(case)
+        if classification.row is None or IN_SAMPLE_ADAPTIVE not in classification.key.qualifiers:
+            continue
+        if isinstance(built, support_cases.Observed):
+            moved = [
+                kind
+                for kind in sorted(classification.row.kinds)
+                if adaptive_nuisance_shortfall(classification, kind)
+            ]
+            assert not moved, f"{case.row} ({case.slug}) moves {moved}"
+            continue
+        estimator, data, _ = built
+        adaptive = [
+            learner
+            for learner in _support._in_sample_learners(estimator, data)
+            if not _support.donsker(learner)
+        ]
+        assert adaptive and all(learner is None for learner in adaptive), (
+            f"{case.row} ({case.slug}) reads {adaptive}"
+        )
