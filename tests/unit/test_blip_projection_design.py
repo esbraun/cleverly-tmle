@@ -600,9 +600,28 @@ def test_the_replicate_counts() -> None:
         assert study.SCENES[scene].replicates == 1_000
     assert study.SCENES["c_untargeted"].replicates == 2_000
     assert study.STUDY.replicates == study.PRIMARY_REPLICATES == 4_400
-    assert {s.n for s in study.SCENES.values() if not s.reporting} == {study.N, study.N_V}
-    assert [name for name, s in study.SCENES.items() if s.n == study.N_V] == ["v_cf"]
-    assert study.N_V == 16_000
+    assert {s.n for s in study.SCENES.values() if not s.reporting} == {study.N, study.N_LARGE}
+    large = tuple(name for name, s in study.SCENES.items() if s.n == study.N_LARGE)
+    assert sorted(large) == sorted(study.LARGE_SCENES)
+    assert study.N_LARGE == 16_000
+
+
+def test_the_size_rule_moves_exactly_the_large_scenes() -> None:
+    """Re-review 2 major 2: one written rule, applied to every calibration cell.
+
+    On the extended pilot at n = 4,000 the rule flags a row of Q-cf and of V-cf and of no other
+    gated cell; at 16,000 (each cell's ``vdiag`` size diagnostic) it flags none.
+    """
+    import pandas as pd
+
+    from tests.studies import blip_projection_properties as properties
+
+    extended = properties.size_rule(pd.read_csv(PILOT / "extpilot-rows.csv.gz"))
+    gated = extended.loc[~extended["scene"].isin(study.REPORTING_CALIBRATION)]
+    assert set(gated.loc[gated["flagged"], "scene"]) == set(study.LARGE_SCENES)
+    for scene in study.LARGE_SCENES:
+        larger = properties.size_rule(pd.read_csv(PILOT / f"{scene}-n{study.N_LARGE}-rows.csv.gz"))
+        assert len(larger) and not larger["flagged"].any(), scene
 
 
 def test_every_stream_is_its_own() -> None:

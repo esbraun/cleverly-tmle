@@ -559,6 +559,62 @@ def _designed_pass(kind: str, replicates: int, bias: float, ratio: float) -> flo
     return float("nan")
 
 
+#: The size rule (re-review 2 major 2, fixed 2026-11-30 before the declaration): a row whose
+#: empirical SD exceeds its exact efficient SD by more than this many Monte Carlo SEs ...
+SIZE_RULE_EXCESS_SE = 3.0
+#: ... while its SE ratio (mean reported SE over the empirical SD) is below this.
+SIZE_RULE_SE_RATIO = 0.98
+
+
+def size_rule(rows: pd.DataFrame) -> pd.DataFrame:
+    r"""The exact-EIF check of every finite-law coefficient row of ``rows``, and the size rule.
+
+    For each row: the mean reported SE and the empirical SD (ddof 1) over the exact efficient
+    SD :math:`\sigma/\sqrt n` (``laws.efficient_sd``), the SE ratio, and the SD excess in Monte
+    Carlo SEs, :math:`(s/\sigma_n - 1) / (s/\sigma_n / \sqrt{2(R - 1)})`.  ``flagged`` is the
+    finite-sample signature of V-cf's joint stop: an SD excess above
+    :data:`SIZE_RULE_EXCESS_SE` that the reported SE does not carry (SE ratio below
+    :data:`SIZE_RULE_SE_RATIO`).  A calibration cell with a flagged row is declared at the
+    smallest size at which a 2,000-draw size diagnostic flags none (plan 5.3).  Law N has no
+    finite exact curve and is skipped, as are the joint rows.
+    """
+    out = []
+    coefficient = rows.loc[~rows["cell"].str.endswith("__joint_wald")]
+    for cell, group in coefficient.groupby("cell", sort=False):
+        label, scene = cell.split("__")
+        law_name = study.SCENES[scene].law
+        if law_name == "N":
+            continue
+        nodes = study.FITS[scene].nodes or sorted(laws.law(law_name).features)
+        efficient = {
+            study.label_of(name): value
+            for node in nodes
+            for name, value in zip(
+                laws.finite_names(law_name, (node,)), laws.efficient_sd(law_name, node), strict=True
+            )
+        }
+        n = int(group["n"].iloc[0])
+        sigma = efficient[label] / np.sqrt(n)
+        sd = float(group["estimate"].std(ddof=1))
+        se = float(group["std_error"].mean())
+        ratio = sd / sigma
+        excess = (ratio - 1.0) / (ratio / np.sqrt(2.0 * (len(group) - 1)))
+        out.append(
+            {
+                "cell": cell,
+                "scene": scene,
+                "n": n,
+                "replicates": len(group),
+                "se_over_efficient": se / sigma,
+                "sd_over_efficient": ratio,
+                "se_ratio": se / sd,
+                "sd_excess_mc_se": excess,
+                "flagged": bool(excess > SIZE_RULE_EXCESS_SE and se / sd < SIZE_RULE_SE_RATIO),
+            }
+        )
+    return pd.DataFrame(out)
+
+
 def pilot_readings(rows: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, Any]]:
     """Steps 1, 3 and 4 of plan 5.4 on pilot rows: per row, per cell, and the stops.
 
