@@ -488,10 +488,22 @@ parameters) fitted in sample and at least 15 degrees of freedom, so it refuses o
 The two agree when every regression model is right. Choose `"refit"` when you fit in sample with
 regression models that may be wrong, because only the refit counts the uncertainty those models
 add. Keep the default for cross-fitted or machine-learning fits
-([replicate weights](../technical-reference/replicate-weights.md#when-to-choose-the-refit)). The
-validation study of replicate fits, `replicate-weight-tmle`, supports the arm means and the ATE
-of `TMLE` on BRR, Fay, JKn, JK1 and bootstrap replicates, with the outcome model fitted
-separately in each arm (`outcome_by_arm=True`); other replicate fits read experimental
+([replicate weights](../technical-reference/replicate-weights.md#when-to-choose-the-refit)).
+
+The validation study of replicate fits, `replicate-weight-tmle`, supports the arm means and the ATE
+of `TMLE` with fixed weights, the outcome model fitted separately in each arm
+(`outcome_by_arm=True`) and at least 15 design degrees of freedom. The default variance is
+supported on BRR, Fay, JKn and bootstrap replicates, in sample or cross-fitted, and on JK1
+cross-fitted only. The bootstrap needs more than 15 strata to reach that df. The refit is
+supported in sample on BRR, Fay and JKn. Other replicate fits read experimental
 ([which fits it covers](../technical-reference/replicate-weights.md#validation)).
+
+With `weights_estimated=True`, a replicate fit reads experimental. Its interval needs each
+replicate column to repeat the whole weighting that made the weights, such as recalibrating to
+the same totals, and cleverly cannot check that. The study measured post-stratified weights
+only: with every replicate recalibrated the interval was calibrated, and without recalibration
+the standard error came out about 1.6 times too large. Raking, regression calibration and
+nonresponse models were not measured.
+
 [Scope and refusals](../technical-reference/scope-and-refusals.md) lists the declarations the
 package refuses and why.

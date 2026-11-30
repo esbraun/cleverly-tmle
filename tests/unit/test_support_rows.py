@@ -477,6 +477,18 @@ class TestLongitudinalControls:
         assert result.row is None
         assert result.nearest is not None and result.nearest[1] == ("weighting",)
 
+    def test_replicate_weights_estimated_read_experimental(self) -> None:
+        """X2 S1 measured one estimated weighting only (post-stratification, cell P).
+
+        The key records ``weights_estimated=True`` alone, not the weighting that made the
+        weights or whether each replicate repeated it, so no ``T59`` row covers the flag.
+        """
+        built = self.observed("T59.linearized_stacked_brr")
+        assert built.key.weighting == "fixed"
+        result = classify_key(replace(built.key, weighting="estimated"), built.learners)
+        assert result.row is None
+        assert result.nearest == ("T59.linearized_stacked_brr", ("weighting",))
+
     def test_normalization_separates_the_two_ipw_rows(self) -> None:
         hajek = self.observed("G28.d2.ipw.hajek")
         ht = self.observed("G28.d2.ipw.horvitz_thompson")

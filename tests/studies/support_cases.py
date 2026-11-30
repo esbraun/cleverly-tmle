@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import functools
 import importlib
+import pathlib
 import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -3027,6 +3028,11 @@ def _replicate_weight_cases() -> tuple[RowCase, ...]:
     """
     module, slug = "replicate_weight_tmle", "replicate-weight-tmle"
     rows = importlib.import_module("cleverly._support_rows")
+    source = (pathlib.Path(__file__).parent / f"{module}.py").read_text(encoding="utf-8")
+    line = next(
+        i for i, text in enumerate(source.splitlines(), 1) if text.startswith("def estimator(")
+    )
+    where = f"{module}.py:{line}"
 
     def fit(cell: str, kind: str, refit: bool) -> Callable[[Any, Any], Any]:
         def run(study: Any, frame: Any) -> Any:
@@ -3043,7 +3049,7 @@ def _replicate_weight_cases() -> tuple[RowCase, ...]:
             row,
             slug,
             cell,
-            f"{module}.py:317",
+            where,
             module,
             lambda study: study.draw(study.CELLS[cell], 0),
             fit(cell, kind, refit),
@@ -3053,7 +3059,6 @@ def _replicate_weight_cases() -> tuple[RowCase, ...]:
         case(f"T59.{route}_{splitting}_{kind.lower()}", cells[0], kind, route == "refit")
         for (route, splitting, kind), cells in rows._REPLICATE_CELLS.items()
     ]
-    cases.append(case("T59.linearized_stacked_brr_estimated", "P", "BRR", False))
     return tuple(cases)
 
 

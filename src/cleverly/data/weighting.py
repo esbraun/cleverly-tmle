@@ -278,8 +278,9 @@ full design-based treatment:
   ``replicate-weight-tmle`` supports the point ``TMLE`` arm means and ATE at or above the
   design-df floor: the linearized route in sample (BRR, Fay, JKn, bootstrap) and cross-fitted
   (BRR, Fay, JKn, JK1, bootstrap), and the refit route in sample (BRR, Fay, JKn), with the
-  outcome regression fitted per arm (support rows ``T59``).  Every other composition reads
-  experimental.  Supplying one replicate
+  outcome regression fitted per arm and fixed weights (support rows ``T59``).  Every other
+  composition reads experimental, including ``weights_estimated=True``: its replicates must
+  repeat the whole weighting, which the package cannot check.  Supplying one replicate
   column as ``weights`` estimates that replicate's tilt, which is not a parameter anyone
   wants.  Successive-difference replication, ``JK2`` without its constants and a
   finite-population correction are refused, with the reason.

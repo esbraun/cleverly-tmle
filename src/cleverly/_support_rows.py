@@ -4281,10 +4281,27 @@ _REPLICATE_LIMIT = (
     "and the refit cells also an outcome regression that omits a confounder (A31m). Design "
     "df below REPLICATE_DF_FLOOR (15), including the bootstrap at 15 strata, reads "
     "replicate_below_floor and stays experimental. Binary outcomes, missing data, other "
-    "estimands, a cross-fitted refit and the estimated-weight route on other types rest on "
-    "the exact-law tests alone. No comparator: the R survey 4.5 comparison of the variance "
-    "arithmetic is pending."
+    "estimands and a cross-fitted refit rest on the exact-law tests alone. Every row has fixed "
+    "weights; a fit with weights_estimated=True reads experimental. No comparator: the R "
+    "survey 4.5 comparison of the variance arithmetic is pending."
 )
+
+#: The extra limit of the in-sample ``T59`` JKn rows: their cells have two PSUs per stratum.
+_REPLICATE_JKN_IN_SAMPLE_LIMIT = (
+    "In sample, JKn was measured only at two PSUs per stratum (A15, A31, A63, A31m), where it "
+    "rescales the half-sample arithmetic; JKn with three or more PSUs per stratum was measured "
+    "cross-fitted only (S3)."
+)
+
+# No ``T59`` row covers estimated weights (``weights_estimated=True``), which read
+# experimental through the nearest row's differing ``weighting`` axis. The study measured one
+# estimated weighting, post-stratification with every BRR replicate recalibrated (cell P), and
+# its control without recalibration read a paired SE ratio of 1.61. The support key records
+# only the flag, not which weighting made the weights or whether each replicate repeated it.
+# Rao (1994), Section 3, recomputes post-stratification and GREG calibration weights in every
+# replicate, and Judkins (1990), p. 224, asks that every stage of weighting be repeated in each
+# replicate. Neither gives a result for raking or for nonresponse-model weights, so a row keyed
+# on the flag would claim more than the sources and the study support.
 
 
 def _replicate_point_rows() -> tuple[SupportRow, ...]:
@@ -4316,32 +4333,14 @@ def _replicate_point_rows() -> tuple[SupportRow, ...]:
                 },
                 kinds=_WALD_T,
                 cells=[f"replicate_variance/{cell}__{route}_{kind.lower()}" for cell in cells],
-                limits=[_REPLICATE_LIMIT],
+                limits=[_REPLICATE_LIMIT]
+                + (
+                    [_REPLICATE_JKN_IN_SAMPLE_LIMIT]
+                    if (splitting, kind) == ("in_sample", "JKn")
+                    else []
+                ),
             )
         )
-    rows.append(
-        point_row(
-            "T59.linearized_stacked_brr_estimated",
-            ["replicate-weight-tmle"],
-            families=("P1",),
-            outcome=BOUNDED,
-            weighting="estimated",
-            splitting=("stacked",),
-            dependence="replicate",
-            options={
-                "outcome_by_arm": True,
-                "replicate_type": "BRR",
-                "replicate_variance": "linearized",
-            },
-            kinds=_WALD_T,
-            cells=["replicate_variance/P__linearized_brr"],
-            limits=[
-                _REPLICATE_LIMIT,
-                "Estimated weights were measured as post-stratified BRR replicates, each "
-                "replicate recalibrated to the class totals (cell P), on the stacked fit only.",
-            ],
-        )
-    )
     return tuple(rows)
 
 

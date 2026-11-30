@@ -227,7 +227,11 @@ from the committed results and checked at the precision printed.
   experimental.
 - **(R) in sample only.** The refit was measured with parametric nuisances in sample. A
   cross-fitted refit, and a refit with a flexible learner, read experimental.
-- **Estimated weights.** These were measured as post-stratified BRR on the cross-fitted fit only.
+- **Estimated weights.** These were measured as post-stratified BRR, every replicate
+  recalibrated, on the cross-fitted fit only. No support row covers `weights_estimated=True`:
+  the flag does not record which weighting made the weights, and the package cannot check that
+  each replicate repeats it ([replicate weights](../replicate-weights.md#validation)). JKn in
+  sample was measured at two PSUs per stratum only.
 - **Outcome regression per arm.** Every fit uses `outcome_by_arm=True`. A pooled outcome
   regression reads experimental.
 - **No comparator.** The R `survey` 4.5 comparison of the variance arithmetic is pending.

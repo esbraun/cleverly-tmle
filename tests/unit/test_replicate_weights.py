@@ -1633,6 +1633,15 @@ def test_t19_the_floor_refuses_before_any_learner() -> None:
     assert raised.value.refusal.reason is RefusalReason.INFERENCE_GAP
     assert raised.value.refusal.roadmap == "F28"
     assert "a design" in raised.value.refusal.condition
+    assert f"at {REPLICATE_DF_FLOOR} or more degrees of freedom" in raised.value.refusal.condition
+    assert "{floor}" not in raised.value.refusal.condition
+
+
+def test_t19_the_floor_refusal_renders_the_floor_it_is_given() -> None:
+    """A floor other than the default must reach the text (the message once printed ``{floor}``)."""
+    condition = replicate_module.refit_floor_refusal("a design", 6.0, floor=31).condition
+    assert "at 31 or more degrees of freedom" in condition
+    assert "{" not in condition
 
 
 def test_t19_a_learner_the_refit_does_not_admit_names_the_route() -> None:

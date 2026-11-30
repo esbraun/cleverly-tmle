@@ -1096,3 +1096,14 @@ draw, fit, seed, cell or verdict reads a docstring.
 | `tests/studies/option_ratio_trim_hazard_properties.py` | `share_name` carries the trim quantile, so the declared truths of the 0.95 and 0.99 share cells no longer overwrite one another |
 | `tests/studies/canonical_option_ratio_trim_hazard.py` | the module docstring says the study is registered |
 | `tests/studies/option_ratio_trim_hazard_pilot.py` | the module docstring says the pilot ran |
+
+## Registration edits of `replicate-weight-tmle` (X2 S1)
+
+The X2 S1 registration edited one Python module that the study's manifest records in
+`study_module_sha256`, after the declared run. The edit is result-neutral, and no recorded hash
+is rewritten. The run computed every verdict from the committed replicate rows against
+`study.TRUTHS`, and no draw, fit, seed, cell or verdict reads the declared cell's law object.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/replicate_weight_tmle_properties.py` | `declared_cells` passes `dgp=CellLaw(cell.name)`, whose `truth()` returns `study.TRUTHS`, in place of `dgp=None`, so the shared truth and law-reuse checks can read each cell's truth |

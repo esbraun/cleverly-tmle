@@ -109,8 +109,25 @@ configurations, with the outcome regression fitted per arm and a design df at or
 | route | splitting | types |
 | --- | --- | --- |
 | linearized | in sample | BRR, Fay, JKn, bootstrap |
-| linearized | cross-fitted | BRR, Fay, JKn, JK1, bootstrap; BRR with `weights_estimated=True` |
+| linearized | cross-fitted | BRR, Fay, JKn, JK1, bootstrap |
 | refit | in sample | BRR, Fay, JKn |
+
+Every row has fixed weights. In sample, JKn was measured only at two PSUs per stratum, where it
+rescales the half-sample arithmetic. JKn at three PSUs per stratum was measured cross-fitted
+only.
+
+No row covers `weights_estimated=True`. The study measured one estimated weighting:
+post-stratification with each BRR replicate recalibrated to the class totals (cell P), which
+passed. Its control kept the same replicates without recalibration and measured a paired SE
+ratio of 1.61, an interval far too wide.
+
+A valid replicate variance of estimated weights needs
+each replicate column to repeat the whole weighting, every stage of it (Judkins 1990, p. 224;
+Rao 1994, Section 3, for post-stratification and GREG calibration). The package cannot check
+that from the columns, and the flag does not record which weighting made the weights. The
+sources read give no result for raking or for nonresponse-model weights. So a fit with
+`weights_estimated=True` and replicates reads experimental, its nearest row differing on the
+weighting.
 
 The rows key the configuration, never a learner. An in-sample fit whose nuisances are not
 Donsker, or a refit whose nuisances are not all parametric, reads experimental through its own
