@@ -368,6 +368,7 @@ from ..inference.delta import log_odds_ratio_influence, log_ratio_influence, wal
 from ..inference.influence import counterfactual_means
 from ..interventions.learned import learned_rule_configuration_refusal
 from ..learners._fitting import Task, predict_mean, predict_probabilities
+from ..learners._keeping import CTMLE_REFUSAL, refuse_keeping
 from ..learners._l1_logistic import (
     check_penalty_grid,
     cv_penalty,
@@ -2473,6 +2474,8 @@ default="greedy"
         self.strategy = strategy
         if kwargs.get("conditional_form", "arm_mean") != "arm_mean":
             raise MethodConfigurationError.from_refusal(known_score_engine_refusal("CTMLE"))
+        if kwargs.get("keep_learners", False):
+            refuse_keeping(CTMLE_REFUSAL)
         super().__init__(**kwargs)
         self.preorder = preorder
         self.ordering = ordering

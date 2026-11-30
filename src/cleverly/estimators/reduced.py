@@ -65,7 +65,7 @@ inverted and still plausible.  The names here follow the paper.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 
@@ -76,6 +76,7 @@ from ..data.causal_data import CausalData
 from ..exceptions import CapabilityError, CleverlyError, RefusalReason
 from ..fluctuation.iterative import InitialFit
 from ..learners._fitting import Task, predict_mean
+from ..learners._keeping import file_fit, held_out, kept_as
 from ..learners.crossfit import _POST_DRAW_REMEDY
 from ..learners.super_learner import SuperLearnerDiagnostics
 from ..utils.bounds import bound
@@ -83,6 +84,7 @@ from ..utils.parallel import map_parallel
 from ._nuisance import (
     _CROSS_FIT_REMEDY,
     CompanionEstimates,
+    ConstantFit,
     InnerDesigns,
     NuisanceEstimates,
     Propensity,
@@ -348,6 +350,7 @@ def fit_missing_outcome_reduced(
     g_bounds: tuple[float, float],
     missingness_bound: float,
     n_jobs: int = 1,
+    kept_roles: Mapping[str, str] | None = None,
 ) -> tuple[MissingOutcomeReducedSet, dict[str, list[SuperLearnerDiagnostics]]]:
     r"""Fit the five reduced nuisances for a randomized trial with MAR outcomes.
 
@@ -428,21 +431,22 @@ def fit_missing_outcome_reduced(
             ("e", regression_learner, "regression", joint_design, scaled - q_a, complete, None),
         )
         for name, learner, task, design, target, fit_mask, clip in roles:
-            values, _ = _reduced_column(
-                learner,
-                design=design,
-                target=target,
-                training=None,
-                companion=None,
-                fit_mask=fit_mask,
-                data=data,
-                nuisance=nuisance,
-                task=task,
-                clip=clip,
-                n_jobs=n_jobs,
-                diagnostics=diagnostics[name],
-            )
-            columns[name].append(values)
+            with kept_as(nuisance=name, arm=float(arm), role=_kept_role(kept_roles, name)):
+                values, _ = _reduced_column(
+                    learner,
+                    design=design,
+                    target=target,
+                    training=None,
+                    companion=None,
+                    fit_mask=fit_mask,
+                    data=data,
+                    nuisance=nuisance,
+                    task=task,
+                    clip=clip,
+                    n_jobs=n_jobs,
+                    diagnostics=diagnostics[name],
+                )
+                columns[name].append(values)
 
     return (
         MissingOutcomeReducedSet(
@@ -473,6 +477,7 @@ def fit_reduced(
     companion: CompanionEstimates | None = None,
     n_jobs: int = 1,
     basis: FloatArray | None = None,
+    kept_roles: Mapping[str, str] | None = None,
 ) -> tuple[
     ReducedSet,
     dict[str, list[SuperLearnerDiagnostics]],
@@ -803,37 +808,43 @@ def fit_reduced(
             )
             term_values: list[FloatArray] = []
             term_slabs: list[FloatArray] = []
-            for weight in term_weights:
-                values, at_companion = _reduced_column(
-                    learner,
-                    design=design,
-                    target=target if weight is None else target * weight,
-                    training=(
-                        None
-                        if training is None
-                        else [
-                            each[name]
-                            if weight is None
-                            else (each[name][0], each[name][1] * weight)
-                            for each in training
-                        ]
-                    ),
-                    companion=stacked,
-                    fit_mask=fit_mask,
-                    data=data,
-                    nuisance=nuisance,
-                    task=spec.task,
-                    clip=spec.clip,
-                    n_jobs=n_jobs,
-                    diagnostics=diagnostics[name],
-                    companion_strata=companion_strata,
-                )
-                term_values.append(values)
-                if at_companion is not None:
-                    if companion is not None:
-                        companion_columns[name].append(at_companion[:, :m])
-                    if training is not None:
-                        term_slabs.append(at_companion[:, m:])
+            for term, weight in enumerate(term_weights):
+                with kept_as(
+                    nuisance=name,
+                    arm=float(arm),
+                    role=None if kept_roles is None else kept_roles[spec.learner],
+                    term=term if weighted else None,
+                ):
+                    values, at_companion = _reduced_column(
+                        learner,
+                        design=design,
+                        target=target if weight is None else target * weight,
+                        training=(
+                            None
+                            if training is None
+                            else [
+                                each[name]
+                                if weight is None
+                                else (each[name][0], each[name][1] * weight)
+                                for each in training
+                            ]
+                        ),
+                        companion=stacked,
+                        fit_mask=fit_mask,
+                        data=data,
+                        nuisance=nuisance,
+                        task=spec.task,
+                        clip=spec.clip,
+                        n_jobs=n_jobs,
+                        diagnostics=diagnostics[name],
+                        companion_strata=companion_strata,
+                    )
+                    term_values.append(values)
+                    if at_companion is not None:
+                        if companion is not None:
+                            companion_columns[name].append(at_companion[:, :m])
+                        if training is not None:
+                            term_slabs.append(at_companion[:, m:])
             columns[name].append(np.stack(term_values, 1) if weighted else term_values[0])
             if term_slabs:
                 slab_columns[name].append(np.stack(term_slabs, -1) if weighted else term_slabs[0])
@@ -1106,22 +1117,23 @@ def _stratified_column(
     for code in range(data.n_strata):
         inside = strata == code
         try:
-            values, at_companion = _pooled_column(
-                learner,
-                design=design,
-                target=target,
-                training=training,
-                companion=companion,
-                fit_mask=mask & inside,
-                data=data,
-                nuisance=nuisance,
-                task=task,
-                clip=clip,
-                n_jobs=n_jobs,
-                diagnostics=diagnostics,
-                constant_folds=constant_folds,
-                fold_designs=fold_designs,
-            )
+            with kept_as(stratum=str(data.stratum_label(code))):
+                values, at_companion = _pooled_column(
+                    learner,
+                    design=design,
+                    target=target,
+                    training=training,
+                    companion=companion,
+                    fit_mask=mask & inside,
+                    data=data,
+                    nuisance=nuisance,
+                    task=task,
+                    clip=clip,
+                    n_jobs=n_jobs,
+                    diagnostics=diagnostics,
+                    constant_folds=constant_folds,
+                    fold_designs=fold_designs,
+                )
         except ValueError as error:
             # The preflight checks the outer training complements and the leave-two-out ones
             # per stratum. A learner can still fail inside a stratum, so name the stratum.
@@ -1203,9 +1215,11 @@ def _foldwise_column(
             )
         matrix = _as_reduced_design(fold_designs[index])
         value = one_value(rows)
-        if value is not None:
-            return index, test, clipped(np.full(n, value, dtype=float)), None, True
-        model = fit_on_rows(learner, matrix, target_values, weights, rows, task, data.cluster)
+        with held_out(index, folds):
+            if value is not None:
+                file_fit(ConstantFit(value))
+                return index, test, clipped(np.full(n, value, dtype=float)), None, True
+            model = fit_on_rows(learner, matrix, target_values, weights, rows, task, data.cluster)
         values = clipped(np.asarray(predict_mean(model, matrix, task), dtype=float))
         return index, test, values, getattr(model, "diagnostics_", None), False
 
@@ -1342,15 +1356,16 @@ def _slab_column(
                 )
             )
         design, target = training[index]
-        model = fit_on_rows(
-            learner,
-            _as_reduced_design(design),
-            np.asarray(target, dtype=float),
-            weights,
-            rows,
-            task,
-            groups,
-        )
+        with held_out(index, folds):
+            model = fit_on_rows(
+                learner,
+                _as_reduced_design(design),
+                np.asarray(target, dtype=float),
+                weights,
+                rows,
+                task,
+                groups,
+            )
         values = clipped(np.asarray(predict_mean(model, matrix[test], task), dtype=float))
         elsewhere = (
             None
@@ -1381,3 +1396,18 @@ def _as_reduced_design(values: FloatArray) -> FloatArray:
     if array.ndim == 2 and array.shape[1] in (1, 2):
         return array
     raise ValueError(f"a reduced design must have one or two columns; got {array.shape}")
+
+
+#: The learner slot of each reduced nuisance of the randomized missing-outcome route.
+_MISSING_SLOTS = {
+    "gamma_a": "treatment",
+    "gamma_m": "treatment",
+    "r_a": "mechanism_residual",
+    "r_m": "mechanism_residual",
+    "e": "outcome",
+}
+
+
+def _kept_role(roles: Mapping[str, str] | None, name: str) -> str | None:
+    """The method field a reduced nuisance's learner came from, for its kept key."""
+    return None if roles is None else roles[_MISSING_SLOTS[name]]

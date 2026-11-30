@@ -50,6 +50,13 @@ class LearnerKey:
         The horizon of a nuisance fit per horizon.
     component : str or None, default=None
         The dose component of a vector treatment, or ``"cells"`` for its cell classifier.
+    stratum : str or None, default=None
+        The baseline stratum of a nuisance fit per stratum, such as a tuned cap's tuner.
+    round : int or None, default=None
+        The round of a nuisance refitted in every round of an iteration, from ``0``: the
+        reduced regressions of DR-TMLE and adaptive IPTW.
+    term : int or None, default=None
+        The basis term of a reduced regression weighted by each term of a projection.
     scope : str or None, default=None
         Tells apart two fits of one nuisance on the same rows, such as ``"training-fold"``.
     """
@@ -62,6 +69,9 @@ class LearnerKey:
     cause: int | None = None
     horizon: int | None = None
     component: str | None = None
+    stratum: str | None = None
+    round: int | None = None
+    term: int | None = None
     scope: str | None = None
 
     def __repr__(self) -> str:

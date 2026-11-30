@@ -159,7 +159,7 @@ from .._inference_status import InferenceStatus, precedent_status
 from .._planned_fits import Count, FitCounter, PlanBuilder, PlanItem
 from .._summary._learners import learner_name
 from .._support import Preflight
-from .._typing import BoolArray, FloatArray
+from .._typing import BoolArray, FloatArray, Learner
 from ..data.causal_data import CausalData
 from ..data.known_mechanism import (
     KNOWN_EVALUATION_REFUSAL,
@@ -176,6 +176,7 @@ from ..exceptions import (
     RefusalReason,
 )
 from ..learners._fitting import Task
+from ..learners._keeping import kept_as, next_round
 from ..learners.crossfit import Folds
 from ..learners.library import _validate_learner
 from ..learners.super_learner import SuperLearnerDiagnostics
@@ -1623,6 +1624,45 @@ class DRTMLE(TMLE):
             task="regression",
             fallback=self.outcome_learner,
         )
+        kept_roles = {
+            "outcome": _field_role(self.reduced_outcome_learner, "outcome"),
+            "treatment": _field_role(self.reduced_treatment_learner, "treatment"),
+            "mechanism_residual": _field_role(
+                self.reduced_mechanism_residual_learner, "mechanism_residual", "outcome"
+            ),
+        }
+        with kept_as(round=next_round("reduced")):
+            return self._fit_reduced_at(
+                data,
+                nuisance,
+                g_bounds,
+                regression,
+                classification,
+                mechanism_residual,
+                kept_roles,
+                missingness_bound=missingness_bound,
+                families=families,
+            )
+
+    def _fit_reduced_at(
+        self,
+        data: CausalData,
+        nuisance: NuisanceEstimates,
+        g_bounds: tuple[float, float],
+        regression: Learner,
+        classification: Learner,
+        mechanism_residual: Learner,
+        kept_roles: dict[str, str],
+        *,
+        missingness_bound: float | None,
+        families: tuple[ReducedFamily, ...] | None,
+    ) -> tuple[
+        ReducedSet | MissingOutcomeReducedSet,
+        dict[str, list[SuperLearnerDiagnostics]],
+        tuple[ReducedSet | MissingOutcomeReducedSet, ...],
+        tuple[ReducedSet, ...],
+    ]:
+        """:meth:`_fit_reduced` with its learners resolved, in one round's kept frame."""
         if (
             not data.composite_view
             and missing_data_route(self, data) == "randomized_missing_outcome"
@@ -1638,6 +1678,7 @@ class DRTMLE(TMLE):
                     self.nuisance_bound if missingness_bound is None else missingness_bound
                 ),
                 n_jobs=self.n_jobs,
+                kept_roles=kept_roles,
             )
             return reduced, diagnostics, (), ()
         return fit_reduced(
@@ -1662,6 +1703,7 @@ class DRTMLE(TMLE):
                 if nuisance.effect_modification is None
                 else np.asarray(nuisance.effect_modification.design, dtype=float)
             ),
+            kept_roles=kept_roles,
         )
 
     def _resolve_estimands_for_data(self, data: CausalData) -> Preflight:
@@ -1900,3 +1942,10 @@ def _is_classifier(learner: Any) -> bool:
         return bool(is_classifier(learner))
     except Exception:  # pragma: no cover - a learner that sklearn cannot inspect
         return False
+
+
+def _field_role(value: object, field: str, fallback: str | None = None) -> str:
+    """The method field a reduced learner is read from: its own, or the primary it falls back to."""
+    if value is not None:
+        return f"reduced_{field}_learner"
+    return f"{fallback or field}_learner"

@@ -722,8 +722,7 @@ def _kept(
     folds: Folds,
 ) -> FittedTuner:
     """Run a tuner fit under its kept-learner key: on every row, or without ``fold``."""
-    scope = None if cell is None else f"stratum {cell}"
-    with kept_as(regimen=name, component=component, scope=scope):
+    with kept_as(regimen=name, component=component, stratum=cell):
         if fold is None:
             with in_sample():
                 return fit()

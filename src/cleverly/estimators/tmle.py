@@ -318,7 +318,14 @@ from ..interventions.policy import (
     whole_vector_refusal,
 )
 from ..learners._fitting import Task, infer_task
-from ..learners._keeping import check_keep_learners, continued_by, keeps_learners, not_kept
+from ..learners._keeping import (
+    DrawHandle,
+    check_keep_learners,
+    continued_by,
+    keeps_learners,
+    not_kept,
+    reopened,
+)
 from ..learners._keeping import draw as keeping_draw
 from ..learners.crossfit import (
     _POST_DRAW_REMEDY,
@@ -3787,6 +3794,7 @@ class TMLE:
         )
 
         extra: dict[str, Any] = {}
+        handles: list[DrawHandle | None] = []
         if shared is not None:
             scaler, pooled = shared
             fold_draws = [folds for folds, _, _ in pooled]
@@ -3802,6 +3810,7 @@ class TMLE:
             nuisances = []
             for index, (folds, seed) in enumerate(draws):
                 with keeping_draw(folds, self) as kept:
+                    handles.append(kept)
                     nuisance, draw_extra = self._nuisances(
                         data, folds, scaler, config, intermediate_value, seed=seed
                     )
@@ -3820,7 +3829,7 @@ class TMLE:
         per_repeat: list[dict[str, ParameterEstimate]] = []
         repeats: list[RepeatFit] = []
         details: list[CVTargeting | None] = []
-        for nuisance, seed in zip(nuisances, draw_seeds, strict=True):
+        for index, (nuisance, seed) in enumerate(zip(nuisances, draw_seeds, strict=True)):
             # ``_retarget_detailed`` applies ``_inference_status`` to what it returns, and to
             # both fold-level reports, so ``per_repeat``, ``median_estimates``,
             # ``result.repeats`` and ``result.cv_targeting`` all carry it.
@@ -3834,8 +3843,10 @@ class TMLE:
                 g_bounds_conditional=config.g_bounds_conditional,
                 classification=classification,
             )
-            # The record is read before the median, so each draw keeps its own status.
-            estimates, fluctuations, detail, draw_record = self._targeted_draw(data, retarget)
+            # The record is read before the median, so each draw keeps its own status. A
+            # targeting step that refits a nuisance (a reduced regression) files into the draw.
+            with reopened(handles[index] if handles else None):
+                estimates, fluctuations, detail, draw_record = self._targeted_draw(data, retarget)
             per_repeat.append(estimates)
             repeats.append(
                 RepeatFit(

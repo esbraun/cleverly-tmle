@@ -53,6 +53,9 @@ KEY_FIELDS = (
     "cause",
     "horizon",
     "component",
+    "stratum",
+    "round",
+    "term",
     "scope",
 )
 _FIELDS = frozenset((*KEY_FIELDS, "role"))
@@ -62,6 +65,42 @@ PICKLING_REFUSAL = (
     "the fitted {cls} cannot be pickled: {exc}. Fit with `n_jobs=1`, or without "
     "`keep_learners`."
 )
+
+
+CTMLE_REFUSAL = (
+    "`keep_learners=True` is not available on CTMLE: its collaborative search fits a "
+    "treatment mechanism per candidate covariate set on selection splits of its own, which "
+    "the kept keys and fold labels cannot name. Fit without `keep_learners`; "
+    "`result.ctmle_selection` records the candidate the search chose, and the selected "
+    "mechanism is fit on the analysis sample."
+)
+
+CONTINUOUS_REFUSAL = (
+    "{cls} fits its nuisances in the continuous-time survival engine, which does not keep "
+    "fold learners yet. Fit without `keep_learners`."
+)
+
+
+def refuse_keeping(text: str) -> None:
+    """Refuse ``keep_learners=True`` on a composition that cannot keep its learners.
+
+    Parameters
+    ----------
+    text : str
+        The refusal.
+
+    Raises
+    ------
+    MethodConfigurationError
+        Always.
+    """
+    from ..exceptions import MethodConfigurationError, RefusalReason
+
+    raise MethodConfigurationError(
+        text,
+        reason=RefusalReason.IMPLEMENTATION_GAP,
+        alternative="Fit without keep_learners.",
+    )
 
 
 class KeepingError(RuntimeError):
@@ -74,11 +113,17 @@ stores_opened = 0
 
 @dataclass
 class _Draw:
-    """The learners filed in one draw, by key and fold label."""
+    """The learners filed in one draw, by key and fold label.
+
+    ``learners`` is created with the draw and refreshed in place each time a block of the
+    draw closes, so a nuisance container that holds it before the targeting step's fits
+    still holds every fit of the draw afterwards.
+    """
 
     folds: Folds | None
     entries: dict[tuple[Any, Any], tuple[str, Any]] = field(default_factory=dict)
     learners: FittedLearners | None = None
+    rounds: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -278,11 +323,59 @@ def draw(folds: Folds | None, owner: object) -> Iterator[DrawHandle | None]:
             yield DrawHandle(record)
         return
     assert frame.store is not None
-    record = _Draw(folds=folds)
+    from .kept import FittedLearners
+
+    record = _Draw(folds=folds, learners=FittedLearners({}))
     frame.store.draws.append(record)
     with _entered(replace(frame, sink=record.entries, folds=folds, fields=(), label=())):
         yield DrawHandle(record)
-    record.learners = _collect(record)
+    _collect(record)
+
+
+@contextmanager
+def reopened(handle: DrawHandle | None) -> Iterator[None]:
+    """Run more fits of a draw whose nuisance block has closed: its targeting step.
+
+    Parameters
+    ----------
+    handle : DrawHandle or None
+        What :func:`draw` yielded.
+
+    Yields
+    ------
+    None
+        Nothing.
+    """
+    frame = _FRAME.get()
+    if handle is None or frame is None or frame.mode != "keep":
+        yield
+        return
+    record = handle._draw
+    with _entered(replace(frame, sink=record.entries, folds=record.folds, fields=(), label=())):
+        yield
+    _collect(record)
+
+
+def next_round(name: str) -> int | None:
+    """The number of the next round of an iterated nuisance fit in this draw, from ``0``.
+
+    Parameters
+    ----------
+    name : str
+        The iteration, such as ``"reduced"``.
+
+    Returns
+    -------
+    int or None
+        ``None`` when nothing is kept.
+    """
+    frame = _FRAME.get()
+    if frame is None or frame.mode != "keep" or frame.sink is None:
+        return None
+    record = _current_draw(frame)
+    number = record.rounds.get(name, 0)
+    record.rounds[name] = number + 1
+    return number
 
 
 def _current_draw(frame: Frame) -> _Draw:
@@ -318,8 +411,8 @@ def set_draw_folds(folds: Folds) -> None:
         )
 
 
-def _collect(record: _Draw) -> FittedLearners:
-    from .kept import FittedLearners, FoldFits
+def _collect(record: _Draw) -> None:
+    from .kept import FoldFits
 
     grouped: dict[Any, dict[Any, Any]] = {}
     roles: dict[Any, str] = {}
@@ -330,12 +423,11 @@ def _collect(record: _Draw) -> FittedLearners:
                 "defect in cleverly"
             )
         grouped.setdefault(key, {})[label] = model
-    return FittedLearners(
-        {
-            key: FoldFits(dict(sorted(fits.items(), key=_label_order)), record.folds, roles[key])
-            for key, fits in grouped.items()
-        }
-    )
+    assert record.learners is not None
+    record.learners._learners = {
+        key: FoldFits(dict(sorted(fits.items(), key=_label_order)), record.folds, roles[key])
+        for key, fits in grouped.items()
+    }
 
 
 def _label_order(item: tuple[Any, Any]) -> tuple[int, tuple[int, ...]]:
