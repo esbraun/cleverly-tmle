@@ -158,13 +158,6 @@ class RieszRegimenFit(RegimenFit):
 # ------------------------------------------------------------------ the representers
 
 
-def _followed_at(data: LongitudinalData, plan: Plan, time: int) -> BoolArray:
-    """Rows whose observed treatment at node ``time`` is the regimen's assignment."""
-    observed = np.asarray(data.treatment[:, time - 1], dtype=float)
-    assigned = np.asarray(plan.values[:, time - 1], dtype=float)
-    return np.asarray(observed == assigned, dtype=bool)
-
-
 def analytic_regimen_representer(
     data: LongitudinalData,
     plan: Plan,
@@ -213,9 +206,10 @@ def analytic_regimen_representer(
         products.append((clever, counterfactual))
         treatment = np.asarray(mechanism.treatment[time - 1][plan.label], dtype=float)
         inverse = np.where(at_risk, 1.0 / np.where(at_risk, treatment, 1.0), 0.0)
-        factors = [
-            Component("treatment", np.where(_followed_at(data, plan, time), inverse, 0.0), inverse)
-        ]
+        # Followed through ``t``: on the rows at risk, which followed through ``t - 1``, it is
+        # ``A_t = d_t``, read from the shipped prefix scan, which dispatches on the node kind.
+        followed = np.asarray(masks.followed[:, time], dtype=bool)
+        factors = [Component("treatment", np.where(followed, inverse, 0.0), inverse)]
         if data.censoring_names:
             retention = np.asarray(mechanism.censoring[time - 1][plan.label], dtype=float)
             kept = np.where(at_risk, 1.0 / np.where(at_risk, retention, 1.0), 0.0)
@@ -336,9 +330,22 @@ def _fit_stage(
     if unsolved:
         _warn(
             f"the direct representer of {stage.text(label)} reached {MAX_SWEEPS:,} "
-            f"coordinate-descent sweeps without meeting its stopping rule on outer fold(s) "
-            f"{unsolved}. The point estimate stands; its interval, p-value and band are "
-            "withheld (riesz_score_unsolved).",
+            "coordinate-descent sweeps without meeting its stopping rule at the chosen "
+            f"penalty of outer fold(s) {unsolved}. The point estimate stands; its interval, "
+            "p-value and band are withheld (riesz_score_unsolved).",
+            ConvergenceWarning,
+            stacklevel=2,
+        )
+    searching = [
+        fold for fold, fit in enumerate(fits) if fit.converged and not fit.selection_converged
+    ]
+    if searching:
+        _warn(
+            f"the penalty search of the direct representer of {stage.text(label)} reached "
+            f"{MAX_SWEEPS:,} coordinate-descent sweeps on an inner fold of outer fold(s) "
+            f"{searching}, so a held-out loss of the search reads an unfinished solve. "
+            "The chosen penalty's representer is solved on the whole fold, and the "
+            "interval stands.",
             ConvergenceWarning,
             stacklevel=2,
         )
@@ -864,6 +871,115 @@ class RieszLTMLE(LTMLE):
         """
         if not self._direct:
             LTMLE._warn_on_truncation(draws)
+
+    def _preflight(self, data: Any, **declaration: Any) -> Any:
+        """The shipped preflight, the Riesz catalog's design refusals, and no in-sample remedy.
+
+        ``LTMLE`` offers an in-sample fit beside the remedy of a refusal about one outer
+        training fold (a regimen no unit follows, a level a training set lacks); a Riesz fit
+        refuses one (R-L1), so the sentence names the cross-fitting the fit requires instead.
+        Before any learner it refuses what the catalog refuses on the study route: a
+        survival, competing-risk or repeated outcome (R-X4), and an in-sample split (R-L1).
+
+        Parameters
+        ----------
+        data : Any
+            The panel.
+        **declaration : Any
+            The shipped preflight's keywords.
+
+        Returns
+        -------
+        _Preflight
+            The shipped preflight.
+
+        Raises
+        ------
+        LongitudinalError
+            Every refusal of the shipped preflight, reworded where it offered an in-sample fit.
+        CapabilityError
+            R-X4 on a survival, competing-risk or repeated outcome, and R-L1 on an in-sample
+            split.
+        """
+        from ..exceptions import LongitudinalError
+        from ..longitudinal.sequential import _CROSS_FIT_NODE_REMEDY
+        from ._refusals import R_X4
+
+        in_sample = (
+            "Fit in sample"
+            + _CROSS_FIT_NODE_REMEDY.split("Fit in sample", 1)[1].split("{alternative}", 1)[0]
+        )
+        try:
+            state = super()._preflight(data, **declaration)
+        except LongitudinalError as error:
+            refusal = error.refusal
+            if in_sample not in refusal.condition:
+                raise
+            condition = refusal.condition.replace(
+                in_sample, "A riesz_tmle fit is cross-fitted (R-L1), so "
+            )
+            raise LongitudinalError.from_refusal(replace(refusal, condition=condition)) from error
+        prepared = state.prepared
+        if prepared.is_survival or prepared.is_competing or prepared.is_repeated:
+            raise CapabilityError.from_refusal(R_X4)
+        if any(folds.is_single for folds, _ in state.draws):
+            raise CapabilityError.from_refusal(R_L1)
+        return state
+
+    def _plan_draw(
+        self,
+        state: Any,
+        plans: tuple[Any, ...],
+        unresolved: tuple[Any, ...],
+        folds: Folds,
+        learners: dict[str, Any],
+        counter: Any,
+        builder: Any,
+        **options: Any,
+    ) -> None:
+        """The shipped draw's fits, and a direct fit's minimum-distance solves.
+
+        A direct fit learns each node's representer on every outer training fold for each
+        regimen and horizon: ``inner_folds x |grid| + |grid|`` Lasso solves under
+        ``penalty="cv"``, as the point engine counts them, at each node up to the horizon.
+
+        Parameters
+        ----------
+        state : _Preflight
+            The resolved preflight.
+        plans : tuple
+            The resolved regimens.
+        unresolved : tuple
+            The tuned regimens the preview cannot resolve.
+        folds : Folds
+            The draw's folds.
+        learners : dict of str to Any
+            The draw's learners.
+        counter : FitCounter
+            The draw's counter.
+        builder : PlanBuilder
+            The record being built.
+        **options : Any
+            The shipped draw's keywords.
+        """
+        super()._plan_draw(state, plans, unresolved, folds, learners, counter, builder, **options)
+        strategy = self.representer
+        if not isinstance(strategy, DirectRiesz) or options.get("replicates", 0):
+            return
+        from .._planned_fits import Count
+        from .min_distance import APPENDIX_GRID, GRID
+
+        grid = APPENDIX_GRID if strategy.tuning == "appendix" else GRID
+        searched = len(grid) if strategy.penalty == "cv" else 1
+        inner = int(strategy.inner_folds) * searched if strategy.penalty == "cv" else 0
+        nodes = sum(int(horizon) for horizon in state.horizons) * (len(plans) + len(unresolved))
+        builder.add(
+            "representer",
+            "minimum-distance Lasso solves of the direct representer: each regimen's penalty "
+            "path at every node, on every inner fold and on each outer training fold",
+            "minimum-distance Lasso",
+            Count(fits=nodes * folds.n_folds * (inner + searched)),
+        )
 
     def _plan_fits_mechanism(self, prepared: LongitudinalData, plans: Sequence[Plan]) -> bool:
         """Whether the fit fits a mechanism: the analytic route does, the direct route does not."""

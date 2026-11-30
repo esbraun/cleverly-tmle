@@ -244,8 +244,11 @@ def _notes(check: NuisanceDiagnostics) -> list[Note]:
         notes.append(note("collaborative_model", texts["collaborative_model"]))
     if check.treatment_role == "declared_treatment_law":
         notes.append(note("declared_treatment", texts["declared_treatment"]))
-    if check.treatment_omission is not None:
+    if check.representers and check.treatment_omission is not None:
+        notes.append(note("representer_only", texts["representer_only"]))
+    elif check.treatment_omission is not None:
         notes.append(note("classifier_ratio", texts["classifier_ratio"]))
+    notes.extend(representer_notes(check.representers))
     if is_labelled(check.inference):
         sentences = status_record(check.inference).plain_reason
         if not supplies_inference(check.inference):
@@ -385,3 +388,51 @@ def report_repr(model: NuisanceModelReport) -> str:
         if value is not None and math.isfinite(value):
             facts.append((label, f"{value:.3f}"))
     return short_repr("NuisanceModelReport", facts)
+
+
+def representer_notes(rows: Any) -> list[Note]:
+    """The notes a Riesz fit's representer rows add to a model check (plan 6.5).
+
+    Parameters
+    ----------
+    rows : tuple of RepresenterRow
+        The check's representer rows.
+
+    Returns
+    -------
+    list of Note
+        Nothing for a fit of another method.
+    """
+    if not rows:
+        return []
+    texts = vocabulary.NOTE_TEXTS
+    largest = max(row.max_abs for row in rows)
+    share = min(row.ess_share for row in rows)
+    notes = [
+        note(
+            "representer",
+            texts["representer"].format(largest=f"{largest:.3g}", share=f"{share:.2f}"),
+        )
+    ]
+    sentences = []
+    for row in rows:
+        where = f"member {row.member}, stage {row.stage}" + (
+            f" of regimen {row.regimen}" if row.regimen is not None else ""
+        )
+        if row.extreme:
+            sentences.append(
+                f"The representer of {where} has extreme weights (largest {row.max_abs:.3g}, "
+                f"effective share {row.ess_share:.2f}, one row's share {row.leverage:.2f})."
+            )
+        if row.loss_improved is False:
+            sentences.append(
+                f"The held-out Riesz loss of {where} does not improve on the zero representer "
+                "or the cell column alone, so the learned representer may not fit its functional."
+            )
+    if sentences:
+        notes.append(
+            note(
+                "representer_flag", texts["representer_flag"].format(sentences=" ".join(sentences))
+            )
+        )
+    return notes

@@ -1564,6 +1564,9 @@ T3_MODEL_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "fit_status": "note",
         "selection": "note",
         "split_ratio": "note",
+        "representer": "note",
+        "representer_flag": "warning",
+        "representer_only": "note",
     }
 )
 NOTE_CODES = MappingProxyType({**NOTE_CODES, **T3_MODEL_NOTE_CODES})
@@ -1616,6 +1619,16 @@ T3_MODEL_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "Each split fits its own models. The SD between splits and the reported {label} "
             "are on the estimate's inference scale (the log scale for a ratio); their ratio "
             "is a description, and no threshold applies."
+        ),
+        "representer": (
+            "The Riesz representer, the weight on each stage's residual, is described in "
+            "representer_frame(), one row per member and stage: its largest weight is {largest} "
+            "and its smallest effective sample share {share}."
+        ),
+        "representer_flag": "{sentences}",
+        "representer_only": (
+            "A direct Riesz representer is learned without a treatment, censoring or "
+            "missingness model, so none is listed; representer_frame() describes the weights."
         ),
     }
 )
@@ -4925,6 +4938,13 @@ BALANCE_WEIGHT_TEXTS: Final[Mapping[tuple[str, bool], str]] = MappingProxyType(
             "group's arm over that of their own{limits}. Before weighting, units count as "
             "the data's weights say."
         ),
+        ("representer", False): (
+            "After weighting, each unit counts as {own}. Before weighting, every unit counts once."
+        ),
+        ("representer", True): (
+            "After weighting, each unit counts as its data weight times {own}. Before "
+            "weighting, units count as the data's weights say."
+        ),
     }
 )
 #: The words for the probabilities, by whether the fit estimated them or the data declared them.
@@ -4947,6 +4967,14 @@ BALANCE_PROBABILITY_WORDS: Final[Mapping[str, Mapping[str, str]]] = MappingProxy
                 "alike on it",
             }
         ),
+        "representer": MappingProxyType(
+            {
+                "own": "the learned Riesz representer of its own arm's mean",
+                "prob": "the learned representer",
+                "weights": "the learned representer's weights",
+                "cause": "the learned representer has not made the groups alike on it",
+            }
+        ),
     }
 )
 #: Where the probabilities come from.
@@ -4957,6 +4985,10 @@ BALANCE_SOURCE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "The probabilities are the ones the data declare; no treatment model was fitted."
         ),
         "out_of_fold": "The probabilities are out-of-fold predictions.",
+        "representer": (
+            "The weights are the out-of-fold Riesz representer the direct fit learned, which "
+            "fits no treatment model."
+        ),
         "repeats": (
             "The probabilities are the first of {repeats} cross-fitting repeats' out-of-fold "
             "predictions."

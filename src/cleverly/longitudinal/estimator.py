@@ -3473,12 +3473,16 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                 ),
             )
         if not self.data.reports_curve:
+            # A riesz_tmle fit refuses a panel of outcome columns (R-X4), so it is not offered.
+            riesz = self.fitted_method == "riesz_tmle"
             raise CapabilityError(
                 f"this fit has one end-of-study outcome ({self.data.outcome_name!r}), so "
                 "its report is a number and not a curve.",
                 reason=RefusalReason.DIFFERENT_ESTIMAND,
                 alternative=(
-                    "Pass one outcome column per time point, outcome=[...], to estimate a "
+                    "result.to_frame() is the report for this fit."
+                    if riesz
+                    else "Pass one outcome column per time point, outcome=[...], to estimate a "
                     "cumulative risk at every horizon. result.to_frame() is the report for "
                     "this fit."
                 ),
@@ -12641,8 +12645,13 @@ def longitudinal_truncation_refusal(result: Any) -> Refusal | None:
         The refusal of a collaborative (``SurvivalCTMLE``) or drift-corrected
         (``SurvivalDRTMLE``) fit, whose replay would rerun a step no study measures, or of
         a g-computation or g-formula fit, which reads no treatment mechanism. ``None``
-        when the method admits a curve.
+        when the method admits a curve. A ``riesz_tmle`` fit carries the Riesz record
+        (plan 6.2): its replay would rerun the shipped recursion, not its own targeting.
     """
+    if getattr(result, "fitted_method", None) == "riesz_tmle":
+        from ..riesz.assessment import truncation_refusal
+
+        return truncation_refusal(result)
     if getattr(result, "selection", None) is not None:
         from .collaborative import TRUNCATION_REFUSAL
 

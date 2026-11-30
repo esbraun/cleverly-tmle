@@ -18,6 +18,7 @@ question; none changes the quantity you asked for.
 | `GComputationMethod` | `"gcomp"` | sequential g-computation over time, a reference estimator | [analyses over time](longitudinal.md) |
 | `IPWMethod` | `"ipw"` | sequential inverse probability weighting over time, a reference estimator | [analyses over time](longitudinal.md) |
 | `ParametricGFormulaMethod` | `"parametric_gformula"` | the parametric g-formula over time | [analyses over time](longitudinal.md) |
+| `RieszTMLEMethod` | `"riesz_tmle"` | learn the weights of the correction directly, without a treatment model, for one treatment or over time | [what the package can estimate](capabilities.md) |
 
 The three reference estimators fit a longitudinal design or a time-to-event design on a grid of
 check times, and a point-treatment fit refuses them. Over time,

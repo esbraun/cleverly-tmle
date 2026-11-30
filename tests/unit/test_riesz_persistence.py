@@ -1,0 +1,375 @@
+"""Saving and loading a Riesz result, and its post-load validity check (plan 4.3 T-PROV, 4.5 T-PERSIST).
+
+A round trip keeps every stored artifact bit for bit: each stage record, the direct
+representer's coefficients and dictionaries, the estimates and curves, and a cached
+assessment. The check that :func:`cleverly.load` runs after unpickling refuses an artifact
+whose stage tree lost ``alpha_star``, a row set, a component or a product, holds its stages out
+of order, records another storage order, carries a score or curve its arrays do not give, or
+holds a type outside the checked set. Each refusal is a mutation of a real fit's artifact, so
+a check that stopped reading its field would let the mutated file load and fail here.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import types
+import warnings
+from collections.abc import Callable
+from functools import cache
+from typing import Any
+
+import numpy as np
+import pytest
+
+from cleverly import ATE
+from cleverly.estimators.serialize import dumps, loads
+from cleverly.exceptions import CleverlyError
+from cleverly.riesz import AnalyticRepresenter, RieszResult, RieszStageFit
+from cleverly.riesz.persistence import stage_groups, validate_loaded
+from tests.unit import test_riesz_direct as direct
+from tests.unit import test_riesz_longitudinal as longitudinal
+from tests.unit import test_riesz_mar as mar
+from tests.unit import test_riesz_parity as parity
+
+# ------------------------------------------------------------------ the fits
+
+
+@cache
+def _point(kind: str) -> Any:
+    frame = direct._arm_law(500, 3)[0]
+    if kind == "analytic":
+        return direct._fit(
+            frame,
+            representer=AnalyticRepresenter(),
+            treatment_learner=direct.LogisticRegression(max_iter=1000),
+        )
+    if kind == "direct":
+        return direct._fit(frame)
+    if kind == "repeats":
+        return direct._fit(frame, repeats=2)
+    if kind == "mar-analytic":
+        return mar._pair(mar._study().identify(ATE()))[0]
+    if kind == "mar-direct":
+        return mar._direct_ate()
+    if kind == "mtp-analytic":
+        return parity._pair(parity._dose_effect(), **parity._learners(), n_folds=4)[0]
+    if kind == "mtp-direct":
+        return direct._dose_fit(direct._pieces(direct._mapped(-10.0, 10.0)), direct.DOSE_SUPPORT)
+    raise AssertionError(kind)
+
+
+@cache
+def _regimen(kind: str) -> Any:
+    if kind == "direct":
+        return longitudinal._direct()
+    if kind == "weighted":
+        return longitudinal._pair("static")[1]
+    return longitudinal._covariate_pair()[1]
+
+
+POINT = (
+    "analytic",
+    "direct",
+    "repeats",
+    "mar-analytic",
+    "mar-direct",
+    "mtp-analytic",
+    "mtp-direct",
+)
+REGIMEN = ("direct", "weighted", "covariate")
+
+
+def _round_trip(result: Any) -> Any:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return loads(dumps(result))
+
+
+def _assert_same(left: Any, right: Any, path: str = "") -> None:
+    """Every field of two stored trees is equal, arrays bit for bit."""
+    if isinstance(left, np.ndarray):
+        assert isinstance(right, np.ndarray), path
+        assert left.dtype == right.dtype and left.shape == right.shape, path
+        assert np.array_equal(left, right, equal_nan=left.dtype.kind == "f"), path
+        return
+    if dataclasses.is_dataclass(left) and not isinstance(left, type):
+        assert type(left) is type(right), path
+        for item in dataclasses.fields(left):
+            _assert_same(getattr(left, item.name), getattr(right, item.name), f"{path}.{item.name}")
+        return
+    if isinstance(left, (tuple, list)):
+        assert len(left) == len(right), path
+        for index, (a, b) in enumerate(zip(left, right, strict=True)):
+            _assert_same(a, b, f"{path}[{index}]")
+        return
+    if isinstance(left, dict):
+        assert left.keys() == right.keys(), path
+        for key in left:
+            _assert_same(left[key], right[key], f"{path}[{key!r}]")
+        return
+    if isinstance(left, float) and np.isnan(left):
+        assert isinstance(right, float) and np.isnan(right), path
+        return
+    assert left == right, path
+
+
+def _stages(result: Any) -> tuple[RieszStageFit, ...]:
+    return tuple(stage for group in stage_groups(result) for stage in group.stages)
+
+
+# ------------------------------------------------------------------ T-PERSIST round trip
+
+
+@pytest.mark.parametrize("kind", POINT)
+def test_a_point_round_trip_keeps_every_artifact(kind: str) -> None:
+    result = _point(kind)
+    result.diagnostics.score_equations()
+    loaded = _round_trip(result)
+    assert isinstance(loaded, RieszResult)
+    _assert_same(result.stacks, loaded.stacks, "stacks")
+    for name, estimate in result.estimates.items():
+        other = loaded.estimates[name]
+        assert estimate.psi == other.psi
+        assert np.array_equal(estimate.influence_curve, other.influence_curve)
+        assert estimate.std_error == other.std_error or np.isnan(estimate.std_error)
+        assert estimate.inference == other.inference
+    assert (loaded.strategy, loaded.submodel, loaded.storage) == (
+        result.strategy,
+        result.submodel,
+        result.storage,
+    )
+    if kind.startswith("mtp"):
+        # A policy's maps are functions, which compare by identity across a round trip.
+        for name in ("identification", "provider", "protocol"):
+            assert getattr(loaded.identified_effect, name) == getattr(
+                result.identified_effect, name
+            )
+        assert type(loaded.identified_effect.estimand) is type(result.identified_effect.estimand)
+    else:
+        assert loaded.identified_effect == result.identified_effect
+    assert loaded.parameter_keys == result.parameter_keys
+    assert loaded.config.support_key == result.config.support_key
+    assert loaded.fitted_method == "riesz_tmle"
+    assert loaded.assessment_cache.keys() == result.assessment_cache.keys()
+    assert loaded.assessment_cache.keys()
+
+
+@pytest.mark.parametrize("kind", REGIMEN)
+def test_a_regimen_round_trip_keeps_every_artifact(kind: str) -> None:
+    result = _regimen(kind)
+    loaded = _round_trip(result)
+    for draw, repeat in enumerate(result.repeats):
+        for regimen, fit in repeat.fits.items():
+            other = loaded.repeats[draw].fits[regimen]
+            _assert_same(fit.stages, other.stages, f"{regimen}.stages")
+            assert np.array_equal(fit.influence_curve_scaled, other.influence_curve_scaled)
+            assert (fit.strategy, fit.submodel) == (other.strategy, other.submodel)
+    for name in result:
+        assert result[name].psi == loaded[name].psi
+        assert np.array_equal(result[name].influence_curve, loaded[name].influence_curve)
+
+
+# ------------------------------------------------------------------ T-PROV
+
+
+def test_the_stored_direct_representer_reproduces_its_arrays_after_a_load() -> None:
+    loaded = _round_trip(_point("direct"))
+    for stage in loaded.stacks[0]:
+        representer = stage.direct
+        # The stored coefficients, scales, knots and dictionaries, evaluated afresh.
+        assert np.array_equal(representer.evaluate(stage.level), stage.alpha)
+        assert np.array_equal(representer.evaluate(stage.level, stage.level), stage.alpha_star)
+    replay = loaded.replayability
+    assert replay.summarize_existing_artifacts
+    assert not replay.evaluate_stored_representer
+
+
+# ------------------------------------------------------------------ T-PERSIST refusals
+
+
+def _with_stage(result: Any, change: Callable[[RieszStageFit], RieszStageFit]) -> Any:
+    """``result`` with ``change`` applied to its first stored stage record."""
+    if isinstance(result, RieszResult):
+        first, *rest = result.stacks[0]
+        return dataclasses.replace(result, stacks=((change(first), *rest), *result.stacks[1:]))
+    return _with_fit(result, lambda fit: dataclasses.replace(fit, stages=_first(fit, change)))
+
+
+def _first(fit: Any, change: Callable[[RieszStageFit], RieszStageFit]) -> tuple[Any, ...]:
+    first, *rest = fit.stages
+    return (change(first), *rest)
+
+
+def _with_fit(result: Any, change: Callable[[Any], Any]) -> Any:
+    repeat = result.repeats[0]
+    regimen, fit = next(iter(repeat.fits.items()))
+    fits = {**repeat.fits, regimen: change(fit)}
+    repeats = (dataclasses.replace(repeat, fits=fits), *result.repeats[1:])
+    return dataclasses.replace(result, repeats=repeats)
+
+
+def _refused(result: Any, match: str) -> None:
+    blob = dumps(result)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with pytest.raises(CleverlyError, match=match):
+            loads(blob)
+
+
+def test_the_unmutated_artifacts_pass() -> None:
+    for kind in POINT:
+        validate_loaded(_point(kind))
+    for kind in REGIMEN:
+        validate_loaded(_regimen(kind))
+
+
+POINT_MUTATIONS: dict[str, tuple[Callable[[RieszStageFit], RieszStageFit], str]] = {
+    "alpha_star removed": (lambda s: dataclasses.replace(s, alpha_star=None), "alpha_star"),
+    "moment rows removed": (lambda s: dataclasses.replace(s, moment_rows=None), "moment_rows"),
+    "residual rows removed": (
+        lambda s: dataclasses.replace(s, residual_rows=None),
+        "residual_rows",
+    ),
+    "residual row outside the moment rows": (
+        lambda s: dataclasses.replace(s, moment_rows=np.zeros_like(s.moment_rows)),
+        "outside the moment rows",
+    ),
+    "observed product removed": (
+        lambda s: dataclasses.replace(s, omega_observed=None),
+        "omega_observed",
+    ),
+    "plug-in product removed": (
+        lambda s: dataclasses.replace(s, omega_plugin=None),
+        "omega_plugin",
+    ),
+    "observed product changed": (
+        lambda s: dataclasses.replace(s, omega_observed=2.0 * s.omega_observed),
+        "omega_observed is not alpha",
+    ),
+    "plug-in product changed": (
+        lambda s: dataclasses.replace(s, omega_plugin=2.0 * s.omega_plugin),
+        "omega_plugin is not alpha_star",
+    ),
+    "components removed": (lambda s: dataclasses.replace(s, components=()), "no component"),
+    "component dropped": (
+        lambda s: dataclasses.replace(s, components=s.components[1:]),
+        "components do not multiply",
+    ),
+    "stage index changed": (lambda s: dataclasses.replace(s, stage=1), "out of order"),
+    "paper index changed": (lambda s: dataclasses.replace(s, paper_index=0), "out of order"),
+    "score inconsistent": (
+        lambda s: dataclasses.replace(s, residual_source=s.residual_source[::-1].copy()),
+        "recomputed score",
+    ),
+    "foreign type": (
+        lambda s: dataclasses.replace(s, level=types.SimpleNamespace()),
+        "outside the checked set",
+    ),
+    "object array": (
+        lambda s: dataclasses.replace(s, folds=s.folds.astype(object)),
+        "outside the checked set",
+    ),
+    "diagnostics removed": (lambda s: dataclasses.replace(s, diagnostics=None), "diagnostics"),
+}
+
+
+@pytest.mark.parametrize("mutation", list(POINT_MUTATIONS))
+def test_a_mutated_point_artifact_is_refused_at_load(mutation: str) -> None:
+    change, match = POINT_MUTATIONS[mutation]
+    # The missing-outcome analytic fit has two components per stage, so dropping one changes
+    # the product; every other mutation reads any stage.
+    _refused(_with_stage(_point("mar-analytic"), change), match)
+
+
+def _with_estimate(result: Any, name: str, **changes: Any) -> Any:
+    estimates = {**result.estimates, name: dataclasses.replace(result.estimates[name], **changes)}
+    return dataclasses.replace(result, estimates=estimates)
+
+
+def _with_draw_psi(result: Any, name: str, shift: float) -> Any:
+    repeat = result.repeats[0]
+    psi = {**repeat.psi, name: repeat.psi[name] + shift}
+    return dataclasses.replace(
+        result, repeats=(dataclasses.replace(repeat, psi=psi), *result.repeats[1:])
+    )
+
+
+@pytest.mark.parametrize("kind", ["direct", "mar-analytic", "mtp-direct", "repeats"])
+def test_a_stage_plugin_its_estimate_does_not_give_is_refused(kind: str) -> None:
+    """review-5 m1: the stage arrays rebuild the stored estimate, not one derived from them.
+
+    A constant targeted plug-in keeps every stage score and the curve-mean identity, which
+    both read the stage arrays alone; only the rebuild against the stored estimate sees it.
+    """
+    result = _point(kind)
+    tampered = _with_stage(
+        result,
+        lambda s: dataclasses.replace(s, targeted_plugin=np.full_like(s.targeted_plugin, 0.9)),
+    )
+    _refused(tampered, "rebuilt from the stage arrays")
+
+
+def test_a_stored_estimate_or_curve_the_stages_do_not_give_is_refused() -> None:
+    result = _point("direct")
+    name = next(iter(result.estimates))
+    estimate = result.estimates[name]
+    _refused(_with_draw_psi(result, name, 1.0), "rebuilt from the stage arrays")
+    _refused(_with_estimate(result, name, psi=estimate.psi + 1.0), "reported estimate differs")
+    _refused(
+        _with_estimate(result, name, influence_curve=3.0 * np.asarray(estimate.influence_curve)),
+        "curve rebuilt from the stage arrays",
+    )
+
+
+def test_another_storage_order_is_refused() -> None:
+    _refused(dataclasses.replace(_point("direct"), storage="outermost_first"), "storage")
+
+
+def test_members_swapped_between_arms_are_refused() -> None:
+    result = _point("analytic")
+    zero, one = result.stacks[0]
+    swapped = (
+        dataclasses.replace(zero, components=one.components),
+        dataclasses.replace(one, components=zero.components),
+    )
+    _refused(dataclasses.replace(result, stacks=(swapped,)), "components do not multiply")
+
+
+def test_a_regimen_fit_with_its_stages_reordered_is_refused() -> None:
+    result = _regimen("direct")
+    reordered = _with_fit(result, lambda fit: dataclasses.replace(fit, stages=fit.stages[::-1]))
+    _refused(reordered, "out of order")
+
+
+def test_a_regimen_fit_with_the_products_of_two_stages_swapped_is_refused() -> None:
+    def swap(fit: Any) -> Any:
+        inner, outer = fit.stages[:2]
+        return dataclasses.replace(
+            fit,
+            stages=(
+                dataclasses.replace(inner, omega_observed=outer.omega_observed),
+                dataclasses.replace(outer, omega_observed=inner.omega_observed),
+                *fit.stages[2:],
+            ),
+        )
+
+    _refused(_with_fit(_regimen("direct"), swap), "omega_observed")
+
+
+def test_a_regimen_curve_its_stages_do_not_give_is_refused() -> None:
+    def shift(fit: Any) -> Any:
+        return dataclasses.replace(fit, influence_curve_scaled=fit.influence_curve_scaled + 1e-3)
+
+    _refused(_with_fit(_regimen("covariate"), shift), "recomputed curve")
+
+
+def test_a_riesz_result_with_no_stage_record_is_refused() -> None:
+    _refused(dataclasses.replace(_point("direct"), stacks=()), "no stage record")
+
+
+def test_a_shipped_result_is_not_read() -> None:
+    shipped = parity._pair(parity._study().identify(ATE()), **parity._learners())[1]
+    assert not stage_groups(shipped)
+    _assert_same(
+        shipped.estimates["ate"].influence_curve, _round_trip(shipped)["ate"].influence_curve
+    )

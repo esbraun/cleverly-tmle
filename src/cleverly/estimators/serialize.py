@@ -25,6 +25,12 @@ joblib dump of a result gets no check.
 
 Joblib uses pickle internally. Loading a file can execute arbitrary code and is safe only
 for artifacts from a trusted source produced in a compatible Python environment.
+
+After unpickling, :func:`load` and :func:`loads` run
+:func:`cleverly.riesz.persistence.validate_loaded`, which checks the stage records of a
+``method="riesz_tmle"`` result against the invariants of their format and raises
+:class:`~cleverly.exceptions.CleverlyError` when one fails. It runs after the stream has
+executed, so it is a validity check, not a decoder that limits what a file can run.
 """
 
 from __future__ import annotations
@@ -147,6 +153,9 @@ def _read(source: IO[bytes], *, operation: str) -> Any:
             # A bare artifact holds the result with no header.
             _check_result(first, operation=operation)
             warn_on_version_mismatch(None, stacklevel=4)
+            from ..riesz.persistence import validate_loaded
+
+            validate_loaded(first)
             return first
         saved = first.get("cleverly_version")
         warn_on_version_mismatch(saved, stacklevel=4)
@@ -157,6 +166,9 @@ def _read(source: IO[bytes], *, operation: str) -> Any:
             error.add_note(_payload_note(saved))
             raise
     _check_result(result, operation=operation)
+    from ..riesz.persistence import validate_loaded
+
+    validate_loaded(result)
     return result
 
 

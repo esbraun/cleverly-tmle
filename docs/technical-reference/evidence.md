@@ -421,6 +421,19 @@ forced empty path. The reporting-policy rows keep red cells where the evidence d
 support a stronger claim. Registration does not turn an observed limitation into an inherited
 binary theorem.
 
+`RieszTMLE` and `RieszLTMLE` (`method="riesz_tmle"`) estimate the registered targets through a
+Riesz-representer stage. An analytic fit whose twin is a shipped construction takes that
+construction's row, as [the support paragraph](riesz-tmle.md#catalog-refusals-and-evidence) says.
+Its four repeated-sampling studies are drafted and have not run, so the per-estimand rows of
+`method="riesz_tmle"` wait for their registration, and every other configuration reads
+experimental. The table gives the instruments that need no study and what each one cannot see.
+
+| instrument | what it checks | what it cannot see |
+| --- | --- | --- |
+| `tests/unit/test_riesz_exact.py` | on exact finite laws at the oracle nuisances, each stored curve equals the Gateaux derivative of its estimand, for two and three arms and the shift members. The stored stage arrays satisfy the product remainder per arm, and one right nuisance removes the bias. A flipped residual sign, a flipped arm representer and an observed-state plug-in each fail | the truth at a fitted learner, and coverage |
+| `tests/unit/test_riesz_parity.py`, `test_riesz_longitudinal.py` | an analytic point fit equals the shipped `TMLE` fit (the covariate submodel, `target_weights=True` for the weighted one, the joint MTP fit for shifts), and an analytic weighted regimen fit equals `LTMLE`, estimate and curve. A constant arm cell breaks parity by design | a direct representer, which has no shipped twin |
+| `tests/unit/test_riesz_persistence.py` | a loaded result's stage records rebuild every stored estimate and curve, and a tampered stage array, estimate or curve is refused | whether the stored arrays came from a good fit |
+
 ## Targeting and fitting options
 
 The options `step_bound=`, `step_search=` and `iterate=` have no registered study.

@@ -206,8 +206,8 @@ on draws that did not do the selecting.
 
 Identification is complete before nuisance fitting. Unsupported estimand/design/provider/method
 combinations fail at that boundary with a capability reason; a placeholder may not produce an
-estimate for graph, Riesz, EP, front-door, IV, mediation, or transport behavior that has not been
-implemented and evidenced. *Reconsider when* the corresponding work package supplies its
+estimate for graph, EP, front-door, IV, mediation, or transport behavior, or for a Riesz catalog
+cell, that has not been implemented and evidenced. *Reconsider when* the corresponding work package supplies its
 functional, method artifacts, persistence, and independent evidence.
 
 A conditional effect is a parameter only through a working model fixed before the fit. The
@@ -471,6 +471,12 @@ Loading therefore has pickle's arbitrary-code-execution risk and is restricted t
 artifacts in compatible dependency environments. *Reconsider when* a safe, estimator-agnostic
 format can represent arbitrary third-party sklearn-compatible models without weakening replay.
 
+A `riesz_tmle` result also passes a post-load validity check (`cleverly.riesz.persistence`): its
+stage records hold only the checked types, every declared array, innermost-first stages, products
+equal to the stored factors, and scores, curves and point estimates that the stored stage arrays
+reproduce. The check runs after cloudpickle has executed the stream, so it is not a security
+boundary and loading stays limited to trusted files.
+
 Only the version that wrote a saved artifact supports it. `result.save()` writes one gzip stream
 that holds a header pickle and then the result pickle. The header records `cleverly.__version__`.
 On a different version, `cleverly.load()` reads the header and warns with `VersionMismatchWarning`
@@ -727,6 +733,20 @@ variant whose derived equations require nuisance refits at the targeted state; d
 the cost and persistence behavior instead.
 
 ## Longitudinal, survival, and competing risks
+
+### Riesz-representer stages
+
+A `riesz_tmle` fit stores its stages innermost first: stored stage $j = 0, \dots, J-1$ is stage
+$J - j$ of Balkus et al., who count outermost first, and every record carries both indices. Each
+stage names two row sets: the moment rows $A_j$, on which its regression is fitted and its
+representer's moment is taken, and the residual rows $R_j \subseteq A_j$, over which its score
+sums. `omega_plugin[j]` sets only stage $j$ to its intervention state and multiplies the observed
+representers of the outer stages, so the plug-in update moves the current stage alone. A direct
+representer fits no treatment, censoring or missingness model, and no reader reconstructs one: a
+reader of a propensity refuses a direct fit (`DIRECT_NO_PROPENSITY`).
+`tests/unit/test_riesz_nested.py`, `test_riesz_mar.py`, `test_riesz_persistence.py` and
+`test_riesz_assessment.py` pin these rules. *Reconsider when* a target needs a stage whose
+residual rows are not inside its moment rows.
 
 Resolve dynamic rules and policy densities once, before fitting, into the plan's assignment matrix
 and policy arrays. A rule receives only the history available at its node, and a policy density

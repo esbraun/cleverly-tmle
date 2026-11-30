@@ -123,6 +123,11 @@ refused setup and the code the result records, and [truncation
 stability](../technical-reference/validation-methods.md#truncation-stability) covers the weight-cap
 curve of a guarded `DRTMLE` fit.
 
+A `method="riesz_tmle"` result checks itself as it loads: the stored weights must multiply to
+the stored products, and the scores recomputed from the stored arrays must equal the stored
+ones. A file that fails raises an error naming the first check, before you read any number from
+it.
+
 The saved file carries the answers of earlier checks (the assessment cache). A result you derive
 with `dataclasses.replace` does not. The cache key records the check and its arguments, and it
 records nothing about the result that answered them, so a derived result starts with an empty cache

@@ -2079,21 +2079,25 @@ sizes only the cluster sum is the delta-method variance of the row mean
 ## Riesz representation and nested targeted learning
 
 - Balkus, Testa & Hejazi (2026),
-  [*A Riesz Representer Perspective on Targeted Learning*](https://arxiv.org/abs/2604.21721),
-  arXiv:2604.21721v1. Equation (1) gives the single-stage Riesz EIF; Theorem 1 and
-  Corollary 1 on pages 5–6 give its general and conditional-mean forms; Theorem 2 on
-  pages 6–8 gives the sequential EIF with cumulative representer products; Algorithm 1
-  on pages 9–10 gives the nested TMLE order; Sections 5.1–5.2 instantiate point-treatment
-  means and longitudinal treatment regimes.
+  [*A Riesz Representer Perspective on Targeted Learning*](https://arxiv.org/abs/2604.21721v2),
+  arXiv:2604.21721v2 (18 Nov 2026). Theorem 1 and Corollary 1 (Section 3.1) give the
+  single-stage Riesz EIF; Theorem 2 (Section 3.2) gives the sequential EIF, indexed outermost
+  first, with prefix representer products; Remark 1 gives the cumulative form; Algorithm 1
+  gives the nested TMLE order; Remark 2 gives the remainder and its conditions; Sections
+  5.1–5.2 instantiate the missing-outcome mean, longitudinal regimens and modified treatment
+  policies. Version 1 (23 Apr 2026) never defines the outermost representer in Theorem 2 and
+  never targets the innermost stage in Algorithm 1; `cleverly` follows version 2.
 - Chernozhukov, Newey & Singh (2022),
-  [*Automatic Debiased Machine Learning of Causal and Structural Effects*](https://arxiv.org/abs/1809.05224),
-  *Econometrica* 90(3), 967–1027, DOI 10.3982/ECTA18515. Equation (2.4) gives the
+  [*Automatic Debiased Machine Learning of Causal and Structural Effects*](https://arxiv.org/abs/1809.05224v5),
+  *Econometrica* 90(3), 967–1027, DOI 10.3982/ECTA18515. The locators are those of
+  arXiv:1809.05224v5; the published numbering is unchecked. Equation (2.4) gives the
   orthogonal Riesz moment, equation (2.5) its product-bias identity, equations (3.1)–(3.2)
-  the cross-fitted debiased and targeted estimators, and equations (3.3), (3.6), and (3.7)
-  the dictionary moment, Gram matrix, and penalized minimum-distance Riesz learner.
+  the cross-fitted debiased and targeted estimators, equations (3.3), (3.6), and (3.7)
+  the dictionary moment, Gram matrix, and penalized minimum-distance Riesz learner, and
+  Appendix A its tuning rule.
 - Testa, Balkus & Hejazi, R package
   [`RieszCML`](https://github.com/nshlab/RieszCML) at commit
-  [`45e8d277`](https://github.com/nshlab/RieszCML/tree/45e8d277930cd0df4eb8a91a7c686ee4c6fdef09).
+  [`892c9b0`](https://github.com/nshlab/RieszCML/tree/892c9b0).
   `R/ComposedRieszCurve.R` and `R/riesz_tmle.R` are the pinned implementation locators
   for innermost-first storage, suffix cumulative products, sequential targeting, and the
   distinct intervention evaluation `alpha_star`. `tests/testthat/test-double-robustness.R`

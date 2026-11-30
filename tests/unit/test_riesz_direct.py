@@ -58,7 +58,9 @@ from cleverly.exceptions import (
     CapabilityError,
     CleverlyError,
     ConvergenceWarning,
+    DataError,
     MethodConfigurationError,
+    RefusalReason,
 )
 from cleverly.interventions import ModifiedPolicy, Piece, Piecewise, PolicySet, Shift, Support
 from cleverly.learners.crossfit import Folds, SplitPlan, random_partition
@@ -66,7 +68,6 @@ from cleverly.riesz import AnalyticRepresenter, DirectRiesz, min_distance
 from cleverly.riesz import direct as direct_module
 from cleverly.riesz._refusals import (
     DICTIONARY_LIMIT,
-    DIRECT_BALANCE_PENDING,
     DIRECT_NO_BOUND,
     DIRECT_NO_PROPENSITY,
     DIRECT_POLICY_CONDITION,
@@ -1593,8 +1594,6 @@ def test_a_direct_fit_refuses_the_propensity_readers_with_its_own_record() -> No
     for call, record in (
         (lambda: positivity_report(result), DIRECT_NO_PROPENSITY),
         (lambda: plotting.overlap(result), DIRECT_NO_PROPENSITY),
-        (lambda: covariate_balance(result), DIRECT_BALANCE_PENDING),
-        (lambda: plotting.balance(result), DIRECT_BALANCE_PENDING),
     ):
         with pytest.raises(CapabilityError) as raised:
             call()
@@ -1602,6 +1601,52 @@ def test_a_direct_fit_refuses_the_propensity_readers_with_its_own_record() -> No
         assert "NaturalCourseMean" not in str(raised.value)
     for mechanism in (None, True, False):
         assert truncation_refusal(result, mechanism) == DIRECT_NO_BOUND
+
+
+def test_a_direct_fit_balances_its_arms_under_the_learned_representer() -> None:
+    result = _ate()
+    balance = covariate_balance(result)
+    assert balance.representer and balance.cross_fitted and balance.limits is None
+    stages = result.stacks[0]
+    alpha = {float(stage.level): stage.alpha for stage in stages}
+    treatment = result.data.treatment
+    own = np.where(treatment == 1.0, alpha[1.0], alpha[0.0])
+    frame = _arm_law(600, 0)[0]
+    for row in balance.rows:
+        column = frame[row.covariate].to_numpy(dtype=float)
+        treated = np.average(column[treatment == 1.0], weights=own[treatment == 1.0])
+        control = np.average(column[treatment == 0.0], weights=own[treatment == 0.0])
+        assert row.mean_group_weighted == pytest.approx(treated, rel=1e-12)
+        assert row.mean_rest_weighted == pytest.approx(control, rel=1e-12)
+        # Mutation: the treated weighted by the control arm's representer at the control
+        # state, the inverse odds of the wrong arm, moves the means.
+        crossed = np.asarray(
+            stages[0].alpha_star if stages[0].level == 0.0 else stages[1].alpha_star
+        )
+        wrong = np.average(column[treatment == 1.0], weights=crossed[treatment == 1.0])
+        assert abs(wrong - treated) > 1e-6
+    assert "learned Riesz representer" in str(balance.summary())
+    for estimand in ("att", "atc"):
+        with pytest.raises(DataError) as raised:
+            covariate_balance(result, estimand=estimand)
+        assert raised.value.refusal.reason is RefusalReason.DIFFERENT_ESTIMAND
+    plotting.balance(result)
+
+
+def test_an_analytic_representer_balance_is_the_propensity_balance() -> None:
+    from cleverly.sensitivity.balance import _representer_balance
+
+    result = _fit(
+        _arm_law(600, 0)[0],
+        representer=AnalyticRepresenter(),
+        treatment_learner=LogisticRegression(max_iter=1000),
+    )
+    shipped = covariate_balance(result)
+    stacked = _representer_balance(result, shipped.threshold)
+    assert len(shipped.rows) == len(stacked.rows)
+    for left, right in zip(shipped.rows, stacked.rows, strict=True):
+        assert left.covariate == right.covariate
+        assert right.smd_weighted == pytest.approx(left.smd_weighted, rel=1e-10, abs=1e-12)
 
 
 # ------------------------------------------------------------------ m2, m3

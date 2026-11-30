@@ -58,6 +58,7 @@ MAP_ROWS: dict[str, str] = {
     "Continuous-time survival and competing risks": "Can I use the exact event times instead of a grid?",
     "Continuous-time longitudinal TMLE": "What if the treatment changes at visits that fall at different times for each person?",
     "DR-TMLE": "The default interval needs both models close to right. Can it hold when one is wrong?",
+    "Riesz-representer TMLE": "Can I learn the weights of the correction directly, without a treatment model?",
     "Adaptive-propensity IPTW": "Can I estimate with treatment weights alone (IPTW), with no outcome model?",
     "Adaptive TMLE for a trial with external data": "Can outside rows, such as a registry, sharpen a small trial's estimate, correcting for how they differ?",
     "Smoothed dose-response curve": "How does the average outcome change across a range of doses?",

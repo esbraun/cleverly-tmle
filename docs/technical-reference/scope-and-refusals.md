@@ -944,6 +944,38 @@ mechanism as the weight ([known treatment mechanism](point-treatment-tmle.md#kno
 `KNOWN_SCORE_ESTIMATED_REFUSAL`, `KNOWN_SCORE_NO_TARGET_REFUSAL`, `known_score_engine_refusal`
 and `known_score_reader_refusal` in `src/cleverly/data/known_mechanism.py` hold the texts.
 
+### Riesz-representer TMLE
+
+`method="riesz_tmle"` ([Riesz-representer TMLE](riesz-tmle.md)) refuses before any learner
+everything outside its catalog. The default is a refusal: a catalog cell runs only when its adapter
+is built, and any other cell raises `implementation_gap` naming
+[R2](../roadmap.md#r2-evidence-gated-riesz-catalog-expansion). The records live in
+`src/cleverly/riesz/_refusals.py`, and `tests/unit/test_riesz_refusals.py` pins each one.
+
+| trigger | code | what to do |
+| --- | --- | --- |
+| ATT or ATC (R-G1); a natural-course or attributable target (R-G2); a stochastic regime (R-G3); a marginal structural model (R-G4); a regime on a point treatment (R-G5); a policy outside the initial catalog (R-G6); a learned rule (R-G7); a treatment recorded on some rows (R-G8) | `implementation_gap`, R2 | fit `method='tmle'` |
+| a controlled direct effect (R-X2); a survival, competing-risk, horizon or separable target (R-X4); the kernel-smoothed dose-response curve (R-X5) | `implementation_gap`, R2 | fit `method='tmle'` |
+| an incremental or risk-ratio-tilt intervention (R-X1) | `api_redirection` | the target depends on the treatment mechanism and has no outcome-regression representer; fit `method='tmle'` or `method='ipsi'` |
+| a stage map that is not a finite linear combination of regression evaluations (R-X6) | `invalid_declaration` | declare a linear stage map |
+| a direct representer fitted in sample (R-D1) | `inference_gap`, R2 | keep cross-fitting on, or use `AnalyticRepresenter()` |
+| `DirectRiesz(target="cumulative")` (R-D2) | `implementation_gap`, R2 | use `target="stage"`, the default |
+| a direct representer beside a declared treatment, censoring or missingness learner (R-D3) | `invalid_declaration` | drop the mechanism learner, or use `AnalyticRepresenter()` |
+| a default direct dictionary above 4,096 columns in one stage (R-D4) | `implementation_gap`, R2 | declare a smaller history, pass `DirectRiesz(dictionary=...)`, which withholds the interval, or use `AnalyticRepresenter()` |
+| a longitudinal fit without cross-fitting (R-L1) | `implementation_gap`, R2 | keep cross-fitting on |
+| the full-refit bootstrap (R-O1), fold-evaluated or fold-targeted fits (R-O2), independent nuisance folds (R-O3) | `implementation_gap` or `inference_gap`, R2 | keep the default |
+| `submodel="weighted"` on a policy that loads a row in several score equations (R-O4) | `invalid_declaration` | use `submodel="covariate"` |
+| a provided representer without `alpha_star` at every stage (R-P1); a provided representer at fit, which is not built | `invalid_declaration`; `implementation_gap`, R2 | use `AnalyticRepresenter()` or `DirectRiesz()` |
+
+The assessment of a fit reads its own records. On a direct fit, which has no propensity, the
+propensity tables and plots, the overlap plot, the plug-in second moment, the truncation curve,
+the marginal sensitivity bounds and the missingness tilt refuse with `api_redirection` or
+`invalid_declaration`, and the balance over time of a direct regimen fit refuses with
+`implementation_gap`, R2. On an analytic fit the truncation curve, the marginal sensitivity bounds
+and the missingness tilt refuse with `implementation_gap`, R2, and simulated confounding refuses so
+on every Riesz fit. Each names `method='tmle'`. [Riesz TMLE fits](validation-methods.md#riesz-tmle-fits) states which operations
+run.
+
 ### Refutation runs
 
 The options that shape a refutation run refuse these declarations. The sampling, `split_plan=`

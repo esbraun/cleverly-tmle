@@ -99,9 +99,8 @@ class RieszStageFit:
     components : tuple of Component
         The factors whose product is ``alpha`` and ``alpha_star``: the treatment and, with
         a missing outcome, the observation factor of an analytic representer; one
-        ``"direct"`` factor for a learned one. ``Component`` is internal
-        (``cleverly.riesz.representers``) and not exported until the public custom
-        functional entry (R1, C6) settles it.
+        ``"direct"`` factor for a learned one, and the treatment and censoring factors of
+        an analytic regimen node.
     """
 
     member: str

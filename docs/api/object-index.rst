@@ -112,6 +112,7 @@ categorized API tables.
    cleverly.riesz.StageRows
    cleverly.riesz.RieszResult
    cleverly.riesz.RieszStageFit
+   cleverly.riesz.Component
    cleverly.ModelSpec
    cleverly.CrossFitting
    cleverly.SplitPlan
