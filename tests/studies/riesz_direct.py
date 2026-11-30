@@ -1,8 +1,8 @@
-r"""Draft evidence for the direct representer's consistency and coverage beside ``FLEX``.
+r"""Evidence for the direct representer's consistency and coverage beside ``FLEX``.
 
-R1 plan 5.3 (rev 6), freeze 1. **An undeclared draft**: not in the register, R = 4,800 from
-the pilots of :mod:`tests.studies.riesz_direct_pilot` (plan rev 8, 5.7), fixed before the
-declaration commit. No draw of the declared seeds has been seen.
+R1 plan 5.3 (rev 9), freeze 1. **Declared, not yet run or registered**: the declared run is
+``tests/canonical/riesz_direct/regenerate.py``. R = 4,800, sized from the pilots of
+:mod:`tests.studies.riesz_direct_pilot`. No draw of the declared seeds has been seen.
 
 **Laws** (:mod:`tests.studies._riesz_laws`): DL-point (a kinked outcome term outside
 ``FLEX``'s span at every finite knot count), DL-mar (DL-point with the outcome missing at

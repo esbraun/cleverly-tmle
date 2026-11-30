@@ -1,4 +1,4 @@
-"""The pilots of the ``riesz-direct`` draft (R1 plan 5.1, 5.3).
+"""The pilots of the ``riesz-direct`` study (R1 plan 5.1, 5.3).
 
 Pilots, not results. Two of them, on streams disjoint from every declared stream:
 

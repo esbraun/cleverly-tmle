@@ -1,4 +1,4 @@
-"""The pre-run design of the ``riesz-direct`` draft (R1 plan 5.1, 5.3).
+"""The pre-run design of the ``riesz-direct`` study (R1 plan 5.1, 5.3).
 
 Recomputed here: the truths of DL-point, DL-mar, DL-na and DL-mtp by two quadrature routes and
 against the plan; the exact projection of ``alpha_0`` on the default sieve at each rung's
@@ -17,6 +17,7 @@ from __future__ import annotations
 import functools
 import json
 import warnings
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -449,13 +450,14 @@ def test_the_calibration_family_passes_on_the_control_variate_leg_at_the_declare
 
 
 #: The calibration family's probability on the empirical leg at R (design review B3): below
-#: 0.95 up to the 40,000 ceiling, so a decline of the control-variate leg cannot be re-sized.
+#: 0.95 up to the 40,000 ceiling. The owner adopted the control-variate leg (2026-11-30); the
+#: empirical leg is reported beside it.
 EMPIRICAL_FAMILY = {4_800: 0.110, 12_000: 0.292, 40_000: 0.501}
 
 
 def test_the_empirical_leg_is_computed_beside_the_control_variate_leg() -> None:
-    """Reported for the owner's decision (plan rev 8, 5.1; design review B3): no R up to the
-    ceiling sizes the empirical leg."""
+    """Reported beside the adopted control-variate leg (plan 5.1; design review B3): no R up to
+    the ceiling sizes the empirical leg."""
     rows = _calibration_rows(_pilot(), "calibration", study.CALIBRATION_N)
     boot = sizing.bootstrap_ratios(rows, seed=study.SEED)
     for replicates, expected in EMPIRICAL_FAMILY.items():
@@ -813,3 +815,29 @@ def test_a_lost_draw_is_accounted_on_the_family_rule(family: str, legs: set[str]
         assert legs <= clauses
         if family == "root_n_and_efficiency":
             assert clauses == legs
+
+
+# ---------------------------------------------------------------------------- the declaration
+
+
+def test_the_record_lists_every_study_specific_module_before_the_run() -> None:
+    """The declared run's manifest hashes exactly ``modules``, so a missing one cannot be added
+    later (as ``test_study_provenance`` checks a registered study's manifest)."""
+    from tests.unit.test_study_provenance import _required_from
+
+    record = study.STUDY
+    required = _required_from(record.runner_module, record.properties_module)
+    assert "tests/studies/riesz_sizing.py" in required
+    assert required <= set(record.modules), sorted(required - set(record.modules))
+
+
+def test_the_declared_run_form_regenerates_the_study() -> None:
+    """The entry point is the declared run form, and the driver reads the declared sizes."""
+    import inspect
+
+    from tests.canonical.riesz_direct import regenerate
+
+    source = inspect.getsource(regenerate)
+    assert "from tests.canonical.declared_run import run" in source
+    assert (study.PRIMARY_REPLICATES, study.PRIMARY_N) == (1_200, study.CALIBRATION_N)
+    assert study.STUDY.artifacts.resolve() == Path(regenerate.__file__).resolve().parent

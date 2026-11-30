@@ -1,4 +1,4 @@
-"""Repeated-sampling properties of the ``riesz-direct`` draft (R1 plan 5.3).
+"""Repeated-sampling properties of the ``riesz-direct`` study (R1 plan 5.3).
 
 Draw groups, each on its own named stream (``stream_seed(record, "property_sample", law, n,
 replicate)``, fit seed under ``"fit_seed"``): one per law and rung, whose draw fits every arm of
