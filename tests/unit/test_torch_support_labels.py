@@ -3,9 +3,9 @@
 These tests need no PyTorch: a learner of :mod:`cleverly.learners.torch` constructs without it, and
 the classifier reads the class before any learner runs.
 
-An in-sample fit with a network in a nuisance slot, or among a Super Learner's candidates, carries
-the ``in_sample_network`` qualifier, which no row declares, so it reads experimental. Each check has
-a witness that the same fit with a parametric learner, or cross-fitted, keeps its row.
+The package labels no nuisance learner by name. A fit with a network reads the same key and row as
+the same fit with scikit-learn's own perceptron, an adaptive learner of the same kind, in-sample
+and cross-fitted alike.
 """
 
 from __future__ import annotations
@@ -14,20 +14,11 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from sklearn.calibration import CalibratedClassifierCV
-from sklearn.ensemble import StackingClassifier, VotingClassifier
+import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
-from sklearn.model_selection import GridSearchCV
+from sklearn.neural_network import MLPClassifier, MLPRegressor
 
-from cleverly._support import (
-    IN_SAMPLE_NETWORK,
-    IN_SAMPLE_NETWORK_REASON,
-    classify,
-    classify_key,
-    is_network_learner,
-    registered_rows,
-    support_for,
-)
+from cleverly._support import classify, classify_key
 from cleverly.estimators import TMLE
 from cleverly.learners import SuperLearner
 from cleverly.learners.torch import TorchMLPClassifier, TorchMLPRegressor
@@ -82,111 +73,37 @@ def _ltmle(n_folds: int, **learners: Any) -> LTMLE:
     return LTMLE({"always": 1, "never": 0}, n_folds=n_folds, **{**plain, **learners})
 
 
-class TestDetection:
-    def test_a_network_in_a_slot_a_library_or_a_pipeline(self) -> None:
-        from sklearn.pipeline import make_pipeline
-        from sklearn.preprocessing import StandardScaler
-
-        assert is_network_learner(TorchMLPRegressor())
-        assert is_network_learner(SuperLearner(library=[("mlp", TorchMLPClassifier())]))
-        assert is_network_learner(
-            SuperLearner(library=[LogisticRegression(), TorchMLPClassifier()])
-        )
-        assert is_network_learner(make_pipeline(StandardScaler(), TorchMLPRegressor()))
-        assert is_network_learner(GridSearchCV(TorchMLPClassifier(), {"lr": [1e-3, 1e-2]}))
-        assert is_network_learner(CalibratedClassifierCV(TorchMLPClassifier()))
-        assert is_network_learner(
-            StackingClassifier([("mlp", TorchMLPClassifier()), ("logit", LogisticRegression())])
-        )
-        assert is_network_learner(VotingClassifier([("mlp", TorchMLPClassifier())]))
-        # Witnesses: no network anywhere.
-        assert not is_network_learner(None)
-        assert not is_network_learner(LogisticRegression())
-        assert not is_network_learner(SuperLearner(library=[("logit", LogisticRegression())]))
-        assert not is_network_learner(SuperLearner())
-        # A helper class of the torch module is not a learner.
-        from cleverly.learners.torch._core import TrainingRecord
-
-        assert not is_network_learner(TrainingRecord(1, 1, (0.0,), ()))
-        assert not is_network_learner(GridSearchCV(LogisticRegression(), {"C": [1.0, 2.0]}))
-        assert not is_network_learner(StackingClassifier([("logit", LogisticRegression())]))
+def _same(network: Any, generic: Any) -> None:
+    assert network.key == generic.key
+    assert (network.row and network.row.id) == (generic.row and generic.row.id)
 
 
 class TestPointLabels:
-    def test_an_in_sample_network_fit_matches_no_row(self) -> None:
-        fit = _point(TMLE(cross_fit=False, outcome_learner=TorchMLPClassifier()))
-        assert IN_SAMPLE_NETWORK in fit.key.qualifiers
-        assert fit.row is None
-        support = support_for(fit, "influence_curve")
-        assert support.label == "experimental"
-        assert IN_SAMPLE_NETWORK_REASON in support.reason
+    @pytest.mark.parametrize("cross_fit", [False, True])
+    def test_a_network_outcome_learner_reads_as_a_generic_one(self, cross_fit: bool) -> None:
+        network = _point(TMLE(cross_fit=cross_fit, outcome_learner=TorchMLPClassifier()))
+        generic = _point(TMLE(cross_fit=cross_fit, outcome_learner=MLPClassifier()))
+        _same(network, generic)
 
-    def test_a_network_candidate_in_sample_matches_no_row(self) -> None:
-        library = SuperLearner(
-            library=[("mlp", TorchMLPClassifier()), ("logit", LogisticRegression())]
-        )
-        fit = _point(TMLE(cross_fit=False, treatment_learner=library))
-        assert IN_SAMPLE_NETWORK in fit.key.qualifiers and fit.row is None
+    def test_a_network_candidate_reads_as_a_generic_one(self) -> None:
+        def library(candidate: Any) -> SuperLearner:
+            return SuperLearner(library=[("mlp", candidate), ("logit", LogisticRegression())])
 
-    def test_the_parametric_witness_keeps_its_row(self) -> None:
-        fit = _point(TMLE(cross_fit=False, outcome_learner=LogisticRegression()))
-        assert IN_SAMPLE_NETWORK not in fit.key.qualifiers
-        assert fit.row is not None
+        network = _point(TMLE(cross_fit=False, treatment_learner=library(TorchMLPClassifier())))
+        generic = _point(TMLE(cross_fit=False, treatment_learner=library(MLPClassifier())))
+        _same(network, generic)
 
-    def test_a_cross_fitted_network_fit_keeps_its_row(self) -> None:
-        plain = _point(TMLE(cross_fit=True, outcome_learner=LogisticRegression()))
-        network = _point(TMLE(cross_fit=True, outcome_learner=TorchMLPClassifier()))
-        assert IN_SAMPLE_NETWORK not in network.key.qualifiers
-        assert network.row is not None and plain.row is not None
-        assert network.row.id == plain.row.id
-
-    def test_a_network_reduced_regression_of_dr_tmle_matches_no_row(self) -> None:
+    def test_a_network_reduced_regression_of_dr_tmle_reads_as_a_generic_one(self) -> None:
         from cleverly.estimators import DRTMLE
 
-        plain = _point(DRTMLE(cross_fit=False, reduced_outcome_learner=LinearRegression()))
-        fit = _point(DRTMLE(cross_fit=False, reduced_outcome_learner=TorchMLPRegressor()))
-        assert IN_SAMPLE_NETWORK not in plain.key.qualifiers
-        assert IN_SAMPLE_NETWORK in fit.key.qualifiers
-        assert fit.row is None
-
-    def test_a_subclass_of_a_network_counts(self) -> None:
-        class Mine(TorchMLPClassifier):
-            pass
-
-        Mine.__module__ = "user.models"
-        assert is_network_learner(Mine())
+        network = _point(DRTMLE(cross_fit=False, reduced_outcome_learner=TorchMLPRegressor()))
+        generic = _point(DRTMLE(cross_fit=False, reduced_outcome_learner=MLPRegressor()))
+        _same(network, generic)
 
 
 class TestLongitudinalLabels:
-    def test_an_in_sample_network_censoring_learner_leaves_the_plain_fit_s_row(self) -> None:
-        # Two nodes, where the plain in-sample fit lands on a row, so the network fit's missing
-        # row is the qualifier's doing.
-        plain = _longitudinal(_ltmle(1), nodes=2)
-        fit = _longitudinal(_ltmle(1, censoring_learner=TorchMLPClassifier()), nodes=2)
-        assert plain.row is not None
-        assert IN_SAMPLE_NETWORK in fit.key.qualifiers
-        assert fit.row is None
-        assert fit.nearest is not None and fit.nearest[0] == plain.row.id
-
-    def test_the_witnesses_keep_their_keys(self) -> None:
-        plain = _longitudinal(_ltmle(1))
-        crossfit = _longitudinal(_ltmle(2, censoring_learner=TorchMLPClassifier()))
-        assert IN_SAMPLE_NETWORK not in plain.key.qualifiers
-        assert IN_SAMPLE_NETWORK not in crossfit.key.qualifiers
-
-
-class TestLearnerNamedRows:
-    def test_no_registered_learner_named_row_shares_a_key_with_a_row_that_admits_it(self) -> None:
-        # A row that names a learner and a row that admits it on an overlapping key would both
-        # match one fit, and the classifier refuses that.
-        rows = registered_rows()
-        for named in (row for row in rows if row.learners):
-            for other in rows:
-                if other is named or not (
-                    named.key.is_covered_by(other.key) or other.key.is_covered_by(named.key)
-                ):
-                    continue
-                assert other.learners is not None and any(
-                    named.learners.get(role) is not cls  # type: ignore[union-attr]
-                    for role, cls in other.learners.items()
-                ), (named.id, other.id)
+    @pytest.mark.parametrize("n_folds", [1, 2])
+    def test_a_network_censoring_learner_reads_as_a_generic_one(self, n_folds: int) -> None:
+        network = _longitudinal(_ltmle(n_folds, censoring_learner=TorchMLPClassifier()), nodes=2)
+        generic = _longitudinal(_ltmle(n_folds, censoring_learner=MLPClassifier()), nodes=2)
+        _same(network, generic)

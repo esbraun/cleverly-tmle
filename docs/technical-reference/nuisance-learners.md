@@ -209,9 +209,11 @@ that the products of the errors are $o(n^{-1/2})$. Farrell, Liang and Misra (202
 3) prove such a rate for the exact empirical-risk minimizer over a growing ReLU network class;
 no theorem covers the network as the package trains it, with Adam and early stopping, and the
 default SiLU activation is outside that class. A
-cross-fitted fit needs no Donsker condition. An in-sample fit with a network in any slot, or among
-a Super Learner's candidates, carries the `in_sample_network` support qualifier, which no row
-declares, so its interval is experimental.
+cross-fitted fit needs no Donsker condition. An in-sample fit with an adaptive learner, such as a
+network, in any slot or among a Super Learner's candidates has no Donsker argument behind its
+interval, so cross-fitting (`n_folds` of 2 or more) is the supported route. The package labels no
+nuisance learner by name: a fit with a network reads the support row of the same fit with any other
+adaptive learner ([what the checks do not establish](#what-the-checks-do-not-establish)).
 
 ### Measured limits
 
@@ -255,7 +257,7 @@ describes one law; it does not show that the learner meets the rate condition on
 | the density and classifier routes | interval calibration of a point modified treatment policy through the classifier ratio, and through the binned density with an oracle hazard learner, which isolates the grid and the reading from the learner | the gated [density tails](method-evidence/mtp-density-tails.md) study |
 | weights reaching the learners | with linear and logistic learners, the plug-in from weighted nuisance fits is on target for the weighted population and the unweighted plug-in is not; R `tmle` agrees on the same samples | the gated [learned weighted point-treatment TMLE](method-evidence/learned-weighted-point-treatment-tmle.md) study |
 | the PyTorch perceptrons | a seed gives bitwise-equal fits and two seeds differ; the caller's random state and thread count are untouched; integer weights equal duplicated rows; the kept epoch is the validation minimum on a fixture that overfits; an interaction a linear model misses is learned | `tests/unit/test_torch_mlp.py`, run by the CI torch job |
-| network support labels | an in-sample fit with a network in a slot or a library reads no row, and the parametric and cross-fitted witnesses keep theirs; no learner-named row overlaps a row that admits its learner | `tests/unit/test_torch_support_labels.py` |
+| network support labels | a fit with a network in a slot, a library or a reduced regression reads the key and row of the same fit with scikit-learn's perceptron, in-sample and cross-fitted | `tests/unit/test_torch_support_labels.py` |
 | rule learners | interval calibration of the learned-rule value with the blip and weighted-classification learners | the gated [rule learners](method-evidence/learned-rule-learners.md) study |
 
 [Nuisance model quality](validation-methods.md#nuisance-model-quality) reports the loss,
