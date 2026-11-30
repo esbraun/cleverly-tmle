@@ -497,6 +497,7 @@ def covariate_balance(
     >>> over_time.average(over="history", diagnostic="feedback")["covariate"].tolist()
     ['L2']
     """
+    from ..riesz._refusals import DIRECT_BALANCE_PENDING
     from ..targets.population_intervention import NATURAL_COURSE_SUPPORT_REFUSAL
 
     refuse_augmented_trial(result, "covariate_balance", "report")
@@ -512,6 +513,8 @@ def covariate_balance(
         if not float(threshold) > 0.0:
             raise ValueError(f"threshold must be positive; got {threshold!r}")
         return balance_over_time(result, threshold=float(threshold))
+    if getattr(result.nuisance, "riesz", None) is not None:
+        raise CapabilityError.from_refusal(DIRECT_BALANCE_PENDING)
     if not result.nuisance.fits_treatment:
         raise CapabilityError.from_refusal(NATURAL_COURSE_SUPPORT_REFUSAL)
     data = result.data

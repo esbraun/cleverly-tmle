@@ -489,12 +489,18 @@ class RieszTMLE(TMLE):
         A stage group whose solve stopped short leaves the stored curve with a nonzero mean,
         so the point estimate is not the solution of the targeted estimating equation and
         the curve's spread does not describe it (``riesz_score_unsolved``). A direct
+        representer whose minimum-distance solve reached its sweep limit is not the minimizer
+        its rate theorem reads, and takes the same status. A direct
         representer on a dictionary that is not dense leaves a remainder term linear in the
         regression's error (``riesz_fixed_dictionary_plugin``, plan 2.7).
         """
         estimates, fluctuations, detail = super()._retarget_detailed(data, nuisance, **kwargs)
         applied: list[str] = []
-        if not all(fluctuation.converged for fluctuation in fluctuations.values()):
+        representer: DirectRepresenter | None = nuisance.riesz
+        solved = representer is None or all(
+            fit.converged for member in representer.members for fit in member.fits
+        )
+        if not solved or not all(f.converged for f in fluctuations.values()):
             applied.append(UNSOLVED)
         if nuisance.riesz is not None and nuisance.riesz.kind == "fixed":
             applied.append(FIXED_DICTIONARY)
@@ -554,7 +560,7 @@ class RieszTMLE(TMLE):
     def _summary_facts(self, result: TMLEResult) -> Any:
         facts = super()._summary_facts(result)
         strategy = getattr(result, "strategy", self.representer.kind)
-        return replace(
-            facts,
-            method=f"{facts.method}, {strategy} representer, {self.submodel} submodel",
-        )
+        # The summary names the analysis, not the update's internals: the weighted form is
+        # the one a reader must know about, as a weighted outcome regression.
+        update = ", weighted update" if self.submodel == "weighted" else ""
+        return replace(facts, method=f"{facts.method}, {strategy} representer{update}")

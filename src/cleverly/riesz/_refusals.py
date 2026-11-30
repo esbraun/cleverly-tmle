@@ -15,6 +15,9 @@ from .._refusal import Refusal, RefusalReason
 
 __all__ = [
     "DICTIONARY_LIMIT",
+    "DIRECT_BALANCE_PENDING",
+    "DIRECT_NO_BOUND",
+    "DIRECT_NO_PROPENSITY",
     "DIRECT_POLICY_CONDITION",
     "DIRECT_SUPPORT_CONDITION",
     "ENGINE_PENDING",
@@ -385,6 +388,41 @@ DIRECT_SUPPORT_CONDITION: Final[str] = (
     "which at J = 4 means six continuous columns, or five with four categorical levels, and at "
     "J = 5 (3,125 to 7,775 training rows) five continuous columns with two levels, or four "
     f"with seven. {RIESZ_FITTED_LEARNERS}"
+)
+
+#: A propensity report or overlap plot of a direct fit (plan 6.2, 6.3). The plan's pointers,
+#: ``nuisance_models()`` and ``plotting.weights()``, answer for a Riesz fit only in C6, so the
+#: alternative names the tails stored with each stage.
+DIRECT_NO_PROPENSITY: Final[Refusal] = Refusal(
+    RefusalReason.API_REDIRECTION,
+    "a direct fit has no propensity: its Riesz representer is learned without a treatment "
+    "mechanism, so there is no propensity to tabulate or plot.",
+    alternative=(
+        "Read the representer tails stored with each stage, result.stacks[0][k].diagnostics."
+        "tails: the largest and 99th-percentile weight, the effective sample share and the "
+        "leverage."
+    ),
+)
+
+#: Covariate balance of a direct fit: the representer-weighted form is not built yet.
+DIRECT_BALANCE_PENDING: Final[Refusal] = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "a direct fit has no propensity to weight the arms by, and covariate balance under the "
+    "representer's own weights (the balancing form of Chernozhukov, Newey and Singh 2022, "
+    "(3.9)) is not built yet.",
+    alternative=(
+        "Read the held-out moment balance stored with each stage, "
+        "result.stacks[0][k].diagnostics.direct.balance, or fit "
+        "representer=AnalyticRepresenter()."
+    ),
+    roadmap="R1",
+)
+
+#: A truncation curve of a direct fit (plan 6.2).
+DIRECT_NO_BOUND: Final[Refusal] = Refusal(
+    RefusalReason.INVALID_DECLARATION,
+    "a direct representer has no mechanism bound to vary.",
+    alternative="Read the representer tails stored with each stage's diagnostics instead.",
 )
 
 #: What the supported direct modified-treatment-policy row adds to its condition (plan 6.4).

@@ -159,7 +159,7 @@ class RieszStageFit:
         return np.where(self.residual_rows, self.omega_observed * residual, 0.0)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class RieszResult(TMLEResult):
     """A fitted Riesz-representer TMLE of a point-treatment effect.
 

@@ -1143,7 +1143,7 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         ),
         "riesz_fixed_dictionary_plugin": StatusRecord(
             plain_reason=(
-                "The weights were learned on a set of functions too small to approximate any "
+                "The weights were learned on a set of functions that may not approximate the "
                 "weight, so the estimate can keep a bias as large as the error of the outcome "
                 "model, and no valid standard error is available. Use the default set of "
                 "functions, or build the weights from a treatment model."
@@ -1177,15 +1177,17 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         ),
         "riesz_score_unsolved": StatusRecord(
             plain_reason=(
-                "The targeting step did not solve the equation of one stage on this sample, and "
-                "the fit's warning names the stage, so no valid standard error is available."
+                "The targeting step, or the fit of the weights, did not solve the equation of "
+                "one stage on this sample, and the fit's warning names the stage, so no valid "
+                "standard error is available."
             ),
             reason=(
                 "A Riesz-representer TMLE fit whose fluctuation stopped before solving a "
-                "stage's score equation reports no confidence interval, no p-value and no "
-                "standard error. The stored influence curve then has a nonzero mean and the "
-                "reported estimate is not the solution of the targeted estimating equation, so "
-                "the curve's spread does not describe it. The fit's warning and "
+                "stage's score equation, or whose direct representer's minimum-distance solve "
+                "reached its sweep limit, reports no confidence interval, no p-value and no "
+                "standard error. The stored influence curve then has a nonzero mean, or reads "
+                "a representer that is not the minimizer the rate theorem reads, so the "
+                "curve's spread does not describe it. The fit's warning and "
                 "score_equations() name the stage and the solver's failure. The point estimate "
                 "stands. The plug-in standard error of the targeted curve remains as a "
                 "diagnostic under plugin_std_error and plugin_interval. R2 in docs/roadmap.md "

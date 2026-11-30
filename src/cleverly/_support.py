@@ -2024,23 +2024,28 @@ def _named_axis(axis: str, key: SupportKey, row_key: SupportKey) -> str:
     ``None`` or a word, and its bare name otherwise (a value the fit lacks, a float, a tuple or
     a class name), so the reason never holds a full stop, a comma or a parenthesis inside the
     parentheses, and :func:`cleverly._summary._estimates.plain_support_reason` can still split
-    it.
+    it. When the estimation method differs too, an option the row's method does not have is
+    left out: it belongs to the fit's method, which the method axis already names, and the
+    axis reads its bare name when no other option differs.
     """
     if axis == "qualifiers":
         return f"qualifiers ({' and '.join(sorted(key.qualifiers ^ row_key.qualifiers))})"
     if axis != "options":
         return axis
     mine, theirs = dict(key.options), dict(row_key.options)
+    other_method = key.engine != row_key.engine
     named = []
     for name in sorted(mine.keys() | theirs.keys()):
         if name in mine and name in theirs and mine[name] == theirs[name]:
+            continue
+        if other_method and name not in theirs:
             continue
         value = mine.get(name)
         plain = isinstance(value, (bool, int, type(None))) or (
             isinstance(value, str) and value.isidentifier()
         )
         named.append(f"{name}={value!r}" if name in mine and plain else name)
-    return f"options ({' and '.join(named)})"
+    return f"options ({' and '.join(named)})" if named else axis
 
 
 def _sentence(text: str) -> str:

@@ -18,6 +18,7 @@ import dataclasses
 import itertools
 import math
 import pickle
+import time
 import warnings
 from collections.abc import Callable
 from functools import cache
@@ -38,6 +39,7 @@ from cleverly import (
     ModifiedTreatmentPolicy,
     PointTreatment,
     _support,
+    plotting,
 )
 from cleverly.bases import (
     Additive,
@@ -49,15 +51,24 @@ from cleverly.bases import (
     Tensor,
     UserBasis,
 )
+from cleverly.datasets import make_binary_outcome
 from cleverly.estimators import _nuisance
 from cleverly.estimators._nuisance import UnfittedPropensity
-from cleverly.exceptions import CapabilityError, MethodConfigurationError
+from cleverly.exceptions import (
+    CapabilityError,
+    CleverlyError,
+    ConvergenceWarning,
+    MethodConfigurationError,
+)
 from cleverly.interventions import ModifiedPolicy, Piece, Piecewise, PolicySet, Shift, Support
-from cleverly.learners.crossfit import SplitPlan, random_partition
+from cleverly.learners.crossfit import Folds, SplitPlan, random_partition
 from cleverly.riesz import AnalyticRepresenter, DirectRiesz, min_distance
 from cleverly.riesz import direct as direct_module
 from cleverly.riesz._refusals import (
     DICTIONARY_LIMIT,
+    DIRECT_BALANCE_PENDING,
+    DIRECT_NO_BOUND,
+    DIRECT_NO_PROPENSITY,
     DIRECT_POLICY_CONDITION,
     DIRECT_SUPPORT_CONDITION,
     R_D3,
@@ -77,6 +88,7 @@ from cleverly.riesz.min_distance import (
     APPENDIX_GRID,
     APPENDIX_OFFSET,
     GRID,
+    bounded,
     column_scales,
     coordinate_descent,
     fit_direct,
@@ -85,6 +97,8 @@ from cleverly.riesz.min_distance import (
     moments,
     penalty_level,
 )
+from cleverly.sensitivity.balance import covariate_balance
+from cleverly.sensitivity.positivity import positivity_report, truncation_refusal
 
 INF = float("inf")
 C2 = 0.1
@@ -1220,3 +1234,262 @@ def test_the_analytic_policy_label_is_the_shipped_one(
     for name_, estimate in analytic.estimates.items():
         assert estimate.support.label == shipped.estimates[name_].support.label
         assert estimate.support.row == shipped.estimates[name_].support.row
+
+
+# ------------------------------------------------------------------ B1: a problem with no minimizer
+
+
+@pytest.mark.parametrize(
+    ("gram", "moment", "edge"),
+    [
+        ([[1.0, 0.0], [0.0, 0.0]], [1.0, 0.5], 0.5),
+        ([[1.0, 1.0], [1.0, 1.0]], [1.0, 0.7], 0.15),
+    ],
+    ids=["zero column with a moment", "repeat that differs at the intervention state"],
+)
+def test_a_problem_is_bounded_exactly_when_its_penalty_covers_the_moment(
+    gram: Any, moment: Any, edge: float
+) -> None:
+    """Along ``v`` with ``G v = 0`` the loss falls when ``M' v > sum r |v|``: here at ``edge``.
+
+    The second case's direction ``(1, -1)`` has ``M' v = 0.3`` against ``2 r``, and the solver
+    itself diverges below the edge, so the test and the solve agree on both sides.
+    """
+    g, m = np.array(gram), np.array(moment)
+    for r, expected in ((0.9 * edge, False), (1.1 * edge, True)):
+        assert bounded(g, m, np.full(2, r)) is expected
+        solve = min_distance.coordinate_descent(g, m, np.full(2, r), max_sweeps=2_000)
+        if expected:
+            gradient = g @ solve.rho - m
+            assert solve.converged and np.all(np.abs(gradient) <= r + 1e-9)
+        else:
+            gradient = g @ solve.rho - m
+            assert not (solve.converged and np.all(np.abs(gradient) <= r + 1e-9))
+
+
+def test_a_moment_in_the_range_is_bounded_at_any_penalty() -> None:
+    assert bounded(np.array([[1.0, 1.0], [1.0, 1.0]]), np.array([1.0, 1.0]), np.zeros(2))
+    assert bounded(np.array([[1.0, 0.0], [0.0, 0.0]]), np.array([1.0, 0.0]), np.zeros(2))
+
+
+def test_a_dictionary_wider_than_the_cell_is_fitted_where_its_penalty_bounds_it() -> None:
+    """With more columns than cell rows the small grid values are unbounded, not the fit.
+
+    Three continuous covariates, 300 rows and two outer folds leave an inner fold's cell
+    fewer rows than the 65 columns: the smallest ``c1`` of some inner folds has no minimizer
+    and takes an infinite loss, a bounded one is chosen, and every solve converges.
+    """
+    frame = make_binary_outcome(n=300, seed=1)[0]
+    result = _fit(frame, adjustment=("W1", "W2", "W3"), n_folds=2)
+    fits = [fit for member in result.stacks[0][0].direct.members for fit in member.fits]
+    assert any(math.isinf(loss) for fit in fits for loss in fit.losses)
+    assert all(math.isfinite(fit.losses[fit.grid.index(fit.c1)]) for fit in fits)
+    assert all(fit.converged for fit in fits)
+    assert result.estimates["ate"].inference != "riesz_score_unsolved"
+
+
+def _empty_level_law(n: int = 800) -> pd.DataFrame:
+    """``W1`` binary with ``P(A = 1 | W1 = 1) = 0``: the treated cell never holds ``W1 = 1``."""
+    rng = np.random.default_rng(23)
+    w1 = (rng.uniform(size=n) < 0.5).astype(float)
+    w2 = rng.uniform(-1, 1, n)
+    a = np.where(w1 == 1.0, 0.0, (rng.uniform(size=n) < 0.5).astype(float))
+    y = (rng.uniform(size=n) < expit(0.3 * a + w2)).astype(float)
+    return pd.DataFrame({"W1": w1, "W2": w2, "A": a, "Y": y})
+
+
+@pytest.mark.parametrize("tuning", ["theorem", "appendix"])
+def test_a_level_the_cell_never_holds_is_refused_before_any_solve(tuning: str) -> None:
+    started = time.perf_counter()
+    with pytest.raises(CleverlyError, match=r"member '1' at stage 0 \(paper stage 1\)"):
+        _fit(_empty_level_law(), CounterfactualMean(), representer=DirectRiesz(tuning=tuning))
+    assert time.perf_counter() - started < 30.0
+
+
+def test_a_solve_at_its_sweep_limit_warns_and_withholds(monkeypatch: pytest.MonkeyPatch) -> None:
+    descent = min_distance.coordinate_descent
+
+    def capped(*args: Any, **kwargs: Any) -> Any:
+        return descent(*args, **(kwargs | {"max_sweeps": 1}))
+
+    monkeypatch.setattr(min_distance, "coordinate_descent", capped)
+    frame, _ = _arm_law(400, 24)
+    study = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
+    )
+    with pytest.warns(ConvergenceWarning, match="coordinate-descent sweeps"):
+        result = study.identify(ATE()).estimate(
+            method="riesz_tmle",
+            outcome_learner=LogisticRegression(max_iter=1000),
+            random_state=0,
+            n_folds=5,
+        )
+    assert result.estimates["ate"].inference == "riesz_score_unsolved"
+    assert not all(fit.converged for m in result.stacks[0][0].direct.members for fit in m.fits)
+
+
+# ------------------------------------------------------------------ M1: T-CF and T-DMAP
+
+
+def test_an_arm_representer_is_zero_at_every_other_arm_state() -> None:
+    representer = _ate().stacks[0][0].direct
+    for member in representer.members:
+        for state, values in member.at.items():
+            if state != member.level:
+                assert np.all(values == 0.0)
+        assert np.max(np.abs(member.alpha_star)) > 0.5
+
+
+def test_the_direct_ate_is_its_longhand_targeted_plug_in() -> None:
+    # Each arm's targeted plug-in moves by its own coefficient and representer only; a
+    # representer read at the wrong arm (cell_at returning 1) moves the other arm's plug-in.
+    result = _ate()
+    psi = 0.0
+    for stage in result.stacks[0]:
+        epsilon = float(np.ravel(stage.epsilon)[stage.column])
+        longhand = expit(logit(stage.initial_plugin) + epsilon * stage.alpha_star)
+        np.testing.assert_allclose(stage.targeted_plugin, longhand, rtol=0, atol=1e-12)
+        psi += (1.0 if stage.level == 1.0 else -1.0) * float(np.mean(longhand))
+    assert result.estimates["ate"].psi == pytest.approx(psi, abs=1e-12)
+
+
+@cache
+def _two_shifts() -> Any:
+    policies = [Shift(0.5, cap=None, name="up"), Shift(-0.2, cap=None, name="down")]
+    design = {"treatment": "D", "treatment_kind": "continuous", "treatment_support": DOSE_SUPPORT}
+    return _fit(_dose_law(400, 15), ModifiedTreatmentPolicy(policies), design=design)
+
+
+def test_a_policy_representer_is_read_at_each_policy_state() -> None:
+    result = _two_shifts()
+    representer = result.stacks[0][0].direct
+    ratio, ratio_at = result.nuisance.policies.ratio, result.nuisance.policies.ratio_at
+    levels = representer.history.levels
+    for k, member in enumerate(representer.members):
+        assert np.array_equal(ratio[:, k], representer.evaluate(member.level))
+        for s, state in enumerate(levels):
+            assert np.array_equal(ratio_at[:, s, k], representer.evaluate(member.level, state))
+        # Nonzero witnesses: the shifted dose differs from the observed one, and the two
+        # policies' states differ, so an unshifted or a swapped state moves the block.
+        assert np.max(np.abs(member.alpha_star - member.alpha)) > 1e-3
+        other = levels[1 - k]
+        assert np.max(np.abs(member.at[other] - member.alpha_star)) > 1e-3
+
+
+def _population_arms() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """A finite law over ``W1, W2, A`` in ``{0, 1}``: rows, weights, ``A`` and ``g``."""
+    cells = np.array([(w1, w2, a) for w1 in (0, 1) for w2 in (0, 1) for a in (0, 1)], dtype=float)
+    p_w = np.array([0.2, 0.3, 0.35, 0.15])[(2 * cells[:, 0] + cells[:, 1]).astype(int)]
+    g = expit(-0.4 + 0.9 * cells[:, 0] - 0.7 * cells[:, 1] + 0.5 * cells[:, 0] * cells[:, 1])
+    weight = p_w * np.where(cells[:, 2] == 1.0, g, 1.0 - g)
+    return cells[:, :2], weight / weight.sum(), cells[:, 2], g
+
+
+def _saturated_solve(observed: np.ndarray, star: np.ndarray, weights: np.ndarray) -> Any:
+    gram, moment = moments(observed, star, weights)
+    rho = np.linalg.lstsq(gram, moment, rcond=None)[0]
+    return observed @ rho, star @ rho
+
+
+def test_the_population_solve_on_a_saturated_dictionary_returns_the_arm_representer() -> None:
+    history, weights, a, g = _population_arms()
+    saturated = Tensor(Indicators("W1", (0, 1)), Indicators("W2", (0, 1)))
+    rows = np.ones(a.size, dtype=bool)
+    dictionary = fit_dictionary(
+        saturated, history, rows, names=("W1", "W2"), declared_continuous=(False, False), n_max=8
+    )
+    assert dictionary.kind == "saturated"
+    cells = {0.0: (a == 0.0).astype(float), 1.0: (a == 1.0).astype(float)}
+    history_record = direct_module.PointHistory(
+        ("W1", "W2"),
+        history,
+        (False, False),
+        (0.0, 1.0),
+        ("0", "1"),
+        {0.0: history, 1.0: history},
+        cells,
+        False,
+    )
+    for level in (0.0, 1.0):
+        observed = direct_module._columns(dictionary, history_record, level, None)
+        star = direct_module._columns(dictionary, history_record, level, level)
+        pi = g if level == 1.0 else 1.0 - g
+        alpha, alpha_star = _saturated_solve(observed, star, weights)
+        np.testing.assert_allclose(alpha, cells[level] / pi, rtol=0, atol=1e-12)
+        np.testing.assert_allclose(alpha_star, 1.0 / pi, rtol=0, atol=1e-12)
+        # Mutation: m evaluated at the observed state returns another alpha.
+        wrong, _ = _saturated_solve(observed, observed, weights)
+        assert np.max(np.abs(wrong - cells[level] / pi)) > 1e-3
+
+
+def test_the_population_solve_on_a_saturated_dictionary_returns_the_policy_ratio() -> None:
+    # D in {0, 1, 2} and the bijection d(a) = (a + 1) mod 3, so alpha_0(b, w) is
+    # P(A = d^{-1}(b) | w) / P(A = b | w).
+    rows = np.array([(w, d) for w in (0, 1) for d in (0, 1, 2)], dtype=float)
+    p_a = np.array([[0.5, 0.3, 0.2], [0.2, 0.3, 0.5]])
+    w_of, d_of = rows[:, 0].astype(int), rows[:, 1].astype(int)
+    weights = np.array([0.4, 0.6])[w_of] * p_a[w_of, d_of]
+    shifted = np.column_stack([rows[:, 0], (rows[:, 1] + 1) % 3])
+    dictionary = fit_dictionary(
+        Tensor(Indicators("W1", (0, 1)), Indicators("D", (0, 1, 2))),
+        rows,
+        np.ones(6, dtype=bool),
+        names=("W1", "D"),
+        declared_continuous=(False, True),
+        n_max=6,
+    )
+    record = direct_module.PointHistory(
+        ("W1", "D"), rows, (False, True), (0.0,), ("up",), {0.0: shifted}, {0.0: np.ones(6)}, True
+    )
+    observed = direct_module._columns(dictionary, record, 0.0, None)
+    star = direct_module._columns(dictionary, record, 0.0, 0.0)
+    alpha, _ = _saturated_solve(observed, star, weights)
+    truth = p_a[w_of, (d_of - 1) % 3] / p_a[w_of, d_of]
+    np.testing.assert_allclose(alpha, truth, rtol=0, atol=1e-12)
+    # Mutation: the unshifted dose at the intervention state gives alpha = 1.
+    unshifted, _ = _saturated_solve(observed, observed, weights)
+    assert np.max(np.abs(unshifted - truth)) > 1e-3
+
+
+# ------------------------------------------------------------------ M2: no propensity to report
+
+
+def test_a_direct_fit_refuses_the_propensity_readers_with_its_own_record() -> None:
+    result = _ate()
+    for call, record in (
+        (lambda: positivity_report(result), DIRECT_NO_PROPENSITY),
+        (lambda: plotting.overlap(result), DIRECT_NO_PROPENSITY),
+        (lambda: covariate_balance(result), DIRECT_BALANCE_PENDING),
+        (lambda: plotting.balance(result), DIRECT_BALANCE_PENDING),
+    ):
+        with pytest.raises(CapabilityError) as raised:
+            call()
+        assert raised.value.refusal == record
+        assert "NaturalCourseMean" not in str(raised.value)
+    for mechanism in (None, True, False):
+        assert truncation_refusal(result, mechanism) == DIRECT_NO_BOUND
+
+
+# ------------------------------------------------------------------ m2, m3
+
+
+def test_a_rare_arm_with_perfect_overlap_reads_no_tail() -> None:
+    rng = np.random.default_rng(25)
+    a = (rng.uniform(size=4000) < 0.05).astype(float)
+    record = tails(a / 0.05, np.ones(a.size, dtype=bool), np.ones(a.size))
+    assert record.ess_share == pytest.approx(1.0)
+    assert not record.extreme
+
+
+def test_every_fold_reads_the_whole_sample_column_kinds() -> None:
+    # W3 holds a third value on four rows, all in fold 0: fold 0's training rows hold two.
+    rng = np.random.default_rng(26)
+    n = 200
+    w3 = (rng.uniform(size=n) < 0.5).astype(float)
+    assignment = np.arange(n) % 4
+    w3[np.flatnonzero(assignment == 0)[:4]] = 2.0
+    history = np.column_stack([rng.uniform(-1, 1, n), w3])
+    dictionaries = direct_module.plan_dictionaries(
+        ("W1", "W3"), history, (False, False), Folds(assignment, 4), DirectRiesz()
+    )
+    assert {d.continuous for d in dictionaries} == {(True, True)}

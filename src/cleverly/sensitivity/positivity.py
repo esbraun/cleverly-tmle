@@ -65,6 +65,7 @@ from ..estimators.direct_effect import targeted_rows
 from ..estimators.targeting import build_submodel
 from ..exceptions import CapabilityError, DataError
 from ..inference.influence import median_estimates
+from ..riesz._refusals import DIRECT_NO_BOUND, DIRECT_NO_PROPENSITY
 from ..targets import TARGETS, parameter_stem
 from ..targets.population_intervention import NATURAL_COURSE_SUPPORT_REFUSAL
 from ..utils.bounds import g_bounds_for
@@ -657,6 +658,8 @@ def _refuse_unreportable(result: Any) -> None:
     """
     refuse_augmented_trial(result, "positivity_report", "report")
     refuse_continuous_survival(result, "positivity_report")
+    if getattr(result.nuisance, "riesz", None) is not None:
+        raise CapabilityError.from_refusal(DIRECT_NO_PROPENSITY)
     if not result.nuisance.fits_treatment:
         raise CapabilityError.from_refusal(NATURAL_COURSE_SUPPORT_REFUSAL)
     if result.data.is_continuous_treatment:
@@ -1259,6 +1262,11 @@ def truncation_axis(result: TMLEResult, mechanism: bool | None) -> bool:
     return bool(mechanism)
 
 
+def _refuse_direct_representer(result: TMLEResult, axis: bool) -> Refusal | None:
+    """Refuse either axis of a direct Riesz fit, which truncates no mechanism (plan 6.2)."""
+    return DIRECT_NO_BOUND if getattr(result.nuisance, "riesz", None) is not None else None
+
+
 def _refuse_observation_axis(result: TMLEResult, axis: bool) -> Refusal | None:
     """Refuse the mechanism axis on a fit with no mechanism in its clever covariate."""
     fitted = (
@@ -1367,6 +1375,7 @@ def _refuse_policy_ratio(result: TMLEResult, axis: bool) -> Refusal | None:
 #: resolved axis from :func:`truncation_axis`.  The names are the introspection contract,
 #: so a test pins the order without respelling a message.
 _TRUNCATION_RULES: tuple[tuple[str, Callable[[TMLEResult, bool], Refusal | None]], ...] = (
+    ("direct_representer", _refuse_direct_representer),
     ("observation_axis", _refuse_observation_axis),
     ("incremental", _refuse_incremental),
     ("natural_course", _refuse_natural_course),
