@@ -4,12 +4,17 @@ A pilot, not a result. :data:`PILOT_DRAWS` draws per rung (moderate, weak, sever
 on the stream ``riesz-weak-overlap-pilot`` (fit seed under ``"riesz-weak-overlap-pilot-fit"``),
 disjoint from every declared stream. Each unit fits both arms and appends one JSON line with
 each arm's three extreme-representer statistics, its ATE estimate, reported SE, coverage and
-CPU seconds. :func:`summarize` writes :data:`DRAWS_CSV` (one row per unit and arm), from which
+CPU seconds. The moderate rung is extended to 1,200 draws (:data:`DRAWS`, plan rev 7, 5.5),
+which sizes the coverage floor; the thresholds read the first 200 draws of each rung.
+:func:`summarize` writes :data:`DRAWS_CSV` (one row per unit and arm, with the oracle term
+``L`` regenerated from the draw's seed), from which
 :func:`~tests.studies.riesz_weak_overlap.thresholds_from_pilot` fixes the thresholds and the
-design test reads the response gates' pass probabilities::
+design test reads the response and coverage gates' pass probabilities::
 
     OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \\
     python -m tests.studies.riesz_weak_overlap_pilot --raw <scratch dir> --jobs <cores>
+    python -m tests.studies.riesz_weak_overlap_pilot --raw <scratch dir> --jobs <cores> \\
+        --rungs moderate --first 200 --last 1199   # the moderate extension
     python -m tests.studies.riesz_weak_overlap_pilot --raw <scratch dir> --summarize
 """
 
@@ -31,6 +36,9 @@ from tests.studies.evidence.seeds import stream_seed
 STREAM: Final = "riesz-weak-overlap-pilot"
 FIT_STREAM: Final = "riesz-weak-overlap-pilot-fit"
 PILOT_DRAWS: Final = 200
+#: The draws per rung: the moderate rung is extended to 1,200 draws on the same stream (plan
+#: rev 7, 5.5), which sizes the coverage floor; the thresholds read the first 200 per rung.
+DRAWS: Final[dict[str, int]] = {"moderate": 1_200, "weak": PILOT_DRAWS, "severe": PILOT_DRAWS}
 DRAWS_CSV: Final = Path(__file__).with_name("riesz_weak_overlap_pilot_draws.csv")
 
 
@@ -39,10 +47,15 @@ def unit_key(unit: tuple[str, int]) -> str:
     return f"{unit[0]}:{unit[1]}"
 
 
+def draw(rung: str, replicate: int) -> pd.DataFrame:
+    """Pilot draw ``replicate`` of ``rung``, regenerated from its seed."""
+    return laws.overlap_law(rung).draw(study.N, stream_seed(study.STUDY, STREAM, rung, replicate))
+
+
 def one(unit: tuple[str, int]) -> dict[str, Any]:
     """Fit both arms on one pilot draw and return their readings."""
     rung, replicate = unit
-    frame = laws.overlap_law(rung).draw(study.N, stream_seed(study.STUDY, STREAM, rung, replicate))
+    frame = draw(rung, replicate)
     seed = stream_seed(study.STUDY, FIT_STREAM, rung, replicate)
     arms = {}
     for arm in study.ARMS:
@@ -59,11 +72,16 @@ def one(unit: tuple[str, int]) -> dict[str, Any]:
 
 def summarize(raw: Path) -> pd.DataFrame:
     """Write :data:`DRAWS_CSV` and return it."""
-    rows = [
-        {"rung": record["rung"], "replicate": record["replicate"], "arm": arm, **reading}
-        for record in tools.read_raw(raw).values()
-        for arm, reading in record["arms"].items()
-    ]
+    rows = []
+    for record in tools.read_raw(raw).values():
+        rung, replicate = record["rung"], int(record["replicate"])
+        oracle = tools.arm_oracle(
+            laws.overlap_law(rung), draw(rung, replicate), study.TRUTHS[rung]
+        )[study.ESTIMAND]
+        for arm, reading in record["arms"].items():
+            rows.append(
+                {"rung": rung, "replicate": replicate, "arm": arm, **reading, "oracle": oracle}
+            )
     table = pd.DataFrame(rows).sort_values(["rung", "arm", "replicate"], ignore_index=True)
     table.to_csv(DRAWS_CSV, index=False, float_format="%.10g")
     return table
@@ -75,6 +93,7 @@ def main() -> None:
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     parser.add_argument("--first", type=int, default=0)
     parser.add_argument("--last", type=int, default=PILOT_DRAWS - 1)
+    parser.add_argument("--rungs", nargs="+", default=list(study.RUNGS))
     parser.add_argument("--summarize", action="store_true")
     arguments = parser.parse_args()
     if arguments.summarize:
@@ -82,8 +101,9 @@ def main() -> None:
     else:
         units = [
             (rung, r)
-            for r in range(arguments.first, min(arguments.last, PILOT_DRAWS - 1) + 1)
-            for rung in study.RUNGS
+            for r in range(arguments.first, arguments.last + 1)
+            for rung in arguments.rungs
+            if r < DRAWS[rung]
         ]
         tag = f"pilot_{arguments.first}_{arguments.last}"
         tools.run_units(units, one, unit_key, arguments.raw, arguments.jobs, tag)

@@ -14,6 +14,7 @@ stored direct fit that audits the pilot's statistic, against a live fit. The pil
 
 from __future__ import annotations
 
+import functools
 import json
 import warnings
 from typing import Any
@@ -395,20 +396,125 @@ def _pilot() -> pd.DataFrame:
     return pd.read_csv(pilot.DRAWS_CSV)
 
 
-def test_the_pilot_sizes_calibration_within_the_declared_r() -> None:
-    table = _pilot()
+def _calibration_rows(
+    table: pd.DataFrame, pilot_name: str, n: int
+) -> list[sizing.CalibrationDraws]:
     rows = []
     for law in study.LAWS:
-        group = table.loc[(table["pilot"] == "calibration") & (table["law"] == law)]
-        ratio, ratio_sd = sizing.se_ratio_bootstrap(
-            group["estimate"].to_numpy(), group["std_error"].to_numpy(), seed=study.SEED
-        )
+        group = table.loc[
+            (table["pilot"] == pilot_name) & (table["law"] == law) & (table["n"] == n)
+        ].sort_values("replicate")
+        estimand = study.GATED[law]
         rows.append(
-            sizing.CalibrationRow(law, len(group), ratio, ratio_sd, int(group["covered"].sum()))
+            sizing.CalibrationDraws(
+                law,
+                group["estimate"].to_numpy(float),
+                group["std_error"].to_numpy(float),
+                group["oracle"].to_numpy(float),
+                study.truth(law, estimand),
+                study.variance(law, estimand),
+                n,
+                group["covered"].to_numpy(bool),
+                group=law,
+            )
         )
-    sized = sizing.size_calibration(rows)
-    assert sized["R"] is not None and sized["R"] <= study.PROPERTY_REPLICATES, sized
-    assert not sized["extend"], sized
+    return rows
+
+
+#: The pilot's control-variate ratios (plan rev 8, 5.3), with the bootstrap SD the plan prints.
+CV_PILOT = {"dl_point": 0.9706, "dl_mar": 0.9660, "dl_mtp": 0.9832, "dl_na": 0.9719}
+#: The reported n trend at n = 1,000 and 2,000 (plan rev 8, 5.1; ``proto/review5/trend.py``).
+CV_TREND = {
+    1_000: {"dl_point": 0.917, "dl_mar": 0.947, "dl_mtp": 0.973, "dl_na": 0.957},
+    2_000: {"dl_point": 0.957, "dl_mar": 0.932, "dl_mtp": 0.986, "dl_na": 0.966},
+}
+
+
+def test_the_calibration_family_passes_on_the_control_variate_leg_at_the_declared_r() -> None:
+    rows = _calibration_rows(_pilot(), "calibration", study.CALIBRATION_N)
+    boot = sizing.bootstrap_ratios(rows, seed=study.SEED)
+    reading = sizing.family_probability(rows, study.PROPERTY_REPLICATES, seed=study.SEED, boot=boot)
+    for row in rows:
+        assert reading["ratios"][row.name] == pytest.approx(CV_PILOT[row.name], abs=5e-4)
+        bias = sizing.standardized_bias(row)
+        assert abs(bias) <= 0.05, (row.name, bias)
+        assert sizing.coverage_centre_consistent(row, reading["ratios"][row.name], bias), row.name
+    assert reading["family"] >= sizing.FAMILY_TARGET, reading
+    assert sizing.size_family(rows, seed=study.SEED)["R"] <= study.PROPERTY_REPLICATES
+
+
+def test_the_empirical_leg_is_computed_beside_the_control_variate_leg() -> None:
+    """Reported for the owner's decision (plan rev 8, 5.1): a decline re-sizes on this leg."""
+    rows = _calibration_rows(_pilot(), "calibration", study.CALIBRATION_N)
+    reading = sizing.family_probability(
+        rows, study.PROPERTY_REPLICATES, seed=study.SEED, leg="empirical"
+    )
+    assert 0.0 <= reading["family"] < sizing.FAMILY_TARGET
+    agreement = sizing.agreement_z(rows, seed=study.SEED)
+    assert all(abs(z) <= sizing.AGREEMENT_SDS for z in agreement.values()), agreement
+
+
+def test_the_control_variate_trend_is_the_reported_one() -> None:
+    table = _pilot()
+    for n, expected in CV_TREND.items():
+        for row in _calibration_rows(table, "representer", n):
+            ratio = sizing.cv_ratio(row.estimate, row.std_error, row.oracle, row.var_eff, n)
+            assert ratio == pytest.approx(expected[row.name], abs=1e-3), (n, row.name)
+
+
+def _frames(law: str) -> Any:
+    return (
+        pilot.draw(("calibration", law, study.CALIBRATION_N, r)) for r in range(pilot.PILOT_DRAWS)
+    )
+
+
+@functools.cache
+def _moments(law: str, mutate: str | None) -> sizing.OracleMoments:
+    estimand = study.GATED[law]
+    if law == "dl_mtp":
+        return sizing.pooled_moments(
+            tools.dose_phi(f, study.DOSE_TRUTHS, mutate)[estimand] for f in _frames(law)
+        )
+    arm_law, truths = study.ARM_LAWS[law], study.ARM_TRUTHS[law]
+    return sizing.pooled_moments(
+        tools.arm_phi(arm_law, f, truths, mutate)[estimand] for f in _frames(law)
+    )
+
+
+@pytest.mark.parametrize("law", study.LAWS)
+def test_the_oracle_condition_holds_on_the_pilot_rows(law: str) -> None:
+    _pilot()
+    var_eff = study.variance(law, study.GATED[law])
+    reading = sizing.oracle_condition(_moments(law, None), var_eff)
+    assert reading["passed"], reading
+    # The two mutations the plan names must fail: the residual term dropped, var_eff x 0.96.
+    assert not sizing.oracle_condition(_moments(law, None), 0.96 * var_eff)["passed"]
+    assert not sizing.oracle_condition(_moments(law, "drop_residual"), var_eff)["passed"]
+    flipped = sizing.oracle_condition(_moments(law, "flip_control"), var_eff)
+    # A control-arm sign flip changes the variance and is caught; DL-mtp has no control arm,
+    # and flipping its shift term preserves the variance, the harmless kind of error.
+    assert flipped["passed"] is (law == "dl_mtp"), (law, flipped)
+
+
+def test_the_c1_edge_shares_are_reported() -> None:
+    _pilot()
+    selections = pd.read_csv(pilot.SELECTIONS_CSV)
+    top, bottom = max(selections["c1"]), min(selections["c1"])
+
+    def share(law: str, pilot_name: str, value: float, member: str, n: int) -> float:
+        group = selections.loc[
+            (selections["law"] == law)
+            & (selections["pilot"] == pilot_name)
+            & (selections["member"].astype(str) == member)
+            & (selections["n"] == n)
+        ]
+        return float(group.loc[group["c1"] == value, "count"].sum() / group["count"].sum())
+
+    # Plan rev 8, 5.1: the top value in 39% of DL-mar control-arm fits at n = 4,000 (78% at
+    # n = 1,000), the bottom value in every DL-mtp P-smooth fit.
+    assert share("dl_mar", "calibration", top, "0", 4_000) == pytest.approx(0.39, abs=0.01)
+    assert share("dl_mar", "representer", top, "0", 1_000) == pytest.approx(0.78, abs=0.01)
+    assert share("dl_mtp", "calibration", bottom, "smooth", 4_000) == pytest.approx(1.0, abs=0.01)
 
 
 def test_the_level_gate_passes_with_probability_95() -> None:

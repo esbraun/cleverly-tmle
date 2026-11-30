@@ -15,11 +15,15 @@ group, n, replicate)``, fit seed under ``"fit_seed"``):
 
 Ratios are read on the log scale. A fixed-dictionary arm's rows read the would-be interval.
 
-Verdicts (:func:`summarize_properties`): the shared calibration rule on the positives and an
-SE-ratio interval wholly below the band for C-invalid; the shared bias-row rule on
+Verdicts (:func:`summarize_properties`): calibration on the control-variate leg (plan rev 8,
+5.1; :func:`~tests.studies.riesz_sizing.cv_verdicts`, the empirical verdict kept beside it) on
+the positives, and its interval wholly below the band for C-invalid, with the leg's condition
+re-run on the run's rows (``oracle_condition``); the shared bias-row rule on
 ``union_bias`` (a positive's standardized-bias interval inside 0.25, a control's wholly
 outside); the coverage floor (exact 99% lower bound at least 0.90); the paired separation and
-detection check of :mod:`tests.studies.riesz_point`. The ``reported`` rows state no verdict.
+detection check of :mod:`tests.studies.riesz_point`. The ``reported`` rows state no verdict;
+nor do the reported readings: D-both's mean SE over A-both's per rung
+(``direct_analytic_se``) and the ``c1`` edge shares (``c1_edges``).
 
 The failure accounting's rules for ``coverage_floor`` and ``paired_separation`` are declared at
 the declaration commit, with the counts the pilots fix (:data:`PROPERTY_RULES` holds the shared
@@ -56,6 +60,7 @@ REPLICATES: Final = study.PROPERTY_REPLICATES
 FAILURE_BOUND: Final = study.FAILURE_BOUND
 PROPERTY_WITNESS: Final = property_verdicts.SAMPLE_WITNESS
 TRUTHS: Final = study.TRUTHS
+ROW_COLUMNS: Final[tuple[str, ...]] = (*tools.ORACLE_COLUMNS, *tools.EDGE_COLUMNS)
 
 #: The draw groups and their sizes.
 GROUPS: Final[tuple[tuple[str, int], ...]] = (
@@ -126,6 +131,8 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
     _, label, replicate, n, requested, _, fit_seed = key[0]
     group = _group(label)
     fits = {arm: tools.fit_arm(study.ARMS[arm], frame, fit_seed) for arm in _arms(group, n)}
+    phi = tools.arm_phi(study.LAW, frame, TRUTHS)
+    edges = {arm: tools.c1_edges(result) for arm, result in fits.items()}
     rows = []
     for family, name, role, arm, estimand in _cells(group, n):
         result = fits[arm]
@@ -147,6 +154,8 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
                 "requested_replicates": requested,
                 "failed_replicates": 0,
                 **reading,
+                **tools.oracle_columns(phi[estimand], laws.inference_truth(TRUTHS, estimand)),
+                **edges[arm],
             }
         )
     return rows
@@ -190,7 +199,7 @@ def generate_property_rows(
     written = set(zip(rows["property"], rows["cell"], strict=True))
     if written != declared:
         raise RuntimeError(f"cells {sorted(written ^ declared)} differ from the declaration")
-    return rows.loc[:, list(REPLICATE_COLUMNS)]
+    return rows.loc[:, [*REPLICATE_COLUMNS, *ROW_COLUMNS]]
 
 
 def separation_verdicts(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
@@ -225,22 +234,70 @@ def separation_verdicts(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
                 summary.loc[mask, "passed"] = bool(passed)
 
 
+def var_eff_of_cells() -> dict[str, float]:
+    """Each declared cell's efficient variance on its inference scale."""
+    return {
+        name: TRUTHS[f"var_{estimand}"]
+        for group, n in GROUPS
+        for _, name, _, _, estimand in _cells(group, n)
+    }
+
+
+def reported_rows(rows: pd.DataFrame) -> list[dict[str, Any]]:
+    """The reported readings: D-both's mean SE over A-both's per rung, and the ``c1`` edge shares."""
+    out: list[dict[str, Any]] = []
+    for n in study.LADDER:
+        for e in study.ESTIMANDS:
+            means = {
+                arm: float(rows.loc[rows["cell"] == study.cell(arm, e, n), "std_error"].mean())
+                for arm in ("A-both", "D-both")
+            }
+            out.append(
+                {
+                    "property": "direct_analytic_se",
+                    "cell": f"na__D-both_over_A-both_{e}_n{n}",
+                    "role": "diagnostic",
+                    "mean": means["D-both"] / means["A-both"],
+                    "passed": True,
+                }
+            )
+    for cell, group in rows.groupby("cell"):
+        if group["c1_low_edge"].isna().all():
+            continue
+        out.append(
+            {
+                "property": "c1_edges",
+                "cell": cell,
+                "role": "diagnostic",
+                "mean": float(group["c1_low_edge"].mean()),
+                "upper": float(group["c1_high_edge"].mean()),
+                "passed": True,
+            }
+        )
+    return out
+
+
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
-    """Every cell's verdict: calibration, union bias, coverage floor, separation, reported."""
+    """Every cell's verdict: calibration (the control-variate leg, C-invalid included), union
+    bias, coverage floor, separation, the oracle condition and the reported readings."""
     summary, rates = apply_shared_verdicts(rows, STUDY, rate_labels=())
     margins = STUDY.margins
-    control = (summary["property"] == "interval_calibration") & summary["cell"].str.endswith(
-        "__plugin_only_control"
-    )
-    summary.loc[control, "passed"] = (
-        summary.loc[control, "se_ratio_ci_upper"] < (margins.calibration_se_ratio[0])
+    conditions = sizing.cv_verdicts(
+        summary,
+        rows,
+        var_eff=var_eff_of_cells(),
+        seed_of=lambda cell: stream_seed(STUDY, "cv_calibration", cell),
+        coverage_band=margins.calibration_coverage,
+        se_band=margins.calibration_se_ratio,
     )
     bias_role_verdicts(summary, families=["union_bias"])
     floor = summary["property"] == "coverage_floor"
     summary.loc[floor, "passed"] = summary.loc[floor, "coverage_ci_lower"] >= margins.coverage_floor
     separation_verdicts(summary, rows)
     summary.loc[summary["property"] == "reported", "passed"] = True
-    return finish(summary, rates)
+    return finish(
+        sizing.with_extra_rows(summary, [conditions, pd.DataFrame(reported_rows(rows))]), rates
+    )
 
 
 #: The shared rules of the failure accounting; the custom families' rules are declared with

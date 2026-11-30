@@ -29,7 +29,7 @@ the lower bound is 0 when the interval holds 0, else its smaller absolute endpoi
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from typing import Any, Final
@@ -266,3 +266,417 @@ def proportion_gate(
         passing &= high <= upper
     nodes = _posterior_nodes(successes, pilot)
     return float(np.mean([binom.pmf(x[passing], replicates, p).sum() for p in nodes]))
+
+
+# ---------------------------------------------------------------------------- control variate
+#
+# R1 plan rev 8, 5.1 "Calibration statistic". Per draw the oracle linear term
+# ``L = psi_0 + P_n phi_0`` comes from the drawn rows alone (no fit), with ``phi_0`` the exact
+# efficient influence curve, and
+#
+#     SD_cv^2 = var_eff / n + Var(psi-hat - L) + 2 Cov(psi-hat - L, L),
+#
+# which on every sample equals ``Var(psi-hat) + (var_eff / n - Var(L))``: a control variate with
+# coefficient 1, unbiased for ``Var(psi-hat)`` if and only if ``n Var(L) = var_eff``. That
+# condition is checked directly (:func:`oracle_condition`). The reported SE enters only the
+# numerator, so the statistic cannot hide an SE deficit.
+
+#: The condition's tolerance on ``Var(phi_coded) / var_eff`` and on the mean in SEs (5.1).
+CONDITION_TOLERANCE: Final = 0.005
+CONDITION_MEAN_SES: Final = 4.0
+#: The agreement check between the empirical and control-variate ratios, a coarse cross-check.
+AGREEMENT_SDS: Final = 3.5
+
+
+@dataclass(frozen=True)
+class CalibrationDraws:
+    """One calibration row's draws: estimate, reported SE and oracle term on its scale.
+
+    Parameters
+    ----------
+    name : str
+        The row's cell.
+    estimate, std_error, oracle : ndarray
+        Per draw, in a draw order shared by every row of the same ``group``.
+    truth : float
+        ``psi_0`` on the row's scale.
+    var_eff : float
+        The efficient variance on that scale.
+    n : int
+        The sample size.
+    covered : ndarray
+        Per draw, whether the interval held the truth.
+    group : str
+        Rows of one group share draws and are resampled together.
+    """
+
+    name: str
+    estimate: np.ndarray
+    std_error: np.ndarray
+    oracle: np.ndarray
+    truth: float
+    var_eff: float
+    n: int
+    covered: np.ndarray
+    group: str = ""
+
+    @property
+    def draws(self) -> int:
+        """The pilot draws."""
+        return len(self.estimate)
+
+
+def cv_sd(estimate: np.ndarray, oracle: np.ndarray, var_eff: float, n: int) -> float:
+    """``SD_cv``: the control-variate SD of the estimator over the draws."""
+    residual = np.asarray(estimate, float) - np.asarray(oracle, float)
+    oracle = np.asarray(oracle, float)
+    variance = var_eff / n + residual.var(ddof=1) + 2.0 * np.cov(residual, oracle)[0, 1]
+    return float(np.sqrt(max(variance, 0.0)))
+
+
+def cv_ratio(
+    estimate: np.ndarray, std_error: np.ndarray, oracle: np.ndarray, var_eff: float, n: int
+) -> float:
+    """``mean(SE) / SD_cv``."""
+    return float(np.mean(std_error) / cv_sd(estimate, oracle, var_eff, n))
+
+
+def empirical_ratio(estimate: np.ndarray, std_error: np.ndarray) -> float:
+    """``mean(SE) / SD-hat``: the shared rule's ratio, reported beside the control variate."""
+    return float(np.mean(std_error) / np.std(estimate, ddof=1))
+
+
+def standardized_bias(row: CalibrationDraws) -> float:
+    """``mean(psi-hat - psi_0) / SD_cv``."""
+    return float(
+        np.mean(row.estimate - row.truth) / cv_sd(row.estimate, row.oracle, row.var_eff, row.n)
+    )
+
+
+def _row_ratios(row: CalibrationDraws, pick: np.ndarray) -> tuple[float, float]:
+    e, s, o = row.estimate[pick], row.std_error[pick], row.oracle[pick]
+    return cv_ratio(e, s, o, row.var_eff, row.n), empirical_ratio(e, s)
+
+
+def bootstrap_ratios(
+    rows: Sequence[CalibrationDraws], *, seed: int, replicates: int = BOOTSTRAP
+) -> dict[str, np.ndarray]:
+    """Bootstrap the control-variate and empirical ratios of every row, jointly by group.
+
+    Rows of one ``group`` share draws, so each resample draws one index vector per group and
+    applies it to every row of the group: the joint law of their ratios is kept.
+
+    Returns
+    -------
+    dict
+        ``"cv"`` and ``"empirical"``: arrays of shape ``(replicates, len(rows))``.
+    """
+    rng = np.random.default_rng(seed)
+    groups = sorted({row.group for row in rows})
+    sizes = {g: next(row.draws for row in rows if row.group == g) for g in groups}
+    for row in rows:
+        if row.draws != sizes[row.group]:
+            raise ValueError(f"rows of group {row.group!r} differ in draws")
+    cv = np.empty((replicates, len(rows)))
+    emp = np.empty((replicates, len(rows)))
+    for b in range(replicates):
+        picks = {g: rng.integers(0, sizes[g], size=sizes[g]) for g in groups}
+        for k, row in enumerate(rows):
+            cv[b, k], emp[b, k] = _row_ratios(row, picks[row.group])
+    return {"cv": cv, "empirical": emp}
+
+
+def normal_coverage(ratio: np.ndarray | float, bias: float) -> np.ndarray:
+    """The normal-theory coverage ``Phi(1.96 r - b) + Phi(1.96 r + b) - 1`` of a Wald interval."""
+    r = np.asarray(ratio, dtype=float)
+    z = norm.ppf(1.0 - 0.05 / 2.0)
+    return np.asarray(norm.cdf(z * r - bias) + norm.cdf(z * r + bias) - 1.0)
+
+
+def coverage_centre_consistent(row: CalibrationDraws, ratio: float, bias: float) -> bool:
+    """Whether the pilot coverage lies in its exact 99% interval around the normal-theory centre."""
+    centre = float(normal_coverage(ratio, bias))
+    covered = int(np.sum(row.covered))
+    low = binom.ppf(0.005, row.draws, centre)
+    high = binom.ppf(0.995, row.draws, centre)
+    return bool(low <= covered <= high)
+
+
+def family_probability(
+    rows: Sequence[CalibrationDraws],
+    replicates: int,
+    *,
+    seed: int,
+    leg: str = "cv",
+    boot: Mapping[str, np.ndarray] | None = None,
+    simulations: int = SIMULATIONS,
+) -> dict[str, Any]:
+    """The joint predictive probability that every row's calibration passes at ``R``.
+
+    Simulated from the pilot's joint bootstrap (``leg`` ``"cv"`` or ``"empirical"``): a true
+    ratio vector is the pilot ratios plus one centred bootstrap deviation, and the ratio read
+    at ``R`` adds a second, independent deviation scaled by ``sqrt(P / R)``, so rows on shared
+    draws keep their correlation in both. The SE leg passes when every row's 99% interval
+    (half-width ``2.576 s sqrt(P / R)``, ``s`` its bootstrap SD) lies in the band. The coverage
+    leg reads the normal-theory coverage at the true ratio and the pilot's standardized bias
+    through the exact-interval band (:func:`coverage_pass`).
+    """
+    boot = bootstrap_ratios(rows, seed=seed) if boot is None else boot
+    sample = np.asarray(boot[leg])
+    pilot = np.array(
+        [
+            cv_ratio(r.estimate, r.std_error, r.oracle, r.var_eff, r.n)
+            if leg == "cv"
+            else empirical_ratio(r.estimate, r.std_error)
+            for r in rows
+        ]
+    )
+    biases = np.array([standardized_bias(r) for r in rows])
+    centred = sample - sample.mean(axis=0)
+    sd = sample.std(axis=0, ddof=1)
+    draws = np.array([r.draws for r in rows], dtype=float)
+    scale = np.sqrt(draws / replicates)
+    rng = np.random.default_rng(seed + 1)
+    first = centred[rng.integers(0, len(sample), simulations)]
+    second = centred[rng.integers(0, len(sample), simulations)]
+    true = pilot + first
+    read = true + second * scale
+    half = Z99 * sd * scale
+    se_leg = np.all((read - half >= SE_BAND[0]) & (read + half <= SE_BAND[1]), axis=1)
+    inside = _coverage_pass_set(replicates)
+    support = np.arange(replicates + 1)[inside]
+    coverage = np.ones(simulations)
+    for k in range(len(rows)):
+        p = normal_coverage(true[:, k], biases[k])
+        # binom.cdf differences over the passing range, vectorized over the simulated p.
+        low, high = support.min(), support.max()
+        coverage *= binom.cdf(high, replicates, p) - binom.cdf(low - 1, replicates, p)
+    per_row = {
+        r.name: float(
+            np.mean(
+                ((read[:, k] - half[k] >= SE_BAND[0]) & (read[:, k] + half[k] <= SE_BAND[1]))
+                * (
+                    binom.cdf(support.max(), replicates, normal_coverage(true[:, k], biases[k]))
+                    - binom.cdf(
+                        support.min() - 1, replicates, normal_coverage(true[:, k], biases[k])
+                    )
+                )
+            )
+        )
+        for k, r in enumerate(rows)
+    }
+    return {
+        "family": float(np.mean(se_leg * coverage)),
+        "per_row": per_row,
+        "ratios": dict(zip((r.name for r in rows), pilot.tolist(), strict=True)),
+        "sd": dict(zip((r.name for r in rows), sd.tolist(), strict=True)),
+        "bias": dict(zip((r.name for r in rows), biases.tolist(), strict=True)),
+    }
+
+
+def size_family(
+    rows: Sequence[CalibrationDraws], *, seed: int, leg: str = "cv", ceiling: int = R_MAX
+) -> dict[str, Any]:
+    """The smallest multiple of :data:`R_STEP` whose joint family probability reaches 0.95."""
+    boot = bootstrap_ratios(rows, seed=seed)
+    for replicates in range(R_STEP, ceiling + 1, R_STEP):
+        reading = family_probability(rows, replicates, seed=seed, leg=leg, boot=boot)
+        if reading["family"] >= FAMILY_TARGET:
+            return {"R": replicates, **reading}
+    return {"R": None, **family_probability(rows, ceiling, seed=seed, leg=leg, boot=boot)}
+
+
+def agreement_z(rows: Sequence[CalibrationDraws], *, seed: int) -> dict[str, float]:
+    """``(empirical - cv) / SD`` per row over the joint bootstrap: the coarse cross-check."""
+    boot = bootstrap_ratios(rows, seed=seed)
+    out = {}
+    for k, row in enumerate(rows):
+        diff = boot["empirical"][:, k] - boot["cv"][:, k]
+        point = empirical_ratio(row.estimate, row.std_error) - cv_ratio(
+            row.estimate, row.std_error, row.oracle, row.var_eff, row.n
+        )
+        out[row.name] = float(point / diff.std(ddof=1))
+    return out
+
+
+@dataclass(frozen=True)
+class OracleMoments:
+    """Pooled raw moments of a coded ``phi_0`` over rows: count, ``E phi``, ``E phi^2``, ``E phi^4``."""
+
+    count: int
+    m1: float
+    m2: float
+    m4: float
+
+    @classmethod
+    def of(cls, phi: np.ndarray) -> OracleMoments:
+        """The moments of one array of rows."""
+        phi = np.asarray(phi, dtype=float)
+        return cls(len(phi), float(np.mean(phi)), float(np.mean(phi**2)), float(np.mean(phi**4)))
+
+    @classmethod
+    def pool(cls, parts: Sequence[OracleMoments]) -> OracleMoments:
+        """The moments of the union of several sets of rows."""
+        total = sum(p.count for p in parts)
+        weights = np.array([p.count for p in parts], dtype=float) / total
+        return cls(
+            int(total),
+            float(np.dot(weights, [p.m1 for p in parts])),
+            float(np.dot(weights, [p.m2 for p in parts])),
+            float(np.dot(weights, [p.m4 for p in parts])),
+        )
+
+
+def oracle_condition(moments: OracleMoments, var_eff: float) -> dict[str, Any]:
+    """The control variate's condition ``n Var(L) = var_eff``, checked on pooled rows (5.1).
+
+    ``|Var-hat(phi) / var_eff - 1| <= 0.005`` and ``|mean(phi)|`` within 4 SEs of 0. The SE of
+    the variance is ``sqrt((E phi^4 - (E phi^2)^2) / N)``, read about a mean near 0.
+    """
+    variance = moments.m2 - moments.m1**2
+    ratio = variance / var_eff
+    ratio_se = float(np.sqrt(max(moments.m4 - moments.m2**2, 0.0) / moments.count)) / var_eff
+    mean_se = float(np.sqrt(variance / moments.count))
+    passed = abs(ratio - 1.0) <= CONDITION_TOLERANCE and abs(moments.m1) <= (
+        CONDITION_MEAN_SES * mean_se
+    )
+    return {
+        "ratio": float(ratio),
+        "ratio_se": ratio_se,
+        "mean": moments.m1,
+        "mean_se": mean_se,
+        "passed": bool(passed),
+    }
+
+
+# ---------------------------------------------------------------------------- run verdicts
+
+
+#: The bootstrap level of the control-variate interval, the shared rule's (99%).
+CV_LEVEL: Final = 0.99
+
+
+def cv_interval(
+    estimate: np.ndarray,
+    std_error: np.ndarray,
+    oracle: np.ndarray,
+    var_eff: float,
+    n: int,
+    *,
+    seed: int,
+    replicates: int = BOOTSTRAP,
+) -> tuple[float, float, float]:
+    """The control-variate ratio and its 99% percentile bootstrap interval over draws."""
+    estimate, std_error, oracle = (
+        np.asarray(x, dtype=float) for x in (estimate, std_error, oracle)
+    )
+    point = cv_ratio(estimate, std_error, oracle, var_eff, n)
+    rng = np.random.default_rng(seed)
+    size = len(estimate)
+    boot = np.empty(replicates)
+    for b in range(replicates):
+        pick = rng.integers(0, size, size=size)
+        boot[b] = cv_ratio(estimate[pick], std_error[pick], oracle[pick], var_eff, n)
+    tail = (1.0 - CV_LEVEL) / 2.0
+    return point, float(np.quantile(boot, tail)), float(np.quantile(boot, 1.0 - tail))
+
+
+def cv_verdicts(
+    summary: Any,
+    rows: Any,
+    *,
+    var_eff: Mapping[str, float],
+    seed_of: Any,
+    coverage_band: tuple[float, float],
+    se_band: tuple[float, float],
+    condition_families: Sequence[str] = ("interval_calibration",),
+) -> Any:
+    """The control-variate calibration leg, written into ``summary`` in place (plan rev 8, 5.1).
+
+    Every summary row whose cell has a ``var_eff`` gets ``cv_ratio`` (reported). Each
+    ``interval_calibration`` row also gets its 99% bootstrap interval, its empirical verdict
+    kept as ``empirical_passed``, and its verdict on the control-variate leg: a positive passes
+    when the interval lies in ``se_band`` and the coverage interval in ``coverage_band``; the
+    plug-in-only control (``__plugin_only_control``) passes when the upper end is below the band.
+
+    Returns the condition rows (``oracle_condition``, one per cell of ``condition_families``):
+    the pooled ``Var(phi_coded) / var_eff`` (``mean``) and the mean of ``phi_coded`` in SEs
+    (``upper``) over the run's rows.
+    """
+    import pandas as pd
+
+    for column in ("cv_ratio", "cv_ci_lower", "cv_ci_upper", "empirical_passed"):
+        if column not in summary:
+            summary[column] = np.nan
+    summary["empirical_passed"] = summary["empirical_passed"].astype(object)
+    groups = dict(iter(rows.groupby("cell")))
+    conditions = []
+    for index, entry in summary.iterrows():
+        cell = entry["cell"]
+        if cell not in var_eff or cell not in groups:
+            continue
+        group = groups[cell]
+        n = int(group["n"].iloc[0])
+        estimate = group["estimate"].to_numpy(float)
+        std_error = group["std_error"].to_numpy(float)
+        oracle = group["oracle"].to_numpy(float)
+        if entry["property"] in condition_families:
+            moments = OracleMoments(
+                len(group) * n,
+                float(np.mean(oracle - group["truth"].to_numpy(float))),
+                float(group["oracle_m2"].mean()),
+                float(group["oracle_m4"].mean()),
+            )
+            reading = oracle_condition(moments, var_eff[cell])
+            conditions.append(
+                {
+                    "property": "oracle_condition",
+                    "cell": cell,
+                    "role": "positive",
+                    "replicates": len(group),
+                    "mean": reading["ratio"],
+                    "upper": reading["mean"] / reading["mean_se"],
+                    "passed": reading["passed"],
+                }
+            )
+        if entry["property"] != "interval_calibration":
+            summary.loc[index, "cv_ratio"] = cv_ratio(estimate, std_error, oracle, var_eff[cell], n)
+            continue
+        point, low, high = cv_interval(
+            estimate, std_error, oracle, var_eff[cell], n, seed=seed_of(cell)
+        )
+        summary.loc[index, ["cv_ratio", "cv_ci_lower", "cv_ci_upper"]] = (point, low, high)
+        summary.at[index, "empirical_passed"] = bool(entry["passed"])
+        if cell.endswith("__plugin_only_control"):
+            passed = high < se_band[0]
+        else:
+            passed = (
+                low >= se_band[0]
+                and high <= se_band[1]
+                and entry["coverage_ci_lower"] >= coverage_band[0]
+                and entry["coverage_ci_upper"] <= coverage_band[1]
+            )
+        summary.loc[index, "passed"] = bool(passed)
+    return pd.DataFrame(conditions)
+
+
+def with_extra_rows(summary: Any, extras: Sequence[Any]) -> Any:
+    """``summary`` with summary rows of the study's own families appended (no joint claim)."""
+    import pandas as pd
+
+    summary = summary.copy()
+    for column in ("mean", "upper"):
+        if column not in summary:
+            summary[column] = np.nan
+    summary["property_passed"] = summary["property_passed"].astype(object)
+    frames = [frame for frame in extras if len(frame)]
+    if not frames:
+        return summary
+    extra = pd.concat(frames, ignore_index=True)
+    extra["property_passed"] = None
+    return pd.concat([summary, extra.reindex(columns=summary.columns)], ignore_index=True)
+
+
+def pooled_moments(phis: Iterable[np.ndarray]) -> OracleMoments:
+    """The pooled raw moments of a coded ``phi_0`` over every draw's rows."""
+    return OracleMoments.pool([OracleMoments.of(phi) for phi in phis])

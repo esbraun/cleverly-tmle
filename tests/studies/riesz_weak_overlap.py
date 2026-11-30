@@ -61,6 +61,8 @@ MODERATE_FIRING_CEILING: Final = 0.10
 #: The threshold rule's quantiles, declared before the pilot.
 MODERATE_QUANTILE: Final = 0.995
 SEVERE_QUANTILE: Final = 0.005
+#: The pilot draws per rung the threshold rule reads.
+THRESHOLD_DRAWS: Final = 200
 #: The extreme-representer thresholds: :func:`thresholds_from_pilot` on the committed pilot
 #: (``riesz_weak_overlap_pilot_draws.csv``, 200 draws per rung and arm), which the design test
 #: recomputes.
@@ -159,8 +161,11 @@ def fit(arm: str, frame: pd.DataFrame, seed: int) -> Any:
 def thresholds_from_pilot(table: pd.DataFrame) -> dict[str, float]:
     """The declared rule applied to the pilot's per-draw statistics (both arms pooled).
 
-    ``table`` has one row per draw and arm with ``rung`` and the three statistics.
+    ``table`` has one row per draw and arm with ``rung``, ``replicate`` and the three
+    statistics. Only the first :data:`THRESHOLD_DRAWS` draws of each rung are read: the moderate
+    extension sizes the coverage floor and leaves the thresholds as fixed (plan rev 7, 5.5).
     """
+    table = table.loc[table["replicate"] < THRESHOLD_DRAWS]
     moderate = table.loc[table["rung"] == "moderate"]
     severe = table.loc[table["rung"] == "severe"]
     out = {}

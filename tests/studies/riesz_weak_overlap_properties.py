@@ -6,6 +6,10 @@ One draw group per rung (moderate, weak, severe; n = 2,000), each on its own nam
 extreme-representer statistics (:data:`~tests.studies.riesz_study_tools.OVERLAP_STATISTICS`)
 beside the shared schema.
 
+Each row also carries the oracle term ``L`` of the control-variate reading (plan rev 8, 5.1):
+every cell reports its control-variate ratio, and ``oracle_condition`` rows re-run the leg's
+condition on the moderate rung's rows.
+
 Verdicts (:func:`summarize_properties`):
 
 - ``coverage_floor`` (moderate, both arms): the exact 99% lower bound of coverage at least 0.90;
@@ -41,7 +45,11 @@ PROPERTY_CELLS: Final = study.PROPERTY_CELLS
 REPLICATES: Final = study.PROPERTY_REPLICATES
 FAILURE_BOUND: Final = study.FAILURE_BOUND
 PROPERTY_WITNESS: Final = property_verdicts.SAMPLE_WITNESS
-ROW_COLUMNS: Final[tuple[str, ...]] = tools.OVERLAP_STATISTICS
+ROW_COLUMNS: Final[tuple[str, ...]] = (
+    *tools.OVERLAP_STATISTICS,
+    *tools.ORACLE_COLUMNS,
+    *tools.EDGE_COLUMNS,
+)
 
 _Key = tuple[tuple[str, str, int, int, int, int, int]]
 
@@ -73,6 +81,8 @@ def _cells_of(key: _Key) -> list[str]:
 def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
     _, label, replicate, n, requested, _, fit_seed = key[0]
     rung = _rung(label)
+    truths = study.TRUTHS[rung]
+    phi = tools.arm_phi(laws.overlap_law(rung), frame, truths)[study.ESTIMAND]
     rows = []
     for family, name, role, arm in _cells(rung):
         result = study.fit(arm, frame, fit_seed)
@@ -90,6 +100,8 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
                 "failed_replicates": 0,
                 **reading,
                 **tools.overlap_statistics(result),
+                **tools.oracle_columns(phi, truths[study.ESTIMAND]),
+                **tools.c1_edges(result),
             }
         )
     return rows
@@ -152,8 +164,8 @@ def response_rows(
         }
         if thresholds is not None and len(group):
             fired = sum(
-                tools.fires(dict(zip(ROW_COLUMNS, values, strict=True)), thresholds)
-                for values in group.loc[:, list(ROW_COLUMNS)].to_numpy(float)
+                tools.fires(dict(zip(tools.OVERLAP_STATISTICS, values, strict=True)), thresholds)
+                for values in group.loc[:, list(tools.OVERLAP_STATISTICS)].to_numpy(float)
             )
             low, high = sizing.clopper_pearson(int(fired), len(group))
             entry |= {
@@ -183,7 +195,20 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
         summary.loc[floor, "coverage_ci_lower"] >= STUDY.margins.coverage_floor
     )
     summary.loc[summary["property"] == "reported", "passed"] = True
-    summary["property_passed"] = summary["property_passed"].astype(object)
+    conditions = sizing.cv_verdicts(
+        summary,
+        rows,
+        var_eff={
+            study.cell(arm, rung): study.TRUTHS[rung][f"var_{study.ESTIMAND}"]
+            for arm in study.ARMS
+            for rung in study.RUNGS
+        },
+        seed_of=lambda cell: stream_seed(STUDY, "cv_calibration", cell),
+        coverage_band=STUDY.margins.calibration_coverage,
+        se_band=STUDY.margins.calibration_se_ratio,
+        condition_families=("coverage_floor",),
+    )
+    summary = sizing.with_extra_rows(summary, [conditions])
     extra = response_rows(rows, summary.columns)
     extra["property_passed"] = None
     return finish(pd.concat([summary, extra], ignore_index=True), rates)

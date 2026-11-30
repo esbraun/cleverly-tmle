@@ -109,10 +109,16 @@ def stored_fits(law: str, result: Any) -> list[dict[str, Any]]:
     return out
 
 
+def draw(unit: tuple[str, str, int, int]) -> pd.DataFrame:
+    """A pilot unit's draw, regenerated from its seed."""
+    pilot, law, n, replicate = unit
+    return study.draw(law, n, stream_seed(study.STUDY, STREAMS[pilot], law, n, replicate))
+
+
 def one(unit: tuple[str, str, int, int]) -> dict[str, Any]:
     """Fit one pilot unit (D-sieve on one law, rung and draw) and return its readings."""
     pilot, law, n, replicate = unit
-    frame = study.draw(law, n, stream_seed(study.STUDY, STREAMS[pilot], law, n, replicate))
+    frame = draw(unit)
     seed = stream_seed(study.STUDY, f"{STREAMS[pilot]}-fit", law, n, replicate)
     result, seconds = tools.timed(lambda: study.fit(law, "D-sieve", frame, seed))
     reading, read_seconds = tools.timed(lambda: study.read(law, result))
@@ -150,6 +156,10 @@ def summarize(raw: Path) -> pd.DataFrame:
             "n": record["n"],
             "replicate": record["replicate"],
             **record["inference"],
+            "oracle": study.oracle(
+                record["law"],
+                draw((record["pilot"], record["law"], int(record["n"]), int(record["replicate"]))),
+            )[study.GATED[record["law"]]],
             "cap": reading["cap"],
             "seconds": record["seconds"],
         }

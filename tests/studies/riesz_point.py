@@ -120,8 +120,19 @@ CONTROL_POWER_FLOOR: Final = 0.6
 #: C-invalid's plug-in-only SE over the efficient SD of the ATE (plan 5.2).
 PLUGIN_ONLY_RATIO: Final = 0.059
 
-#: Provisional replications of every property cell (plan 5.1); the pilots fix them.
+#: Replications of every property cell (plan rev 8, 5.2; re-sized from the extended pilot).
+#: Rev 8 declared 12,000 from the first 1,200 draws at n = 1,000, where the paired gate's
+#: (``ey1``, n = 1,000) cell bound (D-Qwrong +0.0037). The 2,400-draw pilot reads +0.0028
+#: (the extension's own 1,200 draws +0.0020), and the paired gate then reaches 0.95 at
+#: R = 2,000 (0.995 at 3,200); the calibration family (control-variate leg) reaches it at 2,000
+#: too. R is held at 3,200, the size every other R1 cell's margins were argued at (5.1: the
+#: bias interval's half-width 0.046 SD), because the union-bias arms without a pilot (A-gwrong,
+#: D-alphawrong) are sized by that argument, not by a pilot. ``test_riesz_point_design``
+#: recomputes the sized R and requires it to be at most this.
 PROPERTY_REPLICATES: Final = 3_200
+#: The ceiling the budget and contingency allow (plan rev 8, 5.2, M3): past it the declaration
+#: waits for a diagnosis of the n = 1,000 ``ey1`` remainder.
+REPLICATE_CEILING: Final = 15_200
 #: The primary: A-both at n = 2,000, the comparator's scenario. The study's floor of 1,000 as
 #: a multiple of 400.
 PRIMARY_REPLICATES: Final = 1_200

@@ -11,8 +11,11 @@ estimand against ``FLEX``'s declared limit (``limit_statistic``, SD units).
 
 Verdicts (:func:`summarize_properties`):
 
-- ``interval_calibration``: the shared rule on the four positives; C-invalid's SE-ratio interval
-  wholly below the band;
+- ``interval_calibration``: the control-variate leg (plan rev 8, 5.1;
+  :func:`~tests.studies.riesz_sizing.cv_verdicts`) on the four positives, the empirical
+  verdict kept beside it as ``empirical_passed``; C-invalid's control-variate interval wholly
+  below the band. ``oracle_condition`` rows re-run the leg's condition on the run's rows, and
+  every cell reports its control-variate ratio (at n = 1,000 and 2,000 the n trend);
 - ``root_n_and_efficiency`` (DL-point, DL-mar, DL-na) and ``ladder_bias`` (DL-mtp P-smooth):
   the standardized-bias interval inside 0.25 at every rung; the shared rate rows give the
   root-n spread slope of the three arm laws;
@@ -57,6 +60,8 @@ ROW_COLUMNS: Final[tuple[str, ...]] = (
     "representer_error_a",
     "representer_error_b",
     "limit_statistic",
+    *tools.ORACLE_COLUMNS,
+    *tools.EDGE_COLUMNS,
 )
 
 GROUPS: Final[tuple[tuple[str, int], ...]] = (
@@ -119,6 +124,8 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
     arms = ("D-sieve",) if group == "invalid" else study.LAW_ARMS[law]
     fits = {arm: study.fit(law, arm, frame, fit_seed) for arm in arms}
     readings = {arm: study.read(law, result) for arm, result in fits.items()}
+    phi = study.phi(law, frame)
+    edges = {arm: tools.c1_edges(result) for arm, result in fits.items()}
     a, b = _members(law)
     rows = []
     for family, name, role, _, arm, estimand in _cells(group, n):
@@ -143,6 +150,8 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
                 "representer_error_a": direct.errors[a],
                 "representer_error_b": direct.errors[b],
                 "limit_statistic": direct.statistic["declared"][study.GATED[law]],
+                **tools.oracle_columns(phi[estimand], study.truth(law, estimand)),
+                **edges[arm],
             }
         )
     return rows
@@ -252,21 +261,53 @@ def representer_rows(rows: pd.DataFrame, columns: Any) -> pd.DataFrame:
     return _extra(out, extended)
 
 
+def var_eff_of_cells() -> dict[str, float]:
+    """Each declared cell's efficient variance."""
+    out = {}
+    for group, n in GROUPS:
+        for _, name, _, law, _, estimand in _cells(group, n):
+            out[name] = study.variance(law, estimand)
+    return out
+
+
+def edge_rows(rows: pd.DataFrame) -> pd.DataFrame:
+    """The reported ``c1`` edge shares of every direct cell."""
+    out = [
+        {
+            "property": "c1_edges",
+            "cell": cell,
+            "role": "diagnostic",
+            "mean": float(group["c1_low_edge"].mean()),
+            "upper": float(group["c1_high_edge"].mean()),
+            "passed": True,
+        }
+        for cell, group in rows.groupby("cell")
+    ]
+    return pd.DataFrame(out)
+
+
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
-    """Every cell's verdict, and the representer summary rows."""
+    """Every cell's verdict (calibration on the control-variate leg, C-invalid included), the
+    oracle condition, the representer summary rows and the ``c1`` edge shares.
+
+    Every cell also reports its control-variate ratio, which at n = 1,000 and 2,000 is the
+    reported n trend of the direct shortfall (plan rev 8, 5.3).
+    """
     summary, rates = apply_shared_verdicts(rows, STUDY, rate_labels=("dl_point", "dl_mar", "dl_na"))
     margins = STUDY.margins
-    control = (summary["property"] == "interval_calibration") & summary["cell"].str.endswith(
-        "__plugin_only_control"
-    )
-    summary.loc[control, "passed"] = (
-        summary.loc[control, "se_ratio_ci_upper"] < (margins.calibration_se_ratio[0])
+    conditions = sizing.cv_verdicts(
+        summary,
+        rows,
+        var_eff=var_eff_of_cells(),
+        seed_of=lambda cell: stream_seed(STUDY, "cv_calibration", cell),
+        coverage_band=margins.calibration_coverage,
+        se_band=margins.calibration_se_ratio,
     )
     ladder = summary["property"] == "root_n_and_efficiency"
     summary.loc[ladder, "passed"] = summary.loc[ladder, "bias_equivalent"]
     bias_role_verdicts(summary, families=["ladder_bias"])
     summary.loc[summary["property"] == "reported", "passed"] = True
-    summary["property_passed"] = summary["property_passed"].astype(object)
+    summary = sizing.with_extra_rows(summary, [conditions, edge_rows(rows)])
     extra = representer_rows(rows, summary.columns)
     extra["property_passed"] = None
     summary = pd.concat([summary, extra], ignore_index=True)

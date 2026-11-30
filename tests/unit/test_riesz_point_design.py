@@ -11,6 +11,9 @@ gate's and the detection check's pass probabilities) read
 
 from __future__ import annotations
 
+import functools
+from typing import Any
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -245,8 +248,7 @@ def _pilot() -> pd.DataFrame:
     return pd.read_csv(pilot.DRAWS_CSV)
 
 
-def test_the_pilot_sizes_calibration_within_the_declared_r() -> None:
-    table = _pilot()
+def _calibration_rows(table: pd.DataFrame) -> list[sizing.CalibrationDraws]:
     rows = []
     for arm in ("A-both", "D-both"):
         for estimand in study.CALIBRATION_ESTIMANDS:
@@ -254,18 +256,109 @@ def test_the_pilot_sizes_calibration_within_the_declared_r() -> None:
                 (table["n"] == study.CALIBRATION_N)
                 & (table["arm"] == arm)
                 & (table["estimand"] == estimand)
-            ]
-            ratio, ratio_sd = sizing.se_ratio_bootstrap(
-                group["estimate"].to_numpy(), group["std_error"].to_numpy(), seed=study.SEED
-            )
+            ].sort_values("replicate")
             rows.append(
-                sizing.CalibrationRow(
-                    f"{arm}/{estimand}", len(group), ratio, ratio_sd, int(group["covered"].sum())
+                sizing.CalibrationDraws(
+                    f"{arm}/{estimand}",
+                    group["estimate"].to_numpy(float),
+                    group["std_error"].to_numpy(float),
+                    group["oracle"].to_numpy(float),
+                    laws.inference_truth(study.TRUTHS, estimand),
+                    study.TRUTHS[f"var_{estimand}"],
+                    study.CALIBRATION_N,
+                    group["covered"].to_numpy(bool),
+                    group="n2000",
                 )
             )
-    sized = sizing.size_calibration(rows)
-    assert sized["R"] is not None and sized["R"] <= study.PROPERTY_REPLICATES, sized
-    assert not sized["extend"], sized
+    return rows
+
+
+#: The pilot's control-variate ratios (plan rev 8, 5.2).
+CV_PILOT = {"A-both/ate": 1.0038, "A-both/rr": 1.0054, "D-both/ate": 0.9852, "D-both/rr": 0.9860}
+
+
+def test_the_calibration_family_passes_on_the_control_variate_leg() -> None:
+    rows = _calibration_rows(_pilot())
+    boot = sizing.bootstrap_ratios(rows, seed=study.SEED)
+    reading = sizing.family_probability(rows, study.PROPERTY_REPLICATES, seed=study.SEED, boot=boot)
+    for row in rows:
+        assert reading["ratios"][row.name] == pytest.approx(CV_PILOT[row.name], abs=5e-4)
+        bias = sizing.standardized_bias(row)
+        assert abs(bias) <= 0.05, (row.name, bias)
+        assert sizing.coverage_centre_consistent(row, reading["ratios"][row.name], bias), row.name
+    assert reading["family"] >= sizing.FAMILY_TARGET, reading
+    # The rows share draws: the joint simulation, not a product (review 5, n4).
+    assert sizing.size_family(rows, seed=study.SEED)["R"] <= 3_200
+
+
+def test_c_invalid_fails_on_the_same_leg() -> None:
+    """The plug-in-only SE reads far below the band on the control-variate leg too."""
+    table = _pilot()
+    group = table.loc[
+        (table["n"] == study.CALIBRATION_N)
+        & (table["arm"] == "A-both")
+        & (table["estimand"] == "ate")
+    ]
+    plug_in = np.sqrt(study.TRUTHS["var_plugin_ate"] / study.CALIBRATION_N)
+    ratio = sizing.cv_ratio(
+        group["estimate"].to_numpy(),
+        np.full(len(group), plug_in),
+        group["oracle"].to_numpy(),
+        study.TRUTHS["var_ate"],
+        study.CALIBRATION_N,
+    )
+    assert ratio < 0.1 < sizing.SE_BAND[0]
+
+
+def test_the_empirical_leg_is_computed_beside_the_control_variate_leg() -> None:
+    """Reported for the owner's decision (plan rev 8, 5.1): a decline re-sizes on this leg."""
+    rows = _calibration_rows(_pilot())
+    reading = sizing.family_probability(
+        rows, study.PROPERTY_REPLICATES, seed=study.SEED, leg="empirical"
+    )
+    assert 0.0 <= reading["family"] <= 1.0
+    agreement = sizing.agreement_z(rows, seed=study.SEED)
+    assert all(abs(z) <= sizing.AGREEMENT_SDS for z in agreement.values()), agreement
+
+
+@functools.cache
+def _moments(estimand: str, mutate: str | None) -> sizing.OracleMoments:
+    return sizing.pooled_moments(
+        tools.arm_phi(study.LAW, pilot.draw(study.CALIBRATION_N, r), study.TRUTHS, mutate)[estimand]
+        for r in range(pilot.PILOT_DRAWS)
+    )
+
+
+@pytest.mark.parametrize("estimand", study.CALIBRATION_ESTIMANDS)
+def test_the_oracle_condition_holds_on_the_pilot_rows(estimand: str) -> None:
+    _pilot()
+    var_eff = study.TRUTHS[f"var_{estimand}"]
+    assert sizing.oracle_condition(_moments(estimand, None), var_eff)["passed"]
+    assert not sizing.oracle_condition(_moments(estimand, None), 0.96 * var_eff)["passed"]
+    for mutate in tools.ORACLE_MUTATIONS:
+        assert not sizing.oracle_condition(_moments(estimand, mutate), var_eff)["passed"], mutate
+
+
+def test_the_direct_analytic_se_ratio_is_reported() -> None:
+    """D-both's mean SE over A-both's on shared draws (plan rev 8, 5.2: 0.976 at n = 2,000)."""
+    table = _pilot()
+    at = table.loc[(table["n"] == study.CALIBRATION_N) & (table["estimand"] == "ate")]
+    means = at.groupby("arm")["std_error"].mean()
+    assert means["D-both"] / means["A-both"] == pytest.approx(0.976, abs=0.001)
+
+
+def test_a_qwrong_coverage_floor_cells_pass_with_probability_95() -> None:
+    table = _pilot()
+    floor = table.loc[table["arm"] == pilot.FLOOR_ARM]
+    assert set(floor.groupby(["n", "estimand"]).size()) == {pilot.PILOT_DRAWS}
+    for (n, e), group in floor.groupby(["n", "estimand"]):
+        p = sizing.proportion_gate(
+            int(group["covered"].sum()),
+            len(group),
+            study.PROPERTY_REPLICATES,
+            lower=study.STUDY.margins.coverage_floor,
+        )
+        assert p >= 0.95, (n, e, p)
 
 
 def test_the_pilot_records_the_c1_selections() -> None:
@@ -275,10 +368,9 @@ def test_the_pilot_records_the_c1_selections() -> None:
     assert (selections.groupby(["n", "arm", "member"])["count"].sum() > 0).all()
 
 
-def test_the_paired_gate_and_detection_pass_with_probability_95() -> None:
-    table = _pilot()
-    positive: dict[tuple[str, int], np.ndarray] = {}
-    control: dict[tuple[str, int], np.ndarray] = {}
+def _paired(table: pd.DataFrame) -> tuple[dict[Any, np.ndarray], dict[Any, np.ndarray]]:
+    positive: dict[Any, np.ndarray] = {}
+    control: dict[Any, np.ndarray] = {}
     for n in study.GATED_RUNGS:
         for e in study.SEPARATION_ESTIMANDS:
             for arm, target in (("D-Qwrong", positive), ("C-additive", control)):
@@ -286,8 +378,106 @@ def test_the_paired_gate_and_detection_pass_with_probability_95() -> None:
                     (table["n"] == n) & (table["arm"] == arm) & (table["estimand"] == e)
                 ].sort_values("replicate")
                 target[(e, n)] = group["raw_error"].to_numpy()
-    limits = {(e, n): study.ADDITIVE_LIMITS[e] for e, n in positive}
+    return positive, control
+
+
+def test_the_n1000_pilot_is_extended_to_2400_paired_draws() -> None:
+    positive, control = _paired(_pilot())
+    for key in positive:
+        expected = pilot.DRAWS[key[1]]
+        assert len(positive[key]) == len(control[key]) == expected, key
+
+
+def test_the_paired_gate_and_detection_pass_with_probability_95() -> None:
+    """At the declared R, under the ceiling the budget allows (plan rev 8, 5.2, M3)."""
+    positive, control = _paired(_pilot())
+    limits = {key: study.ADDITIVE_LIMITS[key[0]] for key in positive}
     reading = sizing.paired_separation(
         positive, control, limits, study.PROPERTY_REPLICATES, seed=study.RESAMPLING_SEED
     )
+    assert study.PROPERTY_REPLICATES <= study.REPLICATE_CEILING
     assert reading["gate"] >= 0.95 and reading["detection"] >= 0.95, reading
+
+
+#: The floor below which R is not set (5.1: the margins of the cells without a pilot are argued
+#: at 3,200).
+R_FLOOR = 3_200
+
+
+def test_the_declared_r_is_the_sized_one() -> None:
+    """R is the smallest multiple of 400 at which every piloted gate reaches 0.95, held at the
+    floor the unpiloted cells' margins were argued at, and never past the ceiling (M3)."""
+    table = _pilot()
+    positive, control = _paired(table)
+    limits = {key: study.ADDITIVE_LIMITS[key[0]] for key in positive}
+    paired = next(
+        replicates
+        for replicates in range(sizing.R_STEP, study.REPLICATE_CEILING + 1, sizing.R_STEP)
+        if sizing.paired_separation(
+            positive, control, limits, replicates, seed=study.RESAMPLING_SEED
+        )["gate"]
+        >= 0.95
+    )
+    calibration = sizing.size_family(_calibration_rows(table), seed=study.SEED)["R"]
+    assert max(paired, calibration, R_FLOOR) == study.PROPERTY_REPLICATES
+
+
+def test_the_control_variate_verdicts_read_the_ratio_and_the_cell_role() -> None:
+    """A synthetic run whose SE ratio is known exactly: ``cv_verdicts`` passes the calibrated
+    positive, fails the under-covering one, and passes the plug-in-only control only when its
+    interval lies wholly below the band."""
+    rng = np.random.default_rng(11)
+    n, draws, var_eff = 1_000, 2_000, 1.0
+    sd = np.sqrt(1.1 * var_eff / n)
+    factors = {
+        "good": 1.0,
+        "low": 0.85,
+        "x__plugin_only_control": 0.5,
+        "y__plugin_only_control": 1.0,
+    }
+    rows = []
+    for cell, factor in factors.items():
+        oracle = rng.normal(0.0, np.sqrt(var_eff / n), draws)
+        rows.append(
+            pd.DataFrame(
+                {
+                    "cell": cell,
+                    "n": n,
+                    "truth": 0.0,
+                    "oracle": oracle,
+                    "estimate": oracle + rng.normal(0.0, np.sqrt(0.1 * var_eff / n), draws),
+                    "std_error": factor * sd,
+                    "oracle_m2": var_eff,
+                    "oracle_m4": 3.0 * var_eff**2,
+                }
+            )
+        )
+    summary = pd.DataFrame(
+        {
+            "cell": list(factors),
+            "property": "interval_calibration",
+            "passed": False,
+            "coverage_ci_lower": 0.94,
+            "coverage_ci_upper": 0.96,
+        }
+    )
+    conditions = sizing.cv_verdicts(
+        summary,
+        pd.concat(rows, ignore_index=True),
+        var_eff=dict.fromkeys(factors, var_eff),
+        seed_of=lambda cell: len(cell),
+        coverage_band=sizing.COVERAGE_BAND,
+        se_band=sizing.SE_BAND,
+    )
+    verdicts = dict(zip(summary["cell"], summary["passed"], strict=True))
+    assert verdicts == {
+        "good": True,
+        "low": False,
+        "x__plugin_only_control": True,
+        "y__plugin_only_control": False,
+    }
+    ratios = dict(zip(summary["cell"], summary["cv_ratio"], strict=True))
+    for cell, factor in factors.items():
+        assert ratios[cell] == pytest.approx(factor, abs=0.04), cell
+    assert summary["empirical_passed"].eq(False).all()
+    assert len(conditions) == len(factors) and conditions["passed"].all()

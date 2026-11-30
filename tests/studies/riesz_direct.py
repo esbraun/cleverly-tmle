@@ -40,6 +40,7 @@ from __future__ import annotations
 from functools import partial
 from typing import Any, Final
 
+import numpy as np
 import pandas as pd
 
 from tests.parallel import STUDY_JOBS
@@ -103,7 +104,9 @@ R_ADDITIVE_EXPECTED: Final[dict[str, tuple[float, float]]] = {
     "se_ratio": (1.053, 1.053),
 }
 
-PROPERTY_REPLICATES: Final = 3_200
+#: Replications of every property cell (plan rev 8, 5.3): the calibration family's joint
+#: probability on the control-variate leg reaches 0.95 here (DL-mar binds).
+PROPERTY_REPLICATES: Final = 4_000
 PRIMARY_REPLICATES: Final = 1_200
 PRIMARY_N: Final = CALIBRATION_N
 SCENARIO: Final = f"dl_point_n{PRIMARY_N}"
@@ -240,6 +243,18 @@ def read(law: str, result: Any) -> tools.DirectReading:
     if law == "dl_mtp":
         return tools.read_dose(result, limits=tools.cached_dose_limits(m))
     return tools.read_arm(result, ARM_LAWS[law], limits=tools.cached_arm_limits(ARM_LAWS[law], m))
+
+
+def phi(law: str, frame: pd.DataFrame) -> dict[str, np.ndarray]:
+    """The exact efficient influence curve of each of ``law``'s estimands at a draw's rows."""
+    if law == "dl_mtp":
+        return tools.dose_phi(frame, DOSE_TRUTHS)
+    return tools.arm_phi(ARM_LAWS[law], frame, ARM_TRUTHS[law])
+
+
+def oracle(law: str, frame: pd.DataFrame) -> dict[str, float]:
+    """``L = psi_0 + P_n phi_0`` of each of ``law``'s estimands at a draw."""
+    return {e: truth(law, e) + float(np.mean(values)) for e, values in phi(law, frame).items()}
 
 
 def estimate_of(law: str, result: Any, estimand: str) -> Any:

@@ -625,6 +625,117 @@ def cached_dose_limits(m: int) -> dict[str, np.ndarray]:
     return out
 
 
+# ---------------------------------------------------------------------------- the oracle term
+
+
+#: The mutations of the coded oracle that the condition check must catch (plan rev 8, 5.1).
+ORACLE_MUTATIONS: Final[tuple[str, ...]] = ("drop_residual", "flip_control")
+
+
+def arm_phi(
+    law: laws.ArmLaw, frame: pd.DataFrame, truths: Mapping[str, float], mutate: str | None = None
+) -> dict[str, np.ndarray]:
+    """The exact efficient influence curve of each arm-law estimand at a draw's rows.
+
+    On the scale each estimand's inference is read (log for ``rr`` and ``or``), from the law's
+    own ``g``, ``Q`` and ``pi``: no fit. ``mutate`` is a design-test witness:
+    ``"drop_residual"`` drops the weighted residual terms, ``"flip_control"`` adds the control
+    arm's curve where it is subtracted.
+    """
+    w1, w2, w3 = (frame[c].to_numpy(float) for c in ("W1", "W2", "W3"))
+    a = frame["A"].to_numpy(float)
+    y = np.nan_to_num(frame["Y"].to_numpy(float))
+    seen = frame["R"].to_numpy(float) if "R" in frame else np.ones(len(a))
+    g = law.g(w1, w2, w3)
+    q1, q0 = law.q(1.0, w1, w2, w3), law.q(0.0, w1, w2, w3)
+    p1, p0 = law.pi(1.0, w1, w2, w3), law.pi(0.0, w1, w2, w3)
+    r1 = a * seen / (g * p1) * (y - q1)
+    r0 = (1.0 - a) * seen / ((1.0 - g) * p0) * (y - q0)
+    if mutate == "drop_residual":
+        r1, r0 = 0.0 * r1, 0.0 * r0
+    e1, e0 = truths["ey1"], truths["ey0"]
+    phi1, phi0 = r1 + q1 - e1, r0 + q0 - e0
+    sign = 1.0 if mutate == "flip_control" else -1.0
+    return {
+        "ey1": phi1,
+        "ey0": phi0,
+        "ate": phi1 + sign * phi0,
+        "rr": phi1 / e1 + sign * phi0 / e0,
+        "or": phi1 / (e1 * (1.0 - e1)) + sign * phi0 / (e0 * (1.0 - e0)),
+    }
+
+
+def dose_phi(
+    frame: pd.DataFrame, truths: Mapping[str, float], mutate: str | None = None
+) -> dict[str, np.ndarray]:
+    """The exact efficient influence curve of each DL-mtp policy mean at a draw's rows.
+
+    DL-mtp has no control arm; ``"flip_control"`` flips the shift term instead, which leaves
+    the variance unchanged and is the harmless kind of error (plan rev 8, 5.1).
+    """
+    a, w1, w3, y = (frame[c].to_numpy(float) for c in ("A", "W1", "W3", "Y"))
+    out = {}
+    for policy in laws.POLICIES:
+        residual = laws.ratio(policy, a, w1, w3) * (y - laws.dose_mean(a, w1, w3))
+        if mutate == "drop_residual":
+            residual = 0.0 * residual
+        shift = laws.dose_mean(laws.policy_map(policy)(a), w1, w3) - truths[policy]
+        if mutate == "flip_control":
+            shift = -shift
+        out[policy] = residual + shift
+    return out
+
+
+def arm_oracle(
+    law: laws.ArmLaw, frame: pd.DataFrame, truths: Mapping[str, float]
+) -> dict[str, float]:
+    """``L = psi_0 + P_n phi_0`` per estimand, on its inference scale."""
+    return {
+        e: laws.inference_truth(truths, e) + float(np.mean(phi))
+        for e, phi in arm_phi(law, frame, truths).items()
+    }
+
+
+def dose_oracle(frame: pd.DataFrame, truths: Mapping[str, float]) -> dict[str, float]:
+    """``L = psi_0 + P_n phi_0`` of each policy mean."""
+    return {p: truths[p] + float(np.mean(phi)) for p, phi in dose_phi(frame, truths).items()}
+
+
+#: The replicate columns every R1 row carries beside the shared schema (plan rev 8, 5.1): the
+#: oracle term ``L`` of the row's estimand and the raw moments of its ``phi_0`` over the draw's
+#: rows, from which ``*_properties.py`` re-runs the control variate's condition; and the shares
+#: of a direct fit's ``c1`` selections at the grid's edges.
+ORACLE_COLUMNS: Final[tuple[str, ...]] = ("oracle", "oracle_m2", "oracle_m4")
+EDGE_COLUMNS: Final[tuple[str, ...]] = ("c1_low_edge", "c1_high_edge")
+
+
+def oracle_columns(phi: np.ndarray, truth: float) -> dict[str, float]:
+    """``L = truth + mean(phi)`` and ``mean(phi^2)``, ``mean(phi^4)`` of one draw's rows."""
+    phi = np.asarray(phi, dtype=float)
+    return {
+        "oracle": float(truth + phi.mean()),
+        "oracle_m2": float(np.mean(phi**2)),
+        "oracle_m4": float(np.mean(phi**4)),
+    }
+
+
+def c1_edges(result: Any) -> dict[str, float]:
+    """The shares of a direct fit's ``c1`` selections (every fold and member) at the grid's edges.
+
+    ``NaN`` for an analytic fit.
+    """
+    from cleverly.riesz.min_distance import GRID
+
+    direct = result.stacks[0][0].direct
+    if direct is None:
+        return {"c1_low_edge": float("nan"), "c1_high_edge": float("nan")}
+    values = np.array([float(f.c1) for m in direct.members for f in m.fits])
+    return {
+        "c1_low_edge": float(np.mean(np.isclose(values, min(GRID)))),
+        "c1_high_edge": float(np.mean(np.isclose(values, max(GRID)))),
+    }
+
+
 # ---------------------------------------------------------------------------- inference rows
 
 
@@ -773,9 +884,12 @@ def describe(reading: DirectReading) -> dict[str, Any]:
 
 __all__ = [
     "ARM_SIGNS",
+    "EDGE_COLUMNS",
     "GLM",
     "MAIN_TERMS",
     "N_FOLDS",
+    "ORACLE_COLUMNS",
+    "ORACLE_MUTATIONS",
     "OVERLAP_STATISTICS",
     "POLICY_KEYS",
     "REV1_ADDITIVE",
@@ -783,15 +897,21 @@ __all__ = [
     "DirectReading",
     "arm_floor",
     "arm_limit",
+    "arm_oracle",
+    "arm_phi",
+    "c1_edges",
     "cached_arm_limits",
     "cached_dose_limits",
     "cosine_tensor_on_grid",
     "dose_limit",
+    "dose_oracle",
+    "dose_phi",
     "fires",
     "fit_arm",
     "fit_dose",
     "inference_row",
     "limit_errors",
+    "oracle_columns",
     "overlap_statistics",
     "plugin_only_row",
     "projection",

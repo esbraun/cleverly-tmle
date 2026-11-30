@@ -10,6 +10,7 @@ thresholds the rule gives and the response and coverage gates' pass probabilitie
 
 from __future__ import annotations
 
+import functools
 import warnings
 
 import numpy as np
@@ -62,18 +63,24 @@ def test_the_propensity_reach_grows_with_the_scale() -> None:
 
 def test_the_threshold_rule_is_the_declared_midpoint() -> None:
     rng = np.random.default_rng(3)
+    draws = study.THRESHOLD_DRAWS
     rows = []
     for rung, centre in (("moderate", 5.0), ("severe", 40.0)):
         for arm in study.ARMS:
-            ratio = np.exp(rng.normal(np.log(centre), 0.2, 400))
+            ratio = np.exp(rng.normal(np.log(centre), 0.2, draws))
             share = (
-                rng.uniform(0.0, 0.001, 400) if rung == "moderate" else rng.uniform(0.01, 0.03, 400)
+                rng.uniform(0.0, 0.001, draws)
+                if rung == "moderate"
+                else rng.uniform(0.01, 0.03, draws)
             )
-            kish = rng.uniform(0.8, 0.9, 400) if rung == "moderate" else rng.uniform(0.2, 0.4, 400)
+            kish = (
+                rng.uniform(0.8, 0.9, draws) if rung == "moderate" else rng.uniform(0.2, 0.4, draws)
+            )
             rows.append(
                 pd.DataFrame(
                     {
                         "rung": rung,
+                        "replicate": np.arange(draws),
                         "arm": arm,
                         "max_over_median": ratio,
                         "share_above_20": share,
@@ -82,7 +89,15 @@ def test_the_threshold_rule_is_the_declared_midpoint() -> None:
                 )
             )
     table = pd.concat(rows, ignore_index=True)
-    thresholds = study.thresholds_from_pilot(table)
+    # The moderate extension's draws must not move the thresholds: extreme rows past
+    # THRESHOLD_DRAWS would shift every statistic if the rule read them.
+    extension = table[table["rung"] == "moderate"].assign(
+        replicate=lambda frame: frame["replicate"] + draws,
+        max_over_median=1e3,
+        share_above_20=0.5,
+        kish_share=0.05,
+    )
+    thresholds = study.thresholds_from_pilot(pd.concat([table, extension], ignore_index=True))
     moderate, severe = table[table["rung"] == "moderate"], table[table["rung"] == "severe"]
     a = np.quantile(moderate["max_over_median"], study.MODERATE_QUANTILE)
     b = np.quantile(severe["max_over_median"], study.SEVERE_QUANTILE)
@@ -197,3 +212,52 @@ def test_the_response_and_coverage_gates_pass_with_probability_95() -> None:
             covered = int(group["covered"].sum())
             p = sizing.proportion_gate(covered, draws, study.PROPERTY_REPLICATES, lower=0.90)
             assert p >= GATE_PROBABILITY, (arm, "coverage", p)
+
+
+def _moderate(table: pd.DataFrame, arm: str) -> pd.DataFrame:
+    return table.loc[(table["rung"] == "moderate") & (table["arm"] == arm)].sort_values("replicate")
+
+
+def test_the_moderate_pilot_is_extended_to_1200_draws() -> None:
+    table = _pilot()
+    for arm in study.ARMS:
+        assert len(_moderate(table, arm)) == pilot.DRAWS["moderate"] == 1_200
+    for rung in ("weak", "severe"):
+        assert (table["rung"] == rung).sum() == len(study.ARMS) * pilot.PILOT_DRAWS
+
+
+@functools.cache
+def _moderate_moments(mutate: str | None) -> sizing.OracleMoments:
+    law = laws.overlap_law("moderate")
+    truths = study.TRUTHS["moderate"]
+    return sizing.pooled_moments(
+        tools.arm_phi(law, pilot.draw("moderate", r), truths, mutate)[study.ESTIMAND]
+        for r in range(pilot.DRAWS["moderate"])
+    )
+
+
+def test_the_oracle_condition_holds_on_the_pilot_rows_and_its_mutations_fail() -> None:
+    _pilot()
+    var_eff = study.TRUTHS["moderate"][f"var_{study.ESTIMAND}"]
+    assert sizing.oracle_condition(_moderate_moments(None), var_eff)["passed"]
+    assert not sizing.oracle_condition(_moderate_moments(None), 0.96 * var_eff)["passed"]
+    for mutate in tools.ORACLE_MUTATIONS:
+        assert not sizing.oracle_condition(_moderate_moments(mutate), var_eff)["passed"], mutate
+
+
+def test_the_moderate_control_variate_ratio_is_inside_the_band() -> None:
+    """Reported (5.5: the direct SE about 2.5% below the estimator's SD, ratio about 0.975)."""
+    table = _pilot()
+    var_eff = study.TRUTHS["moderate"][f"var_{study.ESTIMAND}"]
+    ratios = {}
+    for arm in study.ARMS:
+        group = _moderate(table, arm)
+        ratios[arm] = sizing.cv_ratio(
+            group["estimate"].to_numpy(),
+            group["std_error"].to_numpy(),
+            group["oracle"].to_numpy(),
+            var_eff,
+            study.N,
+        )
+        assert sizing.SE_BAND[0] < ratios[arm] < sizing.SE_BAND[1], (arm, ratios[arm])
+    assert ratios["direct"] < ratios["analytic"]
