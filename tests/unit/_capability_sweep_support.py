@@ -1634,6 +1634,31 @@ def fit_blip_projection() -> Any:
         )
 
 
+def fit_blip_projection_censored() -> Any:
+    """:func:`fit_blip_projection` with censoring, so node 2 runs its pre-node stage."""
+    from cleverly.learners import GLM
+    from cleverly.longitudinal import BlipProjection
+
+    frame, _ = make_longitudinal(n=300, seed=0, censoring=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return BlipProjection(
+            features={2: ["L2"]},
+            outcome_learner=GLM(family="binomial"),
+            treatment_learner=GLM(family="binomial"),
+            pseudo_learner=GLM(family="gaussian"),
+            n_folds=2,
+            random_state=0,
+        ).fit(
+            frame,
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=["W1", "W2"],
+            time_varying=[[], ["L2"]],
+            censoring=["C1", "C2"],
+        )
+
+
 def fit_dose_response() -> Any:
     """A two-fold kernel-smoothed dose-response curve of a binary outcome, three doses."""
     from cleverly.estimators.dose_response import DoseResponse, DoseResponseTMLE
@@ -3818,6 +3843,13 @@ KINDS: dict[str, Kind] = {
     # bound. Refutation and sensitivity are refused (X82 part L).
     "blip_projection": _kind(
         fit_blip_projection,
+        *_READ,
+        "truncation_curve",
+        arguments={"truncation_curve": {"bounds": (0.02,)}},
+    ),
+    # The same rows with a pre-node stage at node 2.
+    "blip_projection_censored": _kind(
+        fit_blip_projection_censored,
         *_READ,
         "truncation_curve",
         arguments={"truncation_curve": {"bounds": (0.02,)}},
