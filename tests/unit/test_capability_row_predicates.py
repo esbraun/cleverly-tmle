@@ -604,6 +604,7 @@ class TestTheRefuteRowResolvesEachRequest:
             "estimator",
             "estimand",
             "structural_tests",
+            "sampling_design",
             "longitudinal_tests",
             "placebo_mode",
             "placebo_kernel",

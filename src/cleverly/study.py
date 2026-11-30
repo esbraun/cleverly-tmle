@@ -634,6 +634,18 @@ class PointTreatment:
         The doses of a continuous treatment with a recorded point mass, as
         :meth:`cleverly.TMLE.fit` takes them.  A vector treatment maps each continuous
         component to its atoms.
+    phase_two : str or None
+        The 0/1 phase-two indicator of a two-phase cohort, as :meth:`cleverly.TMLE.fit`
+        takes it.  The point TMLE then fits the augmented two-phase TMLE of
+        :mod:`cleverly.estimators.two_phase`.
+    phase_one : sequence of str
+        The columns recorded on every row of a two-phase cohort.
+    sampling_probability : str or None
+        The column of a two-phase design's known sampling probability.
+    certain : str or None
+        The 0/1 column of the rows a two-phase design samples with certainty.
+    case_control : CaseControl or None
+        A case-control sample with a known prevalence, :class:`~cleverly.CaseControl`.
 
     Attributes
     ----------
@@ -702,9 +714,19 @@ class PointTreatment:
     continuous_treatment: Sequence[str] = field(default_factory=tuple)
     treatment_support: Any = None
     dose_atoms: Sequence[float] | Mapping[str, Sequence[float]] = field(default_factory=tuple)
+    phase_two: str | None = None
+    phase_one: Sequence[str] = field(default_factory=tuple)
+    sampling_probability: str | None = None
+    certain: str | None = None
+    case_control: Any = None
 
     def __post_init__(self) -> None:
         check_mechanism_law(self.mechanism_law)
+        object.__setattr__(
+            self,
+            "phase_one",
+            (self.phase_one,) if isinstance(self.phase_one, str) else tuple(self.phase_one),
+        )
         if self.mechanism_law is not None and self.treatment_probabilities is None:
             raise DataError(
                 "PointTreatment(mechanism_law=) says how treatment_probabilities= is read "
@@ -763,6 +785,34 @@ class PointTreatment:
             )
             if self.treatment_probabilities is not None:
                 raise known_and_restricted("treatment_adjustment")
+        self._check_sampling_design()
+
+    def _check_sampling_design(self) -> None:
+        """Refuse a malformed or unsupported two-phase or case-control declaration (X7)."""
+        from .estimators import two_phase
+
+        two_phase.check_design_declaration(
+            phase_two=self.phase_two,
+            phase_one=self.phase_one,
+            sampling_probability=self.sampling_probability,
+            certain=self.certain,
+            case_control=self.case_control,
+            cluster=self.cluster,
+            delta=self.missingness,
+            treatment_delta=self.treatment_missingness,
+            weights=self.weights,
+            mechanism_law=self.mechanism_law,
+            roles=(self.outcome, *self.treatment_columns, *self.adjustment),
+        )
+        if (self.phase_two is not None or self.case_control is not None) and (
+            self.strata or self.intermediate is not None
+        ):
+            raise CapabilityError.from_refusal(two_phase.OPTION_REFUSAL)
+
+    @property
+    def sampling_design(self) -> bool:
+        """Whether the design declares a two-phase or case-control sample."""
+        return self.phase_two is not None or self.case_control is not None
 
     @property
     def treatment_columns(self) -> tuple[str, ...]:
@@ -811,6 +861,12 @@ class PointTreatment:
                 )
             data = frame.with_columns(nw.lit(0.0).alias(RANDOMIZED_INTERCEPT)).to_native()
             covariates = (RANDOMIZED_INTERCEPT,)
+        if self.sampling_design:
+            return self._prepare_sampling_design(data, covariates)
+        return self._from_frame(data, covariates)
+
+    def _from_frame(self, data: Any, covariates: Sequence[str], cluster: Any = ...) -> CausalData:
+        """The ``CausalData`` of this design's roles, read from a frame."""
         vector = not isinstance(self.treatment, str)
         return CausalData.from_frame(
             data,
@@ -822,7 +878,7 @@ class PointTreatment:
             weights=self.weights,
             weights_type=self.weights_type,
             weights_estimated=self.weights_estimated,
-            id=self.cluster,
+            id=self.cluster if cluster is ... else cluster,
             strata=self.strata,
             family=self.outcome_family,
             treatment_kind=None if vector else self.treatment_kind,
@@ -834,6 +890,35 @@ class PointTreatment:
             mechanism_law=self.mechanism_law,
             treatment_covariates=self.treatment_adjustment,
         ).with_dose_declarations(self.treatment_support, _declared_atoms(self.dose_atoms))
+
+    def _prepare_sampling_design(self, data: Any, covariates: Sequence[str]) -> CausalData:
+        """The cohort or case-control ``CausalData`` of a sampling design (X7)."""
+        from .estimators import two_phase
+
+        if self.case_control is not None:
+            return two_phase.prepare_case_control(
+                data,
+                design=self.case_control,
+                build=lambda frame, cluster: self._from_frame(frame, covariates, cluster),
+            )
+        assert self.phase_two is not None
+        return two_phase.prepare_two_phase(
+            data,
+            outcome=self.outcome,
+            treatment=self.treatment_columns,
+            roles=[
+                self.outcome,
+                *self.treatment_columns,
+                *covariates,
+                *([self.weights] if self.weights else []),
+            ],
+            weights=self.weights,
+            phase_two=self.phase_two,
+            phase_one=self.phase_one,
+            sampling_probability=self.sampling_probability,
+            certain=self.certain,
+            build=lambda frame: self._from_frame(frame, covariates),
+        )
 
     def _check_prepared(self, data: CausalData) -> None:
         """Reconcile an already-built container with the roles this design declares.
@@ -852,6 +937,23 @@ class PointTreatment:
                 "a point-treatment design reads every row as one population; declare "
                 "TrialWithExternalData to estimate the trial's effect with external data"
             )
+        record = data.two_phase
+        held_design = (
+            None if record is None else record.phase_two_name,
+            None if data.case_control is None else data.case_control.declaration,
+        )
+        if held_design != (self.phase_two, self.case_control):
+            raise DataError(
+                "the supplied CausalData declares the sampling design "
+                f"phase_two={held_design[0]!r}, case_control={held_design[1]!r}, but this "
+                f"design declares phase_two={self.phase_two!r}, "
+                f"case_control={self.case_control!r}; build the data from this design"
+            )
+        matched_set = (
+            None
+            if data.case_control is None or data.case_control.design != "matched"
+            else data.case_control.declaration.matched_set
+        )
         expected: tuple[tuple[str, Any, Any], ...] = (
             ("outcome", self.outcome, data.outcome_name),
             ("treatment", self.treatment_name, data.treatment_name),
@@ -871,7 +973,7 @@ class PointTreatment:
             ("missingness", self.missingness, data.delta_name),
             ("treatment_missingness", self.treatment_missingness, data.treatment_delta_name),
             ("intermediate", self.intermediate, data.intermediate_name),
-            ("cluster", self.cluster, data.cluster_name),
+            ("cluster", self.cluster if matched_set is None else matched_set, data.cluster_name),
             ("weights", self.weights, data.weights_name),
             ("strata", tuple(self.strata), tuple(data.strata_names)),
             ("treatment_kind", self.support, data.treatment_kind),

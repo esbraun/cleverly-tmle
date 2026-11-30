@@ -2261,3 +2261,15 @@ few-cluster-floor-stacked,few_cluster_reference,bias equivalent,none
 few-cluster-floor-stacked,few_cluster_reference,coverage floor,none
 few-cluster-floor-stacked,few_cluster_reference,paired iid/cluster se ratio under its ceiling,none
 few-cluster-floor-stacked,few_cluster_reference,paired positive se ratio at most the sanity ceiling,none
+case-control-known-prevalence,design_bias,bias discriminated,affine
+case-control-known-prevalence,interval_calibration,coverage in calibration band,bias
+case-control-known-prevalence,interval_calibration,noise se ratio below band,se_high
+case-control-known-prevalence,interval_calibration,se ratio above band,se_low
+case-control-known-prevalence,interval_calibration,se ratio below band,se_high
+case-control-known-prevalence,interval_calibration,se ratio in calibration band,affine
+two-phase-tmle,design_bias,bias discriminated,control_diffuse
+two-phase-tmle,interval_calibration,coverage in calibration band,shift/0.7
+two-phase-tmle,interval_calibration,noise se ratio below band,se_high
+two-phase-tmle,interval_calibration,se ratio above band,se_low
+two-phase-tmle,interval_calibration,se ratio below band,se_high
+two-phase-tmle,interval_calibration,se ratio in calibration band,se/0.05

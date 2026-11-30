@@ -152,7 +152,7 @@ different pages and run in parallel.
 | --- | --- | --- | --- |
 | [X5](#x5-natural-and-interventional-mediation-effects) Natural and interventional mediation effects | 5 | the static and natural effects ship; published support for the incremental effects | the shipped `MediationTMLE` |
 | [X2](#x2-replicate-weight-designs) Replicate-weight designs | 5 | source audit | weighted-law variance construction |
-| [X7](#x7-two-phase-and-outcome-dependent-sampling) Two-phase and outcome-dependent sampling | 5 | published support; pending source read | observed-data likelihood and influence correction |
+| [X7](#x7-two-phase-and-outcome-dependent-sampling) Two-phase and outcome-dependent sampling | 5 | published support for the shipped designs; each remaining part needs its own identity test or adapter | the shipped two-phase and case-control designs |
 | [X63](#x63-missing-data-intermediates-and-designs) Missing data, intermediates and designs | 6 | natural extension for parts (a), (b) and (e); no new theory for parts (c) and (d) | the shipped controlled direct effect and known treatment mechanism |
 
 ### Nuisance learners
@@ -824,16 +824,32 @@ name no method today, must exclude continuous-time configurations until a study 
 
 ### X7. Two-phase and outcome-dependent sampling
 
-A two-phase design measures some variables on a subsample only. An outcome-dependent design samples
-on the outcome itself. Each design changes the observed-data likelihood, so each needs its own
-influence-function correction.
+The point `TMLE` reads a two-phase cohort (`phase_two=`, `phase_one=`, a declared or fitted
+sampling probability, a certainty stratum) with the augmented two-phase TMLE of Hejazi, van der
+Laan, Janes, Gilbert and Benkeser (2021), and a case-control sample with a known prevalence,
+unmatched or matched, with the weights and influence curve of van der Laan (2008)
+([two-phase and case-control samples](technical-reference/point-treatment-tmle.md#two-phase-and-case-control-samples)).
+The registered studies `two-phase-tmle` and `case-control-known-prevalence` back the support rows
+`T-two-phase-tmle` and `T-case-control`. R `txshift` 0.3.8 implements the two-phase correction of
+a shift; its comparator study waits on the local R queue and is not a precondition of either
+study.
 
-Hejazi, van der Laan, Janes, Gilbert and Benkeser (2021) derive the
-two-phase correction, and R `txshift` 0.3.8 implements it. Van der Laan (2008) derives case-control
-weighting under a known prevalence. Fixed observation weights do not replace either correction.
-The comparator survey rejects `txshift` as a second opinion on
-continuous shifts. That verdict does not carry here, because the two-phase correction is a
-different feature.
+This item holds the compositions the shipped designs refuse with an `implementation_gap` that
+names X7. Each starts on demand.
+
+| part | what to add | base |
+| --- | --- | --- |
+| (a) clusters | two-phase or case-control sampling of rows inside clusters (`id=`): the sampling unit becomes the cluster, with $C$ constant within it and $V$ a cluster-level record | the shipped two-phase curve with the cluster as the row |
+| (b) other estimators | the designs beside `DRTMLE`, `CTMLE`, `AdaptiveIPTW`, `EP`, `DoseResponseTMLE`, `LTMLE` and the survival designs: each needs its full-data curve shown to be the design weight times a curve at the tilted law | an identity test per estimator, as the point TMLE's |
+| (c) other options | `cv_evaluation=True`, `repeats` above 1, learned rules, `msm=`, `incremental=`, effect modification, conditional forms, `strata=`, `intermediate=`, natural-course targets, regimes and `interventions=`, fold or weight targeting, a vector treatment on the density route and the classifier density-ratio route | the identity test of the admitted families |
+| (d) the bootstrap | `n_bootstrap` and the bootstrap refutations: a two-phase replicate redraws cohort units and refits the sampling model and both passes; a case-control replicate resamples within the outcome strata or the matched sets | the shipped full-refit bootstrap |
+| (e) generated outcomes and the placebo | the generated-outcome refutations, and the placebo of a two-phase fit whose treatment is a phase-one column: an adapter that keeps the original column as a sampling variable, and for case-control a draw that keeps the strata | the shipped refutation adapters |
+| (f) omitted-variable and marginal bounds | the omitted-variable bounds and the marginal sensitivity bounds read with the augmented or stratified curve, not the i.i.d.-row variance | the shipped sensitivity catalog |
+
+Out of scope: a second phase that depends on unrecorded variables, which is not identified;
+multi-wave adaptive sampling and sampling without replacement, for which no source has been read;
+and survey designs with strata and primary sampling units, which [X2](#x2-replicate-weight-designs)
+and the survey rows hold.
 
 ### X10. Continuous-dose MSM with a second mechanism
 
@@ -1061,8 +1077,11 @@ Weights declared estimated (`weights_estimated=True`, part (k2)) now run with th
 reading that the ordinary TMLE gives them: the target is the value on the population the
 supplied weights describe, the interval treats them as fixed, and every number equals the
 known-weight fit's. No study measures estimated weights, so such a fit reads experimental. A
-variance that credits the weight estimate against the whole population needs the weight model,
-which [X7](#x7-two-phase-and-outcome-dependent-sampling) holds.
+variance that credits the weight estimate against the whole population needs the weight model.
+The shipped two-phase design supplies it for the targets it admits
+([two-phase and case-control samples](technical-reference/point-treatment-tmle.md#two-phase-and-case-control-samples)),
+and a learned rule under that design is part (c) of
+[X7](#x7-two-phase-and-outcome-dependent-sampling).
 
 The rule learners of [learned rules](technical-reference/point-treatment-tmle.md#learned-rules),
 `LearnedRule(loss="blip")` and `LearnedRule(loss="weighted_classification")`, learn each fold's

@@ -358,7 +358,7 @@ class SupportKey:
         The treatment kind and arm count, or ``vector`` for a vector with a dose. A
         longitudinal key holds the level count of each node, led by ``held`` when one baseline
         treatment is held over every node.
-    weighting : {"none", "fixed", "estimated"}
+    weighting : {"none", "fixed", "estimated", "two_phase", "case_control"}
         How the observation weights are read.
     splitting : tuple of str
         ``in_sample``, ``stacked``, ``fold_evaluated``, ``fold_targeted``,
@@ -583,7 +583,14 @@ def _positive_mass_clusters(data: Any) -> int | None:
 
 
 def _weighting(data: Any) -> str:
-    """``"estimated"``, ``"fixed"`` or ``"none"``, as the data declares its weights."""
+    """``"estimated"``, ``"fixed"`` or ``"none"``, as the data declares its weights.
+
+    A sampling design reads its own value, ``"two_phase"`` or ``"case_control"``.
+    """
+    if getattr(data, "two_phase", None) is not None:
+        return "two_phase"
+    if getattr(data, "case_control", None) is not None:
+        return "case_control"
     if not data.is_weighted:
         return "none"
     return "estimated" if data.weight_spec.estimated else "fixed"
@@ -1628,6 +1635,19 @@ def point_key(
             # A fitted policy is a fold-average parameter (X75 part (e)), so a row of
             # declared policies never covers it.
             options["fitted_policy"] = True
+
+    two_phase = getattr(data, "two_phase", None)
+    if two_phase is not None:
+        # A declared sampling probability is known; a fitted one adds the sampling model's
+        # score to the curve. That is a different influence curve, not a learner's class, so
+        # a row of one route never covers the other. No key reads the sampling or phase-one
+        # learner (X129: no row certifies a nuisance learner).
+        options["sampling"] = two_phase.route
+    case_control = getattr(data, "case_control", None)
+    if case_control is not None:
+        # A prevalence declared with a standard error adds its term to the curve, which no
+        # case-control cell measured, so a row of an exact prevalence never covers it.
+        options["prevalence"] = "estimated" if case_control.prevalence_se > 0.0 else "declared"
 
     key = SupportKey(
         kind="point",

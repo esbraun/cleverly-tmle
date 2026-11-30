@@ -14002,6 +14002,225 @@ STUDY_CELLS.update(
 )
 
 
+#: ``two-phase-tmle`` and its reporting record at n = 1,000 (X7 study S1): the augmented
+#: two-phase TMLE on a shift family and a case-cohort family, with the sampling probability
+#: declared, fitted by the correct logistic model or fitted by a shallow booster, beside the
+#: reweighted and complete-case arms. Mirrored from ``tests/studies/two_phase_tmle.py`` and its
+#: law module; ``tests/unit/test_two_phase_tmle_design.py`` checks that every declared
+#: scenario, estimand, family and cell has an entry here.
+_TP_SLUGS = {"two-phase-tmle": 4_000, "two-phase-tmle-small": 1_000}
+_TP_FAMILIES = {
+    "shift": (
+        "the shift family: Hejazi et al. 2021's covariates, a normal dose and a logistic outcome, "
+        "cases oversampled to a phase-two share of 0.30, the dose recorded on phase two only"
+    ),
+    "case_cohort": (
+        "the case-cohort family: prevalence 0.15, every case sampled and controls sampled on W1 "
+        "at a mean rate of 0.25, a confounder and the treatment recorded on phase two only"
+    ),
+}
+_TP_TARGETS = {
+    "shift": ("ey_policy[+0.5]", "mean outcome with each dose raised by 0.5"),
+    "case_cohort": ("ate", "average treatment effect"),
+}
+_TP_ARMS = {
+    "augmented_declared": "the augmented two-phase TMLE, the sampling probability declared",
+    "augmented_parametric": (
+        "the augmented two-phase TMLE, the sampling probability fitted by the correct logistic "
+        "model"
+    ),
+    "augmented_booster": (
+        "the augmented two-phase TMLE, the sampling probability fitted by a shallow regularized "
+        "HistGradientBoostingClassifier"
+    ),
+    "reweighted_declared": (
+        "the reweighted TMLE on the phase-two rows at fixed weights 1/pi, the probability declared"
+    ),
+    "reweighted_parametric": (
+        "the reweighted TMLE at fixed weights from the correct logistic sampling fit"
+    ),
+    "reweighted_booster": "the reweighted TMLE at fixed weights from the booster's sampling fit",
+    "complete_case": "the unweighted TMLE on the phase-two rows alone",
+}
+_TP_BAND = "SE ratio and coverage intervals both inside their calibration bands"
+_TP_BELOW = "the SE-ratio interval must fall below the calibration band"
+IMPLEMENTATIONS["cleverly-two-phase-tmle"] = (
+    "`cleverly` TMLE with `TwoPhase` sampling: logistic outcome model, the known dose density "
+    "or a logistic treatment model, and a degree-2 least-squares phase-one regression"
+)
+for _tp_slug, _tp_n in _TP_SLUGS.items():
+    for _tp_family, _tp_family_words in _TP_FAMILIES.items():
+        STUDY_SCENARIOS[(_tp_slug, _tp_family)] = f"{_tp_family_words}, a cohort of n = {_tp_n:,}"
+        _tp_target, _tp_target_words = _TP_TARGETS[_tp_family]
+        for _tp_arm in ("augmented_declared", "augmented_parametric", "augmented_booster"):
+            STUDY_ESTIMANDS[(_tp_slug, f"{_tp_arm}: {_tp_target}")] = (
+                f"{_tp_target_words}; {_TP_ARMS[_tp_arm]}"
+            )
+        STUDY_ESTIMANDS[(_tp_slug, f"reweighted_declared: {_tp_target}")] = (
+            f"{_tp_target_words}; {_TP_ARMS['reweighted_declared']}"
+        )
+PROPERTIES["design_bias"] = (
+    "an arm that ignores or misreads the sampling design is biased for the full-data target: "
+    "its standardized-bias interval lies wholly outside the margin"
+)
+_tp_cells: dict[tuple[str, str], tuple[str, str]] = {}
+for _tp_family, _tp_family_words in _TP_FAMILIES.items():
+    _tp_target_words = _TP_TARGETS[_tp_family][1]
+    _tp_where = f"the {_tp_target_words} on the {_tp_family.replace('_', '-')} family, n = 4,000"
+    for _tp_arm in (
+        "augmented_declared",
+        "augmented_parametric",
+        "augmented_booster",
+        "reweighted_declared",
+    ):
+        _tp_stem = f"{_tp_arm}_{_tp_family}"
+        _tp_cells[("interval_calibration", f"{_tp_stem}__gated")] = (
+            f"{_tp_where}: {_TP_ARMS[_tp_arm]}",
+            _TP_BAND,
+        )
+        _tp_cells[("interval_calibration", f"{_tp_stem}__shrunken_se_control")] = (
+            f"{_tp_where}: {_TP_ARMS[_tp_arm]}, each SE multiplied by 0.70",
+            _TP_BELOW,
+        )
+        _tp_cells[("interval_calibration", f"{_tp_stem}__noise_control")] = (
+            f"{_tp_where}: {_TP_ARMS[_tp_arm]}, independent noise at the SD of the law's "
+            "influence curve added to each estimate",
+            _TP_BELOW,
+        )
+    _tp_cells[("design_bias", f"complete_case_{_tp_family}__control")] = (
+        f"{_tp_where}: {_TP_ARMS['complete_case']}, read against the full-data truth",
+        "must fail: the standardized-bias interval wholly outside the margin",
+    )
+_tp_cells[("interval_calibration", "reweighted_parametric_shift__inflated_se_control")] = (
+    "the mean outcome with each dose raised by 0.5 on the shift family, n = 4,000: "
+    f"{_TP_ARMS['reweighted_parametric']}, which omits the projection on the sampling scores "
+    "(exact SE ratio 1.528)",
+    "the SE-ratio interval must fall above the calibration band",
+)
+_tp_cells[("interval_calibration", "reweighted_parametric_case_cohort__reported")] = (
+    "the average treatment effect on the case-cohort family, n = 4,000: "
+    f"{_TP_ARMS['reweighted_parametric']} (exact SE ratio 1.018)",
+    "none. The row is reported",
+)
+_tp_cells[("design_bias", "reweighted_booster_shift__control")] = (
+    "the mean outcome with each dose raised by 0.5 on the shift family, n = 4,000: "
+    f"{_TP_ARMS['reweighted_booster']}, read against the full-data truth",
+    "must fail: the standardized-bias interval wholly outside the margin",
+)
+_tp_cells[("interval_calibration", "reweighted_booster_case_cohort__reported")] = (
+    "the average treatment effect on the case-cohort family, n = 4,000: "
+    f"{_TP_ARMS['reweighted_booster']}",
+    "none. The row is reported",
+)
+STUDY_CELLS.update(
+    {("two-phase-tmle", family, key): words for (family, key), words in _tp_cells.items()}
+)
+
+#: ``case-control-known-prevalence`` and its reporting record at 500 cases (X7 study S2): the
+#: case-control TMLE with a known prevalence in design I (independent case and control
+#: samples) and design II (controls matched to each case on a band of W1), beside the
+#: i.i.d.-row, unweighted and misweighted arms. Mirrored from
+#: ``tests/studies/case_control_known_prevalence.py`` and its law module;
+#: ``tests/unit/test_case_control_known_prevalence_design.py`` checks that every declared
+#: scenario, estimand, family and cell has an entry here.
+_CC_SLUGS = {"case-control-known-prevalence": 2_000, "case-control-known-prevalence-small": 500}
+_CC_DESIGNS = {
+    "design_i_j1": "design I: independent samples of cases and of one control per case",
+    "design_i_j3": "design I: independent samples of cases and of three controls per case",
+    "design_ii_j2": "design II: two controls matched to each case on M, a band of W1",
+}
+_CC_TARGETS = {
+    "ey1": "mean outcome under treatment",
+    "ey0": "mean outcome under no treatment",
+    "ate": "average treatment effect",
+    "rr": "risk ratio, on the log scale",
+}
+_CC_PRIMARY = {
+    "I": "the case-control TMLE at the known prevalence 0.10, the stratified variance",
+    "II": "the case-control TMLE at the known prevalence given M, the matched set as the unit",
+}
+_CC_POPULATION = (
+    "a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a "
+    "three-level band of W1"
+)
+IMPLEMENTATIONS["cleverly-case-control"] = (
+    "`cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and "
+    "treatment models on W1, W2 and the band's indicators"
+)
+for _cc_slug, _cc_n in _CC_SLUGS.items():
+    for _cc_design, _cc_design_words in _CC_DESIGNS.items():
+        STUDY_SCENARIOS[(_cc_slug, _cc_design)] = (
+            f"{_CC_POPULATION}; {_cc_design_words}, {_cc_n:,} cases"
+        )
+    for _cc_target, _cc_target_words in _CC_TARGETS.items():
+        STUDY_ESTIMANDS[(_cc_slug, f"case_control: {_cc_target}")] = (
+            f"{_cc_target_words}; the case-control TMLE at the known prevalence"
+        )
+_cc_cells: dict[tuple[str, str], tuple[str, str]] = {}
+for _cc_design, _cc_design_words in _CC_DESIGNS.items():
+    _cc_kind = "II" if _cc_design.startswith("design_ii") else "I"
+    for _cc_target, _cc_target_words in _CC_TARGETS.items():
+        _cc_where = f"the {_cc_target_words} in {_cc_design_words}, 2,000 cases"
+        _cc_stem = f"case_control_{_cc_design}_{_cc_target}"
+        _cc_cells[("interval_calibration", f"{_cc_stem}__gated")] = (
+            f"{_cc_where}: {_CC_PRIMARY[_cc_kind]}",
+            _TP_BAND,
+        )
+        _cc_cells[("interval_calibration", f"{_cc_stem}__shrunken_se_control")] = (
+            f"{_cc_where}: the primary fit, each SE multiplied by 0.70",
+            _TP_BELOW,
+        )
+        _cc_cells[("interval_calibration", f"{_cc_stem}__noise_control")] = (
+            f"{_cc_where}: the primary fit, one SD of the set curve of independent noise added "
+            "to each estimate",
+            _TP_BELOW,
+        )
+        if _cc_kind == "I":
+            _cc_iid = (
+                f"{_cc_where}: the same fit at the same weights held as fixed probability "
+                "weights, with the i.i.d.-row variance"
+            )
+            if _cc_target in ("ey1", "ey0"):
+                _cc_cells[
+                    (
+                        "interval_calibration",
+                        f"iid_rows_{_cc_design}_{_cc_target}__inflated_se_control",
+                    )
+                ] = (
+                    _cc_iid,
+                    "the SE-ratio interval must fall above the calibration band",
+                )
+            else:
+                _cc_cells[
+                    ("interval_calibration", f"iid_rows_{_cc_design}_{_cc_target}__reported")
+                ] = (
+                    _cc_iid,
+                    "none. The row is reported",
+                )
+            _cc_cells[("design_bias", f"unweighted_{_cc_design}_{_cc_target}__control")] = (
+                f"{_cc_where}: the unweighted TMLE, which ignores the design, read against the "
+                "population truth",
+                "must fail: the standardized-bias interval wholly outside the margin",
+            )
+        else:
+            _cc_cells[
+                ("interval_calibration", f"own_weights_iid_{_cc_design}_{_cc_target}__reported")
+            ] = (
+                f"{_cc_where}: the primary's fit at its own weights held as fixed probability "
+                "weights, reading the rows of a matched set as independent",
+                "none. The row is reported",
+            )
+            _cc_cells[("design_bias", f"design_i_weights_{_cc_design}_{_cc_target}__control")] = (
+                f"{_cc_where}: the matched sample weighted as a design-I sample, read against "
+                "the population truth",
+                "must fail: the standardized-bias interval wholly outside the margin",
+            )
+STUDY_CELLS.update(
+    {
+        ("case-control-known-prevalence", family, key): words
+        for (family, key), words in _cc_cells.items()
+    }
+)
 #: ``mediation-static`` (X5): the static interventional and natural mediation effects of
 #: ``MediationTMLE``, cross-fitted on ten folds at n = 2,000.  The laws, the wrong nuisance
 #: versions and the cells are those of ``tests/studies/mediation_static.py`` and

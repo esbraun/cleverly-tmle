@@ -571,6 +571,9 @@ _UNREAD_VALUES: dict[str, Any] = {
     "hazard_library": (LogisticRegression(),),
     "censoring_library": (LogisticRegression(),),
     "norm": "euclidean",
+    "sampling_learner": LogisticRegression(),
+    "phase_one_learner": LinearRegression(),
+    "sampling_bounds": 0.02,
     "max_memory_bytes": 2**30,
 }
 

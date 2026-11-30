@@ -399,6 +399,12 @@ model. `cleverly` validates learner task compatibility and sample-weight support
 `SuperLearner` passed without `task=` takes the task of a classification slot, so in a
 treatment slot it fits class probabilities at any number of arms.
 
+A two-phase cohort has two more slots, read by the point TMLE alone: `sampling_learner`, a
+classifier of who entered the measured subsample, and `phase_one_learner`, a regression on the
+columns recorded for everyone. Both fit without observation weights, and the outcome and
+treatment learners of a sampling design must accept them
+([two-phase and case-control samples](data-design.md#two-phase-and-case-control-samples)).
+
 A [mediation fit](mediation.md) reads six slots: `outcome_learner`, `treatment_learner`,
 `intermediate_learner`, `mediated_treatment_learner`, `mediated_intermediate_learner` and
 `pseudo_learner`, which must accept a real-valued target. You pick and validate each of them,

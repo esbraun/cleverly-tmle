@@ -114,6 +114,7 @@ def test_the_beginner_facing_root_is_pinned() -> None:
         "AssessmentStatus",
         "BackdoorMeanContrast",
         "CapabilityError",
+        "CaseControl",
         "CausalResult",
         "CausalStudy",
         "CleverlyError",

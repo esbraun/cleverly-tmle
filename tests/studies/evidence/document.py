@@ -1255,6 +1255,9 @@ _BIAS_GATED = frozenset(
         "sample_misspecified",
         "tilt_misspecified",
         "both_misspecified",
+        # X7: the complete-case, unweighted and misweighted arms of the two-phase and
+        # case-control studies, each a control read against the full-data truth.
+        "design_bias",
         # X5: the mediation robustness cells, gated and read, on the bias of each effect.
         "mediation_robustness",
         "mediation_robustness_reading",
