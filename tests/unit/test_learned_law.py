@@ -120,6 +120,36 @@ def test_empirical_att_and_risk_ratio_are_finite_sums(binary: Any) -> None:
     assert truth.value == pytest.approx(float(expected), abs=1e-12)
 
 
+def test_empirical_stratum_truths_are_the_finite_sums() -> None:
+    # A stratified ATE's truth sums the known effect over the stratum's own rows only.
+    frame = _frame(300)
+    frame["V"] = (frame["W1"] > 0).astype(float)
+    design = PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2", "V"), strata=("V",))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = (
+            CausalStudy(frame, design=design)
+            .identify(ATE())
+            .estimate(
+                outcome_learner=LinearRegression(),
+                treatment_learner=LogisticRegression(),
+                cross_fit=False,
+                random_state=1,
+            )
+        )
+    frozen = _known(covariates="empirical").fit(fit)
+    w = frame[["W1", "W2", "V"]].to_numpy(dtype=float)
+    effect = 1.0 + w[:, 0]
+    strata = [alias for alias in fit.estimates if "V=" in alias]
+    assert len(strata) == 2
+    for alias in strata:
+        level = float(alias.split("V=")[1].rstrip("]"))
+        members = w[:, 2] == level
+        assert frozen.truth(alias).value == pytest.approx(effect[members].mean(), abs=1e-12)
+    # Mutation control: the two strata differ, so a pooled sum would fail one of them.
+    assert abs(effect[w[:, 2] == 0].mean() - effect[w[:, 2] == 1].mean()) > 1.0
+
+
 # ---------------------------------------------------------------------- 2. smoothed truth
 
 
@@ -869,6 +899,21 @@ def test_a_target_that_closes_over_the_rows_is_refused_before_any_refit(
             )
         assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
         assert "different estimand on every draw" in str(caught.value)
+        # The plan and the preflight give the same record, and so does the law's own truth.
+        with pytest.raises(CapabilityError) as planned:
+            planned_refits(
+                fit,
+                estimand=next(iter(fit.estimates)),
+                tests=("learned_plasmode",),
+                n_replicates=10,
+                learned_law=law,
+            )
+        assert planned.value.refusal == caught.value.refusal
+    with pytest.raises(CapabilityError, match="different estimand on every draw"):
+        _known(covariates="empirical").fit(fit).truth(next(iter(fit.estimates)))
+    checks = fit.diagnostics.learners(checks=("calibration", "plasmode"), n_replicates=10)
+    assert checks["plasmode"].status == "refused"
+    assert checks["calibration"].status == "ran"
     # Control: the same policy written as a function of the covariate frame follows its rows.
     from cleverly.validation._learned_law import row_order_refusal
 
@@ -878,5 +923,6 @@ def test_a_target_that_closes_over_the_rows_is_refused_before_any_refit(
         density_fn=lambda frame: np.column_stack([1.0 - _expit(frame["W1"]), _expit(frame["W1"])]),
     )
     follows = _fit(_frame(300), RegimeMean((framed,)))
-    frozen = _known(covariates="empirical").fit(follows)
-    assert row_order_refusal(frozen, next(iter(follows.estimates))) is None
+    alias = next(iter(follows.estimates))
+    assert row_order_refusal(follows, alias) is None
+    assert np.isfinite(_known(covariates="empirical").fit(follows).truth(alias).value)

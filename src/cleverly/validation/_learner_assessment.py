@@ -142,13 +142,16 @@ class LearnerAssessment:
     estimate : float
         The fit's estimate of it.
     std_error : float
-        The fit's standard error of it.
+        The fit's standard error of it, on its inference scale.
     checks : tuple of LearnerCheck
         The checks, in report order.
     planned_refits : int
         The refits the request makes, or would make under ``plan_only=True``.
     plan_only : bool
         Whether the request only planned.
+    log_scale : bool
+        Whether the standard error and every reading in SE units are on the log scale, as
+        for a ratio.
     """
 
     estimand: str
@@ -157,6 +160,7 @@ class LearnerAssessment:
     checks: tuple[LearnerCheck, ...]
     planned_refits: int
     plan_only: bool = False
+    log_scale: bool = False
 
     def __getitem__(self, name: str) -> LearnerCheck:
         """The check of this name.
@@ -266,7 +270,10 @@ class LearnerAssessment:
             header=(
                 ("Estimand", self.estimand),
                 ("Estimate", f"{self.estimate:.4g}"),
-                ("Standard error", f"{self.std_error:.4g}"),
+                (
+                    "Standard error" + (" (log scale)" if self.log_scale else ""),
+                    f"{self.std_error:.4g}",
+                ),
                 ("Refits", f"{self.planned_refits}" + (" planned" if self.plan_only else "")),
             ),
             tables=(table,),
@@ -511,6 +518,24 @@ def _refit(
             replicate=replicate, seed=seed, error_type=type(error).__name__, message=str(error)
         )
     return refitted
+
+
+def implied_rate(ratio: float) -> tuple[float | None, str]:
+    """The remainder rate ``b`` that ``Delta(1/4)/Delta(1/2)`` implies, and its sentence.
+
+    Under ``V(m) ~ m^-b`` the ratio is ``2^b + 1``, so a vanishing remainder (``b > 0``) needs
+    a ratio above 2; at or below 2 no rate is implied.
+    """
+    if ratio > 2.0:
+        rate = math.log2(ratio - 1.0)
+        return rate, (
+            f"Both drifts differ from zero; Delta(1/4)/Delta(1/2) = {ratio:.2f} implies a "
+            f"remainder rate b of about {rate:.2f} (V(m) ~ m^-b)."
+        )
+    return None, (
+        f"Both drifts differ from zero; Delta(1/4)/Delta(1/2) = {ratio:.2f} is at most 2, "
+        "which no vanishing power-law remainder gives, so no rate is implied."
+    )
 
 
 def _point(estimate: Any) -> float:
@@ -925,20 +950,10 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
         + ". Over data sets the flag rate averages this power at each data set's own drift."
     )
     if hw > 0 and hw_quarter > 0 and abs(delta_half) > hw and abs(delta_quarter) > hw_quarter:
-        ratio = delta_quarter / delta_half
-        # Under V(m) ~ m^-b the ratio is 2^b + 1, so a rate b > 0 needs a ratio above 2.
-        if ratio > 2.0:
-            rate = math.log2(ratio - 1.0)
+        rate, sentence = implied_rate(delta_quarter / delta_half)
+        if rate is not None:
             values["implied_rate_b"] = rate
-            detail.append(
-                f"Both drifts differ from zero; Delta(1/4)/Delta(1/2) = {ratio:.2f} implies a "
-                f"remainder rate b of about {rate:.2f} (V(m) ~ m^-b)."
-            )
-        else:
-            detail.append(
-                f"Both drifts differ from zero; Delta(1/4)/Delta(1/2) = {ratio:.2f} is at most 2, "
-                "which no vanishing power-law remainder gives, so no rate is implied."
-            )
+        detail.append(sentence)
     for share in DRIFT_SHARES:
         moved = ", ".join(
             f"{name} {np.mean(values_):.3g}" for name, values_ in movement[share].items()
@@ -1274,6 +1289,7 @@ def learner_assessment(
         checks=tuple(found),
         planned_refits=sum(check.refits for check in found),
         plan_only=plan_only,
+        log_scale=getattr(original, "scale", "difference") == "ratio",
     )
 
 

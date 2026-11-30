@@ -1326,6 +1326,9 @@ class FrozenLearnedLaw:
         LawTruth
             The truth.
         """
+        moved = row_order_refusal(self.result, estimand)
+        if moved is not None:
+            raise moved
         target = self.target(estimand)
         log_scale = bool(target.ratio)
         if self.sampler.mode == "empirical" and self.covariate_callable is None:
@@ -1430,18 +1433,19 @@ def _row_arrays(target: Any) -> list[np.ndarray]:
     return [np.asarray(item, dtype=float) for item in arrays if item is not None]
 
 
-def row_order_refusal(law: FrozenLearnedLaw, estimand: str) -> CapabilityError | None:
+def row_order_refusal(result: Any, estimand: str) -> CapabilityError | None:
     """The refusal of a target whose per-row arrays do not follow the rows they are built on.
 
-    Every draw refits the target on new rows. A target built as a function of the covariate
-    frame moves with its rows; one that closes over arrays of the fit's own rows keeps them in
-    place, so a refit's target would be a different estimand from the truth's. Building the
-    target on the fitted rows in reverse order tells the two apart.
+    Every draw refits the target on new rows, and a streamed truth rebuilds it on new points.
+    A target built as a function of the covariate frame moves with its rows; one that closes
+    over arrays of the fit's own rows keeps them in place, so a refit's target would be a
+    different estimand from the truth's. Building the target on the fitted rows in reverse
+    order tells the two apart. No generator is fitted.
 
     Parameters
     ----------
-    law : FrozenLearnedLaw
-        The fitted law.
+    result : TMLEResult
+        The fit.
     estimand : str
         The alias.
 
@@ -1450,13 +1454,19 @@ def row_order_refusal(law: FrozenLearnedLaw, estimand: str) -> CapabilityError |
     CapabilityError or None
         The error, or ``None`` when the target follows its rows.
     """
-    target = law.target(estimand)
+    from .refute import _validate_generated_eligibility
+
+    target = _validate_generated_eligibility(result, estimand, None, "learned_plasmode")
     if not _per_row(target):
         return None
-    data = law.result.data
+    data = result.data
     order = np.arange(data.n)[::-1]
     try:
-        moved = _row_arrays(law.target(estimand, data.subset(order)))
+        moved: list[np.ndarray] | None = _row_arrays(
+            _validate_generated_eligibility(
+                _DataView(result, data.subset(order)), estimand, None, "learned_plasmode"
+            )
+        )
     except Exception as error:  # a target that cannot be built on other rows
         moved = None
         reason = f"{type(error).__name__}: {error}"
@@ -1473,9 +1483,9 @@ def row_order_refusal(law: FrozenLearnedLaw, estimand: str) -> CapabilityError |
     ):
         return None
     return CapabilityError(
-        f"learned_plasmode cannot refit {estimand!r} on drawn rows ({reason}). A target "
-        "defined row by row on the fitted data, such as an intervention that closes over the "
-        "fit's own arrays, would be a different estimand on every draw",
+        f"the learned law cannot value or refit {estimand!r} on drawn rows ({reason}). A "
+        "target defined row by row on the fitted data, such as an intervention that closes "
+        "over the fit's own arrays, would be a different estimand on every draw",
         reason=RefusalReason.INVALID_DECLARATION,
         alternative="Write the intervention as a function of the covariate frame.",
     )

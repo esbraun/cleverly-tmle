@@ -35,6 +35,7 @@ from cleverly.validation._learner_assessment import (
     _frozen_options,
     _refit,
     _shared_estimator,
+    _value,
     learner_assessment,
 )
 from cleverly.validation._readings import subset_reading, subset_reference_sd
@@ -249,6 +250,9 @@ def test_an_unseeded_fit_drifts_from_a_full_share_reference() -> None:
             )
         assert (_fit_seed(fit) is None) == (seed is None)
         checks[seed] = learner_assessment(fit, checks=("drift",), random_state=0)["drift"]
+        planned = learner_assessment(fit, checks=("drift",), plan_only=True)["drift"]
+        # An unseeded fit adds one full-share reference refit to the plan too.
+        assert planned.refits == 2 * DRIFT_MAX_DRAWS + (seed is None)
     drift, seeded = checks[None], checks[1]
     assert drift.values["delta_0.5"] == pytest.approx(0.0, abs=1e-9)
     assert drift.refits == seeded.refits + 1
@@ -813,6 +817,23 @@ def test_ratio_readings_use_the_log_scale_of_their_standard_error() -> None:
     se = estimate.plugin_std_error
     expected = (np.log(in_sample) - np.log(cross_fitted)) / se
     assert check.values["gap_se"] == pytest.approx(expected, rel=1e-9)
+    assert _report_is_log(fit, alias)
+    # The drift and the swaps read each refit through _value, on the same log scale.
+    assert _value(fit, alias) == pytest.approx((np.log(estimate.psi), se))
     # Mutation control: the natural-scale gap differs by about the ratio itself.
     natural = (in_sample - cross_fitted) / se
     assert abs(natural - expected) > 0.2 * abs(expected)
+
+
+def test_the_implied_rate_needs_a_ratio_above_two() -> None:
+    from cleverly.validation._learner_assessment import implied_rate
+
+    rate, sentence = implied_rate(3.0)
+    assert rate == pytest.approx(1.0) and "rate b of about 1.00" in sentence
+    assert implied_rate(1.5)[0] is None
+    assert "no rate is implied" in implied_rate(2.0)[1]
+
+
+def _report_is_log(fit: Any, alias: str) -> bool:
+    report = learner_assessment(fit, checks=("calibration",), estimand=alias)
+    return report.log_scale and "Standard error (log scale)" in str(report.summary())

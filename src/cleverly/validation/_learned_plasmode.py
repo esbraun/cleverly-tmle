@@ -124,6 +124,12 @@ def learned_plasmode_refusal(
         )
     smoothed = callable(chosen.covariates) or chosen.covariates != "empirical"
     try:
+        moved = row_order_refusal(result, estimand)
+    except CapabilityError as caught:
+        return caught.refusal
+    if moved is not None:
+        return moved.refusal
+    try:
         target = _validate_generated_eligibility(
             result, estimand, None, LEARNED_PLASMODE, build=smoothed
         )
@@ -276,12 +282,8 @@ def learned_plasmode_test(
         law_seed, seeds = _seeds(root_seed, index, n_replicates)
         frozen = chosen.fit(result, generator, seed=law_seed)
         if index == 0:
-            # Before any refit: a target that does not follow its rows (a user intervention that
-            # closes over the fit's own arrays) is refused on every covariate law, and one chunk
-            # of the truth checks that the target can be valued on drawn points.
-            moved = row_order_refusal(frozen, estimand)
-            if moved is not None:
-                raise moved
+            # One chunk of the truth before any refit checks that the target can be valued on
+            # drawn points.
             try:
                 frozen.truth(estimand, variance_target=math.inf, seed=law_seed + 1)
             except CapabilityError:
