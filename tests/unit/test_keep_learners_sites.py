@@ -132,26 +132,50 @@ def _calls_file_fit(function: ast.AST) -> bool:
     )
 
 
+def _guards(node: ast.With | ast.AsyncWith) -> bool:
+    """Whether a ``with`` statement enters :func:`inside_learner`."""
+    return any(
+        isinstance(item.context_expr, ast.Call)
+        and getattr(item.context_expr.func, "id", getattr(item.context_expr.func, "attr", None))
+        == "inside_learner"
+        for item in node.items
+    )
+
+
 def _visit(
-    node: ast.AST, module: str, stack: tuple[ast.AST, ...], methods: frozenset[str]
+    node: ast.AST,
+    module: str,
+    stack: tuple[ast.AST, ...],
+    methods: frozenset[str],
+    guarded: bool = False,
 ) -> Iterator[tuple[str, str, int]]:
+    """Each direct fit call that files nothing.
+
+    A call in ``fit_learner`` is the choke point. Elsewhere a call passes only inside a
+    ``with inside_learner()`` block of a function that files its learner with ``file_fit``:
+    the block keeps the learner's own inner fits out of the store, and the filing keeps the
+    learner. Calling ``file_fit`` somewhere in the function does not exempt every fit in it.
+    """
     for child in ast.iter_child_nodes(node):
         if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
             yield from _visit(child, module, (*stack, child), methods)
             continue
+        inner = guarded or (isinstance(child, (ast.With, ast.AsyncWith)) and _guards(child))
         if (
             isinstance(child, ast.Call)
             and isinstance(child.func, ast.Attribute)
             and child.func.attr in methods
         ):
             function = stack[-1] if stack else None
-            filed = isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)) and (
-                function.name == "fit_learner" or _calls_file_fit(function)
+            named = isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef))
+            filed = named and (
+                function.name == "fit_learner"  # type: ignore[union-attr]
+                or (guarded and _calls_file_fit(function))  # type: ignore[arg-type]
             )
             if not filed:
                 name = ".".join(getattr(item, "name", "") for item in stack) or "<module>"
                 yield module, name, child.lineno
-        yield from _visit(child, module, stack, methods)
+        yield from _visit(child, module, stack, methods, inner)
 
 
 def _fit_calls(methods: frozenset[str]) -> Iterator[tuple[str, str, int]]:
@@ -173,14 +197,22 @@ def test_every_direct_fit_files_its_learner_or_is_allowed_with_a_reason() -> Non
     assert all(reason.strip() for reason in ALLOWED.values())
 
 
+def _found(source: str) -> list[tuple[str, str, int]]:
+    return list(_visit(ast.parse(source), "probe", (), FIT_METHODS))
+
+
 def test_the_gate_sees_a_new_direct_fit() -> None:
-    """Deliberate mutation: an unfiled ``model.fit`` in a function the gate has not seen."""
-    tree = ast.parse("def site(model, x, y):\n    return model.fit(x, y)\n")
-    function = tree.body[0]
-    calls = [node for node in ast.walk(function) if isinstance(node, ast.Call)]
-    assert calls and not _calls_file_fit(function)
-    filed = ast.parse("def site(model, x, y):\n    model.fit(x, y)\n    file_fit(model)\n")
-    assert _calls_file_fit(filed.body[0])
+    """Deliberate mutations: an unfiled fit, and a fit beside a filing but outside the guard."""
+    assert _found("def site(model, x, y):\n    return model.fit(x, y)\n")
+    assert _found("def site(model, x, y):\n    model.fit(x, y)\n    file_fit(model)\n")
+    guarded = (
+        "def site(model, x, y):\n"
+        "    with inside_learner():\n"
+        "        model.fit(x, y)\n"
+        "    file_fit(model)\n"
+    )
+    assert not _found(guarded)
+    assert _found(guarded.replace("file_fit(model)", "pass"))
 
 
 def _imports(tree: ast.Module) -> Iterator[str]:

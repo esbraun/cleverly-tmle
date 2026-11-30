@@ -26,11 +26,12 @@ from __future__ import annotations
 
 import functools
 import os
+import pickle
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Literal, TypeVar
+from typing import IO, TYPE_CHECKING, Any, Literal, TypeVar
 
 import numpy as np
 
@@ -754,7 +755,8 @@ def run_in_frame(
     -------
     tuple
         The task's value, its warning records, and the learners it filed as
-        ``(key, label, role, model)``.
+        ``(key, label, role, model, pickled)``; across a process boundary ``model`` is the
+        learner's cloudpickle bytes and ``pickled`` is true.
 
     Raises
     ------
@@ -767,24 +769,98 @@ def run_in_frame(
     local = replace(frame, sink=sink if frame.mode == "keep" else None)
     with _entered(local):
         value, records = run_recorded(func, *args)
-    entries = tuple((key, label, role, model) for (key, label), (role, model) in sink.items())
+    entries = tuple(
+        (key, label, role, model, False) for (key, label), (role, model) in sink.items()
+    )
     if entries and frame.pid is not None and frame.pid != os.getpid():
-        _check_picklable(model for _, _, _, model in entries)
+        # The parent loads these bytes itself (:func:`load_kept`), so that unpickling a
+        # learner of a class defined at run time leaves the parent's class as it is.
+        entries = tuple(
+            (key, label, role, _pickled(model), True) for key, label, role, model, _ in entries
+        )
     return value, records, entries
 
 
-def _check_picklable(models: Iterator[Any] | Any) -> None:
+def _pickled(model: Any) -> bytes:
+    """A kept learner's cloudpickle bytes, or the refusal of one that cannot be pickled."""
     import cloudpickle
 
-    from ..exceptions import MethodConfigurationError
+    from ..exceptions import MethodConfigurationError, RefusalReason
 
-    for model in models:
-        try:
-            cloudpickle.dumps(model)
-        except Exception as exc:
-            raise MethodConfigurationError(
-                PICKLING_REFUSAL.format(cls=type(model).__name__, exc=exc)
-            ) from exc
+    try:
+        return cloudpickle.dumps(model)
+    except Exception as exc:
+        raise MethodConfigurationError(
+            PICKLING_REFUSAL.format(cls=type(model).__name__, exc=exc),
+            reason=RefusalReason.IMPLEMENTATION_GAP,
+            alternative="Fit with n_jobs=1, or without keep_learners.",
+        ) from exc
+
+
+class _KeepingUnpickler(pickle.Unpickler):
+    """An unpickler that rebuilds no class this process already holds.
+
+    cloudpickle pickles a class that is not importable by name (one defined in
+    ``__main__``, a notebook cell, or by :func:`type` at run time) by value, with a tracker
+    id. Its loader looks the id up and, when this process holds the class, sets every
+    attribute of the pickled state onto it: each method becomes a copy whose globals are its
+    own. This unpickler hands back the existing class unchanged instead.
+    """
+
+    def __init__(self, file: Any) -> None:
+        super().__init__(file)
+        self._existing: set[int] = set()
+
+    def find_class(self, module: str, name: str) -> Any:
+        found = super().find_class(module, name)
+        if module != "cloudpickle.cloudpickle":
+            return found
+        if name == "_make_skeleton_class":
+            return self._skeleton(found)
+        if name == "_class_setstate":
+            return self._setstate(found)
+        return found
+
+    def _skeleton(self, make: Callable[..., Any]) -> Callable[..., Any]:
+        from cloudpickle import cloudpickle as pickler
+
+        def skeleton(*args: Any) -> Any:
+            tracker = args[4] if len(args) > 4 else None
+            with pickler._DYNAMIC_CLASS_TRACKER_LOCK:
+                held = tracker is not None and tracker in pickler._DYNAMIC_CLASS_TRACKER_BY_ID
+            cls = make(*args)
+            if held:
+                self._existing.add(id(cls))
+            return cls
+
+        return skeleton
+
+    def _setstate(self, setstate: Callable[..., Any]) -> Callable[..., Any]:
+        def keep_existing(obj: Any, state: Any) -> Any:
+            if id(obj) in self._existing:
+                return obj
+            return setstate(obj, state)
+
+        return keep_existing
+
+
+def load_kept(source: bytes | IO[bytes]) -> Any:
+    """Unpickle ``source`` without changing a class this process already holds.
+
+    Parameters
+    ----------
+    source : bytes or file
+        A pickle, as cloudpickle writes it.
+
+    Returns
+    -------
+    Any
+        The object.
+    """
+    import io
+
+    stream = io.BytesIO(source) if isinstance(source, (bytes, bytearray)) else source
+    return _KeepingUnpickler(stream).load()
 
 
 def merge_entries(entries: tuple[Any, ...]) -> None:
@@ -793,7 +869,8 @@ def merge_entries(entries: tuple[Any, ...]) -> None:
     Parameters
     ----------
     entries : tuple
-        ``(key, label, role, model)`` per learner, as :func:`run_in_frame` returns them.
+        ``(key, label, role, model, pickled)`` per learner, as :func:`run_in_frame` returns
+        them: ``model`` is the learner's bytes when ``pickled``.
 
     Raises
     ------
@@ -805,8 +882,8 @@ def merge_entries(entries: tuple[Any, ...]) -> None:
     frame = _FRAME.get()
     if frame is None or frame.sink is None:
         raise KeepingError("a task returned kept learners to no draw: this is a defect")
-    for key, label, role, model in entries:
-        _file(frame.sink, key, label, role, model)
+    for key, label, role, model, pickled in entries:
+        _file(frame.sink, key, label, role, load_kept(model) if pickled else model)
 
 
 def check_keep_learners(value: object) -> bool:

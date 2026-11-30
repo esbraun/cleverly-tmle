@@ -11,7 +11,9 @@ class by reference, as pickle does, and a lambda, a closure or an object defined
 ``__main__`` by value. So a result keeps the rules, policy densities and maps it was fitted
 with, including those written inline or in a notebook, and a loaded result can evaluate
 them again. A value pickled by value loads only under the Python minor version that saved
-it. The loader is :func:`joblib.load`, which reads both pickles. Both pickles stream
+it. :func:`joblib.load` reads the header, and an unpickler that leaves a class the session
+already holds unchanged reads the result: loading in the session that saved it does not
+rebuild a class defined there. Both pickles stream
 through the compressor, so an artifact never holds a second uncompressed copy of the
 result in memory. :func:`load` reads the header
 first. On a different version it emits
@@ -42,6 +44,7 @@ import joblib
 
 from .._saved_version import warn_on_version_mismatch
 from .._version import __version__
+from ..learners._keeping import load_kept
 
 __all__ = ["dumps", "load", "loads", "save"]
 
@@ -183,10 +186,14 @@ def _read(source: IO[bytes], *, operation: str) -> Any:
         saved = first.get("cleverly_version")
         warn_on_version_mismatch(saved, stacklevel=4)
         try:
-            result = joblib.load(stream)
+            # cloudpickle wrote the result, so a plain unpickler reads it. This one leaves a
+            # class the session already holds unchanged (:func:`load_kept`).
+            result = load_kept(stream)
             _drain(stream)
         except ModuleNotFoundError as error:
-            raise _missing_module(error, kept=bool(first.get("fitted_learners"))) from error
+            missing = _missing_module(error, kept=bool(first.get("fitted_learners")))
+            missing.add_note(_payload_note(saved))
+            raise missing from error
         except Exception as error:
             error.add_note(_payload_note(saved))
             raise

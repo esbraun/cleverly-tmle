@@ -20,6 +20,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import inspect
+import pickle
 import sys
 import threading
 import types
@@ -225,27 +226,6 @@ def _filings() -> Iterator[list[tuple[str | None, str | None, Any]]]:
 _FITTED: dict[tuple[str, bool, int], Any] = {}
 
 
-@pytest.fixture
-def counting_classes() -> Iterator[None]:
-    """Restore the counting classes, which unpickling a kept learner rebuilds.
-
-    The counting learners are classes made at run time, so cloudpickle pickles them by
-    value. Unpickling one (a loky worker's return, or ``loads``) resets the existing class's
-    methods to copies whose globals are their own, and the process's later fits would count
-    into another counter. The teardown rebinds each method to the module's globals.
-    """
-    yield
-    home = vars(support)
-    for cls in [*support._CLASSES.values(), *support._ENSEMBLES.values()]:
-        for name, value in list(vars(cls).items()):
-            if isinstance(value, types.FunctionType) and value.__globals__ is not home:
-                rebound = types.FunctionType(
-                    value.__code__, home, value.__name__, value.__defaults__, value.__closure__
-                )
-                rebound.__kwdefaults__ = value.__kwdefaults__
-                setattr(cls, name, rebound)
-
-
 def _fitted(name: str, keep: bool, jobs: int = 1) -> Any:
     key = (name, keep, jobs)
     if key not in _FITTED:
@@ -347,7 +327,6 @@ def test_the_kept_and_not_kept_fits_are_every_fit_each_role_made(name: str) -> N
 
 @pytest.mark.xdist_group("keep-learners-loky")
 @pytest.mark.parametrize("name", PARALLEL)
-@pytest.mark.usefixtures("counting_classes")
 def test_the_store_is_the_same_at_one_and_two_jobs(name: str) -> None:
     one = [_shape(store) for store in _stores(_fitted(name, True, 1))]
     two = [_shape(store) for store in _stores(_fitted(name, True, 2))]
@@ -428,7 +407,6 @@ def test_keeping_changes_no_reported_number(name: str) -> None:
 
 @pytest.mark.xdist_group("keep-learners-loky")
 @pytest.mark.parametrize("name", PARALLEL)
-@pytest.mark.usefixtures("counting_classes")
 def test_keeping_changes_no_reported_number_at_two_jobs(name: str) -> None:
     _same_numbers(_fitted(name, True, 2), _fitted(name, False, 2))
 
@@ -631,15 +609,15 @@ def test_a_bootstrap_without_not_kept_would_draw_inside_the_store() -> None:
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(bootstrap, "not_kept", lambda reason: contextlib.nullcontext())
-        # Each replicate then raises KeepingError, which the bootstrap counts as a failure.
-        with pytest.raises(RuntimeError, match="bootstrap replicates failed"):
+        # Each replicate then raises KeepingError, which the bootstrap re-raises: a defect
+        # is never a dropped replicate.
+        with pytest.raises(KeepingError):
             CASES["tmle:bootstrap_repeats"](True, 1)
 
 
 # ------------------------------------------------------------------- save and load
 
 
-@pytest.mark.usefixtures("counting_classes")
 def test_save_and_load_round_trip_the_learners() -> None:
     result, data, _ = _ate()
     loaded = loads(dumps(result))
@@ -651,7 +629,6 @@ def test_save_and_load_round_trip_the_learners() -> None:
         )
 
 
-@pytest.mark.usefixtures("counting_classes")
 @pytest.mark.parametrize("keep", [True, False])
 def test_a_learner_whose_module_is_gone_names_it_on_load(keep: bool) -> None:
     module = types.ModuleType("keep_learners_vanishing")
@@ -695,10 +672,10 @@ def _locked(keep: bool, jobs: int) -> Any:
 
 
 @pytest.mark.xdist_group("keep-learners-loky")
-@pytest.mark.usefixtures("counting_classes")
 def test_an_unpicklable_learner_is_refused_from_a_worker_process() -> None:
-    with pytest.raises(MethodConfigurationError, match="cannot be pickled"):
+    with pytest.raises(MethodConfigurationError, match="cannot be pickled") as caught:
         _locked(True, 2)
+    assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
     assert _stores(_locked(True, 1))[0] is not None
     with joblib.parallel_config(backend="threading"):
         assert _stores(_locked(True, 2))[0] is not None
@@ -764,3 +741,167 @@ def test_a_ranking_refuses() -> None:
             covariates=["W1"],
             estimator=TMLE(**settings(), keep_learners=True),
         )
+
+
+# ------------------------------------------------------- classes defined at run time
+
+#: What the run-time learner's ``fit`` appends to, read through its module globals.
+RUNTIME_CALLS: list[int] = []
+
+
+def _runtime_class() -> type:
+    """A learner class defined at run time, which cloudpickle pickles by value."""
+
+    class RunTime(LogisticRegression):
+        def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Any:
+            RUNTIME_CALLS.append(1)
+            return super().fit(X, y, sample_weight=sample_weight)
+
+    return RunTime
+
+
+def _runtime_fit(cls: type, keep: bool, jobs: int) -> Any:
+    settings, frame, columns = routes.ROUTES["ate_cross_fit"]
+    data = frame()
+    values = {**settings(), "treatment_learner": cls(max_iter=1000)}
+    return TMLE(**values, keep_learners=keep, n_jobs=jobs).fit(
+        data, **(columns or routes._arm_columns(data))
+    )
+
+
+def _unchanged(cls: type, fit: Any) -> bool:
+    return cls.fit is fit and cls.fit.__globals__ is globals()  # type: ignore[attr-defined]
+
+
+@pytest.mark.xdist_group("keep-learners-loky")
+def test_a_worker_keeps_a_run_time_class_as_it_is() -> None:
+    """A learner kept in a loky worker leaves the parent's run-time class unchanged."""
+    cls = _runtime_class()
+    fit = cls.fit  # type: ignore[attr-defined]
+    result = _runtime_fit(cls, True, 2).single()
+    assert _unchanged(cls, fit)
+    assert isinstance(result.fitted_learners["propensity"][0], cls)
+    before = len(RUNTIME_CALLS)
+    cls(max_iter=1000).fit(np.zeros((4, 1)), np.array([0, 1, 0, 1]))
+    assert len(RUNTIME_CALLS) == before + 1
+    # A save and load in the same session leaves it unchanged too.
+    loads(dumps(result))
+    assert _unchanged(cls, fit)
+
+
+@pytest.mark.xdist_group("keep-learners-loky")
+def test_a_plain_unpickler_would_rebuild_the_run_time_class() -> None:
+    """The control: loading the worker's bytes with pickle replaces the class's methods."""
+    cls = _runtime_class()
+    fit = cls.fit  # type: ignore[attr-defined]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_keeping, "load_kept", pickle.loads)
+        _runtime_fit(cls, True, 2)
+    assert not _unchanged(cls, fit)
+
+
+def test_the_cloudpickle_names_the_loader_wraps_exist() -> None:
+    """A cloudpickle release that renames them fails here, not silently in a user's session."""
+    from cloudpickle import cloudpickle as pickler
+
+    for name in (
+        "_make_skeleton_class",
+        "_class_setstate",
+        "_DYNAMIC_CLASS_TRACKER_BY_ID",
+        "_DYNAMIC_CLASS_TRACKER_LOCK",
+    ):
+        assert hasattr(pickler, name), name
+    parameters = list(inspect.signature(pickler._make_skeleton_class).parameters)
+    assert parameters[4] == "class_tracker_id"
+
+
+# ------------------------------------------------- learners that fit cleverly learners
+
+
+def _policy_frame() -> pd.DataFrame:
+    return routes.lawp.sample(240, 11)
+
+
+def _tuned_by_a_super_learner(keep: bool) -> Any:
+    from sklearn.ensemble import GradientBoostingRegressor
+
+    from cleverly.interventions import Shift, SupportBoundary
+
+    library = SuperLearner(
+        library=[
+            (
+                "gb",
+                GradientBoostingRegressor(
+                    loss="quantile", alpha=0.5, n_estimators=5, random_state=0
+                ),
+            ),
+            ("lr", LinearRegression()),
+        ],
+        n_folds=3,
+        random_state=0,
+    )
+    cap = SupportBoundary(library, 0.5, features=("W",))
+    return TMLE(
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+        n_folds=3,
+        random_state=0,
+        q_bounds=(0.0, 1.0),
+        density_bins=10,
+        policies=[Shift(1.0, cap=cap, target="fold_average", name="tuned"), Shift(0.0, cap=None)],
+        keep_learners=keep,
+    ).fit(
+        _policy_frame(), outcome="Y", treatment="A", covariates=["W"], treatment_kind="continuous"
+    )
+
+
+def _fitted_policy_with_a_super_learner(keep: bool) -> Any:
+    from cleverly.interventions import FittedPolicy, Shift
+
+    def fit(train: pd.DataFrame) -> Any:
+        library = SuperLearner(
+            library=[("a", LinearRegression()), ("b", LinearRegression(fit_intercept=False))],
+            n_folds=3,
+            random_state=0,
+        )
+        library.fit(train[["W"]].to_numpy(), train["Y"].to_numpy())
+        return Shift(0.5, cap=None)
+
+    return TMLE(
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+        n_folds=3,
+        random_state=0,
+        q_bounds=(0.0, 1.0),
+        density_bins=10,
+        policies=[FittedPolicy("fp", fit=fit, target="fold_average"), Shift(0.0, cap=None)],
+        keep_learners=keep,
+    ).fit(
+        _policy_frame(), outcome="Y", treatment="A", covariates=["W"], treatment_kind="continuous"
+    )
+
+
+@pytest.mark.parametrize("fit", [_tuned_by_a_super_learner, _fitted_policy_with_a_super_learner])
+def test_a_learner_that_fits_a_super_learner_keeps_the_outer_fit_only(fit: Any) -> None:
+    """The boundary learner's and the fitted policy's own fits run inside the learner."""
+    off = fit(False).single()
+    on = fit(True).single()
+    _same_numbers(on, off)
+    store = on.fitted_learners
+    tuners = [key for key in store if key.nuisance == "tuner"]
+    if fit is _tuned_by_a_super_learner:
+        assert tuners and all(
+            isinstance(store[key][k], SuperLearner) for key in tuners for k in store[key]
+        )
+    else:
+        assert not tuners
+
+
+def test_a_super_learner_raises_a_keeping_defect_rather_than_dropping_a_candidate() -> None:
+    """The control: without its guard, the tuner's candidates raise KeepingError, not DataError."""
+    import cleverly.interventions.tuning as tuning
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(tuning, "inside_learner", contextlib.nullcontext)
+        with pytest.raises(KeepingError):
+            _tuned_by_a_super_learner(True)

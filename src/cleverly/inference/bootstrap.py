@@ -52,7 +52,7 @@ from .._support import UNCLASSIFIED, Support
 from .._typing import FloatArray, IntArray
 from .._warnings import suppressed as _suppressed
 from .._warnings import warn as _warn
-from ..learners._keeping import not_kept
+from ..learners._keeping import KeepingError, not_kept
 from ..utils.parallel import map_parallel
 from ..utils.random import note_fresh_entropy
 from .delta import normal_cdf, normal_quantile
@@ -869,6 +869,8 @@ def _run_draws(
     def replicate(draw: _BootstrapDraw) -> Mapping[str, Any] | None:
         try:
             return call(draw)
+        except KeepingError:
+            raise  # a defect in cleverly, never a failed replicate
         except Exception:
             return None
 
