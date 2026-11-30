@@ -847,6 +847,10 @@ _SAFE = {
     ("sensitivity/simulated_confounding.py", "SeedSequence([root_seed"): "list seed",
     ("sensitivity/simulated_confounding.py", "default_rng(latent_seed)"): "spawned int",
     ("learners/crossfit.py", "RandomState(seed)"): "seed validated as an integer",
+    ("learners/crossfit.py", "RandomState(int(seed))"): (
+        "psu_balanced_folds takes an int seed; its caller TMLE._folds resolves None through "
+        "_fresh_seed, which marks the fresh entropy"
+    ),
     (
         "learners/torch/_core.py",
         "SeedSequence(seed).generate_state",

@@ -752,6 +752,12 @@ PER_ARM_PARAMETRIC_OPTIONS: Final[dict[str, tuple[Callable[[Any], bool], str]]] 
         "cluster_variance='influence_curve'. The cluster jackknife of the stacked interval "
         "is not implemented",
     ),
+    "replicate_variance": (
+        lambda v: v == "linearized",
+        "replicate_variance='linearized'. The replicate refit of the stacked interval is not "
+        "implemented, and a replicate design's PSU groups are clusters, which the stack "
+        "does not admit",
+    ),
     "stratify_folds": (
         _anything,
         "any value; the engine admits only 'none' with cross_fit=True, so the fold labels "

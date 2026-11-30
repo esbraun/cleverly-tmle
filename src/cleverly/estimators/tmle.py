@@ -2491,6 +2491,7 @@ class TMLE:
             flags = self._plan_flags(data, config.estimands)
             if self.n_bootstrap:
                 self._plan_bootstrap(data, draws, flags, builder, config=config, level=level)
+            self._plan_replicate_refit(data, draws, flags, builder, config=config, level=level)
             self._plan_jackknife(data, draws, flags, builder, config=config, level=level)
         return builder.build(state)
 
@@ -2522,6 +2523,9 @@ class TMLE:
             self._plan_bootstrap(
                 data, draws, flags, builder, config=config, level=intermediate_value
             )
+        self._plan_replicate_refit(
+            data, draws, flags, builder, config=config, level=intermediate_value
+        )
         self._plan_jackknife(data, draws, flags, builder, config=config, level=intermediate_value)
 
     def _plan_flags(self, data: CausalData, estimands: Sequence[str]) -> dict[str, bool]:
@@ -2938,6 +2942,36 @@ class TMLE:
                 )
             curve(rows.n, sizes)
         curve(inner.n, 1)
+
+    def _plan_replicate_refit(
+        self,
+        data: CausalData,
+        draws: Sequence[tuple[Folds, int]],
+        flags: dict[str, bool],
+        builder: PlanBuilder,
+        *,
+        config: TMLEConfig,
+        level: float | None,
+    ) -> None:
+        """The fits of :meth:`_replicate_refit`, one refit per replicate column, as an upper bound.
+
+        Each refit reruns the first draw on every row under one replicate weight column, so it
+        is counted as :meth:`_plan_bootstrap` counts a replicate, once per column.
+        """
+        if data.replicates is None or getattr(self, "replicate_variance", None) != "refit":
+            return
+        replicates = int(data.replicates.n_replicates)
+        builder.multiply("replicate columns", replicates)
+        self._plan_bootstrap(
+            data,
+            draws[:1],
+            flags,
+            builder,
+            config=config,
+            level=level,
+            label="replicate refit",
+            per_draw=replicates,
+        )
 
     def _plan_jackknife(
         self,
