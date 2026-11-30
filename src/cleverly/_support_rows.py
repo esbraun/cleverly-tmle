@@ -793,6 +793,9 @@ def _t_rows() -> tuple[SupportRow, ...]:
             limits=[
                 "The study measures 30 clusters of 34 rows in 10 folds, with 20 degrees of "
                 "freedom.",
+                "One law at one count sets no floor: below 40 clusters the learned-rule value "
+                "reads unmeasured_estimand_plugin, so a fit at 30 clusters reads experimental "
+                "until the X54 learned-rule cells set its floor.",
                 equal_sizes,
             ],
         )
