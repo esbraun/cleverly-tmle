@@ -25,8 +25,8 @@ and policy rows, pass unit or cluster codes to every learner whose `fit` names `
 that resamples internally without them splits a cluster across its inner folds. That learner has a
 `cv` parameter, is a grid or randomized search, holds out an early-stopping split, or is a Super
 Learner. The fit then warns with `UngroupedResamplingWarning`, naming the learner and where it sits.
-The walk enters pipelines, a Super Learner's library and meta-learner, and the learner-valued
-parameters of any wrapper. A wrapper whose `fit` names `groups` is trusted, and a Super Learner
+The walk enters pipelines, a Super Learner's library, and the learner-valued parameters of any
+wrapper. A wrapper whose `fit` names `groups` is trusted, and a Super Learner
 withholds the codes from a candidate whose `fit` does not name them.
 
 The warning also fires for an object with no `get_params`, whose contents cannot be read, and after
@@ -290,9 +290,11 @@ it is `parametric` (`learner_family`): the cluster jackknife, `AdaptiveIPTW` and
 whose interval comes from finite-dimensional estimating equations.
 
 A `supported` label therefore states that a row covers the fit's configuration, not that its
-learners meet the rate condition. The reason of every supported interval says so, and names
-`result.assess()` as the check (`RATE_CONDITION_SENTENCE` in `src/cleverly/_support.py`). A
-supported point estimate, which has no interval, carries the row sentence alone.
+learners meet the rate condition. The reason of a supported interval read from a support row says
+so, and names `result.assess()` as the check (`RATE_CONDITION_SENTENCE` in
+`src/cleverly/_support.py`). A supported point estimate, which has no interval, carries the row
+sentence alone. The survival, dose-response, effect-curve and exposure-ranking labels write their
+own reasons, without the sentence.
 
 The support label applies the Donsker condition to every in-sample fit, on every dependence tier
 (X129, B2). A point or longitudinal key whose splitting is in sample, and one of whose learners

@@ -239,7 +239,7 @@ conditions.
 
 A `supported` label does not check your models for the outcome and the treatment. You choose them,
 and the interval assumes their predictions get close to the truth fast enough as the sample grows.
-The reason of a `supported` interval says so and points to `result.assess()`, whose checks include how
+The reason of a `supported` interval from most methods says so and points to `result.assess()`, whose checks include how
 well those models predict rows they were not fitted on. A model that predicts poorly can make a `supported`
 interval wrong.
 

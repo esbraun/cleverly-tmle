@@ -324,9 +324,12 @@ def _nested(params: dict[str, Any]) -> list[tuple[str, Any]]:
     """The learner-valued parameters of a wrapper, by name, including (name, learner) lists."""
     out: list[tuple[str, Any]] = []
     for name, value in params.items():
+        if isinstance(value, dict):
+            value = list(value.values())
         values = value if isinstance(value, (list, tuple)) else [value]
         for item in values:
-            if isinstance(item, tuple) and len(item) == 2 and isinstance(item[0], str):
+            # (name, learner) and ColumnTransformer's (name, learner, columns).
+            if isinstance(item, tuple) and len(item) >= 2 and isinstance(item[0], str):
                 item = item[1]
             if hasattr(item, "fit") and not isinstance(item, type):
                 out.append((name, item))
@@ -457,7 +460,7 @@ def _warn_ungrouped(message: str) -> None:
     """Warn with :class:`~cleverly.exceptions.UngroupedResamplingWarning`, at the fit's caller."""
     from ..exceptions import UngroupedResamplingWarning
 
-    _warn(message, UngroupedResamplingWarning, stacklevel=4)
+    _warn(message, UngroupedResamplingWarning, stacklevel=3)
 
 
 def fit_learner(

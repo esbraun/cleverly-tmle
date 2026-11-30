@@ -266,8 +266,11 @@ def _combine(records: tuple[Support, ...]) -> Support:
     first = records[0]
     if all(record == first for record in records[1:]):
         return first
+    bare = first.reason.removesuffix(f" {RATE_CONDITION_SENTENCE}")
     if all(
-        record.label == "supported" and replace(record, reason=first.reason) == first
+        record.label == "supported"
+        and record.reason.removesuffix(f" {RATE_CONDITION_SENTENCE}") == bare
+        and replace(record, reason=first.reason) == first
         for record in records
     ):
         # One record but for its reason: a point-only estimate's reason lacks the interval's
