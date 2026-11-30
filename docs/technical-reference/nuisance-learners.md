@@ -347,6 +347,10 @@ mediation) are refused as an implementation gap. Each check reads the learners t
 their effect on the estimate, in units of the fit's standard error, and states what it cannot
 show. None returns a verdict that a learner is adequate.
 
+The tools are experimental. The X130 study that measures how the subsample ladder and the drift
+read on adequate and inadequate pipelines is not registered yet, so the readings and their
+printed text may change.
+
 | check | measures | flag rule | blind to |
 | --- | --- | --- | --- |
 | `calibration` | the calibration slope of each out-of-fold nuisance, with one intercept per fold | a Bonferroni interval over the tested models that lies above 0 and excludes 1, or lies wholly below 0 | a calibrated learner that is the wrong function of the covariates, or too slow |

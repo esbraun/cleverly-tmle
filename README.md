@@ -13,7 +13,7 @@ recorded, mostly with targeted maximum likelihood estimation (TMLE). Afterward i
 strong a missing confounder would have to be to change the result. Read the **[documentation](https://esbraun.github.io/cleverly-tmle/)**, or start with a
 [complete analysis](https://esbraun.github.io/cleverly-tmle/examples/point-treatment-tmle.html).
 
-> Releases use `0.3.N` versions, and the public API can still change between them. Pin a version
+> Releases use `0.2.N` versions, and the public API can still change between them. Pin a version
 > for reproducible work.
 
 ## Key features

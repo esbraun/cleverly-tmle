@@ -6,7 +6,7 @@ standards behind this process.
 
 ## Release history
 
-- [cleverly 0.3.0](release-notes-0.3.0.md)
+- [cleverly 0.2.10](release-notes-0.2.10.md)
 - [cleverly 0.2.9](release-notes-0.2.9.md)
 - [cleverly 0.2.8](release-notes-0.2.8.md)
 - [cleverly 0.2.7](release-notes-0.2.7.md)
@@ -27,7 +27,7 @@ standards behind this process.
 ```{toctree}
 :hidden:
 
-release-notes-0.3.0
+release-notes-0.2.10
 release-notes-0.2.9
 release-notes-0.2.8
 release-notes-0.2.7
@@ -51,12 +51,12 @@ release-notes-0.1.2
 `src/cleverly/_version.py` is the sole version source. Hatch reads that file when it creates
 distribution metadata. The installed package exposes the same value as `cleverly.__version__`.
 
-The `0.1.N` series ran from `0.1.0` to `0.1.7`, and the `0.2.N` series from `0.2.0` to `0.2.9`.
-The `0.3.N` series starts at `0.3.0`, and each later release increments only the patch component.
-A release-bearing pull request changes the version before review.
+The `0.1.N` series ran from `0.1.0` to `0.1.7`. The `0.2.N` series starts at `0.2.0`, and each
+later release increments only the patch component. A release-bearing pull request changes the
+version before review.
 
 A release-bearing pull request is a change that the maintainer plans to tag after merge. Ordinary
-pull requests do not change the version. The maintainer chooses the next policy after the `0.3.N`
+pull requests do not change the version. The maintainer chooses the next policy after the `0.2.N`
 series ends.
 
 ## Review a release
@@ -64,7 +64,7 @@ series ends.
 Prepare the release in a pull request from `main`.
 
 1. Draft the notes with the [release notes template](release-notes-template.md).
-2. Change `__version__` in `src/cleverly/_version.py` to the next unused `0.3.N` value, and commit.
+2. Change `__version__` in `src/cleverly/_version.py` to the next unused `0.2.N` value, and commit.
 3. Re-execute every example notebook from that clean commit, one at a time, and commit each:
    `python scripts/execute_notebook.py docs/examples/<stem>.ipynb`. The fast tier requires each
    notebook's stamp to name the new version. The offline notebooks take about 30 minutes in all;
@@ -74,7 +74,7 @@ Prepare the release in a pull request from `main`.
    brings in `main` and re-executes its notebook before it merges.
 4. Run every pull request check, including the package checks.
 5. Merge the reviewed pull request into `main`.
-6. Create the matching `v0.3.N` tag on the reviewed `main` commit.
+6. Create the matching `v0.2.N` tag on the reviewed `main` commit.
 7. Push the tag, and review both publishing environments in GitHub Actions.
 8. Create the GitHub release from the tag, and paste the reviewed notes.
 

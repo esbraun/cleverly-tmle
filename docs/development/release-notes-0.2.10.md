@@ -1,9 +1,9 @@
-# cleverly 0.3.0
+# cleverly 0.2.10
 
 This release makes nuisance learners the analyst's own: you bring any scikit-learn-compatible
 estimator and own its validation, and support labels no longer certify learners. It adds
-`MediationTMLE`, two-phase and case-control designs for the point TMLE, learned regimens at more
-than two nodes, per-estimate few-cluster floors, and first checks for the learners you bring.
+experimental checks for those learners, `MediationTMLE`, two-phase and case-control designs for
+the point TMLE, learned regimens at more than two nodes, and per-estimate few-cluster floors.
 
 ## Upgrade notes
 
@@ -72,11 +72,13 @@ than two nodes, per-estimate few-cluster floors, and first checks for the learne
   `ParametricGFormula`, `SurvivalCTMLE` and `SurvivalDRTMLE`, and through
   `Runtime(keep_learners=True)`. ([#943](https://github.com/esbraun/cleverly-tmle/pull/943),
   [#953](https://github.com/esbraun/cleverly-tmle/pull/953))
-- `result.diagnostics.learners()` checks the learners of a point-treatment `TMLE`, `CTMLE` or
-  `DRTMLE` fit: outcome calibration, the overfit gap, training-size drift and learner swaps, with
-  the subsample ladder under `checks=("subsample",)`. Each check reports what it measured and what
-  it cannot show; none declares a learner adequate. `refute(subset_fraction=)` runs the subsample
-  ladder as a reading. ([#950](https://github.com/esbraun/cleverly-tmle/pull/950))
+- Experimental: `result.diagnostics.learners()` checks the learners of a point-treatment `TMLE`,
+  `CTMLE` or `DRTMLE` fit: outcome calibration, the overfit gap, training-size drift and learner
+  swaps, with the subsample ladder under `checks=("subsample",)`. Each check reports what it
+  measured and what it cannot show; none declares a learner adequate. `refute(subset_fraction=)`
+  runs the subsample ladder as a reading. The study that measures how these checks read is not
+  registered yet, so the tools are experimental and their output may change in a later release.
+  ([#950](https://github.com/esbraun/cleverly-tmle/pull/950))
 - `UngroupedResamplingWarning` fires when a fit passes unit or cluster codes and a part of the
   learner resamples internally (a `cv` parameter, a search, an early-stopping split, or a Super
   Learner's own folds) without receiving them.
