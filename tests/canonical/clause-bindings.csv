@@ -1567,6 +1567,15 @@ repeated-crossfit-tmle,root_n_and_efficiency,se ratio sanity,se_high
 repeated-crossfit-tmle,root_n_rate,slope in root-n band,contract
 repeated-crossfit-tmle,type_i_error,coverage floor,coverage/0.5
 repeated-crossfit-tmle,type_i_error,rejection ceiling,rejection/0.1
+riesz-regimen,interval_calibration,control-variate ratio below the band,pair_collapse
+riesz-regimen,interval_calibration,control-variate ratio in calibration band,affine
+riesz-regimen,interval_calibration,coverage in calibration band,bias
+riesz-regimen,oracle_condition,oracle condition,extra|oracle|interval_calibration|A-both_contrast_n2000__declared|scale
+riesz-regimen,regimen_bias,bias discriminated,pair_collapse
+riesz-regimen,regimen_bias,bias equivalent,bias
+riesz-weak-overlap,coverage_floor,coverage floor,se_low
+riesz-weak-overlap,diagnostic_response,firing rate,extra|tails_extreme|coverage_floor|analytic_moderate|shift
+riesz-weak-overlap,oracle_condition,oracle condition,extra|oracle|coverage_floor|analytic_moderate|scale
 score-assessment,bias,bias discriminated,pair_collapse
 score-assessment,bias,bias equivalent,bias
 score-assessment,interval_calibration,coverage in calibration band,shift/0.7
