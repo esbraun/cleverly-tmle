@@ -374,6 +374,9 @@ _OTHER: dict[tuple[str, str], Any] = {
     ("models", "hazard_library"): (CoxHazard("main"),),
     ("models", "censoring_library"): (CoxHazard("main"),),
     ("targeting", "norm"): "euclidean",
+    ("models", "sampling_learner"): LogisticRegression(),
+    ("models", "phase_one_learner"): LinearRegression(),
+    ("targeting", "sampling_bounds"): 0.02,
     ("inference", "variance"): "policy_weighted",
     ("runtime", "max_memory_bytes"): 2**30,
 }

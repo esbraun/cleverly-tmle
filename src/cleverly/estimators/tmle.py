@@ -359,7 +359,7 @@ from ..targets.population_intervention import (
     POPULATION_INTERVENTION_TARGETS,
 )
 from ..utils.bounds import OutcomeScaler, g_bounds_for, resolve_g_bounds
-from ..utils.frames import is_dataframe
+from ..utils.frames import as_frame, is_dataframe
 from ..utils.parallel import map_parallel
 from ._estimand_kinds import point_estimand_kind
 from ._nuisance import (
@@ -1344,6 +1344,16 @@ class TMLE:
     random_state, n_jobs:
         Reproducibility and parallelism. ``n_jobs`` also runs the jackknife refits in
         parallel.
+    sampling_learner, phase_one_learner:
+        The learners of a two-phase design (``phase_two=`` in :meth:`fit`): the classifier of
+        the phase-two indicator on the phase-one columns, fitted on the cohort when no
+        ``sampling_probability=`` is declared, and the regression of each full-data curve
+        on the phase-one columns among phase-two rows.  Default to the concrete default
+        :class:`~cleverly.learners.SuperLearner` of each task.  See
+        :mod:`cleverly.estimators.two_phase`.
+    sampling_bounds:
+        The lower bound of the sampling probability of a two-phase design, on the rows not
+        declared certain.  ``None`` takes ``5 / (sqrt(n) log n)`` at the cohort ``n``.
     keep_learners:
         ``True`` keeps each fold's fitted learner of every nuisance, in every draw, on the
         result as ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
@@ -1530,6 +1540,10 @@ class TMLE:
     #: Set on the copy :meth:`_planned_fits` previews with: the declaration checks that read
     #: a tuned map fitted by a learner are left to the fit.
     _defers_learned_tuners: bool = False
+    #: Set on the copy a sampling design fits each pass with
+    #: (:mod:`cleverly.estimators.two_phase`), so the pass runs the ordinary fit and does
+    #: not dispatch to the design again.
+    _design_pass: bool = False
 
     def __init__(
         self,
@@ -1587,6 +1601,9 @@ class TMLE:
         run_id: str | None = None,
         n_jobs: int = 1,
         cluster_variance: ClusterVariance = "influence_curve",
+        sampling_learner: Learner | None = None,
+        phase_one_learner: Learner | None = None,
+        sampling_bounds: float | None = None,
         keep_learners: bool = False,
     ) -> None:
         if not isinstance(outcome_by_arm, (bool, np.bool_)):
@@ -1606,6 +1623,19 @@ class TMLE:
         _validate_learner(treatment_learner, "treatment_learner")
         _validate_learner(missingness_learner, "missingness_learner")
         _validate_learner(intermediate_learner, "intermediate_learner")
+        _validate_learner(sampling_learner, "sampling_learner")
+        _validate_learner(phase_one_learner, "phase_one_learner")
+        if sampling_bounds is not None and not (
+            isinstance(sampling_bounds, (int, float)) and 0.0 < float(sampling_bounds) < 0.5
+        ):
+            raise MethodConfigurationError(
+                f"sampling_bounds must be a number in (0, 0.5) or None; got {sampling_bounds!r}.",
+                reason=RefusalReason.INVALID_DECLARATION,
+                alternative="Pass sampling_bounds=None for the default 5 / (sqrt(n) log n).",
+            )
+        self.sampling_learner = sampling_learner
+        self.phase_one_learner = phase_one_learner
+        self.sampling_bounds = None if sampling_bounds is None else float(sampling_bounds)
         self.run_id = run_id
         self.outcome_learner = outcome_learner
         self.treatment_learner = treatment_learner
@@ -2015,6 +2045,11 @@ class TMLE:
         continuous_treatment: Sequence[str] = (),
         treatment_support: Support | Mapping[str, Support] | None = None,
         dose_atoms: Sequence[float] = (),
+        phase_two: str | None = None,
+        phase_one: Sequence[str] = (),
+        sampling_probability: str | None = None,
+        certain: str | None = None,
+        case_control: Any = None,
     ) -> TMLEResultSet:
         """Fit the estimator.
 
@@ -2126,6 +2161,25 @@ class TMLE:
             :class:`~cleverly.data.CausalData` it is attached with
             :meth:`~cleverly.data.CausalData.with_treatment_covariates`.  It is refused
             beside ``treatment_probabilities``, ``incremental=`` and ``strategy='oat'``.
+        phase_two : str or None
+            The 0/1 column that marks the phase-two rows of a two-phase cohort, the units
+            whose remaining columns were measured.  The fit is then the augmented two-phase
+            TMLE of :mod:`cleverly.estimators.two_phase`, whose result reports the population
+            effect with the two-phase influence curve.  The columns not in ``phase_one`` may
+            be missing outside phase two.
+        phase_one : Sequence[str]
+            The columns recorded on every row of the cohort, :math:`V`; they may name the
+            outcome, the treatment and adjustment columns.  The sampling probability is
+            :math:`P(C = 1 \\mid V)`.
+        sampling_probability : str or None
+            The column of the design's known sampling probability.  ``None`` fits it with
+            ``sampling_learner`` on the cohort.
+        certain : str or None
+            The 0/1 column of the rows sampled with certainty, such as every case of a
+            case-cohort study.  It is a function of the phase-one columns.
+        case_control : CaseControl or None
+            A case-control sample (:class:`~cleverly.CaseControl`), weighted to the
+            population by its known prevalence, with the case-control influence curve.
 
         Returns
         -------
@@ -2156,6 +2210,11 @@ class TMLE:
             continuous_treatment=continuous_treatment,
             treatment_support=treatment_support,
             dose_atoms=dose_atoms,
+            phase_two=phase_two,
+            phase_one=phase_one,
+            sampling_probability=sampling_probability,
+            certain=certain,
+            case_control=case_control,
         )
         resolved = self._resolved(prepared)
         resolved._warn_dose_clusters(prepared)
@@ -2232,6 +2291,11 @@ class TMLE:
         continuous_treatment: Sequence[str] = (),
         treatment_support: Support | Mapping[str, Support] | None = None,
         dose_atoms: Sequence[float] = (),
+        phase_two: str | None = None,
+        phase_one: Sequence[str] = (),
+        sampling_probability: str | None = None,
+        certain: str | None = None,
+        case_control: Any = None,
     ) -> PlannedFits:
         """The learner fits :meth:`fit` would make on the same arguments, counted unfitted.
 
@@ -2263,6 +2327,11 @@ class TMLE:
             continuous_treatment=continuous_treatment,
             treatment_support=treatment_support,
             dose_atoms=dose_atoms,
+            phase_two=phase_two,
+            phase_one=phase_one,
+            sampling_probability=sampling_probability,
+            certain=certain,
+            case_control=case_control,
         )
         engine = copy.copy(self._resolved(prepared))
         engine._defers_learned_tuners = True
@@ -2364,6 +2433,12 @@ class TMLE:
         intermediate_value: float | None,
     ) -> None:
         """The fits of :meth:`_fit_single` at one level of the intermediate, or with none."""
+        if not self._design_pass and (data.two_phase is not None or data.case_control is not None):
+            from .two_phase import plan_design
+
+            self._single_preflight(data, intermediate_value)
+            plan_design(self, data, builder, state, intermediate_value)
+            return
         estimands = self._single_preflight(data, intermediate_value).estimands
         self._plan_in_sample_tuners(data, builder)
         _, draws, config = self._draw_preflight(data, estimands)
@@ -3335,6 +3410,10 @@ class TMLE:
                 )
                 if not levels
             }
+        if data.two_phase is not None:
+            # Off phase two the dose is a fill value that no learner sees (X7).
+            recorded = np.asarray(data.two_phase.phase_two, dtype=bool)
+            doses = {name: np.asarray(values)[recorded] for name, values in doses.items()}
         warn_isolated_clusters(doses)
 
     def _route_record(self) -> RatioRoute | None:
@@ -3387,8 +3466,46 @@ class TMLE:
         mechanism_law: MechanismLaw | None = None,
         treatment_covariates: Sequence[str] | None = None,
         continuous_treatment: Sequence[str] = (),
+        phase_two: str | None = None,
+        phase_one: Sequence[str] = (),
+        sampling_probability: str | None = None,
+        certain: str | None = None,
+        case_control: Any = None,
     ) -> CausalData:
         """Coerce whatever the caller passed into a validated :class:`CausalData`."""
+        designed = phase_two is not None or case_control is not None
+        if isinstance(data, CausalData) and (
+            designed or tuple(phase_one) or sampling_probability or certain
+        ):
+            raise ValueError(
+                "a sampling design cannot be combined with a CausalData input; declare it on "
+                "PointTreatment, or pass the frame"
+            )
+        if designed or tuple(phase_one) or sampling_probability or certain:
+            return self._prepare_design(
+                data,
+                outcome=outcome,
+                treatment=treatment,
+                covariates=covariates,
+                delta=delta,
+                weights=weights,
+                id=id,
+                intermediate=intermediate,
+                strata=strata,
+                weights_type=weights_type,
+                weights_estimated=weights_estimated,
+                treatment_kind=treatment_kind,
+                treatment_delta=treatment_delta,
+                treatment_probabilities=treatment_probabilities,
+                mechanism_law=mechanism_law,
+                treatment_covariates=treatment_covariates,
+                continuous_treatment=continuous_treatment,
+                phase_two=phase_two,
+                phase_one=phase_one,
+                sampling_probability=sampling_probability,
+                certain=certain,
+                case_control=case_control,
+            )
         if isinstance(data, CausalData):
             if weights_type != "probability" or weights_estimated:
                 raise ValueError(
@@ -3461,6 +3578,84 @@ class TMLE:
             mechanism_law=mechanism_law,
             treatment_covariates=treatment_covariates,
             continuous_treatment=continuous_treatment,
+        )
+
+    def _prepare_design(
+        self,
+        data: Any,
+        *,
+        phase_two: str | None,
+        phase_one: Sequence[str],
+        sampling_probability: str | None,
+        certain: str | None,
+        case_control: Any,
+        **roles: Any,
+    ) -> CausalData:
+        """:meth:`_prepare` of a frame that declares a two-phase or case-control design."""
+        from . import two_phase
+
+        if not is_dataframe(data):
+            raise TypeError("a sampling design is declared on a pandas or polars DataFrame")
+        outcome, treatment = roles["outcome"], roles["treatment"]
+        if outcome is None or treatment is None:
+            raise ValueError("outcome= and treatment= are required when fitting from a dataframe")
+        treatments = [treatment] if isinstance(treatment, str) else list(treatment)
+        design_columns = {
+            name for name in (phase_two, sampling_probability, certain) if name is not None
+        }
+        if case_control is not None and isinstance(case_control, two_phase.CaseControl):
+            design_columns |= set(case_control.columns)
+        covariates = roles["covariates"]
+        if covariates is None:
+            claimed = {
+                outcome,
+                *treatments,
+                *(
+                    roles[key]
+                    for key in ("delta", "weights", "id", "intermediate", "treatment_delta")
+                    if roles[key] is not None
+                ),
+                *design_columns,
+            }
+            probabilities = roles["treatment_probabilities"]
+            if isinstance(probabilities, Mapping):
+                claimed |= {value for value in probabilities.values() if isinstance(value, str)}
+            covariates = [name for name in as_frame(data).columns if name not in claimed]
+        covariates = list(covariates)
+        two_phase.check_design_declaration(
+            phase_two=phase_two,
+            phase_one=phase_one,
+            sampling_probability=sampling_probability,
+            certain=certain,
+            case_control=case_control,
+            cluster=roles["id"],
+            delta=roles["delta"],
+            treatment_delta=roles["treatment_delta"],
+            weights=roles["weights"],
+            mechanism_law=roles["mechanism_law"],
+            roles=(outcome, *treatments, *covariates),
+        )
+        if roles["strata"] or roles["intermediate"] is not None:
+            raise CapabilityError.from_refusal(two_phase.OPTION_REFUSAL)
+
+        def build(frame: Any, cluster: str | None = None) -> CausalData:
+            return self._prepare(frame, **{**roles, "covariates": covariates, "id": cluster})
+
+        if case_control is not None:
+            return two_phase.prepare_case_control(data, design=case_control, build=build)
+        assert phase_two is not None
+        weights = roles["weights"]
+        return two_phase.prepare_two_phase(
+            data,
+            outcome=outcome,
+            treatment=treatments,
+            roles=[outcome, *treatments, *covariates, *([weights] if weights else [])],
+            weights=weights,
+            phase_two=phase_two,
+            phase_one=phase_one,
+            sampling_probability=sampling_probability,
+            certain=certain,
+            build=build,
         )
 
     def _would_build_band(self, data: CausalData, estimands: Sequence[str]) -> bool:
@@ -3863,6 +4058,15 @@ class TMLE:
         builds no band, so it is allowed.
         """
         preflight = self._single_preflight(data, intermediate_value)
+        if not self._design_pass and (data.two_phase is not None or data.case_control is not None):
+            # The sampling designs run their passes through this method on a flagged copy
+            # (:mod:`cleverly.estimators.two_phase`), so every fit, refit and refuter that
+            # reaches here goes through the design.
+            from .two_phase import fit_case_control, fit_two_phase
+
+            if data.two_phase is not None:
+                return fit_two_phase(self, data)
+            return fit_case_control(self, data)
         estimands = preflight.estimands
         classification = classify_point_fit(
             self, data, estimands, source="TMLE._fit_single", conditions=preflight.conditions
@@ -4024,6 +4228,57 @@ class TMLE:
             extra=extra if cv_detail is None else {**extra, "cv_tmle": cv_detail},
         )
 
+        result = self._with_simultaneous(result, repeats, classification)
+
+        if self.n_bootstrap:
+            bootstrap = run_bootstrap(
+                data,
+                lambda replicate: self._bootstrap_point_estimates(
+                    replicate, intermediate_value, estimands
+                ),
+                n_replicates=self.n_bootstrap,
+                resampling=self.bootstrap_resampling,
+                random_state=self.random_state,
+                n_jobs=self.n_jobs,
+            )
+            result = attach_bootstrap(
+                result,
+                bootstrap,
+                diagnostic=self._bootstrap_diagnostic(data),
+                classification=classification,
+                experimental_reason=(
+                    None
+                    if classification is None or "in_sample" in classification.key.splitting
+                    else CROSS_FITTED_BOOTSTRAP_REASON
+                ),
+            )
+
+        if classification is not None:
+            result = replace(
+                result,
+                config=replace(
+                    result.config,
+                    support_key=classification.key,
+                    support_conditions=classification.conditions,
+                ),
+            )
+        record_fit(classification, result, source="TMLE._fit_single")
+        return result
+
+    def _with_simultaneous(
+        self,
+        result: TMLEResult,
+        repeats: Sequence[RepeatFit],
+        classification: Classification | None,
+    ) -> TMLEResult:
+        """``result`` with the simultaneous band over its estimates, when the fit builds one.
+
+        :meth:`_fit_single` calls it on its report, and the sampling designs
+        (:mod:`cleverly.estimators.two_phase`) call it again on their rebuilt curves, so the
+        band reads the curves the result reports.
+        """
+        estimates = result.estimates
+        data = result.data
         # A simultaneous band is a joint confidence statement, so a fit that supplies no inference
         # builds none.  Skipped rather than raised, because ``simultaneous`` defaults to ``True``:
         # raising would stop every default-configured selector-path collaborative fit over an output
@@ -4103,39 +4358,6 @@ class TMLE:
                 ),
             )
 
-        if self.n_bootstrap:
-            bootstrap = run_bootstrap(
-                data,
-                lambda replicate: self._bootstrap_point_estimates(
-                    replicate, intermediate_value, estimands
-                ),
-                n_replicates=self.n_bootstrap,
-                resampling=self.bootstrap_resampling,
-                random_state=self.random_state,
-                n_jobs=self.n_jobs,
-            )
-            result = attach_bootstrap(
-                result,
-                bootstrap,
-                diagnostic=self._bootstrap_diagnostic(data),
-                classification=classification,
-                experimental_reason=(
-                    None
-                    if classification is None or "in_sample" in classification.key.splitting
-                    else CROSS_FITTED_BOOTSTRAP_REASON
-                ),
-            )
-
-        if classification is not None:
-            result = replace(
-                result,
-                config=replace(
-                    result.config,
-                    support_key=classification.key,
-                    support_conditions=classification.conditions,
-                ),
-            )
-        record_fit(classification, result, source="TMLE._fit_single")
         return result
 
     def _jackknife(
@@ -4234,7 +4456,17 @@ class TMLE:
         frozen = frozen_level_refusal(self.learned_rule, intermediate_value)
         if frozen is not None:
             raise CapabilityError.from_refusal(frozen)
+        if not self._design_pass:
+            # A sampling design refuses the compositions its influence curve does not
+            # cover before any other check reads the configuration (roadmap X7).
+            from .two_phase import refuse_design
+
+            refuse_design(self, data)
         preflight = self._preflight_fit_configuration(data)
+        if not self._design_pass:
+            from .two_phase import refuse_design
+
+            refuse_design(self, data, preflight.estimands)
         if intermediate_value is not None:
             # A refit, a planned refit and the engine path fit one level (R6).
             self._refuse_absent_cells(data, (float(intermediate_value),), preflight.estimands)
@@ -5495,6 +5727,12 @@ class TMLE:
             remedy = f"{remedy}, or pass ratio='classifier', which fits no cell probabilities"
         arm_way_out = remedy if arm_remedy is None else arm_remedy
         observed = np.asarray(data.observed, dtype=bool)
+        if data.two_phase is not None:
+            # The learners of a two-phase cohort train on the phase-two rows alone, so the
+            # support questions count those rows (roadmap X7).
+            phase_two = np.asarray(data.weights > 0.0)
+            observed = observed & phase_two
+            treatment = np.where(phase_two, treatment, np.nan)
         unit_of, unit = _independent_units(data)
         clustered = unit == "cluster"
         for arm in arms:
@@ -6605,7 +6843,11 @@ class TMLE:
         # predicate written here, so the warning counts the rows the targeting step really
         # truncates even when the bound pair is asymmetric.
         if nuisance.fits_treatment:
-            outside = nuisance.propensity.truncate(config.g_bounds).fraction
+            units = nuisance.propensity.truncate(config.g_bounds).units
+            if data.two_phase is not None:
+                # The other rows hold fill values and weight zero; no fit reads them (X7).
+                units = units[np.asarray(data.two_phase.phase_two, dtype=bool)]
+            outside = float(np.mean(units)) if units.size else 0.0
             kind = "a known" if nuisance.treatment_mechanism == "known" else "an estimated"
             if outside > _TRUNCATION_WARN_FRACTION:
                 _warn(
@@ -6765,6 +7007,24 @@ class TMLE:
         target, and the nuisances of this fit would then be read as that target's.  A
         learned rule would be reported as a known regime.
         """
+        if not self._design_pass and (data.two_phase is not None or data.case_control is not None):
+            # A sampling design rebuilds the retargeted curves as its fit built them, so the
+            # truncation curve and the derived risk ratio keep the design's variance.
+            from .two_phase import retarget_design
+
+            return retarget_design(
+                self,
+                data,
+                nuisance,
+                estimands=estimands,
+                intermediate_value=intermediate_value,
+                g_bounds=g_bounds,
+                g_bounds_conditional=g_bounds_conditional,
+                missingness=missingness,
+                nuisance_bound=nuisance_bound,
+                alpha_sig=alpha_sig,
+                classification=classification,
+            )
         self._refuse_undeclared_functions()
         requested = tuple(estimands)
         off_axis = [
