@@ -473,7 +473,8 @@ def test_the_missingness_tilt_refuses_a_direct_fit_with_its_cause() -> None:
 
     with pytest.raises(CapabilityError, match="learns the weights without one") as raised:
         missingness_tilt(_direct_ate(), gamma=[0.0, 0.5])
-    assert "AnalyticRepresenter" in str(raised.value)
+    # An analytic Riesz fit refuses the tilt as well, so the remedy is a TMLE fit.
+    assert "method='tmle'" in str(raised.value)
 
 
 def _longhand_plugins(result: RieszResult) -> dict[float, np.ndarray]:

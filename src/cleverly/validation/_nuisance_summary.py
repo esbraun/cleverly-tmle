@@ -414,6 +414,28 @@ def representer_notes(rows: Any) -> list[Note]:
             texts["representer"].format(largest=f"{largest:.3g}", share=f"{share:.2f}"),
         )
     ]
+    flag = representer_flag(rows)
+    if flag is not None:
+        notes.append(note("representer_flag", flag))
+    return notes
+
+
+def representer_flag(rows: Any) -> str | None:
+    """The one finding a Riesz fit's flagged representer rows add, or ``None``.
+
+    :attr:`NuisanceDiagnostics.findings` lists it, so the reading counts it and the
+    ``representer_flag`` warning prints it.
+
+    Parameters
+    ----------
+    rows : tuple of RepresenterRow
+        The check's representer rows.
+
+    Returns
+    -------
+    str or None
+        A sentence per extreme or unimproved row, or ``None`` when no row is flagged.
+    """
     sentences = []
     for row in rows:
         where = f"member {row.member}, stage {row.stage}" + (
@@ -429,10 +451,6 @@ def representer_notes(rows: Any) -> list[Note]:
                 f"The held-out Riesz loss of {where} does not improve on the zero representer "
                 "or the cell column alone, so the learned representer may not fit its functional."
             )
-    if sentences:
-        notes.append(
-            note(
-                "representer_flag", texts["representer_flag"].format(sentences=" ".join(sentences))
-            )
-        )
-    return notes
+    if not sentences:
+        return None
+    return vocabulary.NOTE_TEXTS["representer_flag"].format(sentences=" ".join(sentences))

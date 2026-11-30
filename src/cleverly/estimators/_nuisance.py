@@ -3368,7 +3368,17 @@ def plan_nuisances(
             folds,
             ratio=policy_ratio,
         )
-    if vector and policy_ratio != "classifier":
+    # The direct Riesz engine fits no dose density or policy ratio (``fit_nuisances``).
+    unfitted_dose = (
+        not fit_treatment
+        and data.is_continuous_treatment
+        and not vector
+        and has_policies
+        and not data.dose_atoms
+    )
+    if unfitted_dose:
+        pass
+    elif vector and policy_ratio != "classifier":
         out.extend(
             PlannedRole("treatment_learner", what, count, False)
             for what, count in plan_vector_treatment(

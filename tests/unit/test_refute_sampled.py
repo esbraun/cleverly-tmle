@@ -880,6 +880,10 @@ def test_the_bootstrap_measurement_error_test_runs_on_the_sample() -> None:
 SAMPLE_REFUSALS: dict[str, str] = {
     # Few subjects reach the third node, so half of them can hold no unit with code 2 there.
     "separable": "no unit with treatment code 2 at node 3",
+    # Half the units, and the noise covariate the default dictionary takes in, leave a direct
+    # representer's cell fewer rows than columns on an inner fold at every penalty.
+    "riesz:direct-mar": "has no minimum-distance solution at any penalty of the grid",
+    "riesz:direct-contrast": "has no minimum-distance solution at any penalty of the grid",
 }
 
 

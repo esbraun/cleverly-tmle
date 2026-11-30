@@ -435,7 +435,7 @@ def fit_point(
 
     Raises
     ------
-    CleverlyError
+    DataError
         When a member's minimum-distance problem on an outer training fold has no minimizer
         at its chosen penalty, or none at any penalty of the grid on an inner fold
         (:func:`~cleverly.riesz.min_distance.bounded`).

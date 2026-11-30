@@ -175,8 +175,15 @@ def test_refit_plan_counts_the_fits_of_one_refit(kind: str) -> None:
     if plan.exact:
         assert realized == plan.total_candidate_fits, (dict(counts), plan.total_candidate_fits)
     else:
-        assert plan.total_fits == plan.total_candidate_fits
-        assert plan.min_fits <= realized <= plan.total_fits, (plan.min_fits, realized)
+        # A direct Riesz fit's representer row counts minimum-distance Lasso solves, which
+        # fit no learner, so the hooks see only the rows that fit one.
+        solves = [row for row in plan.rows if row.fits and not row.candidate_fits]
+        assert all(row.role == "representer" for row in solves), solves
+        rows = [row for row in plan.rows if row not in solves]
+        most = sum(row.fits for row in rows)
+        fewest = sum(row.fits if row.min_fits is None else row.min_fits for row in rows)
+        assert most == sum(row.candidate_fits for row in rows)
+        assert fewest <= realized <= most, (fewest, realized)
 
 
 def test_an_unseeded_fit_refits_its_recorded_draws() -> None:

@@ -211,6 +211,7 @@ class TestTheTiltRowsReadTheCallsPredicate:
     def test_the_rule_table_is_ordered(self) -> None:
         """The names are the contract the rows read, so the order is pinned by name."""
         assert [name for name, _ in _FIT_WIDE_TILT_RULES] == [
+            "riesz_tmle",
             "longitudinal",
             "adaptive_iptw",
             "learned_rule",

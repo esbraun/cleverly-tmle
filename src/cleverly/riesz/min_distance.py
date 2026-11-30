@@ -55,7 +55,7 @@ from scipy.optimize import linprog
 from scipy.stats import norm
 
 from .._typing import FloatArray, IntArray
-from ..exceptions import CleverlyError
+from ..exceptions import CleverlyError, DataError
 
 __all__ = [
     "APPENDIX_GRID",
@@ -360,7 +360,7 @@ def bounded(gram: FloatArray, moment: FloatArray, penalties: FloatArray) -> bool
     return Boundedness(gram, moment)(penalties)
 
 
-def unbounded_error(where: str, scope: str) -> CleverlyError:
+def unbounded_error(where: str, scope: str) -> DataError:
     """The refusal of a minimum-distance problem with no minimizer.
 
     Parameters
@@ -372,10 +372,10 @@ def unbounded_error(where: str, scope: str) -> CleverlyError:
 
     Returns
     -------
-    CleverlyError
-        The error to raise.
+    DataError
+        The error to raise: the cell's rows do not span the moment.
     """
-    return CleverlyError(
+    return DataError(
         f"the direct representer of {where} has no minimum-distance solution {scope}: a "
         "direction of the dictionary that the training rows of the member's cell do not span "
         "has a larger moment at the intervention state than its penalty, so the Riesz loss is "
@@ -782,7 +782,7 @@ def fit_direct(
 
     Raises
     ------
-    CleverlyError
+    DataError
         When the problem of the training rows has no minimizer at the chosen or fixed
         penalty, or every grid value is unbounded on an inner fold (:func:`bounded`).
     """

@@ -773,8 +773,15 @@ class NuisanceDiagnostics:
 
     @property
     def findings(self) -> tuple[str, ...]:
-        """Return findings that meet an existing diagnostic warning rule."""
-        return tuple(finding.text for finding in self._findings())
+        """Return findings that meet an existing diagnostic warning rule.
+
+        A Riesz fit's flagged representer rows add one finding after the model findings.
+        """
+        from ._nuisance_summary import representer_flag
+
+        flag = representer_flag(self.representers)
+        found = tuple(finding.text for finding in self._findings())
+        return found if flag is None else (*found, flag)
 
     def _findings(self) -> list[ModelFinding]:
         """Each finding with the numbers the summary's warning for it reads."""
