@@ -370,6 +370,8 @@ def _row_fold_ratio(
     atoms: Any = (),
     assigned_by_fold: Any = None,
     steps: Any = None,
+    dose_columns: tuple[int, ...] = (),
+    atom_columns: tuple[tuple[int, ...], ...] = (),
 ) -> list[np.ndarray]:
     """``classifier_ratio`` with its outer folds drawn over the ``2 n`` stacked rows.
 
@@ -381,6 +383,8 @@ def _row_fold_ratio(
     """
     if folds.is_single or assigned_by_fold is not None or atoms:
         raise ValueError("the row-fold control reads a plain cross-fitted stack")
+    # The package default classifier gains the dose candidates as classifier_ratio gives them.
+    learner = density_ratio.ratio_library(learner, dose_columns, atom_columns)
     h = np.asarray(covariates, dtype=float).reshape(len(observed), -1)
     n = h.shape[0]
     a = np.asarray(observed, dtype=float).reshape(n, 1)

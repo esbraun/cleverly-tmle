@@ -520,13 +520,24 @@ def fit_point(fit: str, frame: pd.DataFrame, clusters: int, **overrides: Any) ->
     return point_result(fit, frame, clusters, **overrides)[TARGET]
 
 
-def point_result(fit: str, frame: pd.DataFrame, clusters: int, **overrides: Any) -> Any:
-    """The fitted result of one point fit (``.single()``); ``overrides`` reach the estimator."""
+def point_result(
+    fit: str,
+    frame: pd.DataFrame,
+    clusters: int,
+    *,
+    covariate_columns: Sequence[str] | None = None,
+    **overrides: Any,
+) -> Any:
+    """The fitted result of one point fit (``.single()``); ``overrides`` reach the estimator.
+
+    ``covariate_columns`` replaces the fit's covariates (:func:`covariates`), for a law with
+    another covariate set (the share laws of ``few_cluster_confirm``).
+    """
     family = FITS[fit]
     roles: dict[str, Any] = {
         "outcome": "Y",
         "treatment": "A",
-        "covariates": list(covariates(fit)),
+        "covariates": list(covariates(fit) if covariate_columns is None else covariate_columns),
         "id": "cluster",
     }
     if _known(fit):
