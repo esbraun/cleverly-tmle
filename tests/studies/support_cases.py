@@ -3464,6 +3464,38 @@ def _adaptive_iptw_regime_missing_crossfit_cases() -> tuple[RowCase, ...]:
     )
 
 
+def _adaptive_iptw_repeats_cases() -> tuple[RowCase, ...]:
+    """The cases of ``adaptive-iptw-repeats`` (X81 (a)).
+
+    Each runs the study's own five-draw fit of one scene on a small draw of its law up to the
+    classifier: the four known-mechanism fits of law PD and the estimated-mechanism fit of law P.
+    """
+    module, slug = "adaptive_iptw_repeats", "adaptive-iptw-repeats"
+
+    def case(row: str, scene: str, fit: str, line: int) -> RowCase:
+        def draw(study: Any) -> Any:
+            declared = study.SCENES[scene]
+            return study.gate.draw_frame(declared.law, min(declared.n, 600), 0)
+
+        def run(study: Any, frame: Any) -> Any:
+            return study.FITS[fit](frame, study.SCENES[scene].n, 0)
+
+        return _observed(row, slug, fit, f"{module}.py:{line}", module, draw, run)
+
+    return (
+        case("AI.known_arms.targeted.repeated", "pd_repeats", "pd_repeats_arms", 213),
+        case("AI.known_arms.one_step.repeated", "pd_repeats", "pd_repeats_arms_one_step", 213),
+        case("AI.known_regimes.targeted.repeated", "pd_repeats", "pd_repeats_regimes", 213),
+        case(
+            "AI.known_regimes.one_step.repeated",
+            "pd_repeats",
+            "pd_repeats_regimes_one_step",
+            213,
+        ),
+        case("AI.points.cross_fit.repeated", "p_correct_repeats", "p_correct_repeats", 240),
+    )
+
+
 #: The sample a long-horizon case draws. The key reads the structure of a fit, not a value, and
 #: 4,000 units pass the fit's preflight for every plan of every scenario.
 LONG_HORIZON_CASE_N = 4_000
@@ -3907,6 +3939,7 @@ CASES: tuple[RowCase, ...] = (
     *_continuous_dose_cases(),
     *_adaptive_iptw_cases(),
     *_adaptive_iptw_regime_missing_crossfit_cases(),
+    *_adaptive_iptw_repeats_cases(),
     *_long_horizon_cases(),
     *_x76_stopping_point_cases(),
     *_x76_by_arm_cases(),

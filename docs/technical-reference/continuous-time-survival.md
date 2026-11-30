@@ -642,8 +642,11 @@ target times, restricted horizons and arms from the estimand, and the rest from 
 `continuous_kwargs`. `causes` and `tilt` are reachable only on the class. The label reads a
 supported configuration as the registered studies measured it: the settings of
 `MEASURED_DEFAULTS` (`cleverly.survival.result`) and the conditions [Evidence](#evidence) states.
-The label does not read the learners: the analyst judges the hazard, censoring and treatment
-learners on their own data. `tests/unit/test_continuous_survival_settings_table.py`
+The label does not certify the learners: the analyst brings them and judges them on their own
+data. It reads one fact of their class: an in-sample fit (`cross_fit=False`) reads experimental
+when a hazard or censoring learner is outside the Donsker classes
+([nuisance learners](nuisance-learners.md)), because fitted and predicted on the same rows its
+remainder vanishes only there. `tests/unit/test_continuous_survival_settings_table.py`
 rebuilds the first four columns from the code.
 
 | setting | default | on a study fit, from | read by the label | what it sets |
@@ -656,8 +659,8 @@ rebuilds the first four columns from the code.
 | `cross_fit` | `True` | the method | yes | out-of-fold nuisances; an in-sample fit is supported only in the variance study's in-sample cell |
 | `n_folds` | `10` | the method | yes | the cross-fitting folds |
 | `learner_folds` | `5` | the method | yes | the folds of each nuisance's model selection |
-| `hazard_library` | `None` | the method | no | the cause hazard learners; see [hazard learners](#hazard-learners) |
-| `censoring_library` | `None` | the method | no | the censoring hazard learners |
+| `hazard_library` | `None` | the method | yes | the cause hazard learners; see [hazard learners](#hazard-learners). In sample, the label reads whether each is a Donsker class |
+| `censoring_library` | `None` | the method | yes | the censoring hazard learners; in sample, as for `hazard_library` |
 | `treatment_learner` | `None` | the method | no | the treatment model |
 | `norm` | `"covariance"` | the method | yes | the inner product of the universal submodel (`"covariance"`, `"variance"`, `"euclidean"`) |
 | `g_bounds` | `"auto"` | the method | yes | the lower bound on $\pi(a \mid L)\, S_c(u^- \mid a, L)$ |

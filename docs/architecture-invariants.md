@@ -778,9 +778,10 @@ matrix, and attaches the trim to the mechanism. Every reader of the cumulative p
 `num / bound(num / R~)`, a truncation replay included. On a row whose ratios the trim never
 moved, that value is the untrimmed one, so a trim never changes a row it does not move.
 `tests/unit/test_longitudinal_ratio_trim.py` pins the composition at an upper bound below one.
-The support rows `G56` cover the trimmed point only, with `LinearRegression` outcome and
-pseudo-outcome regressions, because the trim removes double robustness on the trimmed share;
-their limit says so and that no interval is given (F30).
+The support rows `G56` cover the trimmed point only, because the trim removes double robustness
+on the trimmed share; their limit says so and that no interval is given (F30). They name no
+learner: the study measured `LinearRegression` outcome and pseudo-outcome regressions on a law
+where they are correct, and the limit states that too.
 
 The hazard path is the second reader. `trimmed_level_weights` in
 `cleverly.longitudinal.ratio_trim` caps every per-node factor of the hazard clever weight at the

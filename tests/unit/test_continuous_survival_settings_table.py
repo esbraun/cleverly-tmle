@@ -29,12 +29,15 @@ PAGE = ROOT / "docs" / "technical-reference" / "continuous-time-survival.md"
 HEADING = "## Settings"
 
 #: The arguments that reach the label through an input of ``continuous_survival_support`` other
-#: than ``settings``: ``cross_fitted``, the restricted horizons, and the event share at each
-#: target time.  The learners do not reach it (X129).  ``causes`` only labels the observed codes, every one of
-#: which must be named, so the cause count the label reads does not move with it.
+#: than ``settings``: ``cross_fitted``, the restricted horizons, the event share at each target
+#: time, and, in sample, whether the hazard and censoring libraries are Donsker classes
+#: (``donsker_nuisances``).  ``causes`` only labels the observed codes, every one of which must
+#: be named, so the cause count the label reads does not move with it.
 OTHER_LABEL_INPUTS = frozenset(
     {
         "cross_fit",
+        "hazard_library",
+        "censoring_library",
         "restricted_horizons",
         "horizons",
     }
@@ -81,6 +84,7 @@ SUPPORT_INPUTS = frozenset(
         "variance_rel_sd",
         "past_last_time",
         "jump_bound_pairs",
+        "donsker_nuisances",
     }
 )
 

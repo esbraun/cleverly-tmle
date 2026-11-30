@@ -203,7 +203,8 @@ The constants are read from the study's committed `floors.csv`, and
 
 Otherwise the estimate reads `experimental`, and the reason names every condition that fails. The
 label does not read the hazard, visit, censoring or treatment learners: the analyst judges them,
-and the study measured the default libraries. The ratio,
+and the study measured the default libraries. Its limits state the double-robustness condition
+and the study's reading with both sides wrong (standardized bias up to 0.84 SD). The ratio,
 smooth contrasts and the band read experimental with reasons of their own: no study measures
 them. The study fits one law, so its limits travel with every label: about two visits per unit
 over 30 days, two causes and censoring that depend on the covariate and the treatment, always and

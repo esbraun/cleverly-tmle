@@ -3245,7 +3245,9 @@ def _categorical_point_rows() -> tuple[SupportRow, ...]:
 
 _AI_SLUG: Final[tuple[str, ...]] = ("adaptive-iptw",)
 _AI_RM_CF_SLUG: Final[tuple[str, ...]] = ("adaptive-iptw-regime-missing-crossfit",)
+_AI_REPEATS_SLUG: Final[tuple[str, ...]] = ("adaptive-iptw-repeats",)
 _AI_STACKED: Final[tuple[str, ...]] = ("stacked",)
+_AI_REPEATED: Final[tuple[str, ...]] = ("stacked", "repeated")
 
 _AI_COMPARATOR: Final[str] = (
     "The study's drtmle comparator runs are pending, so the evidence is Python property "
@@ -3254,6 +3256,17 @@ _AI_COMPARATOR: Final[str] = (
 _AI_NO_COMPARATOR: Final[str] = (
     "No comparator: drtmle 1.1.2 has no regime key, so the evidence is Python property "
     "evidence only."
+)
+_AI_NO_REPEAT_COMPARATOR: Final[str] = (
+    "No comparator: drtmle 1.1.2 has no repeat aggregate, so the evidence is Python property "
+    "evidence only."
+)
+_AI_REPEATS: Final[str] = (
+    "The report is the median of the draws with the within-plus-between variance, measured at "
+    "repeats=5. The key holds neither the fold count nor the repeat count, so a fit at another "
+    "repeat count matches the row on the argument for any fixed count, and no cell measures "
+    "it. A repeated fit with weights, clusters, strata or missing data matches no row and is "
+    "experimental."
 )
 _AI_LEARNERS: Final[str] = (
     "The key reads the learner families. The row covers a fixed-basis reduced regression and, "
@@ -3317,6 +3330,26 @@ def _adaptive_iptw_rows() -> tuple[SupportRow, ...]:
     }
     regime_cross: dict[str, Any] = cross | {
         "limits": [_AI_NO_COMPARATOR, *cross["limits"][1:]],
+    }
+    # ``adaptive-iptw-repeats`` (X81 (a)): the same configurations over five cross-fitting
+    # draws. A repeated fit refuses the band, so the known rows carry point and Wald only.
+    repeated_limits = [_AI_NO_REPEAT_COMPARATOR, _AI_LEARNERS, _AI_EPSILON_PATH, _AI_REPEATS]
+    known_repeated: dict[str, Any] = known | {
+        "splitting": _AI_REPEATED,
+        "kinds": frozenset({"point", "wald"}),
+        "qualifiers": ("known_mechanism",),
+        "limits": repeated_limits,
+    }
+    one_step_repeated: dict[str, Any] = known_repeated | {"options": one_step["options"]}
+    cross_repeated: dict[str, Any] = cross | {
+        "splitting": _AI_REPEATED,
+        "limits": [
+            _AI_NO_REPEAT_COMPARATOR,
+            _AI_LEARNERS,
+            _AI_PLUGIN,
+            _AI_EPSILON_PATH,
+            _AI_REPEATS,
+        ],
     }
 
     rows = [
@@ -3552,6 +3585,41 @@ def _adaptive_iptw_rows() -> tuple[SupportRow, ...]:
                 *_ai_bias("insample_missing_treatment", arms),
                 *_ai_bias("insample_regime_missing_treatment", ("ey_d",)),
             ],
+        ),
+        point_row(
+            "AI.known_arms.targeted.repeated",
+            _AI_REPEATS_SLUG,
+            **known_repeated,
+            families=("P1", "P2"),
+            cells=_ai_calibration("known_arms_repeated", (*arms, *ratios)),
+        ),
+        point_row(
+            "AI.known_arms.one_step.repeated",
+            _AI_REPEATS_SLUG,
+            **one_step_repeated,
+            families=("P1", "P2"),
+            cells=_ai_calibration("one_step_known_arms_repeated", (*arms, *ratios)),
+        ),
+        point_row(
+            "AI.known_regimes.targeted.repeated",
+            _AI_REPEATS_SLUG,
+            **known_repeated,
+            families=("P5", "P6"),
+            cells=_ai_calibration("known_regimes_repeated", regimes),
+        ),
+        point_row(
+            "AI.known_regimes.one_step.repeated",
+            _AI_REPEATS_SLUG,
+            **one_step_repeated,
+            families=("P5", "P6"),
+            cells=_ai_calibration("one_step_known_regimes_repeated", regimes),
+        ),
+        point_row(
+            "AI.points.cross_fit.repeated",
+            _AI_REPEATS_SLUG,
+            **cross_repeated,
+            families=("P1",),
+            cells=_ai_bias("correct_repeated", arms),
         ),
     ]
     return tuple(rows)

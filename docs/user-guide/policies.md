@@ -78,12 +78,9 @@ behind it, so pass a flexible one, such as gradient boosting. A simple parametri
 the narrow outer intervals poorly. Both `ratio=` and `density_bins=` are settings of `ModelSpec`,
 which `estimate` also takes as keywords ([settings reference](settings.md)).
 
-Gradient boosting can also misfit a few rows in a thin tail. In
-the [design study](../technical-reference/method-evidence/mtp-density-tails.md#reported-readings),
-at 2,000 rows the default booster's ratio was far off on up to 3 of 20 samples for four of six
-dose shapes, most often for a dose capped at the top of its range. In each such sample a handful
-of rows carried most of the error. When the tail matters to the policy, compare the estimate with
-a second treatment learner.
+The treatment learner is yours to choose and check. When the thin tail of the dose matters to the
+policy, compare the estimate with a second treatment learner
+([choosing and checking learners](methods-learners.md#choosing-and-checking-learners)).
 
 ```python
 density_fit = dose_study.estimate(

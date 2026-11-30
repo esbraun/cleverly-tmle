@@ -93,14 +93,6 @@ with thread_limit(None):  # no limit inside this block: each library's own defau
 set_thread_limit(1)
 ```
 
-The PyTorch learners of `cleverly.learners.torch` follow the same limit: each network fit runs at
-`get_thread_limit()` threads and sets PyTorch's thread count back afterwards. A network fit trains
-for up to `max_epochs` passes over the data, so it costs far more than a linear model; an operation
-that refits the estimator, such as `refute`, retrains every network. A network you build with
-`module=` predicts with PyTorch in blocks of `predict_batch_size` rows, 4,096 by default, so a
-smaller value lowers the memory of one prediction. `keep_optimizer_state=True` keeps the
-optimizer's state with the fitted learner; for Adam that is about twice the network's weights.
-
 The limit applies in your Python process. Jobs that `n_jobs` starts as separate processes keep one
 thread per model, so raising the limit helps mainly when `n_jobs` is 1 and one heavy learner does
 most of the work.

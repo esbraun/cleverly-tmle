@@ -103,9 +103,9 @@ DIFFERENTIAL_BOOTSTRAP = property_failures.DIFFERENTIAL_BOOTSTRAP
 #: bound under the small`` without a binding witness. The three X40 studies (``mtp-boundaries``,
 #: ``mtp-pricing`` and ``mtp-tuning``), the three X39 long-horizon studies,
 #: ``boundary-node-ltmle``, ``few-cluster-fold-variance``, the five few-cluster floor and
-#: arm-mean studies, ``few-cluster-adaptive-learners`` and ``adaptive-iptw-regime-missing-crossfit``
-#: bind to their committed rows, so they are subjects by slug; the floor and arm-mean studies
-#: read their declared subset of those rows (:func:`declared_subset`).
+#: arm-mean studies, ``few-cluster-adaptive-learners``, ``adaptive-iptw-regime-missing-crossfit``
+#: and ``adaptive-iptw-repeats`` bind to their committed rows, so they are subjects by slug; the
+#: floor and arm-mean studies read their declared subset of those rows (:func:`declared_subset`).
 SYNTHETIC_MODULES = (
     "tests.studies.longitudinal_sdr_properties",
     "tests.studies.mtp_density_tails_properties",

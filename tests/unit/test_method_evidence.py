@@ -43,6 +43,7 @@ from tests.studies.evidence.claims import (
     citation,
     load,
     quantities,
+    repeat_stability_gated,
     targeting_displacement,
     thresholds,
     value,
@@ -784,6 +785,33 @@ def _check_repeat_stability(study: StudyRecord, stability: pd.DataFrame) -> None
         assert bool(control["passed"]) is control_ok, label
         assert group["property_passed"].nunique() == 1, label
         assert bool(group["property_passed"].iloc[0]) is (positive_ok and control_ok), label
+
+
+def _check_diagnostic_repeat_stability(stability: pd.DataFrame) -> None:
+    """A diagnostic ``repeat_stability`` family: two arms per key, one shared ratio, no verdict.
+
+    The five-draw arm and the one-draw arm of a key publish the paired spread ratio
+    ``SD(five_draws) / SD(one_draw)`` across fold seeds on one fixed sample, with its interval.
+    Each row passes, because a diagnostic states no verdict.
+    """
+    cells = stability["cell"].astype(str)
+    labels = cells.map(lambda cell: cell.rpartition("__")[0])
+    arms = cells.map(lambda cell: cell.rpartition("__")[2])
+    assert set(arms) == {"five_draws", "one_draw"}
+    assert set(stability["role"]) == {property_verdicts.DIAGNOSTIC_ROLE}
+    assert stability["passed"].astype(bool).all()
+    for label in sorted(set(labels)):
+        group = stability.loc[labels == label].set_index(arms[labels == label])
+        assert len(group) == 2, label
+        for column in ("spread_ratio", "spread_ratio_ci_lower", "spread_ratio_ci_upper"):
+            assert group.loc["five_draws", column] == group.loc["one_draw", column], (label, column)
+        low, ratio, high = (
+            float(group.loc["five_draws", column])
+            for column in ("spread_ratio_ci_lower", "spread_ratio", "spread_ratio_ci_upper")
+        )
+        assert low <= ratio <= high, label
+        five, one = (float(group.loc[arm, "empirical_se"]) for arm in ("five_draws", "one_draw"))
+        assert math.isclose(ratio, five / one, rel_tol=1e-9), label
 
 
 def _stability_study(floor: float | None = 1e-8) -> Any:
@@ -2104,7 +2132,11 @@ class TestPublishedVerdicts:
                 )
 
         stability = published.loc[published["property"] == "repeat_stability"]
-        if not stability.empty:
+        if not stability.empty and not repeat_stability_gated(study):
+            # ``adaptive-iptw-repeats`` declares the family a diagnostic: each key's two arms
+            # share the one paired spread ratio, which states no verdict.
+            _check_diagnostic_repeat_stability(stability)
+        elif not stability.empty:
             population_sampling_columns = [
                 "truth",
                 "mean_estimate",

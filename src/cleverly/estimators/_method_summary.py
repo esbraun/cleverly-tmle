@@ -949,6 +949,12 @@ def iptw_summary(fit: AdaptiveIPTWFit, detail: Detail) -> Summary:
             "The initial weighted mean uses the first treatment model; the adjusted "
             "estimate uses the treatment model after the last round."
         ]
+        if fit.draws > 1:
+            lines.append(
+                f"This record describes the first of {fit.draws} cross-fitting draws. Each "
+                "draw keeps its own record, and the reported estimates are the medians over "
+                "the draws."
+            )
         if fit.constant_design:
             labels = ", ".join(_key_label(fit, key) for key in fit.constant_design)
             lines.append(
