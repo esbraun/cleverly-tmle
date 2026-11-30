@@ -29,8 +29,8 @@ augmented arms' predicted efficiency is 1.000, but a band would gate the regress
   SE ratio (:data:`PARAMETRIC_SE_RATIO`, the omitted projection on the sampling scores) lies above
   the band's upper edge :data:`PARAMETRIC_GATE`, so on the shift family (1.528), and a reported
   diagnostic on the case-cohort family (1.018);
-- the reweighted arm under the booster is a reported diagnostic, unless the pilot moves it into
-  the bias family (:data:`BOOSTER_BIAS_GATED`, below).
+- the reweighted arm under the booster is a reported diagnostic on the case-cohort family; the
+  pilot moved it into the bias family on the shift family (:data:`BOOSTER_BIAS_GATED`, below).
 
 **``design_bias``** (a bias family, :attr:`~tests.studies.evidence.registry.StudyRecord.
 bias_row_families`). The complete-case arm of each family, read against the full-data truth: a
@@ -182,10 +182,12 @@ COMPLETE_CASE_SD = {"shift": 0.514602, "case_cohort": 1.013705}
 PHASE_TWO_SHARE = {"shift": 0.30, "case_cohort": 0.3625}
 
 #: Whether the booster's reweighted arm of each family is a gated bias control. Declared
-#: ``False``; set before the declared run from the pilot by
+#: ``False`` and set before the declared run from the pilot by
 #: :func:`~tests.studies.two_phase_tmle_properties.booster_bias_gated`, which
-#: ``test_two_phase_tmle_design`` applies to the pilot table.
-BOOSTER_BIAS_GATED = {"shift": False, "case_cohort": False}
+#: ``test_two_phase_tmle_design`` applies to the pilot table. The 2,000-draw pilot measured
+#: ``|bias| / SD`` at 0.96 on the shift family (gated: power about 1 at 3,600) and 0.23 on the
+#: case-cohort family (reported).
+BOOSTER_BIAS_GATED = {"shift": True, "case_cohort": False}
 
 CALIBRATION = "interval_calibration"
 BIAS = "design_bias"
