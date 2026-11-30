@@ -87,6 +87,7 @@ from sklearn.dummy import DummyClassifier
 from cleverly.learners import density_ratio
 from cleverly.learners.crossfit import random_partition
 from cleverly.learners.density import default_density_bins
+from cleverly.learners.library import ratio_library
 from cleverly.longitudinal import sequential
 from tests.parallel import STUDY_JOBS, memory_capped_workers
 from tests.studies import canonical_mtp_pricing as study
@@ -370,6 +371,8 @@ def _row_fold_ratio(
     atoms: Any = (),
     assigned_by_fold: Any = None,
     steps: Any = None,
+    dose_columns: Any = (),
+    atom_columns: Any = (),
 ) -> list[np.ndarray]:
     """``classifier_ratio`` with its outer folds drawn over the ``2 n`` stacked rows.
 
@@ -381,6 +384,8 @@ def _row_fold_ratio(
     """
     if folds.is_single or assigned_by_fold is not None or atoms:
         raise ValueError("the row-fold control reads a plain cross-fitted stack")
+    # The package's learner on this route: the default gains its dose candidates.
+    learner = ratio_library(learner, tuple(dose_columns), tuple(atom_columns))
     h = np.asarray(covariates, dtype=float).reshape(len(observed), -1)
     n = h.shape[0]
     a = np.asarray(observed, dtype=float).reshape(n, 1)
