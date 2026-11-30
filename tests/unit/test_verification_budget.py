@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import dataclasses
+import re
+from collections.abc import Iterable
 from pathlib import Path
 
 import pandas as pd
@@ -12,7 +14,7 @@ import pytest
 
 from tests.studies import few_cluster_arm_means as arm_means
 from tests.studies import few_cluster_arm_means_properties as arm_means_properties
-from tests.studies.evidence import verification
+from tests.studies.evidence import registry, verification
 from tests.studies.evidence.manifest import read_rows
 
 #: A ladder of six counts, ``a6`` to ``a11``, in groups of two arms: one gated, one reported.
@@ -123,6 +125,46 @@ def test_the_arm_means_stride_reaches_every_fit_estimand_law_and_count() -> None
         published, arm_means_properties.PROPERTY_GROUPS, dataclasses.replace(budget, stride=9)
     )
     assert len({arm_means.parse(cell)[1] for _, cell in nine}) < len({key[1] for key in parsed})
+
+
+def test_without_a_floor_every_red_cell_and_the_stride_are_kept() -> None:
+    published, _ = _published(red=frozenset({"a7_g", "a10_g"}))
+    cells = verification.select(published, {}, verification.VerificationBudget(stride=5))
+    # Cells alone, in the published order: the stride keeps the 1st, 6th and 11th.
+    strided = {("fam", "a6_g"), ("fam", "a8_d"), ("fam", "a11_g")}
+    assert cells == strided | {("fam", "a7_g"), ("fam", "a10_g")}
+
+
+def test_a_floor_window_needs_all_three_of_its_parts() -> None:
+    with pytest.raises(ValueError, match="place, ladders and floors"):
+        verification.VerificationBudget(stride=3, floors=lambda published: {})
+
+
+def test_the_omitted_variable_stride_reaches_every_scenario_parameter_bound_and_kind() -> None:
+    """Of the committed cells, all read green, the stride alone reaches each axis."""
+    (study,) = [
+        record
+        for record in registry.registered()
+        if record.slug == "omitted-variable-bound-plugin-se"
+    ]
+    published = pd.read_csv(study.artifact("properties.csv")).assign(
+        passed=True, property_passed=True
+    )
+    pattern = re.compile(
+        r"(?P<scenario>.+)_(?P<parameter>at[cet])(_\dv\d)?_(?P<bound>lower|upper)__(?P<kind>.+)"
+    )
+
+    def axes(cells: Iterable[str]) -> dict[str, set[str]]:
+        found = [pattern.fullmatch(cell) for cell in cells]
+        assert all(found)
+        return {axis: {match[axis] for match in found if match} for axis in pattern.groupindex}
+
+    budget = verification.VERIFICATION_BUDGETS[study.slug]
+    kept = verification.select(published, {}, budget)
+    assert axes(cell for _, cell in kept) == axes(published["cell"])
+    # Mutation: a stride of 10, a scenario's cell count, keeps one position of each scenario.
+    ten = verification.select(published, {}, dataclasses.replace(budget, stride=10))
+    assert len(axes(cell for _, cell in ten)["kind"]) == 1
 
 
 def _rows() -> pa.Table:

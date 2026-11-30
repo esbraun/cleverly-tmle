@@ -1506,7 +1506,12 @@ def _newton_step(jacobian: FloatArray, u: FloatArray) -> FloatArray:
 
 
 def _arm_design(msm: MSM, label: Any, frame: Any, n: int) -> FloatArray:
-    values = np.asarray(_as_array(msm.design(label, frame)), dtype=float)
+    from .learners._keeping import inside_learner
+
+    # A working model's own fits are part of its declaration: they keep nothing.
+    with inside_learner():
+        returned = msm.design(label, frame)
+    values = np.asarray(_as_array(returned), dtype=float)
     if values.ndim == 1:
         values = values.reshape(-1, 1)
     if values.shape != (n, len(msm.terms)):
@@ -1521,7 +1526,11 @@ def _arm_design(msm: MSM, label: Any, frame: Any, n: int) -> FloatArray:
 def _arm_weights(msm: MSM, label: Any, frame: Any, n: int) -> FloatArray:
     if msm.weights is None:
         return np.ones(n)
-    values = np.asarray(_as_array(msm.weights(label, frame)), dtype=float).reshape(-1)
+    from .learners._keeping import inside_learner
+
+    with inside_learner():
+        returned = msm.weights(label, frame)
+    values = np.asarray(_as_array(returned), dtype=float).reshape(-1)
     if values.shape != (n,):
         raise DataError(
             f"the working model's weights returned shape {values.shape} for arm {label!r}; "

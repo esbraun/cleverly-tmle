@@ -71,6 +71,7 @@ from typing import Any
 import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
+from ..learners._keeping import held_out, kept_as
 from ..learners.crossfit import Folds
 from ..learners.super_learner import SuperLearnerDiagnostics
 from ..utils.bounds import OutcomeScaler, bound
@@ -499,6 +500,11 @@ def fit_fold_mechanisms(
     wanted = profiling()
 
     def run_fold(fold: int, train: IntArray) -> tuple[FoldMechanism, PhaseProfile | None]:
+        # Kept under the outer fold's label, apart from the out-of-fold mechanism's fits.
+        with held_out(fold, folds), kept_as(scope="training-fold"):
+            return fold_mechanism(fold, train)
+
+    def fold_mechanism(fold: int, train: IntArray) -> tuple[FoldMechanism, PhaseProfile | None]:
         outer_train = np.zeros(data.n, dtype=bool)
         outer_train[train] = True
         # A tuned plan fits the fold's mechanism under the fold's own map, at its training
@@ -734,7 +740,7 @@ def fit_cells_sdr(
                 if own.carry_plans
                 else None
             )
-            with collect_phases(wanted) as profile:
+            with collect_phases(wanted) as profile, held_out(fold, folds):
                 recursions = run(
                     own.mechanism,
                     {plan.label: plan for plan in own.plans},

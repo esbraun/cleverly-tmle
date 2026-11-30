@@ -407,6 +407,9 @@ class FinalOutcome(BaseEstimator):
     model then fits ``Y = 10 z / A_tau`` and predicts ``A_tau P(Y = 1) / 10``.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(self, revenue: bool = False) -> None:
         self.revenue = revenue
 
@@ -474,6 +477,9 @@ class SplinePseudo(BaseEstimator):
     c_s)``, which the purchase reads and the spline of ``A_{t-1}`` does not hold.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def _basis(self, X: Any, fit: bool) -> np.ndarray:
         x = np.asarray(X, dtype=float)
         t = _node_of_outcome_design(x.shape[1])
@@ -506,6 +512,9 @@ class WrongOutcome(BaseEstimator):
     It omits ``L_t`` and the lagged prices (``lawP_wrong.log``: bias 0.096 at ``tau = 3``
     and 0.128 at ``tau = 5`` for the plug-in under ``up``).
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def _design(self, X: Any) -> np.ndarray:
         x = np.asarray(X, dtype=float)
@@ -554,6 +563,9 @@ class OracleRatio(BaseEstimator):
     predictions are the exact odds of that plan, Equation (3) on the truncated normal.  The
     stack's ``u / (1 - u)`` then returns the closed-form ratio, so no ratio is estimated.
     """
+
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
 
     #: Reads the stacked design by position, so it takes the design without the policy's
     #: step columns (``classifier_ratio(steps=)``).
@@ -691,6 +703,9 @@ class QuadraticLogistic(BaseEstimator):
     converges well inside its cap; unscaled, ``a^2`` and ``a h`` on ``[4, 10]`` left every fit
     at the 2,000-iteration cap (design review M8).  ``n_iter_`` records the iterations.
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     #: Reads the stacked design by position, so it takes the design without the policy's
     #: step columns (``classifier_ratio(steps=)``).

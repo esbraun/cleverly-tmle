@@ -225,9 +225,12 @@ def fit_policy(fitted: FittedPolicy, frame: Any, fold: int) -> object:
     CapabilityError
         R75-6, if the returned policy is not a fixed known policy.
     """
+    from ..learners._keeping import inside_learner
     from .policy import refuse_policy_declarations
 
-    returned = fitted.fit(frame)
+    # The policy's own fits are part of the intervention, not nuisances: they keep nothing.
+    with inside_learner():
+        returned = fitted.fit(frame)
     if not _fixed(returned):
         raise CapabilityError(
             f"policy {fitted.name!r}: the fit of fold {fold} returned {returned!r}, which is "

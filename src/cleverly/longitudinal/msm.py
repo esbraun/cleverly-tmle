@@ -419,8 +419,12 @@ def evaluate_regimen_msm(
 
 def _call(function: Any, cell: Cell, frame: Any, *, what: str) -> Any:
     """Call a user design or weight function, naming the signature if it has the old one."""
+    from ..learners._keeping import inside_learner
+
     try:
-        return function(cell.label, cell.horizon, frame)
+        # A working model's own fits are part of its declaration: they keep nothing.
+        with inside_learner():
+            return function(cell.label, cell.horizon, frame)
     except TypeError as error:
         shape = "(n, p)" if what == "design" else "(n,)"
         raise DataError(

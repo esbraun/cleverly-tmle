@@ -341,8 +341,13 @@ class Rule:
         It runs :func:`refuse_regime_densities` before it calls ``rule``, because a
         modified rule can reach it directly with a declaration this version refuses.
         """
+        from ..learners._keeping import inside_learner
+
         refuse_regime_densities((self,))
-        assigned = _as_array(self.rule(_covariate_frame(data)))
+        # A rule's own fits are part of the intervention: they keep nothing.
+        with inside_learner():
+            returned = self.rule(_covariate_frame(data))
+        assigned = _as_array(returned)
         if assigned.shape[0] != data.n or assigned.ndim > 1:
             raise DataError(
                 f"rule {self.name!r} returned {assigned.shape} assignments for {data.n} "

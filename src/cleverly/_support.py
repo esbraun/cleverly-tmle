@@ -29,7 +29,6 @@ from pathlib import Path
 from typing import Any, Final, Literal
 
 from ._inference_status import (
-    ADAPTIVE_MEASURED_CLUSTERS,
     FEW_CLUSTER_THRESHOLD,
     STATUS_RECORDS,
     cluster_interval_floor,
@@ -47,11 +46,11 @@ from .data.known_mechanism import (
 
 __all__ = [
     "ADAPTIVE_IN_SAMPLE_REASON",
-    "ADAPTIVE_MEASURED",
-    "ADAPTIVE_MEASURED_CLUSTERS",
     "ADAPTIVE_NUISANCE",
     "ADAPTIVE_UNMEASURED_REASON",
     "DEFAULT_BAND_OPTION",
+    "IN_SAMPLE_ADAPTIVE",
+    "IN_SAMPLE_ADAPTIVE_REASON",
     "KEY_AXES",
     "LEARNER_FAMILY_MARKER",
     "RECORD_ENVIRONMENT_VARIABLE",
@@ -374,9 +373,10 @@ class SupportKey:
         by role and 1-based node ``t`` and never by column name, and ``tilted_mechanism`` when
         a declared node is read in the weighted sample. A clustered key on the ``t`` tier adds
         ``adaptive_nuisance`` when a nuisance learner the fit uses is data-adaptive
-        (:func:`adaptive_nuisance`), and with it ``adaptive_nuisance_measured`` inside the
-        ground ``few-cluster-adaptive-learners`` measured (:data:`ADAPTIVE_MEASURED`); a row
-        that does not declare either still covers the fit (:data:`SOFT_QUALIFIERS`).
+        (:func:`adaptive_nuisance`). An in-sample key adds ``in_sample_adaptive`` when a
+        nuisance learner the fit uses is outside the Donsker classes (:func:`donsker`;
+        :data:`IN_SAMPLE_ADAPTIVE`). A row that does not declare either still covers the fit
+        (:data:`SOFT_QUALIFIERS`).
     options : tuple of tuple
         ``(name, value)`` pairs of the options that change the estimator's arithmetic, sorted
         on a point key and in a fixed order on a longitudinal key, which the registered rows'
@@ -686,8 +686,10 @@ def _donsker_classes() -> tuple[type, ...]:
     """The learner classes :func:`nuisance_class` reads as ``"donsker"`` without a marker.
 
     Each fits inside one linear or generalized-linear class of the fixed design it is given,
-    and selects at most a penalty or a stopping point, so its fit never leaves that class.
+    and selects at most a penalty or a stopping point, so its fit never leaves that class. A
+    dummy estimator fits a constant.
     """
+    from sklearn.dummy import DummyClassifier, DummyRegressor
     from sklearn.linear_model import (
         ElasticNet,
         ElasticNetCV,
@@ -708,6 +710,8 @@ def _donsker_classes() -> tuple[type, ...]:
     from .learners.parametric import ParametricMechanism, ParametricOutcome
 
     return (
+        DummyClassifier,
+        DummyRegressor,
         ElasticNet,
         ElasticNetCV,
         GammaRegressor,
@@ -822,7 +826,8 @@ def nuisance_class(learner: Any) -> NuisanceClass:
     if cls is Pipeline:
         *transforms, (_, final) = learner.steps
         fixed = all(
-            step == "passthrough" or type(step) in _donsker_basis() for _, step in transforms
+            step is None or step == "passthrough" or type(step) in _donsker_basis()
+            for _, step in transforms
         )
         if not fixed:
             return "adaptive"
@@ -884,14 +889,11 @@ def learner_family(learner: Any) -> Literal["parametric", "adaptive"]:
 #: changes a label only through :func:`adaptive_nuisance_shortfall`.
 ADAPTIVE_NUISANCE: Final[str] = "adaptive_nuisance"
 
-#: The qualifier of an ``adaptive_nuisance`` fit inside the ground that
-#: ``few-cluster-adaptive-learners`` measured: every adaptive learner is the default library
-#: (:func:`default_library_learner`), and the fit reads at least
-#: :data:`~cleverly._inference_status.ADAPTIVE_MEASURED_CLUSTERS` positive-mass clusters for
-#: its kind. The rows the study
-#: reaches (:data:`cleverly._support_rows.ADAPTIVE_LEARNER_CELLS`) keep their label only for a
-#: fit that carries it.
-ADAPTIVE_MEASURED: Final[str] = "adaptive_nuisance_measured"
+#: The qualifier of an in-sample fit whose nuisance learners include one outside the Donsker
+#: classes (:func:`donsker`), on any dependence tier (X129, B2). A row that does not declare it
+#: still covers the fit (:data:`SOFT_QUALIFIERS`), so the qualifier changes a label only
+#: through :func:`adaptive_nuisance_shortfall`.
+IN_SAMPLE_ADAPTIVE: Final[str] = "in_sample_adaptive"
 
 #: Qualifiers that a row which does not declare them still covers. Each records a property of
 #: the fit that a registered study reads as a measured limit, not as a configuration the rows
@@ -903,7 +905,7 @@ ADAPTIVE_MEASURED: Final[str] = "adaptive_nuisance_measured"
 UNMEASURED_TRUNCATION: Final[str] = "unmeasured_truncation"
 
 SOFT_QUALIFIERS: Final[frozenset[str]] = frozenset(
-    {ADAPTIVE_NUISANCE, ADAPTIVE_MEASURED, UNMEASURED_TRUNCATION}
+    {ADAPTIVE_NUISANCE, IN_SAMPLE_ADAPTIVE, UNMEASURED_TRUNCATION}
 )
 
 #: The theory reason of an in-sample ``t``-tier fit with an adaptive nuisance learner.
@@ -912,20 +914,30 @@ ADAPTIVE_IN_SAMPLE_REASON: Final[str] = (
     "in-sample fit with an adaptive nuisance learner has no Donsker argument: each learner, "
     "and each Super Learner candidate, predicts from its fit to the full sample, so the "
     "residuals the interval reads shrink at any cluster count. Cross-fitting "
-    "(cross_fit=True) removes that term: few-cluster-adaptive-learners measures stacked TMLE "
-    "at 10 to 40 clusters and cross-fitted LTMLE at 20 clusters, with the default library, "
-    "and reports its in-sample cells below nominal coverage."
+    "(cross_fit=True) removes that term, though below 40 clusters the label still covers no "
+    "adaptive learner. few-cluster-adaptive-learners reports its in-sample cells with the "
+    "default library below nominal coverage."
 )
 
-#: The reason of a cross-fitted ``t``-tier fit with an adaptive nuisance learner outside the
-#: measured ground.
+#: The reason of a cross-fitted ``t``-tier fit with an adaptive nuisance learner.
 ADAPTIVE_UNMEASURED_REASON: Final[str] = (
-    "Row {row} is measured with parametric nuisance learners only below 40 clusters, and this "
-    "composition is not measured with an adaptive learner. few-cluster-adaptive-learners "
-    "measures stacked TMLE at 10 to 40 clusters and cross-fitted LTMLE at 20 clusters, with "
-    "the default library (a SuperLearner with no library named). Another adaptive learner, "
-    "fewer clusters, and the fold-evaluated, DR-TMLE and SDR estimators with an adaptive "
-    "outcome or treatment learner have no measurement."
+    "Row {row} is measured with parametric nuisance learners only below 40 clusters, and the "
+    "label does not cover an adaptive learner there: the analyst brings the learner and checks "
+    "it. For information, few-cluster-adaptive-learners measured the default library "
+    "cross-fitted: stacked TMLE at 10 to 40 clusters covered 0.937 to 0.953, and LTMLE at 20 "
+    "clusters 0.941."
+)
+
+#: The reason of an in-sample fit with a nuisance learner outside the Donsker classes, off the
+#: ``t`` tier (X129, B2).
+IN_SAMPLE_ADAPTIVE_REASON: Final[str] = (
+    "Row {row} covers this configuration, but the fit is in-sample and a learner it uses "
+    "is outside the Donsker classes. Fitted and predicted on the same rows, "
+    "the interval's remainder vanishes only for a Donsker class: a parametric or penalized "
+    "fit, a fixed basis, or a fixed library of them. Cross-fit (cross_fit=True on a point "
+    "fit, where a continuous outcome then needs q_bounds; n_folds of 2 or more on a "
+    "longitudinal fit), or set cleverly_learner_family = 'donsker' on a learner class that "
+    "is one."
 )
 
 
@@ -1036,23 +1048,23 @@ def default_library_learner(learner: Any) -> bool:
     return learner is None or (type(learner) is SuperLearner and learner.library is None)
 
 
-def _adaptive_qualifiers(key: SupportKey, learners: Sequence[Any], data: Any) -> frozenset[str]:
-    """The X54 part (h) qualifiers of a ``t``-tier fit that uses ``learners``.
+def _adaptive_qualifiers(
+    key: SupportKey, learners: Sequence[Any], in_sample: Sequence[Any] | None = None
+) -> frozenset[str]:
+    """The adaptive-learner qualifiers of a fit that uses ``learners``.
 
-    ``adaptive_nuisance`` when one of them is adaptive, and with it ``adaptive_nuisance_measured``
-    when every adaptive one is the default library and the fit reads at least
-    :data:`~cleverly._inference_status.ADAPTIVE_MEASURED_CLUSTERS` clusters for its kind.
+    ``adaptive_nuisance`` on a ``t``-tier key when one of ``learners`` is adaptive by
+    :func:`nuisance_family` (X54 part (h), a frozen reader), and ``in_sample_adaptive`` on an
+    in-sample key when one of ``in_sample`` (``learners`` when it is ``None``) is outside the
+    Donsker classes by :func:`donsker` (X129, B2).
     """
-    if key.dependence != "t" or not adaptive_nuisance(learners):
-        return frozenset()
-    adaptive = [learner for learner in learners if nuisance_family(learner) == "adaptive"]
-    floor = ADAPTIVE_MEASURED_CLUSTERS["point" if key.kind == "point" else "longitudinal"]
-    clusters = _positive_mass_clusters(data)
-    if all(default_library_learner(learner) for learner in adaptive) and (
-        clusters is not None and clusters >= floor
-    ):
-        return frozenset({ADAPTIVE_NUISANCE, ADAPTIVE_MEASURED})
-    return frozenset({ADAPTIVE_NUISANCE})
+    qualifiers = set()
+    if key.dependence == "t" and adaptive_nuisance(learners):
+        qualifiers.add(ADAPTIVE_NUISANCE)
+    gated = learners if in_sample is None else in_sample
+    if "in_sample" in key.splitting and not all(donsker(learner) for learner in gated):
+        qualifiers.add(IN_SAMPLE_ADAPTIVE)
+    return frozenset(qualifiers)
 
 
 def _point_nuisance_learners(estimator: Any, data: Any) -> list[Any]:
@@ -1060,9 +1072,8 @@ def _point_nuisance_learners(estimator: Any, data: Any) -> list[Any]:
 
     The treatment learner is not used when the data declare the treatment probabilities. The
     missingness learner falls back to the treatment learner, as the estimator resolves it, and
-    is used only with a missing outcome or treatment. The DR-TMLE reduced regressions are not
-    read: a DR-TMLE row is never one ``few-cluster-adaptive-learners`` reaches, so a DR-TMLE fit
-    with an adaptive outcome or treatment learner already takes the unmeasured shortfall.
+    is used only with a missing outcome or treatment. The ``t``-tier reader reads this list;
+    the Donsker gate reads :func:`_in_sample_learners`, which adds the reduced regressions.
     """
     used = [estimator.outcome_learner]
     treatment = getattr(estimator, "treatment_learner", None)
@@ -1073,6 +1084,46 @@ def _point_nuisance_learners(estimator: Any, data: Any) -> list[Any]:
         used.append(treatment if missingness is None else missingness)
     if getattr(data, "has_intermediate", False):
         used.append(getattr(estimator, "intermediate_learner", None))
+    return used
+
+
+#: The C-TMLE strategies whose treatment mechanism is the package's own L1 logistic path.
+_L1_MECHANISM_STRATEGIES: Final[frozenset[str]] = frozenset({"lasso", "derivative"})
+
+
+def _in_sample_learners(estimator: Any, data: Any) -> list[Any]:
+    """The learners whose class the Donsker gate reads on a point fit (X129, B2).
+
+    Those of :func:`_point_nuisance_learners`, and the reduced regressions of a DR-TMLE or
+    AdaptiveIPTW fit, each resolved as the estimator resolves it: an unset reduced outcome or
+    mechanism-residual regression falls back to the outcome learner, and an unset reduced
+    treatment regression to the treatment learner. DR-TMLE fits the treatment-side reduced
+    regression on the fitted outcome regression even when the data declare the treatment
+    probabilities, so that fallback is read whether or not the treatment learner is. The
+    C-TMLE lasso and derivative strategies read no treatment learner.
+    """
+    used = _point_nuisance_learners(estimator, data)
+    if getattr(estimator, "strategy", None) in _L1_MECHANISM_STRATEGIES and (
+        getattr(data, "known_treatment", None) is None
+    ):
+        # The C-TMLE lasso and derivative strategies fit the treatment mechanism on their own
+        # L1-penalized logistic path, a Donsker class, and read no treatment learner. A
+        # derivative fit given its own (mechanism, partner) learners reads those instead;
+        # declared probability arrays are not fitted.
+        del used[1]
+        candidates = getattr(estimator, "treatment_candidates", None)
+        if estimator.strategy == "derivative" and candidates is not None:
+            used.extend(learner for learner in candidates if hasattr(learner, "fit"))
+    fallbacks = {
+        "reduced_outcome_learner": "outcome_learner",
+        "reduced_treatment_learner": "treatment_learner",
+        "reduced_mechanism_residual_learner": "outcome_learner",
+    }
+    for name, fallback in fallbacks.items():
+        if not hasattr(estimator, name):
+            continue
+        reduced = getattr(estimator, name)
+        used.append(getattr(estimator, fallback, None) if reduced is None else reduced)
     return used
 
 
@@ -1119,26 +1170,16 @@ def _longitudinal_nuisance_learners(
 
 
 def _adaptive_iptw_learners(estimator: Any, data: Any) -> dict[str, str]:
-    """The learner families of an AdaptiveIPTW fit, as two options of its key.
+    """The mechanism and reduced-regression options of an AdaptiveIPTW fit's key.
 
-    ``mechanism_learner`` is ``"known"`` when every key's whole mechanism is declared. It is
-    ``"parametric"`` when every mechanism learner that the fit uses is parametric, and
-    ``"adaptive"`` otherwise. The fit uses the treatment learner when the data declare no
-    treatment probabilities, and the missingness learner (or the treatment learner in its
-    place) when an outcome or a treatment is missing. ``reduced_learner`` is ``"fixed_basis"``
-    when the reduced regression is parametric and ``"selecting"`` otherwise.
+    ``mechanism_learner`` is ``"known"`` when every key's whole mechanism is declared and
+    ``"estimated"`` otherwise: no row names a mechanism learner (X129), and an in-sample fit
+    with one outside the Donsker classes takes the B2 shortfall through its qualifier.
+    ``reduced_learner`` is ``"fixed_basis"`` when the reduced regression is parametric
+    (:func:`learner_family`) and ``"selecting"`` otherwise, because the interval stacks its
+    score.
     """
-    if estimator._has_known_keys(data):
-        mechanism = "known"
-    else:
-        used = []
-        if data.known_treatment is None:
-            used.append(estimator.treatment_learner)
-        if data.has_missing_outcome or data.has_missing_treatment:
-            missingness = estimator.missingness_learner
-            used.append(estimator.treatment_learner if missingness is None else missingness)
-        parametric = all(learner_family(learner) == "parametric" for learner in used)
-        mechanism = "parametric" if parametric else "adaptive"
+    mechanism = "known" if estimator._has_known_keys(data) else "estimated"
     reduced = estimator.reduced_outcome_learner
     if reduced is None:
         reduced = estimator.outcome_learner
@@ -1600,8 +1641,11 @@ def point_key(
         options=tuple(sorted((name, _option(value)) for name, value in options.items())),
     )
     key = _with_dependence(key, data)
-    # X54 part (h): the clustered evidence of every row fits parametric nuisances.
-    adaptive = _adaptive_qualifiers(key, _point_nuisance_learners(estimator, data), data)
+    # X54 part (h): the clustered evidence of every row fits parametric nuisances; X129 B2:
+    # an in-sample fit needs Donsker nuisances.
+    adaptive = _adaptive_qualifiers(
+        key, _point_nuisance_learners(estimator, data), _in_sample_learners(estimator, data)
+    )
     key = replace(key, qualifiers=key.qualifiers | adaptive)
     learners = {
         "outcome": _learner_type(estimator.outcome_learner),
@@ -1881,7 +1925,7 @@ def longitudinal_key(
     # X54 part (h), as for a point fit.
     # The learners are chosen by column name; the key holds node positions.
     adaptive = _adaptive_qualifiers(
-        key, _longitudinal_nuisance_learners(estimator, data, known_factors), data
+        key, _longitudinal_nuisance_learners(estimator, data, known_factors)
     )
     key = replace(key, qualifiers=key.qualifiers | adaptive)
     joint = getattr(estimator, "joint_learner", None)
@@ -2307,7 +2351,9 @@ def support_for(
         adaptive = adaptive_nuisance_shortfall(classification, kind)
         if adaptive is not None:
             reasons.append(adaptive)
-            evidence.append("F28")
+            if classification.key.dependence == "t":
+                # The few-cluster regime gate cites its finding; B2 is theory and cites none.
+                evidence.append("F28")
     for condition in classification.conditions:
         reasons.append(_sentence(condition.condition))
         if condition.roadmap is not None:
@@ -2340,18 +2386,16 @@ def support_for(
 
 
 def adaptive_nuisance_shortfall(classification: Classification, kind: Kind) -> str | None:
-    """The shortfall of a clustered fit with an adaptive nuisance learner, if any.
+    """The shortfall of a fit with an adaptive nuisance learner, if any.
 
-    It applies to every kind but ``point``, on a ``t``-tier fit whose key carries
-    ``adaptive_nuisance`` and has a row. An in-sample fit takes
-    :data:`ADAPTIVE_IN_SAMPLE_REASON`, by theory: no Donsker argument covers it at any cluster
-    count. A cross-fitted fit takes none when its row is one
-    ``few-cluster-adaptive-learners`` reaches
-    (:data:`cleverly._support_rows.ADAPTIVE_LEARNER_CELLS`) and its key carries
-    ``adaptive_nuisance_measured``: stacked ``TMLE`` at 10 to 40 clusters and cross-fitted
-    ``LTMLE`` at 20 or more, with the default library. Every other one takes
-    :data:`ADAPTIVE_UNMEASURED_REASON`. The sentence makes the estimate experimental; its
-    interval stays shown.
+    It applies to every kind but ``point``, on a key that has a row. On the ``t`` tier, a key
+    with ``adaptive_nuisance`` takes :data:`ADAPTIVE_IN_SAMPLE_REASON` in sample with a learner
+    outside the Donsker classes, and :data:`ADAPTIVE_UNMEASURED_REASON` otherwise: below 40
+    clusters the label covers no adaptive learner (X54 part (h)). Off it, an in-sample key with
+    ``in_sample_adaptive`` takes :data:`IN_SAMPLE_ADAPTIVE_REASON` (X129, B2): no Donsker
+    argument covers its remainder. An in-sample learned-rule key reads its learners itself
+    (condition C5a), so B2 adds nothing there. The sentence makes the estimate experimental;
+    its interval stays shown.
 
     Parameters
     ----------
@@ -2365,19 +2409,17 @@ def adaptive_nuisance_shortfall(classification: Classification, kind: Kind) -> s
     str or None
         The sentence, or ``None`` when no shortfall applies.
     """
-    from ._support_rows import ADAPTIVE_LEARNER_CELLS
-
     row = classification.row
     key = classification.key
-    if row is None or kind == "point" or ADAPTIVE_NUISANCE not in key.qualifiers:
+    if row is None or kind == "point":
         return None
-    if key.dependence != "t":
-        return None
-    if "in_sample" in key.splitting:
-        return ADAPTIVE_IN_SAMPLE_REASON.format(row=row.id)
-    if row.id in ADAPTIVE_LEARNER_CELLS and ADAPTIVE_MEASURED in key.qualifiers:
-        return None
-    return ADAPTIVE_UNMEASURED_REASON.format(row=row.id)
+    if key.dependence == "t" and ADAPTIVE_NUISANCE in key.qualifiers:
+        if "in_sample" in key.splitting and IN_SAMPLE_ADAPTIVE in key.qualifiers:
+            return ADAPTIVE_IN_SAMPLE_REASON.format(row=row.id)
+        return ADAPTIVE_UNMEASURED_REASON.format(row=row.id)
+    if IN_SAMPLE_ADAPTIVE in key.qualifiers and "outcome_learner_family" not in dict(key.options):
+        return IN_SAMPLE_ADAPTIVE_REASON.format(row=row.id)
+    return None
 
 
 def classify(
