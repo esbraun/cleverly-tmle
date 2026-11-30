@@ -911,7 +911,9 @@ the singular pre-node estimate of $M_t$, which are found after the node's fits s
 | two levels of a node whose printed names coincide | `invalid_declaration` | each cell is named by its level's printed name |
 | `weights=` without `weights_kind="known"`, `weights_kind=` without `weights=`, or a negative or non-finite weight | `invalid_declaration` | the projection weight must be a known function of the history |
 | $M_t$ singular on the rows at $t$, or its pre-node estimate singular under censoring before $t$ | `invalid_declaration` | the shipped rank check, naming the node; the pre-node estimate is checked after its stage runs |
-| a survival, competing-risk or repeated outcome, `horizons=`, `eliminate=` | `implementation_gap` (X99) | the horizon blocks and the at-risk projection are not built yet |
+| `horizons=` on an end-of-study outcome | `invalid_declaration` | the outcome's only horizon is the end of the study; pass event columns or a `Repeated` outcome |
+| a horizon before a declared node | `invalid_declaration` | the outcome at that horizon is measured before the treatment the blip would set |
+| a `horizons=` entry that is not a time point of the panel, an empty list, or a repeated entry | `invalid_declaration` | each horizon names one time point of the outcome |
 | a cell whose followers all hold one outcome value | `invalid_declaration` | the shipped pooled-fluctuation refusal, raised inside the node's pass and naming the node |
 
 ### Data-tuned caps

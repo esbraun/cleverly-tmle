@@ -3,15 +3,17 @@
 ## What this solves
 
 `BlipProjection` estimates, at each declared node $t$, the weighted least-squares projection of the
-blip $\gamma_t$ onto declared features of the history. The blip is the effect on the end-of-study
-outcome of setting the node's treatment to a level instead of its reference, with treatment natural
-before the node and every later node at its reference. The estimator assumes no model for the
-blip: the coefficients are a summary of it, and the intervals do not assume that the blip is linear
-in the features. They target the summary asymptotically, under the conditions of
-[Identification](#identification), positivity among them, and the rate conditions after and
-before the node in [The influence curve](#the-influence-curve); no validation study has measured
-their coverage yet. `StructuralNestedMean` reports the same coefficients only when its linear blip
-model holds.
+blip $\gamma_t$ onto declared features of the history. The blip is the effect on the outcome of
+setting the node's treatment to a level instead of its reference, with treatment natural before
+the node and every later node at its reference. The outcome is the end-of-study outcome, or, on a
+survival, competing-risk or repeated outcome, the outcome at each declared horizon
+([survival, competing-risk and repeated outcomes](#survival-competing-risk-and-repeated-outcomes)).
+The estimator assumes no model for the blip: the coefficients are a summary of it, and the
+intervals do not assume that the blip is linear in the features. They target the summary
+asymptotically, under the conditions of [Identification](#identification), positivity among them,
+and the rate conditions after and before the node in [The influence curve](#the-influence-curve);
+no validation study has measured their coverage yet. `StructuralNestedMean` reports the same
+coefficients only when its linear blip model holds.
 
 | question | estimator | what it assumes |
 | --- | --- | --- |
@@ -43,7 +45,9 @@ print(result.blip(2))
 ```
 
 A coefficient is named `blip_projection[<treatment>:<level>:<feature>]`, so it maps by prefix to
-the `blip[...]` name of a structural fit with the same features.
+the `blip[...]` name of a structural fit with the same features. On a curve outcome the name adds
+the horizon, `blip_projection[A2:1:L2 @ t=3]`, and with competing causes the cause before it,
+`blip_projection[A2:1:L2, Y @ t=3]`.
 
 ## The estimand
 
@@ -164,6 +168,44 @@ nodes $1, \dots, t-1$, and a second targeting stage (stage B, in
 `result.prefix_fits` holds each node's stage (`None` where none ran) and `result.retention` the
 fitted retention.
 
+## Survival, competing-risk and repeated outcomes
+
+On these outcomes a cell is a (level, horizon) pair, and [the estimand](#the-estimand) is taken
+at each declared horizon $h \ge t$ with $Y^{(t,a)}$ replaced by the outcome at $h$. That outcome
+is the event indicator by $h$ on a survival outcome, the indicator that the cause occurred by $h$
+for each cause of a competing-risk outcome, and $Y_h$ on a repeated outcome. `horizons=` declares
+the horizons, nodes counted from one or grid times on a panel with a time grid; `None` takes
+every horizon from each node on. A horizon before a declared node is refused, since the outcome
+there is measured before the treatment the blip would set.
+
+- **The horizon blocks.** The working model uses the design
+  $\varphi_t \otimes 1\{\text{horizon} = h\}$ in both blocks, so $\alpha_t$ and each
+  $\beta_{t,a}$ have one block per horizon and cause. The normal equations split by horizon, and
+  $\beta_{t,a,h}$ is the projection of the blip on the outcome at $h$; no coefficient pools
+  horizons. The shipped pass fits one fluctuation over every horizon still open at a node, so the
+  horizon blocks are what solve each horizon's score.
+- **The at-risk projection.** $H_t$ exists only for a unit still at risk at $t$, so on a survival
+  or competing-risk outcome the projection weight carries $1\{\text{at risk at } t\}$. The
+  coefficient minimises
+  $E^\ast[1\{T \ge t\}\,w_t\{\gamma_{t,h}(H_t, a) - b^\top\varphi_t\}^2]$ over $b$, where
+  $T \ge t$ means no event of any cause before $t$. The sub-panel at $t$ drops the units
+  with an earlier event. In stage B, $F$ is zero on a row whose event fell at $s < t$, and the
+  regressions at $s$ keep those rows with target zero.
+- **Repeated outcomes.** $Y_s$ for $s < t$ is part of $H_t$: it sits in the sub-panel's baseline,
+  and a feature may read it.
+- **`eliminate=`.** The named causes are prevented as an intervention, as
+  [`LTMLE.fit`](longitudinal-tmle.md#eliminated-competing-events) reads them (Young, Stensrud,
+  Tchetgen Tchetgen and Hernán 2020). After the node an eliminated event is a censoring event,
+  and before it $E^\ast$ prevents both the censoring and the eliminated causes. The retention at
+  $s$ is then the product of the censoring factor and the competing factor
+  $P(D_s = 0 \mid H_s, A_s, C_s = 1)$, fitted by `competing_learner`; before the node `None`
+  takes `censoring_learner`, then `treatment_learner`. `result.retention.competing` holds that
+  factor, and the sub-panel keeps the declared censoring as `retained`.
+
+`result.blip(t)` and `result.to_frame()` add the cause and horizon columns. The influence curve
+of the next section holds slot by slot, with the indicator $1\{\text{at risk at } t\}$ inside
+$w_t$ and $F$, and the slots of a node share $M_t$.
+
 ## The influence curve
 
 With no censoring before $t$, the curve of $\hat\beta_{t,a}$ is
@@ -227,16 +269,15 @@ model, which is then assumed Markov, but not the stage-B regressions.
 [Blip projections](scope-and-refusals.md#blip-projections) lists every refusal with its reason.
 A nonlinear link, a continuous dose at or after the first declared node, and a feature measured
 at or after the node are refused because they change the estimand or break its identification.
-Survival and competing-risk outcomes, repeated outcomes, `horizons=` and `eliminate=` are
-refused as `implementation_gap` until the later parts of
-[X99](../roadmap.md#x99-history-dependent-treatment-effects-by-targeted-estimation) ship.
+A horizon before a declared node, and `horizons=` on an end-of-study outcome, are refused as
+declarations that name no blip.
 
 ## Assessment
 
 | operation | status |
 | --- | --- |
 | `diagnostics.support()` | each node fit's longitudinal support report, the smallest cumulative probability of each cell and, after censoring before the node, the smallest $\hat{\bar\pi}_{t-1}$, which warns at the `g_bounds` floor |
-| `diagnostics.nuisance_models()` | each node fit's nuisance report, and each pre-node stage's retention and stage-B Super Learners, which warn on a failed candidate or a risk that is not finite; `result.nuisance_report()` adds the clipped shares and the regressed components |
+| `diagnostics.nuisance_models()` | each node fit's nuisance report, and each pre-node stage's retention (with the competing factor of an `eliminate=` fit) and stage-B Super Learners, which warn on a failed candidate or a risk that is not finite; `result.nuisance_report()` adds the clipped shares and the regressed components |
 | `diagnostics.score_equations()` | every stacked score of every node fit, stage A and stage B, against the fit's `tol` |
 | `diagnostics.corrections()` | not applicable: no point-treatment correction system |
 | `diagnostics.truncation_curve(bounds)` | refits every node at each cumulative bound on the fit's own split and seed; `result.truncation_report(bounds)` returns the same rows as a frame |
@@ -250,8 +291,10 @@ The overlap, weight, learner and calibration plots redirect to `result.node_fit(
 
 No validation study covers a blip projection yet, so every coefficient and band reads
 `experimental` under a support key with engine `blip_tmle` and the family flag `blip_projection`.
-The key's options record the declared nodes, whether a feature reads a time-varying covariate, and
-whether a unit is censored before a declared node.
+The family also holds the outcome kind (end-of-study, survival, competing or repeated), and the
+missingness axis records an `eliminate=` fit. The key's options record the declared nodes,
+whether a feature reads a time-varying covariate, and whether a unit is censored before a
+declared node.
 
 ## Validation
 
@@ -262,7 +305,7 @@ library.
 
 | check | test |
 | --- | --- |
-| every coefficient equals the enumerated projection, in sample and at five folds, on four laws (B1) | `tests/unit/test_blip_projection_exact.py` |
+| every coefficient equals the enumerated projection, in sample and at five folds, on four end-of-study laws (B1) | `tests/unit/test_blip_projection_exact.py` |
 | the curve equals the complex-step Gateaux derivative at every support point (B2) | the same |
 | deliberate mutations of the history encoding, the later-node and node-$t$ curve terms, the Appendix B index, the cell weight, the continuation and the reference each fail (B3-B7) | the same, and `tests/unit/test_influence_gateaux_longitudinal_msm.py` for the index |
 | node 1 equals the shipped `LTMLE(msm=)` fit, estimate and curve (B9) | `tests/unit/test_blip_projection_exact.py` |
@@ -277,7 +320,10 @@ library.
 | under `markov_order` the unwindowed stage B is exact, and a windowed one fails at the right retention and misses under a wrong one (B19, M16) | the same |
 | the pre-node fold fits read no row of their own fold, under probability weights with GLMs and under uniform weights with a lasso, whose fit a scale read off the held-out rows would move; $\kappa$ in the learners or regressions from the targeted values break that, and the pooled pre-node score is solved where fold-local targeting leaves it unsolved (B13, stage B, M18, M19) | `tests/unit/test_blip_projection_stack.py` |
 | the joint covariance, the shared split, the fold purity of each node's first-node fits, observation weights and clusters (B12-B14) | `tests/unit/test_blip_projection_stack.py` |
-| the sub-panel's field rules, its encoding and its renumbered mechanisms (B15) | `tests/unit/test_blip_subpanel.py` |
+| the sub-panel's field rules, its encoding and its renumbered mechanisms; on El the eliminated fit keeps the declared censoring (B15) | `tests/unit/test_blip_subpanel.py` |
+| on a survival outcome at two horizons (V), a repeated outcome (R), an eliminated cause (El) and a competing cause (Ec): every coefficient equals the enumerated projection, in sample and at five folds, and the curve its Gateaux derivative (B1, B2) | `tests/unit/test_blip_projection_curve.py` |
+| on V under an initial error that differs by horizon the fit is exact, and a design pooled over horizons misses; keeping the units with an earlier event fails (M12); stage B without the rows whose event fell at the node fails | the same |
+| on El at a nonzero stage-B fluctuation the fit is exact; the censoring factor alone (M17) or the competing factor alone (M20) in place of the product misses by the gap the law module computes, and moves the curve | the same |
 | every refusal, before any learner (B16) | `tests/unit/test_blip_projection_refusals.py` |
 | the support key, persistence, the summary and the truncation curve at the fit's own bound (B17) | `tests/unit/test_blip_projection_record.py` |
 | the weight callable reads the history and no later treatment (B20) | `tests/unit/test_blip_projection_exact.py` |
@@ -294,5 +340,7 @@ library.
 - Lewis & Syrgkanis (2021): the structural estimator compared in B10.
 - Díaz, Williams, Hoffman & Schenck (2023): the static dose refusal (Section 4) and the cross-fitted
   pooled construction (Section 5.2).
+- Young, Stensrud, Tchetgen Tchetgen & Hernán (2020): the eliminated cause as an intervention,
+  estimand (5) and identification (20) to (23), as `eliminate=` reads it.
 
 [References](../references.md) gives each source in full.

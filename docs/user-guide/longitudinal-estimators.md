@@ -301,11 +301,14 @@ learner views draw.
 | when it is not | at the last node, the projection with weight $g(1 - g)$; at an earlier node, that kind of projection plus the error the later nodes' misspecified models carry back; neither weight is one you choose | the summary, which depends on the weight and on the treatment before the node |
 | plan means and contrasts | read from the blips | not reported; fit `LTMLE` |
 
-This version fits an end-of-study outcome, with censoring at any node. Censoring before a
-declared node is handled by a second targeting stage over the earlier nodes: `censoring_learner`
-fits the retention there and `pseudo_learner` the regressions of the projection's terms. It
-refuses survival, competing-risk and repeated outcomes until the parts of the estimator that need
-them are built. No validation study covers it yet, so every row reads `experimental`.
+It fits end-of-study, survival, competing-risk and repeated outcomes, with censoring at any node.
+On an outcome measured at each time, a node reports one set of coefficients per time point at or
+after it, chosen with `horizons=`; on a survival outcome the summary covers the units still
+event-free at the node. `eliminate=` prevents a competing cause, as `LTMLE` reads it. Censoring
+before a declared node is handled by a second targeting stage over the earlier nodes:
+`censoring_learner` fits the chance of staying in the study there, and `pseudo_learner` the
+regressions of the projection's terms. No validation study covers it yet, so every row reads
+`experimental`.
 [Blip projections](../technical-reference/blip-projections.md) gives the estimand, the curve and
 each refusal.
 

@@ -778,7 +778,10 @@ class BlipProjection:
         The censoring mechanism, after a declared node and, on the full panel, before it.
         ``None`` takes ``treatment_learner``.
     competing_learner : learner or None, default=None
-        The eliminated-cause mechanism, as :class:`~cleverly.longitudinal.LTMLE` reads it.
+        The mechanism of the causes ``eliminate=`` prevents: after a declared node as
+        :class:`~cleverly.longitudinal.LTMLE` reads it and, on the full panel, before it, where
+        it fits the competing factor of the retention.  Before the node ``None`` takes
+        ``censoring_learner``, then ``treatment_learner``.
     n_folds : int, default=10
         The outer folds, drawn once over the full panel and shared by every node.  ``1``
         fits in sample.
