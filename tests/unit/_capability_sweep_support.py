@@ -4353,14 +4353,6 @@ MUTATIONS: dict[str, Mutation] = {
                 # Over several splits the refits would read the rules of one split (X11).
                 "learned_rule+repeats",
                 "optimal_rule+repeats",
-                # An AdaptiveIPTW regime or natural-course fit reports a mean first, whose
-                # placebo has no fixed null, so the row defers and the identity gate would not.
-                "iptw_regime",
-                "iptw_stochastic",
-                "iptw_natural_course",
-                "iptw_regime_missing",
-                "iptw_regime_missing_crossfit",
-                "iptw_regime_missing_treatment_crossfit",
             }
         ),
         # Means lose the fixed-null rule, including its natural-course placebo sentence. A
