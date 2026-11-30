@@ -5,7 +5,7 @@ Rudolph and van der Laan (2021), with a binary mediator-outcome confounder $Z$, 
 natural effects when no such confounder exists. Each fit reports the three blocks
 $\theta(a', a^*)$, the mean outcome with treatment set to $a'$ and the mediators drawn as under
 $a^*$, and the direct, indirect and total effects as block differences. Every fit is cross-fitted
-on ten folds at n = 2,000 with a binary treatment.
+on ten folds with a binary treatment, at n = 2,000 unless a cell names another size.
 
 The evidence label is **Python property evidence, with comparator runs pending**. The study
 declares R `medoutcon` as its comparator. Its runs have not registered, so this page publishes no
@@ -65,7 +65,7 @@ outside that margin on the side of the predicted limit, so a control biased the 
 diagnosed, not counted. Every other effect of a must-fail cell, and every reading cell, is
 published under `mediation_robustness_reading` against its predicted limit, with no verdict.
 
-Some pairs fail in theory but no cell can show it at n = 2,000. Each is carried by an exact-law
+Some pairs fail in theory but have no gated control on a law. Each is carried by an exact-law
 pin of `tests/unit/test_remainder_mediation.py` (`TestRobustnessTable`), which enumerates the
 remainder on a finite law:
 
@@ -73,7 +73,7 @@ remainder on a finite law:
 | --- | --- | --- |
 | $g + q$ | not robust in theory; the study cannot see the failure at n = 2000 | the `g+q` pin and the reading `S_g1+q3` |
 | $q + p$ | not robust in theory; the study cannot see the failure at n = 2000 | the `q+p` pin and the reading `S_q3+p1` |
-| $g + b$ on law S | not robust in theory; the study cannot see the failure at n = 2000 on S | the `g+b` pin, the reading `S_g2+b1`, which the engine pilot demoted from must-fail, and the S0 control `S0_g2+b4` |
+| $g + b$ on law S | not robust in theory; no gated control on S. The reading `S_g2+b1` resolves the indirect-effect bias without a verdict: $-0.37$ own SD, with its 99% interval wholly outside the margin | the `g+b` pin, the reading `S_g2+b1`, which the engine pilot demoted from must-fail, and the gated S0 control `S0_g2+b4` |
 
 The other failing pairs of the table, $g + p$, $q + b$, $h + b$ and $r + b$, each have a must-fail
 control.
@@ -510,10 +510,11 @@ results and checked at the precision printed.
 | every nuisance correctly specified, with $h$ and $r$ on the true logit and $u$ and $v$ on the true pseudo-regressions | the interval is validated with correctly specified nuisances and holds under Theorem 3's rate conditions. The study does not measure the default Super Learner or any adaptive learner, and nothing in the library checks the pseudo-regressions or the rate condition |
 | law S under-covers at n = 2,000 (S indirect effect 0.940, $\theta(1, 0)$ 0.942), inside the band | a heavy-tailed influence curve can leave a 95% interval near 94% at this size. The rows at n = 8,000 cover 0.94 to 0.96 |
 | perturbed oracles and dropped-covariate GLMs at fixed limits | the robustness cells test declared nuisance limits, not the detection of a realistic misspecification |
-| $g + q$, $q + p$, and $g + b$ on law S fail in theory with no visible failure at n = 2,000 | these pairs rest on the exact-law pins. A fit with both nuisances of such a pair wrong can be biased |
+| $g + q$ and $q + p$ fail in theory with no visible failure at n = 2,000 | these pairs rest on the exact-law pins. A fit with both nuisances of such a pair wrong can be biased |
+| $g + b$ fails visibly on law S in a reading only, and is gated on S0 | the S reading `S_g2+b1` shows the indirect-effect bias with no verdict; the gated control is `S0_g2+b4` |
 | a wrong $g$ or $r$ keeps the estimate consistent but raised its SD up to 1.8 times the efficient SD | such a fit pays in precision, not in bias |
 | a robustness cell gates bias only | with one nuisance wrong the reported SE is not claimed. With a wrong $h$ the SE of the S indirect effect fell to about half its empirical SD (`S_h1+r1`, coverage 0.677) |
-| a binary treatment, a binary $Z$, two mediators, cross-fitted on ten folds, no weights, clusters or missing outcomes | in-sample fits and three-level treatments read experimental. Natural effects of a continuous outcome have no cell and read experimental. A $Z$ with more than two values is refused |
+| a binary treatment, a binary $Z$, two mediators, cross-fitted on ten folds, no weights, clusters or missing outcomes | in-sample fits and three-level treatments read experimental. Natural effects of a continuous outcome have no cell and read experimental, and so do the natural effects as ratios, which have no calibration row. A $Z$ with more than two values is refused |
 | S-cont enters only the calibration family | a continuous outcome's interval is measured with correct nuisances. Its robustness, rate, size and power are not |
 | the `medoutcon` comparison is pending | no paired row checks the estimates against an external implementation yet |
 

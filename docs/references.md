@@ -2969,7 +2969,7 @@ not a shipped claim.
   (B3). It is a TMLE for longitudinal natural direct and indirect effects under random
   interventions on the mediator, and it does not estimate separable effects. Recorded here
   because earlier versions of these pages cited it as the separable-effects estimator.
-- Hejazi, van der Laan, Rudolph & Díaz (2023), [*Nonparametric causal mediation analysis for
+- Hejazi, Rudolph, van der Laan & Díaz (2023), [*Nonparametric causal mediation analysis for
   stochastic interventional (in)direct effects*](https://doi.org/10.1093/biostatistics/kxac002),
   *Biostatistics* 24(3):686–707, DOI 10.1093/biostatistics/kxac002. Read first-hand in the
   published text and its supplement, and in arXiv:2009.06203v4; a side-by-side read of the two found

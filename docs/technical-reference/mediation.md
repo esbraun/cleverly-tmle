@@ -14,11 +14,12 @@ locator of [1] on this page is an arXiv:1912.09936v2 locator, marked "(arXiv)". 
 | --- | --- |
 | the blocks $\theta(1,1)$, $\theta(1,0)$ and $\theta(0,0)$ and the interventional effects `ide`, `iie` and `ite`, binary $Z$, two arms, cross-fitted | ships, `supported` for a binary or bounded continuous outcome |
 | the natural effects `nde`, `nie` and `nte`, no $Z$, two arms, cross-fitted | ships, `supported` for a binary outcome. A bounded continuous outcome reads `experimental` |
-| the effects on the ratio scale (`ide_rr`, `iie_rr`, `ite_rr`, and the natural ones) | ships for a binary outcome, with the interval on the log scale |
+| the interventional effects on the ratio scale (`ide_rr`, `iie_rr`, `ite_rr`) | ships for a binary outcome, with the interval on the log scale, `supported`: law S calibrates the three ratios |
+| the natural effects on the ratio scale (`nde_rr`, `nie_rr`, `nte_rr`) | runs for a binary outcome and reads `experimental`: law S0 has no ratio calibration row. The blocks of the same fit keep their label |
 | three or more treatment levels, or an in-sample fit (`cross_fit=False`) | runs and reads `experimental` |
 | a natural effect with $Z$ declared | refused: not identified |
 | a confounder $Z$ with more than two values | refused, [F43](../roadmap.md#f43-mediation-with-a-non-binary-intermediate-confounder) |
-| incremental (IPSI) mediation effects of Hejazi, van der Laan, Rudolph and Díaz (2023) | not built, [X5](../roadmap.md#x5-natural-and-interventional-mediation-effects) |
+| incremental (IPSI) mediation effects of Hejazi, Rudolph, van der Laan and Díaz (2023) | not built, [X5](../roadmap.md#x5-natural-and-interventional-mediation-effects) |
 
 The [user guide](../user-guide/mediation.md) runs an analysis end to end, and
 [the validation study](method-evidence/mediation-effects.md) gives the evidence and its limits.
@@ -180,8 +181,8 @@ has no last term, a product of the $g$ error and the $q$ error that vanishes wit
 finite law of `tests/discrete_law_mediation.py`, with $g$ and $q$ wrong, the enumerated remainder
 of $\theta(1,0)$ is $-2.7306 \times 10^{-3}$, the corrected form equals it to $10^{-15}$, and the
 typeset form gives $8.498 \times 10^{-4}$ (`TestClosedForm` in
-`tests/unit/test_remainder_mediation.py`). A correction to [1] was published (*Biometrika* 111(2):723–726); it
-was not read, and this page does not rely on it.
+`tests/unit/test_remainder_mediation.py`). A correction to [1] was published (*Biometrika*
+111(2):723–726); it was not read, and this page does not rely on it.
 
 The table enumerates every single and pairwise misspecification on the finite law, for the one-step
 limit and for the TMLE limit under the weighted submodel; $p$ means every pseudo-regression wrong at
@@ -230,17 +231,18 @@ The user picks the six learners: `treatment_learner` ($g$), `intermediate_learne
 `outcome_learner` ($b$), `mediated_treatment_learner` ($h$), `mediated_intermediate_learner`
 ($r$), and `pseudo_learner`, which fits $u$ and $v$ on a real-valued target. Validating them is the
 user's job; tools that check every model of a mediation fit are planned and not built. The
-support label reads no learner. A
-fit reads `supported` when it is cross-fitted, has two treatment levels, and its functional and
-outcome type are among those `MEDIATION_MEASURED` lists:
+support label reads no learner. A fit reads `supported` when it is cross-fitted, has two treatment
+levels, and its functional and outcome type are among those `MEDIATION_MEASURED` lists, on a scale
+`MEDIATION_MEASURED_SCALES` lists for the functional:
 
 | functional | outcome | study |
 | --- | --- | --- |
 | interventional | binary | `mediation-static`, laws S and Sv |
 | interventional | bounded continuous | `mediation-static`, law S-cont, calibration cells only |
-| natural | binary | `mediation-static`, law S0 |
+| natural | binary | `mediation-static`, law S0, difference scale only |
 
-The registered study validates the interval with correctly specified nuisances, so the label
+The natural effects on the ratio scale read `experimental`, with a reason that names the missing
+ratio row; the blocks of that fit are measured and read `supported`. The registered study validates the interval with correctly specified nuisances, so the label
 claims an interval that holds under the rate conditions above, which a user checks for their own
 learners. Any other configuration reads `experimental` with each reason.
 

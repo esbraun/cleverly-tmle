@@ -7586,7 +7586,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                 "ipsi",
                 False,
                 gap(
-                    "the incremental mediation effects of Hejazi, van der Laan, Rudolph and "
+                    "the incremental mediation effects of Hejazi, Rudolph, van der Laan and "
                     "Díaz (2023) are not implemented yet."
                 ),
             ),

@@ -22,8 +22,9 @@ The estimate rests on six prediction models, and you choose all of them:
 
 Checking those models is your job. The interval is right when each model is close enough to the
 truth, as the [rate conditions](../technical-reference/mediation.md#rate-conditions) of Theorem 3
-of Díaz et al. (2021) state, and the package cannot check that for you. `result.validate()` checks the out-of-fold fits of the first five models, but not the
-`pseudo_learner` regressions or the closeness condition. Validate every model as you would any
+of Díaz et al. (2021) state, and the package cannot check that for you. `result.validate()`
+checks the out-of-fold fits of the first five models, but not the `pseudo_learner` regressions or
+the closeness condition. Validate every model as you would any
 prediction model, on held-out data; a tool that checks all six for you is planned.
 
 ## Estimate the interventional effects
@@ -103,17 +104,23 @@ confounder exists.
 
 Each estimate carries a `supported` or `experimental` label. A fit with two treatment levels and
 out-of-fold predictions reads `supported` for the interventional effects of a yes/no or bounded
-continuous outcome and for the natural effects of a yes/no outcome. The label does not look at your
-models: the registered study validates the interval with correct models, so the claim holds only
-when yours are close enough. An in-sample fit, a treatment with three or more levels and the
-natural effects of a continuous outcome read `experimental`.
+continuous outcome and for the natural effects of a yes/no outcome, as differences. For a bounded
+continuous outcome the study checked the interval with correct models only. The label does not
+look at your models: the registered study validates the interval with correct models, so the claim
+holds only when yours are close enough. An in-sample fit, a treatment with three or more levels,
+the natural effects of a continuous outcome and the natural effects as ratios (`nde_rr` and its
+siblings) read `experimental`; the [technical reference](../technical-reference/mediation.md)
+gives the reasons.
 
 The [validation study](../technical-reference/method-evidence/mediation-effects.md) found the
 interval calibrated on every law it checked. On its hardest law, with a mediator whose distribution
 shifts strongly with the confounder, the 95% interval of the indirect effect covered about 94% of
 the time at 2,000 rows. With a wrong treatment model, or a wrong model of the confounder given the
 mediators, the estimate stayed close to the truth but was up to 1.8 times as variable as with
-correct models.
+correct models. With a wrong model of the treatment given the mediators
+(`mediated_treatment_learner`), the estimate of the indirect effect stayed close to the truth, but
+its reported standard error was about half its real spread, and the 95% interval covered only 68%
+to 73% of the time.
 
 ## What is not supported yet
 

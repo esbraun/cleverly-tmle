@@ -207,3 +207,26 @@ def test_an_unmeasured_configuration_reads_experimental() -> None:
     )
     assert support.label == "experimental"
     assert "No registered study measures natural mediation effects" in support.reason
+
+
+def test_the_natural_effects_on_the_ratio_scale_read_experimental() -> None:
+    """Law S0 has no ratio calibration row, so ``nde_rr`` and its siblings are not measured.
+
+    The blocks of the same fit are measured on the difference scale and keep ``supported``; the
+    interventional ratios, which law S calibrates, read ``supported`` too.
+    """
+    from cleverly.estimators import mediation
+
+    keywords = {"outcome": "binary", "cross_fitted": True, "arms": 2}
+    natural = mediation.mediation_support(functional="natural", scale="ratio", **keywords)
+    assert natural.label == "experimental"
+    assert "no ratio calibration row" in natural.reason
+    assert natural.evidence == ("X5",)
+    assert (
+        mediation.mediation_support(functional="natural", scale="difference", **keywords).label
+        == "supported"
+    )
+    assert (
+        mediation.mediation_support(functional="interventional", scale="ratio", **keywords).label
+        == "supported"
+    )

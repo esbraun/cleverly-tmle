@@ -34,8 +34,9 @@ Gateaux derivative of the functional), ``tests/unit/test_remainder_mediation.py`
 second-order remainder and the robustness table), and ``tests/unit/test_mediation_exact.py``,
 ``test_mediation_targeting.py`` and ``test_mediation_crossfit.py`` (the engine on the finite law,
 the solved scores and the fold rule).  The registered ``mediation-static`` study measures the
-configurations of :data:`MEDIATION_MEASURED`, which read ``supported`` when cross-fitted with two
-arms (:func:`mediation_support`); every other configuration reads ``experimental``.
+configurations of :data:`MEDIATION_MEASURED` on the scales of :data:`MEDIATION_MEASURED_SCALES`,
+which read ``supported`` when cross-fitted with two arms (:func:`mediation_support`); every other
+configuration reads ``experimental``, the natural effects on the ratio scale included.
 
 Robustness (plan X5 2.4, pinned on the finite law): the estimate is consistent when any one of
 ``g``, ``q``, ``h``, ``r``, ``b`` and the pseudo-regressions is wrong, and under the pairs
@@ -97,6 +98,14 @@ MEDIATION_MEASURED: Final[Mapping[tuple[str, str], str]] = {
     ("natural", "binary"): "mediation-static",
 }
 
+#: The scales a registered study measures for each functional's effects.  Law S calibrates the
+#: interventional effects on both scales; law S0 has no ratio row, so the natural effects on the
+#: ratio scale read experimental even where the blocks they divide are measured.
+MEDIATION_MEASURED_SCALES: Final[Mapping[str, frozenset[str]]] = {
+    "interventional": frozenset({"difference", "ratio"}),
+    "natural": frozenset({"difference"}),
+}
+
 #: The effect names of each functional, in the order direct, indirect, total.
 _EFFECTS: Final[Mapping[str, tuple[str, str, str]]] = {
     "interventional": ("ide", "iie", "ite"),
@@ -115,12 +124,21 @@ def effect_names(functional: str, scale: str) -> tuple[str, str, str]:
     return tuple(f"{name}_rr" for name in names) if scale == "ratio" else names  # type: ignore[return-value]
 
 
-def mediation_support(*, functional: str, outcome: str, cross_fitted: bool, arms: int) -> Support:
+def mediation_support(
+    *,
+    functional: str,
+    outcome: str,
+    cross_fitted: bool,
+    arms: int,
+    scale: str = "difference",
+) -> Support:
     """The support of a mediation fit's intervals.
 
     A fit reads ``supported`` when a registered study measures its configuration
-    (:data:`MEDIATION_MEASURED`), it is cross-fitted and it has two arms.  Otherwise it reads
-    ``experimental``, with every reason that applies.
+    (:data:`MEDIATION_MEASURED`) on its effect scale (:data:`MEDIATION_MEASURED_SCALES`), it is
+    cross-fitted and it has two arms.  Otherwise it reads ``experimental``, with every reason
+    that applies.  The blocks are measured on the difference scale, so a fit reads the blocks'
+    support with ``scale="difference"`` and its effects' support with its own scale.
 
     The label does not read the learners: a cross-fitted fit of a measured configuration reads
     ``supported`` whatever learners fill its slots, the default Super Learner included.  The
@@ -139,6 +157,8 @@ def mediation_support(*, functional: str, outcome: str, cross_fitted: bool, arms
         Whether the nuisances are fitted out of fold.
     arms : int
         The treatment levels.
+    scale : {"difference", "ratio"}
+        The scale of the estimates the support describes.
 
     Returns
     -------
@@ -158,6 +178,11 @@ def mediation_support(*, functional: str, outcome: str, cross_fitted: bool, arms
         reasons.append(
             f"No registered study measures {functional} mediation effects of a {outcome} "
             "outcome yet."
+        )
+    if scale not in MEDIATION_MEASURED_SCALES.get(functional, frozenset()):
+        reasons.append(
+            f"No registered study measures {functional} mediation effects on the {scale} "
+            "scale: the study's natural-effect law has no ratio calibration row."
         )
     if not cross_fitted:
         reasons.append("The fit is in-sample; Theorem 3 of Díaz et al. (2021) needs cross-fitting.")
@@ -913,11 +938,16 @@ class MediationTMLE:
         if data.family != "binomial":
             assert self.q_bounds is not None
             low, width = float(self.q_bounds[0]), float(self.q_bounds[1] - self.q_bounds[0])
-        support = mediation_support(
-            functional=self.functional,
-            outcome="binary" if data.family == "binomial" else "continuous",
-            cross_fitted=self.cross_fit,
-            arms=data.n_arms,
+        outcome = "binary" if data.family == "binomial" else "continuous"
+        support, effect_support = (
+            mediation_support(
+                functional=self.functional,
+                outcome=outcome,
+                cross_fitted=self.cross_fit,
+                arms=data.n_arms,
+                scale=scale,
+            )
+            for scale in ("difference", self.scale)
         )
         a, c = self.treated, self.control
         names = (block_name(a, a), block_name(a, c), block_name(c, c))
@@ -944,6 +974,9 @@ class MediationTMLE:
                 estimates[effect] = ratio_contrast(
                     estimates, top, bottom, kind="rr", n=data.n, alpha=self.alpha, name=effect
                 )
+                if effect_support != support:
+                    # The blocks are measured; the ratio of the natural effects is not.
+                    estimates[effect] = replace(estimates[effect], support=effect_support)
             else:
                 estimates[effect] = smooth_contrast(
                     estimates,

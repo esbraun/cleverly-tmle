@@ -116,3 +116,18 @@ def test_a_saved_fit_loads_with_its_record(tmp_path) -> None:
         name: e.psi for name, e in result.estimates.items()
     }
     assert isinstance(loaded.identified_effect.estimand, InterventionalMediation)
+
+
+def test_a_natural_ratio_fit_labels_its_effects_experimental_and_its_blocks_supported() -> None:
+    """Law S0 calibrates the blocks but has no ratio row, so only the ratios read experimental."""
+    result = sweep.fit_mediation_natural()
+    labels = {name: estimate.support.label for name, estimate in result.estimates.items()}
+    assert labels == {
+        "ey_med[a=1,m=1]": "supported",
+        "ey_med[a=1,m=0]": "supported",
+        "ey_med[a=0,m=0]": "supported",
+        "nde_rr": "experimental",
+        "nie_rr": "experimental",
+        "nte_rr": "experimental",
+    }
+    assert "no ratio calibration row" in result["nie_rr"].support.reason

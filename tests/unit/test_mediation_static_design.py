@@ -1591,17 +1591,33 @@ def test_the_evidence_page_states_the_efficiency_cost_of_the_committed_run() -> 
     assert study.efficiency_cost_sentence(summary) in " ".join(page.split())
 
 
-def _truth_findings(summary: pd.DataFrame) -> list[str]:
-    """Every committed property truth that is not its law's quadrature value.
+#: The shared binding's tolerances (``TRUTH_BINDING_TOLERANCE`` and its absolute floor).
+TRUTH_RELATIVE_TOLERANCE = 1e-12
+TRUTH_ABSOLUTE_FLOOR = 1e-15
 
-    A cell is ``<law>_<label>__<suffix>`` or ``<law>_<cell>__<effect>``: the label is the part
-    after the law's name when the law reports it, and the suffix otherwise.  A ratio row is
-    read on the log scale.  A rate summary row (an SD or SE at each size) has no truth.
+
+def _replicate_truths() -> pd.DataFrame:
+    return pd.read_parquet(
+        study.STUDY.artifact("property-replicates.parquet"), columns=["property", "cell", "truth"]
+    )
+
+
+def _truth_findings(rows: pd.DataFrame) -> list[str]:
+    """Every committed replicate truth that is not its law's quadrature value.
+
+    The rows are grouped by ``(property, cell)``, and each cell must carry one truth on every
+    row.  A cell is ``<law>_<label>__<suffix>`` or ``<law>_<cell>__<effect>``: the label is the
+    part after the law's name when the law reports it, and the suffix otherwise.  A ratio is
+    read on the log scale.
     """
     truths = {name: study.truths(name) for name in law.LAWS}
     findings = []
-    for row in summary.itertuples():
-        head, suffix = str(row.cell).split("__", 1)
+    for (prop, cell), selected in rows.groupby(["property", "cell"], sort=True):
+        distinct = selected["truth"].unique()
+        if len(distinct) != 1:
+            findings.append(f"{prop}/{cell} carries {len(distinct)} truths across its rows")
+            continue
+        head, suffix = str(cell).split("__", 1)
         name = next(
             name
             for name in sorted(law.LAWS, key=len, reverse=True)
@@ -1610,37 +1626,47 @@ def _truth_findings(summary: pd.DataFrame) -> list[str]:
         rest = head[len(name) + 1 :]
         label = rest if rest in truths[name] else suffix
         if label not in truths[name]:
-            findings.append(f"{row.property}/{row.cell} names no parameter of law {name}")
-            continue
-        if row.property == "root_n_rate" and pd.isna(row.truth):
+            findings.append(f"{prop}/{cell} names no parameter of law {name}")
             continue
         value = truths[name][label]
         expected = math.log(value) if label in law.RATIOS else value
-        if not math.isclose(float(row.truth), expected, rel_tol=1e-9, abs_tol=1e-12):
-            findings.append(
-                f"{row.property}/{row.cell} publishes {float(row.truth)!r}, law {expected!r}"
-            )
+        published = float(distinct[0])
+        if not math.isclose(
+            published, expected, rel_tol=TRUTH_RELATIVE_TOLERANCE, abs_tol=TRUTH_ABSOLUTE_FLOOR
+        ):
+            findings.append(f"{prop}/{cell} publishes {published!r}, law {expected!r}")
     return findings
 
 
 def test_every_committed_property_truth_is_its_law_s_own() -> None:
-    """The committed truths are the quadrature's, read back through the cell names.
+    """Every replicate row's truth is the quadrature's, read back through the cell names.
 
     The shared truth-binding test reads ``dgp.truth()[estimand]``, which a mediation cell
     does not have (one robustness cell's fit writes a row for each effect), so this test binds
-    the truths instead.  The summary's truths are the rows', which the shared verdict test
-    recomputes.
+    the truths instead, row by row and at the shared tolerance.  The summary's rate rows (an
+    SD or SE at each size) have no truth and no replicate rows.
     """
-    summary = pd.read_csv(study.STUDY.artifact("properties.csv"))
-    assert _truth_findings(summary) == []
+    assert _truth_findings(_replicate_truths()) == []
 
 
 def test_a_perturbed_committed_truth_is_found() -> None:
-    """The deliberate-mutation control of the binding: one truth moved by 1e-6 is found."""
-    summary = pd.read_csv(study.STUDY.artifact("properties.csv"))
-    index = summary.index[summary["cell"] == "S_iie__correctly_specified"][0]
-    summary.loc[index, "truth"] += 1e-6
-    assert _truth_findings(summary) == [
-        f"interval_calibration/S_iie__correctly_specified publishes "
-        f"{float(summary.loc[index, 'truth'])!r}, law {study.truths('S')['iie']!r}"
+    """The deliberate-mutation controls of the binding.
+
+    One row's truth moved by 1e-9 relative splits its cell, and the whole cell moved by 1e-9
+    relative is found against the law: three orders above the tolerance.
+    """
+    rows = _replicate_truths()
+    cell = rows["cell"] == "S_iie__correctly_specified"
+    one = rows.copy()
+    one.loc[one.index[cell][0], "truth"] *= 1.0 + 1e-9
+    assert _truth_findings(one) == [
+        "interval_calibration/S_iie__correctly_specified carries 2 truths across its rows"
+    ]
+    whole = rows.copy()
+    whole.loc[cell, "truth"] *= 1.0 + 1e-9
+    moved = float(whole.loc[cell, "truth"].iloc[0])
+    assert abs(moved - study.truths("S")["iie"]) > 10 * TRUTH_ABSOLUTE_FLOOR
+    assert _truth_findings(whole) == [
+        f"interval_calibration/S_iie__correctly_specified publishes {moved!r}, "
+        f"law {study.truths('S')['iie']!r}"
     ]

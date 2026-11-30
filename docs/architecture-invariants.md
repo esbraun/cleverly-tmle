@@ -207,8 +207,9 @@ on draws that did not do the selecting.
 Identification is complete before nuisance fitting. Unsupported estimand/design/provider/method
 combinations fail at that boundary with a capability reason; a placeholder may not produce an
 estimate for graph, Riesz, EP, front-door, IV, or transport behavior, or for a mediation
-composition beyond the static effects, that has not been implemented and evidenced. *Reconsider when* the corresponding work package supplies its
-functional, method artifacts, persistence, and independent evidence.
+composition beyond the static effects, that has not been implemented and evidenced. *Reconsider
+when* the corresponding work package supplies its functional, method artifacts, persistence, and
+independent evidence.
 
 A conditional effect is a parameter only through a working model fixed before the fit. The
 modifiers of a `ConditionalContrast` are adjustment columns, and the domains, levels and knots of
