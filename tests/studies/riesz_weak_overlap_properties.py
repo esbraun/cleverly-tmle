@@ -1,0 +1,202 @@
+"""Repeated-sampling properties of the ``riesz-weak-overlap`` draft (R1 plan 5.5).
+
+One draw group per rung (moderate, weak, severe; n = 2,000), each on its own named stream
+(``stream_seed(record, "property_sample", rung, n, replicate)``, fit seed under
+``"fit_seed"``). Each draw fits both arms; each row carries the arm's three
+extreme-representer statistics (:data:`~tests.studies.riesz_study_tools.OVERLAP_STATISTICS`)
+beside the shared schema.
+
+Verdicts (:func:`summarize_properties`):
+
+- ``coverage_floor`` (moderate, both arms): the exact 99% lower bound of coverage at least 0.90;
+- ``reported`` (weak and severe, both arms): bias, coverage and SE ratio, no verdict;
+- ``diagnostic_response`` (summary rows, :data:`~tests.studies.riesz_weak_overlap.RESPONSE_CELLS`):
+  the firing rate under the declared thresholds, its exact 99% lower bound at least 0.80 at
+  severe and its upper bound at most 0.10 at moderate. Until the thresholds are fixed
+  (:data:`~tests.studies.riesz_weak_overlap.THRESHOLDS` is ``None``) the rows carry no rate and
+  fail.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Final
+
+import numpy as np
+import pandas as pd
+
+from tests.parallel import STUDY_JOBS
+from tests.studies import _riesz_laws as laws
+from tests.studies import riesz_sizing as sizing
+from tests.studies import riesz_study_tools as tools
+from tests.studies import riesz_weak_overlap as study
+from tests.studies.evidence import property_verdicts
+from tests.studies.evidence.properties import REPLICATE_COLUMNS, payload_cell, payload_replicate
+from tests.studies.evidence.property_verdicts import apply_shared_verdicts, finish
+from tests.studies.evidence.registry import StudyRecord
+from tests.studies.evidence.replication import fit_properties
+from tests.studies.evidence.seeds import stream_seed
+
+STUDY: Final = study.STUDY
+PROPERTY_CELLS: Final = study.PROPERTY_CELLS
+REPLICATES: Final = study.PROPERTY_REPLICATES
+FAILURE_BOUND: Final = study.FAILURE_BOUND
+PROPERTY_WITNESS: Final = property_verdicts.SAMPLE_WITNESS
+ROW_COLUMNS: Final[tuple[str, ...]] = tools.OVERLAP_STATISTICS
+
+_Key = tuple[tuple[str, str, int, int, int, int, int]]
+
+
+def _family(rung: str) -> str:
+    return "coverage_floor" if rung == "moderate" else "reported"
+
+
+def _cells(rung: str) -> list[tuple[str, str, str, str]]:
+    """``(family, cell, role, arm)`` of every row a draw at ``rung`` writes."""
+    role = "positive" if rung == "moderate" else "diagnostic"
+    return [(_family(rung), study.cell(arm, rung), role, arm) for arm in study.ARMS]
+
+
+def _rung(label: str) -> str:
+    return label.rsplit("_n", 1)[0]
+
+
+def _draw(key: _Key) -> pd.DataFrame:
+    _, label, _, n, _, sample_seed, _ = key[0]
+    return laws.overlap_law(_rung(label)).draw(n, sample_seed)
+
+
+def _cells_of(key: _Key) -> list[str]:
+    _, label, _, _, _, _, _ = key[0]
+    return [f"{family}/{name}" for family, name, *_ in _cells(_rung(label))]
+
+
+def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
+    _, label, replicate, n, requested, _, fit_seed = key[0]
+    rung = _rung(label)
+    rows = []
+    for family, name, role, arm in _cells(rung):
+        result = study.fit(arm, frame, fit_seed)
+        reading = tools.inference_row(
+            result.estimates[study.ESTIMAND], study.TRUTHS[rung][study.ESTIMAND], False
+        )
+        rows.append(
+            {
+                "property": family,
+                "cell": name,
+                "role": role,
+                "replicate": replicate,
+                "n": n,
+                "requested_replicates": requested,
+                "failed_replicates": 0,
+                **reading,
+                **tools.overlap_statistics(result),
+            }
+        )
+    return rows
+
+
+def _payloads(record: StudyRecord, replicates: int) -> list[_Key]:
+    out = []
+    for rung in study.RUNGS:
+        for replicate in range(replicates):
+            sample_seed, fit_seed = (
+                stream_seed(record, stream, rung, study.N, replicate)
+                for stream in ("property_sample", "fit_seed")
+            )
+            label = f"{rung}_n{study.N}"
+            out.append(
+                ((_family(rung), label, replicate, study.N, replicates, sample_seed, fit_seed),)
+            )
+    return out
+
+
+def generate_property_rows(
+    *, n_jobs: int = STUDY_JOBS, record: StudyRecord = STUDY, cap: int | None = None
+) -> pd.DataFrame:
+    """Fit every property draw and return one row per cell and draw, with its statistics."""
+    replicates = REPLICATES if cap is None else min(cap, REPLICATES)
+    outcomes = fit_properties(
+        _payloads(record, replicates),
+        _replication,
+        cells_of=_cells_of,
+        cell_of=payload_cell,
+        replicate_of=payload_replicate,
+        n_jobs=n_jobs,
+        draw=_draw,
+    )
+    rows = pd.DataFrame([row for records in outcomes for row in records])
+    declared = {(f, c) for f, cells in PROPERTY_CELLS.items() for c in cells}
+    written = set(zip(rows["property"], rows["cell"], strict=True))
+    if written != declared:
+        raise RuntimeError(f"cells {sorted(written ^ declared)} differ from the declaration")
+    return rows.loc[:, [*REPLICATE_COLUMNS, *ROW_COLUMNS]]
+
+
+def response_rows(
+    rows: pd.DataFrame, columns: Any, thresholds: Any = study.THRESHOLDS
+) -> pd.DataFrame:
+    """The diagnostic-response rows: the firing rate and its gate per arm at both ends."""
+    out = []
+    for name in study.RESPONSE_CELLS:
+        rung = name.split("_", 1)[1]
+        group = rows.loc[rows["cell"] == name]
+        entry: dict[str, Any] = {
+            "property": "diagnostic_response",
+            "cell": name,
+            "role": "positive",
+            "replicates": len(group),
+            "firing_rate": np.nan,
+            "firing_ci_lower": np.nan,
+            "firing_ci_upper": np.nan,
+            "passed": False,
+        }
+        if thresholds is not None and len(group):
+            fired = sum(
+                tools.fires(dict(zip(ROW_COLUMNS, values, strict=True)), thresholds)
+                for values in group.loc[:, list(ROW_COLUMNS)].to_numpy(float)
+            )
+            low, high = sizing.clopper_pearson(int(fired), len(group))
+            entry |= {
+                "firing_rate": fired / len(group),
+                "firing_ci_lower": low,
+                "firing_ci_upper": high,
+            }
+            entry["passed"] = bool(
+                low >= study.SEVERE_FIRING_FLOOR
+                if rung == "severe"
+                else high <= study.MODERATE_FIRING_CEILING
+            )
+        out.append(entry)
+    frame = pd.DataFrame(out)
+    extended = [*columns, *(c for c in frame.columns if c not in columns)]
+    for column in extended:
+        if column not in frame:
+            frame[column] = np.nan
+    return frame.loc[:, extended]
+
+
+def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
+    """Every cell's verdict, and the diagnostic-response rows."""
+    summary, rates = apply_shared_verdicts(rows, STUDY, rate_labels=())
+    floor = summary["property"] == "coverage_floor"
+    summary.loc[floor, "passed"] = (
+        summary.loc[floor, "coverage_ci_lower"] >= STUDY.margins.coverage_floor
+    )
+    summary.loc[summary["property"] == "reported", "passed"] = True
+    summary["property_passed"] = summary["property_passed"].astype(object)
+    extra = response_rows(rows, summary.columns)
+    extra["property_passed"] = None
+    return finish(pd.concat([summary, extra], ignore_index=True), rates)
+
+
+#: The failure accounting's rules are declared with the declaration commit.
+PROPERTY_RULES: Final = ()
+
+__all__ = [
+    "FAILURE_BOUND",
+    "PROPERTY_RULES",
+    "PROPERTY_WITNESS",
+    "REPLICATES",
+    "generate_property_rows",
+    "summarize_properties",
+]
