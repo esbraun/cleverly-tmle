@@ -992,6 +992,11 @@ _DIRECT_FITS = {
     "estimators/tmle.py": (1, "fit time"),
     "interventions/fitted.py": (1, "fit time: the user's fit, one call per outer fold"),
     "interventions/tuning.py": (2, "fit time"),
+    "learners/library.py": (
+        2,
+        "inside fit_learner's own learner: the inner fits of DoseSecondOrder and "
+        "UnitGroupedLogisticCV",
+    ),
     "learners/screeners.py": (1, "fit time and refit rows, the screen inside a nuisance fit"),
     "learners/super_learner.py": (1, "inside fit_learner's own learner"),
     "longitudinal/drift.py": (8, "fit time"),
