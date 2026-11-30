@@ -56,7 +56,10 @@ A support row, a study, a label rule and a limits list speak to an estimator, it
 and its own parts. None certifies, pins, refuses or singles out a nuisance learner class or its
 settings, the default library included. A study measured with one learner on one law says nothing
 about that learner on a user's law, because the rate condition depends on the learner, the law and
-the sample size together. Users choose their learners and check them with the assessment tools.
+the sample size together. Three principles follow. Users bring their own nuisance estimators. Users
+own the validation of those estimators. The library provides the tools that validation needs
+(diagnostics, refutation, plasmode and coverage studies, and the learner-assessment tools), and
+validates the estimators and their own parts.
 
 A learner read in the support code is allowed only in three forms. It may be a condition of the
 estimator's theorem: a Donsker class for an in-sample fit, read from a declared marker rather than

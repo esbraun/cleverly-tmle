@@ -376,12 +376,15 @@ treatment slot it fits class probabilities at any number of arms.
 
 ## Choosing and checking learners
 
-The learners are your choice, and checking them is your job. The package checks the method: its
-simulation studies show that an estimator's interval covers the truth when the outcome and treatment
-models are good enough. No study shows that a particular learner is good enough on your data,
-because that depends on the learner, your data and your sample size together. So a `supported`
-label says the method passed its study for a fit set up like yours. It does not say that your
-learners pass, and it does not change with the learner you pick
+Three rules divide the work between you and the package. You bring the learners: any
+scikit-learn-compatible model fits any slot, and the default library is only a starting point. You
+own their validation: whether your learners fit your data well enough depends on your data, so no
+study the package ran can settle it. The package gives you the tools to check them, listed below.
+
+The package validates the method. Its simulation studies show that an estimator's interval covers
+the truth when the outcome and treatment models are good enough. So a `supported` label says the
+method passed its study for a fit set up like yours. It does not say that your learners are good
+enough, and it does not change with the learner you pick
 ([support label](reading-output.md#read-the-support-label)).
 
 "Good enough" has a precise meaning. The interval assumes that the errors of the outcome model and
@@ -397,7 +400,7 @@ family, which a forest or a boosted tree does not. With cross-fitting each row's
 from models that never saw it. A fit with `cross_fit=False` and a flexible learner reads
 `experimental`, and its reason says to cross-fit.
 
-Before you report, check your learners on your data:
+Before you report, check your learners on your data with these tools:
 
 - `result.diagnostics.nuisance_models()` shows each model's out-of-fold error, the calibration of
   the treatment model and the Super Learner's weights ([diagnostics](assessment.md)).
