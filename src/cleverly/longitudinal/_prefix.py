@@ -375,6 +375,18 @@ def _dead_at(data: LongitudinalData, time: int) -> BoolArray:
     return np.asarray(_observed_after(data, time) & ~data.event_free_through(time), dtype=bool)
 
 
+def _dead_before(data: LongitudinalData, time: int) -> BoolArray:
+    """The rows whose event fell at some node before ``time``: the union of :func:`_dead_at`.
+
+    Each holds the zero target of the pre-node stage at ``time``, so the scaling range and
+    the constant-component rule read a zero whenever one is non-empty, wherever the event fell.
+    """
+    dead = np.zeros(data.n, dtype=bool)
+    for node in range(1, time):
+        dead |= _dead_at(data, node)
+    return dead
+
+
 def padded_range(values: FloatArray, delta: float = DELTA) -> tuple[FloatArray, FloatArray]:
     """Each column's smallest and largest value, padded by ``10 * delta`` of the width.
 
@@ -407,7 +419,7 @@ def _fold_regressions(
     """One fold's untargeted regressions down from ``time - 1`` to node 1.
 
     ``target`` is the fold's own ``(n, q)`` :math:`F^{(k)}` on the rows at risk at ``time``
-    and zero on the rows whose event fell at ``time - 1`` (``rows`` holds both).  Each
+    and zero on the rows whose event fell before ``time`` (``rows`` holds both).  Each
     component is scaled by the padded range of :math:`F^{(k)}` over the fold's training rows
     in ``rows``, so that every regression fits a :math:`[0, 1]` target.  Each node regresses
     the previous node's prediction, clipped into that scale and zero where the unit's event
@@ -526,7 +538,9 @@ def target_prefix(
             f"fold_targets has shape {fold_targets.shape}; expected "
             f"({folds.n_folds}, {targeted.shape[0]}, {q})"
         )
-    dead = _dead_at(data, time - 1)
+    # Every row whose event fell before the node holds the zero target, at whichever node it
+    # fell, so the range and the constant rule read that zero.
+    dead = _dead_before(data, time)
     pool = np.vstack([targeted, fold_targets.reshape(-1, q)])
     if dead.any():
         pool = np.vstack([pool, np.zeros((1, q))])

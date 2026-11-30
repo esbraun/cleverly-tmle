@@ -854,10 +854,12 @@ def law_v() -> Law:
     )
 
 
-def law_r() -> Law:
+def law_r(*, pre_censoring: bool = False) -> Law:
     """R: P with a repeated outcome ``Y_s`` after ``C_s``, horizons 2 and 3.
 
-    ``Y1`` is a covariate of the history at node 2, and node 2's features read it.
+    ``Y1`` is a covariate of the history at node 2, and node 2's features read it.  With
+    ``pre_censoring`` (law Rq) node 1 censors as Q's does, so node 2 runs the pre-node stage
+    with the repeated ``Y1`` in the history its regressions read.
     """
 
     def o1(h: Path) -> Distribution:
@@ -880,8 +882,8 @@ def law_r() -> Law:
 
     events = {1: Var("Y1", "O", 1, o1), 2: Var("Y2", "O", 2, o2), 3: Var("Y3", "O", 3, o3)}
     return Law(
-        "R",
-        _with_events(_base(censoring=True), events),
+        "Rq" if pre_censoring else "R",
+        _with_events(_base(censoring=True, pre_censoring=pre_censoring), events),
         None,
         {1: FEATURES[1], 2: ("intercept", "L2", "Y1")},
         kind="repeated",
@@ -981,6 +983,39 @@ def law_el(*, eliminated: bool = True) -> Law:
     )
 
 
+def law_el3(*, events_at_two: bool = True) -> Law:
+    r"""El3: El declared at node 3, where ``A_3`` reaches ``Y_3``, so the node-3 blip is not zero.
+
+    Stage B then runs over nodes 1 and 2 on a survival outcome, and a unit whose event fell at
+    node 1 is dead at node 2, where the targeted and fold values must stay zero.  With
+    ``events_at_two=False`` no event falls at node 2 (``Y_2`` is zero), so the only zero
+    target of the stage comes from node 1.
+    """
+    base = law_el()
+
+    def y2(h: Path) -> Distribution:
+        del h
+        return [(0.0, 1.0)]
+
+    def y3(h: Path) -> Distribution:
+        return bern(expit(-1.6 + 0.5 * h["L3"] + 0.4 * h["W"] + h["A3"] * (0.8 - 0.6 * h["L3"])))
+
+    variables = []
+    for variable in base.variables:
+        if variable.name == "Y2" and not events_at_two:
+            variable = replace(variable, law=y2)
+        if variable.name == "Y3":
+            variable = replace(variable, law=y3)
+        variables.append(variable)
+    return replace(
+        base,
+        name="El3" if events_at_two else "El3-none2",
+        variables=tuple(variables),
+        features={3: FEATURES[3]},
+        horizons=(3,),
+    )
+
+
 LAWS: dict[str, Callable[[], Law]] = {
     "P": law_p,
     "P0": law_p0,
@@ -992,6 +1027,7 @@ LAWS: dict[str, Callable[[], Law]] = {
     "V": law_v,
     "R": law_r,
     "El": law_el,
+    "El3": law_el3,
 }
 
 
