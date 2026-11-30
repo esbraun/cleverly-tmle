@@ -512,6 +512,9 @@ class CellMeans(BaseEstimator, RegressorMixin):
         The values of each design column.  The cells are their product.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(self, levels: Sequence[Sequence[int]] = ((0, 1), (0, 1, 2), (0, 1, 2))) -> None:
         self.levels = levels
 

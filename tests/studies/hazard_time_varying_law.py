@@ -708,6 +708,9 @@ class LastL(_Columns):
         The learner fitted on the kept columns.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def _kept(self, matrix: np.ndarray) -> np.ndarray:
         dropped = _l_columns(matrix)[:-1]
         return np.setdiff1d(np.arange(matrix.shape[1]), dropped)
@@ -729,6 +732,9 @@ class NoL(_Columns):
 class Logistic(BaseEstimator, ClassifierMixin):
     """An unpenalised logistic regression, additive in its design (multinomial on 3 classes)."""
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Logistic:
         self.model_ = LogisticRegression(C=np.inf, tol=1e-10, max_iter=10_000)
         self.model_.fit(np.asarray(X, dtype=float), np.asarray(y), sample_weight=sample_weight)
@@ -745,6 +751,9 @@ class CellMeans(BaseEstimator, RegressorMixin):
     Fitted on the columns a :class:`LastL` keeps, it is the cell mean over
     :math:`(W, A, L_k, s)`, the true regression of the future on these Markov laws.
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> CellMeans:
         matrix = np.round(np.asarray(X, dtype=float), 9)

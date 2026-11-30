@@ -37,6 +37,9 @@ TRUTH = truth()[ESTIMAND]
 class NoMechanismFit(BaseEstimator, ClassifierMixin):
     """A treatment learner that must never run: every treatment node is declared."""
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> NoMechanismFit:
         raise AssertionError("a declared treatment node fitted a treatment learner")
 

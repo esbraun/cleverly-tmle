@@ -193,6 +193,9 @@ CONFIGURATION = {
 class OutcomeGLM(BaseEstimator, ClassifierMixin):
     """Unpenalized logistic regression on the declared outcome features."""
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(self, kind: str = "wrong", arms: int = 2) -> None:
         self.kind = kind
         self.arms = arms
@@ -212,6 +215,9 @@ class OutcomeGLM(BaseEstimator, ClassifierMixin):
 class MechanismGLM(BaseEstimator, ClassifierMixin):
     """Unpenalized logistic regression of the treatment on ``W2``, or intercept-only."""
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(self, kind: str = "correct") -> None:
         self.kind = kind
 
@@ -229,6 +235,9 @@ class MechanismGLM(BaseEstimator, ClassifierMixin):
 
 class DeclaredOnly(BaseEstimator, ClassifierMixin):
     """A treatment learner that must never run: the declared mechanism replaces it."""
+
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
 
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> DeclaredOnly:
         raise AssertionError("a fit on a declared mechanism fitted a treatment learner")

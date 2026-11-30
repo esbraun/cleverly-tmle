@@ -269,6 +269,9 @@ class OffsetOutcome(BaseEstimator, ClassifierMixin):
         The law's label.
     """
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def __init__(self, law: str = "d3_complex_limited") -> None:
         self.law = law
 

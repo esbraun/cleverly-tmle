@@ -86,7 +86,9 @@ fits it with recorded chances.
 
 A cross-fitted fit refits each estimated mechanism once for each ordered pair of folds, so
 `n_folds=10` adds 90 fits per estimated factor. With the default learner library, a fit takes 30 to
-120 seconds, so pass explicit learners or `cross_fit=False` when the cost matters.
+120 seconds, so pass explicit learners when the cost matters. Fitting in sample (`cross_fit=False`)
+is faster too, but with a flexible learner such as the default library its interval reads
+`experimental`.
 
 ```python
 from cleverly import AdaptiveIPTWMethod
@@ -379,8 +381,8 @@ scikit-learn's `fit` and `predict` (or `predict_proba`) methods works in any slo
 `SuperLearner` library, including one that wraps a PyTorch model. Give it a seed so the fit
 repeats, and fit with cross-fitting (the default: `cross_fit=True` on a point estimator, `n_folds`
 of 2 or more on `LTMLE`). An in-sample fit, which trains and predicts on the same rows, has no
-theory behind its interval when a learner as flexible as a network is in it
-([neural-network learners](../technical-reference/nuisance-learners.md#neural-network-learners)).
+theory behind its interval when a learner as flexible as a network is in it, so that interval reads
+`experimental` ([what the checks do not establish](../technical-reference/nuisance-learners.md#what-the-checks-do-not-establish)).
 
 Outcome regressions need predictions on the outcome's mean scale. Binary treatment and censoring
 mechanisms need probability predictions. Continuous treatment policies use a conditional density

@@ -106,6 +106,9 @@ class OracleOutcome(BaseEstimator):
     :meth:`~cleverly.data.CausalData.treatment_design`.
     """
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def __init__(self, shift: float = 0.0) -> None:
         self.shift = shift
 
@@ -135,6 +138,9 @@ class SaturatedCategorical(BaseEstimator):
     estimator: a list passed in would arrive at the fitted clone as a copy, and the caller
     would watch an empty one.
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     designs: ClassVar[list[np.ndarray]] = []
 
