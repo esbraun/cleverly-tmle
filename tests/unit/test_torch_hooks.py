@@ -7,6 +7,7 @@ learner with no hook set fits exactly as it shipped: against a frozen copy of th
 
 from __future__ import annotations
 
+import copy
 import functools
 import itertools
 import pickle
@@ -844,15 +845,18 @@ class TestPickling:
         restored = pickle.loads(blob)
         assert np.array_equal(restored.predict(x), expected)
 
+    @pytest.mark.parametrize("dumps", [pickle.dumps, cloudpickle.dumps])
     def test_the_torch_path_round_trips_with_a_lambda_factory(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, dumps: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         x, y = _regression()
         model = TorchMLPRegressor(
             **SMALL, random_state=0, module=lambda spec, g: Rowwise(spec, g)
         ).fit(x, y)
         expected = model.predict(x)
-        blob = cloudpickle.dumps(model)
+        blob = dumps(model)
+        # Pickling packs the hooks into a copy of the state and leaves the learner as it was.
+        assert model.module is not None and "_hooks" not in model.__dict__
         restored = pickle.loads(blob)
         assert "_module_cache" not in restored.__dict__ or restored._module_cache is None
         assert np.array_equal(restored.predict(x), expected)
@@ -861,14 +865,67 @@ class TestPickling:
         with pytest.raises(ImportError, match="torch"):
             hidden.predict(x)
 
+    def test_a_deep_copy_keeps_the_hook_objects(self) -> None:
+        """A deep copy is no pickle: a factory, like any function, is shared, not rebuilt."""
+        x, y = _regression()
+        model = TorchMLPRegressor(**SMALL, random_state=0, module=rowwise).fit(x, y)
+        twin = copy.deepcopy(model)
+        assert twin.module is rowwise
+        assert np.array_equal(twin.predict(x), model.predict(x))
+
+    def test_a_saved_result_with_a_hooked_learner_needs_torch_to_load(
+        self, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Plan 3.7.4: the load names torch and the hooked learner, not a bare pickle error."""
+        import cleverly
+        from cleverly.datasets import make_linear_ate
+        from cleverly.estimators import TMLE
+
+        class Inline(torch.nn.Module):
+            """Defined in the test, so cloudpickle stores the class by value with its torch base."""
+
+            def __init__(self, spec: ModuleSpec, generator: Any) -> None:
+                super().__init__()
+                self.layer = linear_layer(torch, spec.n_inputs, spec.n_outputs, generator)
+
+            def forward(self, x: Any) -> Any:
+                return self.layer(x)
+
+        frame = make_linear_ate(n=200, seed=1)[0]
+        result = (
+            TMLE(
+                outcome_learner=TorchMLPRegressor(**SMALL, module=lambda s, g: Inline(s, g)),
+                treatment_learner=LogisticRegression(),
+                n_folds=2,
+                random_state=0,
+                estimands=["ate"],
+                q_bounds=(-30.0, 30.0),
+            )
+            .fit(frame, outcome="Y", treatment="A", covariates=["W1", "W2", "W3", "W4"])
+            .single()
+        )
+        path = result.save(tmp_path / "hooked.joblib")
+        # Control: with torch the result loads as saved.
+        assert cleverly.load(path)["ate"].psi == result["ate"].psi
+        for name in [name for name in sys.modules if name.split(".")[0] == "torch"]:
+            monkeypatch.setitem(sys.modules, name, None)
+        with pytest.raises(
+            ImportError, match=r"TorchMLPRegressor was saved with `module=`"
+        ) as error:
+            cleverly.load(path)
+        assert "needs PyTorch" in str(error.value)
+        assert "pip install cleverly[torch]" in str(error.value)
+
 
 class TestPredictBatchSize:
     def test_a_small_batch_agrees_on_the_torch_path(self) -> None:
         x, y = _regression()
-        base = TorchMLPRegressor(**SMALL, random_state=0, module=Rowwise).fit(x, y)
-        small = clone(base).set_params(predict_batch_size=7).fit(x, y)
+        model = TorchMLPRegressor(**SMALL, random_state=0, module=Rowwise).fit(x, y)
+        whole = model.predict(x)
+        # The same fitted network, so the two predictions differ only in their chunking.
+        chunked = model.set_params(predict_batch_size=7).predict(x)
         # float32 rounding: BLAS may pick another kernel for another block size.
-        np.testing.assert_allclose(small.predict(x), base.predict(x), rtol=1e-5, atol=1e-6)
+        np.testing.assert_allclose(chunked, whole, rtol=1e-5, atol=1e-6)
 
     def test_refusals(self) -> None:
         x, y = _regression()

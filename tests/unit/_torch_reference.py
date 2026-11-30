@@ -5,29 +5,111 @@
 call, another order of calls, another optimizer) fails even when it would agree to rounding.
 :func:`reference_train` is the loop body of ``cleverly.learners.torch._core.train`` at commit
 3e31e7524, unchanged; :func:`reference_fit` is ``_MLPBase._fit_network`` of the same commit with
-the learner's attributes passed as arguments.  The helpers it imports (``linear_layer``,
-``standardize``, ``validation_split``, ``mini_batch_loss`` and the seeding) are unchanged by the
-hooks, and the hook tests read them from the package.
+the learner's attributes passed as arguments.  The helpers they call (the seeding, the
+initialization, the standardization, the validation split, the batch loss and the thread limit)
+are copied here from the same commit too, so a later edit to the package's helpers moves only
+the package side.  The one import from the package is :func:`get_thread_limit`, the setting both
+sides read for torch's thread count.
 """
 
 from __future__ import annotations
 
+import contextlib
 import itertools
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 import numpy as np
 
-from cleverly.learners.torch._core import (
-    TrainingRecord,
-    fit_threads,
-    generator_for,
-    linear_layer,
-    mini_batch_loss,
-    resolve_seed,
-    standardize,
-    validation_split,
-)
+from cleverly.learners._threads import get_thread_limit
+
+
+def resolve_seed(random_state: Any) -> int:
+    """``_core.resolve_seed`` at 3e31e7524."""
+    if random_state is None:
+        return int(np.random.randint(0, 2**31 - 1))  # noqa: NPY002
+    if isinstance(random_state, (int, np.integer)):
+        return int(random_state) % (2**31 - 1)
+    if isinstance(random_state, np.random.RandomState):
+        return int(random_state.randint(0, 2**31 - 1))
+    if isinstance(random_state, np.random.Generator):
+        return int(random_state.integers(0, 2**31 - 1))
+    raise TypeError(f"unsupported random_state {type(random_state).__name__}")
+
+
+@contextlib.contextmanager
+def fit_threads(torch: Any) -> Iterator[None]:
+    """``_core.fit_threads`` at 3e31e7524."""
+    limit = get_thread_limit()
+    if limit is None:
+        yield
+        return
+    previous = torch.get_num_threads()
+    torch.set_num_threads(limit)
+    try:
+        yield
+    finally:
+        torch.set_num_threads(previous)
+
+
+def generator_for(torch: Any, seed: int) -> Any:
+    """``_core.generator_for`` at 3e31e7524."""
+    return torch.Generator().manual_seed(seed)
+
+
+def linear_layer(torch: Any, fan_in: int, fan_out: int, generator: Any) -> Any:
+    """``_core.linear_layer`` at 3e31e7524."""
+    layer = torch.nn.utils.skip_init(torch.nn.Linear, fan_in, fan_out, dtype=torch.float32)
+    with torch.no_grad():
+        torch.nn.init.kaiming_uniform_(layer.weight, a=5**0.5, generator=generator)
+        bound = 1.0 / fan_in**0.5 if fan_in > 0 else 0.0
+        torch.nn.init.uniform_(layer.bias, -bound, bound, generator=generator)
+    return layer
+
+
+def standardize(x: np.ndarray, weights: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """``_core.standardize`` at 3e31e7524."""
+    total = float(np.sum(weights))
+    centre = np.sum(x * weights[:, None], axis=0) / total
+    spread = np.sqrt(np.sum(((x - centre) ** 2) * weights[:, None], axis=0) / total)
+    scale = np.where(spread > 1e-12, spread, 1.0)
+    return centre, scale
+
+
+def validation_split(
+    n: int,
+    fraction: float,
+    rng: np.random.Generator,
+    *,
+    strata: np.ndarray | None = None,
+    weights: np.ndarray | None = None,
+    minimum: int = 10,
+) -> tuple[np.ndarray, np.ndarray]:
+    """``_core.validation_split`` at 3e31e7524."""
+    every = np.arange(n)
+    positive = every if weights is None else every[np.asarray(weights) > 0]
+    if fraction <= 0.0 or int(np.floor(fraction * positive.size)) < minimum:
+        return every, every[:0]
+    if strata is None:
+        order = rng.permutation(positive)
+        held = order[: int(np.floor(fraction * positive.size))]
+    else:
+        held_parts = []
+        for label in np.unique(strata[positive]):
+            members = positive[strata[positive] == label]
+            count = int(np.floor(fraction * members.size))
+            if members.size - count < 1:
+                count = members.size - 1
+            held_parts.append(rng.permutation(members)[:count])
+        held = np.concatenate(held_parts) if held_parts else every[:0]
+    mask = np.zeros(n, dtype=bool)
+    mask[held] = True
+    return every[~mask], every[mask]
+
+
+def mini_batch_loss(losses: Any, weights: Any, mean_weight: float) -> Any:
+    """``_core.mini_batch_loss`` at 3e31e7524."""
+    return (losses * weights).sum() / (mean_weight * losses.numel())
 
 
 def reference_train(
@@ -45,8 +127,8 @@ def reference_train(
     batch_size: int,
     max_epochs: int,
     patience: int,
-) -> TrainingRecord:
-    """The shipped loop, verbatim."""
+) -> tuple[int, int, tuple[float, ...], tuple[float, ...]]:
+    """The shipped loop, verbatim; it returns the ``TrainingRecord`` fields as a tuple."""
     optimizer = torch.optim.AdamW(module.parameters(), lr=lr, weight_decay=weight_decay)
     train_index = torch.as_tensor(train_rows, dtype=torch.long)
     validation_index = torch.as_tensor(validation_rows, dtype=torch.long)
@@ -109,7 +191,7 @@ def reference_train(
     else:
         best_epoch = epoch
     module.eval()
-    return TrainingRecord(epoch, best_epoch, tuple(train_history), tuple(validation_history))
+    return epoch, best_epoch, tuple(train_history), tuple(validation_history)
 
 
 def reference_fit(

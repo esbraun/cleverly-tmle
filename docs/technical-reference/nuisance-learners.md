@@ -232,7 +232,7 @@ defaults against a frozen copy of the loop as it shipped and requires equal weig
 | `optimizer` | `optimizer(params) -> torch.optim.Optimizer`, in place of AdamW, for example `functools.partial(torch.optim.SGD, lr=0.05, momentum=0.9)` | a live optimizer; a non-default `lr` or `weight_decay` beside it, which it would ignore; an optimizer over other parameters |
 | `lr_scheduler` | `lr_scheduler(optimizer)`, a scheduler. A `ReduceLROnPlateau` is stepped with the validation loss, or the training loss when nothing is held | a live scheduler |
 | `lr_scheduler_interval` | `"epoch"` (default) or `"step"`: step the scheduler after each epoch or after each mini-batch update | `"step"` with `ReduceLROnPlateau` |
-| `train_step` | `train_step(step)`, one mini-batch update. `step` is a `TrainStep` with `module`, `optimizer`, `scheduler`, `closure`, `rows` and `epoch`; `closure()` zeroes the gradients, computes the weighted batch loss, calls `backward()` and returns the loss | |
+| `train_step` | `train_step(step)`, one mini-batch update. `step` is a `TrainStep` with `module`, `optimizer`, `scheduler`, `closure`, `rows` and `epoch`; `closure()` zeroes the gradients, computes the weighted batch loss, calls `backward()` and returns the loss. The package steps a scheduler whether or not the step called `optimizer.step()`, so a step that skips it makes PyTorch warn "Detected call of `lr_scheduler.step()` before `optimizer.step()`" | |
 | `train_fn` | `train_fn(module, data, *, generator)`, the whole loop (below) | beside `param_groups`, `optimizer`, `lr_scheduler`, `train_step`, `keep_optimizer_state=True` or a non-default `lr_scheduler_interval`, all of which configure the package's loop |
 | `keep_optimizer_state` | `True` keeps the optimizer's `state_dict` at the kept epoch as `optimizer_state_` | with `train_fn` |
 | `predict_batch_size` | rows per forward pass of a `module=` network; `None` gives 4,096 | a non-positive value; any value on the default network, which predicts in NumPy in one pass |
@@ -266,11 +266,13 @@ Prediction runs on one of two paths. With `module=None`, whatever the other hook
 the package's `nn.Sequential`, its weights are `coefs_` and `intercepts_`, and prediction is the
 NumPy forward pass as shipped, which pickles and predicts without PyTorch. With `module=` the
 fitted learner keeps the module's `state_dict` as NumPy arrays (`state_`) and its `spec_`, and
-predicts with the module in `eval()` mode, in chunks of `predict_batch_size` rows. It needs
-PyTorch to unpickle when the factory's module class subclasses `torch.nn.Module`, which is the
-usual case; plain `pickle` also needs a module-level factory, while `cloudpickle`, which
-`result.save()` and the process workers use, takes a lambda. After every fit with `module=` the
-package predicts up to 16 training rows as one batch, one at a time and permuted, and refuses a
+predicts with the module in `eval()` mode, in chunks of `predict_batch_size` rows. The
+learner pickles its hooks with `cloudpickle`, so a lambda or a closure travels under plain
+`pickle` too. Loading them needs PyTorch when they build PyTorch objects, which is the usual case,
+and a load without PyTorch, from `pickle` or from `cleverly.load()` of a saved result, raises an
+`ImportError` that names the learner and its hooks.
+
+After every fit with `module=` the package predicts up to 16 training rows as one batch, one at a time and permuted, and refuses a
 difference above $10^{-5}$ of the output scale: "The module that `module=` built gives row {i} a
 different output when the other rows of its batch change, so a held-out row's prediction would read
 other held-out rows." Cross-fitting needs each held-out prediction to be a function of the
@@ -288,11 +290,11 @@ with the NumPy forward pass on training rows, and refuses a function that added 
 changed a layer: "`train_fn` changed what the network computes". Under `train_fn`, the use of the
 weights, the validation rows and the kept epoch are the function's.
 
-The label rule is the rule for non-default hyperparameters. A network built by `module=`, or
-trained by your own `optimizer=`, `lr_scheduler=`, `train_step=` or `train_fn=`, leaves the
-configuration the limits below measured, as a non-default setting does. Its label follows the same
-rows: the support key reads the configuration and not the learner, so a cross-fitted fit reads the
-row of the same fit with any other adaptive learner (`TestNeutrality` pins this for a `module=`
+The support-row rule is the rule for non-default hyperparameters. A network built by `module=`,
+or trained by your own `optimizer=`, `lr_scheduler=`, `train_step=` or `train_fn=`, leaves the
+configuration the limits below measured, as a non-default setting does. Its fit reads the same
+support rows: the support key reads the configuration and not the learner, so a cross-fitted fit
+reads the row of the same fit with any other adaptive learner (`TestNeutrality` pins this for a `module=`
 fit, alone and in a library). The slot still estimates what it always does, the conditional mean
 or the class probabilities, and a `train_fn` that minimizes another loss estimates something
 else; the targeting step then corrects only through the other nuisances. The package adds no loss

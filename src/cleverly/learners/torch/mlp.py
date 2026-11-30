@@ -47,6 +47,7 @@ from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
 from ..._typing import FloatArray
 from ._core import (
     ModuleSpec,
+    PackedHooks,
     TrainingData,
     TrainingRecord,
     check_fresh_module,
@@ -80,6 +81,9 @@ _DEFAULT_WEIGHT_DECAY = 1e-4
 
 #: Rows per forward pass on the torch path when ``predict_batch_size`` is ``None``.
 _PREDICT_BATCH_SIZE = 4096
+
+#: The hook parameters; a learner with none of them set fits and pickles as it shipped.
+_HOOKS = ("module", "param_groups", "optimizer", "lr_scheduler", "train_step", "train_fn")
 
 #: The hooks that take a callable, and the example each refusal of a live object gives.
 _FACTORY_EXAMPLES = {
@@ -297,17 +301,7 @@ class _MLPBase(BaseEstimator):  # numpydoc ignore=PR01
                 )
 
     def _hooked(self) -> bool:
-        return any(
-            getattr(self, name) is not None
-            for name in (
-                "module",
-                "param_groups",
-                "optimizer",
-                "lr_scheduler",
-                "train_step",
-                "train_fn",
-            )
-        )
+        return any(getattr(self, name) is not None for name in _HOOKS)
 
     def _build_default(
         self, torch: Any, dims: tuple[int, ...], activation: str, generator: Any
@@ -545,9 +539,17 @@ class _MLPBase(BaseEstimator):  # numpydoc ignore=PR01
             )
 
     def __getstate__(self) -> dict[str, Any]:
-        state = super().__getstate__()
+        # A copy: on Python 3.11+ the inherited state is the instance's own ``__dict__``.
+        state = dict(super().__getstate__())
         state.pop("_module_cache", None)
+        hooks = {name: state.pop(name) for name in _HOOKS if state.get(name) is not None}
+        if hooks:
+            state["_hooks"] = PackedHooks(type(self).__name__, hooks)
         return state
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        hooks = state.pop("_hooks", None)
+        super().__setstate__({**state, **hooks} if hooks else state)
 
     def _torch_module(self) -> Any:
         """The fitted user module, rebuilt once per learner object, in ``eval()`` mode."""

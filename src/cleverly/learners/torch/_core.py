@@ -38,6 +38,8 @@ in the same order.
 from __future__ import annotations
 
 import contextlib
+import copy
+import pickle
 import sys
 import threading
 import weakref
@@ -45,6 +47,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+import cloudpickle
 import numpy as np
 
 from ..._typing import FloatArray
@@ -97,12 +100,59 @@ def require_torch(owner: str) -> Any:
     try:
         import torch
     except ImportError as exc:  # pragma: no cover - exercised by a test that hides torch
-        raise ImportError(
-            f"{owner} needs PyTorch. Install it with `pip install cleverly[torch]`, or install "
-            "the CPU wheel first with `pip install torch --index-url "
-            "https://download.pytorch.org/whl/cpu` and then `pip install cleverly[torch]`."
-        ) from exc
+        raise ImportError(f"{owner} needs PyTorch. {_INSTALL}") from exc
     return torch
+
+
+_INSTALL = (
+    "Install it with `pip install cleverly[torch]`, or install the CPU wheel first with "
+    "`pip install torch --index-url https://download.pytorch.org/whl/cpu` and then "
+    "`pip install cleverly[torch]`."
+)
+
+
+class PackedHooks:
+    """A learner's hook values, packed into bytes while the learner is pickled.
+
+    A hook usually builds PyTorch objects, and a factory whose ``nn.Module`` subclass is defined
+    inline is stored by value with its torch base, so loading it needs PyTorch.  Packing the
+    hooks into their own :mod:`cloudpickle` bytes lets the load refuse with the learner and its
+    hooks named, rather than a bare ``ModuleNotFoundError`` from deep in the payload.  A deep
+    copy does not pack: it returns the copied values, which ``__setstate__`` reads alike.
+
+    Parameters
+    ----------
+    owner : str
+        The learner's class name, which a failed load names.
+    values : dict
+        The hooks that are set, by parameter name.
+    """
+
+    def __init__(self, owner: str, values: dict[str, Any]) -> None:
+        self.owner = owner
+        self.values = values
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (_unpack_hooks, (self.owner, tuple(self.values), cloudpickle.dumps(self.values)))
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> dict[str, Any]:
+        return copy.deepcopy(self.values, memo)
+
+
+def _unpack_hooks(owner: str, names: tuple[str, ...], blob: bytes) -> dict[str, Any]:
+    """Load packed hook values, or refuse with the learner and its hooks named."""
+    try:
+        values: dict[str, Any] = pickle.loads(blob)
+    except ImportError as exc:
+        if (exc.name or "").split(".")[0] != "torch":
+            raise
+        hooks = ", ".join(f"`{name}=`" for name in names)
+        verb = "builds" if len(names) == 1 else "build"
+        raise ImportError(
+            f"{owner} was saved with {hooks}, which {verb} PyTorch objects, so loading it needs "
+            f"PyTorch. {_INSTALL}"
+        ) from exc
+    return values
 
 
 def resolve_seed(random_state: Any) -> int:
@@ -370,8 +420,10 @@ class TrainingData:
     Parameters
     ----------
     tensors : tuple of torch.Tensor
-        The fit's tensors, indexed by row on axis 0: the standardized ``float32`` inputs and the
-        targets (the standardized target for a regressor, class codes for a classifier).
+        The fit's tensors, indexed by row on axis 0: the ``(n, p)`` standardized ``float32``
+        inputs and the targets.  The targets are the standardized target as a ``float32``
+        ``(n, 1)`` tensor for a regressor, the class codes 0 and 1 as a ``float32`` ``(n, 1)``
+        tensor for two classes, and the class codes as a ``long`` ``(n,)`` tensor for more.
     weights : torch.Tensor
         ``(n,)`` ``float32`` observation weights as passed to ``fit``, not normalized.
     train_rows : torch.Tensor
