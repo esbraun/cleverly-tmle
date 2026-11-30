@@ -7458,6 +7458,15 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "cleverly.exposure_ranking.exposure_ranking_support, not a support row, records the "
         "configurations the study licenses."
     ),
+    # R1: the direct representer's supported rows cite all four Riesz studies (plan 6.4), so
+    # these three leave this list, and the rows land, when ``riesz-direct`` is registered.
+    **dict.fromkeys(
+        ("riesz-point", "riesz-regimen", "riesz-weak-overlap"),
+        "It is one of the four studies the riesz_tmle support rows will cite, and passed every "
+        "gated cell. The direct representer's rows also need riesz-direct, which has not "
+        "been registered, so no row cites it yet and every riesz_tmle configuration without "
+        "a shipped twin reads experimental.",
+    ),
 }
 
 #: The constructor options that stay out of a key, each with a file that states the option. An
