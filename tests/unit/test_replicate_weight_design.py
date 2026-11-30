@@ -819,6 +819,14 @@ def test_the_df_floor_reads_only_a_red_calibration_failure() -> None:
     # G1's coverage is never a failure, whatever its ``passed``.
     inside = {"se_ratio_ci_lower": 0.94, "se_ratio_ci_upper": 1.01, "coverage_ci_lower": 0.91}
     assert not study.calibration_failure({**inside, "passed": False}, oracle, allowance, se)
+    # Design review 6, N1: the guard holds even for a narrow interval inside the band that lies
+    # below the reference's lower bound, which a cap above about 73,000 draws could produce.
+    narrow = {
+        "se_ratio_ci_lower": 0.931,
+        "se_ratio_ci_upper": bound - 1e-4,
+        "coverage_ci_lower": 0.91,
+    }
+    assert not study.calibration_failure(narrow, oracle, allowance, se)
     reporting = {**red, "se_ratio_ci_upper": 0.929, "passed": True}  # a reporting-only row
     assert study.calibration_failure(reporting, oracle, allowance, se)
     # Design review 4, S1: a power_fallback cell's row is read as any other's here.
@@ -931,6 +939,9 @@ def test_a_reporting_only_arm_keeps_its_defect_clause_as_a_gate(
     )
     assert without < whole
     weak = {**study.PLANNED_CENTRES, "A15": {**study.PLANNED_CENTRES["A15"]}}
+    # A centre of 0.935 implies a fit factor of about 0.962, outside the 0.025 allowance, so a
+    # real pilot would usually route this arm to ``diagnose`` first; here it only exercises the
+    # per-arm floor (design review 6, N2).
     weak["A15"]["linearized_bootstrap"] = 0.935
     arms = study.reporting_only_arms(["A15"], sized, weak, centre_ses=ses)
     assert set(arms) == {"A15__linearized_bootstrap"}  # (R) BRR at 0.978 keeps its gate

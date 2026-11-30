@@ -1739,12 +1739,21 @@ def calibration_failure(
 
     It reads the row's intervals, never its verdict (design review 5, S1), so a reporting-only
     or a fallback row is read as any other; each condition lies beyond a shortfall inside the
-    allowance, and a row inside the G0 band with G1's coverage is never one.
+    allowance. A row whose interval lies inside the G0 band with G1's coverage is never one: the
+    guard states it, rather than leaving it to ``R_CAP`` keeping the interval wider than the gap
+    between 0.93 and the reference's lower bound (design review 6, N1).
     """
-    high = float(row["se_ratio_ci_upper"])
+    low, high = float(row["se_ratio_ci_lower"]), float(row["se_ratio_ci_upper"])
+    band_low, band_high = Margins().calibration_se_ratio
+    if (
+        band_low <= low
+        and high <= band_high
+        and float(row["coverage_ci_lower"]) >= Margins().coverage_floor
+    ):
+        return False
     lower_bound = oracle * (1.0 - allowance) - stats.norm.ppf(0.995) * oracle_se
     return bool(
-        high < Margins().calibration_se_ratio[0]
+        high < band_low
         or high < lower_bound
         or float(row["coverage_ci_lower"]) < Margins().coverage_floor
     )
