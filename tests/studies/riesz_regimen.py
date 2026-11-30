@@ -1,9 +1,8 @@
 r"""Draft evidence for ``riesz_tmle`` on static and dynamic regimen means.
 
 R1 plan 5.4 (rev 9), freeze 2. **An undeclared draft**: the record below is not in the
-register, and no draw of the declared seeds has been seen. R = 3,200 is provisional until
-``test_riesz_regimen_design`` sizes it from the committed pilots of
-:mod:`tests.studies.riesz_regimen_pilot` (:data:`PROPERTY_REPLICATES`).
+register, and no draw of the declared seeds has been seen. R = 3,200, sized from the committed
+pilot of :mod:`tests.studies.riesz_regimen_pilot` (:data:`PROPERTY_REPLICATES`).
 
 **Law RL** (:mod:`tests.studies._riesz_regimen_law`): two nodes, censoring at node 2. The
 regimens are static ``s11 = (1, 1)`` and ``s00 = (0, 0)``, and dynamic ``d = (1(W > 0), L1)``.
@@ -346,8 +345,11 @@ TRUTHS: Final[dict[str, float]] = law.truths()
 #: recomputes it and requires it far below the band.
 PLUGIN_ONLY_CEILING: Final = 0.5
 
-#: Replications of every property cell: 3,200, provisional (plan 5.4), until the design test
-#: sizes it from the pilot.
+#: Replications of every property cell, sized from the pilot: the seed-averaged study reading
+#: (the 24 bias cells jointly times the calibration family) is 0.968 at 3,200 and 0.939 at
+#: 2,800, so the sized R equals the floor of 3,200 (plan 5.1). D-both on ``d`` binds the
+#: calibration family (control-variate ratio 0.962). ``test_riesz_regimen_design`` recomputes
+#: it.
 PROPERTY_REPLICATES: Final = 3_200
 #: The primary: A-both at n = 2,000, the comparator's scenario.
 PRIMARY_REPLICATES: Final = 1_200
@@ -411,6 +413,8 @@ STUDY: Final = StudyRecord(
         "tests/studies/riesz_study_tools.py",
         "tests/studies/riesz_sizing.py",
         "tests/studies/_riesz_flex.py",
+        "tests/studies/_riesz_laws.py",
+        "tests/studies/mtp_study_tools.py",
         "src/cleverly/riesz/longitudinal.py",
         "src/cleverly/riesz/direct.py",
         "src/cleverly/riesz/dictionary.py",
