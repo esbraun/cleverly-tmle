@@ -325,6 +325,11 @@ def _verified_part(study: StudyRecord, frame: pd.DataFrame) -> pd.DataFrame:
     return frame if cells is None else verification.within(frame, cells)
 
 
+#: A row file with more rows than this is rewritten one column at a time, whatever its size
+#: on disk, so that the rewrite stays under the memory gate of ``tests/memory_budget.py``.
+COLUMN_WISE_ROWS = 1_000_000
+
+
 @_one_study_at_a_time
 def _property_rows(slug: str) -> pd.DataFrame:
     """Load immutable property rows once per study and worker, as :func:`_artifacts` read them.
@@ -539,11 +544,15 @@ class TestArtifacts:
             }
             assert codecs <= {"ZSTD"}, f"{name} uses {codecs}"
             dtype = property_failures.WITNESS_DTYPE if witnesses.name == name else None
-            if in_parts or path.stat().st_size > COMPACT_BYTES:
+            large = path.stat().st_size > COMPACT_BYTES or groups.num_rows > COLUMN_WISE_ROWS
+            if in_parts or large:
                 # A file this large holds millions of rows, and one rewrite holds the frame,
                 # its CSV text and the table at once, several gigabytes. The CSV reader infers
                 # each column alone, so the rewrite of one column at a time decodes to the same
-                # table column by column.
+                # table column by column. A file that compresses well is large by its row
+                # count: the 3.2 million rows of few-cluster-arm-means-cross-fitted-ltmle take
+                # 51 MB on disk and raised a worker by 3.5 GB when rewritten whole, and the 1.7
+                # million of few-cluster-floor-stacked, 27 MB, also tripped the gate's 1.5 GB.
                 for field in schema:
                     column = read_rows(path, columns=[field.name])
                     kept = (

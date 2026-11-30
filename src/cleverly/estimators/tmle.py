@@ -2349,9 +2349,10 @@ class TMLE:
             level_estimands = self._single_preflight(data, level).estimands
             self._plan_in_sample_tuners(data, builder)
             config = self._config(data, level_estimands, scaler, draws[0][0])
+            flags = self._plan_flags(data, config.estimands)
             if self.n_bootstrap:
-                flags = self._plan_flags(data, config.estimands)
                 self._plan_bootstrap(data, draws, flags, builder, config=config, level=level)
+            self._plan_jackknife(data, draws, flags, builder, config=config, level=level)
         return builder.build(state)
 
     def _plan_single(
@@ -2382,6 +2383,7 @@ class TMLE:
             self._plan_bootstrap(
                 data, draws, flags, builder, config=config, level=intermediate_value
             )
+        self._plan_jackknife(data, draws, flags, builder, config=config, level=intermediate_value)
 
     def _plan_flags(self, data: CausalData, estimands: Sequence[str]) -> dict[str, bool]:
         """Which nuisances :meth:`_nuisances` asks :func:`fit_nuisances` for.
@@ -2798,6 +2800,43 @@ class TMLE:
             curve(rows.n, sizes)
         curve(inner.n, 1)
 
+    def _plan_jackknife(
+        self,
+        data: CausalData,
+        draws: Sequence[tuple[Folds, int]],
+        flags: dict[str, bool],
+        builder: PlanBuilder,
+        *,
+        config: TMLEConfig,
+        level: float | None,
+    ) -> None:
+        """The fits of :meth:`_jackknife`, one refit per positive-mass cluster, as an upper bound.
+
+        Each refit leaves one cluster out and refits the first draw on its folds restricted
+        to the kept rows. It is counted as :meth:`_plan_bootstrap` counts a replicate, at
+        the nominal folds, and its minimum is zero because no refit runs when no estimate
+        shows an interval.
+        """
+        if getattr(self, "cluster_variance", "influence_curve") != "jackknife":
+            return
+        if data.cluster is None:
+            return
+        weights = data.weights if data.is_weighted else None
+        clusters = int(positive_mass_clusters(data.cluster, weights).size)
+        if clusters < 2:
+            return
+        builder.multiply("left-out clusters", clusters)
+        self._plan_bootstrap(
+            data,
+            draws[:1],
+            flags,
+            builder,
+            config=config,
+            level=level,
+            label="cluster-jackknife refit",
+            total=clusters,
+        )
+
     def _plan_bootstrap(
         self,
         data: CausalData,
@@ -2809,6 +2848,7 @@ class TMLE:
         level: float | None,
         label: str = "bootstrap replicate",
         per_draw: int | None = None,
+        total: int | None = None,
     ) -> None:
         """The fits of :meth:`_bootstrap_point_estimates` over every replicate, as an upper bound.
 
@@ -2817,9 +2857,15 @@ class TMLE:
         skip.  Its minimum is one fit per fold for each role whose target is continuous.
         ``label`` names what each counted fit is and ``per_draw`` how many there are per
         repeat (``n_bootstrap`` by default); a refit of drawn data, whose rows a preview does
-        not draw ahead, is counted the same way (X106 part G2).
+        not draw ahead, is counted the same way (X106 part G2). ``total`` replaces the
+        replicate count across every repeat and sets every minimum to zero: the cluster
+        jackknife's refits, which run only when an estimate shows an interval
+        (:meth:`_plan_jackknife`).
         """
-        replicates = (int(self.n_bootstrap) if per_draw is None else per_draw) * len(draws)
+        if total is None:
+            replicates = (int(self.n_bootstrap) if per_draw is None else per_draw) * len(draws)
+        else:
+            replicates = total
         nominal = max(folds.n_folds for folds, _ in draws)
         single = all(folds.is_single for folds, _ in draws)
         fewest = nominal if (single or data.cluster is None) else 2
@@ -2840,7 +2886,7 @@ class TMLE:
                 self._plan_tuner_label(),
                 count,
                 upper=why,
-                min_fits=count.fits * low // per,
+                min_fits=0 if total is not None else count.fits * low // per,
             )
         if self.policies and self.ratio == "classifier":
             if declares_data_dependent(self.policies):
@@ -2870,7 +2916,7 @@ class TMLE:
         )
         for item in roles:
             count = item.count.scaled(replicates)
-            low = count.fits * fewest // nominal if item.continuous else 0
+            low = count.fits * fewest // nominal if item.continuous and total is None else 0
             builder.add(
                 item.role,
                 f"{item.what}, per {label}, fold and repeat",
