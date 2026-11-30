@@ -80,8 +80,11 @@ UPPER_BOUND: Final = 1.0 - 1e-6
 #: columns, and of the residual check of every reported curve against the basis.
 RANK_TOLERANCE: Final = 1e-10
 
-#: The most steps the sampling tilt takes before it raises ``DataError``.
-MAX_TILT_STEPS: Final = 25
+#: The most steps the sampling tilt takes before it raises ``DataError``.  Rows clipped at the
+#: lower bound slow the iteration: at 25 a third of the X7 case-cohort pilot's draws reached the
+#: cap, and one in 2,000 ended unsolved; that draw solves by 50 steps, and 100 solved every one
+#: of 400 draws at n = 1,000 (design review 3).
+MAX_TILT_STEPS: Final = 200
 
 _ALTERNATIVE: Final = (
     "Fit the two-phase or case-control design with the point TMLE and the admitted options: "
@@ -1488,8 +1491,8 @@ def sampling_tilt(
     Raises
     ------
     DataError
-        When the equations are not solved within :data:`MAX_TILT_STEPS` steps: the sample
-        violates the assumption that the tilt can reach the phase-one sums from :math:`\\pi_n`.
+        When the equations are not solved within :data:`MAX_TILT_STEPS` steps: the iteration
+        did not converge on this sample.
     """
     from ..fluctuation.iterative import _newton_logistic
 
@@ -1515,22 +1518,21 @@ def sampling_tilt(
             current[free] = np.clip(expit(offset + x @ epsilon), lower, UPPER_BOUND)
             previous, scores = scores, score(current)
             solved = bool(np.all(np.abs(scores) <= tolerance))
-            # Rows clipped at the lower bound leave a floor under the scores, so the iteration
-            # has settled once a step no longer moves them.
+            # Rows clipped at the lower bound slow each step, so a solved iteration keeps
+            # stepping until a step no longer moves the scores, or the cap is reached.
             settled = bool(np.max(np.abs(epsilon)) <= 1e-13) or bool(
                 np.all(np.abs(scores - previous) <= 1e-6 * tolerance)
             )
             if solved and settled:
                 break
     if not bool(np.all(np.abs(scores) <= tolerance)):
-        # A numerical failure on this sample, as a Newton fit that does not converge is
-        # (``learners/parametric.py``): no declaration the user could change would fix it.
+        # An iteration that did not converge on this sample, as a Newton fit that hits its
+        # cap does (``learners/parametric.py``), not a refusal of the declaration.
         raise DataError(
             f"The sampling tilt did not solve its score equations in {MAX_TILT_STEPS} "
             f"steps (largest score {float(np.max(np.abs(scores / tolerance))):.3g} times "
-            "its tolerance). On this sample the fitted sampling probability sits at its "
-            "lower bound on too many rows for the tilt to move it; check the sampling model "
-            "or sampling_bounds."
+            "its tolerance): the iteration did not converge. Rows clipped at the lower "
+            "sampling bound slow it."
         )
     at_lower = free & (current <= lower)
     record = {

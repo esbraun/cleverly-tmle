@@ -403,9 +403,33 @@ def test_a_pilot_records_a_failed_arm_and_goes_on(monkeypatch: Any) -> None:
     assert summary["failure_errors"] == "DataError"
 
 
-#: The pilot draw on which the case-cohort booster's tilt did not solve (1.79 times its
-#: tolerance after 25 steps), and one on which every arm fitted.
+#: The pilot draw on which the case-cohort booster's tilt did not solve at the old 25-step
+#: cap (1.79 times its tolerance), and one on which every arm fitted.
 UNSOLVED_TILT_DRAW, FITTED_DRAW = 743, 0
+#: The tilt's cap when the pilot ran (385d0baf).
+OLD_TILT_CAP = 25
+
+
+@pytest.mark.parametrize("cap", [OLD_TILT_CAP, None])
+def test_the_pilots_unsolved_tilt_solves_at_the_cap(monkeypatch: Any, cap: int | None) -> None:
+    """Design review 3, M1: the pilot's one non-solve was the step cap, not the sample.
+
+    Draw 743 at the pilot's seeds raises at the old cap and solves at :data:`MAX_TILT_STEPS`,
+    within tolerance and after more steps than the old cap allowed.
+    """
+    from cleverly.estimators import two_phase
+
+    frame = law.draw("case_cohort", law.N, pilot.sample_seed("case_cohort", UNSOLVED_TILT_DRAW))
+    seed = pilot.fit_seed("case_cohort", UNSOLVED_TILT_DRAW)
+    if cap is not None:
+        monkeypatch.setattr(two_phase, "MAX_TILT_STEPS", cap)
+        with pytest.raises(DataError, match=f"in {cap} steps .*1.79 times its tolerance"):
+            law.fit("augmented_booster", "case_cohort", frame, seed)
+        return
+    assert MAX_TILT_STEPS == 200
+    _, readings = law.fit("augmented_booster", "case_cohort", frame, seed)
+    assert OLD_TILT_CAP < readings["tilt_steps"] <= MAX_TILT_STEPS
+    assert readings["tilt_score"] <= 1.0
 
 
 @pytest.mark.parametrize("mutation", [False, True])
@@ -415,12 +439,14 @@ def test_an_unsolved_tilt_costs_its_replicate_and_the_run_goes_on(
     """The primary loop records the tilt's non-solve against the draw instead of stopping.
 
     The draw is the pilot's own failure, refit at the pilot's seeds through the declared
-    primary loop on the case-cohort family.  The mutation raises the tilt's message as the
-    ``CapabilityError`` it once was, which stops the loop: the check fails if the class goes back.
+    primary loop on the case-cohort family, with the tilt held to the old cap so that it does
+    not solve.  The mutation raises the tilt's message as the ``CapabilityError`` it once was,
+    which stops the loop: the check fails if the class goes back.
     """
     from cleverly.estimators import two_phase
     from cleverly.exceptions import CapabilityError
 
+    monkeypatch.setattr(two_phase, "MAX_TILT_STEPS", OLD_TILT_CAP)
     draws = (UNSOLVED_TILT_DRAW, FITTED_DRAW)
     monkeypatch.setattr(
         study, "replicate_seed", lambda _, family, r: pilot.sample_seed(family, draws[r])

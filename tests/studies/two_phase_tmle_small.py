@@ -11,14 +11,15 @@ It names no comparator. The ``txshift`` comparison (X7 study S3) is its own pair
 n = 1,000 with GLM nuisances on both sides and its own cleverly fits, so no row of this record is
 its subject; the gated record's ``pending_reference`` is the one pointer to it.
 
-**Fit failures are expected here, declared before the run.** The record inherits the failure
-bound of 0.01, and its case-cohort augmented arms will probably exceed it: the default lower
-sampling bound :math:`5 / (\\sqrt n \\log n)` is 0.0229 at n = 1,000, above the smallest true
-control :math:`\\pi` (about 0.01 to 0.02), so sampled controls reach the bound and the tilt can
-fail to solve its score equations (one failure in ten booster draws in design review 2's probe).
-That failure is a recorded ``DataError``, so each one costs its replicate. The record is
-reporting-only, so a breach blocks nothing; the failures are reported with their rate per arm,
-and the evidence page states them as a finding about the default bound at this n.
+**Fit failures, declared before the run.** The record inherits the failure bound of 0.01. At
+n = 1,000 the default lower sampling bound :math:`5 / (\\sqrt n \\log n)` is 0.0229, above the
+smallest true control :math:`\\pi` (about 0.01 to 0.02), so sampled controls reach the bound.
+Rows clipped there slow the sampling tilt's iteration; they do not stop it. At the earlier
+25-step cap, 7 of the first 400 case-cohort draws did not solve; at 100 steps none did, and the
+cap is now 200 (design review 3, M1). At 200, 0 of those 400 draws failed, and 2.5% to 5% of
+them used every step. A tilt that still does not solve raises a recorded ``DataError``, which
+costs its replicate. The record is reporting-only, so a breach of the bound blocks nothing; each
+arm's failure rate is reported, and the record states no finding about the default bound.
 """
 
 from __future__ import annotations

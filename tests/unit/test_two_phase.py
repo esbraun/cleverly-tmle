@@ -311,7 +311,7 @@ class TestEquations:
             return original(selected, initial, fit, free, lower, sigma * 1e-20)
 
         monkeypatch.setattr(two_phase, "sampling_tilt", strict)
-        with pytest.raises(DataError, match="did not solve its score equations in 25") as caught:
+        with pytest.raises(DataError, match="did not solve its score equations in 200") as caught:
             _glm().fit(law.cohort(2000, 5), **_design())
         assert not isinstance(caught.value, CapabilityError)
         assert recordable(caught.value)
