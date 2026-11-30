@@ -170,7 +170,7 @@ def fit_cells(name: str, cells: tuple[str, ...], frame: pd.DataFrame, seed: int)
             out[cell] = {"readings": _readings(result, name, cell)}
             for shared, parent in study.SHARED_FITS.items():
                 if parent == cell:
-                    out[shared] = _lemma1(result, estimator, name)
+                    out[shared] = _lemma1(result, estimator, name, cell)
             if cell == study.NECESSITY_CELL:
                 out[PLUG_IN] = _plug_in(result, estimator, name)
         except Exception as error:
@@ -201,10 +201,10 @@ def _plug_in(result: Any, estimator: Any, name: str) -> dict[str, Any]:
         return {"error": f"{type(error).__name__}: {error}"[:300], "seconds": 0.0}
 
 
-def _lemma1(result: Any, estimator: Any, name: str) -> dict[str, Any]:
+def _lemma1(result: Any, estimator: Any, name: str, cell: str) -> dict[str, Any]:
     start = time.process_time()
     try:
-        blocks, relative = law.lemma1_blocks(result, estimator)
+        blocks, relative = law.lemma1_blocks(result, estimator, name, cell)
         if not relative <= estimator.tol:
             raise RuntimeError(f"Lemma-1 tilts unsolved (relative {relative:.3g})")
         values = dict(zip(study.BLOCK_LABELS, blocks, strict=True))

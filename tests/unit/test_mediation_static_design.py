@@ -26,6 +26,8 @@ import pytest
 from scipy import stats
 from scipy.stats import norm
 from sklearn.linear_model import LinearRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import SplineTransformer
 
 from tests.studies import _mediation_static_law as law
 from tests.studies import mediation_static as study
@@ -175,43 +177,17 @@ def test_the_power_cells_clear_their_floor_at_the_exact_law() -> None:
 
 # ----------------------------------------------------------------------------- the limits (5.3)
 
-#: The pinned limits that the population mode's declared ``u`` and ``v`` class moves: plan review
-#: 12, major 1, has rev 8.6 recompute them under the class, so until then each is a strict xfail.
-PENDING_LIMITS = pytest.mark.xfail(
-    strict=True,
-    reason="plan rev 8.6 recomputes this limit under the population mode's u and v class",
-)
-LIMITS_PENDING = {
-    ("S", "g2+b1"),
-    ("S", "q1+b1"),
-    ("S", "g1+b1"),
-    ("S", "g1+q3"),
-    ("S", "q3+L1u"),
-    ("S0", "g2+b4"),
-    ("S0", "g1+b4"),
-}
 ROBUSTNESS = [(name, cell) for name in ("S", "S0") for cell in study.CELLS[name]]
 
 
-@pytest.mark.parametrize(
-    ("name", "cell"),
-    [
-        pytest.param(
-            name,
-            cell,
-            id=f"{name}:{cell}",
-            marks=PENDING_LIMITS if (name, cell) in LIMITS_PENDING else (),
-        )
-        for name, cell in ROBUSTNESS
-    ],
-)
+@pytest.mark.parametrize(("name", "cell"), ROBUSTNESS, ids=[f"{n}:{c}" for n, c in ROBUSTNESS])
 def test_every_cell_limit_is_the_plan_s_with_every_tilt_solved(name: str, cell: str) -> None:
     parent = study.SHARED_FITS.get(cell, cell)
     result, estimator = _fit(name, parent)
     assert max(result.scores.values()) < SCORE_BAR
     effects = law.effect_names(law.LAWS[name])
     if cell in study.SHARED_FITS:
-        blocks, relative = law.lemma1_blocks(result, estimator)
+        blocks, relative = law.lemma1_blocks(result, estimator, name, parent)
         assert relative < SCORE_BAR
         values = law.effects(blocks)
     else:
@@ -227,7 +203,7 @@ def test_every_cell_limit_is_the_plan_s_with_every_tilt_solved(name: str, cell: 
         assert abs(limit[declared]) >= sizing.MUST_FAIL_BOUND
 
 
-@pytest.mark.parametrize("name", ["S", pytest.param("S0", marks=PENDING_LIMITS)])
+@pytest.mark.parametrize("name", ["S", "S0"])
 def test_the_plug_in_on_the_b3_draws_is_the_plan_s(name: str) -> None:
     result, estimator = _fit(name, study.NECESSITY_CELL)
     effects = law.effect_names(law.LAWS[name])
@@ -246,9 +222,11 @@ def test_the_population_class_reproduces_the_true_pseudo_regressions_on_the_grid
     """Plan review 12, major 1 and minor 5: the population mode fits the declared class.
 
     Weighted by the grid's cell masses, the class fitted to each true pseudo-regression on the
-    grid reproduces it to rounding.  In a ``b``-wrong cell the class's limit is a projection,
-    not the exact conditional mean, so swapping in :class:`law.GroupMean` (the mutation) moves
-    S0 ``g1+b4``'s ``nie`` limit by more than 0.5 efficient SD and flips its sign.
+    grid reproduces it to rounding, and the static-1 spline class (per-arm additive cubic
+    splines on ``W``, the first mutation) misses it by more than 1e-3.  In a ``b``-wrong cell
+    the class's limit is a projection, not the exact conditional mean, so swapping in
+    :class:`law.GroupMean` (the second mutation) moves S0 ``g1+b4``'s ``nie`` limit by more than
+    0.5 efficient SD and flips its sign.
     """
     model, data, weights = _grid(name)
     frame = law.grid(model)
@@ -257,6 +235,14 @@ def test_the_population_class_reproduces_the_true_pseudo_regressions_on_the_grid
     for column in features.T:
         fitted = law.TruePseudoRegression(name).fit(X, column, weights)
         assert np.max(np.abs(fitted.predict(X) - column)) < 1e-9
+        spline_error = 0.0
+        for arm in (0.0, 1.0):
+            rows = X[:, 0] == arm
+            spline = make_pipeline(SplineTransformer(n_knots=5, degree=3), LinearRegression())
+            spline.fit(X[rows, 1:], column[rows], linearregression__sample_weight=weights[rows])
+            error = np.max(np.abs(spline.predict(X[rows, 1:]) - column[rows]))
+            spline_error = max(spline_error, float(error))
+        assert spline_error > 1e-3
     learners = law.learners(model, "truth", population=True)
     assert isinstance(learners["pseudo_learner"], law.TruePseudoRegression)
     if name != "S0":
@@ -275,6 +261,42 @@ def test_the_population_class_reproduces_the_true_pseudo_regressions_on_the_grid
 
     declared, mutant = nie(law.TruePseudoRegression(name)), nie(law.GroupMean())
     assert declared > 0.0 > mutant and declared - mutant > 0.5
+
+
+def test_the_lemma_1_arm_fits_its_own_class() -> None:
+    """Plan 5.3 (rev 8.6): the M19 arm's class gives its exact limit, and wrong classes do not.
+
+    On the grid the arm's own class, at the ``q3`` cell's nuisance limits, reads the exact
+    limit (the weighted conditional mean, :class:`law.GroupMean`, to 1e-6).  Two mutations
+    move ``ide`` by more than 0.2 efficient SD and fail the ``q3+L1u`` limit pin: the
+    pseudo-learner's class, and the arm's class built from the true-nuisance feature (the true
+    ``q`` in place of the cell's ``q3``, plan review 13).  A cell with a wrong nuisance other than a
+    perturbed ``q`` is refused.
+    """
+    name = "S"
+    result, estimator = _fit(name, "q3")
+    effects = law.effect_names(law.LAWS[name])
+    truths = np.array([study.truths(name)[e] for e in effects])
+
+    def limit(learner: Any = None) -> np.ndarray:
+        blocks, relative = law.lemma1_blocks(result, estimator, name, "q3", learner=learner)
+        assert relative < SCORE_BAR
+        return (law.effects(blocks) - truths) / _effect_sds(name)
+
+    declared = limit()
+    np.testing.assert_allclose(declared, study.LIMITS[name]["q3+L1u"], atol=LIMIT_TOLERANCE)
+    np.testing.assert_allclose(declared, limit(lambda *_: law.GroupMean()), atol=1e-6)
+    pseudo = limit(lambda *_: law.TruePseudoRegression(name))
+    true_q = limit(lambda *a: law.Lemma1Regression(name, *a, q_version=""))
+    for mutant in (pseudo, true_q):
+        assert abs(mutant[0] - declared[0]) > 0.2
+        # The control: the swapped class fails the q3+L1u limit pin.
+        with pytest.raises(AssertionError):
+            np.testing.assert_allclose(mutant, study.LIMITS[name]["q3+L1u"], atol=LIMIT_TOLERANCE)
+    assert law.lemma1_q_version("q3") == "q3" and law.lemma1_q_version("truth") == ""
+    for cell in ("g1+q3", "q3+p1", "b1"):
+        with pytest.raises(ValueError, match="perturbed q"):
+            law.lemma1_q_version(cell)
 
 
 def test_the_perturbed_g_stays_inside_the_bound() -> None:

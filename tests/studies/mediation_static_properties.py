@@ -291,7 +291,7 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
         for shared, parent in study.SHARED_FITS.items():
             if parent != cell:
                 continue
-            blocks, relative = law.lemma1_blocks(result, estimator)
+            blocks, relative = law.lemma1_blocks(result, estimator, name, cell)
             if not relative <= estimator.tol:
                 raise DataError(
                     f"the Lemma-1 u arm's tilts were not solved (relative score {relative:.3g})"

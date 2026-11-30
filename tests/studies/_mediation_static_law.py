@@ -27,7 +27,9 @@ the declared limits of the nuisances is the estimator's large-n limit (plan appe
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 import numpy as np
@@ -562,8 +564,9 @@ def true_pseudo_features(law: Law, X: Any, km: int = 20) -> np.ndarray:
     return np.column_stack(columns)
 
 
-#: Each law's true pseudo-regressions by design row, so that a fit computes each row once.
-_PSEUDO_CACHE: dict[str, dict[bytes, np.ndarray]] = {}
+#: Each feature map's values by design row, so that a fit computes each row once.  A key is a
+#: law's name for :func:`true_pseudo_features`, or a :class:`Lemma1Regression`'s own key.
+_PSEUDO_CACHE: dict[Any, dict[bytes, np.ndarray]] = {}
 _PSEUDO_CACHE_ROWS = 200_000
 
 
@@ -573,7 +576,12 @@ def _cached_pseudo_features(name: str, x: np.ndarray) -> np.ndarray:
     A fit evaluates the features on the same ``(A, W)`` rows in every fold, block and arm, and
     they are a deterministic function of the row, so the cache changes no value.
     """
-    cache = _PSEUDO_CACHE.setdefault(name, {})
+    return _cached(name, lambda rows: true_pseudo_features(LAWS[name], rows), x)
+
+
+def _cached(key: Any, features: Any, x: np.ndarray) -> np.ndarray:
+    """``features(x)``, reusing the rows of ``x`` already computed under ``key``."""
+    cache = _PSEUDO_CACHE.setdefault(key, {})
     rows = np.ascontiguousarray(x, dtype=float)
     keys = [row.tobytes() for row in rows]
     new = [i for i, key in enumerate(keys) if key not in cache]
@@ -582,9 +590,9 @@ def _cached_pseudo_features(name: str, x: np.ndarray) -> np.ndarray:
             cache.clear()
         unique = list(dict.fromkeys(keys[i] for i in new))
         block = np.frombuffer(b"".join(unique), dtype=float).reshape(len(unique), rows.shape[1])
-        for key, value in zip(unique, true_pseudo_features(LAWS[name], block), strict=True):
-            cache[key] = value
-    return np.array([cache[key] for key in keys])
+        for row, value in zip(unique, features(block), strict=True):
+            cache[row] = value
+    return np.array([cache[row] for row in keys])
 
 
 class TruePseudoRegression(RegressorMixin, BaseEstimator):
@@ -635,6 +643,126 @@ class TruePseudoRegression(RegressorMixin, BaseEstimator):
         if missing.any():
             raise ValueError("a design row's arm was not seen in training")
         return out
+
+
+def lemma1_features(
+    law: Law,
+    X: Any,
+    treated: int,
+    control: int,
+    z: int,
+    bound: float,
+    q_version: str = "",
+    km: int = 20,
+) -> np.ndarray:
+    r"""The true regression of the Lemma-1 ``u`` target on ``W``, at ``A = a'`` and ``Z = z``.
+
+    The supplement's Lemma-1 ``u`` regresses :math:`b(a', z, M, W)\, c(z)` within the rows with
+    ``A = a'`` and ``Z = z``, with :math:`c(z) = g(a') q(z \mid a') h(a^*) / \{g(a^*) r(z \mid a',
+    M) h(a')\}` and ``g(a*)``, ``r`` and ``h(a')`` truncated at ``bound`` in the denominator, as
+    :func:`lemma1_blocks` builds it.  This is its conditional mean at the cell's nuisance
+    limits: the true ``g``, ``h``, ``r`` and ``b``, and ``q`` of version ``q_version`` (the
+    truth for ``""``), so that the class is correctly specified in the ``q3`` cell, whose
+    target carries the wrong ``q`` as a factor in ``W``.  It is an exact sum over ``M1`` and
+    ``km``-node Gauss-Hermite over ``M2`` given ``(a', z, W)``: one column, at each row of the
+    design ``(A, W1, W2, W3)``.
+    """
+    x = np.asarray(X, dtype=float)
+    w1, w2, w3 = x[:, 1], x[:, 2], x[:, 3]
+    nodes, weights = _gauss_hermite(km)
+    a = float(treated)
+    g = law.g1(w1, w2, w3)
+    g_treated = g if treated == 1 else 1.0 - g
+    g_control = g if control == 1 else 1.0 - g
+    design = np.column_stack([np.full(len(x), a), w1, w2, w3])
+    q = Oracle(law.name, "q", q_version).probability(design)
+    q_z = q if z == 1 else 1.0 - q
+    out = np.zeros(len(x))
+    for m1 in (0.0, 1.0):
+        p1 = law.m1_one(a, float(z), w2)
+        pm = p1 if m1 == 1.0 else 1.0 - p1
+        for node, weight in zip(nodes, weights, strict=True):
+            m2 = law.m2_mean(a, float(z), m1, w1) + node
+            h = law.h1(m1, m2, w1, w2, w3)
+            h_treated = h if treated == 1 else 1.0 - h
+            h_control = h if control == 1 else 1.0 - h
+            r = law.r1(a, m1, m2, w1, w2, w3)
+            r_z = r if z == 1 else 1.0 - r
+            ratio = (
+                g_treated
+                * q_z
+                * h_control
+                / (
+                    np.maximum(g_control, bound)
+                    * np.maximum(r_z, bound)
+                    * np.maximum(h_treated, bound)
+                )
+            )
+            out = out + pm * weight * law.b(a, float(z), m1, m2, w1, w2, w3) * ratio
+    return out[:, None]
+
+
+class Lemma1Regression(RegressorMixin, BaseEstimator):
+    """The correctly specified class of the Lemma-1 ``u`` arm (M19, plan 5.3).
+
+    Least squares, weighted, on 1 and the conditional mean of the arm's target at the cell's
+    nuisance limits (:func:`lemma1_features`) for one block ``(a', a*)`` and one level ``z``.  The arm's target lies
+    outside the span of :class:`TruePseudoRegression`, so the pseudo-learner's class would read a
+    class error, not the Lemma-1 difference the arm exists to show.
+
+    Parameters
+    ----------
+    law : str
+        A key of :data:`LAWS`.
+    treated, control : int
+        The block's ``a'`` and ``a*``.
+    z : int
+        The level of ``Z`` whose rows the arm regresses.
+    bound : float
+        The fit's truncation bound of the denominator.
+    q_version : str
+        The cell's ``q`` version: ``""`` for the truth, or a key of :data:`PERTURBATIONS`.
+    """
+
+    def __init__(
+        self,
+        law: str = "S",
+        treated: int = 1,
+        control: int = 0,
+        z: int = 1,
+        bound: float = BOUND,
+        q_version: str = "",
+    ) -> None:
+        self.law = law
+        self.treated = treated
+        self.control = control
+        self.z = z
+        self.bound = bound
+        self.q_version = q_version
+
+    def _features(self, x: np.ndarray) -> np.ndarray:
+        key = ("lemma1", self.law, self.treated, self.control, self.z, self.bound, self.q_version)
+        model = LAWS[self.law]
+
+        def features(rows: np.ndarray) -> np.ndarray:
+            return lemma1_features(
+                model, rows, self.treated, self.control, self.z, self.bound, self.q_version
+            )
+
+        return np.column_stack([np.ones(len(x)), _cached(key, features, x)])
+
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Lemma1Regression:
+        """One weighted least-squares fit."""
+        x = np.asarray(X, dtype=float)
+        target = np.asarray(y, dtype=float)
+        weight = np.ones(len(target)) if sample_weight is None else np.asarray(sample_weight)
+        root = np.sqrt(weight)[:, None]
+        self.coef_ = np.linalg.lstsq(self._features(x) * root, target * root[:, 0], rcond=None)[0]
+        return self
+
+    def predict(self, X: Any) -> np.ndarray:
+        """The fitted regression at each row."""
+        return self._features(np.asarray(X, dtype=float)) @ self.coef_
 
 
 class Intercept(RegressorMixin, BaseEstimator):
@@ -877,15 +1005,47 @@ def pooled_arm(result: MediationResult, estimator: MediationTMLE) -> MediationRe
     return estimator._result(data, result.nuisance, targeting, result.nuisance.folds)
 
 
-def lemma1_blocks(result: MediationResult, estimator: MediationTMLE) -> tuple[np.ndarray, float]:
+def _lemma1_learner(
+    name: str, q_version: str, treated: int, control: int, z: int, bound: float
+) -> Any:
+    return Lemma1Regression(name, treated, control, z, bound, q_version)
+
+
+def lemma1_q_version(cell: str) -> str:
+    """The ``q`` version of a cell the Lemma-1 arm can read, or a refusal.
+
+    The arm's class knows the cell's nuisance limits only when every wrong version is a
+    perturbed ``q``; a cell with another wrong nuisance would give a projection, not the arm's
+    limit, so it is refused.
+    """
+    tags_ = tags(cell)
+    if any(VERSION_ROLES[tag] != "q" or tag not in PERTURBATIONS for tag in tags_):
+        raise ValueError(
+            f"the Lemma-1 arm's class is declared only for cells whose wrong versions are a "
+            f"perturbed q; {cell!r} has others"
+        )
+    return tags_[0] if tags_ else ""
+
+
+def lemma1_blocks(
+    result: MediationResult,
+    estimator: MediationTMLE,
+    name: str,
+    cell: str,
+    *,
+    learner: Callable[[int, int, int, float], Any] | None = None,
+) -> tuple[np.ndarray, float]:
     r"""The blocks with the supplement's Lemma-1 ``u``, on the fit's own folds and models.
 
-    Fold ``j``'s ``u(z, a', W)`` is the pseudo-learner's regression of
-    :math:`b_j(a', z, M, W)\, c_j(z)` on ``W`` over its training rows with ``A = a'`` and
-    ``Z = z``, with :math:`c_j(z) = g_j(a') q_j(z \mid a') h_j(a^*) / \{g_j(a^*) r_j(z \mid a',
-    M) h_j(a')\}` and ``g``, ``h`` and ``r`` truncated at the fit's bound in the denominator.
-    Its difference over ``z`` replaces the plan's ``u`` in every tilt and influence curve
-    (the M19 arm).  Returns the blocks and the largest relative tilt score.
+    Fold ``j``'s ``u(z, a', W)`` is the regression of :math:`b_j(a', z, M, W)\, c_j(z)` on
+    ``W`` over its training rows with ``A = a'`` and ``Z = z``, with :math:`c_j(z) = g_j(a')
+    q_j(z \mid a') h_j(a^*) / \{g_j(a^*) r_j(z \mid a', M) h_j(a')\}` and ``g``, ``h`` and ``r``
+    truncated at the fit's bound in the denominator.  Its difference over ``z`` replaces the
+    plan's ``u`` in every tilt and influence curve (the M19 arm).  The regression is the arm's
+    own correctly specified class on law ``name`` at the nuisance limits of ``cell``
+    (:class:`Lemma1Regression`, plan 5.3; :func:`lemma1_q_version`), or
+    ``learner(treated, control, z, bound)`` when given, which a mutation control uses.  Returns
+    the blocks and the largest relative tilt score.
     """
     data = result.data
     nuisance = result.nuisance
@@ -894,7 +1054,8 @@ def lemma1_blocks(result: MediationResult, estimator: MediationTMLE) -> tuple[np
     z_obs = np.asarray(data.confounder, dtype=float)
     weights = np.asarray(data.weights, dtype=float)
     covariates = np.asarray(data.covariates, dtype=float)
-    learner = nuisance.learners.pseudo
+    if learner is None:
+        learner = partial(_lemma1_learner, name, lemma1_q_version(cell))
     du = []
     for fold, view in enumerate(nuisance.views):
         train = nuisance.train_rows(fold)
@@ -918,7 +1079,11 @@ def lemma1_blocks(result: MediationResult, estimator: MediationTMLE) -> tuple[np
                 target = view.b[:, treated, z] * ratio
                 rows = train[(treatment[train] == treated) & (z_obs[train] == z)]
                 model = fit_learner(
-                    learner, at[rows], target[rows], weights[rows], warn_unweighted=False
+                    learner(treated, control, z, bound),
+                    at[rows],
+                    target[rows],
+                    weights[rows],
+                    warn_unweighted=False,
                 )
                 levels.append(predict_mean(model, at, "regression"))
             out[:, k] = levels[1] - levels[0]

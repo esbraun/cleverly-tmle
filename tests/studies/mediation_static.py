@@ -254,32 +254,34 @@ CELLS = {name: (*CONSISTENT[name], *MUST_FAIL[name], *READING[name]) for name in
 SHARED_FITS = {"q3+L1u": "q3"}
 
 #: The large-n limit of each robustness cell, ``(direct, indirect, total)`` minus the truth in
-#: efficient SD at n = 2000 (plan 5.3, appendix A.2), under the weighted per-block submodel; every
-#: cell not listed is 0.00.  The design test recomputes each on the law's quadrature with the
-#: engine.
+#: efficient SD at n = 2000 (plan 5.3, appendix A.2), under the weighted per-block submodel and
+#: the correctly specified pseudo-regression class fitted on the grid (rev 8.6): the projection
+#: onto the true pseudo-regressions' span, which is the exact conditional mean in every consistent
+#: cell.  The Lemma-1 arm fits its own class.  Every cell not listed is 0.00.  The design test
+#: recomputes each on the law's quadrature with the engine.
 LIMITS = {
     "S": {
-        "g2+b1": (0.33, -0.46, 0.06),
+        "g2+b1": (0.33, -0.44, 0.08),
         "g2+p1": (0.01, 1.82, 1.48),
-        "q1+b1": (-2.18, 0.19, -2.68),
+        "q1+b1": (-2.17, 0.18, -2.68),
         "h1+b2": (3.64, -5.90, -0.00),
         "r1+b2": (-0.55, 1.59, 0.56),
-        "g1+q3": (0.16, -0.00, 0.20),
+        "g1+q3": (0.20, -0.09, 0.18),
         "h2+b3": (-0.21, 0.35, -0.00),
         "q3+L1u": (-0.02, 0.03, -0.00),
-        "g1+b1": (-0.12, 0.02, -0.14),
+        "g1+b1": (-0.13, 0.14, -0.06),
         "q3+p1": (0.12, 0.09, 0.22),
     },
     "S0": {
-        "g2+b4": (-0.08, 1.48, 0.76),
+        "g2+b4": (-0.05, 1.22, 0.64),
         "g2+p1": (-0.07, 2.52, 1.36),
         "h1+b2": (4.40, -8.33, -0.00),
         "h2+b3": (-0.34, 0.65, 0.00),
-        "g1+b4": (0.04, -0.57, -0.28),
+        "g1+b4": (-0.01, 0.28, 0.15),
     },
 }
 #: The untargeted plug-in's limit on the ``b3`` draws (``targeting_necessity``).
-PLUG_IN_LIMITS = {"S": (2.61, -4.38, -0.11), "S0": (3.05, -5.78, -0.00)}
+PLUG_IN_LIMITS = {"S": (2.61, -4.38, -0.11), "S0": (3.07, -5.79, 0.01)}
 
 # ----------------------------------------------------------------------- the counts
 
