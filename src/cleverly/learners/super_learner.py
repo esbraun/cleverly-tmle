@@ -422,6 +422,7 @@ class SuperLearner(BaseEstimator):
                 weights,
                 groups=groups,
                 warn_unweighted=sample_weight is not None,
+                check_groups=False,
             )
             for name, estimator in library
             if name in set(kept_names)
@@ -537,6 +538,7 @@ class SuperLearner(BaseEstimator):
                     weights[train],
                     groups=None if groups is None else np.asarray(groups)[train],
                     warn_unweighted=False,
+                    check_groups=False,
                 )
                 return index, test, self._clip(predict_mean(model, x[test], task))
             except Exception:

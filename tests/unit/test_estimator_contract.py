@@ -186,6 +186,7 @@ def test_the_beginner_facing_root_is_pinned() -> None:
         "TimeToEvent",
         "TruncationCurve",
         "TuningEdgeWarning",
+        "UngroupedResamplingWarning",
         "ValidationReport",
         "VersionMismatchWarning",
         "WeightingWarning",

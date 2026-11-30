@@ -159,6 +159,7 @@ categorized API tables.
    cleverly.PositivityWarning
    cleverly.SparseInfluenceWarning
    cleverly.TuningEdgeWarning
+   cleverly.UngroupedResamplingWarning
    cleverly.VersionMismatchWarning
    cleverly.WeightingWarning
    cleverly.exceptions.Refusal

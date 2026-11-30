@@ -484,6 +484,8 @@ SUPPORT_QUALIFIERS: Final[Mapping[str, str]] = MappingProxyType(
         "tilted_mechanism": "a known treatment mechanism read in the weighted sample",
         "unequal_clusters": "clusters of unequal size",
         "unmeasured_truncation": "fixed treatment bounds narrower than the measured ones",
+        "in_sample_adaptive": "a flexible learner fitted and evaluated on the same rows",
+        "adaptive_nuisance": "a flexible learner below 40 clusters",
         "known_regimes": "the fixed rules reported beside the learned rule",
         "known_stochastic_regimes": "a random treatment plan reported beside the learned rule",
         "natural_course": "current practice (the observed treatment) beside the learned rule",
