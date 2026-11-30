@@ -240,30 +240,19 @@ under a common standard error. The `SDR` scale row's coverage interval excludes 
 0.942). Under the declared rule a reported row outside the band is diagnosed and reported, not a
 red row, and none is rerun.
 
-**The scale-policy interval.** Diagnostic runs outside the registered study (400 draws per
-configuration) trace the shortfall to the default classifier stack's ratio, not to the
-influence-curve formula. Splitting each registered estimate's error into the exact first-order
-term and a remainder, on `scale at 2` the remainder carries 13% of the estimates' variance, runs
-against the first-order term, and carries the bias. With the correctly specified classifier and
-the registered outcome learners at n = 2,000, the remainder falls to 2% of the variance and the
-fitted curve's variance slightly exceeds the efficient influence function's (ratio 1.03, SE
-0.009; SE ratio 1.05).
+**The scale-policy interval.** Splitting each registered estimate's error into the exact
+first-order term and a remainder shows that the shortfall comes from the fitted ratio, not from
+the influence-curve formula. On `scale at 2` the remainder carries 13% of the estimates' variance,
+runs against the first-order term, and carries the bias. In the dose band just below the policy's
+cap, where the true ratio rises steeply, the registered classifier's ratio is shrunk toward one.
+The plug-in curve is first order in the ratio error, so a ratio shrunk there gives a narrow
+interval. Estimates on this route keep the `experimental` label.
 
-With correct outcome regressions and the default stack, the fitted
-curve's variance stayed near 0.8 of the efficient influence function's at n = 2,000 and 8,000
-(0.80 and 0.81). The SE ratio fell from 0.960 to 0.894, with coverage 0.928 at 8,000, as the
-remainder that offset the low curve at 2,000 shrank. At 8,000 the estimates' spread is compatible
-with the efficiency bound (1.01, SE 0.07), and a remainder of 7% of the variance remains. In the
-dose band just below the scale policy's cap, where its ratio rises steeply, the stack's fitted
-ratio is shrunk toward one. Estimates on this route keep the `experimental` label.
-
-A second law, whose dose at each node is a skewed, bimodal, heteroscedastic mixture of two
-normals, does not have a log ratio that is a polynomial in the dose. In four diagnostic `LTMLE`
-fits at n = 8,000 with correct outcome regressions, the default stack plus a logistic candidate in
-the dose's second-order terms, which repairs the ratio on the normal law, held 0.58 to 0.71 of
-the efficient influence function's variance on `scale at 2`. Fits with the exact ratio held 0.88
-to 1.06 on the same draws. These are diagnostic runs outside the registered study. Whether the
-interval runs narrow or wide on that law is not yet measured.
+The registered classifier rows fit a `SuperLearner` over the default library as it stood when
+they ran. The study names that library explicitly (`default_stack` and
+`registered_treatment_learner` in `tests/studies/mtp_density_tails_fits.py`). The package
+default on this route has since gained dose second-order candidates
+([`nuisance-learners`](../nuisance-learners.md)), and this study does not measure it.
 
 ## Measured values and declared margins
 

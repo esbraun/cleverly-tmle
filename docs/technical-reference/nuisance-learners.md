@@ -49,6 +49,19 @@ arms, it would fit a regression ensemble with no class probabilities
 (`tests/unit/test_untasked_super_learner_roles.py`). A regression role leaves `task=None` to the
 target. Several slots never reach that default.
 
+On the classifier density-ratio route of a continuous, vector or mixed dose, a `SuperLearner`
+whose `library` is `None` fits the default library plus two candidates,
+`dose_second_order_c1` and `dose_second_order_c100`. Each is a ridge-penalized logistic
+regression, at `C = 1` and `C = 100`, in each centred dose and its square, their products with
+every other design column, and pairwise dose products. Its lasso's inner folds are grouped by unit
+(`UnitGroupedLogisticCV`).
+
+For a location-scale dose under an affine policy, the stacked label's log odds have that form.
+Elsewhere the candidates are two more members, weighted by grouped
+cross-validation (`ratio_library` in `src/cleverly/learners/library.py`; tests in
+`tests/unit/test_ratio_dose_candidates.py`). An explicit library, or any other learner, is fitted
+as given. A categorical treatment's route is unchanged.
+
 | empty slot | what it fits | code |
 | --- | --- | --- |
 | missingness and intermediate (`TMLE`); censoring (`LTMLE`, `SDR`, `IPSI`) | the treatment learner, and the default ensemble only when the treatment slot is empty too | `TMLE._plan_learners` in `src/cleverly/estimators/tmle.py`; `_SequentialEstimator` in `src/cleverly/longitudinal/estimator.py` |
