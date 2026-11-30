@@ -144,8 +144,9 @@ The two targeted passes therefore do not replace the untargeted learner-weight w
 - The nuisance learners are ordinary main-effects regressions, and the treatment assignment is
   randomized. Flexible learners and observational treatment remain outside this row.
 - The weights are exact and moderately variable. Estimated, trimmed, calibrated, normalized, and
-  replicate weights remain outside this row. [Replicate weights](../replicate-weights.md) states
-  what no registered study yet covers for a replicate-weight design.
+  replicate weights remain outside this row. The
+  [replicate-weight study](replicate-weight-tmle.md) measures replicate-weight variances of the
+  point TMLE.
 - The study covers ordinary pointwise inference for two arm means and their difference. It excludes
   ratios, ATT, ATC, missing outcomes, clusters, strata, and simultaneous bands. The [default-band study](default-simultaneous-bands.md) measures the default band of this study's subject fit.
 - Cross-fitted weighted point-treatment nuisances remain outside this row. Weighted longitudinal

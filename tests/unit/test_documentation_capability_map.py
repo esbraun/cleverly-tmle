@@ -65,6 +65,7 @@ MAP_ROWS: dict[str, str] = {
     "Nuisance learners": "How do I use my own scikit-learn models?",
     "Targeting and fitting options": "How does the correction step stop, and which other fitting options exist?",
     "Inference, diagnostics, and sensitivity": "How are intervals, bands, diagnostics and sensitivity analyses computed?",
+    "Survey replicate-weight variances": "My survey publishes replicate weight columns. Can the interval use them?",
 }
 
 

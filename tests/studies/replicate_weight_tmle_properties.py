@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, Final
 
 import numpy as np
@@ -104,8 +105,23 @@ def cell_of_name(cell: str) -> study.Cell:
 # ------------------------------------------------------------------------------ cells, keys
 
 
+@dataclass(frozen=True)
+class CellLaw:
+    """The survey law a cell draws, named by the cell, with the law's exact truths.
+
+    Every cell draws the one law of :mod:`tests.studies.replicate_weight_laws` on its own
+    layout and its own seed stream, so each cell is its own named law; the truths do not depend
+    on the layout (:func:`~tests.studies.replicate_weight_laws.truths`).
+    """
+
+    name: str
+
+    def truth(self) -> Mapping[str, float]:
+        return study.TRUTHS
+
+
 def declared_cells() -> tuple[PropertyCell, ...]:
-    """Every published property cell, with its role, size and requested replicates."""
+    """Every published property cell, with its role, size, requested replicates and law."""
     out = []
     for cell in study.CELLS.values():
         for arm, role in cell.arms:
@@ -113,7 +129,7 @@ def declared_cells() -> tuple[PropertyCell, ...]:
                 PropertyCell(
                     property=FAMILY,
                     cell=study.cell_name(cell.name, arm),
-                    dgp=None,
+                    dgp=CellLaw(cell.name),
                     outcome_learner=lambda: None,
                     treatment_learner=lambda: None,
                     n=cell.n,

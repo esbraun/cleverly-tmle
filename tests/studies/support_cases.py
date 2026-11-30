@@ -3018,6 +3018,45 @@ def _known_sample_weights_cases() -> tuple[RowCase, ...]:
     )
 
 
+def _replicate_weight_cases() -> tuple[RowCase, ...]:
+    """The cases of ``replicate-weight-tmle`` (X2 S1): one per ``T59`` row.
+
+    Each runs the study's own estimator (:func:`tests.studies.replicate_weight_tmle.estimator`) of the
+    row's first cell, on a draw of that cell's layout, with the arm-mean and ATE estimands the
+    property family reads.
+    """
+    module, slug = "replicate_weight_tmle", "replicate-weight-tmle"
+    rows = importlib.import_module("cleverly._support_rows")
+
+    def fit(cell: str, kind: str, refit: bool) -> Callable[[Any, Any], Any]:
+        def run(study: Any, frame: Any) -> Any:
+            declared = study.CELLS[cell]
+            built = study.build_designs(declared, frame, 1)
+            estimator = study.estimator(declared.config, 0, refit=refit)
+            estimator.estimands = ("ey0", "ey1", "ate")
+            return estimator.fit(study.causal_data(built, kind))
+
+        return run
+
+    def case(row: str, cell: str, kind: str, refit: bool) -> RowCase:
+        return _observed(
+            row,
+            slug,
+            cell,
+            f"{module}.py:317",
+            module,
+            lambda study: study.draw(study.CELLS[cell], 0),
+            fit(cell, kind, refit),
+        )
+
+    cases = [
+        case(f"T59.{route}_{splitting}_{kind.lower()}", cells[0], kind, route == "refit")
+        for (route, splitting, kind), cells in rows._REPLICATE_CELLS.items()
+    ]
+    cases.append(case("T59.linearized_stacked_brr_estimated", "P", "BRR", False))
+    return tuple(cases)
+
+
 def _hazard_multinode_cases() -> tuple[RowCase, ...]:
     """The cases of ``hazard-multinode`` (X70 part (a)): ``G62``.
 
@@ -3891,6 +3930,7 @@ CASES: tuple[RowCase, ...] = (
     *_hazard_msm_cases(),
     *_hazard_mtp_cases(),
     *_known_sample_weights_cases(),
+    *_replicate_weight_cases(),
     *_hazard_multinode_cases(),
     *_hazard_time_varying_cases(),
     *_hazard_time_varying_multinode_cases(),

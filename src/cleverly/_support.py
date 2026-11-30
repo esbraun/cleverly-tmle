@@ -832,7 +832,7 @@ SOFT_QUALIFIERS: Final[frozenset[str]] = frozenset({ADAPTIVE_NUISANCE, ADAPTIVE_
 REPLICATE_BELOW_FLOOR_REASON: Final[str] = (
     f"This estimate reads fewer than {REPLICATE_DF_FLOOR} design degrees of freedom, on the "
     "design, on a declared baseline stratum or on the PSUs its own curve reads, below the "
-    "provisional floor the replicate-weight study, not yet registered, is to measure."
+    "smallest df the registered replicate-weight-tmle study measured."
 )
 
 #: The theory reason of an in-sample ``t``-tier fit with an adaptive nuisance learner.

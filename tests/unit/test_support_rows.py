@@ -86,6 +86,8 @@ X76_POINT_ROW_OPTIONS: dict[str, dict[str, Any]] = {
     "T49.ctmle_oat": {"outcome_by_arm": False},
     "T53": {"outcome_by_arm": True},
     "T54": {"treatment_adjustment": True},
+    # replicate-weight-tmle fits one outcome regression per arm in every cell.
+    "T59": {"outcome_by_arm": True},
     "T52.scaled_var": {"stopping": "scaled_var"},
     "T52.sample_size": {"stopping": "sample_size"},
     "C12": {"patience": True},

@@ -1770,6 +1770,39 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own clause"
                 )
 
+        # ``replicate-weight-tmle``: restated from ``CONTROLS`` and the gates in the study
+        # module. No arm is reporting-only, so G0 reads the band on every positive.
+        replicate = published.loc[published["property"] == "replicate_variance"]
+        if not replicate.empty:
+            declared = study.runner()
+            margins = study.margins
+            low, high = margins.calibration_se_ratio
+            for row in replicate.itertuples():
+                arm = str(row.cell).split("__", 1)[1]
+                if row.role == property_verdicts.DIAGNOSTIC_ROLE:
+                    expected = True
+                elif row.role == "control" and arm == declared.UNWEIGHTED_ARM:
+                    floor = 2.0 * row.bias_margin
+                    expected = row.bias_ci_lower >= floor or row.bias_ci_upper <= -floor
+                elif row.role == "control":
+                    _, side, threshold = declared.CONTROLS[arm]
+                    expected = {
+                        "below": row.paired_se_ratio_ci_upper < threshold,
+                        "at_least": row.paired_se_ratio_ci_lower >= threshold,
+                        "above": row.paired_se_ratio_ci_lower > threshold,
+                    }[side]
+                else:
+                    assert str(row.cell) not in declared.G0_REPORTING_ONLY, row.cell
+                    expected = (
+                        low <= row.se_ratio_ci_lower
+                        and row.se_ratio_ci_upper <= high
+                        and row.coverage_ci_lower >= margins.coverage_floor
+                        and bool(row.bias_equivalent)
+                    )
+                assert bool(row.passed) is bool(expected), (
+                    f"{row.cell} publishes passed={row.passed} against its own clause"
+                )
+
         # ``mtp-density-tails``: restated from the declaration in ``regenerate.py``. A gated
         # ``ic_gap`` row at 2,000 reads its median against the law's bound, and at 20,000 its
         # largest gap against the law's bound and its median over the 2,000 median against the
@@ -2245,6 +2278,11 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # and the variance-ratio lower end; a deflated control must fail that rule; the IID
         # control to its median ratio's upper end. Checked row by row below.
         "fold_variance_calibration",
+        # ``replicate-weight-tmle``: a positive row answers to G0 (its SE-ratio interval inside
+        # the calibration band), G1 (the all-draw coverage floor) and G2 (bias equivalence); a
+        # paired control to its paired SE-ratio interval on its declared side; the bias control
+        # to its bias interval beyond twice the margin. Checked row by row below.
+        "replicate_variance",
         # ``mtp-density-tails``: an ``ic_gap`` positive answers to its law's gap bounds and the
         # fall, each control to its one named clause; a ``cluster_warning`` row to its warned
         # draws against the C floor or the G and T ceiling. Checked row by row above.

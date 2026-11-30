@@ -778,9 +778,10 @@ def test_the_record_declares_every_arm_and_its_own_seeds() -> None:
     assert declared == set(record.property_cells[study.FAMILY])
     assert record.replicates == study.PRIMARY_REPLICATES >= 1_000
     mine = {record.seed, record.resampling_seed}
+    assert [other.slug for other in registered()].count(record.slug) == 1
     for other in registered():
-        assert other.slug != record.slug
-        assert not mine & {other.seed, other.resampling_seed}, other.slug
+        if other.slug != record.slug:
+            assert not mine & {other.seed, other.resampling_seed}, other.slug
 
 
 def test_every_control_pairs_with_a_positive_of_its_own_cell() -> None:

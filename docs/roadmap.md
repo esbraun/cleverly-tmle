@@ -152,7 +152,7 @@ different pages and run in parallel.
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
 | [X5](#x5-natural-and-interventional-mediation-effects) Natural and interventional mediation effects | 5 | published support; pending source read | target-specific identification and evidence |
-| [X2](#x2-replicate-weight-designs) Replicate-weight designs | 5 | [natural extension](technical-reference/natural-extension-verdicts.md); point-treatment part delivered, its interval experimental until its study registers; open: longitudinal designs | the shipped observation weights and cluster variance |
+| [X2](#x2-replicate-weight-designs) Replicate-weight designs | 5 | [natural extension](technical-reference/natural-extension-verdicts.md); point-treatment part delivered and its study registered (rows `T59`); open: longitudinal designs | the shipped observation weights and cluster variance |
 | [X7](#x7-two-phase-and-outcome-dependent-sampling) Two-phase and outcome-dependent sampling | 5 | published support; pending source read | observed-data likelihood and influence correction |
 | [X63](#x63-missing-data-intermediates-and-designs) Missing data, intermediates and designs | 6 | natural extension for parts (a), (b) and (e); no new theory for parts (c) and (d) | the shipped controlled direct effect and known treatment mechanism |
 
@@ -710,11 +710,12 @@ removed, and a registered repeated-sampling study declared before its run.
 
 Delivered for point treatments: `replicates=` (`ReplicateDesign`) declares BRR, Fay, JK1, JKn,
 bootstrap or `"other"` replicate columns, and `Inference(replicate_variance=)` reads them
-linearized or by refit ([replicate weights](technical-reference/replicate-weights.md)). Every
-replicate row reads experimental until the replicate-weight study registers, and the refit's df
-floor of 15 is provisional until that study measures it. Open: replicate weights on the
-longitudinal designs, which refuse with `implementation_gap` (X2), and a registered study for
-each.
+linearized or by refit ([replicate weights](technical-reference/replicate-weights.md)). The
+registered [replicate-weight study](technical-reference/method-evidence/replicate-weight-tmle.md)
+supports the point `TMLE` arm means and ATE in the configurations of rows `T59`
+([validation](technical-reference/replicate-weights.md#validation)), and kept the df floor at 15.
+Open: replicate weights on the longitudinal designs, which refuse with `implementation_gap` (X2),
+a registered study for each, and the R `survey` comparison of the variance arithmetic.
 
 ### X36. Projected variance for AdaptiveIPTW with a declared parametric mechanism
 

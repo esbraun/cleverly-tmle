@@ -489,7 +489,9 @@ The two agree when every regression model is right. Choose `"refit"` when you fi
 regression models that may be wrong, because only the refit counts the uncertainty those models
 add. Keep the default for cross-fitted or machine-learning fits
 ([replicate weights](../technical-reference/replicate-weights.md#when-to-choose-the-refit)). The
-validation study of replicate fits, `replicate-weight-tmle`, has not run yet, so every replicate
-fit reads experimental.
+validation study of replicate fits, `replicate-weight-tmle`, supports the arm means and the ATE
+of `TMLE` on BRR, Fay, JKn, JK1 and bootstrap replicates, with the outcome model fitted
+separately in each arm (`outcome_by_arm=True`); other replicate fits read experimental
+([which fits it covers](../technical-reference/replicate-weights.md#validation)).
 [Scope and refusals](../technical-reference/scope-and-refusals.md) lists the declarations the
 package refuses and why.

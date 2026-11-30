@@ -61,9 +61,9 @@ The point-TMLE cluster jackknife is refused because `few-cluster-floor-tmle` fou
 non-inferior to the influence-curve interval at six clusters of ten rows: the 99% lower end of
 the paired coverage difference is $-0.07$, below the declared margin of $-0.03$, and refits
 withheld the interval on about one draw in ten. The refit on
-JK1 columns is that jackknife, so it refuses below `REPLICATE_DF_FLOOR` too. The floor is
-provisional: study `replicate-weight-tmle`, which is to measure the refit at df 15 or more, has
-not run.
+JK1 columns is that jackknife, so it refuses below `REPLICATE_DF_FLOOR` too. Study
+[`replicate-weight-tmle`](method-evidence/replicate-weight-tmle.md) measured the refit at df 15,
+31 and 63. Every refit row passed, so the declared reading kept the floor at 15.
 
 ## Cross-fitting by whole PSUs
 
@@ -96,8 +96,27 @@ held-out PSU independent of the nuisances fitted without it, so the interval shi
 | type `"other"` | the agency's construction | no claim beyond it; experimental |
 | the t reference on the design df | Kolenikov (2010), Section 3.3 ("the design degrees of freedom, $n-L$"); Karim (2026), Section 4; Fay (1989), p. 214 | convention, no theorem |
 
-No registered study covers a replicate fit, so every replicate fit reads experimental, pending
-study `replicate-weight-tmle`.
+## Validation
+
+The registered study [`replicate-weight-tmle`](method-evidence/replicate-weight-tmle.md) measured
+the point `TMLE` arm means and ATE on one two-stage survey law at 15 to 63 strata. Every one of
+its 54 gated rows passed: each positive arm's SE-ratio interval lies inside [0.93, 1.07], its
+all-draw coverage's lower end is above 0.90, and its bias is inside the margin. Every mutation and
+witness control failed its paired positive as declared. The support rows `T59` cover these
+configurations, with the outcome regression fitted per arm and a design df at or above
+`REPLICATE_DF_FLOOR`:
+
+| route | splitting | types |
+| --- | --- | --- |
+| linearized | in sample | BRR, Fay, JKn, bootstrap |
+| linearized | cross-fitted | BRR, Fay, JKn, JK1, bootstrap; BRR with `weights_estimated=True` |
+| refit | in sample | BRR, Fay, JKn |
+
+The rows key the configuration, never a learner. An in-sample fit whose nuisances are not
+Donsker, or a refit whose nuisances are not all parametric, reads experimental through its own
+condition. Every other composition reads experimental, including the bootstrap at 15 strata,
+whose design df is below the floor. The R `survey` comparison of the variance arithmetic is
+pending.
 
 ## Conditions
 

@@ -273,8 +273,8 @@ def refit_floor_refusal(where: str, df: float, floor: int = REPLICATE_DF_FLOOR) 
         "replicate_variance='refit' is refused for an in-sample TMLE on "
         f"{where} with {df:g} degrees of freedom. It is the delete-one-PSU jackknife refit when "
         "the replicates are JK1 deletions, and the registered few-cluster-floor-tmle study finds "
-        "that jackknife not non-inferior at 6 clusters. The refit is to be measured at {floor} or "
-        "more degrees of freedom by the replicate-weight study, which is not yet registered.",
+        "that jackknife not non-inferior at 6 clusters. The registered replicate-weight-tmle "
+        f"study measured the refit at {floor} or more degrees of freedom, and none below.",
         alternative=_LINEARIZED_ALTERNATIVE,
         roadmap="F28",
     )
