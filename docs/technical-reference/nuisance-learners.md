@@ -211,7 +211,8 @@ no theorem covers the network as the package trains it, with Adam and early stop
 default SiLU activation is outside that class. A
 cross-fitted fit needs no Donsker condition. An in-sample fit with an adaptive learner, such as a
 network, in any slot or among a Super Learner's candidates has no Donsker argument behind its
-interval, so cross-fitting (`n_folds` of 2 or more) is the supported route. The package labels no
+interval, so cross-fitting (the default: `cross_fit=True` on a point estimator, `n_folds` of 2
+or more on `LTMLE`) is the supported route. The package labels no
 nuisance learner by name: a fit with a network reads the support row of the same fit with any other
 adaptive learner ([what the checks do not establish](#what-the-checks-do-not-establish)).
 
@@ -221,8 +222,10 @@ At the defaults, on one six-covariate law at n = 2,000 (cleverly-tmle commit cab
 `claude/x94-sa-run`, 2,800 draws per law), cross-fitted `TMLE` with both MLP learners had an SE
 ratio of 1.027 (99% interval 0.994 to 1.062) and coverage 0.956 with complete outcomes, and 1.041
 (1.005 to 1.080) and 0.957 with outcomes missing at random, which is conservative by up to about
-8%. The extra spread came from the outcome and treatment fits, and no defect was found. This
-describes one law; it does not show that the learner meets the rate condition on yours.
+8%, with a bias of 0.0020 (95% interval 0.0003 to 0.0036, 0.06 SD). In the re-pilot and its
+diagnosis (commits 90d2db477 and 232c9fbb9), the extra spread came from the outcome and treatment
+fits, and no defect was found. This describes one law; it does not show that the learner meets the
+rate condition on yours.
 
 ## Other learners
 

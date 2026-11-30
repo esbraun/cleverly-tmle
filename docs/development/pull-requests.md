@@ -159,7 +159,7 @@ which branch protection counts as passing. Re-run it before you merge. A newer p
 pull request's older run, but a run on `main` always finishes, so every merge gets a full run.
 
 `nox` with no argument runs the `lint`, `typecheck`, `docs`, `tests`, and `slow` sessions, which
-mirror the first five jobs. `minimal-install` has no session, because it installs one dataframe
+mirror the jobs of the same names. `minimal-install` has no session, because it installs one dataframe
 backend and nothing else, and `torch-tests` has none, because no session installs the extra. The package job builds both distribution formats before it creates clean smoke-test
 environments.
 

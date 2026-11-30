@@ -372,7 +372,7 @@ A neural network is one more candidate. `TorchMLPRegressor` and `TorchMLPClassif
 `cleverly.learners.torch` fit a small multilayer perceptron and need the optional `cleverly[torch]`
 install ([installation](../getting-started/installation.md)). Pass one in any slot, or inside a
 `SuperLearner` library, and give it a `random_state` so the fit repeats. Fit with cross-fitting
-(the default, `n_folds` of 2 or more). An in-sample fit, which trains and predicts on the same rows,
+(the default: `cross_fit=True` on a point estimator, `n_folds` of 2 or more on `LTMLE`). An in-sample fit, which trains and predicts on the same rows,
 has no theory behind its interval when a learner as flexible as a network is in it. [Neural-network learners](../technical-reference/nuisance-learners.md#neural-network-learners)
 gives the defaults and what the interval assumes.
 
