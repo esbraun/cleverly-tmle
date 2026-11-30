@@ -178,7 +178,7 @@ from the committed results and checked at the precision printed.
 | There is no cross-implementation evidence | No maintained implementation computes these rules |
 | Gross miscalibration only | A rule with true size 0.08 passes a size cell with probability 0.663. The check does not certify the size to two decimals |
 | One law and one size per cell | Each row covers $n \ge 2000$ at no more than 0.01 covariates per row. A smaller fit or more covariates per row prints no verdict |
-| Two arms, the ATE and the study learners only | A fit with another learner, estimand, arm count or fold count prints no verdict. The C1 row covers the greedy strategy only |
+| Two arms, the ATE and every outcome recorded | A fit with another estimand, arm count or fold count, or with a missing outcome, prints no verdict. The study learners were the only ones run: a cross-fitted fit with another learner is covered under the product-rate condition, which no cell measured. The C1 row covers the greedy strategy only |
 | Three rules on three cells | T3, C1 and D2 read only the placebo rule. Their subset and negative-control readings print no verdict |
 | The stale-row power is approximate | The design sizes the population shift of the placebo. The shift of one trial varies about it. T2's stale-row cell detected 44 of 50 |
 | D1's stale rows also break the declared mechanism | The placebo column keeps the declared arm shares on the stale rows. The cell still measures the rule's response to a wrong placebo |

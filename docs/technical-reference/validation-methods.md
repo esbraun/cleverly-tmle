@@ -3185,12 +3185,11 @@ arm's own mechanism column, or the refitted mechanism moves the value.
 
 **Confidence limits.** The limits resolve through the evidence registry with the instrument
 `msm_bound_limit`. The rule is `continuous` or `binary`, followed by one feature per
-composition, in this order: `+custom_learners` (a continuous outcome with a caller-supplied
-learner), `+multi_arm`, `+conditional` (`att`, `atc`), `+ratio`, `+stratum`, `+weighted`,
+composition, in this order: `+multi_arm`, `+conditional` (`att`, `atc`), `+ratio`, `+stratum`, `+weighted`,
 `+missing_outcome`, `+refit_mechanism`, `+repeats` (more than one cross-fitting draw) and
 `+clustered`. Study [SH](method-evidence/marginal-bound-limit-coverage.md) registers the
 `continuous` and `binary` rows. Each row covers the ATE of a five-fold cross-fitted `TMLE` with
-the study's GLM nuisances, two arms, $n \ge 8000$ and at most 0.0025 adjustment columns per row.
+two arms, $n \ge 8000$ and at most 0.0025 adjustment columns per row.
 The `binary` row also needs at least 875 events and non-events in each arm. Every other fit prints
 its limits as descriptive.
 
@@ -3805,7 +3804,7 @@ weighted arm-mean contrast, and the mean is not exactly 0, because a weighted me
 `tests/unit/test_adaptive_iptw_refute.py` holds these witnesses.
 
 The registry axis `method` reads `AdaptiveIPTW`, or `AdaptiveIPTW[one_step]` for the one-step
-form. The learner axis fingerprints the reduced-regression learner. A row for these fits waits on
+form. A row for these fits waits on
 the follow-up study SI, so every study-backed reading prints descriptively until then.
 
 #### Longitudinal refutation
@@ -4229,9 +4228,13 @@ tie, the first row in `VERDICT_EVIDENCE` order wins.
 | `L3` | an `L2` reading with a comparator or an external truth beside it |
 
 A verdict needs `L2` or above. A `CalibrationScope` has these axes: method, estimand kind, outcome
-family, treatment kind, learner fingerprints, cross-fitting, inference status, known mechanism, arm
-count, bounds on n, covariates per row, minimum event count, and cluster count. An unset axis
-covers every value.
+family, treatment kind, cross-fitting, inference status, known mechanism, arm count, bounds on n,
+covariates per row, minimum event count, and cluster count. Two flags restrict it further: whether
+the row covers an in-sample fit with a learner outside the Donsker classes
+(`in_sample_adaptive`), and whether it covers a missing or censored outcome (`coarsened`). An
+unset axis covers every value. No axis pins a nuisance learner. A cross-fitted fit with another
+learner is covered under the product-rate condition, which no cell measured, and each row's
+sentence says so. The fit still records its learners' fingerprints.
 
 `passed` has three values. `RefutationResult.passed` is `False` when any test failed. It is `None`
 when any test is descriptive and none failed. It is `True` when every test passed. `bool(report)`
@@ -4242,7 +4245,7 @@ raises `TypeError` for `None`, so a descriptive report never reads as a pass.
 | `dummy_outcome`, `simulated_outcome` | bias band | `L2` on a point fit, at 400 draws or more |
 | `dummy_outcome`, `simulated_outcome` | standard-error ratio band and coverage band | `L2` on a point fit where the covariate part of the influence curve is zero, and at 400 draws or more. Not printed on a fit whose status withholds an interval |
 | `dummy_outcome`, `simulated_outcome` on a longitudinal fit | all three bands | descriptive until a registered study adds a row |
-| `placebo`, `subset` on a longitudinal fit | t, rho | `L2` on the seven configurations of the [longitudinal refutation study](method-evidence/refuter-calibration-longitudinal.md): `LTMLE`, `SDR`, `IPSI`, the three baselines and `StructuralNestedMean`, two nodes, GLM nuisances, $n \ge 1000$ |
+| `placebo`, `subset` on a longitudinal fit | t, rho | `L2` on the seven configurations of the [longitudinal refutation study](method-evidence/refuter-calibration-longitudinal.md): `LTMLE`, `SDR`, `IPSI`, the three baselines and `StructuralNestedMean`, two nodes, $n \ge 1000$; the cells ran GLM nuisances |
 | `negative_control_outcome` on a longitudinal fit | z | `L2` on the six end-of-study configurations of the same study, for a Gaussian control |
 | `placebo` on a point fit | t | `L2` on the six configurations of the [point refutation study](method-evidence/refuter-calibration-point.md): `TMLE` with GLM nuisances on a Gaussian and a binary outcome, `TMLE` with a depth-2 booster, greedy `CTMLE`, and `DRTMLE` with a declared and an estimated mechanism. Each covers the ATE of two arms, five folds and $n \ge 2000$ |
 | `subset`, `negative_control_outcome` on a point fit | rho, z | `L2` on the T1, T2 and D1 configurations of the same study: `TMLE` with GLM nuisances on either outcome, and `DRTMLE` with a declared mechanism |
