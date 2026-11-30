@@ -3662,8 +3662,14 @@ realism tests never change the verdict. The per-arm ratio of generated to real `
 smoothing's noise share `h^2 / (1 + h^2)` and the sibling share also print.
 
 **Scope.** The reading is the pipeline's behaviour on a law built from the data, not on the law
-that produced it, and the truth is that law's. No unmeasured confounding is generated. A failure
-shows a problem on a realistic law; a pass is evidence, not proof. `tests/unit/test_learned_law.py`
+that produced it, and the truth is that law's. No unmeasured confounding is generated. A reading
+whose interval lies wholly outside its band shows a problem on a law like the data. A reading not
+shown inside its band is common even for a valid pipeline, so it is not a problem on its own. A
+misspecified pipeline can read much less biased on a learned law than on the real one: in a
+pre-study pilot, main-terms GLM nuisances with a true bias of 1.66 SD read 0.24 SD (smooth
+generator) and 0.58 SD (rough generator) on average over 7 samples, while still failing the band
+rule on each. So neither a pass nor the size of a bias reading bounds a pipeline's bias.
+`tests/unit/test_learned_law.py`
 and `tests/unit/test_learner_assessment.py` hold the witnesses, with a mutation control wherever a component can vanish at the truth.
 
 **The subsample ladder.** A tuple `subset_fraction` refits at each fraction and gives no verdict:
