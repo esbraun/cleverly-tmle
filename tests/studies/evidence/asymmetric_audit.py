@@ -115,7 +115,7 @@ from scipy import stats
 from scipy.special import expit, logit
 
 from tests.studies.evidence import interval_audit
-from tests.studies.evidence.manifest import read_rows
+from tests.studies.evidence.manifest import read_rows, row_file_exists
 from tests.studies.evidence.registry import ROOT, StudyRecord, registered
 
 #: The screen, one row per registered study.
@@ -197,6 +197,13 @@ CURRENT: dict[str, str] = {
     "run at 2dd46004)",
     "parametric-gformula": "regenerated under the shipped intervals (rule-cell declared run at "
     "b778e4dd)",
+    "point-mtp-tuning": "run under the shipped intervals (X75 S2 declared run at 5d2b0b2)",
+    "mtp-tuning-extensions": "run under the shipped intervals (X75 S1 declared run at 7f21017)",
+    "learned-rule-ovb-limits": "run under the shipped intervals (X11 (n2) declared run at "
+    "80da1a41)",
+    # Regenerated in full at 0.2.9 with the sanity phase at 1,000 replications (Fix-7 part D).
+    "refuter-calibration-longitudinal": "regenerated under the shipped intervals (Fix-7 part D)",
+    "refuter-calibration-point": "regenerated under the shipped intervals (Fix-7 part D)",
 }
 
 #: Why a study holds no verdict the shipped intervals move, for each study whose screen row
@@ -220,6 +227,7 @@ BOUND_END_STUDIES = frozenset(
         "omitted-variable-bound-se",
         "omitted-variable-bound-plugin-se",
         "marginal-bound-limit-coverage",
+        "learned-rule-ovb-limits",
     }
 )
 
@@ -370,7 +378,7 @@ def mover_interval(
 
 def _groups(record: StudyRecord, property_rows: pd.DataFrame | None) -> Iterator[Group]:
     path = record.artifacts / "replicates.parquet"
-    if path.exists():
+    if row_file_exists(path):
         rows = read_rows(path)
         rows = rows.loc[rows["implementation"] == record.implementation]
         for (scenario, estimand), group in rows.groupby(["scenario", "estimand"], sort=True):
@@ -522,7 +530,7 @@ class _Study:
 
 def _load(record: StudyRecord) -> _Study:
     path = record.artifacts / "property-replicates.parquet"
-    committed = read_rows(path) if path.exists() else None
+    committed = read_rows(path) if row_file_exists(path) else None
     groups = list(_groups(record, committed))
     if interval_audit._stopping_rule_study(record):
         groups = [

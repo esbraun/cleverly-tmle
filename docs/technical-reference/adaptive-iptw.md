@@ -430,7 +430,7 @@ result on thirteen fits, two of them over repeated splits.
 | `diagnostics.truncation_curve` | supported on both axes, priced as refitting work. Each point is the fit at that bound, and the curve is descriptive ([Truncation curve](#truncation-curve)) |
 | `diagnostics.refute` | supported for every point test. [Refutation operations](validation-methods.md#refutation-operations) gives, under "Adaptive-propensity IPTW refutation", the readings that differ from TMLE |
 | `sensitivity.omitted_confounding`, `robustness_value`, `elements`, `benchmark`, `contour` | refused: `api_redirection` to TMLE. The bound needs an outcome regression |
-| `sensitivity.simulated_confounding` | supported on the arm axis: arm means, ATE, risk ratio and odds ratio, marginal or in a baseline stratum. A regime is refused ([X81](../roadmap.md#x81-adaptiveiptw-follow-ups) part (d)) |
+| `sensitivity.simulated_confounding` | supported on the arm axis (arm means, ATE, risk ratio and odds ratio) and on the regime axis (`ey_regime` and `ate_regime`, with each declared density frozen per row), marginal or in a baseline stratum. [The stress surface](validation-methods.md#simulated-common-cause-stress-surface) states the replay. The estimator fits no MSM, so an MSM request is `api_redirection` to TMLE (R3) |
 | `sensitivity.missingness`, `tipping_gamma` | refused: `api_redirection` to TMLE |
 
 ## Differences from `drtmle`

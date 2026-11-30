@@ -1,0 +1,211 @@
+{
+  "schema_version": 2,
+  "study": "Learned-rule omitted-variable bound limits",
+  "slug": "learned-rule-ovb-limits",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-learned-rule-ovb-limits",
+      "cleverly_version": "0.2.9",
+      "cleverly_commit": "a2a603df4338f239ae3f72e21a70b8705beab050",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "83aef5d141eef81dab3f8d6ada2cd29b513f15373809fed8887810270d15ab60"
+    },
+    "declared_stack": {
+      "versions": {
+        "python": "3.13.7",
+        "numpy": "2.4.6",
+        "scipy": "1.18.0",
+        "pandas": "3.0.5",
+        "scikit_learn": "1.9.0",
+        "joblib": "1.5.3"
+      },
+      "differences": {
+        "python": {
+          "declared": "3.13.7",
+          "ran": "3.13.14"
+        },
+        "numpy": {
+          "declared": "2.4.6",
+          "ran": "2.5.5"
+        },
+        "scipy": {
+          "declared": "1.18.0",
+          "ran": "1.18.1"
+        },
+        "pandas": {
+          "declared": "3.0.5",
+          "ran": "3.1.1"
+        },
+        "scikit_learn": {
+          "declared": "1.9.0",
+          "ran": "1.9.1"
+        },
+        "joblib": {
+          "declared": "1.5.3",
+          "ran": "1.6.0"
+        }
+      }
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 4000,
+    "n": 2000,
+    "seed": 20891284,
+    "resampling_seed": 20891285,
+    "publication_policy": "gated",
+    "truth_varies_by_replicate": true,
+    "failure_bound": {
+      "cleverly-learned-rule-ovb-limits": 0.01
+    },
+    "scenarios": {
+      "S1": [
+        "value_lower",
+        "value_upper"
+      ],
+      "S2": [
+        "value_lower",
+        "value_upper"
+      ],
+      "S3": [
+        "value_lower",
+        "value_upper"
+      ],
+      "S4": [
+        "s0_lower",
+        "s0_upper",
+        "s1_lower",
+        "s1_upper",
+        "s2_lower",
+        "s2_upper",
+        "all_lower",
+        "all_upper"
+      ],
+      "S6": [
+        "value_lower",
+        "value_upper",
+        "static0_lower",
+        "static0_upper",
+        "natural_lower",
+        "natural_upper"
+      ],
+      "S7": [
+        "optimal_lower",
+        "optimal_upper"
+      ]
+    },
+    "strengths": {
+      "calibration": {
+        "cf_y": 0.3,
+        "cf_d": 0.2,
+        "rho": 1.0
+      },
+      "necessity": {
+        "cf_y": 0.5,
+        "cf_d": 0.5,
+        "rho": 1.0
+      }
+    },
+    "level": "omitted_variable_bounds(..., level=0.975): each one-sided limit is one end of the two-sided 95% interval a row writes",
+    "fits": {
+      "S1": "TMLE(learned_rule=LearnedRule(), n_folds=10, cv_evaluation=True, targeting_scheme='pooled', g_bounds='auto') on the RM30 non_exceptional law",
+      "S2": "the same with cv_evaluation=False (_learned_rule_stacked_law, rows)",
+      "S3": "the same with repeats=5 (_learned_rule_split_mean_law)",
+      "S4": "_learned_rule_strata_law.fit at its unweighted bounded law: strata=['S'], V = 5",
+      "S5": "_learned_rule_intermediate_law.fit: intermediate='Z', both levels",
+      "S6": "the S1 fit with interventions=[Static(0), NaturalCourse()]",
+      "S7": "_learned_rule_optimal_law.fit with the known g",
+      "S8": "_learned_rule_arms_law.fit: three arms",
+      "S9": "_learned_rule_optimal_law.fit with the estimated g",
+      "S10": "the S1 fit with estimands=['ey_optimal_rule'], cross_fit=False, cv_evaluation=False"
+    },
+    "learners": "each law module's declared outcome and treatment learners",
+    "primary_row": "estimate = one end's center, psi +/- S * (the end's bias scale); std_error = the SD of the end's curve under the cell's variance rule; interval = both one-sided limits about the center at that SE under the estimate's interval rule (bound_limits), the end's own side clamped at its point end, which reproduces the reported one-sided limit",
+    "refusals": "read from SensitivityBounds.limit_refusal; a withheld property row (withheld=1, refusal=<key>) whose bands are not read, gated by each cell's refusal bound; a recorded failure (LimitRefused) in the primary phase",
+    "clamp": "read from SensitivityBounds.limit_clamped, and required only where the rebuilt read lies inside the point end of a limit on a non-point scale",
+    "refusal_bounds": {
+      "S1": 0.015,
+      "S2": 0.015,
+      "S3": 0.015,
+      "S4": 0.015,
+      "S5": 0.12,
+      "S6": 0.015,
+      "S7": 0.015
+    },
+    "truth": "per replication: refit every fold rule with the package's fit_on_rows, require the stored fold rule on every row, and integrate theta_n, sigma_0 and each fold rule's representer norm on the law module's own trapezoid grid; the upper end of the optimal value targets theta_s + S sigma_0 nu_sup (S7) or theta_s + S sigma_0 sqrt(M) (S9, S10)",
+    "scale_ordering": "nu_n <= nu_bar_n and nu2_sup <= M with the floor 1e-12; a violation raises and stops the run",
+    "fold_seed": "stream_seed(record, 'fold_partition', 'primary', scenario, replicate)",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/learned_rule_ovb_limits.py": "fbc230111bf57b9c2d9411d775d8cb25525848045a1fecfd778de48d8c210ac0",
+    "tests/studies/learned_rule_ovb_limits_properties.py": "a54fe1a8329c5569c3209d88cc95a90768542ba95dd4475fce94c1dfd9fc6c66",
+    "tests/studies/_learned_rule_ovb_limits_law.py": "29e868161635b451585290041c78b070f5cbd17999c10535a5aa9c1137d02ecb",
+    "tests/studies/_learned_rule_law.py": "e2db2a8cf5db1850c1d484f41fe2fd081a2ccf83c464abfcad0f093da840d7ab",
+    "tests/studies/_learned_rule_stacked_law.py": "f4e73a8b3191d8047fe360caeac641ac28249deea0d706717957db1461474601",
+    "tests/studies/_learned_rule_compositions_law.py": "e902d710039f83906540a22363e07de32a10ecaaaeac7d20063c9bc49bb681d3",
+    "tests/studies/_learned_rule_split_mean_law.py": "8ddaa94db417b41839028693f1e173e2b09771b6b49634fd22fa73aea72e0e74",
+    "tests/studies/_learned_rule_strata_law.py": "44a19286809afe234f89adb0a68dc638eba0b097f58c28233f82fe11f13c4073",
+    "tests/studies/_fold_evaluated_strata_law.py": "44dafa5f8ccee4c2e19ae397fc62b9713afec03e56590a92a886561860974234",
+    "tests/studies/_learned_rule_intermediate_law.py": "8a49ab41a3a533108042668cd6cd06c09629ad4ac18fe92015692de2448dea9e",
+    "tests/studies/_learned_rule_optimal_law.py": "c3f19cd0f97834cf3a04ae69c5f3b7aa1e5679b98d6fc5759fefc82fcf2cb711",
+    "tests/studies/_learned_rule_arms_law.py": "697a3998a66862c1b16a477d848184a459b3509304107bb34ed303ca5e9c8db0",
+    "tests/studies/fractional_glm.py": "aa9091c113f82c135a5479e2c16eb9ef3cf46b5e22f4d1188f21f60fb3f4dcbb",
+    "src/cleverly/sensitivity/omitted_variable.py": "62f4b3f45b8be1cda7b4de27df6d518a7df73632dda05894c046ca3949018c40",
+    "src/cleverly/sensitivity/_rule_bound.py": "cafe09d3ba31792e6066f6ae8a9fdab6a70ce7487fe1b7c295e9cc33808bfe51",
+    "src/cleverly/sensitivity/_limits.py": "e7a6cce1595e4141cdeeb042f3c50c5e0dd05bba0d927aa3022e0afd2fd28b7c",
+    "src/cleverly/estimators/tmle.py": "22fc42001d42825670fef4651d22b90823c9efac7fc3ee836e7fff6a3dec6e08",
+    "src/cleverly/estimators/_nuisance.py": "15e655de1629e047705db31056402632620d48ad36d3d63342eb727dee3d1cba",
+    "src/cleverly/interventions/learned.py": "08fa09f8c87b89ea486c89f13ba1c28cd3e47139cf28f0eab37ff9ddbdfa3e16",
+    "src/cleverly/inference/cluster.py": "2b2257fc1941ca4a4827a71abbe8d2db8bd9bca9e92ce2c5b19cb4b434dbd26f",
+    "src/cleverly/learners/crossfit.py": "ddbcd520291c144e06960ab526662855f6749727a9cd67603403cd09bd334c67",
+    "src/cleverly/_support.py": "91b04ab069814ae57f08db8672404cc99de5ea2125b56af8f997661ecf219996",
+    "src/cleverly/validation/_interpretation.py": "f72e116de206ede77b4c5a8b3d230e1d3c07a35dd1f170036460e7ca4367b960",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "0983217d38df582900a498db61afd9f6c63a2758ed190abf415c0c91d95fc3ab",
+    "tests/studies/evidence/property_verdicts.py": "91f9f50df353faf0e9024efbbe868bd0fcd277b4cb1bb1ded03a9fae7103d1f2",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "9e477e15c635de8afeb1217b79e29538a05d46aa9c54bd65f088fe4e92df8b5b",
+    "summary.csv": "69d5dfa4281ab6c4b2e7e10e7468c7962e3047f52ff0caf88328d1a86f53abb7",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "74ce58177abcae3b818bcb8abd54f09ff0b1962ce21157da2c49a23e10291fb4",
+    "property-replicates.parquet": "e36ac8708414d450656f18b41748db21d19cb88b6a06ae771e95869301f77dec",
+    "properties.csv": "e780329571ec109e07febb6fc8994f7c32b503cd9d6b5c6b64bc73dbc9f017b9",
+    "harness.csv.gz": "fa715336ccf35072ee64266b1b656c73a157530db029829097a6151832a92bb3"
+  }
+}

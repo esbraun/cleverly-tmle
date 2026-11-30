@@ -1,22 +1,22 @@
 === refuter-calibration-longitudinal declared run
-command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/refuter_calibration_longitudinal/regenerate.py --output /tmp/sd-run --jobs 4
-commit: 1d54083183b878e7e4f17efc864d96a6ab1797f9; upstream 1d54083183b878e7e4f17efc864d96a6ab1797f9
+command: /home/user/cleverly-tmle/.venv/bin/python tests/canonical/refuter_calibration_longitudinal/regenerate.py --output /root/fix7-d-refuter_calibration_longitudinal-run-1 --jobs 4
+commit: 133c7870ed57616d3be36390d6a76a64497aa6a1; upstream 133c7870ed57616d3be36390d6a76a64497aa6a1
 clean tree: True
-cleverly 0.1.5 from /home/user/cleverly-tmle/src/cleverly/__init__.py
-python 3.13.16; numpy 2.5.4; scipy 1.18.1; pandas 3.1.0; scikit-learn 1.9.1; joblib 1.6.0
-installed distributions: 118, sha256 f1b331a7a053ef2e25217e19b5fe21e351fe96cc5fa70fa4421d1f8282ee636e
+cleverly 0.2.9 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 bb9eb63db07dc0b627f7b98803baea54f200738789af9d71a5472283fef5aafc
 threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 cores: 4
-started: 2026-10-22T18:09:29+00:00
-finished: 2026-10-22T18:20:50+00:00
-wall seconds: 681.7
+started: 2026-11-29T11:07:56+00:00
+finished: 2026-11-29T11:17:30+00:00
+wall seconds: 574.4
 exit code: 0
-sha256 cells.csv: e597d9844d87c485154f17e86e873a485a0625cc4e485b71eb5ee5ed268de222
+sha256 cells.csv: b2e92624523763ff5f4547308cddc7020e038a794944138ad43e28d307022c37
 sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
-sha256 manifest.json: d82c7d1cd27776b9915135148f26a7c973de14642e4435a2df1a71585690031d
-sha256 performance-tests.csv: f4f29d492f10dbbf9b14f269252d0b48f92dcec47d240d4a859447b74b4070e9
-sha256 properties.csv: 68046594351d3e74bc5380393fa60214425a5ffed9a3537b987e3977c49e0d6b
-sha256 property-replicates.parquet: 2b7f01a86cc94d08a4f58b534d4973f7d93590cc4cf2e81191712796fb306c2b
-sha256 replicates.parquet: e16d6c2b2f60c44c2d2a5f3be7388f326521939904359dbacbcd6caf4ab60258
-sha256 summary.csv: fc6e7944d3877f2faab99574276c6e287817230a5c83406a353782cab68975c5
+sha256 manifest.json: b2b904ee71a2755bd0d5f30652fd29e3ca2d4ae22710f62d89b9c88b862023fc
+sha256 performance-tests.csv: 9746036c2526a87101988eb3991b27c0f83c447a57221f7fce12febac40b89ab
+sha256 properties.csv: fcb7efb8454895b4832beea6792e4623e15086825c572e82c38a1a316ead2803
+sha256 property-replicates.parquet: f755e28517f60d53b4ee410fcf3ae1e1356f395aae8743eff402bf708ee92602
+sha256 replicates.parquet: 8ca6ef97bc74c40baf565772e15300d95fc29b817e369d4002ab1ba8dece1037
+sha256 summary.csv: 0546249b54dddc26fc62d4fbf3f06fcc84186f3eacc5bd59ea23793bcad29b86
 

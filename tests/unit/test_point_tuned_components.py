@@ -22,7 +22,6 @@ policy assigns, ``A`` set to its boundary and to its last moved dose.
 from __future__ import annotations
 
 import importlib
-import re
 import warnings
 from dataclasses import replace
 from typing import Any
@@ -45,7 +44,6 @@ from cleverly.interventions import (
     Shift,
     SupportBoundary,
 )
-from cleverly.interventions.tuning import tuned_cap_at_atoms
 from cleverly.learners import density_ratio as density_ratio_module
 
 from .. import law_v_joint as lv
@@ -457,17 +455,75 @@ def test_a_tuned_categorical_point_component_is_refused(frame: Any) -> None:
         _fit([policy], frame, n_folds=1)
 
 
-def test_a_tuned_point_component_with_declared_atoms_is_refused(frame: Any) -> None:
+def _atom_point() -> JointPolicy:
+    """X75 T75-a6: two branches (0.3, 0.7) that each apply the tuned map of ``A``."""
+    from cleverly.interventions import Randomizer
+
+    tuned = Shift(1.0, cap=DoseQuantile(0.75), target="population")
+    return JointPolicy(
+        "atoms",
+        components={"x": {"F": _flag(1.0), "A": tuned}, "y": {"F": _flag(0.0), "A": tuned}},
+        randomizer=Randomizer(("x", "y"), (0.3, 0.7)),
+        policy_kind="known",
+    )
+
+
+def _atom_frame(frame: pd.DataFrame) -> pd.DataFrame:
     data = frame.copy()
     data.loc[data.index[::5], "A"] = 0.0
-    text = tuned_cap_at_atoms("component 'A' of the treatment", (0.0,)).message()
-    head, tail = text.split("of the treatment", 1)
-    pattern = re.escape(head + "of the treatment") + ".*" + re.escape(tail)
-    with pytest.raises(CapabilityError, match=pattern), warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        TMLE(policies=[_point()], n_folds=2, cross_fit=False, **_settings()).fit(
-            data, dose_atoms={"A": (0.0,)}, **COLUMNS
+    return data
+
+
+def _atom_term(data: pd.DataFrame, probes: Any, *, keep_atoms: bool = False) -> np.ndarray:
+    """T75-a6 longhand: the component's ``f_c`` and the kernel without its atom rows."""
+    x = data["A"].to_numpy()
+    n = x.size
+    on = x == 0.0
+    theta = np.quantile(x, 0.75, method="inverted_cdf")
+    h = _silverman(x[~on])
+    density = float(np.sum(stats.norm.pdf((theta - x[~on]) / h)) / (h * n))
+    influence = -((x <= theta).astype(float) - 0.75) / density
+    gap = x - (theta - 1.0)
+    use = np.ones(n, dtype=bool) if keep_atoms else ~on
+    hk = _silverman(gap[use])
+    kernel = np.where(use, stats.norm.pdf(gap / hk) / hk, 0.0)
+    derivative = sum(
+        p
+        * float(
+            np.mean(
+                kernel * (probes[f"tuned0:0:{slot}:boundary"] - probes[f"tuned0:0:{slot}:edge"])
+            )
         )
+        for slot, p in ((0, 0.3), (1, 0.7))
+    )
+    return influence * derivative
+
+
+def test_t75_a6_a_tuned_point_component_with_a_held_atom_drops_the_atom_rows(
+    frame: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T75-a6 (X75 part (a)): at a component with a held atom the curve's term is the
+    component's sub-density and the kernel without the atom rows, one term per branch."""
+    data = _atom_frame(frame)
+    theta = float(np.quantile(data["A"], 0.75, method="inverted_cdf"))
+    assert 0.0 < theta < 1.0  # A1, and the atom's image 1 stays above the cap (R-b3)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = (
+            TMLE(policies=[_atom_point()], n_folds=2, cross_fit=False, **_settings())
+            .fit(data, dose_atoms={"A": (0.0,)}, **COLUMNS)
+            .single()
+        )
+    probes = result.nuisance.outcome_probes
+    expected = _atom_term(data, probes)
+    np.testing.assert_allclose(result.nuisance.policies.curve_terms[:, 0], expected, atol=1e-10)
+    assert np.std(expected) > 1e-3
+    # M75-a6: atom rows kept in the component's continuous kernel move the term.
+    wrong = _atom_term(data, probes, keep_atoms=True)
+    assert float(np.max(np.abs(wrong - expected))) > CAUGHT
+    # M75-a6b: the component's f_c normalised by the non-atom weight.
+    share = 1.0 - float(np.mean(data["A"].to_numpy() == 0.0))
+    assert float(np.max(np.abs(expected * share - expected))) > CAUGHT
 
 
 def test_a_point_tuner_reads_only_what_its_map_reads(frame: Any) -> None:

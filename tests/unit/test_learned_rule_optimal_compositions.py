@@ -75,7 +75,6 @@ from cleverly.interventions import LearnedRule, Static
 from cleverly.interventions.learned import (
     CONTRAST_TARGETS,
     OPTIMAL_CONTRAST_TARGET,
-    OPTIMAL_RULE_BENCHMARK_REFUSAL,
     OPTIMAL_RULE_TARGET,
     freeze_learned_rule,
     frozen_rule_replay,
@@ -1030,7 +1029,8 @@ class TestTheSensitivityAnalysesOfEachComposition:
         (W15) checks each side against the learned-rule bound of the same setting."""
         _, optimal = _pairs(name)
         assert fit_wide_bound_refusal(optimal) is None
-        assert benchmark_refusal(optimal, ["W2"]) is OPTIMAL_RULE_BENCHMARK_REFUSAL
+        # The uniform benchmark is defined on every composition (X11 (n2)).
+        assert benchmark_refusal(optimal, ["W2"]) is None
 
     @pytest.mark.parametrize("name", SENSITIVITY_COMPOSITIONS)
     def test_the_replay_meets_no_refusal_of_the_optimal_rule(self, name: str) -> None:

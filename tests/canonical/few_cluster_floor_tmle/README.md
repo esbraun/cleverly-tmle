@@ -21,9 +21,10 @@ Registered. The declared run (artifacts `d4fbd52e`) took 15.3 hours on 4 cores. 
 reads ship in `CLUSTER_INTERVAL_FLOORS` for the ATE: in-sample TMLE 6, fold-evaluated TMLE 8,
 cross-fitted DR-TMLE with a declared mechanism 8 and in-sample LTMLE 6 (for the always-treat
 versus never-treat contrast). Every other estimate keeps the default floor of its kind. The
-stacked family keeps 10: the d5 IID control is red at 10 clusters, and
-`X54-stacked-d5-redeclaration` holds it. Every other red cell lies below its estimate's floor,
-and `X54-cluster-floor` holds it. The property differential reads the committed rows.
+stacked family keeps 10. The d5 IID control red at 10 clusters is a study defect (the
+exact-propensity bounds on a fitted mechanism); `X54-cluster-floor` holds it as `superseded (study
+defect)`, and `few-cluster-floor-stacked` re-measures the family. Every other red cell lies below
+its estimate's floor, and `X54-cluster-floor` holds it. The property differential reads the committed rows.
 `regenerate.py` holds the declaration: the gates,
 the floor rule, the part (c) decision, the measured budget and the red-cell readings, owned by
 `X54-cluster-floor` in `docs/roadmap.md`.

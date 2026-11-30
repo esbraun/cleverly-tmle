@@ -34,6 +34,7 @@ from ._inference_status import (
     STATUS_RECORDS,
     cluster_interval_floor,
     longitudinal_floor_family,
+    measured_truncation,
     point_floor_family,
     supplies_inference,
 )
@@ -59,6 +60,7 @@ __all__ = [
     "T_BAND_OPTION",
     "UNCLASSIFIED",
     "UNMEASURED_BAND_OPTION",
+    "UNMEASURED_TRUNCATION",
     "BandOption",
     "BandShape",
     "Classification",
@@ -380,15 +382,16 @@ class SupportKey:
         the ``step_bound`` (``"none"``, ``"search"`` or ``"fixed"``) and the reported
         ``iterate``; under ``stopping="relative"`` those two read ``"none"`` and ``"last"``,
         because the walk then stops only at a solved score equation. A point key on the policy
-        axis holds the policy density ``ratio``, and ``tuned_cap`` when a policy has a cap tuned
-        on the data. A longitudinal key holds the inverse-probability ``normalization``, the
-        policy density ``ratio``, the ``survival_model``, the hazard ``targeting`` algorithm,
-        the ``isotonic`` projection, whether the fit declares ``node_bounds``, the
+        axis holds the policy density ``ratio``, ``tuned_cap`` when a policy has a cap tuned
+        on the data, and ``fitted_policy`` when a policy is fitted on each fold. A
+        longitudinal key holds the inverse-probability ``normalization``, the policy density
+        ``ratio``, the ``survival_model``, the hazard ``targeting`` algorithm, the
+        ``isotonic`` projection, whether the fit declares ``node_bounds``, the
         ``hazard_pooling``, whether it declares a ``ratio_trim``, whether the data declare a
-        ``markov_order``, whether a regimen has a ``tuned_cap``, the ``stopping``,
-        ``step_bound`` and ``iterate`` of a point key, and ``later_covariates``: whether a
-        hazard fit (``survival_model="hazard"``) has a covariate block at a node after the
-        first. No key holds the band's
+        ``markov_order``, whether a regimen has a ``tuned_cap`` or a ``fitted_policy``, the
+        ``stopping``, ``step_bound`` and ``iterate`` of a point key, and
+        ``later_covariates``: whether a hazard fit (``survival_model="hazard"``) has a
+        covariate block at a node after the first. No key holds the band's
         ``multiplier_kind`` or ``band_scale``: pointwise inference never reads them, so they
         are checked against the row's ``band_options`` by :func:`band_support` alone.
     """
@@ -514,6 +517,7 @@ def floor_family(key: SupportKey) -> str | None:
             repeated=repeated,
             known_mechanism="known_mechanism" in key.qualifiers,
             foldwise=dict(key.options).get("reduced_crossfit") == "foldwise",
+            truncation_measured=UNMEASURED_TRUNCATION not in key.qualifiers,
         )
     return longitudinal_floor_family(
         key.engine[0] if key.engine else "",
@@ -702,7 +706,15 @@ ADAPTIVE_MEASURED: Final[str] = "adaptive_nuisance_measured"
 #: Qualifiers that a row which does not declare them still covers. Each records a property of
 #: the fit that a registered study reads as a measured limit, not as a configuration the rows
 #: must name.
-SOFT_QUALIFIERS: Final[frozenset[str]] = frozenset({ADAPTIVE_NUISANCE, ADAPTIVE_MEASURED})
+#: The qualifier of a stacked TMLE fit that estimates its treatment mechanism and truncates it at
+#: a fixed bound narrower than ``few-cluster-floor-stacked`` measured
+#: (:func:`~cleverly._inference_status.measured_truncation`): its floor family is ``None``, so
+#: the fit keeps the default point floor.
+UNMEASURED_TRUNCATION: Final[str] = "unmeasured_truncation"
+
+SOFT_QUALIFIERS: Final[frozenset[str]] = frozenset(
+    {ADAPTIVE_NUISANCE, ADAPTIVE_MEASURED, UNMEASURED_TRUNCATION}
+)
 
 #: The theory reason of an in-sample ``t``-tier fit with an adaptive nuisance learner.
 ADAPTIVE_IN_SAMPLE_REASON: Final[str] = (
@@ -1152,16 +1164,35 @@ def point_interval_floor(estimator: Any, data: Any) -> int:
         The floor of the fit's floor family, or
         :data:`~cleverly._inference_status.DEFAULT_POINT_INTERVAL_CLUSTERS`.
     """
+    return cluster_interval_floor(point_fit_floor_family(estimator, data), longitudinal=False)
+
+
+def point_fit_floor_family(estimator: Any, data: Any) -> str | None:
+    """The floor family of a point-treatment fit, read from its configuration before any learner.
+
+    Parameters
+    ----------
+    estimator : TMLE
+        The estimator, as constructed.
+    data : CausalData
+        The prepared data.
+
+    Returns
+    -------
+    str or None
+        A key of :data:`~cleverly._inference_status.CLUSTER_INTERVAL_FLOORS`, or ``None`` for a
+        configuration no floor study measured.
+    """
     method = str(getattr(estimator, "_assessment_method", type(estimator).__name__))
     foldwise = getattr(estimator, "_foldwise", None)
-    family = point_floor_family(
+    return point_floor_family(
         method,
         point_scheme(estimator),
         repeated=getattr(estimator, "repeats", 1) != 1,
         known_mechanism=divides_by_declaration(data),
         foldwise=bool(foldwise()) if callable(foldwise) else False,
+        truncation_measured=measured_truncation(getattr(estimator, "g_bounds", "auto")),
     )
-    return cluster_interval_floor(family, longitudinal=False)
 
 
 def point_key(
@@ -1222,6 +1253,16 @@ def point_key(
         qualifiers.add("strata")
     if divides_by_declaration(data):
         qualifiers.add("known_mechanism")
+    if (
+        scheme == "stacked"
+        and str(getattr(estimator, "_assessment_method", type(estimator).__name__)) == "tmle"
+        and not divides_by_declaration(data)
+        and not measured_truncation(getattr(estimator, "g_bounds", "auto"))
+    ):
+        # X54 part (j): the stacked floor holds for an estimated mechanism at the bounds
+        # few-cluster-floor-stacked measured. The qualifier keeps the dependence tier on the
+        # default floor, as point_fit_floor_family keeps the stamped status.
+        qualifiers.add(UNMEASURED_TRUNCATION)
     if estimates_declared_tilt(data):
         # ``mechanism_law="sample"`` beside tilting weights: the mechanism is the declaration
         # times a weighted classification, a construction of its own, so only a row of a study
@@ -1315,12 +1356,26 @@ def point_key(
             options["density_learner"] = density_learner_signature(estimator.treatment_learner)
             options["density_bins"] = getattr(estimator, "density_bins", None)
         from .estimators._tuned_policies import declares_tuned
+        from .interventions.policy import declares_fitted, tuned_maps
 
-        if declares_tuned(tuple(getattr(estimator, "policies", None) or ())):
-            # A cap tuned on the data adds a derivative term to the curve. No point study fits
-            # one (the tuned-cap study, mtp-tuning, is longitudinal), so a row of declared caps
-            # never covers it.
+        declared = tuple(getattr(estimator, "policies", None) or ())
+        if declares_tuned(declared):
+            # A cap tuned on the data adds a derivative term to the curve, so a row of declared
+            # caps never covers it. Only the point-mtp-tuning rows (X75) do.
             options["tuned_cap"] = True
+            atoms = data.component_atoms if data.treatment_components is not None else {}
+            if any(
+                (data.dose_atoms if component is None else atoms.get(component))
+                for policy in declared
+                for component, _, _ in tuned_maps(policy)
+            ):
+                # The tuner and the derivative term read the atoms apart (X75 part (a)), so a
+                # row of a tuned cap on a dose with no atoms never covers it.
+                options["tuned_atoms"] = True
+        if declares_fitted(declared):
+            # A fitted policy is a fold-average parameter (X75 part (e)), so a row of
+            # declared policies never covers it.
+            options["fitted_policy"] = True
 
     key = SupportKey(
         kind="point",
@@ -1419,6 +1474,29 @@ def _resolved_ratio(estimator: Any, data: Any) -> str:
     return str(route(data).route)
 
 
+def declares_dose_atoms(data: Any) -> bool:
+    """Whether any node of a panel declares a dose atom, a vector node's components included.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared panel.
+
+    Returns
+    -------
+    bool
+        ``True`` if a node, or a component of a vector node, has a declared atom.
+    """
+    for node in getattr(data, "dose_atoms", ()) or ():
+        for entry in node:
+            if isinstance(entry, tuple) and len(entry) == 2 and isinstance(entry[0], str):
+                if entry[1]:
+                    return True
+            else:
+                return True
+    return False
+
+
 def longitudinal_key(
     estimator: Any,
     data: Any,
@@ -1430,6 +1508,8 @@ def longitudinal_key(
     has_msm: bool,
     regimen_kinds: Iterable[str],
     tuned_cap: bool = False,
+    tuned_atoms: bool = False,
+    fitted_policy: bool = False,
     separable_first: int | None = None,
 ) -> tuple[SupportKey, dict[str, type | None]]:
     """The key and the learner classes of a longitudinal fit.
@@ -1458,6 +1538,13 @@ def longitudinal_key(
     tuned_cap : bool, default False
         Whether a regimen has a policy cap tuned on the data. The cap adds a derivative term to
         the curve, so only a row of a tuned-cap study covers it.
+    tuned_atoms : bool, default False
+        Whether a tuned cap moves a dose with declared atoms. The tuner's influence function
+        and the derivative term then read the continuous part and the atoms apart (X75 part
+        (a)), so only a row of a study at atoms covers it.
+    fitted_policy : bool, default False
+        Whether a regimen has a :class:`~cleverly.interventions.FittedPolicy` node, a
+        fold-average parameter that only a row of a fitted-policy study covers.
     separable_first : int or None, default None
         The cause a ``Separable`` regimen counts first, as its 1-based position among the
         data's causes, or ``None`` without one. Swapping the order changes which hazard the
@@ -1475,9 +1562,30 @@ def longitudinal_key(
             (data.node_kind(time), node) for time, node in enumerate(data.treatment_levels, 1)
         )
     )
+    engine = getattr(estimator, "_support_engine", None) or (str(estimator._estimator),)
+    ratio = _resolved_ratio(estimator, data)
+    # As on the point key (X121): the interval of the density route reads the fitted density
+    # ratio at each dose node. In sample a learned density adds error the influence-curve SE
+    # omits, so a row of a known density never covers a learned one. Out of fold the interval
+    # also depends on the learner's settings and bins, so a row covers only those it measured.
+    density_route = (
+        ratio == "density"
+        and engine in (("tmle",), ("sdr",))
+        and any(kind in ("continuous", "mixed") for kind in levels)
+    )
+    density_family: tuple[tuple[str, Any], ...] = (
+        (
+            ("density_learner", density_learner_signature(estimator.treatment_learner)),
+            ("density_bins", getattr(estimator, "density_bins", None)),
+        )
+        if density_route and cross_fitted
+        else (("density_learner_family", density_learner_family(estimator.treatment_learner)),)
+        if density_route
+        else ()
+    )
     key = SupportKey(
         kind="longitudinal",
-        engine=getattr(estimator, "_support_engine", None) or (str(estimator._estimator),),
+        engine=engine,
         family=frozenset(
             (
                 outcome_kind,
@@ -1520,7 +1628,8 @@ def longitudinal_key(
         ),
         options=(
             ("normalization", _option(estimator._normalization())),
-            ("ratio", _option(_resolved_ratio(estimator, data))),
+            ("ratio", _option(ratio)),
+            *density_family,
             ("survival_model", _option(estimator.survival_model)),
             ("targeting", _option(estimator.targeting)),
             ("isotonic", _option(estimator.isotonic)),
@@ -1528,7 +1637,13 @@ def longitudinal_key(
             ("hazard_pooling", _option(getattr(estimator, "hazard_pooling", "node"))),
             ("ratio_trim", getattr(estimator, "ratio_trim", None) is not None),
             ("markov_order", getattr(data, "markov_order", None) is not None),
+            # A node with declared atoms reads its law as atoms and a continuous part, and a
+            # policy can move mass between atoms, whether or not that node's cap is tuned, so
+            # only a row of a study at atoms covers it (X75).
+            ("dose_atoms", declares_dose_atoms(data)),
             ("tuned_cap", tuned_cap),
+            ("tuned_atoms", tuned_atoms),
+            ("fitted_policy", fitted_policy),
             *_stopping_options(estimator).items(),
             # A hazard fit with a covariate block at a node after the first runs the backward
             # pass (X70 parts (b1) and (b2)), a different estimator from the baseline hazard
@@ -2414,6 +2529,8 @@ def classify_longitudinal_fit(
     has_msm: bool,
     regimen_kinds: Iterable[str],
     tuned_cap: bool = False,
+    tuned_atoms: bool = False,
+    fitted_policy: bool = False,
     separable_first: int | None = None,
 ) -> Classification | None:
     """Classify a longitudinal fit before any mechanism is fitted.
@@ -2442,6 +2559,10 @@ def classify_longitudinal_fit(
         The kinds of regimen the fit reports: members of :data:`REGIMEN_KINDS`.
     tuned_cap : bool, default False
         Whether a regimen has a policy cap tuned on the data.
+    tuned_atoms : bool, default False
+        Whether a tuned cap moves a dose with declared atoms.
+    fitted_policy : bool, default False
+        Whether a regimen has a fitted-policy node.
     separable_first : int or None, default None
         The 1-based position of the cause a ``Separable`` regimen counts first, or ``None``.
 
@@ -2461,6 +2582,8 @@ def classify_longitudinal_fit(
             has_msm=has_msm,
             regimen_kinds=regimen_kinds,
             tuned_cap=tuned_cap,
+            tuned_atoms=tuned_atoms,
+            fitted_policy=fitted_policy,
             separable_first=separable_first,
         )
         classification = classify_key(key, learners)

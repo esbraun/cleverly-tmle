@@ -1783,8 +1783,9 @@ def simulated_confounding(
     result : TMLEResult
         Replayable backdoor-identified binary-treatment ATE, ATT, ATC, counterfactual
         mean, risk ratio, odds ratio, population attributable contrast, or continuous
-        modified-policy fit. Ordinary binary TMLE also supports fixed regime means,
-        regime contrasts, and incremental means and contrasts. Ordinary TMLE also supports
+        modified-policy fit. Ordinary binary TMLE and ``AdaptiveIPTW`` also support fixed
+        regime means and regime contrasts, and ordinary binary TMLE supports incremental
+        means and contrasts. Ordinary TMLE also supports
         binary and continuous MSM coefficients under any registered link.
         Baseline strata require estimator support for their targeting. A
         ``ContinuousSurvivalResult`` that holds its estimator and data is replayed in
@@ -1904,8 +1905,9 @@ def simulated_confounding(
     A binary fit replays under an estimator whose class declares
     ``simulated_confounding_replay = True``: ``TMLE``, ``CTMLE``, ``DRTMLE`` and
     ``AdaptiveIPTW``.
-    Binary ordinary TMLE supports a fixed regime of any class whose density is declared
-    known, such as Static, Rule, and Stochastic. The operation validates declared policy
+    Binary ordinary TMLE and ``AdaptiveIPTW`` support a fixed regime of any class whose
+    density is declared known, such as Static, Rule, and Stochastic. ``AdaptiveIPTW`` fits no
+    MSM, so its MSM request is redirected to TMLE. The operation validates declared policy
     arrays against every stored cross-fitting draw and freezes those arrays on the original
     baseline rows.
     MSMs support every link registered in ``cleverly.msm.LINKS`` for binary and

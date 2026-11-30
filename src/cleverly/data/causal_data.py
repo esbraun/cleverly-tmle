@@ -2232,12 +2232,24 @@ class CausalData:
         """
         return frame_from_dict(payload, backend=self.backend)
 
-    def to_frame(self) -> Any:
+    def to_frame(self, rows: BoolArray | None = None) -> Any:
         """Round-trip the validated data back into a dataframe.
 
         The frame uses the backend the data arrived in (pandas when it arrived as
         numpy arrays), which makes it easy to inspect exactly what the estimator
         saw after encoding and validation.
+
+        Parameters
+        ----------
+        rows : ndarray of bool or None
+            ``(n,)`` the rows to keep, in their order; every row by default.  A fitted
+            policy's ``fit`` reads a fold's training rows this way
+            (:class:`~cleverly.interventions.FittedPolicy`).
+
+        Returns
+        -------
+        dataframe
+            The outcome, the treatment, the encoded covariates, and the declared columns.
         """
         payload: dict[str, Any] = {self.outcome_name: self.outcome}
         if self.is_vector_treatment:
@@ -2258,6 +2270,9 @@ class CausalData:
             payload[self.intermediate_name or "Z"] = self.intermediate
         if self.source is not None:
             payload[self.source_name or "S"] = self.source.astype(float)
+        if rows is not None:
+            keep = np.asarray(rows, dtype=bool)
+            payload = {name: np.asarray(column)[keep] for name, column in payload.items()}
         return frame_from_dict(payload, backend=self.backend)
 
     def _component_columns(self) -> dict[str, Any]:

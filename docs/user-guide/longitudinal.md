@@ -370,15 +370,16 @@ degrees of freedom of the interval. Below 40 clusters the interval comes from a 
 with the cluster count minus 2 degrees of freedom, which widens it. Below 3 clusters the fit
 reports no interval.
 
-How few clusters an interval can rest on depends on the estimate. A simulation study measured this
+How few clusters an interval can rest on depends on the estimate. Simulation studies measured this
 difference, on a cross-fitted fit with two time points, dropout and parametric models such as these,
-at every count from 4 clusters, so it reads `supported` here. With the default learner library, or
-for any other estimate such as each plan's own mean from `RegimeMean`, the fit reads
-`experimental` below 20 clusters.
-[Few clusters](../technical-reference/inference.md#few-clusters) gives the floor for each kind of
-fit, and the
+at every count from 4 clusters, so it reads `supported` here. They measured the mean under each of
+the two plans, which `RegimeMean` reports, from 9 clusters. With the default learner library, or
+for any other estimate such as a plan that depends on `L2`, the fit reads `experimental` below 20
+clusters. [Few clusters](../technical-reference/inference.md#few-clusters) gives the floor for each
+kind of fit, and the
 [few-cluster floor study](../technical-reference/method-evidence/few-cluster-floor-cross-fitted-ltmle.md)
-holds the measurements.
+and the [plan-mean study](../technical-reference/method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md)
+hold the measurements.
 
 The second line uses `cluster_variance="jackknife"`, which refits the whole analysis once for each
 clinic left out, here 12 times, and reads the standard error from the spread of those refits. Its

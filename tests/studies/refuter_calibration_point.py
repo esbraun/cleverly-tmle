@@ -218,7 +218,7 @@ PROPERTY_CELLS = {
 #: The primary phase: the T1 and T2 fits' ATE against its exact truth. It is a sanity row on
 #: the law; no verdict of this study reads it.
 SCENARIOS = {"gaussian": ("ate",), "binomial": ("ate",)}
-PRIMARY_REPLICATES = 200
+PRIMARY_REPLICATES = 1_000
 
 STUDY = StudyRecord(
     name="point-treatment refutation verdict rules",

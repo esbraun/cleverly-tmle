@@ -410,6 +410,12 @@ ROUTES: dict[
         lambda: lawp.sample(240, 11),
         TUNED_COLUMNS,
     ),
+    # X75 part (b): one tuner per stratum, in sample and on each fold's training rows.
+    "tuned_cap_learner_strata": (
+        _tuned(lambda: _tuner_learner("tuner")),
+        lambda: lawp.sample(240, 11).assign(S=lambda f: (f["W"] > 0).astype(int)),
+        {**TUNED_COLUMNS, "covariates": ["W", "S"], "strata": ["S"]},
+    ),
     "bootstrap_no_binding_cap": (lambda: _plain(n_bootstrap=2), _linear_frame, COLUMNS),
     "bootstrap_repeats": (lambda: _plain(n_bootstrap=2, repeats=2), _linear_frame, COLUMNS),
     "cde_bootstrap": (

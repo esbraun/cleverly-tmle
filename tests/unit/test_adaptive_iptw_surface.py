@@ -156,13 +156,19 @@ def test_the_ambiguous_accessors_raise_what_a_tmle_fit_raises() -> None:
             getattr(tmle, name)()
 
 
-def test_the_outcome_regression_rows_refuse_by_name_on_every_fit(result: Any) -> None:
-    """No fit has an outcome regression, so the rows that read one refuse on all of them.
+def test_the_point_rows_run_and_the_outcome_bound_rows_refuse_on_every_fit(result: Any) -> None:
+    """The two point rows that compute run on every fit; the outcome-bound rows refuse.
 
-    The truncation curve reads none: it retargets the propensity and refits the reduced
-    regressions at each bound, so its row is available on every fit, priced as a refit.
+    ``refute`` refits the estimator itself and reads no outcome regression, so its row is
+    available on every fit (X82 part I); a bare request defers only on the estimand. The
+    truncation curve retargets the propensity and refits the reduced regressions at each
+    bound, so its row is available on every fit, priced as a refit. The sensitivity bounds
+    read an outcome regression, which no fit has, so they refuse by name.
     """
-    assert not result.diagnostics.capability("refute").available
+    refute_row = result.diagnostics.capability("refute")
+    assert refute_row.available or refute_row.status.value == "deferred", refute_row
+    if not refute_row.available:
+        assert refute_row.requires_arguments == ("estimand",), refute_row
     curve = result.diagnostics.capability("truncation_curve")
     assert curve.available
     assert (curve.execution, curve.cost) == ("refit", "expensive")
