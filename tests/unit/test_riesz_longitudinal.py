@@ -513,7 +513,21 @@ def _unpenalized(observed: Any, intervened: Any, weights: Any, units: Any, **_: 
     rho = np.linalg.lstsq(gram, moment, rcond=None)[0]
     p = observed.shape[1]
     return DirectFit(
-        np.ones(p), rho, 0.0, 0.0, 1.0, len(weights), "theorem", 0, True, 1, (0.0,), (), None, ()
+        np.ones(p),
+        rho,
+        0.0,
+        0.0,
+        1.0,
+        len(weights),
+        "theorem",
+        0,
+        True,
+        True,
+        1,
+        (0.0,),
+        (),
+        None,
+        (),
     )
 
 

@@ -804,6 +804,9 @@ _SAFE = {
     ("riesz/direct.py", "default_rng([0 if seed is None"): (
         "list seed: the draw's seed with the outer fold and member, so inner folds are fixed"
     ),
+    ("riesz/longitudinal.py", "default_rng("): (
+        "list seed: the draw's seed with the outer fold and stage, so inner folds are fixed"
+    ),
     ("inference/bootstrap.py", "default_rng(draw.sequence)"): "spawned sequence",
     ("survival/engine.py", "default_rng(sequence)"): "a bootstrap draw's spawned sequence",
     ("validation/_seeds.py", "SeedSequence(root)"): "validated root",
