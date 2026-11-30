@@ -250,7 +250,17 @@ def test_every_keeping_estimator_is_covered_or_refused() -> None:
     from cleverly.survival import ContinuousLongitudinalTMLE, ContinuousSurvivalTMLE
 
     covered = {TMLE, DRTMLE, AdaptiveIPTW, DoseResponseTMLE, EPEstimator, StructuralNestedMean}
-    refused = {*REFUSED, CTMLE, ContinuousSurvivalTMLE, ContinuousLongitudinalTMLE}
+    from cleverly.estimators.mediation import MediationTMLE
+
+    # MediationTMLE takes no keep_learners keyword, and its method route refuses the option
+    # (tests/unit/test_mediation_refusals.py).
+    refused = {
+        *REFUSED,
+        CTMLE,
+        ContinuousSurvivalTMLE,
+        ContinuousLongitudinalTMLE,
+        MediationTMLE,
+    }
     public = {
         value
         for module in (cleverly, cleverly.estimators, cleverly.longitudinal, cleverly.survival)

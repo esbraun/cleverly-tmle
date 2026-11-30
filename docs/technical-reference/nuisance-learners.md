@@ -279,8 +279,8 @@ The option is refused (`MethodConfigurationError`, reason `IMPLEMENTATION_GAP`) 
 cannot yet keep its learners: `CTMLE`, whose collaborative search fits on selection splits of
 its own; the longitudinal estimators (`LTMLE`, `SDR`, `IPSI`, `SurvivalDRTMLE`,
 `SurvivalCTMLE`, `SequentialGComputation`, `SequentialIPW`, `ParametricGFormula`), which keep
-them in a later release; the continuous-time survival engine; and `rank_exposures`. The
-[scope and refusals](scope-and-refusals.md) page lists the texts.
+them in a later release; the continuous-time survival engine; a mediation fit; and
+`rank_exposures`. The [scope and refusals](scope-and-refusals.md) page lists the texts.
 
 ## The checks that exist
 

@@ -1026,7 +1026,7 @@ class Runtime:
         Keep each fold's fitted learner of every nuisance on the result, as
         ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`). Keeping
         changes no reported number. CTMLE, the longitudinal estimators, the continuous-time
-        survival engine and :func:`cleverly.rank_exposures` refuse it.
+        survival engine, a mediation fit and :func:`cleverly.rank_exposures` refuse it.
 
     See Also
     --------
@@ -3030,6 +3030,8 @@ def mediation_estimator_kwargs(method: Any) -> dict[str, Any]:
                     alternative="Use the default n_bootstrap=0.",
                     roadmap="F2",
                 )
+            if key == ("runtime", "keep_learners"):
+                refuse_keeping(LATER_RELEASE_REFUSAL.format(cls="MediationTMLE"))
             if key in MEDIATION_GAP_FIELDS:
                 raise MethodConfigurationError(
                     f"a mediation fit does not yet take {label}: {MEDIATION_GAP_FIELDS[key]}.",

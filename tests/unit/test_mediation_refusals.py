@@ -148,6 +148,14 @@ def test_repeated_splits_are_refused() -> None:
     assert "cross_fitting.repeats" in str(caught.value)
 
 
+def test_keeping_the_fold_learners_is_refused_as_a_gap() -> None:
+    effect = _study().identify(InterventionalMediation())
+    with pytest.raises(CleverlyError) as caught:
+        effect.planned_fits(keep_learners=True)
+    assert caught.value.refusal.reason.value == "implementation_gap"
+    assert "keep_learners is not yet available for MediationTMLE" in str(caught.value)
+
+
 def test_only_tmle_is_available() -> None:
     methods = _study().identify(InterventionalMediation()).available_methods()
     available = {record.name for record in methods if record.available}
