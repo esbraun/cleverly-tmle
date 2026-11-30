@@ -6573,7 +6573,9 @@ def _learned_regimen_rows() -> tuple[SupportRow, ...]:
                 "mechanism's term and is conservative when they are correct. A misspecified "
                 "treatment or censoring model is not measured. The rules were learned with a "
                 "cubic basis at nodes 1 and 2 and a logistic regression at node 3; these are "
-                "the learners the pass was measured with, not a claim about any other learner.",
+                "the learners the pass was measured with, not a claim about any other learner. "
+                "No adaptive learner was fitted, so the rate regime of an adaptive learner was "
+                "not measured.",
                 "The primary cell reads coverage 0.943 and SE ratio 0.997 (1,200 draws). The "
                 "calibration positive reads SE ratio 1.000 (99% interval 0.978 to 1.022) and "
                 "coverage 0.954 (7,200 draws), and its controls read SE ratios 0.800 and 0.734.",
