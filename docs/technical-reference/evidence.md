@@ -566,6 +566,24 @@ Those tests do not establish interval coverage, a preferred bound, positivity cl
 external implementation parity under active truncation. The registered rows above remain evidence
 for their fixed-bound point estimates and stated inference regimes only.
 
+### Descriptive `AdaptiveIPTW` truncation curve
+
+The `AdaptiveIPTW` truncation curve adds no new parameter or influence-curve claim, so it has no
+registry row or coverage study. Each point is the fit at that bound, and its only intervals are
+those of a known complete-data mechanism at the pairs the grid admits, which leave the declared
+mechanism unclipped. `tests/unit/test_adaptive_iptw_truncation.py` is its fast implementation
+instrument. It checks each point against a fresh fit at its pair on eleven configurations,
+including cross-fitted and repeated fits, and the exact fitted-bound replay. An active bound on a
+law where 0.2 clips the mechanism carries three mutation controls: ignoring the bound, reusing the
+fitted reduced regression, and reporting the one-step value. A pair that touches a declared
+mechanism checks the bounded solver, its score and a longhand of the standard error. The
+[contract page](adaptive-iptw.md#truncation-curve) gives the reading of a point at a bound that
+clips the mechanism.
+
+Those tests do not establish interval coverage, a preferred bound, positivity clearance, or
+external implementation parity under active truncation. The registered `AdaptiveIPTW` rows remain
+evidence for their fixed-bound points only.
+
 ## Post-fit functionals of reported estimates
 
 These outputs are computed from the influence curves of a fitted result. None is a `Target`, so
