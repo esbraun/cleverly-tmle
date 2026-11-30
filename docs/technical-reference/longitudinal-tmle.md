@@ -2757,6 +2757,118 @@ capability, data declaration and `CausalStudy` step to a repeated-fit witness. T
 [repeated cross-fitted longitudinal study](method-evidence/repeated-cross-fitted-longitudinal.md)
 measures the coverage of the median over draws.
 
+### The Deep LTMLE joint learner
+
+`LTMLE(joint_learner=TDTransformer(...))` replaces the untargeted fold recursions of
+[cross-fitting the recursion](#cross-fitting-the-recursion) with one decoder-only transformer per
+outer fold, after Shirakawa, Li, Wu, Qiu, Li, Zhao, Iso and van der Laan (2024, Section 4,
+Algorithm 1, equations (8) to (17); [references](../references.md#neural-network-learners)). The
+pooled per-node fluctuation then targets the network's predictions unchanged. With the network's
+$\hat Q_t$ as the offset and no re-regression, that step solves the efficient influence function
+equation (their Lemma 4.4 and Algorithm 3), so no common fluctuation is added. The code is
+[`learners/torch/transformer.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/learners/torch/transformer.py)
+and [`longitudinal/joint.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/longitudinal/joint.py).
+It needs the optional extra `cleverly[torch]`.
+
+**Tokens and heads.** A unit is one $W$ token followed by $L_t$, $A_t$, $C_t$ and $Y_t$ tokens
+for each node, $1 + 4T$ in all, each a linear embedding of its standardized values plus a learned
+type and node embedding. Attention is causal: a position reads itself and earlier visible tokens.
+A unit censored at $t$ keeps its $L_t$, $A_t$ and $C_t$ tokens and loses every token from $Y_t$
+on, and a unit with an event at $t$ loses every token after $Y_t$. Each head is read at the token
+before the quantity it predicts, so no head sees its own target.
+
+| head | read at | predicts |
+| --- | --- | --- |
+| treatment | $L_t$ | $P(A_t = 1 \mid H_t)$ |
+| censoring | $A_t$ | $P(C_t = 0 \mid H_t, A_t)$; the mechanism reads its complement |
+| sequential mean, one per regimen $r$ and horizon $k \ge t$ | $C_t$ | $Q^{r,k}_t = E_r[Y_k \mid H_t, A_t, C_t = 1]$ on the scaled outcome |
+
+**The regimen pass and the loss.** For each regimen one counterfactual pass sets every treatment
+token to the regimen's arm and every censoring token to observed. Its sequential-mean head at
+node $t + 1$ gives $\hat V^{r,k}_{t+1}$. On each training fold the loss sums, over regimens,
+horizons and nodes $t \le k$, the cross-entropy of $\hat Q^{r,k}_t$ against the detached target
+$Z^{r,k}_k = Y_k$ at the horizon and, below it, $Z^{r,k}_t = Y_t + (1 - Y_t)\hat V^{r,k}_{t+1}$
+on a survival outcome or $\hat V^{r,k}_{t+1}$ otherwise. It adds `alpha` times the treatment
+cross-entropy and `beta` times the censoring cross-entropy over the units at risk (their (14)
+and (46)).
+
+The sequential-mean term reads only the units that followed $r$ through $t$, stayed
+observed and, on a survival outcome, had no event before $t$. On those units the one regimen pass
+is exact, and they are the rows the shipped stratified recursion fits each node on. A unit that
+left the regimen would need a pass per node with only $A_{t+1}$ moved, and the targeting never
+reads its prediction.
+
+**Cross-fitting.** Fold $k$ trains one network on its training rows, and early stopping reads
+only those rows. Its held-out predictions fill each regimen's and horizon's stitched initial fit
+exactly where the shipped fold recursions fill it: the regimen pass's $\hat Q^{r,k}_t$ on every
+held-out row still at risk at $t$, with the fold's constant where every training follower's
+target is one value. The treatment and censoring factors are the held-out heads, under the fit's
+`g_bounds`. A declared factor, a node where nobody is censored, and an explicit
+`treatment_learner=` or `censoring_learner=` keep the shipped factor, and the heads are then not
+read. `n_folds=1` trains one network on every row. A truncation curve re-targets the stored
+initial fits and trains no network. The support key carries the option
+`("joint_learner", "deep_ltmle")`, and `result.diagnostics.nuisance_models().networks` holds each
+fold's epochs and loss curves.
+
+**What the interval rests on.** The second-order remainder is the shipped one: a sum over nodes
+of products of the node-$t$ regression error and the cumulative mechanism error (their
+Theorem C.1). Cross-fitting removes any Donsker condition. The interval then assumes each product
+is $o_P(n^{-1/2})$, and no theorem shows that this network, trained by a stochastic optimizer with
+early stopping, converges that fast. The source fits without cross-fitting, and its coverage on
+the complex survival law falls to 0.78 at 30 periods (Table 1, 100 replications). No registered
+study covers the joint fit yet, so its rows are experimental until the reduced study
+`deep-ltmle-crossfit` registers a row at $T = 5$ ([X94](../roadmap.md#x94-pytorch-training-core-and-deep-ltmle)).
+
+**Access to the network.** `TDTransformer` takes the architecture (`d_model`, `n_heads`,
+`n_layers`, `d_ff`), the loss weights (`alpha`, `beta`), the training settings (`lr`,
+`weight_decay`, `batch_size`, `max_epochs`, `patience`, `validation_fraction`, `random_state`)
+and the hooks of the [training core](nuisance-learners.md#neural-network-learners).
+
+| hook | what it receives | what it must return |
+| --- | --- | --- |
+| `module=` | a `JointSpec` and the fit's `torch.Generator`, once per fold | a new `torch.nn.Module` that maps a `TokenBatch` to `JointHeads`, logits at every token. `TDTransformerModule(spec, generator, encoder=...)` swaps only the body |
+| `param_groups=`, `optimizer=`, `lr_scheduler=` | the module, its parameter groups, the optimizer | parameter groups, an optimizer, a scheduler stepped each epoch or each batch (`lr_scheduler_interval`) |
+| `train_step=` | a `TrainStep` with the module, optimizer, scheduler and a closure that computes the weighted batch loss | nothing; it takes the step |
+| `train_fn=` | the module, a `TrainingData` with the training tensors, the loss and the split, and the generator | a `TrainingRecord` or `None`. It replaces the package's loop, so the training-loop settings beside it are refused |
+
+A hook takes a factory, never a live object: one module, optimizer or scheduler shared across
+folds would carry one fold's training into the next, so a live one is refused and a factory that
+returns the same module twice is refused at the second fold. One `random_state` gives bitwise
+equal fits on CPU and leaves the caller's PyTorch and NumPy random state untouched. A fitted
+learner has `build_module()`, a new module with the fitted weights in `eval()` mode, `to_tensor()`,
+the inputs the module was trained on, `predict_heads()`, every head at every token, and
+`predict_panel()`, the heads at their read positions. `training_record`, `spec_`, `state_` and,
+with `keep_optimizer_state=True`, `optimizer_state_` are kept. `predict_batch_size` bounds the
+units per forward pass. Pickling packs the hooks with cloudpickle, so a lambda factory round-trips,
+and loading a learner with hooks needs PyTorch.
+
+**The causality probe.** The construction needs each head to read only earlier tokens of its own
+unit, and a module built by `module=` can break that. After every fold's training, on up to 16
+training units that include units with an event, censored units and each regimen's followers when
+the fold has them, the probe redraws every token after each read position and flips every
+attention entry after it, on the observed pass and on each regimen's pass, and refuses the fit
+when an output at the position moves by more than $10^{-6}$ of its scale or is not finite. It
+then predicts each unit alone and inside a batch of other units, and refuses a module whose output
+for a unit moves by more than $10^{-5}$. A network built by `module=`, or trained by your own
+`optimizer=`, `lr_scheduler=`, `train_step=` or `train_fn=`, keeps the support key, because the
+probe enforces the causal reads the construction needs. The heads still estimate the sequential
+means and the mechanisms, and a `train_fn` that minimizes another loss estimates something else;
+the targeting step then corrects only through the mechanism.
+
+**Scope.** The source covers one cause, discrete time and a binary treatment (Section 6). The joint
+path is refused, before any learner, for more than one cause or a separable effect, a repeated
+outcome, a treatment node that is not binary, a Markov order, a learned regimen, a stochastic or
+modified treatment policy or a tilt, a declaration read in the weighted sample,
+`survival_model="hazard"`, `msm=`, `node_bounds=` and `ratio_trim=`.
+`LTMLE` takes `joint_learner=` only as a `TDTransformer` itself, not a subclass, and refuses
+`outcome_learner=` or `pseudo_learner=` beside it. [Scope and refusals](scope-and-refusals.md)
+holds the texts.
+
+| check | test |
+| --- | --- |
+| the seam: with the network replaced by the shipped fit's own initials and mechanism, the joint path reproduces the shipped `LTMLE` to $10^{-12}$; mutations of the censoring flip, the treatment read position and the regimen pass each break it; the truncation replay, the planned-fit count and the support option | `tests/unit/test_joint_seam.py` |
+| the learner: the loss against a hand computation of every target, with witnesses for the followers mask and the horizon seed; the regimen pass; the read positions; the probe's refusals of an unmasked encoder, a mask-reading module, a unit-mixing module and a non-finite output; each hook; seeding; a held-out unit that moves no fold's network | `tests/unit/test_torch_joint_learner.py`, run by the CI torch job |
+
 ### Clusters
 
 `LTMLE.fit(id=...)` treats the cluster as the unit. The cluster is the fold unit and the variance

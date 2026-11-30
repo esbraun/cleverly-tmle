@@ -90,7 +90,7 @@ from .._inference_status import (
     status_record,
     supplies_inference,
 )
-from .._planned_fits import Count, FitCounter, PlanBuilder, PlannedFits
+from .._planned_fits import Count, FitCounter, PlanBuilder, PlannedFits, count_learner
 from .._ratio_route import (
     REQUESTED,
     RatioRoute,
@@ -341,6 +341,13 @@ from .hazard_backward import (
     target_time_varying,
 )
 from .ipsi import IPSICell, fit_cells_ipsi
+from .joint import (
+    JointFit,
+    joint_fold_fits,
+    refuse_joint_data,
+    refuse_joint_plans,
+    refuse_joint_settings,
+)
 from .learned import (
     LearnedRegimen,
     LearnedRegimenRecord,
@@ -397,6 +404,8 @@ from .sequential import (
     Mechanism,
     NodeBound,
     RegimenFit,
+    StitchedInitial,
+    SuppliedFactors,
     _filled_matrix,
     boundary_loadings,
     constant_nodes,
@@ -1408,6 +1417,54 @@ def refuse_repeated_outcome(estimator: str, name: str) -> None:
     raise CapabilityError.from_refusal(repeated_outcome_refusal(name))
 
 
+def _validate_joint_learner(joint_learner: Any, outcome_learner: Any, pseudo_learner: Any) -> None:
+    """Accept only a :class:`~cleverly.learners.torch.TDTransformer` itself in ``joint_learner=``.
+
+    A subclass is refused as any other object is: it could keep ``fit_panel`` and
+    ``predict_panel`` and override what they call (the causality probe, the training, the head
+    reading), and ``sklearn.clone`` keeps the subclass.  A user network enters through
+    ``TDTransformer(module=...)``.  A live torch module, optimizer or scheduler in a hook
+    parameter is refused here, before any fit, as is ``outcome_learner`` or ``pseudo_learner``
+    beside the joint learner.
+
+    Parameters
+    ----------
+    joint_learner : object
+        What ``joint_learner=`` received.
+    outcome_learner : object
+        What ``outcome_learner=`` received.
+    pseudo_learner : object
+        What ``pseudo_learner=`` received.
+
+    Raises
+    ------
+    TypeError
+        For any object that is not a ``TDTransformer`` itself, or a live torch object in a
+        hook.
+    MethodConfigurationError
+        For ``outcome_learner`` or ``pseudo_learner`` beside it.
+    ValueError
+        For hooks that cannot be combined.
+    """
+    if joint_learner is None:
+        return
+    from ..learners.torch.transformer import TDTransformer, check_joint_hooks
+
+    if type(joint_learner) is not TDTransformer:
+        raise TypeError(
+            "`joint_learner` takes a `TDTransformer`: the joint path needs the package's own "
+            "training, head reading and causality probe. To use your own network, pass it as "
+            "`TDTransformer(module=...)`."
+        )
+    if outcome_learner is not None or pseudo_learner is not None:
+        raise MethodConfigurationError(
+            "`joint_learner` fits every node's sequential mean, so `outcome_learner` and "
+            "`pseudo_learner` have nothing to fit. Pass one or the other.",
+            reason=RefusalReason.INVALID_DECLARATION,
+        )
+    check_joint_hooks(joint_learner)
+
+
 def refuse_unsupported(passed: Mapping[str, Any], *, where: str = "LTMLE") -> None:
     """Refuse a point-treatment keyword by name, saying what it would take to support it."""
     for name in passed:
@@ -1647,6 +1704,10 @@ class _LongitudinalReplayRecipe:
     #: constant-node status (:meth:`_SequentialEstimator._boundary_reach`). A replay reads it,
     #: so it stamps what the fit stamped.
     boundary_reach: str | None = None
+    #: The unfitted Deep LTMLE joint learner of a joint fit, ``None`` otherwise.  A truncation
+    #: replay of a joint fit re-targets the draw's retained stitched initials
+    #: (:attr:`LongitudinalRepeat.joint`) and fits no network.
+    joint_learner: Any = None
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         """Restore a persisted recipe, then retake ownership of its plan matrices.
@@ -1949,6 +2010,11 @@ class LongitudinalRepeat:
     learned_regimen : LearnedRegimenRecord or None
         The fold rules of a :class:`~cleverly.longitudinal.LearnedRegimen` fit, and ``None``
         on every other fit.
+    joint : JointFit or None
+        On a ``joint_learner=`` fit, the stitched untargeted initial fit of every regimen and
+        horizon, the supplied mechanism factors and each fold's network training record
+        (:mod:`cleverly.longitudinal.joint`).  The fitted networks are not kept.  ``None`` on
+        every other fit.
     """
 
     folds: Folds
@@ -1962,6 +2028,7 @@ class LongitudinalRepeat:
     isotonic_moves: tuple[tuple[str, str | None, int, float, float], ...] = ()
     initial_hazards: InitialHazards | None = None
     learned_regimen: LearnedRegimenRecord | None = None
+    joint: JointFit | None = None
 
 
 class _DrawOutcome(NamedTuple):
@@ -3873,6 +3940,7 @@ def _run_recursion(
     parametric: bool = True,
     gformula: GFormulaSettings | None = None,
     node_bounds: dict[str | None, dict[int, NodeBound]] | None = None,
+    joint: Mapping[tuple[str, int], StitchedInitial] | None = None,
 ) -> tuple[dict[str, RegimenFit], tuple[MSMRegimenFit, ...]]:
     """Run the backward recursion over every reported cell, and file the fits by key.
 
@@ -3945,6 +4013,9 @@ def _run_recursion(
         On a TMLE fit, the resolved bound of each bounded node, by cause (``None`` is the
         one cause of a fit without competing risks) and one-based node.  Only a TMLE fit
         reads it.
+    joint : mapping or None
+        On a ``joint_learner=`` fit, the stitched initial fit of each ``(regimen label,
+        horizon)``, which the pooled fluctuation targets in place of the fold recursions.
 
     Returns
     -------
@@ -4038,6 +4109,7 @@ def _run_recursion(
                     horizon=horizon,
                     cause=cause,
                     node_bounds=None if node_bounds is None else node_bounds.get(cause),
+                    stitched=None if joint is None else joint[(plan.label, horizon)],
                     **recursion,
                 ),
                 ratios[plan.label],
@@ -5756,6 +5828,8 @@ class _SequentialEstimator:
     isotonic: bool = False
     #: The declared node bounds.  Only :class:`LTMLE` takes them.
     node_bounds: Mapping[Any, Any] | None = None
+    #: The Deep LTMLE joint learner.  Only :class:`LTMLE` takes it.
+    joint_learner: Any = None
     #: The variance of a clustered fit, ``"influence_curve"`` or ``"jackknife"``. Only
     #: :class:`LTMLE` takes it.
     cluster_variance: str = "influence_curve"
@@ -6366,6 +6440,8 @@ class _SequentialEstimator:
         plans : tuple of Plan
             The resolved plans, with their tilt nodes read.
         """
+        if self.joint_learner is not None:
+            refuse_joint_plans(plans)
 
     def _fit_mechanism(
         self,
@@ -6376,6 +6452,7 @@ class _SequentialEstimator:
         censoring_learner: Learner,
         competing_learner: Learner | None = None,
         folds: Folds,
+        supplied: SuppliedFactors | None = None,
     ) -> Mechanism:
         """Fit the out-of-fold treatment and censoring mechanism.
 
@@ -6393,6 +6470,8 @@ class _SequentialEstimator:
             The learner of an eliminated competing event; ``None`` uses the censoring learner.
         folds : Folds
             The realized outer split.
+        supplied : SuppliedFactors or None
+            Factors the joint learner's heads supply, which fit no learner.
 
         Returns
         -------
@@ -6411,6 +6490,7 @@ class _SequentialEstimator:
             ratio=self._route,
             hazard_pooling=self.hazard_pooling,
             shifted_ratios=self.variance == "policy_weighted",
+            supplied=supplied,
         )
 
     def _parametric(
@@ -7072,6 +7152,8 @@ class _SequentialEstimator:
         """
         # A learned regimen (X11 (b)) refuses every setting it does not support before the
         # data are read, so that its refusals come before those of the data or the design.
+        if self.joint_learner is not None:
+            refuse_joint_settings(self)
         learned = learned_regimen_in(self.regimens)
         if learned is not None:
             refuse_learned_regimen_settings(self)
@@ -7108,6 +7190,12 @@ class _SequentialEstimator:
         refuse_ambiguous_node_declaration(prepared.known_mechanisms, prepared.weights)
         self._refuse_unweighted_tilt(prepared)
         self._refuse_prepared(prepared)
+        if self.joint_learner is not None:
+            refuse_joint_data(
+                prepared,
+                learned=learned is not None,
+                separable=bool(split_separable(self.regimens)[1]),
+            )
         if self.ratio is None:
             # ``ratio=None`` resolves once, on the prepared data, before any check reads it:
             # the resolved copy runs every check and returns itself as ``estimator``.
@@ -7470,16 +7558,49 @@ class _SequentialEstimator:
             self.censoring_learner if self.censoring_learner is not None else self.treatment_learner
         )
         competing = self.competing_learner if self.competing_learner is not None else censoring
-        return {
+        roles = {
             "outcome": ("outcome_learner", learner_name(self.outcome_learner)),
             "pseudo": ("pseudo_learner", learner_name(pseudo)),
             "treatment": ("treatment_learner", learner_name(self.treatment_learner)),
             "censoring": ("censoring_learner", learner_name(censoring)),
             "competing": ("competing_learner", learner_name(competing)),
         }
+        if self.joint_learner is not None:
+            roles["joint"] = ("joint_learner", learner_name(self.joint_learner))
+        return roles
 
     def _plan_learners(self, prepared: LongitudinalData, seed: int | None) -> dict[str, Any]:
         """The learners :meth:`_fit_draw` resolves at ``seed``."""
+        if self.joint_learner is not None:
+            # The joint network fits every sequential mean, and its heads supply each mechanism
+            # factor whose learner is unset; only the set learners are resolved.
+            unset = None
+            return {
+                "joint": self.joint_learner,
+                "outcome": unset,
+                "pseudo": unset,
+                "treatment": (
+                    unset
+                    if self.treatment_learner is None
+                    else resolve_learner(
+                        self.treatment_learner,
+                        task="classification",
+                        n_folds=self.learner_folds,
+                        random_state=seed,
+                    )
+                ),
+                "censoring": (
+                    unset
+                    if self.censoring_learner is None
+                    else resolve_learner(
+                        self.censoring_learner,
+                        task="classification",
+                        n_folds=self.learner_folds,
+                        random_state=seed,
+                    )
+                ),
+                "competing": None,
+            }
         outcome_task = "classification" if prepared.family == "binomial" else "regression"
         return {
             "outcome": resolve_learner(
@@ -7865,7 +7986,10 @@ class _SequentialEstimator:
         fit_rows: BoolArray | None = None,
         scope: str = "",
     ) -> None:
-        """The fits of one :func:`fit_mechanism` call, by factor."""
+        """The fits of one :func:`fit_mechanism` call, by factor.
+
+        On a joint fit the heads supply the factors whose learner is unset, which fit nothing.
+        """
         for factor, what, count in plan_mechanism(
             prepared,
             plans,
@@ -7881,6 +8005,8 @@ class _SequentialEstimator:
             unresolved=unresolved,
             n_jobs=self.n_jobs,
         ):
+            if learners.get("joint") is not None and learners.get(factor) is None:
+                continue
             add(factor, f"{scope}{what}", count)
 
     def _plan_outcomes(
@@ -7909,6 +8035,11 @@ class _SequentialEstimator:
                 prepared, plans, settings, nominal=counter.nominal
             ):
                 add(role, f"{role} model", count, named=(f"{role}_learner", label))
+            return
+        if learners.get("joint") is not None:
+            # One network per outer fold fits every regimen's and horizon's sequential mean.
+            networks = 1 if folds.is_single else folds.n_folds
+            add("joint", "joint network", count_learner(learners["joint"], None).scaled(networks))
             return
         trains: list[BoolArray | None] = []
         if folds.is_single:
@@ -8428,6 +8559,7 @@ class _SequentialEstimator:
             )
         )
         initial: InitialHazards | None = None
+        joint: JointFit | None = None
         msm_fits: tuple[MSMRegimenFit, ...]
         fold_mechanisms: tuple[FoldMechanism, ...] = ()
         if hazard and rules is None:
@@ -8457,6 +8589,26 @@ class _SequentialEstimator:
             replay_recipe, plans, parametric = block.replay_recipe, block.plans, block.parametric
             msm_fits = block.msm_fits
         else:
+            supplied: dict[str, Any] = {}
+            if self.joint_learner is not None:
+                # One network per outer fold gives every cell's untargeted initial fit and the
+                # mechanism factors no explicit learner fits (:mod:`cleverly.longitudinal.joint`).
+                joint = joint_fold_fits(
+                    prepared,
+                    plans,
+                    horizons,
+                    folds=folds,
+                    learner=self.joint_learner,
+                    scaler=scaler,
+                    learner_seed=learner_seed,
+                    n_jobs=self.n_jobs,
+                    supply_treatment=self.treatment_learner is None,
+                    supply_censoring=self.censoring_learner is None,
+                )
+                supplied["supplied"] = joint.supplied
+                replay_recipe = replace(
+                    replay_recipe, omissions=(), joint_learner=clone(self.joint_learner)
+                )
             mechanism = self._fit_mechanism(
                 prepared,
                 (*plans, *levels),
@@ -8464,6 +8616,7 @@ class _SequentialEstimator:
                 censoring_learner=censoring_learner,
                 competing_learner=competing_learner,
                 folds=folds,
+                **supplied,
             )
             parametric = self._parametric(
                 outcome_learner, pseudo_learner, mechanism, horizons, plans
@@ -8547,6 +8700,7 @@ class _SequentialEstimator:
                     normalization=self._normalization(),
                     parametric=parametric,
                     gformula=self._gformula_settings(prepared),
+                    joint=None if joint is None else joint.stitched,
                 )
         parametric = self._simulated_parametric(parametric, fits)
         status = self._draw_status(prepared, folds, parametric, mechanism)
@@ -8620,6 +8774,7 @@ class _SequentialEstimator:
             isotonic_moves=moves,
             initial_hazards=initial,
             learned_regimen=learned_record,
+            joint=None if joint is None else replace(joint, learners=()),
         )
         return _DrawOutcome(
             draw,
@@ -9977,6 +10132,15 @@ class LTMLE(_SequentialEstimator):
     competing_learner : object or None
         The learner of each eliminated competing event (``eliminate=`` on the data), fit on
         the rows that passed censoring at the node.  ``None`` uses the censoring learner.
+    joint_learner : TDTransformer or None
+        The Deep LTMLE joint learner (:class:`~cleverly.learners.torch.TDTransformer`), which
+        replaces the untargeted fold recursions: one network per outer fold gives every node's
+        sequential mean under every regimen and horizon, and the treatment and censoring
+        factors that ``treatment_learner`` and ``censoring_learner`` leave unset.  The shipped
+        pooled per-node fluctuation then targets its predictions
+        (:mod:`cleverly.longitudinal.joint`).
+        It takes only a ``TDTransformer`` itself, and refuses ``outcome_learner`` and
+        ``pseudo_learner`` beside it.  ``None`` fits the shipped recursion.
     n_folds : int
         Outer cross-fitting folds; one split serves every node and every regimen, so a unit
         is out of fold in all of them at once.  Above one fold the fit follows the
@@ -10277,6 +10441,7 @@ class LTMLE(_SequentialEstimator):
         treatment_learner: Learner | None = None,
         censoring_learner: Learner | None = None,
         competing_learner: Learner | None = None,
+        joint_learner: Any = None,
         n_folds: int = 10,
         learner_folds: int = 5,
         g_bounds: CumulativeGBounds = DEFAULT_LTMLE_G_BOUNDS,
@@ -10318,6 +10483,8 @@ class LTMLE(_SequentialEstimator):
     ) -> None:
         self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
         self.restricted_horizons = _restricted_times(restricted_horizons)
+        _validate_joint_learner(joint_learner, outcome_learner, pseudo_learner)
+        self.joint_learner = joint_learner
         self.node_bounds = node_bounds
         self.cluster_variance = cluster_variance
         self.alpha = alpha
@@ -11449,6 +11616,7 @@ class SequentialGComputation(_Baseline):  # numpydoc ignore=PR01,PR02
         censoring_learner: Learner,
         competing_learner: Learner | None = None,
         folds: Folds,
+        supplied: SuppliedFactors | None = None,
     ) -> Mechanism:
         """Fit the diagnostic mechanism, and degrade the diagnostics when it cannot fit.
 
@@ -11466,6 +11634,8 @@ class SequentialGComputation(_Baseline):  # numpydoc ignore=PR01,PR02
             The learner of an eliminated competing event; ``None`` uses the censoring learner.
         folds : Folds
             The single in-sample fold.
+        supplied : SuppliedFactors or None
+            Factors a joint learner supplies; only :class:`LTMLE` has one, so ``None``.
 
         Returns
         -------
@@ -11698,6 +11868,7 @@ class SequentialIPW(_Baseline):  # numpydoc ignore=PR01,PR02
         censoring_learner: Learner,
         competing_learner: Learner | None = None,
         folds: Folds,
+        supplied: SuppliedFactors | None = None,
     ) -> Mechanism:
         """Fit the mechanism and keep each node's model for the stacked curve.
 
@@ -11715,6 +11886,8 @@ class SequentialIPW(_Baseline):  # numpydoc ignore=PR01,PR02
             The learner of an eliminated competing event; ``None`` uses the censoring learner.
         folds : Folds
             The single in-sample fold.
+        supplied : SuppliedFactors or None
+            Factors a joint learner supplies; only :class:`LTMLE` has one, so ``None``.
 
         Returns
         -------
@@ -12085,6 +12258,7 @@ class ParametricGFormula(_Baseline):
         censoring_learner: Learner,
         competing_learner: Learner | None = None,
         folds: Folds,
+        supplied: SuppliedFactors | None = None,
     ) -> Mechanism:
         """Fit the diagnostic mechanism, and degrade the diagnostics when it cannot fit.
 
@@ -12106,6 +12280,8 @@ class ParametricGFormula(_Baseline):
             The learner of an eliminated competing event; ``None`` uses the censoring learner.
         folds : Folds
             The single in-sample fold.
+        supplied : SuppliedFactors or None
+            Factors a joint learner supplies; only :class:`LTMLE` has one, so ``None``.
 
         Returns
         -------
@@ -12442,6 +12618,7 @@ def _refit_bound(
             normalization=recipe.normalization,
             parametric=recipe.parametric,
             node_bounds=recipe.node_bounds,
+            joint=None if draw.joint is None else draw.joint.stitched,
         )
     # The fit reports the projected levels, so the replay projects them too.
     if recipe.isotonic:

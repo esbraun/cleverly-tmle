@@ -1361,6 +1361,32 @@ def _check_mixed_cell_support(
     )
 
 
+@dataclass(frozen=True)
+class SuppliedFactors:
+    r"""Out-of-fold mechanism factors produced outside :func:`fit_mechanism`.
+
+    The Deep LTMLE joint learner (:mod:`cleverly.longitudinal.joint`) supplies its treatment
+    and censoring heads here, and :func:`fit_mechanism` places them where it would place a
+    fitted factor.
+
+    Parameters
+    ----------
+    treatment : dict of int to tuple
+        By node counted from one, ``(by_plan, observed)``: each plan's
+        :math:`P(A_t = d_t \mid H_t)` at the plan's history, and the ``(n, 2)`` probability
+        matrix at the observed history.
+    censoring : dict of int to tuple
+        By node counted from one, ``(by_plan, observed, constant_folds)``: each plan's retention
+        probability, the retention at the observed history, and the one-based outer folds whose
+        training rows held no censored unit (their held-out retention is one).
+    """
+
+    treatment: dict[int, tuple[dict[str, FloatArray], FloatArray]] = field(default_factory=dict)
+    censoring: dict[int, tuple[dict[str, FloatArray], FloatArray, tuple[int, ...]]] = field(
+        default_factory=dict
+    )
+
+
 def fit_mechanism(
     data: LongitudinalData,
     plans: Sequence[Plan],
@@ -1376,6 +1402,7 @@ def fit_mechanism(
     keep_models: bool = False,
     competing_learner: Learner | None = None,
     shifted_ratios: bool = False,
+    supplied: SuppliedFactors | None = None,
 ) -> Mechanism:
     r"""Fit the treatment and censoring mechanisms at every node, out of fold.
 
@@ -1449,6 +1476,12 @@ def fit_mechanism(
     ``shifted_ratios=True`` also evaluates, at every continuous node, each plan's fitted
     ratio at every plan's policy doses, from the same density or classifier, and keeps them
     in ``Mechanism.shifted_ratios`` for the policy-weighted variance.
+
+    ``supplied`` holds out-of-fold factors that another fit produced, the heads of the Deep
+    LTMLE joint learner (:mod:`cleverly.longitudinal.joint`), at binary nodes.  A supplied node
+    fits no learner and keeps every other rule above: a declared factor still wins, and a
+    censoring node at which no eligible unit was censored still has the factor one.  ``None``
+    supplies nothing, and every node is the shipped fit.
     """
     if fit_rows is not None and not folds.is_single:
         raise ValueError("fit_rows= is one training fold's restriction; pass the single fold")
@@ -1592,6 +1625,11 @@ def fit_mechanism(
             treatment.append({plan.label: np.ones(data.n) for plan in plans})
             treatment_observed.append(np.zeros((data.n, 0)))
             treatment_diagnostics.append(())
+        elif supplied is not None and time in supplied.treatment:
+            by_plan, observed_matrix = supplied.treatment[time]
+            treatment.append({plan.label: by_plan[plan.label] for plan in plans})
+            treatment_observed.append(observed_matrix)
+            treatment_diagnostics.append(())
         else:
             _categorical_node(
                 data,
@@ -1621,6 +1659,20 @@ def fit_mechanism(
             censoring_observed.append(retention)
             censoring_diagnostics.append(())
             known_censoring_nodes.append(time)
+            censoring_models.append(None)
+        elif supplied is not None and time in supplied.censoring and tilted is None:
+            ones = np.ones(data.n)
+            if _retains_every_eligible_unit(data, fit_at, data.censoring_target[:, time - 1]):
+                censoring.append({plan.label: ones for plan in plans})
+                censoring_observed.append(ones)
+                no_censoring_nodes.append(time)
+            else:
+                by_plan, observed_retention, constant = supplied.censoring[time]
+                censoring.append({plan.label: by_plan[plan.label] for plan in plans})
+                censoring_observed.append(observed_retention)
+                if constant:
+                    no_censoring_folds[time] = constant
+            censoring_diagnostics.append(())
             censoring_models.append(None)
         elif pooled is not None and tilted is None:
             censoring.append(pooled.by_plan[time])
@@ -5008,6 +5060,7 @@ def fit_regimen(
     step_search: bool = True,
     iterate: str = "last",
     node_bounds: Mapping[int, NodeBound] | None = None,
+    stitched: StitchedInitial | None = None,
 ) -> RegimenFit:
     """Run the backward recursion for one regimen, targeting at every node.
 
@@ -5054,11 +5107,17 @@ def fit_regimen(
     ``node_bounds`` maps a one-based node to its declared outcome bound.  A named node runs the
     bounded regression and the bounded fluctuation (:func:`_fluctuate_node_bounded`); an unnamed
     node, and ``None``, run the shipped node bit for bit.
+
+    ``stitched`` is an untargeted initial fit produced outside the recursion, the Deep LTMLE
+    joint learner's (:func:`cleverly.longitudinal.joint.joint_fold_fits`).  The pooled
+    per-node fluctuation of the cross-fitted path then targets it as it targets the stitched
+    fold recursions, on one fold as on several, and no outcome learner is fitted.  ``None``
+    runs the shipped recursion.
     """
     horizon = data.n_times if horizon is None else horizon
     if not 1 <= horizon <= data.n_times:
         raise LongitudinalError(f"horizon {horizon} is outside 1..{data.n_times}")
-    if not folds.is_single:
+    if not folds.is_single or stitched is not None:
         return _fit_regimen_crossfit(
             data,
             plan,
@@ -5079,6 +5138,7 @@ def fit_regimen(
             step_search=step_search,
             iterate=iterate,
             node_bounds=node_bounds,
+            stitched=stitched,
         )
     stop = None if stopping == "relative" else node_stop_context(data, scaler)
     cumulative_unbounded, cumulative = mechanism.cumulative_with_unbounded(data, plan, g_bounds)
@@ -5787,6 +5847,7 @@ def _fit_regimen_crossfit(
     step_search: bool = True,
     iterate: str = "last",
     node_bounds: Mapping[int, NodeBound] | None = None,
+    stitched: StitchedInitial | None = None,
 ) -> RegimenFit:
     """Run untargeted fold recursions, stitch them, and target once per node over all rows.
 
@@ -5843,6 +5904,9 @@ def _fit_regimen_crossfit(
     node_bounds : mapping of int to NodeBound or None
         The declared outcome bound of each bounded node.  A bounded node's fold regressions and
         its pooled fluctuation are bounded.
+    stitched : StitchedInitial or None
+        An untargeted initial fit produced elsewhere, which replaces the fold recursions; the
+        learners are then not fitted.  ``None`` runs the fold recursions.
 
     Returns
     -------
@@ -5853,16 +5917,17 @@ def _fit_regimen_crossfit(
     cumulative_unbounded, cumulative = mechanism.cumulative_with_unbounded(data, plan, g_bounds)
     with phase("mask_construction"):
         masks = plan.masks(data)
-    (stitched,) = untargeted_fold_recursions(
-        data,
-        (FoldRecursionCell(plan, masks, horizon, node_bounds),),
-        folds=folds,
-        scaler=scaler,
-        cause=cause,
-        outcome_learner=outcome_learner,
-        pseudo_learner=pseudo_learner,
-        n_jobs=n_jobs,
-    )
+    if stitched is None:
+        (stitched,) = untargeted_fold_recursions(
+            data,
+            (FoldRecursionCell(plan, masks, horizon, node_bounds),),
+            folds=folds,
+            scaler=scaler,
+            cause=cause,
+            outcome_learner=outcome_learner,
+            pseudo_learner=pseudo_learner,
+            n_jobs=n_jobs,
+        )
     numerator = plan.cumulative_numerator(data)
     steps = _pooled_targeting(
         data,

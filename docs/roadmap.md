@@ -1501,7 +1501,10 @@ initial fit, and the shipped targeting step makes the estimate.
 | (c) | the Deep LTMLE joint learner: one decoder-only transformer whose heads give every node's treatment mechanism and sequential mean, trained with a temporal-difference loss on the core of part (a). Shirakawa, Li, Wu, Qiu, Li, Zhao, Iso and van der Laan (2024), PMLR 235, Algorithm 1 and equations (11) to (17) | targeting starts from the network's per-node fits with no re-regression, which solves the efficient influence function equation (Lemma 4.4, Algorithm 3), so the shipped per-node step needs no common fluctuation. The paper fits without cross-fitting and states no theorem that the transformer meets the remainder conditions (Theorems C.1 and C.2), and its coverage on the complex survival law falls to 0.78 at 30 periods (Table 1, 100 replications). An interval ships only for cross-fitted fits that pass the reduced registered study `deep-ltmle-crossfit` at T = 5, which registers the joint-learner row |
 
 Part (a) ships the core ([neural-network learners](technical-reference/nuisance-learners.md#neural-network-learners)).
-Part (c) remains.
+Part (c)'s code ships, `LTMLE(joint_learner=TDTransformer(...))`, with every row of its fits
+marked experimental
+([the Deep LTMLE joint learner](technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)).
+The study `deep-ltmle-crossfit` that registers its row remains.
 
 The source covers one cause, discrete time and binary treatment with static or precomputed rules
 (Section 6). Competing risks and a visit process under part (c) are outside it and stay refused. A

@@ -388,6 +388,89 @@ model. `cleverly` validates learner task compatibility and sample-weight support
 `SuperLearner` passed without `task=` takes the task of a classification slot, so in a
 treatment slot it fits class probabilities at any number of arms.
 
+## One network for every time point
+
+On data over time, `LTMLE` can replace its chain of per-time-point regressions with one
+transformer network per fold, the Deep LTMLE joint learner. The network reads each person's
+history in time order and predicts, at every time point, the treatment probability, the
+censoring probability and the expected outcome under each regimen. `cleverly` then corrects
+those predictions with its usual targeting step. It needs the optional extra
+(`pip install cleverly[torch]`). No validation study covers it yet, so its results are marked
+experimental
+([the Deep LTMLE joint learner](../technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)).
+
+Pass a `TDTransformer` as `joint_learner=`. Its keywords set the network's size and training,
+and the hooks take functions that build PyTorch objects. A function, not a built object, is
+required because each fold trains a new network. This fit uses stochastic gradient descent with a
+cosine learning-rate schedule:
+
+```python
+import torch
+
+from cleverly.datasets import make_longitudinal_survival
+from cleverly.learners.torch import TDTransformer
+from cleverly.longitudinal import LTMLE
+
+panel, _ = make_longitudinal_survival(n=1_000, seed=12)
+columns = dict(
+    outcome=["Y1", "Y2"],
+    treatment=["A1", "A2"],
+    baseline=["W1", "W2"],
+    time_varying=[[], ["L2"]],
+    censoring=["C1", "C2"],
+)
+
+
+def sgd(parameters):
+    return torch.optim.SGD(parameters, lr=0.05, momentum=0.9)
+
+
+def cosine(optimizer):
+    return torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=30)
+
+
+network = TDTransformer(optimizer=sgd, lr_scheduler=cosine, max_epochs=30, random_state=0)
+joint_fit = LTMLE({"always": 1, "never": 0}, n_folds=2, joint_learner=network, random_state=0).fit(
+    panel, **columns
+)
+joint_fit.diagnostics.nuisance_models().networks
+```
+
+The last line lists each fold's epochs and loss curves.
+
+For lower-level control, `module=` builds the network itself from a `JointSpec`, the shapes the
+fit needs, and the fit's random generator. `TDTransformerModule` with your own `encoder=` keeps
+the package's inputs and outputs and swaps the body. `train_step=` takes over each update, here
+to clip the gradients:
+
+```python
+from cleverly.learners.torch import TDTransformerModule
+
+
+def module(spec, generator):
+    layer = torch.nn.TransformerEncoderLayer(
+        spec.d_model, spec.n_heads, spec.d_ff, dropout=0.0, batch_first=True
+    )
+    encoder = torch.nn.TransformerEncoder(layer, num_layers=spec.n_layers)
+    return TDTransformerModule(spec, generator, encoder=encoder)
+
+
+def clipped(step):
+    step.closure()
+    torch.nn.utils.clip_grad_norm_(step.module.parameters(), max_norm=1.0)
+    step.optimizer.step()
+
+
+own = TDTransformer(module=module, train_step=clipped, max_epochs=30, random_state=0)
+own_fit = LTMLE({"always": 1, "never": 0}, n_folds=2, joint_learner=own, random_state=0).fit(
+    panel, **columns
+)
+```
+
+After each fold's training, `cleverly` checks that every prediction reads only earlier entries of
+the same person's history, and refuses a network that looks ahead or mixes people
+([the causality probe](../technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)).
+
 ## Two fold layers
 
 - `n_folds` defines the outer cross-fitting split used to keep each observation out of the nuisance

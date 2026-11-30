@@ -66,6 +66,14 @@ ensemble, so each of these is a lever:
 - **Refutation on a sample.** `refute(result, sample_limit=20_000)` runs a refutation on a random
   20,000 of the fit's units. It answers a narrower question, as
   [refute a sample of a large fit](refutation.md#refute-a-sample-of-a-large-fit) explains.
+- **The joint network.** `LTMLE(joint_learner=TDTransformer(...))` trains one network per fold
+  in place of every per-time-point regression
+  ([one network for every time point](methods-learners.md#one-network-for-every-time-point)).
+  At the defaults, 2,000 people over 5 time points with two folds took about 45 seconds on one
+  CPU thread, with early stopping after about 50 of the 300 allowed epochs. `max_epochs=` and
+  `patience=` bound the training. The default network holds about 18,000 parameters, and
+  `keep_optimizer_state=True` keeps about twice that again for the default optimizer.
+  `predict_batch_size=` caps how many people one prediction pass holds in memory.
 - **Kept fits.** `rank_exposures(..., keep_fits=False)` keeps only the estimates and the
   summary, so memory grows by one column of per-row numbers for each row of the table, which the
   p-value adjustment reads, rather than by one fit per candidate

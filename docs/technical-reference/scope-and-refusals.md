@@ -852,6 +852,31 @@ and a drift correction whose logistic submodel has no finite maximum (`Longitudi
 | `TRUNCATION_REFUSAL` | `implementation_gap` | X62 | A SurvivalDRTMLE result has no truncation curve. | Fit SurvivalDRTMLE at each bound for a curve. |
 | `REPLAY_REFUSAL` | `implementation_gap` | X62 | This replay reruns the reductions and the drift loop of a SurvivalDRTMLE result, and no study measures it. | No call in this package answers this request. |
 
+### The Deep LTMLE joint learner
+
+[The Deep LTMLE joint learner](longitudinal-tmle.md#the-deep-ltmle-joint-learner) states the
+construction. The source covers one cause, discrete time and a binary treatment (Shirakawa et al.
+2024, Section 6), and its heads fit neither a hazard, a projection, a bound nor a tilt. Every row
+below raises before any learner, except the probe, which runs after each fold's training.
+`tests/unit/test_joint_seam.py` and `tests/unit/test_torch_joint_learner.py` pin them.
+
+| trigger | type and code | message, or what is missing |
+| --- | --- | --- |
+| `joint_learner=` that is not a `TDTransformer` itself, a subclass included | `TypeError` | the joint path needs the package's own module contract and its causality probe |
+| `outcome_learner=` or `pseudo_learner=` beside `joint_learner=` | `MethodConfigurationError`, `invalid_declaration` | the joint learner fits every node's sequential mean |
+| `survival_model="hazard"`, `msm=`, `node_bounds=` or `ratio_trim=` | `CapabilityError`, `api_redirection` | each changes what the initial fit or the weights are, which the joint learner does not fit; use `outcome_learner=` |
+| two or more causes, an eliminated competing event, or a `Separable` regimen | `api_redirection` | the source is defined for one cause |
+| a repeated outcome | `api_redirection` | the token layout carries a survival or end-of-follow-up outcome, not an outcome in the history of later nodes |
+| a Markov order, or a learned regimen | `api_redirection` | each changes the regressions the shipped recursion fits, which the joint learner does not |
+| a treatment node that is not binary | `api_redirection` | the treatment heads are binary |
+| declared probabilities read in the weighted sample | `api_redirection` | the fit would estimate a tilt of each with that node's learner; declare them for the target population or use `outcome_learner=` |
+| a known stochastic policy, a modified treatment policy, a tilt, or a tuned cap | `api_redirection` | every unit follows a stochastic policy, so the training target needs one counterfactual pass per node, which is not built. Static arms and deterministic rules are supported |
+| a live `torch.nn.Module`, optimizer or scheduler in `module=`, `optimizer=` or `lr_scheduler=`, or a hook that is not callable | `TypeError` | each fold needs a new object built from that fold's seed and rows; pass a factory |
+| a `module=` factory that returns one module twice | `ValueError` | a cached module would carry one fold's training into the next |
+| `train_fn=` beside `param_groups=`, `optimizer=`, `lr_scheduler=`, `train_step=`, `keep_optimizer_state=True` or `lr_scheduler_interval="step"`; `optimizer=` beside a non-default `lr=` or `weight_decay=`; a `predict_batch_size` that is not a positive integer | `ValueError` | the other setting would be ignored |
+| a `train_fn` that returns anything but a `TrainingRecord` or `None`, or a module that returns anything but `JointHeads` of the declared shapes | `TypeError` or `ValueError` | the learner reads the heads at fixed positions |
+| a trained module whose output at a read position moves when a later token or its mask changes, whose output for a unit depends on the other units of its batch, or that is not finite | `ValueError` | the causality probe: a head that reads its own target, or another held-out unit, breaks the construction |
+
 ### Eliminated competing events
 
 [Eliminated competing events](longitudinal-tmle.md#eliminated-competing-events) states the

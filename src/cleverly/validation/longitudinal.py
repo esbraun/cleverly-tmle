@@ -614,6 +614,9 @@ class LongitudinalNuisanceDiagnostics:
         read off every draw.  Empty on a fit with one draw.
     repeat_spread_omission : str or None
         Machine-readable reason no split-spread row is available.
+    networks : tuple of NetworkDiagnostics
+        On a ``joint_learner=`` fit, what each outer fold's network training did in draw
+        ``reported_repeat``: its epochs, kept epoch and loss curves.  Empty otherwise.
     """
 
     rows: tuple[LongitudinalNuisanceRow, ...]
@@ -623,6 +626,7 @@ class LongitudinalNuisanceDiagnostics:
     reported_repeat: int = REPORTED_DRAW
     repeat_spread: tuple[RepeatSpreadRow, ...] = ()
     repeat_spread_omission: str | None = None
+    networks: tuple[Any, ...] = ()
 
     def summary(self, detail: Detail = "short") -> Summary:
         """Return the printed summary of the check.
@@ -1566,7 +1570,15 @@ def _longitudinal_nuisances(result: Any) -> LongitudinalNuisanceDiagnostics:
         n_repeats=int(result.n_repeats),
         repeat_spread=spread_rows,
         repeat_spread_omission=spread_omission,
+        networks=_networks(result),
     )
+
+
+def _networks(result: Any) -> tuple[Any, ...]:
+    """The reported draw's per-fold network training records on a joint fit."""
+    repeats = getattr(result, "repeats", ())
+    joint = getattr(repeats[REPORTED_DRAW - 1], "joint", None) if repeats else None
+    return () if joint is None else tuple(joint.networks)
 
 
 def _hazard_nuisances(
