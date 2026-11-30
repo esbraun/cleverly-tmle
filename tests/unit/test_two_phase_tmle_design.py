@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 from typing import Any
 
 import numpy as np
@@ -458,8 +459,10 @@ def test_the_pilots_unsolved_tilt_solves_at_the_cap(monkeypatch: Any, cap: int |
     seed = pilot.fit_seed("case_cohort", UNSOLVED_TILT_DRAW)
     if cap is not None:
         monkeypatch.setattr(two_phase, "MAX_TILT_STEPS", cap)
-        with pytest.raises(DataError, match=f"in {cap} steps .*1.79 times its tolerance"):
+        with pytest.raises(DataError, match=f"in {cap} steps .*1.79 times its tolerance") as raised:
             law.fit("augmented_booster", "case_cohort", frame, seed)
+        # This draw has clipped rows, and the message counts them (review 4, m1).
+        assert re.search(r"\d+ of \d+ rows not certain are at the lower", str(raised.value))
         return
     assert MAX_TILT_STEPS == 200
     _, readings = law.fit("augmented_booster", "case_cohort", frame, seed)

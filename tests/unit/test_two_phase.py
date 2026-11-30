@@ -315,6 +315,8 @@ class TestEquations:
             _glm().fit(law.cohort(2000, 5), **_design())
         assert not isinstance(caught.value, CapabilityError)
         assert recordable(caught.value)
+        # No row of this law is clipped, so the message names no clipped rows (review 4, m1).
+        assert "lower sampling bound" not in str(caught.value)
 
 
 class TestReductions:

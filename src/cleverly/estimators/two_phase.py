@@ -1525,16 +1525,22 @@ def sampling_tilt(
             )
             if solved and settled:
                 break
+    at_lower = free & (current <= lower)
     if not bool(np.all(np.abs(scores) <= tolerance)):
         # An iteration that did not converge on this sample, as a Newton fit that hits its
         # cap does (``learners/parametric.py``), not a refusal of the declaration.
+        clipped = int(at_lower.sum())
+        cause = (
+            f" {clipped} of {int(free.sum())} rows not certain are at the lower sampling "
+            "bound, which slows the iteration."
+            if clipped
+            else ""
+        )
         raise DataError(
             f"The sampling tilt did not solve its score equations in {MAX_TILT_STEPS} "
             f"steps (largest score {float(np.max(np.abs(scores / tolerance))):.3g} times "
-            "its tolerance): the iteration did not converge. Rows clipped at the lower "
-            "sampling bound slow it."
+            f"its tolerance): the iteration did not converge.{cause}"
         )
-    at_lower = free & (current <= lower)
     record = {
         "steps": int(steps),
         "score": float(np.max(np.abs(scores))) if scores.size else 0.0,
