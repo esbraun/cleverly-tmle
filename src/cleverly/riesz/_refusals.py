@@ -15,7 +15,11 @@ from .._refusal import Refusal, RefusalReason
 
 __all__ = [
     "DICTIONARY_LIMIT",
+    "DIRECT_POLICY_CONDITION",
+    "DIRECT_SUPPORT_CONDITION",
     "ENGINE_PENDING",
+    "RIESZ_FITTED_LEARNERS",
+    "RIESZ_LABEL_TEXT",
     "R_D1",
     "R_D2",
     "R_G1",
@@ -38,6 +42,7 @@ __all__ = [
     "R_X5",
     "R_X6",
     "dictionary_size_refusal",
+    "direct_conditions",
     "mechanism_learner_refusal",
     "no_adapter_refusal",
     "strategy_pending_refusal",
@@ -332,3 +337,131 @@ R_P1: Final[Refusal] = Refusal(
     "for every stage; observed alpha is not a substitute.",
     alternative="Supply alpha_star for each stage.",
 )
+
+
+# ------------------------------------------------------------------ direct-fit conditions
+
+#: The label text every supported ``riesz_tmle`` row's condition opens with (plan 6.4, X129):
+#: what "supported" certifies, and the tools that check the nuisance condition it assumes. No
+#: row names a nuisance learner class.
+RIESZ_LABEL_TEXT: Final[str] = (
+    "Supported means the estimator and this configuration passed a registered study "
+    "(riesz-point, riesz-direct, riesz-regimen or riesz-weak-overlap); the interval assumes "
+    "nuisance fits that meet the rate and product condition of the method page, which you "
+    "check for your learner with result.diagnostics.nuisance_models(), the refute "
+    "simulated-outcome and plasmode checks, and CoverageStudy."
+)
+
+#: The informational sentence of the direct row (plan 6.4): the learners its studies fitted.
+#: It records what ran and certifies none of them.
+RIESZ_FITTED_LEARNERS: Final[str] = (
+    "The studies fitted correctly specified GLMs and FLEX, a cubic-spline sieve; this records "
+    "what ran and validates no learner."
+)
+
+#: The support condition of a direct interval (plan 2.7 and 6.4), which the supported direct
+#: rows state as their limits. CNS numbering is arXiv:1809.05224v5; the published numbering is
+#: unchecked.
+DIRECT_SUPPORT_CONDITION: Final[str] = (
+    f"{RIESZ_LABEL_TEXT} "
+    "The interval rests on Balkus, Testa and Hejazi (2026, Remark 2 (i)-(iii)): bounded "
+    "representers, cross-fitting, and at every stage the rate product of the representer's "
+    "and the regression's errors at o(n^{-1/2}), so both nuisances must be consistent. Each "
+    "stage representer takes its rate from Chernozhukov, Newey and Singh (2022, "
+    "arXiv:1809.05224v5, Theorem 1) under their Assumptions 1-6: a dictionary dense in L2 of the "
+    "stage history (Assumption 1, the default cosine sieve), approximate sparsity of the true "
+    "representer (2), a bounded largest eigenvalue and a sparse-eigenvalue lower bound (3), "
+    "dictionary columns bounded uniformly in p (4), the penalty order met by the l(n) "
+    "inflation and the polynomial schedule (5), and the moment rate (6). The variance needs "
+    "their Assumption 7, absolutely summable coefficients (no trimming option ships). The "
+    "outcome side needs their Assumptions 8-11: bounded moment-map columns (8), a bounded "
+    "conditional variance and representer (9), an outcome learner consistent at the "
+    "intervention state (10) and at a rate (11). The approximation-rate product of the "
+    "projection error of the dictionary and the regression's error must be o(n^{-1/2}) at "
+    "every stage. Studied with two "
+    "continuous history columns and two joint categorical levels (point, MTP and weak-overlap "
+    "laws), or one continuous column and four levels (regimen node 2), so p <= 51 per stage; "
+    "the default dictionary has p = 1 + L J^{d_c} columns and refuses (R-D4) above 4,096, "
+    "which at J = 4 means six continuous columns, or five with four categorical levels, and at "
+    "J = 5 (3,125 to 7,775 training rows) five continuous columns with two levels, or four "
+    f"with seven. {RIESZ_FITTED_LEARNERS}"
+)
+
+#: What the supported direct modified-treatment-policy row adds to its condition (plan 6.4).
+DIRECT_POLICY_CONDITION: Final[str] = (
+    "The declared map is smooth on the support and maps the support onto itself (Díaz et al. "
+    "2023, Assumption 4), so the density ratio is bounded (Remark 2 (i), CNS Assumption 9)."
+)
+
+
+def _condition(text: str) -> Refusal:
+    return Refusal(
+        RefusalReason.INFERENCE_GAP,
+        text,
+        alternative="Use DirectRiesz() with its defaults, or representer=AnalyticRepresenter().",
+        roadmap="R2",
+    )
+
+
+def direct_conditions(
+    *,
+    kind: str,
+    tuning: str,
+    submodel: str,
+    weighted: bool,
+    clustered: bool,
+    repeats: int,
+    policy_reasons: tuple[str, ...] = (),
+) -> tuple[Refusal, ...]:
+    """The conditions that label a direct fit experimental, in a fixed order (plan 6.4).
+
+    Each is implemented, so none raises: the fit runs and its label states the reason.
+
+    Parameters
+    ----------
+    kind : str
+        The dictionary's kind.
+    tuning : str
+        The penalty tuning.
+    submodel : str
+        The fluctuation submodel.
+    weighted : bool
+        Whether the data carry observation weights.
+    clustered : bool
+        Whether the data carry clusters.
+    repeats : int
+        The cross-fitting draws.
+    policy_reasons : tuple of str
+        Why the declared policies are not a single covering piece
+        (:func:`cleverly._support.riesz_policy_form`).
+
+    Returns
+    -------
+    tuple of Refusal
+        The group-A conditions of the fit.
+    """
+    texts: list[str] = []
+    if kind == "sieve_unbounded":
+        texts.append(
+            "the dictionary is a dense sieve whose columns are not bounded uniformly after "
+            "scaling, so Chernozhukov, Newey and Singh's Assumption 4 fails as it grows and the "
+            "rate theorems read do not cover it."
+        )
+    if kind == "saturated":
+        texts.append("no registered study covers a direct fit on a saturated dictionary.")
+    if tuning == "appendix":
+        texts.append(
+            "the appendix tuning's data-driven loadings (Chernozhukov, Newey and Singh 2022, "
+            "Appendix A.1.1) are justified by analogy only, and no rate theorem read covers "
+            "them."
+        )
+    if submodel == "weighted":
+        texts.append("no registered study covers the weighted submodel with a direct representer.")
+    if weighted or clustered:
+        texts.append(
+            "no registered study covers a direct fit with observation weights or clusters."
+        )
+    if repeats > 1:
+        texts.append("no registered study covers repeated cross-fitting splits of a direct fit.")
+    texts.extend(f"{reason}." for reason in policy_reasons)
+    return tuple(_condition(text) for text in texts)

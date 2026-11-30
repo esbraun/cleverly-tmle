@@ -863,7 +863,8 @@ def _adaptive_qualifiers(key: SupportKey, learners: Sequence[Any], data: Any) ->
 def _point_nuisance_learners(estimator: Any, data: Any) -> list[Any]:
     """The learners a point fit uses: outcome, then treatment, missingness and intermediate.
 
-    The treatment learner is not used when the data declare the treatment probabilities. The
+    The treatment learner is not used when the data declare the treatment probabilities, or by
+    a direct Riesz fit. The
     missingness learner falls back to the treatment learner, as the estimator resolves it, and
     is used only with a missing outcome or treatment. The DR-TMLE reduced regressions are not
     read: a DR-TMLE row is never one ``few-cluster-adaptive-learners`` reaches, so a DR-TMLE fit
@@ -871,7 +872,9 @@ def _point_nuisance_learners(estimator: Any, data: Any) -> list[Any]:
     """
     used = [estimator.outcome_learner]
     treatment = getattr(estimator, "treatment_learner", None)
-    if getattr(data, "known_treatment", None) is None:
+    # A direct Riesz fit learns its representer by minimum distance and fits no mechanism.
+    direct = getattr(getattr(estimator, "representer", None), "kind", None) == "direct"
+    if getattr(data, "known_treatment", None) is None and not direct:
         used.append(treatment)
     if getattr(data, "has_missing_outcome", False) or getattr(data, "has_missing_treatment", False):
         missingness = getattr(estimator, "missingness_learner", None)
@@ -1295,7 +1298,10 @@ def point_key(
         # learner families decide. Only this scheme keys them, so the rows of the cross-fitted
         # learned-rule studies, whose outcome learner is a Pipeline, keep matching their fits.
         options |= in_sample_learned_rule_learners(estimator, data)
-    if str(estimator._axis) == "policy":
+    direct_riesz = method == "riesz_tmle" and estimator.representer.kind == "direct"
+    if str(estimator._axis) == "policy" and not direct_riesz:
+        # A direct Riesz fit learns its representer without a ratio route or a density, so
+        # its key names neither; its policy_form option says what its label reads.
         # The policy density ratio changes the clever covariate, so a classifier fit never
         # matches a row whose study fitted the density route.
         # A ratio left unset reads the route it resolves to on this data.
@@ -1330,9 +1336,7 @@ def point_key(
             options["tuned_cap"] = True
 
     if method == "riesz_tmle":
-        options |= riesz_options(
-            representer=estimator.representer.kind, submodel=estimator.submodel
-        )
+        options |= riesz_options(**estimator.support_options(data))
 
     key = SupportKey(
         kind="point",

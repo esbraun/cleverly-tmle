@@ -25,19 +25,26 @@ from typing import Any, Literal
 import numpy as np
 
 from .._inference_status import precedent_status
+from .._planned_fits import Count, FitCounter, PlanBuilder, PlanItem
+from .._support import Preflight, riesz_policy_form
 from .._typing import BoolArray, FloatArray, IntArray
 from ..data.causal_data import CausalData
 from ..estimators._nuisance import NuisanceEstimates
-from ..estimators.base import TMLEResult
+from ..estimators.base import TMLEConfig, TMLEResult
 from ..estimators.tmle import TMLE
 from ..exceptions import CapabilityError
 from ..fluctuation._score import StopContext
 from ..fluctuation.iterative import Fluctuation, InitialFit
-from ..fluctuation.submodel import Submodel
+from ..fluctuation.submodel import Submodel, TargetGroup
 from ..inference.influence import ParameterEstimate, stamp_inference
-from ..utils.bounds import g_bounds_for
-from ._refusals import strategy_pending_refusal
-from .representers import AnalyticRepresenter, Representer
+from ..learners.crossfit import Folds
+from ..utils.bounds import OutcomeScaler, g_bounds_for
+from ._refusals import direct_conditions, strategy_pending_refusal
+from .diagnostics import StageDiagnostics, clipping, direct_diagnostics, tails
+from .dictionary import dictionary_kind, history_kinds
+from .direct import DirectRepresenter, fit_point, history_columns, plan_dictionaries, point_history
+from .min_distance import APPENDIX_GRID, GRID
+from .representers import AnalyticRepresenter, DirectRiesz, Representer
 from .result import RieszResult, RieszStageFit
 from .targeting import StageName, check_direction, route_failure, solve_stage
 
@@ -45,6 +52,9 @@ __all__ = ["RieszTMLE", "stage_records"]
 
 #: The inference status of a fit whose stage score equation was left unsolved.
 UNSOLVED: Literal["riesz_score_unsolved"] = "riesz_score_unsolved"
+
+#: The inference status of a direct fit on a dictionary that is not dense (plan 2.7).
+FIXED_DICTIONARY: Literal["riesz_fixed_dictionary_plugin"] = "riesz_fixed_dictionary_plugin"
 
 
 def _fold_ids(nuisance: NuisanceEstimates, n: int) -> IntArray:
@@ -64,6 +74,9 @@ def stage_records(
     residual_rows: BoolArray,
     folds: IntArray,
     representer: Literal["analytic", "direct", "provided"],
+    weights: FloatArray | None = None,
+    clip: float | None = None,
+    direct: DirectRepresenter | None = None,
 ) -> tuple[RieszStageFit, ...]:
     """One record per member of a one-stage group: its columns and its targeted arrays.
 
@@ -90,6 +103,12 @@ def stage_records(
         The validation fold of each row.
     representer : {"analytic", "direct", "provided"}
         The strategy.
+    weights : ndarray of float or None
+        The mean-one weights the diagnostics read; ``None`` records none.
+    clip : float or None
+        The solver's clip, which the clipping shares read.
+    direct : DirectRepresenter or None
+        A direct fit's representer, stored on each record with its diagnostics.
 
     Returns
     -------
@@ -103,6 +122,20 @@ def stage_records(
         level = level_of[column]
         plugin = np.asarray(submodel.arms[level], dtype=float)
         observed = np.asarray(submodel.observed[:, column], dtype=float)
+        targeted_observed = fluctuation.targeted.observed
+        targeted_plugin = fluctuation.targeted.arms[level]
+        diagnostics = None
+        if weights is not None and clip is not None:
+            w = np.asarray(weights, dtype=float)
+            residual = np.where(residual_rows, residual_source - targeted_observed, 0.0)
+            diagnostics = StageDiagnostics(
+                score=float(np.mean(w * observed * residual)),
+                tails=tails(observed, residual_rows, w),
+                clipping=clipping(
+                    targeted_observed, targeted_plugin, residual_source, residual_rows, clip
+                ),
+                direct=None if direct is None else direct_diagnostics(direct, level, w),
+            )
         records.append(
             RieszStageFit(
                 member=member,
@@ -119,11 +152,14 @@ def stage_records(
                 omega_plugin=plugin.copy(),
                 initial_observed=initial.observed,
                 initial_plugin=initial.arms[level],
-                targeted_observed=fluctuation.targeted.observed,
-                targeted_plugin=fluctuation.targeted.arms[level],
+                targeted_observed=targeted_observed,
+                targeted_plugin=targeted_plugin,
                 fluctuation=fluctuation,
                 folds=folds,
                 representer=representer,
+                level=float(level),
+                direct=direct,
+                diagnostics=diagnostics,
             )
         )
     return tuple(records)
@@ -137,8 +173,8 @@ class RieszTMLE(TMLE):
 
     Parameters
     ----------
-    representer : AnalyticRepresenter
-        The representer strategy. Only the analytic representer has a point engine.
+    representer : AnalyticRepresenter or DirectRiesz
+        The representer strategy. The provided representer has no point engine yet.
     submodel : {"covariate", "weighted"}
         The clever-covariate regression of Algorithm 1, or its weighted form.
     **kwargs : Any
@@ -161,7 +197,7 @@ class RieszTMLE(TMLE):
         submodel: Literal["covariate", "weighted"] = "covariate",
         **kwargs: Any,
     ) -> None:
-        if not isinstance(representer, AnalyticRepresenter):
+        if not isinstance(representer, (AnalyticRepresenter, DirectRiesz)):
             raise CapabilityError.from_refusal(strategy_pending_refusal(representer.kind))
         if submodel not in ("covariate", "weighted"):
             raise ValueError(f"submodel must be 'covariate' or 'weighted'; got {submodel!r}")
@@ -170,6 +206,220 @@ class RieszTMLE(TMLE):
         # The weighted form is the shipped engine's target_weights=True, so the support key
         # and the recorded targeting spec name the fluctuation the engine runs.
         super().__init__(target_weights=submodel == "weighted", **kwargs)
+
+    @property
+    def _direct(self) -> DirectRiesz | None:
+        """The direct representer's settings, or ``None`` for the analytic route."""
+        return self.representer if isinstance(self.representer, DirectRiesz) else None
+
+    def support_options(self, data: CausalData) -> dict[str, Any]:
+        """The arguments of :func:`cleverly._support.riesz_options` for this fit's key.
+
+        A direct fit names its dictionary's kind, read on the whole sample before any
+        learner, and its tuning; a direct policy fit adds its ``policy_form`` (plan 6.4).
+
+        Parameters
+        ----------
+        data : CausalData
+            The prepared data.
+
+        Returns
+        -------
+        dict of str to Any
+            ``representer``, ``submodel`` and, for a direct fit, ``dictionary``, ``tuning``
+            and on policies ``policy_form``.
+        """
+        options: dict[str, Any] = {"representer": self.representer.kind, "submodel": self.submodel}
+        strategy = self._direct
+        if strategy is None:
+            return options
+        names, observed, declared = history_columns(data, policy=bool(self.policies))
+        continuous = history_kinds(observed, np.ones(data.n, dtype=bool), continuous=declared)
+        options["dictionary"] = dictionary_kind(strategy.dictionary, names, continuous)
+        options["tuning"] = strategy.tuning
+        if self.policies:
+            options["policy_form"] = riesz_policy_form(self.policies, data.treatment_support)[0]
+        return options
+
+    def _resolve_estimands_for_data(self, data: CausalData) -> Preflight:
+        """The shipped preflight, with the conditions that label a direct fit experimental."""
+        preflight = super()._resolve_estimands_for_data(data)
+        strategy = self._direct
+        if strategy is None:
+            return preflight
+        options = self.support_options(data)
+        reasons = (
+            riesz_policy_form(self.policies, data.treatment_support)[1] if self.policies else ()
+        )
+        conditions = direct_conditions(
+            kind=options["dictionary"],
+            tuning=strategy.tuning,
+            submodel=self.submodel,
+            weighted=data.is_weighted,
+            clustered=data.cluster is not None,
+            repeats=int(self.repeats),
+            policy_reasons=reasons,
+        )
+        return replace(preflight, conditions=(*preflight.conditions, *conditions))
+
+    # ------------------------------------------------------------------ the representer
+
+    def _nuisances(
+        self,
+        data: CausalData,
+        folds: Folds,
+        scaler: OutcomeScaler,
+        config: TMLEConfig,
+        intermediate_value: float | None,
+        seed: int | None = None,
+    ) -> tuple[NuisanceEstimates, dict[str, Any]]:
+        """The shipped regression phase and, for a direct fit, the learned representer.
+
+        A direct fit sizes each fold's dictionary first, so an oversized default refuses
+        (R-D4) before any learner. It then fits the outcome regression with the treatment
+        mechanism left unfitted (an :class:`~cleverly.estimators._nuisance.UnfittedPropensity`
+        or, on a dose, policies with no density), learns every member's representer on the
+        same folds, and writes a policy's representer into the policy set's ratios, which the
+        shipped policy submodel reads.
+        """
+        strategy = self._direct
+        if strategy is None:
+            return super()._nuisances(data, folds, scaler, config, intermediate_value, seed=seed)
+        policy = bool(self.policies)
+        names, observed, declared = history_columns(data, policy=policy)
+        dictionaries = plan_dictionaries(names, observed, declared, folds, strategy)
+        nuisance = self._fit_nuisances(
+            data, folds, scaler, intermediate_value, seed=seed, fit_treatment=False
+        )
+        policies = nuisance.policies
+        labels = {} if policies is None else {float(k): str(v) for k, v in policies.labels.items()}
+        history = point_history(data, None if policies is None else policies.shifted, labels)
+        representer = fit_point(data, folds, strategy, history, dictionaries, seed=seed)
+        changes: dict[str, Any] = {"riesz": representer}
+        if policies is not None:
+            members = representer.members
+            ratio = np.column_stack([member.alpha for member in members])
+            ratio_at = np.stack(
+                [
+                    np.column_stack([member.at[state] for member in members])
+                    for state in history.levels
+                ],
+                axis=1,
+            )
+            changes["policies"] = replace(policies, ratio=ratio, ratio_at=ratio_at)
+        return replace(nuisance, **changes), {}
+
+    def _submodel(
+        self,
+        data: CausalData,
+        nuisance: NuisanceEstimates,
+        group: TargetGroup,
+        bounds: tuple[float, float],
+        intermediate_value: float | None,
+        missingness_override: FloatArray | None,
+        nuisance_bound: float | None = None,
+        reference: float | None = None,
+    ) -> Submodel:
+        """The analytic clever covariate, or the direct representer of each arm.
+
+        The direct arm block is the shipped mean submodel's shape: column ``a`` holds
+        ``alpha_a`` at the observed state and ``alpha_star_a`` in arm ``a``'s block. A
+        policy's direct representer sits in the policy set's ratios, so the shipped builder
+        reads it.
+        """
+        representer: DirectRepresenter | None = nuisance.riesz
+        if representer is None or group != "mean":
+            return super()._submodel(
+                data,
+                nuisance,
+                group,
+                bounds,
+                intermediate_value,
+                missingness_override,
+                nuisance_bound,
+                reference,
+            )
+        members = representer.members
+        levels = tuple(member.level for member in members)
+        return Submodel(
+            np.column_stack([member.alpha for member in members]),
+            {level: np.column_stack([member.at[level] for member in members]) for level in levels},
+            tuple(f"h{level:g}" for level in levels),
+            "mean",
+            {level: column for column, level in enumerate(levels)},
+        )
+
+    def _config(
+        self,
+        data: CausalData,
+        estimands: tuple[str, ...],
+        scaler: OutcomeScaler,
+        folds: Folds,
+    ) -> TMLEConfig:
+        """The shipped record; a direct fit records that it fits no treatment mechanism.
+
+        Its summary and its readers then report no treatment learner, no probability bound
+        and no ratio route.
+        """
+        config = super()._config(data, estimands, scaler, folds)
+        if self._direct is None:
+            return config
+        return replace(config, fits_treatment=False, ratio_route=None)
+
+    # ------------------------------------------------------------------ planned fits
+
+    def _plan_flags(self, data: CausalData, estimands: Sequence[str]) -> dict[str, bool]:
+        """A direct fit asks for no treatment mechanism (:meth:`_nuisances`)."""
+        if self._direct is None:
+            return super()._plan_flags(data, estimands)
+        return {"fit_treatment": False}
+
+    def _plan_extras(
+        self,
+        data: CausalData,
+        folds: Folds,
+        seed: int | None,
+        *,
+        counter: FitCounter,
+        builder: PlanBuilder,
+        config: TMLEConfig,
+        level: float | None,
+    ) -> list[PlanItem]:
+        """A direct fit's minimum-distance solves: per member and outer fold (plan 3.3).
+
+        Each solve is a Lasso along the penalty grid. With ``penalty="cv"`` a fold runs the
+        grid on each inner fold and once more on its training rows: ``6 x 5 + 6`` solves at
+        the defaults, ``4 x 5 + 4`` under ``tuning="appendix"``, whose loading passes each
+        count as one solve.
+        """
+        del seed, counter, builder, config, level
+        strategy = self._direct
+        if strategy is None:
+            return []
+        grid = APPENDIX_GRID if strategy.tuning == "appendix" else GRID
+        searched = len(grid) if strategy.penalty == "cv" else 1
+        inner = int(strategy.inner_folds) * searched if strategy.penalty == "cv" else 0
+        members = len(self.policies) if self.policies else len(data.arm_codes)
+        count = Count(fits=members * folds.n_folds * (inner + searched))
+        what = (
+            "minimum-distance Lasso solves of the direct representer: each member's penalty "
+            "path on every inner fold and on each outer training fold"
+        )
+        return [PlanItem("representer", what, "minimum-distance Lasso", count)]
+
+    def _warn_on_positivity(
+        self,
+        data: CausalData,
+        nuisance: NuisanceEstimates,
+        config: TMLEConfig,
+        intermediate_value: float | None = None,
+    ) -> None:
+        """The shipped positivity warning; a direct fit has no mechanism to read it from.
+
+        A direct fit's representer tails are recorded in its stage diagnostics instead.
+        """
+        if nuisance.riesz is None:
+            super()._warn_on_positivity(data, nuisance, config, intermediate_value)
 
     # ------------------------------------------------------------------ targeting
 
@@ -238,13 +488,20 @@ class RieszTMLE(TMLE):
 
         A stage group whose solve stopped short leaves the stored curve with a nonzero mean,
         so the point estimate is not the solution of the targeted estimating equation and
-        the curve's spread does not describe it (``riesz_score_unsolved``).
+        the curve's spread does not describe it (``riesz_score_unsolved``). A direct
+        representer on a dictionary that is not dense leaves a remainder term linear in the
+        regression's error (``riesz_fixed_dictionary_plugin``, plan 2.7).
         """
         estimates, fluctuations, detail = super()._retarget_detailed(data, nuisance, **kwargs)
-        if all(fluctuation.converged for fluctuation in fluctuations.values()):
+        applied: list[str] = []
+        if not all(fluctuation.converged for fluctuation in fluctuations.values()):
+            applied.append(UNSOLVED)
+        if nuisance.riesz is not None and nuisance.riesz.kind == "fixed":
+            applied.append(FIXED_DICTIONARY)
+        if not applied:
             return estimates, fluctuations, detail
         statuses = {
-            name: precedent_status((estimate.inference, UNSOLVED))
+            name: precedent_status((estimate.inference, *applied))
             for name, estimate in estimates.items()
         }
         stamped = stamp_inference(estimates, statuses, None, kwargs.get("classification"))
@@ -287,6 +544,9 @@ class RieszTMLE(TMLE):
                     residual_rows=np.asarray(data.observed, dtype=bool),
                     folds=_fold_ids(nuisance, data.n),
                     representer=self.representer.kind,
+                    weights=data.weights,
+                    clip=self.alpha,
+                    direct=nuisance.riesz,
                 )
             )
         return tuple(records)

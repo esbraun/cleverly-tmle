@@ -585,49 +585,51 @@ def test_each_case_lands_on_its_catalog_row(label: str, expected: str) -> None:
 def test_the_built_rows_are_shipping_rows() -> None:
     assert adapters.BUILT <= SHIPPING
     assert {"point-arm", "point-mtp"} == adapters.BUILT
-    assert {"analytic"} == adapters.BUILT_STRATEGIES
+    assert {"analytic", "direct"} == adapters.BUILT_STRATEGIES
 
 
-@pytest.mark.parametrize(
-    ("label", "representer"),
-    [("bin ate", DirectRiesz()), ("dose effect", DirectRiesz()), ("bin ate", None)],
-)
+def _provided(n: int) -> tuple[ProvidedRepresenter, SplitPlan]:
+    plan = SplitPlan.from_folds([random_partition(n, 2, seed=0)])
+    provided = ProvidedRepresenter(
+        alpha=[np.ones(n)],
+        alpha_star=[np.ones(n)],
+        folds=plan,
+        row_index=np.arange(n),
+        provenance="out of fold",
+    )
+    return provided, plan
+
+
+@pytest.mark.parametrize("label", ["bin ate", "dose effect"])
 def test_a_built_row_refuses_a_strategy_it_does_not_fit_before_any_engine(
-    label: str, representer: Any, monkeypatch: pytest.MonkeyPatch
+    label: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     class MustNotConstruct:
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             raise AssertionError("an engine was constructed")
 
     monkeypatch.setattr("cleverly.riesz.engine.RieszTMLE", MustNotConstruct)
-    overrides = {} if representer is None else {"representer": representer}
+    effect = _effect(label)
+    provided, plan = _provided(effect._study.data.n)
     with pytest.raises(MethodConfigurationError) as raised:
-        _effect(label).estimate(method="riesz_tmle", **overrides)
+        effect.estimate(method="riesz_tmle", representer=provided, split_plan=plan)
     _assert_record(raised.value.refusal, "strategy")
-    assert "direct representer" in raised.value.refusal.condition
-    analytic = RieszTMLEMethod(representer=AnalyticRepresenter())
-    assert adapters.configuration_refusal(analytic, _effect(label)) is None
+    assert "provided representer" in raised.value.refusal.condition
+    for representer in (AnalyticRepresenter(), DirectRiesz()):
+        method = RieszTMLEMethod(representer=representer)
+        assert adapters.configuration_refusal(method, effect) is None
 
 
-@pytest.mark.parametrize("kind", ["direct", "provided"])
-def test_the_engine_refuses_a_representer_it_does_not_build(kind: str) -> None:
+def test_the_engine_refuses_a_representer_it_does_not_build() -> None:
     """The engine's own record, for a caller that reaches it without the catalog."""
     from cleverly.riesz.engine import RieszTMLE
 
-    if kind == "direct":
-        representer: Any = DirectRiesz()
-    else:
-        representer = ProvidedRepresenter(
-            alpha=[[2.0, 0.0, 2.0, 0.0]],
-            alpha_star=[[2.0, 2.0, 2.0, 2.0]],
-            folds=SplitPlan.from_folds([random_partition(4, 2, seed=0)]),
-            row_index=[0, 1, 2, 3],
-            provenance="out of fold",
-        )
+    provided, _ = _provided(4)
     with pytest.raises(CapabilityError) as raised:
-        RieszTMLE(representer=representer)
-    assert raised.value.refusal == records.strategy_pending_refusal(kind)
-    assert RieszTMLE(representer=AnalyticRepresenter()).representer.kind == "analytic"
+        RieszTMLE(representer=provided)
+    assert raised.value.refusal == records.strategy_pending_refusal("provided")
+    for representer in (AnalyticRepresenter(), DirectRiesz()):
+        assert RieszTMLE(representer=representer).representer is representer
 
 
 @pytest.mark.parametrize(("label", "expected"), [(case[0], case[3]) for case in CASES])

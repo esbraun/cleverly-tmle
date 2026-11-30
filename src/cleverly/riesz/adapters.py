@@ -96,7 +96,7 @@ BUILT: frozenset[str] = frozenset({"point-arm", "point-mtp"})
 #: The representer strategies the built rows fit. A built row refuses another strategy before
 #: any learner (:func:`~cleverly.riesz._refusals.strategy_pending_refusal`) until its commit
 #: adds it here.
-BUILT_STRATEGIES: frozenset[str] = frozenset({"analytic"})
+BUILT_STRATEGIES: frozenset[str] = frozenset({"analytic", "direct"})
 
 
 @dataclass(frozen=True)

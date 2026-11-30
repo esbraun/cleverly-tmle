@@ -60,7 +60,8 @@ class DirectRiesz:
         The dictionary the representer is a linear combination of. ``None`` is the default
         sieve: the full tensor product of cosine bases of the ECDF-transformed continuous
         history columns, crossed with the joint categorical cells and the intervention cell.
-        Any other dictionary that is not dense withholds the interval.
+        Any other dictionary that is not dense withholds the interval. A sieve declares an
+        integer size or a schedule; a size chosen by cross-validation is refused.
     penalty : "cv" or float, default "cv"
         The penalty scale ``c1``. ``"cv"`` chooses it by cross-validation inside each outer
         training fold. A positive number fixes it.
@@ -148,9 +149,11 @@ class DirectRiesz:
             )
         if self.dictionary is not None:
             from ..bases import Sieve, check_basis
+            from .dictionary import check_dictionary
 
             if not isinstance(self.dictionary, Sieve):
                 check_basis(self.dictionary)
+            check_dictionary(self.dictionary)
 
     @property
     def kind(self) -> Literal["direct"]:

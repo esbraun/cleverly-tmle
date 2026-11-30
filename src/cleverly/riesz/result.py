@@ -28,6 +28,9 @@ from .contracts import STORAGE
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from .diagnostics import StageDiagnostics
+    from .direct import DirectRepresenter
+
 __all__ = ["RieszResult", "RieszStageFit"]
 
 
@@ -80,6 +83,14 @@ class RieszStageFit:
         The validation fold of each row.
     representer : {"analytic", "direct", "provided"}
         The strategy the representer came from.
+    level : float or None
+        The member's level in the stage group: its arm code or its policy component code.
+    direct : DirectRepresenter or None
+        A direct fit's stored folds, dictionaries, scales and coefficients, shared by the
+        members of the group, from which ``alpha`` and ``alpha_star`` are recomputed bit for
+        bit; ``None`` for another strategy.
+    diagnostics : StageDiagnostics or None
+        The stored validation of the member and stage (plan 6.5).
     """
 
     member: str
@@ -101,6 +112,9 @@ class RieszStageFit:
     fluctuation: Fluctuation
     folds: IntArray
     representer: Literal["analytic", "direct", "provided"]
+    level: float | None = None
+    direct: DirectRepresenter | None = None
+    diagnostics: StageDiagnostics | None = None
 
     @property
     def epsilon(self) -> FloatArray:

@@ -147,8 +147,10 @@ Learning an estimate's weights directly, without a treatment model (the Riesz re
 roadmap items R1 and R2. `method="riesz_tmle"` fits a point arm mean, an ATE, a risk or odds
 ratio, and a modified treatment policy effect with
 `representer=AnalyticRepresenter()`, which builds the weights from the fitted treatment model and
-gives the numbers of `method="tmle"`. Its learned representer is not built yet, and
-`effect.available_methods()` gives the reason `riesz_tmle` refuses every other effect. Effects
+gives the numbers of `method="tmle"`. The default, `representer=DirectRiesz()`, learns the
+weights on the same effects without a treatment model. No registered study covers it yet, so its
+estimates read experimental. `effect.available_methods()` gives the reason `riesz_tmle` refuses
+every other effect. Effects
 found from a causal graph alone, front-door adjustment, instrumental variables (a variable that
 moves the treatment and nothing else), and carrying an effect over to another population have no
 roadmap item and are outside the current scope. The EP learner fits no target other than a
