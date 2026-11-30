@@ -56,19 +56,25 @@ A support row, a study, a label rule and a limits list speak to an estimator, it
 and its own parts. None certifies, pins, refuses or singles out a nuisance learner class or its
 settings, the default library included. A study measured with one learner on one law says nothing
 about that learner on a user's law, because the rate condition depends on the learner, the law and
-the sample size together. Three principles follow. Users bring their own nuisance estimators. Users
+the sample size together.
+
+Three principles follow. Users bring their own nuisance estimators. Users
 own the validation of those estimators. The library provides the tools that validation needs
 (diagnostics, refutation, plasmode and coverage studies, and the learner-assessment tools), and
 validates the estimators and their own parts.
 
 A learner read in the support code is allowed only in three forms. It may be a condition of the
-estimator's theorem: a Donsker class for an in-sample fit, read from a declared marker rather than
-an exact class, or a parametric score that a stacked variance needs. It may mark a regime that no
+estimator's theorem: a Donsker class for an in-sample fit, read from the learner's class or a
+declared marker, or a parametric score that a stacked variance needs. It may mark a regime that no
 theorem covers, as the few-cluster tier does. Or it may read a part of the estimator itself, such
 as the binned density and its bins, the classifier ratio or a joint learner path, or an estimator
-that takes only fixed nuisances. A learner failure a study measured goes in that row's limits and
+that takes only fixed nuisances.
+
+A learner failure a study measured goes in that row's limits and
 on the method's page as information, never as a gate. An estimator study fits a correctly specified
-arm and, where its claim covers adaptive fits, a default-library arm; neither is a learner study.
+arm and, where its claim covers adaptive fits, an adaptive arm whose learner reaches the rate on the
+study's law, with its nuisance error reported. Neither arm is a learner study, and no arm's learner
+reaches a support key or a label.
 [Nuisance learners](technical-reference/nuisance-learners.md#what-the-checks-do-not-establish)
 states how each read applies. *Reconsider when* the project owner changes this policy.
 
