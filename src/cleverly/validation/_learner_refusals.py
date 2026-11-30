@@ -57,10 +57,11 @@ def _fitted_method(result: Any) -> str:
     return str(getattr(result, "fitted_method", "unknown"))
 
 
-def _gap(family: str, part: str, what: str) -> Refusal:
+def _gap(family: str, part: str, what: str, subject: str | None = None) -> Refusal:
+    subject = f"a {family} fit" if subject is None else subject
     return Refusal(
         RefusalReason.IMPLEMENTATION_GAP,
-        f"{what} refuses a {family} fit: the learner tools for {family} are Part {part} of X130.",
+        f"{what} refuses {subject}: the learner tools for {family} are Part {part} of X130.",
         alternative=(
             "Read the out-of-fold nuisance fits with diagnostics.nuisance_models(), and "
             "refit on subsamples with refute(tests=('subset',))."
@@ -128,5 +129,5 @@ def learner_tools_refusal(result: Any, what: str = "the learner tools") -> Refus
     if family == "point" and data is not None and not bool(getattr(data, "has_arms", True)):
         # A continuous dose, or a vector with a continuous component: its mechanism is a
         # density or a ratio, whose checks (the PIT and the ratio balance) are Part B.
-        return _gap("continuous-treatment", "B", what)
+        return _gap("a continuous dose", "B", what, subject="a fit with a continuous dose")
     return None
