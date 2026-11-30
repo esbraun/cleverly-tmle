@@ -141,6 +141,7 @@ The test fails on four states.
 | [`X16-plugin-variance`](../../roadmap.md#red-cell-owners) | 1 | C-TMLE candidate sequences |
 | [`mtp-longitudinal-limits`](../../roadmap.md#red-cell-owners) | 1 | longitudinal modified treatment policies |
 | [`X54-cluster-floor`](../../roadmap.md#red-cell-owners) | 87 | the clustered interval floor of point TMLE and in-sample LTMLE, the clustered interval floor of stacked cross-fitted TMLE |
+| [`X54-estimand-floor`](../../roadmap.md#red-cell-owners) | 198 | the clustered interval floor of the arm means, the clustered interval floor of the cross-fitted LTMLE regimen means |
 | [`mtp-point-calibration`](../../roadmap.md#red-cell-owners) | 1 | ordinary point modified treatment policies |
 | [`X19-competing-calibration`](../../roadmap.md#red-cell-owners) | 1 | longitudinal incremental propensity-score interventions under dropout |
 | [`X13-finite-sample`](../../roadmap.md#red-cell-owners) | 2 | point-treatment survival, cross-fitted point-treatment survival |
