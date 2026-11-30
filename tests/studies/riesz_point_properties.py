@@ -412,11 +412,45 @@ PROPERTY_RULES: Final = (
     separation_rule(),
 )
 
+#: The property differential's declared size (``docs/development/method-benchmarking.md``, "The
+#: property differential"): each cell capped at this many replicates, on
+#: :func:`differential_cells` only. Every cell of the study fills one of the five shared rules,
+#: so a subset with one complete group per rule binds every clause.
+DIFFERENTIAL_BUDGET: Final[int] = 1_600
+
+
+def differential_cells() -> frozenset[str]:
+    """The ``family/cell`` names the differential reads: one ATE group per rule.
+
+    The union-bias positives of both representers with both both-wrong controls, the
+    calibration positives of both representers with the plug-in-only control, one
+    coverage-floor cell, one complete separation pair and one reported cell.
+    """
+    cell = study.cell
+    return frozenset(
+        {
+            f"union_bias/{cell('A-both', 'ate', 2_000)}",
+            f"union_bias/{cell('D-both', 'ate', 2_000)}",
+            f"union_bias/{cell('C-bothwrong-A', 'ate', study.CONTROL_N)}",
+            f"union_bias/{cell('C-bothwrong-D', 'ate', study.CONTROL_N)}",
+            f"interval_calibration/{cell('A-both', 'ate', 2_000)}__declared",
+            f"interval_calibration/{cell('D-both', 'ate', 2_000)}__declared",
+            f"interval_calibration/{cell('C-invalid', 'ate', 2_000)}__plugin_only_control",
+            f"coverage_floor/{cell('A-Qwrong', 'ate', 2_000)}",
+            f"paired_separation/{cell('D-Qwrong', 'ate', 2_000)}",
+            f"paired_separation/{cell('C-additive', 'ate', 2_000)}",
+            f"reported/{cell('A-both', 'ate', 500)}",
+        }
+    )
+
+
 __all__ = [
+    "DIFFERENTIAL_BUDGET",
     "FAILURE_BOUND",
     "PROPERTY_RULES",
     "PROPERTY_WITNESS",
     "REPLICATES",
+    "differential_cells",
     "generate_property_rows",
     "summarize_properties",
 ]
