@@ -3504,6 +3504,10 @@ fits of the baselines and `ParametricGFormula` before they run
 (`tests/unit/test_planned_fits_longitudinal.py`). The guard predicts one call. A caller that runs guarded refits in
 parallel processes owns their sum.
 
+The guard does not count the fold learners a fit keeps under `keep_learners=True`, which stay on
+the result after the call. [Fitted learners on the result](nuisance-learners.md#fitted-learners-on-the-result)
+gives their count over nodes, regimens, horizons and causes.
+
 ### What the prediction counts
 
 | count | meaning |

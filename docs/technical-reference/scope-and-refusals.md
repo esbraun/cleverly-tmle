@@ -776,7 +776,6 @@ some of its learners. `tests/unit/test_keep_learners.py` asserts each row.
 | refused | where | type and code | why |
 | --- | --- | --- | --- |
 | `CTMLE(keep_learners=True)`, and `Runtime(keep_learners=True)` on `CollaborativeTMLEMethod` | construction | `MethodConfigurationError`, `implementation_gap` | the collaborative search fits a treatment mechanism per candidate covariate set on selection splits of its own, which the kept keys and fold labels cannot name |
-| `LTMLE`, `SDR`, `IPSI`, `SurvivalDRTMLE`, `SurvivalCTMLE`, `SequentialGComputation`, `SequentialIPW` and `ParametricGFormula`, on either route | construction, or translation on the method route | `MethodConfigurationError`, `implementation_gap` | "keep_learners is not yet available for {cls}; it ships in a later release" |
 | `Runtime(keep_learners=True)` on a `TimeToEvent(grid="continuous")` fit | translation | `MethodConfigurationError`, `implementation_gap` | the continuous-time survival engine fits its nuisances outside the shared fold loops |
 | `rank_exposures` with an estimator that sets `keep_learners=True` | before the first fit | `MethodConfigurationError`, `implementation_gap` | a ranking keeps no fold learners yet |
 | a fitted learner that cannot be pickled, fitted in a worker process | the fold's worker | `MethodConfigurationError`, `implementation_gap` | the learner travels back to the parent by pickle. It keeps at `n_jobs=1` or under the threading backend |

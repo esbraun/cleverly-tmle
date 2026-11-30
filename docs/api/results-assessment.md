@@ -57,7 +57,8 @@ rows as a dataframe.
 
 Every result has `fitted_learners`: under `keep_learners=True` a
 `cleverly.learners.kept.FittedLearners` of the reported draw's fold learners, and `None`
-otherwise or on a result that keeps none
+otherwise or on a result that keeps none. A `LongitudinalResult` also holds each draw's in
+`result.repeats[r].fitted_learners`
 ([fitted learners on the result](../technical-reference/nuisance-learners.md#fitted-learners-on-the-result)).
 `cleverly.load()` raises `ImportError` naming a module the saved result needs and this
 environment cannot import.

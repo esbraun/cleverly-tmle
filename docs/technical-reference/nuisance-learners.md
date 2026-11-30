@@ -218,33 +218,40 @@ supported route ([what the checks do not establish](#what-the-checks-do-not-esta
 
 With `keep_learners=True` a fit keeps, in every draw, each fold's fitted learner of every
 nuisance whose predictions enter the estimate. The option is a constructor keyword of `TMLE`,
-`DRTMLE`, `AdaptiveIPTW`, `DoseResponseTMLE`, `EPEstimator` and `StructuralNestedMean`, a
-keyword of `fit_adaptive_tmle`, and `Runtime(keep_learners=True)` on the method route. It is off
+`DRTMLE`, `AdaptiveIPTW`, `DoseResponseTMLE`, `EPEstimator`, `StructuralNestedMean` and the
+longitudinal estimators (`LTMLE`, `SDR`, `IPSI`, `SurvivalCTMLE`, `SurvivalDRTMLE`,
+`SequentialGComputation`, `SequentialIPW`, `ParametricGFormula`), a keyword of
+`fit_adaptive_tmle`, and `Runtime(keep_learners=True)` on the method route. It is off
 by default, and keeping changes no reported number: the package never reads a kept learner after
 the fit, and keeping draws no random numbers. `tests/unit/test_keep_learners.py` checks that
 every estimate, standard error and influence curve is bitwise equal with the option on and off,
 at `n_jobs=1` and `n_jobs=2`.
 
 `result.fitted_learners` holds the reported draw's learners, and
-`result.repeats[r].nuisance.fitted_learners` each draw's, as a
+`result.repeats[r].nuisance.fitted_learners` each draw's (`result.repeats[r].fitted_learners`
+on a longitudinal result), as a
 `cleverly.learners.kept.FittedLearners`: a mapping from a `LearnerKey` to a `FoldFits`, which
 maps a fold label to the fitted learner. A result that keeps nothing returns `None`.
 
 | key field | what it indexes |
 | --- | --- |
-| `nuisance` | the name the fit's diagnostics give the nuisance: `"propensity"`, `"outcome"`, `"missingness"`, `"treatment_observation"`, `"intermediate"`, `"density"`, `"ratio"`, `"tuner"`, `"rule"`, a reduced regression, A-TMLE's `"g"`, `"pi"`, `"pibar"`, `"theta"`, `"qt"`, `"q"` and `"delta"`, EP's `"final"`, or `"ratio"` on the log-ratio scale, and the structural nested mean's `"outcome"` and `"treatment"` |
-| `node`, `horizon` | the time node, and the horizon, of a structural nested mean's nuisance |
+| `nuisance` | the name the fit's diagnostics give the nuisance: `"propensity"`, `"outcome"`, `"missingness"`, `"treatment_observation"`, `"intermediate"`, `"density"`, `"ratio"`, `"tuner"`, `"rule"`, a reduced regression, A-TMLE's `"g"`, `"pi"`, `"pibar"`, `"theta"`, `"qt"`, `"q"` and `"delta"`, EP's `"final"`, or `"ratio"` on the log-ratio scale, and the structural nested mean's `"outcome"` and `"treatment"`. Over time: `"treatment"`, `"censoring"`, `"competing"`, `"density"` and `"ratio"` for the mechanisms, `"outcome"` for the regression at the horizon, `"pseudo_outcome"` for each earlier sequential regression, `"hazard"` and `"continuation"` for the hazard fits, `"tuner"`, and the parametric g-formula's `"covariate"`, `"outcome"`, `"treatment"` and `"hazard"` models |
+| `node`, `horizon` | the time node, and the horizon, of a longitudinal or structural nested mean's nuisance. A pooled mechanism or hazard over the nodes has no node |
+| `cause` | the cause label of a competing-risks regression or hazard |
 | `arm`, `level`, `regimen`, `stratum` | the arm, intermediate level, regimen or baseline stratum of a nuisance fit separately for each |
 | `component` | a dose component of a vector treatment, `"cells"` for its cell classifier, or the factor of a structural nested mean's treatment model |
 | `round`, `term` | the alternation iteration of an iterated reduced regression (DR-TMLE's, adaptive IPTW's), `0` for the initial fit, and the basis term that weights it. Every round is kept, and the highest round of a family is its last refit |
-| `scope` | tells apart two fits of one nuisance on the same rows |
+| `scope` | tells apart two fits of one nuisance on the same rows: `"training-fold"` for the mechanism SDR refits on each outer training fold, and `"g-formula"` for the parametric g-formula's models |
 
 Fold label `k` is a learner trained without fold `k` of the draw's split (`fits.folds`), so it
-predicts fold `k`'s rows out of fold. Label `(k, m)` is trained without folds `k` and `m`: the
-inner designs of DR-TMLE, the leave-two-folds-out mechanisms of adaptive IPTW and A-TMLE's fold
-pairs. Label `"all"` is a fit on every analysis row of a draw with two or more folds: a tuned
-cap's tuner on every row and EP's final learner. A fit with one fold has the only label `0`. A
-fold whose binary target took one value keeps a `ConstantFit`, whose `predict_proba` returns
+predicts fold `k`'s rows out of fold. A longitudinal fit labels its person-period rows by the
+fold of their unit. Label `(k, m)` is trained without folds `k` and `m`: the inner designs of
+DR-TMLE, the leave-two-folds-out mechanisms of adaptive IPTW and A-TMLE's fold pairs. Label
+`"all"` is a fit on every analysis row of a draw with two or more folds: a tuned cap's tuner on
+every row, EP's final learner and the parametric g-formula's models. A fit with one fold has the
+only label `0`.
+
+A fold whose binary target took one value keeps a `ConstantFit`, whose `predict_proba` returns
 that value. `fits.role` names the method field the learner came from, such as
 `"outcome_learner"`. A string looks up the one key with that `nuisance`, `select(**fields)`
 filters the keys, and `candidates(key, fold)` returns a kept Super Learner's refitted library
@@ -252,8 +259,10 @@ members by name, per class for a one-vs-rest ensemble.
 
 These fits are not kept. A learner's own inner fits (a Super Learner's candidates and its
 inner-fold fits, a screener's fit) are held by the kept outer learner. Fits that only select
-run under an explicit not-kept frame: a learned rule's inner cross-fit, the EP-loss rule's
-per-size fits, EP's size step under `size="cv"`, and a tuned cap's preflight. Bootstrap
+run under an explicit not-kept frame: a learned rule's inner cross-fit (a learned regimen's
+too), the EP-loss rule's per-size fits, EP's size step under `size="cv"`, and a tuned cap's
+preflight. `SurvivalCTMLE`'s collaborative treatment and censoring models and `SurvivalDRTMLE`'s
+drift kernel smoother are fitted by the estimator, not by a learner field, and have no key. Bootstrap
 replicates, cluster-jackknife refits and every post-fit refit or check (`refit`, `refute`,
 `stability`, `targeting_curve`) keep nothing. A supplied nuisance, A-TMLE's working basis and a
 `FittedPolicy` are not learners of a nuisance and have no key.
@@ -270,16 +279,17 @@ learners. A load that cannot import a module raises `ImportError` naming it, and
 result keeps its fold learners, which then need the learner's library.
 
 No memory guard counts kept learners. They cost about draws × folds × kept nuisances fitted
-learners. An iterated reduced regression of DR-TMLE or adaptive IPTW multiplies its own count by
+learners. Over time the kept nuisances count each node, and the sequential regressions also each
+regimen, horizon and cause: at most $T \times (r \times h \times c + m)$ kept nuisances for
+$T$ nodes, $r$ regimens, $h$ horizons, $c$ causes and $m$ mechanisms per node, with $m$ doubled
+for SDR, which also keeps each training fold's mechanism. An iterated reduced regression of DR-TMLE or adaptive IPTW multiplies its own count by
 its rounds, up to the fit's iteration cap. A kept Super Learner holds its library and its
 out-of-fold predictions. `fitted_learners.pickled_size()` gives the uncompressed pickled size
 in bytes.
 
 The option is refused (`MethodConfigurationError`, reason `IMPLEMENTATION_GAP`) where the fit
 cannot yet keep its learners: `CTMLE`, whose collaborative search fits on selection splits of
-its own; the longitudinal estimators (`LTMLE`, `SDR`, `IPSI`, `SurvivalDRTMLE`,
-`SurvivalCTMLE`, `SequentialGComputation`, `SequentialIPW`, `ParametricGFormula`), which keep
-them in a later release; the continuous-time survival engine; and `rank_exposures`. The
+its own; the continuous-time survival engine; and `rank_exposures`. The
 [scope and refusals](scope-and-refusals.md) page lists the texts.
 
 ## The checks that exist
