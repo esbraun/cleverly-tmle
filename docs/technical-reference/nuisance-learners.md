@@ -21,13 +21,14 @@ a Super Learner's cross-validation. The cluster codes reach only a `fit` that na
 `src/cleverly/learners/_fitting.py`).
 
 The classifier ratio route stacks each unit's observed and policy rows, and its inner folds must
-keep a unit's copies together. So after each fit it refuses, with a `DataError`, a fitted Super
-Learner anywhere inside the classifier that received no codes, as behind a wrapper whose `fit`
-takes `*args, **kwargs`. Every Super Learner fit records whether it received codes
-(`SuperLearner.grouped_`). A classifier that cross-validates internally and whose `fit` takes no
-`groups`, such as a bare `LogisticRegressionCV` or one in a Super Learner's own library, is fitted
-with a `UserWarning`, since its own folds split a unit's copies (`_require_grouped` and `_warn_ungrouped_cv` in
-`src/cleverly/learners/density_ratio.py`; tests in `tests/unit/test_ratio_dose_candidates.py`).
+keep a unit's copies together. Every Super Learner fit records whether it received codes
+(`SuperLearner.grouped_`). After each fit the route warns when a fitted Super Learner inside the
+classifier received none, as behind a wrapper whose `fit` takes `*args, **kwargs`. It also warns
+for a classifier, or a candidate of a Super Learner's own library, that cross-validates
+internally and whose `fit` takes no `groups`, such as a bare `LogisticRegressionCV`. The estimate
+is still defined, but those folds score candidates on rows correlated with their training rows
+(`_warn_ungrouped_ensemble` and `_warn_ungrouped_cv` in `src/cleverly/learners/density_ratio.py`;
+tests in `tests/unit/test_ratio_dose_candidates.py`).
 
 When an estimator carries a seed, every `random_state` of the learner that is `None`, at any depth
 of `get_params(deep=True)`, takes that seed on a clone, and an explicit seed is kept

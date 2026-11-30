@@ -427,15 +427,16 @@ def test_a_super_learner_records_whether_its_fit_was_grouped() -> None:
     assert not ensemble.fit(x, y).grouped_
 
 
-def test_the_route_refuses_a_wrapper_that_hides_the_unit_groups() -> None:
-    """The wrapped ensemble fitted without codes is refused; forwarding them passes (control).
+def test_the_route_warns_for_a_wrapper_that_hides_the_unit_groups() -> None:
+    """The wrapped ensemble fitted without codes warns; forwarding them is silent (control).
 
     The template the wrapper keeps unfitted is not read as an ungrouped fit."""
-    from cleverly.exceptions import DataError
-
-    with pytest.raises(DataError, match="without unit groups"):
+    with pytest.warns(UserWarning, match="without unit groups"):
         _route(_Hiding())
-    (ratio,) = _route(_Forwarding())
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        warnings.filterwarnings("ignore", category=UserWarning, module="sklearn")
+        (ratio,) = _route(_Forwarding())
     assert np.all(np.isfinite(ratio))
 
 

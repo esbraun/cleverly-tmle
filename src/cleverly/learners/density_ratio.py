@@ -166,18 +166,13 @@ def classifier_ratio(
         One ``(n,)`` ratio per entry of ``evaluate_at``, each row predicted by the fold that
         held the row's unit out.
 
-    Raises
-    ------
-    DataError
-        When a fitted :class:`~cleverly.learners.SuperLearner` inside the classifier received
-        no unit codes, as behind a wrapper whose ``fit`` does not name ``groups``: its inner
-        folds then split a unit's observed and policy copies.
-
     Warns
     -----
     UserWarning
-        When the classifier, outside a Super Learner, cross-validates internally and its
-        ``fit`` does not take ``groups``, so its folds split a unit's copies.
+        When a fitted :class:`~cleverly.learners.SuperLearner` inside the classifier received
+        no unit codes, as behind a wrapper whose ``fit`` does not name ``groups``, or when the
+        classifier or a candidate of its own library cross-validates internally and its ``fit``
+        takes no ``groups``: those folds split a unit's observed and policy copies.
     """
     h = np.asarray(covariates, dtype=float)
     if h.ndim == 1:
@@ -240,7 +235,7 @@ def classifier_ratio(
         # stacked design, and every treatment column.
         screened = learner_for_rows(learner, keep, design.shape[1], covariates_last=True)
         model = fit_learner(screened, design, target, weight, groups=unit, warn_unweighted=False)
-        _require_grouped(model)
+        _warn_ungrouped_ensemble(model)
         return _Fitted(model, fold, keep, retained)
 
     def ratio_at(fitted: _Fitted, rows: IntArray) -> list[FloatArray]:
@@ -408,15 +403,23 @@ def _super_learners(model: Any, depth: int = 0) -> list[Any]:
     return found
 
 
-def _require_grouped(model: Any) -> None:
-    """Refuse a fitted classifier holding a Super Learner that received no unit codes."""
+def _warn_ungrouped_ensemble(model: Any) -> None:
+    """Warn when a fitted classifier holds a Super Learner that received no unit codes.
+
+    The estimand and the estimator are unchanged: the split folds score the ensemble's candidates
+    on rows correlated with their training rows, which is the learner's quality, not the method's.
+    """
+    from .._warnings import warn
+
     # A wrapper's unfitted template carries no fitted state and is not read.
     fitted = [sl for sl in _super_learners(model) if hasattr(sl, "task_")]
     if any(not getattr(sl, "grouped_", False) for sl in fitted):
-        raise DataError(
+        warn(
             "a Super Learner inside the ratio classifier was fitted without unit groups, so its "
             "inner folds split a unit's observed and policy copies; pass a learner whose fit "
-            "names `groups` and forwards them (a `*args, **kwargs` wrapper hides them)"
+            "names `groups` and forwards them (a `*args, **kwargs` wrapper hides them)",
+            UserWarning,
+            stacklevel=3,
         )
 
 

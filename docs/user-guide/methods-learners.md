@@ -327,8 +327,11 @@ Every nuisance slot takes an sklearn-compatible estimator object. Strings such a
 
 When learners are omitted, cleverly constructs a task-appropriate `SuperLearner` over three
 concrete sklearn candidates: histogram gradient boosting, a random forest, and lasso (`LassoCV`
-for a mean regression or L1 logistic cross-validation for a probability). No optional model
-package is imported. Install XGBoost or LightGBM yourself and pass its estimator object when that
+for a mean regression or L1 logistic cross-validation for a probability). When the method
+estimates a continuous dose's density ratio with a classifier, that ensemble also gets two
+logistic regressions in the dose and its square, and its lasso keeps each person's rows in one
+fold ([nuisance learners](../technical-reference/nuisance-learners.md#the-default-learner)). No
+optional model package is imported. Install XGBoost or LightGBM yourself and pass its estimator object when that
 is the model you want.
 
 Construct an ensemble explicitly by passing model objects, optionally paired with report names:
