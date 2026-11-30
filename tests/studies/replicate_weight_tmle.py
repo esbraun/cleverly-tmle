@@ -1,9 +1,10 @@
 r"""Declared evidence for survey replicate-weight variances of the point TMLE (X2 S1).
 
-**Status: declared, not yet run, and not sized.** The record is not registered, and every
-replicate fit reads ``experimental`` until the declared run registers it. The property phase
-refuses a declared run until the pilot (:mod:`tests.studies.replicate_weight_tmle_pilot`)
-is committed and :data:`PILOT_READ` is set (plan rev 6 section 5.1).
+**Status: declared and sized, not yet run.** The record is not registered, and every
+replicate fit reads ``experimental`` until the declared run registers it. The pilot
+(:mod:`tests.studies.replicate_weight_tmle_pilot`) is committed beside the driver and read
+(:data:`PILOT_READ`): every gated cell is ``sized``, and :data:`SIZED_REPLICATES` holds its
+counts (plan rev 6 section 5.1).
 
 The subject is :class:`~cleverly.estimators.TMLE` on a two-stage survey sample
 (:mod:`tests.studies.replicate_weight_laws`) declared through
@@ -127,16 +128,16 @@ EXTENSION_SE_TOLERANCE: Final[float] = 1.25
 #: :data:`PLANNED_CENTRES`; the commit that reads the pilot replaces it with :func:`size_cells`
 #: at the pilot's plug-in centres, and the design test recomputes it from the committed files.
 SIZED_REPLICATES: Final[dict[str, int]] = {
-    "A15": 40_400,
-    "A31": 10_800,
-    "A63": 7_200,
-    "B15": 8_000,
-    "B31": 9_200,
-    "B63": 6_800,
-    "A31m": 41_600,
-    "S3": 16_800,
-    "U": 11_600,
-    "P": 10_400,
+    "A15": 12_000,
+    "A31": 6_000,
+    "A63": 5_600,
+    "B15": 11_200,
+    "B31": 5_600,
+    "B63": 5_600,
+    "A31m": 11_600,
+    "S3": 8_000,
+    "U": 5_600,
+    "P": 5_600,
 }
 #: The pilot's base draws per part of every cell, on the ``"pilot"`` stream.
 PILOT_DRAWS: Final[int] = 400
@@ -208,19 +209,20 @@ ONE_RUNNER_WORK_CEILING: Final[float] = 90.0
 #: The declared run's shards (design review 3, S2): two 4-vCPU cloud runners.
 SHARDS: Final[int] = 2
 #: Each cell's shard, by cell so that each shard's seed stream is its own cells' draws. The
-#: split balances the work at :data:`SIZED_REPLICATES`; the primary fits in the merge.
+#: split balances the work at :data:`SIZED_REPLICATES` by the pilot's measured seconds per key
+#: (``pilot-timing.csv``): about 24.6 and 24.4 CPU-h. The primary fits in the merge.
 SHARD_PLAN: Final[dict[str, int]] = {
-    "A15": 1,
-    "A31m": 1,
-    "B31": 1,
+    "A63": 1,
+    "B63": 1,
     "U": 1,
+    "R0": 1,
+    "A15": 2,
     "A31": 2,
-    "A63": 2,
+    "A31m": 2,
     "B15": 2,
-    "B63": 2,
+    "B31": 2,
     "S3": 2,
     "P": 2,
-    "R0": 2,
     "UW": 2,
 }
 #: The designed predictive G0 pass of each cell the pilot routed to ``power_fallback``, and the
@@ -239,7 +241,7 @@ POWER_FALLBACK_FLOOR: Final[float] = 0.5
 G0_REPORTING_ONLY: Final[dict[str, float]] = {}
 #: Whether the committed pilot has been read into this declaration. A declared run refuses
 #: while it is ``False``; the commit that reads the pilot sets the levers, R and this flag.
-PILOT_READ: Final[bool] = False
+PILOT_READ: Final[bool] = True
 #: The primary: (L) BRR on the A31 layout, its own seeds, 1,000 replications (the project's
 #: floor for a primary). The plan names no primary; this is the study's lead arm on its middle
 #: layout.
@@ -268,10 +270,12 @@ RECALIBRATION_FLOOR: Final[float] = 1.20
 #: The bias control's floor on the 99% lower end of |bias|/SD.
 UNWEIGHTED_BIAS_FLOOR: Final[float] = 0.5
 
-#: The declared run's budget (CPU-hours, one thread, the pilot excluded), :func:`budget_cpu_hours`
-#: of the smoke's measured seconds per key (:data:`FIT_SECONDS`) at :data:`SIZED_REPLICATES`,
-#: rounded up; the design test recomputes it. The pilot's own cost is :data:`PILOT_CPU_HOURS`.
-BUDGET_CPU_HOURS: Final[float] = 111.0
+#: The declared run's budget (CPU-hours, one thread, the pilot excluded): the larger of
+#: :func:`budget_cpu_hours` of the smoke's measured seconds per key (:data:`FIT_SECONDS`) and
+#: the same margin on the pilot's measured work (``pilot-timing.csv`` and the primary), at
+#: :data:`SIZED_REPLICATES`, rounded up; the design test recomputes both. The pilot's own cost
+#: is :data:`PILOT_CPU_HOURS`.
+BUDGET_CPU_HOURS: Final[float] = 62.0
 PILOT_CPU_HOURS: Final[float] = 17.4
 
 TRUTHS: Final[dict[str, float]] = laws.truths()

@@ -236,12 +236,6 @@ def test_the_declared_merge_joins_every_checkpoint_where_the_declared_run_reads_
     assert seen["failures"] is not None and len(seen["failures"]) == len(failed) == 1
 
 
-def test_a_declared_shard_refuses_before_the_pilot_is_read() -> None:
-    assert not study.PILOT_READ
-    with pytest.raises(RuntimeError, match="declared and not sized"):
-        properties.generate_property_rows(n_jobs=1, shard=1)
-
-
 def test_the_declared_run_takes_its_five_flags_only() -> None:
     assert regenerate.FLAGS == ("--output", "--jobs", "--fresh", "--shard", "--merge")
     with pytest.raises(SystemExit, match="a shard or a merge, not both"):

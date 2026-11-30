@@ -320,9 +320,13 @@ def test_the_cells_are_sized_at_the_planned_centres() -> None:
     """Review B1: each cell at its arms' centres, not at c4, and the family's false red."""
     ses = study.planned_centre_ses()
     sized = study.size_cells(study.PLANNED_CENTRES, centre_ses=ses)
-    assert sized == study.SIZED_REPLICATES
+    # Once the pilot is read, SIZED_REPLICATES holds the pilot's counts, which
+    # _check_the_committed_pilot recomputes; the planned sizing stays a plan.
+    if not study.PILOT_READ:
+        assert sized == study.SIZED_REPLICATES
     assert study.unsized_cells(sized, study.PLANNED_CENTRES, centre_ses=ses) == ()
-    assert {name: cell.replicates for name, cell in study.CELLS.items() if cell.gated} == sized
+    gated = {name: cell.replicates for name, cell in study.CELLS.items() if cell.gated}
+    assert gated == study.SIZED_REPLICATES
     for name in study.GATED_CELLS:
         cell = study.CELLS[name]
         assert study.PROPERTY_REPLICATES <= sized[name] <= study.R_CAP
@@ -344,9 +348,10 @@ def test_the_cells_are_sized_at_the_planned_centres() -> None:
     assert study.SHARDS == 2
     assert set(study.SHARD_PLAN) == set(study.CELLS)
     assert set(study.SHARD_PLAN.values()) == set(range(1, study.SHARDS + 1))
+    declared = study.SIZED_REPLICATES
     for index in range(1, study.SHARDS + 1):
-        assert study.shard_work(sized, index) <= study.ONE_RUNNER_WORK_CEILING, index
-    total = sum(study.shard_work(sized, index) for index in range(1, study.SHARDS + 1))
+        assert study.shard_work(declared, index) <= study.ONE_RUNNER_WORK_CEILING, index
+    total = sum(study.shard_work(declared, index) for index in range(1, study.SHARDS + 1))
     primary = study.FIT_SECONDS["A31/linearized"] * study.PRIMARY_REPLICATES / 3600.0
     assert total + primary == pytest.approx(study.run_cpu_hours())
     assert study.R_CAP == 60_000
@@ -371,7 +376,8 @@ def test_a_centre_below_c4_fails_the_c4_sizing() -> None:
     sd = study.arm_sd(cell, arm, 5_600, 3.5)
     assert study.g0_pass_at(study.c4(study.declared_df(cell, arm)), sd) > 0.98
     assert study.g0_pass_at(0.952, sd) < 0.35
-    sized_sd = study.arm_sd(cell, arm, study.SIZED_REPLICATES["A15"], 3.5)
+    planned = study.size_cells(study.PLANNED_CENTRES, centre_ses=study.planned_centre_ses())
+    sized_sd = study.arm_sd(cell, arm, planned["A15"], 3.5)
     assert study.g0_pass_at(0.952, sized_sd, study.PLANNED_CENTRE_SES["A15"]) > 0.9
     # The band is the declared one: a centre of 0.95 stays inside it and is read, not moved.
     assert study.Margins().calibration_se_ratio == (0.93, 1.07)
@@ -747,6 +753,12 @@ def test_a_deterministic_mutation_has_power_zero_or_one() -> None:
 def test_the_budget_is_the_measured_work_with_its_margin() -> None:
     hours = study.budget_cpu_hours()
     assert hours == pytest.approx(study.BUDGET_MARGIN * study.run_cpu_hours())
+    if study.PILOT_READ:
+        # The pilot's measured work, with the same margin, can set the budget instead.
+        timing = pd.read_csv(PILOT_DIR / "pilot-timing.csv")
+        primary = study.FIT_SECONDS["A31/linearized"] * study.PRIMARY_REPLICATES / 3600.0
+        measured = float(timing["run_cpu_hours"].iloc[-1]) + primary
+        hours = max(hours, study.BUDGET_MARGIN * measured)
     assert hours <= study.BUDGET_CPU_HOURS < hours + 1.0
     pilot_hours = study.pilot_cpu_hours()
     assert pilot_hours <= study.PILOT_CPU_HOURS < pilot_hours + 0.5
@@ -1093,7 +1105,15 @@ def _check_the_committed_pilot() -> None:
     # One chunk recomputed from its seeds: the moments are the draws', not a summary's.
     first = moments.loc[(moments["layout"] == "L15") & (moments["start"] == 0)].iloc[0]
     chunk = study.oracle_draws("L15", 0, int(first["draws"]), "pilot-oracle")
-    assert study.oracle_moments(chunk, "L15", 0) == pytest.approx(first.to_dict(), rel=1e-12)
+    # The committed table is the union of every layout's moments, so a chunk's row holds
+    # another layout's columns as missing.
+    recomputed = study.oracle_moments(chunk, "L15", 0)
+    for key, value in recomputed.items():
+        if isinstance(value, str):
+            assert value == first[key], key
+        else:
+            assert value == pytest.approx(first[key], rel=1e-12), key
+    assert first.drop(list(recomputed)).isna().all()
     base = int(pd.read_csv(PILOT_DIR / "pilot-plan.csv")["base"].iloc[0])
     assert base == study.PILOT_DRAWS
     plan = pilot.plan_table(rows, base)

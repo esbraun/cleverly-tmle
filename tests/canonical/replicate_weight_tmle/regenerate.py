@@ -1,8 +1,10 @@
 """Regenerate ``replicate-weight-tmle`` (X2 S1) under the declared run form.
 
-**Declared, not sized.** The property phase refuses a declared run until the pilot
-(``python -m tests.studies.replicate_weight_tmle_pilot``) is committed beside this file and
-:data:`tests.studies.replicate_weight_tmle.PILOT_READ` is set with the levers and R it reads.
+**Declared and sized.** The pilot (``python -m tests.studies.replicate_weight_tmle_pilot``) is
+committed beside this file (``pilot-*``) and read: every gated cell is ``sized``,
+:data:`tests.studies.replicate_weight_tmle.SIZED_REPLICATES` holds its counts, the levers stay
+as declared, and :data:`tests.studies.replicate_weight_tmle.PILOT_READ` is set. The manifest
+records each pilot file's hash (``configuration.pilot_files``).
 
 A declared run passes ``--output`` (an empty scratch directory outside the repository) and
 optionally ``--jobs``, ``--fresh``, ``--shard`` and ``--merge``, and nothing else. :mod:`tests.canonical.declared_run`
@@ -64,8 +66,7 @@ The reference holds no fit of the arm, so an arm's own defect cannot move it.
 * No margin, sample size, replicate count, law, lever, learner, fold count, seed, allowance or
   reference moves after a verdict is seen.
 
-**Primary.** At the declared 1,000 replications the primary refuses until the pilot is read, so
-a declared run stops before it fits anything.
+**Primary.** The primary fits 1,000 replications, in the unsharded run or in the merge.
 """
 
 from __future__ import annotations

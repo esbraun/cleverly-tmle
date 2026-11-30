@@ -93,6 +93,8 @@ PILOT_FILES: Final[tuple[str, ...]] = (
     "pilot-plan.csv",
     "pilot-sizing.csv",
     "pilot-timing.csv",
+    "pilot-run.json",
+    "pilot-failures.csv",
 )
 #: The cells the lever targets read.
 LEVER_CELLS: Final[tuple[str, ...]] = ("A31", "B31")
