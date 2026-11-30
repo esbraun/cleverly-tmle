@@ -332,6 +332,8 @@ ONCE: frozenset[str] = frozenset(
 EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
     {
         "refusal_codes",
+        "estimand_floors",
+        "estimand_floor_snapshot",
         "structural_econml_parity",
         "shared_oat_replay",
         "ctmle_sequence_replay",

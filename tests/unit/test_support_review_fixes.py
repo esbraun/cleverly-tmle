@@ -17,9 +17,11 @@ import pytest
 from sklearn.linear_model import LogisticRegression
 
 from cleverly._inference_status import (
-    ARM_MEAN_INTERVAL_FLOORS,
     CLUSTER_INTERVAL_FLOORS,
     FEW_CLUSTER_ESTIMAND_STATUS,
+    FEW_CLUSTER_THRESHOLD,
+    IN_SAMPLE_LTMLE_DESIGN,
+    LONGITUDINAL_ESTIMAND_FLOORS,
 )
 from cleverly._support import Support, combine_support, registered_rows, support_for
 from cleverly.datasets import make_clustered, make_longitudinal
@@ -82,13 +84,13 @@ class TestTheBootstrapBelowTheClusterFloor:
         assert "percentile CI" in bootstrap_line(estimate)
         assert {"bootstrap_ci_lower", "bootstrap_ci_upper"} <= set(estimate.to_dict())
 
-    def test_an_unmeasured_longitudinal_design_has_the_floor_of_twenty(self) -> None:
+    def test_an_unmeasured_longitudinal_design_has_the_floor_of_forty(self) -> None:
         """A two-node censored panel is not the in-sample floor's measured design, so every
-        estimate's bootstrap, the always-versus-never contrast included, reads the default of
-        20 (the ``unmeasured`` branch of ``attach_bootstrap``)."""
+        estimate's bootstrap, the always-versus-never contrast included, reads 40 (the
+        ``unmeasured`` branch of ``attach_bootstrap``, X54 (l))."""
         columns = {"id": "id", **_end_columns()}
         flags = {}
-        for clusters in (15, 20):
+        for clusters in (15, FEW_CLUSTER_THRESHOLD):
             data, _ = make_longitudinal(n=10 * clusters, seed=1, cluster_size=10)
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
@@ -103,8 +105,8 @@ class TestTheBootstrapBelowTheClusterFloor:
                 for name, estimate in result.estimates.items()
             }
         assert CLUSTER_INTERVAL_FLOORS["ltmle_in_sample"] < 15
-        assert set(flags[15].values()) == {(True, True, 20)}
-        assert set(flags[20].values()) == {(False, False, None)}
+        assert set(flags[15].values()) == {(True, True, FEW_CLUSTER_THRESHOLD)}
+        assert set(flags[FEW_CLUSTER_THRESHOLD].values()) == {(False, False, None)}
 
     @staticmethod
     def point_at_seven(**settings: Any) -> Any:
@@ -135,7 +137,7 @@ class TestTheBootstrapBelowTheClusterFloor:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The mutation: the guard no longer recognizes the status, and ``ey1`` prints a CI."""
-        monkeypatch.setattr(inference_results, "FEW_CLUSTER_ESTIMAND_STATUS", "not a status")
+        monkeypatch.setattr(inference_results, "ESTIMAND_FLOOR_STATUSES", frozenset())
         ey1 = self.point_at_seven()["ey1"]
         assert not ey1.bootstrap.below_floor
         assert "percentile CI" in bootstrap_line(ey1)
@@ -153,7 +155,9 @@ class TestTheBootstrapBelowTheClusterFloor:
             summary = result[name].bootstrap
             assert (summary.below_floor, summary.cluster_floor) == (
                 True,
-                ARM_MEAN_INTERVAL_FLOORS["ltmle_in_sample"],
+                LONGITUDINAL_ESTIMAND_FLOORS[
+                    ("ltmle_in_sample", IN_SAMPLE_LTMLE_DESIGN, "arm_mean_always_never")
+                ],
             )
         contrast = result["ate_regimen[always vs never]"]
         assert contrast.inference == "influence_curve"

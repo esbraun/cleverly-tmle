@@ -8,7 +8,7 @@ and 30, and reads the floor by the rule declared before the run. It is part (k) 
 
 No other implementation computes this interval at these counts, so the study has no comparator. The
 publication policy is `reporting`. Every count from 9 passes on both size laws, so
-`ARM_MEAN_INTERVAL_FLOORS["ltmle_cross_fitted"]` is 9, below the longitudinal default of 20. The
+the cross-fitted `arm_mean_always_never` entry of `LONGITUDINAL_ESTIMAND_FLOORS` is 9, below the longitudinal default of 20. The
 seven red cells lie below 9 and are held in the [red-cell ledger](red-cells.md) by
 `X54-estimand-floor`.
 

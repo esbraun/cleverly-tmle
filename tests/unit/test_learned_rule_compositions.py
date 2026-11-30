@@ -473,14 +473,24 @@ class TestTheLabelAndTheReference:
             "T37.clustered": support.learned_tmle()
             .fit(_clustered_frame(60, 5, 1, 1.5), id="cluster", **FIT)
             .single(),
-            "T37.few_cluster": support.learned_tmle()
-            .fit(_clustered_frame(30, 10, 1, 1.5), id="cluster", **FIT)
-            .single(),
         }
         for row, result in fits.items():
             label = result[support.NAME].support
             assert label.label == "supported", row
             assert label.row == row, row
+
+    def test_the_few_cluster_row_reads_experimental_below_forty(self) -> None:
+        """``T37.few_cluster`` matches, but one law at 30 clusters sets no learned-rule floor."""
+        result = (
+            support.learned_tmle()
+            .fit(_clustered_frame(30, 10, 1, 1.5), id="cluster", **FIT)
+            .single()
+        )
+        estimate = result[support.NAME]
+        assert estimate.inference == "unmeasured_estimand_plugin"
+        assert estimate.estimand_floor == 40
+        assert estimate.support.row == "T37.few_cluster"
+        assert estimate.support.label == "experimental"
 
     def test_unequal_sizes_and_weighted_clusters_stay_experimental(self) -> None:
         frame = _clustered_frame(60, 5, 1, 1.5)

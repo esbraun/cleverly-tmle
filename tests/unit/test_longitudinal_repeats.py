@@ -847,6 +847,22 @@ def test_status_is_the_precedent_of_the_draws(monkeypatch: pytest.MonkeyPatch) -
     assert LEVEL_B not in result.simultaneous.bands
 
 
+def test_a_repeated_fit_reads_no_estimand_floor() -> None:
+    """A repeated fit is outside every floor family, so no estimate carries a floor.
+
+    At 20 clusters a plan other than always and never would read 40 on a single draw of the
+    cross-fitted family; the repeated fit keeps the default floor of its kind instead.
+    """
+    rows = _rows("ltmle").copy()
+    rows["cluster"] = np.arange(len(rows)) % 20
+    single = _quiet(support.ltmle_clustered, rows)
+    assert single.estimand_floors["ey_regimen[treat_if_l2]"] == 40
+    result = _quiet(support.ltmle_clustered, rows, repeats=3)
+    assert result.estimand_floors == {} and result.estimand_floor_reasons == {}
+    for draw in result.repeats:
+        assert all(e.estimand_floor is None for e in draw.estimates.values())
+
+
 def test_support_follows_the_precedent_status(monkeypatch: pytest.MonkeyPatch) -> None:
     """A restamped draw takes the support record of its precedent status.
 
@@ -1748,6 +1764,8 @@ RESULT_SURFACE: dict[str, tuple[str, str, str | None]] = {
     "get": _READERS,
     "incidence_total": _witness("test_incidence_total_applies_per_draw"),
     "inference_status": _witness("test_status_is_the_precedent_of_the_draws"),
+    "estimand_floors": _witness("test_a_repeated_fit_reads_no_estimand_floor"),
+    "estimand_floor_reasons": _witness("test_a_repeated_fit_reads_no_estimand_floor"),
     "influence_curves": _witness("test_influence_curves_are_the_combined_curves"),
     "items": _READERS,
     "keys": _READERS,

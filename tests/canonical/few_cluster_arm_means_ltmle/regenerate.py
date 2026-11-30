@@ -8,7 +8,7 @@ are those of :mod:`tests.studies.few_cluster_arm_means_ltmle`, :mod:`tests.studi
 ``tests/unit/test_few_cluster_arm_means_ltmle_design.py``. The record is in ``registered()``.
 
 **State: registered.** The declared run is committed here, and the floor it reads ships as
-``ARM_MEAN_INTERVAL_FLOORS["ltmle_cross_fitted"]``. The pilot
+the cross-fitted ``arm_mean_always_never`` entry of ``LONGITUDINAL_ESTIMAND_FLOORS``. The pilot
 (:mod:`tests.studies.few_cluster_floor_pilot`, on the ``"pilot"`` stream) wrote its tables here,
 and the study module holds the declaration: the gates, the floor rule, the R, the predicted reds,
 the shortfalls, the budget and the red-cell readings, owned by ``X54-estimand-floor``.

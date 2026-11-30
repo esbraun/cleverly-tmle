@@ -296,7 +296,12 @@ AREAS: tuple[Area, ...] = (
     ),
     _area(
         "inference statuses and intervals",
-        (S + "_inference_status.py", S + "inference/*"),
+        (
+            S + "_inference_status.py",
+            S + "inference/*",
+            S + "estimators/_estimand_kinds.py",
+            S + "longitudinal/_estimand_kinds.py",
+        ),
         (TR + "inference.md",),
         see=(UG + "inference.md",),
         guards=("tests/unit/test_inference_status_registry.py",),

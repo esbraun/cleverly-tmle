@@ -93,13 +93,13 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, cast, get_args
 import numpy as np
 
 from .._inference_status import (
-    ARM_MEAN_POINT_ESTIMANDS,
     CONSTANT_ARM_CELL_STATUS,
     HELD_OUT_SCALE,
     MEASURED_POINT_ESTIMAND,
     MINIMUM_FOLD_TRAINING_CLUSTERS,
     OUT_OF_RANGE_STATUS,
     InferenceStatus,
+    cluster_interval_floor,
     estimand_interval_floor,
     supplies_inference,
 )
@@ -361,6 +361,7 @@ from ..targets.population_intervention import (
 from ..utils.bounds import OutcomeScaler, g_bounds_for, resolve_g_bounds
 from ..utils.frames import is_dataframe
 from ..utils.parallel import map_parallel
+from ._estimand_kinds import point_estimand_kind
 from ._nuisance import (
     DrawInference,
     KnownPropensity,
@@ -4113,15 +4114,11 @@ class TMLE:
                 random_state=self.random_state,
                 n_jobs=self.n_jobs,
             )
-            arm_floor = estimand_interval_floor(
-                point_fit_floor_family(self, data), arm_mean=True, longitudinal=False
-            )
             result = attach_bootstrap(
                 result,
                 bootstrap,
                 diagnostic=self._bootstrap_diagnostic(data),
                 classification=classification,
-                estimand_floors=dict.fromkeys(ARM_MEAN_POINT_ESTIMANDS, arm_floor),
                 experimental_reason=(
                     None
                     if classification is None or "in_sample" in classification.key.splitting
@@ -7113,31 +7110,57 @@ class TMLE:
             headline_reference = cluster_reference.with_fold_evaluated(
                 fold_evaluated_report, len(indices)
             )
-        # A floor family's floor holds for the ATE its study measured at every count, and its
-        # arm-mean floor for ey0 and ey1; every other estimate keeps the default floor
-        # (unmeasured_estimand_status).
+        # A floor family's floor holds for the ATE its study measured at every count. Every
+        # other estimate reads its own kind's floor, or 40 when no study measured it
+        # (estimand_interval_floor, X54 (l)); the floor and its reason ride on the estimate.
         family = point_fit_floor_family(self, data)
+        reported = tuple(
+            dict.fromkeys(
+                name
+                for report in (estimates, pooled_report, fold_evaluated_report)
+                for name in report
+            )
+        )
+        floor_records: dict[str, tuple[int, str | None]] = {}
 
         def estimand_status(name: str) -> InferenceStatus:
             if name == MEASURED_POINT_ESTIMAND:
+                # The measured contrast reads the family floor, at which the fit's status was
+                # read (cluster_inference_status).
+                floor_records[name] = (cluster_interval_floor(family, longitudinal=False), None)
                 return status
+            kind, reason, follow = point_estimand_kind(
+                name,
+                estimator=self,
+                data=prepared,
+                regimes=regimes,
+                names=reported,
+                family=family,
+            )
+            floor, below, why = estimand_interval_floor(
+                family, kind, longitudinal=False, follow=follow, reason=reason
+            )
+            floor_records[name] = (floor, why)
             return unmeasured_estimand_status(
                 status,
                 prepared.cluster,
                 strata=prepared.strata,
                 weights=prepared.weights if prepared.is_weighted else None,
-                floor=estimand_interval_floor(
-                    family, arm_mean=name in ARM_MEAN_POINT_ESTIMANDS, longitudinal=False
-                ),
+                floor=floor,
+                below=below,
             )
 
-        statuses = {
-            name: estimand_status(name)
-            for report in (estimates, pooled_report, fold_evaluated_report)
-            for name in report
-        }
-        ordered = stamp_inference(
-            _in_report_order(estimates, requested), statuses, headline_reference, classification
+        statuses = {name: estimand_status(name) for name in reported}
+        ordered = _with_floors(
+            stamp_inference(
+                _in_report_order(estimates, requested),
+                statuses,
+                headline_reference,
+                classification,
+            ),
+            family,
+            prepared,
+            floor_records,
         )
         detail = (
             CVTargeting(
@@ -8656,6 +8679,35 @@ def correction_parts(
 def _slice_fit(fit: InitialFit, index: IntArray) -> InitialFit:
     """The targeted (or initial) predictions for one subset of rows."""
     return fit.map_arms(lambda values: values[index])
+
+
+def _with_floors(
+    estimates: Mapping[str, ParameterEstimate],
+    family: str | None,
+    data: CausalData,
+    floors: Mapping[str, tuple[int, str | None]],
+) -> dict[str, ParameterEstimate]:
+    """Each estimate with its floor family, the count its status compared, its floor and reason.
+
+    A clustered fit records them on every estimate it reports (X54 (l)): the result's
+    ``estimand_floors`` and every derived estimate read them there.
+    """
+    if data.cluster is None:
+        return dict(estimates)
+    count = fewest_clusters(
+        data.cluster, strata=data.strata, weights=data.weights if data.is_weighted else None
+    )
+    out = {}
+    for name, estimate in estimates.items():
+        floor, reason = floors.get(name, (None, None))
+        out[name] = replace(
+            estimate,
+            floor_family=family,
+            floor_count=count,
+            estimand_floor=floor if family is not None else None,
+            floor_reason=reason,
+        )
+    return out
 
 
 def _in_report_order(

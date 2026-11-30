@@ -792,6 +792,9 @@ def _t_rows() -> tuple[SupportRow, ...]:
             limits=[
                 "The study measures 30 clusters of 34 rows in 10 folds, with 20 degrees of "
                 "freedom.",
+                "One law at one count sets no floor: below 40 clusters the learned-rule value "
+                "reads unmeasured_estimand_plugin, so a fit at 30 clusters reads experimental "
+                "until the X54 learned-rule cells set its floor.",
                 equal_sizes,
             ],
         )
@@ -7674,7 +7677,8 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
     ),
     "few-cluster-arm-means": (
         "It measures the clustered intervals of the two arm means of point TMLE, DR-TMLE and "
-        "in-sample LTMLE to set ARM_MEAN_INTERVAL_FLOORS, which the t-tier rows read for an arm "
+        "in-sample LTMLE to set their entries in POINT_ESTIMAND_FLOORS and "
+        "LONGITUDINAL_ESTIMAND_FLOORS, which the t-tier rows read for an arm "
         "mean. Its red rows, held by X54-estimand-floor, are cells below a family's arm-mean "
         "floor, IID controls on an ATE law that cannot show the cluster effect, and transfer "
         "checks below the shipped contrast floor. No support row was declared before the run, "
@@ -7682,7 +7686,8 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
     ),
     "few-cluster-arm-means-cross-fitted-ltmle": (
         "It measures the clustered intervals of the always-treat and never-treat means of "
-        "cross-fitted LTMLE to set ARM_MEAN_INTERVAL_FLOORS['ltmle_cross_fitted'], which the "
+        "cross-fitted LTMLE to set its arm_mean_always_never entry in "
+        "LONGITUDINAL_ESTIMAND_FLOORS, which the "
         "t-tier rows read for those means. Its red rows, held by X54-estimand-floor, are cells "
         "below the arm-mean floor. No support row was declared before the run, so the study "
         "licenses none and moves no label."
