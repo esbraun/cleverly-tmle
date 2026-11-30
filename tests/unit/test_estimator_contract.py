@@ -566,6 +566,8 @@ BACKEND_ROUTES: dict[str, str] = {
     "MediationResult": "field",
     "MediationScoreReport": "field",
     "MediationSupportReport": "field",
+    # X130: a learner assessment carries the fit's backend name.
+    "LearnerAssessment": "field",
 }
 
 
@@ -615,6 +617,7 @@ POLARS_EMITTERS: dict[str, list[Any]] = {
         lambda r: r.diagnostics.run_all().to_frame(),
         lambda r: r.diagnostics.truncation_curve().to_frame(),
         lambda r: r.validate().to_frame(),
+        lambda r: r.diagnostics.learners(checks=("calibration",)).to_frame(),
     ],
     "LongitudinalResult": [
         lambda r: r.to_frame(),

@@ -153,6 +153,7 @@ def _finding_note(finding: ModelFinding) -> Note:
             extra += f", largest uncapped weight {numbers['weight']:.3g}"
         text = texts["calibration_finding"].format(
             model=model_words(finding.model.name),
+            observed=numbers["observed"],
             direction=vocabulary.CALIBRATION_DIRECTIONS[numbers["extreme"]],
             slope=f"{numbers['slope']:.2f}",
             level=numbers["level"],
@@ -168,7 +169,15 @@ def _calibration_note(check: NuisanceDiagnostics) -> Note | None:
     from .nuisance import _level_label
 
     probability = [model for model in check.models if model.kind == "probability"]
-    if not probability:
+    # A conditional-mean report enters the note only when it carries a tested slope, the
+    # point-treatment outcome regression of a continuous or bounded outcome.
+    regression = [
+        model
+        for model in check.models
+        if model.kind == "conditional mean"
+        and ("calibration_slope" in model.metrics or model.calibration_omission is not None)
+    ]
+    if not probability and not regression:
         return None
     if check.evaluation == "in_sample":
         sentences = [vocabulary.CALIBRATION_IN_SAMPLE]
@@ -180,7 +189,11 @@ def _calibration_note(check: NuisanceDiagnostics) -> Note | None:
                 )
             )
     else:
-        sentences = [vocabulary.CALIBRATION_OUT_OF_FOLD.format(one=1)]
+        sentences = []
+        if probability:
+            sentences.append(vocabulary.CALIBRATION_OUT_OF_FOLD.format(one=1))
+        if regression:
+            sentences.append(vocabulary.CALIBRATION_OUT_OF_FOLD_REGRESSION.format(one=1))
         tested = len(check._calibration_tested)
         if tested:
             sentences.append(
@@ -196,7 +209,7 @@ def _calibration_note(check: NuisanceDiagnostics) -> Note | None:
         vocabulary.CALIBRATION_MISSING.format(
             model=model_words(model.name), reason=without_roadmap(model.calibration_omission)
         )
-        for model in probability
+        for model in (*probability, *regression)
         if model.calibration_omission is not None
     )
     return note(

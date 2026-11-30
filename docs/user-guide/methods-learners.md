@@ -443,6 +443,9 @@ continuous outcome then needs `q_bounds`.
 
 Before you report, check your learners on your data with these tools:
 
+- `result.diagnostics.learners()` runs the learner checks: calibration, the overfit gap,
+  training-size drift, learner swaps and the subsample ladder
+  ([run the learner checks](#run-the-learner-checks)).
 - `result.diagnostics.nuisance_models()` shows each model's error (out of fold on a cross-fitted
   fit, in sample otherwise), the calibration of the treatment model and the Super Learner's weights
   ([read a calibration-slope finding](assessment.md#read-a-calibration-slope-finding)).
@@ -459,6 +462,51 @@ Before you report, check your learners on your data with these tools:
 
 Where the package's own studies found a learner failing on their laws, the technical reference
 says so beside the method, as information. It is not a rule the label applies to your fit.
+
+### Run the learner checks
+
+`result.diagnostics.learners()` reads your learners through their effect on the estimate. It
+runs on a point-treatment TMLE fit of a yes-or-no or categorical treatment, collaborative and
+DR-TMLE included. Other methods refuse it and name the TMLE fit to use instead, and a continuous
+dose refuses it until a later release.
+
+```python
+from cleverly import ModelSpec, TMLEMethod
+
+tmle = effect.estimate(
+    method=TMLEMethod(
+        models=ModelSpec(
+            outcome_learner=LogisticRegression(max_iter=1000),
+            treatment_learner=LogisticRegression(max_iter=1000),
+        )
+    ),
+    random_state=3,
+)
+report = tmle.diagnostics.learners(checks=("calibration", "overfit_gap"), random_state=0)
+gap = report["overfit_gap"].values
+plan = tmle.diagnostics.learners(plan_only=True)  # counts the refits of the default checks
+```
+
+`report.summary()` prints each check with what it measured, what it would show if the learners
+were not good enough, and what it cannot show. No check says that a learner is adequate. The
+checks refit the model, so their cost is counted in refits; `plan_only=True` returns that count
+without fitting.
+
+| check | what it reads | refits | what it cannot show |
+| --- | --- | --- | --- |
+| `"calibration"` | whether each model's out-of-fold predictions are too extreme or too moderate (a calibration slope of 1) | none | a calibrated model can still be the wrong function of the covariates |
+| `"overfit_gap"` | the estimate and each model's error with in-sample instead of cross-fitted predictions, or the reverse | 1 | a small gap does not show the cross-fitted estimate is unbiased |
+| `"drift"` | how far the estimate moves when every model trains on a half or a quarter of its rows; a large move means the models are still learning at this sample size | 10 to 80, stopping once the move is measured to 0.05 standard errors, plus 1 when the fit set no `random_state` | a model that settles on the wrong answer does not drift |
+| `"swaps"` | how far the estimate moves when you swap in other learners, against its own spread across seeds | 3 per learner set, plus 3 | which learner is right |
+| `"subsample"` | whether the reported standard error matches the scatter of refits on random subsets of the rows, at 70% and at a small share | 120 per subset size | bias |
+
+The first four run by default. `checks="all"` adds the expensive one, the subset ladder of the
+[refutation tests](refutation.md#run-the-default-checks). `alternatives=` chooses the swaps. A single learner replaces both nuisance learners, so it must
+suit both tasks (`GLM()` does); a mapping by role swaps each one, as in
+`alternatives={"forest": {"outcome": RandomForestRegressor(), "treatment": RandomForestClassifier()}}`.
+Without it the check swaps to the default library and to `GLM` where they differ from yours. A combined report (`result.assess()`) lists these checks but leaves them unrun until you
+call `learners()` with `checks=`. [Learners as nuisance models](../technical-reference/nuisance-learners.md)
+states what each check assumes and which checks have a flag rule.
 
 ## Keep the fitted models
 

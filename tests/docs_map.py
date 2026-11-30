@@ -610,6 +610,17 @@ AREAS: tuple[Area, ...] = (
         see=(TR + "validation-methods.md", API + "sensitivity-validation.md"),
     ),
     _area(
+        "learner assessment",
+        (
+            S + "validation/_learner_assessment.py",
+            S + "validation/_learner_refusals.py",
+            S + "validation/_subsample_ladder.py",
+            S + "learners/_training_share.py",
+        ),
+        (UG + "methods-learners.md", UG + "refutation.md"),
+        see=(TR + "validation-methods.md", API + "sensitivity-validation.md"),
+    ),
+    _area(
         "simulation studies of a configuration",
         (S + "validation/simulation.py",),
         (UG + "inference.md",),

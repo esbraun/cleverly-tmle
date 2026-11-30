@@ -101,10 +101,10 @@ def _check_assessment(namespace: dict[str, Any]) -> None:
     assert report.population == "trial" and report.adequate
     assert not report.controls_only and report.n_external_treated == 1203
     assert report.external_source_min > 0.01
-    # "All four fit checks ran and passed ... The other twelve ... do not run".
+    # "All four fit checks ran and passed ... The other thirteen ... do not run".
     checks, ran = namespace["checks"], namespace["ran"]
     assert len(ran) == 4 and (ran["status"] == "passed").all()
-    assert len(checks) - len(ran) == 12
+    assert len(checks) - len(ran) == 13
     score, updates = namespace["score"], namespace["updates"]
     assert score.converged and score.influence < score.tolerance
     assert updates.converged and updates.passes == 1

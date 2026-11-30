@@ -870,6 +870,12 @@ _SAFE = {
         "constant: the noise frame's columns only, for counting"
     ),
     ("validation/refute.py", "default_rng(seed)"): "child seed from the resolved root",
+    ("validation/_learner_assessment.py", "default_rng(seed)"): (
+        "resolve_assessment_seed's root or its child ints"
+    ),
+    ("learners/_training_share.py", "default_rng(int(self.seed))"): (
+        "the share draw's int seed, set by the drift check"
+    ),
     ("validation/refute.py", "np.random.default_rng(seed), observed"): "child seed",
     ("longitudinal/structural.py", "SeedSequence([int(random_state)"): "list seed",
     ("longitudinal/frequency.py", "default_rng(0)"): "constant",

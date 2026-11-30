@@ -26,7 +26,7 @@ from tests.unit.tutorial_semantics import (
 
 #: The refit cells the rule derives from this notebook today, in notebook order.  A change here is
 #: a change in what the fast gate skips, so it shows in the diff of the pull request that causes it.
-REFIT_CELLS = ("refutation",)
+REFIT_CELLS = ("refutation", "learner-checks")
 
 NOTEBOOK = EXAMPLES / "learner-choice.ipynb"
 
@@ -36,12 +36,27 @@ _SUMMARY = "reviews/notebook-review/probes/learner-choice/summary.log"
 
 #: Decimals the readings write that no stored output prints, each with its source.
 UNPRINTED_DECIMALS = {
+    "learner-checks-reading: 0.011": "declared estimate 0.1736 minus the population 0.1629, "
+    "asserted in check_refits",
+    "learner-checks-reading: 0.015": "population 0.1629 minus the main-terms estimate, the "
+    "declared estimate plus the printed shift times the SE; asserted in check_refits",
     "0.0003": f"mean screened-minus-unscreened estimate, 200 draws: {_SUMMARY}",
     "0.0025": f"mean absolute screened-minus-unscreened estimate, 200 draws: {_SUMMARY}",
     "0.0032": f"SD of the screened-minus-unscreened estimate, 200 draws: {_SUMMARY}",
     "1.02": f"median screened SE over unscreened SE, 200 draws: {_SUMMARY}",
     "0.0016": f"mean screened estimate minus the truth, 200 draws: {_SUMMARY}",
     "0.0018": f"mean unscreened estimate minus the truth, 200 draws: {_SUMMARY}",
+}
+
+#: The learner-check reading quotes magnitudes of the printed signed gap and shift.
+DERIVED_DECIMALS = {
+    "learner-checks-reading: 0.06": ("learner-checks", "-0.06", "magnitude"),
+    "learner-checks-reading: 2.8": ("learner-checks", "-2.768", "magnitude"),
+}
+
+#: The learner-check reading places the population truth, which the declared fit prints.
+NARRATION_SOURCES: dict[str, dict[str, str]] = {
+    "learner-checks-reading": {"0.163": "declared-fit"},
 }
 
 #: The lines of the probe summary that the readings quote, by the words the summary prints.
@@ -215,9 +230,33 @@ def check(namespace: dict[str, Any]) -> None:
 
 
 def check_refits(namespace: dict[str, Any]) -> None:
-    """Check the refutation cell."""
+    """Check the refutation and learner-check cells."""
     frame = namespace["checks"].to_frame()
     assert list(frame["test"]) == ["placebo", "random_common_cause", "subset"]
     assert set(frame["verdict"]) == {"descriptive"}
     placebo = frame.set_index("test").loc["placebo", "refuted_mean"]
     assert abs(placebo) < 0.1 * namespace["estimate"].psi
+
+    # "Both slopes have intervals that contain 1"; the in-sample gap "0.06 standard errors" with
+    # the outcome's in-sample error "18% below" its out-of-fold error; the swap "2.8 standard
+    # errors, far beyond the 0.15" of the seeds; the truth between the two answers; 90 refits.
+    learner_checks = namespace["learner_checks"]
+    assert [check.name for check in learner_checks.checks] == [
+        "calibration",
+        "overfit_gap",
+        "swaps",
+    ]
+    assert learner_checks["calibration"].flagged is False
+    gap = learner_checks["overfit_gap"].values
+    assert round(abs(gap["gap_se"]), 2) == 0.06
+    assert round(1.0 - gap["outcome_risk_ratio"], 2) == 0.18
+    swaps = learner_checks["swaps"].values
+    assert round(abs(swaps["main terms_shift_se"]), 1) == 2.8, swaps
+    assert abs(swaps["baseline_spread_se"] - 0.154) < 0.0005  # printed 0.154, read as 0.15
+    estimate = namespace["estimate"]
+    truth = namespace["truth"]["ate"]
+    main_terms = estimate.psi + swaps["main terms_shift_se"] * learner_checks.std_error
+    assert main_terms < truth < estimate.psi
+    assert round(estimate.psi - truth, 3) == 0.011
+    assert round(truth - main_terms, 3) == 0.015
+    assert namespace["learner_plan"].planned_refits == 90
