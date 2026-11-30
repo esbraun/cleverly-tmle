@@ -817,7 +817,7 @@ def _locked(keep: bool, jobs: int) -> Any:
 def test_an_unpicklable_learner_is_refused_from_a_worker_process() -> None:
     with pytest.raises(MethodConfigurationError, match="cannot be pickled") as caught:
         _locked(True, 2)
-    assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
+    assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
     assert _stores(_locked(True, 1))[0] is not None
     with joblib.parallel_config(backend="threading"):
         assert _stores(_locked(True, 2))[0] is not None
