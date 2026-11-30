@@ -537,6 +537,19 @@ def _read_node(
     levels = len(contrasts)
     b = stage.means[: levels * p].reshape(levels, p)
     gram = _unvech(stage.means[None, levels * p :], p)[0]
+    # The matrix inverted is the pre-node estimate of M_t, not the sub-panel's, so it takes
+    # the same rank rule.
+    try:
+        check_projection_rank(
+            gram, node.features, axis=f"histories at node {node.time} with censoring prevented"
+        )
+    except DataError as error:
+        raise _invalid(
+            f"at node {node.time} ({node.treatment}), the pre-node estimate of the features' "
+            f"Gram matrix is singular: {error}",
+            alternative="Drop a feature, or check that the weight is not zero on every row "
+            "where a feature varies.",
+        ) from error
     spread = _unvech(stage.curve[:, levels * p :], p)
     # The reference projection is a point value with no interval: here the projection of the
     # targeted reference arm weighted by the inverse retention before the node.
@@ -1421,7 +1434,9 @@ class BlipProjectionResult:
         non-reference level.
     reference_projection : tuple of ndarray
         Each node's ``(p_t,)`` projection of the reference arm's conditional mean, a point
-        value with no interval.
+        value with no interval.  With censoring before the node it is the projection
+        weighted by the inverse retention :math:`1/\\hat{\\bar\\pi}_{t-1}`, consistent only
+        when the retention is right.
     provenance : Provenance
         The runtime and data record.
     estimator : BlipProjection
@@ -1805,8 +1820,11 @@ class BlipProjectionResult:
             whose initial value of each component was clipped, the components regressed and
             targeted (a component constant over the rows at risk is neither), and whether
             the retention factor at :math:`s` was ``"fitted"``, declared ``"known"`` or
-            ``"constant"`` (no unit was censored).
-            ``"pre_node"`` is empty for a node that ran no pre-node stage.
+            ``"constant"`` (no unit was censored); ``"retention_learners"``, the Super
+            Learner diagnostics of the retention fit at :math:`s`, and
+            ``"regression_learners"``, those of the stage-B regressions at :math:`s` in
+            every fold (empty for a learner that is not a Super Learner).  ``"pre_node"``
+            is empty for a node that ran no pre-node stage.
         """
         report: dict[str, Any] = {}
         prefixes = self.prefix_fits or (None,) * len(self.node_fits)
@@ -1828,6 +1846,10 @@ class BlipProjectionResult:
                             if not fixed
                         ],
                         "retention": self._retention_kind(s),
+                        "retention_learners": tuple(self.retention.diagnostics[s - 1])
+                        if self.retention is not None
+                        else (),
+                        "regression_learners": tuple(stage.learner_diagnostics[s - 1]),
                     }
                     for s in range(1, declared.time)
                 }

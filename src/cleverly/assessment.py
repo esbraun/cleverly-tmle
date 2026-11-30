@@ -5745,6 +5745,56 @@ def _combined_candidate_item(operation: str, items: Mapping[str, AssessmentItem]
     )
 
 
+def _pre_node_learner_item(record: Mapping[str, Any]) -> AssessmentItem:
+    """The nuisance row of one node's pre-node learners: its retention and its regressions.
+
+    A Super Learner fit that dropped a candidate, or whose ensemble risk is not finite, asks
+    for attention; a learner that is not a Super Learner records no diagnostics.
+    """
+    fits = [
+        (s, role, diagnostics)
+        for s, entry in record.items()
+        for role in ("retention_learners", "regression_learners")
+        for diagnostics in entry[role]
+    ]
+    problems = [
+        f"{s} {role.split('_')[0]}: "
+        + (
+            f"candidate(s) {list(diagnostics.failed)} failed"
+            if diagnostics.failed
+            else "ensemble risk is not finite"
+        )
+        for s, role, diagnostics in fits
+        if diagnostics.failed or not np.isfinite(diagnostics.ensemble_cv_risk)
+    ]
+    if problems:
+        return AssessmentItem(
+            "nuisance_models",
+            AssessmentStatus.WARNING,
+            "pre-node learners: " + "; ".join(problems),
+            ("inspect result.nuisance_report()",),
+        )
+    detail = (
+        f"{len(fits)} pre-node Super Learner fit(s) are reported"
+        if fits
+        else "the pre-node learners are not Super Learners and record no diagnostics"
+    )
+    return AssessmentItem("nuisance_models", AssessmentStatus.COMPLETED, detail)
+
+
+def _pre_node_support_item(smallest: float, floor: float) -> AssessmentItem:
+    """The support row of one node's retention before it, against the ``g_bounds`` floor."""
+    detail = f"smallest retention before the node {smallest:.3g}"
+    if smallest <= floor * (1.0 + 1e-12):
+        return AssessmentItem(
+            "support",
+            AssessmentStatus.WARNING,
+            f"{detail}, at the g_bounds floor {floor:.3g}: the inverse retention is truncated",
+            ("inspect result.support_report()",),
+        )
+    return AssessmentItem("support", AssessmentStatus.COMPLETED, detail)
+
+
 def _blip_item(
     operation: str, report: Any, result: Any, arguments: Mapping[str, Any]
 ) -> AssessmentItem:
@@ -5752,22 +5802,26 @@ def _blip_item(
 
     The support and nuisance reports hold one node fit's report per declared node, and each
     is read by the longitudinal interpreter against that node's fit, then combined as the
-    candidates of an exposure ranking are.  A nuisance entry's pre-node record is reported
-    and not read by the interpreter.  The score report is one frame over every node.
+    candidates of an exposure ranking are.  A node with a pre-node stage adds a candidate:
+    its retention against the ``g_bounds`` floor for support, its retention and stage-B
+    learners for the nuisance models.  The score report is one frame over every node.
     """
     interpret = INTERPRETERS[operation]
     if operation in ("support", "nuisance_models"):
-        return _combined_candidate_item(
-            operation,
-            {
-                label: interpret(
-                    entry["diagnostics" if operation == "support" else "stage_a"],
-                    fit,
-                    arguments,
-                )
-                for (label, entry), fit in zip(report.items(), result.node_fits, strict=True)
-            },
-        )
+        items: dict[str, AssessmentItem] = {}
+        floor = float(result.config.g_bounds[0])
+        for (label, entry), fit in zip(report.items(), result.node_fits, strict=True):
+            if operation == "support":
+                items[label] = interpret(entry["diagnostics"], fit, arguments)
+                if "smallest_retention" in entry:
+                    items[f"{label} pre-node"] = _pre_node_support_item(
+                        float(entry["smallest_retention"]), floor
+                    )
+            else:
+                items[label] = interpret(entry["stage_a"], fit, arguments)
+                if entry["pre_node"]:
+                    items[f"{label} pre-node"] = _pre_node_learner_item(entry["pre_node"])
+        return _combined_candidate_item(operation, items)
     if operation == "score_equations":
         payload = _frame_payload(report)
         scores = np.abs(np.asarray(payload["score"], dtype=float))

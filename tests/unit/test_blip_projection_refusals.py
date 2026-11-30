@@ -1,7 +1,8 @@
 """Every refusal of :class:`~cleverly.longitudinal.BlipProjection`, with its code and text (X99 B16).
 
-Every refusal but the pinned cell fires before any learner, which a learner that counts its
-fits shows. The pinned cell is found inside a node's backward pass and names the node.
+Every refusal but two fires before any learner, which a learner that counts its fits shows.
+The pinned cell is found inside a node's backward pass, and a singular pre-node estimate of
+``M_t`` after the node's pre-node stage; each names the node.
 """
 
 from __future__ import annotations
@@ -226,6 +227,33 @@ def test_a_singular_projection_names_the_node() -> None:
         RefusalReason.INVALID_DECLARATION,
     )
     assert str(error.refusal.condition).startswith("at node 2 (A2), ")
+
+
+def test_a_singular_pre_node_gram_is_refused_and_names_the_node(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The matrix inverted under censoring before the node is the pre-node estimate of
+    ``M_2``; made rank one, it takes the shipped rank rule, after the stage ran."""
+    from cleverly.longitudinal import blip as module
+
+    shipped = module.target_prefix
+
+    def collapsed(*args: Any, **kwargs: Any) -> Any:
+        stage = shipped(*args, **kwargs)
+        means = np.array(stage.means)
+        m11, m12 = means[-3], means[-2]
+        means[-1] = m12 * m12 / m11
+        return dataclasses.replace(stage, means=means)
+
+    monkeypatch.setattr(module, "target_prefix", collapsed)
+    with pytest.raises(CapabilityError) as caught, warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        _estimator(features={2: ["L2"]}, nodes=[2]).fit(
+            _frame(censoring=True), censoring=["C1", "C2"], **COLUMNS
+        )
+    assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+    condition = str(caught.value.refusal.condition)
+    assert condition.startswith("at node 2 (A2), the pre-node estimate"), condition
 
 
 def test_a_pinned_cell_is_refused_inside_the_pass_and_names_the_node() -> None:
