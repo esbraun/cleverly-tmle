@@ -1,0 +1,516 @@
+"""The declared design of study ``blip-projection`` (X99 plan rev 6.3, section 5).
+
+Three parts.  The laws: every truth the plan quotes, recomputed by enumeration or quadrature
+(:mod:`tests.studies.blip_projection_laws`).  The cells: each fit the declaration runs, fitted
+once on the exact law laid out as weighted rows, so its limit is the population one; a
+robustness cell must reach the truth, its both-wrong witness must miss, and each control's limit
+must be the design number its reading is sized on.  The sizing: the pass probabilities at
+R = 4,400, the control powers, the pilot path and the delta-method dispersion stops of plan 5.4
+(:mod:`tests.studies.blip_projection_sizing`), each at the plan's value.
+"""
+
+from __future__ import annotations
+
+import functools
+import warnings
+from typing import Any
+
+import numpy as np
+import pytest
+from scipy.stats import norm
+
+from cleverly.longitudinal import BlipProjection
+from tests import discrete_law_blip as finite
+from tests.studies import blip_projection as study
+from tests.studies import blip_projection_laws as laws
+from tests.studies import blip_projection_sizing as sizing
+from tests.studies.evidence.registry import registered
+from tests.studies.repeated_sizing import (
+    bias_discriminated_probability,
+    bias_equivalent_probability,
+    calibration_control_probability,
+    calibration_pass,
+)
+
+pytestmark = pytest.mark.xdist_group("blip_projection_design")
+
+#: A fit on the exact law is the population fit to the GLM and targeting tolerances.
+EXACT = 1e-8
+#: The floor a both-wrong witness must miss by before a robustness cell means anything.
+FLOOR = 1e-3
+
+
+# ------------------------------------------------------------------------------- the laws
+
+
+def test_the_law_p_truths_are_the_plan_numbers() -> None:
+    truth = laws.truths("P")
+    np.testing.assert_allclose(
+        [truth[k] for k in laws.finite_names("P", (1,))], [0.0903, 0.2071], atol=1e-4
+    )
+    np.testing.assert_allclose(
+        [truth[k] for k in laws.finite_names("P", (2,))], [0.2200, -0.0355, -0.0513], atol=1e-4
+    )
+    unweighted = finite.projection(laws.law("P"), 2, weight=lambda h: 1.0).real.ravel()
+    np.testing.assert_allclose(unweighted, [0.1968, -0.0381, -0.0222], atol=1e-4)
+
+
+def test_censoring_at_or_after_the_node_moves_no_truth() -> None:
+    """P0 and Q hold P's node-2 coefficients (plan 5.2)."""
+    node2 = laws.finite_names("P", (2,))
+    for other in ("P0", "Q"):
+        truth = laws.truths(other)
+        np.testing.assert_allclose(
+            [truth[k] for k in node2], [laws.truths("P")[k] for k in node2], rtol=0, atol=1e-12
+        )
+
+
+def test_on_s_no_weight_moves_a_coefficient() -> None:
+    law = laws.law("S")
+    for node in law.features:
+        weighted = finite.projection(law, node).real
+        flat = finite.projection(law, node, weight=lambda h: 1.0).real
+        np.testing.assert_allclose(weighted, flat, rtol=0, atol=1e-12)
+
+
+def test_v_reports_the_risk_at_node_3_and_k_two_levels() -> None:
+    assert laws.law("V").horizons == (3,)
+    assert len(laws.truths("V")) == 5
+    assert len(laws.truths("K")) == 8
+
+
+def test_law_n_quadrature_is_converged() -> None:
+    coarse = laws.LAW_N.projections(laws.QUADRATURE_POINTS)
+    fine = laws.LAW_N.projections(2 * laws.QUADRATURE_POINTS)
+    for node in (1, 2):
+        np.testing.assert_allclose(coarse[node], fine[node], rtol=0, atol=1e-12)
+
+
+def test_law_n_censors_about_a_fifth_before_node_2() -> None:
+    x, wq = np.polynomial.legendre.leggauss(laws.QUADRATURE_POINTS)
+    kept = 0.0
+    for w2 in (0.0, 1.0):
+        pa = laws.LAW_N.a1(x, w2)
+        kept += 0.25 * float(
+            wq @ (pa * laws.LAW_N.c1(x, w2, 1.0) + (1 - pa) * laws.LAW_N.c1(x, w2, 0.0))
+        )
+    assert 0.75 < kept < 0.85, kept
+
+
+def test_the_stage_b_target_reads_the_sine_a_quadratic_misses() -> None:
+    """``sin(pi W1)`` leaves 39% of its variance to the best quadratic (plan 5.3, N-dl)."""
+    x, wq = np.polynomial.legendre.leggauss(laws.QUADRATURE_POINTS)
+    wq = wq / 2.0
+    y = np.sin(np.pi * x)
+    basis = np.column_stack([np.ones_like(x), x, x * x])
+    coef = np.linalg.lstsq(basis * np.sqrt(wq)[:, None], y * np.sqrt(wq), rcond=None)[0]
+    left = float(wq @ (y - basis @ coef) ** 2 / (wq @ (y - wq @ y) ** 2))
+    assert left == pytest.approx(0.39, abs=0.005)
+
+
+def test_a_finite_draw_is_a_draw_of_the_law() -> None:
+    frame = laws.draw("Q", 200_000, 7)
+    support, probs = laws._support_frame("Q")
+    assert frame.shape[1] == support.shape[1]
+    observed = float((frame["C1"] == 1.0).mean())
+    kept = float(probs[support["C1"].to_numpy() == 1.0].sum())
+    assert abs(observed - kept) < 5 * np.sqrt(kept * (1 - kept) / 200_000)
+
+
+# ------------------------------------------------------------------- control design numbers
+
+
+def test_the_ported_curve_is_the_gateaux_curve() -> None:
+    full = laws.node2_curve("P")
+    gateaux = np.real(finite.eif(laws.law("P"), 2))
+    np.testing.assert_allclose(full, gateaux, rtol=0, atol=1e-10)
+
+
+@functools.cache
+def efficient_sd_p() -> np.ndarray:
+    return laws.curve_sd(laws.node2_curve("P"))
+
+
+def test_c_later_reports_a_tenth_of_the_spread() -> None:
+    ratio = laws.curve_sd(laws.node2_curve("P", drop_later=True)) / efficient_sd_p()
+    assert np.all((ratio > 0.099) & (ratio < 0.11)), ratio
+    for r in ratio:
+        assert calibration_control_probability(sizing.MARGINS, study.R_CONTROL, r) > 1 - 1e-12
+
+
+def _standardized(bias: np.ndarray, sd: np.ndarray) -> np.ndarray:
+    return bias / (sd / np.sqrt(study.N))
+
+
+def test_the_plan_c_v_number_is_the_unweighted_plug_in() -> None:
+    """``design_numbers.cv_bias``: (-0.96, 0.00, +0.52) SD, the plan's 5.3 number.
+
+    It is the plug-in of regressions on :math:`(L_2, A_1)` with no projection weight in their
+    loss.  The declared fit's own limit is :data:`C_V_LIMIT_SD` (next tests), which is what the
+    control's reading is sized on.
+    """
+    z = _standardized(laws.features_only_bias("P"), efficient_sd_p())
+    np.testing.assert_allclose(z, [-0.96, 0.00, 0.52], atol=0.01)
+
+
+def test_c_pre_misses_by_the_plan_bias() -> None:
+    z = _standardized(laws.complete_case_bias("Q"), laws.efficient_sd("Q", 2))
+    np.testing.assert_allclose(z, [-0.64, 0.03, 0.59], atol=0.01)
+    _each_control_row_fails("c_pre", z, study.R_CONTROL)
+
+
+# ------------------------------------------------------------------ the cells on the exact law
+
+
+def exact_fit(fit_name: str, law_name: str) -> Any:
+    """``study.FITS[fit_name]`` on the exact law: its learners and variant, in sample."""
+    fit = study.FITS[fit_name]
+    law = laws.law(law_name)
+    features = finite.frame_features(law)
+    nodes = sorted(features) if fit.nodes is None else list(fit.nodes)
+    options: dict[str, Any] = {
+        "features": {node: features[node] for node in nodes},
+        "weights": study._weights(law_name),
+        "weights_kind": "known",
+        "n_folds": 1,
+        "simultaneous": False,
+        "tol": 1e-12,
+        **study.LEARNERS[fit.learners](),
+    }
+    if law.horizons:
+        options["horizons"] = list(law.horizons)
+    cls: Any = BlipProjection
+    if fit.stage_b is not None:
+        cls = study.StageBLearner(study._main_linear())
+    with warnings.catch_warnings(), study.variant(fit.variant):
+        warnings.simplefilter("ignore")
+        return cls(nodes, **options).fit(finite.frame(law), weights="p", **finite.fit_columns(law))
+
+
+@functools.cache
+def limit(fit_name: str, law_name: str) -> dict[str, float]:
+    result = exact_fit(fit_name, law_name)
+    return {name: float(result[name].psi) for name in result}
+
+
+def _gap(fit_name: str, law_name: str) -> np.ndarray:
+    truth = laws.truths(law_name)
+    found = limit(fit_name, law_name)
+    return np.asarray([found[k] - truth[k] for k in found])
+
+
+@pytest.mark.parametrize(
+    ("fit_name", "law_name"),
+    [("p_cf", "P"), ("q_cf", "Q"), ("k_cf", "K"), ("s_cf", "S"), ("v_cf", "V")],
+)
+def test_each_calibration_cell_reaches_the_truth(fit_name: str, law_name: str) -> None:
+    np.testing.assert_allclose(_gap(fit_name, law_name), 0.0, rtol=0, atol=EXACT)
+
+
+@pytest.mark.parametrize(
+    ("fit_name", "law_name"), [("d_q", "P"), ("d_g", "P"), ("d_pi", "Q"), ("d_r", "Q")]
+)
+def test_each_robustness_cell_reaches_the_truth(fit_name: str, law_name: str) -> None:
+    """Double robustness: one nuisance wrong, the limit is the truth (plan 5.3, D-*)."""
+    np.testing.assert_allclose(_gap(fit_name, law_name), 0.0, rtol=0, atol=EXACT)
+
+
+def _both_wrong(name: str) -> np.ndarray:
+    """The limit with the robustness cell's wrong nuisance and its partner wrong too."""
+    if name == "q_and_g":
+        learners = {
+            **study.LEARNERS["main_q"](),
+            "treatment_learner": study.LEARNERS["main_g"]()["treatment_learner"],
+        }
+        law_name, nodes, stage_b = "P", None, False
+    else:
+        learners = study.LEARNERS["main_pi"]()
+        law_name, nodes, stage_b = "Q", [2, 3], True
+    law = laws.law(law_name)
+    features = finite.frame_features(law)
+    nodes = sorted(features) if nodes is None else nodes
+    cls: Any = study.StageBLearner(study._main_linear()) if stage_b else BlipProjection
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = cls(
+            nodes,
+            features={node: features[node] for node in nodes},
+            weights=study._weights(law_name),
+            weights_kind="known",
+            n_folds=1,
+            simultaneous=False,
+            tol=1e-12,
+            **learners,
+        ).fit(finite.frame(law), weights="p", **finite.fit_columns(law))
+    truth = laws.truths(law_name)
+    return np.asarray([float(result[k].psi) - truth[k] for k in result])
+
+
+@pytest.mark.parametrize("name", ["q_and_g", "pi_and_r"])
+def test_each_wrong_nuisance_is_wrong(name: str) -> None:
+    """With its partner wrong too, each robustness cell's wrong nuisance moves the limit."""
+    assert np.max(np.abs(_both_wrong(name))) >= FLOOR
+
+
+#: C-V's exact limit less the truth at node 2, in efficient SDs at ``n = 4000``: the shipped
+#: fit with stage A on the features alone (mutation M3).
+C_V_LIMIT_SD = (-0.452, 0.064, -0.044)
+
+
+def test_the_c_v_variant_misses_and_its_control_fails() -> None:
+    node2 = laws.finite_names("P", (2,))
+    found = limit("c_v", "P")
+    truth = laws.truths("P")
+    z = _standardized(np.asarray([found[k] - truth[k] for k in node2]), efficient_sd_p())
+    np.testing.assert_allclose(z, C_V_LIMIT_SD, atol=5e-4)
+    _each_control_row_fails("c_v", z, study.R_CONTROL)
+
+
+def test_the_c_pre_variant_is_the_complete_case_projection() -> None:
+    node2 = laws.finite_names("Q", (2,))
+    found = limit("c_pre", "Q")
+    truth = laws.truths("Q")
+    np.testing.assert_allclose(
+        [found[k] - truth[k] for k in node2], laws.complete_case_bias("Q"), rtol=0, atol=EXACT
+    )
+
+
+def test_the_c_later_variant_reports_the_dropped_curve() -> None:
+    result = exact_fit("c_later", "P")
+    node2 = laws.finite_names("P", (2,))
+    curve = np.column_stack([result[k].influence_curve for k in node2])
+    curve = curve / np.asarray(result.data.weights)[:, None]
+    np.testing.assert_allclose(curve, laws.node2_curve("P", drop_later=True), rtol=0, atol=1e-8)
+    assert np.max(np.abs(_gap("c_later", "P"))) < EXACT
+
+
+#: C-untargeted's exact limit less the truth at node 2, in efficient SDs at ``n = 4000``: the
+#: main-terms outcome regressions carried forward with no fluctuation at any node.
+C_UNTARGETED_LIMIT_SD = (-0.229, 0.222, 0.161)
+
+
+def test_c_untargeted_misses_and_its_rows_fail() -> None:
+    node2 = laws.finite_names("P", (2,))
+    truth = laws.truths("P")
+    found = limit("c_untargeted", "P")
+    z = _standardized(np.asarray([found[k] - truth[k] for k in node2]), efficient_sd_p())
+    np.testing.assert_allclose(z, C_UNTARGETED_LIMIT_SD, atol=5e-4)
+    _each_control_row_fails("c_untargeted", z, study.R_UNTARGETED)
+
+
+def _each_control_row_fails(scene: str, z: np.ndarray, replicates: int) -> None:
+    rows = _rows(scene)
+    assert rows
+    for reader in rows:
+        assert study.SCENES[scene].replicates == replicates
+        gap = float(z[reader_index(reader)])
+        assert bias_discriminated_probability(sizing.MARGINS, gap, replicates) >= 0.99, (
+            reader.cell,
+            gap,
+        )
+
+
+# ---------------------------------------------------------------------------- the sizing
+
+
+def test_the_family_passes_at_the_plan_probabilities() -> None:
+    assert sizing.family_pass(3_600) == pytest.approx(0.885, abs=5e-4)
+    assert sizing.family_pass(4_000) == pytest.approx(0.957, abs=5e-4)
+    assert sizing.family_pass(4_400) == pytest.approx(0.985, abs=5e-4)
+    assert sizing.family_pass(4_400, sizing.shipped_spread(4_400)) == pytest.approx(0.997, abs=5e-4)
+    assert sizing.family_pass(sizing.R_CAL) >= 0.95
+
+
+def test_the_se_half_at_the_shipped_spread_is_calibration_pass() -> None:
+    for replicates in (2_400, 4_400):
+        mine = sizing.row_pass(replicates, 1.0, sizing.shipped_spread(replicates))
+        shipped = float(calibration_pass(sizing.MARGINS, replicates, np.asarray([1.0]))[0])
+        assert mine == pytest.approx(shipped, rel=1e-9)
+
+
+def test_the_anchor_reproduces_the_guide_point() -> None:
+    """``c = 0.572`` gives the SE-ratio half 0.95 at R = 2,400 (``guide/studies.md``)."""
+    assert sizing.se_row_pass(2_400) == pytest.approx(0.95, abs=0.002)
+
+
+def test_the_calibration_rows_are_the_declared_ones() -> None:
+    for scene, rows in sizing.CALIBRATION_ROWS.items():
+        assert len(study.keys_of(scene)) == rows, scene
+    assert sizing.SE_ROWS == 42 and sizing.JOINT_ROWS == 7
+    assert sizing.CONFIRMATION_LEGS == 91
+
+
+def test_the_tolerance_limits() -> None:
+    found = sizing.tolerance_limits()
+    assert found[5] == pytest.approx(0.783, abs=5e-4)
+    assert found[3] == pytest.approx(0.835, abs=5e-4)
+    assert found[1] == pytest.approx(0.986, abs=5e-4)
+
+
+def test_the_pooled_stop_is_the_family_root() -> None:
+    from scipy.optimize import brentq
+
+    root = brentq(lambda c: sizing.family_pass(sizing.R_CAL, c) - 0.95, 0.5, 0.8)
+    assert root == pytest.approx(0.63873, abs=5e-5)
+    assert round(root, 4) == sizing.C_STOP
+
+
+def test_the_pilot_path_extends_every_cell() -> None:
+    path = sizing.pilot_path()
+    for k, (pilot, extended) in path.items():
+        assert pilot >= 0.98, (k, pilot)
+        assert 0.5 <= extended <= 0.85, (k, extended)
+
+
+def test_the_confirmation_rates() -> None:
+    assert sizing.family_false_confirmation() <= 0.01
+    rates = sizing.confirmation_rates()
+    for r, expected in ((0.97, 0.026), (0.96, 0.092), (0.95, 0.247)):
+        assert rates[r]["row"] == pytest.approx(expected, abs=1e-3)
+    assert rates[0.97]["joint_df5"] == pytest.approx(0.14, abs=0.005)
+    assert rates[0.97]["joint_df8"] == pytest.approx(0.32, abs=0.01)
+    assert rates[0.95]["joint_df8"] == pytest.approx(0.97, abs=0.005)
+
+
+def test_the_dispersion_stops_are_rare_at_the_anchor() -> None:
+    """Plan 5.4 step 4: combined bound at most 0.01 at c = 0.572, pooled at the boundary."""
+    rates = sizing.dispersion_step()
+    anchor = rates["c=0.572, correlated"]
+    assert anchor["pilots"] == 4_000
+    assert anchor["either_upper"] <= 0.01
+    boundary = rates["c=0.6387 (boundary), correlated"]
+    assert boundary["pilots"] == 2_000
+    assert boundary["pooled_upper"] <= 0.01
+    # The rates beyond the boundary are reported, not asserted.
+    for name in ("c=0.70, correlated", "c=0.75, correlated"):
+        print(name, {k: round(v, 4) for k, v in rates[name].items()})
+
+
+def test_the_stop_reads_the_delta_method_influence() -> None:
+    """The pooled ``c`` of normal estimates with exact SEs is about 0.5, the normal value."""
+    rng = np.random.default_rng(3)
+    theta = rng.normal(0.0, 1.0, (sizing.R_EXTENDED, 4))
+    se = np.ones_like(theta)
+    c_hat, _, per_row, pooled, _ = sizing.stop_rule(theta, se)
+    assert c_hat == pytest.approx(0.5, abs=0.05)
+    assert not pooled
+    assert per_row.shape == (4,)
+
+
+def test_the_robustness_rows_pass_when_consistent() -> None:
+    """R = 4,400 reads a bias to about 0.04 SD; a consistent row passes with 0.999."""
+    half = float(norm.ppf(0.995)) / np.sqrt(study.R_ROBUST)
+    assert half == pytest.approx(0.039, abs=0.001)
+    assert bias_equivalent_probability(sizing.MARGINS, 0.0, study.R_ROBUST) > 0.999
+
+
+# ------------------------------------------------------------------------- the declaration
+
+
+def _rows(scene: str) -> list[study.Reader]:
+    return [r for r in study.READERS if r.scene == scene and r.kind == "estimate"]
+
+
+def reader_index(reader: study.Reader) -> int:
+    """The row's position among the node-2 coefficients (the same names on P and Q)."""
+    return laws.finite_names("P", (2,)).index(reader.keys[0])
+
+
+EXPECTED_ROWS = {
+    # family -> scene -> rows (plan 5.3)
+    study.CALIBRATION: {
+        "p_cf": 5,
+        "p_is": 5,
+        "q_cf": 7,
+        "k_cf": 8,
+        "s_cf": 7,
+        "v_cf": 5,
+        "n_dl": 5,
+    },
+    study.JOINT: dict.fromkeys(study.CALIBRATION_SCENES, 1),
+    study.ROBUSTNESS: {"d_q": 5, "d_g": 5, "d_pi": 5, "d_r": 5},
+    study.CURVE: {"c_later": 3},
+    study.BIAS: {"c_pre": 2, "c_v": 1, "c_untargeted": 2},
+    study.RELATED: {"s_cf": 14, "snm_p0": 6},
+    study.LADDER: {"l_1000": 5, "l_2000": 5},
+}
+
+
+def test_every_plan_cell_is_declared_with_its_rows() -> None:
+    counted: dict[str, dict[str, int]] = {}
+    for reader in study.READERS:
+        family = counted.setdefault(reader.family, {})
+        family[reader.scene] = family.get(reader.scene, 0) + 1
+    assert counted == EXPECTED_ROWS
+
+
+def test_the_cell_names_are_unique() -> None:
+    names = [(r.family, r.cell) for r in study.READERS]
+    assert len(names) == len(set(names))
+
+
+def test_the_replicate_counts() -> None:
+    for scene in study.CALIBRATION_SCENES:
+        assert study.SCENES[scene].replicates == 4_400
+    for scene in ("d_q", "d_g", "d_pi", "d_r"):
+        assert study.SCENES[scene].replicates == 4_400
+    for scene in ("c_later", "c_pre", "c_v", "snm_p0", "l_1000", "l_2000"):
+        assert study.SCENES[scene].replicates == 1_000
+    assert study.SCENES["c_untargeted"].replicates == 2_000
+    assert study.STUDY.replicates >= 1_000
+    assert {s.n for s in study.SCENES.values() if not s.reporting} == {study.N}
+
+
+def test_every_scene_and_stage_draws_its_own_stream() -> None:
+    seeds = [
+        study.sample_seed(scene, replicate, stage)
+        for scene in study.SCENES
+        for stage in study.STAGES
+        for replicate in (0, 1)
+    ]
+    fits = [
+        study.fit_seed(scene, replicate, stage)
+        for scene in study.SCENES
+        for stage in study.STAGES
+        for replicate in (0, 1)
+    ]
+    assert len(set(seeds)) == len(seeds)
+    assert len(set(fits)) == len(fits)
+    assert not set(seeds) & set(fits)
+
+
+def test_snm_s_reads_the_s_cf_draws() -> None:
+    assert study.SCENES["s_cf"].fits == ("s_cf", "snm_s")
+    assert all(r.scene == "s_cf" for r in study.READERS if r.fit == "snm_s")
+
+
+def test_every_declared_truth_binds_to_its_law() -> None:
+    for cell in study.declared_cells():
+        reader = next(r for r in study.READERS if r.family == cell.property and r.cell == cell.cell)
+        assert cell.dgp.truth()[cell.estimand] == pytest.approx(study.reader_truth(reader), abs=0)
+    wald = [c.dgp.name for c in study.declared_cells() if c.estimand == "wald"]
+    assert len(wald) == len(set(wald)) == 7
+
+
+def test_the_snm_p0_rows_read_the_structural_limit() -> None:
+    truths = study.scene_truths("snm_p0")
+    for reader in study.READERS:
+        if reader.fit == "snm_p0":
+            key = reader.truth_of
+            assert key is not None and key.startswith("blip[")
+            projection = laws.truths("P0")[reader.keys[0].replace("blip[", "blip_projection[")]
+            # The structural limit is off the projection on P0: the gap is the reported quantity.
+            assert truths[key] != projection
+
+
+def test_n_dl_fits_the_default_library() -> None:
+    assert study.N_LEARNERS == "default"
+    assert study.FITS["n_dl"].learners == "default"
+    assert all(value is None for value in study.LEARNERS["default"]().values())
+    assert set(study.study_super_learner()) == set(study.LEARNERS["default"]())
+
+
+def test_the_study_is_declared_and_not_registered() -> None:
+    assert study.STUDY.slug not in {record.slug for record in registered()}
+    assert study.STUDY.margins.standardized_bias == 0.10
+    assert study.STUDY.reference is None
