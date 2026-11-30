@@ -107,10 +107,10 @@ that target instead, and the fit warns with `DataWarning`.
 
 | item | contract |
 | --- | --- |
-| base result | van der Laan (2012), WP302, Theorem 1, Section 2, pp. 5-6, with Lemmas 1 and 2, pp. 27-28. The treatment-specific mean is $\psi_0 = E_0 E_0(Y \mid A = 1, W)$. The IPTW functional is $\Psi(g) = P_n D(g)$ with $D(g) = Y I(A = 1) / g(1 \mid W)$ |
+| base result | van der Laan (2012), WP302, Theorem 1, Section 2, pp. 5-6, with Lemma 1, p. 27, and Lemma 2, p. 28. The treatment-specific mean is $\psi_0 = E_0 E_0(Y \mid A = 1, W)$. The IPTW functional is $\Psi(g) = P_n D(g)$ with $D(g) = Y I(A = 1) / g(1 \mid W)$ |
 | reduced regression | $Q_{r,0} = E_0(Y \mid A = 1, g_0(W))$. The estimator $Q_{r,n}$ regresses $Y$ on $g_n(W)$ among the rows with $A = 1$, and treats $g_n$ as a fixed covariate |
-| targeting | WP302 fits one logistic step with the covariate $H_n = Q_{r,n} / g_n$. The loop above refits $Q_r$ on $g^*$ and steps again. Lemma 2 states its result for any $H_n$ consistent for $H_0$ and any $g^*_n$ that solves $P_n D_{H_n}(g^*_n) = 0$. So the converged loop is covered |
-| influence curve | $IC = D(g_0) - \psi_0 - H_0 (A - g_0)$, evaluated at the final nuisances. The sign of the last term is minus. [The three defects of WP302](#three-defects-of-wp302) record the printed sign |
+| targeting | WP302 fits one logistic step with the covariate $H_n = Q_{r,n} / g_n$. The loop above refits $Q_r$ on $g^*$ and steps again. Lemma 2 takes any $g^*_n$ that solves $P_n D_{H_n}(g^*_n) = 0$ and writes $\Psi_1(g^*_n) - \Psi_1(g_0)$ as the curve term plus remainders $R_{1,n}$, $R_{2,n}$ and $R_{3,n}$. The conclusion is an expansion only when the three are $o_P(n^{-1/2})$, which needs $\bar g^*_n \to \bar g_0$. So the converged loop is covered under the conditions at the fitted bound |
+| influence curve | $IC = D(g_0) - \psi_0 - H_0 (A - g_0)$, evaluated at the final nuisances. The sign of the last term is minus. [The defects of WP302](#defects-of-wp302) record the printed sign |
 | one-step form | $\psi_{os} = P_n D(g_n) - P_n D_{H_n}(g_n)$ at the initial $(g_n, Q_{r,n})$. WP302 does not state it. The `drtmle` vignette, lines 1317-1323, and `R/adaptive_iptw.R`, lines 208-215, give the form. The exact identity $P_0 D(g) - P_0 D_{Q_r/g}(g) - \psi_0 = P_0[(Q_{r,0,g} - Q_r)(g_0 - g)/g]$ holds, with $Q_{r,0,g} = E_0(Y \mid A = 1, g_0(W), g(W))$. The remainder is second order under H1, and identically 0 under H2. Otherwise it carries the linear term of [the validity condition](#the-validity-condition), so the one-step form takes the same H2 rule |
 | data-adaptive choices | Theorem 1 takes $g_n$ as any estimator. It names the super learner with cross-validated weights as its example, on pp. 4-7. So learner selection inside $g_n$ supports the point estimate. The interval needs the condition below |
 
@@ -246,6 +246,68 @@ single-draw fit at the draw's seed, the median rule with nonzero displacement, t
 the refusals and the seeds. The [repeated-splits study](#validation) is declared and has not run,
 so a repeated fit carries the `experimental` label.
 
+### Truncation curve
+
+`result.diagnostics.truncation_curve()` reports the estimator at each bound pair of a grid: with
+`g_bounds=pair` on the treatment axis, or with `nuisance_bound=lower` on the observation axis
+(`mechanism=True`). Each point reuses the cached mechanism fits. For each key it clips the initial
+mechanism to the pair, refits $Q_r$ on the clipped index, and reruns the targeting loop with the
+bounded score $P_n[w H \{I - \bar g_\epsilon\}] = 0$ until the score rule is met. A cross-fitted
+fit clips and tilts its fold slabs at the pair too, and a repeated fit retargets every draw and
+reports their median. So every point is the fit at that bound, bit for bit, and the curve costs a
+refit of the reduced regressions per bound, per key and per draw. The capability row reports it
+as `refit` work.
+
+What a point estimates depends on whether the bound clips $g_0$. With two arms the clip acts on
+$g(1 \mid W)$ and sets $g(0 \mid W)$ to its complement, so a pair $(l, u)$ leaves $g_0$ unclipped
+when $l \le g_0(1 \mid W) \le u$ almost surely. With three or more arms each arm is clipped to
+$[l, u]$ on its own. On the observation axis each factor must lie at or above its floor.
+
+- *A bound that leaves $g_0$ unclipped.* Lemma 2 covers the point under the conditions at that
+  bound. Clipping onto an interval that contains $g_0$ is non-expansive, so $\lvert
+  \operatorname{clip} g_n - g_0 \rvert \le \lvert g_n - g_0 \rvert$ row by row, and the remark
+  after Theorem 1 (p. 6), the paper's only bound, holds with $\delta = \min(l, 1 - u)$ for two
+  arms and $\delta = l$ for more. The target of the refit $Q_r$,
+  $E_0(Y \mid A = 1, g_0, \operatorname{clip} g_n)$, is no farther from $Q_{r,0}$ in $L_2$ than
+  the unclipped one, by the tower property. The learner's own rate on the clipped index is an
+  assumption at that bound. The clever covariate $Q_r / \operatorname{clip} g$ is Lipschitz on
+  the clipped range. So $R_{1,n}$ and $R_{2,n}$ are $o_P(n^{-1/2})$ when the rate conditions
+  hold in their norm-product form at that bound, with the clipped-index rate in place of the
+  unclipped one. A product condition stated on the unclipped functions does not transfer.
+  $R_{3,n}$ needs cross-fitting or a Donsker class of $g_n$, which the 1-Lipschitz clip
+  preserves, and of the reduced learner on the clipped index, which is an assumption at that
+  bound. The argument covers a bound that touches $g_0$ on a set of positive mass.
+- *A bound that clips $g_0$ on a set of positive mass.* $\bar g^*_n$ does not converge to
+  $\bar g_0$ there, and Lemma 2 gives nothing. A Horvitz-Thompson mean divides by the truncated
+  mechanism, so the point moves toward the truncated functional
+  $E[I T / \operatorname{clip}_b(g_0)]$, and the drift along the curve is then first-order
+  truncation bias as well as remainder. That functional is the package's descriptive step. No
+  source states what the point converges to, and the package makes no limit claim for it.
+- *Across bounds* the curve makes no joint statement, names no preferred bound, and does not
+  clear positivity.
+
+A row takes the inference status of the fit at its bound. A known complete-data mechanism keeps
+its interval. The grid admits only pairs that move no declared value, so at every admitted pair
+the declared $g_0$ lies in $[l, u]$ and H2 holds. Every other fit reports the plug-in spread as a
+diagnostic, because the package cannot tell whether a bound clips an estimated $g_0$.
+
+At a pair that touches the declared mechanism, which a design probability of 0.05, 0.1 or 0.2
+does on the default grid, the targeted tilt can cross the bound and the bounded solver runs. The
+interval there rests on the argument above, as a direct fit at that `g_bounds` does. The
+registered calibration cells measured only bounds that do not bind, where the bounded solver
+returns the unconstrained root.
+
+The tests do not establish interval coverage, a preferred bound, positivity clearance, or external
+implementation parity under active truncation. The registered rows remain evidence for their
+fixed-bound points only. `tests/unit/test_adaptive_iptw_truncation.py` pins each point against a
+fresh fit at its pair: known and estimated arms, a composite fit on both axes, the natural course,
+regimes, three arms, in sample, cross-fitted, and over three draws. On a law where a bound of 0.2
+binds, three mutations each move that point off the fresh fit: ignoring the bound, reusing the
+fitted $Q_r$, and reporting the one-step value. At a touching pair of a declared mechanism the
+test checks that the bounded solver ran, that the bounded score meets the rule, and that the
+standard error equals a longhand of the curve at the clipped targeted mechanism and not at the raw
+tilt.
+
 ## When an interval is reported
 
 A fit reports `std_error`, `ci` and `pvalue` when the whole treatment mechanism of every reported
@@ -334,13 +396,15 @@ band. [Inference status](inference.md#inference-status) lists the status beside 
 The roadmap item [X36](../roadmap.md#x36-projected-variance-for-adaptiveiptw-with-a-declared-parametric-mechanism)
 holds the projected variance for a declared parametric mechanism.
 
-### Three defects of WP302
+### Defects of WP302
 
 | defect | where | correction |
 | --- | --- | --- |
 | the influence curve prints the term $H_0 (A - g_0)$ with a plus sign | the Theorem 1 display on p. 6 and Section 2.1 on p. 7 | the sign is minus. The proof preamble on p. 26 gives $P_0(D(g_n) - D(g_0)) \approx -(\Psi^r_1(g_n) - \Psi^r_1(g_0))$, and Lemma 2 gives the difference. WP302 p. 7 says the curve is the efficient influence function of $E Y(1)$ for the reduced data $(g_0(W), A, Y)$, and that function has the minus sign. `drtmle` `cov.t` uses `eval_Diptw - eval_Diptw_g`. `tests/unit/test_adaptive_iptw_exact.py::TestW3CurveSign` pins the fitted curve SD at the closed-form minus value (arm 1, 0.7623) and away from the plus value (1.228) |
 | the gloss on p. 6 says that the second and third conditions again require $g_n$ to converge at rate $o(n^{-1/4})$ | p. 6, after the displays | false for the second condition. The term is linear in $g_n - g_0$, and no rate makes it small |
 | Section 2.1 claims that a correct parametric model in the library makes all the consistency and second-order conditions hold | p. 7 | false when $Q_0 \ne Q_{r,0}$. The residual after projection on the score is not the Theorem 1 curve |
+| the proof of Lemma 1 writes $(\bar g_0 - \bar g^*_n)$ | p. 27 | the statement needs $(\bar g^*_n - \bar g_0)$. No formula of the package changes |
+| the remainder $R_{1,n}$ of Lemma 2 contains the estimator $\bar Q^r_n$ | p. 28 | the identity needs $\bar Q^r_{0,n} = E_0(Y \mid A = 1, \bar g_0(W), \bar g_n(W))$. No formula of the package changes |
 
 The `drtmle` documentation calls `iptw_os` "not recommended" in the docstring of `R/confint.R`,
 lines 179-181. The vignette says only that `iptw_tmle` is expected to behave better in finite
@@ -363,7 +427,7 @@ result on thirteen fits, two of them over repeated splits.
 | `diagnostics.support`, `nuisance_models`, `score_equations` | supported. The outcome row reads "not fitted" |
 | `sensitivity.evalue` | supported on a fit that reports inference, including the risk ratio derived from an ATE or odds ratio on a binary outcome. Refused on a fit with an estimated mechanism |
 | `validate` | refused: `api_redirection` to `diagnostics.nuisance_models` |
-| `diagnostics.truncation_curve` | refused: `implementation_gap`, [X81](../roadmap.md#x81-adaptiveiptw-follow-ups) |
+| `diagnostics.truncation_curve` | supported on both axes, priced as refitting work. Each point is the fit at that bound, and the curve is descriptive ([Truncation curve](#truncation-curve)) |
 | `diagnostics.refute` | supported for every point test. [Refutation operations](validation-methods.md#refutation-operations) gives, under "Adaptive-propensity IPTW refutation", the readings that differ from TMLE |
 | `sensitivity.omitted_confounding`, `robustness_value`, `elements`, `benchmark`, `contour` | refused: `api_redirection` to TMLE. The bound needs an outcome regression |
 | `sensitivity.simulated_confounding` | supported on the arm axis: arm means, ATE, risk ratio and odds ratio, marginal or in a baseline stratum. A regime is refused ([X81](../roadmap.md#x81-adaptiveiptw-follow-ups) part (d)) |

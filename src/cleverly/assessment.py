@@ -583,6 +583,7 @@ ASSESSMENT_CAPABILITIES: tuple[AssessmentCapability, ...] = (
         cost="moderate",
         interpretation="estimate stability across declared mechanism bounds",
         requires_replay="retarget_cached_nuisances",
+        methods=POINT_METHODS_WITH_IPTW,
     ),
     _capability(
         "refute",
@@ -1410,22 +1411,6 @@ def assessment_capabilities(result: Any) -> tuple[AssessmentCapability, ...]:
                 else row
                 for row in rows
             )
-    if family == "point" and _method(result) == "adaptive_iptw":
-        # AdaptiveIPTW retargets no cached propensity, so this row carries the record the
-        # operation function raises.
-        from .estimators.iptw import OPERATION_REFUSALS
-
-        rows = tuple(
-            replace(
-                row,
-                available=False,
-                status=AssessmentStatus.UNAVAILABLE,
-                refusal=OPERATION_REFUSALS[row.operation],
-            )
-            if row.operation == "truncation_curve"
-            else row
-            for row in rows
-        )
     estimator = getattr(result.config, "estimator", "tmle") if family == "longitudinal" else None
     if estimator in ("sdr", "ipsi", "gcomp", "ipw", "parametric_gformula"):
         # An SDR, IPSI or baseline fit has no fluctuation, so no node solves a score
@@ -1553,7 +1538,9 @@ def assessment_capabilities(result: Any) -> tuple[AssessmentCapability, ...]:
         # estimator.refit(), whose configuration preflight controls refit_nuisances.
         # The ordinary reduction uses its fitted bounds; missing-outcome reductions
         # receive the swept bounds because those define two regression targets.
-        # `truncation_refusal` asks the reduction settings that step reads.
+        # `truncation_refusal` asks the reduction settings that step reads.  An
+        # AdaptiveIPTW curve refits each key's reduced regression in every targeting round
+        # at every bound, so it is priced the same way.
         #
         # Declared here rather than as a second registry row because a family may declare
         # each operation once, and the cost is a fact about the fitted result rather than

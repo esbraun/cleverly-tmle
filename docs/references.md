@@ -2699,13 +2699,18 @@ implementation provenance and the origin of the one-step form.
   Locators: Theorem 1, "Negligibility of second order terms", pp. 5-6, where the foot of p. 5
   defines $Q_{r,0,n}$ and the second of the three displays at the top of p. 6 states the condition
   (WP302 numbers no equations); the worked super learner example, pp. 4-7; Section 2.1, p. 7; the
-  proof preamble, p. 26; Lemma 1, p. 27; Lemma 2, pp. 27-28. Three defects are recorded. The
+  proof preamble, p. 26; Lemma 1, p. 27; Lemma 2, p. 28; the remark after Theorem 1, p. 6, the
+  paper's only positivity condition, which the truncation curve reads. Five defects are recorded.
+  The
   influence curve prints the term $H_0 (A - g_0)$ with a plus sign on p. 6 and again in
   Section 2.1. The proof, p. 26, and the efficient influence function of p. 7 give a minus sign,
   and the package uses minus. The gloss on p. 6 says that the second and third conditions again
   need $g_n$ at rate $o(n^{-1/4})$, which is false for the second condition. The claim of
   Section 2.1 that a correct parametric model in the library satisfies all the conditions is false
-  when $Q_0 \ne Q_{r,0}$.
+  when $Q_0 \ne Q_{r,0}$. Two print errors change no formula: the proof of Lemma 1 writes
+  $(\bar g_0 - \bar g^*_n)$ where its statement needs $(\bar g^*_n - \bar g_0)$, and the
+  remainder $R_{1,n}$ of Lemma 2 has the estimator $\bar Q^r_n$ where the identity needs
+  $\bar Q^r_{0,n}$.
 - van der Laan (2014), *Int. J. Biostat.* 10(1):29-57, the published version of WP302. The article
   is unread. This repository cites no locator from it.
 - Williamson, Forbes and White (2014), *Statistics in Medicine*, DOI 10.1002/sim.5991. Section 3.3:

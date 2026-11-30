@@ -1381,7 +1381,9 @@ def refits_reduced_regressions(result: TMLEResult) -> bool:
     A guarded DR-TMLE fit alternates its targeting against the reduced regressions, and
     :func:`truncation_curve` refits them inside ``retarget``.  The capability row prices
     that curve as a refit, and :func:`truncation_refusal` asks the estimator whether its
-    reduction settings admit that refit.
+    reduction settings admit that refit.  An ``AdaptiveIPTW`` fit refits its reduced
+    regression of the outcome on the clipped propensity in every round of every key's
+    targeting loop, at each bound and in each draw, so its curve is refitting work too.
 
     Parameters
     ----------
@@ -1391,11 +1393,13 @@ def refits_reduced_regressions(result: TMLEResult) -> bool:
     Returns
     -------
     bool
-        ``True`` for a DR-TMLE fit that solved its correction equations.
+        ``True`` for a DR-TMLE fit that solved its correction equations, and for every
+        ``AdaptiveIPTW`` fit.
     """
-    return getattr(result, "fitted_method", None) == "drtmle" and bool(
-        getattr(result, "solved_corrections", False)
-    )
+    method = getattr(result, "fitted_method", None)
+    if method == "adaptive_iptw":
+        return True
+    return method == "drtmle" and bool(getattr(result, "solved_corrections", False))
 
 
 def truncation_refusal(result: TMLEResult, mechanism: bool | None = None) -> Refusal | None:
@@ -1426,11 +1430,8 @@ def truncation_refusal(result: TMLEResult, mechanism: bool | None = None) -> Ref
         The refusal, or ``None`` when the requested axis can be swept.
     """
     from ..estimators.drtmle import DRTMLE
-    from ..estimators.iptw import OPERATION_REFUSALS
     from ..inference.cluster_jackknife import JACKKNIFE_TRUNCATION_REFUSAL, jackknife_fit
 
-    if getattr(result, "fitted_method", None) == "adaptive_iptw":
-        return OPERATION_REFUSALS["truncation_curve"]
     if jackknife_fit(result):
         return JACKKNIFE_TRUNCATION_REFUSAL
     if refits_reduced_regressions(result) and isinstance(result.estimator, DRTMLE):
@@ -1486,6 +1487,24 @@ def truncation_curve(
     less than a fit -- but the default grid has several of them, so the **whole curve can
     cost more than the fit it describes**.  Budget it as refitting work.
 
+    An **AdaptiveIPTW** fit has no outcome regression.  At each bound pair every key clips its
+    cached initial mechanism to the pair, refits the reduced regression on the clipped index,
+    and reruns the targeting loop, on the fold slabs of a cross-fitted fit and in every draw of
+    a repeated one, so each point is the fit at that bound and the curve is refitting work.  At
+    a bound that leaves the true mechanism :math:`g_0` unclipped, WP302 Lemma 2 covers the
+    point under the conditions at that bound: the norm-product rate conditions for
+    :math:`R_{1,n}` and :math:`R_{2,n}`, with the reduced learner's rate on the clipped index
+    as an assumption, and for :math:`R_{3,n}` cross-fitting or a Donsker class of :math:`g_n`
+    and of the reduced learner on the clipped index, the latter an assumption at that bound.
+    At a bound that clips :math:`g_0`, a Horvitz-Thompson mean divides by the truncated
+    mechanism, so the point is the package's truncated functional, with no limit claim and no
+    source.  The curve makes no joint statement across bounds and names no preferred bound.
+    Only a known complete-data mechanism reports intervals, at the admitted pairs, which leave
+    the declared mechanism unclipped.  The registered calibration cells measured bounds that do
+    not bind; at a pair that touches the declared mechanism the interval rests on the
+    derivation on the contract page and on the unit identity of the bounded solver, as a direct
+    fit at that bound does.
+
     A **continuous-time survival** fit refits its initial hazards once from the stored
     estimator and data, proves that the replay reproduces the fit at its own floor, and reruns
     the targeting walk at each floor on :math:`\pi(a \mid L) S_c(u^- \mid a, L)`
@@ -1532,10 +1551,12 @@ def truncation_curve(
         estimand contains ``g``.  ``truncation_refusal`` states every refusal, and
         the capability row reads it too.
 
-        Note what the curve does and does not show.  Truncating a mechanism cannot move
-        the *estimand*: the plug-in is an average of targeted predictions and contains
-        no mechanism at all.  What moves is the second-order remainder, so a curve that
-        drifts is saying the estimate is leaning on rows the bound is holding up.
+        Note what the curve does and does not show.  On a TMLE fit, truncating a mechanism
+        cannot move the *estimand*: the plug-in is an average of targeted predictions and
+        contains no mechanism at all.  What moves is the second-order remainder, so a curve
+        that drifts is saying the estimate is leaning on rows the bound is holding up.  An
+        AdaptiveIPTW estimate divides by the truncated mechanism, so there a bound that clips
+        the true mechanism also moves the point toward a truncated functional.
 
     Returns
     -------
