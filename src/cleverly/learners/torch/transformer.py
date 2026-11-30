@@ -1051,7 +1051,14 @@ class TDTransformer(BaseEstimator):
         self._check_fitted()
         with user_random(torch, self._fit_seed, active=self.module is not None):
             module = self._build(torch, self.spec_, generator_for(torch, self._fit_seed))
-        module.load_state_dict(torch_tree(torch, self.state_), strict=True)
+        try:
+            module.load_state_dict(torch_tree(torch, self.state_), strict=True)
+        except RuntimeError as error:
+            raise RuntimeError(
+                "`module=` must build the same architecture on every call with the same `spec` "
+                "and `generator`; the module it built to hold the fitted weights does not match "
+                "the one it trained."
+            ) from error
         return module.to(dtype=torch.float32).eval()
 
     def _fitted_module(self) -> Any:

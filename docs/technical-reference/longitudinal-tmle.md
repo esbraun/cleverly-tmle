@@ -2840,7 +2840,7 @@ experimental until the reduced study `deep-ltmle-crossfit` registers a row at $T
 
 | hook | what it receives | what it must return |
 | --- | --- | --- |
-| `module=` | a `JointSpec` (the token width, the number of tokens, nodes, regimens and horizons, and the architecture) and the fit's `torch.Generator`, at each fold's training and at each rebuild from the fitted weights | a new `torch.nn.Module` that maps a `TokenBatch` (values, token types, node indices and a boolean attention mask) to `JointHeads`, logits at every token: `q` of shape `(n, tokens, R, K)`, `treatment` and `censoring` of shape `(n, tokens)`. `TDTransformerModule(spec, generator, encoder=...)` swaps only the body |
+| `module=` | a `JointSpec` (the token width, the number of tokens, nodes, regimens and horizons, and the architecture) and the fit's `torch.Generator`, at each fold's training and at each rebuild from the fitted weights | a new `torch.nn.Module` that maps a `TokenBatch` (values, token types, node indices and a boolean attention mask) to `JointHeads`, logits at every token: `q` of shape `(n, tokens, R, K)`, `treatment` and `censoring` of shape `(n, tokens)`. Every call with the same arguments must build the same architecture, or the rebuild is refused. `TDTransformerModule(spec, generator, encoder=...)` swaps only the body |
 | `param_groups=`, `optimizer=`, `lr_scheduler=` | the module, its parameter groups, the optimizer | parameter groups, an optimizer, a scheduler stepped each epoch or each batch (`lr_scheduler_interval`) |
 | `train_step=` | a `TrainStep` with the module, optimizer, scheduler and a closure that computes the weighted batch loss and its gradients | nothing; it takes the step |
 | `train_fn=` | the module, a `TrainingData` and the generator | a `TrainingRecord` or `None`. It replaces the package's loop, so the training-loop settings beside it are refused |
@@ -2906,8 +2906,9 @@ modified treatment policy or a tilt, a declaration read in the weighted sample,
 `survival_model="hazard"`, `hazard_pooling="pooled"`, `msm=`, `node_bounds=` and `ratio_trim=`.
 `LTMLE` takes `joint_learner=` only as a `TDTransformer` itself, not a subclass, refuses
 `outcome_learner=` or `pseudo_learner=` beside it, and checks these again at `fit()` when the
-attribute is set after construction. `SDR`, `IPSI`, the sequential baselines and subclasses of
-`LTMLE` refuse `joint_learner=`, and `cluster_variance="jackknife"` on a joint fit is refused by
+attribute is set after construction. Only `LTMLE` itself, not a subclass, takes
+`joint_learner=`: a subclass such as `SurvivalCTMLE`, or your own, may change the fit the
+support row rests on. `SDR`, `IPSI` and the sequential baselines refuse it too, and `cluster_variance="jackknife"` on a joint fit is refused by
 name, since the cluster jackknife does not cover the network. [Scope and refusals](scope-and-refusals.md)
 holds the texts.
 

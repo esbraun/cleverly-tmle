@@ -413,14 +413,16 @@ def test_the_preview_counts_the_fits_a_joint_fit_makes(
 # ------------------------------------------------------------------- per-fold constant branches
 
 
-def _seam_pair(frame: Any, horizons: tuple[int, ...], **shipped_learners: Any) -> tuple[Any, Any]:
+def _seam_pair(
+    frame: Any, horizons: tuple[int, ...], stub: Any = None, **shipped_learners: Any
+) -> tuple[Any, Any]:
     """A shipped fit of ``frame`` and the joint fit through its stub, on one split."""
     kwargs = fit_kwargs(NODES)
     shipped = LTMLE(REGIMENS, n_folds=3, horizons=horizons, random_state=7, **shipped_learners).fit(
         frame, **kwargs
     )
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(joint_module, "fit_networks", shipped_stub(shipped))
+        patch.setattr(joint_module, "fit_networks", shipped_stub(shipped, **(stub or {})))
         joint = LTMLE(
             REGIMENS, n_folds=3, horizons=horizons, joint_learner=TDTransformer(), random_state=7
         ).fit(frame, **kwargs)
@@ -442,9 +444,13 @@ def test_a_fold_with_a_constant_target_takes_the_constant() -> None:
     frame.loc[removed, "C2"] = 0.0
     frame.loc[removed, ["L2", "A2"]] = frame.loc[removed, ["L1", "A1"]].to_numpy()
     frame.loc[removed, ["L3", "A3", "C3"]] = np.nan
+    # The stub predicts 0.3 on a constant fold's held-out rows, as a network would; the joint
+    # path must replace it with the fold's constant, 0 or 1 here.
+    overwritten: list[int] = []
     shipped, joint = _seam_pair(
         frame,
         (1, 2, 3),
+        stub={"constant_value": 0.3, "overwritten": overwritten},
         outcome_learner=LogisticRegression(max_iter=1000),
         pseudo_learner=GLM(),
         treatment_learner=GLM(),
@@ -463,6 +469,10 @@ def test_a_fold_with_a_constant_target_takes_the_constant() -> None:
         for cell, expected_cell in zip(cells, expected_cells, strict=True):
             assert np.array_equal(cell.rows, expected_cell.rows)
     assert witnessed
+    assert sum(overwritten) > 0
+    for key, fit in joint.repeats[0].fits.items():
+        for step, expected in zip(fit.steps, shipped.repeats[0].fits[key].steps, strict=True):
+            np.testing.assert_array_equal(step.initial, expected.initial)
     assert _gap(joint, shipped) < 1e-12
 
 
@@ -499,10 +509,11 @@ def test_a_fold_with_no_censoring_has_retention_one() -> None:
 
 
 def test_hazard_pooling_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    # One node: a pooled design over more nodes is refused earlier, for every fit.
     monkeypatch.setattr(joint_module, "fit_networks", _never)
-    with pytest.raises(CapabilityError, match="hazard_pooling='pooled'"):
+    with pytest.raises(CapabilityError, match="replaces the untargeted iterated-mean recursion"):
         LTMLE(REGIMENS, n_folds=2, joint_learner=TDTransformer(), hazard_pooling="pooled").fit(
-            _frame(), **fit_kwargs(NODES)
+            simulate(N, n_nodes=1, seed=4), **fit_kwargs(1)
         )
 
 
@@ -519,7 +530,7 @@ def test_other_estimators_refuse_the_joint_learner(name: str) -> None:
 def test_an_ltmle_subclass_refuses_the_joint_learner() -> None:
     from cleverly.longitudinal import SurvivalCTMLE
 
-    with pytest.raises(CapabilityError, match="SurvivalCTMLE fits its own"):
+    with pytest.raises(CapabilityError, match="accepted by `LTMLE` itself, not a subclass"):
         SurvivalCTMLE(REGIMENS, joint_learner=TDTransformer())
 
 

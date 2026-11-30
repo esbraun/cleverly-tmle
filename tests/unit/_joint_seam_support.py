@@ -99,6 +99,8 @@ def shipped_stub(
     *,
     flip: bool = True,
     treatment_shift: int = 0,
+    constant_value: float | None = None,
+    overwritten: list[int] | None = None,
 ) -> Callable[..., list[tuple[Any, Any, StubNetwork, JointPredictions]]]:
     """A replacement of ``fit_networks`` that returns ``shipped``'s numbers in the heads' form.
 
@@ -111,6 +113,13 @@ def shipped_stub(
         mutation that the ``1 - c`` flip then gets wrong.
     treatment_shift : int
         Read the treatment factor of node ``t + shift``: a mutation of the read position.
+    constant_value : float or None
+        On the held-out rows of a fold whose shipped target was constant at a node, predict
+        this value instead of the shipped constant, as a network would.  The joint path must
+        then overwrite it with the fold's constant.
+    overwritten : list of int or None
+        Receives the number of entries ``constant_value`` replaced, so a test can tell that
+        the stub moved something.
     """
     mechanism = shipped.repeats[0].mechanism
     fits = shipped.repeats[0].fits
@@ -128,6 +137,7 @@ def shipped_stub(
     ) -> list[tuple[Any, Any, StubNetwork, JointPredictions]]:
         n, n_nodes = data.n, data.n_times
         q = np.full((len(plans), len(horizons), n, n_nodes), 0.5)
+        constant: list[tuple[int, int, int, tuple[int, ...]]] = []
         for r, plan in enumerate(plans):
             for h, horizon in enumerate(horizons):
                 fit = next(
@@ -137,6 +147,8 @@ def shipped_stub(
                 )
                 for step in fit.steps:
                     q[r, h, :, step.time - 1] = step.initial
+                    if step.constant_folds:
+                        constant.append((r, h, step.time, tuple(step.constant_folds)))
         shift = treatment_shift
         nodes = [min(max(t + shift, 1), n_nodes) for t in range(1, n_nodes + 1)]
         treated = np.column_stack([mechanism.treatment_observed[t - 1][:, 1] for t in nodes])
@@ -169,15 +181,23 @@ def shipped_stub(
         censoring = 1.0 - retention if flip else retention
         censoring_regimen = 1.0 - retention_regimen if flip else retention_regimen
         out = []
-        for train, test in folds:
+        for fold, (train, test) in enumerate(folds, start=1):
+            q_fold = q
+            if constant_value is not None:
+                q_fold = q.copy()
+                for r, h, time, constant_folds in constant:
+                    if fold in constant_folds:
+                        q_fold[r, h, test, time - 1] = constant_value
+                        if overwritten is not None:
+                            overwritten.append(len(test))
             out.append(
                 (
                     train,
                     test,
                     StubNetwork(),
                     JointPredictions(
-                        q_observed=q[:, :, test],
-                        q_regimen=q[:, :, test],
+                        q_observed=q_fold[:, :, test],
+                        q_regimen=q_fold[:, :, test],
                         treatment=treated[test],
                         censoring=censoring[test],
                         treatment_regimen=treated_regimen[:, test],

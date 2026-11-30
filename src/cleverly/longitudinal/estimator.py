@@ -7159,7 +7159,7 @@ class _SequentialEstimator:
         if self.joint_learner is not None:
             # Again at the fit: an attribute set after construction skips `__init__`.
             if type(self) is not LTMLE:
-                raise joint_learner_refusal(type(self).__name__)
+                raise joint_learner_refusal(type(self).__name__, subclass=True)
             _validate_joint_learner(self.joint_learner, self.outcome_learner, self.pseudo_learner)
             refuse_joint_settings(self)
         learned = learned_regimen_in(self.regimens)
@@ -10492,7 +10492,7 @@ class LTMLE(_SequentialEstimator):
         self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
         self.restricted_horizons = _restricted_times(restricted_horizons)
         if joint_learner is not None and type(self) is not LTMLE:
-            raise joint_learner_refusal(type(self).__name__)
+            raise joint_learner_refusal(type(self).__name__, subclass=True)
         _validate_joint_learner(joint_learner, outcome_learner, pseudo_learner)
         self.joint_learner = joint_learner
         self.node_bounds = node_bounds

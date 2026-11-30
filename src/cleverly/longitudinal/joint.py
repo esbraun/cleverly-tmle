@@ -601,13 +601,16 @@ def _only_recursion(option: str, what: str) -> CapabilityError:
     )
 
 
-def joint_learner_refusal(estimator: str) -> CapabilityError:
+def joint_learner_refusal(estimator: str, *, subclass: bool = False) -> CapabilityError:
     """The refusal of ``joint_learner=`` on an estimator other than :class:`LTMLE` itself.
 
     Parameters
     ----------
     estimator : str
         The refusing estimator, such as ``"SDR"``.
+    subclass : bool
+        ``estimator`` is a subclass of ``LTMLE``, which is refused because the joint path is
+        stated for ``LTMLE``'s own fit, not because the subclass fits other regressions.
 
     Returns
     -------
@@ -615,12 +618,22 @@ def joint_learner_refusal(estimator: str) -> CapabilityError:
         An :attr:`~cleverly.exceptions.RefusalReason.API_REDIRECTION` error that names
         ``LTMLE(joint_learner=...)``.
     """
+    if subclass:
+        message = (
+            "`joint_learner` is accepted by `LTMLE` itself, not a subclass. The joint path and "
+            f"its support row are stated for `LTMLE`'s own fit, and {estimator} subclasses it, "
+            "so it may change what that fit does."
+        )
+    else:
+        message = (
+            "`joint_learner` replaces the untargeted iterated-mean recursion of `LTMLE` and "
+            f"nothing else. {estimator} fits its own sequence of regressions or models, which "
+            "the joint learner's heads do not fit."
+        )
     return CapabilityError.from_refusal(
         Refusal(
             RefusalReason.API_REDIRECTION,
-            "`joint_learner` replaces the untargeted iterated-mean recursion of `LTMLE` and "
-            f"nothing else. {estimator} fits its own sequence of regressions or models, which "
-            "the joint learner's heads do not fit.",
+            message,
             alternative=("Fit `LTMLE(joint_learner=...)`, or pass this estimator's own learners."),
         )
     )

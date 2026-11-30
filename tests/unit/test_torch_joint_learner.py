@@ -180,6 +180,18 @@ class TestAccess:
         np.testing.assert_allclose(chunked.q, whole.q, rtol=1e-5, atol=1e-6)
         np.testing.assert_allclose(chunked.treatment, whole.treatment, rtol=1e-5, atol=1e-6)
 
+    def test_the_predict_batch_size_does_not_change_the_regimen_pass(self) -> None:
+        tokens, _, arms = _panel()
+        # Arms that differ by unit, so a chunk that read another chunk's arms would show.
+        rng = np.random.default_rng(3)
+        arms = rng.integers(0, 2, arms.shape).astype(float)
+        whole = _fit().predict_panel(tokens, arms, HORIZONS)
+        chunked = _fit(predict_batch_size=7).predict_panel(tokens, arms, HORIZONS)
+        for name in ("q_regimen", "treatment_regimen", "censoring_regimen", "q_observed"):
+            np.testing.assert_allclose(
+                getattr(chunked, name), getattr(whole, name), rtol=1e-5, atol=1e-6
+            )
+
     @pytest.mark.parametrize("size", [0, -3, 2.5])
     def test_a_bad_predict_batch_size_is_refused(self, size: Any) -> None:
         with pytest.raises((TypeError, ValueError), match="predict_batch_size"):
@@ -293,6 +305,17 @@ class TestHooks:
         assert len(calls) == 4
         assert len({id(module) for module in built}) == 4
         assert calls[0].n_regimens == 2 and calls[0].n_horizons == 2
+
+    def test_a_factory_that_changes_the_architecture_is_named(self) -> None:
+        calls: list[int] = []
+
+        def factory(spec: JointSpec, generator: Any) -> Any:
+            calls.append(1)
+            wider = dataclasses.replace(spec, d_ff=spec.d_ff * (1 + len(calls)))
+            return _default_module(wider, generator)
+
+        with pytest.raises(RuntimeError, match="must build the same architecture"):
+            _fit(module=factory)
 
     def test_a_cached_module_is_refused_at_the_second_fold(self) -> None:
         cache: list[Any] = []
