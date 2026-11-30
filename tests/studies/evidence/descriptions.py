@@ -15006,3 +15006,152 @@ STUDY_CELLS.update(
         },
     }
 )
+
+
+#: ``replicate-weight-tmle`` (X2 S1): survey replicate-weight variances of the point TMLE on a
+#: two-stage survey law.  The cells and arms are those of ``tests/studies/replicate_weight_tmle.py``,
+#: which this module cannot import.
+_RWT_SLUG = "replicate-weight-tmle"
+_RWT_LAW = (
+    "a two-stage survey law, PSUs of 20 rows sampled with probability rising in W1, a "
+    "continuous outcome and a binary treatment"
+)
+STUDY_SCENARIOS[(_RWT_SLUG, "a31_linearized_brr")] = (
+    f"{_RWT_LAW}, 31 strata of two PSUs; in-sample TMLE with a linear outcome regression per arm "
+    "and a logistic propensity, the linearized BRR variance on t with the design df"
+)
+PROPERTIES["replicate_variance"] = (
+    "the replicate-weight variance of the point TMLE, linearized (L) or refitted (R), gives a "
+    "calibrated interval on t with the design df"
+)
+_RWT_CELLS = {
+    "A15": "in sample with correctly specified GLMs, 15 strata of two PSUs",
+    "A31": "in sample with correctly specified GLMs, 31 strata of two PSUs",
+    "A63": "in sample with correctly specified GLMs, 63 strata of two PSUs",
+    "A31m": "in sample with an outcome regression that omits W1, 31 strata of two PSUs",
+    "B15": "five-fold cross-fitted with a fixed two-learner ensemble, 15 strata of two PSUs",
+    "B31": "five-fold cross-fitted with a fixed two-learner ensemble, 31 strata of two PSUs",
+    "B63": "five-fold cross-fitted with a fixed two-learner ensemble, 63 strata of two PSUs",
+    "S3": "five-fold cross-fitted with a fixed two-learner ensemble, 10 strata of three PSUs",
+    "U": "five-fold cross-fitted with a fixed two-learner ensemble, 31 PSUs without strata",
+    "P": (
+        "five-fold cross-fitted with a fixed two-learner ensemble, 31 strata of two PSUs, "
+        "post-stratified weights with every replicate recalibrated"
+    ),
+    "R0": (
+        "five-fold cross-fitted with a fixed two-learner ensemble, 31 strata of two PSUs, the "
+        "replicates declared without strata"
+    ),
+    "UW": "in sample with correctly specified GLMs, 31 strata of two PSUs, no weights",
+}
+_RWT_TYPES = {
+    "brr": "BRR",
+    "fay": "Fay (rho 0.5)",
+    "jkn": "JKn",
+    "jk1": "JK1",
+    "bootstrap": "the Rao-Wu bootstrap (200 replicates)",
+}
+_RWT_POSITIVE = (
+    "G0: the 99% bootstrap interval of the shown-draw SE ratio inside [0.93, 1.07]; G1: the "
+    "exact 99% lower end of all-draw coverage on t at least 0.90, a withheld refit a miss; G2: "
+    "the bias inside 0.25 empirical SD"
+)
+_RWT_CONTROLS = {
+    "iid_control": (
+        "the influence variance with no clustering, paired with (L) BRR",
+        "the 99% upper end of the paired SE ratio below 0.80",
+    ),
+    "cluster_ic_witness": (
+        "the PSU-clustered influence variance with no strata, paired with (L) BRR",
+        "the 99% lower end of the paired SE ratio at least 1.05",
+    ),
+    "fay_with_brr_constants": (
+        "the Fay replicates read with BRR's constants, paired with (L) Fay",
+        "the 99% upper end of the paired SE ratio below 0.80",
+    ),
+    "fay_with_one_minus_rho": (
+        "the Fay replicates scaled by 1/(r(1 - rho)), paired with (L) Fay",
+        "the 99% upper end of the paired SE ratio below 0.80",
+    ),
+    "jkn_with_jk1_constants": (
+        "the JKn replicates read with JK1's constants, paired with (L) JKn",
+        "the 99% lower end of the paired SE ratio above 1.20",
+    ),
+    "p_not_recalibrated": (
+        "the post-stratified BRR replicates without recalibration, paired with (L) BRR",
+        "the 99% lower end of the paired SE ratio above 1.20",
+    ),
+    "linearized_under_misspecification": (
+        "the linearized BRR variance under the misspecified outcome regression, paired with "
+        "(R) BRR, the refit-path witness",
+        "the 99% lower end of the paired SE ratio above 1.20",
+    ),
+    "unweighted_bias_control": (
+        "the unweighted fit of the weighted estimand",
+        "the 99% interval of the bias wholly beyond twice the bias margin, 0.5 empirical SD",
+    ),
+}
+
+
+def _rwt_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    out: dict[tuple[str, str, str], tuple[str, str]] = {}
+    positives = {
+        "A15": ("linearized", "refit"),
+        "A31": ("linearized", "refit"),
+        "A63": ("linearized", "refit"),
+        "A31m": ("refit",),
+        "B15": ("linearized",),
+        "B31": ("linearized",),
+        "B63": ("linearized",),
+    }
+    for cell, routes in positives.items():
+        for route in routes:
+            kinds = ("brr", "fay", "jkn") + (("bootstrap",) if route == "linearized" else ())
+            for kind in kinds:
+                label = "(L)" if route == "linearized" else "(R)"
+                out[_RWT_SLUG, "replicate_variance", f"{cell}__{route}_{kind}"] = (
+                    f"{_RWT_CELLS[cell]}: {label} on {_RWT_TYPES[kind]}",
+                    _RWT_POSITIVE,
+                )
+    for cell, kinds in {
+        "S3": ("jkn", "bootstrap"),
+        "U": ("jk1", "bootstrap"),
+        "P": ("brr",),
+    }.items():
+        for kind in kinds:
+            out[_RWT_SLUG, "replicate_variance", f"{cell}__linearized_{kind}"] = (
+                f"{_RWT_CELLS[cell]}: (L) on {_RWT_TYPES[kind]}",
+                _RWT_POSITIVE,
+            )
+    for kind in ("brr", "jkn"):
+        out[_RWT_SLUG, "replicate_variance", f"R0__linearized_{kind}"] = (
+            f"{_RWT_CELLS['R0']}: (L) on {_RWT_TYPES[kind]}",
+            "none. The row is a diagnostic and states no verdict",
+        )
+    for cell in ("A31", "B31"):
+        for arm in (
+            "iid_control",
+            "cluster_ic_witness",
+            "fay_with_brr_constants",
+            "fay_with_one_minus_rho",
+            "jkn_with_jk1_constants",
+        ):
+            tested, required = _RWT_CONTROLS[arm]
+            out[_RWT_SLUG, "replicate_variance", f"{cell}__{arm}"] = (
+                f"{_RWT_CELLS[cell]}: {tested}",
+                required,
+            )
+    for cell, arm in (
+        ("P", "p_not_recalibrated"),
+        ("A31m", "linearized_under_misspecification"),
+        ("UW", "unweighted_bias_control"),
+    ):
+        tested, required = _RWT_CONTROLS[arm]
+        out[_RWT_SLUG, "replicate_variance", f"{cell}__{arm}"] = (
+            f"{_RWT_CELLS[cell]}: {tested}",
+            required,
+        )
+    return out
+
+
+STUDY_CELLS.update(_rwt_cells())

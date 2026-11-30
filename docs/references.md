@@ -985,6 +985,41 @@ article as the copy this project read.
   TMLE with a pooled fluctuation. Its strata are survey sampling strata, and (C2) excludes
   treatment strata. It does not derive a longitudinal sequential estimator. The preprint is
   unrefereed.
+- Kolenikov (2010), [*Resampling variance estimation for complex survey data*](https://doi.org/10.1177/1536867X1001000201),
+  *The Stata Journal* 10(2):165–199, DOI 10.1177/1536867X1001000201. Read first-hand. Section 2
+  gives the with-replacement stratified variance of a total over PSU totals, with no
+  finite-population correction. Section 3 gives the BRR, Fay, jackknife and Rao-Wu bootstrap
+  forms, and Section 3.4 states that they coincide for a linear statistic. Section 3.3 names
+  $n-L$ "the design degrees of freedom". Cited by
+  [replicate weights](technical-reference/replicate-weights.md).
+- Krewski & Rao (1981), [*Inference from stratified samples: properties of the linearization,
+  jackknife and balanced repeated replication methods*](https://doi.org/10.1214/aos/1176345580),
+  *The Annals of Statistics* 9(5):1010–1019, DOI 10.1214/aos/1176345580. Read first-hand. Page
+  1013 reduces each replicate form to the usual estimator in the linear case. Theorems 3.3 to 3.5
+  give consistency of the linearization, jackknife and BRR variances for a smooth function of
+  means, with each replicate recomputed, with-replacement PSUs and bounded stratum sizes, as the
+  number of strata grows. Cited by [replicate weights](technical-reference/replicate-weights.md).
+- Judkins (1990), *Fay's method for variance estimation*, *Journal of Official Statistics*
+  6(3):223–239. Read first-hand. Page 225 gives Fay's factors $2-k$ and $k$ and the variance
+  $\frac{1}{(1-k)^2}\frac1T\sum_t(\hat\theta_t-\hat\theta)^2$. Section 2 shows that it equals the
+  usual estimator in the linear case, and page 224 asks that every weighting stage be redone in
+  each replicate. Cited by [replicate weights](technical-reference/replicate-weights.md).
+- Fay (1989), *Theory and application of replicate weighting for variance calculations*,
+  *Proceedings of the Survey Research Methods Section, American Statistical Association*,
+  212–217. Read first-hand. Equation (3.1) gives the Fay form. Page 214 defines the "algebraic
+  degrees of freedom" as the number of non-zero eigenvalues of the variance's quadratic form.
+  Cited by [replicate weights](technical-reference/replicate-weights.md).
+- Rao (1994), *Resampling methods for complex surveys*, *Proceedings of the Survey Research
+  Methods Section, American Statistical Association*, 35–39. Read first-hand. Result 1 shows that
+  Fay's variance equals the usual estimator in the linear case for every perturbation. Section 3
+  asks that calibration and post-stratification be recomputed in every replicate. Page 36 states
+  that a with-replacement treatment of a without-replacement first stage over-estimates the
+  variance. Cited by [replicate weights](technical-reference/replicate-weights.md).
+- Ash (2014), *Using successive difference replication for estimating variances*, *Survey
+  Methodology* 40(1). Read first-hand in Sections 1 and 2.1. Theorem 1 gives the
+  successive-difference factors for systematic samples. The sections read give no consistency
+  result, which is why the `"successive-difference"` and `"ACS"` types are refused. Cited by
+  [replicate weights](technical-reference/replicate-weights.md).
 - Nugent, Kakande, Chamie et al. (2024), [*Causal Inference in Randomized Trials with Partial
   Clustering*](https://arxiv.org/abs/2406.04505v2), arXiv:2406.04505v2. Section 2.3 groups
   splits by independent cluster and aggregates cluster influence curves for a participant-weighted
@@ -2932,10 +2967,6 @@ support a shipped claim. Each item states the remaining source work.
   reports no sampling inference for any bound. Cited by future investigation
   [F16](roadmap.md#f16-longitudinal-sensitivity-bound-estimation), which states the missing
   contracts.
-- Rust & Rao (1996), [*Variance estimation for complex surveys using replication
-  techniques*](https://doi.org/10.1177/096228029600500305), *Statistical Methods in Medical
-  Research* 5(3):283–310, DOI 10.1177/096228029600500305. The paper reviews jackknife, balanced
-  repeated replication, and bootstrap variance methods. Cited by roadmap item X2.
 
 - Rytgaard, Gerds & van der Laan (2022), [*Continuous-time targeted minimum loss-based estimation
   of intervention-specific mean outcomes*](https://doi.org/10.1214/21-AOS2114), *Annals of

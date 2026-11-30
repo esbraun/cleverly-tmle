@@ -42,6 +42,7 @@ from cleverly import (
     PointTreatment,
     RegimeContrast,
     RegimeMean,
+    ReplicateDesign,
     SplitPlan,
     TimeToEvent,
     assessment,
@@ -1226,6 +1227,113 @@ def fit_drtmle(evaluation: Any = None) -> Any:
 def fit_drtmle_companion() -> Any:
     """:func:`fit_drtmle` with the frame of :func:`drtmle_companion_frame` as its companion."""
     return fit_drtmle(drtmle_companion_frame())
+
+
+def _replicate_frame(
+    frame: Any, kind: str, *, strata: str | None = None, n_strata: int = 16
+) -> tuple[Any, ReplicateDesign]:
+    """``frame`` with survey weights ``wt`` and replicate columns over ``2 n_strata`` PSUs (X2).
+
+    Rows are dealt to the PSUs in turn, two PSUs per design stratum ``st``.  ``"BRR"`` and
+    ``"Fay"`` (rho 0.5) read columns 2 to ``n_strata + 1`` of a Hadamard matrix, and ``"JKn"``
+    deletes each PSU once.  Sixteen strata give 16 degrees of freedom, at or above the
+    refit route's floor.
+    """
+    from scipy.linalg import hadamard
+
+    frame = frame.copy()
+    n = len(frame)
+    psu = np.arange(n) % (2 * n_strata)
+    stratum = psu // 2
+    weights = np.random.default_rng(0).uniform(1.0, 2.0, n)
+    frame["wt"] = weights
+    frame["st"] = stratum
+    if kind == "JKn":
+        multipliers = np.column_stack(
+            [
+                np.where(psu == g, 0.0, np.where(stratum == g // 2, 2.0, 1.0))
+                for g in range(2 * n_strata)
+            ]
+        )
+    else:
+        size = 1
+        while size < n_strata + 1:
+            size *= 2
+        signs = hadamard(size)[:, 1 : n_strata + 1][:, stratum].T > 0
+        low = 0.5 if kind == "Fay" else 0.0
+        multipliers = np.where((psu % 2 == 0)[:, None] == signs, 2.0 - low, low)
+    names = tuple(f"rep{r}" for r in range(multipliers.shape[1]))
+    for name, column in zip(names, multipliers.T, strict=True):
+        frame[name] = weights * column
+    design = ReplicateDesign(
+        columns=names, type=kind, rho=0.5 if kind == "Fay" else None, strata=strata
+    )
+    return frame, design
+
+
+def _replicate_fit(
+    estimator: Any, frame: Any, kind: str, *, strata: str | None = None, **columns: Any
+) -> Any:
+    """``estimator`` fitted on ``frame`` under a replicate design of ``kind`` (X2)."""
+    frame, design = _replicate_frame(frame, kind, strata=strata)
+    columns.setdefault("covariates", [c for c in ("W1", "W2", "W3", "W4") if c in frame])
+    data = CausalData.from_frame(
+        frame, outcome="Y", treatment="A", weights="wt", replicates=design, **columns
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return estimator.fit(data).single()
+
+
+def fit_replicate_brr(**settings: Any) -> Any:
+    """An in-sample ATE fit under 16 BRR half-samples (X2), linearized unless ``settings`` say."""
+    return _replicate_fit(
+        TMLE(**linear_in_sample(estimands=("ate",), **settings)), _linear_frame(), "BRR"
+    )
+
+
+def fit_replicate_brr_refit() -> Any:
+    """:func:`fit_replicate_brr` with the replicate refit, one refit per half-sample."""
+    return fit_replicate_brr(replicate_variance="refit")
+
+
+def fit_replicate_fay_crossfit() -> Any:
+    """A two-fold cross-fitted ATE fit under Fay's BRR, its groups read from the pattern."""
+    estimator = TMLE(**linear_in_sample(cross_fit=True, n_folds=2, estimands=("ate",)))
+    return _replicate_fit(estimator, make_binary_outcome(n=400, seed=17)[0], "Fay", strata="st")
+
+
+def fit_replicate_jkn_missing() -> Any:
+    """A missing-outcome fit under the stratified jackknife (JKn) with its design strata."""
+    return _replicate_fit(
+        TMLE(**linear_in_sample(missingness_learner=LogisticRegression(max_iter=1000))),
+        _missing_frame(),
+        "JKn",
+        strata="st",
+        delta="Delta",
+    )
+
+
+def fit_replicate_brr_repeats() -> Any:
+    """A BRR fit cross-fitted on two folds over two splits: the median rule carries the record."""
+    estimator = TMLE(**linear_in_sample(cross_fit=True, n_folds=2, repeats=2))
+    return _replicate_fit(estimator, make_binary_outcome(n=400, seed=17)[0], "BRR", strata="st")
+
+
+def fit_replicate_drtmle_known() -> Any:
+    """A DR-TMLE fit with a declared mechanism under BRR, which keeps its interval (X2, 2.5)."""
+    frame = known_mechanism.point_frame().drop(columns="wt").iloc[::6].reset_index(drop=True)
+    estimator = DRTMLE(**linear_drtmle(n_folds=3, estimands=("ate",)))
+    return _replicate_fit(
+        estimator,
+        frame,
+        # No design strata: PSU-balanced folds would cap the split at the two PSUs of a
+        # stratum, and the foldwise reduced regressions need three folds.
+        "BRR",
+        covariates=["W1", "W2"],
+        treatment_probabilities={0.0: "p0", 1.0: "p1"},
+        mechanism_law="target",
+    )
 
 
 def _missing_drtmle(frame: Any) -> Any:
@@ -3475,6 +3583,17 @@ _MTP_ROWS: dict[str, tuple[str, ...]] = {
 KINDS: dict[str, Kind] = {
     "ordinary": _kind(fit_ordinary, "marginal_bounds", *_ARM),
     "tmle_known_sample_weights": _kind(fit_tmle_known_sample_weights, *_LIVE, *_BOUND),
+    # X2: replicate-weight designs. Each reads the replicate variance where a row reads one.
+    "replicate_brr": _kind(fit_replicate_brr, "marginal_bounds", *_ARM),
+    "replicate_brr_refit": _kind(fit_replicate_brr_refit, *_READ, "refute", "evalue"),
+    "replicate_fay_crossfit": _kind(fit_replicate_fay_crossfit, "marginal_bounds", *_ARM),
+    "replicate_jkn_missing": _kind(
+        fit_replicate_jkn_missing, "marginal_bounds", *_LIVE, *_TILT, *_BOUND
+    ),
+    "replicate_brr_repeats": _kind(fit_replicate_brr_repeats, *_READ),
+    "replicate_drtmle_known": _kind(
+        fit_replicate_drtmle_known, "marginal_bounds", *_LIVE, "corrections"
+    ),
     # The sampling designs (X7) answer the rows that read their curves; the omitted-variable
     # and marginal bounds refuse with the X7 bound refusal.
     "tmle_two_phase": _kind(fit_tmle_two_phase, *_LIVE, "evalue"),
@@ -4414,10 +4533,13 @@ MUTATIONS: dict[str, Mutation] = {
                 "learned_rule_known",
                 "learned_rule_contrast_study",
                 "learned_rule_natural_course",
+                # The refit replicate rule (F28) came after RM23 too.
+                "replicate_brr_refit",
                 *OPTIMAL_RULE_KINDS,
             )
         ),
-        _RAISED.format("missingness") + "missingness_tilt ",
+        _RAISED.format("missingness")
+        + "(missingness_tilt |this fit reports the refitted replicate variance)",
     ),
     "M2": Mutation(
         "the truncation row ignores the predicate",
@@ -4436,13 +4558,16 @@ MUTATIONS: dict[str, Mutation] = {
                 # Over several splits the curve would read the rules of one split (X11).
                 "learned_rule+repeats",
                 "optimal_rule+repeats",
+                # A refit replicate fit has no linearized limit to retarget the curve on (F28).
+                "replicate_brr_refit",
             }
         ),
         "("
         + _RAISED.format("truncation_curve")
         + r"(the propensity g is \*inside\* the estimand|"
         + r"the truncation curve re-targets the fitted nuisances"
-        + "|this fit's policies divide by a density ratio that no g\\(W\\) bound reaches)"
+        + "|this fit's policies divide by a density ratio that no g\\(W\\) bound reaches"
+        + "|this fit reports the refitted replicate variance)"
         + "|truncation_curve declined: .*which reads the rules of its one split)",
     ),
     "M3": Mutation(

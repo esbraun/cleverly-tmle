@@ -256,7 +256,7 @@ from the committed artifacts and checked at the precision printed.
 | --- | --- |
 | The study is reporting evidence | Failed cells stay red. The static both-wrong control and the static calibration cell fail. The row does not support a blanket claim that every predeclared finite-sample property passed |
 | Agreement with `lmtp` is distributional | Different sequential regression implementations and different targeting steps can differ at statistical rather than solver scale |
-| The observation weights are known and fixed | The study does not cover estimated weights, weight-model uncertainty, replicate weights, or calibration weights |
+| The observation weights are known and fixed | The study does not cover estimated weights, weight-model uncertainty, or calibration weights. Replicate weights on longitudinal designs refuse with `implementation_gap` ([replicate weights](../replicate-weights.md)) |
 | One fixed five-fold assignment is studied | The row does not validate repeated folds or time-respecting splits |
 | One selection law is studied | The selected sample uses one baseline-dependent probability with moderate weight variation, not severe practical positivity |
 | The row covers one terminal binary mean per plan | Survival curves, competing risks, and longitudinal MSM projections have different parameters |

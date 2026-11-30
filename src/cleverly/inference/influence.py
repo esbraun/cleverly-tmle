@@ -76,6 +76,7 @@ from .._inference_status import (
 from .._support import UNCLASSIFIED, Classification, Support, support_for
 from .._typing import BoolArray, FloatArray, IntArray
 from .._warnings import warn as _warn
+from ..data.replicates import ReplicateWeights
 from ..exceptions import CapabilityError, ConvergenceWarning, refuse_inference
 from ..fluctuation.iterative import InitialFit
 from ..fluctuation.submodel import Submodel
@@ -101,6 +102,14 @@ from .delta import (
 )
 from .node_variance import NodeLoadings, NodeVariance
 from .policy import PolicyCovariance, PolicyVariance, VarianceSource
+from .replicate import (
+    POLICY_WEIGHTED_REFUSAL,
+    SECOND_MOMENT_REFUSAL,
+    RefitCovariance,
+    ReplicateVariance,
+    estimate_df,
+    replicate_variance,
+)
 from .switched import SWITCHED_REFUSAL, SwitchedVariance, switched_record
 
 __all__ = [
@@ -560,7 +569,7 @@ class WaldTest:
         the estimate.
     scale : {"level", "difference", "ratio", "fraction"}
         The reported scale of the estimate.
-    reference_df : int or None, default=None
+    reference_df : float or None, default=None
         The degrees of freedom of the t reference, as
         :attr:`ParameterEstimate.reference_df` gives them. ``None`` for the normal
         reference.
@@ -584,7 +593,7 @@ class WaldTest:
     statistic: float
     pvalue: float
     scale: Scale
-    reference_df: int | None = None
+    reference_df: float | None = None
     transform: str | None = None
     interval_scale: str = "identity"
 
@@ -818,7 +827,7 @@ def reference_label(estimate: ParameterEstimate) -> str:
     return "normal" if estimate.reference_df is None else str(estimate.reference_df)
 
 
-def minimum_reference_df(estimates: Sequence[ParameterEstimate]) -> int | None:
+def minimum_reference_df(estimates: Sequence[ParameterEstimate]) -> float | None:
     """The degrees of freedom of an estimate derived from ``estimates``.
 
     The reference policy takes the smallest of the inputs' degrees of freedom, with the
@@ -833,7 +842,7 @@ def minimum_reference_df(estimates: Sequence[ParameterEstimate]) -> int | None:
 
     Returns
     -------
-    int or None
+    float or None
         The smallest :attr:`ParameterEstimate.reference_df`, or ``None`` when every input
         uses the normal reference.
     """
@@ -1123,12 +1132,14 @@ class ParameterEstimate:
     transform : Transform or None
         A monotone map that the interval and the test are computed on, set by
         ``contrast(..., transform=)``. ``None`` for every estimate a fit reports.
-    reference_df : int or None
+    reference_df : float or None
         Degrees of freedom of the Student t reference of :attr:`ci`, :attr:`pvalue` and
         :attr:`plugin_interval`, or ``None`` for the normal reference. A clustered fit
         with fewer than 40 clusters with positive weight mass sets it to the cluster
         count minus 2, per estimate. A clustered fold-evaluated estimate takes the cluster
-        count minus the number of validation folds, at every cluster count.
+        count minus the number of validation folds, at every cluster count. A replicate
+        fit sets it to the estimate's design df at every df, which the bootstrap makes
+        fractional.
     support : Support
         What the package states about the evidence behind this estimate: the label
         ``"supported"`` or ``"experimental"``, the reason, the evidence and the support row.
@@ -1197,6 +1208,14 @@ class ParameterEstimate:
         :attr:`variance` is then the jackknife variance, plus the boundary-node supplement
         when :attr:`node` is set, and the interval and test read it on the curve's own scale
         and reference. ``None`` on every other estimate.
+    replicate : ReplicateVariance or None
+        On an estimate of a fit with ``replicates=``, the replicate-weight record: the fit's
+        design, the route (``"linearized"`` or ``"refit"``), the estimate's design df, its
+        cluster-robust curve variance as a diagnostic, and under ``"refit"`` the fit's
+        refitted covariance, this estimate's gradient over it and the replicates whose refit
+        failed (:class:`~cleverly.inference.replicate.ReplicateVariance`). :attr:`variance`
+        is then the replicate variance, plus the boundary-node supplement when :attr:`node`
+        is set, and :attr:`reference_df` is the design df. ``None`` on every other estimate.
     floor_family : str or None
         The few-cluster floor family of the fit that reported the estimate
         (:data:`~cleverly._inference_status.CLUSTER_INTERVAL_FLOORS`), or of the inputs of a
@@ -1305,12 +1324,13 @@ class ParameterEstimate:
     covariance_rule: CovarianceRule = "centered"
     inference: InferenceStatus = "influence_curve"
     transform: Transform | None = None
-    reference_df: int | None = None
+    reference_df: float | None = None
     support: Support = UNCLASSIFIED
     bounds: tuple[float, float] | None = None
     policy: PolicyVariance | None = None
     node: NodeVariance | None = None
     jackknife: JackknifeVariance | None = None
+    replicate: ReplicateVariance | None = None
     rule_widened: bool = False
     outcome_family: OutcomeFamily | None = None
     components: tuple[ParameterEstimate, ParameterEstimate] | None = field(
@@ -1335,8 +1355,11 @@ class ParameterEstimate:
         variation is usable and larger than its centred variance. ``"boundary_node"`` when the
         estimate carries the boundary-node supplement (:attr:`node`). ``"jackknife"`` when it
         carries a jackknife record (:attr:`jackknife`), with or without the supplement.
+        ``"replicate"`` when it carries a replicate record (:attr:`replicate`), first of all.
         ``"influence_curve"`` otherwise.
         """
+        if self.replicate is not None:
+            return "replicate"
         if self.jackknife is not None:
             return "jackknife"
         if self.node is not None:
@@ -2126,7 +2149,10 @@ class ParameterEstimate:
         ``influence_curve_std_err`` and ``boundary_node_std_err``, the square root of the
         supplement alone. An estimate with a jackknife record adds ``variance_source``
         (``"jackknife"``), ``influence_curve_std_err`` and ``jackknife_std_err`` (``nan`` when
-        a refit failed), and ``jackknife_failed_refits``, the count of failed refits.
+        a refit failed), and ``jackknife_failed_refits``, the count of failed refits. An estimate
+        with a replicate record adds ``variance_source`` (``"replicate"``), ``replicate_route``,
+        ``replicate_df`` and ``influence_curve_std_err``, the cluster-robust standard error of
+        the curve over the PSU groups.
 
         Returns
         -------
@@ -2168,6 +2194,11 @@ class ParameterEstimate:
             usable = bool(np.isfinite(jackknife) and jackknife >= 0)
             row["jackknife_std_err"] = float(np.sqrt(jackknife)) if usable else float("nan")
             row["jackknife_failed_refits"] = len(self.jackknife.failed_refits)
+        if self.replicate is not None:
+            row["variance_source"] = self.variance_source
+            row["replicate_route"] = self.replicate.route
+            row["replicate_df"] = float(self.replicate.df)
+            row["influence_curve_std_err"] = _root(self.replicate.influence_variance)
         if self.rule_widened:
             row["rule_widened"] = True
             row["residual_margin"] = self.residual_margin
@@ -2781,7 +2812,7 @@ def make_estimate(
     log_psi: float | None = None,
     covariance_rule: CovarianceRule = "centered",
     inference: InferenceStatus = "influence_curve",
-    reference_df: int | None = None,
+    reference_df: float | None = None,
     support: Support = UNCLASSIFIED,
     bounds: tuple[float, float] | None = None,
     outcome_family: OutcomeFamily | None = None,
@@ -2794,6 +2825,8 @@ def make_estimate(
     jackknife: JackknifeCovariance | None = None,
     jackknife_gradient: FloatArray | None = None,
     jackknife_failed: Sequence[int] = (),
+    replicates: ReplicateWeights | None = None,
+    refit: tuple[RefitCovariance, FloatArray, Sequence[int]] | None = None,
 ) -> ParameterEstimate:
     """Assemble a :class:`ParameterEstimate`, computing its variance under its rule.
 
@@ -2841,7 +2874,7 @@ def make_estimate(
         :doc:`inference reference </technical-reference/inference>` lists. The default
         is the ordinary case, so a caller that does not pass it builds an inferential
         estimate.
-    reference_df : int or None, default=None
+    reference_df : float or None, default=None
         Degrees of freedom of a Student t reference, which a derived estimate computes
         with :func:`minimum_reference_df`. ``None`` takes the normal reference. A fitted
         report's own estimates take theirs from :func:`stamp_inference`.
@@ -2884,6 +2917,19 @@ def make_estimate(
     jackknife_failed : sequence of int, default=()
         The clusters whose refit failed for an input; the estimate then keeps its curve
         variance and the inputs' withheld status.
+    replicates : ReplicateWeights or None, default=None
+        The replicate design of a fit with ``replicates=``. The stored variance is then the
+        linearized replicate variance of the curve
+        (:func:`~cleverly.inference.replicate.replicate_variance`), plus the node supplement
+        with ``node``, and ``reference_df`` is the curve's design df
+        (:func:`~cleverly.inference.replicate.estimate_df`). Only the ``"centered"`` rule takes
+        it.
+    refit : tuple or None, default=None
+        ``(covariance, gradient, failed)`` of an estimate derived from estimates of a
+        ``replicate_variance="refit"`` fit, given with ``replicates``: the fit's
+        :class:`~cleverly.inference.replicate.RefitCovariance`, the estimate's gradient over its
+        estimates, and the replicates whose refit failed for an input. The stored variance is
+        then ``covariance.quadratic(gradient)``.
 
     Returns
     -------
@@ -2898,6 +2944,21 @@ def make_estimate(
     switched: SwitchedVariance | None = None
     supplement: NodeVariance | None = None
     jackknife_record: JackknifeVariance | None = None
+    replicate_record: ReplicateVariance | None = None
+    if refit is not None and replicates is None:
+        raise ValueError("a refit replicate variance needs its design, replicates=")
+    if replicates is not None:
+        if covariance_rule == "second_moment":
+            raise CapabilityError.from_refusal(SECOND_MOMENT_REFUSAL)
+        if covariance_rule == "policy_weighted" or policy is not None:
+            raise CapabilityError.from_refusal(POLICY_WEIGHTED_REFUSAL)
+        if covariance_rule != "centered" or predictable_variance is not None:
+            raise ValueError(
+                "the replicate variance replaces the centred curve variance only; got "
+                f"covariance_rule={covariance_rule!r}"
+            )
+        if jackknife is not None:
+            raise ValueError("an estimate carries one replicate or jackknife variance, not both")
     if jackknife is not None or jackknife_gradient is not None:
         if jackknife is None or jackknife_gradient is None:
             raise ValueError("a jackknife variance needs jackknife and jackknife_gradient")
@@ -2974,6 +3035,40 @@ def make_estimate(
         variance = jackknife_record.jackknife_variance + (
             0.0 if supplement is None else supplement.node_variance
         )
+    if replicates is not None:
+        node_part = 0.0 if supplement is None else supplement.node_variance
+        if refit is None:
+            df = estimate_df(replicates, ic)
+            reference_df = int(df) if df.is_integer() else df
+            replicate_record = ReplicateVariance(
+                design=replicates,
+                route="linearized",
+                influence_variance=influence_variance(ic, cluster),
+                df=df,
+            )
+            variance = replicate_variance(ic, replicates) + node_part
+        else:
+            covariance, lam, failed = refit
+            lam = np.asarray(lam, dtype=float).reshape(-1)
+            if lam.size != len(covariance.names):
+                raise ValueError(
+                    f"the refit gradient has {lam.size} entries and the refit covariance has "
+                    f"{len(covariance.names)} estimates"
+                )
+            replicate_record = ReplicateVariance(
+                design=replicates,
+                route="refit",
+                influence_variance=influence_variance(ic, cluster),
+                df=float("nan") if reference_df is None else float(reference_df),
+                covariance=covariance,
+                gradient=lam,
+                failed_replicates=tuple(int(code) for code in failed),
+            )
+            variance = (
+                replicate_variance(ic, replicates)
+                if replicate_record.failed_replicates
+                else replicate_record.refit_variance
+            ) + node_part
     n_clusters = n if cluster is None else int(np.unique(cluster).size)
     inference = bounded_status(inference, float(psi), bounds)
     return ParameterEstimate(
@@ -2994,6 +3089,7 @@ def make_estimate(
         policy=record,
         node=supplement,
         jackknife=jackknife_record,
+        replicate=replicate_record,
         rule_widened=rule_widened,
         outcome_family=outcome_family,
         range_interval=range_interval,
@@ -3298,6 +3394,9 @@ def median_estimates(
             bounds=parts[0].bounds,
             outcome_family=parts[0].outcome_family,
             rule_widened=any(part.rule_widened for part in parts),
+            # Every draw shares one replicate design, so the median carries the record and
+            # its contrasts, covariance and band read the replicate operator.
+            replicate=parts[0].replicate,
         )
     return out
 

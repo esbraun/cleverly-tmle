@@ -559,3 +559,78 @@ within which one person's treatment can change another's outcome, such as a hous
 Sampling weights change the population represented by the empirical distribution. MSM projection
 weights change the definition of the projection. Clever covariates weight observations inside an
 estimating equation. These three roles are deliberately separate.
+
+### Replicate-weight designs
+
+Many national surveys publish replicate weights: extra weight columns, each a perturbed copy of
+the survey weight, that let you compute a standard error without seeing the full sampling design.
+Pass them with `replicates=`. The survey weight column still sets the population the answer
+describes, so the estimate does not change. Only its standard error, interval and p-value come
+from the replicate columns.
+
+```python
+import numpy as np
+from scipy.linalg import hadamard
+
+from cleverly import CausalStudy, PointTreatment, ReplicateDesign
+
+# Sixteen strata of two primary sampling units (PSUs), as the survey would supply them.
+psu = np.arange(len(frame)) % 32
+frame["stratum"], frame["psu"] = psu // 2, psu
+half = hadamard(32)[:, 1:17][:, psu // 2].T > 0
+columns = []
+for r in range(32):
+    keep = (psu % 2 == 0) == half[:, r]
+    frame[f"brr{r}"] = frame["sampling_weight"] * np.where(keep, 2.0, 0.0)
+    columns.append(f"brr{r}")
+
+study = CausalStudy(
+    frame,
+    design=PointTreatment(
+        outcome="Y",
+        treatment="A",
+        adjustment=("W1", "W2", "W3"),
+        weights="sampling_weight",
+        cluster="psu",
+        replicates=ReplicateDesign(columns=tuple(columns), type="BRR", strata="stratum", degf=16),
+    ),
+)
+```
+
+- `type` names how the agency built the columns: `"BRR"`, `"Fay"` (with `rho=`), the jackknives
+  `"JK1"` and `"JKn"`, the `"bootstrap"`, or `"other"` with the constants from the agency's
+  documentation. The type fixes the constants that turn the columns into a variance.
+- `cluster` names the PSU, or the masked pseudo-PSU of a public-use file. Without it the PSUs are
+  read from which rows each column zeroes or up-weights.
+- `strata=` names the design strata, which also keep each PSU whole and balanced when the fit
+  splits the rows into folds. `degf=` declares the design's degrees of freedom from the agency's
+  documentation, and caps the count the package makes.
+
+Intervals use a t distribution on the design's degrees of freedom. `Inference(replicate_variance=)`
+chooses how the columns are read ([settings](settings.md)). The default applies each column to
+every row's contribution to the estimate, which costs no refit. `"refit"` fits the whole estimator
+again under each column. Its theory needs regression-model nuisances (a fixed number of
+parameters) fitted in sample and at least 15 degrees of freedom, so it refuses other fits.
+
+The two agree when every regression model is right. Choose `"refit"` when you fit in sample with
+regression models that may be wrong, because only the refit counts the uncertainty those models
+add. Keep the default for cross-fitted or machine-learning fits
+([replicate weights](../technical-reference/replicate-weights.md#when-to-choose-the-refit)).
+
+The validation study of replicate fits, `replicate-weight-tmle`, supports the arm means and the ATE
+of `TMLE` with fixed weights, the outcome model fitted separately in each arm
+(`outcome_by_arm=True`) and at least 15 design degrees of freedom. The default variance is
+supported on BRR, Fay, JKn and bootstrap replicates, in sample or cross-fitted, and on JK1
+cross-fitted only. The bootstrap needs more than 15 strata to reach that df. The refit is
+supported in sample on BRR, Fay and JKn. Other replicate fits read experimental
+([which fits it covers](../technical-reference/replicate-weights.md#validation)).
+
+With `weights_estimated=True`, a replicate fit reads experimental. Its interval needs each
+replicate column to repeat the whole weighting that made the weights, such as recalibrating to
+the same totals, and cleverly cannot check that. The study measured post-stratified weights
+only: with every replicate recalibrated the interval was calibrated, and without recalibration
+the standard error came out about 1.6 times too large. Raking, regression calibration and
+nonresponse models were not measured.
+
+[Scope and refusals](../technical-reference/scope-and-refusals.md) lists the declarations the
+package refuses and why.

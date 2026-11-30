@@ -110,6 +110,7 @@ SYNTHETIC_MODULES = (
     "tests.studies.longitudinal_sdr_properties",
     "tests.studies.mediation_static_properties",
     "tests.studies.mtp_density_tails_properties",
+    "tests.studies.replicate_weight_tmle_properties",
     "tests.studies.variable_importance_properties",
 )
 

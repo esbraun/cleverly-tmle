@@ -271,9 +271,7 @@ class TestTheLimitsAtZeroStrength:
             ov,
             "_bound_std_error",
             lambda curve, bias, fit, learned: float(
-                np.sqrt(
-                    ov.influence_variance(np.asarray(curve) + np.asarray(bias), fit.data.cluster)
-                )
+                np.sqrt(influence_variance(np.asarray(curve) + np.asarray(bias), fit.data.cluster))
             ),
         )
         bounds = ov.omitted_variable_bounds(result, name, cf_y=0.0, cf_d=0.0, level=0.975)

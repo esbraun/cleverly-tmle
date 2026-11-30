@@ -68,12 +68,14 @@ __all__ = [
     "JACKKNIFE_FAMILY_REFUSALS",
     "JACKKNIFE_LEARNER_REFUSAL",
     "JACKKNIFE_TRUNCATION_REFUSAL",
+    "REFIT_LEARNER_REFUSAL",
     "SDR_JACKKNIFE_CONSTRUCTION",
     "STACKED_JACKKNIFE_CLUSTERS",
     "STACKED_JACKKNIFE_REFUSAL",
     "ClusterVariance",
     "JackknifeCovariance",
     "JackknifeVariance",
+    "RefitRoute",
     "jackknife_count_refusal",
     "jackknife_covariance",
     "jackknife_estimates",
@@ -117,6 +119,26 @@ JACKKNIFE_LEARNER_REFUSAL: Final[str] = (
 JACKKNIFE_ALTERNATIVE: Final[str] = (
     "Use the default cluster variance (cluster_variance='influence_curve'), or pass GLM learners."
 )
+
+#: The learner refusal of ``replicate_variance="refit"``, the jackknife's adapted to the
+#: replicate refit (roadmap X2). ``{what}`` names the nuisance or construction.
+REFIT_LEARNER_REFUSAL: Final[str] = (
+    "replicate_variance='refit' refits every nuisance under each replicate weight column and "
+    "redoes the targeting. Its variance agrees with the linearized replicate variance to first "
+    "order when each nuisance is a finite-dimensional model fitted by smooth estimating "
+    "equations: a GLM, a Super Learner of GLMs, or a declared known mechanism. This fit's "
+    "refits would include {what}, and no published result read here shows that such refits "
+    "under replicate weights linearize."
+)
+
+#: The alternative every refit-route refusal names.
+REFIT_ALTERNATIVE: Final[str] = (
+    "Use the default replicate_variance='linearized', or pass GLM learners."
+)
+
+#: Which refit variance a route check speaks for: the cluster jackknife, or the refitted
+#: replicate variance.
+RefitRoute = Literal["jackknife", "refit"]
 
 #: The R5 refusal of a cross-fitted split with a fold of fewer than two positive-mass clusters.
 JACKKNIFE_FOLD_REFUSAL: Final[str] = (
@@ -248,7 +270,7 @@ def jackknife_fit(result: Any) -> bool:
     return any(getattr(item, "jackknife", None) is not None for item in estimates.values())
 
 
-def jackknife_learner_refusal(what: str) -> Refusal:
+def jackknife_learner_refusal(what: str, route: RefitRoute = "jackknife") -> Refusal:
     """The R5 refusal for a nuisance or a construction the jackknife does not cover.
 
     Parameters
@@ -256,12 +278,23 @@ def jackknife_learner_refusal(what: str) -> Refusal:
     what : str
         The first offending learner or construction, for example ``"the outcome learner
         HistGradientBoostingClassifier"``.
+    route : {"jackknife", "refit"}, default="jackknife"
+        The refit variance refused: ``cluster_variance="jackknife"``, or
+        ``replicate_variance="refit"``, whose text names that keyword and the linearized
+        alternative.
 
     Returns
     -------
     Refusal
         Code ``inference_gap``, reopened by F28.
     """
+    if route == "refit":
+        return Refusal(
+            RefusalReason.INFERENCE_GAP,
+            REFIT_LEARNER_REFUSAL.format(what=what),
+            alternative=REFIT_ALTERNATIVE,
+            roadmap="F28",
+        )
     return Refusal(
         RefusalReason.INFERENCE_GAP,
         JACKKNIFE_LEARNER_REFUSAL.format(what=what),

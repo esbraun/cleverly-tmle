@@ -855,6 +855,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.refuter_calibration_point import STUDY as REFUTER_CALIBRATION_POINT
     from tests.studies.refuter_sampled import STUDY as REFUTER_SAMPLED
     from tests.studies.repeated_crossfit import STUDY as REPEATED_CROSSFIT_TMLE
+    from tests.studies.replicate_weight_tmle import STUDY as REPLICATE_WEIGHT_TMLE
     from tests.studies.score_assessment import STUDY as SCORE_ASSESSMENT
     from tests.studies.score_assessment_compositions import (
         STUDY as SCORE_ASSESSMENT_COMPOSITIONS,
@@ -1061,6 +1062,7 @@ def registered() -> tuple[StudyRecord, ...]:
         FULL_REFIT_BOOTSTRAP,
         VARIABLE_IMPORTANCE,
         OPTION_RATIO_TRIM_HAZARD,
+        REPLICATE_WEIGHT_TMLE,
         TWO_PHASE_TMLE,
         TWO_PHASE_TMLE_SMALL,
         CASE_CONTROL_KNOWN_PREVALENCE,

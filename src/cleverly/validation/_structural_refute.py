@@ -283,6 +283,7 @@ def structural_configuration(result: Any, estimand: str) -> FitConfiguration:
         outcome_family=str(data.family),
         treatment_kind=treatment_kind,
         learners=learners,
+        coarsened=bool(data.has_censoring),
         cross_fitting=f"folds={folds}" if folds > 1 else "off",
         inference=str(estimate.inference),
         known_mechanism=False,

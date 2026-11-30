@@ -883,6 +883,14 @@ SAMPLE_REFUSALS: dict[str, str] = {
     # The stacked jackknife needs 10 positive-mass clusters (X54 part (j)); half of the fit's
     # 20 clusters, with few treated units in some, leave fewer.
     "tmle_stacked_jackknife": "is measured from 10 positive-mass clusters",
+    # The sample draws whole PSUs at random, ignoring the design strata, and keeps the design
+    # as a domain. Fay's BRR has two PSUs per stratum, so half of them leaves some stratum with
+    # one, and the PSU-balanced folds of a cross-fitted fit need two in every stratum (X2).
+    "replicate_fay_crossfit": "PSU-balanced cross-fitting needs at least two positive-weight",
+    "replicate_brr_repeats": "PSU-balanced cross-fitting needs at least two positive-weight",
+    # Half the PSUs carry fewer design degrees of freedom than the full design's 16, and the
+    # refit route refuses below REPLICATE_DF_FLOOR (15).
+    "replicate_brr_refit": "replicate_variance='refit' is refused for an in-sample TMLE",
 }
 
 

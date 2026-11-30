@@ -269,7 +269,19 @@ def _notes(check: NuisanceDiagnostics) -> list[Note]:
         notes.append(selection)
     if check.repeat_spread:
         notes.append(note("split_ratio", texts["split_ratio"].format(label=_spread_label(check))))
-    return notes
+    return _merged(notes)
+
+
+def _merged(notes: list[Note]) -> list[Note]:
+    """One note per code: the findings of several models of one kind, joined in order.
+
+    A fit with several nuisance models, such as a mediation fit, can raise the same finding on
+    more than one of them, and a summary holds one note per code.
+    """
+    texts: dict[str, list[str]] = {}
+    for item in notes:
+        texts.setdefault(item.code, []).append(item.text)
+    return [note(code, " ".join(parts)) for code, parts in texts.items()]
 
 
 def _reading(check: NuisanceDiagnostics) -> str:

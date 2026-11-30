@@ -292,8 +292,7 @@ a fixed policy or with current practice. It gives its one-sided limits too, whic
 sampling uncertainty of the estimate and of the shift to each end of the range. Under
 cross-fitting the shift they read scores each fold's rule only on the rows it was not learned
 from. A simulation study covers them only for fits set up like the ones it measured: ten folds
-(five with groups), at least 2,000 rows, the logistic models the study used, the default rule, no
-weights, and a hidden confounder no stronger than it tried
+(five with groups), at least 2,000 rows, the default rule, no weights, and a hidden confounder no stronger than it tried
 ([learned-rule omitted-variable bound limits](../technical-reference/method-evidence/learned-rule-ovb-limits.md)).
 Other fits print them as descriptive. The study does not check that your data follow its
 simulated laws.

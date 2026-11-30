@@ -13,6 +13,7 @@ categorized API tables.
    cleverly.PointTreatment
    cleverly.CaseControl
    cleverly.MediatedTreatment
+   cleverly.ReplicateDesign
    cleverly.TrialWithExternalData
    cleverly.LongitudinalTreatment
    cleverly.Repeated

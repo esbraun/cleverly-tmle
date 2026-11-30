@@ -4311,6 +4311,99 @@ def _known_sample_weights_point_rows() -> tuple[SupportRow, ...]:
     )
 
 
+#: The (L) and (R) cells of ``replicate-weight-tmle`` (X2 S1) by splitting and type, as the
+#: property family ``replicate_variance`` names them. The bootstrap at 15 strata (A15, B15)
+#: passed too, but its design df is below :data:`REPLICATE_DF_FLOOR`, so the fit reads
+#: ``replicate_below_floor`` and no row covers it.
+_REPLICATE_CELLS: Final[Mapping[tuple[str, str, str], tuple[str, ...]]] = {
+    ("linearized", "in_sample", "BRR"): ("A15", "A31", "A63"),
+    ("linearized", "in_sample", "Fay"): ("A15", "A31", "A63"),
+    ("linearized", "in_sample", "JKn"): ("A15", "A31", "A63"),
+    ("linearized", "in_sample", "bootstrap"): ("A31", "A63"),
+    ("linearized", "stacked", "BRR"): ("B15", "B31", "B63"),
+    ("linearized", "stacked", "Fay"): ("B15", "B31", "B63"),
+    ("linearized", "stacked", "JKn"): ("B15", "B31", "B63", "S3"),
+    ("linearized", "stacked", "bootstrap"): ("B31", "B63", "S3", "U"),
+    ("linearized", "stacked", "JK1"): ("U",),
+    ("refit", "in_sample", "BRR"): ("A15", "A31", "A63", "A31m"),
+    ("refit", "in_sample", "Fay"): ("A15", "A31", "A63", "A31m"),
+    ("refit", "in_sample", "JKn"): ("A15", "A31", "A63", "A31m"),
+}
+
+#: The limit of every ``T59`` row.
+_REPLICATE_LIMIT = (
+    "One two-stage survey law (a continuous outcome, a binary treatment, PSUs of 20 rows, "
+    "two PSUs per stratum at 15, 31 and 63 strata, three per stratum at 10, and one "
+    "unstratified layout of 31 PSUs), the arm means and the ATE, with the outcome regression "
+    "fitted per arm. Every gated cell passed: the SE ratio's 99% interval lies inside "
+    "[0.93, 1.07] and the all-draw coverage's lower end above 0.90 at t on the design df, "
+    "over 5,600 to 12,000 draws a cell. The in-sample cells used correctly specified GLMs, "
+    "and the refit cells also an outcome regression that omits a confounder (A31m). Design "
+    "df below REPLICATE_DF_FLOOR (15), including the bootstrap at 15 strata, reads "
+    "replicate_below_floor and stays experimental. Binary outcomes, missing data, other "
+    "estimands and a cross-fitted refit rest on the exact-law tests alone. Every row has fixed "
+    "weights; a fit with weights_estimated=True reads experimental. No comparator: the R "
+    "survey 4.5 comparison of the variance arithmetic is pending."
+)
+
+#: The extra limit of the in-sample ``T59`` JKn rows: their cells have two PSUs per stratum.
+_REPLICATE_JKN_IN_SAMPLE_LIMIT = (
+    "In sample, JKn was measured only at two PSUs per stratum (A15, A31, A63, A31m), where it "
+    "rescales the half-sample arithmetic; JKn with three or more PSUs per stratum was measured "
+    "cross-fitted only (S3)."
+)
+
+# No ``T59`` row covers estimated weights (``weights_estimated=True``), which read
+# experimental through the nearest row's differing ``weighting`` axis. The study measured one
+# estimated weighting, post-stratification with every BRR replicate recalibrated (cell P), and
+# its control without recalibration read a paired SE ratio of 1.61. The support key records
+# only the flag, not which weighting made the weights or whether each replicate repeated it.
+# Rao (1994), Section 3, recomputes post-stratification and GREG calibration weights in every
+# replicate, and Judkins (1990), p. 224, asks that every stage of weighting be repeated in each
+# replicate. Neither gives a result for raking or for nonresponse-model weights, so a row keyed
+# on the flag would claim more than the sources and the study support.
+
+
+def _replicate_point_rows() -> tuple[SupportRow, ...]:
+    """Replicate-weight variances of point TMLE (X2 S1): ``T59``.
+
+    The rows key the configuration only: the splitting (``in_sample`` or ``stacked``), the
+    route (``replicate_variance``), the replicate type and the weighting. No row names a
+    learner class (X129). An in-sample (L) fit whose nuisances are not Donsker, and an (R) fit
+    whose nuisances are not all parametric, meet the package's own conditions and read
+    experimental there. The rows were added because every declared verdict of
+    ``replicate-weight-tmle`` passed: 3 of 3 primary tests and the 56 property rows of family
+    ``replicate_variance``, with no failed fit (``tests/canonical/replicate_weight_tmle``).
+    """
+    rows: list[SupportRow] = []
+    for (route, splitting, kind), cells in _REPLICATE_CELLS.items():
+        rows.append(
+            point_row(
+                f"T59.{route}_{splitting}_{kind.lower()}",
+                ["replicate-weight-tmle"],
+                families=("P1",),
+                outcome=CONTINUOUS if splitting == "in_sample" else BOUNDED,
+                weighting="fixed",
+                splitting=(splitting,),
+                dependence="replicate",
+                options={
+                    "outcome_by_arm": True,
+                    "replicate_type": kind,
+                    "replicate_variance": route,
+                },
+                kinds=_WALD_T,
+                cells=[f"replicate_variance/{cell}__{route}_{kind.lower()}" for cell in cells],
+                limits=[_REPLICATE_LIMIT]
+                + (
+                    [_REPLICATE_JKN_IN_SAMPLE_LIMIT]
+                    if (splitting, kind) == ("in_sample", "JKn")
+                    else []
+                ),
+            )
+        )
+    return tuple(rows)
+
+
 #: The limit of every ``T55`` row (study ``known-score-att``).
 _KNOWN_SCORE_LIMIT = (
     "Measured with the treatment mechanism declared by column and equal to the law's. A "
@@ -4517,6 +4610,7 @@ POINT_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
         *_x76_adjustment_rows(),
         *_known_sample_weights_point_rows(),
         *_x35_known_score_rows(),
+        *_replicate_point_rows(),
         *_two_phase_rows(),
         *_case_control_rows(),
     )
