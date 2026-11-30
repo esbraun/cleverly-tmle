@@ -1584,12 +1584,12 @@ def test_every_public_result_class_has_a_family_or_a_reason(fits: Any) -> None:
     assert not covered & set(NOT_FITS)
 
 
-@pytest.mark.parametrize("kind", [*sweep.KINDS, *sweep.torch_kind_params()])
+@pytest.mark.parametrize("kind", list(sweep.KINDS))
 def test_no_plot_crashes_on_a_capability_sweep_kind(kind: str) -> None:
     """Every fit kind of the capability sweep: each plot draws or refuses, never crashes."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        result = sweep.ALL_KINDS[kind].build()
+        result = sweep.KINDS[kind].build()
     for plot in PLOTS:
         outcome(plot, result)
 

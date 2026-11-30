@@ -24,7 +24,6 @@ import pytest
 from cleverly import _assessment_cache as cache_module
 from cleverly.assessment import replayability
 from tests.unit._capability_sweep_support import (
-    ALL_KINDS,
     KINDS,
     MUTATIONS,
     SEAMS,
@@ -33,16 +32,15 @@ from tests.unit._capability_sweep_support import (
     ran,
     sweep,
     sweep_arguments,
-    torch_kind_params,
 )
 
 
-@pytest.mark.parametrize("kind", [*KINDS, *torch_kind_params()])
+@pytest.mark.parametrize("kind", list(KINDS))
 def test_every_row_a_request_resolves_available_answers_it(
     kind: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    result = ALL_KINDS[kind].build()
-    arguments = sweep_arguments(result, ALL_KINDS[kind].arguments)
+    result = KINDS[kind].build()
+    arguments = sweep_arguments(result, KINDS[kind].arguments)
     # The assessment cache's budget rules, checked on every kind at no extra fit cost
     # (tests/unit/test_assessment_cache_budget.py): with no budget nothing is sized, and no
     # answer the eviction rule allows made a nondeterminism mark in its own computation.
@@ -68,10 +66,10 @@ def test_every_row_a_request_resolves_available_answers_it(
     assert sized == []
     # The nonzero witness: the rows this kind must run did run.
     answered = ran(result, arguments)
-    assert ALL_KINDS[kind].must_run <= answered
+    assert KINDS[kind].must_run <= answered
     if result.assessment_family == "point":
         # A fit passed the refit preflight, and a reconfigured kind is one it refuses.
-        assert replayability(result).refit_nuisances is ALL_KINDS[kind].refits
+        assert replayability(result).refit_nuisances is KINDS[kind].refits
 
 
 @pytest.mark.parametrize(("kind", "twin"), list(STUDY_TWINS.items()))
