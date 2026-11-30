@@ -3800,6 +3800,22 @@ class RieszTMLEMethod:
                     "outcome, and a regimen functional reads censoring_learner= instead. Remove "
                     "it, or use a PointTreatment design"
                 )
+            point_only = [
+                name
+                for name, value in (
+                    ("split_plan", cross.split_plan is not None),
+                    ("stratify_folds", cross.stratify_by != "none"),
+                )
+                if value
+            ]
+            if point_only:
+                raise MethodConfigurationError(
+                    f"{point_only} set the folds of a point-treatment fit; the longitudinal "
+                    "engine draws its own folds of units, as LTMLE does. Remove them, or use a "
+                    "PointTreatment design"
+                )
+            for name in ("cross_fit", "split_plan", "stratify_folds"):
+                kwargs.pop(name)
             kwargs["pseudo_learner"] = models.pseudo_learner
             kwargs["censoring_learner"] = models.censoring_learner
             return kwargs

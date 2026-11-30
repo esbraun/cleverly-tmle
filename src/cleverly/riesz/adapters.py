@@ -91,7 +91,9 @@ DEFAULT_DENY: Final[str] = "R-G0"
 
 #: The ids of the shipping rows whose adapter is built. A shipping row outside it refuses with
 #: :data:`~cleverly.riesz._refusals.ENGINE_PENDING` until its commit adds it here.
-BUILT: frozenset[str] = frozenset({"point-arm", "point-arm-mar", "point-mtp", "point-mtp-mar"})
+BUILT: frozenset[str] = frozenset(
+    {"point-arm", "point-arm-mar", "point-mtp", "point-mtp-mar", "longitudinal-regimen"}
+)
 
 #: The representer strategies the built rows fit. A built row refuses another strategy before
 #: any learner (:func:`~cleverly.riesz._refusals.strategy_pending_refusal`) until its commit

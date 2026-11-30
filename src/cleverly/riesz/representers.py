@@ -18,6 +18,11 @@ components of each stage, stored innermost first, and forms the products the tar
 
 Only the current stage is evaluated at its intervention state; the outer stages keep the
 observed state, so ``omega_plugin`` is not the product of every ``alpha_star``.
+
+A representer declared ``cumulative`` holds the products themselves, as the longitudinal
+adapter's bounded cumulative mechanism gives them (plan 3.4), and derives each stage factor
+from them: ``alpha[j] = omega_observed[j] / omega_observed[j+1]`` where the outer product is
+nonzero, and zero elsewhere.
 """
 
 from __future__ import annotations
@@ -356,19 +361,29 @@ class ComposedRepresenter:
     state and ``alpha_star[j]`` their product at each term's intervention state. The products
     the targeting reads are formed here and nowhere else.
 
+    With ``cumulative`` the products are declared rather than formed: ``omega_observed`` and
+    ``omega_plugin`` return the declared arrays, and the stage factors are derived from them.
+    The components then record the factors the products were built from, which need not
+    multiply to the derived factor where a bound on the cumulative product binds.
+
     Parameters
     ----------
     components : tuple of tuple of Component
         The components of each stored stage, innermost first.
+    cumulative : tuple of tuple of ndarray, or None
+        For each stored stage, innermost first, the declared pair ``(omega_observed, of shape
+        (n,), omega_plugin, of shape (n, S))``; ``None`` forms the products from the
+        components.
 
     Raises
     ------
     DataError
-        When a stage has no component, a name repeats within a stage, or the row counts
-        differ.
+        When a stage has no component, a name repeats within a stage, the row counts
+        differ, or a declared product has the wrong count, shape or a non-finite value.
     """
 
     components: tuple[tuple[Component, ...], ...]
+    cumulative: tuple[tuple[FloatArray, FloatArray], ...] | None = None
 
     def __post_init__(self) -> None:
         stages = tuple(tuple(stage) for stage in self.components)
@@ -385,14 +400,53 @@ class ComposedRepresenter:
             if len(terms) != 1:
                 raise DataError(f"stage {index}: the components differ in terms: {terms}")
         object.__setattr__(self, "components", stages)
+        if self.cumulative is not None:
+            object.__setattr__(self, "cumulative", self._checked_cumulative(rows.pop()))
+
+    def _checked_cumulative(self, n: int) -> tuple[tuple[FloatArray, FloatArray], ...]:
+        assert self.cumulative is not None
+        declared = tuple(self.cumulative)
+        if len(declared) != len(self.components):
+            raise DataError(
+                f"a cumulative representer declares {len(declared)} products for "
+                f"{len(self.components)} stages"
+            )
+        checked = []
+        for index, (observed, plugin) in enumerate(declared):
+            observed = np.asarray(observed, dtype=float)
+            plugin = np.asarray(plugin, dtype=float)
+            if plugin.ndim == 1:
+                plugin = plugin.reshape(-1, 1)
+            terms = self.components[index][0].intervention.shape[1]
+            if observed.shape != (n,) or plugin.shape != (n, terms):
+                raise DataError(
+                    f"stage {index}: the declared products are (n,) and (n, {terms}); got "
+                    f"{observed.shape} and {plugin.shape}"
+                )
+            if not (np.all(np.isfinite(observed)) and np.all(np.isfinite(plugin))):
+                raise DataError(f"stage {index}: a declared product holds a non-finite value")
+            checked.append((observed, plugin))
+        return tuple(checked)
 
     @property
     def n_stages(self) -> int:
         """The number of stages ``J``."""
         return len(self.components)
 
+    def _derived(self, stage: int, product: FloatArray) -> FloatArray:
+        """A declared product over the outer stages' observed product, zero where that is zero."""
+        assert self.cumulative is not None
+        if stage == self.n_stages - 1:
+            return product.copy()
+        outer = self.cumulative[stage + 1][0]
+        outer = outer if product.ndim == 1 else outer[:, None]
+        safe = np.where(outer != 0.0, outer, 1.0)
+        return np.where(outer != 0.0, product / safe, 0.0)
+
     def alpha(self, stage: int) -> FloatArray:
         """``alpha[j]``: the product of stage ``j``'s components at the observed state."""
+        if self.cumulative is not None:
+            return self._derived(stage, self.cumulative[stage][0])
         out = np.ones_like(self.components[stage][0].observed)
         for component in self.components[stage]:
             out = out * component.observed
@@ -400,6 +454,8 @@ class ComposedRepresenter:
 
     def alpha_star(self, stage: int) -> FloatArray:
         """``alpha_star[j]``, shape ``(n, S)``: the product at each term's intervention state."""
+        if self.cumulative is not None:
+            return self._derived(stage, self.cumulative[stage][1])
         out = np.ones_like(self.components[stage][0].intervention)
         for component in self.components[stage]:
             out = out * component.intervention
@@ -414,8 +470,12 @@ class ComposedRepresenter:
 
     def omega_observed(self, stage: int) -> FloatArray:
         """``omega_observed[j] = prod(alpha[k], k = j..J-1)``, the residual's weight."""
+        if self.cumulative is not None:
+            return self.cumulative[stage][0]
         return self.alpha(stage) * self._outer(stage)
 
     def omega_plugin(self, stage: int) -> FloatArray:
         """``omega_plugin[j] = alpha_star[j] * prod(alpha[k], k = j+1..J-1)``, shape ``(n, S)``."""
+        if self.cumulative is not None:
+            return self.cumulative[stage][1]
         return self.alpha_star(stage) * self._outer(stage)[:, None]

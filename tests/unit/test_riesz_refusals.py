@@ -584,7 +584,7 @@ def test_each_case_lands_on_its_catalog_row(label: str, expected: str) -> None:
 
 def test_the_built_rows_are_shipping_rows() -> None:
     assert adapters.BUILT <= SHIPPING
-    assert {"point-arm", "point-arm-mar", "point-mtp", "point-mtp-mar"} == adapters.BUILT
+    assert adapters.BUILT == SHIPPING
     assert {"analytic", "direct"} == adapters.BUILT_STRATEGIES
 
 
@@ -702,6 +702,9 @@ def test_estimate_refuses_before_any_engine(
 
     for engine in ("TMLE", "LTMLE"):
         monkeypatch.setattr(f"cleverly.study.{engine}", MustNotConstruct)
+    if expected == "pending":
+        # Every shipping row is built; an unbuilt one would refuse with the pending record.
+        monkeypatch.setattr(adapters, "BUILT", adapters.BUILT - {"longitudinal-regimen"})
     effect = _effect(label)
     with pytest.raises(CapabilityError) as raised:
         effect.estimate(method="riesz_tmle")

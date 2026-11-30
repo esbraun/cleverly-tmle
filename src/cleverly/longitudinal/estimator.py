@@ -6325,6 +6325,36 @@ class _SequentialEstimator:
             The resolved plans, with their tilt nodes read.
         """
 
+    def _recursion(
+        self,
+        data: LongitudinalData,
+        plans: Sequence[Plan],
+        mechanism: Mechanism,
+        **settings: Any,
+    ) -> tuple[dict[str, RegimenFit], tuple[MSMRegimenFit, ...]]:
+        """One draw's backward recursion over every reported cell: :func:`_run_recursion`.
+
+        The Riesz engine's longitudinal adapter replaces it with its own targeting of the same
+        untargeted recursion (:mod:`cleverly.riesz.longitudinal`).
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared panel.
+        plans : sequence of Plan
+            The resolved plans.
+        mechanism : Mechanism
+            The draw's fitted mechanism.
+        **settings : Any
+            The keyword arguments of :func:`_run_recursion`.
+
+        Returns
+        -------
+        tuple of dict and tuple
+            The fits by key, and the working-model fits.
+        """
+        return _run_recursion(data, plans, mechanism, **settings)
+
     def _fit_mechanism(
         self,
         data: LongitudinalData,
@@ -8428,7 +8458,7 @@ class _SequentialEstimator:
                 }
                 msm_fits = ()
             else:
-                fits, msm_fits = _run_recursion(
+                fits, msm_fits = self._recursion(
                     prepared,
                     plans,
                     mechanism,

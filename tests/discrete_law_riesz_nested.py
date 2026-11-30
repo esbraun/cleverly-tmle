@@ -147,6 +147,21 @@ def nested_frame() -> pd.DataFrame:
     return pd.DataFrame(columns)
 
 
+def nested_sample(n: int, seed: int) -> pd.DataFrame:
+    """``n`` independent units of ``NESTED3``, as a wide panel with observation indicators.
+
+    ``O_t = 1`` means observed after node ``t``'s treatment (``O1`` is always one), and a
+    censored unit's later variables are NaN.
+    """
+    rng = np.random.default_rng(seed)
+    points = _POINTS[rng.choice(len(NESTED_PROBS), size=n, p=NESTED_PROBS)].astype(float)
+    frame = pd.DataFrame(np.where(points == ABSENT, np.nan, points), columns=list(NAMES))
+    frame["O1"] = 1.0
+    frame["O2"] = 1.0 - frame["C2"]
+    frame["O3"] = 1.0 - frame["C3"]
+    return frame
+
+
 def _m(probs: Any, **pattern: int) -> Any:
     keep = np.ones(len(NESTED_SUPPORT), dtype=bool)
     for name, value in pattern.items():

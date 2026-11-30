@@ -250,6 +250,7 @@ AREAS: tuple[Area, ...] = (
             "tests/unit/test_riesz_direct.py",
             "tests/unit/test_riesz_mar.py",
             "tests/unit/test_riesz_nested.py",
+            "tests/unit/test_riesz_longitudinal.py",
             "tests/unit/test_inference_status_registry.py",
         ),
     ),

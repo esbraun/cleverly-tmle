@@ -8134,6 +8134,14 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
     def _longitudinal_engine(self, method: EstimationMethod) -> Any:
         """The engine :meth:`_estimate_longitudinal` fits and :meth:`planned_fits` counts."""
         functional = self.functional
+        if isinstance(method, RieszTMLEMethod):
+            from .riesz.longitudinal import RieszLTMLE
+
+            return RieszLTMLE(
+                functional.interventions,
+                reference=functional.reference,
+                **method.estimator_kwargs(longitudinal=True),
+            )
         engine: type[Any] = (
             SDR
             if isinstance(method, SDRMethod)

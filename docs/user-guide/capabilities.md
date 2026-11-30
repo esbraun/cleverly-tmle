@@ -144,23 +144,28 @@ Do not switch to a similarly named estimand to get around a refusal unless it is
 Natural and interventional mediation effects, the part of an effect that runs through a later
 variable, are roadmap item [X5](../roadmap.md); controlled direct and separable effects ship.
 Learning an estimate's weights directly, without a treatment model (the Riesz representer), is
-roadmap items R1 and R2. `method="riesz_tmle"` fits a point arm mean, an ATE, a risk or odds
-ratio, and a modified treatment policy effect, with the outcome recorded on every row or missing
-at random. `representer=AnalyticRepresenter()` builds the weights from the fitted treatment
-model and gives the numbers of `method="tmle"`. The default, `representer=DirectRiesz()`,
-learns the weights on the same effects without a treatment model. No registered study covers it
-yet, so its estimates read experimental. `effect.available_methods()` gives the reason `riesz_tmle`
-refuses every other effect. Effects
-found from a causal graph alone, front-door adjustment, instrumental variables (a variable that
-moves the treatment and nothing else), and carrying an effect over to another population have no
-roadmap item and are outside the current scope. The EP learner fits no target other than a
-conditional effect and a learned rule ([conditional
+roadmap items R1 and R2. Effects found from a causal graph alone, front-door adjustment,
+instrumental variables (a variable that moves the treatment and nothing else), and carrying an
+effect over to another population have no roadmap item and are outside the current scope. The EP
+learner fits no target other than a conditional effect and a learned rule ([conditional
 effects](../technical-reference/conditional-effects.md)).
 
-The numbers of `representer=AnalyticRepresenter()` equal those of `method="tmle"` only when its
-targeting step solves. For a yes/no outcome with one value in a whole arm, `riesz_tmle` stops with
-an error, while `method="tmle"` reports the point estimate without an interval
-(`tests/unit/test_riesz_parity.py`).
+`method="riesz_tmle"` fits a point arm mean, an ATE, a risk or odds ratio, and a modified
+treatment policy effect, with the outcome recorded on every row or missing at random. It also
+fits the mean of a fixed or rule-based treatment plan over several time points, and the contrast
+of two plans, with cross-fitting on. `representer=AnalyticRepresenter()` builds the weights from
+the fitted treatment model. The default, `representer=DirectRiesz()`, learns the weights on the
+same effects without a treatment or censoring model. No registered study in the [validation
+index](../technical-reference/index.md) covers it yet, so its estimates read experimental.
+`effect.available_methods()` gives the reason `riesz_tmle` refuses every other effect.
+
+On a point effect the numbers of `representer=AnalyticRepresenter()` equal those of
+`method="tmle"` only when its targeting step solves. For a yes/no outcome with one value in a
+whole arm, `riesz_tmle` stops with an error, while `method="tmle"` reports the point estimate
+without an interval (`tests/unit/test_riesz_parity.py`). Over several time points the analytic
+numbers equal those of `method="tmle"` when `riesz_tmle` is also given `submodel="weighted"`.
+The default `submodel="covariate"` adjusts the same fit along another path, so its estimate
+differs slightly (`tests/unit/test_riesz_longitudinal.py`).
 
 ## Extending the package
 
