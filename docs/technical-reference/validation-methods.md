@@ -239,6 +239,17 @@ call then each raise `CapabilityError`.
 | `TestTheGuardedCurveReadsItsReductionSettings` in `tests/unit/test_summary_and_message_accuracy.py` | `targeting="one_step"` on a foldwise fit | the three surfaces refuse |
 | `TestTheGuardedCurveReadsItsReductionSettings` | a changed `guard`, `reduction` or `reduced_crossfit` | the three surfaces refuse |
 
+An `AdaptiveIPTW` fit has no outcome regression to retarget. At each bound its curve clips every
+key's cached initial mechanism, refits the reduced regression on the clipped index, and reruns
+the targeting loop, on the fold slabs of a cross-fitted fit and in every draw of a repeated one.
+Each point is therefore the fit at that bound, and the row reports the `refit` cost. A
+Horvitz-Thompson mean divides by the truncated mechanism, so a bound that clips the true
+mechanism moves the point toward a truncated functional, not only through the remainder. The
+curve is descriptive: it names no preferred bound and makes no joint claim across bounds.
+[Truncation curve](adaptive-iptw.md#truncation-curve) on the contract page states what WP302
+covers at each bound, and `tests/unit/test_adaptive_iptw_truncation.py` checks each point
+against a fresh fit at its pair.
+
 `mechanism=None` sweeps the observation mechanism on a fit that estimates no treatment law, and
 `g(W)` on every other fit. `truncation_refusal` in `sensitivity/positivity.py` then applies three
 rules in order. The module call raises its sentence, and the capability row quotes it for the same
@@ -709,7 +720,7 @@ status.
 | `nuisance_models` | runs | runs | unavailable | runs | runs | runs | runs | runs |
 | `score_equations` | runs | runs | not applicable | runs | runs | runs | runs | runs |
 | `corrections` | runs for `drtmle` | not applicable | not applicable | runs | not applicable | not applicable | not applicable | not applicable |
-| `truncation_curve` | runs for `tmle`, `collaborative_tmle`, `drtmle` | runs with `bounds=` | not applicable | unavailable | runs | unavailable | unavailable | not applicable |
+| `truncation_curve` | runs | runs with `bounds=` | not applicable | unavailable | runs | unavailable | unavailable | not applicable |
 | `refute` | runs | runs | runs | unavailable | runs | unavailable | unavailable | unavailable |
 | `calibration` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared |
 | `risk_comparison` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared |

@@ -259,7 +259,11 @@ previous reader had is not a citation; a page number is.
   to the projection coefficients of a repeated point-treatment `ConditionalContrast` fit
   ([repeated splits](technical-reference/conditional-effects.md#repeated-splits)).
   There the licence is the per-draw expansion of each single-draw estimator, and Corollary 3.3 is
-  the DML analogue.
+  the DML analogue. `AdaptiveIPTW` applies the scalar rule to a repeated cross-fitted fit
+  ([repeated splits](technical-reference/adaptive-iptw.md#repeated-splits)), where the licence is
+  the per-draw expansion under a known mechanism and the median's bound by the largest per-draw
+  remainder. The paper prints Corollary 3.3 without a proof (arXiv v6), so the package cites it
+  as a statement, not as a proof it reuses.
 
   The arXiv v7 manuscript, [arXiv:1608.00060](https://arxiv.org/abs/1608.00060), gives the split
   in Definitions 3.1 and 3.2, pages 23–24. Each says "Take a K-fold random partition" of the indices,
@@ -2458,24 +2462,8 @@ sizes only the cluster sum is the delta-method variance of the row mean
   exact empirical-risk minimizer over a ReLU network class of growing width and depth, for
   least-squares and logistic losses; Theorem 3 turns it into the conditions of the average
   treatment effect and the policy value. The proof uses the minimizer's optimality, so it does
-  not cover a network trained by Adam with early stopping, which is what
-  `cleverly.learners.torch` fits. Its class is ReLU networks, so it does not cover the default
-  SiLU activation of those perceptrons either.
-- Elfwing, Uchibe & Doya (2018), [*Sigmoid-weighted linear units for neural network function approximation in reinforcement learning*](https://doi.org/10.1016/j.neunet.2017.12.012),
-  *Neural Networks* 107:3–11, DOI 10.1016/j.neunet.2017.12.012. Cited for the definition of the
-  SiLU activation $x\,\sigma(x)$, the default of `TorchMLPRegressor` and `TorchMLPClassifier`;
-  not read first-hand for this entry.
-- Kang & Schafer (2007), [*Demystifying double robustness: a comparison of alternative strategies for estimating a population mean from incomplete data*](https://doi.org/10.1214/07-STS227),
-  *Statistical Science* 22(4):523–539, DOI 10.1214/07-STS227. Read first-hand in
-  [arXiv:0804.2958v1](https://arxiv.org/abs/0804.2958). Section 1.4 draws four standard normal
-  covariates $z_1, \dots, z_4$ and gives the analyst the transformed covariates
-  $x_1 = e^{z_1/2}$, $x_2 = z_2/(1 + e^{z_1}) + 10$, $x_3 = (z_1 z_3/25 + 0.6)^3$ and
-  $x_4 = (z_2 + z_4 + 20)^2$. That transformed-covariate law is one of the three development laws
-  on which the perceptrons' defaults were chosen.
-- Kvamme & Borgan (2021), [*Continuous and discrete-time survival prediction with neural networks*](https://doi.org/10.1007/s10985-021-09532-6),
-  *Lifetime Data Analysis* 27:710–736, DOI 10.1007/s10985-021-09532-6. Read first-hand. Section
-  2.2 and Section 4.1 train each network with a held-out validation set and stop when its loss
-  rises, the early stopping the package's perceptrons use.
+  not cover a network trained by a stochastic optimizer with early stopping. The package ships no
+  network learner; the entry states what a user-supplied network's interval can lean on.
 
 ## Simulation studies
 
@@ -2772,13 +2760,17 @@ implementation provenance and the origin of the one-step form.
   Locators: Theorem 1, "Negligibility of second order terms", pp. 5-6, where the foot of p. 5
   defines $Q_{r,0,n}$ and the second of the three displays at the top of p. 6 states the condition
   (WP302 numbers no equations); the worked super learner example, pp. 4-7; Section 2.1, p. 7; the
-  proof preamble, p. 26; Lemma 1, p. 27; Lemma 2, pp. 27-28. Three defects are recorded. The
-  influence curve prints the term $H_0 (A - g_0)$ with a plus sign on p. 6 and again in
+  proof preamble, p. 26; Lemma 1, p. 27; Lemma 2, p. 28; the remark after Theorem 1, p. 6, the
+  paper's only positivity condition, which the truncation curve reads. Five defects are recorded.
+  The influence curve prints the term $H_0 (A - g_0)$ with a plus sign on p. 6 and again in
   Section 2.1. The proof, p. 26, and the efficient influence function of p. 7 give a minus sign,
   and the package uses minus. The gloss on p. 6 says that the second and third conditions again
   need $g_n$ at rate $o(n^{-1/4})$, which is false for the second condition. The claim of
   Section 2.1 that a correct parametric model in the library satisfies all the conditions is false
-  when $Q_0 \ne Q_{r,0}$.
+  when $Q_0 \ne Q_{r,0}$. Two print errors change no formula: the proof of Lemma 1 writes
+  $(\bar g_0 - \bar g^*_n)$ where its statement needs $(\bar g^*_n - \bar g_0)$, and the
+  remainder $R_{1,n}$ of Lemma 2 has the estimator $\bar Q^r_n$ where the identity needs
+  $\bar Q^r_{0,n}$.
 - van der Laan (2014), *Int. J. Biostat.* 10(1):29-57, the published version of WP302. The article
   is unread. This repository cites no locator from it.
 - Williamson, Forbes and White (2014), *Statistics in Medicine*, DOI 10.1002/sim.5991. Section 3.3:

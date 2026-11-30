@@ -32,6 +32,7 @@ import numpy as np
 from sklearn.base import BaseEstimator
 from sklearn.feature_selection import SelectorMixin
 from sklearn.linear_model import LassoCV, lasso_path
+from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import SplineTransformer
 
 from .._typing import BoolArray, FloatArray, IntArray
@@ -580,6 +581,24 @@ class ScreenedLearner:
         )
 
 
+class _ScreenPipeline(Pipeline):
+    """The :class:`ScreenMask` before a learner, for any scikit-learn-compatible learner.
+
+    :meth:`sklearn.pipeline.Pipeline.__sklearn_is_fitted__` reads the final step's
+    ``__sklearn_tags__``, which a learner that implements the estimator protocol without
+    deriving from :class:`sklearn.base.BaseEstimator` lacks. Such a step is read as fitted when
+    it carries a fitted attribute (a name ending in ``_``), the rule
+    :func:`sklearn.utils.validation.check_is_fitted` applies to an untagged estimator.
+    """
+
+    def __sklearn_is_fitted__(self) -> bool:
+        try:
+            return bool(super().__sklearn_is_fitted__())
+        except AttributeError:
+            last = self.steps[-1][1]
+            return any(name.endswith("_") and not name.startswith("__") for name in vars(last))
+
+
 def learner_for_rows(
     learner: Any, rows: IntArray | None, width: int, *, covariates_last: bool = False
 ) -> Any:
@@ -609,8 +628,6 @@ def learner_for_rows(
     """
     if not isinstance(learner, ScreenedLearner):
         return learner
-    from sklearn.pipeline import Pipeline
-
     support = learner.screen.support(rows)
     p = support.size
     mask = np.ones(int(width), dtype=bool)
@@ -618,4 +635,4 @@ def learner_for_rows(
         mask[width - p :] = support
     else:
         mask[:p] = support
-    return Pipeline([("screen", ScreenMask(mask)), ("model", learner.learner)])
+    return _ScreenPipeline([("screen", ScreenMask(mask)), ("model", learner.learner)])

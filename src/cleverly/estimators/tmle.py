@@ -3446,6 +3446,29 @@ class TMLE:
             continuous_treatment=continuous_treatment,
         )
 
+    def _would_build_band(self, data: CausalData, estimands: Sequence[str]) -> bool:
+        """Whether a fit of ``estimands`` on ``data`` could build a simultaneous band.
+
+        The repeated-fit band refusal of :meth:`_preflight_fit_configuration` reads it, so a
+        fit that supplies no inference is not refused before any learner for a band it never
+        builds.  Every TMLE fit may build one.  The construction site in :meth:`_fit_single`
+        refuses again once the reported estimates are known.
+
+        Parameters
+        ----------
+        data : CausalData
+            The prepared data.
+        estimands : sequence of str
+            The resolved names the fit reports.
+
+        Returns
+        -------
+        bool
+            ``True`` on this class.
+        """
+        del data, estimands
+        return True
+
     def _preflight_fit_configuration(self, data: CausalData) -> Preflight:
         """Resolve targets and run every configuration guard before fitting learners.
 
@@ -3535,7 +3558,12 @@ class TMLE:
             refusal = fold_evaluated_strata_refusal(data, estimands)
             if refusal is not None:
                 raise refusal
-        if self.simultaneous and len(estimands) > 1 and self.learned_rule is None:
+        if (
+            self.simultaneous
+            and len(estimands) > 1
+            and self.learned_rule is None
+            and self._would_build_band(data, estimands)
+        ):
             # Guarded by the band's own construction condition, not by ``simultaneous``
             # alone.  ``simultaneous`` defaults to True and a band needs two estimates, so
             # refusing on the flag would refuse every single-estimand repeated fit over a

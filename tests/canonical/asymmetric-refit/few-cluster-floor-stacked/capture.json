@@ -1,0 +1,19 @@
+{
+  "scope": {
+    "failed_keys": 0,
+    "jobs": 2,
+    "keys_fitted": 130,
+    "primary_captured": true,
+    "property_calls": [
+      "properties"
+    ],
+    "recorder": 2,
+    "replay_absent": 0,
+    "replay_mismatch": 0,
+    "rows": 130,
+    "seconds_capture": 25.03,
+    "seconds_fit": 1590.76,
+    "stage": "scope",
+    "study": "few-cluster-floor-stacked"
+  }
+}

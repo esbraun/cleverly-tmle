@@ -847,6 +847,10 @@ _SAFE = {
     ("sensitivity/simulated_confounding.py", "SeedSequence([root_seed"): "list seed",
     ("sensitivity/simulated_confounding.py", "default_rng(latent_seed)"): "spawned int",
     ("learners/crossfit.py", "RandomState(seed)"): "seed validated as an integer",
+    (
+        "learners/torch/_core.py",
+        "SeedSequence(seed).generate_state",
+    ): "seed from resolve_seed, an int",
     ("learners/crossfit.py", "SeedSequence(self.random_state)"): "only when random_state is set",
     ("targeting_curves.py", "default_rng([0 if random_state"): "list seed",
     ("inference/bootstrap.py", "default_rng(draw.sequence)"): "spawned sequence",
@@ -997,6 +1001,7 @@ _DIRECT_FITS = {
     "estimators/tmle.py": (1, "fit time"),
     "interventions/fitted.py": (1, "fit time: the user's fit, one call per outer fold"),
     "interventions/tuning.py": (2, "fit time"),
+    "learners/library.py": (2, "inside a library learner's own fit: its inner model"),
     "learners/screeners.py": (1, "fit time and refit rows, the screen inside a nuisance fit"),
     "learners/super_learner.py": (1, "inside fit_learner's own learner"),
     "longitudinal/drift.py": (8, "fit time"),

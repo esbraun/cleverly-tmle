@@ -1023,7 +1023,7 @@ class TestTheCompositions:
         [
             (None, "adaptive"),
             (Sieve.default(MODIFIERS, size="cv"), "adaptive"),
-            (FIXED, "parametric"),
+            (FIXED, "donsker"),
         ],
     )
     def test_the_in_sample_key_reads_the_sieve_mode(self, sieve: Any, family: str) -> None:
@@ -1039,10 +1039,13 @@ class TestTheCompositions:
         assert options["rule_learner_family"] == family
 
     def test_an_in_sample_fit_learns_one_curve_on_every_row(self) -> None:
-        # The support module's outcome learner is a Pipeline, which reads as adaptive in sample.
+        # A tree outcome learner reads adaptive in sample.
         with pytest.warns(InSampleLearnerWarning, match="adaptive outcome learner"):
             result = support.fit(
-                learned_rule=ep_rule(sieve=FIXED), cross_fit=False, cv_evaluation=False
+                learned_rule=ep_rule(sieve=FIXED),
+                cross_fit=False,
+                cv_evaluation=False,
+                outcome_learner=support.adaptive_learner(),
             )
         record = result.extra["learned_rule"]
         assert "fitted on every row, is positive (loss='ep')" in record.describe()

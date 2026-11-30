@@ -1115,3 +1115,16 @@ draw, fit, seed, cell or verdict reads a docstring.
 | `tests/studies/option_ratio_trim_hazard_properties.py` | `share_name` carries the trim quantile, so the declared truths of the 0.95 and 0.99 share cells no longer overwrite one another |
 | `tests/studies/canonical_option_ratio_trim_hazard.py` | the module docstring says the study is registered |
 | `tests/studies/option_ratio_trim_hazard_pilot.py` | the module docstring says the pilot ran |
+
+## The classifier route's dose candidates and `mtp-density-tails` (Fix-18)
+
+Fix-18 gives the package default `SuperLearner` on the classifier ratio route two dose
+second-order candidates and a unit-grouped lasso. That move applies only to an ensemble whose
+`library` is `None`. `mtp-density-tails` ran its classifier cells on that default, so the study
+now names the library it ran with explicitly. The edit is result-neutral: on one frame, the
+classifier ratio, a point `TMLE` fit and a longitudinal `LTMLE` fit at this change equal those at
+`main` before it, digit for digit. No recorded hash is rewritten.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/mtp_density_tails_fits.py` | `default_stack` names `default_library("classification", random_state=0)`; the point and longitudinal default-route estimators pass `registered_treatment_learner`, the package default as resolved before the change, in place of `treatment_learner=None` |

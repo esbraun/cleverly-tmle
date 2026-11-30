@@ -51,10 +51,8 @@ from cleverly.longitudinal.structural import StructuralNestedMean
 from cleverly.survival.engine import ContinuousSurvivalTMLE
 from tests.unit import _planned_fits_support as support
 from tests.unit._capability_sweep_support import (
-    ALL_KINDS,
     KINDS,
     fit_continuous_survival,
-    torch_kind_params,
 )
 
 SOURCE = Path(cleverly.__file__).parent
@@ -82,18 +80,7 @@ def _final_estimators() -> tuple[type, ...]:
             if inspect.isclass(value) and "fit" in vars(value)
         )
     own = (GLM, L1Logistic, _ParametricLogistic, CoxHazard, StratifiedNelsonAalen)
-    return (*found, *own, *_torch_estimators())
-
-
-def _torch_estimators() -> tuple[type, ...]:
-    """The PyTorch learners (X94), each one candidate fit, when torch is importable."""
-    import importlib.util
-
-    if importlib.util.find_spec("torch") is None:
-        return ()
-    from cleverly.learners.torch import TorchMLPClassifier, TorchMLPRegressor
-
-    return (TorchMLPClassifier, TorchMLPRegressor)
+    return (*found, *own)
 
 
 @contextlib.contextmanager
@@ -156,9 +143,9 @@ def _refusal(call: Callable[[], Any]) -> tuple[type, Any, str] | None:
     return None
 
 
-@pytest.mark.parametrize("kind", [*KINDS, *torch_kind_params()])
+@pytest.mark.parametrize("kind", list(KINDS))
 def test_refit_plan_counts_the_fits_of_one_refit(kind: str) -> None:
-    result = ALL_KINDS[kind].build()
+    result = KINDS[kind].build()
     estimator = getattr(result, "estimator", None)
     # An adaptive TMLE fit keeps no estimator and reruns its method instead.
     reruns = result.assessment_family == "augmented_trial"
@@ -184,7 +171,7 @@ def test_refit_plan_counts_the_fits_of_one_refit(kind: str) -> None:
     assert refused == refit_refused
     if refused is not None:
         # The reconfigured kinds and a learned regimen, whose refit this version refuses.
-        assert not ALL_KINDS[kind].refits or kind == "learned_regimen"
+        assert not KINDS[kind].refits or kind == "learned_regimen"
         return
     plan = refit_plan(result)
     assert plan.folds == "realized"

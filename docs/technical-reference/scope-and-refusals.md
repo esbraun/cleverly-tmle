@@ -252,7 +252,8 @@ text.
 ### AdaptiveIPTW refusals
 
 `AdaptiveIPTW` and `AdaptiveIPTWMethod` raise every refusal in the first table before any learner
-fits, except the range rule and the status row, which apply after the fit. A spy learner shows
+fits, except the range rule and the status row, which apply after the fit. A repeated fit also
+refuses `covariance()`, `contrast()` and `ratio()`, with the text of a repeated `TMLE` fit. A spy learner shows
 zero `fit` calls in `tests/unit/test_adaptive_iptw_refusals.py`. The [contract page](adaptive-iptw.md) states the
 estimator. The ids follow the numbering of that test module.
 
@@ -268,10 +269,10 @@ estimator. The ids follow the numbering of that test module.
 | R11 | `form` other than `"targeted"` or `"one_step"` | `ValueError` | `form must be 'targeted' or 'one_step'; got {form!r}` |
 | R12 | longitudinal data, or `estimator_kwargs(longitudinal=True)` | `MethodConfigurationError`, `api_redirection` | use `SequentialIPW` (`method="ipw"`) |
 | R13 | a non-default `fluctuation`, `q_bounds`, `alpha`, `target_weights`, `step_size`, `targeting="one_step"`, `outcome_by_arm`, `iterate`, `stopping`, `step_bound`, `step_search`, `ratio` or `density_bins`; `outcome_learner=` together with `reduced_outcome_learner=` | `MethodConfigurationError`, `invalid_declaration` | the estimator fits no outcome regression, so the keyword does not apply |
-| R16 | `repeats` above 1 | `MethodConfigurationError`, `implementation_gap` | [X81](../roadmap.md#x81-adaptiveiptw-follow-ups) part (a) |
 | R19 | a classifier as the reduced learner of a stochastic regime | `MethodConfigurationError`, `invalid_declaration` | the regression target $g^*(a \mid W) Y$ is not binary |
 | R20 | a known treatment mechanism with a declared missing treatment | the shipped refusal, `invalid_declaration` | the known $P(A = a \mid W)$ cancels from the composite mechanism, so it adds nothing |
 | R21 | `cross_fit=True` with `n_folds` below 3 | `MethodConfigurationError`, `invalid_declaration` | the fold-wise reduced regression needs designs from models that left out two folds. Pass `n_folds=3` or more, or `cross_fit=False` |
+| repeated band | `repeats` above 1 with `simultaneous=True` and more than one estimate, when the fit would report intervals (a known complete-data mechanism) | `CapabilityError`, `inference_gap` | the band would read one draw's curve, not the median over draws. Pass `simultaneous=False`, request one estimate, or fit one split. A fit with an estimated mechanism builds no band and runs. [Repeated splits](adaptive-iptw.md#repeated-splits) |
 | range rule | `rr`, `or` or `paf` requested when a Horvitz-Thompson mean leaves its domain, or lies within `tol` times its score scale of a boundary | `DataError`, `invalid_declaration` | raised after targeting. The default report and `estimands="all"` drop the target and warn with `DataWarning` |
 | status | a standard error, an interval or a p-value on a fit with an estimated mechanism | `CapabilityError`, `inference_gap` | the status `estimated_mechanism_plugin`, reopened by [X36](../roadmap.md#x36-projected-variance-for-adaptiveiptw-with-a-declared-parametric-mechanism) |
 
@@ -280,7 +281,6 @@ An operation on the result refuses by name as well.
 | operation | code | where |
 | --- | --- | --- |
 | `validate` | `api_redirection` | use `diagnostics.nuisance_models()` |
-| `diagnostics.truncation_curve` | `implementation_gap` | [X81](../roadmap.md#x81-adaptiveiptw-follow-ups) part (c) |
 | `sensitivity.omitted_confounding`, `robustness_value`, `elements`, `benchmark`, `contour` | `api_redirection` | use `TMLE`. The bound needs an outcome regression |
 | `sensitivity.missingness`, `tipping_gamma` | `api_redirection` | use `TMLE`. Each tilts an outcome regression |
 | `sensitivity.simulated_confounding` on an MSM | `api_redirection` | use `TMLE`. The estimator fits no MSM (R3) |

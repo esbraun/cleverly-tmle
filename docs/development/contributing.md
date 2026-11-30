@@ -253,8 +253,8 @@ The `torch` extra is the example of the second route. It stays out of `dev`, bec
 wheel is large, and the `torch-tests` job of `.github/workflows/ci.yml` installs the CPU wheel and
 runs `pytest -m torch` with `CLEVERLY_REQUIRE_TORCH=1`. Under that variable a missing torch fails
 the torch test modules instead of skipping them (`tests/unit/_torch_support.py`). Mark each test
-that needs the extra with `pytest.mark.torch`; a sweep kind that needs it goes in
-`TORCH_KINDS` of `tests/unit/_capability_sweep_support.py`, never in `KINDS`.
+that needs the extra with `pytest.mark.torch`, and keep it out of the shared sweeps, such as
+`KINDS` of `tests/unit/_capability_sweep_support.py`, which the fast suite builds without torch.
 
 ## AI-assisted contributions
 

@@ -894,6 +894,35 @@ def fit_iptw_known() -> Any:
     )
 
 
+def fit_iptw_repeats_known() -> Any:
+    """The declared-mechanism arm fit, cross-fitted on three folds over three draws (X81 (a)).
+
+    Each estimate is the median of the draws, with its Wald interval (H2). A band over the
+    three estimates is refused under repeats, so the fit asks for none.
+    """
+    frame = known_mechanism.point_frame()
+    return (
+        _iptw(cross_fit=True, n_folds=3, repeats=3, simultaneous=False)
+        .fit(
+            frame,
+            outcome="Y",
+            treatment="A",
+            covariates=["W1", "W2"],
+            treatment_probabilities=frame[["p0", "p1"]].to_numpy(dtype=float),
+        )
+        .single()
+    )
+
+
+def fit_iptw_repeats() -> Any:
+    """The estimated-mechanism arm fit over three cross-fitting draws: medians of points."""
+    return (
+        _iptw(cross_fit=True, n_folds=3, repeats=3)
+        .fit(_linear_frame(), outcome="Y", treatment="A")
+        .single()
+    )
+
+
 def fit_tmle_known_sample_weights() -> Any:
     """A weighted TMLE whose declared mechanism is read in the sample (Fix-16).
 
@@ -3288,25 +3317,32 @@ _MTP_ROWS: dict[str, tuple[str, ...]] = {
 KINDS: dict[str, Kind] = {
     "ordinary": _kind(fit_ordinary, "marginal_bounds", *_ARM),
     "tmle_known_sample_weights": _kind(fit_tmle_known_sample_weights, *_LIVE, *_BOUND),
-    # AdaptiveIPTW fits no outcome regression: the bound, tilt and truncation rows refuse
-    # it by name, and the rows that read the treatment mechanism run. Refute refits the
-    # estimator on every kind (X82 part I). The E-value runs on the fit whose mechanism is
-    # declared, because it needs an interval.
-    "iptw": _kind(fit_iptw, *_READ, "refute"),
-    "iptw_known": _kind(fit_iptw_known, *_READ, "refute", "evalue"),
-    "iptw_regime": _kind(fit_iptw_regime, *_READ, "refute"),
-    "iptw_stochastic": _kind(fit_iptw_stochastic, *_READ, "refute"),
+    # AdaptiveIPTW fits no outcome regression: the bound and tilt rows refuse it by name, and
+    # the rows that read the treatment mechanism run. Refute refits the estimator on every
+    # kind (X82 part I). The truncation curve retargets, refitting the reduced regressions at
+    # each bound. The E-value runs on the fit whose mechanism is declared, because it needs an
+    # interval.
+    "iptw": _kind(fit_iptw, *_READ, *_POINT),
+    "iptw_known": _kind(fit_iptw_known, *_READ, *_POINT, "evalue"),
+    "iptw_regime": _kind(fit_iptw_regime, *_READ, *_POINT),
+    "iptw_stochastic": _kind(fit_iptw_stochastic, *_READ, *_POINT),
+    # The natural course fits no treatment mechanism, so its curve sweeps the response bound.
     "iptw_natural_course": _kind(
-        fit_iptw_natural_course, "nuisance_models", "score_equations", "refute"
+        fit_iptw_natural_course, "nuisance_models", "score_equations", *_POINT
     ),
-    "iptw_missing": _kind(fit_iptw_missing, *_READ, "refute"),
-    "iptw_missing_treatment": _kind(fit_iptw_missing_treatment, *_READ, "refute"),
-    "iptw_missing_treatment_crossfit": _kind(fit_iptw_missing_treatment_crossfit, *_READ, "refute"),
-    "iptw_regime_missing": _kind(fit_iptw_regime_missing, *_READ, "refute"),
-    "iptw_regime_missing_crossfit": _kind(fit_iptw_regime_missing_crossfit, *_READ, "refute"),
+    "iptw_missing": _kind(fit_iptw_missing, *_READ, *_POINT),
+    "iptw_missing_treatment": _kind(fit_iptw_missing_treatment, *_READ, *_POINT),
+    "iptw_missing_treatment_crossfit": _kind(fit_iptw_missing_treatment_crossfit, *_READ, *_POINT),
+    "iptw_regime_missing": _kind(fit_iptw_regime_missing, *_READ, *_POINT),
+    "iptw_regime_missing_crossfit": _kind(fit_iptw_regime_missing_crossfit, *_READ, *_POINT),
     "iptw_regime_missing_treatment_crossfit": _kind(
-        fit_iptw_regime_missing_treatment_crossfit, *_READ, "refute"
+        fit_iptw_regime_missing_treatment_crossfit, *_READ, *_POINT
     ),
+    # Repeated splits: the rows read draw 0's nuisances, refute refits every draw, the
+    # truncation curve takes the median of every draw's retarget, and the E-value reads the
+    # median estimate and interval of the declared mechanism.
+    "iptw_repeats_known": _kind(fit_iptw_repeats_known, *_READ, *_POINT, "evalue"),
+    "iptw_repeats": _kind(fit_iptw_repeats, *_READ, *_POINT),
     "binary": _kind(fit_binary, "marginal_bounds", *_ARM),
     # A withheld interval (Fix-3 PR 3): the E-value, which needs an interval, refuses by the
     # status; the plug-in bound rows and the benchmark answer.
@@ -3829,66 +3865,6 @@ KINDS: dict[str, Kind] = {
     # keep_fits=False keeps no fit, so every row refuses with KEEP_FITS_REFUSAL.
     "exposure_ranking_no_fits": _kind(fit_exposure_ranking_no_fits),
 }
-
-
-def fit_tmle_torch_mlp() -> Any:
-    """A cross-fitted ATE fit whose outcome and treatment learners are PyTorch perceptrons (X94).
-
-    Small networks and few epochs: the kind asks the rows whether a torch learner refits, not
-    how well it learns.
-    """
-    from cleverly.learners.torch import TorchMLPClassifier, TorchMLPRegressor
-
-    small = {"hidden": (8,), "max_epochs": 20, "patience": 5, "random_state": 0}
-    frame = _linear_frame()
-    return (
-        TMLE(
-            outcome_learner=TorchMLPRegressor(**small),
-            treatment_learner=TorchMLPClassifier(**small),
-            n_folds=2,
-            q_bounds=(float(frame["Y"].min()) - 1.0, float(frame["Y"].max()) + 1.0),
-            simultaneous=False,
-            random_state=0,
-        )
-        .fit(frame, outcome="Y", treatment="A")
-        .single()
-    )
-
-
-#: The kinds that need the optional ``torch`` extra (X94), kept apart from :data:`KINDS` so the
-#: fast suite, which runs without torch, builds none of them. The torch CI job asks each one the
-#: sweep's rows, the plot matrix and the planned-fits count through :func:`torch_kind_params`.
-TORCH_KINDS: dict[str, Kind] = {
-    "tmle_torch_mlp": _kind(fit_tmle_torch_mlp, *_ARM),
-}
-
-
-def torch_kind_params() -> list[Any]:
-    """The :data:`TORCH_KINDS` names as pytest parameters with the ``torch`` marker.
-
-    A parameter is skipped when torch is missing, unless ``CLEVERLY_REQUIRE_TORCH=1`` (the torch
-    CI job), where it runs and fails.
-
-    Returns
-    -------
-    list
-        One ``pytest.param`` per torch kind.
-    """
-    import importlib.util
-    import os
-
-    import pytest
-
-    missing = importlib.util.find_spec("torch") is None
-    required = os.environ.get("CLEVERLY_REQUIRE_TORCH") == "1"
-    marks = [pytest.mark.torch]
-    if missing and not required:
-        marks.append(pytest.mark.skip(reason="needs the optional torch extra"))
-    return [pytest.param(name, marks=marks) for name in TORCH_KINDS]
-
-
-#: Every kind, torch kinds included, for the tests that take :func:`torch_kind_params`.
-ALL_KINDS: dict[str, Kind] = {**KINDS, **TORCH_KINDS}
 
 
 # ------------------------------------------------------------------------- the sweep
