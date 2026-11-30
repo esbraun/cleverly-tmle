@@ -317,12 +317,13 @@ _SEPARATION: Final[dict[str, tuple[str, str, int]]] = {
 }
 
 
-def oracle_of(record: StudyRecord, cell: str, replicate: int) -> float:
-    """A property draw's ``L`` for ``cell``, regenerated from its sample seed (no fit)."""
+def oracle_of(record: StudyRecord, cell: str, replicate: int) -> dict[str, float]:
+    """A property draw's oracle columns for ``cell`` (``L`` and the moments of ``phi``),
+    regenerated from its sample seed (no fit)."""
     group, n, estimand = _CELL_DRAWS[cell]
     frame = study.LAW.draw(n, stream_seed(record, "property_sample", group, n, replicate))
     phi = tools.arm_phi(study.LAW, frame, TRUTHS)[estimand]
-    return tools.oracle_columns(phi, laws.inference_truth(TRUTHS, estimand))["oracle"]
+    return tools.oracle_columns(phi, laws.inference_truth(TRUTHS, estimand))
 
 
 def _partner(cell: str) -> str:
@@ -404,6 +405,9 @@ def separation_rule() -> pf.FamilyRule:
 PROPERTY_RULES: Final = (
     bias_role_rule(["union_bias"]),
     sizing.cv_calibration_rule(var_eff=var_eff_of_cells(), oracle_of=oracle_of),
+    sizing.oracle_condition_rule(
+        var_eff=var_eff_of_cells(), oracle_of=oracle_of, families=("interval_calibration",)
+    ),
     sizing.coverage_floor_rule(),
     separation_rule(),
 )

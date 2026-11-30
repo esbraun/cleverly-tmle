@@ -219,11 +219,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     conditions = sizing.cv_verdicts(
         summary,
         rows,
-        var_eff={
-            study.cell(arm, rung): study.TRUTHS[rung][f"var_{study.ESTIMAND}"]
-            for arm in study.ARMS
-            for rung in study.RUNGS
-        },
+        var_eff=var_eff_of_cells(),
         seed_of=lambda cell: stream_seed(STUDY, "cv_calibration", cell),
         coverage_band=STUDY.margins.calibration_coverage,
         se_band=STUDY.margins.calibration_se_ratio,
@@ -273,9 +269,36 @@ def response_rule() -> pf.FamilyRule:
     )
 
 
-#: The failure accounting (design review B1): the exact coverage floor, and the response
-#: gate's exact interval with the lost draws split between fired and quiet.
-PROPERTY_RULES: Final = (sizing.coverage_floor_rule(), response_rule())
+def var_eff_of_cells() -> dict[str, float]:
+    """Each cell's efficient variance of the ATE at its rung."""
+    return {
+        study.cell(arm, rung): study.TRUTHS[rung][f"var_{study.ESTIMAND}"]
+        for arm in study.ARMS
+        for rung in study.RUNGS
+    }
+
+
+def oracle_of(record: StudyRecord, cell: str, replicate: int) -> dict[str, float]:
+    """A property draw's oracle columns for ``cell``, regenerated from its sample seed."""
+    rung = cell.split("_", 1)[1]
+    frame = laws.overlap_law(rung).draw(
+        study.N, stream_seed(record, "property_sample", rung, study.N, replicate)
+    )
+    truths = study.TRUTHS[rung]
+    phi = tools.arm_phi(laws.overlap_law(rung), frame, truths)[study.ESTIMAND]
+    return tools.oracle_columns(phi, truths[study.ESTIMAND])
+
+
+#: The failure accounting (design review B1, repeat review N-b): the exact coverage floor,
+#: the response gate's exact interval with the lost draws split between fired and quiet, and
+#: the oracle condition with the lost draws' moments regenerated from their seeds.
+PROPERTY_RULES: Final = (
+    sizing.coverage_floor_rule(),
+    response_rule(),
+    sizing.oracle_condition_rule(
+        var_eff=var_eff_of_cells(), oracle_of=oracle_of, families=("coverage_floor",)
+    ),
+)
 
 __all__ = [
     "FAILURE_BOUND",

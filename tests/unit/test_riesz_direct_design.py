@@ -491,7 +491,7 @@ RATE_LAWS = ("dl_point", "dl_mar", "dl_na")
 #: The designed pass probabilities at the declared R = 4,800 (design review S1): the 12 bias cells and the 6
 #: rate rows read jointly (predictive), the calibration family on the control-variate leg, and
 #: their product, the study's chance of no designed false red (the level gate reads 1.0).
-DESIGNED = {"ladder": 0.979, "calibration": 0.985, "study": 0.965}
+DESIGNED = {"ladder": 0.971, "calibration": 0.984, "study": 0.955}
 #: The R at which the study's product first reaches 0.95, the declared R (adopted).
 STUDY_R_AT_95 = 4_800
 
@@ -514,20 +514,44 @@ def _ladder_draws(table: pd.DataFrame) -> dict[tuple[str, int], tuple[np.ndarray
     return out
 
 
+#: The joint reading averages this many simulation seeds, each with a ladder bootstrap of
+#: :data:`LADDER_BOOTSTRAP` (repeat review N-a: one seed's Monte Carlo error is the size of the
+#: margin between R steps).
+STUDY_SEEDS = 8
+LADDER_BOOTSTRAP = 4_000
+
+
+@functools.cache
 def _study_reading(replicates: int) -> dict[str, Any]:
     table = _pilot()
-    ladder = sizing.ladder_family_probability(
-        _ladder_draws(table), study.LADDER, RATE_LAWS, replicates, seed=study.SEED
-    )
+    draws = _ladder_draws(table)
     rows = _calibration_rows(table, "calibration", study.CALIBRATION_N)
-    calibration = sizing.family_probability(rows, replicates, seed=study.SEED)["family"]
-    return {
-        "ladder": ladder["predictive"]["family"],
-        "plugin": ladder["plugin"]["family"],
-        "calibration": calibration,
-        "study": ladder["predictive"]["family"] * calibration,
-        "per_row": ladder["predictive"]["per_row"],
+    readings = []
+    for offset in range(STUDY_SEEDS):
+        seed = study.SEED + offset
+        ladder = sizing.ladder_family_probability(
+            draws, study.LADDER, RATE_LAWS, replicates, seed=seed, boot=LADDER_BOOTSTRAP
+        )
+        calibration = sizing.family_probability(rows, replicates, seed=seed)["family"]
+        readings.append(
+            {
+                "ladder": ladder["predictive"]["family"],
+                "plugin": ladder["plugin"]["family"],
+                "calibration": calibration,
+                "study": ladder["predictive"]["family"] * calibration,
+                "per_row": ladder["predictive"]["per_row"],
+            }
+        )
+    out: dict[str, Any] = {
+        key: float(np.mean([r[key] for r in readings]))
+        for key in ("ladder", "plugin", "calibration", "study")
     }
+    out["study_sd"] = float(np.std([r["study"] for r in readings], ddof=1))
+    out["per_row"] = {
+        name: float(np.mean([r["per_row"][name] for r in readings]))
+        for name in readings[0]["per_row"]
+    }
+    return out
 
 
 def test_the_bias_cells_and_rate_rows_are_read_jointly() -> None:
@@ -540,12 +564,14 @@ def test_the_bias_cells_and_rate_rows_are_read_jointly() -> None:
     reading = _study_reading(study.PROPERTY_REPLICATES)
     assert reading["plugin"] >= sizing.FAMILY_TARGET
     for key in DESIGNED:
-        assert reading[key] == pytest.approx(DESIGNED[key], abs=0.005), key
+        assert reading[key] == pytest.approx(DESIGNED[key], abs=0.003), key
     per_row: dict[str, float] = reading["per_row"]
     binding = min(per_row, key=lambda name: per_row[name])
     assert binding == "rate[dl_mar,spread]"
     assert study.PROPERTY_REPLICATES == STUDY_R_AT_95
-    assert _study_reading(STUDY_R_AT_95 - sizing.R_STEP)["study"] < sizing.FAMILY_TARGET
+    below = _study_reading(STUDY_R_AT_95 - sizing.R_STEP)
+    # The seed average at 4,400 reads 0.945, about 4 seed-average SEs short of 0.95.
+    assert below["study"] + 2 * below["study_sd"] / np.sqrt(STUDY_SEEDS) < sizing.FAMILY_TARGET
 
 
 #: The fresh-draw check of DL-point's coverage at n = 4,000 (design review S2): draws 1,200 to
@@ -764,6 +790,7 @@ def _accounted() -> tuple[pd.DataFrame, pd.DataFrame]:
         ),
         ("root_n_and_efficiency", {"bias equivalent"}),
         ("representer_level", {"representer level"}),
+        ("oracle_condition", {"oracle condition"}),
         ("ladder_bias", None),
         ("root_n_rate", None),
     ],

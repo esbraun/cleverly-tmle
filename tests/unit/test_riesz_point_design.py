@@ -564,6 +564,7 @@ def _accounted() -> tuple[pd.DataFrame, pd.DataFrame]:
             },
         ),
         ("coverage_floor", {"coverage floor"}),
+        ("oracle_condition", {"oracle condition"}),
         ("paired_separation", {"raw bias below tau", "control detected"}),
         ("union_bias", None),
     ],
@@ -604,6 +605,38 @@ def test_the_control_variate_candidates_hold_the_complete_case_at_k_zero() -> No
         stream_seed(study.STUDY, "property_sample", "ladder", study.CALIBRATION_N, replicate),
     )
     phi = tools.arm_phi(study.LAW, frame, study.TRUTHS)["ate"]
-    assert properties.oracle_of(study.STUDY, name, replicate) == pytest.approx(
+    assert properties.oracle_of(study.STUDY, name, replicate)["oracle"] == pytest.approx(
         study.TRUTHS["ate"] + phi.mean(), rel=1e-12
     )
+
+
+def test_the_control_variate_candidates_reach_the_vertex_maximum_for_several_lost_draws() -> None:
+    """Repeat review N-c: with three lost draws of different ``L``, the candidates' largest
+    ``SD_cv`` equals the brute-force maximum over every min/max assignment of the residuals."""
+    import itertools
+
+    rng = np.random.default_rng(8)
+    oracle = rng.normal(0.0, 1.0, 40)
+    estimate = oracle + rng.normal(0.0, 0.3, 40)
+    std_error = rng.uniform(1.0, 2.0, 40)
+    lost = np.array([1.5, -2.0, 0.3])
+    residual = estimate - oracle
+    every = np.concatenate([oracle, lost])
+    brute = max(
+        sizing.cv_sd(np.concatenate([estimate, lost + np.array(fill)]), every, var_eff=1.0, n=1)
+        for fill in itertools.product((residual.min(), residual.max()), repeat=len(lost))
+    )
+    candidates = max(
+        sizing.cv_sd(e, o, var_eff=1.0, n=1)
+        for _, e, _, o in sizing.cv_candidates(estimate, std_error, oracle, lost)
+    )
+    assert candidates == pytest.approx(brute, rel=1e-12)
+    # Unsorted, the k + 1 splits miss it for this L order.
+    unsorted = max(
+        sizing.cv_sd(np.concatenate([estimate, lost + split[len(estimate) :]]), every, 1.0, 1)
+        for split in (
+            np.concatenate([residual, np.full(j, residual.min()), np.full(3 - j, residual.max())])
+            for j in range(4)
+        )
+    )
+    assert unsorted < brute

@@ -709,8 +709,9 @@ def pooled_moments(phis: Iterable[np.ndarray]) -> OracleMoments:
 
 # ---------------------------------------------------------------------- failure accounting
 
-#: ``oracle_of(record, cell, replicate)``: a lost draw's ``L``, regenerated from its seed.
-OracleOf = Callable[[Any, str, int], float]
+#: ``oracle_of(record, cell, replicate)``: a lost draw's oracle columns (``oracle`` = ``L``,
+#: ``oracle_m2``, ``oracle_m4``), regenerated from its seed.
+OracleOf = Callable[[Any, str, int], Mapping[str, float]]
 
 
 def lost_replicates(group: Any) -> list[int]:
@@ -730,11 +731,16 @@ def cv_candidates(
     A lost draw's ``L`` is known (regenerated from its seed); its residual ``e - L`` and its
     SE are not. ``SD_cv^2 = var_eff / n + Var(d) + 2 Cov(d, L)`` is convex in the residual
     fills, so its largest value sits at a vertex of the survivors' residual range, and each
-    candidate there takes the smallest SE (the ratio's low extreme). Its smallest value is
+    candidate there takes the smallest SE (the ratio's low extreme). At a vertex with ``j``
+    fills at the minimum, ``Var(d)`` does not depend on which lost draws take them and
+    ``Cov(d, L)`` is largest when the minima go to the smallest ``L`` (the rearrangement
+    inequality), so the lost draws are sorted by ``L`` first and the ``k + 1`` splits are the
+    exact vertex maximum for every ``k`` (repeat review N-c). Its smallest value is
     near ``mean(d) - (L_lost - mean(L))``, clipped to that range, which takes the largest SE
     (the high extreme). Returns ``(label, estimate, std_error, oracle)`` per candidate,
     survivors first.
     """
+    lost_oracle = np.sort(np.asarray(lost_oracle, dtype=float))
     k = len(lost_oracle)
     residual = estimate - oracle
     every = np.concatenate([oracle, lost_oracle])
@@ -798,7 +804,8 @@ def cv_calibration_rule(*, var_eff: Mapping[str, float], oracle_of: OracleOf) ->
             group = ctx.cell(str(row["property"]), cell)
             lost = lost_replicates(group)
             lost_oracle = np.array(
-                [oracle_of(ctx.record, cell, replicate) for replicate in lost], dtype=float
+                [oracle_of(ctx.record, cell, replicate)["oracle"] for replicate in lost],
+                dtype=float,
             )
             n = int(group["n"].iloc[0])
             seed = stream_seed(ctx.record, "cv_calibration", cell)
@@ -828,6 +835,63 @@ def cv_calibration_rule(*, var_eff: Mapping[str, float], oracle_of: OracleOf) ->
             ),
             clause("control-variate ratio below the band", below, control),
         ),
+    )
+
+
+def oracle_condition_rule(
+    *, var_eff: Mapping[str, float], oracle_of: OracleOf, families: Sequence[str]
+) -> pf.FamilyRule:
+    """The ``oracle_condition`` rule of :func:`cv_verdicts` (repeat review N-b).
+
+    A condition row reads the cell of ``families`` it names. The condition is a property of
+    the law at each draw, and a lost draw's ``phi`` needs no fit, so the one candidate pools
+    the survivors' moments with the lost draws' moments regenerated from their seeds: the
+    complete run's reading, exactly.
+    """
+
+    def sources(row: Any, rows: Any) -> list[tuple[str, str]]:
+        cell = str(row["cell"])
+        present = rows.loc[rows["cell"] == cell, "property"]
+        return [(str(family), cell) for family in present.unique() if family in families]
+
+    def judged(ratio: float, mean_ses: float) -> pf.Judged:
+        slack = min(CONDITION_TOLERANCE - abs(ratio - 1.0), CONDITION_MEAN_SES - abs(mean_ses))
+        return pf.Judged(slack, bool(slack >= 0.0))
+
+    def read(ctx: pf.Context, row: Any) -> pf.Judged:
+        return judged(float(row["mean"]), float(row["upper"]))
+
+    def candidates(ctx: pf.Context, row: Any) -> list[tuple[str, pf.Judged]]:
+        ((family, cell),) = sources(row, ctx.rows)
+        group = ctx.cell(family, cell)
+        n = int(group["n"].iloc[0])
+        lost = [oracle_of(ctx.record, cell, r) for r in lost_replicates(group)]
+        truth = float(group["truth"].iloc[0])
+        centred = np.concatenate(
+            [group["oracle"].to_numpy(float) - truth, [c["oracle"] - truth for c in lost]]
+        )
+        m2 = np.concatenate([group["oracle_m2"].to_numpy(float), [c["oracle_m2"] for c in lost]])
+        m4 = np.concatenate([group["oracle_m4"].to_numpy(float), [c["oracle_m4"] for c in lost]])
+        reading = oracle_condition(
+            OracleMoments(
+                len(centred) * n, float(centred.mean()), float(m2.mean()), float(m4.mean())
+            ),
+            var_eff[cell],
+        )
+        return [
+            (
+                "lost draws regenerated",
+                judged(reading["ratio"], reading["mean"] / reading["mean_se"]),
+            )
+        ]
+
+    return pf.FamilyRule(
+        families=frozenset({"oracle_condition"}),
+        shared="cv_verdicts",
+        clauses=(
+            pf.Clause("oracle condition", "S1f", pf.every, read, candidates, imputation=pf.SUPPORT),
+        ),
+        sources=sources,
     )
 
 

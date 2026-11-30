@@ -347,6 +347,7 @@ def _accounted() -> tuple[pd.DataFrame, pd.DataFrame]:
     [
         ("coverage_floor", "coverage floor", 2),
         ("diagnostic_response", "firing rate", 4),
+        ("oracle_condition", "oracle condition", 2),
     ],
 )
 def test_a_lost_draw_is_accounted_on_the_family_rule(family: str, leg: str, cells: int) -> None:
@@ -362,5 +363,6 @@ def test_a_lost_draw_is_accounted_on_the_family_rule(family: str, leg: str, cell
     assert rows["gate_passed"].all() and (rows["reason"] == pf.WITHIN_BOUND).all()
     clause = rows.loc[rows["leg"] == leg]
     assert len(clause) == cells
-    # The lost draw split fired/quiet moves the interval: the worst case is below the complete.
-    assert (clause["worst_case"] < clause["complete_case"]).all()
+    if family != "oracle_condition":
+        # The lost draw's split moves the interval: the worst case is below the complete one.
+        assert (clause["worst_case"] < clause["complete_case"]).all()

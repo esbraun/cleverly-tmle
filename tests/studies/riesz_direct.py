@@ -130,9 +130,10 @@ R_ADDITIVE_EXPECTED: Final[dict[str, tuple[float, float]]] = {
     "se_ratio": (1.053, 1.053),
 }
 
-#: Replications of every property cell (design review S1): the study's chance of no designed
-#: false red (the joint bias-and-rate family, 0.979, times the calibration family on the
-#: control-variate leg, 0.985) first reaches 0.95 here, at 0.965; at 4,000 it reads 0.937.
+#: Replications of every property cell (design review S1, repeat review N-a): the study's
+#: chance of no designed false red (the joint bias-and-rate family, 0.971, times the
+#: calibration family on the control-variate leg, 0.984; averaged over 8 simulation seeds)
+#: first reaches 0.95 here, at about 0.955; at 4,400 it reads 0.945.
 PROPERTY_REPLICATES: Final = 4_800
 PRIMARY_REPLICATES: Final = 1_200
 PRIMARY_N: Final = CALIBRATION_N

@@ -1,7 +1,7 @@
 r"""Draft evidence for ``riesz_tmle`` under weak overlap, with thresholds fixed before the run.
 
-R1 plan 5.5 (rev 6), freeze 1. **An undeclared draft**: not in the register; R provisional at
-3,200; the study statistics' reported thresholds are fixed by :func:`thresholds_from_pilot` on the committed
+R1 plan 5.5 (rev 6), freeze 1. **An undeclared draft**: not in the register; R = 3,200, sized
+from the committed pilot (plan rev 9, 5.5); the study statistics' reported thresholds are fixed by :func:`thresholds_from_pilot` on the committed
 threshold pilot (:mod:`tests.studies.riesz_weak_overlap_pilot`), before the final run.
 
 **Law WO** (:mod:`tests.studies._riesz_laws`): law PL with the overlap scale ``s`` in 1, 1.8 and
@@ -29,6 +29,22 @@ and on the natural scale for the two shares.
 severe, and its upper bound at most 0.10 at moderate, both arms; the coverage floor (exact 99%
 lower bound at least 0.90) at moderate, both arms. Weak and severe rungs report bias, coverage
 and SE ratio (``reporting`` cells; a red is narrated only after the full 3,200 draws).
+
+**Reading, declared before any run.** guide/studies.md "Red cells", verbatim:
+
+    A red calibration row is a finite-sample red only when the 99% interval of its SE ratio
+    contains 1, the upper end of its coverage interval is at or above 0.95 (over-coverage
+    alone is no defect), and the diagnosis finds no defect. It then goes to `reporting` with
+    an owner in the roadmap's Red-cell owners table. An unfixed defect never ends as an owner
+    row. Declare this reading before the run.
+
+    Any other red row is a defect suspect: an SE-ratio interval wholly above 1.07, one wholly
+    below 1 (the anti-conservative side keeps the full band test), or a conservative interval
+    whose coverage is below the floor.
+
+The study gates no calibration row, so every red here (a coverage floor, a response gate or
+the oracle condition) is a defect suspect under the second paragraph. No conservative reading
+is declared (repeat review N-d).
 """
 
 from __future__ import annotations

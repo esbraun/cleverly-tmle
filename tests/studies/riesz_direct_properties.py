@@ -344,13 +344,12 @@ _LEVEL_SOURCES: Final[dict[str, tuple[str, str, str]]] = {
 }
 
 
-def oracle_of(record: StudyRecord, cell: str, replicate: int) -> float:
-    """A property draw's ``L`` for ``cell``, regenerated from its sample seed (no fit)."""
+def oracle_of(record: StudyRecord, cell: str, replicate: int) -> dict[str, float]:
+    """A property draw's oracle columns for ``cell`` (``L`` and the moments of ``phi``),
+    regenerated from its sample seed (no fit)."""
     group, n, law, estimand = _CELL_DRAWS[cell]
     frame = study.draw(law, n, stream_seed(record, "property_sample", group, n, replicate))
-    return tools.oracle_columns(study.phi(law, frame)[estimand], study.truth(law, estimand))[
-        "oracle"
-    ]
+    return tools.oracle_columns(study.phi(law, frame)[estimand], study.truth(law, estimand))
 
 
 def level_rule() -> pf.FamilyRule:
@@ -394,6 +393,9 @@ def level_rule() -> pf.FamilyRule:
 PROPERTY_RULES: Final = (
     bias_role_rule(["ladder_bias"]),
     sizing.cv_calibration_rule(var_eff=var_eff_of_cells(), oracle_of=oracle_of),
+    sizing.oracle_condition_rule(
+        var_eff=var_eff_of_cells(), oracle_of=oracle_of, families=("interval_calibration",)
+    ),
     sizing.bias_only_rule("root_n_and_efficiency"),
     level_rule(),
 )
