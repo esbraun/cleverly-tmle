@@ -153,20 +153,22 @@ the repeat run.  For each family:
   fits the class of 5.3).  A red rung means the reported SE is not near the efficient SD at
   that n.  The gated arm's paired draws exist only at n = 2000 and 8000, so the ``__n_500``
   rows' prediction is the engine pilot's n = 500 rung (``mediation_static_pilot.RUNG_CSV``),
-  which the declaration commit quotes.  The designed pass, with the static-2 readings as the
+  which the commit message of f10df7304 quotes.  The designed pass, with the static-2 readings as the
   truth: each gated rung needs a 99% coverage lower end of at least 0.90 at R = 1,000, which
   ``S`` iie at n = 2000 (coverage 0.937, the confirmed calibration row) meets with 0.949, ide
   with 0.998, ite with 0.999 and the n = 8000 rows with about 1, so the family passes with
   about 0.946, below 0.95 from the documented limitation of law ``S`` alone.  No replication is
-  bought to clear it.  A red ``S`` iie or iie_rr rung at n = 2000 is published red and
+  bought to clear it.  A red ``S`` iie rung at n = 2000 is published red and
   withdraws the efficiency claim for that effect; when its coverage interval contains 0.937
   and the effect's calibration row reads calibrated, it is read against the limitation of law
   ``S`` (5.1, :data:`DIAGNOSED`), not as a learner-rate defect.  At n = 500 alone, with 2000
   and 8000 green, a red rung is read as a finite-sample limit; any other red rung withdraws the
   efficiency claim for ``S`` and is diagnosed as a variance defect.
 - the primary phase (:data:`PRIMARY_REPLICATES` draws of the truth cell on ``S`` and ``S0``) is
-  gated on the same coverage floor; with ``S`` iie at 0.937 it passes with 0.983.  A red ``S``
-  iie primary row is read as the n = 2000 rung above.
+  gated on the same coverage floor; with ``S`` iie at 0.937 it passes with 0.983 for ``S`` iie
+  and 0.998 for theta(1,0), and the primary family passes with about 0.980.  A red ``S`` iie or
+  theta(1,0) primary row is read as the n = 2000 rung above, against that row's calibration
+  reading.
 - ``root_n_rate``: a slope outside its band means the SE or the error does not shrink at root
   n.  It withdraws the root-n claim for ``S`` and is diagnosed against the learners' rate
   condition and the calibration rows of ``S``.
@@ -341,20 +343,22 @@ _S_LIMITATION = (
     "sections 4 and 6).  With correctly specified h and r the pooled 3,500 fresh draws read S "
     "iie coverage 0.936 and iie_rr 0.937 (review 9 pool_state.txt).  Static-1's low IC "
     "variance belonged to the pooled submodel (rows/X5/pilots/static-1/diagnosis-review.md "
-    "sections 2 and 3) and the weighted submodel fixed it: on the 16,000 static-2 draws the "
-    "RMS SE matches the empirical SD within 0.6%, so the IC variance is unbiased.  "
+    "sections 2 and 3) and the weighted submodel fixed it (rows/X5/pilots/static-1/remedy.md: "
+    "with oracle h and r and the same fits, S iie coverage went from 0.910 to 0.948).  On the "
+    "16,000 static-2 draws the RMS SE matches the empirical SD within 0.6%, so the IC variance "
+    "is unbiased.  "
 )
 
 
-def _s_diagnosis(row: str, numbers: str, refusal: str, prediction: str) -> str:
+def _s_diagnosis(row: str, numbers: str, pure_ic: str, refusal: str, prediction: str) -> str:
     return (
         f"Confirmed at stage 2 (16,000 draws): {row}.  "
         + _S_LIMITATION
         + numbers
         + "  The coverage gap comes from a right-skewed SE that varies with the draw, and the "
         "draws with the smaller SE under-cover.  The pure-IC Wald interval sampling the "
-        "same tail covers 0.948 (diagnosis-review.md section 1), so the tail alone does not "
-        "explain the gap; the remainder is a finite-sample effect of the targeted estimator "
+        f"same tail {pure_ic} (diagnosis-review.md section 1), so the tail alone does "
+        "not explain the gap; the remainder is a finite-sample effect of the targeted estimator "
         "under law S's density ratios, its mechanism not established, and no code defect is "
         "known.  " + refusal + prediction
     )
@@ -367,6 +371,7 @@ DIAGNOSED: dict[tuple[str, str, str], str] = {
         "0.928 of efficient.  Coverage with each draw's SE is 0.937, with one SE at the mean SE "
         "0.943 and with one SE at the RMS SE 0.951, so about half the gap is the low mean and "
         "half the dispersion; the half of the draws with the smaller SE covers 0.910.",
+        "covers 0.948",
         "Outside the refusal region: the family-wise SE-ratio interval (0.948, 0.987) does not "
         "lie wholly below 0.952, and the coverage interval (0.931, 0.943) not wholly below "
         "0.9279, so the row goes to the run, ",
@@ -378,6 +383,7 @@ DIAGNOSED: dict[tuple[str, str, str], str] = {
         "0.935 of efficient.  Coverage with each draw's SE is 0.938, with one SE at the mean SE "
         "0.942 and with one SE at the RMS SE 0.948; the half of the draws with the smaller SE "
         "covers 0.923.",
+        "is not computed for iie_rr (iie's covers 0.948)",
         "Outside the refusal region: the family-wise SE-ratio interval (0.946, 0.987) does not "
         "lie wholly below 0.952, and the coverage interval (0.932, 0.944) not wholly below "
         "0.9279, so the row goes to the run, ",
@@ -389,6 +395,7 @@ DIAGNOSED: dict[tuple[str, str, str], str] = {
         "0.952 of efficient.  Coverage with each draw's SE is 0.942, with one SE at the mean SE "
         "0.946 and with one SE at the RMS SE 0.949; the half of the draws with the smaller SE "
         "covers 0.918.",
+        "covers 0.953",
         "Outside the refusal region: the family-wise SE-ratio interval (0.960, 0.999) does not "
         "lie wholly below 0.952, and the coverage interval (0.936, 0.948) not wholly below "
         "0.9279, so the row goes to the run, ",
