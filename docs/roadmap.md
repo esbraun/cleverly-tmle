@@ -153,7 +153,7 @@ different pages and run in parallel.
 
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
-| [X5](#x5-natural-and-interventional-mediation-effects) Natural and interventional mediation effects | 5 | published support; pending source read | target-specific identification and evidence |
+| [X5](#x5-natural-and-interventional-mediation-effects) Natural and interventional mediation effects | 5 | the static and natural effects ship; published support for the incremental effects | the shipped `MediationTMLE` |
 | [X2](#x2-replicate-weight-designs) Replicate-weight designs | 5 | source audit | weighted-law variance construction |
 | [X7](#x7-two-phase-and-outcome-dependent-sampling) Two-phase and outcome-dependent sampling | 5 | published support; pending source read | observed-data likelihood and influence correction |
 | [X63](#x63-missing-data-intermediates-and-designs) Missing data, intermediates and designs | 6 | natural extension for parts (a), (b) and (e); no new theory for parts (c) and (d) | the shipped controlled direct effect and known treatment mechanism |
@@ -765,9 +765,12 @@ locally in a later change. The truncation curve of a mediation fit is not built 
 and sensitivity checks are [X82](#x82-refutation-and-sensitivity-checks-for-every-estimator) part L
 and [X66](#x66-simulated-confounding-beyond-x82-part-f) part (m).
 
-Mediation under an incremental tilt is a further target of this row. Hejazi, Rudolph, van der Laan
-and Díaz (2023), arXiv:2009.06203v4, Lemma 3 and Theorems 3 and 4, give its identification and
-efficient estimators.
+Mediation under an incremental tilt is a further target of this row: the incremental (IPSI)
+direct and indirect effects of a binary treatment, with or without the confounder. Hejazi, van der
+Laan, Rudolph and Díaz (2023), *Biostatistics* 24(3), Theorem 2.1, Theorem 3.1 with Lemma 3.4, and
+Theorems 4.1 and 4.2, give their identification and efficient estimators, and part (aw) of the
+[natural-extension verdicts](technical-reference/natural-extension-verdicts.md) records the audit.
+The [contract page](technical-reference/mediation.md) states the shipped static effects.
 
 ### X6. Continuous-time survival and competing risks
 

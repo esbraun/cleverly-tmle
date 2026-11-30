@@ -419,7 +419,7 @@ for their own learners, so a cross-fitted fit of a measured configuration reads 
 whatever learners fill its slots. The library checks the out-of-fold fits of $g$, $h$, $q$, $r$
 and $b$ (`nuisance_models` in `result.validate()`). It does not check the pseudo-regressions or
 the rate condition: you pick and validate the learners, the pseudo-regressions included. The
-validation tools of roadmap X130 that would help are planned, not built.
+tools that would check every model of a mediation fit are planned, not built.
 
 ### The limitation of law S
 

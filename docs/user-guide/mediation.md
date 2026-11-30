@@ -21,11 +21,10 @@ The estimate rests on six prediction models, and you choose all of them:
   and covariates. It must accept a real-valued target.
 
 Checking those models is your job. The interval is right when each model is close enough to the
-truth, as the conditions of Theorem 3 of Díaz et al. (2021) state, and the package cannot check
-that for you. `result.validate()` checks the out-of-fold fits of the first five models, but not the
-`pseudo_learner` regressions or the closeness condition. Tools for checking every model of a
-mediation fit are planned under roadmap [X130](../roadmap.md); until they ship, validate the models
-as you would any prediction model, on held-out data.
+truth, as the [rate conditions](../technical-reference/mediation.md#rate-conditions) of Theorem 3
+of Díaz et al. (2021) state, and the package cannot check that for you. `result.validate()` checks the out-of-fold fits of the first five models, but not the
+`pseudo_learner` regressions or the closeness condition. Validate every model as you would any
+prediction model, on held-out data; a tool that checks all six for you is planned.
 
 ## Estimate the interventional effects
 
@@ -129,6 +128,8 @@ confounding.
 
 ## Go deeper
 
+- [The technical reference](../technical-reference/mediation.md) states the estimands, the
+  efficient influence function, the remainder and which wrong models the estimate survives.
 - [The validation study](../technical-reference/method-evidence/mediation-effects.md) gives the
   laws, the robustness cells and the limits of the evidence.
 - [The evidence manifest](../technical-reference/evidence.md) lists the exact checks of the

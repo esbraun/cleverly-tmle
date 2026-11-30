@@ -33,8 +33,9 @@ Evidence: the exact-law tests ``tests/unit/test_influence_gateaux_mediation.py``
 Gateaux derivative of the functional), ``tests/unit/test_remainder_mediation.py`` (the corrected
 second-order remainder and the robustness table), and ``tests/unit/test_mediation_exact.py``,
 ``test_mediation_targeting.py`` and ``test_mediation_crossfit.py`` (the engine on the finite law,
-the solved scores and the fold rule).  The intervals read ``experimental``: no registered study
-measures them yet (roadmap X5).
+the solved scores and the fold rule).  The registered ``mediation-static`` study measures the
+configurations of :data:`MEDIATION_MEASURED`, which read ``supported`` when cross-fitted with two
+arms (:func:`mediation_support`); every other configuration reads ``experimental``.
 
 Robustness (plan X5 2.4, pinned on the finite law): the estimate is consistent when any one of
 ``g``, ``q``, ``h``, ``r``, ``b`` and the pseudo-regressions is wrong, and under the pairs
