@@ -268,14 +268,16 @@ def test_the_declared_cells_are_what_the_driver_writes() -> None:
     assert set(study.KEYS) == set(study.ESTIMANDS)
 
 
-def test_the_seeds_are_fresh() -> None:
+def test_the_seeds_are_the_study_s_own() -> None:
+    """The study is registered once, and no other study shares its seed roots."""
     from tests.studies import riesz_direct, riesz_point, riesz_weak_overlap
 
-    taken = {r.seed for r in registered()} | {r.resampling_seed for r in registered()}
+    others = [r for r in registered() if r.slug != study.SLUG]
+    taken = {r.seed for r in others} | {r.resampling_seed for r in others}
     for other in (riesz_point, riesz_direct, riesz_weak_overlap):
         taken |= {other.SEED, other.RESAMPLING_SEED}
     assert not {study.SEED, study.RESAMPLING_SEED} & taken
-    assert study.SLUG not in {r.slug for r in registered()}
+    assert [r.slug for r in registered()].count(study.SLUG) == 1
 
 
 def test_the_record_lists_every_study_specific_module() -> None:

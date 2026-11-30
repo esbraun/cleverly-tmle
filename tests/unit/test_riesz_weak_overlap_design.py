@@ -213,10 +213,12 @@ def test_the_declared_cells_are_what_the_driver_writes() -> None:
     assert set(study.RESPONSE_CELLS) <= {name for _, name in written}
 
 
-def test_the_seeds_are_fresh() -> None:
-    roots = {r.seed for r in registered()} | {r.resampling_seed for r in registered()}
+def test_the_seeds_are_the_study_s_own() -> None:
+    """The study is registered once, and no other registered study shares its seed roots."""
+    others = [r for r in registered() if r.slug != study.SLUG]
+    roots = {r.seed for r in others} | {r.resampling_seed for r in others}
     assert study.SEED not in roots and study.RESAMPLING_SEED not in roots
-    assert study.SLUG not in {r.slug for r in registered()}
+    assert [r.slug for r in registered()].count(study.SLUG) == 1
 
 
 # ---------------------------------------------------------------------------- pilot readings
