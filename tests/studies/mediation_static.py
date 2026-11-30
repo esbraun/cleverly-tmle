@@ -686,7 +686,7 @@ STUDY = StudyRecord(
         "blocked on the cloud runners"
     ),
     comparison="matching implementation",
-    failure_bound={"cleverly-mediation-static": FAILURE_BOUND},
+    failure_bound={"cleverly-mediation-static": FAILURE_BOUND, "medoutcon": FAILURE_BOUND},
     modules=(
         "tests/studies/mediation_static.py",
         "tests/studies/mediation_static_properties.py",

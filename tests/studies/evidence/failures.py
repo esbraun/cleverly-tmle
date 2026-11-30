@@ -193,7 +193,9 @@ def bound_consistent(
 
     A stated key must equal the record's ``failure_bound``.  A manifest without the key is a
     run under bound 0.  It is consistent only when the run recorded no failure, because then
-    no bound decided any of its verdicts.  A record may declare a bound for its next run.
+    no bound decided any of its verdicts.  A record may declare a bound for its next run,
+    and a manifest written before a pending comparator's first run need not state that
+    comparator's bound.
 
     Parameters
     ----------
@@ -210,7 +212,14 @@ def bound_consistent(
         ``True`` when the manifest and the record agree.
     """
     if BOUND_KEY in configuration:
-        return dict(configuration[BOUND_KEY]) == dict(record.failure_bound)
+        stated = dict(configuration[BOUND_KEY])
+        expected = dict(record.failure_bound)
+        pending = record.pending_reference
+        if pending is not None and pending not in stated:
+            # The pending comparator has not run, so its bound decided no committed verdict;
+            # the record declares it for that comparator's first run.
+            expected.pop(pending, None)
+        return stated == expected
     return not failures_recorded
 
 
