@@ -322,8 +322,11 @@ outcome, which needs its support declared there.
 
 ## Learner choices
 
-Every nuisance slot takes an sklearn-compatible estimator object. Strings such as `"glm"` and
-`"default"` are rejected so the configuration always identifies the actual model being fitted.
+Every nuisance slot takes an sklearn-compatible estimator object: any object with `fit`, `predict`
+(or `predict_proba` for a probability) and `get_params` and `set_params`, whether or not it comes
+from scikit-learn or derives from its `BaseEstimator`. cleverly copies the model once per fold
+with `sklearn.base.clone`, which reads `get_params`. Strings such as `"glm"` and `"default"` are
+rejected so the configuration always identifies the actual model being fitted.
 
 When learners are omitted, cleverly constructs a task-appropriate `SuperLearner` over three
 concrete sklearn candidates: histogram gradient boosting, a random forest, and lasso (`LassoCV`
