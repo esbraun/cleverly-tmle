@@ -5746,7 +5746,7 @@ def _combined_candidate_item(operation: str, items: Mapping[str, AssessmentItem]
 
 
 def _pre_node_learner_item(record: Mapping[str, Any]) -> AssessmentItem:
-    """The nuisance row of one node's pre-node learners: its retention and its regressions.
+    """The nuisance row of one node's pre-node learners: its retention factors and regressions.
 
     A Super Learner fit that dropped a candidate, or whose ensemble risk is not finite, asks
     for attention; a learner that is not a Super Learner records no diagnostics.
@@ -5754,7 +5754,7 @@ def _pre_node_learner_item(record: Mapping[str, Any]) -> AssessmentItem:
     fits = [
         (s, role, diagnostics)
         for s, entry in record.items()
-        for role in ("retention_learners", "regression_learners")
+        for role in ("retention_learners", "competing_learners", "regression_learners")
         for diagnostics in entry[role]
     ]
     problems = [

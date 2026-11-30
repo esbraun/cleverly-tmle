@@ -33,6 +33,7 @@ from .test_blip_projection_prefix import (
     _mean_curve,
     _stage_b_solved,
 )
+from .test_blip_projection_stack import _assessed
 
 #: Law R's designs reach eight binary columns, where a saturated GLM's Newton iteration stops
 #: short of machine precision; a cell mean is the same fit without the iteration.
@@ -301,3 +302,36 @@ def test_m17_m20_one_retention_factor_misses_by_the_law_gap(
     oracle = fit(law)
     np.testing.assert_allclose(reported(oracle, 2), truth(law, 2), rtol=0, atol=EXACT)
     assert float(np.max(np.abs(curves(oracle, 2) - laws.eif(law, 2)))) > FLOOR
+
+
+def test_the_competing_factor_reaches_the_reports() -> None:
+    """El's retention keeps its competing factor, and a failed candidate of it warns."""
+    from sklearn.linear_model import LogisticRegression
+
+    from cleverly import SuperLearner
+
+    class _Broken(LogisticRegression):
+        def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Any:
+            raise ValueError("this candidate always fails")
+
+    law = laws.law_el()
+    plain = _fit("El")
+    assert plain.retention is not None and plain.retention.competing is not None
+    np.testing.assert_allclose(
+        plain.retention.factors[:, 0],
+        plain.retention.competing[:, 0] * laws.true_retention(law, 1, factor="censoring"),
+        rtol=0,
+        atol=EXACT,
+    )
+    record = plain.nuisance_report()["node 2 (A2)"]["pre_node"]["s=1"]
+    assert record["competing_learners"] == ()
+    broken = fit(
+        law,
+        competing_learner=SuperLearner(
+            [LogisticRegression(), _Broken()], task="classification", n_folds=2, random_state=0
+        ),
+    )
+    record = broken.nuisance_report()["node 2 (A2)"]["pre_node"]["s=1"]
+    assert record["competing_learners"]
+    item = _assessed(broken, "nuisance_models")
+    assert item.status.value == "warning" and "competing" in item.detail

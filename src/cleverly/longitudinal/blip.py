@@ -2046,10 +2046,12 @@ class BlipProjectionResult:
             targeted (a component constant over the rows at risk is neither), and whether
             the retention factor at :math:`s` was ``"fitted"``, declared ``"known"`` or
             ``"constant"`` (no unit was censored); ``"retention_learners"``, the Super
-            Learner diagnostics of the retention fit at :math:`s`, and
-            ``"regression_learners"``, those of the stage-B regressions at :math:`s` in
-            every fold (empty for a learner that is not a Super Learner).  ``"pre_node"``
-            is empty for a node that ran no pre-node stage.
+            Learner diagnostics of the retention fit at :math:`s`;
+            ``"competing_learners"``, those of the competing factor
+            :math:`P(D_s = 0 \\mid H_s, A_s, C_s = 1)` of an ``eliminate=`` fit (empty
+            otherwise); and ``"regression_learners"``, those of the stage-B regressions at
+            :math:`s` in every fold (empty for a learner that is not a Super Learner).
+            ``"pre_node"`` is empty for a node that ran no pre-node stage.
         """
         report: dict[str, Any] = {}
         prefixes = self.prefix_fits or (None,) * len(self.node_fits)
@@ -2073,6 +2075,9 @@ class BlipProjectionResult:
                         "retention": self._retention_kind(s),
                         "retention_learners": tuple(self.retention.diagnostics[s - 1])
                         if self.retention is not None
+                        else (),
+                        "competing_learners": tuple(self.retention.competing_diagnostics[s - 1])
+                        if self.retention is not None and self.retention.competing_diagnostics
                         else (),
                         "regression_learners": tuple(stage.learner_diagnostics[s - 1]),
                     }
