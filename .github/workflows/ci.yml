@@ -6,9 +6,14 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A newer push to a pull request cancels its older run. On main a run always finishes: every
+# merge used to cancel the run before it, so on 2026-11-29 main went hours without one full
+# run, and its failures, timings and budget readings came only from runs that never ended.
+# A run still waiting for a runner is replaced by the newest one, so main runs at most one
+# behind.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   lint:
@@ -88,6 +93,10 @@ jobs:
     name: tests (${{ matrix.python-version }} ${{ matrix.tier }}, shard ${{ matrix.shard }}/${{ matrix.shards }})
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # Each test's memory is recorded here, and the step after the tests reads it
+    # (`tests/memory_budget.py`).
+    env:
+      CLEVERLY_MEMORY_REPORT: ${{ github.workspace }}/../memory
     strategy:
       fail-fast: false
       matrix:
@@ -141,6 +150,11 @@ jobs:
           CLEVERLY_TEST_SHARD: ${{ matrix.shard }}/${{ matrix.shards }}
           CLEVERLY_TEST_TIER: ${{ matrix.tier }}
           CLEVERLY_TEST_TIMINGS: ${{ runner.temp }}/timings
+      # Four workers share the runner's 16 GB. A test that alone raises its worker by more than
+      # `LIMIT_MIB` fails this step unless `HEAVY` lists it, and the listed tests take turns.
+      - name: Check the memory each test used
+        if: always()
+        run: python -m tests.memory_budget "$CLEVERLY_MEMORY_REPORT"
       - name: Report the least headroom the runner had
         if: always()
         run: scripts/ci_resources.sh report
@@ -158,6 +172,26 @@ jobs:
           # A re-run of a failed shard uploads again under the same name.
           overwrite: true
 
+  # The `torch`-marked tests of `cleverly.learners.torch` (roadmap X94). The `torch` extra is in
+  # neither `all` nor `dev`, because PyPI's Linux wheel pulls the CUDA runtime, so the `tests`
+  # job skips them. This job installs the CPU wheel over the locked environment and runs them,
+  # and `CLEVERLY_REQUIRE_TORCH=1` turns a missing install into a failure rather than a skip
+  # (`docs/development/contributing.md`, "Add an optional dependency").
+  torch-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+        with:
+          python-version: "3.13"
+          packages: torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Size the worker pool from the cores this job may actually use
+        run: echo "PYTEST_XDIST_AUTO_NUM_WORKERS=$(python -m tests.parallel --workers)" >> "$GITHUB_ENV"
+      - run: pytest -q -n auto --dist loadgroup -m torch --basetemp="$RUNNER_TEMP/pytest"
+        env:
+          CLEVERLY_REQUIRE_TORCH: "1"
+
   # One check for branch protection: green only when every shard of every interpreter passed.
   #
   # `!cancelled()` rather than `always()`: the verdict still runs, and fails, when a shard fails,
@@ -170,11 +204,11 @@ jobs:
   tests-verdict:
     name: tests
     if: ${{ !cancelled() }}
-    needs: tests
+    needs: [tests, torch-tests]
     runs-on: ubuntu-latest
+    # The shard and budget checks run first and each runs even when the step before it failed,
+    # so a run with a failing test still reports a broken partition or a unit past the budget.
     steps:
-      - name: Every shard passed
-        run: test "${{ needs.tests.result }}" = success
       # The shards are balanced from the set of units each collected, so they partition the
       # tests only when every shard of an interpreter collected the same set.
       - uses: actions/checkout@v4
@@ -194,7 +228,13 @@ jobs:
       # A unit runs on one worker, so it sets the floor of its shard. `tests/ci-budget.json`
       # caps it, and lists each unit allowed past the cap with an owner.
       - name: Every unit kept within the time budget
+        if: ${{ !cancelled() }}
         run: python3 tests/ci_timings.py budget timings
+      - name: Every shard passed, and the torch tests
+        if: ${{ !cancelled() }}
+        run: |
+          test "${{ needs.tests.result }}" = success
+          test "${{ needs.torch-tests.result }}" = success
 
   # The slow tier: every tutorial notebook runs whole, refit cells included, and each callback's
   # `check_refits` reads the results. The `tests` job above skips the refit cells, which were
@@ -299,9 +339,8 @@ jobs:
     if: ${{ !cancelled() }}
     needs: property-differential
     runs-on: ubuntu-latest
+    # Ordered as in `tests-verdict`: the checks first, the parts' result last.
     steps:
-      - name: Every part of the differential passed
-        run: test "${{ needs.property-differential.result }}" = success
       - uses: actions/checkout@v4
         with:
           sparse-checkout: |
@@ -313,12 +352,16 @@ jobs:
           pattern: timings-property-differential-*
           path: timings
       - name: Every group kept within the time budget
-        if: needs.property-differential.outputs.run == 'true'
+        if: ${{ !cancelled() && needs.property-differential.outputs.run == 'true' }}
         run: python3 tests/ci_timings.py budget timings
       - name: Every part assigned the groups the same way
+        if: ${{ !cancelled() }}
         run: >-
           python3 tests/ci_timings.py check timings
           ${{ needs.property-differential.outputs.run == 'true' && '--expect property-differential@3.13' || '--allow-empty' }}
+      - name: Every part of the differential passed
+        if: ${{ !cancelled() }}
+        run: test "${{ needs.property-differential.result }}" = success
 
   # One backend at a time, which the `tests` job above cannot check: it installs `.[dev]`,
   # which pulls pandas *and* polars, so the single-backend and neither-installed branches of

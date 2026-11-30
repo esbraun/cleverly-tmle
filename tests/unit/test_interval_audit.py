@@ -26,6 +26,7 @@ from scipy import stats
 from cleverly._inference_status import OUT_OF_RANGE_STATUS
 from cleverly.inference import make_estimate
 from tests.studies.evidence import interval_audit as audit
+from tests.studies.evidence import verification
 from tests.studies.evidence.registry import registered
 
 SHIPPED = ["trigger", "scale", "covered_shipped", "rejected_shipped"]
@@ -291,13 +292,31 @@ def test_the_screen_lists_every_registered_study_once(screen: pd.DataFrame) -> N
     assert screen["study"].is_unique
 
 
+@pytest.mark.verification
 @pytest.mark.parametrize("slug", sorted(record.slug for record in registered()))
 def test_each_screen_row_recomputes_from_the_committed_rows(
     screen: pd.DataFrame, slug: str
 ) -> None:
     """A new cell or a regenerated study changes its row; refresh with ``--screen``."""
     committed_row = screen.loc[screen["study"] == slug].iloc[0].to_dict()
-    again = audit.screen_row(audit.record_for(slug))
+    record = audit.record_for(slug)
+    if verification.budget_of(record) is not None:
+        # The fast tier screens a budgeted study on its verified cells, which find the
+        # committed flips and crossings that fall on them; the counts are the whole study's.
+        cells = verification.verified_cells(record)
+        again = audit.screen_row(record, cells=cells)
+        for column in ("flips", "crossings"):
+            named = [key for key in committed_row[column].split(";") if key]
+            kept = [
+                key
+                for key in named
+                if key.split("/", 1)[0] not in record.property_cells
+                or tuple(key.split("/", 1)) in cells
+            ]
+            assert [key for key in again[column].split(";") if key] == kept, column
+        assert again["max_coverage_change"] <= committed_row["max_coverage_change"] + 1e-6
+        return
+    again = audit.screen_row(record)
     assert committed_row["max_coverage_change"] == pytest.approx(
         again.pop("max_coverage_change"), abs=1e-6
     )

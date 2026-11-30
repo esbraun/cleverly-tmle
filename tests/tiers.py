@@ -114,7 +114,10 @@ ONCE: frozenset[str] = frozenset(
         "execute_notebook",
         "failure_accounting",
         "few_cluster_adaptive_design",
+        "few_cluster_arm_means_design",
+        "few_cluster_arm_means_ltmle_design",
         "few_cluster_floor_design",
+        "few_cluster_floor_stacked_design",
         "few_cluster_fold_variance_design",
         "fix3_postrun_reading",
         "fold_evaluated_strata_design",
@@ -300,6 +303,7 @@ ONCE: frozenset[str] = frozenset(
         "targeting_curves_design",
         "variable_importance_design",
         "vector_mtp_design",
+        "verification_budget",
         "weighted_ltmle_crossfit_convention",
         "weighted_ltmle_method_study",
         "weighted_ltmle_targeting_design",
@@ -320,6 +324,8 @@ ONCE: frozenset[str] = frozenset(
 #: on every interpreter.
 EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
     {
+        "torch_support_labels",
+        "torch_hooks",
         "refusal_codes",
         "structural_econml_parity",
         "shared_oat_replay",

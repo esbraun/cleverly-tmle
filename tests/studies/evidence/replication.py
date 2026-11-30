@@ -28,20 +28,23 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import ctypes
 import gzip
 import hashlib
 import json
 import os
 import pickle
+import sys
 import tempfile
 from collections.abc import Callable, Hashable, Iterator, Mapping, Sequence
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 from joblib import Parallel, delayed
 
 from cleverly.utils.parallel import map_parallel
@@ -262,6 +265,13 @@ class Outcomes:
         return self.fitted if self.substituted else self.values
 
 
+class Collector(Protocol):
+    """Receives each successful key's value from :func:`fit_replicates` as the value arrives."""
+
+    def add(self, position: int, value: Any) -> None:
+        """Keep ``value``, the value of the key at ``position`` of the keys."""
+
+
 def _digest(parts: Sequence[Any]) -> str:
     text = json.dumps([str(part) for part in parts], separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:24]
@@ -282,14 +292,14 @@ def checkpoint_file(implementation: str, label: str, cell: str, replicate: int) 
     return Path(implementation) / label / f"{_ident(implementation, label, cell, replicate)}.pkl.gz"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _Task:
     key: Any
+    position: int
     replicate: int
     cell: str
     seed: int | None
     ident: str
-    scenarios: str
 
 
 @dataclass(frozen=True)
@@ -301,6 +311,12 @@ class _Plan:
     label: str
     implementation: str
     directory: Path | None
+    #: A record's ``scenarios``, computed when the record is written: a study of millions of
+    #: keys would otherwise hold every key's cell list for the run's length.
+    scenarios_of: Callable[[Any], str] | None = None
+
+    def scenarios(self, task: _Task) -> str:
+        return task.cell if self.scenarios_of is None else str(self.scenarios_of(task.key))
 
 
 #: One replicate's result: its value (or the ``on_failure`` value) and its record, if any.
@@ -315,7 +331,7 @@ def _record(plan: _Plan, task: _Task, kind: str, stage: str, call: str, message:
     return {
         "implementation": plan.implementation,
         "group_id": f"{plan.label}/{task.cell}/r{task.replicate:09d}",
-        "scenarios": task.scenarios,
+        "scenarios": plan.scenarios(task),
         "replicates": str(task.replicate),
         "attempt": 1 + _kills(plan, task),
         "class": kind,
@@ -434,19 +450,65 @@ def _count_kills(plan: _Plan, tasks: Sequence[_Task]) -> None:
         _path(plan, task, ".tmp").unlink(missing_ok=True)
 
 
-def _pool(plan: _Plan, tasks: Sequence[_Task], jobs: int) -> list[_Outcome]:
+def _pool(plan: _Plan, tasks: Sequence[_Task], jobs: int) -> Iterator[tuple[_Task, _Outcome]]:
+    """Each task with its outcome, in task order, as the workers finish them.
+
+    A generator, so the driver holds one outcome at a time rather than the list of all.
+    """
     # Two workers at least, so no fit runs in the driver process.  Results do not depend on
     # the worker count (``tests/unit/test_parallel_invariance.py``).
-    runner = Parallel(n_jobs=max(2, jobs))
-    return list(runner(delayed(_work)(plan, task) for task in tasks))
+    runner = Parallel(n_jobs=max(2, jobs), return_as="generator")
+    outcomes = runner(delayed(_work)(plan, task) for task in tasks)
+    yield from zip(tasks, outcomes, strict=True)
 
 
-def _run(plan: _Plan, tasks: Sequence[_Task], n_jobs: int) -> dict[str, _Outcome]:
-    """Every task's outcome, surviving killed workers when the run keeps checkpoints."""
+#: What the driver keeps of one finished task: :func:`fit_replicates` passes a collector's
+#: ``add`` here, so a value leaves the outcome as soon as it arrives.
+_Keep = Callable[[_Task, _Outcome], _Outcome]
+
+
+def _as_is(task: _Task, outcome: _Outcome) -> _Outcome:
+    return outcome
+
+
+#: What the driver keeps of a value a collector took.
+_COLLECTED: _Outcome = (None, None)
+
+
+@dataclass(frozen=True)
+class _Collecting:
+    """A ``keep`` that hands each successful value to a collector and keeps only the record."""
+
+    collector: Collector
+
+    def __call__(self, task: _Task, outcome: _Outcome) -> _Outcome:
+        value, record = outcome
+        if record is not None:
+            return None, record
+        self.collector.add(task.position, value)
+        return _COLLECTED
+
+
+def _run(
+    plan: _Plan, tasks: Sequence[_Task], n_jobs: int, keep: _Keep = _as_is
+) -> dict[str, _Outcome]:
+    """Every task's outcome, surviving killed workers when the run keeps checkpoints.
+
+    Each outcome passes through ``keep`` once, as it arrives, and the dictionary holds what
+    ``keep`` returns.
+    """
     if plan.directory is None:
-        outcomes = map_parallel(_work, [(plan, task) for task in tasks], n_jobs=n_jobs)
-        return {task.ident: outcome for task, outcome in zip(tasks, outcomes, strict=True)}
-    done: dict[str, _Outcome] = {}
+        outcomes: list[_Outcome | None] = map_parallel(
+            _work, [(plan, task) for task in tasks], n_jobs=n_jobs
+        )
+        done: dict[str, _Outcome] = {}
+        for index, task in enumerate(tasks):
+            outcome = outcomes[index]
+            assert outcome is not None
+            done[task.ident] = keep(task, outcome)
+            outcomes[index] = None  # the value leaves with its outcome
+        return done
+    done = {}
     jobs = n_jobs
     while True:
         remaining = [task for task in tasks if task.ident not in done]
@@ -454,7 +516,8 @@ def _run(plan: _Plan, tasks: Sequence[_Task], n_jobs: int) -> dict[str, _Outcome
             return done
         for task in [task for task in remaining if _kills(plan, task)]:
             try:
-                done[task.ident] = _pool(plan, [task], 1)[0]
+                for _, outcome in _pool(plan, [task], 1):
+                    done[task.ident] = keep(task, outcome)
             except BrokenProcessPool as error:
                 raise KilledReplicate(
                     f"replicate {task.replicate} of {plan.label} ({task.cell}) was killed "
@@ -464,18 +527,20 @@ def _run(plan: _Plan, tasks: Sequence[_Task], n_jobs: int) -> dict[str, _Outcome
         if not remaining:
             return done
         try:
-            outcomes = _pool(plan, remaining, jobs)
+            for task, outcome in _pool(plan, remaining, jobs):
+                done[task.ident] = keep(task, outcome)
         except BrokenProcessPool:
+            # The outcomes that arrived before the pool broke are kept; the rest are read
+            # from their checkpoints where a worker finished them.
             _count_kills(plan, remaining)
             for task in remaining:
+                if task.ident in done:
+                    continue
                 stored = _load(plan, task)
                 if stored is not None:
-                    done[task.ident] = stored
+                    done[task.ident] = keep(task, stored)
             jobs = max(1, jobs // 2)
             continue
-        done.update(
-            {task.ident: outcome for task, outcome in zip(remaining, outcomes, strict=True)}
-        )
         return done
 
 
@@ -494,6 +559,7 @@ def fit_replicates(
     seed_of: Callable[[Any], int | None] | None = None,
     checkpoint: Path | Literal["ambient"] | None = "ambient",
     scenarios_of: Callable[[Any], str] | None = None,
+    collector: Collector | None = None,
     _prefix: int | None = None,
 ) -> Outcomes:
     """Draw and fit every key, recording each recordable fitting failure.
@@ -506,21 +572,29 @@ def fit_replicates(
     The first ``SYSTEMATIC_PREFIX`` keys of every cell run first.  When each of them failed in
     one cell, the run stops with :class:`SystematicFailure`.  ``_prefix`` lets a test run that
     split at two replicates; studies never pass it.
+
+    A ``collector`` receives each successful key's value as it arrives, by the key's position
+    in ``keys`` (:class:`Collector`), and ``fitted`` then holds ``None`` in its place, so the
+    driver never holds every value at once.
     """
     prefix = _PREFIX if _prefix is None else _prefix
     if not keys:
         raise ValueError(f"{label}: no replicates to fit")
-    tasks = [
-        _Task(
-            key=key,
-            replicate=int(replicate_of(key)),
-            cell=str(cell_of(key)),
-            seed=None if seed_of is None else seed_of(key),
-            ident=_ident(implementation, label, str(cell_of(key)), int(replicate_of(key))),
-            scenarios=str((scenarios_of or cell_of)(key)),
+    tasks: list[_Task] = []
+    for position, key in enumerate(keys):
+        if scenarios_of is not None:
+            str(scenarios_of(key))  # checked for every key before any fit; kept by no task
+        cell = sys.intern(str(cell_of(key)))
+        tasks.append(
+            _Task(
+                key=key,
+                position=position,
+                replicate=int(replicate_of(key)),
+                cell=cell,
+                seed=None if seed_of is None else seed_of(key),
+                ident=_ident(implementation, label, cell, int(replicate_of(key))),
+            )
         )
-        for key in keys
-    ]
     if len({task.ident for task in tasks}) != len(tasks):
         raise ValueError(f"{label}: two keys share a cell and a replicate")
     root = checkpoint_root() if checkpoint == "ambient" else checkpoint
@@ -530,7 +604,10 @@ def fit_replicates(
         if (implementation, label) in used:
             raise ValueError(f"{implementation}/{label}: the label is used twice in one run")
         used.add((implementation, label))
-    plan = _Plan(fit_one, draw, on_failure, validate, label, implementation, directory)
+    plan = _Plan(
+        fit_one, draw, on_failure, validate, label, implementation, directory, scenarios_of
+    )
+    keep = _as_is if collector is None else _Collecting(collector)
     reused = 0
     if directory is not None:
         directory.mkdir(parents=True, exist_ok=True)
@@ -541,12 +618,12 @@ def fit_replicates(
     by_cell: dict[str, list[_Task]] = {}
     for task in tasks:
         by_cell.setdefault(task.cell, []).append(task)
-    done = _run(plan, [task for cell in by_cell.values() for task in cell[:prefix]], n_jobs)
+    done = _run(plan, [task for cell in by_cell.values() for task in cell[:prefix]], n_jobs, keep)
     for cell, members in by_cell.items():
         head = members[:prefix]
-        records = [done[task.ident][1] for task in head]
-        if len(head) == SYSTEMATIC_PREFIX and all(records):
-            first = records[0]
+        leading = [done[task.ident][1] for task in head]
+        if len(head) == SYSTEMATIC_PREFIX and all(leading):
+            first = leading[0]
             assert first is not None
             raise SystematicFailure(
                 f"{label}: the first {SYSTEMATIC_PREFIX} replicates of {cell} failed; "
@@ -554,7 +631,7 @@ def fit_replicates(
             )
     rest = [task for task in tasks if task.ident not in done]
     if rest:
-        done.update(_run(plan, rest, n_jobs))
+        done.update(_run(plan, rest, n_jobs, keep))
     ordered = [done[task.ident] for task in tasks]
     records = [(index, record) for index, (_, record) in enumerate(ordered) if record]
     if len(records) == len(ordered):
@@ -1099,6 +1176,235 @@ def _cell_names(cells: Sequence[str], derived: Mapping[str, Sequence[str]], key:
     return names
 
 
+@dataclass(frozen=True)
+class _Scenarios:
+    """A property record's ``scenarios``: every ``property/cell`` name its key writes."""
+
+    cells_of: Callable[[Any], Sequence[str]]
+    derived: Mapping[str, Sequence[str]]
+
+    def __call__(self, key: Any) -> str:
+        return ";".join(_cell_names(self.cells_of(key), self.derived, key))
+
+
+#: Rows a :class:`RowColumns` turns into columns at once.  A row dictionary costs about a
+#: kilobyte and its column entries a few dozen bytes, so this bounds the dictionaries the
+#: driver holds near a quarter of a gigabyte.
+ROW_BATCH = 200_000
+
+
+@dataclass
+class RowColumns:
+    """The rows of every successful property key, held as columns rather than dictionaries.
+
+    A key's value is a row dictionary or a sequence of them (at ``rows_at`` in a tuple).
+    Every :data:`ROW_BATCH` rows become one frame of ``columns``, built as
+    ``pd.DataFrame(rows).reindex(columns=columns)`` builds it, and the dictionaries go.  Each
+    text column of a batch is kept as codes into its distinct texts, so a batch holds a few
+    bytes a row for it rather than the text.  :meth:`frame` joins the batches column by column into the frame that one
+    ``pd.DataFrame`` of every row in key order, reindexed to ``columns`` and sorted by
+    ``sort_by``, would be: the same rows, values, dtypes and order.
+
+    Parameters
+    ----------
+    columns : Sequence of str
+        The published columns, in order.  A row's other keys are dropped and a missing one
+        is missing.
+    sort_by : Sequence of str or None
+        The columns the frame is sorted by, as ``sort_values(sort_by, ignore_index=True)``
+        sorts; ``None`` keeps key order.
+    rows_at : int or None
+        The position of the rows in a tuple value; ``None`` when the value is the rows.
+    batch : int
+        Rows per batch.
+    """
+
+    columns: Sequence[str]
+    sort_by: Sequence[str] | None = None
+    rows_at: int | None = None
+    batch: int = ROW_BATCH
+    _pending: list[Mapping[str, Any]] = field(default_factory=list, repr=False)
+    _positions: list[int] = field(default_factory=list, repr=False)
+    _batches: list[tuple[np.ndarray, dict[str, pd.Series | _Text]]] = field(
+        default_factory=list, repr=False
+    )
+
+    def add(self, position: int, value: Any) -> None:
+        """Keep the rows of the key at ``position``."""
+        rows = value if self.rows_at is None else value[self.rows_at]
+        if isinstance(rows, pd.DataFrame):
+            raise TypeError("RowColumns takes row dictionaries, not a frame")
+        if isinstance(rows, Mapping):
+            rows = [rows]
+        for row in rows:
+            self._pending.append(row)
+            self._positions.append(position)
+        if len(self._pending) >= self.batch:
+            self._flush()
+
+    def _flush(self) -> None:
+        if not self._pending:
+            return
+        built = pd.DataFrame(self._pending).reindex(columns=list(self.columns))
+        self._batches.append(
+            (
+                np.asarray(self._positions, dtype=np.int64),
+                # Each column its own copy, so a joined column frees its pieces; a text
+                # column as codes into its distinct values, a few bytes a row.
+                {name: _Text.of(built[name]) or built[name].copy() for name in self.columns},
+            )
+        )
+        self._pending, self._positions = [], []
+
+    def _column(self, name: str, *, drop: bool = True) -> pd.Series | _Text:
+        """One column of every batch, in arrival order, dropped from the batches with ``drop``.
+
+        ``pd.concat`` of the batches' pieces when they share a dtype, which is the dtype one
+        frame of every row infers; text pieces join as codes.  Pieces of different dtypes are
+        joined as objects and inferred again, as one frame of every row would infer them.
+        """
+        pieces = [columns.pop(name) if drop else columns[name] for _, columns in self._batches]
+        if len({str(piece.dtype) for piece in pieces}) == 1:
+            if isinstance(pieces[0], _Text):
+                return _Text.joined(pieces)
+            return pd.concat(pieces, ignore_index=True)
+        series = [piece.series() if isinstance(piece, _Text) else piece for piece in pieces]
+        joined = pd.concat([piece.astype(object) for piece in series], ignore_index=True)
+        return joined.infer_objects()
+
+    def frame(self) -> pd.DataFrame:
+        """Every kept row, as one frame; the collector is empty afterwards."""
+        self._flush()
+        if not self._batches:
+            empty = pd.DataFrame([]).reindex(columns=list(self.columns))
+            if self.sort_by is None:
+                return empty
+            return empty.sort_values(list(self.sort_by), ignore_index=True)
+        arrival = np.concatenate([positions for positions, _ in self._batches])
+        # Stable, so the rows of one key keep their order: this is the row order of one frame
+        # built from the values in key order.
+        order = np.argsort(arrival, kind="stable")
+        del arrival
+        if self.sort_by is not None and len(self.sort_by) == 1:
+            # One column sorts by ``nargsort``, whose ties fall by the algorithm: sort the
+            # key-ordered column itself.
+            (name,) = self.sort_by
+            keyed = pd.DataFrame({name: _taken(self._column(name, drop=False), order)})
+            order = order[keyed.sort_values([name]).index.to_numpy()]
+            del keyed
+        elif self.sort_by is not None:
+            # Several columns sort as pandas' ``lexsort_indexer`` does: each column's codes
+            # among its sorted values, a missing value last, then a stable ``np.lexsort``.
+            # The codes depend on the values alone, so they are computed in arrival order.
+            labels = []
+            for name in self.sort_by:
+                labels.append(_sort_codes(self._column(name, drop=False))[order])
+            order = order[np.lexsort(labels[::-1])]
+            del labels
+        out: dict[str, Any] = {}
+        for name in self.columns:
+            out[name] = _taken(self._column(name), order)
+            release_memory()
+        self._batches = []
+        return pd.DataFrame(out, copy=False)
+
+
+def _libc() -> Any:
+    try:
+        return ctypes.CDLL("libc.so.6")
+    except OSError:  # not glibc
+        return None
+
+
+_LIBC = _libc()
+
+
+def release_memory() -> None:
+    """Hand the memory of freed column pieces back to the system.
+
+    Arrow's allocator keeps what a text column held, and glibc keeps the freed pieces of a
+    number column inside its heap; the column built next takes new pages, so without this the
+    process would hold the frame about twice over.  A ``groupby`` of a text column leaves the
+    same kind of free memory behind.
+    """
+    pa.default_memory_pool().release_unused()
+    trim = getattr(_LIBC, "malloc_trim", None)
+    if trim is not None:
+        trim(0)
+
+
+@dataclass(frozen=True)
+class _Text:
+    """A text column held as codes into its distinct values, which :meth:`series` restores.
+
+    Parameters
+    ----------
+    dtype : pandas.StringDtype
+        The column's dtype.
+    codes : numpy.ndarray
+        Each row's position in ``values``, ``-1`` where the row is missing.
+    values : numpy.ndarray
+        The distinct texts, as objects.
+    """
+
+    dtype: Any
+    codes: np.ndarray
+    values: np.ndarray
+
+    @classmethod
+    def of(cls, piece: pd.Series) -> _Text | None:
+        """``piece`` as codes, or ``None`` when it is not a text column."""
+        if not isinstance(piece.dtype, pd.StringDtype):
+            return None
+        codes, values = pd.factorize(piece)
+        return cls(piece.dtype, codes.astype(np.int32), np.asarray(values, dtype=object))
+
+    @classmethod
+    def joined(cls, pieces: Sequence[_Text]) -> _Text:
+        """The pieces in order, as one column of codes into their joined values."""
+        values = pd.unique(np.concatenate([piece.values for piece in pieces]))
+        index = pd.Index(values, dtype=object)
+        codes = np.empty(sum(len(piece.codes) for piece in pieces), dtype=np.int32)
+        start = 0
+        for piece in pieces:
+            moved = index.get_indexer(piece.values).astype(np.int32)
+            end = start + len(piece.codes)
+            codes[start:end] = np.where(piece.codes < 0, -1, moved[piece.codes])
+            start = end
+        return cls(pieces[0].dtype, codes, np.asarray(values, dtype=object))
+
+    def series(self, order: np.ndarray | None = None) -> pd.Series:
+        """The texts, with the rows at ``order`` when it is given."""
+        codes = self.codes if order is None else self.codes[order]
+        # Decoded by Arrow, so no row becomes a Python object on the way; a masked index
+        # takes a missing value.
+        missing = codes < 0
+        indices = pa.array(codes, mask=missing) if missing.any() else pa.array(codes)
+        texts = pa.array(self.values, type=pa.large_string()).take(indices)
+        return pd.Series(pd.array(texts, dtype=self.dtype))
+
+
+def _taken(column: pd.Series | _Text, order: np.ndarray) -> pd.Series:
+    """A joined column's rows at ``order``, with a fresh index."""
+    if isinstance(column, _Text):
+        return column.series(order)
+    return column.take(order).reset_index(drop=True)
+
+
+def _sort_codes(column: pd.Series | _Text) -> np.ndarray:
+    """Each row's rank among the column's sorted distinct values, a missing value last.
+
+    The codes ``lexsort_indexer`` sorts by: an ordered ``pd.Categorical`` of the column.
+    """
+    if isinstance(column, _Text):
+        ranks = pd.Categorical(pd.array(column.values, dtype=column.dtype), ordered=True)
+        rank = np.asarray(ranks.codes, dtype=np.int64)
+        return np.where(column.codes < 0, len(rank), rank[column.codes])
+    values = pd.Categorical(column, ordered=True)
+    codes = np.asarray(values.codes, dtype=np.int64)
+    return np.where(codes == -1, len(values.categories), codes)
+
+
 def fit_properties(
     keys: Sequence[Hashable],
     fit_one: Callable[[Any, Any], Any],
@@ -1162,6 +1468,125 @@ def fit_properties(
     list
         The values of the keys that succeeded, in key order.
     """
+    return _property_loop(
+        keys,
+        fit_one,
+        cells_of=cells_of,
+        cell_of=cell_of,
+        replicate_of=replicate_of,
+        n_jobs=n_jobs,
+        label=label,
+        draw=draw,
+        rows_at=rows_at,
+        derived=derived,
+        extra=extra,
+        seed_of=seed_of,
+        checkpoint=checkpoint,
+    ).values
+
+
+def fit_property_rows(
+    keys: Sequence[Hashable],
+    fit_one: Callable[[Any, Any], Any],
+    *,
+    columns: Sequence[str],
+    sort_by: Sequence[str] | None,
+    cells_of: Callable[[Any], Sequence[str]],
+    cell_of: Callable[[Any], str],
+    replicate_of: Callable[[Any], int],
+    n_jobs: int,
+    label: str = "properties",
+    draw: Callable[[Any], Any] | None = None,
+    rows_at: int | None = None,
+    derived: Mapping[str, Sequence[str]] | None = None,
+    extra: Callable[[pd.DataFrame], str | None] | None = None,
+    seed_of: Callable[[Any], int | None] | None = None,
+    checkpoint: Path | Literal["ambient"] | None = "ambient",
+) -> pd.DataFrame:
+    """:func:`fit_properties`, returning the rows as one frame that is built as they arrive.
+
+    The frame is ``pd.DataFrame([row for value in values for row in value])`` reindexed to
+    ``columns`` and sorted by ``sort_by`` with ``ignore_index=True``, for the values
+    :func:`fit_properties` returns.  Each value is a row dictionary or a sequence of them.
+    The driver keeps the rows as columns (:class:`RowColumns`) as each key finishes, so a
+    study of millions of keys never holds a dictionary per row.
+
+    Parameters
+    ----------
+    keys : Sequence of Hashable
+        One key per fit.
+    fit_one : Callable
+        ``fit_one(key, draw(key))`` returns the key's rows, or a tuple that holds them.
+    columns : Sequence of str
+        The frame's columns, in order.
+    sort_by : Sequence of str or None
+        The columns the frame is sorted by; ``None`` keeps key order.
+    cells_of : Callable
+        The ``property/cell`` names that a key's rows and derived controls fill.
+    cell_of : Callable
+        The cell whose leading replicates the systematic prefix reads.
+    replicate_of : Callable
+        The key's replicate index.
+    n_jobs : int
+        Worker processes.
+    label : str
+        ``properties`` for a study's main loop, ``properties/<name>`` for any other.
+    draw : Callable or None
+        Draws a key's sample outside classification, so an error there stops the run.
+    rows_at : int or None
+        The position of the rows in a tuple return; ``None`` when the value is the rows.
+    derived : Mapping or None
+        Each base cell's derived controls, which a key names but its worker never returns.
+    extra : Callable or None
+        A further row rule, which returns the broken rule's text or ``None``.
+    seed_of : Callable or None
+        The seed a record reports.
+    checkpoint : Path, "ambient" or None
+        Where finished keys are kept; ``"ambient"`` is the driver's run scratch.
+
+    Returns
+    -------
+    pandas.DataFrame
+        The rows of the keys that succeeded.
+    """
+    collected = RowColumns(columns, sort_by, rows_at)
+    _property_loop(
+        keys,
+        fit_one,
+        cells_of=cells_of,
+        cell_of=cell_of,
+        replicate_of=replicate_of,
+        n_jobs=n_jobs,
+        label=label,
+        draw=draw,
+        rows_at=rows_at,
+        derived=derived,
+        extra=extra,
+        seed_of=seed_of,
+        checkpoint=checkpoint,
+        collector=collected,
+    )
+    return collected.frame()
+
+
+def _property_loop(
+    keys: Sequence[Hashable],
+    fit_one: Callable[[Any, Any], Any],
+    *,
+    cells_of: Callable[[Any], Sequence[str]],
+    cell_of: Callable[[Any], str],
+    replicate_of: Callable[[Any], int],
+    n_jobs: int,
+    label: str,
+    draw: Callable[[Any], Any] | None,
+    rows_at: int | None,
+    derived: Mapping[str, Sequence[str]] | None,
+    extra: Callable[[pd.DataFrame], str | None] | None,
+    seed_of: Callable[[Any], int | None] | None,
+    checkpoint: Path | Literal["ambient"] | None,
+    collector: Collector | None = None,
+) -> Outcomes:
+    """The loop of :func:`fit_properties` and :func:`fit_property_rows`."""
     declared = dict(derived or {})
     controls = frozenset(name for names in declared.values() for name in names)
     collected = _RECORDING.get()
@@ -1170,10 +1595,7 @@ def fit_properties(
         if label in collected.labels:
             raise ValueError(f"{implementation}/{label}: the label is used twice in one run")
         collected.labels.append(label)
-
-    def scenarios(key: Any) -> str:
-        return ";".join(_cell_names(cells_of(key), declared, key))
-
+    scenarios = _Scenarios(cells_of, declared)
     outcomes = fit_replicates(
         keys,
         _PropertyFit(fit_one, rows_at, cells_of, controls),
@@ -1187,6 +1609,7 @@ def fit_properties(
         seed_of=seed_of,
         checkpoint=checkpoint,
         scenarios_of=scenarios,
+        collector=collector,
     )
     if not outcomes.failures.empty:
         if collected is None:
@@ -1204,7 +1627,7 @@ def fit_properties(
                 n_jobs=n_jobs,
             )
         )
-    return outcomes.values
+    return outcomes
 
 
 @dataclass(frozen=True)
@@ -1250,10 +1673,22 @@ def _witness_values(
         values = map_parallel(
             _WitnessOf(draw, witness.statistic), [(key,) for key in affected], n_jobs=n_jobs
         )
-    out = [
-        (*cell.split("/"), int(replicate_of(key)), name, float(value))
-        for key, value in zip(affected, values, strict=True)
-        for cell in cells_of(key)
-        if cell in lost
-    ]
-    return pd.DataFrame(out, columns=list(WITNESS_COLUMNS))
+    # Built by column, each name held once: a run that lost replicates in many cells has a
+    # witness row for every key of each, millions of them in a large study.
+    names: dict[str, tuple[str, str]] = {}
+    columns: dict[str, list[Any]] = {column: [] for column in WITNESS_COLUMNS}
+    for key, value in zip(affected, values, strict=True):
+        for cell in cells_of(key):
+            if cell in lost:
+                if cell not in names:
+                    family, _, part = cell.partition("/")  # one "/", by _cell_names
+                    names[cell] = (family, part)
+                family, part = names[cell]
+                columns["property"].append(family)
+                columns["cell"].append(part)
+                columns["replicate"].append(int(replicate_of(key)))
+                columns["statistic"].append(name)
+                columns["value"].append(float(value))
+    if not columns["value"]:
+        return pd.DataFrame([], columns=list(WITNESS_COLUMNS))
+    return pd.DataFrame(columns)

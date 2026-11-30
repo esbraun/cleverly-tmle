@@ -1685,7 +1685,8 @@ def _long_cases() -> tuple[RowCase, ...]:
             scenario,
             "canonical_longitudinal_mtp.py:382",
             scenario,
-            400,
+            # The cross-fitted key reads the bin count, oracle_bins(n): the study's 320 at 2,000.
+            2000 if suffix == "continuous_cross_fitted" else 400,
             lambda study, frame, scenario=scenario: study.fit(frame, scenario),
         )
     survival = "censored_survival_curve"
@@ -3262,7 +3263,7 @@ def _continuous_dose_cases() -> tuple[RowCase, ...]:
         )
     properties = "mtp_pricing_properties"
     for row, label in (
-        ("G10.continuous", "up_learned_density_tau2"),
+        ("G40.tau2", "up_learned_density_tau2"),
         ("G40.tau3", "up_learned_density_tau3"),
         ("G40.tau5", "up_learned_density_tau5"),
         ("G39.ltmle.tau3_cross_fitted", "crossfit_ltmle_learned_classifier_tau3"),
@@ -3356,7 +3357,11 @@ def _continuous_dose_cases() -> tuple[RowCase, ...]:
                 f"interval_calibration/{label}__correctly_specified",
                 f"{extensions}.py:500",
                 extensions,
-                lambda study, label=label: study.sample(label, 400, 0),
+                # The cross-fitted density key reads the bin count, oracle_bins(n): the study's
+                # 320 at 2,000.
+                lambda study, label=label, n=2000 if "cross_fitted" in row else 400: study.sample(
+                    label, n, 0
+                ),
                 lambda study, frame, label=label: study.fit(frame, label),
             )
         )
@@ -3372,9 +3377,10 @@ def _continuous_dose_cases() -> tuple[RowCase, ...]:
                 f"{label}__correctly_specified",
                 f"{tuning_properties}.py:133",
                 tuning_properties,
-                lambda module: _study(tuning).draw_from_seed("population_quantile_ltmle", 400, 0)[
-                    0
-                ],
+                # The density key reads the bin count, oracle_bins(n): the study's 320 at 2,000.
+                lambda module, n=2000 if row == "G41.ltmle_cross_fitted" else 400: _study(
+                    tuning
+                ).draw_from_seed("population_quantile_ltmle", n, 0)[0],
                 lambda module, frame, label=label: module.calibration_fit(label, frame),
             )
         )

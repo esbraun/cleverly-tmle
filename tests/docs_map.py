@@ -79,6 +79,7 @@ IN_SCOPE: tuple[str, ...] = (
     "tests/docs_impact.py",
     "tests/ci_timings.py",
     "tests/tiers.py",
+    "tests/memory_budget.py",
     "uv.lock",
 )
 
@@ -736,8 +737,14 @@ AREAS: tuple[Area, ...] = (
             "scripts/ci_resources.sh",
             "tests/ci_timings.py",
             "tests/tiers.py",
+            "tests/memory_budget.py",
         ),
         (DEV + "pull-requests.md", DEV + "testing-strategy.md"),
+    ),
+    _area(
+        "the every-cell verification workflow",
+        (".github/workflows/verification.yml",),
+        (DEV + "testing-strategy.md",),
     ),
     _area(
         "pull request workflows and template",

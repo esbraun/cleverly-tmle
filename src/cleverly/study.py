@@ -7237,6 +7237,11 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         -------
         Refusal or None
             The refusal of the first rule that applies.
+
+        Raises
+        ------
+        RuntimeError
+            If the functional's axis has no rule here, which is a defect of this method.
         """
         functional = self.functional
         if functional.longitudinal:
@@ -7272,12 +7277,12 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                 "with external data, use method='atmle', which estimates it.",
                 alternative="Fit method='atmle'.",
             )
-        # An axis with no record of its own.  The test of every axis the functionals
-        # construct fails on this record, so a new axis needs a redirection above.
-        return Refusal(
-            RefusalReason.IMPLEMENTATION_GAP,
-            f"AdaptiveIPTW has no record for the {axis!r} axis.",
-            alternative="Fit method='tmle'.",
+        # Every axis a functional constructs has a branch above, and the test of every
+        # constructed axis holds that.  Reaching this line is a defect in this table, not a
+        # gap a caller can work around, so it raises rather than returning a refusal.
+        raise RuntimeError(
+            f"AdaptiveIPTW has no record for the {axis!r} axis; add a branch to "
+            "IdentifiedEffect._adaptive_iptw_refusal."
         )
 
     def _sequential_methods(

@@ -659,7 +659,13 @@ uniform on 2 to 18, with the size in the outcome. It measures the row-weighted a
 cluster-average estimands, the stacked and DR-TMLE pairs, a fold-evaluated pair at 40 equal
 clusters in 10 folds on $t_{30}$, and the cluster-mean rule of R `tmle`. The [few-cluster study](method-evidence/clustered-few-cluster-tmle.md) measures the
 $t$ reference at 10, 20 and 30 clusters on five fits (in-sample `LTMLE` from 20), and pairs in-sample `LTMLE` with R `ltmle`
-1.3-0 at 20 clusters.
+1.3-0 at 20 clusters. Below those counts the five floor studies set each family's interval floor
+([few clusters](inference.md#few-clusters)): [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md),
+[`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md) and
+[`few-cluster-floor-cross-fitted-ltmle`](method-evidence/few-cluster-floor-cross-fitted-ltmle.md)
+for the measured contrast, and [`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md)
+and [`few-cluster-arm-means-cross-fitted-ltmle`](method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md)
+for the two arm means.
 
 ## What this table says is missing
 

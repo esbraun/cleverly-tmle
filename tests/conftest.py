@@ -30,7 +30,7 @@ import cleverly
 from cleverly.estimators import CTMLE, TMLE
 from cleverly.estimators.ctmle import CTMLEStrategy
 from cleverly.learners import SuperLearner
-from tests import ci_timings, tiers
+from tests import ci_timings, memory_budget, tiers
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -104,6 +104,11 @@ def pytest_configure(config: pytest.Config) -> None:
     timings = os.environ.get(ci_timings.TIMINGS_ENV, "").strip()
     if timings:
         config.pluginmanager.register(TimingRecorder(Path(timings)), "cleverly-ci-timings")
+    # Registered last, so its hook wraps the timing one: a heavy test's wait for the memory lock
+    # is not counted as the test's own time.
+    config.pluginmanager.register(
+        memory_budget.Recorder(os.environ.get(memory_budget.ENV)), "cleverly-memory-budget"
+    )
 
 
 class _GroupSuffix:
@@ -166,8 +171,39 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         items[position] = item
         if slug(item):
             item.add_marker(pytest.mark.xdist_group(slug(item)))
+    _keep_budgeted_studies(config, items)
     _keep_this_tier(config, items)
     _keep_this_shard(config, items)
+
+
+def _keep_budgeted_studies(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """In the all-cells run, deselect the ``verification`` tests of an unbudgeted study.
+
+    The ``verification`` CI job sets ``CLEVERLY_VERIFY_ALL_CELLS=1`` and recomputes the studies
+    the fast tier subsets (:mod:`tests.studies.evidence.verification`).  The fast tier already
+    recomputes every other study whole, so the job runs the budgeted studies' tests alone.
+    """
+    from tests.studies.evidence import verification
+
+    if os.environ.get(verification.ALL_CELLS_ENV) != "1":
+        return
+
+    def slug(item: pytest.Item) -> str | None:
+        callspec = getattr(item, "callspec", None)
+        if callspec is None:
+            return None
+        study = callspec.params.get("study")
+        return str(study.slug) if study is not None else callspec.params.get("slug")
+
+    dropped = [
+        item
+        for item in items
+        if item.get_closest_marker("verification") is not None
+        and slug(item) not in verification.VERIFICATION_BUDGETS
+    ]
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+        items[:] = [item for item in items if item not in set(dropped)]
 
 
 def _keep_this_tier(config: pytest.Config, items: list[pytest.Item]) -> None:

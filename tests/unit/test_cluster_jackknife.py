@@ -54,13 +54,16 @@ REGIMENS = {"never": 0, "always": 1}
 def _point_machinery(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     """Lift the measured point-TMLE refusals so the witnesses reach the jackknife machinery.
 
-    ``few-cluster-floor-tmle`` refuses the option for in-sample ``TMLE`` and defers it for
-    stacked ``TMLE`` (:data:`~cleverly.inference.cluster_jackknife.JACKKNIFE_FAMILY_REFUSALS`).
-    The construction itself is shared with ``LTMLE`` and stays pinned here. A test class with
-    ``shipped_refusals = True`` reads the shipped map.
+    ``few-cluster-floor-tmle`` refuses the option for in-sample ``TMLE``
+    (:data:`~cleverly.inference.cluster_jackknife.JACKKNIFE_FAMILY_REFUSALS`), and
+    ``few-cluster-floor-stacked`` admits stacked ``TMLE`` from 10 clusters
+    (:func:`~cleverly.inference.cluster_jackknife.jackknife_count_refusal`). The construction
+    itself is shared with ``LTMLE`` and stays pinned here at fewer clusters. A test class with
+    ``shipped_refusals = True`` reads the shipped refusals.
     """
     if not getattr(request.cls, "shipped_refusals", False):
         monkeypatch.setattr(cluster_jackknife, "JACKKNIFE_FAMILY_REFUSALS", {})
+        monkeypatch.setattr(tmle_module, "jackknife_count_refusal", lambda *args: None)
 
 
 class RaisingLearner(BaseEstimator, ClassifierMixin):
@@ -673,11 +676,39 @@ class TestTheMeasuredRefusal:
         assert "few-cluster-floor-tmle" in text and "-0.07" in text and "-0.03" in text
         assert error.value.refusal.roadmap == "F28"
 
-    def test_stacked_tmle_waits_for_the_redeclaration(self) -> None:
+    def test_stacked_tmle_takes_the_option_from_ten_clusters(self) -> None:
+        """``few-cluster-floor-stacked`` admits (C) from 10 clusters: a stacked fit at 10 runs,
+        and one at 8 on two folds, whose every fold holds 4 clusters, refuses before any
+        learner with the measured count."""
+        TMLE(cross_fit=True, n_folds=5, cluster_variance="jackknife")
+        result = fit_point(
+            point_frame(10), **glm_learners(cross_fit=True, n_folds=5, cluster_variance="jackknife")
+        )
+        assert result.estimates["ate"].jackknife.failed_refits == ()
+        settings = glm_learners(
+            cross_fit=True,
+            n_folds=2,
+            outcome_learner=RaisingLearner(),
+            treatment_learner=RaisingLearner(),
+            cluster_variance="jackknife",
+        )
         with pytest.raises(CapabilityError) as error:
-            TMLE(cross_fit=True, n_folds=5, cluster_variance="jackknife")
-        assert "redeclared" in str(error.value)
-        assert error.value.refusal.roadmap == "X54"
+            fit_point(point_frame(8), **settings)
+        text = str(error.value)
+        assert error.value.refusal.reason == RefusalReason.INFERENCE_GAP
+        assert "few-cluster-floor-stacked" in text and "The data hold 8." in text
+        assert error.value.refusal.roadmap == "F28"
+
+    def test_mutation_a_count_of_eight_lets_the_eight_cluster_fit_run(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(cluster_jackknife, "STACKED_JACKKNIFE_CLUSTERS", 8)
+        result = fit_point(
+            point_frame(8), **glm_learners(cross_fit=True, n_folds=2, cluster_variance="jackknife")
+        )
+        assert result.estimates["ate"].jackknife.failed_refits == ()
+        assert cluster_jackknife.jackknife_count_refusal("tmle_stacked", 8) is None
+        assert cluster_jackknife.jackknife_count_refusal(None, 4) is None
 
     def test_ltmle_keeps_the_option(self) -> None:
         assert cluster_jackknife.jackknife_family_refusal("ltmle_in_sample") is None
@@ -736,7 +767,7 @@ class TestTheDocstringStatesTheShippedRefusals:
         lifted = {
             name: value
             for name, value in cluster_jackknife.JACKKNIFE_FAMILY_REFUSALS.items()
-            if name != "tmle_stacked"
+            if name != "tmle_in_sample"
         }
         with pytest.raises(AssertionError):
             _tmle_jackknife_paragraph(lifted)

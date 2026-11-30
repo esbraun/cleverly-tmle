@@ -14,8 +14,10 @@ from __future__ import annotations
 import copy
 import functools
 import gc
+import json
 import pickle
 import re
+import subprocess
 import sys
 import tracemalloc
 import warnings
@@ -511,20 +513,66 @@ def test_dropping_arrays_from_the_count_fails_the_lower_bound(
 
 
 def test_the_count_of_a_filled_cache_is_at_most_twice_what_clearing_it_releases() -> None:
-    """The over-count from arrays the answers share with the fit stays within a factor of two."""
+    """The over-count from arrays the answers share with the fit stays within a factor of two.
+
+    The release is measured in a fresh interpreter. Clearing frees only what nothing else in
+    the process shares, and a worker that has filled other results first shares more of it: in
+    one process the ratio was 1.87 alone and 1.94 with two other filled copies alive, and CI's
+    3.11 workers read 2.01 (2026-11-29). A fresh process reads the cache's own release.
+    """
+    completed = subprocess.run(
+        [sys.executable, "-c", f"import {__name__} as module; module._print_release()"],
+        cwd=Path(__file__).resolve().parents[2],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr[-4000:]
+    counted, released, report = json.loads(completed.stdout.strip().splitlines()[-1])
+    # Clearing a filled cache frees its answers, so a release of nothing means nothing was read.
+    assert released > 0, report
+    assert counted <= 2 * released, report
+
+
+def _print_release() -> None:
+    """Fill one result, clear its cache and print the count, the release and the report."""
     tracemalloc.start()
     try:
         result, _ = _filled(_QUICK)
         gc.collect()
         cache = result.assessment_cache
         counted = cache.nbytes
+        start = tracemalloc.take_snapshot()
         before, _ = tracemalloc.get_traced_memory()
         cache.clear()
         gc.collect()
         after, _ = tracemalloc.get_traced_memory()
+        end = tracemalloc.take_snapshot()
     finally:
         tracemalloc.stop()
-    assert counted <= 2 * (before - after)
+    print(json.dumps([counted, before - after, _release_report(counted, start, end)]))
+
+
+def _release_report(counted: int, start: tracemalloc.Snapshot, end: tracemalloc.Snapshot) -> str:
+    """What clearing freed and what was allocated meanwhile, by site, for a failure message.
+
+    The traced totals cannot say whether the cache freed less or something allocated during
+    the window; the sites can.
+    """
+    diff = end.compare_to(start, "lineno")
+    freed = [d for d in diff if d.size_diff < 0]
+    grown = [d for d in diff if d.size_diff > 0]
+
+    def sites(stats: list[tracemalloc.StatisticDiff]) -> str:
+        return "; ".join(f"{d.size_diff:+d} {d.traceback[0]}" for d in stats[:8])
+
+    return (
+        f"counted {counted}, freed {-sum(d.size_diff for d in freed)}, "
+        f"allocated {sum(d.size_diff for d in grown)} on {sys.version.split()[0]} "
+        f"({sys.platform}, {sys.implementation.cache_tag}); "
+        f"freed at {sites(sorted(freed, key=lambda d: d.size_diff))}; "
+        f"allocated at {sites(sorted(grown, key=lambda d: -d.size_diff))}"
+    )
 
 
 def test_the_count_stops_at_a_result_and_counts_a_shared_array() -> None:
