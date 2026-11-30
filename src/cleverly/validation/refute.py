@@ -2810,7 +2810,11 @@ def _validate_generated_eligibility(
     """
     if _is_longitudinal(result):
         return _longitudinal_generated_target(result, estimand, process, name, build=build)
-    _validate_generated_process(process, name)
+    # The learned plasmode (X130) declares no process: its outcome law is learned, so only
+    # the target checks below apply to it.
+    learned = process is None
+    if not learned:
+        _validate_generated_process(process, name)
     if name == "plasmode":
         _validate_plasmode_eligibility(result)
     from ..study import (
@@ -2844,7 +2848,7 @@ def _validate_generated_eligibility(
             reason=RefusalReason.INVALID_DECLARATION,
         )
     data = result.data
-    if data.family != process.family:
+    if not learned and data.family != process.family:
         raise CapabilityError(
             f"{name} cannot replace an original outcome family={data.family!r} with the "
             f"registered {process.family!r} process {type(process).__name__}; declare the "
@@ -2856,7 +2860,7 @@ def _validate_generated_eligibility(
         )
     estimator = result.estimator
     configured_family = getattr(estimator, "family", "auto")
-    if configured_family not in {"auto", process.family}:
+    if not learned and configured_family not in {"auto", process.family}:
         raise CapabilityError(
             f"{name} cannot refit an estimator configured with family={configured_family!r} "
             f"under the declared {process.family!r} process",
@@ -2864,7 +2868,7 @@ def _validate_generated_eligibility(
         )
     q_bounds = getattr(estimator, "q_bounds", None)
     bounded = isinstance(process, BoundedAdjustmentOutcome)
-    if q_bounds is not None and process.family == "gaussian" and not bounded:
+    if not learned and q_bounds is not None and process.family == "gaussian" and not bounded:
         raise CapabilityError(
             f"{name} replaces the outcome with a draw from the registered Gaussian "
             "process, whose support is the whole real line, and this fit declares "
@@ -2882,7 +2886,7 @@ def _validate_generated_eligibility(
             "q_bounds=None",
             reason=RefusalReason.INVALID_DECLARATION,
         )
-    if process.family == "gaussian":
+    if not learned and process.family == "gaussian":
         outcome_learner = getattr(estimator, "outcome_learner", None)
         incompatible_learner = _classification_only_learner(outcome_learner)
         if incompatible_learner is not None:
@@ -2899,7 +2903,7 @@ def _validate_generated_eligibility(
             alternative=NO_ALTERNATIVE,
             roadmap="X82",
         )
-    if getattr(data, "is_continuous_treatment", False):
+    if getattr(data, "is_continuous_treatment", False) and not learned:
         _refuse_continuous_point_target(functional, process, name)
     if getattr(process, "history_effect", 0.0):
         raise CapabilityError(
@@ -2939,7 +2943,7 @@ def _validate_generated_eligibility(
             f"{name} found inconsistent registered target provenance: an MSM on the {axis!r} axis",
             reason=RefusalReason.INVALID_DECLARATION,
         )
-    if axis == "ipsi" and name != "plasmode":
+    if axis == "ipsi" and name not in ("plasmode", "learned_plasmode"):
         raise CapabilityError(
             f"{name} has no truth for an incremental tilt: the tilt multiplies the odds of "
             "the true treatment mechanism, which the held design does not know.",
@@ -2949,7 +2953,11 @@ def _validate_generated_eligibility(
                 "mechanism of its generated law."
             ),
         )
-    if axis == "policy" and name != "plasmode" and getattr(data, "has_missing_treatment", False):
+    if (
+        axis == "policy"
+        and name not in ("plasmode", "learned_plasmode")
+        and getattr(data, "has_missing_treatment", False)
+    ):
         # A policy moves each row's natural arm, and the held design reads the held arm as
         # that natural arm. An unrecorded row has none.
         raise CapabilityError(
@@ -3115,7 +3123,8 @@ def _validate_generated_eligibility(
             reference_code=reference_code,
             **shared,
         )
-    _validate_generated_law(target, process, data, name)
+    if not learned:
+        _validate_generated_law(target, process, data, name)
     return target
 
 
