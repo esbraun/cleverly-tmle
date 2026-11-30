@@ -9,8 +9,9 @@ before the node and every later node at its reference. The estimator assumes no 
 blip: the coefficients are a summary of it, and the intervals do not assume that the blip is linear
 in the features. They target the summary asymptotically, under the conditions of
 [Identification](#identification), positivity among them, and the rate conditions after and
-before the node in [The influence curve](#the-influence-curve); no validation study has measured their coverage
-yet. `StructuralNestedMean` reports the same coefficients only when its linear blip model holds.
+before the node in [The influence curve](#the-influence-curve); no validation study has measured
+their coverage yet. `StructuralNestedMean` reports the same coefficients only when its linear blip
+model holds.
 
 | question | estimator | what it assumes |
 | --- | --- | --- |
