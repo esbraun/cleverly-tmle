@@ -4256,7 +4256,9 @@ family, treatment kind, cross-fitting, inference status, known mechanism, arm co
 covariates per row, minimum event count, and cluster count. Two flags restrict it further: whether
 the row covers an in-sample fit with a learner outside the Donsker classes
 (`in_sample_adaptive`), and whether it covers a missing or censored outcome (`coarsened`). An
-unset axis covers every value. No axis pins a nuisance learner. A cross-fitted fit with another
+unset axis covers every value.
+
+No axis pins a nuisance learner. A cross-fitted fit with another
 learner is covered under the product-rate condition, which no cell measured, and each row's
 sentence says so. The fit still records its learners' fingerprints.
 

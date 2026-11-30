@@ -376,7 +376,9 @@ estimator.
 `cleverly.validation.refute` runs the placebo, `random_common_cause`, `subset`,
 `bootstrap_stability`, and `negative_control_outcome` tests. The placebo and the negative control
 read every blip coefficient and every regimen contrast against 0. The [refutation operations](validation-methods.md#refutation-operations) page gives
-each draw, reference, and witness. The cell SN1 of the
+each draw, reference, and witness.
+
+The cell SN1 of the
 [longitudinal refutation study](method-evidence/refuter-calibration-longitudinal.md) calibrates
 the placebo and negative-control rules on the regimen contrast; its subset row was withdrawn. Its scope is
 intercept-only blips, five folds, two nodes, no censoring, and $n \ge 1000$. The cell ran GLM

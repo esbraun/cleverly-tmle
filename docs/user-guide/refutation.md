@@ -126,7 +126,9 @@ the noise column should leave unchanged. Compare each `mean` (or `SD`, for the s
 A placebo mean far from 0, or a spread ratio far from 1, each with a small p-value (say below 0.05),
 would point to a problem in the analysis. Then run the checks on [Check a fitted
 result](assessment.md), try other learners (the models you pass for the outcome and the treatment)
-or cross-fitting, and run the tests again. The `result` column prints `passed` or `failed` only
+or cross-fitting, and run the tests again.
+
+The `result` column prints `passed` or `failed` only
 where a simulation study or an exact reference backs that test for this kind of fit. Here none does,
 so each prints `no pass or fail` and you compare the numbers as above. The "Verdicts and evidence"
 part of [refutation operations](../technical-reference/validation-methods.md#refutation-operations)
