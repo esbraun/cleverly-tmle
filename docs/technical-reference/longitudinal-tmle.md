@@ -2813,13 +2813,14 @@ initial fits and trains no network. The support key carries the option
 `("joint_learner", "deep_ltmle")`, and `result.diagnostics.nuisance_models().networks` holds each
 fold's epochs and loss curves.
 
-**The fold networks.** The result keeps no fold network: its weights are dropped after
-the fold's predictions, until the fits keep their learners
-([X94](../roadmap.md#x94-pytorch-training-core-and-deep-ltmle)). A trained network is reached
-directly instead, outside `LTMLE`: `cleverly.longitudinal.joint.panel_inputs(data, regimens)`
-returns the tokens, the followers mask and the arms, `TDTransformer.fit_panel` trains one network
-on them, and `build_module()` returns it. That network has seen every unit it predicts for, so
-its predictions are in-sample.
+**The fold networks.** By default the result drops each fold network's weights after the
+fold's predictions. Under `keep_learners=True`, `result.repeats[r].fitted_learners["joint"]`
+holds each draw's networks by the fold each one held out, so network `k` predicts fold `k` out
+of fold ([fitted learners on the result](nuisance-learners.md#fitted-learners-on-the-result)).
+A network is also reached outside `LTMLE`: `cleverly.longitudinal.joint.panel_inputs(data,
+regimens)` returns the tokens, the followers mask and the arms, `TDTransformer.fit_panel` trains
+one network on them, and `build_module()` returns it. That network has seen every unit it
+predicts for, so its predictions are in-sample.
 
 **What the interval rests on.** The second-order remainder is the shipped one: a sum over nodes
 of products of the node-$t$ regression error and the cumulative mechanism error (their

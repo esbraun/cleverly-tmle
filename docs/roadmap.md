@@ -1516,8 +1516,8 @@ It ships for the point-treatment estimators, adaptive TMLE, EP, `DoseResponseTML
 `StructuralNestedMean` and the longitudinal estimators (`LTMLE`, `SDR`, `IPSI`, the sequential
 baselines, the parametric g-formula, `SurvivalCTMLE` and `SurvivalDRTMLE`), whose keys name the
 node, regimen, horizon and cause. `CTMLE`, the continuous-time survival engine and
-`rank_exposures` refuse it. The joint learner of part (c) is filed with the same machinery when
-it ships.
+`rank_exposures` refuse it. The joint learner of part (c) files its fold networks with the same
+machinery, under `"joint"`.
 
 ### X82. Refutation and sensitivity checks for every estimator
 
