@@ -109,21 +109,28 @@ def test_a_targeted_fit_records_every_regression_and_its_mechanism(pseudo: Any) 
     assert learners == ("GLM(family='gaussian')", expected_pseudo, "GLM()")
 
 
-def test_only_rows_calibrated_on_the_corrected_fingerprints_read_them() -> None:
-    # The fingerprint change cannot move a verdict of a longitudinal row calibrated before it,
-    # because every such row leaves the learner axis unrestricted. A longitudinal row that
-    # restricts it must come from a study run on the corrected fingerprints (X82 SL).  The
-    # E-value study (X82 SG) ran after the SL fix merged (#409 before #420), and so did the
-    # band-rank placebo study (X82 SJ, run at 461ef2a2 after #446).
-    from cleverly.validation._interpretation import VERDICT_EVIDENCE
+def test_an_unset_censoring_learner_reads_the_treatment_learner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # X129 PR 4: the fingerprints are a record, and the in-sample gate reads the learners the
+    # fit uses. An unset censoring learner is the treatment learner, as the fit resolves it,
+    # so a GLM treatment learner leaves an in-sample fit inside the Donsker classes.
+    from types import SimpleNamespace
 
-    reading = {
-        row.study[0]
-        for row in VERDICT_EVIDENCE
-        if row.scope.learners is not None and row.scope.nodes not in (None, frozenset({None}))
-    }
-    assert reading <= {
-        "refuter-calibration-longitudinal",
-        "evalue-limit-coverage",
-        "refuter-calibration-band",
-    }
+    import cleverly.validation._interpretation as interpretation
+
+    treatment = GLM()
+    estimator = SimpleNamespace(
+        outcome_learner=GLM(family="gaussian"),
+        pseudo_learner=None,
+        treatment_learner=treatment,
+        censoring_learner=None,
+        competing_learner=None,
+    )
+    data = SimpleNamespace(
+        n_times=1, is_held_node=lambda time: False, has_censoring=True, eliminated=()
+    )
+    monkeypatch.setattr(interpretation, "divided_treatment_at", lambda data, time: None)
+    used = interpretation._longitudinal_learners(estimator, data)
+    assert used[-1] is treatment
+    assert all(interpretation.donsker(learner) for learner in used)

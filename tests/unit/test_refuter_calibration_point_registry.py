@@ -131,10 +131,13 @@ def test_the_study_registers_one_row_per_size_reading() -> None:
         for name, cell in study.CELLS.items()
         for reading in cell.readings
         if INSTRUMENTS[reading] not in WITHDRAWN
+        # T3's placebo cells read the T2 placebo row, since without learner pins the two cells
+        # license the same fits (X129 PR 4).
+        and (name, reading) != ("T3", "placebo")
     }
     found = {(row.instrument, row.study[1].split("/")[1].split("__")[0]) for row in _rows()}
     assert found == expected
-    assert len(_rows()) == 9
+    assert len(_rows()) == 8
 
 
 def test_the_negative_control_floors_are_the_recomputed_counts() -> None:

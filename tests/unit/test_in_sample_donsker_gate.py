@@ -16,6 +16,7 @@ import warnings
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import pytest
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 from sklearn.linear_model import LassoCV, LinearRegression, LogisticRegression
@@ -32,7 +33,8 @@ from cleverly._support import (
 from cleverly.datasets import make_longitudinal
 from cleverly.estimators import CTMLE, DRTMLE, TMLE
 from cleverly.interventions import LearnedRule
-from cleverly.longitudinal import LTMLE, SDR
+from cleverly.longitudinal import LTMLE, SDR, SequentialGComputation
+from cleverly.validation import _interpretation as interpretation
 from tests.studies import support_cases
 
 pytestmark = pytest.mark.xdist_group("in_sample_donsker_gate")
@@ -356,3 +358,162 @@ def test_no_registered_study_label_moves() -> None:
         assert adaptive and all(learner is None for learner in adaptive), (
             f"{case.row} ({case.slug}) reads {adaptive}"
         )
+
+
+def test_an_unset_intermediate_learner_reads_the_treatment_learner() -> None:
+    """Witness (X129 PR 4): the intermediate's mechanism falls back to the treatment learner,
+    as ``TMLE`` resolves it, so an unset one beside a logistic treatment learner is Donsker.
+    Read raw, ``None`` is the default library and reads adaptive."""
+    from types import SimpleNamespace
+
+    treatment = LogisticRegression()
+    estimator = SimpleNamespace(
+        outcome_learner=LinearRegression(), treatment_learner=treatment, intermediate_learner=None
+    )
+    data = SimpleNamespace(
+        known_treatment=None,
+        has_missing_outcome=False,
+        has_missing_treatment=False,
+        has_intermediate=True,
+    )
+    used = _support._point_nuisance_learners(estimator, data)
+    assert used[-1] is treatment
+    assert all(_support.donsker(learner) for learner in used)
+    assert not _support.donsker(None), "control: the raw None would read adaptive"
+
+
+# ------------------------------------------------------------- verdict rows (X129 PR 4)
+
+
+def _point_fit(n: int, **learners: Any) -> Any:
+    rng = np.random.default_rng(3)
+    w = rng.normal(size=(n, 3))
+    a = rng.binomial(1, 1 / (1 + np.exp(-w[:, 0])))
+    y = rng.binomial(1, 1 / (1 + np.exp(-(w[:, 0] + a - 0.5))))
+    frame = pd.DataFrame({"W1": w[:, 0], "W2": w[:, 1], "W3": w[:, 2], "A": a, "Y": y})
+    options = {"n_folds": 5, "random_state": 0, "simultaneous": False, **learners}
+    return TMLE(**options).fit(frame, outcome="Y", treatment="A", covariates=["W1", "W2", "W3"])
+
+
+def _placebo_row() -> Any:
+    """The binary TMLE placebo row of the point refuter study."""
+    (row,) = (
+        row
+        for row in interpretation.VERDICT_EVIDENCE
+        if row.instrument == "placebo"
+        and row.scope.methods == frozenset({"TMLE"})
+        and row.scope.outcome_families == frozenset({"binomial"})
+        and row.scope.nodes == frozenset({None})
+    )
+    return row
+
+
+def _as_placebo(result: Any, row: Any) -> Any:
+    """The configuration ``refute`` reads for a placebo at the row's replicate count."""
+    configuration = interpretation.fit_configuration(result.single(), "ate")
+    return dataclasses.replace(
+        configuration,
+        replicates=next(iter(row.scope.replicates)),
+        placebo_draw=next(iter(row.scope.placebo_draws)),
+    )
+
+
+@pytest.mark.parametrize(
+    "learner",
+    [
+        _forest_q(),
+        make_pipeline(SplineTransformer(n_knots=4), LogisticRegression(max_iter=1000)),
+    ],
+    ids=["forest", "spline pipeline"],
+)
+def test_a_cross_fitted_fit_reads_the_verdict_with_any_learner(learner: Any) -> None:
+    """A cross-fitted fit with a forest, or a pipeline no study ran, reads the row's verdict: the
+    rows pin no learner, and another learner is covered under the rate condition. A learner with
+    no ``get_params`` never reaches a verdict: the fit refuses it as a template it cannot clone."""
+    row = _placebo_row()
+    fit = _as_placebo(_point_fit(2000, outcome_learner=learner, treatment_learner=learner), row)
+    assert row.scope.mismatches(fit) == []
+    assert interpretation.resolve("placebo", row.rule, fit).licensed
+    # Nonzero witness: the same fit in sample has its own mismatches.
+    in_sample = dataclasses.replace(fit, cross_fitting="off", in_sample_adaptive=True)
+    assert "in-sample learner outside the Donsker classes" in row.scope.mismatches(in_sample)
+
+
+def test_an_in_sample_forest_mismatches_and_lasso_does_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An in-sample fit reads the Donsker condition from its learners: a forest is outside the
+    classes and ``LassoCV`` inside. The mutation control makes every learner Donsker."""
+    frame = support_cases.frame(400, y="continuous")
+
+    def reading(outcome: Any) -> bool:
+        result = TMLE(
+            outcome_learner=outcome,
+            treatment_learner=LogisticRegression(max_iter=1000),
+            cross_fit=False,
+            random_state=0,
+            simultaneous=False,
+        ).fit(frame, outcome="Y", treatment="A", covariates=["W1", "W2"])
+        return interpretation.fit_configuration(result.single(), "ate").in_sample_adaptive
+
+    forest = RandomForestRegressor(n_estimators=10, max_depth=3, random_state=0)
+    assert reading(forest)
+    assert not reading(LassoCV(cv=3))
+    monkeypatch.setattr(interpretation, "donsker", lambda learner: True)
+    assert not reading(forest), "control: the flag reads donsker"
+
+
+def test_an_in_sample_sequential_g_computation_stays_descriptive_by_its_inference() -> None:
+    """``SequentialGComputation`` in sample with ``LassoCV`` is Donsker, so no Donsker mismatch
+    reads it; its plug-in inference status keeps every longitudinal row off it."""
+    result = _longitudinal(_sequential(SequentialGComputation, LassoCV(cv=3)))
+    for name, estimate in result.items():
+        configuration = interpretation.fit_configuration(result, name)
+        assert not configuration.in_sample_adaptive
+        assert estimate.inference != "influence_curve"
+        rows = [
+            row
+            for row in interpretation.VERDICT_EVIDENCE
+            if row.scope.nodes is not None and None not in row.scope.nodes
+        ]
+        assert rows
+        for row in rows:
+            assert any(
+                item.startswith("inference status") for item in row.scope.mismatches(configuration)
+            )
+
+
+def test_marginal_bounds_with_a_caller_quantile_learner_match_their_row() -> None:
+    """A caller's quantile and pseudo-outcome learners leave the continuous bound's row
+    covering the fit (X129 PR 4 removed the ``custom_learners`` feature)."""
+    from sklearn.ensemble import GradientBoostingRegressor
+
+    from cleverly.sensitivity import marginal_sensitivity_bounds
+
+    rng = np.random.default_rng(0)
+    n = 8000
+    w = rng.normal(size=(n, 2))
+    a = rng.binomial(1, 1 / (1 + np.exp(-w[:, 0])))
+    y = w[:, 0] + a + rng.normal(size=n)
+    frame = pd.DataFrame({"W1": w[:, 0], "W2": w[:, 1], "A": a, "Y": y})
+    fit = (
+        TMLE(
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            random_state=0,
+            q_bounds=(-12.0, 12.0),
+            n_folds=5,
+        )
+        .fit(frame, outcome="Y", treatment="A", covariates=["W1", "W2"])
+        .single()
+    )
+    bounds = marginal_sensitivity_bounds(
+        fit,
+        1.5,
+        quantile_learner=lambda tau: GradientBoostingRegressor(
+            loss="quantile", alpha=tau, n_estimators=20, max_depth=2, random_state=0
+        ),
+        pseudo_outcome_learner=RandomForestRegressor(n_estimators=10, max_depth=3, random_state=0),
+    )
+    assert bounds.limit_reading is not None
+    assert bounds.limit_reading.licensed, bounds.limit_reading.plain

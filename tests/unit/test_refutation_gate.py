@@ -79,7 +79,6 @@ def _covering_row(instrument: str, rule: str) -> VerdictEvidence:
             estimand_kinds=frozenset({"ate"}),
             outcome_families=frozenset({"gaussian", "binomial"}),
             treatment_kinds=frozenset({"discrete"}),
-            learners=None,
             cross_fitting=frozenset({"off", "folds=2", "folds=3"}),
             inference=frozenset({"influence_curve"}),
             known_mechanism=frozenset({False, True}),
@@ -405,7 +404,8 @@ class TestScopeContainment:
                 estimand_kinds=frozenset({fit.estimand_kind}),
                 outcome_families=frozenset({fit.outcome_family}),
                 treatment_kinds=frozenset({fit.treatment_kind}),
-                learners=frozenset(fit.learners),
+                in_sample_adaptive=False,
+                coarsened=False,
                 cross_fitting=frozenset({fit.cross_fitting}),
                 inference=frozenset({fit.inference}),
                 known_mechanism=frozenset({False}),
@@ -428,15 +428,16 @@ class TestScopeContainment:
 
     def test_the_mutations_are_rejected(self) -> None:
         row, cells = self._row(), self._cells()
-        extra_learner = replace(
-            row, scope=replace(row.scope, learners=row.scope.learners | {"Booster()"})
-        )
+        # The row would cover an in-sample fit with an adaptive learner, which no cell ran.
+        extra_learner = replace(row, scope=replace(row.scope, in_sample_adaptive=True))
         smaller_n = replace(row, scope=replace(row.scope, n_min=row.scope.n_min - 1))
         more_covariates = replace(row, scope=replace(row.scope, covariates_per_row_max=0.5))
         band_draw = replace(
             row, scope=replace(row.scope, placebo_draws=frozenset({"permute", "band_permute"}))
         )
-        for mutated in (extra_learner, smaller_n, more_covariates, band_draw):
+        # The row would cover a missing or censored outcome, which no cell ran.
+        coarsened = replace(row, scope=replace(row.scope, coarsened=True))
+        for mutated in (extra_learner, coarsened, smaller_n, more_covariates, band_draw):
             assert check_scope_containment(mutated, cells)
         without_power = {key: cell for key, cell in cells.items() if key != "p1"}
         assert check_scope_containment(row, without_power)
@@ -469,21 +470,58 @@ class TestScopeContainment:
         assert any("TMLE" in item and "binomial" in item for item in findings)
         assert any("CTMLE" in item and "gaussian" in item for item in findings)
 
-    def test_learners_are_checked_per_fit_not_pooled(self) -> None:
+    def test_the_learners_are_not_an_axis(self) -> None:
+        """X129 PR 4: cells that ran other learners cover the same combination."""
         row, base = self._row(), _fit_configuration()
         other = replace(base, learners=("Ridge()", "Lasso()"))
-        pooled = replace(
-            row,
-            scope=replace(row.scope, learners=frozenset({*base.learners, *other.learners})),
-            study=("study", "s1", "s2", "p1", "p2"),
-        )
         cells = {
-            "s1": CalibrationCell("size", True, base),
-            "s2": CalibrationCell("size", True, other),
-            "p1": CalibrationCell("power", True, base),
-            "p2": CalibrationCell("power", True, other),
+            "s1": CalibrationCell("size", True, other),
+            "p1": CalibrationCell("power", True, other),
         }
-        assert check_scope_containment(pooled, cells)
+        assert check_scope_containment(row, cells) == []
+        assert row.scope.mismatches(other) == []
+
+    def test_an_in_sample_adaptive_fit_mismatches_a_parametric_row(self) -> None:
+        row, base = self._row(), _fit_configuration()
+        adaptive = replace(base, in_sample_adaptive=True)
+        assert row.scope.mismatches(adaptive) == ["in-sample learner outside the Donsker classes"]
+        assert "an in-sample fit with a learner outside the Donsker classes" in (
+            interpretation.plain_mismatches(row.scope, adaptive)
+        )
+
+    def test_a_missing_outcome_fit_mismatches_every_fully_observed_row(self) -> None:
+        # Before X129 PR 4 only the learner fingerprints kept a fit with missing outcomes off
+        # rows whose cells recorded every outcome; an all-logistic fit was covered.  Nonzero
+        # witness: the same fit with every outcome recorded reads no coarsening.
+        frame, _ = make_binary_outcome(n=400, seed=3)
+        missing = frame.copy()
+        dropped = np.random.default_rng(3).random(len(frame)) < 0.2
+        missing.loc[dropped, "Y"] = np.nan
+        missing["R"] = (~dropped).astype(int)
+        frame["R"] = 1
+        configurations = {}
+        for name, data in (("full", frame), ("missing", missing)):
+            design = PointTreatment(
+                outcome="Y", treatment="A", adjustment=("W1", "W2", "W3"), missingness="R"
+            )
+            study = CausalStudy(data, design=design)
+            result = study.identify(ATE()).estimate(
+                outcome_learner=LogisticRegression(max_iter=1000),
+                treatment_learner=LogisticRegression(max_iter=1000),
+                missingness_learner=LogisticRegression(max_iter=1000),
+                n_folds=2,
+                simultaneous=False,
+                random_state=3,
+            )
+            configurations[name] = interpretation.fit_configuration(result, "ate")
+        assert configurations["missing"].coarsened and not configurations["full"].coarsened
+        rows = [row for row in interpretation.VERDICT_EVIDENCE if not row.scope.coarsened]
+        assert rows
+        for row in rows:
+            assert "missing or censored outcomes" in row.scope.mismatches(configurations["missing"])
+            assert "missing or censored outcomes" not in row.scope.mismatches(
+                configurations["full"]
+            )
 
     def test_a_row_at_one_replicate_count_covers_no_other(
         self, monkeypatch: pytest.MonkeyPatch
