@@ -5765,7 +5765,8 @@ def _blip_item(
 
     The support and nuisance reports hold one node fit's report per declared node, and each
     is read by the longitudinal interpreter against that node's fit, then combined as the
-    candidates of an exposure ranking are.  The score report is one frame over every node.
+    candidates of an exposure ranking are.  A nuisance entry's pre-node record is reported
+    and not read by the interpreter.  The score report is one frame over every node.
     """
     interpret = INTERPRETERS[operation]
     if operation in ("support", "nuisance_models"):
@@ -5773,7 +5774,9 @@ def _blip_item(
             operation,
             {
                 label: interpret(
-                    entry["diagnostics"] if operation == "support" else entry, fit, arguments
+                    entry["diagnostics" if operation == "support" else "stage_a"],
+                    fit,
+                    arguments,
                 )
                 for (label, entry), fit in zip(report.items(), result.node_fits, strict=True)
             },

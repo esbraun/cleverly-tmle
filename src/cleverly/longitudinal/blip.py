@@ -37,10 +37,17 @@ from the targeted first-node values and the per-cell residual sums
 each node's residual weighted by the indicators and probabilities through that node.  The
 nodes share one outer split, so the stacked coefficients have one joint covariance.
 
-**What this version fits.**  End-of-study outcomes with censoring at or after each declared
-node.  A unit censored before a declared node leaves part of :math:`H_t` unobserved, and the
-pre-node targeting stage that handles it is not built yet; such a fit is refused before any
-learner.  Survival, competing-risk and repeated outcomes are refused the same way.
+**Censoring before a node.**  A unit censored before node :math:`t` leaves part of
+:math:`H_t` unobserved, and the projection is taken over the law of :math:`H_t` with that
+censoring prevented.  The pre-node stage (``cleverly.longitudinal._prefix``) estimates the
+means of :math:`F = (w\varphi\gamma_t, \mathrm{vech}(w\varphi\varphi^\top))` under that
+law by a TMLE of the censoring-only g-formula over the earlier nodes, starting from the
+targeted node-:math:`t` values, and its curve joins the post-node terms weighted by
+:math:`1/\hat{\bar\pi}_{t-1}`.  The estimated retention reaches only the fluctuation loss
+weights and the curve, never a learner.
+
+**What this version fits.**  End-of-study outcomes, with censoring anywhere.  Survival,
+competing-risk and repeated outcomes are refused before any learner.
 ``docs/technical-reference/blip-projections.md`` gives the derivation, the remainder, the
 refusals and the validation.
 """
@@ -93,10 +100,13 @@ from ..inference.results import (
 )
 from ..learners.crossfit import Folds, _fresh_seed, check_integrity, random_partition
 from ..learners.library import _validate_learner
+from ..learners.super_learner import resolve_learner
 from ..msm import _WEIGHTS_DECLARATION, MSM, check_projection_rank
 from ..provenance import Provenance, fingerprint_array
 from ..provenance import build as provenance_build
+from ..utils.bounds import OutcomeScaler
 from ._blip_features import _Node, _parse_blip_features, _phi
+from ._prefix import PrefixFit, PrefixRetention, fit_prefix_retention, target_prefix
 from .data import LongitudinalData, Repeated
 from .estimator import (
     DEFAULT_LTMLE_G_BOUNDS,
@@ -176,21 +186,6 @@ def _dose_refusal(time: int, node: int) -> Refusal:
         "continuous treatment is not pathwise differentiable (Díaz et al. 2023, Section 4), so "
         "no regular estimator of the projection exists.",
         alternative="Fit a modified treatment policy with LTMLE, or declare the node categorical.",
-    )
-
-
-def _pre_node_refusal(time: int, censored: int) -> Refusal:
-    """The temporary refusal of censoring before a declared node."""
-    return Refusal(
-        RefusalReason.IMPLEMENTATION_GAP,
-        f"{censored} unit(s) are censored before node {time}, so their history H_{time} is "
-        "partly unobserved. The projection is then taken over the law of H_t with censoring "
-        "prevented, and the pre-node targeting stage that estimates it is not built yet.",
-        alternative=(
-            f"Declare only nodes at or before the first censoring node, or fit "
-            f"LTMLE(regimens, msm=MSM(...)) on LongitudinalData.from_node({time})."
-        ),
-        roadmap=_ROW,
     )
 
 
@@ -397,12 +392,17 @@ def _check_weights(values: Any, time: int, n: int) -> FloatArray:
 
 @dataclass(frozen=True)
 class _NodePieces:
-    """What one node's stage-A fit gives the report."""
+    """What one node's fit gives the report.
+
+    ``curve`` is on every row of the full panel, zero on a row not in the study at the node
+    after the pre-node part, with the observation weight multiplied in.
+    """
 
     beta: FloatArray
     alpha: FloatArray
     curve: FloatArray
     gram: FloatArray
+    prefix: PrefixFit | None = None
 
 
 def _node_design(node: BlipNode, phi: FloatArray) -> tuple[tuple[str, ...], dict[str, FloatArray]]:
@@ -425,17 +425,73 @@ def _node_design(node: BlipNode, phi: FloatArray) -> tuple[tuple[str, ...], dict
     return terms, designs
 
 
+def _vech(matrices: FloatArray) -> FloatArray:
+    """``(m, p, p)`` symmetric matrices as their ``(m, p (p + 1) / 2)`` upper triangles."""
+    p = matrices.shape[-1]
+    upper = np.triu_indices(p)
+    return matrices[:, upper[0], upper[1]]
+
+
+def _unvech(vectors: FloatArray, p: int) -> FloatArray:
+    """The ``(m, p, p)`` symmetric matrices of ``(m, p (p + 1) / 2)`` upper triangles."""
+    upper = np.triu_indices(p)
+    out = np.zeros((vectors.shape[0], p, p))
+    out[:, upper[0], upper[1]] = vectors
+    out[:, upper[1], upper[0]] = vectors
+    return out
+
+
+def _components(node: BlipNode) -> tuple[str, ...]:
+    """The names of the pre-node stage's components: :math:`b` per level, then vech(M)."""
+    upper = np.triu_indices(node.p)
+    return (
+        *(f"b[{level}:{feature}]" for level in node.contrasts for feature in node.features),
+        *(f"M[{node.features[i]},{node.features[j]}]" for i, j in zip(*upper, strict=True)),
+    )
+
+
+def _targets(
+    node: BlipNode,
+    phi: FloatArray,
+    weight: FloatArray,
+    values: FloatArray,
+    column: Mapping[str, int],
+) -> FloatArray:
+    """``(n_t, q)`` :math:`F`: :math:`w\\varphi(Q^a - Q^r)` per level, then its vech part.
+
+    The vech part is the upper triangle of :math:`w\\varphi\\varphi^\\top`, row by row.
+    """
+    reference = column[str(node.reference)]
+    scaled = phi * weight[:, None]
+    blocks = [
+        scaled * (values[:, column[str(level)]] - values[:, reference])[:, None]
+        for level in node.contrasts
+    ]
+    blocks.append(_vech(scaled[:, :, None] * phi[:, None, :]))
+    return np.hstack(blocks)
+
+
 def _read_node(
     node: BlipNode,
+    data: LongitudinalData,
+    rows: BoolArray,
     fit: LongitudinalResult,
     phi: FloatArray,
     weight: FloatArray,
+    kappa: FloatArray,
+    prefix: Callable[[FloatArray, FloatArray], PrefixFit] | None = None,
 ) -> _NodePieces:
-    """The coefficients, the reference projection and the curve of one node's fit.
+    """The coefficients, the reference projection and the curve of one node.
 
-    :math:`b = P_n w^{obs} w\\varphi\\gamma^*` and :math:`M = P_n w^{obs} w\\varphi\\varphi^\\top`
-    on the rows of the sub-panel; the curve is
+    Without the pre-node stage, :math:`b = P_n w^{obs} w\\varphi\\gamma^*` and
+    :math:`M = P_n w^{obs} w\\varphi\\varphi^\\top` over the ``n`` rows of the full panel
+    (zero off the rows at risk), and the curve is
     :math:`M^{-1} w^{obs} w\\varphi(\\gamma^* - \\varphi^\\top\\beta + D^a - D^{r})`.
+    With it, ``prefix(targeted, fold_targets)`` runs the stage on :math:`F` and its means give
+    :math:`b` and :math:`M`; the curve is
+    :math:`M^{-1} w^{obs}[D_{pre}(F_\\beta) + \\kappa\\, w\\varphi(D^a - D^r)]` with
+    :math:`\\kappa = 1/\\hat{\\bar\\pi}_{t-1}`.  The observation weights are the full panel's: the
+    sub-panel's renormalisation to mean one over its rows is undone here.
     """
     sub = fit.data
     (msm_fit,) = fit.msm_fits
@@ -443,24 +499,64 @@ def _read_node(
     labels = [cell.label for cell in msm_fit.model.cells]
     column = {label: index for index, label in enumerate(labels)}
     reference = column[str(node.reference)]
-    observation = np.asarray(sub.weights, dtype=float)
-    n = sub.n
-    scaled = phi * (observation * weight)[:, None]
-    gram = scaled.T @ phi / n
-    alpha = np.linalg.solve(gram, scaled.T @ raw[:, reference] / n)
+    observation = np.asarray(data.weights, dtype=float)
+    n, p = data.n, node.p
+    contrasts = node.contrasts
+    differences = [residual[:, column[str(level)]] - residual[:, reference] for level in contrasts]
+    if prefix is None:
+        scaled = phi * (observation[rows] * weight)[:, None]
+        gram = scaled.T @ phi / n
+        alpha = np.linalg.solve(gram, scaled.T @ raw[:, reference] / n)
+        betas, curves = [], []
+        for level, difference in zip(contrasts, differences, strict=True):
+            k = column[str(level)]
+            effect = raw[:, k] - raw[:, reference]
+            beta = np.linalg.solve(gram, scaled.T @ effect / n)
+            bracket = effect - phi @ beta + difference
+            curve = np.zeros((n, p))
+            curve[rows] = np.linalg.solve(gram, (scaled * bracket[:, None]).T).T
+            curves.append(curve)
+            betas.append(beta)
+        return _NodePieces(
+            beta=np.column_stack(betas),
+            alpha=alpha,
+            curve=np.concatenate(curves, axis=1),
+            gram=gram,
+        )
+    targeted = _targets(node, phi, weight, raw, column)
+    if msm_fit.fold_first is not None:
+        fold_targets = np.stack(
+            [_targets(node, phi, weight, values, column) for values in msm_fit.fold_first]
+        )
+    else:
+        untargeted = fit.scaler.unscale_levels(
+            np.column_stack([cell.steps[0].initial for cell in msm_fit.fits])
+        )
+        fold_targets = _targets(node, phi, weight, untargeted, column)[None]
+    stage = prefix(targeted, fold_targets)
+    levels = len(contrasts)
+    b = stage.means[: levels * p].reshape(levels, p)
+    gram = _unvech(stage.means[None, levels * p :], p)[0]
+    spread = _unvech(stage.curve[:, levels * p :], p)
+    # The reference projection is a point value with no interval: here the projection of the
+    # targeted reference arm weighted by the inverse retention before the node.
+    scaled = phi * (observation[rows] * weight * kappa)[:, None]
+    alpha = np.linalg.solve(scaled.T @ phi / n, scaled.T @ raw[:, reference] / n)
     betas, curves = [], []
-    for level in node.contrasts:
-        k = column[str(level)]
-        effect = raw[:, k] - raw[:, reference]
-        beta = np.linalg.solve(gram, scaled.T @ effect / n)
-        bracket = effect - phi @ beta + residual[:, k] - residual[:, reference]
-        curves.append(np.linalg.solve(gram, (scaled * bracket[:, None]).T).T)
+    for l, difference in enumerate(differences):
+        beta = np.linalg.solve(gram, b[l])
+        pre = stage.curve[:, l * p : (l + 1) * p] - spread @ beta
+        post = np.zeros((n, p))
+        post[rows] = phi * (weight * kappa * difference)[:, None]
+        bracket = observation[:, None] * (pre + post)
+        curves.append(np.linalg.solve(gram, bracket.T).T)
         betas.append(beta)
     return _NodePieces(
         beta=np.column_stack(betas),
         alpha=alpha,
         curve=np.concatenate(curves, axis=1),
         gram=gram,
+        prefix=stage,
     )
 
 
@@ -525,11 +621,14 @@ class BlipProjection:
     outcome_learner : learner or None, default=None
         The regression at the last node of each sub-panel.  ``None`` fits a Super Learner.
     pseudo_learner : learner or None, default=None
-        The regression of every earlier pseudo-outcome.  ``None`` takes ``outcome_learner``.
+        The regression of every earlier pseudo-outcome, and of the pre-node stage's components
+        through the nodes before a declared node, which it fits as real-valued targets on
+        their scaled range.  ``None`` takes ``outcome_learner``.
     treatment_learner : learner or None, default=None
         The treatment mechanism at each node after a declared one.
     censoring_learner : learner or None, default=None
-        The censoring mechanism.
+        The censoring mechanism, after a declared node and, on the full panel, before it.
+        ``None`` takes ``treatment_learner``.
     competing_learner : learner or None, default=None
         The eliminated-cause mechanism, as :class:`~cleverly.longitudinal.LTMLE` reads it.
     n_folds : int, default=10
@@ -609,6 +708,8 @@ class BlipProjection:
     _frozen_folds: Folds | None = None
     #: The seed of a refit's split and default learners, in place of ``random_state``.
     _frozen_seed: int | None = None
+    #: Run the pre-node stage at every node after the first, censored before it or not.
+    _prefix_always: bool = False
 
     def __init__(
         self,
@@ -813,6 +914,7 @@ class BlipProjection:
         fit_seed = self._fit_seed()
         folds = self._folds(prepared, fit_seed)
         check_integrity(folds, cluster=prepared.cluster)
+        prefixed = self._prefixed(prepared, nodes)
         classification = classify_blip_fit(
             self,
             prepared,
@@ -820,14 +922,46 @@ class BlipProjection:
             cross_fitted=not folds.is_single,
             nodes=tuple(node.time for node in nodes),
             covariate_features=reads_covariates,
-            pre_node_censoring=False,
+            pre_node_censoring=any(_censored_before(prepared, node.time) for node in nodes),
         )
+        retention = (
+            fit_prefix_retention(
+                prepared,
+                folds,
+                max(prefixed) - 1,
+                learner=resolve_learner(
+                    self.censoring_learner,
+                    task="classification",
+                    n_folds=self.learner_folds,
+                    random_state=fit_seed,
+                    fallback=self.treatment_learner,
+                ),
+                g_bounds=tuple(self.g_bounds),  # type: ignore[arg-type]
+                n_jobs=self.n_jobs,
+            )
+            if prefixed
+            else None
+        )
+        q_bounds = self._inner_q_bounds(prepared, folds)
         node_fits: list[LongitudinalResult] = []
         pieces: list[_NodePieces] = []
         for node, phi, weight in zip(nodes, phis, node_weights, strict=True):
-            fit = self._fit_node(prepared, node, references, phi, weight, folds, fit_seed)
+            rows = _rows_at(prepared, node.time)
+            kappa = (
+                1.0 / retention.through(node.time - 1)[rows]
+                if retention is not None and node.time in prefixed
+                else np.ones(int(rows.sum()))
+            )
+            fit = self._fit_node(
+                prepared, node, references, phi, weight * kappa, folds, fit_seed, q_bounds
+            )
             node_fits.append(fit)
-            pieces.append(_read_node(node, fit, phi, weight))
+            stage = (
+                self._prefix_stage(prepared, folds, retention, rows, node, fit_seed)
+                if retention is not None and node.time in prefixed
+                else None
+            )
+            pieces.append(_read_node(node, prepared, rows, fit, phi, weight, kappa, stage))
         status = precedent_status(tuple(fit.inference_status for fit in node_fits))
         estimates = self._estimates(prepared, nodes, pieces, status, classification)
         config = BlipConfig(
@@ -851,6 +985,8 @@ class BlipProjection:
             node_fits=tuple(node_fits),
             coefficients=tuple(piece.beta for piece in pieces),
             reference_projection=tuple(piece.alpha for piece in pieces),
+            prefix_fits=tuple(piece.prefix for piece in pieces),
+            retention=retention,
             provenance=self._provenance(prepared, folds),
             simultaneous=self._bands(estimates, prepared, status, classification),
             estimator=self._template(),
@@ -903,9 +1039,6 @@ class BlipProjection:
                     f"two levels of node {node.time} print alike ({list(node.levels)}), so "
                     "their cells cannot be named apart"
                 )
-            censored = int(np.count_nonzero(~data.uncensored_through(node.time - 1)))
-            if censored:
-                raise CapabilityError.from_refusal(_pre_node_refusal(node.time, censored))
         return nodes, layouts, references
 
     def _evaluate(
@@ -947,8 +1080,14 @@ class BlipProjection:
         weight: FloatArray,
         folds: Folds,
         seed: int,
+        q_bounds: tuple[float, float] | None,
     ) -> LongitudinalResult:
-        """Stage A of one node: the pooled working-model TMLE on the node's sub-panel."""
+        """Stage A of one node: the pooled working-model TMLE on the node's sub-panel.
+
+        ``weight`` is the working model's cell weight, :math:`w_t\\kappa`: it reaches the
+        stacked fluctuation's loss weight and no learner.  ``q_bounds`` is the full panel's
+        outcome scale (:meth:`_inner_q_bounds`).
+        """
         sub, rows = data.from_node(node.time)
         later = references[node.time :]
         regimens = {str(level): [level, *later] for level in node.levels}
@@ -979,7 +1118,7 @@ class BlipProjection:
             n_folds=folds.n_folds,
             learner_folds=self.learner_folds,
             g_bounds=self.g_bounds,
-            q_bounds=self.q_bounds,
+            q_bounds=q_bounds,
             alpha=self.alpha,
             max_iter=self.max_iter,
             tol=self.tol,
@@ -1009,6 +1148,68 @@ class BlipProjection:
                 )
             ) from error
 
+    def _prefixed(self, data: LongitudinalData, nodes: Sequence[BlipNode]) -> tuple[int, ...]:
+        """The declared nodes that run the pre-node stage: those with a unit censored before.
+
+        ``_prefix_always`` runs it at every node after the first, which the reductions of the
+        exact-law tests read: with no censoring before the node it returns the sample means.
+        """
+        return tuple(
+            node.time
+            for node in nodes
+            if node.time > 1 and (self._prefix_always or _censored_before(data, node.time))
+        )
+
+    def _inner_q_bounds(self, data: LongitudinalData, folds: Folds) -> tuple[float, float] | None:
+        """The outcome scale every node's fit runs on: the full panel's.
+
+        A declared ``q_bounds`` passes through.  In sample, a continuous outcome's scale is the
+        full panel's padded observed range, so that every sub-panel, its fold values and the
+        pre-node stage read one scale.  Cross-fitted with no declaration it stays ``None``, and
+        each node's fit refuses as :class:`~cleverly.longitudinal.LTMLE` does.
+        """
+        if self.q_bounds is not None or data.family == "binomial" or not folds.is_single:
+            return self.q_bounds
+        scaler = OutcomeScaler.from_outcome(data.observed_outcomes(), None)
+        return (float(scaler.lower), float(scaler.upper))
+
+    def _prefix_stage(
+        self,
+        data: LongitudinalData,
+        folds: Folds,
+        retention: PrefixRetention,
+        rows: BoolArray,
+        node: BlipNode,
+        seed: int,
+    ) -> Callable[[FloatArray, FloatArray], PrefixFit]:
+        """The pre-node stage of ``node``, as a function of :math:`F_n` and the fold targets."""
+        learner = resolve_learner(
+            self.pseudo_learner,
+            task="regression",
+            n_folds=self.learner_folds,
+            random_state=seed,
+            fallback=self.outcome_learner,
+        )
+
+        def run(targeted: FloatArray, fold_targets: FloatArray) -> PrefixFit:
+            return target_prefix(
+                data,
+                folds,
+                retention,
+                targeted,
+                fold_targets,
+                rows,
+                node.time,
+                components=_components(node),
+                learner=learner,
+                alpha=self.alpha,
+                max_iter=self.max_iter,
+                tol=self.tol,
+                n_jobs=self.n_jobs,
+            )
+
+        return run
+
     def _estimates(
         self,
         data: LongitudinalData,
@@ -1021,16 +1222,13 @@ class BlipProjection:
         support = support_for(classification, status, df)
         estimates: dict[str, ParameterEstimate] = {}
         for node, piece in zip(nodes, pieces, strict=True):
-            rows = _rows_at(data, node.time)
             for l, level in enumerate(node.contrasts):
                 for k, feature in enumerate(node.features):
                     name = blip_name(node, level, feature)
-                    curve = np.zeros(data.n)
-                    curve[rows] = piece.curve[:, l * node.p + k]
                     estimates[name] = make_estimate(
                         name,
                         float(piece.beta[k, l]),
-                        curve,
+                        np.array(piece.curve[:, l * node.p + k]),
                         n=data.n,
                         cluster=data.cluster,
                         scale="difference",
@@ -1182,6 +1380,11 @@ class BlipProjection:
         )
 
 
+def _censored_before(data: LongitudinalData, time: int) -> bool:
+    """Whether some unit is censored before node ``time``."""
+    return bool(np.any(~data.uncensored_through(time - 1)))
+
+
 def _rows_at(data: LongitudinalData, time: int) -> BoolArray:
     """The rows in the study at ``time``: those :meth:`LongitudinalData.from_node` keeps."""
     return np.asarray(
@@ -1229,6 +1432,12 @@ class BlipProjectionResult:
         Joint bands over every coefficient.
     fit_warnings : tuple of FitWarning
         The package warnings the fit raised, in first-seen order.
+    prefix_fits : tuple of PrefixFit or None
+        Each declared node's pre-node stage, ``None`` at a node with no unit censored before
+        it, where :math:`b` and :math:`M` are sample means.
+    retention : PrefixRetention or None
+        The full panel's retention at the nodes before the last node with a pre-node stage,
+        ``None`` when no node has one.
 
     Attributes
     ----------
@@ -1253,6 +1462,8 @@ class BlipProjectionResult:
     label: str
     simultaneous: SimultaneousBands | None = None
     fit_warnings: tuple[FitWarning, ...] = ()
+    prefix_fits: tuple[PrefixFit | None, ...] = ()
+    retention: PrefixRetention | None = None
     assessment_cache: AssessmentCache = field(
         default_factory=AssessmentCache, init=False, repr=False
     )
@@ -1561,11 +1772,13 @@ class BlipProjectionResult:
         -------
         dict
             By reported node, the stage-A fit's longitudinal diagnostics and the smallest
-            bounded cumulative probability of each cell.
+            bounded cumulative probability of each cell.  A node whose earlier censoring was
+            fitted also reports ``smallest_retention``: the smallest bounded
+            :math:`\\hat{\\bar\\pi}_{t-1}` over the units observed at the node.
         """
         report: dict[str, Any] = {}
         for declared, fit in zip(self.config.nodes, self.node_fits, strict=True):
-            report[f"node {declared.time} ({declared.treatment})"] = {
+            entry: dict[str, Any] = {
                 "diagnostics": fit.diagnostics.support(),
                 "smallest_cumulative": {
                     cell.regimen.label: float(np.min(cell.cumulative[cell.cumulative > 0.0]))
@@ -1574,20 +1787,63 @@ class BlipProjectionResult:
                     for cell in fit.msm_fits[0].fits
                 },
             }
+            if self.retention is not None and declared.time > 1:
+                rows = _rows_at(self.data, declared.time)
+                kappa = self.retention.through(declared.time - 1)[rows]
+                entry["smallest_retention"] = float(np.min(kappa)) if kappa.size else float("nan")
+            report[f"node {declared.time} ({declared.treatment})"] = entry
         return report
 
     def nuisance_report(self) -> dict[str, Any]:
-        """Each node's stage-A learner diagnostics.
+        """Each node's stage-A learner diagnostics, and its pre-node stage's record.
 
         Returns
         -------
         dict
-            By reported node, the nuisance-model report of its stage-A fit.
+            By reported node, ``"stage_a"``: the nuisance-model report of its stage-A fit;
+            and ``"pre_node"``: per earlier node :math:`s`, the share of the rows at risk
+            whose initial value of each component was clipped, the components regressed and
+            targeted (a component constant over the rows at risk is neither), and whether
+            the retention factor at :math:`s` was ``"fitted"``, declared ``"known"`` or
+            ``"constant"`` (no unit was censored).
+            ``"pre_node"`` is empty for a node that ran no pre-node stage.
         """
-        return {
-            f"node {declared.time} ({declared.treatment})": fit.diagnostics.nuisance_models()
-            for declared, fit in zip(self.config.nodes, self.node_fits, strict=True)
-        }
+        report: dict[str, Any] = {}
+        prefixes = self.prefix_fits or (None,) * len(self.node_fits)
+        for declared, fit, stage in zip(self.config.nodes, self.node_fits, prefixes, strict=True):
+            record: dict[str, Any] = {}
+            if stage is not None:
+                record = {
+                    f"s={s}": {
+                        "clipped_shares": dict(
+                            zip(
+                                stage.components,
+                                map(float, stage.clipped_shares[s - 1]),
+                                strict=True,
+                            )
+                        ),
+                        "regressed": [
+                            name
+                            for name, fixed in zip(stage.components, stage.constant, strict=True)
+                            if not fixed
+                        ],
+                        "retention": self._retention_kind(s),
+                    }
+                    for s in range(1, declared.time)
+                }
+            report[f"node {declared.time} ({declared.treatment})"] = {
+                "stage_a": fit.diagnostics.nuisance_models(),
+                "pre_node": record,
+            }
+        return report
+
+    def _retention_kind(self, node: int) -> str:
+        """Whether the retention factor at ``node`` was fitted, declared known or constant."""
+        if self.retention is not None and node in self.retention.known_nodes:
+            return "known"
+        if self.retention is not None and node in self.retention.constant_nodes:
+            return "constant"
+        return "fitted"
 
     def score_report(self, tolerance: float | None = None) -> Any:
         """Every stacked node score of every node's fit, against its tolerance.
@@ -1601,30 +1857,65 @@ class BlipProjectionResult:
         Returns
         -------
         dataframe
-            One row per declared node, sub-node and working-model term: the stacked score,
-            the tolerance, whether the solve converged and whether the score is within the
-            tolerance.
+            One row per declared node, stage, sub-node and term: the stacked score, the
+            tolerance, whether the solve converged and whether the score is within the
+            tolerance.  Stage ``"A"`` rows are the working-model scores of the sub-panel
+            fit, by sub-node; stage ``"B"`` rows are the pre-node scores, by earlier node
+            :math:`s` and component of :math:`F`, on the components' ``[0, 1]`` scale.
         """
         rows: dict[str, list[Any]] = {
             key: []
-            for key in ("node", "sub_node", "term", "score", "tolerance", "converged", "passed")
+            for key in (
+                "node",
+                "stage",
+                "sub_node",
+                "term",
+                "score",
+                "tolerance",
+                "converged",
+                "passed",
+            )
         }
         tolerance = float(self.estimator.tol if tolerance is None else tolerance)
-        for declared, fit in zip(self.config.nodes, self.node_fits, strict=True):
+
+        def add(node: int, stage: str, sub_node: int, term: str, score: float, done: bool) -> None:
+            rows["node"].append(node)
+            rows["stage"].append(stage)
+            rows["sub_node"].append(sub_node)
+            rows["term"].append(term)
+            rows["score"].append(score)
+            rows["tolerance"].append(tolerance)
+            rows["converged"].append(done)
+            rows["passed"].append(done and abs(score) <= tolerance)
+
+        prefixes = self.prefix_fits or (None,) * len(self.node_fits)
+        for declared, fit, prefix in zip(self.config.nodes, self.node_fits, prefixes, strict=True):
             (msm_fit,) = fit.msm_fits
             depth = len(msm_fit.nodes)
             for index, fluctuation in enumerate(msm_fit.nodes):
                 scores = np.atleast_1d(np.asarray(fluctuation.score, dtype=float))
                 for term, score in zip(msm_fit.model.terms, scores, strict=True):
-                    rows["node"].append(declared.time)
-                    rows["sub_node"].append(depth - index)
-                    rows["term"].append(term)
-                    rows["score"].append(float(score))
-                    rows["tolerance"].append(tolerance)
-                    rows["converged"].append(bool(fluctuation.converged))
-                    rows["passed"].append(
-                        bool(fluctuation.converged) and abs(float(score)) <= tolerance
+                    add(
+                        declared.time,
+                        "A",
+                        depth - index,
+                        term,
+                        float(score),
+                        bool(fluctuation.converged),
                     )
+            if prefix is None:
+                continue
+            for s, stacked in enumerate(prefix.nodes, start=1):
+                if stacked is None:
+                    continue
+                active = [
+                    name
+                    for name, fixed in zip(prefix.components, prefix.constant, strict=True)
+                    if not fixed
+                ]
+                scores = np.atleast_1d(np.asarray(stacked.score, dtype=float))
+                for term, score in zip(active, scores, strict=True):
+                    add(declared.time, "B", s, term, float(score), bool(stacked.converged))
         return self.data.frame_like(rows)
 
     def truncation_report(

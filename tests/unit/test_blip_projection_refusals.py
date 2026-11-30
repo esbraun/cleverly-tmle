@@ -153,19 +153,15 @@ def test_horizons_and_eliminate_are_not_built_yet() -> None:
     assert error.refusal.roadmap == "X99"
 
 
-def test_censoring_before_a_declared_node_is_the_temporary_refusal() -> None:
+def test_censoring_before_a_declared_node_runs_the_pre_node_stage() -> None:
+    """No longer refused (X99 PR 2): node 2 runs the pre-node stage, node 1 does not."""
     frame = _frame(censoring=True)
-    error = _refused(
-        lambda: _estimator().fit(frame, censoring=["C1", "C2"], **COLUMNS),
-        RefusalReason.IMPLEMENTATION_GAP,
-    )
-    assert error.refusal.roadmap == "X99"
-    assert "censored before node 2" in str(error.refusal.condition)
-    # Node 1 alone sees its censoring after the node, which the projection already handles.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        result = _estimator(nodes=[1]).fit(frame, censoring=["C1", "C2"], **COLUMNS)
-    assert list(result) == ["blip_projection[A1:1.0:intercept]"]
+        result = _estimator().fit(frame, censoring=["C1", "C2"], **COLUMNS)
+    assert result.prefix_fits[0] is None
+    assert result.prefix_fits[1] is not None
+    assert result.retention is not None and result.retention.factors.shape[1] == 1
 
 
 @pytest.mark.parametrize(

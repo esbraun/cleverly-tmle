@@ -375,7 +375,7 @@ def test_m7_a_cell_specific_weight_moves_the_projection(monkeypatch: pytest.Monk
     edit = (
         "beta = np.linalg.solve(gram, scaled.T @ effect / n)",
         "beta = np.linalg.solve(gram, (scaled.T @ raw[:, k]"
-        " - (phi * observation[:, None]).T @ raw[:, reference]) / n)",
+        " - (phi * observation[rows][:, None]).T @ raw[:, reference]) / n)",
     )
     mutate(monkeypatch, module, module, "_read_node", [edit])
     law = laws.law_p()
