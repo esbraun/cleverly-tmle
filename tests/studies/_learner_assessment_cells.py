@@ -1,6 +1,6 @@
 """One sample of each cell of the X130 Part A study (``learner-assessment-point``).
 
-Plan section 5, "Cells" (X130 rev 30, plans repository). Each function runs the tool under
+Plan section 5, "Cells" (X130 rev 32, plans repository). Each function runs the tool under
 test on one sample and returns plain numbers, so the study's driver can pool them and the
 pilot can time them:
 

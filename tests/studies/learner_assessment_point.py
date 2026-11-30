@@ -5,7 +5,7 @@ nuisance learners: the subsample ladder of :func:`cleverly.refute` (``subset`` a
 fractions) and the training-size drift of ``result.diagnostics.learners()``. The study checks
 that each reading says what its documentation says: on a pipeline known to fail it moves, and on
 one known to work it does not move more than the docs state. It validates the tools, not the
-learners (X130 plan rev 30, section 5, plans repository).
+learners (X130 plan rev 32, section 5, plans repository).
 
 **The law** (L1). ``W = (W1, ..., W4, B1, B2)``, four standard normal covariates and two fair
 coins. ``logit P(A = 1 | W) = -0.3 + 1.1 (1.2 W1 - 1.0 W2 + 0.8 B1 + 1.2 W3 B2 - 0.6 W3)``.

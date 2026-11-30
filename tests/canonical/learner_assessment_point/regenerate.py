@@ -4,7 +4,7 @@ A declared run passes ``--output`` (an empty scratch directory outside the repos
 optionally ``--jobs`` and ``--fresh``, and nothing else. :mod:`tests.canonical.declared_run`
 describes the guard, the run log and the copy into this directory. The study has no
 comparator, so the run starts no container. The design is
-:mod:`tests.studies.learner_assessment_point` (X130 plan rev 31, section 5).
+:mod:`tests.studies.learner_assessment_point` (X130 plan rev 32, section 5).
 
 Smoke. ``python -m tests.canonical.learner_assessment_point.regenerate --property-smoke 0.02
 --output DIR`` runs the property phase through the shared driver's own property step on the
@@ -24,6 +24,12 @@ Red-cell reading (declared before any run).
 * The diagnostic rows (the ladder's rungs, the drift counts at ``tau``, P-mis's blind-spot
   record, the base fits, P-slow's direct simulation) gate nothing; the evidence page prints
   them as readings.
+* P-slow's entry (i) (its bias interval at ``n = 1000`` wholly outside the bias band, and the
+  effect-scale bias falling from 1000 to 4000) and entry (ii) (the study code's mean
+  ``Delta(1/2)`` on its tuning set excluding 0 on the predicted side) are printed. If either
+  fails, the evidence page says that P-slow's direct simulation does not show a vanishing
+  remainder that matters at ``n = 1000``, and its drift readings are described as those of a
+  pipeline of unestablished status; nothing gates on them either way.
 * No threshold, count, law, pipeline, learner, fold count or seed moves after a verdict is seen.
   No rerun buys a pass.
 """

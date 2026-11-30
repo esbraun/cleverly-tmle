@@ -1,6 +1,6 @@
 """The declared rules of the X130 Part A study (``learner-assessment-point``).
 
-Plan section 5, "Cells" (X130 rev 30, plans repository). Part A's study is cells 2 and 3 on
+Plan section 5, "Cells" (X130 rev 32, plans repository). Part A's study is cells 2 and 3 on
 law L1 at ``n = 1000``, plus P-slow's direct simulation at ``n = 1000`` and ``n = 4000``. Each
 rule is a pure function of pooled per-sample numbers, so the design test checks it on synthetic
 rows before any run and the registration reads the same code.
@@ -178,7 +178,11 @@ def rejection_interval(rejected: int, total: int) -> Interval:
 
 
 def separation(ok_rejected: int, ok_total: int, ins_rejected: int, ins_total: int) -> bool:
-    """Cell 2's rule: P-ins's rate is at least the floor and its interval clears P-ok's."""
+    """Cell 2's rule: P-ins's rate is at least the floor and its interval clears P-ok's.
+
+    The counts are upward rejections only (``rho > 1`` and the test rejects): P-ins's failure is
+    an SE short of the pipeline's spread, which moves ``rho`` up.
+    """
     if ok_total == 0 or ins_total == 0:
         return False
     ok = rejection_interval(ok_rejected, ok_total)
@@ -213,7 +217,8 @@ def slope_rule(
 
     Both readings are demeaned within each pipeline (a pipeline fixed effect), so the slope reads
     agreement data set by data set and not the difference of the pipelines' means. The rule holds
-    when the slope's 95% interval lies above 0. Its mutation control is
+    when the slope's 95% interval, from a heteroskedasticity-robust (HC1) standard error on
+    ``N - G - 1`` degrees of freedom, lies above 0. Its mutation control is
     :func:`permuted_pass_share`.
     """
     x = np.asarray(study, dtype=float).copy()
@@ -228,7 +233,10 @@ def slope_rule(
     slope = float(np.sum(x * y) / sxx)
     df = x.size - levels.size - 1
     residual = y - slope * x
-    stderr = float(np.sqrt(np.sum(residual * residual) / df / sxx))
+    # HC1: the pipelines' Delta spread differs several-fold, so the OLS SE would understate the
+    # slope's spread and let the permutation control pass too often (re-review M1).
+    scale = x.size / df
+    stderr = float(np.sqrt(scale * np.sum(x * x * residual * residual)) / sxx)
     half = float(stats.t.ppf(0.975, df) * stderr)
     return {
         "slope": slope,

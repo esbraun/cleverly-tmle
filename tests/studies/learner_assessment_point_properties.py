@@ -1,7 +1,7 @@
 """The property families of the X130 Part A study (``learner-assessment-point``).
 
 Four families, each read in :func:`summarize_properties` by the declared rules of
-:mod:`tests.studies._learner_assessment_rules` (X130 plan rev 30, section 5):
+:mod:`tests.studies._learner_assessment_rules` (X130 plan rev 32, section 5):
 
 - ``learner_ladder`` (cell 2): one row per data set and rung, ``estimate`` = ``rho``, ``rejected``
   = the rung's two-sided 5% test. ``P-ins__top`` carries the separation rule and
@@ -118,7 +118,7 @@ def _ladder_rows(pipeline: str, index: int, requested: int, stream: str) -> list
             _row(
                 LADDER_FAMILY,
                 "P-ok__scaled_top",
-                "control",
+                "positive",
                 index,
                 requested,
                 truth=1.0,
@@ -326,9 +326,11 @@ def separation_holds(rows: pd.DataFrame) -> bool:
     """Cell 2's rule on the committed rows."""
     ok = _cell(rows, LADDER_FAMILY, "P-ok__top")
     ins = _cell(rows, LADDER_FAMILY, "P-ins__top")
-    return rules.separation(
-        int(ok["rejected"].sum()), len(ok), int(ins["rejected"].sum()), len(ins)
-    )
+
+    def upward(cell: pd.DataFrame) -> int:
+        return int(((cell["rejected"] == 1) & (cell["estimate"] > 1.0)).sum())
+
+    return rules.separation(upward(ok), len(ok), upward(ins), len(ins))
 
 
 def scaled_holds(rows: pd.DataFrame) -> bool:

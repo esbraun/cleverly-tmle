@@ -2,7 +2,7 @@
 
 Each rule of :mod:`tests.studies._learner_assessment_rules` is checked on synthetic numbers, with
 a witness that the rule can fail, and the study's cells, counts and budget are checked against
-X130 plan rev 30, section 5.
+X130 plan rev 32, section 5.
 """
 
 from __future__ import annotations
@@ -250,7 +250,7 @@ def _synthetic_rows(*, flip_tool: bool = False, ins_rate: float = 0.9) -> pd.Dat
                 add(
                     study.LADDER_FAMILY,
                     "P-ok__scaled_top",
-                    "control",
+                    "positive",
                     index,
                     total,
                     truth=1.0,
@@ -373,3 +373,20 @@ def test_the_summary_reads_synthetic_rows() -> None:
     flipped = properties.summarize_properties(_synthetic_rows(flip_tool=True))
     flipped = flipped.set_index(["property", "cell"])
     assert not flipped.loc[(study.TUNING_FAMILY, "P-slow__tool"), "passed"]
+
+
+def test_the_slope_control_holds_with_unequal_spreads() -> None:
+    """With P-slow's spread several times P-ok's, the robust SE keeps the control near 2.5%."""
+    rng = np.random.default_rng(6)
+    groups = ["P-slow"] * 200 + ["P-ok"] * 200
+    own = np.concatenate([rng.normal(0.15, 0.45, 200), rng.normal(0.0, 0.05, 200)])
+    tool = own + np.concatenate([rng.normal(0, 0.06, 200), rng.normal(0, 0.06, 200)])
+    assert rules.slope_rule(tool, own, groups)["passed"]
+    assert rules.permuted_pass_share(tool, own, groups) <= 0.06
+
+
+def test_separation_counts_upward_rejections_only() -> None:
+    rows = _synthetic_rows()
+    ins = rows["cell"] == "P-ins__top"
+    rows.loc[ins, "estimate"] = 0.5  # rejections below 1 are not the failure P-ins shows
+    assert not properties.separation_holds(rows)
