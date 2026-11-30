@@ -35,6 +35,7 @@ import pandas as pd
 from tests.parallel import STUDY_JOBS
 from tests.studies import _learner_assessment_rules as rules
 from tests.studies import learner_assessment_point as study
+from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence import property_verdicts
 from tests.studies.evidence.properties import REPLICATE_COLUMNS
 from tests.studies.evidence.property_verdicts import (
@@ -399,8 +400,71 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     return finish(summary, rates)
 
 
+# ---- the declared rules of the failure accounting --------------------------------------------
+
+
+def _verdict_read(ctx: Any, row: pd.Series) -> pf.Judged:
+    passed = bool(row["passed"])
+    return pf.Judged(0.0 if passed else -1.0, passed)
+
+
+def _reads(*cells: tuple[str, str]) -> pf.Reads:
+    return lambda ctx, row: list(cells)
+
+
+def _rules() -> tuple[pf.FamilyRule, ...]:
+    # Not accountable (rev 3 section 2): each gated row reads a rule across cells (a pair of
+    # Clopper-Pearson intervals, an exact arithmetic identity, a paired slope), and a lost data
+    # set has no candidate value the study can defend, so a row whose cells lost one is red at
+    # any bound. ``FAILURE_BOUND`` is 0 in any case.
+    ladder = pf.FamilyRule(
+        families=frozenset({LADDER_FAMILY}),
+        shared="summarize_properties",
+        clauses=(
+            pf.unaccountable_clause(
+                "separation of P-ins from P-ok at the top rung",
+                statistic="two Clopper-Pearson rejection intervals and a floor",
+                read=_verdict_read,
+                applies=pf.cells("P-ins__top"),
+                reads=_reads((LADDER_FAMILY, "P-ok__top"), (LADDER_FAMILY, "P-ins__top")),
+            ),
+            pf.unaccountable_clause(
+                "scaled-SE arithmetic",
+                statistic="an exact identity at rounding",
+                read=_verdict_read,
+                applies=pf.cells("P-ok__scaled_top"),
+                reads=_reads((LADDER_FAMILY, "P-ok__top"), (LADDER_FAMILY, "P-ok__scaled_top")),
+            ),
+        ),
+    )
+    tuning_cells = tuple(
+        (TUNING_FAMILY, f"{pipeline}__{reader}")
+        for pipeline in TUNING_SETS
+        for reader in ("tool", "study")
+    )
+    tuning = pf.FamilyRule(
+        families=frozenset({TUNING_FAMILY}),
+        shared="summarize_properties",
+        clauses=(
+            pf.unaccountable_clause(
+                "within-pipeline slope of the tool's Delta(1/2) on the study code's",
+                statistic="a least-squares slope interval and a permutation share",
+                read=_verdict_read,
+                applies=pf.cells(*(f"{pipeline}__tool" for pipeline in TUNING_SETS)),
+                reads=_reads(*tuning_cells),
+            ),
+        ),
+    )
+    return (ladder, tuning)
+
+
+#: The failure accounting's declared rules.
+PROPERTY_RULES = _rules()
+
+
 __all__ = [
     "FAILURE_BOUND",
+    "PROPERTY_RULES",
     "PROPERTY_WITNESS",
     "drift_counts",
     "generate_property_rows",
