@@ -261,6 +261,7 @@ def test_every_keeping_estimator_is_covered_or_refused() -> None:
     """The meta-check: every estimator and method that fits learners is listed here."""
     from cleverly.estimators.dose_response import DoseResponseTMLE
     from cleverly.estimators.ep import EPEstimator
+    from cleverly.estimators.mediation import MediationTMLE
     from cleverly.longitudinal.structural import StructuralNestedMean
     from cleverly.survival import ContinuousLongitudinalTMLE, ContinuousSurvivalTMLE
 
@@ -273,7 +274,9 @@ def test_every_keeping_estimator_is_covered_or_refused() -> None:
         StructuralNestedMean,
         *LONGITUDINAL,
     }
-    refused = {CTMLE, ContinuousSurvivalTMLE, ContinuousLongitudinalTMLE}
+    # MediationTMLE takes no keep_learners keyword, and its method route refuses the option
+    # (tests/unit/test_mediation_refusals.py).
+    refused = {CTMLE, ContinuousSurvivalTMLE, ContinuousLongitudinalTMLE, MediationTMLE}
     public = {
         value
         for module in (cleverly, cleverly.estimators, cleverly.longitudinal, cleverly.survival)

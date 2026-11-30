@@ -462,6 +462,17 @@ Structural errors still stop the report. Examples are an invalid argument name, 
 test, and a malformed `benchmark` request. An empty `covariates`, an indicator column of an encoded
 covariate, and an unknown covariate are malformed. A direct call raises the same error.
 
+### Checks of a mediation fit
+
+`result.validate()` on a [mediation fit](mediation.md) runs three checks: the support label, the
+score equations of every correction step, and the out-of-fold models of the treatment, the
+confounder and the outcome, and of the treatment and the confounder given the mediators. It does
+not check the `pseudo_learner` regressions. `covariate_balance` refuses the fit, because its rows
+are weighted by three models together and no balance under those weights is built. The truncation
+curve and the refutation tests are not available for it yet, and the report says so on each row.
+`result.inner_codes` counts, for each correction step, the codes its inner solver recorded, such as
+`singular_hessian` for an ill-conditioned step; a recorded code never ends the fit.
+
 ### Balance when treatment repeats over time
 
 When treatment is decided at several times, as in a longitudinal or time-to-event fit, the same call

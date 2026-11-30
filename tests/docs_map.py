@@ -407,6 +407,19 @@ AREAS: tuple[Area, ...] = (
         see=(EX + "dose-response.ipynb",),
     ),
     _area(
+        "mediation effects",
+        (
+            S + "data/mediation_data.py",
+            S + "estimators/mediation.py",
+            S + "estimators/_mediation_nuisance.py",
+            S + "estimators/_mediation_targeting.py",
+            S + "estimators/_mediation_summary.py",
+            S + "estimators/_mediation_assessment.py",
+        ),
+        (TR + "mediation.md", UG + "mediation.md"),
+        see=(TR + "method-evidence/mediation-effects.md",),
+    ),
+    _area(
         "conditional effects and the EP learner",
         (
             S + "estimators/ep.py",

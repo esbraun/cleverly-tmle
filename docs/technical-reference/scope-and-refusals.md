@@ -329,6 +329,36 @@ The [contract page](adaptive-tmle.md) states the estimator.
 | a null in the trial-membership column; a frame with no trial row, no external row, or one trial arm; an arm whose outcomes are all missing | `DataError` | the effect would be extrapolated |
 | every sensitivity analysis, the refutation operations and the truncation curve | `CapabilityError`, `inference_gap` or `api_redirection` | the bounds assume a point-treatment fit. Each call names its reason |
 
+### MediationTMLE refusals
+
+`MediatedTreatment` refuses its role columns when it is declared. `CausalStudy.identify` raises the
+design and estimand refusals, `estimate()` the method refusals, and `MediationTMLE.fit` the data
+refusals, each before any learner fits. `tests/unit/test_mediation_refusals.py` checks the design,
+estimand, method and data refusals, and `tests/unit/test_mediation_result.py` the capability rows
+of the diagnostics and sensitivity analyses.
+The [contract page](mediation.md) states the estimator.
+
+| refused | class and code | where |
+| --- | --- | --- |
+| `missingness=`, `weights=`, `cluster=` or `strata=` on `MediatedTreatment` | `CapabilityError`, `implementation_gap`, roadmap X5, when the design is declared | the targeting step of Díaz et al. (2021) is fitted on complete, unweighted, independent rows. [X5](../roadmap.md#x5-natural-and-interventional-mediation-effects) |
+| a confounder `Z` (`intermediate_confounder=`) with more than two values | `DataError`, `implementation_gap` | [F43](../roadmap.md#f43-mediation-with-a-non-binary-intermediate-confounder). The $q$ tilt is derived for a binary $Z$ only |
+| `NaturalMediation()` on a design that declares `intermediate_confounder=` | `CapabilityError`, `invalid_declaration` | the natural effects are not identified when the treatment affects a mediator-outcome confounder. Identify `InterventionalMediation()` |
+| a mediation estimand on a design other than `MediatedTreatment`; `ControlledDirectEffect` or another point estimand on `MediatedTreatment` | `CapabilityError`, `api_redirection` | declare the other design |
+| `treated=` or `control=` that is not a level of the treatment, or the same level twice | `DataError`, `invalid_declaration` | fix the declaration |
+| `scale="ratio"` with an outcome that is not binary | `CapabilityError`, `invalid_declaration` | report the effects on the difference scale |
+| a continuous outcome with no `Targeting(q_bounds=)`, an outcome outside the declared bounds, or `q_bounds=` with a binary outcome | `DataError`, `invalid_declaration` | declare bounds that hold every outcome, or remove them |
+| a missing value in a mediator or in the confounder | `DataError` | a mediation fit reads every mediator on every row |
+| a method other than `TMLEMethod` named `tmle` | `MethodConfigurationError`, `invalid_declaration` | the static effects have one estimator |
+| `Inference(n_bootstrap=)` above 0 | `MethodConfigurationError`, `inference_gap` | [F2](../roadmap.md#f2-targeted-bootstrap-inference). The intervals come from the influence curve |
+| a linear fluctuation, the one-step algorithm, another stopping rule, a step bound, the best iterate or `max_iter`; fold targeting, fold evaluation, repeated splits or a split plan; simultaneous bands | `MethodConfigurationError`, `implementation_gap`, roadmap X5 | each is refused by name with its reason |
+| any other setting of `ModelSpec`, `CrossFitting`, `Targeting`, `Inference` or `Runtime` that the fit does not read | `MethodConfigurationError`, `invalid_declaration` | remove it |
+| a tilt whose score stays above `Targeting(tol=)` | `DataError`, after the nuisance fit | a clever covariate is too large for its submodel. Check positivity or raise `g_bounds` |
+| `diagnostics.refute`, and the omitted-variable and marginal bounds of `result.sensitivity` | `implementation_gap`, capability row `unavailable` | [X82](../roadmap.md#x82-refutation-and-sensitivity-checks-for-every-estimator) part L |
+| `sensitivity.simulated_confounding` | `implementation_gap`, capability row `unavailable` | [X66](../roadmap.md#x66-simulated-confounding-beyond-x82-part-f) part (n) |
+| `sensitivity.missingness` and `tipping_gamma` | `invalid_declaration`, capability row `not_applicable` | the fit takes no missing outcome to tilt |
+| `diagnostics.truncation_curve` | `implementation_gap`, capability row `unavailable` | [X5](../roadmap.md#x5-natural-and-interventional-mediation-effects). Refitting at other bounds needs the fit's configuration kept |
+| `plotting.curve()` on a mediation result | `CapabilityError`, `invalid_declaration` | the blocks and effects have no axis. Draw them with `forest()` |
+
 ### Experimental compositions
 
 A composition that no study covers, and whose code computes the requested quantity, runs. The
@@ -777,6 +807,7 @@ some of its learners. `tests/unit/test_keep_learners.py` asserts each row.
 | --- | --- | --- | --- |
 | `CTMLE(keep_learners=True)`, and `Runtime(keep_learners=True)` on `CollaborativeTMLEMethod` | construction | `MethodConfigurationError`, `implementation_gap` | the collaborative search fits a treatment mechanism per candidate covariate set on selection splits of its own, which the kept keys and fold labels cannot name |
 | `Runtime(keep_learners=True)` on a `TimeToEvent(grid="continuous")` fit | translation | `MethodConfigurationError`, `implementation_gap` | the continuous-time survival engine fits its nuisances outside the shared fold loops |
+| `Runtime(keep_learners=True)` on a mediation fit (`MediatedTreatment`) | translation | `MethodConfigurationError`, `implementation_gap` | "keep_learners is not yet available for MediationTMLE; it ships in a later release" |
 | `rank_exposures` with an estimator that sets `keep_learners=True` | before the first fit | `MethodConfigurationError`, `implementation_gap` | a ranking keeps no fold learners yet |
 | a fitted learner that cannot be pickled, fitted in a worker process | the fold's worker | `MethodConfigurationError`, `invalid_declaration` | the learner travels back to the parent by pickle. It keeps at `n_jobs=1` or under the threading backend |
 

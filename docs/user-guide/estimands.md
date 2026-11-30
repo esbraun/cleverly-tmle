@@ -285,5 +285,13 @@ effects", states the conditions. [Gain over current practice](../examples/popula
 reports one beside the population-impact estimands, and [effects by group](../examples/subgroup-effects.ipynb)
 fits one for each living situation, with a `ConditionalContrast` as its contrast.
 
+## Direct and indirect effects
+
+A controlled direct effect holds a later variable fixed and does not split the total effect. To
+split an effect into the part that runs through a mediator and the rest, ask for
+`InterventionalMediation()` or `NaturalMediation()` on a `MediatedTreatment` design. [Direct and
+indirect effects](mediation.md) declares the mediators, fits the effects and states what they
+assume.
+
 See the [technical implementation matrix](../technical-reference/index.md) for assumptions and
 citations for every family.

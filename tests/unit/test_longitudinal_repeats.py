@@ -1808,6 +1808,12 @@ DATA_DECLARATIONS: dict[str, tuple[str, str, str | None]] = {
     "LongitudinalTreatment": _STUDY,
     "LongPanel": _witness("test_long_panel_repeats_reproduce_the_wide_fit"),
     "TimeToEvent": _witness("test_time_to_event_study_repeats_reach_the_engine"),
+    # A mediation design: MediationTMLE refuses repeated splits by name.
+    "MediatedTreatment": (
+        "tests.unit.test_mediation_refusals",
+        "test_repeated_splits_are_refused",
+        None,
+    ),
     # A point design: its only method refuses repeated splits by name.
     "TrialWithExternalData": (
         "tests.unit.test_atmle_refusals",

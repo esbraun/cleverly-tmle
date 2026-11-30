@@ -150,7 +150,7 @@ different pages and run in parallel.
 
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
-| [X5](#x5-natural-and-interventional-mediation-effects) Natural and interventional mediation effects | 5 | published support; pending source read | target-specific identification and evidence |
+| [X5](#x5-natural-and-interventional-mediation-effects) Natural and interventional mediation effects | 5 | the static and natural effects ship; published support for the incremental effects | the shipped `MediationTMLE` |
 | [X2](#x2-replicate-weight-designs) Replicate-weight designs | 5 | source audit | weighted-law variance construction |
 | [X7](#x7-two-phase-and-outcome-dependent-sampling) Two-phase and outcome-dependent sampling | 5 | published support; pending source read | observed-data likelihood and influence correction |
 | [X63](#x63-missing-data-intermediates-and-designs) Missing data, intermediates and designs | 6 | natural extension for parts (a), (b) and (e); no new theory for parts (c) and (d) | the shipped controlled direct effect and known treatment mechanism |
@@ -226,6 +226,7 @@ It moved each part that an established method or a natural extension carries to 
 | Adaptive TMLE for a trial with external data | an interval for the trial effect itself rather than its working-model projection; a treatment with more than two levels; a ratio scale; use of the trial's known randomization probability | adaptive-optimum inference for the interval; regularity for the next two; efficiency for the known probability | `AdaptiveTMLEMethod` reports the projection interval under the `working_model_projection` status, for a binary treatment on the difference scale. Every other treatment and scale refuses before any learner | [F40](#f40-adaptive-tmle-the-oracle-approximation-condition-and-the-underived-scope) |
 | Intervals for a constant arm cell or an estimate on its bound | an interval for a mean of a yes/no outcome whose treatment arm holds one observed outcome value in its stratum, or whose estimate lies on its bound, and for every contrast that reads it | asymptotic | the point estimate stands under the `constant_arm_cell_plugin` or `out_of_range_plugin` status, with no interval, p-value or band ([small-sample scale](technical-reference/inference.md#small-sample-scale)) | [F41](#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
 | EP learner theory | an interval for the EP curve, pointwise or over a range; the EP curve with a sieve size chosen by cross-validation; a declared final learner on the curve, on either scale; the value of the optimal rule from an EP rule with a declared final learner | asymptotic; adaptive-optimum inference for the CV size and the optimal value | the EP curve reports points with no interval. A declared fixed-size sieve reads supported where `ep-cate` and `ep-crr` measured it. A CV-chosen size and a declared final learner read experimental. `T51` and `T51.optimal` label the EP rule's learned value supported with a declared sieve or learner. The optimal value with a declared final learner keeps its interval, labelled experimental | [F42](#f42-ep-learner-theory) |
+| Mediation with a non-binary intermediate confounder | an interventional direct or indirect effect whose mediator-outcome confounder `Z` takes more than two values | algorithm definition | `MediatedTreatment` refuses a confounder with more than two values before any learner | [F43](#f43-mediation-with-a-non-binary-intermediate-confounder) |
 
 ## Eligibility
 
@@ -760,17 +761,21 @@ status names this item as `reopened_by`.
 
 ### X5. Natural and interventional mediation effects
 
-`cleverly` reports controlled direct effects only. Natural and interventional direct and indirect
-effects are separate estimands, and each carries its own identification assumptions. Díaz, Hejazi,
-Rudolph and van der Laan (2021) derive the interventional effects and their efficient influence
-function under an intermediate confounder. R `medoutcon` implements a cross-fitted one-step
-estimator and a cross-validated TMLE for them, and it pins by commit. Read the identification, the
-influence function, the targeting construction, and the interval conditions first-hand. Add each
-accepted target to the oracle registry and the evidence gates in both directions.
+`MediationTMLE` ships the static interventional effects of Díaz, Hejazi, Rudolph and van der Laan
+(2021), with a binary intermediate confounder, and the natural effects without one, validated by
+the gated [`mediation-static`](technical-reference/method-evidence/mediation-effects.md) study. Its
+comparator, R `medoutcon` at a pinned commit, is declared and its runs are pending; they run
+locally in a later change. The truncation curve of a mediation fit is not built yet, and refutation
+and sensitivity checks are [X82](#x82-refutation-and-sensitivity-checks-for-every-estimator) part L
+and [X66](#x66-simulated-confounding-beyond-x82-part-f) part (n).
 
-Mediation under an incremental tilt is a further target of this row. Hejazi, Rudolph, van der Laan
-and Díaz (2023), arXiv:2009.06203v4, Lemma 3 and Theorems 3 and 4, give its identification and
-efficient estimators.
+Mediation under an incremental tilt is a further target of this row: the incremental (IPSI)
+direct and indirect effects of a binary treatment, with or without the confounder. Hejazi,
+Rudolph, van der Laan and Díaz (2023), *Biostatistics* 24(3), Theorem 2.1, Theorem 3.1 with
+Lemma 3.4, and Theorems 4.1 and 4.2, give their identification and efficient estimators, and
+part (ax) of the [natural-extension verdicts](technical-reference/natural-extension-verdicts.md)
+records the audit.
+The [contract page](technical-reference/mediation.md) states the shipped static effects.
 
 ### X6. Continuous-time survival and competing risks
 
@@ -1461,6 +1466,7 @@ request checks in `sensitivity/` refuse each request before any refit.
 | (k) | a clustered longitudinal panel | the declared latent level of point law (b), shared by every node |
 | (l) | a kernel-smoothed dose-response curve (`DoseResponseTMLE`) | a declared law for a continuous dose in the latent tail, and a replay of each declared pair. The result keeps no estimator, so the replay also needs the fit's configuration kept |
 | (m) | a treatment axis on a dose with declared atoms (`dose_atoms=`), at a point treatment or a longitudinal node | a latent law that keeps each atom's recorded mass, such as a shift of the continuous part with a declared flip between atoms. Adding the scaled latent spreads each atom over a continuum, so the refit cannot read the declared atoms. `simulated_confounding` refuses it and names this item |
+| (n) | a mediation fit (`MediationTMLE`) | a declared latent law for each of the three no-confounding conditions, and a replay of the fit. The result keeps no estimator, so the replay also needs the fit's configuration kept |
 
 Acceptance: the replay at zero strength reproduces the estimate; a nonzero witness for each part.
 
@@ -1541,6 +1547,7 @@ and the default refit cap. Any check that needs more than 20 refits is opt-in.
 | J | the band-rank placebo on a dose whose declared support is a function of the covariates or the history, shipped: each dose's position within its band is permuted or kernel-drawn, then mapped into the receiving unit's band. The follow-up study SJ registers `L2` rows for its cells PJ1 and LJ1, and every other banded reading stays descriptive. A stratified draw for a bound pattern that varies by row, or for an atom outside some band, is exact but not built | an exact enumeration of the point and the longitudinal placebo laws, and a mutation control for each guard |
 | I | every applicable instrument for `AdaptiveIPTW`, shipped: every point `refute` test, simulated confounding on the arm axis, and the derived risk ratio of the E-value. Each study-backed reading stays descriptive until the follow-up study SI registers its rows | an exact enumeration of the placebo law, a zero paired shift on a known mechanism, and a zero-strength reproduction |
 | K | refutation and omitted-variable and marginal bounds for a kernel-smoothed dose-response curve (`DoseResponseTMLE`). Each pair is a smoothed mean outcome at one dose, and the placebo, common-cause and subset references of `refute` are written for a contrast or an arm mean of a point treatment. The result keeps no estimator to refit | a reference value for each test at a pair, exact on a finite law, and the representer of a pair for the bounds |
+| L | refutation and sensitivity checks for mediation effects (`MediationTMLE`). The identification has three no-confounding conditions, and a cross-world one for the natural effects, so a bound for one missing confounder does not carry over, and the references of `refute` are written for a contrast of a point treatment. The result keeps no estimator to refit | a declared reference for each test of a block or an effect, exact on the finite mediation law, and a derived bound for each no-confounding condition |
 
 Each short-study follow-up adds the registry rows that its passing cells license. A failed cell
 keeps its rule descriptive. Parts C to G hold the requests that the tables below list. Each
@@ -2776,3 +2783,18 @@ the claims that need a theorem EPL does not give.
 
 Acceptance: a published theorem for the claim, read first-hand; then the exact checks and a
 registered study of the configuration it covers. A comparator never moves a claim out of this item.
+
+
+### F43. Mediation with a non-binary intermediate confounder
+
+The interventional effects of Díaz, Hejazi, Rudolph and van der Laan (2021), arXiv:1912.09936v2,
+are targeted for a binary intermediate confounder `Z` through the logistic tilt of `q(1 | A, W)`
+and the counterfactual regression of `b(a', 1, M, W) - b(a', 0, M, W)` (Section 4.2). The paper
+says a continuous `Z` "may also be incorporated" with continuous fluctuation models, which it does
+not develop, and that a multivariate `Z` "would require a multivariate fluctuation model and is the
+subject of future research" (p. 11-12). `MediatedTreatment` refuses a `Z` with more than two values
+before any learner.
+
+Acceptance: a published algorithm for a categorical or continuous `Z`, read first-hand; then the
+exact-law checks of `tests/discrete_law_mediation.py` on a law with that `Z`, and a registered
+study of the configuration it covers.

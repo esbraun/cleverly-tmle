@@ -390,6 +390,11 @@ model. `cleverly` validates learner task compatibility and sample-weight support
 `SuperLearner` passed without `task=` takes the task of a classification slot, so in a
 treatment slot it fits class probabilities at any number of arms.
 
+A [mediation fit](mediation.md) reads six slots: `outcome_learner`, `treatment_learner`,
+`intermediate_learner`, `mediated_treatment_learner`, `mediated_intermediate_learner` and
+`pseudo_learner`, which must accept a real-valued target. You pick and validate each of them,
+`pseudo_learner` included; that page says which checks the package runs on them.
+
 ## Keep the fitted models
 
 A cross-fitted fit trains a separate model for each fold and, by default, keeps only their

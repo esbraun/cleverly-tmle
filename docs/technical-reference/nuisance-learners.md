@@ -294,7 +294,7 @@ in bytes.
 
 The option is refused (`MethodConfigurationError`, reason `IMPLEMENTATION_GAP`) where the fit
 cannot yet keep its learners: `CTMLE`, whose collaborative search fits on selection splits of
-its own; the continuous-time survival engine; and `rank_exposures`. The
+its own; the continuous-time survival engine; a mediation fit; and `rank_exposures`. The
 [scope and refusals](scope-and-refusals.md) page lists the texts.
 
 ## The checks that exist

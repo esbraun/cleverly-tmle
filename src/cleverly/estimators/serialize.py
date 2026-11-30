@@ -60,6 +60,7 @@ def _check_result(result: Any, *, operation: str) -> None:
     from .atmle_result import AdaptiveTMLEResult
     from .base import TMLEResult
     from .dose_response import DoseResponseResult
+    from .mediation import MediationResult
 
     fitted = (
         TMLEResult,
@@ -69,6 +70,7 @@ def _check_result(result: Any, *, operation: str) -> None:
         DoseResponseResult,
         AdaptiveTMLEResult,
         ContinuousSurvivalResult,
+        MediationResult,
     )
     if not isinstance(result, fitted):
         raise TypeError(f"{operation} expects a fitted causal result; got {type(result).__name__}")

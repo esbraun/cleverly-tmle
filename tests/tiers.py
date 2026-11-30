@@ -203,6 +203,8 @@ ONCE: frozenset[str] = frozenset(
         "mar_natural_course_method_study",
         "marginal_bound_coverage_design",
         "marginal_bound_limit_registry",
+        "mediation_registry",
+        "mediation_static_design",
         "method_evidence",
         "missingness_tilt_inference_design",
         "missingness_tilt_interval_registry",
