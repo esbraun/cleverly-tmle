@@ -401,7 +401,7 @@ def _check_refutation(namespace: dict[str, Any]) -> None:
     # learner on which this fit differs.  Nonzero witness: the first registered row is a
     # longitudinal one.
     assert "The nearest fits studied: method TMLE," in report and "LTMLE" not in report
-    assert "Where this fit differs, it has a learner outside those studied" in report
+    assert "Where this fit differs, it has missing or censored outcomes" in report
     # "The verdict column reads descriptive".
     assert set(refutation.to_frame()["verdict"]) == {"descriptive"}
     # The placebo reading: "+0.0009203 ... spread 0.006121 ... t +0.6724 (p = 0.509) ... 0.9123".

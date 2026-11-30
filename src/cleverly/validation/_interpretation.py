@@ -203,6 +203,11 @@ class FitConfiguration:
         (:func:`cleverly._support.donsker`), read from the learners its support label reads.
         A structural fit leaves it ``False``: its in-sample guard is the
         ``adaptive_baseline_plugin`` inference status.
+    coarsened : bool
+        Whether some outcome is missing (a point-treatment fit) or some unit is censored (a
+        longitudinal fit). A continuous-time survival fit leaves it ``False``: censoring is
+        part of that family's every law. Until X129 PR 4 only the learner fingerprints kept
+        such a fit off a row whose cells recorded every outcome.
     """
 
     method: str
@@ -230,6 +235,7 @@ class FitConfiguration:
     targeting: str | None = None
     strength: float | None = None
     in_sample_adaptive: bool = False
+    coarsened: bool = False
 
 
 def event_count(data: Any) -> int | None:
@@ -370,6 +376,7 @@ def fit_configuration(result: TMLEResult, estimand: str) -> FitConfiguration:
         learners=learners,
         in_sample_adaptive=in_sample
         and not all(donsker(item) for item in _in_sample_learners(estimator, data)),
+        coarsened=not bool(np.all(data.observed)),
         cross_fitting=cross_fitting,
         inference=str(estimate.inference),
         known_mechanism=known,
@@ -491,6 +498,7 @@ def _longitudinal_configuration(result: Any, estimand: str) -> FitConfiguration:
         treatment_kind=treatment_kind,
         learners=learners,
         in_sample_adaptive=folds <= 1 and not all(donsker(item) for item in used),
+        coarsened=bool(data.has_censoring),
         cross_fitting=f"folds={folds}" if folds > 1 else "off",
         inference=str(estimate.inference),
         known_mechanism=any(
@@ -636,6 +644,10 @@ class CalibrationScope:
         (:attr:`FitConfiguration.in_sample_adaptive`). Every row whose cells ran parametric
         nuisance fits sets ``False``: its readings were measured where the remainder of an
         in-sample fit vanishes (X129, B2). No row pins the learners themselves.
+    coarsened : bool
+        Whether the row covers a fit with a missing or censored outcome
+        (:attr:`FitConfiguration.coarsened`). A row sets ``False`` unless its cells ran such
+        data.
     cross_fitting, inference : frozenset of str or None
         The covered cross-fitting settings and inference statuses.
     known_mechanism : frozenset of bool or None
@@ -686,6 +698,7 @@ class CalibrationScope:
     outcome_families: frozenset[str] | None = None
     treatment_kinds: frozenset[str] | None = None
     in_sample_adaptive: bool = True
+    coarsened: bool = True
     cross_fitting: frozenset[str] | None = None
     inference: frozenset[str] | None = None
     known_mechanism: frozenset[bool] | None = None
@@ -776,6 +789,8 @@ class CalibrationScope:
                 found.append(f"{axis} {value!r}")
         if fit.in_sample_adaptive and not self.in_sample_adaptive:
             found.append("in-sample learner outside the Donsker classes")
+        if fit.coarsened and not self.coarsened:
+            found.append("missing or censored outcomes")
         if fit.n < self.n_min:
             found.append(f"n = {fit.n} (below {self.n_min})")
         if self.n_max is not None and fit.n > self.n_max:
@@ -1085,6 +1100,7 @@ def _longitudinal_rows() -> tuple[VerdictEvidence, ...]:
                         outcome_families=frozenset({family}),
                         treatment_kinds=frozenset({"discrete"}),
                         in_sample_adaptive=False,
+                        coarsened=family == "survival",
                         cross_fitting=frozenset({folds}),
                         inference=frozenset({"influence_curve"}),
                         known_mechanism=frozenset({False}),
@@ -1282,6 +1298,7 @@ def _point_rows() -> tuple[VerdictEvidence, ...]:
                         outcome_families=frozenset({family}),
                         treatment_kinds=frozenset({"discrete"}),
                         in_sample_adaptive=False,
+                        coarsened=False,
                         cross_fitting=frozenset({"folds=5"}),
                         inference=frozenset({inference}),
                         known_mechanism=frozenset({known}),
@@ -1381,6 +1398,7 @@ def _band_rows() -> tuple[VerdictEvidence, ...]:
                     outcome_families=frozenset({family}),
                     treatment_kinds=frozenset({"continuous"}),
                     in_sample_adaptive=False,
+                    coarsened=False,
                     cross_fitting=frozenset({"folds=5"}),
                     inference=frozenset({"influence_curve"}),
                     known_mechanism=frozenset({False}),
@@ -1477,6 +1495,7 @@ def _continuous_survival_rows() -> tuple[VerdictEvidence, ...]:
                     outcome_families=frozenset({"competing_risks"}),
                     treatment_kinds=frozenset({"discrete"}),
                     in_sample_adaptive=False,
+                    coarsened=False,
                     cross_fitting=frozenset({"folds=10"}),
                     inference=frozenset({"influence_curve"}),
                     known_mechanism=frozenset({False}),
@@ -1613,6 +1632,7 @@ def _sg_rows() -> tuple[VerdictEvidence, ...]:
                     outcome_families=frozenset({"binomial"}),
                     treatment_kinds=frozenset({treatment}),
                     in_sample_adaptive=False,
+                    coarsened=cell == "O1",
                     arms=frozenset({arms}),
                     nodes=frozenset({None}),
                     min_event_count_min=events,
@@ -1645,6 +1665,7 @@ def _sg_rows() -> tuple[VerdictEvidence, ...]:
                 outcome_families=frozenset({"binomial"}),
                 treatment_kinds=frozenset({"discrete"}),
                 in_sample_adaptive=False,
+                coarsened=False,
                 arms=frozenset({2}),
                 nodes=frozenset({None}),
                 min_event_count_min=200,
@@ -1676,6 +1697,7 @@ def _sg_rows() -> tuple[VerdictEvidence, ...]:
                 outcome_families=frozenset({"survival"}),
                 treatment_kinds=frozenset({"discrete"}),
                 in_sample_adaptive=False,
+                coarsened=False,
                 arms=frozenset({2}),
                 nodes=frozenset({5}),
                 min_event_count_min=100,
@@ -1880,6 +1902,7 @@ def _lr_rows() -> tuple[VerdictEvidence, ...]:
                     outcome_families=frozenset({family}),
                     treatment_kinds=frozenset({"discrete"}),
                     in_sample_adaptive=False,
+                    coarsened=False,
                     cross_fitting=frozenset({folds}),
                     inference=frozenset({"influence_curve"}),
                     known_mechanism=frozenset({known}),
@@ -1933,6 +1956,7 @@ def _sh_rows() -> tuple[VerdictEvidence, ...]:
                 outcome_families=frozenset({family}),
                 treatment_kinds=frozenset({"discrete"}),
                 in_sample_adaptive=False,
+                coarsened=False,
                 cross_fitting=frozenset({"folds=5"}),
                 inference=frozenset({"influence_curve"}),
                 known_mechanism=frozenset({False}),
@@ -2362,6 +2386,8 @@ def plain_scope(scope: CalibrationScope) -> str:
         parts.append(f"a {_either(scope.treatment_kinds)} treatment")
     if not scope.in_sample_adaptive:
         parts.append("learners in the Donsker classes when fitted in sample")
+    if not scope.coarsened:
+        parts.append("every outcome recorded")
     if scope.cross_fitting is not None:
         parts.append(_either(_plain_cross_fitting(value) for value in scope.cross_fitting))
     if scope.inference is not None:
@@ -2429,6 +2455,8 @@ def plain_mismatches(scope: CalibrationScope, fit: FitConfiguration | None) -> l
         found.append(f"another targeting scheme ({fit.targeting})")
     if fit.in_sample_adaptive and not scope.in_sample_adaptive:
         found.append("an in-sample fit with a learner outside the Donsker classes")
+    if fit.coarsened and not scope.coarsened:
+        found.append("missing or censored outcomes")
     if fit.n < scope.n_min:
         found.append(f"{fit.n:,} rows (fewer than {scope.n_min:,})")
     if scope.n_max is not None and fit.n > scope.n_max:
@@ -2564,6 +2592,11 @@ def check_scope_containment(
             problems.append(
                 f"{row.instrument}/{row.rule}: covers an in-sample fit with a learner outside "
                 f"the Donsker classes, which no passing {kind} cell ran"
+            )
+        if scope.coarsened and not any(c.configuration.coarsened for c in passing):
+            problems.append(
+                f"{row.instrument}/{row.rule}: covers a missing or censored outcome, which no "
+                f"passing {kind} cell ran"
             )
         if not unrestricted:
             # A fit is covered when its whole combination of categorical values is, so every
