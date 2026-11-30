@@ -304,8 +304,8 @@ learner views draw.
 It fits end-of-study, survival, competing-risk and repeated outcomes, with censoring at any node.
 On an outcome measured at each time, a node reports one set of coefficients per time point at or
 after it, chosen with `horizons=`; on a survival or competing-risk outcome the summary covers
-the units still event-free at the node. `eliminate=` prevents a competing cause, as `LTMLE` reads it. Censoring
-before a declared node is handled by a second targeting stage over the earlier nodes:
+the units still event-free at the node. `eliminate=` prevents a competing cause, as `LTMLE`
+reads it. Censoring before a declared node is handled by a second targeting stage over the earlier nodes:
 `censoring_learner` fits the chance of staying in the study there, and `pseudo_learner` the
 regressions of the projection's terms. No validation study covers it yet, so every row reads
 `experimental`.
