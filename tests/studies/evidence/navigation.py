@@ -132,7 +132,8 @@ def pinned_version(record: StudyRecord) -> str:
     str
         ``at <commit>`` when the manifest's ``comparator.metadata`` records
         ``<name>_commit``, else the version a declared ``Dockerfile`` asserts with
-        ``packageVersion``.
+        ``packageVersion``, else ``at <commit>`` of the source archive a declared
+        ``Dockerfile`` downloads (``<name>/archive/<commit>.tar.gz``).
 
     Raises
     ------
@@ -148,6 +149,9 @@ def pinned_version(record: StudyRecord) -> str:
     assertion = re.compile(
         r"packageVersion\('" + re.escape(str(record.pending_reference)) + r"'\)\)\s*==\s*'([^']+)'"
     )
+    archive = re.compile(
+        r"/" + re.escape(str(record.pending_reference)) + r"/archive/([0-9a-f]{7,40})\.tar\.gz"
+    )
     for source in sorted(sources):
         if Path(source).name != "Dockerfile":
             continue
@@ -155,6 +159,9 @@ def pinned_version(record: StudyRecord) -> str:
         match = assertion.search(text)
         if match:
             return _build_argument(text, match.group(1))
+        match = archive.search(text)
+        if match:
+            return f"at `{match.group(1)[:7]}`"
     raise LookupError(
         f"{record.slug}: no recorded commit or declared image pins {record.pending_reference}"
     )

@@ -355,6 +355,8 @@ def test_a_fluctuation_setting_is_refused_through_the_shortcuts(no_engine: None)
 #: missing here fails the coverage test, so a new option is either allowlisted or refused.
 _OTHER: dict[tuple[str, str], Any] = {
     ("models", "intermediate_learner"): LinearRegression(),
+    ("models", "mediated_treatment_learner"): LogisticRegression(),
+    ("models", "mediated_intermediate_learner"): LogisticRegression(),
     ("models", "pseudo_learner"): LinearRegression(),
     ("models", "censoring_learner"): LogisticRegression(),
     ("models", "competing_learner"): LogisticRegression(),

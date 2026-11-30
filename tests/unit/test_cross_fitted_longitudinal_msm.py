@@ -894,14 +894,14 @@ def test_twenty_one_clusters_take_the_t_reference_and_skip_the_band() -> None:
 
 
 def test_nineteen_clusters_show_a_labelled_t_interval_for_every_coefficient() -> None:
-    """Below the default longitudinal floor of 20 clusters, a working-model fit shows t(17).
+    """Below 40 clusters, a working-model fit shows t(17) at 19 clusters.
 
-    The cross-fitted family floor holds only for the always-versus-never contrast, so each
-    coefficient takes the label of an estimate no floor study measured.
+    The cross-fitted family floor holds only for the always-versus-never contrast, and no
+    floor study measured a coefficient, so each reads 40 under the unmeasured label.
     """
     result = _clustered(19)
     _assert_whole_clusters(result)
-    assert_shows_interval(result, "few_cluster_estimand_plugin", 17)
+    assert_shows_interval(result, "unmeasured_estimand_plugin", 17)
 
 
 def test_m8_a_row_level_split_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -547,8 +547,8 @@ _DISPATCHING: dict[tuple[str, str], str] = {
         "after refuse_multinode_design: every node categorical (H22, H21)"
     ),
     ("longitudinal/estimator.py", "_run_hazard"): "after refuse_hazard_design",
-    ("longitudinal/estimator.py", "measured_design"): (
-        "returns False on a non-categorical node before reading its column"
+    ("longitudinal/_estimand_kinds.py", "panel_design"): (
+        "returns None on a mixed node before reading its column"
     ),
     ("longitudinal/gformula.py", "Layout.build"): "after GFORMULA_MIXED_NODE_REFUSAL",
     ("longitudinal/gformula.py", "ModelBook.models"): "after GFORMULA_MIXED_NODE_REFUSAL",
@@ -630,6 +630,9 @@ _DISPATCHING: dict[tuple[str, str], str] = {
 #: mixed node's entry.  The entry raises ``CapabilityError`` on any read, so a reader missed
 #: here fails closed; the list makes each one a reviewed decision (review LOW-6).
 _LEVEL_READERS: dict[tuple[str, str], str] = {
+    ("longitudinal/_estimand_kinds.py", "_code"): (
+        "only on a measured categorical design: a mixed node has none, read first"
+    ),
     ("sensitivity/balance_time.py", "_label"): (
         "called only from longitudinal_cells, after refuse_continuous_nodes"
     ),

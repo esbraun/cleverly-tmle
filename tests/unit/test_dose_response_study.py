@@ -530,6 +530,8 @@ def _group_fields() -> list[tuple[str, str]]:
 _UNREAD_VALUES: dict[str, Any] = {
     "missingness_learner": LogisticRegression(),
     "intermediate_learner": LogisticRegression(),
+    "mediated_treatment_learner": LogisticRegression(),
+    "mediated_intermediate_learner": LogisticRegression(),
     "pseudo_learner": LinearRegression(),
     "censoring_learner": LogisticRegression(),
     "competing_learner": LogisticRegression(),

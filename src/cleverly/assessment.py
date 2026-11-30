@@ -359,6 +359,7 @@ _FAMILY_METHODS: dict[str, tuple[str, ...]] = {
     CONTINUOUS_SURVIVAL_FAMILY: ("tmle",),
     CONTINUOUS_LONGITUDINAL_FAMILY: ("tmle",),
     "dose_response": ("tmle",),
+    "mediation": ("tmle",),
     # Every candidate of an exposure-ranking run is a point fit by one shared estimator,
     # and the run admits the point methods that supply inference.
     "exposure_ranking": ("tmle", "collaborative_tmle", "drtmle"),
@@ -1113,6 +1114,80 @@ ASSESSMENT_CAPABILITIES: tuple[AssessmentCapability, ...] = (
         ),
         interpretation="behavior under placebo, noise, and subsampling perturbations",
     ),
+    # The static mediation effects (X5). The result keeps each fold's models, the out-of-fold
+    # nuisances and the solved tilts, and no estimator configuration to refit.
+    _capability(
+        "support",
+        "mediation",
+        artifacts=("the out-of-fold g, h and r", "the truncation bound"),
+        interpretation=(
+            "the positivity floors of each block's clever covariates: the smallest g, h and "
+            "r it divides by, and the Kish size of the g and h part of its outcome covariate"
+        ),
+    ),
+    _capability(
+        "score_equations",
+        "mediation",
+        artifacts=("each tilt's relative score at its solution",),
+        interpretation=(
+            "each tilt column's score under the package's relative rule; the fit refuses an "
+            "unsolved tilt, so this restates convergence"
+        ),
+    ),
+    _capability(
+        "nuisance_models",
+        "mediation",
+        artifacts=("the out-of-fold g, h, q, r and b", "the fold assignment"),
+        interpretation=(
+            "the fits of g, h, q, r and b at the observed data: out of fold on a cross-fitted "
+            "fit, in sample otherwise"
+        ),
+    ),
+    _capability(
+        "corrections",
+        "mediation",
+        artifacts=(),
+        available=False,
+        status=AssessmentStatus.NOT_APPLICABLE,
+        refusal=Refusal(
+            RefusalReason.INVALID_DECLARATION,
+            "a mediation fit solves one logistic fluctuation per nuisance and building "
+            "block, and no doubly-robust correction system.",
+        ),
+        interpretation="the correction identities solved by guarded doubly-robust targeting",
+    ),
+    _capability(
+        "truncation_curve",
+        "mediation",
+        artifacts=(),
+        available=False,
+        status=AssessmentStatus.UNAVAILABLE,
+        refusal=Refusal(
+            RefusalReason.IMPLEMENTATION_GAP,
+            "the truncation curve is not built for a mediation fit yet: a static fit "
+            "truncates g, h and r at one bound, and refitting it at other bounds needs the "
+            "fit's configuration kept (X5).",
+            alternative=NO_ALTERNATIVE,
+            roadmap="X5",
+        ),
+        interpretation="estimate stability across declared mechanism bounds",
+    ),
+    _capability(
+        "refute",
+        "mediation",
+        artifacts=(),
+        available=False,
+        status=AssessmentStatus.UNAVAILABLE,
+        refusal=Refusal(
+            RefusalReason.IMPLEMENTATION_GAP,
+            "no refutation test is derived for mediation effects: the placebo, common-cause "
+            "and subset references of refute are written for a contrast of a point "
+            "treatment, and the result keeps no estimator to refit.",
+            alternative=NO_ALTERNATIVE,
+            roadmap="X82",
+        ),
+        interpretation="behavior under placebo, noise, and subsampling perturbations",
+    ),
 )
 
 #: The operations only an effect curve declares.
@@ -1385,6 +1460,7 @@ def assessment_capabilities(result: Any) -> tuple[AssessmentCapability, ...]:
         CONTINUOUS_SURVIVAL_FAMILY,
         CONTINUOUS_LONGITUDINAL_FAMILY,
         "dose_response",
+        "mediation",
     ):
         # The rows read the engine's own record; none of the point-treatment or
         # longitudinal rules below reads an adaptive TMLE, continuous-time or dose-response
@@ -2297,6 +2373,10 @@ def replayability(result: Any) -> Replayability:
         return Replayability(True, False, False, False, False, ("node-pass replay adapter",))
     if _family(result) == "effect_modification":
         return _curve_replayability(result)
+    if _family(result) == "mediation":
+        # A mediation fit keeps its blocks' estimates, each fold's models and the solved
+        # tilts. It keeps no estimator configuration, so nothing refits, retargets or reruns.
+        return Replayability(True, False, False, False, False, ("estimator configuration",))
     if _family(result) == "dose_response":
         # A dose-response fit keeps its pairs' estimates, support records, scores and the
         # outcome regression at the observed dose. It keeps no estimator, data or node
@@ -3783,6 +3863,16 @@ class DiagnosticsFacade(_CapabilityFacade):
                 {},
                 lambda: longitudinal_support(self._result),
             )
+        if _family(self._result) == "mediation":
+            from .estimators._mediation_assessment import mediation_support_report
+
+            return _cached(
+                self._result,
+                "diagnostics.support",
+                (),
+                {},
+                lambda: mediation_support_report(self._result),
+            )
         if _family(self._result) == "dose_response":
             from .estimators.dose_response import dose_support_report
 
@@ -3898,6 +3988,10 @@ class DiagnosticsFacade(_CapabilityFacade):
                 from .survival.longitudinal_diagnostics import nuisance_report as longitudinal
 
                 return longitudinal(self._result)
+            if _family(self._result) == "mediation":
+                from .estimators._mediation_assessment import mediation_nuisance_report
+
+                return mediation_nuisance_report(self._result)
             if _family(self._result) == "dose_response":
                 from .estimators.dose_response import dose_nuisance_report
 
@@ -3959,7 +4053,7 @@ class DiagnosticsFacade(_CapabilityFacade):
             elif family in (CONTINUOUS_SURVIVAL_FAMILY, CONTINUOUS_LONGITUDINAL_FAMILY):
                 # Every estimate of the fit carries the one alpha the engine was given.
                 alpha = float(next(iter(self._result.estimates.values())).alpha)
-            elif family == "dose_response":
+            elif family in ("dose_response", "mediation"):
                 alpha = float(self._result.alpha)
             else:
                 alpha = float(getattr(self._result.config, "alpha_sig", 0.05))
@@ -4073,6 +4167,10 @@ class DiagnosticsFacade(_CapabilityFacade):
                 from .survival.longitudinal_diagnostics import score_report as longitudinal
 
                 return longitudinal(self._result)
+            if _family(self._result) == "mediation":
+                from .estimators._mediation_assessment import mediation_score_report
+
+                return mediation_score_report(self._result, tolerance=self._result.tol)
             if _family(self._result) == "dose_response":
                 from .estimators.dose_response import dose_score_report
 
@@ -6111,6 +6209,7 @@ _REFUSED_SENSITIVITY_FAMILIES = (
     CONTINUOUS_LONGITUDINAL_FAMILY,
     "effect_modification",
     "dose_response",
+    "mediation",
 )
 
 
@@ -6324,6 +6423,57 @@ def _dose_response_sensitivity_rows() -> tuple[AssessmentCapability, ...]:
 #: The sensitivity declarations of a dose-response fit.
 _DOSE_RESPONSE_SENSITIVITY: tuple[AssessmentCapability, ...] = _dose_response_sensitivity_rows()
 
+#: Why a mediation fit has no sensitivity bound (X82 part L).
+_MEDIATION_BOUND_REFUSAL = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "no sensitivity bound is derived for a mediation effect, whose identification has three "
+    "no-confounding conditions (and a cross-world one for natural effects).",
+    alternative=NO_ALTERNATIVE,
+    roadmap="X82",
+)
+
+#: Why a mediation fit has no simulated-confounding replay (X66 part (n)).
+_MEDIATION_SIMULATED_REFUSAL = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "no simulated-confounding replay is derived for a mediation fit: it needs a declared "
+    "latent law for each of the three no-confounding conditions and a replay of the fit "
+    "(X66 part (n)).",
+    alternative=NO_ALTERNATIVE,
+    roadmap="X66",
+)
+
+#: Why a mediation fit has no observation-mechanism tilt.
+_MEDIATION_TILT_REFUSAL = Refusal(
+    RefusalReason.INVALID_DECLARATION,
+    "this fit has no missing outcome, so no observation mechanism exists to tilt; the "
+    "estimator does not accept one (X5).",
+)
+
+
+def _mediation_sensitivity_rows() -> tuple[AssessmentCapability, ...]:
+    """Every sensitivity row of a mediation fit, each refused with its record."""
+    records = {
+        "simulated_confounding": (_MEDIATION_SIMULATED_REFUSAL, AssessmentStatus.UNAVAILABLE),
+        "missingness": (_MEDIATION_TILT_REFUSAL, AssessmentStatus.NOT_APPLICABLE),
+        "tipping_gamma": (_MEDIATION_TILT_REFUSAL, AssessmentStatus.NOT_APPLICABLE),
+    }
+    return tuple(
+        _capability(
+            row.operation,
+            "mediation",
+            artifacts=row.required_artifacts,
+            interpretation=row.interpretation,
+            available=False,
+            status=records.get(row.operation, (None, AssessmentStatus.UNAVAILABLE))[1],
+            refusal=records.get(row.operation, (_MEDIATION_BOUND_REFUSAL,))[0],
+        )
+        for row in _STRUCTURAL_SENSITIVITY
+    )
+
+
+#: The sensitivity declarations of a mediation fit.
+_MEDIATION_SENSITIVITY: tuple[AssessmentCapability, ...] = _mediation_sensitivity_rows()
+
 
 def family_simulated_refusal(result: Any) -> Refusal | None:
     """The refusal the ``simulated_confounding`` row declares for a family with no replay.
@@ -6347,6 +6497,8 @@ def family_simulated_refusal(result: Any) -> Refusal | None:
         return _STRUCTURAL_SIMULATED_REFUSAL
     if family == "dose_response":
         return _DOSE_RESPONSE_SIMULATED_REFUSAL
+    if family == "mediation":
+        return _MEDIATION_SIMULATED_REFUSAL
     if family == "effect_modification":
         for row in curve_sensitivity_rows(result):
             if row.operation == "simulated_confounding":
@@ -6430,6 +6582,8 @@ class SensitivityFacade(_CapabilityFacade):
             return curve_sensitivity_rows(self._result)
         if family == "dose_response":
             return _DOSE_RESPONSE_SENSITIVITY
+        if family == "mediation":
+            return _MEDIATION_SENSITIVITY
         if family == CONTINUOUS_LONGITUDINAL_FAMILY:
             return _CONTINUOUS_LONGITUDINAL_SENSITIVITY
         if family == CONTINUOUS_SURVIVAL_FAMILY:
@@ -6915,7 +7069,8 @@ class SensitivityFacade(_CapabilityFacade):
         that names one reads
         :func:`~cleverly.sensitivity.marginal.marginal_estimand_refusal` at it, which the call
         raises from: an estimate whose status withholds the interval, or that carries
-        ``"few_cluster_estimand_plugin"``, reads ``unavailable`` with the call's sentence.
+        ``"few_cluster_estimand_plugin"`` or ``"unmeasured_estimand_plugin"``, reads
+        ``unavailable`` with the call's sentence.
         """
         from .sensitivity.marginal import marginal_estimand_refusal
 
@@ -7184,6 +7339,7 @@ class SensitivityFacade(_CapabilityFacade):
             CONTINUOUS_LONGITUDINAL_FAMILY,
             "effect_modification",
             "dose_response",
+            "mediation",
         ):
             bound = self._bind_arguments("benchmark", kwargs, partial=True, args=args)
             _validate_benchmark_arguments(self._result, bound)

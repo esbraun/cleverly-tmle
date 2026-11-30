@@ -518,6 +518,10 @@ end-of-study outcome or an event; [describe data over time](longitudinal.md) dec
 customer and week. A time to an event uses `TimeToEvent`, which [risks at set check
 times](survival.md) introduces.
 
+`MediatedTreatment` declares a treatment given once whose effect runs partly through mediators:
+it names the mediator columns and, if there is one, a yes/no mediator-outcome confounder that the
+treatment changes. [Direct and indirect effects](mediation.md) declares and fits it.
+
 ## Change one field of a design
 
 A design object cannot be changed in place. To try another adjustment set or another known

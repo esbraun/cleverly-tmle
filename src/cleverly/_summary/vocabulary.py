@@ -484,6 +484,8 @@ SUPPORT_QUALIFIERS: Final[Mapping[str, str]] = MappingProxyType(
         "tilted_mechanism": "a known treatment mechanism read in the weighted sample",
         "unequal_clusters": "clusters of unequal size",
         "unmeasured_truncation": "fixed treatment bounds narrower than the measured ones",
+        "in_sample_adaptive": "a flexible learner fitted and evaluated on the same rows",
+        "adaptive_nuisance": "a flexible learner below 40 clusters",
         "known_regimes": "the fixed rules reported beside the learned rule",
         "known_stochastic_regimes": "a random treatment plan reported beside the learned rule",
         "natural_course": "current practice (the observed treatment) beside the learned rule",
@@ -5336,3 +5338,34 @@ DOSE_RESPONSE_ASSUMPTIONS: Final[tuple[str, ...]] = (
     "had some chance of every dose near each declared dose inside the declared range",
 )
 HEADER_LABELS = HEADER_LABELS | {DOSE_RANGE, DOSE_KERNEL, DOSE_COUNT, DOSE_BANDWIDTHS}
+
+# ----------------------------------------------------------------- mediation effects (X5)
+
+MEDIATION_TITLE: Final = "Mediation effects"
+MEDIATION_QUESTIONS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "interventional": "interventional direct and indirect effects",
+        "natural": "natural direct and indirect effects",
+    }
+)
+MEDIATION_MEDIATORS: Final = "Mediators"
+MEDIATION_CONFOUNDER: Final = "Confounder"
+MEDIATION_CONTRAST: Final = "Contrast"
+MEDIATION_CONTRAST_WORDS: Final = "{treated} against {control}"
+MEDIATION_FOLDS_WORD: Final = "{k} folds"
+MEDIATION_SETTINGS_BOUND: Final = (
+    "g, h and r are bounded below at {bound:.3g}; the largest relative score of any tilt is "
+    "{tol:.2g}."
+)
+MEDIATION_SETTINGS_REASON: Final = "Why the rows are experimental: {reason}"
+#: The conditions a direct fit rests on, which a fit through a study reads off its
+#: identification record instead.
+MEDIATION_ASSUMPTIONS: Final[tuple[str, ...]] = (
+    "no unmeasured confounding of the treatment with the confounder, the mediators and the "
+    "outcome, given the adjusted-for columns",
+    "no unmeasured confounding of the mediators with the outcome, given the treatment, the "
+    "confounder and the adjusted-for columns",
+    "positivity: every unit had some chance of both compared treatment levels, and of every "
+    "mediator value it could have had under the control level",
+)
+HEADER_LABELS = HEADER_LABELS | {MEDIATION_MEDIATORS, MEDIATION_CONFOUNDER, MEDIATION_CONTRAST}

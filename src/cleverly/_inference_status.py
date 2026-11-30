@@ -28,23 +28,29 @@ from ._refusal import NO_ALTERNATIVE, RefusalReason
 
 __all__ = [
     "ADAPTIVE_BASELINE_STATUS",
-    "ARM_MEAN_INTERVAL_FLOORS",
-    "ARM_MEAN_POINT_ESTIMANDS",
     "BOUNDARY_NODE_BAND_NOTE",
     "BOUNDARY_NODE_OUT_OF_REACH",
     "CLUSTER_INTERVAL_FLOORS",
     "CONSTANT_ARM_CELL_STATUS",
     "CONSTANT_NODE_STATUS",
+    "CROSS_FITTED_LTMLE_DESIGN",
     "DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS",
     "DEFAULT_POINT_INTERVAL_CLUSTERS",
+    "ESTIMAND_FLOOR_STATUSES",
     "FEW_CLUSTER_ESTIMAND_STATUS",
     "FEW_CLUSTER_THRESHOLD",
     "FLOOR_FAMILY_NAMES",
     "HELD_OUT_SCALE",
+    "IN_SAMPLE_LTMLE_DESIGN",
     "JACKKNIFE_REFIT_STATUS",
+    "KIND_RANGES",
+    "LONGITUDINAL_ESTIMAND_FLOORS",
+    "LONGITUDINAL_ESTIMAND_KINDS",
     "MEASURED_CONTRASTS",
-    "MEASURED_LONGITUDINAL_DESIGNS",
+    "MEASURED_DESIGNS",
+    "MEASURED_FOLLOW_SHARES",
     "MEASURED_POINT_ESTIMAND",
+    "MEASURED_SHIFT_BOUNDS",
     "MINIMUM_FOLD_TRAINING_CLUSTERS",
     "MINIMUM_T_REFERENCE_CLUSTERS",
     "NO_CONSTANT_ARM_BANDS",
@@ -55,17 +61,23 @@ __all__ = [
     "NO_T_REFERENCE_BANDS",
     "OUT_OF_RANGE_STATUS",
     "PARAMETER_STATUSES",
+    "POINT_ESTIMAND_FLOORS",
+    "POINT_ESTIMAND_KINDS",
     "STACKED_MEASURED_G_BOUNDS",
     "STACK_FAILURE_STATUS",
     "STATUS_RECORDS",
     "TRIMMED_RATIO_STATUS",
     "T_REFERENCE_NOTE",
+    "UNMEASURED_ESTIMAND_STATUS",
+    "UNMEASURED_REASONS",
     "UNREPORTED_INTERVAL_STATUSES",
     "WORKING_MODEL_STATUS",
     "InferenceStatus",
     "Interval",
+    "PanelDesign",
     "StatusRecord",
     "cluster_interval_floor",
+    "estimand_interval_floor",
     "floor_table",
     "is_labelled",
     "longitudinal_floor_family",
@@ -91,6 +103,7 @@ InferenceStatus = Literal[
     "adaptive_baseline_plugin",
     "no_cluster_variance_plugin",
     "few_cluster_plugin",
+    "unmeasured_estimand_plugin",
     "few_cluster_estimand_plugin",
     "constant_node_plugin",
     "stack_failure_plugin",
@@ -186,27 +199,6 @@ CLUSTER_INTERVAL_FLOORS: Final[Mapping[str, int]] = MappingProxyType(
     }
 )
 
-#: The point-treatment arm means whose floor :data:`ARM_MEAN_INTERVAL_FLOORS` holds.
-ARM_MEAN_POINT_ESTIMANDS: Final[frozenset[str]] = frozenset({"ey0", "ey1"})
-
-#: The smallest positive-mass cluster count from which each measured fit family reports the
-#: intervals of its two arm means without the few-cluster label: ``ey0`` and ``ey1`` of a point
-#: family, and the means of the always-treat and never-treat static plans of an ``LTMLE`` family
-#: on its measured design (:data:`MEASURED_LONGITUDINAL_DESIGNS`). The floor is the smallest count
-#: from which every registered count of ``few-cluster-arm-means`` or
-#: ``few-cluster-arm-means-cross-fitted-ltmle`` passes for both arms (X54 part (k)); it can lie
-#: below the default floor of its kind, or above it where a cell at the default failed. A family
-#: without an entry keeps the default floor for its arm means
-#: (:func:`estimand_interval_floor`).
-ARM_MEAN_INTERVAL_FLOORS: Final[Mapping[str, int]] = MappingProxyType(
-    {
-        "tmle_fold_evaluated": 8,
-        "drtmle_cross_fitted_known_mechanism": 15,
-        "ltmle_in_sample": 12,
-        "ltmle_cross_fitted": 9,
-    }
-)
-
 #: The fixed truncation bound ``few-cluster-floor-stacked`` measured on an estimated treatment
 #: mechanism beside ``g_bounds="auto"``. Its arm passed at every count from the stacked floor, and
 #: its pilot read the same coverage at ``1e-9``, so a wider bound is measured too; a narrower one
@@ -236,14 +228,198 @@ MEASURED_CONTRASTS: Final[Mapping[str, str]] = MappingProxyType(
     }
 )
 
-#: The panel design each ``LTMLE`` floor family's study measured, as ``(treatment nodes,
-#: censored)``, every node binary: ``few-cluster-floor-tmle`` fits in-sample ``LTMLE`` on one
-#: node without censoring, and ``few-cluster-floor-cross-fitted-ltmle`` fits cross-fitted
-#: ``LTMLE`` on two nodes with censoring. A fit of another design keeps
-#: :data:`DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS` for every estimate
-#: (:func:`~cleverly.longitudinal.estimator.measured_design`).
-MEASURED_LONGITUDINAL_DESIGNS: Final[Mapping[str, tuple[int, bool]]] = MappingProxyType(
-    {"ltmle_in_sample": (1, False), "ltmle_cross_fitted": (2, True)}
+
+@dataclass(frozen=True)
+class PanelDesign:
+    """The panel design an ``LTMLE`` estimate's floor is keyed on.
+
+    Parameters
+    ----------
+    nodes : int
+        The treatment nodes, 1 to 3.
+    levels : int or "continuous"
+        The levels of every categorical node (2 or 3), or ``"continuous"`` for a continuous
+        node design.
+    censoring : {"none", "censored"}
+        ``"censored"`` when the panel holds a realized censoring event on declared censoring
+        columns (``LongitudinalData.has_censoring``). Declared columns without an event read
+        ``"none"``, because the estimator is then the uncensored one.
+    outcome : {"end", "survival", "competing"}
+        An end-of-study outcome, a survival curve, or a competing-risks curve.
+    """
+
+    nodes: int
+    levels: int | Literal["continuous"]
+    censoring: Literal["none", "censored"]
+    outcome: Literal["end", "survival", "competing"]
+
+
+def _measured_designs() -> frozenset[PanelDesign]:
+    censorings: tuple[Literal["none", "censored"], ...] = ("none", "censored")
+    curve_outcomes: tuple[Literal["survival", "competing"], ...] = ("survival", "competing")
+    end = {
+        PanelDesign(nodes, levels, censoring, "end")
+        for nodes in (1, 2, 3)
+        for levels in (2, 3)
+        for censoring in censorings
+    }
+    curves = {
+        PanelDesign(nodes, levels, censoring, outcome)
+        for nodes in (2, 3)
+        for levels in (2, 3)
+        for censoring in censorings
+        for outcome in curve_outcomes
+    }
+    continuous = {
+        PanelDesign(1, "continuous", "none", "end"),
+        PanelDesign(2, "continuous", "censored", "end"),
+    }
+    return frozenset(end | curves | continuous)
+
+
+#: The 30 panel designs X54 (l) declares (12 categorical end-of-study designs, 16 categorical
+#: curve designs and 2 continuous end-of-study designs). An ``LTMLE`` estimate on a panel
+#: outside them reads ``"outside the measured designs"``
+#: (:func:`~cleverly.longitudinal.estimator.panel_design`).
+MEASURED_DESIGNS: Final[frozenset[PanelDesign]] = _measured_designs()
+
+#: The design ``few-cluster-floor-tmle``'s in-sample ``LTMLE`` cells measure: one binary node,
+#: no censoring, an end-of-study outcome.
+IN_SAMPLE_LTMLE_DESIGN: Final[PanelDesign] = PanelDesign(1, 2, "none", "end")
+#: The design ``few-cluster-floor-cross-fitted-ltmle`` measures: two binary nodes with
+#: censoring, an end-of-study outcome.
+CROSS_FITTED_LTMLE_DESIGN: Final[PanelDesign] = PanelDesign(2, 2, "censored", "end")
+
+#: The estimate kinds of a point-treatment fit (X54 (l) plan 1.2 item 2). A kind is one floor,
+#: and it covers only estimates that a study measures together.
+POINT_ESTIMAND_KINDS: Final[frozenset[str]] = frozenset(
+    {
+        "arm_mean",
+        "att",
+        "atc",
+        "rr",
+        "or",
+        "ey_obs",
+        "par",
+        "paf",
+        "msm_identity",
+        "msm_log",
+        "msm_logit",
+        "regime_mean",
+        "regime_contrast",
+        "ipsi_mean",
+        "ipsi_contrast",
+        "tilt_mean",
+        "tilt_contrast",
+        "shift_mean",
+        "shift_contrast",
+        "learned_rule_mean",
+        "learned_rule_contrast_static",
+        "learned_rule_contrast_natural",
+        "known_regime_mean",
+        "natural_course_mean",
+        "cate_projection",
+        "log_crr_projection",
+        "arms3_mean",
+        "arms3_contrast",
+        "arms3_rr",
+        "arms3_or",
+        *(
+            f"stratum_{kind}"
+            for kind in ("arm_mean", "ate", "att", "atc", "rr", "or", "ey_obs", "par", "paf")
+        ),
+    }
+)
+
+#: The estimate kinds of an ``LTMLE`` fit on one panel design (plan 1.2 item 3).
+LONGITUDINAL_ESTIMAND_KINDS: Final[frozenset[str]] = frozenset(
+    {
+        "contrast_always_never",
+        "arm_mean_always_never",
+        "arm_mean_static",
+        "contrast_static",
+        "rule_mean",
+        "rule_contrast",
+        "stochastic_mean",
+        "stochastic_contrast",
+        "policy_mean",
+        "policy_contrast",
+        "msm_identity",
+        "msm_log",
+        "msm_logit",
+    }
+)
+
+#: The measured magnitude of each magnitude-bearing kind (plan 1.2 item 2): an interval of the
+#: magnitude the kind reads before any learner, the route a policy kind needs, or a working
+#: model's term count. A magnitude outside its range reads ``"outside the measured magnitudes"``.
+KIND_RANGES: Final[Mapping[str, object]] = MappingProxyType(
+    {
+        "regime_treated_share": (0.2, 0.8),
+        "ipsi_delta": (0.5, 2.0),
+        "tilt_ratio": (0.5, 2.0),
+        "shift_route": "classifier",
+        "policy_route": "classifier",
+        "point_msm_terms": 4,
+        "projection_terms": 2,
+        "end_msm_terms": 5,
+        "curve_msm_terms": 6,
+    }
+)
+
+#: The declared bound of each point shift kind on :math:`|\delta| / \mathrm{sd}(A)` and of
+#: each ``LTMLE`` policy kind on :math:`\max_k |\delta_k| / \mathrm{sd}(A_k)`, by family;
+#: empty until a study registers one.
+MEASURED_SHIFT_BOUNDS: Final[Mapping[tuple[object, ...], float]] = MappingProxyType({})
+
+#: The declared follow-share bound :math:`f_{min}` of each point non-static regime key, each
+#: learned-rule key and each ``LTMLE`` rule and stochastic key (plan 1.2 items 2 and 3): an
+#: estimate whose follow share on the fit's rows is below its key's bound,
+#: or that carries a follow share where its key has no bound, reads ``"outside the measured
+#: magnitudes"``
+#: (:func:`~cleverly.inference.cluster.follow_share`). Empty until a study registers one.
+MEASURED_FOLLOW_SHARES: Final[Mapping[tuple[object, ...], float]] = MappingProxyType({})
+
+#: The interval floor of each measured point-treatment estimate kind, by ``(family, kind)``.
+#: Every measured key has an entry, also one equal to the default floor, so a lookup of a
+#: measured key never falls through. The ATE keeps its family floor
+#: (:data:`CLUSTER_INTERVAL_FLOORS`). Each ``arm_mean`` entry is the smallest count from which
+#: every registered count of ``few-cluster-arm-means`` passes for both arms (X54 part (k)).
+POINT_ESTIMAND_FLOORS: Final[Mapping[tuple[str, str], int]] = MappingProxyType(
+    {
+        ("tmle_in_sample", "arm_mean"): DEFAULT_POINT_INTERVAL_CLUSTERS,
+        ("tmle_stacked", "arm_mean"): DEFAULT_POINT_INTERVAL_CLUSTERS,
+        ("tmle_fold_evaluated", "arm_mean"): 8,
+        ("drtmle_cross_fitted_known_mechanism", "arm_mean"): 15,
+    }
+)
+
+#: The interval floor of each measured ``LTMLE`` estimate kind, by ``(family, design, kind)``.
+#: The ``arm_mean_always_never`` entries are ``few-cluster-arm-means-cross-fitted-ltmle``'s and
+#: ``few-cluster-arm-means``'s (X54 part (k)); the ``contrast_always_never`` entries are the
+#: family floors their contrast studies measured on those designs.
+LONGITUDINAL_ESTIMAND_FLOORS: Final[Mapping[tuple[str, PanelDesign, str], int]] = MappingProxyType(
+    {
+        ("ltmle_in_sample", IN_SAMPLE_LTMLE_DESIGN, "contrast_always_never"): 6,
+        ("ltmle_in_sample", IN_SAMPLE_LTMLE_DESIGN, "arm_mean_always_never"): 12,
+        ("ltmle_cross_fitted", CROSS_FITTED_LTMLE_DESIGN, "contrast_always_never"): 4,
+        ("ltmle_cross_fitted", CROSS_FITTED_LTMLE_DESIGN, "arm_mean_always_never"): 9,
+    }
+)
+
+#: Why no study measured an estimate below 40 clusters: the closed set of reasons an
+#: ``unmeasured_estimand_plugin`` estimate records (plan 1.2 item 5 and 1.3).
+UNMEASURED_REASONS: Final[frozenset[str]] = frozenset(
+    {
+        "optimal target needs C3",
+        "data-tuned policy",
+        "four or more arms",
+        "outside the measured designs",
+        "two non-static regimens",
+        "outside the measured magnitudes",
+        "derived after the fit",
+        "no study",
+    }
 )
 
 #: The point-treatment splitting schemes a floor family names, by the first entry of a support
@@ -377,40 +553,88 @@ def cluster_interval_floor(family: str | None, *, longitudinal: bool) -> int:
     )
 
 
-def estimand_interval_floor(family: str | None, *, arm_mean: bool, longitudinal: bool) -> int:
-    """The interval floor of an estimate other than its family's measured contrast.
+def estimand_interval_floor(
+    family: str | None,
+    kind: str | None,
+    *,
+    longitudinal: bool,
+    design: PanelDesign | None = None,
+    follow: float | None = None,
+    reason: str | None = None,
+) -> tuple[int, InferenceStatus, str | None]:
+    """The interval floor, status and reason of an estimate other than its family's contrast.
+
+    The key, family included, is read here and nowhere else: ``(family, kind)`` in
+    :data:`POINT_ESTIMAND_FLOORS` for a point fit, ``(family, design, kind)`` in
+    :data:`LONGITUDINAL_ESTIMAND_FLOORS` for an ``LTMLE`` fit. A key with an entry reads its
+    floor and :data:`FEW_CLUSTER_ESTIMAND_STATUS`. A floor family's key without an entry (kind
+    ``None`` included) reads :data:`FEW_CLUSTER_THRESHOLD` and
+    :data:`UNMEASURED_ESTIMAND_STATUS`: no study measured the estimate below that count. When
+    a key with an entry has a :data:`MEASURED_FOLLOW_SHARES` bound and ``follow`` is below it,
+    or ``follow`` is given and the key has no bound, the estimate reads the threshold with
+    ``"outside the measured magnitudes"``. An unmeasured configuration (``family=None``) reads
+    the default floor of its kind, since its fit status already applies.
 
     Parameters
     ----------
     family : str or None
         A key of :data:`CLUSTER_INTERVAL_FLOORS`, or ``None`` for an unmeasured configuration.
-    arm_mean : bool
-        Whether the estimate is one of the family's two measured arm means
-        (:data:`ARM_MEAN_INTERVAL_FLOORS`).
+    kind : str or None
+        The estimate's kind (:data:`POINT_ESTIMAND_KINDS`, :data:`LONGITUDINAL_ESTIMAND_KINDS`),
+        or ``None`` when the classifier found none.
     longitudinal : bool
-        Whether the fit is longitudinal, which picks the default floor.
+        Whether the fit is longitudinal, which picks the table and the default floor.
+    design : PanelDesign or None, default None
+        The ``LTMLE`` fit's panel design; ``None`` outside the measured designs.
+    follow : float or None, default None
+        The follow share on the fit's rows of a non-static regime or a learned rule
+        (:func:`~cleverly.inference.cluster.follow_share`); ``None`` for every other kind.
+    reason : str or None, default None
+        The classifier's reason for kind ``None``, one of :data:`UNMEASURED_REASONS`.
 
     Returns
     -------
-    int
-        The family's arm-mean floor for an arm mean with an entry, else the default floor of the
-        fit's kind.
+    tuple of (int, str, str or None)
+        The floor, the parameter status below it, and the reason (``None`` for a measured key).
 
     Examples
     --------
-    >>> from cleverly._inference_status import (
-    ...     DEFAULT_POINT_INTERVAL_CLUSTERS,
-    ...     estimand_interval_floor,
-    ... )
-    >>> floor = estimand_interval_floor("tmle_in_sample", arm_mean=False, longitudinal=False)
-    >>> floor == DEFAULT_POINT_INTERVAL_CLUSTERS
-    True
+    >>> from cleverly._inference_status import estimand_interval_floor
+    >>> estimand_interval_floor("tmle_fold_evaluated", "arm_mean", longitudinal=False)
+    (8, 'few_cluster_estimand_plugin', None)
+    >>> estimand_interval_floor("tmle_in_sample", "att", longitudinal=False)[1:]
+    ('unmeasured_estimand_plugin', 'no study')
     """
-    if arm_mean and family is not None and family in ARM_MEAN_INTERVAL_FLOORS:
-        return ARM_MEAN_INTERVAL_FLOORS[family]
-    return (
-        DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS if longitudinal else DEFAULT_POINT_INTERVAL_CLUSTERS
-    )
+    if family is None:
+        default = (
+            DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS
+            if longitudinal
+            else DEFAULT_POINT_INTERVAL_CLUSTERS
+        )
+        return default, FEW_CLUSTER_ESTIMAND_STATUS, None
+    if kind is None:
+        return FEW_CLUSTER_THRESHOLD, UNMEASURED_ESTIMAND_STATUS, reason or "no study"
+    key: tuple[object, ...]
+    entry: int | None
+    if longitudinal:
+        if design is None:
+            return FEW_CLUSTER_THRESHOLD, UNMEASURED_ESTIMAND_STATUS, "outside the measured designs"
+        key = (family, design, kind)
+        entry = LONGITUDINAL_ESTIMAND_FLOORS.get((family, design, kind))
+    else:
+        key = (family, kind)
+        entry = POINT_ESTIMAND_FLOORS.get((family, kind))
+    if entry is None:
+        return FEW_CLUSTER_THRESHOLD, UNMEASURED_ESTIMAND_STATUS, reason or "no study"
+    if follow is not None:
+        bound = MEASURED_FOLLOW_SHARES.get(key)
+        if bound is None or not follow >= bound:
+            return (
+                FEW_CLUSTER_THRESHOLD,
+                UNMEASURED_ESTIMAND_STATUS,
+                "outside the measured magnitudes",
+            )
+    return entry, FEW_CLUSTER_ESTIMAND_STATUS, None
 
 
 def floor_table() -> str:
@@ -420,20 +644,12 @@ def floor_table() -> str:
     -------
     str
         Each family's plain name and floor with the contrast it holds for (and, for stacked
-        TMLE, the truncation bounds it holds at), its arm-mean floor
-        where one differs from the default, then the default floors of every other estimate:
-        those of the measured families and those of every other point-treatment and
-        longitudinal fit.
+        TMLE, the truncation bounds it holds at), the per-estimate floor tables, and the default
+        floors of every fit outside the families.
     """
     parts = []
     for name, floor in CLUSTER_INTERVAL_FLOORS.items():
-        longitudinal = name.startswith("ltmle")
-        default = (
-            DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS
-            if longitudinal
-            else DEFAULT_POINT_INTERVAL_CLUSTERS
-        )
-        held = "" if floor == default else f" for {MEASURED_CONTRASTS[name]}"
+        held = f" for {MEASURED_CONTRASTS[name]}"
         if name == "tmle_stacked":
             low, high = STACKED_MEASURED_G_BOUNDS
             held += (
@@ -441,17 +657,13 @@ def floor_table() -> str:
                 f"({low}, {high})"
             )
         parts.append(f"{FLOOR_FAMILY_NAMES[name]} {floor}{held}")
-        arms = ARM_MEAN_INTERVAL_FLOORS.get(name)
-        if arms is not None and arms != default:
-            parts.append(f"{FLOOR_FAMILY_NAMES[name]} {arms} for its two arm means")
     parts.append(
-        "every other estimate of a point-treatment fit, and every other point-treatment fit, "
-        f"{DEFAULT_POINT_INTERVAL_CLUSTERS}"
+        "per-estimate floors: POINT_ESTIMAND_FLOORS and LONGITUDINAL_ESTIMAND_FLOORS; an estimate "
+        f"of those fits without an entry, {FEW_CLUSTER_THRESHOLD} "
+        "(docs/technical-reference/inference.md, Clusters)"
     )
-    parts.append(
-        "every other estimate of a longitudinal fit, and every other longitudinal fit, "
-        f"{DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS}"
-    )
+    parts.append(f"every other point-treatment fit, {DEFAULT_POINT_INTERVAL_CLUSTERS}")
+    parts.append(f"every other longitudinal fit, {DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS}")
     return ", ".join(parts)
 
 
@@ -949,12 +1161,11 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "few-cluster-floor-stacked or few-cluster-floor-cross-fitted-ltmle study "
                 "measures passes; below it a measured count fails or no study measures it. "
                 "Every cell of those studies reads one contrast, so the floor holds for that "
-                "contrast alone. The two arm means take the arm-mean floor that the "
-                "few-cluster-arm-means or few-cluster-arm-means-cross-fitted-ltmle study "
-                "measures (ARM_MEAN_INTERVAL_FLOORS), and every other estimate of the fit "
-                "keeps the default floor of its kind. The estimate carries the experimental "
-                "label. F28 in docs/roadmap.md records the measured limits below each floor. "
-                "A fold-evaluated "
+                "contrast alone. Every other estimate takes its own floor from "
+                "POINT_ESTIMAND_FLOORS or LONGITUDINAL_ESTIMAND_FLOORS, or "
+                f"{FEW_CLUSTER_THRESHOLD} when no study measured it (unmeasured_estimand_plugin). "
+                "The estimate carries the experimental label. F28 in docs/roadmap.md records "
+                "the measured limits below each floor. A fold-evaluated "
                 "TMLE whose smallest training complement holds fewer positive-mass clusters "
                 "than MINIMUM_FOLD_TRAINING_CLUSTERS at its treatment mechanism ("
                 f"{MINIMUM_FOLD_TRAINING_CLUSTERS['estimated']} estimated, "
@@ -983,57 +1194,84 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "docs/roadmap.md records the measured limits."
             ),
         ),
-        "few_cluster_estimand_plugin": StatusRecord(
+        "unmeasured_estimand_plugin": StatusRecord(
             plain_reason=(
-                "A validation study measured this kind of fit at so few clusters for one effect "
-                "on one design only, and this estimate is not that effect on that design, so no "
-                "study supports its interval here and cleverly marks it experimental. The "
-                "interval uses a t distribution with the degrees of freedom in the df column."
+                "No validation study measured this estimate of this kind of fit below "
+                f"{FEW_CLUSTER_THRESHOLD} clusters, so cleverly marks its interval experimental; "
+                "the estimate's floor reason says why (estimand_floor_reasons). The interval uses "
+                "a t distribution with the degrees of freedom in the df column."
             ),
             reason=(
                 "A clustered fit of a measured fit family that reads at least its family's "
-                "interval floor in positive-mass clusters shows, under the experimental label, "
-                "the interval of every estimate other than its measured contrast that reads "
-                "fewer clusters than its own floor: the default floor of its kind "
-                f"({DEFAULT_POINT_INTERVAL_CLUSTERS} for a point-treatment fit, "
-                f"{DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS} for a longitudinal fit), or for one "
-                "of the family's two arm means its arm-mean floor (ARM_MEAN_INTERVAL_FLOORS), "
-                "which can lie above the default, on the same Student t reference with J - 2 "
-                "degrees of freedom. An LTMLE fit whose panel is not its family's measured design "
-                "(MEASURED_LONGITUDINAL_DESIGNS) has no measured contrast, so every estimate, "
-                "the always-versus-never contrast included, takes this status. The registered "
-                "few-cluster-floor-tmle, few-cluster-floor-stacked and "
-                "few-cluster-floor-cross-fitted-ltmle studies measure one contrast per family "
-                "at every count: the ATE for a point-treatment fit, and the difference between "
-                "always treating and never treating for an LTMLE fit. A family's floor "
-                f"({floor_table()}) certifies that contrast alone, on that design. The "
-                "registered few-cluster-arm-means and few-cluster-arm-means-cross-fitted-ltmle "
-                "studies measure the family's two arm means, which take their arm-mean floor. "
-                "X54 in docs/roadmap.md holds the cells that would measure the other estimates."
+                "interval floor in positive-mass clusters, and fewer than "
+                f"{FEW_CLUSTER_THRESHOLD}, shows under the experimental label the interval of "
+                "every estimate no study measured below that count, on the Student t reference "
+                "with J - 2 degrees of freedom: an estimate whose kind has no entry in "
+                "POINT_ESTIMAND_FLOORS or LONGITUDINAL_ESTIMAND_FLOORS, whose magnitude or "
+                "follow share lies outside the measured range, whose panel lies outside the "
+                "measured designs, or that was derived after the fit. The estimate records its "
+                "reason, one of UNMEASURED_REASONS, in estimand_floor_reasons. X54 in "
+                "docs/roadmap.md holds the few-cluster-point-estimands, "
+                "few-cluster-longitudinal-designs and few-cluster-longitudinal-msm cells that "
+                "would measure it."
             ),
             assessment_note=(
-                "the reported interval is experimental: no registered study supports this "
-                "estimate of the fit below its own floor (the default of its kind, or an arm "
-                "mean's arm-mean floor), since the fit's "
-                "family floor holds only for its measured contrast on its measured design, and "
-                "X54 in the roadmap holds the cells that would measure it"
+                "the reported interval is experimental: no registered study measured this "
+                f"estimate of the fit below {FEW_CLUSTER_THRESHOLD} clusters, and the estimate "
+                "records why; X54 in the roadmap holds the cells that would measure it"
             ),
             bootstrap_note=(
                 "a diagnostic; no result validates the bootstrap coverage of this estimate at so "
                 "few clusters"
             ),
-            diagnostic_noun="unmeasured-estimand few-cluster interval",
+            diagnostic_noun="unmeasured-estimate few-cluster interval",
             reopened_by="X54",
             alternative=NO_ALTERNATIVE,
             interval="shown",
             shown_reason=(
-                "The interval uses a Student t reference with J - 2 degrees of freedom. The "
-                "fit's family floor holds only for its measured contrast on its measured design, "
-                "and no registered study supports another estimate, or a fit of another design, "
-                "below the default floor of its "
-                f"kind ({DEFAULT_POINT_INTERVAL_CLUSTERS} for a point-treatment fit, "
-                f"{DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS} for a longitudinal fit). X54 in "
-                "docs/roadmap.md holds the cells that would measure it."
+                "The interval uses a Student t reference with J - 2 degrees of freedom, and no "
+                f"registered study measured this estimate below {FEW_CLUSTER_THRESHOLD} "
+                "clusters; the estimate's floor reason says why. X54 in docs/roadmap.md holds "
+                "the cells that would measure it."
+            ),
+        ),
+        "few_cluster_estimand_plugin": StatusRecord(
+            plain_reason=(
+                "A validation study measured this estimate of this kind of fit only from more "
+                "clusters than the fit has, so no study supports its interval here and cleverly "
+                "marks it experimental. The interval uses a t distribution with the degrees of "
+                "freedom in the df column."
+            ),
+            reason=(
+                "A clustered fit of a measured fit family that reads at least its family's "
+                "interval floor in positive-mass clusters shows, under the experimental label, "
+                "the interval of every measured estimate other than its family's contrast that "
+                "reads fewer clusters than the estimate's own floor, on the Student t reference "
+                "with J - 2 degrees of freedom. The floor is the estimate kind's entry in "
+                "POINT_ESTIMAND_FLOORS or LONGITUDINAL_ESTIMAND_FLOORS: the smallest count from "
+                "which every count its registered study measured passes (few-cluster-arm-means "
+                "and few-cluster-arm-means-cross-fitted-ltmle for the arm means). A fit outside "
+                f"every floor family takes the default floor of its kind ({floor_table()}). X54 "
+                "in docs/roadmap.md records the floors."
+            ),
+            assessment_note=(
+                "the reported interval is experimental: no registered study supports this "
+                "estimate of the fit below its own floor (POINT_ESTIMAND_FLOORS or "
+                "LONGITUDINAL_ESTIMAND_FLOORS); X54 in the roadmap records the floors"
+            ),
+            bootstrap_note=(
+                "a diagnostic; no result validates the bootstrap coverage of this estimate at so "
+                "few clusters"
+            ),
+            diagnostic_noun="estimate-floor few-cluster interval",
+            reopened_by="X54",
+            alternative=NO_ALTERNATIVE,
+            interval="shown",
+            shown_reason=(
+                "The interval uses a Student t reference with J - 2 degrees of freedom, and the "
+                "registered study of this estimate measured it only from its own floor "
+                "(POINT_ESTIMAND_FLOORS or LONGITUDINAL_ESTIMAND_FLOORS), above the fit's "
+                "clusters. X54 in docs/roadmap.md records the floors."
             ),
         ),
         "low_dose_support_plugin": StatusRecord(
@@ -1368,10 +1606,23 @@ BOUNDARY_NODE_OUT_OF_REACH: Final[Mapping[str, tuple[str, str]]] = MappingProxyT
 
 #: The status of an estimate of a measured fit family other than its measured contrast, when the
 #: fit reads at least the family's floor but fewer than the estimate's own floor: the default
-#: floor of its kind, or an arm mean's arm-mean floor (:data:`ARM_MEAN_INTERVAL_FLOORS`). A
+#: floor of its kind (:data:`POINT_ESTIMAND_FLOORS`, :data:`LONGITUDINAL_ESTIMAND_FLOORS`). A
 #: parameter status, the one that shows its interval
 #: (:func:`~cleverly.inference.cluster.unmeasured_estimand_status`).
 FEW_CLUSTER_ESTIMAND_STATUS: Final[InferenceStatus] = "few_cluster_estimand_plugin"
+
+#: The status of an estimate of a measured fit family that no study measured below
+#: :data:`FEW_CLUSTER_THRESHOLD` clusters: its key has no floor-table entry, a magnitude lies
+#: outside its measured range, or it was derived after the fit. A parameter status that shows
+#: its interval, with the estimate's reason (:data:`UNMEASURED_REASONS`) on the estimate.
+UNMEASURED_ESTIMAND_STATUS: Final[InferenceStatus] = "unmeasured_estimand_plugin"
+
+#: The parameter statuses of an estimate below its own floor rather than its fit's: a measured
+#: estimate below its kind's entry, or one no study measured below 40 clusters. A reader that
+#: treats one treats the other the same way (X54 (l) plan test 9).
+ESTIMAND_FLOOR_STATUSES: Final[frozenset[str]] = frozenset(
+    {FEW_CLUSTER_ESTIMAND_STATUS, UNMEASURED_ESTIMAND_STATUS}
+)
 
 #: The statuses one parameter takes beside the status of its fit. Every other status holds
 #: for the whole fit. :data:`CONSTANT_NODE_STATUS` marks a longitudinal parameter whose
@@ -1382,6 +1633,7 @@ PARAMETER_STATUSES: Final[frozenset[str]] = frozenset(
     {
         CONSTANT_NODE_STATUS,
         FEW_CLUSTER_ESTIMAND_STATUS,
+        UNMEASURED_ESTIMAND_STATUS,
         "stack_failure_plugin",
         "jackknife_refit_plugin",
         "constant_arm_cell_plugin",

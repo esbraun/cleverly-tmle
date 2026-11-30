@@ -58,6 +58,7 @@ known-mechanism-sample-weights
 known-score-att
 known-treatment-mechanism
 learned-weighted-point-treatment-tmle
+mediation-effects
 missing-outcome-attributable-effects-tmle
 ordinary-missing-outcome-natural-course-tmle
 ordinary-missing-outcome-tmle
