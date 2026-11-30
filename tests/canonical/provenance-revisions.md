@@ -1142,3 +1142,15 @@ classifier ratio, a point `TMLE` fit and a longitudinal `LTMLE` fit at this chan
 | source | edit |
 | --- | --- |
 | `tests/studies/mtp_density_tails_fits.py` | `default_stack` names `default_library("classification", random_state=0)`; the point and longitudinal default-route estimators pass `registered_treatment_learner`, the package default as resolved before the change, in place of `treatment_learner=None` |
+
+## The adaptive arm of `learned-regimen-ltmle-three-node` (X11 (b2)(1))
+
+The adaptive study `learned-regimen-ltmle-three-node-adaptive` shares the law module of
+`learned-regimen-ltmle-three-node`, whose manifest records it in `study_module_sha256`. The edit
+only adds: the sieve learners, the `adaptive` cell's learner lookup and the nuisance-error
+columns. Every cell of the committed run resolves to the same learners and calls, so it is
+result-neutral, and no recorded hash is rewritten.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/_learned_regimen_k3_law.py` | adds `SieveLogistic`, `SieveRegression`, `ADAPTIVE`, `outcome_factory`, `nuisance_factory`, `true_follow_probability`, `weight_errors` and `WEIGHT_ERROR_COLUMNS`; `estimator` and `q_learning` read the node-3, treatment and censoring learners through the two factories, which return the committed learners for every cell outside `ADAPTIVE` |

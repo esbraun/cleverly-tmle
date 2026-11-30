@@ -56,9 +56,11 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from scipy.special import expit
-from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn import config_context
+from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
+from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import FunctionTransformer
+from sklearn.preprocessing import FunctionTransformer, StandardScaler
 
 from cleverly.longitudinal import LTMLE, LearnedRegimen
 from tests.studies import _learned_regimen_k as longhand
@@ -342,13 +344,171 @@ def linear_pseudo() -> LinearRegression:
     return LinearRegression()
 
 
-#: The learner of nodes 1 and 2 of each cell, by name.
+#: The exponent of the sieves' knot count: ``floor(m ** SIEVE_RATE)`` interior knots on ``m``
+#: fitting rows.
+SIEVE_RATE = 0.2
+#: The inverse ridge penalty of :class:`SieveLogistic`, on standardized columns.
+SIEVE_C = 1e3
+#: The ridge penalty of :class:`SieveRegression`, on standardized columns.
+SIEVE_ALPHA = 1e-3
+
+
+class _Sieve(BaseEstimator):
+    """A cubic B-spline sieve in the continuous columns, read off the data.
+
+    Each continuous column (any column with a value other than 0 or 1 in the fitting rows)
+    enters as a cubic regression spline, in the truncated-power basis, with ``floor(m ** rate)``
+    interior knots at the quantiles of the ``m`` fitting rows; the binary columns enter as :meth:`_binary` says. The basis grows with
+    ``m``, so for a target with two bounded derivatives in each continuous column the sieve's
+    :math:`L_2` error is of order ``m ** (-2 / 5)``, faster than the ``m ** (-1 / 4)`` that
+    cross-fitted targeting needs of each nuisance. Prediction computes the standardization and
+    the linear predictor by hand, as scikit-learn does: the harness's integrator calls it on
+    single points thousands of times per fit.
+    """
+
+    def __init__(self, rate: float = SIEVE_RATE) -> None:
+        self.rate = rate
+
+    def _design(self, x: np.ndarray) -> np.ndarray:
+        raise NotImplementedError
+
+    def _splines(self, x: np.ndarray) -> list[np.ndarray]:
+        """The cubic spline of each continuous column in its truncated-power basis."""
+        out = []
+        for j in self.continuous_:
+            column = x[:, j : j + 1]
+            hinge = np.maximum(column - self.knots_[j][None, :], 0.0) ** 3
+            out.append(np.hstack([column, column**2, column**3, hinge]))
+        return out
+
+    def _subsets(self, x: np.ndarray, largest: int) -> list[np.ndarray]:
+        """Every product of 1 to ``largest`` distinct binary columns."""
+        binary = [x[:, j] for j in self.binary_]
+        return [
+            np.prod(np.column_stack([binary[k] for k in subset]), axis=1)
+            for size in range(1, largest + 1)
+            for subset in itertools.combinations(range(len(binary)), size)
+        ]
+
+    def _fit_design(self, x: Any) -> np.ndarray:
+        x = np.asarray(x, dtype=float)
+        self.n_features_in_ = x.shape[1]
+        binary = [bool(np.isin(x[:, j], (0.0, 1.0)).all()) for j in range(x.shape[1])]
+        self.continuous_ = [j for j, is_binary in enumerate(binary) if not is_binary]
+        self.binary_ = [j for j, is_binary in enumerate(binary) if is_binary]
+        self.interior_knots_ = max(1, int(np.floor(len(x) ** self.rate)))
+        levels = np.linspace(0.0, 1.0, self.interior_knots_ + 2)[1:-1]
+        self.knots_ = {j: np.quantile(x[:, j], levels) for j in self.continuous_}
+        design = self._design(x)
+        self.scaler_ = StandardScaler().fit(design)
+        return self.scaler_.transform(design)
+
+    def _linear(self, x: Any) -> np.ndarray:
+        with config_context(assume_finite=True, skip_parameter_validation=True):
+            design = self._design(np.asarray(x, dtype=float))
+        standardized = (design - self.scaler_.mean_) / self.scaler_.scale_
+        return np.asarray(standardized @ self.coef_ + self.intercept_)
+
+
+class SieveLogistic(ClassifierMixin, _Sieve):
+    """The adaptive arm's node-3, treatment and censoring learner: an additive logistic sieve.
+
+    The design is the spline of each continuous column, each binary column, and every product of
+    two binary columns, fitted by a logistic regression with a light ridge (:data:`SIEVE_C`). The
+    class contains every treatment, censoring and node-3 stratum logit of :data:`LAW`, but the
+    learner is not told so: its knots and basis are read off the data. A fit that sees one class
+    predicts the observed share, as :class:`OutcomeLogistic` does.
+    """
+
+    def __init__(self, rate: float = SIEVE_RATE, c: float = SIEVE_C) -> None:
+        super().__init__(rate)
+        self.c = c
+
+    def _design(self, x: np.ndarray) -> np.ndarray:
+        parts = [*self._splines(x), *(column[:, None] for column in self._subsets(x, 2))]
+        return np.hstack(parts) if parts else np.zeros((len(x), 0))
+
+    def fit(self, x: Any, y: Any, sample_weight: Any = None) -> SieveLogistic:
+        design = self._fit_design(x)
+        y = np.asarray(y)
+        self.classes_ = np.array([0.0, 1.0])
+        labels = np.unique(y)
+        if labels.size < 2:
+            self.constant_: float | None = float(labels[0]) if labels.size else 0.0
+            return self
+        self.constant_ = None
+        model = LogisticRegression(C=self.c, max_iter=2000).fit(
+            design, y, sample_weight=sample_weight
+        )
+        self.coef_, self.intercept_ = model.coef_[0], float(model.intercept_[0])
+        return self
+
+    def predict_proba(self, x: Any) -> np.ndarray:
+        if self.constant_ is not None:
+            p = np.full(np.asarray(x).shape[0], self.constant_)
+        else:
+            p = expit(self._linear(x))
+        return np.column_stack([1.0 - p, p])
+
+    def predict(self, x: Any) -> np.ndarray:
+        return (self.predict_proba(x)[:, 1] > 0.5).astype(float)
+
+
+class SieveRegression(RegressorMixin, _Sieve):
+    """The adaptive arm's node-1 and node-2 learner: a tensor-product least-squares sieve.
+
+    The design crosses the splines with every product of the binary columns, so each cell of the
+    binary columns gets its own spline in the continuous ones; that class contains any smooth
+    function of the history, which the nodes' pseudo-outcome regressions need (they are not
+    additive). It is fitted by ridge regression with a negligible penalty (:data:`SIEVE_ALPHA`),
+    which only keeps the solve stable.
+    """
+
+    def __init__(self, rate: float = SIEVE_RATE, alpha: float = SIEVE_ALPHA) -> None:
+        super().__init__(rate)
+        self.alpha = alpha
+
+    def _design(self, x: np.ndarray) -> np.ndarray:
+        splines = self._splines(x)
+        cells = self._subsets(x, len(self.binary_))
+        parts = [*splines, *(cell[:, None] for cell in cells)]
+        parts += [spline * cell[:, None] for spline in splines for cell in cells]
+        return np.hstack(parts) if parts else np.zeros((len(x), 0))
+
+    def fit(self, x: Any, y: Any, sample_weight: Any = None) -> SieveRegression:
+        model = Ridge(alpha=self.alpha).fit(
+            self._fit_design(x), np.asarray(y, dtype=float), sample_weight=sample_weight
+        )
+        self.coef_, self.intercept_ = model.coef_, float(model.intercept_)
+        return self
+
+    def predict(self, x: Any) -> np.ndarray:
+        return self._linear(x)
+
+
+#: The learner of nodes 1 and 2 of each cell, by name. ``adaptive`` is :class:`SieveRegression`
+#: there and :class:`SieveLogistic` for every other nuisance (:data:`ADAPTIVE`).
 PSEUDO_LEARNERS: dict[str, Callable[[], Any]] = {
     "declared": declared_pseudo,
     "squared_w1": squared_w1_pseudo,
     "linear": linear_pseudo,
     "drop_last": drop_last_pseudo,
+    "adaptive": SieveRegression,
 }
+
+#: The cells whose node-3 outcome, treatment and censoring learners are :class:`SieveLogistic`.
+ADAPTIVE = frozenset({"adaptive"})
+
+
+def outcome_factory(pseudo: str) -> Callable[[], Any]:
+    """The node-3 learner of a cell: :class:`SieveLogistic` in :data:`ADAPTIVE`, else
+    :func:`outcome_learner`."""
+    return SieveLogistic if pseudo in ADAPTIVE else outcome_learner
+
+
+def nuisance_factory(pseudo: str) -> Callable[[], Any]:
+    """The treatment and censoring learner of a cell."""
+    return SieveLogistic if pseudo in ADAPTIVE else nuisance_learner
 
 
 # ------------------------------------------------------------------------------ the fit
@@ -360,10 +520,10 @@ def estimator(pseudo: str, fold_seed: int) -> LTMLE:
         LearnedRegimen(),
         n_folds=N_FOLDS,
         random_state=fold_seed,
-        outcome_learner=outcome_learner(),
+        outcome_learner=outcome_factory(pseudo)(),
         pseudo_learner=PSEUDO_LEARNERS[pseudo](),
-        treatment_learner=nuisance_learner(),
-        censoring_learner=nuisance_learner(),
+        treatment_learner=nuisance_factory(pseudo)(),
+        censoring_learner=nuisance_factory(pseudo)(),
     )
 
 
@@ -648,7 +808,7 @@ def q_learning(frame: pd.DataFrame, train: np.ndarray, pseudo: str, **kw: Any) -
         censoring=CENSORING,
         history=HISTORY,
         outcome="Y",
-        outcome_model=outcome_learner,
+        outcome_model=outcome_factory(pseudo),
         pseudo_model=PSEUDO_LEARNERS[pseudo],
         **kw,
     )
@@ -776,6 +936,45 @@ def harness_columns(fitted: Measured) -> dict[str, Any]:
         "rule_rows_checked": fitted.truth.rows_checked,
         "solver_warnings": fitted.solver_warnings,
     }
+
+
+#: The nuisance-error columns of an :data:`ADAPTIVE` row (:func:`weight_errors`).
+WEIGHT_ERROR_COLUMNS = ("weight_log_rmse_1", "weight_log_rmse_2", "weight_log_rmse_3")
+
+
+def true_follow_probability(frame: pd.DataFrame) -> dict[int, np.ndarray]:
+    """Each row's true probability of its own observed arms and of staying observed, through
+    each node: ``prod_{j <= k} g_j(A_j | history) c_j(history)``."""
+    f = {column: frame[column].to_numpy(dtype=float) for column in frame}
+
+    def own(prob: np.ndarray, arm: np.ndarray) -> np.ndarray:
+        return np.where(arm == 1, prob, 1.0 - prob)
+
+    first = own(g1(f["W1"], f["W2"]), f["A1"]) * c1(f["W1"])
+    second = first * own(g2(f["L2"], f["A1"]), f["A2"]) * c2(f["L2"])
+    third = second * own(g3(f["L3"], f["A2"]), f["A3"]) * c3(f["L3"])
+    return {1: first, 2: second, 3: third}
+
+
+def weight_errors(result: Any, frame: pd.DataFrame) -> dict[str, float]:
+    """The fit's own treatment-and-censoring error at each node, as a nuisance error.
+
+    Each step's clever covariate is, on a row that followed its fold's rules and stayed observed
+    through node ``k``, the inverse of the fitted probability of doing so, and zero elsewhere.
+    The column ``weight_log_rmse_k`` is the root mean square, over those rows, of the log of
+    that fitted probability minus the log of the true one (:func:`true_follow_probability`):
+    the error of the product of ``g`` and ``c`` that enters the estimator's second-order
+    remainder.
+    """
+    (regimen_fit,) = result.fits.values()
+    truth = true_follow_probability(frame)
+    errors: dict[str, float] = {}
+    for step in regimen_fit.steps:
+        clever = np.asarray(step.clever, dtype=float)
+        rows = clever > 0
+        log_ratio = -np.log(clever[rows]) - np.log(truth[int(step.time)][rows])
+        errors[f"weight_log_rmse_{int(step.time)}"] = float(np.sqrt(np.mean(log_ratio**2)))
+    return errors
 
 
 # ------------------------------------------------------------------------- the design
