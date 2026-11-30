@@ -686,9 +686,93 @@ def test_the_catboost_member_stops_early_on_its_held_out_split() -> None:
     assert np.sqrt(np.mean((probability - p) ** 2)) < 0.08
     regressor = study.EarlyStoppedCatBoost("regressor", random_state=1).fit(w, p)
     assert np.sqrt(np.mean((regressor.predict(w) - p) ** 2)) < 0.03
+    # A class of one member: the split falls back to unstratified and keeps it in training.
+    rare = np.zeros(len(a))
+    rare[7] = 1.0
+    single = study.EarlyStoppedCatBoost("classifier", random_state=1).fit(w, rare)
+    np.testing.assert_array_equal(single.classes_, [0.0, 1.0])
 
 
 PILOT = study.ROOT / "tests" / "studies" / "blip_projection_pilot"
+
+
+def test_law_n_stage_b_target_averages_to_the_node_2_moments() -> None:
+    """The closed-form stage-B target: its mean is (b, M), and b solves to node 2's truth."""
+    x, wq = np.polynomial.legendre.leggauss(laws.QUADRATURE_POINTS)
+    law_n = laws.LAW_N
+    moments = np.zeros(9)
+    for w2 in (0.0, 1.0):
+        for a1 in (0.0, 1.0):
+            pa = law_n.a1(x, w2) if a1 else 1.0 - law_n.a1(x, w2)
+            target = study.stage_b_target(x, np.full_like(x, w2), np.full_like(x, a1))
+            moments += (wq / 2.0 * 0.5 * pa) @ target
+    gram = np.zeros((3, 3))
+    gram[np.triu_indices(3)] = moments[3:]
+    gram = gram + np.triu(gram, 1).T
+    np.testing.assert_allclose(gram, study._law_n_grams()[2], rtol=0, atol=1e-12)
+    np.testing.assert_allclose(
+        np.linalg.solve(gram, moments[:3]), law_n.projections()[2], rtol=0, atol=1e-12
+    )
+
+
+@functools.cache
+def _cheap_law_n_errors(swap: str) -> dict[str, float]:
+    """:func:`study.nuisance_errors` of one cheap law-N fit (GLM learners, two folds).
+
+    ``swap`` replaces one nuisance with the intercept-only :class:`Constant`: ``"none"``,
+    ``"treatment"`` (every mechanism of ``A``) or ``"stage_b"`` (stage B alone, as D-R).
+    """
+    from cleverly.learners import GLM
+
+    Constant = study.Constant
+    learners = {
+        "outcome_learner": GLM(interactions=2),
+        "treatment_learner": Constant() if swap == "treatment" else GLM(),
+        "censoring_learner": GLM(),
+        "pseudo_learner": GLM(interactions=2),
+    }
+    frame = laws.draw("N", 2_000, 11)
+    cls: Any = study.StageBLearner(Constant()) if swap == "stage_b" else BlipProjection
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = cls(
+            [1, 2],
+            features=study._features("N"),
+            weights=study._weights("N"),
+            weights_kind="known",
+            n_folds=2,
+            simultaneous=False,
+            random_state=5,
+            **learners,
+        ).fit(frame, **study._columns("N"))
+    return study.nuisance_errors(result, frame)
+
+
+def test_n_sl_nuisance_columns_read_the_node_they_name() -> None:
+    """Re-review 2 major 1: every column is recorded, and each moves with its own nuisance.
+
+    Swapping a nuisance for an intercept-only fit moves the columns of that nuisance and no
+    other: the mechanisms (node 1's ``A1`` and ``A2``, node 2's own ``A2``) and stage B's
+    ``b`` part, which carries the targeted blip, move with the treatment learner; stage B's
+    columns alone move with stage B's.  The outcome regressions of both nodes and the
+    retention hold to rounding in both swaps.  Node 1's and node 2's ``A2`` mechanisms fit the
+    same retained rows on the shared outer split, so a deterministic learner gives them the same
+    error; the columns stay separate because a learner with its own randomness need not.
+    """
+    base = _cheap_law_n_errors("none")
+    assert set(base) == set(study.NUISANCE_COLUMNS)
+    assert all(np.isfinite(value) and 0.0 < value < 1.0 for value in base.values())
+    held = ("rmse_retention_n1", "rmse_outcome_n1_a0", "rmse_outcome_n2_a1", "rmse_outcome_n2_a0")
+    treatment = _cheap_law_n_errors("treatment")
+    for column in ("rmse_g1_n1", "rmse_g2_n1", "rmse_g2_n2"):
+        assert treatment[column] > base[column] + 0.02, column
+    for column in (*held, "rmse_stage_b_n2_m"):
+        assert treatment[column] == pytest.approx(base[column], rel=1e-9), column
+    stage_b = _cheap_law_n_errors("stage_b")
+    for column in ("rmse_stage_b_n2_b", "rmse_stage_b_n2_m"):
+        assert stage_b[column] > base[column] + 0.01, column
+    for column in (*held, "rmse_g1_n1", "rmse_g2_n1", "rmse_g2_n2"):
+        assert stage_b[column] == pytest.approx(base[column], rel=1e-9), column
 
 
 def test_the_learned_bound_is_recomputed_from_its_committed_fits() -> None:

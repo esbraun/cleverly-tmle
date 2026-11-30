@@ -285,7 +285,8 @@ class SquaresOfContinuous(BaseEstimator, TransformerMixin):
 class EarlyStoppedCatBoost(BaseEstimator):
     """CatBoost with early stopping on an internal validation split (Eric, 2026-11-30).
 
-    A fifth of the training rows (stratified for a classifier) is held out; the booster fits
+    A fifth of the training rows (stratified for a classifier whose every class has two
+    members) is held out; the booster fits
     at most ``iterations`` trees on the rest, stops after ``patience`` rounds without a gain
     on the held-out loss and keeps its best iteration.  One thread, as every study fit.
     """
@@ -315,10 +316,16 @@ class EarlyStoppedCatBoost(BaseEstimator):
         weights = np.ones(len(target)) if sample_weight is None else np.asarray(sample_weight)
         seed = 0 if self.random_state is None else int(self.random_state) % (2**31)
         classify = self.kind == "classifier"
-        stratify = target if classify and np.unique(target).size > 1 else None
+        counts = np.unique(target, return_counts=True)[1] if classify else np.array([])
+        # A class of one member cannot be stratified (re-review 2 nit 3): the split is then
+        # unstratified, and a class the training part missed is moved into it.
+        stratify = target if classify and counts.size > 1 and counts.min() > 1 else None
         train, held = train_test_split(
             np.arange(len(target)), test_size=0.2, random_state=seed, stratify=stratify
         )
+        if classify and stratify is None:
+            missing = np.isin(target[held], target[train], invert=True)
+            train, held = np.concatenate([train, held[missing]]), held[~missing]
         options = {
             "depth": self.depth,
             "iterations": self.iterations,
@@ -442,40 +449,107 @@ LEARNERS: dict[str, Callable[[], dict[str, Any]]] = {
 }
 
 
-#: The nuisance errors a learned fit records beside its rows (review M3), each the root mean
-#: square of the out-of-fold fit less law N's exact conditional: the node-1 and node-2
-#: treatment mechanisms, the node-1 retention, and the node-2 outcome regression of the
-#: node-1 regimens (``A2 = 0``) on the rows at risk.
-NUISANCE_COLUMNS = ("rmse_g1", "rmse_g2", "rmse_retention", "rmse_outcome")
+#: The nuisance errors a learned fit records beside its rows (review M3, re-review 2 major 1),
+#: each the root mean square of the out-of-fold fit less law N's exact conditional, named by
+#: the node whose fit holds it and, for an outcome regression, the arm.  Node 1's fit (the full
+#: panel): its mechanisms of ``A1`` and ``A2``, the node-1 retention, and its time-2 outcome
+#: regression, whose regimens hold ``A2 = 0``, on the rows following them.  Node 2's fit (the
+#: sub-panel of units retained at node 1): its own ``A2`` mechanism and its outcome regression at
+#: ``A2 = 1`` (the arm that carries ``sin(pi W1)``) and at ``A2 = 0``, on every row of the
+#: sub-panel.  Stage B at node 2 (:func:`stage_b_target`): the initial regression of the
+#: components of :math:`F`, the ``b`` part (:math:`w\varphi\gamma_2`) and the ``M`` part
+#: (:math:`\mathrm{vech}(w\varphi\varphi^\top)`) pooled over their components, on every row,
+#: against the exact target, so the ``b`` part carries stage A's error in :math:`F` as well.
+NUISANCE_COLUMNS = (
+    "rmse_g1_n1",
+    "rmse_g2_n1",
+    "rmse_retention_n1",
+    "rmse_outcome_n1_a0",
+    "rmse_g2_n2",
+    "rmse_outcome_n2_a1",
+    "rmse_outcome_n2_a0",
+    "rmse_stage_b_n2_b",
+    "rmse_stage_b_n2_m",
+)
+
+
+def _rmse(found: Any, truth: Any) -> float:
+    return float(np.sqrt(np.mean((np.asarray(found, dtype=float) - truth) ** 2)))
+
+
+def stage_b_target(w1: Any, w2: Any, a1: Any) -> np.ndarray:
+    r"""Law N's stage-B target at node 2, ``(n, 9)`` in :func:`blip._components`' order.
+
+    :math:`R_1(W, A_1) = \sum_{l} P(L_2 = l \mid W, A_1)\,F(W, A_1, l)`, with
+    :math:`F = (w\varphi\gamma_2, \mathrm{vech}(w\varphi\varphi^\top))`,
+    :math:`\varphi = (1, L_2, A_1)`, :math:`\gamma_2` the node-2 blip and :math:`w = 1 + 0.5W_2`.
+    No censoring indicator enters :math:`L_2`'s conditional, so the regression among the
+    units retained at node 1 is this sum.
+    """
+    law_n = laws.LAW_N
+    w1, w2, a1 = (np.asarray(x, dtype=float) for x in (w1, w2, a1))
+    weight = law_n.weight(w2)
+    upper = np.triu_indices(3)
+    total = np.zeros((w1.size, 9))
+    for l2 in (0.0, 1.0):
+        p1 = law_n.l2(w1, w2, a1)
+        mass = p1 if l2 else 1.0 - p1
+        gamma = law_n.y(w1, w2, a1, l2, 1.0) - law_n.y(w1, w2, a1, l2, 0.0)
+        phi = np.column_stack([np.ones_like(w1), np.full_like(w1, l2), a1])
+        outer = phi[:, :, None] * phi[:, None, :]
+        f = np.column_stack(
+            [weight[:, None] * phi * gamma[:, None], weight[:, None] * outer[:, upper[0], upper[1]]]
+        )
+        total += mass[:, None] * f
+    return total
 
 
 def nuisance_errors(result: Any, frame: pd.DataFrame) -> dict[str, float]:
-    """:data:`NUISANCE_COLUMNS` of one ``BlipProjection`` fit on a draw of law N."""
+    """:data:`NUISANCE_COLUMNS` of one ``BlipProjection`` fit of nodes 1 and 2 on law N."""
     law_n = laws.LAW_N
     w1, w2, a1 = (frame[c].to_numpy(float) for c in ("W1", "W2", "A1"))
     l2, c1 = frame["L2"].to_numpy(float), frame["C1"].to_numpy(float)
-    repeat = result.node_fits[0].repeats[0]
-    mechanism = repeat.mechanism
+    first, second = (fit.repeats[0] for fit in result.node_fits)
     kept = c1 == 1.0
 
-    def rmse(found: np.ndarray, truth: np.ndarray) -> float:
-        return float(np.sqrt(np.mean((np.asarray(found, dtype=float) - truth) ** 2)))
-
     outcome = []
-    for fit in repeat.fits.values():
+    for fit in first.fits.values():
         step = next(step for step in fit.steps if step.time == 2)
         rows = np.asarray(step.at_risk, dtype=bool)
         a1_value, a2_value = (float(value) for value in fit.regimen.values)
         truth = law_n.y(w1[rows], w2[rows], a1_value, l2[rows], a2_value)
         outcome.append((np.asarray(step.initial)[rows] - truth) ** 2)
+
+    # Node 2's sub-panel holds the units retained at node 1, in frame order, with baseline
+    # columns (W1, W2, L2, A1).
+    data = result.node_fits[1].data
+    sub = dict(zip(data.baseline_names, np.asarray(data.baseline, dtype=float).T, strict=True))
+    arms = {}
+    for fit in second.fits.values():
+        (a2_value,) = (float(value) for value in fit.regimen.values)
+        step = next(step for step in fit.steps if step.time == 1)
+        truth = law_n.y(sub["W1"], sub["W2"], sub["A1"], sub["L2"], a2_value)
+        arms[a2_value] = _rmse(step.initial, truth)
+
+    prefix = result.prefix_fits[1]
+    initial = np.asarray(prefix.initial[0], dtype=float)
+    target = stage_b_target(w1, w2, a1)
     return {
-        "rmse_g1": rmse(mechanism.treatment_observed[0][:, 1], law_n.a1(w1, w2)),
-        "rmse_g2": rmse(
-            mechanism.treatment_observed[1][kept, 1],
+        "rmse_g1_n1": _rmse(first.mechanism.treatment_observed[0][:, 1], law_n.a1(w1, w2)),
+        "rmse_g2_n1": _rmse(
+            first.mechanism.treatment_observed[1][kept, 1],
             law_n.a2(w1[kept], w2[kept], a1[kept], l2[kept]),
         ),
-        "rmse_retention": rmse(result.retention.factors[:, 0], law_n.c1(w1, w2, a1)),
-        "rmse_outcome": float(np.sqrt(np.mean(np.concatenate(outcome)))),
+        "rmse_retention_n1": _rmse(result.retention.factors[:, 0], law_n.c1(w1, w2, a1)),
+        "rmse_outcome_n1_a0": float(np.sqrt(np.mean(np.concatenate(outcome)))),
+        "rmse_g2_n2": _rmse(
+            second.mechanism.treatment_observed[0][:, 1],
+            law_n.a2(sub["W1"], sub["W2"], sub["A1"], sub["L2"]),
+        ),
+        "rmse_outcome_n2_a1": arms[1.0],
+        "rmse_outcome_n2_a0": arms[0.0],
+        "rmse_stage_b_n2_b": _rmse(initial[:, :3], target[:, :3]),
+        "rmse_stage_b_n2_m": _rmse(initial[:, 3:], target[:, 3:]),
     }
 
 
@@ -514,29 +588,44 @@ def learned_bound(smoke_table: pd.DataFrame) -> dict[str, Any]:
     r"""Rev 6.1's computed bound, restored as a design check (review M3), from N-sl smoke fits.
 
     For coefficient :math:`k` of node :math:`t` the TMLE's second-order remainder is
-    :math:`e_k^\top M_t^{-1} E[w\phi_t\,h]`, with :math:`M_t` the weighted Gram matrix and
-    :math:`h` a sum, over the two arms, of the outcome regression's error times a mechanism's
-    or the retention's error over the regimen's probabilities.  Cauchy-Schwarz bounds it by
+    :math:`e_k^\top M_t^{-1} E[w\phi_t\,h_t]`, with :math:`M_t` the weighted Gram matrix and
+    :math:`h_t` a sum of products of one regression's error and one mechanism's error over the
+    regimen's probabilities.  Cauchy-Schwarz bounds it by
 
     .. math::
 
-        B_k = \frac{2\,\lVert e_k^\top M_t^{-1}\rVert_2\,\sqrt{p_t}\,\max w\,
-              \lVert\hat Q - Q\rVert_2\,(\lVert\hat g_1 - g_1\rVert_2 +
-              \lVert\hat g_2 - g_2\rVert_2 + \lVert\hat\pi - \pi\rVert_2)}
+        B_k = \frac{2\,\lVert e_k^\top M_t^{-1}\rVert_2\,\sqrt{p_t}\,\max w\;E_t}
               {\min(g_1\pi g_2)\;\overline{SE}_k},
 
     in units of the coefficient's SD (its mean reported SE over the fits), with every
-    :math:`|\phi_j| \le 1`.  The errors are the mean RMSEs of :func:`nuisance_errors` over the
-    smoke's fits; the outcome error is node 2's regression, the one that carries the
-    remainder's product at both nodes.  A conservative bound: the check holds when every
-    :math:`B_k` is below the 0.10 SD bias margin, and a larger one says only that the bound
-    cannot vouch for the rate regime, which the per-replicate nuisance columns then read.
+    :math:`|\phi_j| \le 1`.  The product :math:`E_t` reads the errors of node :math:`t`'s own
+    fit (:data:`NUISANCE_COLUMNS`, means over the smoke's fits):
+
+    - node 1: :math:`\lVert\hat Q_{1}-Q_{1}\rVert(\lVert\hat g_1-g_1\rVert +
+      \lVert\hat g_2-g_2\rVert + \lVert\hat\pi-\pi\rVert)`, node 1's time-2 regression
+      against node 1's mechanisms and the retention;
+    - node 2: :math:`\lVert\hat Q_{2}-Q_{2}\rVert\,\lVert\hat g_2-g_2\rVert +
+      \lVert\hat R_{b}-R_{b}\rVert\,\lVert\hat\pi-\pi\rVert`, node 2's outcome regression
+      (both arms, root mean square) against its own mechanism, plus stage B's ``b`` part
+      against the retention.
+
+    A conservative bound: the check holds when every :math:`B_k` is below the 0.10 SD bias
+    margin, and a larger one says only that the bound cannot vouch for the rate regime, which
+    the per-replicate nuisance columns then read.
     """
     fits = smoke_table.loc[(smoke_table["fit"] == "n_sl") & (smoke_table["error"].fillna("") == "")]
     errors = {column: float(fits[column].mean()) for column in NUISANCE_COLUMNS}
     grams = _law_n_grams()
     floor = _law_n_positivity()
-    mechanisms = errors["rmse_g1"] + errors["rmse_g2"] + errors["rmse_retention"]
+    outcome_n2 = float(
+        np.sqrt((errors["rmse_outcome_n2_a1"] ** 2 + errors["rmse_outcome_n2_a0"] ** 2) / 2.0)
+    )
+    products = {
+        1: errors["rmse_outcome_n1_a0"]
+        * (errors["rmse_g1_n1"] + errors["rmse_g2_n1"] + errors["rmse_retention_n1"]),
+        2: outcome_n2 * errors["rmse_g2_n2"]
+        + errors["rmse_stage_b_n2_b"] * errors["rmse_retention_n1"],
+    }
     bounds = {}
     names = laws.LAW_N.names()
     for index, name in enumerate(names):
@@ -549,8 +638,7 @@ def learned_bound(smoke_table: pd.DataFrame) -> dict[str, Any]:
             * np.linalg.norm(inverse)
             * np.sqrt(grams[node].shape[0])
             * 1.5
-            * errors["rmse_outcome"]
-            * mechanisms
+            * products[node]
             / floor
             / se
         )
