@@ -159,6 +159,9 @@ class KnownMechanism(BaseEstimator):
         ``"treatment"`` or ``"censoring"``.
     """
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def __init__(self, kind: str) -> None:
         self.kind = kind
 

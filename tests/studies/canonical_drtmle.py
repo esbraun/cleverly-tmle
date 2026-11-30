@@ -192,6 +192,9 @@ CONFIGURATION = {
 class ColumnLogistic(BaseEstimator, ClassifierMixin):
     """Unpenalized logistic regression on a fixed subset of design columns."""
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(self, columns: Sequence[int] | None = None) -> None:
         self.columns = columns
 

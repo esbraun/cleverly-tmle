@@ -104,7 +104,7 @@ class TestKeyPlumbing:
             options.items()
             >= {
                 "form": "targeted",
-                "mechanism_learner": "adaptive",
+                "mechanism_learner": "estimated",
                 "reduced_learner": "selecting",
             }.items()
         )
@@ -145,20 +145,21 @@ class TestKeyPlumbing:
             assert dict(boosted.options)["reduced_learner"] == "selecting", reduced
 
     @pytest.mark.parametrize(
-        ("treatment", "family"),
+        "treatment",
         [
-            (LogisticRegression(max_iter=1000), "parametric"),
-            (GLM(), "parametric"),
-            (HistGradientBoostingClassifier(), "adaptive"),
-            (LogisticRegressionCV(), "adaptive"),
-            (None, "adaptive"),
+            LogisticRegression(max_iter=1000),
+            GLM(),
+            HistGradientBoostingClassifier(),
+            LogisticRegressionCV(),
+            None,
         ],
     )
-    def test_the_mechanism_learner_family_is_an_option_of_the_key(
-        self, data: CausalData, treatment: Any, family: str
+    def test_the_key_reads_an_estimated_mechanism_whatever_its_learner(
+        self, data: CausalData, treatment: Any
     ) -> None:
+        """X129: no row names a mechanism learner, so every estimated mechanism keys alike."""
         key, _ = _support.point_key(_estimator(treatment_learner=treatment), data, ("ey1",))
-        assert dict(key.options)["mechanism_learner"] == family
+        assert dict(key.options)["mechanism_learner"] == "estimated"
 
     def test_a_declared_marker_reads_as_parametric(self) -> None:
         class Marked(HistGradientBoostingClassifier):
@@ -168,14 +169,14 @@ class TestKeyPlumbing:
         assert _support.learner_family(Marked()) == "parametric"
         assert _support.learner_family(HistGradientBoostingClassifier()) == "adaptive"
 
-    def test_an_adaptive_missingness_learner_makes_the_mechanism_adaptive(self) -> None:
+    def test_an_adaptive_missingness_learner_keys_as_estimated(self) -> None:
         data = CausalData.from_frame(_binary_missing(), outcome="Y", treatment="A", delta="Delta")
         parametric, _ = _support.point_key(_estimator(), data, ("ey1",))
         boosted, _ = _support.point_key(
             _estimator(missingness_learner=HistGradientBoostingClassifier()), data, ("ey1",)
         )
-        assert dict(parametric.options)["mechanism_learner"] == "parametric"
-        assert dict(boosted.options)["mechanism_learner"] == "adaptive"
+        assert dict(parametric.options)["mechanism_learner"] == "estimated"
+        assert dict(boosted.options)["mechanism_learner"] == "estimated"
 
     def test_a_known_mechanism_is_a_qualifier_of_the_key(self) -> None:
         frame = known.point_frame()
@@ -263,17 +264,17 @@ class TestExperimentalByDesign:
         )
         self._assert_experimental(result)
 
-    def test_a_boosted_mechanism_matches_no_row(self) -> None:
-        """The study reads a bias of 0.7 to 1.2 SD for a boosted mechanism on law P."""
+    def test_a_boosted_mechanism_keeps_the_row_and_its_bias_limit(self) -> None:
+        """X129: no row names a learner; the limit states the study's boosted bias on law P."""
         estimator = _estimator(
             treatment_learner=HistGradientBoostingClassifier(max_iter=20),
             cross_fit=True,
             n_folds=3,
             estimands=ARMS,
         )
-        result = _fit(estimator, _binary())
-        self._assert_experimental(result)
-        assert "options" in result.estimates["ey1"].support.reason
+        support = _fit(estimator, _binary()).estimates["ey1"].support
+        assert support.row is not None and support.row.startswith("AI.")
+        assert any("1.17" in limit for limit in support.limits)
 
     def test_a_default_learner_fit_matches_no_row(self) -> None:
         """The default Super Learner fills both roles; the key alone decides, without a fit."""
@@ -464,7 +465,7 @@ class TestKindsOfTheRows:
                 else "drtmle comparator runs are pending"
             )
             assert any(comparator in limit for limit in row.limits), row.id
-            assert any("super learner" in limit for limit in row.limits), row.id
+            assert any("analyst checks" in limit for limit in row.limits), row.id
 
     def test_every_cross_fitted_row_states_the_open_epsilon_path_condition(self) -> None:
         for row in (*ESTIMATED_ROWS, *KNOWN_ROWS):
@@ -479,7 +480,7 @@ class TestKindsOfTheRows:
     def test_every_row_needs_the_learner_families_of_its_cells(self) -> None:
         for row in ESTIMATED_ROWS:
             options = dict(row.key.options)
-            assert options["mechanism_learner"] == "parametric", row.id
+            assert options["mechanism_learner"] == "estimated", row.id
             assert options["reduced_learner"] == "fixed_basis", row.id
         for row in KNOWN_ROWS:
             options = dict(row.key.options)

@@ -281,6 +281,9 @@ def draw_and_fit(
 class OracleMultiTreatment(BaseEstimator):
     """The shared law's exact multinomial treatment mechanism."""
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def __init__(self, process: MultiArmDGP) -> None:
         self.process = process
 
@@ -300,6 +303,9 @@ class OracleMultiTreatment(BaseEstimator):
 
 class OracleMultiOutcome(BaseEstimator):
     """The shared law's exact outcome regression on the estimator's indicator design."""
+
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
 
     def __init__(self, process: MultiArmDGP) -> None:
         self.process = process

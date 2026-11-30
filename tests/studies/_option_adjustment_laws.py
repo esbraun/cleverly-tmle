@@ -217,6 +217,9 @@ class PerturbedLogistic(BaseEstimator, ClassifierMixin):
         The value subtracted from the offset column.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(
         self,
         columns: tuple[int, ...] | None = None,

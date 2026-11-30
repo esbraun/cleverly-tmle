@@ -373,6 +373,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "fold_training_floor",
         "fractional_glm",
         "gformula_rule_support",
+        "in_sample_donsker_gate",
         "incremental_binary_surface",
         "influence_gateaux_natural_course_mar",
         "ipsi_binary_surface",
