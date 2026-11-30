@@ -450,6 +450,8 @@ def test_each_draw_of_a_repeated_tuned_fit_keeps_its_own_learners() -> None:
     result = _fitted("long:tuned_population_repeats", True)
     stores = _stores(result)
     assert len(stores) == 2 and stores[0] is not stores[1]
+    # The result's own store is the first draw's, as its ``fits`` are.
+    assert result.fitted_learners is stores[0]
     for store, repeat in zip(stores, result.repeats, strict=True):
         assert store is not None
         assert all(
