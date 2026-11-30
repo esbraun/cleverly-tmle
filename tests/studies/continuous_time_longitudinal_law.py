@@ -942,6 +942,9 @@ class SoftLogistic(RegressorMixin, BaseEstimator):
     weight :math:`w y` and as a non-event with weight :math:`w (1 - y)`.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> SoftLogistic:
         from sklearn.linear_model import LogisticRegression
         from sklearn.pipeline import Pipeline

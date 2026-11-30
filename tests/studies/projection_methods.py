@@ -426,6 +426,9 @@ class CorrectOutcome(ClassifierMixin, BaseEstimator):
     The fit reads the pooled design ``[A, W1, W2]``; law P's logit is linear in these columns.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> CorrectOutcome:
         self.beta_ = law_l.newton_logistic(self._features(X), np.asarray(y, dtype=float))
         self.classes_ = np.array([0.0, 1.0])
@@ -450,6 +453,9 @@ class SlowMechanism(law_l.OffsetLogistic):
     every declared group reads 1, and only the rev 3 diagnosis probes of
     :mod:`tests.studies.projection_methods_limit` read others.
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def __init__(self, n: int = 4_000, scale: float = 1.0) -> None:
         super().__init__(columns=(0, 1))

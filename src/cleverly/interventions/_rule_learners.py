@@ -53,6 +53,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from ..learners._keeping import file_fit, held_out, kept_as, not_kept
+
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..bases import Modifiers, Sieve
     from ..data.causal_data import CausalData
@@ -387,7 +389,8 @@ def fit_fold_rule(
     refusal = inner_support_refusal(inner, folds, loss=loss, fold=fold)
     if refusal is not None:
         raise DataError(refusal)
-    nuisance = fit_inner(inner, folds, seed)
+    with not_kept("learned rule's inner cross-fit"):
+        nuisance = fit_inner(inner, folds, seed)
     target = pseudo_outcome(
         nuisance,
         scaler.scale(np.asarray(inner.outcome, dtype=float)),
@@ -441,6 +444,9 @@ def fit_fold_rule(
         # Every row with weight carries one label, so the weighted risk is minimised by
         # that label everywhere, and a classifier cannot be fitted to one class.
         constant = bool(held.size == 1 and held[0] > 0.5)
+        from ..estimators._nuisance import ConstantFit
+
+        file_fit(ConstantFit(float(constant)))
         return FoldRule(loss, None, constant, seed, target)
     fitted = fit_learner(
         model,
@@ -621,16 +627,17 @@ def ep_fold_curve(
     splits = [
         (index, np.asarray(train), np.asarray(test)) for index, (train, test) in enumerate(folds)
     ]
-    risks = cross_validated_risks(
-        splits,
-        sizes,
-        fit_fold,
-        modifier_frame(inner, columns),
-        target,
-        np.zeros(inner.n),
-        "difference",
-        np.asarray(inner.weights, dtype=float),
-    )
+    with not_kept("EP rule's size step"):
+        risks = cross_validated_risks(
+            splits,
+            sizes,
+            fit_fold,
+            modifier_frame(inner, columns),
+            target,
+            np.zeros(inner.n),
+            "difference",
+            np.asarray(inner.weights, dtype=float),
+        )
     chosen = sizes[int(np.argmin(risks))]
     return curve(inner, nuisance, chosen), EPRuleRecord("cv", sizes, risks, chosen, tuple(seeds))
 
@@ -719,20 +726,21 @@ def rule_learner_treat(
         # One fold is the in-sample fit (cross_fit=False): its one rule is learned on every
         # row, and its inner cross-fit runs over all of them.
         rows_of_rule = np.arange(data.n) if folds.is_single else np.asarray(train)
-        rule = fit_fold_rule(
-            data,
-            rows_of_rule,
-            loss=loss,
-            learner=learner,
-            fit_inner=fit_inner,
-            scaler=scaler,
-            g_bounds=g_bounds,
-            seed=inner_seed(seed, fold),
-            fold=fold,
-            modifiers=modifiers,
-            sieve=sieve,
-            alpha=alpha,
-        )
+        with kept_as(nuisance="rule", role="learned_rule"), held_out(fold, folds):
+            rule = fit_fold_rule(
+                data,
+                rows_of_rule,
+                loss=loss,
+                learner=learner,
+                fit_inner=fit_inner,
+                scaler=scaler,
+                g_bounds=g_bounds,
+                seed=inner_seed(seed, fold),
+                fold=fold,
+                modifiers=modifiers,
+                sieve=sieve,
+                alpha=alpha,
+            )
         rows = np.asarray(test)
         treat[rows] = rule.treat(covariates[rows])
         margin[rows] = rule.margin(covariates[rows])

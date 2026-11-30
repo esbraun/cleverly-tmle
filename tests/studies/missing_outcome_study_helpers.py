@@ -73,6 +73,9 @@ class FailTreatment(BaseEstimator):
     treatment mechanism at all, so any call here is a defect rather than a worse fit.
     """
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> FailTreatment:
         raise AssertionError("the natural-course mean must not fit a treatment mechanism")
 

@@ -250,6 +250,7 @@ from ..interventions.learned import _unweighted_member
 from ..interventions.policy import Support as DeclaredSupport
 from ..interventions.policy import declares_fitted, tuned_maps
 from ..learners._fitting import seed_unset, supports_sample_weight
+from ..learners._keeping import LATER_RELEASE_REFUSAL, check_keep_learners, refuse_keeping
 from ..learners.crossfit import (
     CrossFitPlan,
     Folds,
@@ -2259,6 +2260,8 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
     #: :attr:`~cleverly.estimators.TMLEResult.assessment_family`; the method identity is
     #: :attr:`fitted_method`.
     assessment_family: ClassVar[str] = "longitudinal"
+    #: The longitudinal family keeps no fold learners yet: ``keep_learners=True`` is refused.
+    fitted_learners: ClassVar[None] = None
 
     # --------------------------------------------------------------- repeats
 
@@ -5830,8 +5833,12 @@ class _SequentialEstimator:
         hazard_pooling: str = "node",
         repeats: int = 1,
         variance: str = "influence_curve",
+        keep_learners: bool = False,
         **refused: Any,
     ) -> None:
+        # Before any other setting: the longitudinal sites keep no learners yet (K2).
+        if check_keep_learners(keep_learners):
+            refuse_keeping(LATER_RELEASE_REFUSAL.format(cls=type(self).__name__))
         _validate_learner(outcome_learner, "outcome_learner")
         _validate_learner(pseudo_learner, "pseudo_learner")
         _validate_learner(treatment_learner, "treatment_learner")

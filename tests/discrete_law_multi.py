@@ -281,6 +281,9 @@ class OracleMultiTreatment(BaseEstimator):
     which lined the columns up by position instead of by class would be caught.
     """
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> OracleMultiTreatment:
         self.classes_ = np.arange(float(K))
         return self
@@ -298,6 +301,9 @@ class OracleMultiOutcome(BaseEstimator):
     column, because that is what the multi-arm design carries: ``K - 1`` drop-first
     indicators followed by the covariates.
     """
+
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> OracleMultiOutcome:
         return self

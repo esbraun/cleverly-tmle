@@ -249,6 +249,10 @@ class TestTheBootstrapFamilyScope:
     def bootstrap_support(estimands: tuple[str, ...]) -> Support:
         case = next(c for c in CASES if c.row == "T01.binary")
         estimator, data, _ = case.build()
+        # The study's own logistic learners: the built case leaves the default library, which
+        # the in-sample Donsker gate (X129, B2) reads as adaptive.
+        estimator.outcome_learner = LogisticRegression()
+        estimator.treatment_learner = LogisticRegression()
         found = classification(replace(case, build=lambda: (estimator, data, estimands)))
         return support_for(found, "influence_curve", None, kind="bootstrap")
 

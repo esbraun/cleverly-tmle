@@ -10,13 +10,11 @@ reads stacked `TMLE` at 10, 20 and 40 clusters and cross-fitted `LTMLE` at 20.
 No other implementation fits a few-cluster TMLE with a Super Learner and a $t$ reference, so the
 study has no comparator. The publication policy is `reporting`.
 
-Every gated row passes, so stacked `TMLE`
-at 10 to 40 clusters and cross-fitted `LTMLE` at 20 clusters, with the default library, keep
-their row's label (`T11.stacked` below 40 clusters and `G07` from 20 clusters). At 40 clusters a
-fit is on the clustered tier, whose row `T10.unweighted` rests on its own evidence.
-Another adaptive learner, `LTMLE` below 20 clusters and the fold-evaluated, `DRTMLE` and `SDR`
-fits are not measured, and read experimental. The in-sample fits are reported only: an in-sample
-fit with a data-adaptive learner stays experimental by theory. No row is red, so the study holds no row
+Every gated row passes. The study licenses no support row and no label (X129): the library does
+not certify a nuisance learner, so below 40 clusters every fit with a data-adaptive outcome or
+treatment learner reads experimental, the default library included. Its readings enter the limits
+of `T11.stacked` and `G07`, and the few-cluster reason, as information for the analyst who
+validates their own learner. No row is red, so the study holds no row
 in the [red-cell ledger](red-cells.md).
 
 | part | what it is | status |
@@ -138,12 +136,11 @@ this interval with these learners. [0/0 external comparisons; the row rests on t
 
 ## The declared reading
 
-The gated fits are stacked `TMLE` and cross-fitted `LTMLE`. A configuration keeps its row's label
-at a law and count only where its positive row passes all of the clauses above, its IID control
-passes and its must-fail control fails. The cross-fitted `LTMLE` cell reads the stacked control of
-L1 at 20 clusters, because no control plants an overfit `LTMLE` outcome fit. Every stacked count of
-both laws and the `LTMLE` cell pass, so no configuration takes the `adaptive_nuisance` shortfall
-that the declaration reserved for a failing count.
+The gated fits are stacked `TMLE` and cross-fitted `LTMLE`. A count passes where its positive row
+passes all of the clauses above, its IID control passes and its must-fail control fails. The
+cross-fitted `LTMLE` cell reads the stacked control of L1 at 20 clusters, because no control
+plants an overfit `LTMLE` outcome fit. Every stacked count of both laws and the `LTMLE` cell pass.
+The verdicts are recorded and move no label.
 
 The pilot of 400 draws per cell predicted three rows red: stacked L1 and L2 at 10 clusters and
 stacked L2 at 40, each with a predictive pass probability below 0.50. At 10 clusters the pilot read
