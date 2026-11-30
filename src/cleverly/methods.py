@@ -1025,8 +1025,8 @@ class Runtime:
     keep_learners : bool, default=False
         Keep each fold's fitted learner of every nuisance on the result, as
         ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`). Keeping
-        changes no reported number. CTMLE, the longitudinal estimators, the continuous-time
-        survival engine, a mediation fit and :func:`cleverly.rank_exposures` refuse it.
+        changes no reported number. CTMLE, the continuous-time survival engine, a mediation
+        fit and :func:`cleverly.rank_exposures` refuse it.
 
     See Also
     --------
@@ -1695,11 +1695,6 @@ class TMLEMethod:
             "n_jobs": runtime.n_jobs,
         }
         if runtime.keep_learners:
-            if longitudinal:
-                # The longitudinal sites keep no learners yet (K2); refused before construction.
-                refuse_keeping(
-                    LATER_RELEASE_REFUSAL.format(cls=f"the longitudinal {self.name!r} fit")
-                )
             common["keep_learners"] = True
         if longitudinal:
             defaults = TMLEMethod()

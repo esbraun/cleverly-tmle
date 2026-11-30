@@ -240,6 +240,8 @@ Most registered evidence for `LTMLE` and `SDR` covers two decision nodes. Three 
 five: [binary `LTMLE`](../technical-reference/method-evidence/long-horizon-longitudinal-tmle.md),
 [three-level `LTMLE`](../technical-reference/method-evidence/long-horizon-categorical-longitudinal-tmle.md) and
 [`SDR`](../technical-reference/method-evidence/long-horizon-sequentially-doubly-robust-estimation.md).
+A [three-node study](../technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
+covers a plan learned from the data, `LearnedRegimen`, at three decisions.
 Every $L_t$ block accumulates into the history design, so a long panel adds columns
 at each node and needs more customers. `markov_order=` limits each model to the most recent nodes,
 as [Weight trimming, shorter histories, and node bounds](longitudinal-estimators.md#weight-trimming-shorter-histories-and-node-bounds)

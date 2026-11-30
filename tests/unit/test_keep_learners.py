@@ -129,6 +129,19 @@ CASES: dict[str, Fit] = {
     "structural": _structural,
 }
 
+#: The longitudinal estimators, which keep their learners
+#: (:mod:`tests.unit.test_keep_learners_longitudinal`).
+LONGITUDINAL = (
+    LTMLE,
+    SDR,
+    IPSI,
+    SequentialGComputation,
+    SequentialIPW,
+    ParametricGFormula,
+    SurvivalCTMLE,
+    SurvivalDRTMLE,
+)
+
 #: Cases whose fixtures count their fits by role, so (b) applies.
 COUNTED = sorted(name for name in CASES if name.split(":")[0] != name)
 #: One case per estimator and path for the loky rows (A-TMLE fits its folds serially).
@@ -162,6 +175,8 @@ def _stores(result: Any) -> list[FittedLearners | None]:
         repeats = getattr(item, "repeats", None)
         if repeats and hasattr(repeats[0], "nuisance"):
             stores.extend(repeat.nuisance.fitted_learners for repeat in repeats)
+        elif repeats and hasattr(repeats[0], "fitted_learners"):
+            stores.extend(repeat.fitted_learners for repeat in repeats)
         else:
             stores.append(item.fitted_learners)
     # The levels of a controlled direct effect share their draws' stores.
@@ -246,21 +261,22 @@ def test_every_keeping_estimator_is_covered_or_refused() -> None:
     """The meta-check: every estimator and method that fits learners is listed here."""
     from cleverly.estimators.dose_response import DoseResponseTMLE
     from cleverly.estimators.ep import EPEstimator
+    from cleverly.estimators.mediation import MediationTMLE
     from cleverly.longitudinal.structural import StructuralNestedMean
     from cleverly.survival import ContinuousLongitudinalTMLE, ContinuousSurvivalTMLE
 
-    covered = {TMLE, DRTMLE, AdaptiveIPTW, DoseResponseTMLE, EPEstimator, StructuralNestedMean}
-    from cleverly.estimators.mediation import MediationTMLE
-
+    covered = {
+        TMLE,
+        DRTMLE,
+        AdaptiveIPTW,
+        DoseResponseTMLE,
+        EPEstimator,
+        StructuralNestedMean,
+        *LONGITUDINAL,
+    }
     # MediationTMLE takes no keep_learners keyword, and its method route refuses the option
     # (tests/unit/test_mediation_refusals.py).
-    refused = {
-        *REFUSED,
-        CTMLE,
-        ContinuousSurvivalTMLE,
-        ContinuousLongitudinalTMLE,
-        MediationTMLE,
-    }
+    refused = {CTMLE, ContinuousSurvivalTMLE, ContinuousLongitudinalTMLE, MediationTMLE}
     public = {
         value
         for module in (cleverly, cleverly.estimators, cleverly.longitudinal, cleverly.survival)
@@ -284,13 +300,8 @@ def test_every_keeping_estimator_is_covered_or_refused() -> None:
             except MethodConfigurationError:
                 continue  # the method has no such route at all
             method = value(runtime=Runtime(keep_learners=True))
-            try:
-                kwargs = method.estimator_kwargs(longitudinal=longitudinal)
-            except MethodConfigurationError as error:
-                assert "keep_learners is not yet available" in str(error), (name, error)
-                assert longitudinal, name
-            else:
-                assert kwargs.get("keep_learners") is True, name
+            kwargs = method.estimator_kwargs(longitudinal=longitudinal)
+            assert kwargs.get("keep_learners") is True, (name, longitudinal)
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
@@ -833,30 +844,6 @@ def test_an_unpicklable_learner_is_refused_from_a_worker_process() -> None:
         assert _stores(_locked(True, 2))[0] is not None
 
 
-REFUSED: dict[type, Callable[[], Any]] = {
-    LTMLE: lambda: LTMLE({"a": [1, 1]}, keep_learners=True),
-    SDR: lambda: SDR({"a": [1, 1]}, keep_learners=True),
-    IPSI: lambda: IPSI({"a": [1, 1]}, keep_learners=True),
-    SequentialGComputation: lambda: SequentialGComputation({"a": [1, 1]}, keep_learners=True),
-    SequentialIPW: lambda: SequentialIPW({"a": [1, 1]}, keep_learners=True),
-    ParametricGFormula: lambda: ParametricGFormula({"a": [1, 1]}, keep_learners=True),
-    SurvivalCTMLE: lambda: SurvivalCTMLE({"a": [1, 1]}, keep_learners=True),
-    SurvivalDRTMLE: lambda: SurvivalDRTMLE({"a": [1, 1]}, keep_learners=True),
-}
-
-
-@pytest.mark.parametrize("cls", list(REFUSED), ids=lambda cls: cls.__name__)
-def test_the_longitudinal_family_refuses_until_a_later_release(cls: type) -> None:
-    support.reset()
-    with pytest.raises(MethodConfigurationError) as caught:
-        REFUSED[cls]()
-    text = str(caught.value)
-    assert f"keep_learners is not yet available for {cls.__name__}" in text
-    assert "later release" in text
-    assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-    assert sum(support.COUNTS.values()) == 0
-
-
 def test_ctmle_refuses() -> None:
     with pytest.raises(MethodConfigurationError, match="not available on CTMLE") as caught:
         CTMLE(keep_learners=True)
@@ -865,14 +852,12 @@ def test_ctmle_refuses() -> None:
 
 def test_the_results_that_keep_nothing_say_none() -> None:
     from cleverly.exposure_ranking import ExposureRankingResult
-    from cleverly.longitudinal import LongitudinalResult
     from cleverly.study import CausalResult
     from cleverly.survival.longitudinal_result import ContinuousLongitudinalResult
     from cleverly.survival.result import ContinuousSurvivalResult
 
     assert "fitted_learners" in CausalResult.__annotations__
     for cls in (
-        LongitudinalResult,
         ContinuousLongitudinalResult,
         ContinuousSurvivalResult,
         ExposureRankingResult,

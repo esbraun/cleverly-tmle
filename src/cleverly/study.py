@@ -6389,13 +6389,14 @@ class ExplicitAdjustmentProvider:
         assert isinstance(design, (LongitudinalTreatment, TimeToEvent, LongPanel))
         if isinstance(estimand, LEARNED_RULE_ESTIMANDS):
             raise CapabilityError(
-                f"{type(estimand).__name__} is a point-treatment target. A learned two-node "
+                f"{type(estimand).__name__} is a point-treatment target. A learned "
                 "regimen (X11 (b)) has no study estimand: CausalStudy.identify does not "
                 "declare one (X11 (b2) in docs/roadmap.md).",
                 reason=RefusalReason.IMPLEMENTATION_GAP,
                 alternative=(
                     "LTMLE(regimens=LearnedRegimen()) from cleverly.longitudinal fits a learned "
-                    "two-node regimen, and DynamicRegimen(..., rule_kind='known') a fixed one."
+                    "regimen at two or more nodes, and DynamicRegimen(..., rule_kind='known') a "
+                    "fixed one."
                 ),
                 roadmap="X11",
             )

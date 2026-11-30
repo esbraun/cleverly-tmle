@@ -433,9 +433,13 @@ held_out = treatment_models.folds.assignment == 0
 print(treatment_models[0].predict_proba(small.loc[held_out, ["W"]].to_numpy())[:3, 1])
 ```
 
+A fit over time, such as `LTMLE` or `SDR`, keeps one model per time for each fitted quantity,
+and its backward regressions also per regimen and horizon. `select()` picks them out by those
+labels, as in `kept.fitted_learners.select(nuisance="treatment", node=2)`.
+
 Keeping the models changes no number the result reports. Each repeat of a repeated fit keeps
-its own, in `result.repeats[r].nuisance.fitted_learners`; bootstrap replicates and later refits
-keep none. The [technical reference](../technical-reference/nuisance-learners.md#fitted-learners-on-the-result)
+its own, in `result.repeats[r].nuisance.fitted_learners` (`result.repeats[r].fitted_learners`
+over time); bootstrap replicates and later refits keep none. The [technical reference](../technical-reference/nuisance-learners.md#fitted-learners-on-the-result)
 lists every key and fold label, and the fits that refuse the option.
 
 ## Two fold layers

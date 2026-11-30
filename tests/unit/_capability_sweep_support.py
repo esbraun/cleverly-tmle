@@ -2729,6 +2729,18 @@ def fit_learned_regimen() -> Any:
     return learned_regimen.fit()
 
 
+def fit_learned_regimen_three_node() -> Any:
+    """A learned regimen at three nodes, ``LTMLE(LearnedRegimen())`` (family learned, X11 (b2)).
+
+    The panel and settings of :mod:`tests.unit.test_longitudinal_learned_regimen_k`. Every
+    surface answers as the two-node kind does: the truncation and refutation rows refuse with
+    the F27 record.
+    """
+    from tests.unit import test_longitudinal_learned_regimen_k as learned_regimen_k
+
+    return learned_regimen_k.fit()
+
+
 #: The treated nodes of each regimen of :func:`fit_longitudinal_msm`.
 _DURATION = {"always": 2.0, "never": 0.0}
 
@@ -3823,6 +3835,7 @@ KINDS: dict[str, Kind] = {
     "eliminated": _kind(fit_eliminated, *_READ, *_POINT),
     "separable": _kind(fit_separable, *_READ, *_POINT),
     "learned_regimen": _kind(fit_learned_regimen, *_READ),
+    "learned_regimen_three_node": _kind(fit_learned_regimen_three_node, *_READ),
     # The stored estimator refits on the stored data (X101): refute answers through the first
     # reported estimate, an arm risk, so it runs the noise test. The E-value reads the risk
     # ratio of the pair of risks the sweep names. The simulated common cause replays event and

@@ -198,6 +198,9 @@ class FitCounts:
         Whether a binned density's treatment learner is the default learner library
         (:func:`~cleverly._support.default_library_learner`), which adds
         :data:`LEARNER_ALLOWANCE`.
+    learned_nodes : int
+        The nodes of a learned regimen (:class:`~cleverly.interventions.LearnedRegimen`), whose
+        ``plans`` count is its ``2^K`` branch plans; 0 for any other fit.
     """
 
     estimator: str
@@ -224,6 +227,7 @@ class FitCounts:
     n_multiplier: int = DEFAULT_N_REPLICATES
     mixed: bool = False
     adaptive_density: bool = False
+    learned_nodes: int = 0
 
     @property
     def steps(self) -> int:
@@ -1490,6 +1494,27 @@ def _factor(counts: FitCounts) -> float:
     return max(FACTOR, LEARNER_FACTOR) if counts.adaptive_density else FACTOR
 
 
+def _bound_sentence(counts: FitCounts) -> str:
+    """The refusal's sentence on how far the prediction can exceed the true peak.
+
+    A learned regimen's ``2^K`` branch plans, each counted as a full recursion, over-predict by
+    a factor that grows with ``K`` and breaks :data:`FACTOR` from two nodes, so no factor is
+    stated for it.
+    """
+    if counts.learned_nodes:
+        nodes = counts.learned_nodes
+        return (
+            f"For a learned regimen at {nodes} nodes the prediction counts each of its "
+            f"{2**nodes} branch plans as a full recursion, an upper bound that over-predicts by "
+            "more as the node count grows; no factor is stated."
+        )
+    return (
+        f"At one worker it can exceed the true peak by up to {_factor(counts):g} times, more on "
+        "fits under about 20 MiB with the simultaneous band on, and more with n_jobs > 1 or a "
+        "liblinear treatment learner."
+    )
+
+
 def refusal(prediction: Prediction, budget: int, *, explicit: bool) -> LongitudinalMemoryError:
     """The error of a guarded call whose prediction exceeds its budget.
 
@@ -1514,9 +1539,7 @@ def refusal(prediction: Prediction, budget: int, *, explicit: bool) -> Longitudi
     condition = (
         f"{name}'s fit ({_described(counts)}) is predicted to need about {_size(predicted)} "
         f"({predicted:,} bytes) at its peak, {_whole_call(prediction)}; the budget is "
-        f"{_size(budget)} ({budget:,} bytes), {source}. {LEARNERS} At one worker it can exceed "
-        f"the true peak by up to {_factor(counts):g} times, more on fits under about 20 MiB "
-        "with the simultaneous band on, and more with n_jobs > 1 or a liblinear treatment learner."
+        f"{_size(budget)} ({budget:,} bytes), {source}. {LEARNERS} {_bound_sentence(counts)}"
         f"{_range_clause(counts)} No learner was fitted."
     )
     remedies = [
@@ -1529,7 +1552,9 @@ def refusal(prediction: Prediction, budget: int, *, explicit: bool) -> Longitudi
         remedies.append("fewer density_bins=")
     if counts.family in ("ltmle_continuous", "sdr_continuous"):
         remedies.append('ratio="classifier" (no binned density)')
-    alternative = ", or ".join(remedies) + "; or fit fewer regimens or horizons per call."
+    # A learned regimen is fitted alone at its one horizon, so neither count can shrink.
+    fewer = "" if counts.learned_nodes else "; or fit fewer regimens or horizons per call"
+    alternative = ", or ".join(remedies) + f"{fewer}."
     error = LongitudinalMemoryError(
         condition, reason=RefusalReason.INVALID_DECLARATION, alternative=alternative
     )
@@ -1684,6 +1709,7 @@ def fit_counts(
     multinode: bool,
     later: bool,
     separable: int = 0,
+    learned_nodes: int = 0,
 ) -> FitCounts:
     """The counts of one guarded call (see :class:`FitCounts`).
 
@@ -1712,6 +1738,9 @@ def fit_counts(
         Whether it has covariates after baseline.
     separable : int
         The separable plans; a hazard fit with any is the ``hazard_separable`` family.
+    learned_nodes : int
+        The nodes of a learned regimen, 0 for any other fit.  A learned fit builds no
+        simultaneous band, so none is counted.
 
     Returns
     -------
@@ -1769,13 +1798,14 @@ def fit_counts(
         levels=(
             2 if continuous else max((len(levels) for levels in data.treatment_levels), default=2)
         ),
-        simultaneous=bool(getattr(estimator, "simultaneous", False)),
+        simultaneous=bool(getattr(estimator, "simultaneous", False)) and not learned_nodes,
         n_multiplier=int(getattr(estimator, "n_multiplier", DEFAULT_N_REPLICATES)),
         mixed=any(data.node_kind(t) == "mixed" for t in range(1, n_times + 1)),
         adaptive_density=(
             family.endswith("_continuous")
             and default_library_learner(getattr(estimator, "treatment_learner", None))
         ),
+        learned_nodes=int(learned_nodes),
     )
 
 
