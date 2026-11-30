@@ -1,0 +1,118 @@
+{
+  "schema_version": 2,
+  "study": "Riesz TMLE under weak overlap",
+  "slug": "riesz-weak-overlap",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-riesz-weak-overlap",
+      "cleverly_version": "0.2.9",
+      "cleverly_commit": "8a03c449d76b5ba1381f2c4e2d8ec319b34fcec1",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "83aef5d141eef81dab3f8d6ada2cd29b513f15373809fed8887810270d15ab60"
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 1200,
+    "n": 2000,
+    "seed": 20261475,
+    "resampling_seed": 20261476,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-riesz-weak-overlap": 0.01
+    },
+    "scenarios": {
+      "wo_moderate_n2000": [
+        "ate"
+      ]
+    },
+    "law": "WO (law PL with overlap scale s), n = 2000",
+    "scales": {
+      "moderate": 1.0,
+      "weak": 1.8,
+      "severe": 2.6
+    },
+    "estimator": "RieszTMLE (method='riesz_tmle'), n_folds=10, random_state=<fit seed>",
+    "arms": {
+      "analytic": {
+        "representer": "analytic"
+      },
+      "direct": {
+        "representer": "direct"
+      }
+    },
+    "threshold_rule": {
+      "moderate_quantile": 0.995,
+      "severe_quantile": 0.005
+    },
+    "truths": {
+      "moderate": 0.17013863258804018,
+      "weak": 0.17013863258804018,
+      "severe": 0.17013863258804018
+    },
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/riesz_weak_overlap.py": "409140ee439ad4bb7109a2835c6e3f7c2bf057bf70c50c783ed85eb8a7f9bb41",
+    "tests/studies/riesz_weak_overlap_properties.py": "83499ca1a21a15cafab1146380202d5f5a598ba77259cb32402451c7fa61ab12",
+    "tests/studies/riesz_weak_overlap_pilot.py": "bae827f8a8a711bfef2af6cd105a74a2e558b8544330932469de847fa647b4b8",
+    "tests/studies/riesz_study_tools.py": "5d6b8ce33cdadb2baf727b6b13e3edce656154055bbfccb14c908b33a2de0595",
+    "tests/studies/riesz_sizing.py": "7dac3e4d9ba3f56252464c28c3ac618ba0083e2642af5e0f94af10368a65b0f3",
+    "tests/studies/mtp_study_tools.py": "b7bb5aefd466fbc69bd490ca2f8043c1b7654d209f0cdb54d5a3e8953cc903b9",
+    "tests/studies/_riesz_laws.py": "2b3a87a11620eb4ede6fb5b67419df2a5666975b22aa503f91c389acf2589e08",
+    "tests/studies/_riesz_flex.py": "fc7612c585e6a27a70de3b3207d874687e9925a315229d86080adb1c12c56825",
+    "src/cleverly/riesz/engine.py": "aa7662fcc9f1316ad5370331c0bea386d47da41b69ef995b244b5a4c5ec7e944",
+    "src/cleverly/riesz/direct.py": "560565b734f29b1b1b7c7d6250eba3d2a8398ba0a549b2f28f15d22b541af388",
+    "src/cleverly/riesz/dictionary.py": "be23918b45444ac75d0a4754893f50b156a39a78fb8d156e6193ba9240e938af",
+    "src/cleverly/riesz/min_distance.py": "04f7cc11af1a3bc49ae3f915c31bed54b8bb7bb3c01fc13ca52c30039bf8a417",
+    "src/cleverly/riesz/targeting.py": "abd0ce6a5733b10cb5a4d178e8f6d030bf532384b476846220d1791b837755d7",
+    "src/cleverly/riesz/representers.py": "e8ab4e56ee12185b5fa2194333454f88321b919b001cd70690ebbce2e1e60ced",
+    "src/cleverly/riesz/result.py": "85c9a668bc47073558c688060a103e20fe14f5063699d3ccee5a414c5459419a",
+    "src/cleverly/estimators/tmle.py": "14e31cb29362b1a86d9ce48f175980a7376766c685ee236ad98ae9f6c43ff4a6",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "0983217d38df582900a498db61afd9f6c63a2758ed190abf415c0c91d95fc3ab",
+    "tests/studies/evidence/property_verdicts.py": "91f9f50df353faf0e9024efbbe868bd0fcd277b4cb1bb1ded03a9fae7103d1f2",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "5090d8dee666de8d2386d79202572a9edac847640e9f4e4a03bf3a039640759b",
+    "summary.csv": "3b2fa936d4db2b68b2eaa40ed61dfcb6a05086f0e172648058b7829b0a7bd469",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "74f9b26e9e82f8efd29a712abebc49d4f86a1d9053c2f9a7b0c8780ff54941d7",
+    "property-replicates.parquet": "985c7481e8bca62c39b2c4fa577618dfb7578cd47317feb4159fd1470e918349",
+    "properties.csv": "bdd5baf10dc015211ce3b005f3538dc1b6f601c35cc47df9a9863a1baafc5bd7"
+  }
+}
