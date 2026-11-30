@@ -45,11 +45,6 @@ must have an entry. A new example therefore enters one of the two runtime gates 
 shared document set rather than through somebody remembering a directory or the current
 notebook's name.
 
-**A fence that needs PyTorch says so on its first line.**  The optional ``cleverly[torch]``
-extra is absent from the fast tier, so a fence that opens with :data:`TORCH_FENCE` is skipped
-there and runs, with every other fence of its page, in the ``torch``-marked
-:func:`test_the_pytorch_examples_run`, which the CI torch job selects.
-
 **A reader-facing notebook carries an execution stamp instead, and half of that stamp is
 gated.** ``tests/notebooks.py`` says which half and why. The gated half covers the notebook's
 own code cells and stored outputs, so this module asserts it equal. The recorded half names the
@@ -760,19 +755,6 @@ def test_a_figure_repr_is_not_a_cells_last_line_and_a_memory_address_is_found() 
     assert not _MEMORY_ADDRESS_REPR.search("<Figure size 700x450 with 1 Axes>")
 
 
-#: The first line of a fence that needs the optional PyTorch extra.
-TORCH_FENCE = "# Needs PyTorch"
-
-
-def torch_documents() -> list[str]:
-    """The registered documents that hold at least one PyTorch fence."""
-    return sorted(
-        relative
-        for relative in PRELUDES
-        if any(code.startswith(TORCH_FENCE) for _, code in python_blocks(ROOT / relative))
-    )
-
-
 def _run_document(
     relative: str,
     tmp_path: Path,
@@ -780,7 +762,6 @@ def _run_document(
     *,
     transform: Callable[[str, str], Any],
     namespace_name: str,
-    torch_fences: bool = False,
 ) -> dict[str, Any]:
     """Run one document's prelude and fences, in order, in one returned namespace.
 
@@ -790,8 +771,7 @@ def _run_document(
     Both gates use this harness. Their callers select disjoint documents and transforms: the
     smoke gate shrinks non-tutorial blocks, while the semantic gate compiles tutorials as written.
     ``namespace_name`` names the namespace each gate builds, so a traceback says which one ran.
-    A tutorial has no :data:`PRELUDES` entry and runs with an empty prelude.  A fence that opens
-    with :data:`TORCH_FENCE` runs only with ``torch_fences``.
+    A tutorial has no :data:`PRELUDES` entry and runs with an empty prelude.
     """
     monkeypatch.chdir(tmp_path)
     document = ROOT / relative
@@ -799,8 +779,6 @@ def _run_document(
     exec(compile(PRELUDES.get(relative, ""), f"<prelude for {relative}>", "exec"), namespace)
 
     for line, code in python_blocks(document):
-        if code.startswith(TORCH_FENCE) and not torch_fences:
-            continue
         name = f"{relative}:{line}"
         try:
             exec(transform(code, name), namespace)
@@ -1054,28 +1032,6 @@ def _assert_stored_text_reproduces(path: Path, printed: Mapping[str, str]) -> No
         assert str(reason).strip(), f"UNREPRODUCED_CELLS gives no reason for {cell}"
     for cell, reason in hardware.items():
         assert str(reason).strip(), f"HARDWARE_SENSITIVE_CELLS gives no reason for {cell}"
-
-
-@pytest.mark.torch
-@pytest.mark.parametrize("relative", torch_documents(), ids=lambda name: name)
-def test_the_pytorch_examples_run(relative: str, tmp_path: Path, monkeypatch: Any) -> None:
-    """A page with PyTorch fences runs whole, those fences included, where PyTorch is installed."""
-    from tests.unit._torch_support import import_torch
-
-    import_torch()
-    _run_document(
-        relative,
-        tmp_path,
-        monkeypatch,
-        transform=shrunk,
-        namespace_name="__doc_example__",
-        torch_fences=True,
-    )
-
-
-def test_the_pytorch_fences_are_found() -> None:
-    """The negative control: a renamed marker would otherwise leave the torch gate empty."""
-    assert "docs/user-guide/methods-learners.md" in torch_documents()
 
 
 @pytest.mark.parametrize("relative", sorted(PRELUDES), ids=lambda name: name)

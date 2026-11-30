@@ -2424,24 +2424,8 @@ sizes only the cluster sum is the delta-method variance of the row mean
   exact empirical-risk minimizer over a ReLU network class of growing width and depth, for
   least-squares and logistic losses; Theorem 3 turns it into the conditions of the average
   treatment effect and the policy value. The proof uses the minimizer's optimality, so it does
-  not cover a network trained by Adam with early stopping, which is what
-  `cleverly.learners.torch` fits. Its class is ReLU networks, so it does not cover the default
-  SiLU activation of those perceptrons either.
-- Elfwing, Uchibe & Doya (2018), [*Sigmoid-weighted linear units for neural network function approximation in reinforcement learning*](https://doi.org/10.1016/j.neunet.2017.12.012),
-  *Neural Networks* 107:3–11, DOI 10.1016/j.neunet.2017.12.012. Cited for the definition of the
-  SiLU activation $x\,\sigma(x)$, the default of `TorchMLPRegressor` and `TorchMLPClassifier`;
-  not read first-hand for this entry.
-- Kang & Schafer (2007), [*Demystifying double robustness: a comparison of alternative strategies for estimating a population mean from incomplete data*](https://doi.org/10.1214/07-STS227),
-  *Statistical Science* 22(4):523–539, DOI 10.1214/07-STS227. Read first-hand in
-  [arXiv:0804.2958v1](https://arxiv.org/abs/0804.2958). Section 1.4 draws four standard normal
-  covariates $z_1, \dots, z_4$ and gives the analyst the transformed covariates
-  $x_1 = e^{z_1/2}$, $x_2 = z_2/(1 + e^{z_1}) + 10$, $x_3 = (z_1 z_3/25 + 0.6)^3$ and
-  $x_4 = (z_2 + z_4 + 20)^2$. That transformed-covariate law is one of the three development laws
-  on which the perceptrons' defaults were chosen.
-- Kvamme & Borgan (2021), [*Continuous and discrete-time survival prediction with neural networks*](https://doi.org/10.1007/s10985-021-09532-6),
-  *Lifetime Data Analysis* 27:710–736, DOI 10.1007/s10985-021-09532-6. Read first-hand. Section
-  2.2 and Section 4.1 train each network with a held-out validation set and stop when its loss
-  rises, the early stopping the package's perceptrons use.
+  not cover a network trained by a stochastic optimizer with early stopping. The package ships no
+  network learner; the entry states what a user-supplied network's interval can lean on.
 
 ## Simulation studies
 

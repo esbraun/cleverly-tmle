@@ -851,7 +851,6 @@ _SAFE = {
         "learners/torch/_core.py",
         "SeedSequence(seed).generate_state",
     ): "seed from resolve_seed, an int",
-    ("learners/torch/mlp.py", "default_rng(seed)"): "seed from resolve_seed, an int",
     ("learners/crossfit.py", "SeedSequence(self.random_state)"): "only when random_state is set",
     ("targeting_curves.py", "default_rng([0 if random_state"): "list seed",
     ("inference/bootstrap.py", "default_rng(draw.sequence)"): "spawned sequence",
