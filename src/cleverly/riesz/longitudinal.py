@@ -336,9 +336,22 @@ def _fit_stage(
     if unsolved:
         _warn(
             f"the direct representer of {stage.text(label)} reached {MAX_SWEEPS:,} "
-            f"coordinate-descent sweeps without meeting its stopping rule on outer fold(s) "
-            f"{unsolved}. The point estimate stands; its interval, p-value and band are "
-            "withheld (riesz_score_unsolved).",
+            "coordinate-descent sweeps without meeting its stopping rule at the chosen "
+            f"penalty of outer fold(s) {unsolved}. The point estimate stands; its interval, "
+            "p-value and band are withheld (riesz_score_unsolved).",
+            ConvergenceWarning,
+            stacklevel=2,
+        )
+    searching = [
+        fold for fold, fit in enumerate(fits) if fit.converged and not fit.selection_converged
+    ]
+    if searching:
+        _warn(
+            f"the penalty search of the direct representer of {stage.text(label)} reached "
+            f"{MAX_SWEEPS:,} coordinate-descent sweeps on an inner fold of outer fold(s) "
+            f"{searching}, so a held-out loss of the search reads an unfinished solve. "
+            "The chosen penalty's representer is solved on the whole fold, and the "
+            "interval stands.",
             ConvergenceWarning,
             stacklevel=2,
         )

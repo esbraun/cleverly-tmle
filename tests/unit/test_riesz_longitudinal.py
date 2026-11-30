@@ -53,6 +53,7 @@ from cleverly.bases import Indicators, Tensor
 from cleverly.datasets import make_longitudinal
 from cleverly.exceptions import (
     CapabilityError,
+    ConvergenceWarning,
     DataError,
     LongitudinalError,
     MethodConfigurationError,
@@ -849,3 +850,22 @@ def test_the_estimate_on_unequal_folds_is_the_row_mean_of_the_plug_in() -> None:
     # Mutation: the equal-fold average of the fold means differs.
     fold_means = [np.mean(plugin[stage.folds == fold]) for fold in range(3)]
     assert abs(float(np.mean(fold_means)) - psi) > 1e3 * RIESZ_FLOOR
+
+
+def test_a_penalty_search_that_reaches_the_sweep_limit_warns_and_keeps_the_interval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review-4 m1: an inner-fold cap with a solved chosen penalty warns, as the point path does."""
+    original = riesz_longitudinal.fit_direct
+
+    def searching(*args: Any, **kwargs: Any) -> DirectFit:
+        return replace(original(*args, **kwargs), selection_converged=False)
+
+    monkeypatch.setattr(riesz_longitudinal, "fit_direct", searching)
+    settings = {"n_folds": 2, "random_state": 5, "simultaneous": False} | PANEL_LEARNERS
+    study = _panel_study(1500, 12)
+    with pytest.warns(ConvergenceWarning, match="penalty search of the direct representer"):
+        result = study.identify(CONTRAST).estimate("riesz_tmle", **settings)
+    for estimate in result.values():
+        assert estimate.inference == "influence_curve"
+        assert np.isfinite(estimate.std_error)

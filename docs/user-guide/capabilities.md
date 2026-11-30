@@ -158,8 +158,7 @@ the fitted treatment model. The default, `representer=DirectRiesz()`, learns the
 same effects without a treatment or censoring model. No registered study in the [validation
 index](../technical-reference/index.md) covers it yet, so its estimates read experimental.
 Over several time points the analytic fit reads experimental too unless it is given
-`submodel="weighted"`, and even then it matches `method="tmle"` only when its targeting step
-solves.
+`submodel="weighted"`.
 `effect.available_methods()` gives the reason `riesz_tmle` refuses every other effect.
 
 On a point effect the numbers of `representer=AnalyticRepresenter()` equal those of
