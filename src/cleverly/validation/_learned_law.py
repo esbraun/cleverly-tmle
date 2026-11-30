@@ -719,6 +719,9 @@ class FrozenLearnedLaw:
     notes : tuple of str
         Report sentences: the bandwidth cap, a callable outcome's in-sample residuals, a
         generator learner that matches an analysis learner.
+    covariate_callable : callable or None, default=None
+        The user's covariate sampler ``(n, rng) -> frame`` when ``LearnedLaw(covariates=...)``
+        is a callable; ``None`` otherwise.
     """
 
     law: LearnedLaw

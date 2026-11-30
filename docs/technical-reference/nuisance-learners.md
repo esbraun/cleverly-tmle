@@ -426,7 +426,7 @@ remainder at $n$ is at least $\Delta(1/2)$, so a flagged drift says that part is
 The reading also prints the extrapolation $\Delta(1/2)/(\sqrt{2}-1)$, the remainder at the rate
 $n^{-1/2}$, which never sets the flag. Clustered fits subsample clusters. The threshold $\tau$ and
 the plasmode's bands are declared constants that the X130 study measures; until it registers they
-are readings, not calibrated rules. [The learned plasmode](validation-methods.md#the-learned-plasmode)
+are readings, not calibrated rules. [Refutation operations](validation-methods.md#refutation-operations), "The learned plasmode",
 states the law, its truth and its realism check.
 
 ## What the checks do not establish

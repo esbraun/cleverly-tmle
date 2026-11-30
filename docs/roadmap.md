@@ -1523,7 +1523,7 @@ its TMLE counterpart, because no tool here extends a non-TMLE estimator.
 | (D) | the augmented-trial, effect-modification, continuous-time, dose-response and mediation families | the same kind of evidence, family by family |
 
 Part A ships ([checks of one fit's learners](technical-reference/nuisance-learners.md#checks-of-one-fits-learners),
-[the learned plasmode](technical-reference/validation-methods.md#the-learned-plasmode)). Until its
+[refutation operations](technical-reference/validation-methods.md#refutation-operations), "The learned plasmode"). Until its
 study registers, the plasmode's verdict and the drift flag read as stated rules that no study has
 measured. A family that a later part reaches refuses with this item's id.
 
