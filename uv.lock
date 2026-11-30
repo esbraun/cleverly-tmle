@@ -440,7 +440,6 @@ all = [
 ]
 dev = [
     { name = "build" },
-    { name = "catboost" },
     { name = "ipykernel" },
     { name = "matplotlib" },
     { name = "mypy" },
@@ -489,7 +488,6 @@ torch = [
 [package.metadata]
 requires-dist = [
     { name = "build", marker = "extra == 'dev'", specifier = ">=1.2" },
-    { name = "catboost", marker = "extra == 'dev'", specifier = ">=1.2" },
     { name = "catboost", marker = "extra == 'study'", specifier = ">=1.2" },
     { name = "cloudpickle", specifier = ">=3.0" },
     { name = "ipykernel", marker = "extra == 'dev'", specifier = ">=6.29" },

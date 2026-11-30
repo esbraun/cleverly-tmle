@@ -31,6 +31,7 @@ from tests.studies.repeated_sizing import (
     calibration_control_probability,
     calibration_pass,
 )
+from tests.unit._study_support import import_catboost
 
 pytestmark = pytest.mark.xdist_group("blip_projection_design")
 
@@ -671,8 +672,32 @@ def test_the_learned_cells_fit_the_study_super_learner_at_five_folds() -> None:
     assert 2 <= booster.depth <= 4 and booster.iterations <= 500 and booster.patience > 0
 
 
+def test_the_study_extra_stays_out_of_dev_and_its_job_requires_it() -> None:
+    """Re-review 2 minor 3: catboost caps numpy and pandas, so ``dev`` must not pull it.
+
+    The ``study-tests`` CI job installs the locked extra and runs the ``study``-marked tests
+    with ``CLEVERLY_REQUIRE_STUDY=1``, and the ``tests`` verdict waits for it.
+    """
+    import tomllib
+
+    project = tomllib.loads((study.ROOT / "pyproject.toml").read_text())
+    extras = project["project"]["optional-dependencies"]
+    assert any(item.startswith("catboost") for item in extras["study"])
+    assert not any("study" in item or "catboost" in item for item in extras["dev"])
+    markers = project["tool"]["pytest"]["ini_options"]["markers"]
+    assert any(marker.startswith("study:") for marker in markers)
+    workflow = (study.ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    job = workflow.split("\n  study-tests:", 1)[1].split("\n  # ", 1)[0]
+    assert "extra: dev study" in job and "-m study" in job
+    assert 'CLEVERLY_REQUIRE_STUDY: "1"' in job
+    verdict = workflow.split("\n  tests-verdict:", 1)[1].split("\n  # ", 1)[0]
+    assert "study-tests" in verdict
+
+
+@pytest.mark.study
 def test_the_catboost_member_stops_early_on_its_held_out_split() -> None:
-    """The ``study`` extra is installed wherever this runs (``dev``), so this never skips."""
+    """The ``study`` extra's learner; the ``study-tests`` CI job requires it, others may skip."""
+    import_catboost()
     rng = np.random.default_rng(4)
     w = rng.uniform(-1.0, 1.0, (2_000, 2))
     p = 1.0 / (1.0 + np.exp(-(0.5 * w[:, 0] - w[:, 0] ** 2)))

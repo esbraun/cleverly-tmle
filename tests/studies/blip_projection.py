@@ -364,6 +364,22 @@ class EarlyStoppedCatBoost(BaseEstimator):
 BOOSTER: Literal["catboost", "hist"] = "catboost"
 
 
+def require_study_extra() -> None:
+    """Stop a run whose learned cells need CatBoost when the ``study`` extra is absent.
+
+    The learned cells' fits would otherwise fail one by one into the failure record.  A study
+    runner installs the extra with ``uv sync --extra dev --extra study``.
+    """
+    import importlib.util
+
+    learned = N_LEARNERS == "study_super_learner" and BOOSTER == "catboost"
+    if learned and importlib.util.find_spec("catboost") is None:
+        raise SystemExit(
+            "the learned cells fit CatBoost: install the study extra "
+            "(uv sync --extra dev --extra study) before this run"
+        )
+
+
 def study_super_learner() -> dict[str, Any]:
     """Rev 6.1's study Super Learner for law N, with squared terms (review M3).
 
@@ -1636,6 +1652,8 @@ def _main(argv: Sequence[str] | None = None) -> None:
     if args.booster is not None:
         global BOOSTER
         BOOSTER = args.booster
+    if args.scenes is None or any(SCENES[s].law == "N" for s in args.scenes):
+        require_study_extra()
     args.output.mkdir(parents=True, exist_ok=True)
     table = smoke(args.smoke, jobs=args.jobs, scenes=args.scenes)
     table.to_csv(args.output / "smoke.csv", index=False)

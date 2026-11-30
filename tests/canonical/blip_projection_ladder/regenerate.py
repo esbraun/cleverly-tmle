@@ -17,4 +17,7 @@ RUN = ShardedRun(
 )
 
 if __name__ == "__main__":
+    from tests.studies.blip_projection import require_study_extra
+
+    require_study_extra()
     RUN.main(sys.argv[1:])

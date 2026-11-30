@@ -4,7 +4,7 @@ A declared run passes ``--output`` (an empty scratch directory outside the repos
 optionally ``--jobs``, ``--fresh``, ``--shard i/k`` and ``--merge D1 ... Dk``, and nothing
 else (:mod:`tests.canonical.sharded_run`, :mod:`tests.canonical.declared_run`).  A shard holds
 the ``i``-th contiguous replicate block of every scene, so each carries its share of N-sl's
-cost; the last shard also fits the primary's 1,000 replicates of P-cf's fit.  Plan 5.6 runs
+cost; the last shard also fits the primary's 4,400 replicates of P-cf's fit.  Plan 5.6 runs
 the gated record on three cloud runners (``--shard i/3``) and the ladder
 (``tests/canonical/blip_projection_ladder``) on a fourth.
 
@@ -28,4 +28,5 @@ from tests.studies import blip_projection, blip_projection_properties
 RUN = ShardedRun(blip_projection, blip_projection_properties, Path(__file__).resolve().parent)
 
 if __name__ == "__main__":
+    blip_projection.require_study_extra()
     RUN.main(sys.argv[1:])

@@ -968,6 +968,14 @@ def _main(argv: Sequence[str] | None = None) -> None:
         if unset:
             raise SystemExit(f"set {', '.join(unset)} to 1 before a pilot")
         if args.size_diagnostic:
+            chosen = [args.size_diagnostic[0]]
+        elif args.paired_is:
+            chosen = []
+        else:
+            chosen = list(args.scenes or study.CALIBRATION_SCENES)
+        if any(study.SCENES[scene].law == "N" for scene in chosen):
+            study.require_study_extra()
+        if args.size_diagnostic:
             scene, n, draws = args.size_diagnostic
             readings, cells, stops = run_size_diagnostic(
                 scene, int(n), int(draws), args.output, n_jobs=args.jobs
