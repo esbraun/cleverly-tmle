@@ -9,8 +9,9 @@ Cell 2 (subsample readings): :func:`ladder_readings`, :func:`rejection_interval`
 :func:`separation` and :func:`scaled_matches`.
 
 Cell 3 (drift): :func:`drift_rules` (read only while drift ships as a flag),
-:func:`slope_rule` (the tool's ``Delta(1/2)`` against the study code's, read first) and its
-mutation control, and P-slow's entry rules :func:`slow_entry_bias` and :func:`slow_entry_sign`.
+:func:`slope_rule` (the tool's ``Delta(1/2)`` against the study code's within each pipeline,
+read first) and its mutation control
+:func:`permuted_pass_share`, and P-slow's entry rules :func:`slow_entry_bias` and :func:`slow_entry_sign`.
 """
 
 from __future__ import annotations
@@ -178,6 +179,8 @@ def rejection_interval(rejected: int, total: int) -> Interval:
 
 def separation(ok_rejected: int, ok_total: int, ins_rejected: int, ins_total: int) -> bool:
     """Cell 2's rule: P-ins's rate is at least the floor and its interval clears P-ok's."""
+    if ok_total == 0 or ins_total == 0:
+        return False
     ok = rejection_interval(ok_rejected, ok_total)
     ins = rejection_interval(ins_rejected, ins_total)
     return bool(ins.estimate >= SEPARATION_FLOOR and ins.lower > ok.upper)
@@ -203,22 +206,77 @@ def drift_rules(slow_flagged: int | None, ok_flagged: int) -> dict[str, bool | N
     }
 
 
-def slope_rule(tool: Sequence[float], study: Sequence[float]) -> dict[str, float | bool]:
-    """The least-squares slope of the tool's ``Delta(1/2)`` on the study code's, with its interval.
+def slope_rule(
+    tool: Sequence[float], study: Sequence[float], groups: Sequence[str]
+) -> dict[str, float | bool]:
+    """The within-pipeline least-squares slope of the tool's ``Delta(1/2)`` on the study code's.
 
-    The rule holds when the slope's 95% interval lies above 0. A sign-flipped tool gives a
-    negative slope (its mutation control, :func:`slope_rule` on ``-tool``, must fail).
+    Both readings are demeaned within each pipeline (a pipeline fixed effect), so the slope reads
+    agreement data set by data set and not the difference of the pipelines' means. The rule holds
+    when the slope's 95% interval lies above 0. Its mutation control is
+    :func:`permuted_pass_share`.
     """
-    fit = stats.linregress(np.asarray(study, dtype=float), np.asarray(tool, dtype=float))
-    df = len(tool) - 2
-    half = float(stats.t.ppf(0.975, df) * fit.stderr)
-    lower = float(fit.slope) - half
+    x = np.asarray(study, dtype=float).copy()
+    y = np.asarray(tool, dtype=float).copy()
+    labels = np.asarray(groups)
+    levels = np.unique(labels)
+    for level in levels:
+        where = labels == level
+        x[where] -= x[where].mean()
+        y[where] -= y[where].mean()
+    sxx = float(np.sum(x * x))
+    slope = float(np.sum(x * y) / sxx)
+    df = x.size - levels.size - 1
+    residual = y - slope * x
+    stderr = float(np.sqrt(np.sum(residual * residual) / df / sxx))
+    half = float(stats.t.ppf(0.975, df) * stderr)
     return {
-        "slope": float(fit.slope),
-        "lower": lower,
-        "upper": float(fit.slope) + half,
-        "passed": bool(lower > 0.0),
+        "slope": slope,
+        "lower": slope - half,
+        "upper": slope + half,
+        "passed": bool(slope - half > 0.0),
     }
+
+
+#: The seed of the slope rule's mutation control, its permutation count, and the largest share
+#: of permutations the rule may pass for the control to hold.
+PERMUTATION_SEED = 20271303
+PERMUTATIONS = 200
+PERMUTED_PASS_MAX = 0.10
+
+
+def permuted(
+    tool: Sequence[float], groups: Sequence[str], seed: int = PERMUTATION_SEED
+) -> np.ndarray:
+    """The tool's readings permuted within each pipeline.
+
+    It keeps each pipeline's mean and spread and breaks the data-set pairing, so a rule that
+    passed on means alone would pass it too.
+    """
+    values = np.asarray(tool, dtype=float).copy()
+    labels = np.asarray(groups)
+    rng = np.random.default_rng(seed)
+    for level in np.unique(labels):
+        where = np.flatnonzero(labels == level)
+        values[where] = values[rng.permutation(where)]
+    return values
+
+
+def permuted_pass_share(
+    tool: Sequence[float], study: Sequence[float], groups: Sequence[str]
+) -> float:
+    """The slope rule's mutation control: the share of within-pipeline permutations it passes.
+
+    The rule must pass at most :data:`PERMUTED_PASS_MAX` of :data:`PERMUTATIONS` permutations.
+    A valid rule passes one about 2.5% of the time, so the control fails a correct rule with
+    negligible probability, and a rule that read the pipelines' means would pass most of them.
+    """
+    seeds = np.random.SeedSequence(PERMUTATION_SEED).generate_state(PERMUTATIONS)
+    passed = [
+        bool(slope_rule(permuted(tool, groups, int(seed)), study, groups)["passed"])
+        for seed in seeds
+    ]
+    return float(np.mean(passed))
 
 
 def clopper_pearson_bounds(count: int, total: int) -> tuple[float, float]:
@@ -236,6 +294,8 @@ __all__ = [
     "drift_rules",
     "ladder_readings",
     "ok_tau",
+    "permuted",
+    "permuted_pass_share",
     "rejection_interval",
     "scaled_matches",
     "separation",

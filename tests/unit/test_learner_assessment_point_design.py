@@ -120,11 +120,57 @@ def test_drift_rules_read_only_while_a_flag() -> None:
 
 def test_the_slope_rule_and_its_mutation_control() -> None:
     rng = np.random.default_rng(1)
-    own = rng.normal(0.1, 0.4, size=400)
-    tool = own + rng.normal(0.0, 0.1, size=400)
-    assert rules.slope_rule(tool, own)["passed"]
+    groups = ["P-slow"] * 200 + ["P-ok"] * 200
+    own = np.concatenate([rng.normal(0.15, 0.42, 200), rng.normal(0.0, 0.15, 200)])
+    tool = own + rng.normal(0.0, 0.06, size=400)
+    assert rules.slope_rule(tool, own, groups)["passed"]
     # A sign-flipped tool fails, whatever the mean drift.
-    assert not rules.slope_rule(-tool, own)["passed"]
+    assert not rules.slope_rule(-tool, own, groups)["passed"]
+    # The control: permuted within each pipeline, the tool keeps its means and the rule passes
+    # few permutations.
+    assert rules.permuted_pass_share(tool, own, groups) <= rules.PERMUTED_PASS_MAX
+
+
+def test_the_slope_rule_does_not_read_pipeline_means() -> None:
+    """A tool with the right pipeline means and no data-set agreement fails (review M2)."""
+    rng = np.random.default_rng(5)
+    groups = ["P-slow"] * 200 + ["P-ok"] * 200
+    own = np.concatenate([rng.normal(0.4, 0.42, 200), rng.normal(0.0, 0.15, 200)])
+    tool = np.concatenate([rng.normal(0.4, 0.42, 200), rng.normal(0.0, 0.15, 200)])
+    assert not rules.slope_rule(tool, own, groups)["passed"]
+
+
+def test_the_smoke_stream_never_fits_a_declared_data_set() -> None:
+    declared = {
+        study.sample_seed(f, "P-ok", i)
+        for f in (study.LADDER_FAMILY, study.DRIFT_FAMILY)
+        for i in range(20)
+    }
+    smoke = {
+        study.sample_seed(f, "P-ok", i, stream=study.SMOKE)
+        for f in (study.LADDER_FAMILY, study.DRIFT_FAMILY)
+        for i in range(20)
+    }
+    assert not declared & smoke
+    assert {key[-1] for key in properties.payloads(0.01, study.SMOKE)} == {study.SMOKE}
+    assert {key[-1] for key in properties.payloads()} == {study.DECLARED}
+
+
+def test_the_drift_check_states_its_blind_spot_on_every_path() -> None:
+    """The P-mis blind-spot row is a declaration check; this pins the sentence."""
+    import inspect
+
+    from cleverly.validation import _learner_assessment as module
+
+    source = inspect.getsource(module._drift_check)
+    returns = source.count("return LearnerCheck(")
+    assert returns >= 4
+    assert source.count("cannot_show=DRIFT_BLIND_SPOT") == returns
+    assert "converges to the wrong function" in module.DRIFT_BLIND_SPOT
+
+
+def test_the_primary_phase_is_sized_for_its_truth_row() -> None:
+    assert study.PRIMARY_REPLICATES == 1_000
 
 
 def test_tuning_reads_from_the_start_outward() -> None:
@@ -249,7 +295,7 @@ def _synthetic_rows(*, flip_tool: bool = False, ins_rate: float = 0.9) -> pd.Dat
                 add(
                     study.DRIFT_FAMILY,
                     "P-mis__blind_spot",
-                    "positive",
+                    "diagnostic",
                     index,
                     total,
                     truth=1.0,
@@ -306,8 +352,9 @@ def test_the_rules_read_synthetic_rows() -> None:
     rows = _synthetic_rows()
     assert properties.separation_holds(rows)
     assert properties.scaled_holds(rows)
-    assert properties.slope_readings(rows)["passed"]
-    assert not properties.slope_readings(rows, negate=True)["passed"]
+    reading = properties.slope_readings(rows)
+    assert reading["passed"]
+    assert reading["permuted_share"] <= rules.PERMUTED_PASS_MAX
 
 
 def test_each_rule_fails_on_its_defect() -> None:

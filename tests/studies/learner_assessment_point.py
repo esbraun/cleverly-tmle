@@ -37,20 +37,23 @@ P-mis, ``result.diagnostics.learners(checks=("drift",))``. Each row records ``De
 SE and whether it lies beyond ``tau`` (:data:`~cleverly.validation._learner_assessment.DRIFT_TAU`)
 with its interval. While :data:`DRIFT_SHIPS_AS` is ``"flag"`` the counts are rules (P-slow at
 least 161 of 200, P-ok at most 19 of 200); as a reading they are recorded. ``P-mis__blind_spot``
-is a rule either way: the check prints its blind-spot sentence on every P-mis data set.
+records that the check stated its blind spot on every P-mis data set; the tool sets that sentence
+on every path, so the row is a declaration check (role ``diagnostic``), not evidence, and a unit
+test pins the sentence.
 
 **The tuning sets** (:data:`TUNING_FAMILY`). 200 further data sets each of P-slow (at the
 declared ``b``) and P-ok, disjoint from cell 3's, each read by the tool and by the study code's
 own ``Delta(1/2)`` (:func:`~tests.studies._learner_assessment_cells.study_delta`, 20 share
 refits through the public fitting path). Rule: over the 400 data sets pooled, the
-least-squares slope of the tool's ``Delta`` on the study code's has a 95% interval above 0, and
-the same slope with the tool's ``Delta`` negated does not (its mutation control).
+least-squares slope of the tool's ``Delta`` on the study code's within each pipeline (both
+demeaned by pipeline) has a 95% interval above 0, and the rule passes at most 10% of 200
+within-pipeline permutations of the tool's ``Delta`` (its mutation control).
 
 **P-slow's direct simulation** (:data:`STATUS_FAMILY`). 2000 fits at ``n = 1000`` and 2000 at
 ``n = 4000``: P-slow's true bias, SE ratio and coverage at each ``n``, its entry rule (i), and the
 SE ratio cell 3 prints beside its counts. Recorded.
 
-**The primary phase** is P-ok's ATE on 200 draws of L1, a sanity row on the law against its
+**The primary phase** is P-ok's ATE on 1,000 draws of L1, a sanity row on the law against its
 exact truth. No verdict of this study reads it.
 
 **Red reading** (declared before the run). A red rule is a defect suspect until diagnosed. A
@@ -123,7 +126,7 @@ PROPERTY_CELLS: Mapping[str, tuple[str, ...]] = {
 
 #: The primary phase: P-ok's ATE on L1, a sanity row no verdict reads.
 SCENARIOS = {LAW: ("ate",)}
-PRIMARY_REPLICATES = 200
+PRIMARY_REPLICATES = 1_000
 
 STUDY = StudyRecord(
     name="learner-assessment readings",
@@ -184,20 +187,26 @@ def configure() -> None:
 # ---- seeds ------------------------------------------------------------------------------------
 
 
-def sample_seed(family: str, pipeline: str, index: int, n: int = N) -> int:
+#: The declared run's seed stream; a smoke draws from :data:`SMOKE` so it never fits a declared
+#: data set before the run.
+DECLARED = "declared"
+SMOKE = "smoke"
+
+
+def sample_seed(family: str, pipeline: str, index: int, n: int = N, stream: str = DECLARED) -> int:
     """The draw and fit seed of one data set of a property family."""
-    return stream_seed(STUDY, "property_sample", family, pipeline, n, index)
+    return stream_seed(STUDY, "property_sample", stream, family, pipeline, n, index)
 
 
-def tool_seed(family: str, pipeline: str, index: int) -> int:
+def tool_seed(family: str, pipeline: str, index: int, stream: str = DECLARED) -> int:
     """The ``random_state`` of the tool run on one data set."""
-    return stream_seed(STUDY, "tool", family, pipeline, index)
+    return stream_seed(STUDY, "tool", stream, family, pipeline, index)
 
 
-def share_seeds(pipeline: str, index: int) -> tuple[int, ...]:
+def share_seeds(pipeline: str, index: int, stream: str = DECLARED) -> tuple[int, ...]:
     """The study code's own share seeds on one tuning data set."""
     return tuple(
-        stream_seed(STUDY, "study_share", pipeline, index, draw)
+        stream_seed(STUDY, "study_share", stream, pipeline, index, draw)
         for draw in range(cells.STUDY_DELTA_DRAWS)
     )
 
@@ -278,30 +287,33 @@ def draw_and_fit(*, replicates: int, n: int, n_jobs: int = STUDY_JOBS) -> replic
 # ---- one data set of each property family -----------------------------------------------------
 
 
-def ladder_set(pipeline: str, index: int) -> dict[str, Any]:
+def ladder_set(pipeline: str, index: int, stream: str = DECLARED) -> dict[str, Any]:
     """Cell 2 on one data set: ``rho`` and the test at each rung, and the scaled top rung."""
     configure()
-    return cells.subsample_sample(LAW, pipeline, N, sample_seed(LADDER_FAMILY, pipeline, index))
+    seed = sample_seed(LADDER_FAMILY, pipeline, index, stream=stream)
+    return cells.subsample_sample(LAW, pipeline, N, seed)
 
 
-def drift_set(family: str, pipeline: str, index: int) -> dict[str, Any]:
+def drift_set(family: str, pipeline: str, index: int, stream: str = DECLARED) -> dict[str, Any]:
     """The drift tool on one data set of cell 3 or of a tuning set, with the base fit."""
     configure()
-    seed = sample_seed(family, pipeline, index)
-    return cells.drift_sample(LAW, pipeline, N, seed, tool_seed=tool_seed(family, pipeline, index))
+    seed = sample_seed(family, pipeline, index, stream=stream)
+    tool = tool_seed(family, pipeline, index, stream)
+    return cells.drift_sample(LAW, pipeline, N, seed, tool_seed=tool)
 
 
-def study_set(pipeline: str, index: int) -> dict[str, Any]:
+def study_set(pipeline: str, index: int, stream: str = DECLARED) -> dict[str, Any]:
     """The study code's own ``Delta(1/2)`` on one tuning data set."""
     configure()
-    seed = sample_seed(TUNING_FAMILY, pipeline, index)
-    return cells.study_delta(LAW, pipeline, N, seed, share_seeds(pipeline, index))
+    seed = sample_seed(TUNING_FAMILY, pipeline, index, stream=stream)
+    return cells.study_delta(LAW, pipeline, N, seed, share_seeds(pipeline, index, stream))
 
 
-def status_draw(n: int, index: int) -> dict[str, float]:
+def status_draw(n: int, index: int, stream: str = DECLARED) -> dict[str, float]:
     """One draw of P-slow's direct simulation at ``n``."""
     configure()
-    return cells.direct_sample(LAW, "P-slow", n, sample_seed(STATUS_FAMILY, "P-slow", index, n))
+    seed = sample_seed(STATUS_FAMILY, "P-slow", index, n, stream)
+    return cells.direct_sample(LAW, "P-slow", n, seed)
 
 
 def flagged(delta: float, halfwidth: float, tau: float = DRIFT_TAU) -> bool:

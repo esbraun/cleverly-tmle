@@ -9,21 +9,24 @@ Four families, each read in :func:`summarize_properties` by the declared rules o
 - ``learner_drift`` (cell 3): one row per data set, ``estimate`` = the tool's ``Delta(1/2)`` in
   SE, ``std_error`` = its 95% half-width, ``rejected`` = the interval lies beyond ``tau``. The
   ``__base`` cells hold the base fit's estimate and SE (the SE ratio printed beside the counts),
-  and ``P-mis__blind_spot`` whether the record stated the blind spot (``estimate`` 1 or 0).
+  and ``P-mis__blind_spot`` whether the record stated the blind spot (``estimate`` 1 or 0), a
+  recorded declaration check: the tool sets that sentence on every path.
 - ``learner_drift_tuning``: the tool's and the study code's ``Delta(1/2)`` on the same tuning
-  data sets, paired by ``replicate``. The family carries the slope rule and its mutation control.
+  data sets, paired by ``replicate``. The family carries the within-pipeline slope rule and its
+  mutation control: the rule may pass at most 10% of 200 within-pipeline permutations of the
+  tool's readings.
 - ``learner_slow_status``: P-slow's direct simulation at each ``n``. Recorded; P-slow's entry
   rule (i) is printed from it.
 
-A key is ``(family, pipeline, index, requested)``, or ``(family, "P-slow", n, index, requested)``
-for the direct simulation, where ``requested`` is the cell's declared count (smaller in a smoke). Each key draws its own data set from
+A key is ``(family, pipeline, index, requested, stream)``, or
+``(family, "P-slow", n, index, requested, stream)`` for the direct simulation, where ``requested``
+is the cell's count (smaller in a smoke) and ``stream`` the seed stream (``"smoke"`` in a smoke). Each key draws its own data set from
 :func:`~tests.studies.learner_assessment_point.sample_seed`, so a key's rows are a function of
 the key alone and the run resumes from checkpoints.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
@@ -90,8 +93,8 @@ def _row(
     }
 
 
-def _ladder_rows(pipeline: str, index: int, requested: int) -> list[dict[str, Any]]:
-    sample = study.ladder_set(pipeline, index)
+def _ladder_rows(pipeline: str, index: int, requested: int, stream: str) -> list[dict[str, Any]]:
+    sample = study.ladder_set(pipeline, index, stream)
     rows = []
     for name, fraction in study.RUNGS.items():
         rung = sample["rungs"][f"{fraction:g}"]
@@ -126,8 +129,8 @@ def _ladder_rows(pipeline: str, index: int, requested: int) -> list[dict[str, An
     return rows
 
 
-def _drift_rows(pipeline: str, index: int, requested: int) -> list[dict[str, Any]]:
-    sample = study.drift_set(DRIFT_FAMILY, pipeline, index)
+def _drift_rows(pipeline: str, index: int, requested: int, stream: str) -> list[dict[str, Any]]:
+    sample = study.drift_set(DRIFT_FAMILY, pipeline, index, stream)
     delta, half = sample["values"]["delta_0.5"], sample["values"]["halfwidth_0.5"]
     counted = study.DRIFT_SHIPS_AS == "flag" and pipeline in ("P-slow", "P-ok")
     rows = [
@@ -163,7 +166,7 @@ def _drift_rows(pipeline: str, index: int, requested: int) -> list[dict[str, Any
             _row(
                 DRIFT_FAMILY,
                 "P-mis__blind_spot",
-                "positive",
+                DIAGNOSTIC_ROLE,
                 index,
                 requested,
                 truth=1.0,
@@ -175,9 +178,9 @@ def _drift_rows(pipeline: str, index: int, requested: int) -> list[dict[str, Any
     return rows
 
 
-def _tuning_rows(pipeline: str, index: int, requested: int) -> list[dict[str, Any]]:
-    tool = study.drift_set(TUNING_FAMILY, pipeline, index)
-    own = study.study_set(pipeline, index)
+def _tuning_rows(pipeline: str, index: int, requested: int, stream: str) -> list[dict[str, Any]]:
+    tool = study.drift_set(TUNING_FAMILY, pipeline, index, stream)
+    own = study.study_set(pipeline, index, stream)
     delta, half = tool["values"]["delta_0.5"], tool["values"]["halfwidth_0.5"]
     return [
         _row(
@@ -205,8 +208,8 @@ def _tuning_rows(pipeline: str, index: int, requested: int) -> list[dict[str, An
     ]
 
 
-def _status_rows(n: int, index: int, requested: int) -> list[dict[str, Any]]:
-    draw = study.status_draw(n, index)
+def _status_rows(n: int, index: int, requested: int, stream: str) -> list[dict[str, Any]]:
+    draw = study.status_draw(n, index, stream)
     return [
         _row(
             STATUS_FAMILY,
@@ -226,12 +229,12 @@ def _status_rows(n: int, index: int, requested: int) -> list[dict[str, Any]]:
 def _fit(key: tuple[Any, ...]) -> list[dict[str, Any]]:
     family = key[0]
     if family == LADDER_FAMILY:
-        return _ladder_rows(key[1], key[2], key[3])
+        return _ladder_rows(key[1], key[2], key[3], key[4])
     if family == DRIFT_FAMILY:
-        return _drift_rows(key[1], key[2], key[3])
+        return _drift_rows(key[1], key[2], key[3], key[4])
     if family == TUNING_FAMILY:
-        return _tuning_rows(key[1], key[2], key[3])
-    return _status_rows(key[2], key[3], key[4])
+        return _tuning_rows(key[1], key[2], key[3], key[4])
+    return _status_rows(key[2], key[3], key[4], key[5])
 
 
 def _fit_key(key: tuple[Any, ...], drawn: Any) -> list[dict[str, Any]]:
@@ -252,11 +255,11 @@ def _cell_of(key: tuple[Any, ...]) -> str:
 
 
 def _replicate_of(key: tuple[Any, ...]) -> int:
-    return int(key[-2])
+    return int(key[-3])
 
 
-def payloads(scale: float = 1.0) -> list[tuple[Any, ...]]:
-    """Every property key, family-major. ``scale`` shrinks every count, for a smoke."""
+def payloads(scale: float = 1.0, stream: str = study.DECLARED) -> list[tuple[Any, ...]]:
+    """Every property key, family-major. A smoke passes ``scale < 1`` and ``stream=study.SMOKE``."""
 
     def count(declared: int) -> int:
         return max(2, round(declared * scale)) if scale < 1.0 else declared
@@ -268,13 +271,15 @@ def payloads(scale: float = 1.0) -> list[tuple[Any, ...]]:
         (TUNING_FAMILY, TUNING_SETS),
     ):
         for pipeline, total in sets.items():
-            keys += [(family, pipeline, i, count(total)) for i in range(count(total))]
+            keys += [(family, pipeline, i, count(total), stream) for i in range(count(total))]
     for n, total in STATUS_DRAWS.items():
-        keys += [(STATUS_FAMILY, "P-slow", n, i, count(total)) for i in range(count(total))]
+        keys += [(STATUS_FAMILY, "P-slow", n, i, count(total), stream) for i in range(count(total))]
     return keys
 
 
-def generate_property_rows(*, n_jobs: int = STUDY_JOBS, scale: float = 1.0) -> pd.DataFrame:
+def generate_property_rows(
+    *, n_jobs: int = STUDY_JOBS, scale: float = 1.0, stream: str = study.DECLARED
+) -> pd.DataFrame:
     """Fit every key and return one row per cell and data set.
 
     Parameters
@@ -283,6 +288,9 @@ def generate_property_rows(*, n_jobs: int = STUDY_JOBS, scale: float = 1.0) -> p
         Worker processes.
     scale : float
         Share of every declared count to run, for a smoke; 1 is the declared run.
+    stream : str
+        The seed stream: :data:`~tests.studies.learner_assessment_point.DECLARED`, or ``SMOKE``
+        for a smoke, which never fits a declared data set.
 
     Returns
     -------
@@ -290,7 +298,7 @@ def generate_property_rows(*, n_jobs: int = STUDY_JOBS, scale: float = 1.0) -> p
         The property rows.
     """
     outcomes = fit_properties(
-        payloads(scale),
+        payloads(scale, stream),
         _fit_key,
         cells_of=_cells_of,
         cell_of=_cell_of,
@@ -326,23 +334,38 @@ def scaled_holds(rows: pd.DataFrame) -> bool:
     """Cell 2's arithmetic check on the committed rows."""
     top = _cell(rows, LADDER_FAMILY, "P-ok__top")
     scaled = _cell(rows, LADDER_FAMILY, "P-ok__scaled_top")
-    if list(top["replicate"]) != list(scaled["replicate"]):
+    if top.empty or list(top["replicate"]) != list(scaled["replicate"]):
         return False
     return rules.scaled_matches(top["estimate"], scaled["estimate"], study.cells.SE_SCALE)
 
 
-def slope_readings(rows: pd.DataFrame, *, negate: bool = False) -> dict[str, float | bool]:
-    """The pooled slope of the tool's ``Delta(1/2)`` on the study code's, over the tuning sets."""
+def _paired(rows: pd.DataFrame) -> tuple[list[float], list[float], list[str]]:
     tool: list[float] = []
     own: list[float] = []
+    groups: list[str] = []
     for pipeline in TUNING_SETS:
         left = _cell(rows, TUNING_FAMILY, f"{pipeline}__tool").set_index("replicate")["estimate"]
         right = _cell(rows, TUNING_FAMILY, f"{pipeline}__study").set_index("replicate")["estimate"]
         joined = pd.concat([left, right], axis=1, join="inner")
         tool += list(joined.iloc[:, 0])
         own += list(joined.iloc[:, 1])
-    values: Sequence[float] = [-value for value in tool] if negate else tool
-    return rules.slope_rule(values, own)
+        groups += [pipeline] * len(joined)
+    return tool, own, groups
+
+
+def slope_readings(rows: pd.DataFrame) -> dict[str, float | bool]:
+    """The within-pipeline slope of the tool's ``Delta(1/2)`` on the study code's, and its control.
+
+    ``passed`` is the rule; ``permuted_share`` is the share of within-pipeline permutations of the
+    tool's readings that the rule passes, which must be at most ``PERMUTED_PASS_MAX``.
+    """
+    tool, own, groups = _paired(rows)
+    if len(tool) < len(TUNING_SETS) + 3:
+        nan = float("nan")
+        return {"slope": nan, "lower": nan, "upper": nan, "passed": False, "permuted_share": nan}
+    reading = dict(rules.slope_rule(tool, own, groups))
+    reading["permuted_share"] = rules.permuted_pass_share(tool, own, groups)
+    return reading
 
 
 def drift_counts(rows: pd.DataFrame) -> dict[str, int]:
@@ -364,16 +387,13 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
 
     mark(LADDER_FAMILY, "P-ins__top", separation_holds(rows))
     mark(LADDER_FAMILY, "P-ok__scaled_top", scaled_holds(rows))
-    blind = _cell(rows, DRIFT_FAMILY, "P-mis__blind_spot")
-    mark(DRIFT_FAMILY, "P-mis__blind_spot", bool((blind["estimate"] == 1.0).all()))
     if study.DRIFT_SHIPS_AS == "flag":
         counts = drift_counts(rows)
         verdicts = rules.drift_rules(counts["P-slow"], counts["P-ok"])
         mark(DRIFT_FAMILY, "P-slow__delta_half", bool(verdicts["P-slow"]))
         mark(DRIFT_FAMILY, "P-ok__delta_half", bool(verdicts["P-ok"]))
-    slope = bool(slope_readings(rows)["passed"]) and not bool(
-        slope_readings(rows, negate=True)["passed"]
-    )
+    reading = slope_readings(rows)
+    slope = bool(reading["passed"]) and float(reading["permuted_share"]) <= rules.PERMUTED_PASS_MAX
     for pipeline in TUNING_SETS:
         mark(TUNING_FAMILY, f"{pipeline}__tool", slope)
     return finish(summary, rates)
