@@ -1,0 +1,43 @@
+[
+ {
+  "argv": [
+   "/home/user/cleverly-tmle/tests/studies/deep_ltmle_crossfit_pilot.py",
+   "--draws",
+   "400",
+   "--jobs",
+   "4"
+  ],
+  "first": 0,
+  "git": {
+   "clean": true,
+   "head": "112d36211106ceea78bbb416ace51d391e867be7"
+  },
+  "last": 399,
+  "machine": {
+   "blas": [
+    "openblas 0.3.31.dev SkylakeX",
+    "openblas 0.3.34.106.0 SkylakeX"
+   ],
+   "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+  },
+  "n": 2000,
+  "seconds": 16162.7,
+  "started": "2026-11-30T17:58:24+00:00",
+  "threads": {
+   "MKL_NUM_THREADS": "1",
+   "NUMEXPR_NUM_THREADS": "1",
+   "OMP_NUM_THREADS": "1",
+   "OPENBLAS_NUM_THREADS": "1",
+   "VECLIB_MAXIMUM_THREADS": "1"
+  },
+  "torch_threads": 1,
+  "versions": {
+   "numpy": "2.5.3",
+   "pandas": "3.0.5",
+   "python": "3.13.18",
+   "scikit_learn": "1.9.1",
+   "scipy": "1.18.1",
+   "torch": "2.15.0+cu132"
+  }
+ }
+]
