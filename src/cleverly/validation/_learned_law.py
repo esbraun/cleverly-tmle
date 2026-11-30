@@ -468,6 +468,10 @@ def _is_classifier(learner: Any) -> bool:
     return bool(is_classifier(learner))
 
 
+# Cells of one dense block of pooled residuals in ``_Pool.clipped_mean``; caps its memory.
+_CLIP_BLOCK_CELLS = 1 << 20
+
+
 @dataclass(frozen=True, eq=False)
 class _Pool:
     """The sorted frozen means and centred out-of-fold residuals of one arm."""
@@ -526,10 +530,21 @@ class _Pool:
         """``E[clip(mean + r - rbar)]`` over each point's pool, the bounded conditional mean."""
         starts = self.starts(mu_pool)
         rbar = self.window_mean(starts)
+        low, high = bounds
+        shift = mean - rbar
+        result = np.asarray(mean, dtype=float).copy()
+        # A point whose whole pool lies inside the bounds needs no clip: its mean is ``mean``.
+        may_clip = np.flatnonzero(
+            (shift + self.residuals.min() < low) | (shift + self.residuals.max() > high)
+        )
         offsets = np.arange(self.k)
-        residuals = self.residuals[starts[:, None] + offsets[None, :]]
-        values = np.clip(mean[:, None] + residuals - rbar[:, None], *bounds)
-        return np.asarray(values.mean(axis=1), dtype=float)
+        block = max(1, _CLIP_BLOCK_CELLS // self.k)
+        for begin in range(0, may_clip.size, block):
+            rows = may_clip[begin : begin + block]
+            residuals = self.residuals[starts[rows, None] + offsets[None, :]]
+            values = np.clip(shift[rows, None] + residuals, low, high)
+            result[rows] = values.mean(axis=1)
+        return result
 
 
 @dataclass(frozen=True)

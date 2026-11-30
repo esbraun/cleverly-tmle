@@ -253,6 +253,7 @@ def test_an_unseeded_fit_drifts_from_a_full_share_reference() -> None:
         planned = learner_assessment(fit, checks=("drift",), plan_only=True)["drift"]
         # An unseeded fit adds one full-share reference refit to the plan too.
         assert planned.refits == 2 * DRIFT_MAX_DRAWS + (seed is None)
+        assert ("plus 1 reference refit" in planned.reading) == (seed is None)
     drift, seeded = checks[None], checks[1]
     assert drift.values["delta_0.5"] == pytest.approx(0.0, abs=1e-9)
     assert drift.refits == seeded.refits + 1
@@ -335,6 +336,36 @@ def test_a_slow_pipeline_drifts_by_its_closed_form() -> None:
         assert drift.values[f"delta_{share:g}"] == pytest.approx(value, rel=0.01)
     assert drift.values["halfwidth_0.5"] == pytest.approx(0.0, abs=1e-9)
     assert drift.flagged is True
+
+
+def test_the_implied_rate_needs_both_drifts_to_differ_from_zero(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The slow pipeline's share draws do not vary, so its intervals have width 0 and the rate
+    # is never read. Widths are set by hand: with both drifts outside their intervals the rate
+    # line appears (the control), and with Delta(1/4) inside its interval it does not.
+    import cleverly.validation._learner_assessment as module
+
+    fit = _shrinking_fit(1.0)
+    plain = learner_assessment(fit, checks=("drift",), random_state=0)["drift"]
+    half, quarter = abs(plain.values["delta_0.5"]), abs(plain.values["delta_0.25"])
+    assert quarter > 1.5 * half > 0
+    original = module._interval
+
+    def widths(cut: float) -> Any:
+        def interval(draws: Any, reference: float) -> tuple[float, float, float]:
+            delta, _, sd = original(draws, reference)
+            return delta, (0.05 if abs(delta) < cut else 10.0 * abs(delta)), sd
+
+        return interval
+
+    monkeypatch.setattr(module, "_interval", widths(np.inf))
+    both = learner_assessment(fit, checks=("drift",), random_state=0)["drift"]
+    assert "implied_rate_b" in both.values
+    monkeypatch.setattr(module, "_interval", widths((half + quarter) / 2))
+    one = learner_assessment(fit, checks=("drift",), random_state=0)["drift"]
+    assert "implied_rate_b" not in one.values
+    assert not any("rate b" in line for line in one.detail)
 
 
 def test_drift_stops_at_the_declared_width() -> None:
@@ -766,6 +797,13 @@ def test_an_overfit_gap_the_estimator_refuses_reads_refused() -> None:
     assert check.reading.startswith("Refused before any refit:")
     assert "q_bounds" in check.reading
     assert check.refits == 0
+    # The plan states the same refusal instead of counting a refit that will not run.
+    planned = learner_assessment(fit, checks=("overfit_gap",), plan_only=True)["overfit_gap"]
+    assert planned.status == "refused" and planned.refits == 0
+    cross = learner_assessment(
+        _fit(_frame(300), q_bounds=(-30.0, 30.0)), checks=("overfit_gap",), plan_only=True
+    )["overfit_gap"]
+    assert cross.status == "planned" and cross.refits == 1
 
 
 def test_the_subsample_check_prints_each_rung_and_no_verdict() -> None:
@@ -774,8 +812,18 @@ def test_the_subsample_check_prints_each_rung_and_no_verdict() -> None:
     assert check.status == "ran" and check.flagged is None
     assert check.reading.startswith("No verdict: no registered study")
     assert "rho at fraction 0.7 (630 units)" in check.reading
-    assert "rho at fraction 0.223 (200 units)" in check.reading
-    assert "95% interval" in check.reading
+    assert "rho at fraction 0.223 (200 units) (small rung, nearer b/n -> 0)" in check.reading
+    assert "95% interval" in check.reading and ", p = " in check.reading
+    assert "It cannot indicate bias." in check.reading
+    assert "too few units" not in check.reading
+
+
+def test_the_subsample_check_says_when_the_data_are_too_small_for_a_small_rung() -> None:
+    fit = _fit(_frame(500), q_bounds=(-30.0, 30.0))
+    check = learner_assessment(fit, checks=("subsample",), random_state=0)["subsample"]
+    assert "rho at fraction 0.7 (350 units)" in check.reading
+    assert "small rung, nearer" not in check.reading
+    assert "too few units for a small rung" in check.reading
 
 
 def test_the_overfit_gap_of_a_repeated_fit_refits_once_in_sample() -> None:

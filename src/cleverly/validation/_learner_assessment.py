@@ -643,7 +643,7 @@ def _risk(report: Any) -> dict[str, float]:
     return risks
 
 
-def _overfit_gap_check(result: Any, estimand: str, seed: int) -> LearnerCheck:
+def _overfit_gap_check(result: Any, estimand: str, seed: int, plan_only: bool) -> LearnerCheck:
     from ..learners.crossfit import resolve_n_folds
     from .nuisance import nuisance_diagnostics
 
@@ -676,6 +676,16 @@ def _overfit_gap_check(result: Any, estimand: str, seed: int) -> LearnerCheck:
         if scale_refusal is not None and getattr(estimator, "cross_fit", False)
         else None
     )
+    if plan_only and refusal is None:
+        return LearnerCheck(
+            name="overfit_gap",
+            status="planned",
+            measured=f"One {other} refit with the same learners.",
+            reading="Plans 1 refit.",
+            would_show="",
+            cannot_show="",
+            refits=1,
+        )
     refitted = (
         None
         if refusal is not None
@@ -809,18 +819,24 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
         "nuisances are consistent but slow for this n."
     )
     if plan_only:
+        unseeded = _fit_seed(result) is None
         return LearnerCheck(
             name="drift",
             status="planned",
             measured=measured,
             reading=(
                 f"Plans {2 * DRIFT_START_DRAWS} to {2 * DRIFT_MAX_DRAWS} refits, stopping when "
-                f"the Delta(1/2) interval is {DRIFT_TARGET_WIDTH} SE wide or less."
+                f"the Delta(1/2) interval is {DRIFT_TARGET_WIDTH} SE wide or less"
+                + (
+                    ", plus 1 reference refit, since the fit set no random_state."
+                    if unseeded
+                    else "."
+                )
             ),
             would_show=would_show,
             cannot_show=DRIFT_BLIND_SPOT,
             # An unseeded fit adds one full-share reference refit.
-            refits=2 * DRIFT_MAX_DRAWS + (_fit_seed(result) is None),
+            refits=2 * DRIFT_MAX_DRAWS + unseeded,
         )
     original = result[estimand]
     psi1, se = _point(original), float(original.plugin_std_error)
@@ -1126,17 +1142,28 @@ def _opt_in_reading(test: Any) -> str:
         verdict = "Inside every licensed band" if test.passed else "Outside a licensed band"
     parts = [f"{verdict}.", f"{test.detail}."]
     if test.name == "subset":
-        # The ladder's rho at each rung, with its 95% interval, from the test's extras.
+        # The ladder's rho at each rung, with its 95% interval and p-value, from the extras.
         extras = dict(test.extras)
-        rungs = [key for key in extras if key.startswith("rho at") and "," not in key]
-        parts.extend(
-            f"{key}: {extras[key]:.3f} (95% interval {extras[key + ', 95% lower']:.3f} to "
-            f"{extras[key + ', 95% upper']:.3f})."
-            for key in rungs
-            if key + ", 95% lower" in extras
-        )
-    else:
-        parts.append(test.scope_sentence)
+        rungs = [
+            key
+            for key in extras
+            if key.startswith("rho at") and "," not in key and key + ", 95% lower" in extras
+        ]
+        for position, key in enumerate(rungs):
+            label = f"{key} (small rung, nearer b/n -> 0)" if position else key
+            pvalue = extras.get(key + ", p-value")
+            parts.append(
+                f"{label}: {extras[key]:.3f} (95% interval {extras[key + ', 95% lower']:.3f} to "
+                f"{extras[key + ', 95% upper']:.3f}"
+                + (f", p = {pvalue:.3g}" if pvalue is not None else "")
+                + ")."
+            )
+        if len(rungs) == 1:
+            parts.append(
+                "These data hold too few units for a small rung, so the ladder gives no "
+                "reading nearer b/n -> 0."
+            )
+    parts.append(test.scope_sentence)
     return " ".join(part for part in parts if part.strip(". "))
 
 
@@ -1163,7 +1190,8 @@ def _opt_in_check(name: str, refits: int, reading: str) -> LearnerCheck:
         status="planned",
         measured=(
             "The subsample ladder: the scatter of refits on random subsamples against the "
-            "reported SE, at fraction 0.7 and at a small fraction."
+            "reported SE, at fraction 0.7 and, when the data hold enough units, at a small "
+            "fraction b/n."
         ),
         reading=reading,
         would_show="A scatter ratio whose interval excludes 1 says the reported SE misses a term.",
@@ -1251,20 +1279,7 @@ def learner_assessment(
                 )
             )
         elif name == "overfit_gap":
-            if plan_only:
-                found.append(
-                    LearnerCheck(
-                        name="overfit_gap",
-                        status="planned",
-                        measured="One refit with the other evaluation.",
-                        reading="Plans 1 refit.",
-                        would_show="",
-                        cannot_show="",
-                        refits=1,
-                    )
-                )
-            else:
-                found.append(_overfit_gap_check(result, estimand, seed_of[name]))
+            found.append(_overfit_gap_check(result, estimand, seed_of[name], plan_only))
         elif name == "drift":
             found.append(_drift_check(result, estimand, seed_of[name], plan_only))
         elif name == "swaps":

@@ -484,6 +484,21 @@ def test_bounded_mean_is_the_exact_pool_average() -> None:
     assert exact == pytest.approx(float(draws.mean()), abs=3e-3)
 
 
+def test_bounded_mean_skips_unclipped_points_and_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
+    rng = np.random.default_rng(2)
+    means = np.linspace(0.0, 1.0, 400)
+    residuals = rng.normal(scale=0.3, size=400)
+    pool = _Pool.build(means, residuals, np.arange(400))
+    mu = np.linspace(0.0, 1.0, 257)
+    starts = pool.starts(mu)
+    window = pool.residuals[starts[:, None] + np.arange(pool.k)[None, :]]
+    dense = np.clip(mu[:, None] + window - pool.window_mean(starts)[:, None], -0.2, 1.2).mean(1)
+    monkeypatch.setattr("cleverly.validation._learned_law._CLIP_BLOCK_CELLS", 3 * pool.k)
+    assert np.allclose(pool.clipped_mean(mu, mu, (-0.2, 1.2)), dense, atol=1e-12)
+    # Bounds no residual reaches return the means unchanged.
+    assert np.array_equal(pool.clipped_mean(mu, mu, (-30.0, 30.0)), mu)
+
+
 def test_tied_means_give_one_pool() -> None:
     means = np.repeat([0.0, 1.0], 50)
     pool = _Pool.build(means, np.arange(100.0), np.arange(100))
