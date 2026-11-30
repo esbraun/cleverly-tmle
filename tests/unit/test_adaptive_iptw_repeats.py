@@ -734,10 +734,12 @@ class TestTheSupportKey:
         key, _ = point_key(odd.estimator, odd.data, tuple(odd.estimates))
         assert key.splitting == ("stacked", "repeated")
 
-    def test_a_repeated_fit_is_experimental_until_its_study_registers(self, odd: Any) -> None:
-        """No registered cell measures the median of draws until ``adaptive-iptw-repeats`` runs."""
+    def test_a_known_arm_repeated_fit_is_supported_by_its_study(self, odd: Any) -> None:
+        """``adaptive-iptw-repeats`` measures the median of draws of the known-mechanism arm fit."""
         for estimate in odd.estimates.values():
-            assert estimate.support.label == "experimental"
+            assert estimate.support.label == "supported"
+            assert estimate.support.row == "AI.known_arms.targeted.repeated"
+            assert estimate.support.evidence == ("adaptive-iptw-repeats",)
 
     def test_a_weighted_repeated_fit_is_experimental(self) -> None:
         frame = study.draw_frame("wt", 800, 2)

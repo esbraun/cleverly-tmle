@@ -6,8 +6,8 @@ distinct cells, the sizing rule's reading at today's readings, the red-row readi
 control pass probabilities and the budget.  The study modules carry the results as constants,
 and this test fails when one differs from the computation.
 
-The sizing stage's own replicates do not exist before it runs, so the rule's wiring is checked
-on synthetic sizing rows built from gate replicates (:func:`synthetic_rows`).  The simulated
+The rule's wiring is also checked on synthetic sizing rows built from gate replicates
+(:func:`synthetic_rows`).  The simulated
 operating characteristics take minutes; :func:`tests.studies.adaptive_iptw_repeats_sizing.
 operating_characteristics` recomputes them, and :class:`TestOperatingCharacteristics` checks the
 recorded values against the declared criterion.
@@ -108,10 +108,10 @@ def gate_reading(cell: str, column: str) -> float:
 
 
 class TestTheRecord:
-    def test_the_study_is_declared_and_not_yet_registered(self) -> None:
-        """Registration comes with the declared run's artifacts; this test then changes."""
-        assert study.SLUG not in {record.slug for record in registered()}
-        assert not (study.STUDY.artifacts / "manifest.json").exists()
+    def test_the_study_is_registered_with_the_declared_runs_artifacts(self) -> None:
+        """The declared run's manifest and rows are committed, and the registry holds the study."""
+        assert study.SLUG in {record.slug for record in registered()}
+        assert (study.STUDY.artifacts / "manifest.json").exists()
         assert sizing.SIZING_REPLICATES.exists()
 
     def test_the_calibration_count_is_the_one_sizing_stage_1_declared(self) -> None:
@@ -130,14 +130,15 @@ class TestTheRecord:
         assert study.SCENES["pd_repeats"].replicates == study.R_CAL
         assert study.R_CAL % study.R_STEP == 0
 
-    def test_the_differential_runs_the_module_on_synthetic_rows_until_it_registers(self) -> None:
+    def test_the_differential_binds_the_committed_rows_by_slug(self) -> None:
         from tests.canonical import property_differential
         from tests.unit.test_method_evidence import UNCOMMITTED_MODULES
 
-        assert properties.__name__ in UNCOMMITTED_MODULES
-        assert properties.__name__ in property_differential.SYNTHETIC_MODULES
+        assert properties.__name__ not in UNCOMMITTED_MODULES
+        assert properties.__name__ not in property_differential.SYNTHETIC_MODULES
         bound = property_differential.read_bindings()
-        clauses = set(bound.loc[bound["subject"] == properties.__name__, "clause"])
+        assert not (bound["subject"] == properties.__name__).any()
+        clauses = set(bound.loc[bound["subject"] == study.SLUG, "clause"])
         assert clauses == {
             "bias equivalent",
             "bias discriminated",

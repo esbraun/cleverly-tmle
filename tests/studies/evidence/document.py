@@ -849,12 +849,16 @@ def measured(row: Any) -> str:
         # The positive rows read the upper endpoint below the boundary; the control reads it at
         # or above, so the control's text says the endpoint reaches the boundary.  The
         # known-score study's ``efficiency_gain`` reads the same paired spread ratio.
+        # A diagnostic stability cell (``adaptive-iptw-repeats``) declares no boundary.
         reach = ", reached by the upper endpoint" if str(row.role) == "control" else ""
-        return (
+        measured = (
             f"spread ratio {render(float(row.spread_ratio))}, "
-            f"{_interval(row.spread_ratio_ci_lower, row.spread_ratio_ci_upper)}, "
-            f"boundary {render(float(row.spread_ratio_boundary))}{reach}"
+            f"{_interval(row.spread_ratio_ci_lower, row.spread_ratio_ci_upper)}"
         )
+        boundary = getattr(row, "spread_ratio_boundary", None)
+        if boundary is None or pd.isna(boundary):
+            return measured
+        return f"{measured}, boundary {render(float(boundary))}{reach}"
     if family == "in_sample_agreement":
         # A reported distance with no truth and no standard error of its own, so it has no
         # bias or SE-ratio interval to print.

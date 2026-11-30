@@ -243,8 +243,9 @@ in `DRTMLE`, so that `retarget` and a refit reproduce each draw. `result.repeats
 draw's result. `result.extra["adaptive_iptw"]` describes draw 0, and its `describe()` names the
 number of draws. `tests/unit/test_adaptive_iptw_repeats.py` pins each draw against its
 single-draw fit at the draw's seed, the median rule with nonzero displacement, the ratio scale,
-the refusals and the seeds. The [repeated-splits study](#validation) is declared and has not run,
-so a repeated fit carries the `experimental` label.
+the refusals and the seeds. The [repeated-splits study](method-evidence/adaptive-iptw-repeats.md)
+measures the median at five draws, and a repeated fit that one of its support rows covers carries
+the `supported` label.
 
 ## When an interval is reported
 
@@ -405,19 +406,21 @@ rule and the stochastic regime with a missing outcome, and of the rule with a mi
 against exact truths, with a targeting-necessity control. It has no comparator, because `drtmle`
 has no regime key, and every one of its cells passes.
 
-The repeated-splits study `adaptive-iptw-repeats` (`tests/studies/adaptive_iptw_repeats.py`) is
-declared and has not run. It reads the twenty known-mechanism calibration cells of law PD at
-`repeats=5`, three bias cells with an estimated mechanism, a level-set-breaking control that must
-fail, and the spread of the five-draw report across fold seeds on one sample. A sizing stage on
-fresh frames sets the calibration count before the run. It has no comparator, because `drtmle`
-has no repeat aggregate. Until it registers, a fit with `repeats > 1` carries the `experimental`
-label.
+The [repeated-splits study](method-evidence/adaptive-iptw-repeats.md) is the validation row of a
+fit with `repeats > 1`. It reads the twenty known-mechanism calibration cells of law PD at
+`repeats=5` and 6,400 replications, three bias cells with an estimated mechanism, and a
+level-set-breaking control that must fail. Two diagnostics read the spread of a parametric fit
+and the spread of the five-draw report across fold seeds on one sample, which is about half that
+of one draw. A sizing stage on fresh frames set the calibration count before the run. It has no
+comparator, because `drtmle` has no repeat aggregate, and every one of its cells passes.
 
 A fit that a support row covers carries the `supported` label. Any other fit carries the
 `experimental` label, with the reason that no registered study covers its configuration. The
 [support label](method-evidence/adaptive-iptw.md#support-label) of the gate study lists its rows,
 and the [support label](method-evidence/adaptive-iptw-regime-missing-crossfit.md#support-label)
-of the cross-fitted regime study lists the two rows of the cross-fitted regimes with missing data.
+of the cross-fitted regime study lists the two rows of the cross-fitted regimes with missing data,
+and the [support label](method-evidence/adaptive-iptw-repeats.md#support-label) of the
+repeated-splits study lists the five rows of a repeated fit.
 
 | instrument | what it checks | what it cannot see |
 | --- | --- | --- |
