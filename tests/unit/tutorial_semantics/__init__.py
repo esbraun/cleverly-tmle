@@ -227,8 +227,9 @@ REFIT_CALLS = frozenset({"benchmark", "refute", "simulated_confounding", "stabil
 
 #: A call that passes any of these keywords, to any function or method, makes a cell a refit cell.
 #: ``n_bootstrap=`` refits the estimator once per bootstrap resample, whether it reaches
-#: ``estimate`` directly or through ``Inference``.
-REFIT_KEYWORDS = frozenset({"n_bootstrap"})
+#: ``estimate`` directly or through ``Inference``.  ``checks=`` names the checks of
+#: ``diagnostics.learners()``, which refit the estimator for every check but the calibration.
+REFIT_KEYWORDS = frozenset({"checks", "n_bootstrap"})
 
 
 def _called(tree: ast.AST) -> set[str]:

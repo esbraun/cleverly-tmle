@@ -402,9 +402,15 @@ def check(namespace: dict[str, Any]) -> None:
     assert covers(tilt, double_odds)
     assert 0.85 <= (tilt.psi - double_odds) / tilt.std_error < 0.95
     incremental = namespace["incremental_assessment"]
-    assert not incremental.attention
+    # "The models need attention for the same outcome model slope as the plans' fit."
+    assert tuple(item.name for item in incremental.attention) == ("nuisance_models",)
+    plans_outcome = namespace["regime_assessment"].report("nuisance_models")["outcome"]
+    nudge_outcome = incremental.report("nuisance_models")["outcome"]
+    assert round(nudge_outcome.metrics["calibration_slope"], 3) == round(
+        plans_outcome.metrics["calibration_slope"], 3
+    )
     stored = stored_output(NOTEBOOK, "incremental-fit")
-    assert "checks that need attention: none" in stored
+    assert "checks that need attention: ('nuisance_models',)" in stored
     # "The slope, 0.94 (standard error 0.05), is close to 1".
     assert "treatment model calibration slope: 0.94 (standard error 0.05)" in stored
     # "The check marks both rows as solved, with each score below 0.01 of its threshold."

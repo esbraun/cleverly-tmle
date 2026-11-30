@@ -26,7 +26,7 @@ from tests.unit.tutorial_semantics import (
 
 #: The refit cells the rule derives from this notebook today, in notebook order.  A change here is
 #: a change in what the fast gate skips, so it shows in the diff of the pull request that causes it.
-REFIT_CELLS = ("refutation",)
+REFIT_CELLS = ("refutation", "learner-checks")
 
 NOTEBOOK = EXAMPLES / "learner-choice.ipynb"
 
@@ -221,3 +221,27 @@ def check_refits(namespace: dict[str, Any]) -> None:
     assert set(frame["verdict"]) == {"descriptive"}
     placebo = frame.set_index("test").loc["placebo", "refuted_mean"]
     assert abs(placebo) < 0.1 * namespace["estimate"].psi
+
+    # "Both slopes have intervals that contain 1"; the in-sample gap "0.06 standard errors" with
+    # the outcome's in-sample error "18% below" its out-of-fold error; the swap "2.6 standard
+    # errors, far beyond the 0.15" of the seeds; the truth between the two answers; 90 refits.
+    learner_checks = namespace["learner_checks"]
+    assert [check.name for check in learner_checks.checks] == [
+        "calibration",
+        "overfit_gap",
+        "swaps",
+    ]
+    assert learner_checks["calibration"].flagged is False
+    gap = learner_checks["overfit_gap"].values
+    assert round(abs(gap["gap_se"]), 2) == 0.06
+    assert round(1.0 - gap["outcome_risk_ratio"], 2) == 0.18
+    swaps = learner_checks["swaps"].values
+    assert round(abs(swaps["main terms_shift_se"]), 1) == 2.6
+    assert abs(swaps["baseline_spread_se"] - 0.145) < 0.0005  # printed 0.145, read as 0.15
+    estimate = namespace["estimate"]
+    truth = namespace["truth"]["ate"]
+    main_terms = estimate.psi + swaps["main terms_shift_se"] * learner_checks.std_error
+    assert main_terms < truth < estimate.psi
+    assert round(estimate.psi - truth, 3) == 0.011
+    assert round(truth - main_terms, 3) == 0.014
+    assert namespace["learner_plan"].planned_refits == 90
