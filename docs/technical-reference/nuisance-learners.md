@@ -245,22 +245,23 @@ repeated-sampling claim.
 
 ## What the checks do not establish
 
-The library validates estimators, not nuisance learners. The analyst brings the nuisance
-learners, owns their validation, and checks them with the library's tools: the
-[nuisance model quality](validation-methods.md#nuisance-model-quality) report, the generated-outcome
-and plasmode refutations, and `CoverageStudy` on a law like the data. The unit tests above
-establish that each learner the library ships computes what its construction states. The studies
-measure estimators on their own laws with their own learners, and a learner failure one of them
-measured is stated beside the method as information. Neither kind certifies a learner on a user's
-law, because the rate condition below depends on the learner, the law and the sample size
-together ([support labels do not track nuisance learners](../architecture-invariants.md#support-labels-do-not-track-nuisance-learners)).
+The library validates estimators, not nuisance learners. The analyst brings the nuisance learners,
+owns their validation, and checks them with the library's tools: the [nuisance model
+quality](validation-methods.md#nuisance-model-quality) report, the generated-outcome and plasmode
+refutations, and `CoverageStudy` on a law like the data. The unit tests above establish that each
+learner the library ships computes what its construction states. The studies measure estimators on
+their own laws with their own learners, and a learner failure one of them measured is stated beside
+the method as information. Neither kind certifies a learner on a user's law, because the rate
+condition below depends on the learner, the law and the sample size together ([support labels do not
+track nuisance
+learners](../architecture-invariants.md#support-labels-do-not-track-nuisance-learners)).
 
 A learner read in the support code takes one of three forms, none of them a certificate. It is a
 condition of the estimator's theorem (the Donsker class of an in-sample fit, read from the class or
-a declared marker; the parametric score a stacked variance needs), a regime that no rate theorem
-covers (the few-cluster tier), or a part of the estimator itself (the binned density and its bins,
-the classifier ratio, a joint learner path) or of an estimator that takes only fixed nuisances
-(the `G29` parametric g-formula rows). The paragraphs below state each one.
+a declared marker; the parametric score a stacked variance needs, as on the `G29` parametric
+g-formula rows), a regime that no rate theorem covers (the few-cluster tier), or a part of the
+estimator itself (the binned density and its bins, the classifier ratio, a joint learner path). The
+paragraphs below state each one.
 
 No check shows that a learner meets the rate an influence-curve interval needs: that the product
 of the $L_2(P_0)$ errors of the outcome regression and the treatment mechanism is $o_P(n^{-1/2})$.
@@ -294,12 +295,12 @@ it is `parametric` (`learner_family`): the cluster jackknife, `AdaptiveIPTW` and
 whose interval comes from finite-dimensional estimating equations.
 
 The support label applies the Donsker condition to every in-sample fit, on every dependence tier
-(X129, B2). A point or longitudinal key whose splitting is in sample, and one of whose learners
-does not read `donsker`, carries the soft qualifier `in_sample_adaptive`. The fit keeps its row,
-and every estimate that shows an interval reads experimental with the interval shown; only an
-estimate whose interval is withheld (kind `point`) keeps the row's label. The reason names the remedy: cross-fit, which on a point fit with a continuous
-outcome also needs `q_bounds`, or declare `cleverly_learner_family = "donsker"` on a class the
-analyst has shown to be Donsker.
+(X129, B2). A point or longitudinal key whose splitting is in sample, and one of whose learners does
+not read `donsker`, carries the soft qualifier `in_sample_adaptive`. The fit keeps its row, and
+every estimate that shows an interval reads experimental with the interval shown; only an estimate
+whose interval is withheld (kind `point`) keeps the row's label. The reason names the remedy:
+cross-fit, which on a point fit with a continuous outcome also needs `q_bounds`, or declare
+`cleverly_learner_family = "donsker"` on a class the analyst has shown to be Donsker.
 
 The learners read are the outcome and treatment learners, the missingness and intermediate
 learners a fit uses, and the reduced regressions of a `DRTMLE` or `AdaptiveIPTW` fit, an unset one

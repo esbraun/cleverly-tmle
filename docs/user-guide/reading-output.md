@@ -154,12 +154,12 @@ they got.
 `Out-of-fold predictions: no` means both models were fitted and scored on every row
 (`cross_fit=False`). That is sound for simple models like these linear and logistic regressions.
 With flexible models, such as random forests, boosting or the default library, it can make the
-interval too narrow, so the estimate then reads `experimental`. For those, keep the default, cross-fitting: each row's predictions come from
-models trained without that row, like out-of-fold predictions in cross-validation. A cross-fitted
-continuous outcome needs the range its values can take by how it is measured, such as
-`q_bounds=(0, 100)` for a 0-to-100 score, passed to `estimate()`. The quickstart's score has no such
-range, so fitting on every row with simple models is its only route ([quickstart, on your own
-data](../getting-started/quickstart.md)).
+interval too narrow, so the estimate then reads `experimental`. For those, keep the default,
+cross-fitting: each row's predictions come from models trained without that row, like out-of-fold
+predictions in cross-validation. A cross-fitted continuous outcome needs the range its values can
+take by how it is measured, such as `q_bounds=(0, 100)` for a 0-to-100 score, passed to
+`estimate()`. The quickstart's score has no such range, so fitting on every row with simple models
+is its only route ([quickstart, on your own data](../getting-started/quickstart.md)).
 
 The `Probability limits` cap each predicted chance, so that no patient gets an extreme weight. When
 the cap changes some patients' weights, a note says so; no such note prints here, so the cap changed

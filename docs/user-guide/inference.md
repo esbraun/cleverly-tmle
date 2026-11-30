@@ -75,11 +75,12 @@ clustered resampling and the fits that refuse a bootstrap.
 
 A support label says whether a simulation study covers your kind of fit. It does not test your
 learners on data like yours. When the label reads `experimental`, when your sample size or kind of
-outcome differs from the studied ones, or when you want to see whether your learners are good
-enough on a law as hard as your data, you can run a small study of your own. A coverage study
-draws many data sets from a simulated process whose true effect you know, runs your analysis on each, and counts how often the interval holds the
-truth (`CoverageStudy`). One fit cannot tell you this, because coverage describes repeated samples
-([coverage studies](../technical-reference/validation-methods.md#coverage-studies)).
+outcome differs from the studied ones, or when you want to see whether your learners are good enough
+on a law as hard as your data, you can run a small study of your own. A coverage study draws many
+data sets from a simulated process whose true effect you know, runs your analysis on each, and
+counts how often the interval holds the truth (`CoverageStudy`). One fit cannot tell you this,
+because coverage describes repeated samples ([coverage
+studies](../technical-reference/validation-methods.md#coverage-studies)).
 
 ```python
 import numpy as np

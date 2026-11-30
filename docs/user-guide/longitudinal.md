@@ -375,11 +375,13 @@ difference, on a cross-fitted fit with two time points, dropout and parametric m
 at every count from 4 clusters, so it reads `supported` here. They measured the mean under each of
 the two plans, which `RegimeMean` reports, from 9 clusters. With a flexible learner (anything but a
 parametric model) the fit reads `experimental` below 40 clusters, and any other estimate, such as a
-plan that depends on `L2`, reads `experimental` below 20. [Few clusters](../technical-reference/inference.md#few-clusters) gives the floor for each
-kind of fit, and the
-[few-cluster floor study](../technical-reference/method-evidence/few-cluster-floor-cross-fitted-ltmle.md)
-and the [plan-mean study](../technical-reference/method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md)
-hold the measurements.
+plan that depends on `L2`, reads `experimental` below 20. [Few
+clusters](../technical-reference/inference.md#few-clusters) gives the floor for each kind of fit,
+and the [few-cluster floor
+study](../technical-reference/method-evidence/few-cluster-floor-cross-fitted-ltmle.md) and the
+[plan-mean
+study](../technical-reference/method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md) hold the
+measurements.
 
 The second line uses `cluster_variance="jackknife"`, which refits the whole analysis once for each
 clinic left out, here 12 times, and reads the standard error from the spread of those refits. Its
