@@ -88,6 +88,7 @@ from tests.conftest import (
 from tests.unit import _known_mechanism_support as known_mechanism
 from tests.unit import _learned_rule_support as learned_rule_support
 from tests.unit import _mtp_route_kinds as mtp_route_kinds
+from tests.unit import _riesz_kinds as riesz_kinds
 from tests.unit._direct_effect_support import COVARIATES as CDE_COVARIATES
 from tests.unit._direct_effect_support import cde_frame
 from tests.unit._simulated_confounding_support import (
@@ -3211,6 +3212,38 @@ _BOUND = (*_PLUGIN_BOUND, "evalue")
 #: Every row of an arm-indexed ATE fit with complete outcomes and two or more covariates.
 _ARM = (*_LIVE, *_BOUND, "benchmark")
 
+#: The rows each riesz_tmle kind answers. The ATE's E-value needs a derived risk ratio, which
+#: no Riesz fit reports, and a ratio fit's bound rows refuse as a TMLE ratio fit's do. A
+#: declared dictionary reads the covariates benchmark drops, so benchmark refuses it.
+_RIESZ_ANALYTIC_ATE = (*_READ, "refute", *_PLUGIN_BOUND, "benchmark")
+_RIESZ_DIRECT_ATE = ("nuisance_models", "score_equations", "refute", *_PLUGIN_BOUND, "benchmark")
+_RIESZ_DECLARED = ("nuisance_models", "score_equations", "refute", *_PLUGIN_BOUND)
+_RIESZ_RATIO = ("nuisance_models", "score_equations", "refute", "evalue")
+_RIESZ_ANALYTIC_READ = (*_READ, "refute")
+_RIESZ_DIRECT_READ = ("nuisance_models", "score_equations", "refute")
+_RIESZ_ROWS: dict[str, tuple[str, ...]] = {
+    "analytic-ate": _RIESZ_ANALYTIC_ATE,
+    "analytic-ate-weighted": _RIESZ_ANALYTIC_ATE,
+    "direct-ate": _RIESZ_DIRECT_ATE,
+    "direct-rr": _RIESZ_RATIO,
+    "direct-or": _RIESZ_RATIO,
+    "analytic-mar": _RIESZ_ANALYTIC_ATE,
+    "direct-mar": _RIESZ_DIRECT_ATE,
+    "analytic-mtp": _RIESZ_ANALYTIC_READ,
+    "direct-mtp": _RIESZ_DIRECT_READ,
+    "direct-saturated": _RIESZ_DECLARED,
+    "direct-fixed-dictionary": _RIESZ_DECLARED,
+    "direct-appendix-tuning": _RIESZ_DIRECT_ATE,
+    "direct-repeats": _RIESZ_DIRECT_ATE,
+    "analytic-clustered-point": _RIESZ_ANALYTIC_ATE,
+    "analytic-regimen": _RIESZ_ANALYTIC_READ,
+    "analytic-regimen-weighted": _RIESZ_ANALYTIC_READ,
+    "direct-regimen-dynamic": _RIESZ_DIRECT_READ,
+    "direct-contrast": _RIESZ_DIRECT_READ,
+    "analytic-regimen-repeats": _RIESZ_ANALYTIC_READ,
+    "analytic-clustered-regimen": _RIESZ_ANALYTIC_READ,
+}
+
 #: Each study-route kind of X123 and the engine kind whose rows it must answer alike.
 STUDY_TWINS: dict[str, str] = {
     "study_ltmle_bca": "ltmle_bca",
@@ -3700,6 +3733,14 @@ KINDS: dict[str, Kind] = {
     "exposure_ranking_mixed": _kind(fit_exposure_ranking_mixed, "marginal_bounds", *_LIVE, *_BOUND),
     # keep_fits=False keeps no fit, so every row refuses with KEEP_FITS_REFUSAL.
     "exposure_ranking_no_fits": _kind(fit_exposure_ranking_no_fits),
+    # R1 (plan 6.2): riesz_tmle fits. An analytic fit reads its mechanism, so support runs;
+    # a direct fit fits none, so support redirects to the representer report. Truncation,
+    # simulated confounding, the tilt and the marginal bounds are refused on every Riesz
+    # fit (R2, or no mechanism under direct). The bound rows read the stored representer.
+    **{
+        f"riesz:{name}": _kind(fit, *_RIESZ_ROWS[name])
+        for name, fit in {**riesz_kinds.POINT, **riesz_kinds.REGIMEN}.items()
+    },
 }
 
 
@@ -4047,6 +4088,28 @@ _RAISED = "{} reads available, and its call raised "
 #: M0 to M6 of the RM23 plan, M8 for the benchmark row the sweep found, M9 for the
 #: simulated-confounding row, and M10 for the five omitted-variable rows. M0 wraps every
 #: seam and changes nothing, so a failure there is the wrapping and not a defect.
+#: The Riesz kinds M1 reaches: a missing outcome or a regimen, whose tilt refuses through a
+#: Riesz record.
+RIESZ_TILT_KINDS = (
+    "riesz:analytic-mar",
+    "riesz:direct-mar",
+    "riesz:analytic-regimen",
+    "riesz:analytic-regimen-weighted",
+    "riesz:analytic-regimen-repeats",
+    "riesz:analytic-clustered-regimen",
+    "riesz:direct-regimen-dynamic",
+    "riesz:direct-contrast",
+)
+#: The Riesz kinds M3 reaches: each reports a policy or regimen mean first.
+RIESZ_PLACEBO_KINDS = (
+    "riesz:analytic-mtp",
+    "riesz:direct-mtp",
+    "riesz:analytic-regimen",
+    "riesz:analytic-regimen-weighted",
+    "riesz:analytic-regimen-repeats",
+    "riesz:direct-regimen-dynamic",
+)
+
 MUTATIONS: dict[str, Mutation] = {
     "M0": Mutation("every seam wrapped and unchanged", _passthrough, frozenset(), ""),
     "M1": Mutation(
@@ -4071,9 +4134,16 @@ MUTATIONS: dict[str, Mutation] = {
                 "learned_rule_contrast_study",
                 "learned_rule_natural_course",
                 *OPTIMAL_RULE_KINDS,
+                # The Riesz kinds with a missingness model or a regimen: the tilt refuses
+                # them through the Riesz records, which the pre-RM23 rule does not read.
+                *RIESZ_TILT_KINDS,
             )
         ),
-        _RAISED.format("missingness") + "missingness_tilt ",
+        "("
+        + _RAISED.format("missingness")
+        + "missingness_tilt |"
+        + _RAISED.format("missingness")
+        + "the tilt retargets)",
     ),
     "M2": Mutation(
         "the truncation row ignores the predicate",
@@ -4147,6 +4217,8 @@ MUTATIONS: dict[str, Mutation] = {
                 "separable",
                 # Every policy fit reports its policy means first (X82 part C).
                 *mtp_route_kinds.FITS,
+                # The Riesz policy and regimen kinds report a mean first, with no fixed null.
+                *RIESZ_PLACEBO_KINDS,
                 # The default continuous-time request reads cif_regimen, a risk with no
                 # fixed null, so the placebo declines there (X101).
                 "continuous_survival",
@@ -4235,6 +4307,9 @@ MUTATIONS: dict[str, Mutation] = {
                 "learned_rule_known",
                 "learned_rule_contrast_study",
                 "learned_rule_natural_course",
+                # C6: the sweep drops W1, which a declared Riesz dictionary reads by name.
+                "riesz:direct-fixed-dictionary",
+                "riesz:direct-saturated",
                 # X104: candidate X2 adjusts for one covariate, so its benchmark row reads
                 # available and its call refuses; the run's call refuses with it.
                 "exposure_ranking_mixed",
@@ -4254,7 +4329,8 @@ MUTATIONS: dict[str, Mutation] = {
         + "|benchmark declined: .*on a learned-rule fit the refit relearns the rule"
         + "|benchmark declined: .*would still divide by the declared mechanism"
         + "|benchmark declined: .*this fit's data declares the mechanism known"
-        + "|benchmark declined: .*the declared basis of the modifiers reads them)",
+        + "|benchmark declined: .*the declared basis of the modifiers reads them"
+        + "|benchmark declined: .*the declared Riesz dictionary reads them)",
     ),
     "M9": Mutation(
         "the simulated-confounding row ignores the predicate",
@@ -4271,7 +4347,16 @@ MUTATIONS: dict[str, Mutation] = {
         # The single-ratio kinds of Fix-15 report only a risk or odds ratio, so this rule
         # alone refuses them too.
         frozenset(
-            {"natural_course_study", "natural_course", "rr+missing", "par+missing", "rr", "or"}
+            {
+                "natural_course_study",
+                "natural_course",
+                "rr+missing",
+                "par+missing",
+                "rr",
+                "or",
+                "riesz:direct-rr",
+                "riesz:direct-or",
+            }
         ),
         _RAISED.format("omitted_confounding") + "the omitted-variable bound applies",
     ),

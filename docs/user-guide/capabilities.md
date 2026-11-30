@@ -113,6 +113,7 @@ readmission, prevents it.
 | --- | --- | --- |
 | Can the data choose which covariates the treatment model uses? | `CollaborativeTMLEMethod` | [methods and learners](methods-learners.md), "Method presets"; [theory](../technical-reference/collaborative-tmle.md) |
 | The default interval needs both models close to right. Can it hold when one is wrong? | `DRTMLEMethod` | [methods and learners](methods-learners.md), "Method presets"; [theory](../technical-reference/dr-tmle/index.md) |
+| Can I learn the weights of the correction directly, without a treatment model? | `RieszTMLEMethod` | [weights learned without a treatment model](#weights-learned-without-a-treatment-model); [theory](../technical-reference/riesz-tmle.md) |
 | Can I estimate with treatment weights alone (IPTW), with no outcome model? | `AdaptiveIPTWMethod` | [methods and learners](methods-learners.md), "Method presets"; [theory](../technical-reference/adaptive-iptw.md) |
 | How do I use my own scikit-learn models? | `outcome_learner=`, `treatment_learner=` and other `ModelSpec` settings | [methods and learners](methods-learners.md), "Learner choices"; [theory](../technical-reference/nuisance-learners.md) |
 | How are the models trained out of fold, and when are the folds reused? | `CrossFitting` | [methods and learners](methods-learners.md), "Two fold layers"; [theory](../technical-reference/cv-tmle.md) |
@@ -120,6 +121,39 @@ readmission, prevents it.
 | How are intervals, bands, diagnostics and sensitivity analyses computed? | `Inference`; `result.diagnostics`, `result.sensitivity` | [results](results-assessment.md), [checks](assessment.md) and [sensitivity](sensitivity.md); [theory](../technical-reference/inference.md) |
 | How long will a fit take, and how do I make it faster or fit in memory? | `planned_fits`, `n_jobs`, `set_thread_limit`, `max_memory_bytes`, `RefutationCheckpoint` | [run time and memory](run-time-and-memory.md) |
 | How far does the evidence for analyses over time reach, in number of treatment times? | studies cover three to five times; a fit no study covers is marked experimental | [analyses over time](longitudinal.md); [theory](../technical-reference/longitudinal-tmle.md) |
+
+### Weights learned without a treatment model
+
+`method="riesz_tmle"` fits a point arm mean, an ATE, a risk or odds ratio, and a modified
+treatment policy effect, with the outcome recorded on every row or missing at random. It also
+fits the mean of a fixed or rule-based treatment plan over several time points, and the contrast
+of two plans, with cross-fitting on. `representer=AnalyticRepresenter()` builds the weights from
+the fitted treatment model. The default, `representer=DirectRiesz()`, learns the weights on the
+same effects without a treatment or censoring model. No registered study in the [validation
+index](../technical-reference/index.md) covers it yet, so its estimates read experimental.
+Over several time points the analytic fit reads experimental too unless it is given
+`submodel="weighted"`.
+
+`effect.available_methods()` gives the reason `riesz_tmle` refuses every other effect, and
+[scope and refusals](../technical-reference/scope-and-refusals.md#riesz-representer-tmle) lists
+them. When the
+default weights would need more than 4,096 basis columns at one time point, the fit stops before
+any model and suggests a shorter history, a smaller basis or the analytic weights.
+
+On a point effect the numbers of `representer=AnalyticRepresenter()` equal those of
+`method="tmle"` only when its targeting step solves. For a yes/no outcome with one value in a
+whole arm, `riesz_tmle` stops with an error, while `method="tmle"` reports the point estimate
+without an interval (`tests/unit/test_riesz_parity.py`). Over several time points the analytic
+numbers equal those of `method="tmle"` when `riesz_tmle` is also given `submodel="weighted"`.
+The default `submodel="covariate"` adjusts the same fit along another path, so its estimate
+differs slightly (`tests/unit/test_riesz_longitudinal.py`).
+
+A cross-fitted modified treatment policy effect with a missing outcome has no `method="tmle"`
+numbers to match: `method="tmle"` refuses it, and roadmap
+[X53](../roadmap.md#x53-missing-outcome-cv-tmle-variants) records it as open for want of a
+study. `riesz_tmle` fits it with either representer, because the theory of the missing-outcome
+representer covers it with the policy in place of the arm. No registered study covers that fit,
+so its estimates read experimental.
 
 ## Why a request can be refused
 
@@ -143,38 +177,13 @@ Do not switch to a similarly named estimand to get around a refusal unless it is
 
 Natural and interventional mediation effects, the part of an effect that runs through a later
 variable, are roadmap item [X5](../roadmap.md); controlled direct and separable effects ship.
-Learning an estimate's weights directly, without a treatment model (the Riesz representer), is
-roadmap items R1 and R2. Effects found from a causal graph alone, front-door adjustment,
+Learning an estimate's weights directly, without a treatment model (the Riesz representer), ships
+for the effects below; carrying it to other effects is roadmap item
+[R2](../roadmap.md#r2-evidence-gated-riesz-catalog-expansion). Effects found from a causal graph alone, front-door adjustment,
 instrumental variables (a variable that moves the treatment and nothing else), and carrying an
 effect over to another population have no roadmap item and are outside the current scope. The EP
 learner fits no target other than a conditional effect and a learned rule ([conditional
 effects](../technical-reference/conditional-effects.md)).
-
-`method="riesz_tmle"` fits a point arm mean, an ATE, a risk or odds ratio, and a modified
-treatment policy effect, with the outcome recorded on every row or missing at random. It also
-fits the mean of a fixed or rule-based treatment plan over several time points, and the contrast
-of two plans, with cross-fitting on. `representer=AnalyticRepresenter()` builds the weights from
-the fitted treatment model. The default, `representer=DirectRiesz()`, learns the weights on the
-same effects without a treatment or censoring model. No registered study in the [validation
-index](../technical-reference/index.md) covers it yet, so its estimates read experimental.
-Over several time points the analytic fit reads experimental too unless it is given
-`submodel="weighted"`.
-`effect.available_methods()` gives the reason `riesz_tmle` refuses every other effect.
-
-On a point effect the numbers of `representer=AnalyticRepresenter()` equal those of
-`method="tmle"` only when its targeting step solves. For a yes/no outcome with one value in a
-whole arm, `riesz_tmle` stops with an error, while `method="tmle"` reports the point estimate
-without an interval (`tests/unit/test_riesz_parity.py`). Over several time points the analytic
-numbers equal those of `method="tmle"` when `riesz_tmle` is also given `submodel="weighted"`.
-The default `submodel="covariate"` adjusts the same fit along another path, so its estimate
-differs slightly (`tests/unit/test_riesz_longitudinal.py`).
-
-A cross-fitted modified treatment policy effect with a missing outcome has no `method="tmle"`
-numbers to match: `method="tmle"` refuses it, and roadmap
-[X53](../roadmap.md#x53-missing-outcome-cv-tmle-variants) records it as open for want of a
-study. `riesz_tmle` fits it with either representer, because the theory of the missing-outcome
-representer covers it with the policy in place of the arm. No registered study covers that fit,
-so its estimates read experimental.
 
 ## Extending the package
 

@@ -559,6 +559,11 @@ class NuisanceDiagnostics:
     treatment_omission : str or None
         The reason the fit has no treatment-model report, or ``None``. A policy fit on the
         classifier route reads its ratio from a classifier and fits no treatment model.
+    representers : tuple of RepresenterRow
+        On a ``riesz_tmle`` fit, one row per member and stage of the first draw: the tails
+        of the representer, the shares at a bound, and for a direct fit the held-out Riesz
+        loss, the held-out balance and the tuning (:mod:`cleverly.riesz.report`). Empty on
+        another fit.
     inference : str
         The inference status the fit's estimates declare. One of
         :data:`~cleverly.inference.influence.InferenceStatus`, which the
@@ -596,6 +601,7 @@ class NuisanceDiagnostics:
     reported_repeat: int = REPORTED_DRAW
     outcome_omission: str | None = None
     treatment_omission: str | None = None
+    representers: tuple[Any, ...] = ()
     #: Keyed on what the estimates declare rather than on :attr:`treatment_role`, which
     #: cannot tell a selector path from the outcome-adaptive one.
     inference: InferenceStatus = "influence_curve"
@@ -628,6 +634,25 @@ class NuisanceDiagnostics:
         for key in keys:
             payload[key] = [model.metrics.get(key, float("nan")) for model in self.models]
         return emit_frame(payload, data, backend=self.backend)
+
+    def representer_frame(self, data: Any = None) -> Any:
+        """Return one row per member and stage of a ``riesz_tmle`` fit's representer.
+
+        Parameters
+        ----------
+        data : Any
+            A dataframe or fitted container whose backend to match. ``None`` uses the
+            backend recorded on this object.
+
+        Returns
+        -------
+        dataframe
+            The fields of :class:`~cleverly.riesz.report.RepresenterRow`; no rows on a fit
+            of another method.
+        """
+        from ..riesz.report import representer_frame
+
+        return representer_frame(self.representers, data, self.backend)
 
     def calibration_frame(self, name: str, data: Any = None) -> Any:
         """Binned observed-vs-predicted table for one model.
@@ -904,6 +929,8 @@ def nuisance_diagnostics(result: TMLEResult) -> NuisanceDiagnostics:
     NuisanceDiagnostics
         One report per nuisance model, read off the stored fits.
     """
+    from ..riesz.report import REPRESENTER_OMISSION, representer_rows
+
     refuse_augmented_trial(result, "nuisance_diagnostics", "report")
     refuse_continuous_survival(result, "nuisance_diagnostics")
     data = result.data
@@ -1096,8 +1123,13 @@ def nuisance_diagnostics(result: TMLEResult) -> NuisanceDiagnostics:
         repeat_spread_omission=spread_omission,
         outcome_omission=outcome_omission,
         treatment_omission=(
-            NUISANCE_CLASSIFIER_RATIO if route is not None and route.route == "classifier" else None
+            REPRESENTER_OMISSION
+            if getattr(nuisance, "riesz", None) is not None
+            else NUISANCE_CLASSIFIER_RATIO
+            if route is not None and route.route == "classifier"
+            else None
         ),
+        representers=representer_rows(result),
         inference=result.inference_status,
     )
 

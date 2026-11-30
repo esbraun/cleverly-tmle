@@ -113,6 +113,10 @@ class CovariateBalance:
         Whether the fit's weights read declared treatment probabilities
         (``treatment_probabilities=``) and no treatment model was fitted. A fit with
         ``mechanism_law="sample"`` fits a treatment model, so it is not declared here.
+    representer : bool
+        Whether the weights are a direct ``riesz_tmle`` fit's learned representer: each unit
+        counts as the representer of its own arm's mean, the balancing form of Chernozhukov,
+        Newey and Singh (2022, (3.9)), and no treatment model was fitted.
     n_arms : int
         The treatment's arms.
     threshold : float
@@ -129,6 +133,7 @@ class CovariateBalance:
     estimand: BalanceEstimand = "ate"
     cross_fitted: bool = False
     declared: bool = False
+    representer: bool = False
     n_arms: int = 2
     threshold: float = DEFAULT_THRESHOLD
 
@@ -302,6 +307,95 @@ def _covariate_columns(data: Any) -> tuple[list[str], FloatArray]:
     return names, np.column_stack(columns) if columns else np.empty((data.n, 0))
 
 
+def _representer_balance(result: TMLEResult, threshold: float) -> CovariateBalance:
+    """The balance of a direct ``riesz_tmle`` fit under its learned representer (plan 6.2).
+
+    The representer of arm ``a``'s mean satisfies ``E[alpha_a(X) b(W)] = E[b(W)]`` for every
+    ``b``: weighted by it, arm ``a``'s units have the population's covariate means
+    (Chernozhukov, Newey and Singh 2022, (3.9)). Each unit counts as the representer of its
+    own arm, read from the first draw's stored stage records, which is the inverse
+    probability weight of the shipped balance where the representer is analytic. The
+    engine refuses the ATT and the ATC (R-G1), so only the ATE balance reaches here.
+    """
+    data = result.data
+    stages = result.stacks[0]  # type: ignore[attr-defined]
+    treatment = np.asarray(data.treatment, dtype=float)
+    recorded = np.isfinite(treatment)
+    held = treatment[recorded]
+    representer = {float(stage.level): np.asarray(stage.alpha, dtype=float) for stage in stages}
+    arms = tuple(sorted(representer))
+    own = np.zeros(held.shape[0])
+    for arm in arms:
+        mask = held == arm
+        own[mask] = representer[arm][recorded][mask]
+    base = np.asarray(data.weights, dtype=float)[recorded]
+    weighted_by = base * own
+    reference = float(getattr(result.config, "reference_arm", arms[0]))
+    if reference not in arms:
+        reference = arms[0]
+    names, matrix = _covariate_columns(data)
+    matrix = matrix[recorded]
+    name = str(data.treatment_name)
+
+    def words(code: float) -> str:
+        return f"{name} = {data.arm_label(code)}"
+
+    others = [arm for arm in arms if arm != reference]
+    if len(arms) == 2:
+        comparisons = [
+            (f"{words(others[0])} vs {words(reference)}", held == others[0], held == reference)
+        ]
+    else:
+        comparisons = [(f"{words(arm)} vs the rest", held == arm, held != arm) for arm in arms]
+    variance = np.mean(
+        [
+            [
+                _weighted_moments(matrix[held == arm, index], base[held == arm])[1]
+                for index in range(len(names))
+            ]
+            for arm in arms
+        ],
+        axis=0,
+    )
+    rows: list[BalanceRow] = []
+    for contrast, inside, outside in comparisons:
+        for index, covariate in enumerate(names):
+            column = matrix[:, index]
+            raw = [_weighted_moments(column[mask], base[mask]) for mask in (inside, outside)]
+            weighted = [
+                _weighted_moments(column[mask], weighted_by[mask]) for mask in (inside, outside)
+            ]
+            value = float(variance[index])
+            spread = float(np.sqrt(value)) if np.isfinite(value) and value > 0 else float("nan")
+            rows.append(
+                BalanceRow(
+                    contrast=contrast,
+                    covariate=covariate,
+                    mean_group=raw[0][0],
+                    mean_rest=raw[1][0],
+                    mean_group_weighted=weighted[0][0],
+                    mean_rest_weighted=weighted[1][0],
+                    spread=spread,
+                    smd_unweighted=(raw[0][0] - raw[1][0]) / spread,
+                    smd_weighted=(weighted[0][0] - weighted[1][0]) / spread,
+                )
+            )
+    return CovariateBalance(
+        rows=tuple(rows),
+        treatment=name,
+        contrasts=tuple(item[0] for item in comparisons),
+        n=int(recorded.sum()),
+        n_repeats=len(result.repeats),
+        limits=None,
+        weighted_data=bool(np.ptp(base) > 0.0),
+        estimand="ate",
+        cross_fitted=True,
+        representer=True,
+        n_arms=len(arms),
+        threshold=threshold,
+    )
+
+
 def _reported_groups(result: TMLEResult) -> set[str]:
     """The fluctuation groups of the estimands the fit reports."""
     from ..targets import TARGETS, parameter_stem
@@ -394,7 +488,10 @@ def covariate_balance(
     The propensities are the first cross-fitting repeat's out-of-fold predictions, or the
     in-sample predictions of a fit that was not cross-fitted. A fit whose data declare the
     treatment probabilities (``treatment_probabilities=``) fits no treatment model, and its
-    weights read the declared probabilities. The result is descriptive: it
+    weights read the declared probabilities. A direct ``riesz_tmle`` fit fits no treatment
+    model: each unit counts as the data's weight times its own arm's out-of-fold learned
+    Riesz representer, which equals the inverse probability weight where the representer is
+    analytic, and only the ATE is reported. The result is descriptive: it
     has no interval or test, and a small difference on the covariates listed does not show
     balance on covariates that were not.
 
@@ -433,7 +530,8 @@ def covariate_balance(
     CapabilityError
         When the fit estimated no treatment mechanism, reports no estimand weighted by
         the probability of each unit's own arm, is a sequential g-computation fit, which has
-        no weights, or is a fit over time that kept no data.
+        no weights, is a fit over time that kept no data, or is a direct ``riesz_tmle``
+        regimen fit, whose balance under its learned representer is not built.
     DataError
         When the treatment, or a treatment node of a fit over time, is continuous, which has
         no groups to compare, or the fit reports no estimate of ``estimand``.
@@ -497,7 +595,6 @@ def covariate_balance(
     >>> over_time.average(over="history", diagnostic="feedback")["covariate"].tolist()
     ['L2']
     """
-    from ..riesz._refusals import DIRECT_BALANCE_PENDING
     from ..targets.population_intervention import NATURAL_COURSE_SUPPORT_REFUSAL
 
     refuse_augmented_trial(result, "covariate_balance", "report")
@@ -513,9 +610,8 @@ def covariate_balance(
         if not float(threshold) > 0.0:
             raise ValueError(f"threshold must be positive; got {threshold!r}")
         return balance_over_time(result, threshold=float(threshold))
-    if getattr(result.nuisance, "riesz", None) is not None:
-        raise CapabilityError.from_refusal(DIRECT_BALANCE_PENDING)
-    if not result.nuisance.fits_treatment:
+    direct = getattr(result.nuisance, "riesz", None) is not None
+    if not direct and not result.nuisance.fits_treatment:
         raise CapabilityError.from_refusal(NATURAL_COURSE_SUPPORT_REFUSAL)
     data = result.data
     if data.is_continuous_treatment:
@@ -528,6 +624,9 @@ def covariate_balance(
     if not float(threshold) > 0.0:
         raise ValueError(f"threshold must be positive; got {threshold!r}")
     chosen = _choose_estimand(result, estimand)
+    if direct:
+        # The engine refuses the ATT and the ATC, so the reported groups leave the ATE only.
+        return _representer_balance(result, float(threshold))
     propensity = result.repeats[0].nuisance.propensity
     config = result.config
     bounds = getattr(config, "g_bounds" if chosen == "ate" else "g_bounds_conditional", None)

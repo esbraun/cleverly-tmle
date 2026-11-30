@@ -462,7 +462,15 @@ def _refuse_provider(result: Any) -> Refusal | None:
 #: conforming object rather than refusing it.  It costs no user-visible reordering: it
 #: returns ``None`` for every real ``TMLEResult``, and ``longitudinal`` still runs first so
 #: a longitudinal result hears its own missing-law stop rather than a type report.
+def _refuse_riesz(result: Any) -> Refusal | None:
+    """Refuse a ``riesz_tmle`` fit, whose replay adapter is not built (plan 6.2)."""
+    from ..riesz.assessment import simulated_refusal
+
+    return simulated_refusal(result)
+
+
 _FIT_WIDE_RULES: tuple[tuple[str, Callable[[Any], Refusal | None]], ...] = (
+    ("riesz_tmle", _refuse_riesz),
     ("longitudinal", _refuse_longitudinal),
     ("result_type", _refuse_result_type),
     ("projection", _refuse_projection),

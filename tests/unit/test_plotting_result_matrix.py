@@ -70,6 +70,7 @@ from cleverly.learners import GLM
 from cleverly.longitudinal import LTMLE, StructuralNestedMean
 from tests.unit import _capability_sweep_support as sweep
 from tests.unit import _mtp_route_kinds as mtp_route_kinds
+from tests.unit import _riesz_kinds as riesz_kinds
 from tests.unit.test_plotting_core import assert_short_title
 
 #: The tests that share the module's fits run on one worker, which fits each family once.
@@ -519,6 +520,19 @@ FAMILIES: dict[str, Callable[[], Any]] = {
     # few_cluster_estimand_plugin; each plot draws or refuses as on an ordinary fit.
     "point_tmle_floor_mixed": sweep.fit_floor_mixed_tmle,
     "ltmle_floor_mixed": sweep.fit_floor_mixed_ltmle,
+    # R1 (plan 6.3): riesz_tmle fits. weights() draws the representer stage by stage; a
+    # direct fit has no propensity, so overlap() refuses it, and balance() reads the learned
+    # representer at a point and refuses a regimen (R2). The bootstrap is refused (R-O1).
+    "riesz_point_analytic": riesz_kinds.fit_analytic_ate,
+    "riesz_point_direct": riesz_kinds.fit_direct_ate,
+    "riesz_point_withheld": riesz_kinds.fit_direct_fixed_dictionary,
+    "riesz_point_repeats": riesz_kinds.fit_direct_repeats,
+    "riesz_mar_analytic": riesz_kinds.fit_analytic_mar,
+    "riesz_mar_direct": riesz_kinds.fit_direct_mar,
+    "riesz_mtp_analytic": riesz_kinds.fit_analytic_mtp,
+    "riesz_mtp_direct": riesz_kinds.fit_direct_mtp,
+    "riesz_regimen_analytic": riesz_kinds.fit_analytic_regimen,
+    "riesz_regimen_direct": riesz_kinds.fit_direct_contrast,
 }
 
 #: Public result classes that are not fits of one estimand, with the plot or fit that covers
@@ -535,11 +549,6 @@ NOT_FITS = {
         "result keeps no fit to plot"
     ),
     "TMLEResultSet": "one TMLEResult per level, each covered as a point fit",
-    "RieszResult": (
-        "a riesz_tmle point fit, analytic (numbers equal method='tmle', test_riesz_parity) or "
-        "direct (no propensity: overlap and balance refuse with the direct records, "
-        "test_riesz_direct); its own plot family lands with R1's assessment family (C6)"
-    ),
 }
 
 #: Each modified-treatment-policy shape's cells, the same on every density-ratio route.
@@ -598,6 +607,126 @@ _MTP_EXPECTED: dict[str, dict[str, str]] = {
 #: The pinned outcome of each plot on each family: "draws", the roadmap id a refusal
 #: names, or the refusal's class and first five words.
 EXPECTED: dict[str, dict[str, str]] = {
+    "riesz_point_analytic": {
+        "forest": "draws",
+        "curve": "TypeError: curve() draws a longitudinal fit,",
+        "influence": "draws",
+        "overlap": "draws",
+        "weights": "draws",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "R2",
+    },
+    "riesz_point_direct": {
+        "forest": "draws",
+        "curve": "TypeError: curve() draws a longitudinal fit,",
+        "influence": "draws",
+        "overlap": "CapabilityError: a direct fit has no",
+        "weights": "draws",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "R2",
+    },
+    "riesz_point_withheld": {
+        "forest": "draws",
+        "curve": "TypeError: curve() draws a longitudinal fit,",
+        "influence": "ValueError: ate: this estimate's interval is",
+        "overlap": "CapabilityError: a direct fit has no",
+        "weights": "draws",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "R2",
+    },
+    "riesz_point_repeats": {
+        "forest": "draws",
+        "curve": "TypeError: curve() draws a longitudinal fit,",
+        "influence": "draws",
+        "overlap": "CapabilityError: a direct fit has no",
+        "weights": "draws",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "draws",
+        "bootstrap": "R2",
+    },
+    "riesz_mar_analytic": {
+        "forest": "draws",
+        "curve": "TypeError: curve() draws a longitudinal fit,",
+        "influence": "draws",
+        "overlap": "draws",
+        "weights": "draws",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "R2",
+    },
+    "riesz_mar_direct": {
+        "forest": "draws",
+        "curve": "TypeError: curve() draws a longitudinal fit,",
+        "influence": "draws",
+        "overlap": "CapabilityError: a direct fit has no",
+        "weights": "draws",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "R2",
+    },
+    "riesz_mtp_analytic": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "draws",
+        "overlap": "DataError: D is continuous, so there",
+        "weights": "draws",
+        "balance": "DataError: D is continuous, so there",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "R2",
+    },
+    "riesz_mtp_direct": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "draws",
+        "overlap": "CapabilityError: a direct fit has no",
+        "weights": "draws",
+        "balance": "DataError: D is continuous, so there",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "R2",
+    },
+    "riesz_regimen_analytic": {
+        "forest": "draws",
+        "curve": "CapabilityError: this fit has one end-of-study",
+        "influence": "draws",
+        "overlap": "draws",
+        "weights": "draws",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "R2",
+    },
+    "riesz_regimen_direct": {
+        "forest": "draws",
+        "curve": "CapabilityError: this fit has one end-of-study",
+        "influence": "draws",
+        "overlap": "CapabilityError: a direct fit has no",
+        "weights": "draws",
+        "balance": "R2",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "ValueError: this fit has one cross-fitting",
+        "bootstrap": "R2",
+    },
     "point_tmle_floor_mixed": {
         "forest": "draws",
         "curve": "draws",

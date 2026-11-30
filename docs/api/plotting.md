@@ -146,6 +146,12 @@ time point, or whose rows come from a trial and an external source.
   hazard and the treatment model, with the chosen one marked; a cross-fitted fit keeps the first
   fold's choices. The fit keeps no per-row treatment probability or weight, so `overlap`,
   `weights`, `balance` and `calibration` refuse it.
+- A `riesz_tmle` fit draws, in `weights`, the size of the Riesz representer that multiplies each
+  stage's residual, with the effective sample size it leaves, stage by stage for a point fit and
+  time point by time point for a fit over time. The representer is the weight the fit stored, so
+  a fit that learned it without a treatment model draws the same quantity as one that built it
+  from that model. Such a fit has no treatment probability, so `overlap` refuses it, and
+  `bootstrap` refuses every `riesz_tmle` fit, which reports no bootstrap.
 - On a time-to-event fit with a grid of check times, `curve(result, measure="rmst")` or
   `"rmtl"` draws the restricted mean at each grid time whose lower risks the fit holds, and the
   restricted means declared in `restricted_horizons=` otherwise. A `RegimeContrast` fit draws the

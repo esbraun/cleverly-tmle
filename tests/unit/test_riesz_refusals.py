@@ -121,8 +121,8 @@ EXPECTED: dict[str, tuple[RefusalReason, str | None, str]] = {
     "R-G6": (RefusalReason.IMPLEMENTATION_GAP, "R2", "outside the Riesz engine's initial"),
     "R-G8": (RefusalReason.IMPLEMENTATION_GAP, "R2", "a treatment recorded on some rows"),
     "R-G0": (RefusalReason.IMPLEMENTATION_GAP, "R2", "the Riesz engine has no adapter for"),
-    "pending": (RefusalReason.IMPLEMENTATION_GAP, "R1", "direct-Riesz engine"),
-    "strategy": (RefusalReason.IMPLEMENTATION_GAP, "R1", "representer of the Riesz engine"),
+    "pending": (RefusalReason.IMPLEMENTATION_GAP, "R2", "Riesz adapter of this catalog cell"),
+    "strategy": (RefusalReason.IMPLEMENTATION_GAP, "R2", "representer of the Riesz engine"),
 }
 
 #: The shipping rows of plan section 1.2.

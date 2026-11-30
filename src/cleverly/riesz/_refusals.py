@@ -14,12 +14,18 @@ from typing import Final
 from .._refusal import Refusal, RefusalReason
 
 __all__ = [
+    "ANALYTIC_MARGINAL",
+    "ANALYTIC_TILT",
+    "ANALYTIC_TRUNCATION",
     "DICTIONARY_LIMIT",
-    "DIRECT_BALANCE_PENDING",
+    "DIRECT_MARGINAL",
     "DIRECT_NO_BOUND",
     "DIRECT_NO_PROPENSITY",
+    "DIRECT_PLUGIN_NU2",
     "DIRECT_POLICY_CONDITION",
+    "DIRECT_REGIMEN_BALANCE",
     "DIRECT_SUPPORT_CONDITION",
+    "DIRECT_TILT",
     "ENGINE_PENDING",
     "RIESZ_FITTED_LEARNERS",
     "RIESZ_LABEL_TEXT",
@@ -44,6 +50,7 @@ __all__ = [
     "R_X4",
     "R_X5",
     "R_X6",
+    "SIMULATED",
     "dictionary_size_refusal",
     "direct_conditions",
     "mechanism_learner_refusal",
@@ -53,13 +60,14 @@ __all__ = [
 
 _TMLE: Final[str] = "Fit method='tmle'."
 
-#: The record of a catalog cell whose Riesz adapter is not built yet. R1 builds the cells of
-#: its catalog commit by commit, and a cell refuses with this record until its commit lands.
+#: The record of a catalog cell whose Riesz adapter is not built. Every shipping cell of R1 is
+#: built (``BUILT == SHIPPING``), so a fit meets it only when a later cell joins the catalog
+#: before its adapter does.
 ENGINE_PENDING: Final[Refusal] = Refusal(
     RefusalReason.IMPLEMENTATION_GAP,
-    "the direct-Riesz engine and intervention-state representer are not implemented.",
+    "the Riesz adapter of this catalog cell is not built.",
     alternative=_TMLE,
-    roadmap="R1",
+    roadmap="R2",
 )
 
 
@@ -74,14 +82,14 @@ def strategy_pending_refusal(strategy: str) -> Refusal:
     Returns
     -------
     Refusal
-        An :attr:`~cleverly._refusal.RefusalReason.IMPLEMENTATION_GAP` record naming R1.
+        An :attr:`~cleverly._refusal.RefusalReason.IMPLEMENTATION_GAP` record naming R2.
     """
     return Refusal(
         RefusalReason.IMPLEMENTATION_GAP,
         f"the {strategy} representer of the Riesz engine is not implemented for this effect; "
         "its analytic representer is.",
         alternative="Pass representer=AnalyticRepresenter(), or fit method='tmle'.",
-        roadmap="R1",
+        roadmap="R2",
     )
 
 
@@ -390,40 +398,98 @@ DIRECT_SUPPORT_CONDITION: Final[str] = (
     f"with seven. {RIESZ_FITTED_LEARNERS}"
 )
 
-#: A propensity report or overlap plot of a direct fit (plan 6.2, 6.3). The plan's pointers,
-#: ``nuisance_models()`` and ``plotting.weights()``, answer for a Riesz fit only in C6, so the
-#: alternative names the tails stored with each stage.
+#: Where a direct fit's representer diagnostics are read (plan 6.2, 6.3).
+_REPRESENTER_REPORT: Final[str] = (
+    "Read result.diagnostics.nuisance_models().representer_frame(): each stage's largest and "
+    "99th-percentile weight, effective sample share, leverage and held-out balance; "
+    "plotting.weights(result) draws the weights."
+)
+
+#: A support or positivity report, or an overlap plot, of a direct fit (plan 6.2, 6.3).
 DIRECT_NO_PROPENSITY: Final[Refusal] = Refusal(
     RefusalReason.API_REDIRECTION,
     "a direct fit has no propensity: its Riesz representer is learned without a treatment "
     "mechanism, so there is no propensity to tabulate or plot.",
-    alternative=(
-        "Read the representer tails stored with each stage, result.stacks[0][k].diagnostics."
-        "tails: the largest and 99th-percentile weight, the effective sample share and the "
-        "leverage."
-    ),
+    alternative=_REPRESENTER_REPORT,
 )
 
-#: Covariate balance of a direct fit: the representer-weighted form is not built yet.
-DIRECT_BALANCE_PENDING: Final[Refusal] = Refusal(
+#: The balance over time of a direct regimen fit (plan 6.3).
+DIRECT_REGIMEN_BALANCE: Final[Refusal] = Refusal(
     RefusalReason.IMPLEMENTATION_GAP,
-    "a direct fit has no propensity to weight the arms by, and covariate balance under the "
-    "representer's own weights (the balancing form of Chernozhukov, Newey and Singh 2022, "
-    "(3.9)) is not built yet.",
-    alternative=(
-        "Read the held-out moment balance stored with each stage, "
-        "result.stacks[0][k].diagnostics.direct.balance, or fit "
-        "representer=AnalyticRepresenter()."
-    ),
-    roadmap="R1",
+    "the balance over time weights each treatment cell by its fitted probability at each "
+    "time point, and a direct regimen fit learns each regimen's cumulative representer "
+    "without one; the balance under that representer, cell by cell, is not built.",
+    alternative="Read the held-out balance of each time point's representer in "
+    "result.diagnostics.nuisance_models().representer_frame(), or fit method='tmle' and call "
+    "covariate_balance() on that fit.",
+    roadmap="R2",
 )
 
 #: A truncation curve of a direct fit (plan 6.2).
 DIRECT_NO_BOUND: Final[Refusal] = Refusal(
     RefusalReason.INVALID_DECLARATION,
     "a direct representer has no mechanism bound to vary.",
-    alternative="Read the representer tails stored with each stage's diagnostics instead.",
+    alternative=_REPRESENTER_REPORT,
 )
+
+#: A truncation curve of an analytic Riesz fit (plan 6.2).
+ANALYTIC_TRUNCATION: Final[Refusal] = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "a bound sweep through the Riesz contract needs the representer rebuilt at each bound and "
+    "its own replay test.",
+    alternative="Fit method='tmle' and call truncation_curve() on that fit.",
+    roadmap="R2",
+)
+
+#: The MNAR tilt of an analytic Riesz fit (plan 6.2).
+ANALYTIC_TILT: Final[Refusal] = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "the tilt retargets the missingness mechanism, and the Riesz adapter for it is not built.",
+    alternative="Fit method='tmle' and call missingness_tilt() on that fit.",
+    roadmap="R2",
+)
+
+#: The MNAR tilt of a direct Riesz fit (plan 6.2).
+DIRECT_TILT: Final[Refusal] = Refusal(
+    RefusalReason.INVALID_DECLARATION,
+    "the tilt retargets a fitted missingness mechanism, and a direct Riesz representer learns "
+    "the weights without one.",
+    alternative="Fit method='tmle' and call missingness_tilt() on that fit.",
+)
+
+#: The marginal sensitivity model bounds of an analytic Riesz fit (plan 6.2).
+ANALYTIC_MARGINAL: Final[Refusal] = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "the marginal sensitivity model bounds read a TMLE fit's outcome regression and treatment "
+    "mechanism, and their adapter to a Riesz fit is not built.",
+    alternative="Fit method='tmle' and call marginal_sensitivity_bounds() on that fit.",
+    roadmap="R2",
+)
+
+#: The marginal sensitivity model bounds of a direct Riesz fit (plan 6.2).
+DIRECT_MARGINAL: Final[Refusal] = Refusal(
+    RefusalReason.INVALID_DECLARATION,
+    "the marginal sensitivity model bounds the odds of treatment through a fitted propensity, "
+    "and a direct fit has none.",
+    alternative="Fit method='tmle' and call marginal_sensitivity_bounds() on that fit.",
+)
+
+#: Simulated confounding of any Riesz fit (plan 6.2).
+SIMULATED: Final[Refusal] = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "simulated confounding perturbs the treatment and outcome laws a TMLE or LTMLE fit "
+    "replays, and its adapter to a Riesz fit is not built.",
+    alternative="Fit method='tmle' and call simulated_confounding() on that fit.",
+    roadmap="R2",
+)
+
+#: The plug-in second moment of the omitted-variable bound on a direct fit (plan 6.2).
+DIRECT_PLUGIN_NU2: Final[Refusal] = Refusal(
+    RefusalReason.INVALID_DECLARATION,
+    "the plug-in second moment reads a fitted mechanism, and a direct fit has none.",
+    alternative="Pass nu2_estimator='doubly_robust' (the default 'auto' resolves to it).",
+)
+
 
 #: What the supported direct modified-treatment-policy row adds to its condition (plan 6.4).
 DIRECT_POLICY_CONDITION: Final[str] = (

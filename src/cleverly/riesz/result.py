@@ -99,9 +99,8 @@ class RieszStageFit:
     components : tuple of Component
         The factors whose product is ``alpha`` and ``alpha_star``: the treatment and, with
         a missing outcome, the observation factor of an analytic representer; one
-        ``"direct"`` factor for a learned one. ``Component`` is internal
-        (``cleverly.riesz.representers``) and not exported until the public custom
-        functional entry (R1, C6) settles it.
+        ``"direct"`` factor for a learned one, and the treatment and censoring factors of
+        an analytic regimen node.
     """
 
     member: str
@@ -268,6 +267,12 @@ class RieszResult(TMLEResult):
     strategy: Literal["analytic", "direct", "provided"] = "analytic"
     submodel: Literal["covariate", "weighted"] = "covariate"
     storage: str = STORAGE
+
+    def _validate_loaded(self) -> None:
+        """Run the post-load validity check of :mod:`cleverly.riesz.persistence` on this result."""
+        from .persistence import validate_loaded
+
+        validate_loaded(self)
 
     @classmethod
     def from_fit(

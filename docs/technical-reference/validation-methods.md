@@ -704,13 +704,13 @@ status.
 
 | operation | `point` | `longitudinal` | `structural` | `augmented_trial` | `continuous_survival` | `continuous_longitudinal` | `effect_modification` | `dose_response` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| methods | `tmle`, `collaborative_tmle`, `drtmle`, `adaptive_iptw` | `tmle`, `sdr`, `ipsi`, `gcomp`, `ipw`, `parametric_gformula` | `snmm` | `atmle` | `tmle` | `tmle` | `tmle`, `drtmle`, `collaborative_tmle`, `ep` | `tmle` |
+| methods | `tmle`, `collaborative_tmle`, `drtmle`, `adaptive_iptw`, `riesz_tmle` | `tmle`, `sdr`, `ipsi`, `gcomp`, `ipw`, `parametric_gformula`, `riesz_tmle` | `snmm` | `atmle` | `tmle` | `tmle` | `tmle`, `drtmle`, `collaborative_tmle`, `ep` | `tmle` |
 | `support` | runs | runs | unavailable | runs | runs | runs | runs | runs |
 | `nuisance_models` | runs | runs | unavailable | runs | runs | runs | runs | runs |
 | `score_equations` | runs | runs | not applicable | runs | runs | runs | runs | runs |
 | `corrections` | runs for `drtmle` | not applicable | not applicable | runs | not applicable | not applicable | not applicable | not applicable |
-| `truncation_curve` | runs for `tmle`, `collaborative_tmle`, `drtmle` | runs with `bounds=` | not applicable | unavailable | runs | unavailable | unavailable | not applicable |
-| `refute` | runs for `tmle`, `collaborative_tmle`, `drtmle` | runs | runs | unavailable | runs | unavailable | unavailable | unavailable |
+| `truncation_curve` | runs for `tmle`, `collaborative_tmle`, `drtmle`, `riesz_tmle` | runs with `bounds=` | not applicable | unavailable | runs | unavailable | unavailable | not applicable |
+| `refute` | runs for `tmle`, `collaborative_tmle`, `drtmle`, `riesz_tmle` | runs | runs | unavailable | runs | unavailable | unavailable | unavailable |
 | `calibration` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared |
 | `risk_comparison` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared |
 | `stability` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared |
@@ -737,6 +737,37 @@ families' pages state their operations: `point` on
 [assessment](continuous-time-survival.md#assessment), `effect_modification` under
 [assessing a curve](conditional-effects.md#assessing-a-curve), and `dose_response` under
 [assessing the curve](dose-response.md#assessing-the-curve).
+
+### Riesz TMLE fits
+
+A `riesz_tmle` fit is in the `point` or `longitudinal` family, and the fit-wide rules then read its
+representer strategy (`src/cleverly/riesz/assessment.py`). An operation that reads stored arrays
+or calls `refit()` runs as on a TMLE fit. One that reads a fitted mechanism runs on an analytic
+fit and refuses on a direct fit, which fits none and never reconstructs one.
+
+| operation | analytic representer | direct representer |
+| --- | --- | --- |
+| `support`, overlap, `node_weights` | runs | refused, `api_redirection`: the representer report |
+| `nuisance_models` | the regressions and mechanisms, with `representer_frame()` | the regressions, with `representer_frame()`; no mechanism row |
+| `score_equations`, `refute` | runs | runs |
+| `truncation_curve` | refused, `implementation_gap`, R2: the bound sweep through the Riesz contract is not built | refused, `invalid_declaration`: no mechanism bound to vary |
+| omitted-variable bound, contour, robustness value, benchmark | runs on a point fit | runs on a point fit, reading the stored representer; `nu2_estimator="plugin"` is refused |
+| missingness tilt, tipping gamma | refused, R2 | refused, `invalid_declaration`: no missingness model |
+| marginal sensitivity bounds | refused, R2 | refused, `invalid_declaration`: no propensity |
+| simulated confounding | refused, R2 | refused, R2 |
+| `covariate_balance` | the propensity weights | point: each unit's own arm's learned representer; regimen: refused, R2 |
+
+On a direct point fit the bound reads the representer the fit was targeted with: column $a$ of the
+arm-mean covariate holds $\alpha_a$ at the observed state, and arm $a$'s block holds $\alpha^*_a$.
+The doubly robust second moment is then $\hat\nu^2 = E_n[w(2m(O, \hat\alpha) - \hat\alpha^2)]$ with
+$\hat\alpha = \hat\alpha_1 - \hat\alpha_0$ and $m(O, \hat\alpha) = \hat\alpha(1, W) -
+\hat\alpha(0, W)$, each arm's representer read at both intervention states from its stored block.
+This is the orthogonal estimator of Chernozhukov et al., arXiv:2112.13398v5, Lemma 2, and
+`tests/unit/test_riesz_assessment.py` recomputes it longhand from the
+stored stages. The plug-in $E_n[\hat\alpha^2]$ is refused on a learned representer, because the
+admitted set of the [learner rule](#plug-in-limits-and-the-learner-rule) names mechanism learners
+and a direct fit has none. A benchmark that drops a covariate a declared dictionary reads by name
+is refused; the default dictionary is rebuilt from the covariates the refit keeps.
 
 ### The status contract
 

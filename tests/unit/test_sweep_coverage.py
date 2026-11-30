@@ -72,13 +72,7 @@ ASSESSMENT_OUTPUTS = frozenset(
 
 
 #: Each element no kind fits, by its tagged name (see :func:`covered`).
-UNSWEPT: Mapping[str, Exemption] = {
-    "result:RieszResult": Exemption(
-        "the Riesz engine's assessments refuse until its assessment family lands, so no "
-        "assessment sweep kind can read its result yet",
-        "R1",
-    ),
-}
+UNSWEPT: Mapping[str, Exemption] = {}
 
 
 def _engine(engine: tuple[Any, ...]) -> str:

@@ -65,7 +65,7 @@ from ..estimators.direct_effect import targeted_rows
 from ..estimators.targeting import build_submodel
 from ..exceptions import CapabilityError, DataError
 from ..inference.influence import median_estimates
-from ..riesz._refusals import DIRECT_NO_BOUND, DIRECT_NO_PROPENSITY
+from ..riesz._refusals import DIRECT_NO_PROPENSITY
 from ..targets import TARGETS, parameter_stem
 from ..targets.population_intervention import NATURAL_COURSE_SUPPORT_REFUSAL
 from ..utils.bounds import g_bounds_for
@@ -1263,8 +1263,14 @@ def truncation_axis(result: TMLEResult, mechanism: bool | None) -> bool:
 
 
 def _refuse_direct_representer(result: TMLEResult, axis: bool) -> Refusal | None:
-    """Refuse either axis of a direct Riesz fit, which truncates no mechanism (plan 6.2)."""
-    return DIRECT_NO_BOUND if getattr(result.nuisance, "riesz", None) is not None else None
+    """Refuse either axis of a Riesz fit (plan 6.2).
+
+    A direct representer truncates no mechanism, and an analytic one has no bound sweep
+    through the Riesz contract yet.
+    """
+    from ..riesz.assessment import truncation_refusal as riesz_truncation
+
+    return riesz_truncation(result)
 
 
 def _refuse_observation_axis(result: TMLEResult, axis: bool) -> Refusal | None:

@@ -869,3 +869,56 @@ def test_a_penalty_search_that_reaches_the_sweep_limit_warns_and_keeps_the_inter
     for estimate in result.values():
         assert estimate.inference == "influence_curve"
         assert np.isfinite(estimate.std_error)
+
+
+def test_the_planned_fits_count_each_node_s_direct_solves(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cleverly.riesz.min_distance import GRID
+
+    effect = _panel_study(300, 7).identify(CONTRAST)
+    settings = {"n_folds": 2, "random_state": 5, "simultaneous": False} | PANEL_LEARNERS
+    planned = _quiet(effect.planned_fits, method="riesz_tmle", **settings).to_frame()
+    row = planned[planned["role"] == "representer"]
+    assert len(row) == 1
+    calls = []
+    original = riesz_longitudinal.fit_direct
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(riesz_longitudinal, "fit_direct", counted)
+    _quiet(effect.estimate, "riesz_tmle", **settings)
+    # One minimum-distance fit per regimen, node and outer fold, each running the penalty
+    # path on its five inner folds and once on its training rows.
+    per_fit = DirectRiesz().inner_folds * len(GRID) + len(GRID)
+    assert int(row["fits"].iloc[0]) == len(calls) * per_fit == 2 * 2 * 2 * per_fit
+    analytic = _quiet(
+        effect.planned_fits,
+        method="riesz_tmle",
+        representer=AnalyticRepresenter(),
+        **settings,
+        **MECHANISMS,
+    ).to_frame()
+    assert "representer" not in set(analytic["role"])
+
+
+def test_a_regimen_no_unit_follows_names_no_in_sample_fit() -> None:
+    # The shipped refusal offers n_folds=1, which riesz_tmle refuses (R-L1).
+    frame, _ = make_longitudinal(n=300, seed=1)
+    recorded = (frame["A1"] == 1) & frame["A2"].notna()
+    frame.loc[recorded, "A2"] = 0
+    effect = CausalStudy(frame, design=_panel_study(10, 1).design).identify(
+        RegimeMean({"always": (1, 1)})
+    )
+    texts = {}
+    for method, learners in (
+        ("riesz_tmle", PANEL_LEARNERS),
+        ("tmle", PANEL_LEARNERS | MECHANISMS),
+    ):
+        with pytest.raises(LongitudinalError) as raised:
+            _quiet(effect.estimate, method, n_folds=2, random_state=0, **learners)
+        texts[method] = str(raised.value)
+    assert "no unit followed regimen 'always'" in texts["riesz_tmle"]
+    assert "n_folds=1" not in texts["riesz_tmle"]
+    assert "cross-fitted (R-L1), so choose a supported regimen" in texts["riesz_tmle"]
+    assert "n_folds=1" in texts["tmle"]

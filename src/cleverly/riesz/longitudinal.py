@@ -878,6 +878,103 @@ class RieszLTMLE(LTMLE):
         if not self._direct:
             LTMLE._warn_on_truncation(draws)
 
+    def _preflight(self, data: Any, **declaration: Any) -> Any:
+        """The shipped preflight, with no in-sample remedy in its refusals.
+
+        ``LTMLE`` offers an in-sample fit beside the remedy of a refusal about one outer
+        training fold (a regimen no unit follows, a level a training set lacks); a Riesz fit
+        refuses one (R-L1), so the sentence names the cross-fitting the fit requires instead.
+
+        Parameters
+        ----------
+        data : Any
+            The panel.
+        **declaration : Any
+            The shipped preflight's keywords.
+
+        Returns
+        -------
+        _Preflight
+            The shipped preflight.
+
+        Raises
+        ------
+        LongitudinalError
+            Every refusal of the shipped preflight, reworded where it offered an in-sample fit.
+        """
+        from ..exceptions import LongitudinalError
+        from ..longitudinal.sequential import _CROSS_FIT_NODE_REMEDY
+
+        in_sample = (
+            "Fit in sample"
+            + _CROSS_FIT_NODE_REMEDY.split("Fit in sample", 1)[1].split("{alternative}", 1)[0]
+        )
+        try:
+            return super()._preflight(data, **declaration)
+        except LongitudinalError as error:
+            refusal = error.refusal
+            if in_sample not in refusal.condition:
+                raise
+            condition = refusal.condition.replace(
+                in_sample, "A riesz_tmle fit is cross-fitted (R-L1), so "
+            )
+            raise LongitudinalError.from_refusal(replace(refusal, condition=condition)) from error
+
+    def _plan_draw(
+        self,
+        state: Any,
+        plans: tuple[Any, ...],
+        unresolved: tuple[Any, ...],
+        folds: Folds,
+        learners: dict[str, Any],
+        counter: Any,
+        builder: Any,
+        **options: Any,
+    ) -> None:
+        """The shipped draw's fits, and a direct fit's minimum-distance solves.
+
+        A direct fit learns each node's representer on every outer training fold for each
+        regimen and horizon: ``inner_folds x |grid| + |grid|`` Lasso solves under
+        ``penalty="cv"``, as the point engine counts them, at each node up to the horizon.
+
+        Parameters
+        ----------
+        state : _Preflight
+            The resolved preflight.
+        plans : tuple
+            The resolved regimens.
+        unresolved : tuple
+            The tuned regimens the preview cannot resolve.
+        folds : Folds
+            The draw's folds.
+        learners : dict of str to Any
+            The draw's learners.
+        counter : FitCounter
+            The draw's counter.
+        builder : PlanBuilder
+            The record being built.
+        **options : Any
+            The shipped draw's keywords.
+        """
+        super()._plan_draw(state, plans, unresolved, folds, learners, counter, builder, **options)
+        strategy = self.representer
+        if not isinstance(strategy, DirectRiesz) or options.get("replicates", 0):
+            return
+        from .._planned_fits import Count
+        from .min_distance import APPENDIX_GRID, GRID
+
+        grid = APPENDIX_GRID if strategy.tuning == "appendix" else GRID
+        searched = len(grid) if strategy.penalty == "cv" else 1
+        inner = int(strategy.inner_folds) * searched if strategy.penalty == "cv" else 0
+        nodes = sum(int(horizon) for horizon in state.horizons) * (len(plans) + len(unresolved))
+        builder.add(
+            "representer",
+            "minimum-distance Lasso solves of the direct representer: each regimen's penalty "
+            "path at every node, on every inner fold and on each outer training fold",
+            "minimum-distance Lasso",
+            Count(fits=nodes * folds.n_folds * (inner + searched)),
+        )
+
     def _plan_fits_mechanism(self, prepared: LongitudinalData, plans: Sequence[Plan]) -> bool:
         """Whether the fit fits a mechanism: the analytic route does, the direct route does not."""
         return not self._direct

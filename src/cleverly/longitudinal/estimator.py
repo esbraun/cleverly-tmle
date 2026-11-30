@@ -12641,8 +12641,13 @@ def longitudinal_truncation_refusal(result: Any) -> Refusal | None:
         The refusal of a collaborative (``SurvivalCTMLE``) or drift-corrected
         (``SurvivalDRTMLE``) fit, whose replay would rerun a step no study measures, or of
         a g-computation or g-formula fit, which reads no treatment mechanism. ``None``
-        when the method admits a curve.
+        when the method admits a curve. A ``riesz_tmle`` fit carries the Riesz record
+        (plan 6.2): its replay would rerun the shipped recursion, not its own targeting.
     """
+    if getattr(result, "fitted_method", None) == "riesz_tmle":
+        from ..riesz.assessment import truncation_refusal
+
+        return truncation_refusal(result)
     if getattr(result, "selection", None) is not None:
         from .collaborative import TRUNCATION_REFUSAL
 

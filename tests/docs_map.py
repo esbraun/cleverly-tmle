@@ -239,8 +239,8 @@ AREAS: tuple[Area, ...] = (
     _area(
         "Riesz-representer TMLE",
         (S + "riesz/*",),
-        (TR + "scope-and-refusals.md", UG + "capabilities.md"),
-        see=(API + "methods.md", TR + "inference.md"),
+        (TR + "riesz-tmle.md", TR + "scope-and-refusals.md", UG + "capabilities.md"),
+        see=(API + "methods.md", TR + "inference.md", TR + "validation-methods.md"),
         guards=(
             "tests/unit/test_riesz_refusals.py",
             "tests/unit/test_riesz_support.py",
@@ -251,6 +251,8 @@ AREAS: tuple[Area, ...] = (
             "tests/unit/test_riesz_mar.py",
             "tests/unit/test_riesz_nested.py",
             "tests/unit/test_riesz_longitudinal.py",
+            "tests/unit/test_riesz_assessment.py",
+            "tests/unit/test_riesz_persistence.py",
             "tests/unit/test_inference_status_registry.py",
         ),
     ),
