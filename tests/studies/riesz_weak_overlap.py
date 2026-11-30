@@ -1,9 +1,8 @@
 r"""Draft evidence for ``riesz_tmle`` under weak overlap, with thresholds fixed before the run.
 
 R1 plan 5.5 (rev 6), freeze 1. **An undeclared draft**: not in the register; R provisional at
-3,200; the diagnostic's thresholds are ``None`` until the threshold pilot
-(:mod:`tests.studies.riesz_weak_overlap_pilot`) is committed and :func:`thresholds_from_pilot`
-fixes them in the declaration commit, before the final run.
+3,200; the diagnostic's thresholds are fixed by :func:`thresholds_from_pilot` on the committed
+threshold pilot (:mod:`tests.studies.riesz_weak_overlap_pilot`), before the final run.
 
 **Law WO** (:mod:`tests.studies._riesz_laws`): law PL with the overlap scale ``s`` in 1, 1.8 and
 2.6 (moderate, weak, severe; the true ``g`` reaches 0.109, 0.022 and 0.0042, ``expit(-2.1 s)``;
@@ -62,8 +61,14 @@ MODERATE_FIRING_CEILING: Final = 0.10
 #: The threshold rule's quantiles, declared before the pilot.
 MODERATE_QUANTILE: Final = 0.995
 SEVERE_QUANTILE: Final = 0.005
-#: The extreme-representer thresholds, fixed from the committed pilot in the declaration commit.
-THRESHOLDS: Final[Mapping[str, float] | None] = None
+#: The extreme-representer thresholds: :func:`thresholds_from_pilot` on the committed pilot
+#: (``riesz_weak_overlap_pilot_draws.csv``, 200 draws per rung and arm), which the design test
+#: recomputes.
+THRESHOLDS: Final[Mapping[str, float] | None] = {
+    "max_over_median": 12.078675885226833,
+    "share_above_20": 0.0008431703205,
+    "kish_share": 0.6154975194852499,
+}
 
 PROPERTY_REPLICATES: Final = 3_200
 PRIMARY_REPLICATES: Final = 1_200

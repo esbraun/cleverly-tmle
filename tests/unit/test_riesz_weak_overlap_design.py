@@ -135,8 +135,7 @@ def test_the_statistics_read_the_observed_representer() -> None:
     assert readings["severe"]["kish_share"] < readings["moderate"]["kish_share"]
 
 
-def test_the_response_rows_fail_until_the_thresholds_are_fixed() -> None:
-    assert study.THRESHOLDS is None
+def test_the_response_rows_fail_without_thresholds() -> None:
     rows = pd.DataFrame(
         {
             "cell": list(study.RESPONSE_CELLS),
@@ -145,7 +144,7 @@ def test_the_response_rows_fail_until_the_thresholds_are_fixed() -> None:
             "kish_share": 1.0,
         }
     )
-    frame = properties.response_rows(rows, ["property", "cell", "passed"])
+    frame = properties.response_rows(rows, ["property", "cell", "passed"], thresholds=None)
     assert not frame["passed"].any()
 
 
