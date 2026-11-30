@@ -26,10 +26,6 @@ no draw repeats a draw of the gate study.  The stability scene draws its one sam
 ``stream_seed(STUDY, "repeat_stability", "sample")`` and the base seed of trial ``r`` at
 ``stream_seed(STUDY, "repeat_stability", "fold_seed", r)``.  A replicate that raises is not
 redrawn; it costs each cell of its scene one replicate, judged at :data:`FAILURE_BOUND`.
-
-**Before the declaration.**  :func:`require_recorded_pilots` refuses the declared run while
-:data:`~tests.studies.adaptive_iptw_repeats.R_CAL` is ``None``: the calibration family's count
-comes from the sizing stage.  A smoke (``budget=``) runs without it.
 """
 
 from __future__ import annotations
@@ -84,25 +80,6 @@ _Key = tuple[str, int, int]
 _BY_FIT: dict[tuple[str, str], list[gate.Reader]] = {}
 for _reader in READERS:
     _BY_FIT.setdefault((_reader.scene, _reader.fit), []).append(_reader)
-
-
-def require_recorded_pilots(what: str) -> None:
-    """Refuse ``what`` before the declaration commit sets the calibration count.
-
-    The property differential replaces this guard while it builds synthetic rows, which fit
-    nothing.
-
-    Raises
-    ------
-    RuntimeError
-        While :data:`~tests.studies.adaptive_iptw_repeats.R_CAL` is ``None``.
-    """
-    if study.R_CAL is None:
-        raise RuntimeError(
-            f"{study.SLUG} is declared and has not run: {what} waits for the declaration "
-            "commit, which sets R_CAL from the sizing stage "
-            "(tests/studies/adaptive_iptw_repeats_sizing.py)"
-        )
 
 
 def _sample_seed(scene: str, replicate: int) -> int:
@@ -270,15 +247,7 @@ def stability_payloads(budget: int | None, start: int = 0) -> list[tuple[Any, ..
 
 
 def generate_property_rows(*, n_jobs: int = STUDY_JOBS, budget: int | None = None) -> pd.DataFrame:
-    """Fit every property replication; ``budget`` caps each cell for a pre-run check.
-
-    Raises
-    ------
-    RuntimeError
-        At the declared size before the declaration commit (:func:`require_recorded_pilots`).
-    """
-    if budget is None:
-        require_recorded_pilots("the declared property run")
+    """Fit every property replication; ``budget`` caps each cell for a pre-run check."""
     outcomes = fit_properties(
         payloads(budget),
         fit_drawn,
@@ -485,7 +454,6 @@ __all__ = [
     "fit_keys",
     "fit_stability",
     "generate_property_rows",
-    "require_recorded_pilots",
     "smoke_keys",
     "summarize_properties",
 ]

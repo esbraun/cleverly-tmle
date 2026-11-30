@@ -1,8 +1,10 @@
 r"""The sizing stage of ``adaptive-iptw-repeats``: the calibration family's replication count.
 
-**Status: declared, not yet run.**  The stage writes ``tests/canonical/adaptive_iptw_repeats/
-sizing-replicates.parquet`` and publishes no row.  The declaration commit sets
-:data:`tests.studies.adaptive_iptw_repeats.R_CAL` to the count :func:`declare` returns.
+**Status: stage 1 ran.**  Four cloud shards fitted frames 0 to 3,999 into ``tests/canonical/
+adaptive_iptw_repeats/sizing-replicates.parquet``, which publishes no row.  :func:`declare`
+returned ``R`` = 6,400 at stage 1 (``per_arm_replicates`` 6,400, the pooled twenty-row rule
+4,400, duplicate check 0.9936, no diagnosis), and the declaration commit set
+:data:`tests.studies.adaptive_iptw_repeats.R_CAL` to it.  Stage 2 did not run.
 
 **Input.**  The twenty repeated calibration cells mirror the gate's twenty single-draw
 known-mechanism cells of law PD.  Under H2 the median of five draws moves an SE ratio by well

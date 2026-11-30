@@ -6,9 +6,8 @@ describes the guard (a clean tree, ``HEAD`` equal to its upstream, every thread 
 run log and the copy into this directory.  A smoke passes ``--replicates`` other than the
 declared 1,000 and a scratch ``--output``; it skips the property phase.
 
-The sizing stage runs first, on its own, because it sets the calibration family's count
-(:mod:`tests.studies.adaptive_iptw_repeats_sizing`).  The property phase refuses to run at the
-declared size until the declaration commit records that count.
+The sizing stage ran first, on its own, because it sets the calibration family's count
+(:mod:`tests.studies.adaptive_iptw_repeats_sizing`): stage 1 declared ``R_CAL`` = 6,400.
 
 The study has no comparator, so no reference process runs.  The design test holds the budget.
 
