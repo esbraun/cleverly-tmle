@@ -65,8 +65,8 @@ committed `properties.csv`:
 
 | part | reason |
 | --- | --- |
-| every gated cell within two ladder counts of its family's floor | these cells decide the published floor |
-| every red cell | a red cell is owned, accounted and reported, so a wrong one changes a claim |
+| every gated cell at its family's floor and one ladder count under it | these cells decide the published floor |
+| every red cell at or above its family's floor | a red cell there is owned, accounted and reported, so a wrong one changes a claim; a red cell further under the floor is sampled by the stride |
 | every seventh remaining group, in the grid's order | a defect in shared code also reaches cells far from the floor; the module docstring explains why seven |
 
 The tests that recompute the property summary read only those cells. These are the verdict
