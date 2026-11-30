@@ -1084,6 +1084,10 @@ def _point_nuisance_learners(estimator: Any, data: Any) -> list[Any]:
     return used
 
 
+#: The C-TMLE strategies whose treatment mechanism is the package's own L1 logistic path.
+_L1_MECHANISM_STRATEGIES: Final[frozenset[str]] = frozenset({"lasso", "derivative"})
+
+
 def _in_sample_learners(estimator: Any, data: Any) -> list[Any]:
     """The learners whose class the Donsker gate reads on a point fit (X129, B2).
 
@@ -1092,9 +1096,21 @@ def _in_sample_learners(estimator: Any, data: Any) -> list[Any]:
     mechanism-residual regression falls back to the outcome learner, and an unset reduced
     treatment regression to the treatment learner. DR-TMLE fits the treatment-side reduced
     regression on the fitted outcome regression even when the data declare the treatment
-    probabilities, so that fallback is read whether or not the treatment learner is.
+    probabilities, so that fallback is read whether or not the treatment learner is. The
+    C-TMLE lasso and derivative strategies read no treatment learner.
     """
     used = _point_nuisance_learners(estimator, data)
+    if getattr(estimator, "strategy", None) in _L1_MECHANISM_STRATEGIES and (
+        getattr(data, "known_treatment", None) is None
+    ):
+        # The C-TMLE lasso and derivative strategies fit the treatment mechanism on their own
+        # L1-penalized logistic path, a Donsker class, and read no treatment learner. A
+        # derivative fit given its own (mechanism, partner) learners reads those instead;
+        # declared probability arrays are not fitted.
+        del used[1]
+        candidates = getattr(estimator, "treatment_candidates", None)
+        if estimator.strategy == "derivative" and candidates is not None:
+            used.extend(learner for learner in candidates if hasattr(learner, "fit"))
     fallbacks = {
         "reduced_outcome_learner": "outcome_learner",
         "reduced_treatment_learner": "treatment_learner",

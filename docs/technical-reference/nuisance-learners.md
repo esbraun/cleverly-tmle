@@ -294,8 +294,9 @@ read as the learner it falls back to. On a longitudinal fit they are the outcome
 treatment, censoring and competing-risk learners, with the same fallbacks (`_in_sample_learners`,
 `_longitudinal_nuisance_learners` and `_adaptive_qualifiers` in `src/cleverly/_support.py`). An
 `AdaptiveIPTW` row with an estimated mechanism licenses the point estimate only, so B2 moves none
-of its labels. C-TMLE needs no gate: its selector strategies report no interval, and its per-arm
-interval already requires the exact parametric nuisances.
+of its labels. The C-TMLE lasso and derivative strategies fit the treatment mechanism on the
+package's L1 logistic path, a Donsker class, so they read no treatment learner; a derivative fit
+given its own `treatment_candidates` learners reads those.
 
 Below 40 positive-mass clusters, on the $t$ tier, any data-adaptive outcome or treatment learner
 makes the interval experimental, cross-fitted or not ([few clusters](inference.md#few-clusters)

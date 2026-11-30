@@ -30,7 +30,7 @@ from cleverly._support import (
     classify,
 )
 from cleverly.datasets import make_longitudinal
-from cleverly.estimators import DRTMLE, TMLE
+from cleverly.estimators import CTMLE, DRTMLE, TMLE
 from cleverly.interventions import LearnedRule
 from cleverly.longitudinal import LTMLE, SDR
 from tests.studies import support_cases
@@ -156,6 +156,15 @@ def test_drtmle_reads_its_reduced_treatment_regression_under_a_known_mechanism()
     assert IN_SAMPLE_ADAPTIVE not in _point(explicit, known=True).key.qualifiers
     plain = DRTMLE(treatment_learner=LogisticRegression(), **common)
     assert IN_SAMPLE_ADAPTIVE not in _point(plain, known=True).key.qualifiers
+
+
+def test_a_derivative_ctmle_reads_its_own_l1_mechanism() -> None:
+    """C-TMLE0 fits its treatment mechanism on the package's L1 path and reads no treatment
+    learner, so only its outcome learner can trip the gate (the tutorial's C10 fit)."""
+    plain = CTMLE(strategy="derivative", cross_fit=False, outcome_learner=LogisticRegression())
+    assert IN_SAMPLE_ADAPTIVE not in _point(plain).key.qualifiers
+    forest = CTMLE(strategy="derivative", cross_fit=False, outcome_learner=_forest_q())
+    assert IN_SAMPLE_ADAPTIVE in _point(forest).key.qualifiers
 
 
 def test_a_duck_typed_learner_reads_adaptive_unless_declared() -> None:
