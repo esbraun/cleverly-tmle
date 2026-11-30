@@ -25,9 +25,9 @@ learned-rule TMLE. A zero-row equivalence artifact records the absence of a comp
 | --- | --- |
 | laws | the RM30 laws of the [gated study](learned-rule-cvtmle.md#what-was-tested): $W_1 \sim U(-1, 1)$, $W_2 \sim \operatorname{Bernoulli}(0.5)$, $\operatorname{logit} g_0(1 \mid W) = 0.3 W_1 - 0.2 W_2$, and $\operatorname{logit} \bar Q_0(a, W) = 0.2 + 0.5 W_1 - 0.3 W_2 + a\, b(W)$ |
 | fit | `TMLE(learned_rule=LearnedRule(), cross_fit=False, cv_evaluation=False, g_bounds="auto")` at n = 2,000 with pointwise intervals |
-| outcome learner | `InteractionLogistic`: `PolynomialFeatures(2, interaction_only=True, include_bias=False)` then `LogisticRegression(C=1e6, max_iter=5000, tol=1e-10)` on $(A, W_1, W_2)$, in a class marked `cleverly_learner_family = "parametric"`, because a bare `Pipeline` reads adaptive |
+| outcome learner | `InteractionLogistic`: `PolynomialFeatures(2, interaction_only=True, include_bias=False)` then `LogisticRegression(C=1e6, max_iter=5000, tol=1e-10)` on $(A, W_1, W_2)$, in a class marked `cleverly_learner_family = "parametric"`, because at the run a bare `Pipeline` read adaptive; it now reads `donsker` |
 | treatment learner | `LogisticRegression(C=1e6, max_iter=1000)` on $(W_1, W_2)$, a correct parametric model |
-| support key | every fit is checked: `splitting` `("in_sample",)`, `outcome_learner_family` and `treatment_learner_family` both `parametric`, one pseudo-fold with weight 1 |
+| support key | every fit is checked: `splitting` `("in_sample",)`, `outcome_learner_family` and `treatment_learner_family` both `parametric` at the run, renamed `donsker` by X129 with no change to any fit, one pseudo-fold with weight 1 |
 | truth | per replication: refit the outcome learner on every row with the package's `fit_on_rows`, require the fit's rule on every row, and integrate the rule's value by the trapezoid rule on 4,001 points of $W_1$ for each $W_2$ with the known $\bar Q_0$ |
 | stored variance | $\{n(n-1)\}^{-1}\sum_i (\phi_i - \bar\phi)^2$, with $\bar\phi = 0$ to solver tolerance, a factor $n/(n-1) = 1.0005$ over $n^{-2}\sum_i \phi_i^2$. The interval is $\hat\psi \pm 1.96\,\mathrm{SE}$ |
 | primary budget | 14,400 replications for each law |

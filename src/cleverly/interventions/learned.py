@@ -529,8 +529,7 @@ def _ep_declaration_refusal(loss: str, modifiers: Any, sieve: Any) -> Refusal | 
 
 def _learner_refusal(loss: str, learner: Any) -> Refusal | None:
     """The refusal of a rule learner that does not suit ``loss``, or ``None``."""
-    from sklearn.base import is_classifier, is_regressor
-
+    from ..learners._fitting import estimator_type
     from ..learners.library import _validate_learner
     from ..learners.super_learner import SuperLearner
 
@@ -551,7 +550,7 @@ def _learner_refusal(loss: str, learner: Any) -> Refusal | None:
             return None
         _validate_learner(learner, "LearnedRule learner=", optional=False)
         super_task = learner.task if isinstance(learner, SuperLearner) else None
-        if is_classifier(learner) or super_task == "classification":
+        if estimator_type(learner) == "classifier" or super_task == "classification":
             return invalid(
                 "LearnedRule(loss='ep') takes an optional final regressor of the EP curve, a "
                 f"real-valued conditional effect, and {type(learner).__name__} is a classifier.",
@@ -576,7 +575,7 @@ def _learner_refusal(loss: str, learner: Any) -> Refusal | None:
     _validate_learner(learner, "LearnedRule learner=", optional=False)
     super_task = learner.task if isinstance(learner, SuperLearner) else None
     if loss == "blip":
-        if is_classifier(learner) or super_task == "classification":
+        if estimator_type(learner) == "classifier" or super_task == "classification":
             return invalid(
                 "LearnedRule(loss='blip') regresses a real-valued pseudo-outcome, and "
                 f"{type(learner).__name__} is a classifier.",
@@ -590,7 +589,7 @@ def _learner_refusal(loss: str, learner: Any) -> Refusal | None:
                 "Pass a SuperLearner with clip=None.",
             )
         return None
-    if is_regressor(learner) or super_task == "regression":
+    if estimator_type(learner) == "regressor" or super_task == "regression":
         return invalid(
             "LearnedRule(loss='weighted_classification') classifies the sign of the "
             f"pseudo-outcome, and {type(learner).__name__} is a regressor.",
@@ -2934,10 +2933,10 @@ def in_sample_learner_condition(estimator: Any, data: CausalData) -> Refusal | N
     An in-sample fit (``cross_fit=False``, X11 (a)) estimates the value of the one rule
     learned on every row.  Its interval needs condition C5a: the curve
     :math:`D^*(d_n, \bar Q^*_n, g_n)` lies in a :math:`P_0`-Donsker class with probability
-    tending to one (van der Laan and Luedtke 2015, Section 6, Theorem 5).  A parametric
-    learner, a fixed-dimension model that selects nothing
-    (:func:`~cleverly._support.learner_family`), gives it, and an adaptive learner fitted
-    on every row need not.  The fit runs, labelled experimental, and warns.
+    tending to one (van der Laan and Luedtke 2015, Section 6, Theorem 5).  A learner whose
+    class :func:`~cleverly._support.nuisance_class` reads ``parametric``, ``donsker`` or
+    ``known`` gives it, and an adaptive learner fitted on every row need not.  The fit runs,
+    labelled experimental, and warns.
 
     Parameters
     ----------
@@ -2950,8 +2949,8 @@ def in_sample_learner_condition(estimator: Any, data: CausalData) -> Refusal | N
     -------
     Refusal or None
         An ``INFERENCE_GAP`` condition that names the adaptive learners, or ``None`` for a
-        cross-fitted fit, a fit that is not a learned-rule fit, or one whose learners are
-        all parametric or known.
+        cross-fitted fit, a fit that is not a learned-rule fit, or one whose learners all
+        read ``donsker`` or ``known``.
     """
     if getattr(estimator, "learned_rule", None) is None or estimator.cross_fit:
         return None
@@ -2973,9 +2972,10 @@ def in_sample_learner_condition(estimator: Any, data: CausalData) -> Refusal | N
             "Cross-fitting (cross_fit=True with n_folds of at least 2; CrossFitting(enabled=True) "
             "on the method) removes condition C5a, and it estimates the cross-fitted "
             "learned-rule value, a different target. In "
-            "sample, a parametric learner meets C5a: LogisticRegression, LinearRegression, "
-            "GLM, or a fixed-dimension class that declares cleverly_learner_family = "
-            "'parametric'."
+            "sample, a learner from a Donsker class meets C5a: a fixed-dimension GLM such as "
+            "LogisticRegression, LinearRegression or GLM, a penalized linear model such as "
+            "LassoCV or RidgeCV, a pipeline of a fixed basis and such a model, or a class that "
+            "declares cleverly_learner_family = 'donsker'."
         ),
     )
 

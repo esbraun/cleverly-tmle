@@ -96,33 +96,22 @@ class TestTheStudyRowsCoverTheFit:
         assert estimate.support.label == "experimental"
         assert estimate.support.reason.startswith(NO_STUDY)
 
-    def test_a_booster_regression_learner_leaves_the_fit_experimental(self) -> None:
-        """The rows name ``regression`` as ``None``, so any ``regression_learner`` leaves a row."""
+    def test_a_booster_regression_learner_keeps_the_row(self) -> None:
+        """No row names a learner (X129), so a booster regression keeps the study row.
+
+        The row's limits state the rate condition and the fixed-size booster an earlier draft
+        of the study found biased; the label does not single the learner out.
+        """
         booster = HistGradientBoostingRegressor(max_iter=10)
         estimate = fit(regression_learner=booster)["ey_regimen[always]"]
-        assert estimate.support.label == "experimental"
-        assert estimate.support.row is None
-        assert "Nearest row: G42.two_nodes" in estimate.support.reason
-        assert "differing on learners" in estimate.support.reason
-
-    def test_dropping_the_regression_role_from_the_rows_fails_the_witness(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A row that omits the role licenses a booster, so the test above fails on it."""
-        rows = tuple(
-            replace(
-                row,
-                learners={k: v for k, v in (row.learners or {}).items() if k != "regression"},
-            )
-            if row.id.startswith("G42")
-            else row
-            for row in _support.registered_rows()
-        )
-        monkeypatch.setattr(_support, "registered_rows", lambda: rows)
-        estimate = fit(regression_learner=HistGradientBoostingRegressor(max_iter=10))[
-            "ey_regimen[always]"
-        ]
         assert estimate.support.label == "supported"
+        assert estimate.support.row == "G42.two_nodes"
+        assert any("rate condition" in limit for limit in estimate.support.limits)
+
+    def test_no_study_row_names_a_learner(self) -> None:
+        rows = [row for row in _support.registered_rows() if row.id.startswith("G42")]
+        assert rows
+        assert all(row.stacked_score_learners is None for row in rows)
 
 
 class TestAnUncoveredFitReadsExperimental:
@@ -253,15 +242,14 @@ def _prepared() -> Any:
 
 
 def covering_row(key: Any, *, row_id: str = "SNM-TEST", **replacements: Any) -> SupportRow:
-    """A row that names every axis of ``key``, licenses every kind and names the GLM learners."""
-    from dataclasses import replace
+    """A row that names every axis of ``key``, licenses every kind and pins the GLM learners."""
 
     return SupportRow(
         id=row_id,
         key=replace(key, **replacements),
         kinds=frozenset({"point", "wald", "wald_t", "band", "derived"}),
         evidence=("structural-nested-mean-test",),
-        learners={"outcome": GLM, "treatment": GLM},
+        stacked_score_learners={"outcome": GLM, "treatment": GLM},
     )
 
 
@@ -298,10 +286,10 @@ class TestARowCoversTheKey:
     def test_a_row_that_names_another_learner_leaves_the_fit_experimental(
         self, result: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from dataclasses import replace
 
         row = replace(
-            covering_row(result.config.support_key), learners={"outcome": LinearRegression}
+            covering_row(result.config.support_key),
+            stacked_score_learners={"outcome": LinearRegression},
         )
         monkeypatch.setattr(_support, "registered_rows", lambda: (row,))
         assert fit()["ey_regimen[always]"].support.label == "experimental"
@@ -309,7 +297,6 @@ class TestARowCoversTheKey:
     def test_a_row_without_the_band_kind_leaves_the_band_experimental(
         self, result: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from dataclasses import replace
 
         row = replace(
             covering_row(result.config.support_key),

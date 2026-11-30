@@ -641,8 +641,9 @@ bootstrap intervals with labels of their own. A study fit reads the
 target times, restricted horizons and arms from the estimand, and the rest from the method through
 `continuous_kwargs`. `causes` and `tilt` are reachable only on the class. The label reads a
 supported configuration as the registered studies measured it: the settings of
-`MEASURED_DEFAULTS` (`cleverly.survival.result`), the default libraries and treatment learner, and
-the conditions [Evidence](#evidence) states. `tests/unit/test_continuous_survival_settings_table.py`
+`MEASURED_DEFAULTS` (`cleverly.survival.result`) and the conditions [Evidence](#evidence) states.
+The label does not read the learners: the analyst judges the hazard, censoring and treatment
+learners on their own data. `tests/unit/test_continuous_survival_settings_table.py`
 rebuilds the first four columns from the code.
 
 | setting | default | on a study fit, from | read by the label | what it sets |
@@ -655,9 +656,9 @@ rebuilds the first four columns from the code.
 | `cross_fit` | `True` | the method | yes | out-of-fold nuisances; an in-sample fit is supported only in the variance study's in-sample cell |
 | `n_folds` | `10` | the method | yes | the cross-fitting folds |
 | `learner_folds` | `5` | the method | yes | the folds of each nuisance's model selection |
-| `hazard_library` | `None` | the method | yes | the cause hazard learners; see [hazard learners](#hazard-learners) |
-| `censoring_library` | `None` | the method | yes | the censoring hazard learners |
-| `treatment_learner` | `None` | the method | yes | the treatment model |
+| `hazard_library` | `None` | the method | no | the cause hazard learners; see [hazard learners](#hazard-learners) |
+| `censoring_library` | `None` | the method | no | the censoring hazard learners |
+| `treatment_learner` | `None` | the method | no | the treatment model |
 | `norm` | `"covariance"` | the method | yes | the inner product of the universal submodel (`"covariance"`, `"variance"`, `"euclidean"`) |
 | `g_bounds` | `"auto"` | the method | yes | the lower bound on $\pi(a \mid L)\, S_c(u^- \mid a, L)$ |
 | `max_iter` | `500` | the method | yes | the cap on accepted steps of the walk |
@@ -713,8 +714,7 @@ a draw as a lost replicate. The withheld bootstrap warns and returns the fit, an
 The registered study [continuous-time survival TMLE](method-evidence/continuous-time-survival.md)
 gates the default cross-fitted fit at n = 1,000 on one law with two causes, at the median and the
 upper quartile of the observed event times. An estimate reads `supported` when its fit matches
-that configuration: cross-fitted (see below for in-sample fits), the default libraries and settings,
-two causes (see below for one and three), a risk or a
+that configuration: cross-fitted (see below for in-sample fits), the default settings, two causes (see below for one and three), a risk or a
 risk difference, at a time by which 40% to 85% of the observed events of any cause have happened
 (`cleverly.survival.result.continuous_survival_support`), and the two floors of the switched-variance
 study below. Its record was regenerated under the switched default: all 12 primary rows pass, with

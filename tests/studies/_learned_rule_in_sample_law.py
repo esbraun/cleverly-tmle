@@ -222,15 +222,15 @@ LEARNERS: dict[str, type] = {
     "interpolating": ClippedInterpolatingTree,
 }
 FAMILIES: dict[str, dict[str, str]] = {
-    "declared": {"outcome_learner_family": "parametric", "treatment_learner_family": "parametric"},
+    "declared": {"outcome_learner_family": "donsker", "treatment_learner_family": "donsker"},
     "without_w1_main": {
-        "outcome_learner_family": "parametric",
-        "treatment_learner_family": "parametric",
+        "outcome_learner_family": "donsker",
+        "treatment_learner_family": "donsker",
     },
-    "drop_w1": {"outcome_learner_family": "parametric", "treatment_learner_family": "parametric"},
+    "drop_w1": {"outcome_learner_family": "donsker", "treatment_learner_family": "donsker"},
     "interpolating": {
         "outcome_learner_family": "adaptive",
-        "treatment_learner_family": "parametric",
+        "treatment_learner_family": "donsker",
     },
 }
 

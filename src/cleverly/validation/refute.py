@@ -2111,9 +2111,12 @@ def _classification_only_learner(learner: Any) -> Any | None:
     """Return a saved learner only when it has no regression-capable route."""
     if learner is None:
         return None
-    from sklearn.base import is_classifier
+    from ..learners._fitting import estimator_type
 
-    if getattr(learner, "task", None) == "classification" or is_classifier(learner):
+    if (
+        getattr(learner, "task", None) == "classification"
+        or estimator_type(learner) == "classifier"
+    ):
         return learner
     library = getattr(learner, "library", None)
     if library is None:

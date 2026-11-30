@@ -416,12 +416,24 @@ condition, though it still needs $L_2$ consistency. It is the default for `TMLE`
 not for every estimator: the C-TMLE selection uses its own folds, and the sequential baselines fit
 in sample.
 
-The package decides "data-adaptive" by exact class (`learner_family` in `src/cleverly/_support.py`).
-A learner is parametric when its class is exactly `LogisticRegression`, `LinearRegression` or
-`GLM`, or declares `cleverly_learner_family = "parametric"`. Every other learner is adaptive,
-`Ridge`, `LogisticRegressionCV`, any subclass and the default library included. On the $t$ tier
-below, `nuisance_family` also counts as parametric a `SuperLearner` whose candidates are all
-parametric, and a `Pipeline` of fixed-basis transforms before a parametric step.
+The package reads one property of a learner, whether its class is Donsker
+(`nuisance_class` in `src/cleverly/_support.py`). It returns one of four values:
+
+| value | the learner |
+| --- | --- |
+| `parametric` | exactly `LogisticRegression`, `LinearRegression` or `GLM`, or a class that declares `cleverly_learner_family = "parametric"`: a fit that solves a regular score equation |
+| `donsker` | a penalized or penalty-selecting generalized linear model on a fixed design (`LassoCV`, `RidgeCV`, `LogisticRegressionCV`, `ElasticNetCV` and their kin, `L1Logistic`, `ParametricMechanism`, `ParametricOutcome`), a `Pipeline` of fixed-basis transforms (`SplineTransformer` among them) before a parametric or Donsker step, a `SuperLearner` or tuple whose members all read `parametric` or `donsker`, or a class that declares `cleverly_learner_family = "donsker"` |
+| `known` | a class that declares `cleverly_learner_family = "known"` or `cleverly_density = "known"`, so it returns the law's exact function |
+| `adaptive` | every other learner, the default library included |
+
+A fixed-dimension linear class with bounded coefficients is Donsker, and so is a finite union or
+convex hull of Donsker classes (van der Vaart and Wellner 1996, Sections 2.6 and 2.10). Selection
+among finitely many such candidates keeps the class. The value is read from the class or a declared
+marker, never from a measurement of the learner. The library does not certify nuisance learners:
+the analyst judges the rate condition on their own data. Two readers use the value. A theory gate
+reads whether the class is `donsker` (`donsker()`), and the stacked-score sites read only whether
+it is `parametric` (`learner_family`): the cluster jackknife, `AdaptiveIPTW` and the `G29` rows,
+whose interval comes from finite-dimensional estimating equations.
 
 The package applies these conditions to the support label of every estimator only on a clustered
 fit on the $t$ tier, from its interval floor to 39 positive-mass clusters. There, an in-sample fit
@@ -432,46 +444,44 @@ and `_adaptive_qualifiers` in `src/cleverly/_support.py`; [few clusters](inferen
 states the rule).
 
 Some fits read the learner at any cluster count. `AdaptiveIPTW` ([adaptive IPTW](adaptive-iptw.md#contract))
-and the learned rule fitted on all rows ([learned rules](point-treatment-tmle.md#learned-rules),
-"One rule fitted on all rows") read `learner_family` in their support keys: an adaptive learner
-there matches no support row, so the fit reads experimental. Some support rows also pin the
-learner class: the parametric g-formula rows require `GLM`, and the ratio-trim rows require
-`LinearRegression`, so a fit with another class matches none of them (`SupportRow.matches`;
-`src/cleverly/_support_rows.py` declares the rows). Apart from the density-route policy fits
-below, every other fit off the $t$ tier keeps its row's label whatever learner it uses, so the
-rate and Donsker conditions are the analyst's to judge.
+reads `learner_family` in its support key, and the learned rule fitted on all rows
+([learned rules](point-treatment-tmle.md#learned-rules), "One rule fitted on all rows") reads
+`donsker` or `adaptive` for each learner, the Donsker condition C5a. An adaptive learner there
+matches no support row, so the fit reads experimental. Only the `G29` rows name learner classes
+(`SupportRow.stacked_score_learners`), because their stacked score needs the parametric class.
+Every other fit keeps its row's label whatever learner it uses, and each row's `limits` name the
+learner its study measured.
 
 An in-sample point policy fit of a continuous dose on the density route reads
-`density_learner_family`. It is `known` when the treatment learner's class declares
-`cleverly_density = "known"`, meaning the learner returns the law's exact density, as the oracle
-learners of the shift studies do; otherwise it is the learner's family. The shift rows give the
-method the exact density and declare `known`, so a fit that learns its density matches none of them
-and reads experimental, with the shift row as the nearest. A user who passes the true density may
-declare it the same way.
+`density_learner_family`: `known` when the treatment learner returns the law's exact density, as
+the oracle learners of the shift studies do; `donsker` when a learned density reads `parametric`
+or `donsker`; `adaptive` otherwise. Knowing the density and estimating it are different fits, so
+the shift rows declare `known` and a fit that learns its density reads experimental there, with
+the shift row as the nearest. A user who passes the true density may declare it with
+`cleverly_density = "known"`. A covered learned density rests on the product-rate condition. Its
+SE is conservative only for a parametric MLE density with a misspecified outcome model, where the
+influence function is the efficient one minus its projection on the density's tangent space.
 
-A longitudinal policy fit with the TMLE or SDR engine reads the density learner too when its
-ratio is on the density route and some treatment node is continuous or mixed
-(`longitudinal_key`). In sample it reads `density_learner_family`, and out of fold it reads
-`density_learner_signature` and the bin count, as the point fit does. Most of these rows give the
-method the exact dose density, so they declare `known`; out of fold that is the signature `known`
-on the 320 bins the studies fit at n = 2,000. The pricing rows `G40.tau2`,
-`G40.tau3` and `G40.tau5` and the hazard row `G61.density` fit a correctly specified density with
-finitely many parameters on the data, a logistic hazard on a fixed spline basis and a (truncated)
-Gaussian location model, whose classes declare `cleverly_learner_family = "parametric"`. Those rows declare
-`parametric`, so an adaptive density learner reads experimental on them, and a parametric one
-matches them, its specification being the analyst's to judge. A fit that
-learns its density matches no exact-density row, and
-`tests/unit/test_support_rows.py` swaps the density on each kind of row to check that the fit
-leaves it.
+A longitudinal policy fit with the TMLE or SDR engine reads the density learner too when its ratio
+is on the density route and some treatment node is continuous or mixed (`longitudinal_key`). In
+sample it reads `density_learner_family`. Most of these rows give the method the exact dose
+density, so they declare `known`. The pricing rows `G40.tau2`, `G40.tau3` and `G40.tau5` and the
+hazard row `G61.density` fit a correctly specified density with finitely many parameters, a
+logistic hazard on a fixed spline basis and a (truncated) Gaussian location model, so they declare
+`donsker`: any learned density that reads `donsker` matches them, its specification being the
+analyst's to judge, and an adaptive one reads experimental. `tests/unit/test_support_rows.py`
+swaps the density on each kind of row to check that the fit leaves it.
 
-A cross-fitted point density-route fit does not read the family: the
+Out of fold, the point and longitudinal keys read the density learner as `known` or `learned`
+(`density_learner_kind`; the default treatment learner reads `learned`) and the bin setting
+(`density_bins_reading`: the declared count, or `rule` when it is unset). The cross-fitted
+exact-density rows keep the 320 bins their studies fit at n = 2,000. The
 [learned-density study](method-evidence/point-shift-learned-density.md) measured a cross-fitted
-additive shift whose density is a regularized `HistGradientBoostingClassifier` on 40 bins. Out
-of fold the key reads the density learner's class and every setting but its seed
-(`density_learner_signature`) and the bin count, so only a fit with exactly that learner and bin
-count matches the study's row; the row's limits name what it does not read, among them the outcome
-learner and the policy kind. The same study found the in-sample learned interval narrow, covering
-0.8967 for a `+1.0` shift.
+additive shift with a regularized `HistGradientBoostingClassifier` density on 40 bins, and its row
+covers any learned density on 40 bins. Its limits state that a default-settings booster on the same
+law reported a mean SE 3.91 times its empirical SD
+([the probe](point-treatment-tmle.md#modified-treatment-policies)). The same study found the in-sample learned
+interval narrow, covering 0.8967 for a `+1.0` shift.
 
 The rate at which a density ratio read from the binned density converges is the package's own
 argument, measured by the witnesses and the density-tails study, and not a published theorem

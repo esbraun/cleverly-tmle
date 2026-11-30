@@ -262,14 +262,24 @@ class TestEachRowRefusesBeforeAnyLearner:
     def test_the_in_sample_fit_is_no_row(self) -> None:
         """``cross_fit=False`` fits the full-sample rule's value (X11 (a)), keyed and experimental.
 
-        The helper's outcome learner is a ``Pipeline``, which keys ``adaptive``, so T43, the
-        row of parametric in-sample learners, does not cover it.
+        A tree outcome learner keys ``adaptive``, so T43, the row of Donsker in-sample learners,
+        does not cover it.
         """
-        result = support.fit(cross_fit=False, cv_evaluation=False)
+        result = support.fit(
+            cross_fit=False, cv_evaluation=False, outcome_learner=support.adaptive_learner()
+        )
         assert result.extra["learned_rule"].scheme == "in_sample"
         assert result.config.support_key.splitting == ("in_sample",)
         assert dict(result.config.support_key.options)["outcome_learner_family"] == "adaptive"
         assert result.estimates[support.NAME].support.label == "experimental"
+
+    def test_the_in_sample_fit_with_the_polynomial_pipeline_reads_t43(self) -> None:
+        """The helper's fixed-basis logistic pipeline keys ``donsker``, so T43 covers it."""
+        result = support.fit(cross_fit=False, cv_evaluation=False)
+        options = dict(result.config.support_key.options)
+        assert options["outcome_learner_family"] == "donsker"
+        assert options["treatment_learner_family"] == "donsker"
+        assert result.estimates[support.NAME].support.row == "T43"
 
     def test_the_in_sample_bootstrap_keeps_the_in_sample_target(self) -> None:
         """The bootstrap row stays in sample, and its remedy keeps the caller's target."""
@@ -448,7 +458,7 @@ def _method_as_written(message: str) -> CrossFitting:
     return eval(METHOD_REMEDY, {"CrossFitting": CrossFitting})
 
 
-def _study_fit(cross_fitting: CrossFitting) -> Any:
+def _study_fit(cross_fitting: CrossFitting, outcome_learner: Any = None) -> Any:
     """Fit ``LearnedRuleValue`` in a study, under ``cross_fitting``."""
     study = CausalStudy(
         support.law_frame(),
@@ -456,7 +466,7 @@ def _study_fit(cross_fitting: CrossFitting) -> Any:
     )
     method = TMLEMethod(
         models=ModelSpec(
-            outcome_learner=support.outcome_learner(),
+            outcome_learner=outcome_learner or support.outcome_learner(),
             treatment_learner=support.treatment_learner(),
         ),
         cross_fitting=cross_fitting,
@@ -762,8 +772,8 @@ class TestTheStudyRefusesTheSameRows:
         assert np.isfinite(result.estimates[support.NAME].psi)
 
     def test_the_in_sample_method_fits_the_full_sample_rule(self) -> None:
-        """``CrossFitting(enabled=False)`` is no row: it fits the full-sample rule's value."""
-        result = _study_fit(CrossFitting(enabled=False))
+        """``CrossFitting(enabled=False)`` fits the full-sample rule's value; a tree is no row."""
+        result = _study_fit(CrossFitting(enabled=False), support.adaptive_learner())
         assert result.extra["learned_rule"].scheme == "in_sample"
         assert result.estimates[support.NAME].support.label == "experimental"
 
