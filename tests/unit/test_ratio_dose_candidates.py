@@ -444,6 +444,12 @@ def test_the_route_warns_for_a_classifier_with_ungrouped_inner_folds() -> None:
 
     with pytest.warns(UserWarning, match="cross-validates internally"):
         _route(LogisticRegressionCV(cv=3))
+    with pytest.warns(UserWarning, match="cross-validates internally"):
+        _route(
+            SuperLearner(
+                library=[("cv", LogisticRegressionCV(cv=3))], task="classification", n_folds=2
+            )
+        )
     with warnings.catch_warnings():
         warnings.simplefilter("error", UserWarning)
         _route(LogisticRegression())
