@@ -131,8 +131,11 @@ wider band is never the fix.  A red consistent robustness cell withdraws its cla
 contract.  A must-fail control that passes is a design defect: it is redesigned from a
 recomputed prediction.  The ``g + q`` and ``q + p`` pairs have no must-fail cell: each is carried
 by the exact-law pins of :mod:`tests.unit.test_remainder_mediation` and a reading (``g1+q3``,
-``q3+p1``), and the contract states each as not robust in theory and not visible at n = 2000.  A reading has no
-colour.  Study cost never justifies a weaker option.
+``q3+p1``), and the contract states each as not robust in theory and not visible at n = 2000.
+Since the static-2 engine pilot demoted ``g2+b1`` (:data:`PILOT_DEMOTED`), ``S`` has no must-fail
+``g + b`` cell either: it is carried by the exact-law pin, the ``g2+b1`` reading (prediction
+-0.40 on iie) and ``S0`` ``g2+b4``, and the contract states it as plan 5.3 says.  A reading has
+no colour.  Study cost never justifies a weaker option.
 
 Every red cell is diagnosed before it is routed.  A defect (an algorithm or design bug, an
 inconsistent estimator) is fixed and re-run under a fresh declaration commit.  A red with no
@@ -148,12 +151,22 @@ the repeat run.  For each family:
   nonparametric bound (SE/eff about 0.97 to 0.99 on review 9's paired draws, drawn with
   correctly specified ``h`` and ``r`` and the static-1 per-arm spline ``u`` and ``v``; the run
   fits the class of 5.3).  A red rung means the reported SE is not near the efficient SD at
-  that n.  The gated
-  arm's paired draws exist only at n = 2000 and 8000, so the ``__n_500`` rows' prediction is
-  the engine pilot's n = 500 rung (``mediation_static_pilot.RUNG_CSV``), which the declaration
-  commit quotes.  At n = 500 alone, with 2000 and 8000 green, a red rung is read as a
-  finite-sample limit of the learners; at a larger n it withdraws the efficiency claim for
-  ``S`` and is diagnosed as a learner-rate or variance defect.
+  that n.  The gated arm's paired draws exist only at n = 2000 and 8000, so the ``__n_500``
+  rows' prediction is the engine pilot's n = 500 rung (``mediation_static_pilot.RUNG_CSV``),
+  which the declaration commit quotes.  The designed pass, with the static-2 readings as the
+  truth: each gated rung needs a 99% coverage lower end of at least 0.90 at R = 1,000, which
+  ``S`` iie at n = 2000 (coverage 0.937, the confirmed calibration row) meets with 0.949, ide
+  with 0.998, ite with 0.999 and the n = 8000 rows with about 1, so the family passes with
+  about 0.946, below 0.95 from the documented limitation of law ``S`` alone.  No replication is
+  bought to clear it.  A red ``S`` iie or iie_rr rung at n = 2000 is published red and
+  withdraws the efficiency claim for that effect; when its coverage interval contains 0.937
+  and the effect's calibration row reads calibrated, it is read against the limitation of law
+  ``S`` (5.1, :data:`DIAGNOSED`), not as a learner-rate defect.  At n = 500 alone, with 2000
+  and 8000 green, a red rung is read as a finite-sample limit; any other red rung withdraws the
+  efficiency claim for ``S`` and is diagnosed as a variance defect.
+- the primary phase (:data:`PRIMARY_REPLICATES` draws of the truth cell on ``S`` and ``S0``) is
+  gated on the same coverage floor; with ``S`` iie at 0.937 it passes with 0.983.  A red ``S``
+  iie primary row is read as the n = 2000 rung above.
 - ``root_n_rate``: a slope outside its band means the SE or the error does not shrink at root
   n.  It withdraws the root-n claim for ``S`` and is diagnosed against the learners' rate
   condition and the calibration rows of ``S``.
@@ -264,8 +277,8 @@ SHARED_FITS = {"q3+L1u": "q3"}
 #: the correctly specified pseudo-regression class fitted on the grid (rev 8.6): the projection
 #: onto the true pseudo-regressions' span, which is the exact conditional mean whenever the
 #: cell's ``b`` and ``q`` are correct (a consistent ``b`` or ``q3`` cell's limit is 0 by
-#: robustness, not because the fit is exact).  The Lemma-1 arm fits its own class.  Every cell not listed is 0.00.  The design test
-#: recomputes each on the law's quadrature with the engine.
+#: robustness, not because the fit is exact).  The Lemma-1 arm fits its own class.  Every cell
+#: not listed is 0.00.  The design test recomputes each on the law's quadrature with the engine.
 LIMITS = {
     "S": {
         "g2+b1": (0.33, -0.44, 0.08),
@@ -321,38 +334,65 @@ PILOT_DEMOTED: frozenset[tuple[str, str]] = frozenset({("S", "g2+b1")})
 #: a flag or a confirmed departure with no entry, an empty entry and an entry the pilot no
 #: longer flags or confirms.
 _S_LIMITATION = (
-    "the documented finite-sample limitation of law S (plan rev 8.9 5.1): the heavy-tailed "
-    "influence curve that the mediator density ratio p(m | a*, w) / p(m | a', z, w) gives every "
-    "row through theta(1,0), since Z shifts M2 by 0.6 on top of A's 0.5 (static-1 diagnosis.md, "
-    "sections 4 and 6: kurtosis 1,093 for theta(1,0) and 2,751 for iie); with correctly "
-    "specified h and r the pooled 3,500 fresh draws read S iie coverage 0.936 and iie_rr 0.937 "
-    "(review 9 pool_state.txt), and static-1 found the IC-based SE 5 to 6% "
-    "below the efficient SD on these rows, with the one-step on the same fits calibrated, so no "
-    "code defect (rows/X5/pilots/static-1/diagnosis.md, diagnosis-review.md section 1).  On the "
-    "16,000 static-2 draws the empirical SD is 1.3 to 1.6% above the efficient SD and the RMS SE "
-    "matches it, so the shortfall is the mean SE, pulled down by the draws that miss the tail.  "
+    "The documented finite-sample limitation of law S (plan rev 8.9 5.1).  Law S's influence "
+    "curve is heavy-tailed through theta(1,0): the mediator density ratio p(m | a*, w) / "
+    "p(m | a', z, w) grows in M2, since Z shifts M2 by 0.6 on top of A's 0.5 (the grid IC D at "
+    "the truth has kurtosis 1,093 for theta(1,0) and 2,751 for iie; static-1 diagnosis.md "
+    "sections 4 and 6).  With correctly specified h and r the pooled 3,500 fresh draws read S "
+    "iie coverage 0.936 and iie_rr 0.937 (review 9 pool_state.txt).  Static-1's low IC "
+    "variance belonged to the pooled submodel (rows/X5/pilots/static-1/diagnosis-review.md "
+    "sections 2 and 3) and the weighted submodel fixed it: on the 16,000 static-2 draws the "
+    "RMS SE matches the empirical SD within 0.6%, so the IC variance is unbiased.  "
 )
+
+
+def _s_diagnosis(row: str, numbers: str, refusal: str, prediction: str) -> str:
+    return (
+        f"Confirmed at stage 2 (16,000 draws): {row}.  "
+        + _S_LIMITATION
+        + numbers
+        + "  The coverage gap comes from a right-skewed SE that varies with the draw, and the "
+        "draws with the smaller SE under-cover.  The pure-IC Wald interval sampling the "
+        "same tail covers 0.948 (diagnosis-review.md section 1), so the tail alone does not "
+        "explain the gap; the remainder is a finite-sample effect of the targeted estimator "
+        "under law S's density ratios, its mechanism not established, and no code defect is "
+        "known.  " + refusal + prediction
+    )
+
+
 DIAGNOSED: dict[tuple[str, str, str], str] = {
-    ("S", "truth", "iie"): (
-        "Confirmed at stage 2 (16,000 draws): SE ratio 0.968, coverage 0.937.  "
-        + _S_LIMITATION
-        + "Outside the refusal region: the family-wise SE-ratio interval (0.948, 0.987) does "
-        "not lie wholly below 0.952, and the coverage interval (0.931, 0.943) not wholly below "
-        "0.9279, so the row goes to the run and is read by 5.1 against the prediction 0.936."
+    ("S", "truth", "iie"): _s_diagnosis(
+        "SE ratio 0.968, coverage 0.937",
+        "Here SD/eff 1.016, mean SE/eff 0.983, RMS SE/SD 1.000, the SE's CV 0.26 and its median "
+        "0.928 of efficient.  Coverage with each draw's SE is 0.937, with one SE at the mean SE "
+        "0.943 and with one SE at the RMS SE 0.951, so about half the gap is the low mean and "
+        "half the dispersion; the half of the draws with the smaller SE covers 0.910.",
+        "Outside the refusal region: the family-wise SE-ratio interval (0.948, 0.987) does not "
+        "lie wholly below 0.952, and the coverage interval (0.931, 0.943) not wholly below "
+        "0.9279, so the row goes to the run, ",
+        "which reads it by 5.1 against the prediction 0.936.",
     ),
-    ("S", "truth", "iie_rr"): (
-        "Confirmed at stage 2 (16,000 draws): SE ratio 0.967, coverage 0.938.  "
-        + _S_LIMITATION
-        + "Outside the refusal region: the family-wise SE-ratio interval (0.946, 0.987) does "
-        "not lie wholly below 0.952, and the coverage interval (0.932, 0.944) not wholly below "
-        "0.9279, so the row goes to the run and is read by 5.1 against the prediction 0.937."
+    ("S", "truth", "iie_rr"): _s_diagnosis(
+        "SE ratio 0.967, coverage 0.938",
+        "Here SD/eff 1.016, mean SE/eff 0.982, RMS SE/SD 0.994, the SE's CV 0.24 and its median "
+        "0.935 of efficient.  Coverage with each draw's SE is 0.938, with one SE at the mean SE "
+        "0.942 and with one SE at the RMS SE 0.948; the half of the draws with the smaller SE "
+        "covers 0.923.",
+        "Outside the refusal region: the family-wise SE-ratio interval (0.946, 0.987) does not "
+        "lie wholly below 0.952, and the coverage interval (0.932, 0.944) not wholly below "
+        "0.9279, so the row goes to the run, ",
+        "which reads it by 5.1 against the prediction 0.937.",
     ),
-    ("S", "truth", "theta10"): (
-        "Confirmed at stage 2 (16,000 draws): SE ratio 0.979, coverage 0.942.  "
-        + _S_LIMITATION
-        + "Outside the refusal region: the family-wise SE-ratio interval (0.960, 0.999) does "
-        "not lie wholly below 0.952, and the coverage interval (0.936, 0.948) not wholly below "
-        "0.9279, so the row goes to the run and is read by 5.1."
+    ("S", "truth", "theta10"): _s_diagnosis(
+        "SE ratio 0.979, coverage 0.942",
+        "Here SD/eff 1.013, mean SE/eff 0.992, RMS SE/SD 0.997, the SE's CV 0.19 and its median "
+        "0.952 of efficient.  Coverage with each draw's SE is 0.942, with one SE at the mean SE "
+        "0.946 and with one SE at the RMS SE 0.949; the half of the draws with the smaller SE "
+        "covers 0.918.",
+        "Outside the refusal region: the family-wise SE-ratio interval (0.960, 0.999) does not "
+        "lie wholly below 0.952, and the coverage interval (0.936, 0.948) not wholly below "
+        "0.9279, so the row goes to the run, ",
+        "which reads it by 5.1.",
     ),
 }
 #: The calibration family's designed pass at R = 8,000 and c = 0.572 when its 27 rows' true SE
@@ -399,6 +439,7 @@ NECESSITY = {"S": ("ide", "iie"), "S0": ("nde", "nie")}
 NECESSITY_CELL = "b3"
 #: The primary phase: the truth cell on ``S`` and ``S0`` (the comparator's laws).
 PRIMARY_REPLICATES = 1_200
+PRIMARY_N = N
 PRIMARY_LAWS = ("S", "S0")
 
 #: The fresh pilot's seed root (plan 5.3, "Seed streams"): design review static-1 already drew

@@ -26,13 +26,14 @@ runs the fixed path's extended pilot of named cells on its own stream, 4,000 dra
 
 The ``calibration`` mode runs the extended truth-cell pilot, which every declaration owes: the
 truth cell of all four laws, replicates 0 to 3,999 of the stream ``"x5s-calpilot"``, 16,000
-fits and about 4.1 CPU-h (plan 5.1). ``calibration-followup --laws ...`` runs replicates 4,000 to 15,999 of the same stream on
-the laws that :func:`~tests.studies.mediation_static_sizing.followup_laws` names, so those
-laws are re-read on 16,000 pooled draws (12,000 fits a law, about 3.1 CPU-h a law at the rate
-of plan 5.3).  ``summarize-calibration`` writes both stages to
-:data:`CALIBRATION_EXTENDED_CSV` (column ``stage``: 1 for the first 4,000 draws of every law, 2
-for the 16,000 of a followed-up law), which ``classify`` reads in place of the engine pilot's
-calibration rows, and only when every row holds its full count of draws and refusals.
+fits and about 4.1 CPU-h (plan 5.1). ``calibration-followup --laws ...`` runs replicates
+4,000 to 15,999 of the same stream on the laws that
+:func:`~tests.studies.mediation_static_sizing.followup_laws` names, so those laws are re-read
+on 16,000 pooled draws (12,000 fits a law, about 3.1 CPU-h a law at the rate of plan 5.3).
+``summarize-calibration`` writes both stages to :data:`CALIBRATION_EXTENDED_CSV` (column
+``stage``: 1 for the first 4,000 draws of every law, 2 for the 16,000 of a followed-up law),
+which ``classify`` reads in place of the engine pilot's calibration rows, and only when every
+row holds its full count of draws and refusals.
 
 Every pilot draw comes from ``stream_seed(STUDY, "x5s-pilot/<root>", law, "pilot", r)``, an
 extended draw from ``"x5s-extpilot/<root>"`` with the cell in place of ``"pilot"``, and a
