@@ -6905,7 +6905,8 @@ class SensitivityFacade(_CapabilityFacade):
         that names one reads
         :func:`~cleverly.sensitivity.marginal.marginal_estimand_refusal` at it, which the call
         raises from: an estimate whose status withholds the interval, or that carries
-        ``"few_cluster_estimand_plugin"``, reads ``unavailable`` with the call's sentence.
+        ``"few_cluster_estimand_plugin"`` or ``"unmeasured_estimand_plugin"``, reads
+        ``unavailable`` with the call's sentence.
         """
         from .sensitivity.marginal import marginal_estimand_refusal
 

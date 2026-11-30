@@ -1319,38 +1319,55 @@ def test_the_arm_mean_floor_refuses_an_incomplete_grid():
 
 
 def test_the_estimand_floor_reads_the_arm_mean_map(monkeypatch):
-    """X54 plan rev 2.4, 3.1: ``estimand_floor`` reads an arm mean's floor from
-    ``ARM_MEAN_INTERVAL_FLOORS`` (the registered one first) and every other estimate's default.
-    A primary red arm mean at
-    20 is held below an arm-mean floor of 25, and one at 10 is unowned at or above a floor of 8.
-    The S-a primary publishes both ``LTMLE`` arm means."""
+    """X54 (l): ``estimand_floor`` reads an arm mean's floor from its kind's entry in
+    ``POINT_ESTIMAND_FLOORS`` or, on the family's measured design,
+    ``LONGITUDINAL_ESTIMAND_FLOORS`` (the registered one first), and 40 for every other estimate.
+    A primary red arm mean at 20 is held below an arm-mean floor of 25, and one at 10 is unowned
+    at or above a floor of 8. The S-a primary publishes both ``LTMLE`` arm means."""
     target = study_a.LTMLE_TARGET
-    registered_floor = _inference_status.ARM_MEAN_INTERVAL_FLOORS["ltmle_in_sample"]
+    key = ("ltmle_in_sample", _inference_status.IN_SAMPLE_LTMLE_DESIGN, "arm_mean_always_never")
+    registered_floor = _inference_status.LONGITUDINAL_ESTIMAND_FLOORS[key]
     assert floor.estimand_floor("ltmle_in_sample", "ey_regimen[never]", target) == registered_floor
-    assert floor.estimand_floor("ltmle_in_sample", "ey_regimen[once]", target) == 20
-    monkeypatch.setattr(
-        _inference_status,
-        "ARM_MEAN_INTERVAL_FLOORS",
-        types.MappingProxyType({"ltmle_in_sample": 25, "tmle_in_sample": 8}),
-    )
+    assert floor.estimand_floor("ltmle_in_sample", "ey_regimen[once]", target) == 40
+
+    def ship(longitudinal: int, point: int | None = None) -> None:
+        monkeypatch.setattr(
+            _inference_status,
+            "LONGITUDINAL_ESTIMAND_FLOORS",
+            types.MappingProxyType(
+                {**_inference_status.LONGITUDINAL_ESTIMAND_FLOORS, key: longitudinal}
+            ),
+        )
+        if point is not None:
+            monkeypatch.setattr(
+                _inference_status,
+                "POINT_ESTIMAND_FLOORS",
+                types.MappingProxyType(
+                    {
+                        **_inference_status.POINT_ESTIMAND_FLOORS,
+                        ("tmle_in_sample", "arm_mean"): point,
+                    }
+                ),
+            )
+
+    ship(25, 8)
     read = floor.estimand_floor
+    cross_fitted = _inference_status.LONGITUDINAL_ESTIMAND_FLOORS[
+        ("ltmle_cross_fitted", _inference_status.CROSS_FITTED_LTMLE_DESIGN, "arm_mean_always_never")
+    ]
     for arm in floor.LTMLE_ARM_MEANS:
         assert read("ltmle_in_sample", arm, target) == 25
-        assert read("ltmle_cross_fitted", arm, target) == 20
-    assert read("ltmle_in_sample", "ey_regimen[once]", target) == 20
+        assert read("ltmle_cross_fitted", arm, target) == cross_fitted
+    assert read("ltmle_in_sample", "ey_regimen[once]", target) == 40
     assert read("ltmle_in_sample", target, target) == CLUSTER_INTERVAL_FLOORS["ltmle_in_sample"]
     for arm in ("ey0", "ey1"):
         assert read("tmle_in_sample", arm, "ate") == 8
         assert read("tmle_stacked", arm, "ate") == 10
-    assert read("tmle_in_sample", "att", "ate") == 10
+    assert read("tmle_in_sample", "att", "ate") == 40
     settings = {"family": "ltmle_in_sample", "measured": target}
     held = floor.primary_owners(_red("ey_regimen[never]"), clusters=20, **settings)
     assert held == {"cleverly/s/ey_regimen[never]": (floor.RED_OWNER, floor.FINITE_SAMPLE_READING)}
-    monkeypatch.setattr(
-        _inference_status,
-        "ARM_MEAN_INTERVAL_FLOORS",
-        types.MappingProxyType({"ltmle_in_sample": 8}),
-    )
+    ship(8)
     unowned = floor.primary_owners(_red("ey_regimen[never]"), clusters=10, **settings)
     assert unowned == {"cleverly/s/ey_regimen[never]": None}
     path = _committed(study_a, "performance-tests.csv")
@@ -1851,12 +1868,7 @@ def test_the_redeclared_runs_reproduce_the_shipped_floors_and_owners():
     }
     for slug in ("few-cluster-arm-means", "few-cluster-arm-means-cross-fitted-ltmle"):
         for family, value in floors[slug].items():
-            default = (
-                _inference_status.DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS
-                if family.startswith("ltmle")
-                else _inference_status.DEFAULT_POINT_INTERVAL_CLUSTERS
-            )
-            assert _inference_status.ARM_MEAN_INTERVAL_FLOORS.get(family, default) == value, family
+            assert floor.estimand_floor(family, _ARM_OF[family], "") == value, family
     for slug, rows in owners.items():
         assert None not in rows.values(), f"{slug}: a red has no owner"
         reds = set(_summary_of(_STUDY_OF[slug]).query("not passed")["cell"])
@@ -1900,3 +1912,12 @@ def _study_modules():
 
 
 _STUDY_OF = _study_modules()
+#: An arm mean each floor family's study reads, by family.
+_ARM_OF = {
+    "tmle_in_sample": "ey1",
+    "tmle_stacked": "ey1",
+    "tmle_fold_evaluated": "ey1",
+    "drtmle_cross_fitted_known_mechanism": "ey1",
+    "ltmle_in_sample": "ey_regimen[always]",
+    "ltmle_cross_fitted": "ey_regimen[always]",
+}

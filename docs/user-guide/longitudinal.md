@@ -373,9 +373,9 @@ reports no interval.
 How few clusters an interval can rest on depends on the estimate. Simulation studies measured this
 difference, on a cross-fitted fit with two time points, dropout and parametric models such as these,
 at every count from 4 clusters, so it reads `supported` here. They measured the mean under each of
-the two plans, which `RegimeMean` reports, from 9 clusters. With the default learner library, or
-for any other estimate such as a plan that depends on `L2`, the fit reads `experimental` below 20
-clusters. [Few clusters](../technical-reference/inference.md#few-clusters) gives the floor for each
+the two plans, which `RegimeMean` reports, from 9 clusters. With the default learner library the
+fit reads `experimental` below 20 clusters. Any other estimate, such as a plan that depends on
+`L2`, reads `experimental` below 40 clusters, because no study measured it with fewer. [Few clusters](../technical-reference/inference.md#few-clusters) gives the floor for each
 kind of fit, and the
 [few-cluster floor study](../technical-reference/method-evidence/few-cluster-floor-cross-fitted-ltmle.md)
 and the [plan-mean study](../technical-reference/method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md)

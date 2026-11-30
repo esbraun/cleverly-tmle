@@ -8,7 +8,7 @@ are those of :mod:`tests.studies.few_cluster_arm_means`, :mod:`tests.studies.few
 ``tests/unit/test_few_cluster_arm_means_design.py``. The record is in ``registered()``.
 
 **State: registered.** The declared run is committed here, and the floors it reads ship in
-``ARM_MEAN_INTERVAL_FLOORS``. The pilot
+the arm-mean entries of ``POINT_ESTIMAND_FLOORS`` and ``LONGITUDINAL_ESTIMAND_FLOORS``. The pilot
 (:mod:`tests.studies.few_cluster_floor_pilot`, on the ``"pilot"`` stream) wrote its tables here,
 and the study module holds the declaration: the gates, the floor rule, the R per family, the
 predicted reds, the shortfalls, the budget and the red-cell readings, owned by

@@ -1559,8 +1559,8 @@ which every count of its ladder passes.
 | in-sample `LTMLE` | lowered | 6 | `t_reference` at 4 and 5 on `equal10` and 4 on `unequal_informative` |
 
 Every cell of the family reads one contrast, so the floor certifies that contrast and no other
-estimate. The ATT, the ATC, the ratios and any other contrast keep the old floor, 10 for a point
-fit and 20 for `LTMLE`, and take `few_cluster_estimand_plugin` below it. The one arm-mean
+estimate. The ATT, the ATC, the ratios and any other contrast read 40, because no study measured
+them below 40 clusters, and take `unmeasured_estimand_plugin` below it (X54 (l)). The one arm-mean
 measurement below an old floor is the primary's: in-sample `LTMLE` at 10 clusters, where
 `ey_regimen[never]` covers 0.914 with a 99% lower end of 0.889 and SE ratio 0.887. The contrast
 covers 0.931 on the same draws. This rule and the primary's reading were added after the run, as
