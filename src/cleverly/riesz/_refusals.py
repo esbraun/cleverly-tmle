@@ -412,6 +412,7 @@ def direct_conditions(
     clustered: bool,
     repeats: int,
     policy_reasons: tuple[str, ...] = (),
+    missing_policy: bool = False,
 ) -> tuple[Refusal, ...]:
     """The conditions that label a direct fit experimental, in a fixed order (plan 6.4).
 
@@ -434,6 +435,8 @@ def direct_conditions(
     policy_reasons : tuple of str
         Why the declared policies are not a single covering piece
         (:func:`cleverly._support.riesz_policy_form`).
+    missing_policy : bool
+        Whether the fit is a modified treatment policy with a missing outcome.
 
     Returns
     -------
@@ -463,5 +466,9 @@ def direct_conditions(
         )
     if repeats > 1:
         texts.append("no registered study covers repeated cross-fitting splits of a direct fit.")
+    if missing_policy:
+        texts.append(
+            "no registered study covers a direct modified treatment policy with a missing outcome."
+        )
     texts.extend(f"{reason}." for reason in policy_reasons)
     return tuple(_condition(text) for text in texts)

@@ -6,6 +6,18 @@ clever covariate does. :class:`DirectRiesz` learns it by the minimum-distance La
 Chernozhukov, Newey and Singh (2022, equation (3.7)) and fits no mechanism.
 :class:`ProvidedRepresenter` takes arrays the caller computed. Each object validates its own
 declaration at construction, before any learner.
+
+The internal :class:`ComposedRepresenter` holds a fitted representer of one member as the
+components of each stage, stored innermost first, and forms the products the targeting reads
+(plan 2.1):
+
+.. code-block:: text
+
+    omega_observed[j] = prod(alpha[k], k = j..J-1)
+    omega_plugin[j]   = alpha_star[j] * prod(alpha[k], k = j+1..J-1)
+
+Only the current stage is evaluated at its intervention state; the outer stages keep the
+observed state, so ``omega_plugin`` is not the product of every ``alpha_star``.
 """
 
 from __future__ import annotations
@@ -16,11 +28,19 @@ from typing import Any, Literal
 
 import numpy as np
 
-from ..exceptions import MethodConfigurationError
+from .._typing import FloatArray
+from ..exceptions import DataError, MethodConfigurationError
 from ..learners.crossfit import SplitPlan
 from ._refusals import R_D2, R_P1
 
-__all__ = ["AnalyticRepresenter", "DirectRiesz", "ProvidedRepresenter", "Representer"]
+__all__ = [
+    "AnalyticRepresenter",
+    "Component",
+    "ComposedRepresenter",
+    "DirectRiesz",
+    "ProvidedRepresenter",
+    "Representer",
+]
 
 
 def _invalid(text: str) -> MethodConfigurationError:
@@ -286,3 +306,116 @@ class ProvidedRepresenter:
 
 #: A representer strategy of :class:`cleverly.RieszTMLEMethod`.
 Representer = AnalyticRepresenter | DirectRiesz | ProvidedRepresenter
+
+
+@dataclass(frozen=True)
+class Component:
+    """One factor of a stage representer, at the observed state and at the intervention states.
+
+    Parameters
+    ----------
+    name : str
+        What the factor is: ``"treatment"``, ``"observation"``, ``"censoring"``, or
+        ``"direct"`` for a learned representer, which is one factor.
+    observed : ndarray of shape (n,)
+        The factor at each row's observed state.
+    intervention : ndarray of shape (n, S)
+        The factor at the state of each of the ``S`` terms of the stage map.
+
+    Raises
+    ------
+    DataError
+        When a shape is wrong or a value is not finite.
+    """
+
+    name: str
+    observed: FloatArray
+    intervention: FloatArray
+
+    def __post_init__(self) -> None:
+        observed = np.asarray(self.observed, dtype=float)
+        intervention = np.asarray(self.intervention, dtype=float)
+        if intervention.ndim == 1:
+            intervention = intervention.reshape(-1, 1)
+        if observed.ndim != 1 or intervention.ndim != 2 or len(intervention) != len(observed):
+            raise DataError(
+                f"component {self.name!r}: observed is (n,) and intervention (n, S); got "
+                f"{observed.shape} and {intervention.shape}"
+            )
+        if not (np.all(np.isfinite(observed)) and np.all(np.isfinite(intervention))):
+            raise DataError(f"component {self.name!r} holds a non-finite value")
+        object.__setattr__(self, "observed", observed)
+        object.__setattr__(self, "intervention", intervention)
+
+
+@dataclass(frozen=True)
+class ComposedRepresenter:
+    """One member's fitted representer: the components of each stage, innermost first.
+
+    Stage ``j``'s representer ``alpha[j]`` is the product of its components at the observed
+    state and ``alpha_star[j]`` their product at each term's intervention state. The products
+    the targeting reads are formed here and nowhere else.
+
+    Parameters
+    ----------
+    components : tuple of tuple of Component
+        The components of each stored stage, innermost first.
+
+    Raises
+    ------
+    DataError
+        When a stage has no component, a name repeats within a stage, or the row counts
+        differ.
+    """
+
+    components: tuple[tuple[Component, ...], ...]
+
+    def __post_init__(self) -> None:
+        stages = tuple(tuple(stage) for stage in self.components)
+        if not stages or any(not stage for stage in stages):
+            raise DataError("a composed representer has at least one component per stage")
+        rows = {len(component.observed) for stage in stages for component in stage}
+        if len(rows) != 1:
+            raise DataError(f"the components of a composed representer differ in rows: {rows}")
+        for index, stage in enumerate(stages):
+            names = [component.name for component in stage]
+            if len(set(names)) != len(names):
+                raise DataError(f"stage {index}: component names repeat: {names}")
+            terms = {component.intervention.shape[1] for component in stage}
+            if len(terms) != 1:
+                raise DataError(f"stage {index}: the components differ in terms: {terms}")
+        object.__setattr__(self, "components", stages)
+
+    @property
+    def n_stages(self) -> int:
+        """The number of stages ``J``."""
+        return len(self.components)
+
+    def alpha(self, stage: int) -> FloatArray:
+        """``alpha[j]``: the product of stage ``j``'s components at the observed state."""
+        out = np.ones_like(self.components[stage][0].observed)
+        for component in self.components[stage]:
+            out = out * component.observed
+        return out
+
+    def alpha_star(self, stage: int) -> FloatArray:
+        """``alpha_star[j]``, shape ``(n, S)``: the product at each term's intervention state."""
+        out = np.ones_like(self.components[stage][0].intervention)
+        for component in self.components[stage]:
+            out = out * component.intervention
+        return out
+
+    def _outer(self, stage: int) -> FloatArray:
+        """``prod(alpha[k], k = j+1..J-1)``, the outer stages at the observed state."""
+        out = np.ones_like(self.components[stage][0].observed)
+        for outer in range(stage + 1, self.n_stages):
+            out = out * self.alpha(outer)
+        return out
+
+    def omega_observed(self, stage: int) -> FloatArray:
+        """``omega_observed[j] = prod(alpha[k], k = j..J-1)``, the residual's weight."""
+        return self.alpha(stage) * self._outer(stage)
+
+    def omega_plugin(self, stage: int) -> FloatArray:
+        """``omega_plugin[j] = alpha_star[j] * prod(alpha[k], k = j+1..J-1)``, shape ``(n, S)``."""
+        return self.alpha_star(stage) * self._outer(stage)[:, None]

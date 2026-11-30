@@ -584,7 +584,7 @@ def test_each_case_lands_on_its_catalog_row(label: str, expected: str) -> None:
 
 def test_the_built_rows_are_shipping_rows() -> None:
     assert adapters.BUILT <= SHIPPING
-    assert {"point-arm", "point-mtp"} == adapters.BUILT
+    assert {"point-arm", "point-arm-mar", "point-mtp", "point-mtp-mar"} == adapters.BUILT
     assert {"analytic", "direct"} == adapters.BUILT_STRATEGIES
 
 
@@ -691,7 +691,7 @@ def test_dropping_a_refused_row_never_makes_its_cases_available(
 
 @pytest.mark.parametrize(
     ("label", "expected"),
-    [("bin att", "R-G1"), ("long horizons", "R-X4"), ("missing outcome ate", "pending")],
+    [("bin att", "R-G1"), ("long horizons", "R-X4"), ("long static", "pending")],
 )
 def test_estimate_refuses_before_any_engine(
     label: str, expected: str, monkeypatch: pytest.MonkeyPatch

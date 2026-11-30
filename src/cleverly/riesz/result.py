@@ -30,8 +30,9 @@ if TYPE_CHECKING:
 
     from .diagnostics import StageDiagnostics
     from .direct import DirectRepresenter
+    from .representers import Component
 
-__all__ = ["RieszResult", "RieszStageFit"]
+__all__ = ["RieszResult", "RieszStageFit", "stack_curve"]
 
 
 @dataclass(frozen=True)
@@ -61,21 +62,25 @@ class RieszStageFit:
     alpha : ndarray of float
         The stage representer at the observed state.
     alpha_star : ndarray of float
-        The stage representer at the member's intervention state.
+        The stage representer at the member's intervention state: shape ``(n,)``, or
+        ``(n, S)`` with one column per term when the stage map has ``S > 1`` terms.
     omega_observed : ndarray of float
         The product of the stage representers that multiplies the stage's residual.
     omega_plugin : ndarray of float
         Shape ``(n, k)``: every column of the stage group's representer at this member's
         intervention state, which moves the member's plug-in. Column :attr:`column` is the
-        member's own product at that state.
+        member's own product at that state. A member fluctuated alone (the generic
+        recursion) has one column per term of its stage map.
     initial_observed : ndarray of float
         The stage regression at the observed state, before the fluctuation.
     initial_plugin : ndarray of float
-        The stage regression at the intervention state, before the fluctuation.
+        The stage map of the regression before the fluctuation: the regression at the
+        intervention state, or the weighted sum of its terms.
     targeted_observed : ndarray of float
         The targeted regression at the observed state.
     targeted_plugin : ndarray of float
-        The targeted plug-in ``P*`` at the intervention state.
+        The targeted plug-in ``P*``, the stage map of the targeted regression, which is the
+        next stage's residual source.
     fluctuation : Fluctuation
         The solver's record of the stage group, shared by its members: ``epsilon``,
         ``converged`` and ``failure``.
@@ -91,6 +96,10 @@ class RieszStageFit:
         bit; ``None`` for another strategy.
     diagnostics : StageDiagnostics or None
         The stored validation of the member and stage (plan 6.5).
+    components : tuple of Component
+        The factors whose product is ``alpha`` and ``alpha_star``: the treatment and, with
+        a missing outcome, the observation factor of an analytic representer; one
+        ``"direct"`` factor for a learned one.
     """
 
     member: str
@@ -115,6 +124,7 @@ class RieszStageFit:
     level: float | None = None
     direct: DirectRepresenter | None = None
     diagnostics: StageDiagnostics | None = None
+    components: tuple[Component, ...] = ()
 
     @property
     def epsilon(self) -> FloatArray:
@@ -157,6 +167,35 @@ class RieszStageFit:
     def _weighted_residual(self) -> FloatArray:
         residual = np.where(self.residual_rows, self.residual_source - self.targeted_observed, 0.0)
         return np.where(self.residual_rows, self.omega_observed * residual, 0.0)
+
+
+def stack_curve(stages: Sequence[RieszStageFit], weights: FloatArray, psi: float) -> FloatArray:
+    """One member's influence curve recomputed from its stored stages (plan 2.3).
+
+    .. code-block:: text
+
+        D = w * (P*_{J-1} + sum_j omega_observed[j] * 1(R_j) * (Z*_j - Q*_j) - psi*)
+
+    Parameters
+    ----------
+    stages : sequence of RieszStageFit
+        The member's records, innermost first.
+    weights : ndarray of float
+        The fit's mean-one observation weights.
+    psi : float
+        The member's targeted estimate on the fluctuation's ``[0, 1]`` scale.
+
+    Returns
+    -------
+    ndarray of float
+        The curve on the ``[0, 1]`` scale. A residual is zero off its stage's residual rows
+        before it is multiplied, so a missing value is never read.
+    """
+    w = np.asarray(weights, dtype=float)
+    total = np.asarray(stages[-1].targeted_plugin, dtype=float) - psi
+    for stage in stages:
+        total = total + stage._weighted_residual()
+    return w * total
 
 
 @dataclass(frozen=True)

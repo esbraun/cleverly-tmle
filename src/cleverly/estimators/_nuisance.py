@@ -2449,6 +2449,7 @@ def fit_nuisances(
     n_jobs: int = 1,
     fit_treatment: bool = True,
     fit_treatment_observation: bool = True,
+    fit_missingness: bool = True,
     policy_by_fold: Sequence[Sequence[Policy]] | None = None,
     probe_doses: Mapping[str, FloatArray] | None = None,
     outcome_by_arm: bool = False,
@@ -2479,6 +2480,11 @@ def fit_nuisances(
     dose without atoms, the path fits no density: the policies are evaluated at the doses they
     assign, with NaN ratios, for the direct Riesz engine, which learns the representer itself
     and fills them.
+
+    ``fit_missingness=False`` fits no outcome observation model on data with a missing
+    outcome, and leaves :attr:`NuisanceEstimates.missingness` ``None``. The direct Riesz
+    engine asks for it: its representer carries the observation indicator and is learned
+    without a mechanism.
 
     ``fit_outcome=False`` is the outcome-free path of :class:`~cleverly.estimators.iptw.
     AdaptiveIPTW`, which weights the observed outcomes and fits only the treatment mechanism
@@ -2879,7 +2885,7 @@ def fit_nuisances(
 
     # --- missingness mechanism ----------------------------------------------
     missingness = None
-    if data.has_missing_outcome:
+    if data.has_missing_outcome and fit_missingness:
         if missingness_learner is None:
             raise ValueError(
                 "the data has missing outcomes but no missingness_learner was supplied"
@@ -3244,6 +3250,7 @@ def plan_nuisances(
     density_bins: int | None = None,
     fit_treatment: bool = True,
     fit_treatment_observation: bool = True,
+    fit_missingness: bool = True,
     outcome_by_arm: bool = False,
     fit_outcome: bool = True,
     seed_fixed: bool = True,
@@ -3288,6 +3295,8 @@ def plan_nuisances(
     fit_treatment : bool
         As :func:`fit_nuisances`.
     fit_treatment_observation : bool
+        As :func:`fit_nuisances`.
+    fit_missingness : bool
         As :func:`fit_nuisances`.
     outcome_by_arm : bool
         As :func:`fit_nuisances`.
@@ -3481,7 +3490,7 @@ def plan_nuisances(
                 False,
             )
         )
-    if data.has_missing_outcome:
+    if data.has_missing_outcome and fit_missingness:
         assert missingness_learner is not None
         out.append(
             PlannedRole(

@@ -61,9 +61,10 @@ class PointHistory:
     states : dict of float to ndarray
         The history at each member's intervention state, keyed by its level.
     cells : dict of float to ndarray
-        Each member's cell indicator at the observed state.
+        Each member's cell indicator at the observed state, the observation indicator
+        included.
     policy : bool
-        Whether the members are policies, whose cell is 1 at every state.
+        Whether the members are policies, whose cell is 1 at every intervention state.
     """
 
     names: tuple[str, ...]
@@ -129,6 +130,12 @@ def point_history(
 ) -> PointHistory:
     """The history and the states of an arm mean, or of the policies of ``shifted``.
 
+    With an outcome missing at random the cell at the observed state carries the
+    observation indicator: ``1(C = 1) 1(A = a)`` for an arm and ``1(C = 1)`` for a policy,
+    and the intervention state sets ``C = 1`` (plan 2.4). The moment rows stay every row,
+    so the representer learned is ``1(C = 1) 1(A = a) / {g(a | W) pi(a, W)}`` and not the
+    representer of the observed rows' law.
+
     Parameters
     ----------
     data : CausalData
@@ -146,6 +153,7 @@ def point_history(
     names, observed, declared = history_columns(data, policy=shifted is not None)
     covariates = np.asarray(data.covariates, dtype=float)
     n = data.n
+    seen = np.asarray(data.observed, dtype=float).reshape(-1)
     if shifted is None:
         codes = tuple(float(code) for code in data.arm_codes)
         a = np.asarray(data.treatment, dtype=float).reshape(-1)
@@ -156,7 +164,7 @@ def point_history(
             levels=codes,
             labels=tuple(str(data.arm_label(code)) for code in codes),
             states=dict.fromkeys(codes, covariates),
-            cells={code: (a == code).astype(float) for code in codes},
+            cells={code: (a == code) * seen for code in codes},
             policy=False,
         )
     doses = np.asarray(shifted, dtype=float)
@@ -168,7 +176,7 @@ def point_history(
         levels=levels,
         labels=tuple(labels.get(level, f"policy {int(level)}") for level in levels),
         states={level: np.hstack([covariates, doses[:, [c]]]) for c, level in enumerate(levels)},
-        cells=dict.fromkeys(levels, np.ones(n)),
+        cells=dict.fromkeys(levels, seen * np.ones(n)),
         policy=True,
     )
 

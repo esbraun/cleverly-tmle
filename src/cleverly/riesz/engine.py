@@ -1,8 +1,16 @@
 """The point-treatment Riesz engine: the shipped regression phase, Riesz targeting and curve.
 
 :class:`RieszTMLE` fits a point arm mean, an ATE, a risk or odds ratio, or a modified treatment
-policy effect. Each is one stage (``J = 1``), and the members of its stack share the stage's
-regression, so they form one stage group fluctuated jointly, one column per member.
+policy effect, with the outcome observed on every row or missing at random. Each is one stage
+(``J = 1``), and the members of its stack share the stage's regression, so they form one stage
+group fluctuated jointly, one column per member.
+
+With a missing outcome the stage's moment rows are every row and its residual rows the rows
+with an observed outcome. The analytic representer is composed of a treatment and an
+observation factor, ``1(A = a) / g(a | W)`` times ``1(C = 1) / pi(a, W)``, each recorded on
+the stage; the direct representer learns the product with the cell ``1(C = 1) 1(A = a)`` and
+fits no observation model. An unobserved row contributes no residual and its plug-in is moved
+like every other row's.
 
 The regression phase and the analytic representer are the shipped point engine's: the outcome
 regression and the mechanisms come from the same learners, folds and seeds as
@@ -18,7 +26,7 @@ contrasts take the shipped delta method.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any, Literal
 
@@ -44,7 +52,7 @@ from .diagnostics import StageDiagnostics, clipping, direct_diagnostics, tails
 from .dictionary import dictionary_kind, history_kinds
 from .direct import DirectRepresenter, fit_point, history_columns, plan_dictionaries, point_history
 from .min_distance import APPENDIX_GRID, GRID
-from .representers import AnalyticRepresenter, DirectRiesz, Representer
+from .representers import AnalyticRepresenter, Component, DirectRiesz, Representer
 from .result import RieszResult, RieszStageFit
 from .targeting import StageName, check_direction, route_failure, solve_stage
 
@@ -77,13 +85,15 @@ def stage_records(
     weights: FloatArray | None = None,
     clip: float | None = None,
     direct: DirectRepresenter | None = None,
+    components: Mapping[int, tuple[Component, ...]] | None = None,
 ) -> tuple[RieszStageFit, ...]:
     """One record per member of a one-stage group: its columns and its targeted arrays.
 
     Member ``m`` owns column ``c = arm_columns[level]`` of the group. Its ``alpha`` is that
-    column at the observed state, its ``alpha_star`` the same column at its own intervention
-    state, and its ``omega_plugin`` every column at that state, which moves its plug-in
-    jointly with the other members' coefficients.
+    column at the observed state times the residual-row indicator (``1(C = 1)`` with a
+    missing outcome, which the solve reads as its row mask), its ``alpha_star`` the same
+    column at its own intervention state, and its ``omega_plugin`` every column at that
+    state, which moves its plug-in jointly with the other members' coefficients.
 
     Parameters
     ----------
@@ -109,6 +119,8 @@ def stage_records(
         The solver's clip, which the clipping shares read.
     direct : DirectRepresenter or None
         A direct fit's representer, stored on each record with its diagnostics.
+    components : mapping of int to tuple of Component, or None
+        Each column's factors, recorded on its member; ``None`` records none.
 
     Returns
     -------
@@ -121,7 +133,7 @@ def stage_records(
     for column, member in enumerate(members):
         level = level_of[column]
         plugin = np.asarray(submodel.arms[level], dtype=float)
-        observed = np.asarray(submodel.observed[:, column], dtype=float)
+        observed = np.where(residual_rows, np.asarray(submodel.observed[:, column]), 0.0)
         targeted_observed = fluctuation.targeted.observed
         targeted_plugin = fluctuation.targeted.arms[level]
         diagnostics = None
@@ -160,6 +172,7 @@ def stage_records(
                 level=float(level),
                 direct=direct,
                 diagnostics=diagnostics,
+                components=() if components is None else components[column],
             )
         )
     return tuple(records)
@@ -259,6 +272,7 @@ class RieszTMLE(TMLE):
             clustered=data.cluster is not None,
             repeats=int(self.repeats),
             policy_reasons=reasons,
+            missing_policy=bool(self.policies) and data.has_missing_outcome,
         )
         return replace(preflight, conditions=(*preflight.conditions, *conditions))
 
@@ -278,7 +292,8 @@ class RieszTMLE(TMLE):
         A direct fit sizes each fold's dictionary first, so an oversized default refuses
         (R-D4) before any learner. It then fits the outcome regression with the treatment
         mechanism left unfitted (an :class:`~cleverly.estimators._nuisance.UnfittedPropensity`
-        or, on a dose, policies with no density), learns every member's representer on the
+        or, on a dose, policies with no density) and no observation model for a missing
+        outcome, learns every member's representer on the
         same folds, and writes a policy's representer into the policy set's ratios, which the
         shipped policy submodel reads.
         """
@@ -289,7 +304,13 @@ class RieszTMLE(TMLE):
         names, observed, declared = history_columns(data, policy=policy)
         dictionaries = plan_dictionaries(names, observed, declared, folds, strategy)
         nuisance = self._fit_nuisances(
-            data, folds, scaler, intermediate_value, seed=seed, fit_treatment=False
+            data,
+            folds,
+            scaler,
+            intermediate_value,
+            seed=seed,
+            fit_treatment=False,
+            fit_missingness=False,
         )
         policies = nuisance.policies
         labels = {} if policies is None else {float(k): str(v) for k, v in policies.labels.items()}
@@ -369,10 +390,10 @@ class RieszTMLE(TMLE):
     # ------------------------------------------------------------------ planned fits
 
     def _plan_flags(self, data: CausalData, estimands: Sequence[str]) -> dict[str, bool]:
-        """A direct fit asks for no treatment mechanism (:meth:`_nuisances`)."""
+        """A direct fit asks for no treatment or observation mechanism (:meth:`_nuisances`)."""
         if self._direct is None:
             return super()._plan_flags(data, estimands)
-        return {"fit_treatment": False}
+        return {"fit_treatment": False, "fit_missingness": False}
 
     def _plan_extras(
         self,
@@ -547,9 +568,76 @@ class RieszTMLE(TMLE):
                     weights=data.weights,
                     clip=self.alpha,
                     direct=nuisance.riesz,
+                    components=self._components(
+                        data, nuisance, group, bounds, reference, submodel, config
+                    ),
                 )
             )
         return tuple(records)
+
+    def _components(
+        self,
+        data: CausalData,
+        nuisance: NuisanceEstimates,
+        group: TargetGroup,
+        bounds: tuple[float, float],
+        reference: float | None,
+        submodel: Submodel,
+        config: TMLEConfig,
+    ) -> dict[int, tuple[Component, ...]]:
+        """Each column's factors: treatment and, with a missing outcome, observation.
+
+        The treatment factor is the shipped clever covariate with the observation
+        probability set to one; the observation factor is ``1(C = 1) / pi`` at the observed
+        state and ``1 / pi`` at the member's intervention state, from the bounded
+        missingness the shipped covariate divides by: arm ``a``'s column for an arm, the
+        observed and the assigned dose's column for a policy. A direct representer is one
+        ``"direct"`` factor.
+        """
+        observed_rows = np.asarray(data.observed, dtype=bool)
+        level_of = {column: level for level, column in submodel.arm_columns.items()}
+        if nuisance.riesz is not None:
+            return {
+                column: (
+                    Component(
+                        "direct",
+                        np.where(observed_rows, submodel.observed[:, column], 0.0),
+                        submodel.arms[level_of[column]][:, column],
+                    ),
+                )
+                for column in range(submodel.dim)
+            }
+        pi = nuisance.bounded_missingness(config.missingness_bound)
+        treatment = submodel
+        if pi is not None:
+            treatment = self._submodel(
+                data, nuisance, group, bounds, None, np.ones_like(pi), None, reference
+            )
+        out: dict[int, tuple[Component, ...]] = {}
+        for column in range(submodel.dim):
+            level = level_of[column]
+            factors = [
+                Component(
+                    "treatment",
+                    treatment.observed[:, column],
+                    treatment.arms[level][:, column],
+                )
+            ]
+            if pi is not None:
+                if group == "mtp":
+                    at_observed, at_state = pi[:, 0], pi[:, column + 1]
+                else:
+                    arm = list(nuisance.arms).index(level)
+                    at_observed = at_state = pi[:, arm]
+                factors.append(
+                    Component(
+                        "observation",
+                        np.where(observed_rows, 1.0 / at_observed, 0.0),
+                        1.0 / at_state,
+                    )
+                )
+            out[column] = tuple(factors)
+        return out
 
     def _summary_facts(self, result: TMLEResult) -> Any:
         facts = super()._summary_facts(result)

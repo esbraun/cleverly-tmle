@@ -5991,6 +5991,7 @@ class TMLE:
         fit_treatment: bool = True,
         fit_treatment_observation: bool = True,
         fit_outcome: bool = True,
+        fit_missingness: bool = True,
     ) -> NuisanceEstimates:
         outcome_task: Task = "classification" if data.family == "binomial" else "regression"
         msm = self._msm(data)
@@ -6022,7 +6023,7 @@ class TMLE:
                     fallback=self.treatment_learner,
                     seed=seed,
                 )
-                if data.has_missing_outcome or data.has_missing_treatment
+                if (data.has_missing_outcome and fit_missingness) or data.has_missing_treatment
                 else None
             ),
             intermediate_learner=(
@@ -6054,6 +6055,7 @@ class TMLE:
             n_jobs=self.n_jobs,
             fit_treatment=fit_treatment,
             fit_treatment_observation=fit_treatment_observation,
+            fit_missingness=fit_missingness,
             outcome_by_arm=self.outcome_by_arm,
             fit_outcome=fit_outcome,
             fold_plug_in_rules=self._reads_fold_plug_in_rules(),

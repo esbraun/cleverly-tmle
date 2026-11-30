@@ -13,6 +13,7 @@ row sets, the states and the weights against a frame before any learner runs.
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -328,6 +329,14 @@ class NestedFunctional:
                 f"functional {self.name!r}: every stage after the innermost regresses the "
                 f"previous stage's plug-in; {later} read the outcome"
             )
+        for inner, outer in itertools.pairwise(stages):
+            extra = [column for column in outer.regressors if column not in inner.regressors]
+            if extra:
+                raise DataError(
+                    f"functional {self.name!r}: the regressors of stage {outer.name!r} are a "
+                    f"history of the stage stored before it, {inner.name!r}, whose regressors "
+                    f"lack {extra}; the representer products need nested histories"
+                )
         object.__setattr__(self, "stages", stages)
         if self.parameter_key is None:
             object.__setattr__(self, "parameter_key", self.name)
@@ -359,8 +368,11 @@ class NestedFunctional:
         Raises
         ------
         DataError
-            When a stage's declaration does not hold on ``frame``, or the outcome column of
-            stored stage 0 is absent.
+            When a stage's declaration does not hold on ``frame``; the outcome column of
+            stored stage 0 is absent; the outermost stage's moment rows are not every row;
+            a stage's residual rows leave the moment rows of the stage stored before it,
+            whose plug-in is its residual source; or a term's state changes the regressors
+            of an outer stage, which the representer products read at the observed state.
         """
         outcome = self.stages[0].outcome
         if outcome not in getattr(frame, "columns", ()):
@@ -371,6 +383,34 @@ class NestedFunctional:
         for stage in self.stages:
             rows.append(stage.rows(frame))
             stage.check_states(frame)
+        if not rows[-1].moment.all():
+            raise DataError(
+                f"functional {self.name!r}: the outermost stage {self.stages[-1].name!r} "
+                "averages over every row, so its moment rows are every row"
+            )
+        for index in range(1, len(self.stages)):
+            outside = rows[index].residual & ~rows[index - 1].moment
+            if outside.any():
+                raise DataError(
+                    f"functional {self.name!r}: stage {self.stages[index].name!r} reads the "
+                    f"plug-in of stage {self.stages[index - 1].name!r} on "
+                    f"{int(np.count_nonzero(outside))} residual row(s) outside that stage's "
+                    "moment rows"
+                )
+        for index, stage in enumerate(self.stages):
+            outer = sorted({c for later in self.stages[index + 1 :] for c in later.regressors})
+            if not outer:
+                continue
+            moment = rows[index].moment
+            observed = np.asarray(frame[outer], dtype=float)[moment]
+            for term, evaluation in enumerate(stage.plugin_map):
+                state = np.asarray(evaluation.state(frame)[outer], dtype=float)[moment]
+                if not np.array_equal(state, observed, equal_nan=True):
+                    raise DataError(
+                        f"functional {self.name!r}: term {term} of stage {stage.name!r} "
+                        f"changes the outer-stage regressor(s) {outer}; a stage's state sets "
+                        "its own variables and keeps the history the outer stages read"
+                    )
         return tuple(rows)
 
 
@@ -378,8 +418,10 @@ class NestedFunctional:
 class FunctionalStack:
     """The members one fit targets jointly, on one frame and one fold plan.
 
-    Stage group ``j`` is stored stage ``j`` of every member, and it is fluctuated with one
-    pooled coefficient vector.
+    The point engine fluctuates stored stage ``j`` of every member jointly, one pooled
+    coefficient per member, because its members read one fitted regression. The generic
+    recursion of :mod:`cleverly.riesz.nested` gives each member its own regressions, so
+    each member's stage is fluctuated alone.
 
     Parameters
     ----------
