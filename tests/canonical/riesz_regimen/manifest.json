@@ -1,0 +1,145 @@
+{
+  "schema_version": 2,
+  "study": "Riesz TMLE static and dynamic regimen means",
+  "slug": "riesz-regimen",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-riesz-regimen",
+      "cleverly_version": "0.2.9",
+      "cleverly_commit": "a6f56b3a67e09da5cbae24c39c847c940cee85fc",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.2",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "83aef5d141eef81dab3f8d6ada2cd29b513f15373809fed8887810270d15ab60"
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 1200,
+    "n": 2000,
+    "seed": 20261477,
+    "resampling_seed": 20261478,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-riesz-regimen": 0.01
+    },
+    "scenarios": {
+      "rl_n2000": [
+        "s11",
+        "s00",
+        "d",
+        "contrast"
+      ]
+    },
+    "law": "RL (tests/studies/_riesz_regimen_law.py), W ~ U(-1, 1), censoring at node 2",
+    "estimator": "RieszLTMLE (method='riesz_tmle'), regimens s11, s00, d, reference s00, n_folds=10, random_state=<fit seed>",
+    "arms": {
+      "A-both": {
+        "representer": "analytic",
+        "outcome": "outcome",
+        "mechanism": "mechanism"
+      },
+      "D-both": {
+        "representer": "direct",
+        "outcome": "outcome"
+      },
+      "A-Qwrong": {
+        "representer": "analytic",
+        "outcome": "outcome_wrong",
+        "mechanism": "mechanism"
+      },
+      "D-Qwrong": {
+        "representer": "direct",
+        "outcome": "outcome_wrong"
+      },
+      "C-bothwrong": {
+        "representer": "analytic",
+        "outcome": "outcome_wrong",
+        "mechanism": "intercept"
+      }
+    },
+    "glms": "unpenalized logistic regression by Newton: node-2 outcome on (1, W, L1, 1(W > 0)) ('outcome') or (1, W, 1(W > 0)) ('outcome_wrong'); node-1 pseudo-outcome quasi-binomial on a sextic in W each side of 0; mechanisms on main terms ('mechanism') or an intercept ('intercept')",
+    "ladder": [
+      1000,
+      2000,
+      4000
+    ],
+    "truths": {
+      "s11": 0.8750838611636058,
+      "s00": 0.5036984294981376,
+      "d": 0.6266351043821616,
+      "contrast": 0.3713854316654682
+    },
+    "efficiency_bounds": {
+      "s11": 0.5441212591067283,
+      "s00": 0.8995009278056756,
+      "d": 0.6531582810321079,
+      "contrast": 1.0246960198784276
+    },
+    "fit_seed": "stream_seed(record, 'fit_seed', group, n, replicate)",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/riesz_regimen.py": "d7fec25d0d1cc834515b157d1fa3a64125f3ee76a3f9a1599c8535f5313e8e84",
+    "tests/studies/riesz_regimen_properties.py": "2f372f88de704936da63a93e63bf74c97d185145e963157c325e03b3428ba300",
+    "tests/studies/riesz_regimen_pilot.py": "813e1f735cccb308470c21b2396625726fe321b843832d029bc3ff1a8e24d1d6",
+    "tests/studies/_riesz_regimen_law.py": "09528df3322aa9392f6d31f13c7b056a0981d6ed9fea58fab54091a6f445b07f",
+    "tests/studies/riesz_study_tools.py": "5d6b8ce33cdadb2baf727b6b13e3edce656154055bbfccb14c908b33a2de0595",
+    "tests/studies/riesz_sizing.py": "7dac3e4d9ba3f56252464c28c3ac618ba0083e2642af5e0f94af10368a65b0f3",
+    "tests/studies/_riesz_flex.py": "fc7612c585e6a27a70de3b3207d874687e9925a315229d86080adb1c12c56825",
+    "tests/studies/_riesz_laws.py": "2b3a87a11620eb4ede6fb5b67419df2a5666975b22aa503f91c389acf2589e08",
+    "tests/studies/mtp_study_tools.py": "b7bb5aefd466fbc69bd490ca2f8043c1b7654d209f0cdb54d5a3e8953cc903b9",
+    "src/cleverly/riesz/longitudinal.py": "adc321d722af862e5cebc7e9abf4dd2098c568dac85406ae40dde752cebadc08",
+    "src/cleverly/riesz/direct.py": "560565b734f29b1b1b7c7d6250eba3d2a8398ba0a549b2f28f15d22b541af388",
+    "src/cleverly/riesz/dictionary.py": "be23918b45444ac75d0a4754893f50b156a39a78fb8d156e6193ba9240e938af",
+    "src/cleverly/riesz/min_distance.py": "04f7cc11af1a3bc49ae3f915c31bed54b8bb7bb3c01fc13ca52c30039bf8a417",
+    "src/cleverly/riesz/targeting.py": "abd0ce6a5733b10cb5a4d178e8f6d030bf532384b476846220d1791b837755d7",
+    "src/cleverly/riesz/representers.py": "e8ab4e56ee12185b5fa2194333454f88321b919b001cd70690ebbce2e1e60ced",
+    "src/cleverly/riesz/result.py": "85c9a668bc47073558c688060a103e20fe14f5063699d3ccee5a414c5459419a",
+    "src/cleverly/longitudinal/estimator.py": "69922eec35c45389501f524da12dc2e913bf785891dfcf8c3498f2a31df1af89",
+    "src/cleverly/longitudinal/sequential.py": "95c3cec0f50a317258947815f8458f7d7dd6eda27e8a86e55ab4723bfe05ec8b",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "0983217d38df582900a498db61afd9f6c63a2758ed190abf415c0c91d95fc3ab",
+    "tests/studies/evidence/property_verdicts.py": "91f9f50df353faf0e9024efbbe868bd0fcd277b4cb1bb1ded03a9fae7103d1f2",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "0bdaad119608010f434fb87c368e06667518cacd057e47e6a413833359abefa5",
+    "summary.csv": "5a95e9d408c2432811bf182dac475e6fe37a46d98103f329c89e990cfe388229",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "1cf2a38259bc7c94af3f913dc7e7d0c6f5c8d721ba3cd9867a887fab55b6056a",
+    "property-replicates.parquet": "21c1557380cbea466d635c82362ec0f38b548b29652f70dd2f9d633dabb85536",
+    "properties.csv": "bafd7d731be68a0c73c439b58314c6db410e2025d5ddfcd3fd3872ff73f94312"
+  }
+}
