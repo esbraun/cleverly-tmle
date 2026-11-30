@@ -1059,7 +1059,9 @@ def _run_opt_in(
     else:
         from ._subsample_ladder import ladder_fractions
 
-        fractions = ladder_fractions(result.data.n)
+        data = result.data
+        units = int(data.n) if data.cluster is None else int(len(set(data.cluster)))
+        fractions = ladder_fractions(units)
         planned = 120 * len(fractions)
         if plan_only:
             return _opt_in_check(name, planned, f"Plans {planned} refits at fractions {fractions}.")

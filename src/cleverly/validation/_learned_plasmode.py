@@ -135,6 +135,53 @@ def _seeds(root_seed: int, generator: int, count: int) -> tuple[int, tuple[int, 
     )
 
 
+def learned_parts(n_replicates: int, law: LearnedLaw | None, bands: Any) -> dict[str, Any]:
+    """The parts of a ``learned_plasmode`` request a checkpoint records.
+
+    Parameters
+    ----------
+    n_replicates : int
+        Draws per generator.
+    law : LearnedLaw or None
+        The law; ``None`` is the default law.
+    bands : EquivalenceBands
+        The bands.
+
+    Returns
+    -------
+    dict
+        The parts.
+    """
+    return {"draws": n_replicates, "law": LearnedLaw() if law is None else law, "bands": bands}
+
+
+def learned_draws(
+    root_seed: int, law: LearnedLaw | None, n_replicates: int
+) -> tuple[tuple[int, int], ...]:
+    """Every ``(replicate, seed)`` of a ``learned_plasmode`` request, generator by generator.
+
+    Parameters
+    ----------
+    root_seed : int
+        The call's seed.
+    law : LearnedLaw or None
+        The law; ``None`` is the default law.
+    n_replicates : int
+        Draws per generator.
+
+    Returns
+    -------
+    tuple of tuple of int
+        Generator ``g``'s draws hold replicates ``g R`` to ``g R + R - 1``.
+    """
+    chosen = LearnedLaw() if law is None else law
+    return tuple(
+        (index * n_replicates + r, seed)
+        for index in range(len(chosen.generators))
+        for r, seed in enumerate(_seeds(root_seed, index, n_replicates)[1])
+    )
+
+
 def _realism_line(tests: tuple[RealismTest, ...]) -> str:
     return ", ".join(f"{test.on} accuracy {test.accuracy:.3f} (p {test.p_value:.3g})" for test in tests)
 
@@ -192,7 +239,7 @@ def learned_plasmode_test(
     chosen = LearnedLaw() if law is None else law
     data = result.data
     if session is not None:
-        session.test(LEARNED_PLASMODE, {"draws": n_replicates, "law": chosen, "bands": bands})
+        session.test(LEARNED_PLASMODE, learned_parts(n_replicates, chosen, bands))
     status = result[estimand].inference
     interval = supplies_inference(status)
     calibrated = n_replicates >= bands.minimum_draws

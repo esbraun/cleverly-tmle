@@ -1060,6 +1060,8 @@ class _RefuteRequest:
         The inclusion rule of a sampled refutation, or ``None`` for the fit's own unit.
     learned_law : LearnedLaw or None
         The law of the ``learned_plasmode`` test, or ``None`` for the default law.
+    subset_ladder : bool
+        Whether ``subset_fraction`` was given as a tuple, a ladder of fractions.
     placebo_bands : dict
         Holds the band-rank draw of the fit once the placebo rule has built it, under the key
         ``"bands"``, so :func:`refute` does not build it twice. Not part of the request's value.
@@ -1083,6 +1085,7 @@ class _RefuteRequest:
     sample_limit: int | None = None
     sampling: str | None = None
     learned_law: Any = None
+    subset_ladder: bool = False
     placebo_bands: dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
 
     @property
@@ -1137,12 +1140,19 @@ def _invalid(text: str) -> Refusal:
     return Refusal(RefusalReason.INVALID_DECLARATION, text)
 
 
-def _refuse_learned_plasmode(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
-    """Refuse a ``learned_plasmode`` request the learned law of X130 Part A does not build.
+def _refuse_learner_tools(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
+    """Refuse a learner tool of X130 that this fit's family does not have yet.
 
-    It runs before the family rules, so a non-TMLE fit meets the redirect to its TMLE
-    counterpart and a later-part family meets its X130 part, not another rule's text.
+    The tools are ``learned_plasmode`` and the subset ladder (a tuple ``subset_fraction``).
+    The rule runs before every family's own rules, so a non-TMLE fit meets the redirect to
+    its TMLE counterpart and a later-part family meets its X130 part, not another rule's text.
     """
+    if request.subset_ladder and "subset" in request.tests:
+        from ._learner_refusals import learner_tools_refusal
+
+        refusal = learner_tools_refusal(result, "the subset ladder (a tuple subset_fraction)")
+        if refusal is not None:
+            return refusal
     if "learned_plasmode" not in request.tests:
         return None
     from ._learned_plasmode import learned_plasmode_refusal
@@ -1963,7 +1973,7 @@ def _refuse_sampling(result: TMLEResult, request: _RefuteRequest) -> Refusal | N
 _REQUEST_RULES: tuple[tuple[str, Callable[[TMLEResult, _RefuteRequest], Refusal | None]], ...] = (
     ("estimator", _refuse_missing_estimator),
     ("estimand", _refuse_unreported_estimand),
-    ("learned_plasmode", _refuse_learned_plasmode),
+    ("learner_tools", _refuse_learner_tools),
     ("structural_tests", _refuse_structural_tests),
     ("longitudinal_tests", _refuse_longitudinal_tests),
     ("placebo_mode", _refuse_placebo_mode),
@@ -2031,6 +2041,7 @@ def refute_refusal(
     sample_limit: int | None = None,
     sampling: str | None = None,
     learned_law: Any = None,
+    subset_fraction: float | tuple[float, ...] = 0.7,
 ) -> Refusal | None:
     """Return the refusal a :func:`refute` request meets before any refit.
 
@@ -2086,6 +2097,8 @@ BoundedAdjustmentOutcome, LogisticHazardOutcome, MultinomialHazardOutcome or Non
         The inclusion rule of a sampled refutation.
     learned_law : LearnedLaw or None
         The law of the ``learned_plasmode`` test.
+    subset_fraction : float or tuple of float
+        The subset test's fraction, or a ladder of fractions.
 
     Returns
     -------
@@ -2108,6 +2121,7 @@ BoundedAdjustmentOutcome, LogisticHazardOutcome, MultinomialHazardOutcome or Non
             sample_limit,
             sampling,
         )
+        subset_fractions(subset_fraction)
     except ValueError:
         return None
     request = _RefuteRequest(
@@ -2129,11 +2143,16 @@ BoundedAdjustmentOutcome, LogisticHazardOutcome, MultinomialHazardOutcome or Non
         sample_limit=None if sample_limit is None else int(sample_limit),
         sampling=sampling,
         learned_law=learned_law,
+        subset_ladder=isinstance(subset_fraction, (tuple, list)),
     )
     if is_continuous_survival(result):
         from ._continuous_survival_refute import continuous_survival_rules
 
-        return continuous_survival_rules(result, request) or _refuse_sampling(result, request)
+        return (
+            _refuse_learner_tools(result, request)
+            or continuous_survival_rules(result, request)
+            or _refuse_sampling(result, request)
+        )
     return _first_refusal(result, request)
 
 
@@ -4762,6 +4781,40 @@ def _noise_record(
     )
 
 
+def subset_fractions(subset_fraction: Any) -> tuple[float, ...]:
+    """The subset fractions of ``subset_fraction``, largest first.
+
+    Parameters
+    ----------
+    subset_fraction : float or sequence of float
+        One fraction, or a ladder.
+
+    Returns
+    -------
+    tuple of float
+        The distinct fractions, in decreasing order.
+
+    Raises
+    ------
+    ValueError
+        If a fraction is not a number in ``(0, 1)``, or a ladder is empty.
+    """
+    items = (
+        tuple(subset_fraction) if isinstance(subset_fraction, (tuple, list)) else (subset_fraction,)
+    )
+    if not items:
+        raise ValueError("subset_fraction must name at least one fraction")
+    fractions: list[float] = []
+    for item in items:
+        if isinstance(item, bool) or not isinstance(item, (int, float, np.integer, np.floating)):
+            raise ValueError(f"subset_fraction must hold numbers; got {item!r}")
+        value = float(item)
+        if not 0.0 < value < 1.0:
+            raise ValueError(f"subset_fraction must lie in (0, 1); got {value:g}")
+        fractions.append(value)
+    return tuple(sorted(set(fractions), reverse=True))
+
+
 def _subset_scatter(
     fits: Sequence[tuple[float, float]], std_error: float, units: int, size: int, is_ratio: bool
 ) -> SubsetReading | None:
@@ -4783,8 +4836,13 @@ def _subset_record(
     units: int,
     size: int,
     status: InferenceStatus,
+    ladder: Sequence[tuple[float, int, SubsetReading | None]] = (),
 ) -> RefutationTest:
-    """The subset record: the scatter ratio ``rho``, with a verdict only where licensed."""
+    """The subset record: the scatter ratio ``rho``, with a verdict only where licensed.
+
+    A ladder's rungs print as extras, each ``rho`` with its interval and p-value; the verdict
+    reads the first rung, the largest fraction.
+    """
     passed: bool | None = None
     if reading is not None and np.isfinite(reading.rho) and resolution.licensed:
         passed = bool(reading.pvalue >= 0.05)
@@ -4814,7 +4872,6 @@ def _subset_record(
         standard_errors=tuple(se for _, se in fits),
         spread_kind="log" if is_ratio else "reported",
         rung=resolution.rung,
-        scope_sentence=f"{_SUBSET_SENTENCE} {resolution.sentence}",
         conditions=(_SUBSET_SENTENCE,),
         evidence=resolution.plain,
         withheld=(
@@ -4827,6 +4884,63 @@ def _subset_record(
         statistic=None if reading is None else reading.rho,
         statistic_name="scatter ratio rho",
         statistic_pvalue=None if reading is None else reading.pvalue,
+        extras=_ladder_extras(ladder),
+        scope_sentence=" ".join(
+            part
+            for part in (_SUBSET_SENTENCE, _ladder_sentence(ladder, units), resolution.sentence)
+            if part
+        ),
+    )
+
+
+#: What a ladder's rungs read (X130 plan 2.2).
+_LADDER_SENTENCE = (
+    "The ladder refits at each fraction. The verdict reads the largest fraction, where the "
+    "reference is exact for the linear term only, so it tests whether the estimator is "
+    "asymptotically linear with the influence curve whose standard error the fit reports. "
+    "The smaller rungs are readings, each rho with its 95% interval given the data. rho "
+    "varies from one data set to the next even for a valid pipeline, so a rejection at a rho "
+    "near 1 is a small excess spread on this data set, not proof that the standard error is "
+    "wrong."
+)
+
+#: The share of units below which a rung reads nearer the ``b/n -> 0`` regime.
+_SMALL_RUNG_SHARE = 0.1
+
+
+def _ladder_extras(
+    ladder: Sequence[tuple[float, int, SubsetReading | None]],
+) -> tuple[tuple[str, float], ...]:
+    """Each rung's ``rho``, interval and p-value, as named numbers."""
+    extras: list[tuple[str, float]] = []
+    for fraction, size, reading in ladder:
+        if reading is None:
+            continue
+        label = f"rho at fraction {fraction:.3g} ({size} units)"
+        extras.extend(
+            (
+                (label, reading.rho),
+                (f"{label}, 95% lower", reading.lower),
+                (f"{label}, 95% upper", reading.upper),
+                (f"{label}, p-value", reading.pvalue),
+            )
+        )
+    return tuple(extras)
+
+
+def _ladder_sentence(
+    ladder: Sequence[tuple[float, int, SubsetReading | None]], units: int
+) -> str:
+    """The ladder's scope sentence, naming a rung nearer the ``b/n -> 0`` regime."""
+    if not ladder:
+        return ""
+    small = [size for _, size, _ in ladder[1:] if units and size / units <= _SMALL_RUNG_SHARE]
+    if not small:
+        return _LADDER_SENTENCE
+    return (
+        f"{_LADDER_SENTENCE} The rung of {small[-1]} of {units} units is nearer the b/n -> 0 "
+        "regime of subsampling (Politis and Romano 1994), where the scatter estimates the "
+        "sampling spread of a root-n estimator whatever its limit law."
     )
 
 
@@ -5502,6 +5616,7 @@ def _refute_preflight(
     sample_limit: int | None = None,
     sampling: str | None = None,
     learned_law: Any = None,
+    subset_fraction: float | tuple[float, ...] = 0.7,
 ) -> _RefuteRequest:
     """Every check :func:`refute` runs before its first draw, in order; the parsed request.
 
@@ -5523,20 +5638,22 @@ def _refute_preflight(
     # fits and only then discover that its outcome process has no effect derivation. The
     # ``refute`` capability row reads the same table, so a row that reads available is a
     # request this line admits.
+    validated = _validated_tests(
+        tests,
+        n_replicates,
+        negative_control_outcome,
+        placebo_mode,
+        negative_control_kind,
+        negative_control_floor,
+        future_treatment_control,
+        future_treatment_node,
+        sample_limit,
+        sampling,
+    )
+    subset_fractions(subset_fraction)
     request = _RefuteRequest(
         estimand,
-        _validated_tests(
-            tests,
-            n_replicates,
-            negative_control_outcome,
-            placebo_mode,
-            negative_control_kind,
-            negative_control_floor,
-            future_treatment_control,
-            future_treatment_node,
-            sample_limit,
-            sampling,
-        ),
+        validated,
         n_replicates,
         dummy_outcome,
         simulated_outcome,
@@ -5553,13 +5670,18 @@ def _refute_preflight(
         sample_limit=None if sample_limit is None else int(sample_limit),
         sampling=sampling,
         learned_law=learned_law,
+        subset_ladder=isinstance(subset_fraction, (tuple, list)),
     )
     if is_continuous_survival(result):
         # A continuous-time fit has its own request rules, which never read ``result.data``
         # as point-treatment data (X101).
         from ._continuous_survival_refute import continuous_survival_rules
 
-        refusal = continuous_survival_rules(result, request) or _refuse_sampling(result, request)
+        refusal = (
+            _refuse_learner_tools(result, request)
+            or continuous_survival_rules(result, request)
+            or _refuse_sampling(result, request)
+        )
     else:
         refusal = _first_refusal(result, request)
     if refusal is not None:
@@ -5612,7 +5734,7 @@ def stored_draws(
     root_seed : int
         The call's root seed.
     process : Any
-        A generated test's process.
+        A generated test's process, or the learned law of ``learned_plasmode``.
     bands : Any
         A generated test's bands.
     declaration : Any
@@ -5628,6 +5750,12 @@ def stored_draws(
     if name in _GENERATED_TESTS:
         parts = _generated_parts(n_replicates, process, bands)
         draws = tuple(enumerate(_generated_child_seeds(root_seed, name, n_replicates)))
+    elif name == "learned_plasmode":
+        from ._learned_plasmode import learned_draws, learned_parts
+
+        # ``process`` carries the learned law.
+        parts = learned_parts(n_replicates, process, bands)
+        draws = learned_draws(root_seed, process, n_replicates)
     else:
         measurement = name == "bootstrap_measurement_error"
         data = (
@@ -5735,7 +5863,7 @@ def refute(
     estimand: str = "ate",
     tests: Sequence[str] = DEFAULT_TESTS,
     n_replicates: int | None = None,
-    subset_fraction: float = 0.7,
+    subset_fraction: float | tuple[float, ...] = 0.7,
     placebo_mode: Literal["permute", "draw", "markov"] | None = None,
     seed_spread: bool = False,
     noise_nodes: bool = False,
@@ -5804,8 +5932,11 @@ def refute(
         ``bootstrap_measurement_error``, and 400 for each generated-outcome test. Any check
         that needs more than 20 refits is opt-in. The generated-outcome readings print at
         ``L1`` below 400 draws, and a budget below ten is refused before any refit.
-    subset_fraction : float
-        Share of rows the subset test refits on.
+    subset_fraction : float or tuple of float
+        Share of rows the subset test refits on. A tuple is a ladder: the test refits
+        ``n_replicates`` subsamples at each fraction and prints the scatter ratio ``rho`` with
+        its interval at each. The verdict reads the largest fraction, as a scalar does; the
+        smaller rungs are readings (X130 plan 2.2). A ladder runs on TMLE fits only.
     placebo_mode : {"permute", "draw", "markov"} or None
         On a point-treatment fit, ``"permute"`` permutes the recorded treatment and
         ``"draw"`` draws i.i.d. from its empirical marginal. Both keep the marginal law, and
@@ -5950,6 +6081,7 @@ def refute(
         sample_limit=sample_limit,
         sampling=sampling,
         learned_law=learned_law,
+        subset_fraction=subset_fraction,
     )
     # The package convention for a stochastic operation on a fitted object: an explicit seed
     # wins, ``None`` inherits the fit's own.  ``is None`` rather than truthiness, because
@@ -6041,7 +6173,7 @@ def _sampled_refute(
     checkpoint: RefutationCheckpoint | None,
     progress: Callable[[RefutationProgress], Any] | None,
     drawn: bool,
-    subset_fraction: float,
+    subset_fraction: float | tuple[float, ...],
     seed_spread: bool,
 ) -> RefutationResult:
     """Run ``request`` on a simple random sample of the fit's units (X106 part H).
@@ -6172,7 +6304,7 @@ def _refute_fit(
     *,
     seed: int,
     session: CheckpointSession | None,
-    subset_fraction: float,
+    subset_fraction: float | tuple[float, ...],
     seed_spread: bool,
 ) -> RefutationResult:
     """Run the admitted tests of ``request`` on ``result`` at the root ``seed``.
@@ -6188,7 +6320,8 @@ def _refute_fit(
             result,
             request,
             seed=seed,
-            subset_fraction=subset_fraction,
+            # The ladder is refused on this family (X130 Part D), so one fraction reaches it.
+            subset_fraction=subset_fractions(subset_fraction)[0],
             seed_spread=seed_spread,
         )
     estimand = request.estimand
@@ -6553,24 +6686,29 @@ def _refute_fit(
                     hold_rule=True,
                 )
 
-            fits = []
-            subset_states: list[dict[str, Any]] = []
-            units = size = 0
-            for _ in range(replicate_count):
-                if structural:
-                    subset_states.append(generator_state(rng))
-                index, units, size = _subset_draw(data, rng, subset_fraction)
-                if structural:
-                    thin = structural_subset_refusal(result, [index])
-                    if thin is not None:
-                        # A draw that would stop at the Jacobian floor part way through the
-                        # test refuses it before the first refit.
-                        raise CapabilityError.from_refusal(thin)
-                else:
-                    fits.append(subset_fit(index))
-                del index
-            for state in subset_states:
-                fits.append(subset_fit(_subset_draw(data, replay(state), subset_fraction)[0]))
+            rungs: list[tuple[float, list[tuple[float, float]], int, int]] = []
+            for fraction in subset_fractions(subset_fraction):
+                fits = []
+                subset_states: list[dict[str, Any]] = []
+                units = size = 0
+                for _ in range(replicate_count):
+                    if structural:
+                        subset_states.append(generator_state(rng))
+                    index, units, size = _subset_draw(data, rng, fraction)
+                    if structural:
+                        thin = structural_subset_refusal(result, [index])
+                        if thin is not None:
+                            # A draw that would stop at the Jacobian floor part way through
+                            # the test refuses it before the first refit.
+                            raise CapabilityError.from_refusal(thin)
+                    else:
+                        fits.append(subset_fit(index))
+                    del index
+                for state in subset_states:
+                    fits.append(subset_fit(_subset_draw(data, replay(state), fraction)[0]))
+                rungs.append((fraction, fits, units, size))
+            # The verdict reads the largest fraction, as the scalar form does (X130 plan 2.2).
+            _, fits, units, size = rungs[0]
             outcomes.append(
                 _subset_record(
                     estimand=estimand,
@@ -6582,6 +6720,14 @@ def _refute_fit(
                     units=units,
                     size=size,
                     status=status,
+                    ladder=(
+                        tuple(
+                            (fraction, size, _subset_scatter(rung, std_error, units, size, is_ratio))
+                            for fraction, rung, units, size in rungs
+                        )
+                        if request.subset_ladder
+                        else ()
+                    ),
                 )
             )
 
