@@ -517,6 +517,26 @@ def test_non_tmle_fits_are_redirected(glm: Any) -> None:
     refute(iptw, tests=("subset",), n_replicates=3)
 
 
+@pytest.mark.parametrize("kind", ["ltmle", "continuous_survival"])
+def test_the_ladder_is_refused_on_later_part_families(kind: str) -> None:
+    # Part C (longitudinal) and Part D (here continuous survival) add the ladder with their own
+    # tests; until then a tuple subset_fraction raises the X130 gap before any refit.
+    from tests.unit._capability_sweep_support import KINDS
+
+    fit = KINDS[kind].build()
+    estimand = next(iter(fit.estimates))
+    with pytest.raises(CapabilityError) as caught:
+        refute(
+            fit, estimand=estimand, tests=("subset",), subset_fraction=(0.7, 0.3), n_replicates=3
+        )
+    assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
+    assert caught.value.refusal.roadmap == "X130"
+    assert "the learner tools for" in str(caught.value)
+    if kind == "ltmle":
+        # The scalar subset test keeps running where it ran before.
+        refute(fit, estimand=estimand, tests=("subset",), n_replicates=3)
+
+
 def test_weighted_and_clustered_fits_are_refused() -> None:
     frame = _frame(300)
     frame["w"] = np.random.default_rng(0).uniform(0.5, 2.0, size=300)

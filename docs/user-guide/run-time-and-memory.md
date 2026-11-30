@@ -145,3 +145,8 @@ Two kinds of run repeat a full fit many times and can save each one as it finish
 
 A refutation run over a ranking of candidate exposures saves each candidate's draws in its own
 subfolder of the checkpoint folder.
+
+The learner checks of `result.diagnostics.learners()` take no checkpoint. To resume the learned
+plasmode, run it through `refute(tests=("learned_plasmode",), checkpoint=...)`. The subsample
+ladder (a tuple `subset_fraction`, 240 refits at the default size) cannot resume yet: it has no
+checkpoint until roadmap item X130 (A2).
