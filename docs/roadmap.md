@@ -71,7 +71,7 @@ tier is the one the legend lists.
 | scale | the scaling and efficiency work of [X106](#x106-scaling-and-efficiency-of-the-shipped-tmle-paths). The owner put it ahead of every fix and feature not already in progress on 2026-11-14 |
 | fix | evidence for an option or an interval that already ships; see [Fixes](#fixes) |
 | 2 | survival targets, in this order: X91, X6. Most trial endpoints are times to an event |
-| 3 | gaps in shipped functionality, in this order: X54 parts (h) and (l), X11, X81 |
+| 3 | gaps in shipped functionality, in this order: X54 parts (h) and (l), X11 |
 | 4 | one engine for the Riesz representer of later targets |
 | 5 | further estimands, designs and nuisance learners, in this order: X5, X2, X7, X99, X94 |
 | 6 | compositions of advanced options. An item here starts when a user or a higher item needs it |
@@ -134,7 +134,6 @@ different pages and run in parallel.
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
 | [X54](#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) Small-sample evidence for clustered intervals and boundary nodes | 3 | [no new theory](technical-reference/hard-stop-review.md) | the shipped clustered intervals and `constant_node_plugin` status |
-| [X81](#x81-adaptiveiptw-follow-ups) AdaptiveIPTW follow-ups | 3 | every part has shipped; the item closes when its references are cleaned up | the shipped `AdaptiveIPTW` |
 | [X36](#x36-projected-variance-for-adaptiveiptw-with-a-declared-parametric-mechanism) Projected variance for AdaptiveIPTW with a declared parametric mechanism | 6 | natural extension; the base result is van der Laan (2012), WP302, Section 2.1 | the shipped `AdaptiveIPTW` |
 | [X55](#x55-bootstrap-extensions) Bootstrap extensions | 6 | [published support](technical-reference/hard-stop-review.md); the book chapter of part (c) is not read | the shipped full-refit bootstrap; a HAL learner for part (b) |
 
@@ -1507,16 +1506,6 @@ Part (c) remains.
 The source covers one cause, discrete time and binary treatment with static or precomputed rules
 (Section 6). Competing risks and a visit process under part (c) are outside it and stay refused. A
 network learner never lifts a refusal that a hard stop or a missing condition imposes.
-
-### X81. AdaptiveIPTW follow-ups
-
-Every request of this item has shipped: `repeats > 1`, a cross-fitted regime with missing data,
-`truncation_curve`, and `simulated_confounding` of a regime. The repeated-splits study
-`adaptive-iptw-repeats` is registered, so a fit with `repeats > 1` reads `supported` where one of
-its rows matches. The item moves to the delivered list once the references to it are cleaned up.
-
-Acceptance: a pre-fit refusal test for each request that stays refused; a registered study for
-each request that ships.
 
 ### X82. Refutation and sensitivity checks for every estimator
 
