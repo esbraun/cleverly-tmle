@@ -1241,6 +1241,24 @@ ARMS.update(
     }
 )
 
+#: The labels of ``learned-regimen-ltmle-three-node`` (X11 (b2)(1)): the declared learners and the
+#: misspecified pseudo-outcome learner of the learned three-node regimen. Mirrored from
+#: ``tests.studies.learned_regimen_ltmle_three_node``, which this module cannot import.
+ARMS.update(
+    {
+        "three_node": (
+            "the censored three-node learned-regimen law with the declared learners: a logistic "
+            "node-3 regression on (W1, W2, L2, L3) and cubic regressions at nodes 2 and 1, "
+            "correct logistic treatment and censoring models, n = 3,200"
+        ),
+        "squared_w1_three_node": (
+            "the censored three-node learned-regimen law with misspecified node-1 and node-2 "
+            "regressions that read W1 only through W1^2, correct logistic treatment and "
+            "censoring models, n = 3,200"
+        ),
+    }
+)
+
 #: The arms of ``conditional-projection`` (P1 part (a)): each calibration group and coefficient
 #: of the projection of a conditional contrast on ``Linear(W1, W3)``, and the heterogeneity
 #: test.  Mirrored from ``tests.studies.conditional_projection``, which this module cannot
@@ -8599,6 +8617,74 @@ STUDY_ARM_CELLS.update(
         (_REGIMEN_SLUG, "fold_locality", "two_node", "validation_rows"): (
             "the same sample and folds, with each fold's rule pair learned on the fold's own "
             "validation rows, read against the value of those pairs",
+            "bias interval must fall entirely outside the margin",
+        ),
+    }
+)
+
+
+#: ``learned-regimen-ltmle-three-node`` (X11 (b2)(1)): the learned regimen of ``LTMLE`` at three
+#: nodes, each fold's rule sequence learned by backward plug-in Q-learning on its training rows.
+#: The law and learners are those of ``tests/studies/_learned_regimen_k3_law.py``; the cell
+#: names are those of ``tests/studies/learned_regimen_ltmle_three_node.py``.
+_REGIMEN_K3_SLUG = "learned-regimen-ltmle-three-node"
+IMPLEMENTATIONS["cleverly-learned-regimen-ltmle-three-node"] = (
+    "`cleverly` cross-validated longitudinal TMLE of a learned three-node regimen: each fold's "
+    "rule sequence learned by backward plug-in Q-learning, stratified by the arms before each "
+    "node, on its training rows, each validation row evaluated under its own fold's sequence, "
+    "one pooled fluctuation per node"
+)
+STUDY_ESTIMANDS[_REGIMEN_K3_SLUG, "ey_regimen[learned regimen]"] = (
+    "the fold-size-weighted average of the values of the rule sequences learned on each "
+    "training fold, sum_v (n_v / n) Psi_{d_nv}(P_0)"
+)
+STUDY_SCENARIOS[(_REGIMEN_K3_SLUG, "three_node")] = (
+    "censored three-node panel with binary treatments and an end-of-study binary outcome, the "
+    "declared learners, correct treatment and censoring models, ten folds"
+)
+STUDY_ARM_CELLS.update(
+    {
+        (_REGIMEN_K3_SLUG, "interval_calibration", "three_node", "declared"): (
+            "the declared fit with the study's learners",
+            "SE ratio and coverage intervals both inside their calibration bands",
+        ),
+        (_REGIMEN_K3_SLUG, "conservative_coverage", "squared_w1_three_node", "declared"): (
+            "the declared fit with that pseudo-outcome learner and the correct treatment and "
+            "censoring models",
+            "bias interval inside the margin, and the coverage interval's lower end at or above "
+            "0.92; the SE ratio is read by no verdict",
+        ),
+        (
+            _REGIMEN_K3_SLUG,
+            "conservative_coverage",
+            "squared_w1_three_node",
+            "shrunken_coverage_control",
+        ): (
+            "the declared fit's standard errors multiplied by 0.80",
+            "the coverage interval must lie wholly below 0.92",
+        ),
+        **{
+            (_REGIMEN_K3_SLUG, "targeting_necessity", label, "targeted"): (
+                "the declared fit with those learners, so targeting does the adjusting",
+                "bias interval inside the equivalence margin",
+            )
+            for label in ("squared_w1_three_node", "three_node")
+        },
+        **{
+            (_REGIMEN_K3_SLUG, "targeting_necessity", label, "untargeted"): (
+                "the same fit's untargeted plug-in, the mean of its stitched node-1 initial "
+                "values, with no fluctuation",
+                "bias interval must fall entirely outside the margin",
+            )
+            for label in ("squared_w1_three_node", "three_node")
+        },
+        (_REGIMEN_K3_SLUG, "fold_locality", "three_node", "fold_local"): (
+            "the declared fit, each fold's rule sequence learned on the fold's training rows",
+            "bias interval inside the equivalence margin",
+        ),
+        (_REGIMEN_K3_SLUG, "fold_locality", "three_node", "validation_rows"): (
+            "the same sample and folds, with each fold's rule sequence learned on the fold's own "
+            "validation rows, read against the value of those sequences",
             "bias interval must fall entirely outside the margin",
         ),
     }

@@ -2833,7 +2833,7 @@ def _learned_rule_optimal_compositions_cases() -> tuple[RowCase, ...]:
 
 
 def _learned_regimen_cases() -> tuple[RowCase, ...]:
-    """The case of ``learned-regimen-ltmle`` (X11 PR K, X11 (b)).
+    """The cases of ``learned-regimen-ltmle`` (X11 PR K, X11 (b)) and its three-node study.
 
     It runs the study's own declared fit, ``LTMLE(LearnedRegimen(), n_folds=10)`` with the
     declared learners, on a draw of its law at the declared size, up to the classifier (G47).
@@ -2847,6 +2847,15 @@ def _learned_regimen_cases() -> tuple[RowCase, ...]:
             f"{module}.py:345",
             module,
             lambda study: study.draw(2_000, 0),
+            lambda study, frame: study.fit(frame, "declared", 0),
+        ),
+        _observed(
+            "G66",
+            "learned-regimen-ltmle-three-node",
+            "three_node",
+            "_learned_regimen_k3_law.py:370",
+            "_learned_regimen_k3_law",
+            lambda study: study.draw(3_200, 0),
             lambda study, frame: study.fit(frame, "declared", 0),
         ),
     )

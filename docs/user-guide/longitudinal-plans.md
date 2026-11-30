@@ -102,6 +102,12 @@ and one yes-or-no outcome at the end, every option at its default, is marked sup
 fits are marked experimental. Where the best rule is close to indifferent for many units, the
 interval can cover less often, and no study measures that case.
 
+A [three-node study](../technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
+measured the same fit with three yes-or-no treatments, 3,200 rows and ten folds, again with
+correct models for the treatment and the dropout. Its interval covered the target 0.943 of the
+time over 1,200 samples and 0.954 over 7,200, so a fit of that shape is marked supported too.
+Fits with four or more treatment times are marked experimental.
+
 The fit needs a yes-or-no treatment at each time point. With three or more time points it learns
 one rule for each combination of earlier treatments, so each fold needs rows that took every
 combination; it refuses before fitting, naming the empty combination, when one has none. Such a
