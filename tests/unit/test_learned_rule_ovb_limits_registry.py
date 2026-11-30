@@ -222,14 +222,13 @@ def test_the_event_count_reads_the_fit() -> None:
 #: One widening of each keyed axis, and the mismatch the row must name for it.
 _WIDENINGS: tuple[tuple[str, Any, str], ...] = (
     ("n", 1_500, "n = 1500 (below 2000)"),
-    ("learners", "Lasso()", "learner Lasso()"),
+    ("in_sample_adaptive", True, "in-sample learner outside the Donsker classes"),
     ("cross_fitting", "folds=3", "cross-fitting 'folds=3'"),
     ("estimand_kind", "arm:ate", "estimand kind 'arm:ate'"),
     ("arms", 3, "arm count 3"),
     ("known_mechanism", None, "known mechanism"),
     ("covariates_per_row", 0.01, "covariates per row 0.01"),
     ("rule_learner", "blip:LinearRegression()", "rule learner 'blip:LinearRegression()'"),
-    ("intermediate_learner", "RandomForestClassifier()", "intermediate learner"),
     ("weighted", True, "weighted True"),
     ("targeting", "fold", "targeting scheme 'fold'"),
     ("strength", 0.9, "strength 0.9"),
@@ -249,8 +248,6 @@ def test_a_fit_outside_any_keyed_axis_stays_descriptive(
     # of an axis in _lr_rows (a set that admits the value, or None) fails here.
     configuration = _covered(row)
     assert row.scope.mismatch(configuration) is None
-    if axis == "learners":
-        value = (value, *configuration.learners[1:])
     if axis == "known_mechanism":
         value = not configuration.known_mechanism
     found = row.scope.mismatch(replace(configuration, **{axis: value}))
@@ -289,14 +286,21 @@ def test_the_optimal_row_covers_a_known_mechanism_only() -> None:
     assert row.scope.mismatch(_configuration("S9", "optimal")) == "known mechanism False"
 
 
-def test_only_the_intermediate_row_covers_an_intermediate_learner() -> None:
+def test_the_rows_pin_the_rule_learner_and_no_nuisance_learner() -> None:
+    """X129 PR 4: a row keeps the rule learner, which picks the rule the estimand values, and
+    pins no nuisance learner. Another outcome, treatment or intermediate learner is covered."""
     for row in _rows():
-        covered = {"LogisticRegression(C=1000000.0,max_iter=1000)"}
-        expected = covered if row.rule == "intermediate+learned_rule" else {None}
-        assert row.scope.intermediate_learners == expected, row.rule
         assert row.scope.rule_learners == {"plug_in"}
         assert row.scope.weighted == {False}
         assert row.scope.targeting_schemes == {"pooled"}
+        assert not row.scope.in_sample_adaptive
+        covered = _covered(row)
+        other = replace(
+            covered,
+            learners=("RandomForestRegressor()", "RandomForestClassifier()"),
+            intermediate_learner="RandomForestClassifier()",
+        )
+        assert row.scope.mismatch(other) is None, row.rule
 
 
 @cache
@@ -363,7 +367,6 @@ def _variant(change: str) -> tuple[Any, str]:
         ("rule_learner", "rule learner 'blip:"),
         ("targeting", "targeting scheme 'fold'"),
         ("weighted", "weighted True"),
-        ("intermediate_learner", "intermediate learner 'RandomForestClassifier("),
     ],
 )
 def test_a_fresh_fit_that_no_cell_ran_prints_descriptive_limits(change: str, named: str) -> None:
@@ -375,6 +378,17 @@ def test_a_fresh_fit_that_no_cell_ran_prints_descriptive_limits(change: str, nam
     row = next(row for row in _rows() if row.rule == features)
     found = row.scope.mismatches(replace(fit_configuration(result, name), strength=0.1))
     assert any(item.startswith(named) for item in found), found
+
+
+def test_a_fresh_fit_with_a_forest_intermediate_is_covered() -> None:
+    """X129 PR 4: the cross-fitted forest intermediate no cell ran reads the row's limits."""
+    result, name = _variant("intermediate_learner")
+    bounds = ov.omitted_variable_bounds(result, name, cf_y=0.3, cf_d=0.2, rho=1.0)
+    features = "+".join(bounds.features)
+    row = next(row for row in _rows() if row.rule == features)
+    configuration = replace(fit_configuration(result, name), strength=0.1)
+    assert not configuration.in_sample_adaptive
+    assert row.scope.mismatches(configuration) == []
 
 
 @pytest.mark.parametrize(("cf_d", "licensed"), [(0.195, True), (0.205, False)])
