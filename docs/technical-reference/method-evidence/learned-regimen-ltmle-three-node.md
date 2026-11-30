@@ -69,8 +69,9 @@ The noise scale is the SD of $\sqrt{n}$ times the estimate at the declared learn
 sequence, 1.015554 by the exact-mean limit, and no verdict reads it as an efficiency bound. The
 `squared_w1_three_node` limit sequence is worth 0.6776, 0.20 below the optimum, and its
 Q-learning plug-in is biased at its limit by 3.5 SEs at n = 3,200. The declared learners'
-plug-in bias at n = 3,200 is a finite-sample bias. The design record (cleverly-beta-plans
-`rows/X11/plan-b2.md`, section 5) gives the sizing.
+plug-in bias at n = 3,200 is a finite-sample bias. The design test
+(`tests/unit/test_learned_regimen_three_node_design.py`) recomputes the sizing from the pinned
+pilot readings.
 
 <!-- generated: properties -->
 | property | cell | role | what was tested | what must hold | measured | result |
