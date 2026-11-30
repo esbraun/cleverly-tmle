@@ -109,9 +109,9 @@ def test_empirical_att_and_risk_ratio_are_finite_sums(binary: Any) -> None:
     assert frozen.truth("att").value == pytest.approx(float(g @ effect / g.sum()), abs=1e-12)
 
     ratio = _fit(_frame(300, binary=True), RiskRatio())
-    frozen = LearnedLaw(
-        generators=(Generator("weak", kind="weak"),), covariates="empirical"
-    ).fit(ratio)
+    frozen = LearnedLaw(generators=(Generator("weak", kind="weak"),), covariates="empirical").fit(
+        ratio
+    )
     w = np.asarray(ratio.data.covariates, dtype=float)
     expected = frozen.mean(1.0, w).mean() / frozen.mean(0.0, w).mean()
     truth = frozen.truth("rr")
@@ -166,7 +166,7 @@ def test_smoothed_risk_ratio_reads_on_the_log_scale() -> None:
     frozen = LearnedLaw(generators=(Generator("weak", kind="weak"),), bandwidth=1.0).fit(ratio)
     truth = frozen.truth("rr", variance_target=1e-6)
     rng = np.random.default_rng(5)
-    rows, w = frozen.sampler.draw(rng, 400_000)
+    _, w = frozen.sampler.draw(rng, 400_000)
     m1, m0 = frozen.mean(1.0, w), frozen.mean(0.0, w)
     log_brute = float(np.log(m1.mean() / m0.mean()))
     contribution = (m1 - m1.mean()) / m1.mean() - (m0 - m0.mean()) / m0.mean()
@@ -258,7 +258,9 @@ def test_truth_variance_stays_out_of_the_coverage_count() -> None:
     # Two draws lie between 1.96 and 1.96 sqrt(1.01) of the truth.
     estimates = np.array([1.965, -1.965, 0.5, -0.5, 2.5, 0.0])
     errors = np.ones(6)
-    kept = band_readings(estimates, errors, 0.0, bands, truth_variance=0.01, truth_in_coverage=False)
+    kept = band_readings(
+        estimates, errors, 0.0, bands, truth_variance=0.01, truth_in_coverage=False
+    )
     widened = band_readings(estimates, errors, 0.0, bands, truth_variance=0.01)
     plain = band_readings(estimates, errors, 0.0, bands)
     assert kept[2].estimate == plain[2].estimate == 3 / 6
@@ -348,7 +350,7 @@ def test_smoothing_keeps_each_cell_mean_and_mixes_the_covariance() -> None:
     x = rng.normal(size=(n, 2)) + 3.0 * cell[:, None]
     covariates = np.column_stack([x, cell])
     sampler, _ = _covariate_sampler(covariates, "smoothed", 0.10, 0.8)
-    rows, drawn = sampler.draw(np.random.default_rng(4), 400_000)
+    _, drawn = sampler.draw(np.random.default_rng(4), 400_000)
     for label in (0.0, 1.0):
         members = drawn[:, 2] == label
         source = x[cell == label]
@@ -396,8 +398,14 @@ def _randomized(n: int, *, varying: bool) -> Any:
     p = _expit(w[:, 0]) if varying else np.full(n, 0.4)
     a = (rng.random(n) < p).astype(int)
     frame = pd.DataFrame(
-        {"W1": w[:, 0], "W2": w[:, 1], "A": a, "p1": p, "p0": 1.0 - p,
-         "Y": w[:, 1] + a + rng.normal(size=n)}
+        {
+            "W1": w[:, 0],
+            "W2": w[:, 1],
+            "A": a,
+            "p1": p,
+            "p0": 1.0 - p,
+            "Y": w[:, 1] + a + rng.normal(size=n),
+        }
     )
     design = PointTreatment(
         outcome="Y",

@@ -52,6 +52,8 @@ row labelled by its candidate ([rank candidate exposures](rank-exposures.md)).
 `result.diagnostics.planned_refits(...)`, called with the arguments you would pass to `refute()`,
 counts the refits a refutation would make ([count the
 refits](refutation.md#count-the-refits-before-a-long-test)).
+`result.diagnostics.learners(plan_only=True)` counts the refits of the learner checks the same
+way ([choosing and checking learners](methods-learners.md#choosing-and-checking-learners)).
 
 ## Fit less
 

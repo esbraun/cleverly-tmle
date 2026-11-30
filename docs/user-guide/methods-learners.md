@@ -461,6 +461,53 @@ accuracy the documentation measured; the interval then rests on your network fit
 enough, as with any learner you pass. [Reaching the network](../technical-reference/nuisance-learners.md#reaching-the-network)
 lists every parameter, check and accessor.
 
+## Choosing and checking learners
+
+You bring the prediction models, and you own the check that they are good enough. `cleverly`
+does not rate learners or keep a list of approved ones, because whether a learner is good
+enough depends on your data and your sample size. What it gives you is a set of checks that read
+your learners through their effect on the estimate. `result.diagnostics.learners()` runs them on
+a point-treatment TMLE fit, collaborative and DR-TMLE included. Other methods refuse it and name
+the TMLE fit to use instead.
+
+```python
+from cleverly import ModelSpec, TMLEMethod
+
+tmle = effect.estimate(
+    method=TMLEMethod(
+        models=ModelSpec(
+            outcome_learner=LogisticRegression(max_iter=1000),
+            treatment_learner=LogisticRegression(max_iter=1000),
+        )
+    ),
+    random_state=3,
+)
+report = tmle.diagnostics.learners(checks=("calibration", "overfit_gap"), random_state=0)
+gap = report["overfit_gap"].values
+plan = tmle.diagnostics.learners(plan_only=True)  # counts the refits of the default checks
+```
+
+`report.summary()` prints each check with what it measured, what it would show if the learners
+were not good enough, and what it cannot show. No check says that a learner is adequate. The
+checks refit the model, so their cost is counted in refits; `plan_only=True` returns that count
+without fitting.
+
+| check | what it reads | refits | what it cannot show |
+| --- | --- | --- | --- |
+| `"calibration"` | whether each model's out-of-fold predictions are too extreme or too moderate (a calibration slope of 1) | none | a calibrated model can still be the wrong function of the covariates |
+| `"overfit_gap"` | the estimate and each model's error with in-sample instead of cross-fitted predictions, or the reverse | 1 | a small gap does not show the cross-fitted estimate is unbiased |
+| `"drift"` | how far the estimate moves when every model trains on a half or a quarter of its rows; a large move means the models are still learning at this sample size | 10 to 80, stopping once the move is measured to 0.05 standard errors | a model that settles on the wrong answer does not drift |
+| `"swaps"` | how far the estimate moves when you swap in other learners, against its own spread across seeds | 3 per learner set, plus 3 | which learner is right |
+| `"plasmode"` | bias, standard-error ratio and coverage on data simulated from a law learned from your data, where the answer is known | 2 × `n_replicates`, 800 by default | how the method does on the law that produced your data |
+| `"subsample"` | whether the reported standard error matches the scatter of refits on random subsets of the rows, at 70% and at a small share | 120 per subset size | bias |
+
+The first four run by default. `checks="all"` adds the two expensive ones, which are the same
+[refutation tests](refutation.md#check-against-a-known-answer) `learned_plasmode` and the subset
+ladder. `alternatives={"forest": RandomForestClassifier(...)}` chooses the swaps; without it the
+check swaps to the default library and to `GLM` where they differ from yours. A combined report (`result.assess()`) lists these checks but leaves them unrun until you
+call `learners()` with `checks=`. [Learners as nuisance models](../technical-reference/nuisance-learners.md)
+states what each check assumes and what its flag rule is.
+
 ## Two fold layers
 
 - `n_folds` defines the outer cross-fitting split used to keep each observation out of the nuisance

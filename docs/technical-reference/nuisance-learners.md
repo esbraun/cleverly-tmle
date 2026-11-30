@@ -400,6 +400,35 @@ rate condition on yours.
 calibration and Super Learner weights of one fit's nuisances. It describes that fit and makes no
 repeated-sampling claim.
 
+## Checks of one fit's learners
+
+The user brings the nuisance learners and owns their validation. The package keeps no list of
+certified or failed learners, and a support label never reads the learner beyond the family rules
+below. `result.diagnostics.learners()` (`src/cleverly/validation/_learner_assessment.py`) is the
+tool for that validation on a point-treatment `TMLE`, `CTMLE` or `DRTMLE` fit. A fit of another method is refused with its TMLE
+counterpart named, and the families that X130's later parts cover (longitudinal, augmented
+trials, effect modification, continuous-time survival and longitudinal, dose response and
+mediation) are refused as an implementation gap. Each check reads the learners through
+their effect on the estimate, in units of the fit's standard error, and states what it cannot
+show. None returns a verdict that a learner is adequate.
+
+| check | measures | flag rule | blind to |
+| --- | --- | --- | --- |
+| `calibration` | the calibration slope of each out-of-fold nuisance, with one intercept per fold | a Bonferroni interval over the tested models that excludes 1 | a calibrated learner that is the wrong function of the covariates, or too slow |
+| `overfit_gap` | one refit with the other evaluation (in sample if the fit is cross-fitted, and the reverse): the estimate gap and each nuisance's in-sample to out-of-fold risk ratio | none; descriptive | bias of the cross-fitted estimate |
+| `drift` | $\Delta(f)$, the mean change of the estimate when every learner trains on a random share $f \in \{1/2, 1/4\}$ of its training rows, on the fit's own folds and seeds. Draws start at 5 per share and stop at a 95% half-width of 0.05 SE or 40 draws | the $\Delta(1/2)$ interval lies wholly beyond $\tau = 0.1$ SE | a learner that converges to the wrong function |
+| `swaps` | the shift and SE ratio of each alternative learner set over 3 seeds, against the fit's own set at the same seeds | none; descriptive | which learner is right |
+| `plasmode` | the `learned_plasmode` refutation: bias, SE ratio and coverage of the stored pipeline on draws from a law learned from the data, under two generators | the refutation's bands around each generator's truth | the pipeline's behaviour on the law that produced the data |
+| `subsample` | the `subset` refutation at fraction 0.7 and a small fraction $b/n$, $b = \max(200, \lceil n^{2/3} \rceil)$ when $4b \le n$, 120 draws each | the refutation's scatter-ratio interval | bias |
+
+Under a power-law remainder $R(m) \propto m^{-b}$ with $b \le 1$, the vanishing part of the
+remainder at $n$ is at least $\Delta(1/2)$, so a flagged drift says that part is at least 0.1 SE.
+The reading also prints the extrapolation $\Delta(1/2)/(\sqrt{2}-1)$, the remainder at the rate
+$n^{-1/2}$, which never sets the flag. Clustered fits subsample clusters. The threshold $\tau$ and
+the plasmode's bands are declared constants that the X130 study measures; until it registers they
+are readings, not calibrated rules. [The learned plasmode](validation-methods.md#the-learned-plasmode)
+states the law, its truth and its realism check.
+
 ## What the checks do not establish
 
 The unit tests above establish that each learner computes what its construction states. The

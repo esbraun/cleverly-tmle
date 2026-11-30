@@ -161,6 +161,7 @@ different pages and run in parallel.
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
 | [X94](#x94-pytorch-nuisance-learners) PyTorch nuisance learners | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so an interval rests on cross-fitting and the stated rate assumption. The library tracks no nuisance learner: parts (a) and (b) are accepted on unit and integration tests and documented measured limits, and only part (c) registers a study, for the joint-learner row | the shipped [learner library](technical-reference/nuisance-learners.md), `LTMLE` per-node targeting, and `survival_model="hazard"` |
+| [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Part A ships: published sources for the learned plasmode, subsampling and two-sample tests; the drift bound is this item's derivation. Parts B to D extend the tools to further families | the shipped `refute` tests and `nuisance_diagnostics` |
 
 ### Riesz representers
 
@@ -1507,6 +1508,24 @@ Parts (b) and (c) remain.
 The source covers one cause, discrete time and binary treatment with static or precomputed rules
 (Section 6). Competing risks and a visit process under part (c) are outside it and stay refused. A
 network learner never lifts a refusal that a hard stop or a missing condition imposes.
+
+### X130. Learner-assessment tools
+
+The user brings the nuisance learners and owns their validation; the library ships the tools for
+it and tracks no learner. The tools cover TMLE estimators only. A non-TMLE fit is redirected to
+its TMLE counterpart, because no tool here extends a non-TMLE estimator.
+
+| part | request | the evidence that accepts it |
+| --- | --- | --- |
+| (A) | on point-treatment TMLE fits: the learned law and the `learned_plasmode` refutation, the subsample ladder (a tuple `subset_fraction`), and `result.diagnostics.learners()` with outcome calibration, the overfit gap, training-size drift and learner swaps | unit witnesses with mutation controls for each part, and a registered study that measures the plasmode's verdict and the drift flag's rates on laws where the pipeline is and is not adequate |
+| (B) | the density checks of a continuous treatment: the probability integral transform and the ratio balance | the same kind of evidence, on a dose law |
+| (C) | the longitudinal families: the learned law over time and the per-node checks | the same kind of evidence, on a longitudinal law |
+| (D) | the augmented-trial, effect-modification, continuous-time, dose-response and mediation families | the same kind of evidence, family by family |
+
+Part A ships ([checks of one fit's learners](technical-reference/nuisance-learners.md#checks-of-one-fits-learners),
+[the learned plasmode](technical-reference/validation-methods.md#the-learned-plasmode)). Until its
+study registers, the plasmode's verdict and the drift flag read as stated rules that no study has
+measured. A family that a later part reaches refuses with this item's id.
 
 ### X81. AdaptiveIPTW follow-ups
 

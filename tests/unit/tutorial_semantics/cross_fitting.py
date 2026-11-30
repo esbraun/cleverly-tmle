@@ -18,6 +18,7 @@ import pytest
 from cleverly.datasets import navigation_protocol
 from cleverly.datasets.synthetic import nonlinear_bounded_dgp
 from cleverly.inference import median_estimates
+from cleverly.validation.nuisance import _critical_value
 from tests.documents import ROOT
 from tests.unit.tutorial_semantics import (
     EXAMPLES,
@@ -199,19 +200,24 @@ def check(namespace: dict[str, Any]) -> None:
     assert _teams_spanned(ignoring, teams) == 5
     assert list(namespace["team_comparison"]["folds one team spans"]) == [5, 1]
 
-    # Check the fit: no attention row; slope 0.9611 near 1; no unit truncated; the treated arm has
-    # the smaller ratio (82.5%); the fitted share below 0.1 (0.0063) is under the law's 1.9%; the
+    # Check the fit: the models need attention for the outcome slope "0.96, interval 0.94 to
+    # 0.99"; the treatment slope 0.9611 is near 1; no unit truncated; the treated arm has the
+    # smaller ratio (82.5%); the fitted share below 0.1 (0.0063) is under the law's 1.9%; the
     # in-sample minimum ratio (89.6%) exceeds the cross-fitted one.
     assessment = namespace["assessment"]
-    assert tuple(assessment.attention) == ()
+    assert tuple(item.name for item in assessment.attention) == ("nuisance_models",)
+    outcome = namespace["nuisance"]["outcome"].metrics
+    half = _critical_value(len(namespace["nuisance"]._calibration_tested))
+    half *= outcome["calibration_slope_se"]
+    assert round(outcome["calibration_slope"], 2) == 0.96
+    assert round(outcome["calibration_slope"] - half, 2) == 0.94
+    assert round(outcome["calibration_slope"] + half, 2) == 0.99
     assert assessment.validation["score_equations"].status.value == "passed"
     nuisance = assessment.report("nuisance_models")
     assert nuisance is namespace["nuisance"]
     assert assessment.report("score_equations") is namespace["scores"]
     assert 0.9 < nuisance["propensity"].metrics["calibration_slope"] < 1.1
-    assert "The models show no problem these metrics can detect." in stored_output(
-        NOTEBOOK, "assessment"
-    )
+    assert "1 finding about the models; see the warnings." in stored_output(NOTEBOOK, "assessment")
     support = namespace["support"]
     assert assessment.report("support") is support
     assert 0.0 < support.propensity_quantiles["overall"][0.0] < 0.05

@@ -16,6 +16,7 @@ import pytest
 from cleverly._summary import vocabulary
 from cleverly.datasets import navigation_protocol
 from cleverly.datasets.synthetic import nonlinear_bounded_dgp
+from cleverly.validation.nuisance import _critical_value
 from tests.documents import ROOT
 from tests.unit.tutorial_semantics import (
     EXAMPLES,
@@ -434,15 +435,24 @@ def check(namespace: dict[str, Any]) -> None:
         assert covers(namespace["dr_points"][label], ate), label
     assert not covers(namespace["dr_points"]["both linear"], ate)
 
-    # Step 8: no row needs attention, the score-equation check passed, and the shallow booster's
-    # calibration slope is near 1.  The verdict the reading quotes is the report's own.
+    # Step 8: only the models need attention, for the outcome slope "0.95, with an interval of
+    # 0.93 to 0.98 that excludes 1"; the score-equation check passed, and the treatment model's
+    # slope is near 1.  The verdict the reading quotes is the report's own.
     assessment = namespace["assessment"]
-    assert tuple(item.name for item in assessment.attention) == ()
+    assert tuple(item.name for item in assessment.attention) == ("nuisance_models",)
+    outcome = namespace["nuisance"]["outcome"].metrics
+    half = _critical_value(len(namespace["nuisance"]._calibration_tested))
+    half *= outcome["calibration_slope_se"]
+    assert round(outcome["calibration_slope"], 2) == 0.95
+    assert round(outcome["calibration_slope"] - half, 2) == 0.93
+    assert round(outcome["calibration_slope"] + half, 2) == 0.98
     ledger = assessment.to_frame()
     assert set(ledger.loc[ledger["check"] == "score_equations", "status"]) == {"passed"}
     # The printed ratio rounds to 0.00, below 0.01, and is never a raw residual.
     assert namespace["scores"].passed and namespace["worst"] < 0.005
-    assert namespace["nuisance"].summary().reading == vocabulary.MODEL_READINGS["clear"]
+    assert namespace["nuisance"].summary().reading == vocabulary.MODEL_READINGS["findings"].format(
+        count=1, findings="finding"
+    )
     (propensity,) = (m for m in namespace["nuisance"].models if m.name == "propensity")
     assert abs(propensity.metrics["calibration_slope"] - 1.0) < 0.1
     assert figure_title(namespace["overlap_fig"]) == "Predicted probability of treatment, by group"

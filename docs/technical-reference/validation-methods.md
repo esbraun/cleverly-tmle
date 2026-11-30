@@ -3416,11 +3416,12 @@ reading, and one note per test with its purpose, its conditions and its rung in 
 | --- | --- | --- | --- |
 | `placebo` | permutes the treatment column and refits. A dose whose declared support is a function moves each dose's position within its band instead (below) | one-sample t of the deviations from the exact null, on R - 1 degrees of freedom | the pipeline, not the data |
 | `random_common_cause` | adds an irrelevant covariate and refits | the paired shift against the original fit, in standard errors | how far the learners move when a noise column joins the adjustment set |
-| `subset` | refits on random subsamples | the scatter ratio rho against `SE * sqrt((n/m - 1) * n/(n - 1))`; `(R - 1) * rho^2` follows a chi-square law on R - 1 degrees of freedom | the reported standard error is the right size |
+| `subset` | refits on random subsamples; a tuple `subset_fraction` refits at each fraction (the ladder below) | the scatter ratio rho against `SE * sqrt((n/m - 1) * n/(n - 1))`; `(R - 1) * rho^2` follows a chi-square law on R - 1 degrees of freedom | the reported standard error is the right size |
 | `negative_control_outcome` | refits on an outcome the treatment cannot affect | the control refit's own Wald test of the exact null, on its interval scale and reference distribution (a few-cluster t, `tests/unit/test_refutation_reference.py`) | the design, under the control assumptions the paragraph below states |
 | `dummy_outcome` | draws an outcome independent of `W` and `A` and refits | bias, standard-error ratio, and coverage against equivalence bands | outcome replacement and the full estimator pipeline |
 | `simulated_outcome` | draws `Y` from a declared mean `m(a, W)` and refits | the same three readings, against the exact truth of the target | adjustment and treatment terms in the full pipeline |
 | `plasmode` | resamples units, draws `A` from a frozen treatment model, draws `Y` from `m(a, W)`, and refits | bias, standard-error ratio, and coverage against the same bands | operating characteristics on a law fitted to resemble the data |
+| `learned_plasmode` | draws `W` from a smoothed empirical law, and `A` and `Y` from treatment and per-arm outcome models learned from the data under two generators, and refits | per generator, the same three readings against the learned law's truth | operating characteristics of the stored pipeline on a law learned from the data |
 | `bootstrap_measurement_error` | bootstraps, perturbs declared adjustment variables, and refits; each copy of a unit keeps the unit's original fold | how far the estimate moves from the original; no verdict | stability under the declared measurement error |
 | `bootstrap_stability` | bootstraps units that keep their original folds and seeds, and refits | the spread, and the shift of the mean against the original fit; no verdict | how far the estimate moves under resampling |
 | `future_treatment` | fits a point-treatment TMLE of a declared control `C` on the longitudinal treatment at node `t + 1`, adjusted for the history | the control fit's own Wald test of the exact null, as for the negative-control outcome | the design: no unmeasured confounding of the later treatment, under the control conditions the negative-controls subsection below states |
@@ -3609,6 +3610,68 @@ would, and reports `stored` draws per test, counting only the rest; it ignores `
 stored test and family, including a stop and resume in fresh processes; stored draws are never
 refit, with a mutation control; each mismatch refuses; and the calls without the keywords equal a
 copy of the loop they replaced.
+
+#### The learned plasmode
+
+`refute(result, tests=("learned_plasmode",), learned_law=LearnedLaw(...))` reads the stored
+pipeline on a law learned from the fit's data (`src/cleverly/validation/_learned_law.py`,
+`_learned_plasmode.py`). It differs from `plasmode` in that the outcome mean is learned rather
+than declared, so the law resembles the data in `E[Y | A, W]` too, and its truth is the learned
+law's. It follows the plasmode design (Franklin et al., 2014) and the learned generators of
+RealCause (Neal et al., 2020) and Credence (Parikh et al., 2022). Each generator `G = (q, e)` freezes one law:
+
+| part | draw |
+| --- | --- |
+| covariates | a source row uniformly; its discrete columns kept, and its continuous part `xbar_c + (x_i - xbar_c + h L z) / sqrt(1 + h^2)` with `c` the row's cell of discrete values, `L L'` the pooled within-cell covariance and `z` standard normal. Atoms (one value on at least 5% of rows) are not jittered, and values are reflected into the observed range. `covariates="empirical"` is the plain bootstrap, and a callable `(n, rng) -> frame` supplies any sampler |
+| bandwidth | the smallest `h` on `[0, 2 n^(-1/(d_c+4))]`, by bisection, at which at most 10% of drawn units have their nearest drawn neighbour from the same source row. The plain bootstrap gives 63%; those near-copies let a memorizing learner predict a held-out unit from its copy under cross-fitting |
+| treatment | the generator's treatment learner, clipped to the fit's `g` bounds; `overlap = kappa` scales the logit before the clip. A known mechanism is carried per source row when it reads the discrete columns only, and refused otherwise |
+| outcome | the generator's outcome learner fitted per arm. A binary outcome is Bernoulli of the mean clipped to `[1e-6, 1 - 1e-6]`. A continuous outcome adds one residual from the `k = max(20, ceil(sqrt(n_a)))` rows of the arm nearest in fitted mean, from a 5-fold cross-fit of the same generator, centred on the pool's mean, so `E[eps \| A, W] = 0` exactly and the variance follows the local spread. A declared bound clips after the noise |
+
+The default generators are `smooth`, an additive spline (`SplineTransformer(n_knots=5, degree=3)`
+into `RidgeCV` or `LogisticRegressionCV`), and `rough`, histogram gradient boosting. The
+generators are seeded from the call's seed, so the law is a function of the data and the seed. The
+report warns when a generator's learner equals an analysis learner, because the analysis is then
+correctly specified on that law.
+
+**Truth.** Under `covariates="empirical"` the truth is the exact finite sum of `plasmode` with the
+learned mean and mechanism in place of the declared ones, and `V_T = 0`. Under smoothing it is a
+streamed average over independent covariate draws in chunks of `20n`, with the outcome mean exact
+at each point (for a bounded outcome, the average of the clipped mean over the point's residual
+pool). The stream stops when `V_T <= 0.1 s^2 / R`, with `s` the SD of the `R` estimates, or at
+`5 x 10^7` points or 600 seconds. `V_T` widens the bias interval and stays out of the coverage
+count (`band_readings(..., truth_in_coverage=False)`): the truth's error shifts every interval
+alike, and at the stop its SD is at most `0.016 s`, so coverage around the exact truth of 95% reads
+at least 94.99%. At the ceiling the bias reading prints without a verdict, and coverage does too
+when `V_T > 0.01 s^2`.
+
+**Verdict.** The test passes when every remaining reading of both generators passes at 400 draws
+or more, and prints at `L1` with no verdict below that. On an ideal pipeline one generator passes
+all three readings with probability 0.927 at `V_T = 0` and 0.904 at the stop, and both generators
+with 0.859 and 0.818, so a valid pipeline fails about one call in five from the bands alone. The
+report prints that rate beside the verdict.
+
+**Realism.** Per generator, three classifier two-sample tests (Lopez-Paz and Oquab, 2017) of `n`
+real against `n` generated rows: on `(W, A, Y)`, on the real `W` with generated `A` and `Y`, and on
+`W` alone. The split into halves is by source row, so a generated row and the real row it was
+drawn from never fall in different halves, which a plain split would allow and which biases the
+accuracy below one half. The same tests of a main-term weak generator print beside them, to show
+that the test rejects on this data. A classifier on `n` rows sees gross departures only: an error
+in `E[Y | A, W]` that moves the estimate by a fraction of its SE is of order `sigma / sqrt(n)`. The
+realism tests never change the verdict. The per-arm ratio of generated to real `Var(Y | A)`, the
+smoothing's noise share `h^2 / (1 + h^2)` and the sibling share also print.
+
+**Scope.** The reading is the pipeline's behaviour on a law built from the data, not on the law
+that produced it, and the truth is that law's. No unmeasured confounding is generated. A failure
+shows a problem on a realistic law; a pass is evidence, not proof. `tests/unit/test_learned_law.py`
+and `tests/unit/test_learner_assessment.py` hold the witnesses, each with a mutation control.
+
+**The subsample ladder.** A tuple `subset_fraction` refits at each fraction and reads the largest.
+`learners(checks=("subsample",))` uses `(0.7, (b + 0.5) / n)` with `b = max(200, ceil(n^(2/3)))`
+when `4b <= n`, and 0.7 alone otherwise (`_subsample_ladder.py`). The small rung reads the reported
+SE at `m = b`, where the subsample estimator is consistent whenever the estimator has a limit law
+and `b / n -> 0` (Politis and Romano, 1994); at 0.7 the reference also needs the variance to scale
+as `1 / m` between `m` and `n`. Each rung prints `rho` with the interval
+`rho * sqrt((R - 1) / chi^2_{R-1})` at its two quantiles.
 
 #### Refuting a sample of the units
 

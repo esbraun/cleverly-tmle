@@ -34,9 +34,7 @@ import numpy as np
 from scipy.stats import norm
 from scipy.stats import t as student_t
 
-from .._summary import Detail, Summary, SummaryTable, check_detail
-from .._summary import Cell, note
-from .._summary import vocabulary
+from .._summary import Cell, Detail, Summary, SummaryTable, check_detail, note, vocabulary
 from ..exceptions import CapabilityError
 from ..learners._training_share import _TrainingShare
 from .simulation import ReplicationFailure
@@ -226,7 +224,10 @@ class LearnerAssessment:
             (
                 Cell(check.name, vocabulary.LEARNER_CHECK_NAMES.get(check.name, check.name)),
                 Cell(check.status, check.status),
-                Cell(check.flagged, "" if check.flagged is None else ("yes" if check.flagged else "no")),
+                Cell(
+                    check.flagged,
+                    "" if check.flagged is None else ("yes" if check.flagged else "no"),
+                ),
                 Cell(check.refits, str(check.refits)),
             )
             for check in self.checks
@@ -316,7 +317,9 @@ class LearnerAssessment:
 
 # ------------------------------------------------------------------ refit machinery
 
-_ROLE_TASKS: Final = (
+_Task = Literal["regression", "classification"]
+
+_ROLE_TASKS: Final[tuple[tuple[str, _Task | None], ...]] = (
     ("outcome_learner", None),
     ("treatment_learner", "classification"),
     ("missingness_learner", "classification"),
@@ -324,7 +327,7 @@ _ROLE_TASKS: Final = (
 )
 
 #: DR-TMLE's secondary regressions, which rerun on all rows under the drift.
-_SECONDARY_ROLES: Final = (
+_SECONDARY_ROLES: Final[tuple[tuple[str, _Task, str], ...]] = (
     ("reduced_outcome_learner", "regression", "outcome_learner"),
     ("reduced_treatment_learner", "classification", "treatment_learner"),
     ("reduced_mechanism_residual_learner", "regression", "outcome_learner"),
@@ -342,17 +345,16 @@ def _shared_estimator(result: Any, share: float, seed: int) -> Any:
     from ..learners.super_learner import resolve_learner
 
     estimator = copy.copy(_base_estimator(result))
-    outcome_task = "classification" if result.data.family == "binomial" else "regression"
+    outcome_task: _Task = "classification" if result.data.family == "binomial" else "regression"
     folds = int(getattr(estimator, "learner_folds", 5))
     original = {attr: getattr(estimator, attr, None) for attr, _ in _ROLE_TASKS}
-    for attr, fallback_attr in ((a, f) for a, _, f in _SECONDARY_ROLES):
+    for attr, secondary_task, fallback_attr in _SECONDARY_ROLES:
         if hasattr(estimator, attr) and getattr(estimator, attr) is None:
             # A secondary regression falls back to a role learner; it keeps the unwrapped one.
-            task = next(t for a, t, _ in _SECONDARY_ROLES if a == attr)
             setattr(
                 estimator,
                 attr,
-                resolve_learner(original[fallback_attr], task=task, n_folds=folds),
+                resolve_learner(original[fallback_attr], task=secondary_task, n_folds=folds),
             )
     for attr, task in _ROLE_TASKS:
         if not hasattr(estimator, attr):
@@ -366,7 +368,9 @@ def _shared_estimator(result: Any, share: float, seed: int) -> Any:
         setattr(
             estimator,
             attr,
-            _TrainingShare(resolved, share=share, seed=seed, classification=role_task == "classification"),
+            _TrainingShare(
+                resolved, share=share, seed=seed, classification=role_task == "classification"
+            ),
         )
     return estimator
 
@@ -415,7 +419,9 @@ def _predictions(refitted: Any) -> dict[str, np.ndarray]:
     if observed is not None:
         found["outcome"] = np.asarray(observed, dtype=float)
     if getattr(nuisance, "fits_treatment", False):
-        for arm in getattr(nuisance, "arms", ()):
+        arms = tuple(getattr(nuisance, "arms", ()))
+        # Two arms carry one probability and its complement, which move by the same amount.
+        for arm in arms[-1:] if len(arms) == 2 else arms:
             found[f"propensity[{arm:g}]"] = np.asarray(nuisance.propensity.arm(arm), dtype=float)
     if getattr(nuisance, "missingness", None) is not None:
         found["missingness"] = np.asarray(nuisance.missingness, dtype=float).reshape(-1)
@@ -452,9 +458,7 @@ def _calibration_check(result: Any) -> LearnerCheck:
             else "No model carries a tested slope."
         )
     else:
-        reading = (
-            f"{len(tested)} tested model(s), Bonferroni family: " + "; ".join(lines) + "."
-        )
+        reading = f"{len(tested)} tested model(s), Bonferroni family: " + "; ".join(lines) + "."
     return LearnerCheck(
         name="calibration",
         status="ran",
@@ -517,7 +521,9 @@ def _overfit_gap_check(result: Any, estimand: str, seed: int) -> LearnerCheck:
         "fit their own training rows, the empirical-process (Donsker) failure that an "
         "in-sample fit needs to rule out."
     )
-    cannot_show = "No verdict: a small gap does not show that the cross-fitted estimate is unbiased."
+    cannot_show = (
+        "No verdict: a small gap does not show that the cross-fitted estimate is unbiased."
+    )
     if isinstance(refitted, ReplicationFailure):
         return LearnerCheck(
             name="overfit_gap",
@@ -531,7 +537,9 @@ def _overfit_gap_check(result: Any, estimand: str, seed: int) -> LearnerCheck:
     original = result[estimand]
     other_value = float(refitted[estimand].psi)
     se = float(original.plugin_std_error)
-    psi_in, psi_cf = (float(original.psi), other_value) if in_sample else (other_value, float(original.psi))
+    psi_in, psi_cf = (
+        (float(original.psi), other_value) if in_sample else (other_value, float(original.psi))
+    )
     gap = (psi_in - psi_cf) / se
     first, second = nuisance_diagnostics(result), nuisance_diagnostics(refitted)
     risk_first, risk_second = _risk(first), _risk(second)
@@ -568,7 +576,9 @@ def _interval(draws: Sequence[float], reference: float) -> tuple[float, float, f
     return float(values.mean() - reference), half, sd
 
 
-def drift_flag_power(delta: float, halfwidth: float, draws: int, tau: float = DRIFT_FLAG_TAU) -> float:
+def drift_flag_power(
+    delta: float, halfwidth: float, draws: int, tau: float = DRIFT_FLAG_TAU
+) -> float:
     """The flag's power at a true ``Delta(1/2)`` of ``delta`` SE, at the width reached.
 
     Parameters
@@ -590,7 +600,10 @@ def drift_flag_power(delta: float, halfwidth: float, draws: int, tau: float = DR
     sd = halfwidth / float(student_t.ppf(0.975, max(draws - 1, 1)))
     if sd <= 0:
         return float(abs(delta) > tau + halfwidth)
-    return float(norm.sf((tau + halfwidth - abs(delta)) / sd) + norm.cdf((-tau - halfwidth - abs(delta)) / sd))
+    return float(
+        norm.sf((tau + halfwidth - abs(delta)) / sd)
+        + norm.cdf((-tau - halfwidth - abs(delta)) / sd)
+    )
 
 
 def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> LearnerCheck:
@@ -664,7 +677,10 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
             _, half, _ = _interval(half_draws, psi1 / se)
             if half <= DRIFT_TARGET_WIDTH:
                 break
-        if all(len(draws[share]) + 0 >= DRIFT_MAX_DRAWS for share in DRIFT_SHARES) or refits >= 2 * DRIFT_MAX_DRAWS:
+        if (
+            all(len(draws[share]) + 0 >= DRIFT_MAX_DRAWS for share in DRIFT_SHARES)
+            or refits >= 2 * DRIFT_MAX_DRAWS
+        ):
             break
         for share in DRIFT_SHARES:
             run(share, min(DRIFT_START_DRAWS, DRIFT_MAX_DRAWS - len(draws[share])))
@@ -713,9 +729,7 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
             f"The stopping width {DRIFT_TARGET_WIDTH} SE was not reached at "
             f"{len(draws[0.5])} draws (half-width {hw:.3f} SE)."
         )
-    power = {
-        target: drift_flag_power(target, hw, len(draws[0.5])) for target in (0.15, 0.20, 0.25)
-    }
+    power = {target: drift_flag_power(target, hw, len(draws[0.5])) for target in (0.15, 0.20, 0.25)}
     detail.append(
         "Flag power at the width reached: "
         + ", ".join(f"{p:.2f} at Delta(1/2) = {t:.2f} SE" for t, p in power.items())
@@ -858,13 +872,17 @@ def _swaps_check(
     lines: list[str] = []
     if base:
         base_mean = float(np.mean([psi for psi, _ in base]))
-        base_spread = float(np.std([psi for psi, _ in base], ddof=1)) / se if len(base) > 1 else float("nan")
+        base_spread = (
+            float(np.std([psi for psi, _ in base], ddof=1)) / se if len(base) > 1 else float("nan")
+        )
         values["baseline_spread_se"] = base_spread
         lines.append(f"Baseline seed spread {base_spread:.3f} SE.")
         for name in chosen:
             got = estimates[name]
             if not got:
-                lines.append(f"{name}: every refit failed ({failures[name][0] if failures[name] else ''}).")
+                lines.append(
+                    f"{name}: every refit failed ({failures[name][0] if failures[name] else ''})."
+                )
                 continue
             shift = (float(np.mean([psi for psi, _ in got])) - base_mean) / se
             ratio = float(np.mean([s for _, s in got])) / se
@@ -1047,7 +1065,9 @@ def _run_opt_in(
         generators = len(learned_law.generators)
         planned = draws * generators
         if plan_only:
-            return _opt_in_check(name, planned, f"Plans {planned} refits ({generators} generators).")
+            return _opt_in_check(
+                name, planned, f"Plans {planned} refits ({generators} generators)."
+            )
         report = refute(
             result,
             estimand=estimand,
@@ -1057,12 +1077,12 @@ def _run_opt_in(
             random_state=seed,
         )
     else:
-        from ._subsample_ladder import ladder_fractions
+        from ._subsample_ladder import LADDER_DRAWS, ladder_fractions
 
         data = result.data
-        units = int(data.n) if data.cluster is None else int(len(set(data.cluster)))
+        units = int(data.n) if data.cluster is None else len(set(data.cluster))
         fractions = ladder_fractions(units)
-        planned = 120 * len(fractions)
+        planned = LADDER_DRAWS * len(fractions)
         if plan_only:
             return _opt_in_check(name, planned, f"Plans {planned} refits at fractions {fractions}.")
         report = refute(
@@ -1070,7 +1090,7 @@ def _run_opt_in(
             estimand=estimand,
             tests=("subset",),
             subset_fraction=fractions,
-            n_replicates=120,
+            n_replicates=LADDER_DRAWS,
             random_state=seed,
         )
     test = report.tests[0]

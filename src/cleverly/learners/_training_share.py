@@ -36,7 +36,7 @@ def _inner_has(name: str) -> Any:
     return check
 
 
-class _TrainingShare(BaseEstimator):  # type: ignore[misc]
+class _TrainingShare(BaseEstimator):
     """Fit ``learner`` on a seeded random share of the rows it is given.
 
     Parameters
@@ -99,7 +99,7 @@ class _TrainingShare(BaseEstimator):  # type: ignore[misc]
 
     def fit(
         self,
-        X: FloatArray,  # noqa: N803 - the scikit-learn signature
+        X: FloatArray,
         y: FloatArray,
         sample_weight: FloatArray | None = None,
         groups: IntArray | None = None,
@@ -146,7 +146,7 @@ class _TrainingShare(BaseEstimator):  # type: ignore[misc]
             self.classes_ = classes
         return self
 
-    def predict(self, X: FloatArray) -> FloatArray:  # noqa: N803
+    def predict(self, X: FloatArray) -> FloatArray:
         """Predict with the fitted learner.
 
         Parameters
@@ -162,7 +162,7 @@ class _TrainingShare(BaseEstimator):  # type: ignore[misc]
         return self.learner_.predict(X)
 
     @available_if(_inner_has("predict_proba"))
-    def predict_proba(self, X: FloatArray) -> FloatArray:  # noqa: N803
+    def predict_proba(self, X: FloatArray) -> FloatArray:
         """Class probabilities of the fitted learner.
 
         Parameters
@@ -178,7 +178,7 @@ class _TrainingShare(BaseEstimator):  # type: ignore[misc]
         return self.learner_.predict_proba(X)
 
     @available_if(_inner_has("decision_function"))
-    def decision_function(self, X: FloatArray) -> FloatArray:  # noqa: N803
+    def decision_function(self, X: FloatArray) -> FloatArray:
         """Decision values of the fitted learner.
 
         Parameters

@@ -368,6 +368,9 @@ records it on the returned row.
 On a fit with a cap tuned from the data, `result.diagnostics.tuning()` reports the cap each fold
 chose and how close it sits to the edge cases the [policies guide](policies.md) names. Like
 `influence()`, it is a direct call outside `run_all()`.
+`result.diagnostics.learners(checks=...)` checks the prediction models through refits of the
+estimate. The combined report lists it as deferred, because its cost depends on the checks you
+choose ([choosing and checking learners](methods-learners.md#choosing-and-checking-learners)).
 
 ### More on the combined report
 

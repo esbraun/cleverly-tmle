@@ -1157,9 +1157,7 @@ def _refuse_learner_tools(result: TMLEResult, request: _RefuteRequest) -> Refusa
         return None
     from ._learned_plasmode import learned_plasmode_refusal
 
-    draws = (
-        DEFAULT_OUTCOME_REPLICATES if request.n_replicates is None else request.n_replicates
-    )
+    draws = DEFAULT_OUTCOME_REPLICATES if request.n_replicates is None else request.n_replicates
     return learned_plasmode_refusal(
         result, request.estimand, request.learned_law, int(draws), request.outcome_bands
     )
@@ -4928,9 +4926,7 @@ def _ladder_extras(
     return tuple(extras)
 
 
-def _ladder_sentence(
-    ladder: Sequence[tuple[float, int, SubsetReading | None]], units: int
-) -> str:
+def _ladder_sentence(ladder: Sequence[tuple[float, int, SubsetReading | None]], units: int) -> str:
     """The ladder's scope sentence, naming a rung nearer the ``b/n -> 0`` regime."""
     if not ladder:
         return ""
@@ -6722,7 +6718,11 @@ def _refute_fit(
                     status=status,
                     ladder=(
                         tuple(
-                            (fraction, size, _subset_scatter(rung, std_error, units, size, is_ratio))
+                            (
+                                fraction,
+                                size,
+                                _subset_scatter(rung, std_error, units, size, is_ratio),
+                            )
                             for fraction, rung, units, size in rungs
                         )
                         if request.subset_ladder

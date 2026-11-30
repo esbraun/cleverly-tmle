@@ -183,7 +183,9 @@ def learned_draws(
 
 
 def _realism_line(tests: tuple[RealismTest, ...]) -> str:
-    return ", ".join(f"{test.on} accuracy {test.accuracy:.3f} (p {test.p_value:.3g})" for test in tests)
+    return ", ".join(
+        f"{test.on} accuracy {test.accuracy:.3f} (p {test.p_value:.3g})" for test in tests
+    )
 
 
 def learned_plasmode_test(
@@ -312,8 +314,8 @@ def learned_plasmode_test(
         truths[name] = truth
         reference = truth.reading_value
         shown = band_readings(
-            scaled,
-            errors,
+            scaled.tolist(),
+            errors.tolist(),
             reference,
             bands,
             truth_variance=truth.variance,

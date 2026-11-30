@@ -4413,10 +4413,12 @@ class DiagnosticsFacade(_CapabilityFacade):
         Parameters
         ----------
         **kwargs
-            Options forwarded to
-            :func:`~cleverly.validation._learner_assessment.learner_assessment`:
-            ``checks``, ``estimand``, ``n_replicates``, ``learned_law``, ``alternatives``,
-            ``random_state`` and ``plan_only``.
+            ``checks`` (a sequence of check names, ``"all"``, or ``None`` for the four
+            defaults), ``estimand`` (the reported alias to read; the first by default),
+            ``n_replicates`` (draws per generator of the plasmode, 400 by default),
+            ``learned_law`` (a :class:`~cleverly.validation.LearnedLaw`), ``alternatives``
+            (name to learner for the swaps), ``random_state`` and ``plan_only`` (count the
+            refits without fitting).
 
         Returns
         -------

@@ -41,7 +41,7 @@ import numpy as np
 from scipy.special import expit, logit
 from scipy.stats import binom
 
-from .._refusal import NO_ALTERNATIVE, RefusalReason
+from .._refusal import RefusalReason
 from ..exceptions import CapabilityError
 
 __all__ = [
@@ -90,7 +90,9 @@ def _smooth_classifier() -> Any:
     from sklearn.pipeline import make_pipeline
     from sklearn.preprocessing import SplineTransformer
 
-    return make_pipeline(SplineTransformer(n_knots=5, degree=3), LogisticRegressionCV(max_iter=2000))
+    return make_pipeline(
+        SplineTransformer(n_knots=5, degree=3), LogisticRegressionCV(max_iter=2000)
+    )
 
 
 @dataclass(frozen=True)
@@ -439,7 +441,9 @@ def _seeded(learner: Any, seed: int) -> Any:
     from sklearn.base import clone
 
     seeded = clone(learner)
-    names = [name for name in seeded.get_params(deep=True) if name.split("__")[-1] == "random_state"]
+    names = [
+        name for name in seeded.get_params(deep=True) if name.split("__")[-1] == "random_state"
+    ]
     if names:
         seeded.set_params(**{name: int(seed) % (2**31 - 1) for name in names})
     return seeded
@@ -780,7 +784,9 @@ class FrozenLearnedLaw:
             treatment_model = _fit_learner(learner, covariates, label, "classification")
         outcome = np.asarray(data.outcome, dtype=float)
         outcome_learner = _seeded(generator.outcome_learner(binary_outcome), seed + 1)
-        task = "classification" if binary_outcome and _is_classifier(outcome_learner) else "regression"
+        task = (
+            "classification" if binary_outcome and _is_classifier(outcome_learner) else "regression"
+        )
         notes: list[str] = []
         models: dict[float, Any] = {}
         pools: dict[float, _Pool] | None = None if binary_outcome else {}
@@ -814,7 +820,11 @@ class FrozenLearnedLaw:
                 )
             if pools is not None:
                 pools[code] = _Pool.build(fitted_mean, residuals, members)
-        if callable(outcome_learner) and not hasattr(outcome_learner, "fit") and user_residuals is None:
+        if (
+            callable(outcome_learner)
+            and not hasattr(outcome_learner, "fit")
+            and user_residuals is None
+        ):
             notes.append(
                 "The outcome is a callable, so its residual pool uses its residuals on the "
                 "fit's rows; they are out of sample only if the callable was not fit on these "
@@ -909,9 +919,7 @@ class FrozenLearnedLaw:
             mean = np.asarray(model(code, covariates), dtype=float)
         else:
             task = (
-                "classification"
-                if self.binary_outcome and _is_classifier(model)
-                else "regression"
+                "classification" if self.binary_outcome and _is_classifier(model) else "regression"
             )
             mean = _predict(model, covariates, task)
         if self.binary_outcome:
@@ -986,7 +994,7 @@ class FrozenLearnedLaw:
 
     def _treatment(self, rng: np.random.Generator, probabilities: np.ndarray) -> np.ndarray:
         cumulative = np.cumsum(probabilities, axis=1)
-        uniform = rng.random(probabilities.shape[0])
+        uniform = np.asarray(rng.random(probabilities.shape[0]), dtype=float)
         index = np.minimum(
             np.sum(uniform[:, None] >= cumulative, axis=1), probabilities.shape[1] - 1
         )
@@ -1075,14 +1083,11 @@ class FrozenLearnedLaw:
         drawn = self.draw(n, seed)
         frame = drawn.to_frame()
         labels = np.array([drawn.arm_label(code) for code in drawn.treatment], dtype=object)
-        try:
-            frame[drawn.treatment_name] = labels
-        except TypeError:  # pragma: no cover - an immutable backend
-            pass
+        frame[drawn.treatment_name] = labels
         return frame
 
     def as_dgp(self, estimand: str) -> Callable[[int, int], tuple[Any, dict[str, float]]]:
-        """A ``(n, seed) -> (frame, truth)`` callable for :class:`~cleverly.validation.CoverageStudy`.
+        """A ``(n, seed) -> (frame, truth)`` callable that ``CoverageStudy`` accepts.
 
         Parameters
         ----------
@@ -1219,7 +1224,11 @@ class FrozenLearnedLaw:
                 alternative="LearnedLaw(covariates='empirical').",
                 roadmap="X130",
             )
-        if target.kind == "msm" and target.projection is not None and target.projection.link != "identity":
+        if (
+            target.kind == "msm"
+            and target.projection is not None
+            and target.projection.link != "identity"
+        ):
             raise CapabilityError(
                 f"the smoothed learned law has no streamed truth for an MSM with link "
                 f"{target.projection.link!r}: its projection is not a function of streamed "
@@ -1467,9 +1476,11 @@ def _two_sample(
     ).fit(train_x, train_y)
     accuracy = float(np.mean(model.predict(test_x) == test_y))
     n_test = int(test_y.size)
-    correct = int(round(accuracy * n_test))
+    correct = round(accuracy * n_test)
     p_value = float(binom.sf(correct - 1, n_test, 0.5))
-    return RealismTest(on=on, generator=generator, accuracy=accuracy, p_value=p_value, n_test=n_test)
+    return RealismTest(
+        on=on, generator=generator, accuracy=accuracy, p_value=p_value, n_test=n_test
+    )
 
 
 def _same_learner_notes(result: Any, generator: Generator, binary: bool) -> list[str]:
@@ -1482,7 +1493,7 @@ def _same_learner_notes(result: Any, generator: Generator, binary: bool) -> list
         ("treatment", generator.treatment_learner(), getattr(estimator, "treatment_learner", None)),
     )
     for role, mine, theirs in pairs:
-        if theirs is None or callable(mine) and not hasattr(mine, "fit"):
+        if theirs is None or (callable(mine) and not hasattr(mine, "fit")):
             continue
         candidates = [unwrap_share(theirs)]
         library = getattr(candidates[0], "library", None)
@@ -1535,23 +1546,3 @@ def ideal_pass_rate(readings: Sequence[set[str]], stopped: Sequence[bool]) -> fl
         elif kept == {"se_ratio"}:
             rate *= 0.968
     return rate
-
-
-def no_learned_law(name: str) -> CapabilityError:
-    """The refusal of a request with no learned law.
-
-    Parameters
-    ----------
-    name : str
-        The request.
-
-    Returns
-    -------
-    CapabilityError
-        The error.
-    """
-    return CapabilityError(
-        f"{name} needs learned_law=LearnedLaw(...)",
-        reason=RefusalReason.INVALID_DECLARATION,
-        alternative=NO_ALTERNATIVE,
-    )

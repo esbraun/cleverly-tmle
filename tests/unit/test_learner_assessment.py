@@ -42,7 +42,9 @@ def _frame(n: int, seed: int = 0) -> pd.DataFrame:
     return pd.DataFrame({"W1": w[:, 0], "W2": w[:, 1], "A": a, "Y": y})
 
 
-def _fit(frame: pd.DataFrame, *, outcome: Any = None, method: str | None = None, **options: Any) -> Any:
+def _fit(
+    frame: pd.DataFrame, *, outcome: Any = None, method: str | None = None, **options: Any
+) -> Any:
     design = PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
     if method is not None:
         options["method"] = method
@@ -105,7 +107,12 @@ def test_the_scalar_subset_call_is_unchanged(glm: Any) -> None:
         "rho at fraction 0.7 (280 units)",
         "rho at fraction 0.3 (120 units)",
     ]
-    assert planned_refits(glm, tests=("subset",), subset_fraction=(0.7, 0.3), n_replicates=3).total_refits == 6
+    assert (
+        planned_refits(
+            glm, tests=("subset",), subset_fraction=(0.7, 0.3), n_replicates=3
+        ).total_refits
+        == 6
+    )
 
 
 def test_subset_fraction_is_validated(glm: Any) -> None:
@@ -122,7 +129,9 @@ def test_training_share_draws_within_class_and_by_group() -> None:
     x = rng.normal(size=(1000, 2))
     y = (rng.random(1000) < 0.1).astype(float)
     wrapped = _TrainingShare(LogisticRegression(), share=0.25, seed=3).fit(x, y)
-    assert wrapped.n_trained_ == int(np.ceil(0.25 * (y == 1).sum()) + np.ceil(0.25 * (y == 0).sum()))
+    assert wrapped.n_trained_ == int(
+        np.ceil(0.25 * (y == 1).sum()) + np.ceil(0.25 * (y == 0).sum())
+    )
     groups = np.repeat(np.arange(100), 10)
     grouped = _TrainingShare(LinearRegression(), share=0.5, seed=3)
     rows = grouped._rows(x[:, 0], groups)
@@ -138,7 +147,9 @@ def test_share_one_reproduces_the_fit_exactly() -> None:
     fit = _fit(_frame(300), cross_fit=True, q_bounds=(-30.0, 30.0))
     estimator = _shared_estimator(fit, 1.0, 7)
     seeds = _frozen_options(fit)
-    refitted = _refit(fit, estimator, seed=int(fit.estimator.random_state), options=seeds, replicate=0)
+    refitted = _refit(
+        fit, estimator, seed=int(fit.estimator.random_state), options=seeds, replicate=0
+    )
     assert refitted["ate"].psi == fit["ate"].psi
 
 
@@ -189,7 +200,9 @@ def test_a_slow_learner_drifts_with_the_known_sign() -> None:
     # A 1-nearest-neighbour outcome on a strongly confounded law: halving its training data
     # coarsens the outcome fit, and the drift moves the estimate away from the full-data fit.
     frame = _frame(600, seed=4)
-    fit = _fit(frame, outcome=KNeighborsRegressor(n_neighbors=1), cross_fit=True, q_bounds=(-30.0, 30.0))
+    fit = _fit(
+        frame, outcome=KNeighborsRegressor(n_neighbors=1), cross_fit=True, q_bounds=(-30.0, 30.0)
+    )
     drift = learner_assessment(fit, checks=("drift",), random_state=0)["drift"]
     assert drift.status == "ran"
     assert drift.values["draws_0.5"] >= 5

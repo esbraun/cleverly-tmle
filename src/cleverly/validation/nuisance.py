@@ -1507,7 +1507,8 @@ def _linear_recalibration(
     levels = np.unique(folds[positive])
     members = [folds == level for level in levels]
     if all(
-        float(np.std(predicted[member & positive])) <= _CONSTANT_PREDICTION_SPREAD
+        float(np.std(predicted[member & positive]))
+        <= _CONSTANT_PREDICTION_SPREAD
         * max(1.0, float(np.max(np.abs(predicted[member & positive]), initial=0.0)))
         for member in members
     ):

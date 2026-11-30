@@ -1705,7 +1705,7 @@ def test_the_documented_seed_fit_prints_every_row_it_ran():
     text = str(summary)
     assert [table.title for table in summary.tables] == ["Results", "Checks", "Not run"]
 
-    assert len(battery.to_frame()) == 16
+    assert len(battery.to_frame()) == 17
     assert "poorly calibrated" not in text
     # The nuisance row completes because the linear outcome learner puts some predictions of
     # this binary outcome at or beyond 0 or 1. Their clipped logits pull the slope toward 0,
@@ -1719,7 +1719,7 @@ def test_the_documented_seed_fit_prints_every_row_it_ran():
 
     # The nonzero witness for completeness: two groups are larger than a head of two.
     statuses = [item.status for _, item in battery._presented()]
-    assert statuses.count(AssessmentStatus.DEFERRED) == 5
+    assert statuses.count(AssessmentStatus.DEFERRED) == 6
     assert statuses.count(AssessmentStatus.NOT_APPLICABLE) == 3
 
     printed = [row[0].value for table in summary.tables for row in table.rows]
