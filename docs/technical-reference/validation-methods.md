@@ -3666,7 +3666,12 @@ that produced it, and the truth is that law's. No unmeasured confounding is gene
 shows a problem on a realistic law; a pass is evidence, not proof. `tests/unit/test_learned_law.py`
 and `tests/unit/test_learner_assessment.py` hold the witnesses, with a mutation control wherever a component can vanish at the truth.
 
-**The subsample ladder.** A tuple `subset_fraction` refits at each fraction and reads the largest.
+**The subsample ladder.** A tuple `subset_fraction` refits at each fraction and gives no verdict:
+every rung is a reading. Over data sets `rho` scatters enough that a valid pipeline on a realistic
+law is often rejected: in a pre-study measurement on the X130 study's law at `n = 1000` and
+`R = 120`, `sd(log rho)` was 0.135 to 0.154 and valid pipelines were rejected in 43% to 50% of data
+sets. The X130 study's subsample cell registers these rates. A small p-value is a reason to look
+further. The record reads the largest fraction.
 `learners(checks=("subsample",))` uses `(0.7, (b + 0.5) / n)` with `b = max(200, ceil(n^(2/3)))`
 when `4b <= n`, and 0.7 alone otherwise (`_subsample_ladder.py`). The small rung reads the reported
 SE at `m = b`. The subsample estimator is consistent there whenever the estimator has a limit law

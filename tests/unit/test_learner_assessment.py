@@ -102,6 +102,20 @@ def test_ladder_reference_and_interval_on_a_linear_estimator() -> None:
         assert (reading.lower, reading.upper) == pytest.approx((low, high))
 
 
+def test_a_ladder_gives_no_verdict_and_the_scalar_keeps_its_own() -> None:
+    fit = _fit(_frame(300), q_bounds=(-30.0, 30.0))
+    ladder = refute(fit, tests=("subset",), subset_fraction=(0.7, 0.3), n_replicates=20)
+    test = ladder.tests[0]
+    assert test.passed is None
+    assert test.withheld == "a subsample ladder is a reading and gives no verdict"
+    assert "gives no verdict" in test.scope_sentence
+    # Control: the scalar default on the same fit keeps its own rule; whether it has a verdict
+    # depends on its registered study's license, not on the ladder's text.
+    scalar = refute(fit, tests=("subset",), n_replicates=20).tests[0]
+    assert scalar.withheld != test.withheld
+    assert "gives no verdict" not in scalar.scope_sentence
+
+
 def test_ladder_fractions_skip_the_small_rung_below_800() -> None:
     assert ladder_fractions(799) == (0.7,)
     assert [int(f * 800) for f in ladder_fractions(800)] == [560, 200]
@@ -831,7 +845,9 @@ def test_the_subsample_check_prints_each_rung_and_no_verdict() -> None:
     fit = _fit(_frame(900), q_bounds=(-30.0, 30.0))
     check = learner_assessment(fit, checks=("subsample",), random_state=0)["subsample"]
     assert check.status == "ran" and check.flagged is None
-    assert check.reading.startswith("No verdict: no registered study")
+    assert check.reading.startswith(
+        "No verdict: a subsample ladder is a reading and gives no verdict."
+    )
     assert "rho at fraction 0.7 (630 units)" in check.reading
     # 200 of 900 units is more than a tenth, so the small rung makes no claim about the regime.
     assert "rho at fraction 0.223 (200 units) (small rung):" in check.reading

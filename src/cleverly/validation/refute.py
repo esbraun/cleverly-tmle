@@ -4842,7 +4842,9 @@ def _subset_record(
     reads the first rung, the largest fraction.
     """
     passed: bool | None = None
-    if reading is not None and np.isfinite(reading.rho) and resolution.licensed:
+    # A ladder is a reading at every rung (X130 plan 2.2): rho scatters across data sets enough
+    # that its rejection is common for a valid pipeline, so only the scalar form keeps a verdict.
+    if not ladder and reading is not None and np.isfinite(reading.rho) and resolution.licensed:
         passed = bool(reading.pvalue >= 0.05)
     spread = float("nan") if reading is None else reading.spread
     expectation = (
@@ -4873,7 +4875,9 @@ def _subset_record(
         conditions=(_SUBSET_SENTENCE,),
         evidence=resolution.plain,
         withheld=(
-            ""
+            _LADDER_WITHHELD
+            if ladder
+            else ""
             if passed is not None or not resolution.licensed
             else "fewer than two subsamples have no spread"
             if reading is None
@@ -4893,14 +4897,17 @@ def _subset_record(
 
 #: What a ladder's rungs read (X130 plan 2.2).
 _LADDER_SENTENCE = (
-    "The ladder refits at each fraction. The verdict reads the largest fraction, where the "
-    "reference is exact for the linear term only, so it tests whether the estimator is "
-    "asymptotically linear with the influence curve whose standard error the fit reports. "
-    "The smaller rungs are readings, each rho with its 95% interval given the data. rho "
-    "varies from one data set to the next even for a valid pipeline, so a rejection at a rho "
-    "near 1 is a small excess spread on this data set, not proof that the standard error is "
-    "wrong."
+    "The ladder refits at each fraction and gives no verdict: every rung is a reading, rho with "
+    "its 95% interval and p-value given the data. At the largest fraction the reference is "
+    "exact for the linear term only, so rho there reads whether the estimator is asymptotically "
+    "linear with the influence curve whose standard error the fit reports. rho varies from one "
+    "data set to the next even for a valid pipeline, enough that a valid pipeline on a "
+    "realistic law is often rejected, so a small p-value is a reason to look further, not "
+    "proof that the standard error is wrong."
 )
+
+#: Why a ladder's record states no verdict.
+_LADDER_WITHHELD = "a subsample ladder is a reading and gives no verdict"
 
 #: The share of units below which a rung reads nearer the ``b/n -> 0`` regime.
 _SMALL_RUNG_SHARE = 0.1
@@ -5931,8 +5938,9 @@ def refute(
     subset_fraction : float or tuple of float
         Share of rows the subset test refits on. A tuple is a ladder: the test refits
         ``n_replicates`` subsamples at each fraction and prints the scatter ratio ``rho`` with
-        its interval at each. The verdict reads the largest fraction, as a scalar does; the
-        smaller rungs are readings (X130 plan 2.2). A ladder runs on TMLE fits only.
+        its interval and p-value at each. A ladder gives no verdict: every rung is a reading,
+        because ``rho`` scatters across data sets enough that a valid pipeline is often
+        rejected. A ladder runs on TMLE fits only.
     placebo_mode : {"permute", "draw", "markov"} or None
         On a point-treatment fit, ``"permute"`` permutes the recorded treatment and
         ``"draw"`` draws i.i.d. from its empirical marginal. Both keep the marginal law, and
@@ -6703,7 +6711,7 @@ def _refute_fit(
                 for state in subset_states:
                     fits.append(subset_fit(_subset_draw(data, replay(state), fraction)[0]))
                 rungs.append((fraction, fits, units, size))
-            # The verdict reads the largest fraction, as the scalar form does (X130 plan 2.2).
+            # The record reads the largest fraction; a ladder gives no verdict (X130 plan 2.2).
             _, fits, units, size = rungs[0]
             outcomes.append(
                 _subset_record(
