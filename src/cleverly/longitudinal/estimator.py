@@ -344,6 +344,7 @@ from .ipsi import IPSICell, fit_cells_ipsi
 from .joint import (
     JointFit,
     joint_fold_fits,
+    joint_learner_refusal,
     refuse_joint_data,
     refuse_joint_plans,
     refuse_joint_settings,
@@ -1704,10 +1705,6 @@ class _LongitudinalReplayRecipe:
     #: constant-node status (:meth:`_SequentialEstimator._boundary_reach`). A replay reads it,
     #: so it stamps what the fit stamped.
     boundary_reach: str | None = None
-    #: The unfitted Deep LTMLE joint learner of a joint fit, ``None`` otherwise.  A truncation
-    #: replay of a joint fit re-targets the draw's retained stitched initials
-    #: (:attr:`LongitudinalRepeat.joint`) and fits no network.
-    joint_learner: Any = None
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         """Restore a persisted recipe, then retake ownership of its plan matrices.
@@ -2012,9 +2009,9 @@ class LongitudinalRepeat:
         on every other fit.
     joint : JointFit or None
         On a ``joint_learner=`` fit, the stitched untargeted initial fit of every regimen and
-        horizon, the supplied mechanism factors and each fold's network training record
-        (:mod:`cleverly.longitudinal.joint`).  The fitted networks are not kept.  ``None`` on
-        every other fit.
+        horizon and each fold's network training record
+        (:mod:`cleverly.longitudinal.joint`); the head-supplied factors live in ``mechanism``.
+        The fitted networks are not kept.  ``None`` on every other fit.
     """
 
     folds: Folds
@@ -6107,6 +6104,13 @@ class _SequentialEstimator:
                 "declare no clusters.",
                 alternative="Pass id= to the fit, or use the default cluster variance.",
             )
+        if self.joint_learner is not None:
+            return replace(
+                jackknife_learner_refusal("the Deep LTMLE joint learner's network"),
+                alternative=(
+                    "Use the default cluster variance (cluster_variance='influence_curve')."
+                ),
+            )
         if learned is not None:
             return jackknife_learner_refusal(
                 "a learned regimen, which every refit would learn again"
@@ -7153,6 +7157,10 @@ class _SequentialEstimator:
         # A learned regimen (X11 (b)) refuses every setting it does not support before the
         # data are read, so that its refusals come before those of the data or the design.
         if self.joint_learner is not None:
+            # Again at the fit: an attribute set after construction skips `__init__`.
+            if type(self) is not LTMLE:
+                raise joint_learner_refusal(type(self).__name__)
+            _validate_joint_learner(self.joint_learner, self.outcome_learner, self.pseudo_learner)
             refuse_joint_settings(self)
         learned = learned_regimen_in(self.regimens)
         if learned is not None:
@@ -8606,9 +8614,9 @@ class _SequentialEstimator:
                     supply_censoring=self.censoring_learner is None,
                 )
                 supplied["supplied"] = joint.supplied
-                replay_recipe = replace(
-                    replay_recipe, omissions=(), joint_learner=clone(self.joint_learner)
-                )
+                # A truncation replay re-targets the draw's retained stitched initials
+                # (`LongitudinalRepeat.joint`) and fits no network, as on the hazard path.
+                replay_recipe = replace(replay_recipe, omissions=())
             mechanism = self._fit_mechanism(
                 prepared,
                 (*plans, *levels),
@@ -8774,7 +8782,7 @@ class _SequentialEstimator:
             isotonic_moves=moves,
             initial_hazards=initial,
             learned_regimen=learned_record,
-            joint=None if joint is None else replace(joint, learners=()),
+            joint=None if joint is None else replace(joint, supplied=None),
         )
         return _DrawOutcome(
             draw,
@@ -10483,6 +10491,8 @@ class LTMLE(_SequentialEstimator):
     ) -> None:
         self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
         self.restricted_horizons = _restricted_times(restricted_horizons)
+        if joint_learner is not None and type(self) is not LTMLE:
+            raise joint_learner_refusal(type(self).__name__)
         _validate_joint_learner(joint_learner, outcome_learner, pseudo_learner)
         self.joint_learner = joint_learner
         self.node_bounds = node_bounds
@@ -10782,6 +10792,8 @@ class SDR(_SequentialEstimator):
     ) -> None:
         self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
         self.restricted_horizons = _restricted_times(restricted_horizons)
+        if "joint_learner" in refused:
+            raise joint_learner_refusal("SDR")
         if "node_bounds" in refused:
             raise MethodConfigurationError.from_refusal(node_bounds_refusal("the SDR estimator"))
         named = [name for name in SDR_REFUSED_SETTINGS if name in refused]
@@ -11083,6 +11095,8 @@ class IPSI(_SequentialEstimator):
         self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
         if variance == "policy_weighted":
             raise CapabilityError.from_refusal(IPSI_POLICY_VARIANCE_REFUSAL)
+        if "joint_learner" in refused:
+            raise joint_learner_refusal("IPSI")
         if "node_bounds" in refused:
             raise MethodConfigurationError.from_refusal(node_bounds_refusal("IPSI"))
         if any(name in refused for name in IPSI_REFUSED_SETTINGS):
@@ -11361,6 +11375,8 @@ class _Baseline(_SequentialEstimator, metaclass=ABCMeta):
         msm: MSM | None = None,
         **refused: Any,
     ) -> None:
+        if "joint_learner" in refused:
+            raise joint_learner_refusal(type(self).__name__)
         if "node_bounds" in refused:
             raise MethodConfigurationError.from_refusal(
                 node_bounds_refusal("the sequential g-computation and IPW estimators")

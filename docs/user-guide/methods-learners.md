@@ -471,6 +471,33 @@ After each fold's training, `cleverly` checks that every prediction reads only e
 the same person's history, and refuses a network that looks ahead or mixes people
 ([the causality probe](../technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)).
 
+A fitted `LTMLE` does not keep the fold networks yet: the result holds their training records,
+not their weights. To read a trained network, fit one yourself on a whole panel. `panel_inputs`
+builds the inputs `LTMLE` builds for each fold, `fit_panel` trains one network on them, and
+`build_module()` returns a PyTorch module with the trained weights, which you can move to another
+device or call on new tokens:
+
+```python
+import torch
+
+from cleverly.longitudinal import LongitudinalData
+from cleverly.longitudinal.joint import panel_inputs
+
+data = LongitudinalData.from_frame(panel, **columns)
+tokens, followers, arms = panel_inputs(data, {"always": 1, "never": 0})
+network = TDTransformer(max_epochs=30, random_state=0).fit_panel(
+    tokens, followers, arms, horizons=[1, 2]
+)
+module = network.build_module()
+with torch.no_grad():
+    heads = module(network.to_tensor(tokens))
+probabilities = network.predict_panel(tokens, arms, [1, 2])
+```
+
+`heads` holds the logits at every token, and `probabilities` the heads at the positions the
+estimator reads. This network was trained on every person it predicts for, so use it to inspect
+the network, not to estimate an effect.
+
 ## Two fold layers
 
 - `n_folds` defines the outer cross-fitting split used to keep each observation out of the nuisance

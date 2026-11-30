@@ -8,6 +8,7 @@ read positions) has a witness that moves when that part is wrong.
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import math
 import pickle
@@ -210,6 +211,38 @@ class TestAccess:
         steps = fitted.best_epoch_ * math.ceil(len(train_rows) / 50)
         assert all(int(entry["step"]) == steps for entry in state["state"].values())
 
+    def test_predictions_come_from_the_stored_weights(self) -> None:
+        cloudpickle = pytest.importorskip("cloudpickle")
+        tokens, _, arms = _panel()
+        fitted = _fit(module=_NonPersistent)
+        loaded = pickle.loads(cloudpickle.dumps(fitted))
+        np.testing.assert_array_equal(
+            fitted.predict_panel(tokens, arms, HORIZONS).q_regimen,
+            loaded.predict_panel(tokens, arms, HORIZONS).q_regimen,
+        )
+        # Witness: the trained module itself carries the moved buffer.
+        assert float(fitted.build_module().shift) == 0.0
+
+    def test_the_regimen_pass_differs_from_the_observed_pass_on_deviators(self) -> None:
+        fitted = _fit()
+        tokens, _, arms = _panel()
+        panel = fitted.predict_panel(tokens, arms, HORIZONS)
+        node = 2
+        deviates = (tokens.treatment[:, node - 1] != arms[1][:, node - 1]) & tokens.at_risk[
+            :, node - 1
+        ]
+        follows = _panel()[1][1, :, node - 1]
+        regimen, observed = panel.q_regimen[1, :, :, node - 1], panel.q_observed[1, :, :, node - 1]
+        assert deviates.any() and follows.any()
+        assert np.all(np.abs(regimen[:, deviates] - observed[:, deviates]).max(axis=0) > 0.0)
+        np.testing.assert_allclose(regimen[:, follows], observed[:, follows], rtol=1e-6)
+
+    def test_an_unseeded_fit_leaves_numpy_global_state(self) -> None:
+        state = np.random.get_state()[1].copy()  # noqa: NPY002
+        first = _fit(random_state=None)
+        assert np.array_equal(state, np.random.get_state()[1])  # noqa: NPY002
+        assert not _states_equal(first, _fit(random_state=None))
+
     def test_a_cloudpickle_round_trip_keeps_the_hooks_and_the_predictions(self) -> None:
         cloudpickle = pytest.importorskip("cloudpickle")
         fitted = _fit(module=lambda spec, generator: _default_module(spec, generator))
@@ -243,17 +276,22 @@ class TestHooks:
         if hook == "optimizer":
             assert _fit(optimizer=torch.optim.AdamW).n_epochs_ == 3
 
-    def test_the_module_factory_runs_once_per_fold(self) -> None:
+    def test_the_module_factory_trains_once_and_rebuilds_once_per_fold(self) -> None:
         calls: list[JointSpec] = []
+        built: list[Any] = []
 
         def factory(spec: JointSpec, generator: Any) -> Any:
             calls.append(spec)
-            return _default_module(spec, generator)
+            built.append(_default_module(spec, generator))
+            return built[-1]
 
         _ltmle(TDTransformer(**SMALL, module=factory)).fit(
             simulate(N, n_nodes=NODES, seed=2), **fit_kwargs(NODES)
         )
-        assert len(calls) == 2
+        # Each fold builds one module to train and one to load the stored weights into, which
+        # the probe and the predictions read.
+        assert len(calls) == 4
+        assert len({id(module) for module in built}) == 4
         assert calls[0].n_regimens == 2 and calls[0].n_horizons == 2
 
     def test_a_cached_module_is_refused_at_the_second_fold(self) -> None:
@@ -367,7 +405,98 @@ class _Unmasked(nn.Module):
         return self.inner(x, mask=None)
 
 
+class _RegimenPassLeak(nn.Module):
+    """Reads later tokens only when every unit of a batch has one first treatment token.
+
+    That holds on a static regimen's pass and on no observed batch of this panel, so only the
+    probe's regimen passes can see the leak.  It reaches no position before the first
+    censoring token, whose read the probe makes after redrawing the first treatment token.
+    """
+
+    def __init__(self, spec: JointSpec, generator: Any) -> None:
+        super().__init__()
+        self.inner = _default_module(spec, generator)
+
+    def forward(self, batch: TokenBatch) -> JointHeads:
+        heads = self.inner(batch)
+        values = batch.values
+        first = values[:, treatment_position(1), 0]
+        if values.shape[0] < 2 or bool((first != first[0]).any()):
+            return heads
+        total = values.sum(dim=-1)
+        later = total.flip(1).cumsum(1).flip(1) - total
+        later = torch.where(torch.arange(values.shape[1]) >= censoring_position(1), later, 0.0)
+        q = heads.q + 0.1 * later[..., None, None]
+        return JointHeads(q, heads.treatment, heads.censoring, heads.hidden)
+
+
+class _ReadsPaddedTokens(nn.Module):
+    """Shifts every output when any unit of the batch holds a value at a masked token.
+
+    A panel's own batches hold zeros there, a unit alone or with the others included, so
+    only a batch with replaced units shows the shift: the permuted-batch check's case.
+    """
+
+    def __init__(self, spec: JointSpec, generator: Any) -> None:
+        super().__init__()
+        self.inner = _default_module(spec, generator)
+
+    def forward(self, batch: TokenBatch) -> JointHeads:
+        heads = self.inner(batch)
+        length = batch.values.shape[1]
+        # Entry (s, k): key k, at or before s, is masked from query s and holds a value.  The
+        # causality probe changes neither the values nor the mask at or before s.
+        earlier = torch.ones((length, length), dtype=torch.bool).tril()
+        held = batch.values.abs().sum(dim=-1) > 0
+        filled = (held[:, None, :] & ~batch.attention & earlier[None]).any(dim=(0, 2))
+        q = heads.q + filled.float()[None, :, None, None]
+        return JointHeads(q, heads.treatment, heads.censoring, heads.hidden)
+
+
+class _NonPersistent(nn.Module):
+    """The default module plus a buffer outside ``state_dict`` that training moves."""
+
+    def __init__(self, spec: JointSpec, generator: Any) -> None:
+        super().__init__()
+        self.inner = _default_module(spec, generator)
+        self.register_buffer("shift", torch.zeros(()), persistent=False)
+
+    def forward(self, batch: TokenBatch) -> JointHeads:
+        heads = self.inner(batch)
+        if self.training:
+            with torch.no_grad():
+                self.shift += 0.01
+        return JointHeads(heads.q + self.shift, heads.treatment, heads.censoring, heads.hidden)
+
+
 class TestProbe:
+    def test_a_leak_seen_only_on_the_regimen_pass_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="moved when a later token or its mask changed"):
+            _fit(module=_RegimenPassLeak)
+
+    def test_a_module_that_reads_replaced_units_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="different output when the other units"):
+            _fit(module=_ReadsPaddedTokens)
+
+    def test_rare_strata_reach_the_probe_batch(self) -> None:
+        tokens, followers, _ = _panel()
+        rng = np.random.default_rng(0)
+        events = rng.choice(np.flatnonzero(tokens.event.any(axis=1)), 3, replace=False)
+        censored_rows = np.flatnonzero((tokens.at_risk & ~tokens.uncensored).any(axis=1))
+        censored = rng.choice(censored_rows, 3, replace=False)
+        event = np.zeros_like(tokens.event)
+        event[events] = tokens.event[events]
+        uncensored = np.ones_like(tokens.uncensored)
+        uncensored[censored] = tokens.uncensored[censored]
+        rare = dataclasses.replace(tokens, event=event, uncensored=uncensored)
+        units = transformer_module._probe_units(
+            torch, rare, followers, torch.Generator().manual_seed(0)
+        )
+        assert np.isin(units, events).sum() >= 2
+        assert np.isin(units, censored).sum() >= 2
+        # Witness: 16 units drawn at random from 400 almost never hold two of three.
+        assert len(units) == transformer_module.PROBE_UNITS < tokens.n / 20
+
     def test_an_encoder_that_ignores_the_mask_is_refused(self) -> None:
         from cleverly.learners.torch import TDTransformerModule
 
@@ -446,8 +575,12 @@ class TestReadPositions:
 # ---------------------------------------------------------------------------- the loss
 
 
-class _Constant(nn.Module):
-    """Every sequential-mean logit is one; the mechanism heads are zero."""
+class _Positional(nn.Module):
+    """Logits that depend only on the token position, so a read one token late is visible.
+
+    The sequential-mean logit at position ``s`` is ``s / 10``, the treatment logit
+    ``-s / 7`` and the censoring logit ``s / 13``, the same for every unit and pass.
+    """
 
     def __init__(self, spec: JointSpec, generator: Any) -> None:
         super().__init__()
@@ -457,15 +590,15 @@ class _Constant(nn.Module):
     def forward(self, batch: TokenBatch) -> JointHeads:
         size, length = batch.values.shape[:2]
         spec = self.spec
-        q = torch.ones((size, length, spec.n_regimens, spec.n_horizons)) + 0.0 * self.bias
-        zeros = torch.zeros((size, length)) + 0.0 * self.bias
-        return JointHeads(q, zeros, zeros)
+        position = torch.arange(length, dtype=torch.float32)[None, :].expand(size, length)
+        q = (position / 10.0)[..., None, None].expand(
+            size, length, spec.n_regimens, spec.n_horizons
+        ) + 0.0 * self.bias
+        return JointHeads(q, -position / 7.0 + 0.0 * self.bias, position / 13.0 + 0.0 * self.bias)
 
 
-def _loss_terms(learner: TDTransformer, *, counterfactual_is_observed: bool = False) -> Any:
-    tokens, followers, arms = _panel()
-    learner.centre_, learner.scale_ = transformer_module._token_scale(tokens, np.ones(tokens.n))
-    spec = JointSpec(
+def _spec(tokens: Any) -> JointSpec:
+    return JointSpec(
         token_width=tokens.values.shape[2],
         n_tokens=tokens.values.shape[1],
         n_nodes=NODES,
@@ -476,49 +609,157 @@ def _loss_terms(learner: TDTransformer, *, counterfactual_is_observed: bool = Fa
         n_layers=1,
         d_ff=16,
     )
+
+
+def _tensors(learner: TDTransformer, counterfactual: Any = None) -> list[Any]:
+    """The training tensors; ``counterfactual(tokens, arms)`` replaces the regimen pass."""
+    tokens, followers, arms = _panel()
+    learner.centre_, learner.scale_ = transformer_module._token_scale(tokens, np.ones(tokens.n))
     tensors = list(learner._fit_tensors(torch, tokens, followers, arms))
-    if counterfactual_is_observed:
-        tensors[1] = tensors[0][:, None].expand_as(tensors[1]).clone()
+    if counterfactual is not None:
+        passes = [
+            learner._standardized(counterfactual(tokens, arms[r]), tokens.visible)
+            for r in range(arms.shape[0])
+        ]
+        tensors[1] = torch.as_tensor(np.stack(passes, axis=1), dtype=torch.float32)
+    return tensors
+
+
+def _loss_terms(learner: TDTransformer, counterfactual: Any = None) -> Any:
+    tokens = _panel()[0]
+    spec = _spec(tokens)
+    tensors = _tensors(learner, counterfactual)
     loss = learner.joint_loss(torch, spec, HORIZONS, tokens.survival, tokens.has_censoring)
     module = learner.module(spec, torch.Generator().manual_seed(0))
     with torch.no_grad():
         return loss(module, tensors).double().numpy()
 
 
+def _softplus(x: float) -> float:
+    return math.log1p(math.exp(x))
+
+
+def _only_arms(tokens: Any, arms: np.ndarray) -> np.ndarray:
+    """The regimen pass with only the treatment tokens set to the arms."""
+    values = np.array(tokens.values, dtype=float, copy=True)
+    for t in range(1, NODES + 1):
+        values[:, treatment_position(t), 0] = arms[:, t - 1]
+    return values
+
+
+def _only_observed(tokens: Any, arms: np.ndarray) -> np.ndarray:
+    """The regimen pass with only the censoring tokens set to "still observed"."""
+    values = np.array(tokens.values, dtype=float, copy=True)
+    for t in range(1, NODES + 1):
+        values[:, censoring_position(t), 0] = 1.0
+    return values
+
+
 class TestLoss:
-    def test_the_targets_are_the_joint_construction(self) -> None:
+    def test_every_term_reads_its_head_at_its_position(self) -> None:
         tokens, followers, _ = _panel()
-        got = _loss_terms(TDTransformer(alpha=0.0, beta=0.0, module=_Constant))
-        later = 1.0 / (1.0 + math.exp(-1.0))
-        base = math.log1p(math.e)
+        got = _loss_terms(TDTransformer(alpha=1.0, beta=1.0, module=_Positional))
+
+        def q_logit(t: int) -> float:
+            return censoring_position(t) / 10.0
+
+        def bce(logit: float, target: np.ndarray) -> np.ndarray:
+            # Binary cross-entropy with logits: log(1 + e^x) - x z.
+            return _softplus(logit) - logit * np.asarray(target, dtype=float)
+
         expected = np.zeros(tokens.n)
         for r in range(2):
             for horizon in HORIZONS:
                 for t in range(1, horizon + 1):
                     event = tokens.event[:, t - 1]
-                    target = event if t == horizon else event + (1.0 - event) * later
-                    # BCE with logit 1 is log(1 + e) - target.
-                    expected += np.where(followers[r, :, t - 1], base - target, 0.0)
+                    if t == horizon:
+                        target = event
+                    else:
+                        later = 1.0 / (1.0 + math.exp(-q_logit(t + 1)))
+                        target = event + (1.0 - event) * later
+                    expected += np.where(followers[r, :, t - 1], bce(q_logit(t), target), 0.0)
+        for t in range(1, NODES + 1):
+            at_risk = tokens.at_risk[:, t - 1]
+            treated = bce(-covariate_position(t) / 7.0, tokens.treatment[:, t - 1])
+            censored = bce(treatment_position(t) / 13.0, 1.0 - tokens.uncensored[:, t - 1])
+            expected += np.where(at_risk, treated + censored, 0.0)
         np.testing.assert_allclose(got, expected, rtol=1e-5, atol=1e-5)
-        # Witnesses: units that follow no regimen carry no term, and some units differ in the
-        # horizon seed from a recursion read one node late.
-        silent = ~followers.any(axis=(0, 2))
-        assert silent.any() and np.all(got[silent] == 0.0)
+        # Witnesses: units that are never at risk carry no term; units that follow a regimen
+        # with no event at the first horizon read the network's next node, not the seed.
         assert np.any(
             followers[:, :, HORIZONS[0] - 1].any(axis=0) & (tokens.event[:, HORIZONS[0] - 1] == 0)
         )
+        assert tokens.at_risk.all(axis=1).any() and (~tokens.uncensored & tokens.at_risk).any()
 
-    def test_the_mechanism_terms_read_the_units_at_risk(self) -> None:
+    def test_units_that_follow_no_regimen_carry_no_sequential_mean_term(self) -> None:
+        followers = _panel()[1]
+        got = _loss_terms(TDTransformer(alpha=0.0, beta=0.0, module=_Positional))
+        silent = ~followers.any(axis=(0, 2))
+        assert silent.any() and np.all(got[silent] == 0.0)
+        assert np.all(got[~silent] > 0.0)
+
+    def test_the_regimen_pass_sets_each_treatment_and_censoring_token(self) -> None:
+        tokens, _, arms = _panel()
+        for r in range(arms.shape[0]):
+            full = transformer_module.regimen_values(tokens, arms[r])
+            both = _only_observed(tokens, arms[r])
+            for t in range(1, NODES + 1):
+                both[:, treatment_position(t), 0] = arms[r][:, t - 1]
+            np.testing.assert_array_equal(full, both)
+            # Witnesses: each half alone differs on visible tokens, so neither overwrite is
+            # idle on this panel.
+            for half in (_only_arms(tokens, arms[r]), _only_observed(tokens, arms[r])):
+                gap = np.abs(full - half)[tokens.visible]
+                assert gap.max() > 0.0
+
+    @pytest.mark.parametrize("half", ["arms only", "observed only"])
+    def test_the_target_reads_both_overwrites(self, half: str) -> None:
+        # A regimen pass that keeps the observed censoring tokens, or the observed treatment
+        # tokens, changes the targets of the followers whose next token it leaves wrong.
+        partial = _only_arms if half == "arms only" else _only_observed
+        learner = TDTransformer(**SMALL, alpha=0.0, beta=0.0, module=_default_module)
+        right = _loss_terms(learner)
+        wrong = _loss_terms(learner, counterfactual=partial)
+        assert np.max(np.abs(right - wrong)) > 1e-4
+
+    def test_the_target_is_detached(self) -> None:
         tokens = _panel()[0]
-        got = _loss_terms(TDTransformer(alpha=1.0, beta=0.0, module=_Constant))
-        rest = _loss_terms(TDTransformer(alpha=0.0, beta=0.0, module=_Constant))
-        expected = math.log(2.0) * tokens.at_risk.sum(axis=1)
-        np.testing.assert_allclose(got - rest, expected, rtol=1e-5, atol=1e-5)
+        learner = TDTransformer(**SMALL, alpha=0.0, beta=0.0, module=_default_module)
+        spec = _spec(tokens)
+        tensors = _tensors(learner)
+        loss = learner.joint_loss(torch, spec, HORIZONS, tokens.survival, tokens.has_censoring)
+        live = _default_module(spec, torch.Generator().manual_seed(0))
+        frozen = _default_module(spec, torch.Generator().manual_seed(0))
+        for parameter in frozen.parameters():
+            parameter.requires_grad_(False)
+
+        class Split(nn.Module):
+            """The live module on the observed pass, a frozen copy on the regimen passes."""
+
+            def __init__(self) -> None:
+                super().__init__()
+                self.live = live
+
+            def forward(self, batch: TokenBatch) -> JointHeads:
+                return (live if batch.values is tensors[0] else frozen)(batch)
+
+        def gradients(module: Any) -> list[Any]:
+            live.zero_grad()
+            loss(module, tensors).sum().backward()
+            return [
+                torch.zeros_like(p) if p.grad is None else p.grad.clone() for p in live.parameters()
+            ]
+
+        constant = gradients(Split())
+        actual = gradients(live)
+        for left, right in zip(actual, constant, strict=True):
+            torch.testing.assert_close(left, right, rtol=1e-5, atol=1e-7)
+        assert any(float(g.abs().max()) > 0.0 for g in actual)
 
     def test_the_target_reads_the_regimen_pass(self) -> None:
         learner = TDTransformer(**SMALL, alpha=0.0, beta=0.0, module=_default_module)
         right = _loss_terms(learner)
-        wrong = _loss_terms(learner, counterfactual_is_observed=True)
+        wrong = _loss_terms(learner, counterfactual=lambda tokens, arms: tokens.values)
         assert np.max(np.abs(right - wrong)) > 1e-4
 
 
@@ -551,6 +792,42 @@ def test_a_held_out_change_moves_no_fold_network(monkeypatch: pytest.MonkeyPatch
     other = all(np.array_equal(first[1][2][k], fits[1][2][k]) for k in first[1][2])
     assert same
     assert not other
+
+
+def test_simulated_confounding_refits_the_networks(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cleverly.datasets import make_longitudinal
+    from cleverly.sensitivity import ConfounderStrengthGrid, simulated_confounding
+
+    frame, _ = make_longitudinal(n=600, seed=4)
+    frame = frame[(frame.C1 == 1) & (frame.C2 == 1)].drop(columns=["C1", "C2", "L2"])
+    frame = frame.reset_index(drop=True)
+    columns = {
+        "outcome": "Y",
+        "treatment": ["A1", "A2"],
+        "baseline": ["W1", "W2"],
+        "time_varying": [[], []],
+    }
+    calls: list[int] = []
+    original = joint_module.fit_networks
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(joint_module, "fit_networks", counted)
+    result = LTMLE(
+        REGIMENS, n_folds=2, joint_learner=TDTransformer(**SMALL, random_state=0), random_state=7
+    ).fit(frame, **columns)
+    name = "ate_regimen[never vs always]"
+    fitted = len(calls)
+    grid = ConfounderStrengthGrid(treatment=(0.0, 0.2), outcome=(0.0,))
+    sweep = simulated_confounding(result, name, grid=grid, random_state=4)
+    zero = [cell for cell in sweep.cells if not np.any(cell.treatment_strength)]
+    moved = [cell for cell in sweep.cells if np.any(cell.treatment_strength)]
+    # The zero cell reproduces the fit, and the non-zero cell refits a network on its data.
+    assert [cell.estimate for cell in zero] == [result.estimates[name].psi]
+    assert len(moved) == 1 and moved[0].estimate != result.estimates[name].psi
+    assert len(calls) > fitted
 
 
 # ---------------------------------------------------------------------------- documentation

@@ -59,7 +59,7 @@ from ..utils.bounds import OutcomeScaler
 from ..utils.parallel import map_parallel
 from ..utils.phases import phase
 from .data import LongitudinalData
-from .regimen import Plan
+from .regimen import Plan, resolve_plans, resolve_regimens
 from .sequential import (
     StitchedInitial,
     SuppliedFactors,
@@ -115,18 +115,21 @@ class JointFit:
     ----------
     stitched : dict
         By ``(regimen label, horizon)``, the stitched untargeted initial fit.
-    supplied : SuppliedFactors
-        The treatment and censoring heads, as out-of-fold factors.
+    supplied : SuppliedFactors or None
+        The treatment and censoring heads, as out-of-fold factors.  The copy a result keeps
+        holds ``None``: the fitted mechanism already carries the factors it read.
     networks : tuple of NetworkDiagnostics
         One per fold whose training returned a record, in fold order.
-    learners : tuple of TDTransformer
-        Each fold's fitted network, in fold order.
+
+    Notes
+    -----
+    The fitted fold networks are not kept.  Filing them on the result belongs to the
+    ``keep_learners=`` option of roadmap X94, which is not built yet.
     """
 
     stitched: dict[tuple[str, int], StitchedInitial]
-    supplied: SuppliedFactors
+    supplied: SuppliedFactors | None
     networks: tuple[NetworkDiagnostics, ...]
-    learners: tuple[Any, ...] = ()
 
 
 def panel_tokens(data: LongitudinalData, *, scaler: OutcomeScaler | None = None) -> PanelTokens:
@@ -238,6 +241,59 @@ def panel_tokens(data: LongitudinalData, *, scaler: OutcomeScaler | None = None)
         survival=bool(data.is_survival),
         has_censoring=bool(data.censoring_names),
     )
+
+
+def panel_inputs(
+    data: LongitudinalData, regimens: Any, *, scaler: OutcomeScaler | None = None
+) -> tuple[PanelTokens, np.ndarray, np.ndarray]:
+    """What :meth:`~cleverly.learners.torch.TDTransformer.fit_panel` takes, for a whole panel.
+
+    The direct route to a trained network, outside ``LTMLE``: fit one ``TDTransformer`` on
+    these inputs, then read it with ``build_module()`` or ``predict_heads()``.  ``LTMLE``
+    builds the same inputs and fits one network per fold's training rows.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        A panel whose every treatment node is binary.
+    regimens : mapping or sequence
+        Static arms or deterministic rules, as ``LTMLE``'s ``regimens=`` takes them.
+    scaler : OutcomeScaler or None
+        As :func:`panel_tokens`.
+
+    Returns
+    -------
+    tokens : PanelTokens
+        The tokens.
+    followers : numpy.ndarray
+        ``(R, n, T)``: unit ``i`` followed regimen ``r`` through node ``t``, stayed observed
+        and, on a survival outcome, had no event before ``t``.
+    arms : numpy.ndarray
+        ``(R, n, T)`` each regimen's arm for each unit and node.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from cleverly.datasets import make_longitudinal_survival
+    >>> from cleverly.longitudinal import LongitudinalData
+    >>> from cleverly.longitudinal.joint import panel_inputs
+    >>> frame, _ = make_longitudinal_survival(n=50, seed=0)
+    >>> data = LongitudinalData.from_frame(
+    ...     frame,
+    ...     outcome=["Y1", "Y2"],
+    ...     treatment=["A1", "A2"],
+    ...     baseline=["W1", "W2"],
+    ...     time_varying=[[], ["L2"]],
+    ...     censoring=["C1", "C2"],
+    ... )
+    >>> tokens, followers, arms = panel_inputs(data, {"always": 1, "never": 0})
+    >>> followers.shape
+    (2, 50, 2)
+    """
+    plans = resolve_plans(resolve_regimens(regimens, data.n_times), data)
+    refuse_joint_plans(plans)
+    arms, followers = _plan_inputs(data, plans)
+    return panel_tokens(data, scaler=scaler), followers, arms
 
 
 def _plan_inputs(data: LongitudinalData, plans: Sequence[Plan]) -> tuple[np.ndarray, np.ndarray]:
@@ -416,7 +472,7 @@ def joint_fold_fits(
         for fold, (_, _, network, _) in enumerate(fitted, start=1)
         if (record := network.training_record) is not None
     )
-    return JointFit(stitched, supplied, networks, tuple(network for _, _, network, _ in fitted))
+    return JointFit(stitched, supplied, networks)
 
 
 def _stitch_cell(
@@ -545,6 +601,31 @@ def _only_recursion(option: str, what: str) -> CapabilityError:
     )
 
 
+def joint_learner_refusal(estimator: str) -> CapabilityError:
+    """The refusal of ``joint_learner=`` on an estimator other than :class:`LTMLE` itself.
+
+    Parameters
+    ----------
+    estimator : str
+        The refusing estimator, such as ``"SDR"``.
+
+    Returns
+    -------
+    CapabilityError
+        An :attr:`~cleverly.exceptions.RefusalReason.API_REDIRECTION` error that names
+        ``LTMLE(joint_learner=...)``.
+    """
+    return CapabilityError.from_refusal(
+        Refusal(
+            RefusalReason.API_REDIRECTION,
+            "`joint_learner` replaces the untargeted iterated-mean recursion of `LTMLE` and "
+            f"nothing else. {estimator} fits its own sequence of regressions or models, which "
+            "the joint learner's heads do not fit.",
+            alternative=("Fit `LTMLE(joint_learner=...)`, or pass this estimator's own learners."),
+        )
+    )
+
+
 def refuse_joint_settings(estimator: Any) -> None:
     """Refuse an ``LTMLE`` setting the joint path does not fit, before the data are read.
 
@@ -556,7 +637,8 @@ def refuse_joint_settings(estimator: Any) -> None:
     Raises
     ------
     CapabilityError
-        For ``survival_model="hazard"``, ``msm=``, ``node_bounds=`` or ``ratio_trim=``.
+        For ``survival_model="hazard"``, ``msm=``, ``node_bounds=``, ``ratio_trim=`` or a
+        ``hazard_pooling`` other than ``"node"``.
     """
     if estimator.survival_model == "hazard":
         raise _only_recursion(
@@ -574,6 +656,11 @@ def refuse_joint_settings(estimator: Any) -> None:
     if estimator.ratio_trim is not None:
         raise _only_recursion(
             "`ratio_trim=`", "the weights to trimmed density ratios of a fitted policy"
+        )
+    if estimator.hazard_pooling != "node":
+        raise _only_recursion(
+            f"`hazard_pooling={estimator.hazard_pooling!r}`",
+            "the censoring factor to one model pooled over the nodes",
         )
 
 

@@ -13,7 +13,9 @@ builds, :class:`TokenBatch` what the module receives and :class:`JointHeads` wha
 ``train_fn=`` loop receives, and :class:`TrainingRecord` what a training run did.
 :class:`ModuleSpec` is the core's description of a single-output network.
 :class:`TDTransformerModule`, the default network, subclasses ``torch.nn.Module``, so it is
-imported from a private module on first access and needs PyTorch.
+imported from a private module on first access and needs PyTorch, as is its body
+:class:`CausalEncoder`.  Neither is in ``__all__``, so ``from cleverly.learners.torch import *``
+works without PyTorch.
 """
 
 from __future__ import annotations
@@ -37,7 +39,6 @@ __all__ = [
     "ModuleSpec",
     "PanelTokens",
     "TDTransformer",
-    "TDTransformerModule",
     "TokenBatch",
     "TrainStep",
     "TrainingData",

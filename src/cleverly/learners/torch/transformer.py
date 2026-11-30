@@ -546,6 +546,8 @@ class TDTransformer(BaseEstimator):
         Share of the training units held for early stopping; ``0`` holds none.
     random_state : int, numpy Generator or None, default=None
         Seed of the initialization, the batch order, the validation split and the probe.
+        ``None`` draws a seed from fresh operating-system entropy, so an unseeded fit does not
+        repeat and leaves NumPy's global generator untouched.
     module : callable or None, default=None
         ``module(spec, generator) -> torch.nn.Module`` builds the network in place of
         ``TDTransformerModule``.  ``spec`` is a :class:`JointSpec`; ``generator`` is the fit's
@@ -572,7 +574,8 @@ class TDTransformer(BaseEstimator):
     keep_optimizer_state : bool, default=False
         Keep the optimizer's ``state_dict`` at the kept epoch as ``optimizer_state_``.
     predict_batch_size : int or None, default=None
-        Units per forward pass when predicting; ``None`` gives 4,096.
+        Units per forward pass when predicting, which also bounds the input tensors built
+        for one pass; ``None`` gives 4,096.
 
     Attributes
     ----------
@@ -743,7 +746,7 @@ class TDTransformer(BaseEstimator):
         if not tokens.survival and horizons != (n_nodes,):
             raise ValueError("an end-of-study outcome has the one horizon T")
         unit_weights = np.ones(n) if weights is None else np.asarray(weights, dtype=float)
-        seed = resolve_seed(self.random_state)
+        seed = _joint_seed(self.random_state)
         rng = np.random.default_rng(seed)
         self.centre_, self.scale_ = _token_scale(tokens, unit_weights)
         train_rows, validation_rows = validation_split(
@@ -817,14 +820,19 @@ class TDTransformer(BaseEstimator):
                         f"the joint learner's trained {name!r} is not finite; lower the "
                         "learning rate or check the module"
                     )
+            self.state_ = numpy_tree(dict(module.state_dict()))
+            self._fit_seed = seed
+            # Every prediction, the probe's included, reads a module rebuilt from `state_`, so
+            # the numbers that enter the estimate are the ones a stored or pickled learner
+            # gives: state outside `state_dict()` (a non-persistent buffer, a reference the
+            # factory kept) does not reach them.
+            module = self.build_module()
             probe_units = _probe_units(torch, tokens, masks, generator)
             causality_probe(torch, module, self, tokens, arms, probe_units, generator)
-        self.state_ = numpy_tree(dict(module.state_dict()))
         self._module = module
         self.training_record = record
         self.n_epochs_ = None if record is None else record.n_epochs
         self.best_epoch_ = None if record is None else record.best_epoch
-        self._fit_seed = seed
         self._optimizer_state = None if kept is None else kept[0]
         return self
 
@@ -1069,15 +1077,18 @@ class TDTransformer(BaseEstimator):
             when the module returns it.
         """
         torch = require_torch(type(self).__name__)
-        batch = self.to_tensor(tokens, regimen_pass=regimen_pass)
+        self._check_fitted()
+        arms = None if regimen_pass is None else np.asarray(regimen_pass, dtype=float)
         module = self._fitted_module()
-        size = self.predict_batch_size or DEFAULT_PREDICT_BATCH
+        size = int(self.predict_batch_size or DEFAULT_PREDICT_BATCH)
         parts: list[JointHeads] = []
         with fit_threads(torch), torch.no_grad():
-            for start in range(0, tokens.n, int(size)):
-                rows = slice(start, start + int(size))
-                chunk = TokenBatch(
-                    batch.values[rows], batch.type_index, batch.node_index, batch.attention[rows]
+            for start in range(0, tokens.n, size):
+                # Each pass builds only its own units' inputs, so the batch size bounds the
+                # attention masks and standardized values in memory as well as the forward pass.
+                rows = np.arange(start, min(start + size, tokens.n))
+                chunk = self.to_tensor(
+                    tokens.subset(rows), regimen_pass=None if arms is None else arms[rows]
                 )
                 heads = module_heads(module, chunk)
                 check_heads(heads, chunk.values.shape[0], self.spec_)
@@ -1179,6 +1190,18 @@ class TDTransformer(BaseEstimator):
 
 
 # ---------------------------------------------------------------------------- helpers
+
+
+def _joint_seed(random_state: Any) -> int:
+    """The fit's seed; an unset one is drawn from fresh entropy, not NumPy's global generator.
+
+    An unseeded fit therefore leaves the caller's global NumPy state as it found it, as the
+    shipped recursion's learners do.
+    """
+    if random_state is None:
+        entropy = np.random.SeedSequence().generate_state(1, dtype=np.uint32)[0]
+        return int(entropy) % (2**31 - 1)
+    return resolve_seed(random_state)
 
 
 def _sigmoid(values: np.ndarray) -> np.ndarray:

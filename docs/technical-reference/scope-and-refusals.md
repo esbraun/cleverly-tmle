@@ -857,14 +857,17 @@ and a drift correction whose logistic submodel has no finite maximum (`Longitudi
 [The Deep LTMLE joint learner](longitudinal-tmle.md#the-deep-ltmle-joint-learner) states the
 construction. The source covers one cause, discrete time and a binary treatment (Shirakawa et al.
 2024, Section 6), and its heads fit neither a hazard, a projection, a bound nor a tilt. Every row
-below raises before any learner, except the probe, which runs after each fold's training.
+below raises before any learner, except the probe, which runs after each fold's training. A
+`joint_learner` attribute set after construction meets the same checks at `fit()`.
 `tests/unit/test_joint_seam.py` and `tests/unit/test_torch_joint_learner.py` pin them.
 
 | trigger | type and code | message, or what is missing |
 | --- | --- | --- |
 | `joint_learner=` that is not a `TDTransformer` itself, a subclass included | `TypeError` | the joint path needs the package's own module contract and its causality probe |
 | `outcome_learner=` or `pseudo_learner=` beside `joint_learner=` | `MethodConfigurationError`, `invalid_declaration` | the joint learner fits every node's sequential mean |
-| `survival_model="hazard"`, `msm=`, `node_bounds=` or `ratio_trim=` | `CapabilityError`, `api_redirection` | each changes what the initial fit or the weights are, which the joint learner does not fit; use `outcome_learner=` |
+| `survival_model="hazard"`, `hazard_pooling="pooled"`, `msm=`, `node_bounds=` or `ratio_trim=` | `CapabilityError`, `api_redirection` | each changes what the initial fit or the weights are, which the joint learner does not fit; use `outcome_learner=` |
+| `joint_learner=` on `SDR`, `IPSI`, `SequentialGComputation`, `SequentialIPW`, `ParametricGFormula`, or a subclass of `LTMLE` | `CapabilityError`, `api_redirection` | the joint learner replaces the untargeted iterated-mean recursion of `LTMLE` and nothing else; these fit their own regressions or models. Use `LTMLE(joint_learner=...)` |
+| `cluster_variance="jackknife"` on a joint fit | `CapabilityError`, `inference_gap` | the cluster jackknife covers GLM-like refits only, not the network ([F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals)). Use the default `cluster_variance="influence_curve"` |
 | two or more causes, an eliminated competing event, or a `Separable` regimen | `api_redirection` | the source is defined for one cause |
 | a repeated outcome | `api_redirection` | the token layout carries a survival or end-of-follow-up outcome, not an outcome in the history of later nodes |
 | a Markov order, or a learned regimen | `api_redirection` | each changes the regressions the shipped recursion fits, which the joint learner does not |

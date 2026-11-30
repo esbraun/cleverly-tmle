@@ -408,3 +408,144 @@ def test_the_preview_counts_the_fits_a_joint_fit_makes(
     assert ("censoring_learner" in rows) is censoring
     assert plan.exact
     assert plan.total_fits == len(networks) + len(_CountedGLM.fits)
+
+
+# ------------------------------------------------------------------- per-fold constant branches
+
+
+def _seam_pair(frame: Any, horizons: tuple[int, ...], **shipped_learners: Any) -> tuple[Any, Any]:
+    """A shipped fit of ``frame`` and the joint fit through its stub, on one split."""
+    kwargs = fit_kwargs(NODES)
+    shipped = LTMLE(REGIMENS, n_folds=3, horizons=horizons, random_state=7, **shipped_learners).fit(
+        frame, **kwargs
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(joint_module, "fit_networks", shipped_stub(shipped))
+        joint = LTMLE(
+            REGIMENS, n_folds=3, horizons=horizons, joint_learner=TDTransformer(), random_state=7
+        ).fit(frame, **kwargs)
+    return shipped, joint
+
+
+def test_a_fold_with_a_constant_target_takes_the_constant() -> None:
+    from sklearn.linear_model import LogisticRegression
+
+    from cleverly.longitudinal.sequential import boundary_cells, constant_nodes
+
+    frame = _frame().copy()
+    # Two events at node 1, so some training fold sees no event there: its horizon-1 target
+    # is constant.  The units whose event is removed are censored at node 2 instead.
+    events = np.flatnonzero(frame["Y1"].to_numpy() == 1)
+    removed = events[2:]
+    frame.loc[removed, "Y1"] = 0.0
+    frame.loc[removed, ["Y2", "Y3"]] = np.nan
+    frame.loc[removed, "C2"] = 0.0
+    frame.loc[removed, ["L2", "A2"]] = frame.loc[removed, ["L1", "A1"]].to_numpy()
+    frame.loc[removed, ["L3", "A3", "C3"]] = np.nan
+    shipped, joint = _seam_pair(
+        frame,
+        (1, 2, 3),
+        outcome_learner=LogisticRegression(max_iter=1000),
+        pseudo_learner=GLM(),
+        treatment_learner=GLM(),
+    )
+    witnessed = False
+    for key, fit in joint.repeats[0].fits.items():
+        reference = shipped.repeats[0].fits[key]
+        for step, expected in zip(fit.steps, reference.steps, strict=True):
+            assert step.constant_folds == expected.constant_folds
+            witnessed |= bool(step.constant_folds)
+        assert constant_nodes(fit) == constant_nodes(reference)
+        cells, expected_cells = boundary_cells(fit), boundary_cells(reference)
+        assert [(c.time, c.value, c.terms) for c in cells] == [
+            (c.time, c.value, c.terms) for c in expected_cells
+        ]
+        for cell, expected_cell in zip(cells, expected_cells, strict=True):
+            assert np.array_equal(cell.rows, expected_cell.rows)
+    assert witnessed
+    assert _gap(joint, shipped) < 1e-12
+
+
+def test_a_fold_with_no_censoring_has_retention_one() -> None:
+    from sklearn.linear_model import LogisticRegression
+
+    frame = _frame().copy()
+    # One unit censored at node 2, so the two folds that do not hold it saw no censoring.
+    censored = np.flatnonzero(frame["C2"].to_numpy() == 0)
+    kept = censored[1:]
+    frame.loc[kept, "C2"] = 1.0
+    frame.loc[kept, "Y2"] = 0.0
+    frame.loc[kept, ["L3", "A3"]] = [0.0, 0.0]
+    frame.loc[kept, "C3"] = 0.0
+    shipped, joint = _seam_pair(
+        frame,
+        HORIZONS,
+        outcome_learner=GLM(),
+        treatment_learner=LogisticRegression(max_iter=1000),
+    )
+    expected = shipped.repeats[0].mechanism
+    mechanism = joint.repeats[0].mechanism
+    assert mechanism.no_censoring_folds == expected.no_censoring_folds
+    assert set(mechanism.no_censoring_folds) == {2}
+    assert 1 <= len(mechanism.no_censoring_folds[2]) < 3
+    for got, reference in zip(
+        mechanism.censoring_observed, expected.censoring_observed, strict=True
+    ):
+        np.testing.assert_allclose(got, reference, rtol=1e-12)
+    assert _gap(joint, shipped) < 1e-12
+
+
+# ------------------------------------------------------------------- more refusals
+
+
+def test_hazard_pooling_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(joint_module, "fit_networks", _never)
+    with pytest.raises(CapabilityError, match="hazard_pooling='pooled'"):
+        LTMLE(REGIMENS, n_folds=2, joint_learner=TDTransformer(), hazard_pooling="pooled").fit(
+            _frame(), **fit_kwargs(NODES)
+        )
+
+
+@pytest.mark.parametrize("name", ["SDR", "IPSI", "SequentialGComputation", "SequentialIPW"])
+def test_other_estimators_refuse_the_joint_learner(name: str) -> None:
+    import cleverly.longitudinal as longitudinal
+
+    estimator = getattr(longitudinal, name)
+    regimens = {"tilt": 2.0} if name == "IPSI" else REGIMENS
+    with pytest.raises(CapabilityError, match="replaces the untargeted iterated-mean recursion"):
+        estimator(regimens, joint_learner=TDTransformer())
+
+
+def test_an_ltmle_subclass_refuses_the_joint_learner() -> None:
+    from cleverly.longitudinal import SurvivalCTMLE
+
+    with pytest.raises(CapabilityError, match="SurvivalCTMLE fits its own"):
+        SurvivalCTMLE(REGIMENS, joint_learner=TDTransformer())
+
+
+def test_an_attribute_set_after_construction_is_validated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(joint_module, "fit_networks", _never)
+    estimator = LTMLE(REGIMENS, n_folds=2)
+    estimator.joint_learner = _ProbeFree()
+    with pytest.raises(TypeError, match=JOINT_TEXT):
+        estimator.fit(_frame(), **fit_kwargs(NODES))
+
+
+def test_the_jackknife_names_the_joint_learner(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(joint_module, "fit_networks", _never)
+    frame = _frame().copy()
+    frame["cluster"] = np.arange(len(frame)) // 30
+    with pytest.raises(CapabilityError) as raised:
+        LTMLE(
+            REGIMENS,
+            n_folds=2,
+            joint_learner=TDTransformer(),
+            treatment_learner=GLM(),
+            censoring_learner=GLM(),
+            cluster_variance="jackknife",
+        ).fit(frame, id="cluster", **fit_kwargs(NODES))
+    text = str(raised.value)
+    assert "the Deep LTMLE joint learner's network" in text
+    assert "pass GLM learners" not in text
