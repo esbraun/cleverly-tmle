@@ -56,11 +56,11 @@ A support row, its label rule and its limits speak to an estimator, its configur
 parts. None certifies, pins, refuses or singles out a nuisance learner class or its settings, the
 default library included. The calibration scopes of some verdict rows (the learned-rule
 omitted-variable limits, the marginal sensitivity's custom-learner feature, the longitudinal
-refutation rows) still list learner fingerprints
-([verdicts and evidence](technical-reference/validation-methods.md#verdicts-and-evidence)); they are the open exception to
-this rule. A study measured with one learner on one law says nothing
-about that learner on a user's law, because the rate condition depends on the learner, the law and
-the sample size together.
+refutation rows) still list learner fingerprints ([refutation
+operations](technical-reference/validation-methods.md#refutation-operations), "Verdicts and
+evidence"); they are the open exception to this rule. A study measured with one learner on one law
+says nothing about that learner on a user's law, because the rate condition depends on the learner,
+the law and the sample size together.
 
 Three principles follow. Users bring their own nuisance estimators. Users
 own the validation of those estimators. The library provides the tools that validation needs
