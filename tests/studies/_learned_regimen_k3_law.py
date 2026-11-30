@@ -56,7 +56,6 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from scipy.special import expit
-from sklearn import config_context
 from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
 from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge
 from sklearn.pipeline import Pipeline
@@ -354,16 +353,20 @@ SIEVE_ALPHA = 1e-3
 
 
 class _Sieve(BaseEstimator):
-    """A cubic B-spline sieve in the continuous columns, read off the data.
+    """A cubic regression-spline sieve in the continuous columns, read off the data.
 
     Each continuous column (any column with a value other than 0 or 1 in the fitting rows)
     enters as a cubic regression spline, in the truncated-power basis, with ``floor(m ** rate)``
-    interior knots at the quantiles of the ``m`` fitting rows; the binary columns enter as :meth:`_binary` says. The basis grows with
-    ``m``, so for a target with two bounded derivatives in each continuous column the sieve's
-    :math:`L_2` error is of order ``m ** (-2 / 5)``, faster than the ``m ** (-1 / 4)`` that
-    cross-fitted targeting needs of each nuisance. Prediction computes the standardization and
-    the linear predictor by hand, as scikit-learn does: the harness's integrator calls it on
-    single points thousands of times per fit.
+    interior knots at the quantiles of the ``m`` fitting rows; each subclass's ``_design`` says
+    how the binary columns enter. The basis grows with ``m``. For a target with two bounded
+    derivatives in each continuous column the :math:`L_2` error is of order ``m ** (-2 / 5)``;
+    on a target with a kink it is slower, and on one with a jump in a continuous column the sieve
+    is an approximation. Which nuisance of :data:`LAW` is which is in the plan (rows/X11
+    plan-b2.md, section 5b): the treatment and censoring classes contain the law's mechanisms,
+    and the estimator's own outcome regressions, whose targets jump at the rule boundaries, are
+    approximations. Prediction computes the standardization and the linear predictor by hand, as
+    scikit-learn does: the harness's integrator calls it on single points thousands of times per
+    fit.
     """
 
     def __init__(self, rate: float = SIEVE_RATE) -> None:
@@ -404,8 +407,7 @@ class _Sieve(BaseEstimator):
         return self.scaler_.transform(design)
 
     def _linear(self, x: Any) -> np.ndarray:
-        with config_context(assume_finite=True, skip_parameter_validation=True):
-            design = self._design(np.asarray(x, dtype=float))
+        design = self._design(np.asarray(x, dtype=float))
         standardized = (design - self.scaler_.mean_) / self.scaler_.scale_
         return np.asarray(standardized @ self.coef_ + self.intercept_)
 

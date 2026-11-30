@@ -404,6 +404,8 @@ def _other_x11_sample_seeds() -> set[int]:
     from tests.studies import learned_regimen_ltmle as k
     from tests.studies import learned_regimen_ltmle_properties as k_properties
     from tests.studies import learned_regimen_ltmle_three_node as k3
+    from tests.studies import learned_regimen_ltmle_three_node_adaptive as k3a
+    from tests.studies import learned_regimen_ltmle_three_node_adaptive_properties as k3a_properties
     from tests.studies import learned_regimen_ltmle_three_node_properties as k3_properties
     from tests.studies import learned_rule_arms as h
     from tests.studies import learned_rule_arms_properties as h_properties
@@ -454,6 +456,7 @@ def _other_x11_sample_seeds() -> set[int]:
         (j, j_properties),
         (k, k_properties),
         (k3, k3_properties),
+        (k3a, k3a_properties),
     ):
         seeds |= base.declared_sample_seeds(
             record.STUDY,

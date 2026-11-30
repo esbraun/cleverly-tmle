@@ -362,6 +362,8 @@ def _x11_modules() -> list[tuple[Any, Any]]:
     from tests.studies import learned_regimen_ltmle as k
     from tests.studies import learned_regimen_ltmle_properties as k_properties
     from tests.studies import learned_regimen_ltmle_three_node as k3
+    from tests.studies import learned_regimen_ltmle_three_node_adaptive as k3a
+    from tests.studies import learned_regimen_ltmle_three_node_adaptive_properties as k3a_properties
     from tests.studies import learned_regimen_ltmle_three_node_properties as k3_properties
     from tests.studies import learned_rule_compositions as compositions
     from tests.studies import learned_rule_compositions_properties as composition_properties
@@ -410,6 +412,7 @@ def _x11_modules() -> list[tuple[Any, Any]]:
         (j, j_properties),
         (k, k_properties),
         (k3, k3_properties),
+        (k3a, k3a_properties),
     ]
 
 
