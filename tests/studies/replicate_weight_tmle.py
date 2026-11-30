@@ -13,14 +13,15 @@ and the refitted one (R), ``replicate_variance="refit"``. The replicate columns 
 
 **Configurations** (:func:`estimator`).
 
-* **A**: in sample, ``LinearRegression()`` per arm (``outcome_by_arm=True``) and
-  ``LogisticRegression(max_iter=1000)``. Both nuisances are correct.
+* **A**: in sample, the correctly specified linear outcome regression per arm
+  (``outcome_by_arm=True``) and logistic treatment model. Both nuisances are correct.
 * **A_mis**: as A, with the outcome learner :class:`ColumnSubsetLinear` omitting :math:`W_1`;
   it declares ``cleverly_learner_family = "parametric"``, so (R)'s learner rule admits it.
 * **B**: cross-fitted, ``n_folds=5`` with ``strata=`` declared, so the package reduces the
-  folds to :math:`V = \min(5, \min_h n_h)` balanced within strata. Outcome learner
-  ``SuperLearner([LinearRegression(), HistGradientBoostingRegressor(max_depth=2,
-  max_iter=50)])`` per arm, logistic treatment learner, ``q_bounds=(-B, B)`` with
+  folds to :math:`V = \min(5, \min_h n_h)` balanced within strata, with a fixed cross-fitted
+  ensemble (:func:`estimator`) and ``q_bounds=(-B, B)``. The arm certifies no learner (X129
+  Path B), and its rows key the configuration, never a learner; the package's default library
+  cost 7 to 17 times as much per fit on these cells, so it is not used. ``q_bounds`` takes
   :math:`B` = :data:`~tests.studies.replicate_weight_laws.Q_BOUND` from the law.
 * **UW**: config A with no weights and no replicates (the bias control).
 
@@ -44,8 +45,15 @@ arm's paired fit factors on its pilot draws), and :func:`size_cells` sizes each 
 centres. The band :math:`[0.93, 1.07]` is not moved: a centre of 0.95 is the estimator's
 finite-sample SE ratio, and it stays visible in the report. The sizing is predictive (design
 review 2): it folds each centre's pilot SE into the SD, the pilot's plan
-(:data:`PILOT_PLAN`) brings the binding centres to about 0.004, and a cell the cap cannot size
-extends or stops for diagnosis (:data:`PILOT_ROUTE`).
+(:data:`PILOT_PLAN`) brings the binding centres to about 0.004, a cell whose centre SE is
+above its plan extends, and a cell the cap cannot size runs at the cap with its gate and its
+designed pass stated, unless a fit factor lies outside its allowance, which stops the pilot for
+diagnosis (:data:`PILOT_ROUTE`, design review 3).
+
+**Shards** (design review 3, S2). The property phase splits into :data:`SHARDS` declared shards
+by cell (:data:`SHARD_PLAN`). A draw's seed is a function of its cell, replicate and stream, so
+the shards' seed streams are disjoint and a merged run is the unsharded run, byte for byte
+(``tests/canonical/replicate_weight_tmle/regenerate.py``).
 
 **Evidence on the replicate constants.** The constants and centring of each type are the
 package's replicate-weight tests (``tests/unit/test_replicate_weights.py``, t1 to t4) and this
@@ -55,6 +63,7 @@ swaps, not evidence on the constants; the evidence page says so.
 
 from __future__ import annotations
 
+import hashlib
 import math
 import warnings
 from collections.abc import Mapping
@@ -102,34 +111,37 @@ PROPERTY_REPLICATES: Final[int] = 5_600
 R0_REPLICATES: Final[int] = 3_200
 UW_REPLICATES: Final[int] = 2_000
 R_STEP: Final[int] = 400
-R_CAP: Final[int] = 40_000
+#: The largest gated count (design review 3, S1): 60,000 leaves A15 and A31m headroom above
+#: their planned 40,000, so a correct estimator's pilot rarely reads them unsizable.
+R_CAP: Final[int] = 60_000
 CELL_TARGET: Final[float] = 0.90
 #: The declared ceiling on the chance that a correct estimator turns at least one of the ten
 #: gated cells red on G0 at the sized counts (review B1; 0.10 by design review 2, S3). It is
 #: the predictive chance: read at the centres, not at c4, and over the centres' own pilot SE.
 FAMILY_FALSE_RED_CEILING: Final[float] = 0.10
-#: The pilot's target SE of a centre (design review 2, B1 and S2): a cell that cannot be sized
-#: is extended until each of its arms' centres reaches it, and diagnosed past it.
-CENTRE_SE_TARGET: Final[float] = 0.004
+#: A pilot cell extends when an arm's centre SE exceeds its cell's planned SE
+#: (:data:`PLANNED_CENTRE_SES`) by more than this factor (design review 3, N2). The trigger reads
+#: the SE alone, never where the centre sits, so an extension cannot favour a cell read low.
+EXTENSION_SE_TOLERANCE: Final[float] = 1.25
 #: Each gated cell's replication count. Before the pilot it is :func:`size_cells` at
 #: :data:`PLANNED_CENTRES`; the commit that reads the pilot replaces it with :func:`size_cells`
 #: at the pilot's plug-in centres, and the design test recomputes it from the committed files.
 SIZED_REPLICATES: Final[dict[str, int]] = {
-    "A15": 40_000,
+    "A15": 40_400,
     "A31": 10_800,
     "A63": 7_200,
-    "B15": 8_400,
+    "B15": 8_000,
     "B31": 9_200,
-    "B63": 7_200,
-    "A31m": 40_000,
-    "S3": 17_200,
-    "U": 12_000,
+    "B63": 6_800,
+    "A31m": 41_600,
+    "S3": 16_800,
+    "U": 11_600,
     "P": 10_400,
 }
 #: The pilot's base draws per part of every cell, on the ``"pilot"`` stream.
 PILOT_DRAWS: Final[int] = 400
 #: The parts the pilot fits past :data:`PILOT_DRAWS` (design review 2, B1), to bring each gated
-#: arm's centre SE to about :data:`CENTRE_SE_TARGET` where the sizing binds. In the A cells (R)
+#: arm's centre SE to its :data:`PLANNED_CENTRE_SES` where the sizing binds. In the A cells (R)
 #: and (L) share the point estimate, so each cell's variance factor reads its cheap shared-point
 #: ``linearized`` draws (A31m's diagnostic-free (L) fit at 0.04 s); A31m's (R) parts carry its
 #: SE factors; the B, S3, U and P cells' single part carries both.
@@ -151,10 +163,11 @@ EXTENSION_FACTOR_CAP: Final[int] = 4
 #: that merges an extension's rows, fixed before the pilot runs.
 PILOT_ROUTE: Final[dict[str, str]] = {
     "statuses": (
-        "each gated cell is sized (it meets the sizing rule), extend (unsized, with an arm's "
-        "centre SE above CENTRE_SE_TARGET and a part below its cap), or diagnose (a fit factor's "
-        "99% interval wholly outside its class allowance, or unsized with every centre at target "
-        "or its pilot at the cap)"
+        "each gated cell is diagnose (a fit factor's 99% interval wholly outside its class "
+        "allowance), else extend (an arm's centre SE above EXTENSION_SE_TOLERANCE times its "
+        "cell's planned SE, with a part below its extension cap, whether or not the cell is "
+        "sized), else sized (it meets the sizing rule), else power_fallback (it misses the rule "
+        "at R_CAP or at its shard's work ceiling with every fit factor inside its allowance)"
     ),
     "extend": (
         "an extend cell's parts are refitted on the same pilot stream from their fitted count, "
@@ -167,15 +180,45 @@ PILOT_ROUTE: Final[dict[str, str]] = {
         "finds none, when the declaration states that arm's G0 row as reporting-only with its "
         "designed pass, or raises R_CAP for it with the budget stated"
     ),
+    "power_fallback": (
+        "a power_fallback cell runs at its sized count with its G0 gate kept as a gate; the "
+        "declaration and the report state its designed predictive pass and the family's "
+        "false-red chance with it, and its red G0 row is read by RED_READING's power_fallback "
+        "clause"
+    ),
     "merge": (
         "every extension is fitted and merged before SIZED_REPLICATES is set from the pilot; "
         "the sizing is then fixed before the primary or the property phase starts, no pilot "
         "row is read after a declared row is, and the property stream is never a pilot's"
     ),
 }
-#: The most work of a declared run that one 4-vCPU runner finishes inside 24 hours with its
-#: hour of setup; past it the run is sharded before its brief (design review 2).
+#: The most work that one 4-vCPU runner finishes inside 24 hours with its hour of setup
+#: (design review 2), checked per shard (design review 3, S2).
 ONE_RUNNER_WORK_CEILING: Final[float] = 90.0
+#: The declared run's shards (design review 3, S2): two 4-vCPU cloud runners.
+SHARDS: Final[int] = 2
+#: Each cell's shard, by cell so that each shard's seed stream is its own cells' draws. The
+#: split balances the work at :data:`SIZED_REPLICATES`; the primary fits in the merge.
+SHARD_PLAN: Final[dict[str, int]] = {
+    "A15": 1,
+    "A31m": 1,
+    "B31": 1,
+    "U": 1,
+    "A31": 2,
+    "A63": 2,
+    "B15": 2,
+    "B63": 2,
+    "S3": 2,
+    "P": 2,
+    "R0": 2,
+    "UW": 2,
+}
+#: The designed predictive G0 pass of each cell the pilot routed to ``power_fallback``, and the
+#: family's false-red chance with them at their counts (design review 3, S1). Empty and ``None``
+#: before the pilot and when every cell is sized; the commit that reads the pilot states them,
+#: and the design test recomputes them from the committed files.
+POWER_FALLBACK_PASSES: Final[dict[str, float]] = {}
+STATED_FAMILY_FALSE_RED: Final[float | None] = None
 #: Whether the committed pilot has been read into this declaration. A declared run refuses
 #: while it is ``False``; the commit that reads the pilot sets the levers, R and this flag.
 PILOT_READ: Final[bool] = False
@@ -269,6 +312,9 @@ def estimator(config: Config, seed: int, *, refit: bool = False) -> TMLE:
             cross_fit=False,
             **common,
         )
+    # Config B's fixed ensemble: the arm certifies no learner, and the record keys the
+    # configuration only (X129 Path B; plans guide/studies.md, #1107). The package's default
+    # library costs 7 to 17 times as much per fit on these cells, so it is not used.
     return TMLE(
         outcome_learner=SuperLearner(
             [LinearRegression(), HistGradientBoostingRegressor(max_depth=2, max_iter=50)]
@@ -1226,17 +1272,22 @@ def planned_centre_ses() -> dict[str, dict[str, float]]:
 
 #: The declared fit allowance of each arm class (design review 2, S1), fixed before the pilot:
 #: the largest departure of an arm's fit factor, ``se_factor / sqrt(var_factor)``, from 1 that
-#: the declaration diagnoses as the estimator's finite-sample property rather than a defect.
-#: Sources, all from the paired probes of design reviews 1 and 2 on this law:
+#: the declaration reads as the estimator's finite-sample property rather than a defect.
+#: Sources, all from the paired probes of design reviews 1 and 2 on this law, with their SEs
+#: (design review 3, N1). Each allowance sits within about one probe SE of its largest source,
+#: so it is an empirical margin, not a bound that theory gives:
 #:
 #: * ``in_sample`` (configs A on A15, A31, A63, (L) and (R)): A15 (L) 0.984 and (L) bootstrap
-#:   0.979, diagnosed as in-sample residual shrinkage at 30 PSUs (B15's cross-fit reads 1.015);
-#:   (R) 0.99 to 1.01. Allowance 0.025.
-#: * ``misspecified_refit`` (A31m (R)): (R) BRR 0.990 and (R) JKn 0.966, diagnosed as the
-#:   misspecified outcome's added point variance (1.089 of the oracle's) that the delete-one
-#:   refits of JKn recover less of than the half-sample refits of BRR. Allowance 0.04.
+#:   0.979 +/- 0.007, read as in-sample residual shrinkage at 30 PSUs (B15's cross-fit reads
+#:   1.015); (R) 0.99 to 1.01. Allowance 0.025, 0.004 past the bootstrap's probe.
+#: * ``misspecified_refit`` (A31m (R)): (R) BRR 0.990 and (R) JKn 0.966 +/- 0.012; (R) Fay was
+#:   not probed and is assumed at (R) JKn's. That the delete-one refits of JKn recover less of
+#:   the misspecified outcome's added point variance (1.089 of the oracle's) than BRR's
+#:   half-sample refits is a hypothesis, not a derivation, so an A31m (R) JKn row near 0.96 is
+#:   not a theory-backed property. Allowance 0.04, 0.006 past the JKn probe.
 #: * ``cross_fit`` (config B on B15 to B63, S3, U, P): B15 (L) 1.015 and its bootstrap 1.010,
-#:   with no departure to diagnose; the allowance covers fold-split noise. Allowance 0.025.
+#:   with no departure to diagnose; S3, U and P were not probed, and the allowance is asserted
+#:   for them. Allowance 0.025.
 FIT_ALLOWANCES: Final[dict[str, float]] = {
     "in_sample": 0.025,
     "misspecified_refit": 0.04,
@@ -1364,9 +1415,11 @@ def size_cells(
     From :data:`PROPERTY_REPLICATES` by :data:`R_STEP` until the cell's predictive G0 pass
     reaches :data:`CELL_TARGET`; then, while the family's predictive false-red chance exceeds
     :data:`FAMILY_FALSE_RED_CEILING`, the cell whose :data:`R_STEP` buys the most log pass per
-    CPU second (:func:`draw_seconds`) by :data:`R_STEP`. No count passes
-    :data:`R_CAP`. A cell held at the cap below its target cannot be sized
-    (:func:`unsized_cells`): the pilot extends or stops it, and the family step does not run.
+    CPU second (:func:`draw_seconds`) by :data:`R_STEP`. No count passes :data:`R_CAP`, and the
+    family step takes no step that would carry its cell's shard past
+    :data:`ONE_RUNNER_WORK_CEILING` (design review 3). A cell held at the cap below its target
+    cannot be sized (:func:`unsized_cells`), and the family step does not run; the pilot routes
+    it (:data:`PILOT_ROUTE`).
     """
 
     def passing(name: str, r: int) -> float:
@@ -1399,10 +1452,12 @@ def size_cells(
             / draw_seconds(name)
             for name in GATED_CELLS
             if sized[name] < R_CAP
+            and shard_work(sized, SHARD_PLAN[name]) + draw_seconds(name) * R_STEP / 3600.0
+            <= ONE_RUNNER_WORK_CEILING
         }
         best = max(gains, key=lambda name: gains[name]) if gains else None
         if best is None or gains[best] <= 0.0:
-            break  # the ceiling cannot be met by the cap: :func:`unsized_cells` reports it
+            break  # the ceiling cannot be met: :func:`unsized_cells` reports it
         sized[best] += R_STEP
     return sized
 
@@ -1411,6 +1466,26 @@ def draw_seconds(name: str, seconds: Mapping[str, float] | None = None) -> float
     """One draw's measured CPU seconds over every part of a cell."""
     table = FIT_SECONDS if seconds is None else seconds
     return sum(table[f"{name}/{part}"] for part in parts(CELLS[name]))
+
+
+def shard_cells(index: int) -> tuple[str, ...]:
+    """The cells of shard ``index`` of :data:`SHARDS`, in :data:`CELLS` order."""
+    if not 1 <= index <= SHARDS:
+        raise ValueError(f"shard {index}/{SHARDS} is not one of 1/{SHARDS} to {SHARDS}/{SHARDS}")
+    return tuple(name for name in CELLS if SHARD_PLAN[name] == index)
+
+
+def shard_work(
+    sized: Mapping[str, int], index: int, seconds: Mapping[str, float] | None = None
+) -> float:
+    """Shard ``index``'s property work in CPU-hours, its gated cells at ``sized``."""
+    return (
+        sum(
+            draw_seconds(name, seconds) * (sized[name] if name in sized else CELLS[name].replicates)
+            for name in shard_cells(index)
+        )
+        / 3600.0
+    )
 
 
 def unsized_cells(
@@ -1477,12 +1552,19 @@ RED_READING: Final[dict[str, str]] = {
         "is at or above 0.95, and the diagnosis finds no defect; it then goes to reporting with "
         "an owner row in the roadmap's Red-cell owners table"
     ),
+    "power_fallback": (
+        "a red G0 row of a cell the pilot routed to power_fallback (pilot-sizing.csv), whose "
+        "exact coverage interval's upper end is at or above 0.95 and whose diagnosis finds no "
+        "defect, is a power-shortfall red: it goes to reporting with its designed predictive "
+        "pass stated, it is not a defect suspect, and it moves no REPLICATE_DF_FLOOR"
+    ),
     "df_floor": (
         "a red df-15 row that is a calibration failure (its SE-ratio interval wholly below 0.93, "
         "or wholly below the reference's lower 99% bound oracle (1 - a) - 2.576 se_oracle, or "
         "the lower end of its exact coverage interval below 0.90), with green df-31 and df-63 "
         "rows of the same arm, sets REPLICATE_DF_FLOOR to 31, a declared outcome with no rerun; "
-        "no green row, and no red df-15 row that is not a calibration failure, moves the floor"
+        "no green row, no row of a power_fallback cell, and no red df-15 row that is not a "
+        "calibration failure, moves the floor"
     ),
     "refit": (
         "a red (R) arm with green (L) arms on the same cell, and no defect found, withdraws "
@@ -1533,14 +1615,31 @@ def finite_sample_red(row: Mapping[str, Any], oracle: float, allowance: float) -
     return bool(meets and float(row["coverage_ci_upper"]) >= 1.0 - ALPHA)
 
 
+def power_shortfall_red(row: Mapping[str, Any], status: str) -> bool:
+    """Whether a red G0 row meets the power_fallback clause's measurable conditions.
+
+    Its cell's pilot status is ``power_fallback`` and its exact coverage interval reaches 0.95.
+    The clause's diagnosis that finds no defect is the row thread's.
+    """
+    return bool(
+        status == "power_fallback"
+        and not bool(row["passed"])
+        and float(row["coverage_ci_upper"]) >= 1.0 - ALPHA
+    )
+
+
 def calibration_failure(
-    row: Mapping[str, Any], oracle: float, allowance: float, oracle_se: float
+    row: Mapping[str, Any],
+    oracle: float,
+    allowance: float,
+    oracle_se: float,
+    status: str = "sized",
 ) -> bool:
     """Whether a red row fails calibration in the df-floor clause's sense, not G0's power.
 
-    A green row is never a calibration failure.
+    A green row, and a row of a ``power_fallback`` cell, is never a calibration failure.
     """
-    if bool(row["passed"]):
+    if bool(row["passed"]) or status == "power_fallback":
         return False
     high = float(row["se_ratio_ci_upper"])
     lower_bound = oracle * (1.0 - allowance) - stats.norm.ppf(0.995) * oracle_se
@@ -1555,7 +1654,9 @@ def calibration_failure(
 
 #: Measured CPU seconds per key, ``cell/part``: the mean of the smoke's two draws per cell
 #: (``--draws 2 --stream smoke``, four single-threaded jobs on a 4-vCPU cloud machine,
-#: 2026-11-29). The ``linearized`` part includes its band's Gaussian draws.
+#: 2026-11-29). The ``linearized`` part includes its band's Gaussian draws. On 2026-11-30 the
+#: config-B parts were timed again on the same machine, against the package's default library:
+#: 0.70 to 7.3 s with this ensemble, 10.1 to 37.9 s with the default library.
 FIT_SECONDS: Final[dict[str, float]] = {
     "A15/linearized": 0.35,
     "A15/refit_brr": 0.24,
@@ -1683,6 +1784,19 @@ STUDY = StudyRecord(
     publication_policy="gated",
 )
 
+
+def pilot_file_hashes() -> dict[str, str]:
+    """The SHA-256 of each committed pilot file (``pilot-*``), empty before the pilot.
+
+    The manifest records them through :data:`CONFIGURATION` (design review 3, N4), so a later
+    rewrite of the pilot that sized a declared run shows against that run's manifest.
+    """
+    return {
+        path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted(STUDY.artifacts.glob("pilot-*"))
+    }
+
+
 CONFIGURATION: Final[dict[str, Any]] = {
     "estimator": "TMLE",
     "law": {
@@ -1698,11 +1812,11 @@ CONFIGURATION: Final[dict[str, Any]] = {
         "q_bound": laws.Q_BOUND,
     },
     "configurations": {
-        "A": "in sample; LinearRegression per arm; LogisticRegression(max_iter=1000)",
-        "A_mis": "A with the outcome regression omitting W1 (ColumnSubsetLinear, parametric)",
-        "B": "cross-fitted, n_folds=5 reduced to min(5, n_h) within strata; SuperLearner of "
-        "LinearRegression and HistGradientBoostingRegressor(max_depth=2, max_iter=50) per arm; "
-        "LogisticRegression(max_iter=1000); q_bounds=(-B, B)",
+        "A": "in sample; the correctly specified linear outcome regression per arm and "
+        "logistic treatment model",
+        "A_mis": "A with the outcome regression omitting W1 (a declared parametric model)",
+        "B": "cross-fitted, n_folds=5 reduced to min(5, n_h) within strata; a fixed ensemble "
+        "that the arm does not certify; q_bounds=(-B, B)",
         "UW": "A without weights or replicates",
     },
     "cells": {
@@ -1745,8 +1859,15 @@ CONFIGURATION: Final[dict[str, Any]] = {
     "pilot_plan": {name: dict(plan) for name, plan in PILOT_PLAN.items()},
     "pilot_route": dict(PILOT_ROUTE),
     "fit_allowances": dict(FIT_ALLOWANCES),
-    "centre_se_target": CENTRE_SE_TARGET,
+    "planned_centre_ses": dict(PLANNED_CENTRE_SES),
+    "extension_se_tolerance": EXTENSION_SE_TOLERANCE,
+    "r_cap": R_CAP,
     "one_runner_work_ceiling": ONE_RUNNER_WORK_CEILING,
+    "shards": SHARDS,
+    "shard_plan": dict(SHARD_PLAN),
+    "power_fallback_passes": dict(POWER_FALLBACK_PASSES),
+    "stated_family_false_red": STATED_FAMILY_FALSE_RED,
+    "pilot_files": pilot_file_hashes(),
     "primary_replicates": PRIMARY_REPLICATES,
     "budget_cpu_hours": BUDGET_CPU_HOURS,
     "red_reading": dict(RED_READING),

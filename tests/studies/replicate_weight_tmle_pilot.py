@@ -32,8 +32,10 @@ file                          contents
                               whether that factor lies outside its class allowance
 ``pilot-plan.csv``            each part's planned, fitted and capped draws
 ``pilot-sizing.csv``          each gated cell's R, predictive G0 pass and status (``sized``,
-                              ``extend`` or ``diagnose``), each counted arm's predictive pass,
-                              the family's predictive false red, G1 and each control's power
+                              ``extend``, ``power_fallback`` or ``diagnose``), each counted
+                              arm's predictive pass, the family's predictive false red with
+                              every cell at its count, each shard's work, G1 and each
+                              control's power
 ``pilot-timing.csv``          mean CPU seconds per key, and the declared run's property-phase
                               CPU-hours at the sized counts
 ============================  ================================================================
@@ -42,8 +44,9 @@ file                          contents
 :data:`~tests.studies.replicate_weight_laws.LEVERS` when ``pilot-levers.csv`` meets every
 target; otherwise the declaration moves them and the pilot runs again. Each gated cell's R is
 :func:`~tests.studies.replicate_weight_tmle.size_cells` on the predictive pass at the plug-in
-centres and their SEs. A cell whose status is ``extend`` is extended, and one whose status is
-``diagnose`` stops the declaration for diagnosis. An (R) arm whose withheld count exceeds its
+centres and their SEs. A cell whose status is ``extend`` is extended; one whose status is
+``power_fallback`` runs at its count with its gate kept and its designed pass stated; and one
+whose status is ``diagnose`` stops the declaration for diagnosis (design review 3, S1). An (R) arm whose withheld count exceeds its
 allowance leaves that cell's positives. The commit that reads the pilot copies these files into
 ``tests/canonical/replicate_weight_tmle/``, sets the levers,
 :data:`~tests.studies.replicate_weight_tmle.SIZED_REPLICATES` and
@@ -367,6 +370,39 @@ def _boot_sd(
     return float(np.std(draws, ddof=1))
 
 
+def _joint_relative(
+    group: pd.DataFrame, point: pd.DataFrame, rng: np.random.Generator, resamples: int
+) -> float:
+    """The fit factor's relative bootstrap SD, resampling the shared-point draws jointly.
+
+    The SE factor reads the arm's draws and the variance factor the cell's shared-point draws,
+    which include them (design review 3, N3). Each resample draws the shared-point draws with
+    replacement; its variance factor reads them, and its SE factor the arm's rows among them,
+    with their multiplicity, so the two factors' covariance enters the SD.
+    """
+    replicates = point["replicate"].to_numpy()
+    estimate = point["estimate"].to_numpy(dtype=float)
+    oracle_estimate = point["oracle_estimate"].to_numpy(dtype=float)
+    arm = group.drop_duplicates("replicate").set_index("replicate")
+    held = np.isin(replicates, arm.index.to_numpy())
+    se = np.zeros(len(replicates))
+    oracle_se = np.zeros(len(replicates))
+    se[held] = arm.loc[replicates[held], "std_error"].to_numpy(dtype=float)
+    oracle_se[held] = arm.loc[replicates[held], "oracle_std_error"].to_numpy(dtype=float)
+
+    def factor(index: np.ndarray) -> float:
+        mine = index[held[index]]
+        ratio = se[mine].mean() / oracle_se[mine].mean()
+        return float(
+            ratio / math.sqrt(estimate[index].var(ddof=1) / oracle_estimate[index].var(ddof=1))
+        )
+
+    count = len(replicates)
+    base = factor(np.arange(count))
+    draws = [factor(rng.integers(0, count, count)) for _ in range(resamples)]
+    return float(np.std(draws, ddof=1)) / base
+
+
 def centres(rows: pd.DataFrame, oracle: pd.DataFrame, resamples: int = 500) -> pd.DataFrame:
     """Each gated positive's plug-in centre, its SE, and its fit factor against its allowance.
 
@@ -374,8 +410,9 @@ def centres(rows: pd.DataFrame, oracle: pd.DataFrame, resamples: int = 500) -> p
     ``mean(SE) / mean(SE_oracle) / sqrt(Var psi / Var psi_oracle)``. The SE factor reads the
     arm's own shown draws; the variance factor reads the cell's shared-point draws in an
     in-sample cell (:func:`point_arm`; the points are checked equal on common draws) and the
-    arm's own draws otherwise. The SEs are bootstraps of the pilot draws (independent when the
-    two factors read different draws), combined with the oracle ratio's own SE. An arm whose
+    arm's own draws otherwise. The SEs are bootstraps of the pilot draws, jointly over the
+    shared-point draws in an in-sample cell (:func:`_joint_relative`), combined with the oracle
+    ratio's own SE. An arm whose
     fit factor's 99% interval lies wholly outside ``1 +- a`` (its class's allowance) is out.
     """
     rng = np.random.default_rng(study.RESAMPLING_SEED)
@@ -400,9 +437,7 @@ def centres(rows: pd.DataFrame, oracle: pd.DataFrame, resamples: int = 500) -> p
                 if not gap <= 1e-8:
                     raise ValueError(f"{name}__{arm} does not share its cell's point: {gap}")
                 var_factor = _var_factor(point)
-                rel_se = _boot_sd(group, _se_factor, rng, resamples) / se_factor
-                rel_var = _boot_sd(point, _var_factor, rng, resamples) / var_factor / 2.0
-                relative = math.hypot(rel_se, rel_var)
+                relative = _joint_relative(group, point, rng, resamples)
                 variance_draws = len(point)
             else:
                 var_factor = _var_factor(group)
@@ -505,32 +540,32 @@ def sized_from(
 def statuses(
     sizing: Sizing, centre_table: pd.DataFrame, plan: pd.DataFrame
 ) -> dict[str, tuple[str, str]]:
-    """Each gated cell's status and its reason (:data:`~study.PILOT_ROUTE`).
+    """Each gated cell's status and its reason (:data:`~study.PILOT_ROUTE`, design review 3).
 
-    ``sized`` meets the rule. ``extend`` cannot be sized yet and has an arm whose centre SE is
-    above :data:`~study.CENTRE_SE_TARGET` with a part below its cap. ``diagnose`` has a fit
-    factor outside its allowance, or cannot be sized with every centre at target or every part
-    at its cap: the pilot stops for diagnosis rather than run that cell.
+    ``diagnose`` has a fit factor outside its allowance. ``extend`` has an arm whose centre SE
+    exceeds :data:`~study.EXTENSION_SE_TOLERANCE` times its cell's planned SE, with a part below
+    its extension cap; the trigger reads the SE alone, whether or not the cell is sized.
+    ``sized`` meets the rule. ``power_fallback`` misses it with every fit factor inside its
+    allowance: the cell runs at its count with its gate kept and its designed pass stated.
     """
     sized, centre_map, centre_ses, spread, kurt = sizing
     unsized = set(study.unsized_cells(sized, centre_map, kurt, spread, centre_ses))
-    capped = {
+    below_cap = {
         str(row["cell"]) for _, row in plan.iterrows() if int(row["fitted"]) < int(row["cap"])
     }
     out: dict[str, tuple[str, str]] = {}
     for name in study.GATED_CELLS:
         mine = centre_table.loc[centre_table["cell"] == name]
+        limit = study.EXTENSION_SE_TOLERANCE * study.PLANNED_CENTRE_SES[name]
         if bool(mine["outside_allowance"].astype(bool).any()):
             arms = ", ".join(mine.loc[mine["outside_allowance"].astype(bool), "arm"])
             out[name] = ("diagnose", f"fit factor outside its allowance: {arms}")
+        elif max(centre_ses[name].values(), default=0.0) > limit and name in below_cap:
+            out[name] = ("extend", f"a centre SE above {limit:.4f} with draws below the cap")
         elif name not in unsized:
             out[name] = ("sized", "")
-        elif (
-            max(centre_ses[name].values(), default=0.0) > study.CENTRE_SE_TARGET and name in capped
-        ):
-            out[name] = ("extend", "a centre SE above target with draws below the cap")
         else:
-            out[name] = ("diagnose", "unsized with its centres at target or its pilot at the cap")
+            out[name] = ("power_fallback", "misses the sizing rule on power alone")
     return out
 
 
@@ -582,6 +617,15 @@ def sizing(
             "value": study.family_false_red(sized, centre_map, kurt, spread, centre_ses),
         }
     )
+    for index in range(1, study.SHARDS + 1):
+        out.append(
+            {
+                "kind": "shard_work",
+                "item": f"shard {index}/{study.SHARDS}",
+                "replicates": sum(sized.get(name, 0) for name in study.shard_cells(index)),
+                "value": study.shard_work(sized, index),
+            }
+        )
     family = summary.loc[summary["property"] == properties.FAMILY]
     for _, row in family.iterrows():
         label = str(row["cell"])

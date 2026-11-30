@@ -130,13 +130,22 @@ def keys(
     stream: str = "property",
     cells: Sequence[str] | None = None,
     plan: Mapping[tuple[str, str], tuple[int, int]] | None = None,
+    shard: int | None = None,
 ) -> list[Key]:
     """Every key of the grid, each cell's replicates capped at ``budget``.
 
     A pilot's ``plan`` instead names each part's draw range ``(start, stop)``; its keys carry
-    ``stop`` as their budget, so a row's requested count is its part's planned draws.
+    ``stop`` as their budget, so a row's requested count is its part's planned draws. ``shard``
+    keeps the keys of that shard's cells (:data:`~tests.studies.replicate_weight_tmle.SHARD_PLAN`),
+    in the unsharded order.
     """
     out: list[Key] = []
+    if shard is not None:
+        if plan is not None:
+            raise ValueError("a pilot plan is not sharded")
+        mine = set(study.shard_cells(shard))
+        chosen = study.CELLS if cells is None else cells
+        return keys(budget, stream, [name for name in chosen if name in mine])
     if plan is not None:
         for (name, part), (start, stop) in plan.items():
             for replicate in range(start, stop):
@@ -194,11 +203,13 @@ def generate_property_rows(
     timed: bool = False,
     cells: Sequence[str] | None = None,
     plan: Mapping[tuple[str, str], tuple[int, int]] | None = None,
+    shard: int | None = None,
 ) -> pd.DataFrame:
     """Fit every property key; ``budget`` caps each cell for a pilot or a smoke.
 
     A declared run (``budget=None`` on the ``"property"`` stream) refuses until the pilot is
     read into the declaration (:data:`~tests.studies.replicate_weight_tmle.PILOT_READ`).
+    ``shard`` fits only that shard's keys (:func:`keys`).
     """
     if plan is not None and stream == "property":
         raise RuntimeError("a pilot plan never reads the declared run's property stream")
@@ -209,7 +220,7 @@ def generate_property_rows(
             "PILOT_READ with the levers and R it reads before a declared run"
         )
     outcomes = fit_properties(
-        keys(budget, stream, cells, plan),
+        keys(budget, stream, cells, plan, shard),
         _timed if timed else _fit_key,
         cells_of=_cells_of,
         cell_of=_cell_of,

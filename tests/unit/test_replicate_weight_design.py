@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 import warnings
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -27,6 +28,7 @@ from tests.studies import replicate_weight_laws as laws
 from tests.studies import replicate_weight_tmle as study
 from tests.studies import replicate_weight_tmle_pilot as pilot
 from tests.studies import replicate_weight_tmle_properties as properties
+from tests.studies.evidence.inference import Interval
 from tests.studies.evidence.registry import registered
 
 PILOT_DIR = study.STUDY.artifacts
@@ -337,8 +339,16 @@ def test_the_cells_are_sized_at_the_planned_centres() -> None:
         assert study.cell_pass(cell, sized[name], centres) > study.cell_pass(
             cell, sized[name], centres, centre_ses=ses[name]
         )
-    # The work fits one runner; past the ceiling the run is sharded before its brief.
-    assert study.run_cpu_hours() <= study.ONE_RUNNER_WORK_CEILING
+    # Design review 3, S2: two declared shards, each within one runner's ceiling.
+    assert study.SHARDS == 2
+    assert set(study.SHARD_PLAN) == set(study.CELLS)
+    assert set(study.SHARD_PLAN.values()) == set(range(1, study.SHARDS + 1))
+    for index in range(1, study.SHARDS + 1):
+        assert study.shard_work(sized, index) <= study.ONE_RUNNER_WORK_CEILING, index
+    total = sum(study.shard_work(sized, index) for index in range(1, study.SHARDS + 1))
+    primary = study.FIT_SECONDS["A31/linearized"] * study.PRIMARY_REPLICATES / 3600.0
+    assert total + primary == pytest.approx(study.run_cpu_hours())
+    assert study.R_CAP == 60_000
 
 
 def test_the_predictive_pass_folds_the_centre_se_into_the_sd() -> None:
@@ -507,8 +517,35 @@ def test_the_centres_read_the_shared_point_and_flag_an_allowance_breach() -> Non
         pilot.centres(pd.concat([point, moved], ignore_index=True), oracle, resamples=5)
 
 
-def test_an_unsized_cell_extends_then_stops_for_diagnosis() -> None:
-    """Design review 2, S2: ``extend`` has an exit (the cap) and a diagnosis step."""
+def test_the_fit_factor_is_bootstrapped_jointly_over_the_shared_draws() -> None:
+    """Design review 3, N3: when the arm's draws are the shared-point draws, the joint bootstrap
+    is the one-frame bootstrap of the factor, resample for resample."""
+    rng = np.random.default_rng(3)
+    frame = pd.DataFrame(
+        {
+            "replicate": np.arange(300),
+            "estimate": rng.normal(1.0, 0.1, 300),
+            "oracle_estimate": rng.normal(1.0, 0.1, 300),
+            "std_error": rng.uniform(0.08, 0.12, 300),
+            "oracle_std_error": rng.uniform(0.08, 0.12, 300),
+        }
+    )
+
+    def joint(part: pd.DataFrame) -> float:
+        return pilot._se_factor(part) / math.sqrt(pilot._var_factor(part))
+
+    together = pilot._joint_relative(frame, frame, np.random.default_rng(7), 40)
+    alone = pilot._boot_sd(frame, joint, np.random.default_rng(7), 40) / joint(frame)
+    assert together == pytest.approx(alone, rel=1e-10)
+    # An arm on a tenth of the draws reads a wider factor than the full-frame one.
+    tenth = pilot._joint_relative(frame.iloc[:30], frame, np.random.default_rng(7), 200)
+    assert tenth > together
+
+
+def test_the_route_extends_on_the_se_falls_back_on_power_and_diagnoses_a_factor() -> None:
+    """Design reviews 2 and 3: ``extend`` reads the SE alone and has an exit (the cap); a miss
+    on power alone runs at its count with its gate (``power_fallback``); only a fit factor
+    outside its allowance stops the pilot (``diagnose``)."""
     centres = {name: dict(arms) for name, arms in study.PLANNED_CENTRES.items()}
     centres["A31m"] = dict.fromkeys(centres["A31m"], 0.945)
     ses = study.planned_centre_ses()
@@ -526,17 +563,36 @@ def test_an_unsized_cell_extends_then_stops_for_diagnosis() -> None:
             for arm in centres[name]
         ]
     )
-    below = pd.DataFrame([{"cell": "A31m", "fitted": 2_000, "cap": 8_000}])
+    assert sizing[0]["A31m"] == study.R_CAP
+    below = pd.DataFrame(
+        [
+            {"cell": "A31m", "fitted": 2_000, "cap": 8_000},
+            {"cell": "B15", "fitted": 1_600, "cap": 6_400},
+        ]
+    )
     at_cap = pd.DataFrame([{"cell": "A31m", "fitted": 8_000, "cap": 8_000}])
     wide = {**ses, "A31m": dict.fromkeys(ses["A31m"], 0.008)}
     widened: pilot.Sizing = (sizing[0], centres, wide, {}, sizing[4])
     assert pilot.statuses(widened, table, below)["A31m"][0] == "extend"
-    assert pilot.statuses(widened, table, at_cap)["A31m"][0] == "diagnose"
-    assert pilot.statuses(sizing, table, below)["A31m"][0] == "diagnose"  # centres at target
+    assert pilot.statuses(widened, table, at_cap)["A31m"][0] == "power_fallback"
+    # The centre SEs at their plan and every factor inside its allowance: a power shortfall.
+    assert pilot.statuses(sizing, table, below)["A31m"][0] == "power_fallback"
     assert pilot.statuses(sizing, table, below)["B15"][0] == "sized"
-    breach = table.assign(outside_allowance=lambda f: f["cell"] == "B15")
+    # Design review 3, N2: the extension trigger reads the SE, not whether the cell is sized.
+    limit = study.EXTENSION_SE_TOLERANCE * study.PLANNED_CENTRE_SES["B15"]
+    noisy = {**ses, "B15": dict.fromkeys(ses["B15"], limit + 1e-4)}
+    assert (
+        pilot.statuses((sizing[0], centres, noisy, {}, sizing[4]), table, below)["B15"][0]
+        == "extend"
+    )
+    held = {**ses, "B15": dict.fromkeys(ses["B15"], limit - 1e-4)}
+    assert (
+        pilot.statuses((sizing[0], centres, held, {}, sizing[4]), table, below)["B15"][0] == "sized"
+    )
+    breach = table.assign(outside_allowance=lambda f: f["cell"].isin(["B15", "A31m"]))
     assert pilot.statuses(sizing, breach, below)["B15"][0] == "diagnose"
-    for key in ("statuses", "extend", "diagnose", "merge"):
+    assert pilot.statuses(sizing, breach, below)["A31m"][0] == "diagnose"
+    for key in ("statuses", "extend", "diagnose", "power_fallback", "merge"):
         assert key in study.PILOT_ROUTE
 
 
@@ -752,14 +808,115 @@ def test_the_df_floor_reads_only_a_red_calibration_failure() -> None:
     assert study.calibration_failure({**red, "coverage_ci_lower": 0.899}, oracle, allowance, se)
     green = {**red, "passed": True, "coverage_ci_lower": 0.899}
     assert not study.calibration_failure(green, oracle, allowance, se)
+    # Design review 3, S1: a power_fallback cell's red row never moves the floor.
+    failing = {**red, "se_ratio_ci_upper": 0.929}
+    assert not study.calibration_failure(failing, oracle, allowance, se, "power_fallback")
+    assert "power_fallback" in study.RED_READING["df_floor"]
     assert "refit_misspecified" in study.RED_READING
     assert "A31m" in study.RED_READING["refit_misspecified"]
     assert "lower 99% bound" in study.RED_READING["df_floor"]
 
 
-def test_the_control_rules_read_their_side() -> None:
-    from tests.studies.evidence.inference import Interval
+def test_a_power_fallback_red_is_a_power_shortfall_not_a_defect_suspect() -> None:
+    """Design review 3, S1: the gate stays a gate, and its red reads as a power shortfall."""
+    red = {"passed": False, "coverage_ci_upper": 0.97}
+    assert study.power_shortfall_red(red, "power_fallback")
+    assert not study.power_shortfall_red(red, "sized")
+    assert not study.power_shortfall_red({**red, "passed": True}, "power_fallback")
+    assert not study.power_shortfall_red({**red, "coverage_ci_upper": 0.949}, "power_fallback")
+    clause = study.RED_READING["power_fallback"]
+    assert "not a defect suspect" in clause and "REPLICATE_DF_FLOOR" in clause
+    assert "gate kept as a gate" in study.PILOT_ROUTE["power_fallback"]
+    # Before the pilot no cell falls back and the family meets its ceiling.
+    assert study.POWER_FALLBACK_PASSES == {} and study.STATED_FAMILY_FALSE_RED is None
 
+
+#: The frozen-nuisance mutation's state: ``record`` keeps each learner fit of a full-sample fit
+#: in order, ``replay`` hands every later fit the recorded one in the same position.
+_FROZEN: dict[str, Any] = {"mode": "off", "slots": [], "calls": 0}
+
+
+def _frozen(base: type) -> type:
+    """``base`` whose fits replay the full-sample fits under ``_FROZEN["mode"] == "replay"``."""
+
+    class Frozen(base):
+        cleverly_learner_family = "parametric"
+
+        def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Any:
+            if _FROZEN["mode"] == "replay":
+                name, state = _FROZEN["slots"][_FROZEN["calls"] % len(_FROZEN["slots"])]
+                _FROZEN["calls"] += 1
+                assert name == type(self).__name__
+                self.__dict__.update(state)
+                return self
+            fitted = super().fit(X, y, sample_weight=sample_weight)
+            if _FROZEN["mode"] == "record":
+                _FROZEN["slots"].append((type(self).__name__, dict(self.__dict__)))
+            return fitted
+
+    Frozen.__name__ = Frozen.__qualname__ = f"Frozen{base.__name__}"
+    return Frozen
+
+
+def test_a_refit_that_freezes_the_nuisances_turns_the_refit_path_control_red(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Design review 3, S3: the refit-path control's deliberate mutation.
+
+    On A31m the (L) arm under the misspecified outcome reads about 1.36 of (R) BRR, because the
+    refits re-estimate the misspecified nuisances under each replicate column. A refit that
+    reused the full-sample nuisances would read like (L), and the control must turn red.
+    """
+    outcome, treatment = _frozen(study.ColumnSubsetLinear), _frozen(LogisticRegression)
+
+    def frozen_estimator(config: study.Config, seed: int, *, refit: bool = False) -> TMLE:
+        assert config == "A_mis"
+        common: dict[str, Any] = {"outcome_by_arm": True, "random_state": seed}
+        if refit:
+            common["replicate_variance"] = "refit"
+        return TMLE(
+            outcome_learner=outcome(),
+            treatment_learner=treatment(max_iter=1000),
+            cross_fit=False,
+            **common,
+        )
+
+    def ratio(mutate: bool) -> float:
+        linearized, refitted = [], []
+        for replicate in range(12):
+            seed = study.draw_seed("A31m", replicate, "refit-mutation")
+            frame = study.draw(study.CELLS["A31m"], seed)
+            if mutate:
+                _FROZEN.update(mode="record", slots=[], calls=0)
+            rows = study.fit_rows("A31m", replicate, "linearized", frame, stream="refit-mutation")
+            if mutate:
+                _FROZEN.update(mode="replay", calls=0)
+            refit = study.fit_rows("A31m", replicate, "refit_brr", frame, stream="refit-mutation")
+            if mutate:
+                # Every learner fit of the refit run, its full-sample fit and each replicate's,
+                # replayed one of the three full-sample fits.
+                assert len(_FROZEN["slots"]) == 3 and _FROZEN["calls"] % 3 == 0
+                assert _FROZEN["calls"] > 3
+                _FROZEN.update(mode="off")
+            (mine,) = [
+                row["std_error"]
+                for row in rows
+                if row["cell"].endswith("linearized_under_misspecification")
+            ]
+            linearized.append(mine)
+            refitted.append(refit[0]["std_error"])
+        return float(np.mean(linearized) / np.mean(refitted))
+
+    assert ratio(mutate=False) > study.REFIT_PATH_FLOOR
+    monkeypatch.setattr(study, "estimator", frozen_estimator)
+    mutated = ratio(mutate=True)
+    assert mutated < study.REFIT_PATH_FLOOR
+    assert not properties.control_passes(
+        "linearized_under_misspecification", Interval(mutated - 0.05, mutated + 0.05)
+    )
+
+
+def test_the_control_rules_read_their_side() -> None:
     assert properties.control_passes("iid_control", Interval(0.6, 0.79))
     assert not properties.control_passes("iid_control", Interval(0.6, 0.80))
     assert properties.control_passes("cluster_ic_witness", Interval(1.05, 1.2))
@@ -815,17 +972,24 @@ def _check_the_committed_pilot() -> None:
     sized, centre_map, centre_ses, spread, kurt = result
     assert sized == study.SIZED_REPLICATES
     status = pilot.statuses(result, centres, plan)
-    assert {name: state for name, (state, _) in status.items()} == dict.fromkeys(
-        study.GATED_CELLS, "sized"
-    )
+    states = {name: state for name, (state, _) in status.items()}
+    assert set(states.values()) <= {"sized", "power_fallback"}, states
+    fallback = {name for name, state in states.items() if state == "power_fallback"}
+    assert fallback == set(study.POWER_FALLBACK_PASSES)
     for name in study.GATED_CELLS:
         cell = study.CELLS[name]
         passing = study.cell_pass(
             cell, sized[name], centre_map[name], kurt[name], spread.get(name), centre_ses[name]
         )
-        assert passing >= study.CELL_TARGET, name
+        if name in fallback:
+            assert passing == pytest.approx(study.POWER_FALLBACK_PASSES[name], abs=5e-4), name
+        else:
+            assert passing >= study.CELL_TARGET, name
     false_red = study.family_false_red(sized, centre_map, kurt, spread, centre_ses)
-    assert false_red <= study.FAMILY_FALSE_RED_CEILING
+    if fallback or false_red > study.FAMILY_FALSE_RED_CEILING:
+        assert pytest.approx(false_red, abs=5e-4) == study.STATED_FAMILY_FALSE_RED
+    else:
+        assert study.STATED_FAMILY_FALSE_RED is None
     sizing = pilot.sizing(rows, summary, centres, withheld, plan)
     power = sizing.loc[sizing["kind"] == "control_power", "value"]
     assert len(power) and (power >= 0.95).all()
@@ -836,4 +1000,9 @@ def _check_the_committed_pilot() -> None:
         + study.FIT_SECONDS["A31/linearized"] * study.PRIMARY_REPLICATES / 3600.0
     )
     assert study.BUDGET_MARGIN * work <= study.BUDGET_CPU_HOURS
-    assert work <= study.ONE_RUNNER_WORK_CEILING, "shard the run before its brief"
+    for index in range(1, study.SHARDS + 1):
+        assert study.shard_work(sized, index) <= study.ONE_RUNNER_WORK_CEILING, index
+    # Design review 3, N4: the manifest records every committed pilot file's hash.
+    hashed = set(study.pilot_file_hashes())
+    assert set(pilot.PILOT_FILES) - {"pilot-failures.csv"} <= hashed <= set(pilot.PILOT_FILES)
+    assert study.CONFIGURATION["pilot_files"] == study.pilot_file_hashes()
