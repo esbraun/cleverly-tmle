@@ -282,12 +282,19 @@ def test_every_keeping_estimator_is_covered_or_refused() -> None:
             continue
         if value is methods.EstimationMethod:
             continue
-        method = value(runtime=Runtime(keep_learners=True))
-        carried = []
         for longitudinal in (False, True):
-            with contextlib.suppress(MethodConfigurationError):
-                carried.append(method.estimator_kwargs(longitudinal=longitudinal))
-        assert carried and all(kwargs.get("keep_learners") is True for kwargs in carried), name
+            try:
+                value().estimator_kwargs(longitudinal=longitudinal)
+            except MethodConfigurationError:
+                continue  # the method has no such route at all
+            method = value(runtime=Runtime(keep_learners=True))
+            try:
+                kwargs = method.estimator_kwargs(longitudinal=longitudinal)
+            except MethodConfigurationError as error:
+                assert "keep_learners is not yet available" in str(error), (name, error)
+                assert longitudinal, name
+            else:
+                assert kwargs.get("keep_learners") is True, name
 
 
 @pytest.mark.parametrize("name", sorted(CASES))

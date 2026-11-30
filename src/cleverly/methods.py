@@ -39,7 +39,7 @@ from .inference.multiplier import (
     BandScale,
     MultiplierKind,
 )
-from .learners._keeping import check_keep_learners
+from .learners._keeping import LATER_RELEASE_REFUSAL, check_keep_learners, refuse_keeping
 from .learners.crossfit import SplitPlan, _cross_fit_policy_refusal
 from .learners.library import _validate_learner
 from .longitudinal.pooled_hazards import check_hazard_pooling
@@ -1656,6 +1656,11 @@ class TMLEMethod:
             "n_jobs": runtime.n_jobs,
         }
         if runtime.keep_learners:
+            if longitudinal:
+                # The longitudinal sites keep no learners yet (K2); refused before construction.
+                refuse_keeping(
+                    LATER_RELEASE_REFUSAL.format(cls=f"the longitudinal {self.name!r} fit")
+                )
             common["keep_learners"] = True
         if longitudinal:
             defaults = TMLEMethod()

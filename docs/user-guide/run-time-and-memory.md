@@ -124,6 +124,11 @@ returns.
 Each check counts the arrays the fit itself holds. A learner's own working memory is not counted,
 so a fit that passes can still run out of memory.
 
+A fit with `keep_learners=True` holds every fold's fitted model, so its result grows with the
+number of draws, folds and models; a Super Learner holds its whole library and its out-of-fold
+predictions. No memory check counts them. `result.fitted_learners.pickled_size()` gives their
+size in bytes, before the compression `result.save()` applies.
+
 A result also keeps the answers of its checks, so a second call returns at once. Set
 `result.assessment_cache.max_bytes` to cap that memory, as
 [limit the memory of saved answers](results-assessment.md#limit-the-memory-of-saved-answers)

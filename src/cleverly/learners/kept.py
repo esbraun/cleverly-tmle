@@ -134,14 +134,15 @@ class FittedLearners(Mapping[LearnerKey, FoldFits]):
     --------
     >>> import numpy as np
     >>> import pandas as pd
-    >>> from sklearn.linear_model import LinearRegression, LogisticRegression
+    >>> from sklearn.linear_model import LogisticRegression
     >>> from cleverly.estimators import TMLE
     >>> rng = np.random.default_rng(0)
     >>> w = rng.normal(size=200)
     >>> a = rng.binomial(1, 1 / (1 + np.exp(-w)))
-    >>> frame = pd.DataFrame({"W": w, "A": a, "Y": w + a + rng.normal(size=200)})
+    >>> y = rng.binomial(1, 1 / (1 + np.exp(-(w + a - 0.5))))
+    >>> frame = pd.DataFrame({"W": w, "A": a, "Y": y})
     >>> result = TMLE(
-    ...     outcome_learner=LinearRegression(),
+    ...     outcome_learner=LogisticRegression(),
     ...     treatment_learner=LogisticRegression(),
     ...     n_folds=2,
     ...     random_state=0,
@@ -149,6 +150,10 @@ class FittedLearners(Mapping[LearnerKey, FoldFits]):
     ... ).fit(frame, outcome="Y", treatment="A").single()
     >>> sorted(result.fitted_learners["outcome"])
     [0, 1]
+    >>> result.fitted_learners["outcome"].role
+    'outcome_learner'
+    >>> list(result.fitted_learners)
+    [LearnerKey('propensity'), LearnerKey('outcome')]
     """
 
     def __init__(self, learners: Mapping[LearnerKey, FoldFits]) -> None:

@@ -1508,6 +1508,12 @@ The source covers one cause, discrete time and binary treatment with static or p
 (Section 6). Competing risks and a visit process under part (c) are outside it and stay refused. A
 network learner never lifts a refusal that a hard stop or a missing condition imposes.
 
+The estimator-wide option `keep_learners=True` keeps every fold's fitted learner on the result
+([fitted learners on the result](technical-reference/nuisance-learners.md#fitted-learners-on-the-result)).
+It ships for the point-treatment estimators, adaptive TMLE, EP, `DoseResponseTMLE` and
+`StructuralNestedMean`. The longitudinal estimators refuse it and name a later release, which
+keys their sites the same way.
+
 ### X81. AdaptiveIPTW follow-ups
 
 `AdaptiveIPTW` refuses the requests below. No registered study measures them.
