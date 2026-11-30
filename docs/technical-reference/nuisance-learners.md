@@ -270,9 +270,10 @@ learners. A load that cannot import a module raises `ImportError` naming it, and
 result keeps its fold learners, which then need the learner's library.
 
 No memory guard counts kept learners. They cost about draws × folds × kept nuisances fitted
-learners, times the rounds of an iterated reduced regression, which a DR-TMLE or adaptive IPTW
-fit can run up to its iteration cap, and a Super Learner holding its library and its out-of-fold predictions;
-`fitted_learners.pickled_size()` gives the uncompressed pickled size in bytes.
+learners. An iterated reduced regression of DR-TMLE or adaptive IPTW multiplies its own count by
+its rounds, up to the fit's iteration cap. A kept Super Learner holds its library and its
+out-of-fold predictions. `fitted_learners.pickled_size()` gives the uncompressed pickled size
+in bytes.
 
 The option is refused (`MethodConfigurationError`, reason `IMPLEMENTATION_GAP`) where the fit
 cannot yet keep its learners: `CTMLE`, whose collaborative search fits on selection splits of
