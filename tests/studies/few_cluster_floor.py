@@ -1841,14 +1841,15 @@ class Route:
     family : str
         The study's family name.
     floor : int
-        :math:`F_f` under :func:`family_floor`, or :math:`F_m` under :func:`arm_mean_floor`.
+        :math:`F_f` under :func:`family_floor`, or :math:`F_m` under :func:`kind_floor`.
     route : str
         ``"lowered"``, ``"kept: {count} fails"`` (the count below the anchor fails),
         ``"defect suspect: {counts}"`` (counts at or above the anchor fail; diagnosed first),
         ``"redeclaration: {counts}"`` (a red at or above the anchor has no committed
         counterpart, :data:`REDECLARATION`), or ``"support withdrawn: {counts}"`` for that red
-        in a redeclaring study (:data:`SUPPORT_WITHDRAWN`). :func:`arm_mean_floor` reads
-        ``"lowered: {floor}"``, ``"kept"`` or ``"raised: {floor}"``.
+        in a redeclaring study (:data:`SUPPORT_WITHDRAWN`). :func:`kind_floor` reads
+        ``"lowered: {floor}"``, ``"kept"`` or ``"raised: {floor}"``, and :func:`transfer_floor`
+        ``"kept"`` or ``"raised: {floor}"``.
     owners : dict
         Each red ``family/cell`` and ``(owner, reading)``, or ``None`` when no reading holds it
         (a defect suspect).
@@ -1984,13 +1985,45 @@ def arm_mean_floor(
     clause_one_laws: Iterable[str] | None = None,
     lost: Collection[str] = frozenset(),
 ) -> Route:
-    """The arm-mean floor of one family, its route and its red owners (X54 plan rev 2.4, 3.2).
+    """The arm-mean floor of one family (X54 plan rev 2.4, 3.2): :func:`kind_floor` of the
+    ``arm_mean`` kind, ``clause_one_laws`` gating clause 1 for it (default every law)."""
+    return kind_floor(
+        cells,
+        family=family,
+        kind="arm_mean",
+        anchor=anchor,
+        contrast_floor=contrast_floor,
+        ladder=ladder,
+        owner=owner,
+        prefix=prefix,
+        clause_one_laws=None if clause_one_laws is None else {"arm_mean": tuple(clause_one_laws)},
+        lost=lost,
+    )
+
+
+def kind_floor(
+    cells: Mapping[tuple[str, str, str, int], tuple[Mapping[str, Any], Mapping[str, Any]]],
+    *,
+    family: str,
+    kind: str,
+    anchor: int,
+    contrast_floor: int,
+    ladder: Iterable[int],
+    owner: str,
+    prefix: str,
+    clause_one_laws: Mapping[str, Iterable[str]] | None = None,
+    lost: Collection[str] = frozenset(),
+) -> Route:
+    """The floor of one estimand kind of one family, its route and its red owners (X54 (l) 3.2).
 
     ``cells`` maps ``(configuration, law, estimand, count)`` to the positive and control summary
-    rows of one gated arm mean (``ey0``, ``ey1`` or an ``LTMLE`` static level). A cell passes
-    when its positive passes and its control's :func:`control_verdict` does, clause 1 gated on
-    ``clause_one_laws`` only (default every law); a count passes when every cell at it passes,
-    every arm mean included. The floor :math:`F_m` is the smallest ``ladder`` count, at least
+    rows of one gated estimate of ``kind`` (``ey0`` and ``ey1`` for ``arm_mean``, an ``LTMLE``
+    static level, a regime mean, a working-model coefficient). A cell passes when its positive
+    passes and its control's :func:`control_verdict` does, clause 1 gated on
+    ``clause_one_laws[kind]`` only (every law when ``clause_one_laws`` is ``None`` or holds no
+    entry for ``kind``); a count passes when every cell at it passes, every estimate of the kind
+    included. No other kind's floor bounds this one (plan 1.2 item 3). The floor :math:`F_m` is
+    the smallest ``ladder`` count, at least
     ``contrast_floor``, from which every count passes. Unlike :func:`family_floor` it is not
     capped at ``anchor`` (the default floor): a red at or above the anchor raises it to the
     smallest count above that red, and a red at the top count to
@@ -2022,9 +2055,9 @@ def arm_mean_floor(
         )
     if counts[-1] < contrast_floor:
         raise ValueError(f"{family}: no ladder count reaches the contrast floor {contrast_floor}")
+    laws = None if clause_one_laws is None else clause_one_laws.get(kind)
     controls = {
-        key: control_verdict(control, key[1], clause_one_laws, lost)
-        for key, (_, control) in cells.items()
+        key: control_verdict(control, key[1], laws, lost) for key, (_, control) in cells.items()
     }
     red = {
         key[3]
@@ -2117,6 +2150,172 @@ def outcomes(routes: Mapping[str, Route], decisions: Mapping[str, Decision]) -> 
 
 
 # ------------------------------------------------------------------------------------ sizing
+
+
+def transfer_floor(
+    cells: Mapping[tuple[str, str, str, int], tuple[Mapping[str, Any], Mapping[str, Any]]],
+    *,
+    shipped: int,
+    family: str,
+    kind: str,
+    contrast_floor: int,
+    ladder: Iterable[int],
+    owner: str,
+    prefix: str,
+    clause_one_laws: Mapping[str, Iterable[str]] | None = None,
+    lost: Collection[str] = frozenset(),
+) -> Route:
+    """A transfer key's floor (X54 (l) 5.4): ``max(shipped, kind_floor(...))``.
+
+    A transfer check gates a shipped key (a family's ATE floor, its ``arm_mean`` entry) on new
+    laws. It never lowers the shipped floor: :func:`kind_floor` runs with the shipped floor as
+    its anchor and as the lowest count it may return, so a red at or above ``shipped`` raises
+    it, a red below it is held by ``owner``, and the route reads ``"kept"`` or
+    ``"raised: {floor}"``.
+    """
+    return kind_floor(
+        cells,
+        family=family,
+        kind=kind,
+        anchor=shipped,
+        contrast_floor=max(shipped, contrast_floor),
+        ladder=ladder,
+        owner=owner,
+        prefix=prefix,
+        clause_one_laws=clause_one_laws,
+        lost=lost,
+    )
+
+
+#: The adequacy boundary of the X54 (l) sizing (plan 5.0): a cell is adequate when its all-draw
+#: coverage is at least :data:`ADEQUATE_COVERAGE`, its absolute standardized bias at most
+#: :data:`ADEQUATE_BIAS` SD, its control's paired ratio at most :data:`ADEQUATE_RATIO` (on a
+#: clause-1 law) and its positive's SE ratio at most :data:`ADEQUATE_SE_RATIO`.
+ADEQUATE_COVERAGE: Final[float] = EXPECTED_FLOOR_COVERAGE
+ADEQUATE_BIAS: Final[float] = 0.10
+ADEQUATE_RATIO: Final[float] = 0.70
+ADEQUATE_SE_RATIO: Final[float] = 1.10
+#: The per-draw standard deviations of the control's paired ratio and of the positive's SE
+#: ratio at the boundary: the 90th percentiles over the committed ``few-cluster-arm-means``
+#: rows of the 99% interval half-width over :math:`z_{0.995}`, times :math:`\sqrt{R}`
+#: (``boundary_sds``; X54 ``diag/l-pilot/sizing_rev5.txt``: 0.22 and 0.84).
+BOUNDARY_RATIO_SD: Final[float] = 0.22
+BOUNDARY_SE_RATIO_SD: Final[float] = 0.84
+#: The expected chance raises the sizing allows over every key of S-l1, S-l2 and S-l3.
+CHANCE_RAISES: Final[float] = 0.5
+#: The R every X54 (l) property study runs at (plan 5.0).
+STUDY_REPLICATES: Final[int] = 8_000
+#: The share of a regimen's pilot follow shares below the declared follow-share bound.
+FOLLOW_SHARE_QUANTILE: Final[float] = 0.05
+
+
+def boundary_sds(properties: pd.DataFrame) -> tuple[float, float]:
+    """The per-draw SDs of the paired ratio and of the SE ratio off committed property rows,
+    the 90th percentile of each over the rows (:data:`BOUNDARY_RATIO_SD`,
+    :data:`BOUNDARY_SE_RATIO_SD`)."""
+    positive = properties[
+        (properties["role"] == POSITIVE) & properties["cell"].str.endswith("t_reference")
+    ]
+    control = properties[properties["role"] == CONTROL]
+    se = (positive["se_ratio_ci_upper"] - positive["se_ratio_ci_lower"]) / (2.0 * _Z99)
+    ratio = (control["paired_se_ratio_ci_upper"] - control["paired_se_ratio_ci_lower"]) / (
+        2.0 * _Z99
+    )
+    return (
+        float((ratio * np.sqrt(control["replicates"])).quantile(0.9)),
+        float((se * np.sqrt(positive["replicates"])).quantile(0.9)),
+    )
+
+
+def boundary_pass_probability(replicates: int) -> float:
+    """One cell's pass probability with every component on the adequacy boundary (plan 5.0).
+
+    G1 at :data:`ADEQUATE_COVERAGE`, G2 at :data:`ADEQUATE_BIAS`, clause 1 at
+    :data:`ADEQUATE_RATIO` and clause 2 at :data:`ADEQUATE_SE_RATIO`, their SDs the boundary
+    per-draw SDs over :math:`\\sqrt{R}`: the product :func:`family_pass_probability` takes. Every
+    adequate cell passes with at least this probability.
+    """
+    scale = 1.0 / math.sqrt(replicates)
+    return (
+        g1_pass_probability(ADEQUATE_COVERAGE, replicates)
+        * bias_pass_probability(ADEQUATE_BIAS, replicates)
+        * control_pass_probability(
+            ADEQUATE_RATIO,
+            BOUNDARY_RATIO_SD * scale,
+            (ADEQUATE_SE_RATIO, BOUNDARY_SE_RATIO_SD * scale),
+            replicates,
+        )
+    )
+
+
+def key_target(keys: int) -> float:
+    """The per-key boundary pass probability that bounds the expected chance raises over
+    ``keys`` keys by :data:`CHANCE_RAISES`."""
+    return 1.0 - CHANCE_RAISES / keys
+
+
+def worst_case_chance_raises(cells: Mapping[Any, int], replicates: int) -> float:
+    """The expected chance raises over the keys of ``cells`` (key to its cell count at or above
+    its predicted floor) with every cell on the adequacy boundary."""
+    cell = boundary_pass_probability(replicates)
+    return float(sum(1.0 - cell**count for count in cells.values()))
+
+
+def predicted_floor(
+    pilot_cells: Mapping[int, Sequence[tuple[int, int]]],
+    *,
+    ladder: Iterable[int],
+    contrast_floor: int,
+) -> int:
+    """A key's predicted floor off its pilot (plan 5.0).
+
+    ``pilot_cells`` maps each ladder count to the ``(hits, draws)`` of every pilot cell of the
+    key at it, hits counted on all draws. The floor is the smallest ladder count, at least
+    ``contrast_floor``, from which no cell's Jeffreys 99% upper end is below :data:`G1_FLOOR`;
+    :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` when the top count has one.
+
+    Raises
+    ------
+    ValueError
+        When ``pilot_cells`` misses a ladder count or holds one off the ladder.
+    """
+    counts = sorted(set(ladder))
+    if set(pilot_cells) != set(counts):
+        raise ValueError(f"pilot counts {sorted(pilot_cells)} are not the ladder {counts}")
+
+    def red(hits: int, draws: int) -> bool:
+        upper = float(stats.beta.ppf(1.0 - (1.0 - LEVEL) / 2, hits + 0.5, draws - hits + 0.5))
+        return upper < G1_FLOOR
+
+    floor = FEW_CLUSTER_THRESHOLD
+    for count in reversed(counts):
+        if count < contrast_floor or any(red(*cell) for cell in pilot_cells[count]):
+            break
+        floor = count
+    return floor
+
+
+def follow_share_bound(pilot: pd.DataFrame, *, ladder: Iterable[int]) -> float:
+    """The declared follow-share bound :math:`f_{min}` of a kind (plan 1.2 items 2 and 3).
+
+    ``pilot`` holds one row per pilot draw and regimen, with columns ``clusters``, ``regimen``,
+    ``law`` and ``follow_share``. Per ladder count, the smallest per-(regimen, law)
+    :data:`FOLLOW_SHARE_QUANTILE` quantile; the bound is the largest of those over the ladder.
+
+    Raises
+    ------
+    ValueError
+        When ``pilot`` misses a ladder count.
+    """
+    counts = sorted(set(ladder))
+    missing = sorted(set(counts) - set(pilot["clusters"].astype(int)))
+    if missing:
+        raise ValueError(f"the pilot misses the ladder counts {missing}")
+    rows = pilot[pilot["clusters"].isin(counts)]
+    quantiles = rows.groupby(["clusters", "regimen", "law"])["follow_share"].quantile(
+        FOLLOW_SHARE_QUANTILE
+    )
+    return float(quantiles.groupby(level="clusters").min().max())
 
 
 def g1_threshold(replicates: int, *, floor: float = G1_FLOOR, level: float = LEVEL) -> int:

@@ -266,6 +266,51 @@ class TestTheRegimeShares:
         assert result.estimand_floors["ey_regime[half]"] == FEW_CLUSTER_THRESHOLD
         assert result.estimand_floor_reasons["ey_regime[half]"] == "outside the measured magnitudes"
 
+    def test_a_missing_outcome_row_does_not_follow(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Review 5 m2: the point follow share carries the outcome's observation indicator in its
+        product, as the ``LTMLE`` share carries the uncensored indicator, so an unobserved row
+        never counts as following. With unobserved rows that all follow the rule, a bound between
+        that share and the all-row share reads 40; the mutation that ignores the indicator reads
+        the kind."""
+        frame = source.draw("equal10", 8, 5)
+        follows = _w1_positive(frame) == frame["A"].to_numpy()
+        missing = np.flatnonzero(follows)[::2]
+        frame["D"] = 1.0
+        frame.loc[frame.index[missing], ["Y", "D"]] = (np.nan, 0.0)
+        observed = frame["D"].to_numpy() == 1.0
+        share_observed = float(np.mean(follows & observed))
+        share_all = float(np.mean(follows))
+        assert share_observed + 0.02 < share_all
+        fit = source.TMLE.fit
+
+        def with_delta(self: Any, data: Any, **roles: Any) -> Any:
+            return fit(self, data, delta="D", **roles)
+
+        monkeypatch.setattr(source.TMLE, "fit", with_delta)
+        key = ("tmle_in_sample", "regime_mean")
+        ship_point(monkeypatch, {key: 7})
+
+        def floors() -> tuple[int, str | None]:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                result = source.point_result(
+                    "tmle_in_sample_known",
+                    frame,
+                    8,
+                    estimands=None,
+                    interventions=[
+                        Rule(_w1_positive, "half", rule_kind="known"),
+                        Static(0.0, "never"),
+                    ],
+                )
+            name = "ey_regime[half]"
+            return result.estimand_floors[name], result.estimand_floor_reasons.get(name)
+
+        ship_follow(monkeypatch, {key: (share_observed + share_all) / 2})
+        assert floors() == (FEW_CLUSTER_THRESHOLD, "outside the measured magnitudes")
+        ship_follow(monkeypatch, {key: share_observed - 0.01})
+        assert floors() == (7, None)
+
     def test_a_key_without_a_bound_reads_forty(self, monkeypatch: pytest.MonkeyPatch) -> None:
         ship_point(monkeypatch, {("tmle_in_sample", "regime_mean"): 7})
         assert self.fit().estimand_floors["ey_regime[half]"] == FEW_CLUSTER_THRESHOLD
