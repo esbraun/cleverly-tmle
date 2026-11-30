@@ -424,9 +424,11 @@ show. None returns a verdict that a learner is adequate.
 Under a power-law remainder $R(m) \propto m^{-b}$ with $b \le 1$, the vanishing part of the
 remainder at $n$ is at least $\Delta(1/2)$, so a flagged drift says that part is at least 0.1 SE.
 The reading also prints the extrapolation $\Delta(1/2)/(\sqrt{2}-1)$, the remainder at the rate
-$n^{-1/2}$, which never sets the flag. Clustered fits subsample clusters. The threshold $\tau$ and
-the plasmode's bands are declared constants that the X130 study measures; until it registers they
-are readings, not calibrated rules. [Refutation operations](validation-methods.md#refutation-operations), "The learned plasmode",
+$n^{-1/2}$, which never sets the flag. Clustered fits subsample clusters. The plasmode's verdict
+is exact for the learned law, because its draws come from a known law. What no theorem gives is
+how often that verdict agrees with the pipeline's behaviour on the law that produced the data, or
+how often the declared threshold $\tau$ flags a slow and an adequate pipeline; the X130 study
+measures both. [Refutation operations](validation-methods.md#refutation-operations), "The learned plasmode",
 states the law, its truth and its realism check.
 
 ## What the checks do not establish

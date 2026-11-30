@@ -3663,7 +3663,7 @@ smoothing's noise share `h^2 / (1 + h^2)` and the sibling share also print.
 **Scope.** The reading is the pipeline's behaviour on a law built from the data, not on the law
 that produced it, and the truth is that law's. No unmeasured confounding is generated. A failure
 shows a problem on a realistic law; a pass is evidence, not proof. `tests/unit/test_learned_law.py`
-and `tests/unit/test_learner_assessment.py` hold the witnesses, each with a mutation control.
+and `tests/unit/test_learner_assessment.py` hold the witnesses, with a mutation control wherever a component can vanish at the truth.
 
 **The subsample ladder.** A tuple `subset_fraction` refits at each fraction and reads the largest.
 `learners(checks=("subsample",))` uses `(0.7, (b + 0.5) / n)` with `b = max(200, ceil(n^(2/3)))`

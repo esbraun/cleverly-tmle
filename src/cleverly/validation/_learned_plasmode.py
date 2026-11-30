@@ -29,6 +29,7 @@ from ._learned_law import (
     RealismTest,
     ideal_pass_rate,
     learned_law_refusal,
+    smoothed_target_refusal,
 )
 from ._readings import BandReading, band_readings
 
@@ -118,10 +119,17 @@ def learned_plasmode_refusal(
             f"intervals need at least {_MINIMUM_BAND_DRAWS}. Raise n_replicates to at least "
             f"{_MINIMUM_BAND_DRAWS} ({bands.minimum_draws} is the calibrated minimum)",
         )
+    smoothed = callable(chosen.covariates) or chosen.covariates != "empirical"
     try:
-        _validate_generated_eligibility(result, estimand, None, LEARNED_PLASMODE, build=False)
+        target = _validate_generated_eligibility(
+            result, estimand, None, LEARNED_PLASMODE, build=smoothed
+        )
     except CapabilityError as caught:
         return caught.refusal
+    if smoothed:
+        refused = smoothed_target_refusal(target, estimand)
+        if refused is not None:
+            return refused.refusal
     return None
 
 

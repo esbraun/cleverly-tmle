@@ -5,6 +5,7 @@ The numbers refer to the tests of the X130 plan, section 4.
 
 from __future__ import annotations
 
+import importlib
 import warnings
 from typing import Any
 
@@ -13,6 +14,7 @@ import pandas as pd
 import pytest
 from scipy import stats
 from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin, clone
+from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.neighbors import KNeighborsRegressor
 from threadpoolctl import threadpool_limits
@@ -21,8 +23,15 @@ from cleverly import ATE, CausalStudy, PointTreatment
 from cleverly.exceptions import CapabilityError, RefusalReason
 from cleverly.learners._training_share import _TrainingShare, unwrap_share
 from cleverly.validation import LearnedLaw, planned_refits, refute
+from cleverly.validation._learned_law import FrozenLearnedLaw, Generator
 from cleverly.validation._learner_assessment import (
     DRIFT_BLIND_SPOT,
+    DRIFT_MAX_DRAWS,
+    DRIFT_START_DRAWS,
+    DRIFT_TARGET_WIDTH,
+    LearnerAssessment,
+    LearnerCheck,
+    _fit_seed,
     _frozen_options,
     _refit,
     _shared_estimator,
@@ -30,6 +39,7 @@ from cleverly.validation._learner_assessment import (
 )
 from cleverly.validation._readings import subset_reading, subset_reference_sd
 from cleverly.validation._subsample_ladder import ladder_fractions
+from cleverly.validation.nuisance import _critical_value
 
 pytestmark = pytest.mark.filterwarnings("ignore::FutureWarning")
 
@@ -153,6 +163,28 @@ def test_share_one_reproduces_the_fit_exactly() -> None:
     assert refitted["ate"].psi == fit["ate"].psi
 
 
+def test_a_drtmle_share_refit_repeats_the_fit_at_the_fit_seed() -> None:
+    # DRTMLE seeds its secondary regressions from the estimator's random_state, which the
+    # frozen folds and learner seeds do not cover. The drift refits at the fit's own seed, so a
+    # full share reproduces the fit; the nonzero witness is the same refit at another seed.
+    with threadpool_limits(1):
+        fit = _fit(
+            _frame(300),
+            outcome=RandomForestRegressor(n_estimators=5, min_samples_leaf=10, n_jobs=1),
+            method="drtmle",
+            cross_fit=True,
+            n_folds=3,
+            q_bounds=(-30.0, 30.0),
+        )
+        options = _frozen_options(fit)
+        estimator = _shared_estimator(fit, 1.0, 12345)
+        repeated = _refit(fit, estimator, seed=_fit_seed(fit), options=options, replicate=0)
+        other = _refit(fit, estimator, seed=12345, options=options, replicate=0)
+    assert _fit_seed(fit) == 1
+    assert repeated["ate"].psi == fit["ate"].psi
+    assert other["ate"].psi != fit["ate"].psi
+
+
 class _Constant(RegressorMixin, BaseEstimator):  # type: ignore[misc]
     def fit(self, x: Any, y: Any, sample_weight: Any = None) -> _Constant:
         self.fitted_ = True
@@ -196,21 +228,122 @@ def test_a_constant_pipeline_does_not_drift() -> None:
     assert drift.cannot_show == DRIFT_BLIND_SPOT
 
 
-def test_a_slow_learner_drifts_with_the_known_sign() -> None:
-    # A 1-nearest-neighbour outcome on a strongly confounded law: halving its training data
-    # coarsens the outcome fit, and the drift moves the estimate away from the full-data fit.
-    frame = _frame(600, seed=4)
-    fit = _fit(
-        frame, outcome=KNeighborsRegressor(n_neighbors=1), cross_fit=True, q_bounds=(-30.0, 30.0)
-    )
+def test_an_unseeded_fit_drifts_from_a_full_share_reference() -> None:
+    # An unseeded fit cannot be repeated, so one full-share refit at the shared seed is the
+    # reference; it counts as a refit and the check says why.
+    design = PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
+    checks = {}
+    for seed in (None, 1):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            fit = (
+                CausalStudy(_frame(300), design=design)
+                .identify(ATE())
+                .estimate(
+                    outcome_learner=_Constant(),
+                    treatment_learner=_Half(),
+                    cross_fit=True,
+                    q_bounds=(-30.0, 30.0),
+                    random_state=seed,
+                )
+            )
+        assert (_fit_seed(fit) is None) == (seed is None)
+        checks[seed] = learner_assessment(fit, checks=("drift",), random_state=0)["drift"]
+    drift, seeded = checks[None], checks[1]
+    assert drift.values["delta_0.5"] == pytest.approx(0.0, abs=1e-9)
+    assert drift.refits == seeded.refits + 1
+    assert any("was not seeded" in line for line in drift.detail)
+    assert not any("was not seeded" in line for line in seeded.detail)
+
+
+class _Shrinking(RegressorMixin, BaseEstimator):  # type: ignore[misc]
+    """An arm contrast of ``c / (scale m)`` that shrinks with the ``m`` rows it trains on.
+
+    Its prediction reads no row of the data, only how many there are, so a share refit and a
+    full refit at ``scale = share`` give the same prediction and the drift has a closed form.
+    """
+
+    def __init__(self, c: float = 20.0, scale: float = 1.0) -> None:
+        self.c = c
+        self.scale = scale
+
+    def fit(self, x: Any, y: Any, sample_weight: Any = None) -> _Shrinking:
+        x = np.asarray(x, dtype=float)
+        binary = [j for j in range(x.shape[1]) if set(np.unique(x[:, j])) <= {0.0, 1.0}]
+        self.arm_ = binary[0]
+        self.offset_ = self.c / (self.scale * len(x))
+        return self
+
+    def predict(self, x: Any) -> np.ndarray:
+        x = np.asarray(x, dtype=float)
+        return 0.5 + self.offset_ * x[:, self.arm_]
+
+
+class _ShrinkingLogit(ClassifierMixin, BaseEstimator):  # type: ignore[misc]
+    """``expit(0.7 W1 + d / (scale m))``: the law's propensity with an error shrinking in ``m``."""
+
+    def __init__(self, d: float = 60.0, scale: float = 1.0) -> None:
+        self.d = d
+        self.scale = scale
+
+    def fit(self, x: Any, y: Any, sample_weight: Any = None) -> _ShrinkingLogit:
+        self.classes_ = np.array([0, 1])
+        self.offset_ = self.d / (self.scale * len(np.asarray(x)))
+        return self
+
+    def predict_proba(self, x: Any) -> np.ndarray:
+        p = 1.0 / (1.0 + np.exp(-(0.7 * np.asarray(x, dtype=float)[:, 0] + self.offset_)))
+        return np.column_stack([1.0 - p, p])
+
+    def predict(self, x: Any) -> np.ndarray:
+        return (self.predict_proba(x)[:, 1] > 0.5).astype(int)
+
+
+def _shrinking_fit(scale: float) -> Any:
+    design = PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return (
+            CausalStudy(_frame(400), design=design)
+            .identify(ATE())
+            .estimate(
+                outcome_learner=_Shrinking(scale=scale),
+                treatment_learner=_ShrinkingLogit(scale=scale),
+                random_state=1,
+                cross_fit=True,
+                q_bounds=(-30.0, 30.0),
+            )
+        )
+
+
+def test_a_slow_pipeline_drifts_by_its_closed_form() -> None:
+    # Both nuisances' errors shrink with the training rows, so the remainder vanishes with n,
+    # and the drift at share f equals a full refit with the errors of f m rows. The share draw
+    # rounds f m, so the two agree to about 1%; the draws do not vary.
+    fit = _shrinking_fit(1.0)
+    se = fit["ate"].plugin_std_error
+    expected = {
+        share: (_shrinking_fit(share)["ate"].psi - fit["ate"].psi) / se for share in (0.5, 0.25)
+    }
     drift = learner_assessment(fit, checks=("drift",), random_state=0)["drift"]
-    assert drift.status == "ran"
-    assert drift.values["draws_0.5"] >= 5
-    halfwidth = drift.values["halfwidth_0.5"]
-    assert halfwidth > 0.0
-    # Mutation control: doubling Delta(1/2) moves it outside the interval it reported.
-    delta = drift.values["delta_0.5"]
-    assert abs(2.0 * delta - delta) > halfwidth or abs(delta) <= halfwidth
+    for share, value in expected.items():
+        assert abs(value) > 0.5  # the nonzero witness
+        assert drift.values[f"delta_{share:g}"] == pytest.approx(value, rel=0.01)
+    assert drift.values["halfwidth_0.5"] == pytest.approx(0.0, abs=1e-9)
+    assert drift.flagged is True
+    # Mutation control: twice the drift lies outside the tool's reading.
+    assert drift.values["delta_0.5"] != pytest.approx(2.0 * expected[0.5], rel=0.01)
+
+
+def test_drift_stops_at_the_declared_width() -> None:
+    # A well-specified linear pipeline: the share draws scatter, and the stopping rule ends
+    # them once the Delta(1/2) interval is at most DRIFT_TARGET_WIDTH wide, before the cap.
+    fit = _fit(_frame(400), cross_fit=True, q_bounds=(-30.0, 30.0))
+    drift = learner_assessment(fit, checks=("drift",), random_state=0)["drift"]
+    assert drift.values["halfwidth_0.5"] <= DRIFT_TARGET_WIDTH
+    assert DRIFT_START_DRAWS < drift.values["draws_0.5"] < DRIFT_MAX_DRAWS
+    assert drift.flagged is False
+    assert drift.cannot_show == DRIFT_BLIND_SPOT
 
 
 # ---------------------------------------------------------------------- 15. overfit gap, swaps
@@ -258,6 +391,54 @@ def test_outcome_slope_is_one_when_right_and_two_when_shrunk() -> None:
     assert good.values["outcome_slope"] == pytest.approx(1.0, abs=0.1)
     assert bad.values["outcome_slope"] > 1.5
     assert bad.flagged
+
+
+def test_calibration_sums_over_clusters_and_widens_with_the_family() -> None:
+    # A cluster-level covariate and cluster-level noise make the slope's score, residual
+    # times centred prediction, move together within a cluster; the slope's standard error
+    # must be the cluster sandwich, which is wider than the row sandwich here.
+    rng = np.random.default_rng(4)
+    cluster = np.repeat(np.arange(120), 10)
+    w1 = rng.normal(size=120)[cluster]
+    w2 = rng.normal(size=1200)
+    a = (rng.random(1200) < 1.0 / (1.0 + np.exp(-0.7 * w1))).astype(int)
+    noise = rng.normal(scale=1.5, size=120)[cluster] * w1 + rng.normal(size=1200)
+    y = 1.0 + a + w1 + 0.5 * w2 + noise
+    frame = pd.DataFrame({"W1": w1, "W2": w2, "A": a, "Y": y, "c": cluster})
+    designs = {
+        "rows": PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2")),
+        "clusters": PointTreatment(
+            outcome="Y", treatment="A", adjustment=("W1", "W2"), cluster="c"
+        ),
+    }
+    checks = {}
+    for label, design in designs.items():
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            fit = (
+                CausalStudy(frame, design=design)
+                .identify(ATE())
+                .estimate(
+                    outcome_learner=LinearRegression(),
+                    treatment_learner=LogisticRegression(),
+                    cross_fit=True,
+                    q_bounds=(-30.0, 30.0),
+                    random_state=1,
+                )
+            )
+        checks[label] = learner_assessment(fit, checks=("calibration",))["calibration"]
+    rows, clusters = checks["rows"].values, checks["clusters"].values
+    # The clustered fit folds by cluster, so the slopes differ a little; ten rows sharing
+    # their score make the cluster sandwich well over the row one.
+    assert clusters["outcome_slope_se"] > 1.5 * rows["outcome_slope_se"]
+    # The interval is the slope plus or minus the Bonferroni value for the tested family.
+    tested = [key[: -len("_slope")] for key in clusters if key.endswith("_slope")]
+    assert len(tested) == 2
+    for name in tested:
+        slope, se = clusters[f"{name}_slope"], clusters[f"{name}_slope_se"]
+        half = stats.norm.ppf(1.0 - 0.05 / (2 * len(tested))) * se
+        assert f"interval {slope - half:.3f} to {slope + half:.3f}" in checks["clusters"].reading
+    assert _critical_value(2) > _critical_value(1) == pytest.approx(stats.norm.ppf(0.975))
 
 
 # ---------------------------------------------------------------------- 17. refusals
@@ -315,6 +496,47 @@ def test_weighted_and_clustered_fits_are_refused() -> None:
         assert planned.value.refusal == caught.value.refusal
 
 
+def test_a_refused_opt_in_check_reads_refused_and_runs_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The learned law refuses a clustered fit (X130); the plasmode check must say so before
+    # any refit, plan nothing, and the assessment row must name it as not read.
+    from cleverly.assessment import AssessmentStatus, _learners_item
+
+    refute_module = importlib.import_module("cleverly.validation.refute")
+
+    frame = _frame(300)
+    frame["c"] = np.repeat(np.arange(60), 5)
+    design = PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"), cluster="c")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = (
+            CausalStudy(frame, design=design)
+            .identify(ATE())
+            .estimate(
+                outcome_learner=LinearRegression(),
+                treatment_learner=LogisticRegression(),
+                cross_fit=False,
+                random_state=1,
+            )
+        )
+
+    def no_refit(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("a refused check ran refute")
+
+    monkeypatch.setattr(refute_module, "refute", no_refit)
+    for plan_only in (False, True):
+        report = learner_assessment(fit, checks=("plasmode",), n_replicates=10, plan_only=plan_only)
+        check = report["plasmode"]
+        assert check.status == "refused"
+        assert check.reading.startswith("Refused before any refit:")
+        assert "X130" in check.reading
+        assert check.refits == 0
+    item = _learners_item(learner_assessment(fit, checks=("plasmode",), n_replicates=10), fit)
+    assert item.status is AssessmentStatus.WARNING
+    assert "not read: plasmode refused" in item.detail
+
+
 def test_learned_plasmode_budget_and_bands_are_refused(glm: Any) -> None:
     with pytest.raises(CapabilityError, match="at least 10"):
         refute(glm, tests=("learned_plasmode",), n_replicates=5)
@@ -344,3 +566,86 @@ def test_learned_plasmode_reads_each_generator(glm: Any) -> None:
     assert test.passed is None and test.rung == "L1"
     assert "not on the law that produced it" in test.scope_sentence
     assert again.values == test.values
+
+
+def test_a_truth_at_its_ceiling_withholds_the_bias_verdict(
+    glm: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A truth that stops at its point ceiling is too noisy to judge bias against; the bias
+    # reading must lose its verdict and the scope must say why. A ceiling of one chunk and a
+    # target variance of zero force the path.
+    original = FrozenLearnedLaw.truth
+
+    def capped(self: Any, estimand: Any, **kwargs: Any) -> Any:
+        kwargs["max_points"] = 1
+        kwargs["variance_target"] = 0.0
+        return original(self, estimand, **kwargs)
+
+    monkeypatch.setattr(FrozenLearnedLaw, "truth", capped)
+    with threadpool_limits(1):
+        test = refute(
+            glm,
+            tests=("learned_plasmode",),
+            n_replicates=12,
+            random_state=0,
+            learned_law=LearnedLaw(generators=(Generator.smooth(),)),
+        )["learned_plasmode"]
+    assert "truth reached its ceiling" in test.scope_sentence
+    assert "bias" in test.detail
+    bias_part = test.detail.split(";")[0]
+    assert bias_part.endswith("(no verdict)")
+
+
+def test_the_plot_draws_the_drift_ladder_and_the_plasmode_readings() -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    drift_values = {"delta_0.5": 0.4, "delta_0.25": 0.9, "halfwidth_0.5": 0.1}
+    drift_values["halfwidth_0.25"] = 0.2
+    plasmode_values = {
+        "smooth|bias|estimate": 0.0,
+        "smooth|bias|lower": -0.05,
+        "smooth|bias|upper": 0.05,
+        "smooth|bias|band_low": -0.1,
+        "smooth|bias|band_high": 0.1,
+        "rough|coverage|estimate": 0.80,
+        "rough|coverage|lower": 0.76,
+        "rough|coverage|upper": 0.84,
+        "rough|coverage|band_low": 0.90,
+        "rough|coverage|band_high": 0.99,
+    }
+    checks = tuple(
+        LearnerCheck(name, "ran", "", "", "", "", values=values)
+        for name, values in (("drift", drift_values), ("plasmode", plasmode_values))
+    )
+    report = LearnerAssessment("ate", 1.0, 0.1, checks, 0, False)
+    figure = report.plot()
+    drift_ax, plasmode_ax = figure.axes
+    assert drift_ax.get_title() == "Training-size drift"
+    assert [label.get_text() for label in plasmode_ax.get_yticklabels()] == [
+        "smooth: bias",
+        "rough: coverage",
+    ]
+    # The bias reading sits at the centre of its band; the coverage one far below it.
+    points = [container.lines[0].get_xdata()[0] for container in plasmode_ax.containers]
+    assert points[0] == pytest.approx(0.0)
+    assert points[1] == pytest.approx((0.80 - 0.945) / 0.045)
+    plt.close(figure)
+    alone = LearnerAssessment("ate", 1.0, 0.1, checks[:1], 0, False).plot()
+    assert len(alone.axes) == 1
+    plt.close(alone)
+
+
+def test_the_plasmode_check_carries_its_readings(glm: Any) -> None:
+    with threadpool_limits(1):
+        check = learner_assessment(glm, checks=("plasmode",), n_replicates=12, random_state=0)[
+            "plasmode"
+        ]
+    assert check.status == "ran"
+    stems = {key.rsplit("|", 1)[0] for key in check.values}
+    assert {"smooth|bias", "rough|bias"} <= stems
+    for stem in stems:
+        assert check.values[f"{stem}|lower"] <= check.values[f"{stem}|estimate"]
+        assert check.values[f"{stem}|band_low"] < check.values[f"{stem}|band_high"]

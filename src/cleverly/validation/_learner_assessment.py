@@ -290,22 +290,33 @@ class LearnerAssessment:
         import matplotlib.pyplot as plt
 
         drift = next((c for c in self.checks if c.name == "drift" and c.status == "ran"), None)
-        fig, ax = plt.subplots(**kwargs)
-        if drift is None:
-            ax.text(0.5, 0.5, "drift did not run", ha="center", va="center")
-            ax.set_axis_off()
+        plasmode = next(
+            (c for c in self.checks if c.name == "plasmode" and c.status == "ran" and c.values),
+            None,
+        )
+        panels = (drift is not None) + (plasmode is not None)
+        fig, axes = plt.subplots(1, max(panels, 1), squeeze=False, **kwargs)
+        if not panels:
+            axes[0, 0].text(0.5, 0.5, "neither drift nor the plasmode ran", ha="center")
+            axes[0, 0].set_axis_off()
             return fig
-        shares = [1.0, *DRIFT_SHARES]
-        deltas = [0.0] + [drift.values[f"delta_{s:g}"] for s in DRIFT_SHARES]
-        widths = [0.0] + [drift.values[f"halfwidth_{s:g}"] for s in DRIFT_SHARES]
-        ax.errorbar(shares, deltas, yerr=widths, fmt="o-", capsize=4)
-        ax.axhline(0.0, color="grey", linewidth=0.8)
-        for sign in (1.0, -1.0):
-            ax.axhline(sign * DRIFT_FLAG_TAU, color="grey", linestyle=":", linewidth=0.8)
-        ax.set_xscale("log", base=2)
-        ax.set_xlabel("training share f")
-        ax.set_ylabel("Delta(f) / SE")
-        ax.set_title("Training-size drift")
+        column = 0
+        if drift is not None:
+            ax = axes[0, column]
+            column += 1
+            shares = [1.0, *DRIFT_SHARES]
+            deltas = [0.0] + [drift.values[f"delta_{s:g}"] for s in DRIFT_SHARES]
+            widths = [0.0] + [drift.values[f"halfwidth_{s:g}"] for s in DRIFT_SHARES]
+            ax.errorbar(shares, deltas, yerr=widths, fmt="o-", capsize=4)
+            ax.axhline(0.0, color="grey", linewidth=0.8)
+            for sign in (1.0, -1.0):
+                ax.axhline(sign * DRIFT_FLAG_TAU, color="grey", linestyle=":", linewidth=0.8)
+            ax.set_xscale("log", base=2)
+            ax.set_xlabel("training share f")
+            ax.set_ylabel("Delta(f) / SE")
+            ax.set_title("Training-size drift")
+        if plasmode is not None:
+            _plot_plasmode(axes[0, column], plasmode.values)
         return fig
 
     def __repr__(self) -> str:
@@ -313,6 +324,31 @@ class LearnerAssessment:
 
     def _repr_html_(self) -> str:
         return self.summary().as_html()
+
+
+def _plot_plasmode(ax: Any, values: Mapping[str, float]) -> None:
+    """Draw each plasmode reading's interval on the scale of its band, which spans -1 to 1."""
+    stems = list(dict.fromkeys(key.rsplit("|", 1)[0] for key in values))
+    for row, stem in enumerate(stems):
+        low, high = values[f"{stem}|band_low"], values[f"{stem}|band_high"]
+        centre, half = 0.5 * (low + high), 0.5 * (high - low)
+        lower, estimate, upper = (
+            (values[f"{stem}|{part}"] - centre) / half for part in ("lower", "estimate", "upper")
+        )
+        ax.errorbar(
+            [estimate],
+            [row],
+            xerr=[[estimate - lower], [upper - estimate]],
+            fmt="o",
+            color="tab:blue" if lower >= -1.0 and upper <= 1.0 else "tab:red",
+            capsize=4,
+        )
+    ax.axvspan(-1.0, 1.0, color="grey", alpha=0.15)
+    ax.set_yticks(range(len(stems)))
+    ax.set_yticklabels([stem.replace("|", ": ") for stem in stems])
+    ax.invert_yaxis()
+    ax.set_xlabel("reading on its band's scale (band: -1 to 1)")
+    ax.set_title("Learned plasmode")
 
 
 # ------------------------------------------------------------------ refit machinery
@@ -373,6 +409,19 @@ def _shared_estimator(result: Any, share: float, seed: int) -> Any:
             ),
         )
     return estimator
+
+
+def _fit_seed(result: Any) -> int | None:
+    """The fit's own ``random_state``, which a refit must reuse to repeat the fit's draws.
+
+    The frozen folds and learner seeds do not cover every draw: a ``DRTMLE`` fit seeds its
+    secondary regressions from the estimator's ``random_state``. ``None`` when the fit was not
+    seeded, so no refit repeats it.
+    """
+    value = getattr(getattr(result, "estimator", None), "random_state", None)
+    if value is None or isinstance(value, np.random.Generator):
+        return None
+    return int(value)
 
 
 def _frozen_options(result: Any) -> dict[str, Any]:
@@ -510,7 +559,10 @@ def _overfit_gap_check(result: Any, estimand: str, seed: int) -> LearnerCheck:
         other = "in-sample"
     repeats = getattr(result, "repeats", None) or ()
     options = {"frozen_seeds": [repeats[0].seed]} if repeats and repeats[0].seed is not None else {}
-    refitted = _refit(result, estimator, seed=seed, options=options, replicate=0)
+    fit_seed = _fit_seed(result)
+    refitted = _refit(
+        result, estimator, seed=seed if fit_seed is None else fit_seed, options=options, replicate=0
+    )
     measured = (
         f"One {other} refit with the same learners: the estimate gap (in sample minus "
         "cross-fitted) in units of the fit's SE, and each nuisance's in-sample to out-of-fold "
@@ -634,6 +686,28 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
     psi1, se = float(original.psi), float(original.plugin_std_error)
     options = _frozen_options(result)
     rng = np.random.default_rng(seed)
+    # Every share refit repeats the fit's own draws, so only the share draw varies. An unseeded
+    # fit cannot be repeated: a share-1 refit at one fixed seed becomes the reference instead.
+    fit_seed = _fit_seed(result)
+    refit_seed = int(rng.integers(0, 2**31 - 1)) if fit_seed is None else fit_seed
+    reference_refits = 0
+    if fit_seed is None:
+        baseline = _refit(
+            result, _base_estimator(result), seed=refit_seed, options=options, replicate=0
+        )
+        reference_refits = 1
+        value = None if isinstance(baseline, ReplicationFailure) else _value(baseline, estimand)
+        if value is None:
+            return LearnerCheck(
+                name="drift",
+                status="failed",
+                measured=measured,
+                reading="The reference refit of the unseeded fit failed.",
+                would_show=would_show,
+                cannot_show=DRIFT_BLIND_SPOT,
+                refits=1,
+            )
+        psi1 = value[0]
     base_predictions = _predictions(result)
     draws: dict[float, list[float]] = {share: [] for share in DRIFT_SHARES}
     movement: dict[float, dict[str, list[float]]] = {share: {} for share in DRIFT_SHARES}
@@ -645,7 +719,7 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
         for _ in range(count):
             share_seed = int(rng.integers(0, 2**31 - 1))
             estimator = _shared_estimator(result, share, share_seed)
-            refitted = _refit(result, estimator, seed=share_seed, options=options, replicate=refits)
+            refitted = _refit(result, estimator, seed=refit_seed, options=options, replicate=refits)
             refits += 1
             if isinstance(refitted, ReplicationFailure):
                 failures.append(refitted)
@@ -696,7 +770,7 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
             ),
             would_show=would_show,
             cannot_show=DRIFT_BLIND_SPOT,
-            refits=refits,
+            refits=refits + reference_refits,
         )
     values: dict[str, float] = {}
     for share in DRIFT_SHARES:
@@ -770,6 +844,11 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
         )
     if failures:
         detail.append(f"{len(failures)} of {refits} share refits failed.")
+    if reference_refits:
+        detail.append(
+            "The fit was not seeded, so no refit repeats it: the reference is one full-share "
+            "refit at the seed every share refit uses."
+        )
     return LearnerCheck(
         name="drift",
         status="ran",
@@ -777,7 +856,7 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
         reading=reading,
         would_show=would_show,
         cannot_show=DRIFT_BLIND_SPOT,
-        refits=refits,
+        refits=refits + reference_refits,
         values=values,
         flagged=flagged,
         detail=tuple(detail),
@@ -1043,6 +1122,62 @@ def learner_assessment(
     )
 
 
+def _opt_in_request(
+    result: Any, name: str, *, estimand: str, n_replicates: int | None, learned_law: Any
+) -> dict[str, Any]:
+    """The :func:`~cleverly.validation.refute` keywords of an opt-in check."""
+    if name == "plasmode":
+        from ._learned_law import LearnedLaw
+
+        return {
+            "estimand": estimand,
+            "tests": ("learned_plasmode",),
+            "learned_law": LearnedLaw() if learned_law is None else learned_law,
+            "n_replicates": 400 if n_replicates is None else int(n_replicates),
+        }
+    from ._subsample_ladder import LADDER_DRAWS, ladder_fractions
+
+    data = result.data
+    units = int(data.n) if data.cluster is None else len(set(data.cluster))
+    return {
+        "estimand": estimand,
+        "tests": ("subset",),
+        "subset_fraction": ladder_fractions(units),
+        "n_replicates": LADDER_DRAWS,
+    }
+
+
+def opt_in_refusal(
+    result: Any, name: str, *, estimand: str, n_replicates: int | None, learned_law: Any
+) -> Any:
+    """The refusal an opt-in check meets before its first refit, or ``None``.
+
+    Parameters
+    ----------
+    result : TMLEResult
+        The fit.
+    name : {"plasmode", "subsample"}
+        The check.
+    estimand : str
+        The alias it reads.
+    n_replicates : int or None
+        The plasmode's draws per generator.
+    learned_law : LearnedLaw or None
+        The plasmode's law.
+
+    Returns
+    -------
+    Refusal or None
+        The record.
+    """
+    from .refute import refute_refusal
+
+    request = _opt_in_request(
+        result, name, estimand=estimand, n_replicates=n_replicates, learned_law=learned_law
+    )
+    return refute_refusal(result, **request)
+
+
 def _run_opt_in(
     result: Any,
     name: str,
@@ -1054,47 +1189,45 @@ def _run_opt_in(
     plan_only: bool,
 ) -> LearnerCheck:
     """The plasmode or subsample check, through :func:`~cleverly.validation.refute`."""
+    from ._planned_refits import planned_refits
     from .refute import refute
 
-    if name == "plasmode":
-        draws = 400 if n_replicates is None else int(n_replicates)
-        if learned_law is None:
-            from ._learned_law import LearnedLaw
-
-            learned_law = LearnedLaw()
-        generators = len(learned_law.generators)
-        planned = draws * generators
-        if plan_only:
-            return _opt_in_check(
-                name, planned, f"Plans {planned} refits ({generators} generators)."
-            )
-        report = refute(
-            result,
-            estimand=estimand,
-            tests=("learned_plasmode",),
-            learned_law=learned_law,
-            n_replicates=draws,
-            random_state=seed,
+    request = _opt_in_request(
+        result, name, estimand=estimand, n_replicates=n_replicates, learned_law=learned_law
+    )
+    refusal = opt_in_refusal(
+        result, name, estimand=estimand, n_replicates=n_replicates, learned_law=learned_law
+    )
+    if refusal is not None:
+        base = _opt_in_check(name, 0, "")
+        return LearnerCheck(
+            name=name,
+            status="refused",
+            measured=base.measured,
+            reading=f"Refused before any refit: {refusal.message()}",
+            would_show=base.would_show,
+            cannot_show=base.cannot_show,
         )
-    else:
-        from ._subsample_ladder import LADDER_DRAWS, ladder_fractions
-
-        data = result.data
-        units = int(data.n) if data.cluster is None else len(set(data.cluster))
-        fractions = ladder_fractions(units)
-        planned = LADDER_DRAWS * len(fractions)
-        if plan_only:
-            return _opt_in_check(name, planned, f"Plans {planned} refits at fractions {fractions}.")
-        report = refute(
-            result,
-            estimand=estimand,
-            tests=("subset",),
-            subset_fraction=fractions,
-            n_replicates=LADDER_DRAWS,
-            random_state=seed,
+    planned = int(planned_refits(result, **request).total_refits)
+    if plan_only:
+        what = (
+            f"{len(request['learned_law'].generators)} generators"
+            if name == "plasmode"
+            else f"fractions {request['subset_fraction']}"
         )
+        return _opt_in_check(name, planned, f"Plans {planned} refits ({what}).")
+    report = refute(result, random_state=seed, **request)
     test = report.tests[0]
     base = _opt_in_check(name, planned, "")
+    # Each band reading of the plasmode, keyed "generator|reading|part", for the plot.
+    values: dict[str, float] = {}
+    for item in getattr(test, "readings", ()) if name == "plasmode" else ():
+        stem = f"{item.label}|{item.name}"
+        values[f"{stem}|estimate"] = float(item.estimate)
+        values[f"{stem}|lower"] = float(item.lower)
+        values[f"{stem}|upper"] = float(item.upper)
+        values[f"{stem}|band_low"] = float(item.band[0])
+        values[f"{stem}|band_high"] = float(item.band[1])
     return LearnerCheck(
         name=name,
         status="ran",
@@ -1103,6 +1236,6 @@ def _run_opt_in(
         would_show=base.would_show,
         cannot_show=base.cannot_show,
         refits=planned,
-        values={},
+        values=values,
         flagged=None if getattr(test, "passed", None) is None else not bool(test.passed),
     )

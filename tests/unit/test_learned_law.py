@@ -15,9 +15,10 @@ from scipy import stats
 from sklearn.linear_model import LinearRegression, LogisticRegression
 from threadpoolctl import threadpool_limits
 
-from cleverly import ATE, ATT, CausalStudy, PointTreatment, RiskRatio
+from cleverly import ATE, ATT, CausalStudy, CounterfactualMean, PointTreatment, RiskRatio
+from cleverly.estimators import TMLE
 from cleverly.exceptions import CapabilityError, RefusalReason
-from cleverly.validation import Generator, LearnedLaw
+from cleverly.validation import CoverageStudy, Generator, LearnedLaw, planned_refits
 from cleverly.validation._learned_law import (
     SMOOTHED_REFUSED_KINDS,
     _covariate_sampler,
@@ -175,6 +176,35 @@ def test_smoothed_risk_ratio_reads_on_the_log_scale() -> None:
     assert abs(truth.reading_value - log_brute) <= 4.0 * np.sqrt(truth.variance + brute_var)
 
 
+def _fourth(a: float, w: np.ndarray) -> np.ndarray:
+    """A mean whose effect, a W1^4, reads a moment that smoothing changes."""
+    return 1.0 + a * w[:, 0] ** 4 + w[:, 1]
+
+
+def test_smoothed_ate_is_not_a_source_row_lookup() -> None:
+    # Smoothing keeps each cell's mean and covariance, so a linear or quadratic effect cannot
+    # tell W~ from its source row. On uniform covariates the fourth moment moves (1.8 for the
+    # uniform against about 2.7 at h = 1), so the effect a W1^4 can.
+    rng = np.random.default_rng(3)
+    frame = _frame(300)
+    frame["W1"] = rng.uniform(-np.sqrt(3.0), np.sqrt(3.0), size=300)
+    fit = _fit(frame)
+    law = LearnedLaw(
+        generators=(Generator("fourth", outcome=_fourth, treatment=LogisticRegression()),),
+        bandwidth=1.0,
+    )
+    frozen = law.fit(fit)
+    truth = frozen.truth("ate", variance_target=1e-6)
+    rows, w = frozen.sampler.draw(np.random.default_rng(31), 400_000)
+    brute = float((w[:, 0] ** 4).mean())
+    brute_se = float((w[:, 0] ** 4).std() / np.sqrt(w.shape[0]))
+    tolerance = 4.0 * np.sqrt(truth.variance + brute_se**2)
+    assert abs(truth.value - brute) <= tolerance
+    # Mutation: the effect read at the source row.
+    source = np.asarray(fit.data.covariates, dtype=float)[rows]
+    assert abs(float((source[:, 0] ** 4).mean()) - brute) > 3.0 * tolerance
+
+
 # ---------------------------------------------------------------------- 3. truth variance
 
 
@@ -189,6 +219,16 @@ def test_truth_variance_matches_the_spread_over_populations(continuous: Any) -> 
     assert low <= observed / reported <= high
 
 
+def test_ratio_truth_variance_is_the_delta_method_spread() -> None:
+    ratio = _fit(_frame(300, binary=True), RiskRatio())
+    frozen = LearnedLaw(generators=(Generator("weak", kind="weak"),), bandwidth=1.0).fit(ratio)
+    truths = [frozen.truth("rr", variance_target=np.inf, seed=seed) for seed in range(200)]
+    values = np.array([item.reading_value for item in truths])
+    reported = float(np.mean([item.variance for item in truths]))
+    low, high = stats.chi2.ppf([0.0005, 0.9995], 199) / 199
+    assert low <= float(values.var(ddof=1)) / reported <= high
+
+
 # ---------------------------------------------------------------------- 4. adaptive N
 
 
@@ -200,8 +240,9 @@ def test_population_stops_at_the_target_and_streams_exactly(continuous: Any) -> 
     tight = frozen.truth("ate", variance_target=target)
     assert tight.variance <= target and tight.points > loose.points
     # One fewer chunk would not have reached the target.
-    previous = frozen.truth("ate", variance_target=np.inf, max_points=tight.points - 1)
-    assert previous.variance > target or previous.points < tight.points
+    previous = frozen.truth("ate", variance_target=target, max_points=tight.points - 20 * 300)
+    assert previous.ceiling and previous.points == tight.points - 20 * 300
+    assert previous.variance > target
     capped = frozen.truth("ate", variance_target=1e-12, max_points=3 * 20 * 300)
     assert capped.ceiling and capped.points <= 3 * 20 * 300
 
@@ -228,7 +269,36 @@ def test_ideal_pass_rates_follow_the_dropped_readings() -> None:
     assert ideal_pass_rate([every], [True]) == pytest.approx(0.904)
     assert ideal_pass_rate([{"se_ratio", "coverage"}], [True]) == pytest.approx(0.967)
     assert ideal_pass_rate([{"se_ratio"}], [True]) == pytest.approx(0.968)
+    assert ideal_pass_rate([{"bias"}], [True]) == pytest.approx(0.934)
+    assert ideal_pass_rate([{"bias"}], [False]) == pytest.approx(0.956)
+    with pytest.raises(ValueError, match="no ideal pass rate"):
+        ideal_pass_rate([{"bias", "coverage"}], [True])
     assert ideal_pass_rate([every, every], [True, True]) == pytest.approx(0.904**2)
+
+
+def test_ideal_pass_rates_match_band_readings_on_an_ideal_pipeline() -> None:
+    # The pinned constants against a fresh computation: unbiased, exact SE, R = 400, the
+    # truth's error drawn at the stopping V_T = 0.1 s^2 / R. 2000 replications put the Monte
+    # Carlo SE near 0.006, so the tolerance is about three of them.
+    rng = np.random.default_rng(23)
+    bands = EquivalenceBands()
+    r, reps, v_t = 400, 2000, 0.1 / 400
+    every = bias = 0
+    for _ in range(reps):
+        readings = band_readings(
+            rng.normal(size=r),
+            np.ones(r),
+            float(rng.normal(scale=np.sqrt(v_t))),
+            bands,
+            truth_variance=v_t,
+            truth_in_coverage=False,
+        )
+        bias += readings[0].inside
+        every += all(reading.inside for reading in readings)
+    assert every / reps == pytest.approx(
+        ideal_pass_rate([{"bias", "se_ratio", "coverage"}], [True]), abs=0.02
+    )
+    assert bias / reps == pytest.approx(ideal_pass_rate([{"bias"}], [True]), abs=0.02)
 
 
 def test_an_ideal_pipeline_passes_bias_at_the_stopping_variance() -> None:
@@ -377,6 +447,20 @@ def test_bandwidth_zero_keeps_duplicates_and_the_cap_is_reported() -> None:
     assert info["capped"] == 1.0 and info["sibling_share"] > 0.01
 
 
+def test_the_cap_sentence_reaches_the_law_notes() -> None:
+    # A test-only epsilon of 0.01 on a four-cell law at d_c = 8 reaches the cap at twice
+    # Scott's bandwidth; the fitted law must say so in its notes.
+    rng = np.random.default_rng(3)
+    frame = _frame(800, seed=3, cells=True)
+    for j in range(6):
+        frame[f"V{j}"] = rng.normal(size=800)
+    frame["C"] = rng.integers(0, 2, size=800).astype(float)
+    frozen = _known(epsilon=0.01).fit(_fit(frame))
+    assert frozen.smoothing["capped"] == 1.0
+    assert any("were not reduced to epsilon" in note for note in frozen.notes)
+    assert not any("epsilon" in note for note in _known().fit(_fit(frame)).notes)
+
+
 def test_atoms_are_kept_and_values_reflected_into_range() -> None:
     rng = np.random.default_rng(6)
     x = np.abs(rng.normal(size=(1000, 2)))
@@ -469,6 +553,21 @@ def test_effect_knob_sets_the_truth_and_keeps_the_pool_index(continuous: Any, bi
     assert logit.truth("ate").value == pytest.approx(expected, abs=1e-9)
 
 
+def test_the_effect_knob_keeps_the_noise_of_the_pre_knob_mean(continuous: Any) -> None:
+    # The noise is drawn from the pool window at the pre-knob mean, so the effect knob moves
+    # the outcome by exactly the effect and leaves the noise of each unit unchanged.
+    plain = _known(covariates="empirical").fit(continuous)
+    shifted = _known(covariates="empirical", effect=2.5).fit(continuous)
+    w = np.asarray(continuous.data.covariates, dtype=float)
+    treated = np.ones(w.shape[0])
+    before = plain._outcome(np.random.default_rng(9), treated, w) - plain.mean(1.0, w)
+    after = shifted._outcome(np.random.default_rng(9), treated, w) - shifted.mean(1.0, w)
+    np.testing.assert_allclose(after, before, atol=1e-12)
+    # Mutation: indexing the pool by the post-knob mean draws other residuals.
+    moved = shifted.pools[1.0].draw(np.random.default_rng(9), shifted.mean(1.0, w))
+    assert np.max(np.abs(moved - before)) > 0.1
+
+
 # ---------------------------------------------------------------------- 11. callable and export
 
 
@@ -484,6 +583,27 @@ def test_callable_outcome_draws_refit_and_export(continuous: Any) -> None:
     frame, truth = dgp(200, 1)
     assert truth == {"ate": frozen.truth("ate").value}
     assert set(frame.columns) >= {"W1", "W2", "A", "Y"}
+
+
+def test_as_dgp_runs_in_a_coverage_study(continuous: Any) -> None:
+    frozen = _known(covariates="empirical").fit(continuous)
+    study = CoverageStudy(
+        dgp=frozen.as_dgp("ate"),
+        estimator=lambda: TMLE(
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            cross_fit=False,
+            random_state=0,
+        ),
+        n=200,
+        n_replicates=3,
+        estimands=("ate",),
+        fit_kwargs={"outcome": "Y", "treatment": "A", "covariates": ["W1", "W2"]},
+        seed=1,
+    ).run()
+    truth = frozen.truth("ate").value
+    assert len(study.replications) == 3
+    assert all(record.truth == truth for record in study.replications)
 
 
 # ---------------------------------------------------------------------- 12. two-sample tests
@@ -530,3 +650,74 @@ def test_weak_baseline_rejects_on_a_nonlinear_law() -> None:
 
 def test_smoothed_refused_kinds_are_pinned() -> None:
     assert set(SMOOTHED_REFUSED_KINDS) == {"projection"}
+
+
+# ---------------------------------------------------------------------- 17. declarations
+
+
+def _refused(law: LearnedLaw, result: Any) -> CapabilityError:
+    with pytest.raises(CapabilityError) as caught:
+        law.fit(result)
+    assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+    return caught.value
+
+
+def test_declarations_the_law_cannot_honour_are_refused(binary: Any) -> None:
+    known = _randomized(300, varying=False)
+    # The overlap knob would be silently dropped beside a known mechanism.
+    assert "overlap" in str(_refused(_known(overlap=2.0), known))
+    # A user's sampler draws points with no source row to carry the mechanism from.
+    sampler = _known(covariates=lambda n, rng: rng.normal(size=(n, 2)))
+    assert "source row" in str(_refused(sampler, known))
+    # One effect for a categorical arm.
+    frame = _frame(300)
+    frame["A"] = np.random.default_rng(1).integers(0, 3, 300)
+    three = _fit(frame, CounterfactualMean())
+    assert "each non-reference arm" in str(_refused(_known(effect=0.3), three))
+    # A regressor in a slot that needs probabilities: the treatment, and a binary outcome.
+    regressor = Generator("bad", outcome=_linear, treatment=LinearRegression())
+    assert "treatment learner" in str(_refused(LearnedLaw(generators=(regressor,)), binary))
+    outcome = Generator("bad", outcome=LinearRegression(), treatment=LogisticRegression())
+    assert "outcome learner" in str(_refused(LearnedLaw(generators=(outcome,)), binary))
+
+
+def test_a_smoothed_target_refusal_comes_before_any_refit(
+    continuous: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Pretend the ATE's kind could not be valued at a smoothed point: planned_refits, which
+    # fits nothing, must already refuse it, and the empirical law must not.
+    kind = _known(bandwidth=1.0).fit(continuous).target("ate").kind
+    monkeypatch.setitem(SMOOTHED_REFUSED_KINDS, kind, "a test reason")
+    with pytest.raises(CapabilityError) as caught:
+        planned_refits(
+            continuous, tests=("learned_plasmode",), learned_law=_known(), n_replicates=400
+        )
+    assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+    assert "a test reason" in str(caught.value)
+    planned_refits(
+        continuous,
+        tests=("learned_plasmode",),
+        learned_law=_known(covariates="empirical"),
+        n_replicates=400,
+    )
+
+
+def test_a_generator_matching_a_default_library_member_is_noted() -> None:
+    # An analysis on the default library (outcome_learner=None) still meets the same-learner
+    # warning when a generator uses one of that library's members, whatever its seed.
+    from types import SimpleNamespace
+
+    from sklearn.base import clone
+
+    from cleverly.learners.library import default_library
+    from cleverly.validation._learned_law import _same_learner_notes
+
+    member = clone(default_library("regression")[1][1]).set_params(random_state=77)
+    result = SimpleNamespace(
+        estimator=SimpleNamespace(outcome_learner=None, treatment_learner=LogisticRegression())
+    )
+    generator = Generator("mine", outcome=member, treatment=LogisticRegression(C=0.5))
+    notes = _same_learner_notes(result, generator, binary=False)
+    assert len(notes) == 1 and "outcome learner is the analysis's own" in notes[0]
+    other = Generator("other", outcome=LinearRegression(), treatment=LogisticRegression(C=0.5))
+    assert _same_learner_notes(result, other, binary=False) == []

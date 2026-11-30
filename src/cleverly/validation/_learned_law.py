@@ -653,7 +653,14 @@ def learned_law_refusal(result: Any, law: LearnedLaw) -> CapabilityError | None:
             roadmap="X130",
         )
     known = data.known_treatment
-    if known is not None and not callable(law.covariates) and law.covariates == "smoothed":
+    if known is not None and callable(law.covariates):
+        return CapabilityError(
+            "a known mechanism is recorded per row of the data, and a user's covariate sampler "
+            "draws points with no source row to carry it from; declare covariates='empirical', "
+            "where the known mechanism is carried per source row",
+            reason=RefusalReason.INVALID_DECLARATION,
+        )
+    if known is not None and law.covariates == "smoothed":
         sampler, _ = _covariate_sampler(
             np.asarray(data.covariates, dtype=float), "empirical", law.epsilon, None
         )
@@ -670,6 +677,76 @@ def learned_law_refusal(result: Any, law: LearnedLaw) -> CapabilityError | None:
                 "a new point where that row's probability is not the mechanism; declare "
                 "covariates='empirical', where the known mechanism is carried per source row",
                 reason=RefusalReason.INVALID_DECLARATION,
+            )
+    if known is not None and law.overlap != 1.0:
+        return CapabilityError(
+            "the overlap knob reshapes a learned treatment model, and this fit declares a known "
+            "mechanism, which the learned law carries as declared; drop overlap= or refute a "
+            "fit without the known mechanism",
+            reason=RefusalReason.INVALID_DECLARATION,
+        )
+    arms = np.unique(np.asarray(data.treatment, dtype=float))
+    if law.effect is not None and arms.size > 2:
+        return CapabilityError(
+            "an effect function must be given for each non-reference arm, and the learned law "
+            "of Part A takes one effect for a binary arm only",
+            reason=RefusalReason.INVALID_DECLARATION,
+        )
+    binary_outcome = data.family == "binomial"
+    for generator in law.generators:
+        slots = [("treatment", generator.treatment_learner())]
+        outcome = generator.outcome_learner(binary_outcome)
+        if binary_outcome and not _is_outcome_callable(outcome):
+            slots.append(("outcome", outcome))
+        for slot, learner in slots:
+            if not hasattr(learner, "predict_proba"):
+                return CapabilityError(
+                    f"generator {generator.name!r}: its {slot} learner "
+                    f"{type(learner).__name__} cannot predict probabilities for a binary node; "
+                    "pass a classifier",
+                    reason=RefusalReason.INVALID_DECLARATION,
+                )
+    return None
+
+
+def _is_outcome_callable(outcome: Any) -> bool:
+    """Whether a generator's outcome is a mean function rather than a learner."""
+    return callable(outcome) and not hasattr(outcome, "fit")
+
+
+def smoothed_target_refusal(target: Any, estimand: str) -> CapabilityError | None:
+    """The refusal of a target that a smoothed or user-sampled covariate law cannot value.
+
+    Parameters
+    ----------
+    target : PointTarget
+        The fit's target of ``estimand``.
+    estimand : str
+        The alias.
+
+    Returns
+    -------
+    CapabilityError or None
+        The error, or ``None`` when the streamed truth values it.
+    """
+    if target.kind in SMOOTHED_REFUSED_KINDS:
+        return CapabilityError(
+            f"{estimand}: this target is defined row by row on the fitted data "
+            f"({SMOOTHED_REFUSED_KINDS[target.kind]}), so it has no value at a smoothed "
+            "covariate; declare covariates='empirical', where the target is the exact finite "
+            "sum over the rows",
+            reason=RefusalReason.INVALID_DECLARATION,
+        )
+    if target.kind == "msm" and target.projection is not None:
+        link = target.projection.link
+        if link != "identity":
+            return CapabilityError(
+                f"the smoothed learned law has no streamed truth for an MSM with link {link!r}: "
+                "its projection is not a function of streamed sums; declare "
+                "covariates='empirical'",
+                reason=RefusalReason.IMPLEMENTATION_GAP,
+                alternative="LearnedLaw(covariates='empirical').",
+                roadmap="X130",
             )
     return None
 
@@ -1219,27 +1296,9 @@ class FrozenLearnedLaw:
         log_scale = bool(target.ratio)
         if self.sampler.mode == "empirical" and self.covariate_callable is None:
             return self._exact_truth(target, log_scale)
-        if target.kind in SMOOTHED_REFUSED_KINDS:
-            raise CapabilityError(
-                f"the smoothed learned law has no truth for {estimand}: "
-                f"{SMOOTHED_REFUSED_KINDS[target.kind]}; declare covariates='empirical'",
-                reason=RefusalReason.IMPLEMENTATION_GAP,
-                alternative="LearnedLaw(covariates='empirical').",
-                roadmap="X130",
-            )
-        if (
-            target.kind == "msm"
-            and target.projection is not None
-            and target.projection.link != "identity"
-        ):
-            raise CapabilityError(
-                f"the smoothed learned law has no streamed truth for an MSM with link "
-                f"{target.projection.link!r}: its projection is not a function of streamed "
-                "sums; declare covariates='empirical'",
-                reason=RefusalReason.IMPLEMENTATION_GAP,
-                alternative="LearnedLaw(covariates='empirical').",
-                roadmap="X130",
-            )
+        refused = smoothed_target_refusal(target, estimand)
+        if refused is not None:
+            raise refused
         return self._streamed_truth(
             estimand, target, log_scale, variance_target, max_points, max_seconds, seed
         )
@@ -1495,10 +1554,17 @@ def _same_learner_notes(result: Any, generator: Generator, binary: bool) -> list
         ("outcome", generator.outcome_learner(binary), getattr(estimator, "outcome_learner", None)),
         ("treatment", generator.treatment_learner(), getattr(estimator, "treatment_learner", None)),
     )
+    tasks = {"outcome": "classification" if binary else "regression", "treatment": "classification"}
     for role, mine, theirs in pairs:
-        if theirs is None or (callable(mine) and not hasattr(mine, "fit")):
+        if callable(mine) and not hasattr(mine, "fit"):
             continue
-        candidates = [unwrap_share(theirs)]
+        if theirs is None:
+            # The analysis ran the default library: compare its members.
+            from ..learners.library import default_library
+
+            candidates = [entry for _, entry in default_library(tasks[role])]  # type: ignore[arg-type]
+        else:
+            candidates = [unwrap_share(theirs)]
         library = getattr(candidates[0], "library", None)
         if isinstance(library, Mapping):
             candidates.extend(library.values())
@@ -1515,9 +1581,14 @@ def _same_learner_notes(result: Any, generator: Generator, binary: bool) -> list
     return notes
 
 
+#: Parameters that change the draw of a learner but not the function class it fits.
+_SEED_PARAMS: Final[frozenset[str]] = frozenset({"random_state", "n_jobs", "verbose"})
+
+
 def _params(learner: Any) -> Any:
     try:
-        return repr(sorted(learner.get_params(deep=False).items()))
+        items = learner.get_params(deep=False).items()
+        return repr(sorted((key, value) for key, value in items if key not in _SEED_PARAMS))
     except Exception:  # pragma: no cover - a learner without parameters
         return None
 
@@ -1542,10 +1613,18 @@ def ideal_pass_rate(readings: Sequence[set[str]], stopped: Sequence[bool]) -> fl
     """
     rate = 1.0
     for kept, at_stop in zip(readings, stopped, strict=True):
+        if not kept:
+            # A generator with no verdict reading cannot fail.
+            continue
         if kept == {"bias", "se_ratio", "coverage"}:
             rate *= 0.904 if at_stop else 0.927
         elif kept == {"se_ratio", "coverage"}:
             rate *= 0.967
         elif kept == {"se_ratio"}:
             rate *= 0.968
+        elif kept == {"bias"}:
+            # A fit that reports no interval keeps the bias reading alone.
+            rate *= 0.934 if at_stop else 0.956
+        else:
+            raise ValueError(f"no ideal pass rate is computed for the readings {sorted(kept)}")
     return rate

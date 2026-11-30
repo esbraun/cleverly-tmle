@@ -5197,12 +5197,19 @@ def _learners_item(
             f"planned {report.planned_refits} refits; nothing was run",
         )
     flagged = [check.name for check in report.checks if check.flagged]
-    if flagged:
+    unread = [
+        f"{check.name} {check.status}"
+        for check in report.checks
+        if check.status in ("failed", "refused")
+    ]
+    tail = f"; not read: {', '.join(unread)}" if unread else ""
+    if flagged or unread:
         # A finding is a reading to act on, never a verdict that a learner fails.
+        found = f"findings on {', '.join(flagged)}" if flagged else "no finding"
         return AssessmentItem(
             "learners",
             AssessmentStatus.WARNING,
-            f"findings on {', '.join(flagged)}; read the checks' notes",
+            f"{found}{tail}; read the checks' notes",
         )
     return AssessmentItem(
         "learners",
