@@ -232,10 +232,7 @@ not request the label, and no argument turns it off.
 A `supported` label means that a simulation study checked a setup like your fit and passed. The
 label names the study, and `result["ate"].support.limits` lists any conditions the study set, such
 as the smallest number of rows. Limits may also say which models the study used, as information
-about the study, not as a condition on your fit. The label does not check your outcome and treatment
-models: the interval assumes they are close enough to right, and
-[choosing and checking learners](methods-learners.md#choosing-and-checking-learners) shows how to
-check them.
+about the study, not as a condition on your fit.
 
 An `experimental` label means that the package computes the estimate but makes no coverage claim: no
 study checked this setup, or a stated condition applies, such as too few clusters (groups of related
@@ -244,9 +241,10 @@ conditions.
 
 A `supported` label does not check your models for the outcome and the treatment. You choose them,
 and the interval assumes their predictions get close to the truth fast enough as the sample grows.
-The reason of a `supported` interval from most methods says so and points to `result.assess()`, whose checks include how
-well those models predict rows they were not fitted on. A model that predicts poorly can make a `supported`
-interval wrong.
+The reason of a `supported` interval from most methods says so and points to `result.assess()`,
+whose checks include how well those models predict rows they were not fitted on. A model that
+predicts poorly can make a `supported` interval wrong. [Choosing and checking
+learners](methods-learners.md#choosing-and-checking-learners) lists the checks.
 
 An `experimental` label does not mean the estimate is wrong. It means no simulation has checked the
 number you read: the interval, a band over several estimates ([bands](inference.md#bands-that-cover-several-estimates-at-once)), or a value computed
