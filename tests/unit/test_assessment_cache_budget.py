@@ -994,6 +994,7 @@ _DIRECT_FITS = {
     "interventions/tuning.py": (2, "fit time"),
     "learners/screeners.py": (1, "fit time and refit rows, the screen inside a nuisance fit"),
     "learners/super_learner.py": (1, "inside fit_learner's own learner"),
+    "learners/library.py": (2, "inside a library learner's own fit, of its inner model"),
     "longitudinal/drift.py": (8, "fit time"),
     "longitudinal/estimator.py": (10, "fit time and the refit truncation curve"),
     "longitudinal/gformula.py": (3, "fit time"),
