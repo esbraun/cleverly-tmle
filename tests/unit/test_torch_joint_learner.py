@@ -130,6 +130,40 @@ class TestDefaultFit:
         assert {row.role for row in report.rows} >= {"outcome", "pseudo_outcome", "treatment"}
 
 
+class TestKeeping:
+    @pytest.mark.parametrize("jobs", [1, 2])
+    def test_each_fold_network_is_kept_under_the_fold_it_held_out(self, jobs: int) -> None:
+        frame = simulate(N, n_nodes=NODES, seed=2)
+        learner = TDTransformer(**SMALL, random_state=0)
+        kept, plain = (
+            _ltmle(learner, keep_learners=keep, n_jobs=jobs).fit(frame, **fit_kwargs(NODES))
+            for keep in (True, False)
+        )
+        for name, estimate in kept.estimates.items():
+            assert estimate.psi == plain.estimates[name].psi
+        networks = kept.repeats[0].fitted_learners["joint"]
+        assert networks.role == "joint_learner"
+        assert sorted(networks) == [0, 1]
+        # Fold k's network is the one trained without fold k: a label swap fails here.
+        tokens, followers, arms = _panel()
+        assignment = np.asarray(networks.folds.assignment)
+        for fold in (0, 1):
+            train = np.flatnonzero(assignment != fold)
+            refit = learner.fit_panel(
+                tokens.subset(train), followers[:, train], arms[:, train], HORIZONS
+            )
+            assert _states_equal(networks[fold], refit)
+        assert not _states_equal(networks[0], networks[1])
+
+    def test_a_one_fold_fit_keeps_its_network_as_fold_zero(self) -> None:
+        frame = simulate(N, n_nodes=NODES, seed=2)
+        learner = TDTransformer(**SMALL, random_state=0)
+        result = LTMLE(
+            REGIMENS, n_folds=1, horizons=HORIZONS, joint_learner=learner, keep_learners=True
+        ).fit(frame, **fit_kwargs(NODES))
+        assert list(result.repeats[0].fitted_learners["joint"]) == [0]
+
+
 # ---------------------------------------------------------------------------- access
 
 

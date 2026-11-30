@@ -473,11 +473,12 @@ After each fold's training, `cleverly` checks that every prediction reads only e
 the same person's history, and refuses a network that looks ahead or mixes people
 ([the causality probe](../technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)).
 
-A fitted `LTMLE` does not keep the fold networks yet: the result holds their training records,
-not their weights. To read a trained network, fit one yourself on a whole panel. `panel_inputs`
-builds the inputs `LTMLE` builds for each fold, `fit_panel` trains one network on them, and
-`build_module()` returns a PyTorch module with the trained weights, which you can move to another
-device or call on new tokens:
+By default the result holds each fold's training record, not its network. Pass
+`keep_learners=True` ([keep the fitted models](#keep-the-fitted-models)) to keep the networks
+too: `result.fitted_learners["joint"][k]` is the network trained without fold `k`'s people. To
+train one network on a whole panel instead, `panel_inputs` builds the inputs `LTMLE` builds for
+each fold and `fit_panel` trains on them. On either network, `build_module()` returns a PyTorch
+module with the trained weights, which you can move to another device or call on new tokens:
 
 ```python
 import torch

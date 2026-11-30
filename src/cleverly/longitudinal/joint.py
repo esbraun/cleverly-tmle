@@ -46,6 +46,7 @@ from .._typing import FloatArray, IntArray
 from ..data.known_mechanism import tilts_node_declarations
 from ..exceptions import CapabilityError
 from ..learners._fitting import seed_unset
+from ..learners._keeping import file_fit, held_out, inside_learner, kept_as
 from ..learners.crossfit import Folds
 from ..learners.torch.transformer import (
     JointPredictions,
@@ -123,8 +124,8 @@ class JointFit:
 
     Notes
     -----
-    The fitted fold networks are not kept.  Filing them on the result belongs to the
-    ``keep_learners=`` option of roadmap X94, which is not built yet.
+    The fitted fold networks are not held here.  Under ``keep_learners=True`` the result's
+    ``fitted_learners["joint"]`` holds them by the fold each one held out.
     """
 
     stitched: dict[tuple[str, int], StitchedInitial]
@@ -314,13 +315,22 @@ def _fit_fold(
     arms: np.ndarray,
     horizons: tuple[int, ...],
     weights: FloatArray,
+    fold: int,
+    folds: Folds,
     train: IntArray,
     test: IntArray,
 ) -> tuple[Any, JointPredictions]:
-    """Fit one fold's network on its training rows and predict its held-out rows."""
-    fitted = clone(learner).fit_panel(
-        tokens.subset(train), followers[:, train], arms[:, train], horizons, weights[train]
-    )
+    """Fit one fold's network on its training rows and predict its held-out rows.
+
+    Under ``keep_learners=True`` the network is filed as ``"joint"`` under the fold it held
+    out; the single fold of a one-fold draw files it as fold ``0``.
+    """
+    with inside_learner():
+        fitted = clone(learner).fit_panel(
+            tokens.subset(train), followers[:, train], arms[:, train], horizons, weights[train]
+        )
+    with kept_as(nuisance="joint", role="joint_learner"), held_out(fold, folds):
+        file_fit(fitted)
     return fitted, fitted.predict_panel(tokens.subset(test), arms[:, test], horizons)
 
 
@@ -370,8 +380,8 @@ def fit_networks(
     every = np.arange(data.n)
     splits = [(every, every)] if folds.is_single else list(folds)
     jobs = [
-        (template, tokens, followers, arms, tuple(horizons), weights, train, test)
-        for train, test in splits
+        (template, tokens, followers, arms, tuple(horizons), weights, fold, folds, train, test)
+        for fold, (train, test) in enumerate(splits)
     ]
     with phase("joint_learner"):
         outcomes = map_parallel(_fit_fold, jobs, n_jobs=n_jobs)
