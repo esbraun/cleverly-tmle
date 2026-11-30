@@ -26,9 +26,21 @@ fits along the grid are warm started from the largest penalty (D23). The experim
 penalty times ``c3``, at most ``max_iter`` passes from the start ``b^low`` (D13), with
 Appendix A.1.2's grid :data:`APPENDIX_GRID`.
 
-The solver is the coordinate descent with soft thresholding of Appendix A.2, finished by an
-exact solve on its active set once the active set and its signs hold across a sweep: the
-first-order condition is then checked on every column, so an accepted finish is the minimizer.
+The problem has a minimizer only when it is bounded below: along a direction ``v`` with
+``G v = 0`` the objective falls without bound when ``M' v > sum_k r_k |v_k|``. By linear
+programming duality that holds for no ``v`` exactly when some ``u`` gives
+``|(M - G u)_k| <= r_k`` for every ``k``, which :func:`bounded` tests before every solve. Such
+a direction is a column the training rows of the cell never span: a covariate level the
+intervention state reads and the cell never holds (a positivity violation), or, with more
+columns than cell rows, a combination of columns the rows cannot pin down. The test depends on
+the penalty, so a small ``c1`` of the grid can be unbounded where a larger one is not. A grid
+value unbounded on an inner fold takes an infinite held-out loss; a fit whose chosen penalty is
+unbounded, or whose every grid value is, is refused. On a bounded
+problem the solver is the coordinate descent with soft thresholding of Appendix A.2, finished
+by an exact solve on its active set once the active set and its signs hold across a sweep. The
+finish is accepted only when the first-order condition holds on every column with a nonzero
+second moment; on a bounded problem the others meet it at zero, so an accepted finish is the
+minimizer.
 """
 
 from __future__ import annotations
@@ -39,6 +51,7 @@ from dataclasses import dataclass
 from typing import Final, Literal
 
 import numpy as np
+from scipy.optimize import linprog
 from scipy.stats import norm
 
 from .._typing import FloatArray, IntArray
@@ -50,6 +63,7 @@ __all__ = [
     "GRID",
     "DirectFit",
     "Solve",
+    "bounded",
     "column_scales",
     "coordinate_descent",
     "fit_direct",
@@ -59,6 +73,7 @@ __all__ = [
     "moments",
     "penalty_level",
     "riesz_loss",
+    "unbounded_error",
 ]
 
 #: The default grid of ``c1``, searched from its largest value (D20).
@@ -74,8 +89,17 @@ APPENDIX_OFFSET: Final[float] = 0.2
 #: the solution.
 SOLVER_TOL: Final[float] = 1e-12
 
-#: The most coordinate-descent sweeps of one solve.
-MAX_SWEEPS: Final[int] = 100_000
+#: The most coordinate-descent sweeps of one solve. With the active-set finish the solves of
+#: the default dictionary take tens to about a thousand sweeps; a solve that reaches this
+#: warns and withholds the interval (``riesz_score_unsolved``).
+MAX_SWEEPS: Final[int] = 10_000
+
+#: The relative size of the part of ``M`` outside the range of ``G`` below which the problem
+#: is bounded at any penalty, so the linear program of :func:`bounded` is skipped.
+RANGE_TOL: Final[float] = 1e-8
+
+#: The slack of :func:`bounded`'s ratio over one, for the linear program's tolerances.
+BOUND_TOL: Final[float] = 1e-7
 
 #: The appendix tuning's stopping rule between loading passes.
 PASS_TOL: Final[float] = 1e-6
@@ -204,6 +228,78 @@ class Solve:
     rho: FloatArray
     sweeps: int
     converged: bool
+
+
+def bounded(gram: FloatArray, moment: FloatArray, penalties: FloatArray) -> bool:
+    """Whether ``1/2 rho' G rho - M' rho + sum_k r_k |rho_k|`` is bounded below.
+
+    It is when ``M`` lies in the range of ``G``. Otherwise the linear program
+    ``t = min_u max_k |(M - G u)_k| / r_k`` decides: the problem is bounded exactly when
+    ``t <= 1``, the dual of no direction ``v`` with ``G v = 0`` and
+    ``M' v > sum_k r_k |v_k|``.
+
+    Parameters
+    ----------
+    gram : ndarray of shape (p, p)
+        ``G``.
+    moment : ndarray of shape (p,)
+        ``M``.
+    penalties : ndarray of shape (p,)
+        ``r_k``, nonnegative.
+
+    Returns
+    -------
+    bool
+        Whether a minimizer exists.
+    """
+    g = np.asarray(gram, dtype=float)
+    m = np.asarray(moment, dtype=float)
+    r = np.asarray(penalties, dtype=float)
+    projected = g @ np.linalg.lstsq(g, m, rcond=None)[0]
+    if float(np.max(np.abs(m - projected), initial=0.0)) <= RANGE_TOL * (
+        1.0 + float(np.max(np.abs(m), initial=0.0))
+    ):
+        return True
+    p = m.shape[0]
+    # Variables (u, t): minimize t subject to -t r <= M - G u <= t r.
+    program = linprog(
+        np.r_[np.zeros(p), 1.0],
+        A_ub=np.block([[-g, -r[:, None]], [g, -r[:, None]]]),
+        b_ub=np.r_[-m, m],
+        bounds=[(None, None)] * p + [(0.0, None)],
+        method="highs",
+    )
+    return bool(program.status == 0 and program.x[-1] <= 1.0 + BOUND_TOL)
+
+
+def unbounded_error(where: str, scope: str) -> CleverlyError:
+    """The refusal of a minimum-distance problem with no minimizer.
+
+    Parameters
+    ----------
+    where : str
+        The member, stage and fold.
+    scope : str
+        Which penalties were unbounded, for the message.
+
+    Returns
+    -------
+    CleverlyError
+        The error to raise.
+    """
+    return CleverlyError(
+        f"the direct representer of {where} has no minimum-distance solution {scope}: a "
+        "direction of the dictionary that the training rows of the member's cell do not span "
+        "has a larger moment at the intervention state than its penalty, so the Riesz loss is "
+        "unbounded below. A covariate level the intervention state reads and the cell never "
+        "holds in these rows (a positivity violation) does this, and so does a dictionary with "
+        "more columns than the cell has rows.",
+        alternative=(
+            "Check overlap of the treatment arms or policies across the covariates, merge rare "
+            "levels, use fewer folds or a smaller dictionary, or use "
+            "representer=AnalyticRepresenter()."
+        ),
+    )
 
 
 def coordinate_descent(
@@ -399,14 +495,15 @@ class DirectFit:
     sweeps : int
         The coordinate-descent sweeps of the final solve.
     converged : bool
-        Whether every solve of the final fit met the stopping rule.
+        Whether every solve, of the inner folds and of the final fit, met the stopping rule
+        before :data:`MAX_SWEEPS`.
     passes : int
         The appendix tuning's loading passes; 1 for the theorem tuning.
     grid : tuple of float
         The ``c1`` values searched, largest first; one value when the penalty is fixed.
     losses : tuple of float
-        The summed held-out inner-fold loss of each grid value; empty when the penalty is
-        fixed.
+        The summed held-out inner-fold loss of each grid value, infinite where an inner
+        fold's problem is unbounded; empty when the penalty is fixed.
     inner_folds : ndarray of int or None
         The inner fold of each training row; ``None`` when the penalty is fixed.
     inner_sizes : tuple of int
@@ -430,7 +527,12 @@ class DirectFit:
 
     @property
     def active(self) -> int:
-        """The number of nonzero coefficients."""
+        """The number of nonzero coefficients.
+
+        The default dictionary repeats the cell column (the tensor's constant times the
+        cell), and the solve can split that coefficient between the copies, so the count can
+        differ by one between equal representers.
+        """
         return int(np.count_nonzero(self.rho))
 
     def predict(self, columns: FloatArray) -> FloatArray:
@@ -472,7 +574,9 @@ def _path(
 ) -> tuple[FloatArray, dict[float, tuple[Solve, int, float]]]:
     """The fits along ``grid`` on one training set, warm started from the largest penalty.
 
-    Returns the scales and, per ``c1``, the final solve, the loading passes and ``r``.
+    Returns the scales and, per ``c1`` at which the problem is bounded (:func:`bounded`),
+    the final solve, the loading passes and ``r``. A ``c1`` with no minimizer is left out, and
+    under the theorem tuning so is every smaller one, whose penalty is smaller in every column.
     """
     n, p = observed.shape
     scales = column_scales(observed, weights)
@@ -483,6 +587,8 @@ def _path(
     for c1 in sorted(grid, reverse=True):
         level = penalty_level(n, p, c1, c2)
         if tuning == "theorem":
+            if not bounded(gram, moment, np.full(p, level)):
+                break
             solve = coordinate_descent(gram, moment, np.full(p, level), start)
             fits[c1] = (solve, 1, level)
             start = solve.rho
@@ -492,10 +598,14 @@ def _path(
         rho = start
         converged = True
         passes = 0
+        unbounded = False
         solve = Solve(rho, 0, True)
         for passes in range(1, max_iter + 1):
             penalties = level * (_loadings(bt, bst, weights, alpha) + APPENDIX_OFFSET)
             penalties[0] *= c3
+            if not bounded(gram, moment, penalties):
+                unbounded = True
+                break
             solve = coordinate_descent(gram, moment, penalties, rho)
             converged = converged and solve.converged
             moved = float(np.max(np.abs(solve.rho - rho))) if passes > 1 else math.inf
@@ -503,16 +613,23 @@ def _path(
             alpha = bt @ rho
             if moved <= PASS_TOL * (1.0 + float(np.max(np.abs(rho)))):
                 break
+        if unbounded:
+            continue
         fits[c1] = (Solve(rho, solve.sweeps, converged), passes, level)
         start = rho
     return scales, fits
 
 
 def _low_start(low: tuple[FloatArray, FloatArray], weights: FloatArray) -> FloatArray:
-    """The unpenalized start ``alpha = b^low' rho^low`` of the appendix tuning (D13)."""
+    """The unpenalized start ``alpha = b^low' rho^low`` of the appendix tuning (D13).
+
+    The least-squares solve keeps a start whose Gram is singular (a start column that repeats
+    another on the cell rows). It sets only the first loadings, and the penalized problem of
+    each pass is tested for a minimizer (:func:`bounded`) before it is solved.
+    """
     observed, intervened = low
     gram, moment = moments(observed, intervened, weights)
-    rho = np.linalg.solve(gram, moment)
+    rho = np.linalg.lstsq(gram, moment, rcond=None)[0]
     return observed @ rho
 
 
@@ -530,6 +647,7 @@ def fit_direct(
     inner_folds: int,
     rng: np.random.Generator,
     low: tuple[FloatArray, FloatArray] | None = None,
+    where: str = "this stage",
 ) -> DirectFit:
     """The direct representer of one stage on one outer training fold.
 
@@ -560,11 +678,19 @@ def fit_direct(
     low : tuple of ndarray or None
         The appendix tuning's start columns ``b^low`` at the observed and the intervention
         states; ``None`` under the theorem tuning.
+    where : str
+        The member, stage and fold, for the messages.
 
     Returns
     -------
     DirectFit
         The scales, the coefficients and the tuning record.
+
+    Raises
+    ------
+    CleverlyError
+        When the problem of the training rows has no minimizer at the chosen or fixed
+        penalty, or every grid value is unbounded on an inner fold (:func:`bounded`).
     """
     b = np.asarray(observed, dtype=float)
     bs = np.asarray(intervened, dtype=float)
@@ -574,6 +700,7 @@ def fit_direct(
     losses: tuple[float, ...] = ()
     assignment: IntArray | None = None
     sizes: tuple[int, ...] = ()
+    inner_converged = True
     if penalty == "cv":
         assignment = inner_assignment(units, inner_folds, rng)
         totals = dict.fromkeys(grid, 0.0)
@@ -589,10 +716,17 @@ def fit_direct(
                 low=None if low is None else (low[0][train], low[1][train]),
                 **options,  # type: ignore[arg-type]
             )
-            for c1, (solve, _, _) in fits.items():
+            for c1 in grid:
+                if c1 not in fits:
+                    totals[c1] = math.inf
+                    continue
+                solve = fits[c1][0]
+                inner_converged = inner_converged and solve.converged
                 totals[c1] += riesz_loss(b[held] / scales, bs[held] / scales, w[held], solve.rho)
         sizes = tuple(sizes_list)
         losses = tuple(totals[c1] for c1 in grid)
+        if all(math.isinf(loss) for loss in losses):
+            raise unbounded_error(where, "at any penalty of the grid on some inner fold")
         # The first grid value of least loss, so a tie keeps the larger penalty.
         chosen = grid[int(np.argmin(losses))]
         searched = grid
@@ -600,8 +734,10 @@ def fit_direct(
         chosen = float(penalty)
         searched = (chosen,)
     scales, fits = _path(b, bs, w, searched, low=low, **options)  # type: ignore[arg-type]
+    if chosen not in fits:
+        raise unbounded_error(where, f"at the chosen penalty c1={chosen:g}")
     solve, passes, level = fits[chosen]
-    converged = all(item[0].converged for item in fits.values())
+    converged = inner_converged and all(item[0].converged for item in fits.values())
     n = b.shape[0]
     return DirectFit(
         scales=scales,

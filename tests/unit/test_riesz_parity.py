@@ -34,6 +34,7 @@ from cleverly import (
     PointTreatment,
     RiskRatio,
 )
+from cleverly.exceptions import CleverlyError
 from cleverly.interventions import Shift, Support
 from cleverly.riesz import AnalyticRepresenter, RieszResult
 
@@ -112,7 +113,6 @@ def _pair(
         fitted = effect.estimate(method="riesz_tmle", **ANALYTIC, **kwargs, **(riesz or {}))
         shipped = effect.estimate(method="tmle", **kwargs, **(tmle or {}))
     return fitted, shipped
-    return riesz, shipped
 
 
 def _assert_parity(riesz: RieszResult, shipped: Any) -> None:
@@ -283,3 +283,21 @@ def test_two_shifts_are_fluctuated_jointly_as_the_shipped_mtp_fit(cross_fit: boo
     # A policy's representer differs at the observed and the shifted state.
     assert np.max(np.abs(fits[0].alpha - fits[0].alpha_star)) > 1e3 * RIESZ_FLOOR
     _assert_stored_curve(riesz)
+
+
+# ------------------------------------------------------------------ the designed break (D8)
+
+
+def test_a_constant_arm_cell_breaks_parity_by_design() -> None:
+    # D8 refuses a fluctuation with no root inside the clip, which a yes/no outcome constant
+    # on an arm gives; the shipped fit reports that point estimate without an interval.
+    frame = _frame().assign(Y=lambda f: np.where(f["A"] == 1.0, 1.0, f["Y"]))
+    effect = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
+    ).identify(ATE())
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        shipped = effect.estimate(method="tmle", **_learners())
+        with pytest.raises(CleverlyError, match="no direction to solve along"):
+            effect.estimate(method="riesz_tmle", **ANALYTIC, **_learners())
+    assert shipped.estimates["ate"].inference == "constant_arm_cell_plugin"

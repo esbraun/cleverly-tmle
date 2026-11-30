@@ -34,8 +34,8 @@ __all__ = [
     "tails",
 ]
 
-#: A representer is flagged extreme when the Kish effective share of the residual rows its
-#: weights keep falls below this.
+#: A representer is flagged extreme when the Kish effective share of its cell rows (the
+#: residual rows where it is nonzero) that its weights keep falls below this.
 TAIL_ESS_SHARE: Final[float] = 0.1
 
 #: ... or when one row carries more than this share of the representer's squared mass.
@@ -54,9 +54,11 @@ class Tails:
         The 99th percentile of ``|omega|``.
     ess_share : float
         The Kish effective sample size of the weights ``w |omega|``, as a share of the
-        residual rows.
+        member's cell rows: the residual rows where ``omega != 0``. An arm member is zero off
+        its arm, so a share of all residual rows would read the arm's prevalence.
     leverage : float
-        The largest single row's share of ``sum (w omega)^2``.
+        The largest single row's share of ``sum (w omega)^2``. A cell of fewer than
+        ``1 / TAIL_LEVERAGE`` rows always exceeds the threshold.
     extreme : bool
         Whether ``ess_share`` is below :data:`TAIL_ESS_SHARE` or ``leverage`` above
         :data:`TAIL_LEVERAGE`.
@@ -70,10 +72,11 @@ class Tails:
 
 
 def tails(omega: FloatArray, rows: BoolArray, weights: FloatArray) -> Tails:
-    """The tails of ``omega_observed`` on the residual rows ``R_j``.
+    """The tails of ``omega_observed`` on the member's cell rows of ``R_j``.
 
     The observed state is the one the residual is multiplied at, so a tail there moves the
-    curve; the intervention-state representer does not show it.
+    curve; the intervention-state representer does not show it. The summaries read the rows
+    where ``omega != 0``, so a rare arm with a constant representer reads no tail.
 
     Parameters
     ----------
@@ -89,8 +92,9 @@ def tails(omega: FloatArray, rows: BoolArray, weights: FloatArray) -> Tails:
     Tails
         The summaries and the flag.
     """
-    mask = np.asarray(rows, dtype=bool)
-    values = np.abs(np.asarray(omega, dtype=float)[mask])
+    omega = np.asarray(omega, dtype=float)
+    mask = np.asarray(rows, dtype=bool) & (omega != 0.0)
+    values = np.abs(omega[mask])
     mass = values * np.asarray(weights, dtype=float)[mask]
     squared = float(np.sum(mass**2))
     if values.size == 0 or squared == 0.0:

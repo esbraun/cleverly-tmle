@@ -536,8 +536,9 @@ NOT_FITS = {
     ),
     "TMLEResultSet": "one TMLEResult per level, each covered as a point fit",
     "RieszResult": (
-        "a riesz_tmle point fit whose numbers equal method='tmle' (test_riesz_parity); its "
-        "own plot family lands with R1's assessment family"
+        "a riesz_tmle point fit, analytic (numbers equal method='tmle', test_riesz_parity) or "
+        "direct (no propensity: overlap and balance refuse with the direct records, "
+        "test_riesz_direct); its own plot family lands with R1's assessment family (C6)"
     ),
 }
 

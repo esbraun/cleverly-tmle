@@ -17,13 +17,13 @@ warns and leaves the fit's interval withheld (``riesz_score_unsolved``).
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import Sequence
 from typing import Final, Literal
 
 import numpy as np
 
 from .._typing import BoolArray, FloatArray
+from .._warnings import warn as _warn
 from ..exceptions import CleverlyError, ConvergenceWarning
 from ..fluctuation import iterative
 from ..fluctuation.iterative import Fluctuation, InitialFit
@@ -288,7 +288,7 @@ def route_failure(
                 "Check overlap of the treatment arms or policies and the representer of this stage."
             ),
         )
-    warnings.warn(
+    _warn(
         f"the Riesz fluctuation of {named} stopped with {failure} before driving the relative "
         f"score below {tol:g}: {explanation}. The point estimate stands; its interval, p-value "
         "and band are withheld (riesz_score_unsolved).",

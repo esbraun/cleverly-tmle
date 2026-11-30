@@ -198,7 +198,7 @@ def stack_curve(stages: Sequence[RieszStageFit], weights: FloatArray, psi: float
     return w * total
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class RieszResult(TMLEResult):
     """A fitted Riesz-representer TMLE of a point-treatment effect.
 

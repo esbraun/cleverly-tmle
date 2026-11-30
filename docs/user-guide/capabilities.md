@@ -157,6 +157,11 @@ roadmap item and are outside the current scope. The EP learner fits no target ot
 conditional effect and a learned rule ([conditional
 effects](../technical-reference/conditional-effects.md)).
 
+The numbers of `representer=AnalyticRepresenter()` equal those of `method="tmle"` only when its
+targeting step solves. For a yes/no outcome with one value in a whole arm, `riesz_tmle` stops with
+an error, while `method="tmle"` reports the point estimate without an interval
+(`tests/unit/test_riesz_parity.py`).
+
 ## Extending the package
 
 :::{dropdown} Details: the protocols a contributor implements

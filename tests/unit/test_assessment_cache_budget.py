@@ -801,6 +801,9 @@ _SAFE = {
     ("learners/crossfit.py", "RandomState(seed)"): "seed validated as an integer",
     ("learners/crossfit.py", "SeedSequence(self.random_state)"): "only when random_state is set",
     ("targeting_curves.py", "default_rng([0 if random_state"): "list seed",
+    ("riesz/direct.py", "default_rng([0 if seed is None"): (
+        "list seed: the draw's seed with the outer fold and member, so inner folds are fixed"
+    ),
     ("inference/bootstrap.py", "default_rng(draw.sequence)"): "spawned sequence",
     ("survival/engine.py", "default_rng(sequence)"): "a bootstrap draw's spawned sequence",
     ("validation/_seeds.py", "SeedSequence(root)"): "validated root",

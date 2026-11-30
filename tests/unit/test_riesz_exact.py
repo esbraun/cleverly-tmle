@@ -84,12 +84,17 @@ def _binary_study() -> CausalStudy:
 
 
 def _member_curves(
-    result: RieszResult, *, sign: float = 1.0, plugin: str = "intervention"
+    result: RieszResult,
+    *,
+    sign: float = 1.0,
+    plugin: str = "intervention",
+    flipped: tuple[str, ...] = (),
 ) -> dict[str, tuple[float, np.ndarray]]:
     """Each member's targeted mean and its curve from the stored arrays, on the outcome scale.
 
-    ``sign`` flips the residual term and ``plugin="observed"`` reads ``Q*(A, W)`` for ``P*``:
-    the two deliberate mutations of this module.
+    ``sign`` flips the residual term, ``flipped`` flips the representer of the members it
+    names, and ``plugin="observed"`` reads ``Q*(A, W)`` for ``P*``: the deliberate mutations
+    of this module.
     """
     weights = result.data.weights
     scale = result.nuisance.scaler.range
@@ -98,7 +103,8 @@ def _member_curves(
         state = fit.targeted_plugin if plugin == "intervention" else fit.targeted_observed
         psi = float(np.average(state, weights=weights))
         residual = np.where(fit.residual_rows, fit.residual_source - fit.targeted_observed, 0.0)
-        curve = weights * (sign * fit.omega_observed * residual + state - psi)
+        member_sign = -sign if fit.member in flipped else sign
+        curve = weights * (member_sign * fit.omega_observed * residual + state - psi)
         curves[fit.member] = (psi, curve * scale)
     return curves
 
@@ -149,6 +155,18 @@ def test_a_flipped_residual_sign_fails_the_gateaux_check(
 ) -> None:
     flipped = _contrast(name, _member_curves(binary_fits[name], sign=-1.0))[law.first_row_of()]
     assert np.max(np.abs(flipped - law.eif(name))) > 1e3 * RIESZ_FLOOR
+
+
+def test_a_flipped_arm_0_representer_fails_the_ate_gateaux_check(
+    binary_fits: dict[str, RieszResult],
+) -> None:
+    # T-SIGN. Each arm's score is solved along its own column, so flipping arm 0's
+    # representer leaves every score and the curve mean at zero; the curve itself moves.
+    result = binary_fits["ate"]
+    flipped = _member_curves(result, flipped=("0",))
+    curve = _contrast("ate", flipped)[law.first_row_of()]
+    assert np.max(np.abs(curve - law.eif("ate"))) > 1e3 * RIESZ_FLOOR
+    assert abs(float(np.mean(_contrast("ate", flipped)))) < 1e3 * RIESZ_FLOOR
 
 
 def test_each_arm_is_one_member_of_one_stage_group(binary_fits: dict[str, RieszResult]) -> None:
@@ -365,3 +383,21 @@ def test_the_observed_state_plug_in_breaks_the_remainder(
     fit = next(fit for fit in result.stacks[0] if fit.member == str(arm))
     left, right = _remainder_sides(fit, arm, plugin="observed")
     assert abs(left - right) > 1e3 * RIESZ_FLOOR
+
+
+# ------------------------------------------------------------------ T-UNION, one stage
+
+
+@pytest.mark.parametrize("name", ["ey[0]", "ey[1]", "ate"])
+def test_one_right_nuisance_removes_the_bias(name: str) -> None:
+    dgp = law.DiscreteLaw()
+    study = _binary_study()
+    truth = float(law.functional(law.PROBS, name))
+    estimand = ESTIMANDS[name]()
+    wrong_q, wrong_g = _WrongOutcome(WRONG_Q), _WrongTreatment(WRONG_G)
+    for outcome, treatment in ((wrong_q, OracleTreatment(dgp)), (OracleOutcome(dgp), wrong_g)):
+        psi = _fit(study, estimand, outcome, treatment).estimates[name].psi
+        assert psi == pytest.approx(truth, abs=1e-9)
+    # Both wrong: the product remainder is nonzero.
+    both = _fit(study, estimand, wrong_q, wrong_g).estimates[name].psi
+    assert abs(both - truth) > 1e3 * RIESZ_FLOOR

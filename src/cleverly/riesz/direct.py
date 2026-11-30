@@ -23,13 +23,15 @@ from typing import Literal
 import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray
+from .._warnings import warn as _warn
 from ..data.causal_data import CausalData
-from ..exceptions import CapabilityError
+from ..exceptions import CapabilityError, ConvergenceWarning
 from ..learners.crossfit import Folds
 from ._refusals import dictionary_size_refusal
-from .dictionary import DictionaryKind, StageDictionary, fit_dictionary
-from .min_distance import DirectFit, fit_direct, low_size
+from .dictionary import DictionaryKind, StageDictionary, fit_dictionary, history_kinds
+from .min_distance import MAX_SWEEPS, DirectFit, fit_direct, low_size
 from .representers import DirectRiesz
+from .targeting import StageName
 
 __all__ = [
     "DirectRepresenter",
@@ -217,6 +219,12 @@ def plan_dictionaries(
     """
     trains = [train for train, _ in folds]
     n_max = max(int(train.size) for train in trains)
+    # Which columns are continuous, and so the dictionary's kind, is read once on the whole
+    # sample, as the support key reads it: a column with three values overall and two in a
+    # fold stays continuous in every fold, so every fold, the key and the status agree.
+    continuous = history_kinds(
+        observed, np.ones(observed.shape[0], dtype=bool), continuous=declared
+    )
     dictionaries = []
     for train in trains:
         rows = np.zeros(observed.shape[0], dtype=bool)
@@ -226,7 +234,7 @@ def plan_dictionaries(
             observed,
             rows,
             names=names,
-            declared_continuous=declared,
+            declared_continuous=continuous,
             n_max=n_max,
         )
         refusal = dictionary_size_refusal("0 (paper stage 1)", fitted.n_columns)
@@ -424,6 +432,19 @@ def fit_point(
     -------
     DirectRepresenter
         Every member's out-of-fold representer at every state of the group.
+
+    Raises
+    ------
+    CleverlyError
+        When a member's minimum-distance problem on an outer training fold has no minimizer
+        at its chosen penalty, or none at any penalty of the grid on an inner fold
+        (:func:`~cleverly.riesz.min_distance.bounded`).
+
+    Warns
+    -----
+    ConvergenceWarning
+        When a member's solve reaches :data:`~cleverly.riesz.min_distance.MAX_SWEEPS`; the
+        engine then withholds the interval (``riesz_score_unsolved``).
     """
     n = data.n
     weights = np.asarray(data.weights, dtype=float)
@@ -431,6 +452,7 @@ def fit_point(
     assignment = np.asarray(folds.assignment, dtype=int)
     fits: dict[float, list[DirectFit]] = {level: [] for level in history.levels}
     trains: list[IntArray] = []
+    stage = StageName(0, 1)
     c3 = 0.1 if strategy.c3 is None else float(strategy.c3)
     max_iter = 10 if strategy.max_iter is None else int(strategy.max_iter)
     for fold, (train, _) in enumerate(folds):
@@ -459,7 +481,19 @@ def fit_point(
                         if strategy.tuning == "appendix"
                         else None
                     ),
+                    where=f"{stage.text(history.labels[index])}, outer fold {fold}",
                 )
+            )
+    for level, label in zip(history.levels, history.labels, strict=True):
+        unsolved = [fold for fold, fit in enumerate(fits[level]) if not fit.converged]
+        if unsolved:
+            _warn(
+                f"the direct representer of {stage.text(label)} reached {MAX_SWEEPS:,} "
+                f"coordinate-descent sweeps without meeting its stopping rule on outer fold(s) "
+                f"{unsolved}. The point estimate stands; its interval, p-value and band are "
+                "withheld (riesz_score_unsolved).",
+                ConvergenceWarning,
+                stacklevel=2,
             )
     members = []
     for level, label in zip(history.levels, history.labels, strict=True):
