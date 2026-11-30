@@ -327,21 +327,26 @@ show. None returns a verdict that a learner is adequate.
 | --- | --- | --- | --- |
 | `calibration` | the calibration slope of each out-of-fold nuisance, with one intercept per fold | a Bonferroni interval over the tested models that lies above 0 and excludes 1, or lies wholly below 0 | a calibrated learner that is the wrong function of the covariates, or too slow |
 | `overfit_gap` | one refit with the other evaluation (in sample if the fit is cross-fitted, and the reverse): the estimate gap and each nuisance's in-sample to out-of-fold risk ratio | none; descriptive | bias of the cross-fitted estimate |
-| `drift` | $\Delta(f)$, the mean change of the estimate when every learner trains on a random share $f \in \{1/2, 1/4\}$ of its training rows, on the fit's own folds and seeds. Draws start at 5 per share and stop at a 95% half-width of 0.05 SE or 40 draws | the $\Delta(1/2)$ interval lies wholly beyond $\tau = 0.1$ SE | a learner that converges to the wrong function |
+| `drift` | $\Delta(f)$, the mean change of the estimate when every learner trains on a random share $f \in \{1/2, 1/4\}$ of its training rows, on the fit's own folds and seeds. Draws start at 5 per share and stop at a 95% half-width of 0.05 SE or 40 draws | none; a reading: $\Delta(1/2)$ and $\Delta(1/4)$ with their 95% intervals, and the extrapolation | a learner that converges to the wrong function |
 | `swaps` | the shift and SE ratio of each alternative learner set over 3 seeds, against the fit's own set at the same seeds | none; descriptive | which learner is right |
 | `subsample` | the `subset` refutation at fraction 0.7 and a small fraction $b/n$, $b = \max(200, \lceil n^{2/3} \rceil)$ when $4b \le n$, 120 draws each | none: a ladder is a reading, because the scatter ratio varies across data sets enough that a valid pipeline is often rejected; each rung's ratio, interval and p-value are printed | bias |
 
 Under a power-law remainder $R(m) \propto m^{-b}$ with $b \le 1$, the vanishing part of the
-remainder at $n$ is at least $\Delta(1/2)$, so a flagged drift says that part is at least 0.1 SE.
-The interval is conditional on the data and folds, so a flag reads this data set's drift, whose
-sign can differ from the trend across data sets, and a fit whose SE is too small flags more
-readily. The reading also prints the extrapolation $\Delta(1/2)/(\sqrt{2}-1)$, the remainder at the rate
-$n^{-1/2}$, which never sets the flag. Clustered fits subsample clusters.
+remainder at $n$ is at least $\Delta(1/2)$, so a $\Delta(1/2)$ interval wholly beyond 0.1 SE
+suggests that part is at least 0.1 SE. The check gives no verdict. The interval is conditional on
+the data and folds, so it reads this data set's drift, whose sign can differ from the trend across
+data sets, and a fit whose SE is too small moves it beyond 0.1 SE more readily. The reading also
+prints the extrapolation $\Delta(1/2)/(\sqrt{2}-1)$, the remainder at the rate $n^{-1/2}$.
+Clustered fits subsample clusters.
 
-No theorem gives how often the declared threshold $\tau$ flags a slow and an adequate pipeline;
-the X130 study will measure it. A learned plasmode, which would refit the pipeline on draws from
-a law learned from the data, was withdrawn from this part: a pilot showed it reading a
-misspecified pipeline as adequate on a binary-outcome law, and X130 plans its redesign.
+The drift was planned as a flag at $\tau = 0.1$ SE, with its rates to be fixed by the X130 study on
+a slow pipeline and an adequate one. At every declared setting of the slow pipeline, the flag
+fired on 61% to 75% of 200 data sets, short of the 87% the plan required, and up to a third of
+the flags were on the side opposite to the trend. No flag rate could be stated, so the check ships
+as a reading. The X130 study records how $\Delta(1/2)$ spreads on the slow
+and adequate pipelines. A learned plasmode, which would refit the pipeline on draws from a law
+learned from the data, was withdrawn from this part: a pilot showed it reading a misspecified
+pipeline as adequate on a binary-outcome law, and X130 plans its redesign.
 
 ## What the checks do not establish
 

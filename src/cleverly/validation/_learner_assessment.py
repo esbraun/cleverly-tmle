@@ -40,10 +40,10 @@ from ..utils.random import resolve_assessment_seed
 from .simulation import ReplicationFailure
 
 __all__ = [
-    "DRIFT_FLAG_TAU",
     "DRIFT_MAX_DRAWS",
     "DRIFT_START_DRAWS",
     "DRIFT_TARGET_WIDTH",
+    "DRIFT_TAU",
     "LearnerAssessment",
     "LearnerCheck",
     "learner_assessment",
@@ -62,11 +62,11 @@ DRIFT_MAX_DRAWS: Final = 40
 #: drift stops adding share draws.
 DRIFT_TARGET_WIDTH: Final = 0.05
 
-#: The flag threshold ``tau``, in units of the fit's SE: the fit is flagged when the
-#: ``Delta(1/2)`` interval lies wholly beyond it. A declared constant, not a theorem; the
-#: X130 study fixes it with a floor on a slow pipeline's flag rate and a ceiling on a
-#: well-specified one's.
-DRIFT_FLAG_TAU: Final = 0.1
+#: The reference threshold ``tau``, in units of the fit's SE, that the drift reading names: a
+#: ``Delta(1/2)`` interval wholly beyond it says the vanishing part of the remainder is at least
+#: ``tau``. It sets no flag: the X130 study could not show that a flag at ``tau`` finds a slow
+#: pipeline at a declared rate, so drift ships as a reading (Eric, 2026-11-30).
+DRIFT_TAU: Final = 0.1
 
 #: Seeds per learner set of the swaps, the fit's own set included as the baseline.
 SWAP_SEEDS: Final = 3
@@ -312,7 +312,7 @@ class LearnerAssessment:
         ax.errorbar(shares, deltas, yerr=widths, fmt="o-", capsize=4)
         ax.axhline(0.0, color="grey", linewidth=0.8)
         for sign in (1.0, -1.0):
-            ax.axhline(sign * DRIFT_FLAG_TAU, color="grey", linestyle=":", linewidth=0.8)
+            ax.axhline(sign * DRIFT_TAU, color="grey", linestyle=":", linewidth=0.8)
         ax.set_xscale("log", base=2)
         ax.set_xlabel("training share f")
         ax.set_ylabel("Delta(f) / SE")
@@ -755,10 +755,8 @@ def _interval(draws: Sequence[float], reference: float) -> tuple[float, float, f
     return float(values.mean() - reference), half, sd
 
 
-def drift_flag_power(
-    delta: float, halfwidth: float, draws: int, tau: float = DRIFT_FLAG_TAU
-) -> float:
-    """The flag's power at a true ``Delta(1/2)`` of ``delta`` SE, at the width reached.
+def drift_tau_power(delta: float, halfwidth: float, draws: int, tau: float = DRIFT_TAU) -> float:
+    """The chance the ``Delta(1/2)`` interval clears ``tau`` at a true drift of ``delta`` SE.
 
     Parameters
     ----------
@@ -769,7 +767,7 @@ def drift_flag_power(
     draws : int
         The share draws it rests on.
     tau : float
-        The flag threshold, in SE.
+        The reference threshold, in SE.
 
     Returns
     -------
@@ -792,11 +790,11 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
         "folds and seeds, in units of the fit's SE."
     )
     would_show = (
-        "A drift at f = 1/2 whose interval lies beyond 0.1 SE says the vanishing part of the "
-        "remainder is at least 0.1 SE at this n for any power-law rate up to n^-1: the "
-        "models are consistent but slow for this n. The flag reads this data set's drift, "
-        "whose sign can differ from the trend across data sets, and a short SE makes it flag "
-        "more readily."
+        "A drift at f = 1/2 whose interval lies beyond 0.1 SE suggests that the vanishing part "
+        "of the remainder is at least 0.1 SE at this n for any power-law rate up to n^-1, so "
+        "that the models may be consistent but slow for this n. It gives no verdict: it reads "
+        "this data set's drift, whose sign can differ from the trend across data sets, and a "
+        "short SE moves the interval beyond 0.1 SE more readily."
     )
     if plan_only:
         unseeded = _fit_seed(result) is None
@@ -917,20 +915,14 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
         values[f"draw_sd_{share:g}"] = sd
     delta_half, hw = values["delta_0.5"], values["halfwidth_0.5"]
     delta_quarter, hw_quarter = values["delta_0.25"], values["halfwidth_0.25"]
-    flagged = abs(delta_half) - hw > DRIFT_FLAG_TAU
     values["extrapolated_remainder_b_half"] = delta_half / (math.sqrt(2.0) - 1.0)
     reading = (
         f"Delta(1/2) = {delta_half:+.3f} SE (95% half-width {hw:.3f}, "
         f"{len(draws[0.5])} draws), Delta(1/4) = {delta_quarter:+.3f} SE (half-width "
         f"{hw_quarter:.3f}, {len(draws[0.25])} draws). "
-        + (
-            f"Flagged: the Delta(1/2) interval lies beyond {DRIFT_FLAG_TAU} SE. "
-            if flagged
-            else f"Not flagged: the Delta(1/2) interval reaches within {DRIFT_FLAG_TAU} SE. "
-        )
-        + f"At a rate n^-1/2 the remainder at this n would be about "
+        f"At a rate n^-1/2 the remainder at this n would be about "
         f"{values['extrapolated_remainder_b_half']:+.2f} SE; this extrapolation overstates it "
-        "for a faster rate and understates it for a slower one, and never sets the flag. "
+        "for a faster rate and understates it for a slower one. "
         "The interval is conditional on the data and folds: it reads this data set's drift, "
         "whose sign can differ from the trend across data sets."
     )
@@ -940,11 +932,11 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
             f"The stopping width {DRIFT_TARGET_WIDTH} SE was not reached at "
             f"{len(draws[0.5])} draws (half-width {hw:.3f} SE)."
         )
-    power = {target: drift_flag_power(target, hw, len(draws[0.5])) for target in (0.15, 0.20, 0.25)}
+    power = {target: drift_tau_power(target, hw, len(draws[0.5])) for target in (0.15, 0.20, 0.25)}
     detail.append(
-        "Flag power at the width reached: "
+        f"Chance the Delta(1/2) interval clears {DRIFT_TAU} SE at the width reached: "
         + ", ".join(f"{p:.2f} at Delta(1/2) = {t:.2f} SE" for t, p in power.items())
-        + ". Over data sets the flag rate averages this power at each data set's own drift."
+        + "."
     )
     # A drift differs from zero when its interval excludes 0; a zero-width interval (the share
     # draws did not vary) excludes it whenever the drift is nonzero.
@@ -989,7 +981,6 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
         cannot_show=DRIFT_BLIND_SPOT,
         refits=refits + reference_refits,
         values=values,
-        flagged=flagged,
         detail=tuple(detail),
     )
 

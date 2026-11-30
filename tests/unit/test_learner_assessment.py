@@ -250,7 +250,7 @@ def test_a_constant_pipeline_does_not_drift() -> None:
     drift = learner_assessment(fit, checks=("drift",))["drift"]
     assert drift.values["delta_0.5"] == pytest.approx(0.0, abs=1e-9)
     assert drift.values["delta_0.25"] == pytest.approx(0.0, abs=1e-9)
-    assert drift.flagged is False
+    assert drift.flagged is None
     assert drift.cannot_show == DRIFT_BLIND_SPOT
 
 
@@ -360,7 +360,8 @@ def test_a_slow_pipeline_drifts_by_its_closed_form() -> None:
         assert abs(value) > 0.5  # the nonzero witness
         assert drift.values[f"delta_{share:g}"] == pytest.approx(value, rel=0.01)
     assert drift.values["halfwidth_0.5"] == pytest.approx(0.0, abs=1e-9)
-    assert drift.flagged is True
+    assert drift.flagged is None
+    assert "lagged" not in drift.reading
 
 
 def test_the_implied_rate_needs_both_drifts_to_differ_from_zero(
@@ -401,7 +402,7 @@ def test_drift_stops_at_the_declared_width() -> None:
     drift = learner_assessment(fit, checks=("drift",), random_state=0)["drift"]
     assert drift.values["halfwidth_0.5"] <= DRIFT_TARGET_WIDTH
     assert DRIFT_START_DRAWS < drift.values["draws_0.5"] < DRIFT_MAX_DRAWS
-    assert drift.flagged is False
+    assert drift.flagged is None
     assert drift.cannot_show == DRIFT_BLIND_SPOT
 
 

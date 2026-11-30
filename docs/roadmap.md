@@ -1522,7 +1522,7 @@ its TMLE counterpart, because no tool here extends a non-TMLE estimator.
 
 | part | request | the evidence that accepts it |
 | --- | --- | --- |
-| (A) | on point-treatment TMLE fits of a binary or categorical treatment: the subsample ladder (a tuple `subset_fraction`), and `result.diagnostics.learners()` with outcome calibration, the overfit gap, training-size drift and learner swaps | unit witnesses with mutation controls for each part, and a registered study that measures the drift flag's rates on laws where the pipeline is and is not adequate |
+| (A) | on point-treatment TMLE fits of a binary or categorical treatment: the subsample ladder (a tuple `subset_fraction`), and `result.diagnostics.learners()` with outcome calibration, the overfit gap, training-size drift and learner swaps | unit witnesses with mutation controls for each part, and a registered study that measures how the subsample ladder and the drift read on laws where the pipeline is and is not adequate |
 | (A2) | a checkpoint for the subsample ladder's refits, which `subset` lacks because it draws from the call's shared generator and keeps estimate and SE pairs rather than stored refit records | a resume test that reproduces an interrupted ladder |
 | (A3) | a learned plasmode: refits of the stored pipeline on draws from a law learned from the data, read against that law's truth. The first design read a misspecified pipeline as adequate on a binary-outcome pilot law, so the generators need a redesign that keeps the pipeline's error on the learned law | a pilot that separates an adequate from a misspecified pipeline on each declared law, then a registered study of the verdict's agreement with the real law |
 | (B) | the tools for a continuous treatment, an observation process and a clustered fit (the learned plasmode there once A3 lands), and the density checks of a continuous treatment: the probability integral transform and the ratio balance | the same kind of evidence, on a dose law, a law with missing outcomes and a clustered law |
@@ -1531,7 +1531,9 @@ its TMLE counterpart, because no tool here extends a non-TMLE estimator.
 
 Part A ships ([checks of one fit's learners](technical-reference/nuisance-learners.md#checks-of-one-fits-learners),
 [refutation operations](technical-reference/validation-methods.md#refutation-operations), "The subsample ladder"). Until the
-study registers, the drift flag's rates are unmeasured. A family that a later part reaches refuses with this item's id.
+study registers, the spread of the ladder and of the drift on valid pipelines is unmeasured. The drift
+ships as a reading: on the study's tuning sets no declared setting of the slow pipeline reached the flag
+rate the plan required. A family that a later part reaches refuses with this item's id.
 
 ### X82. Refutation and sensitivity checks for every estimator
 
