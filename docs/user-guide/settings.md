@@ -45,6 +45,8 @@ Super Learner that weighs boosting, a random forest and a lasso by their cross-v
 | `pseudo_learner` | `pseudo_learner` | `None` | over time | the regression that works backward through the times, with a real-valued target |
 | `censoring_learner` | `censoring_learner` | `None` | over time | the model of who stays in follow-up |
 | `competing_learner` | `competing_learner` | `None` | over time | the model of the competing event that `eliminate=` prevents. `None` uses the censoring learner |
+| `sampling_learner` | `sampling_learner` | `None` | point | the model of who entered the measured subsample of a two-phase cohort, from the columns recorded on everyone, fitted when no `sampling_probability=` is declared ([two-phase and case-control samples](data-design.md#two-phase-and-case-control-samples)) |
+| `phase_one_learner` | `phase_one_learner` | `None` | point | the model that predicts each unit's contribution to the estimate from the columns recorded on everyone, in a two-phase cohort |
 | `density_bins` | `density_bins` | `None` | point, over time, dose curve | the number of core bins of a continuous-dose density. `None` grows with the sample |
 | `ratio` | `ratio` | `None` | point, over time | how a dose policy's density ratio is estimated: `"density"` or `"classifier"`. `None` chooses per fit |
 | `screen_treatment` | `screen_treatment` | `False` | point | keep in the treatment model only the covariates that predict the outcome with the treatment held fixed |
@@ -109,6 +111,7 @@ bias left, toward zero.
 | `isotonic` | `isotonic` | `False` | over time | keep the risk curve and its band from going down over time |
 | `ratio_trim` | `ratio_trim` | `None` | over time | trim per-time density ratios at this quantile. A trim that moves a ratio removes the interval |
 | `node_bounds` | `node_bounds` | `None` | over time | a declared outcome range at chosen times |
+| `sampling_bounds` | `sampling_bounds` | `None` | point | the smallest fitted or adjusted chance of entering the measured subsample of a two-phase cohort. `None` uses 5/(√n log n) at the cohort size |
 | `norm` | `norm` | `None` | exact times | how the correction weighs the estimates at the different times when it chooses its direction: by their covariance (`None`), their variances alone, or equally |
 
 [Targeting and bounds](methods-learners.md) describes the main choices, and
