@@ -175,15 +175,17 @@ def _check_refutation(namespace: dict[str, Any]) -> None:
     tests = {test.name: test for test in refutation.tests}
     assert list(tests) == ["placebo", "random_common_cause", "subset"]
     for test in tests.values():
-        # No registry row covers this configuration, so every test is descriptive at L0.
-        assert (test.rung, test.verdict, test.passed) == ("L0", "descriptive", None)
         assert len(test.values) == 20
         assert test.original == estimate.psi
-    assert refutation.passed is None
-    assert (
-        "This fit differs on learner HistGradientBoostingRegressor("
-        in tests["placebo"].scope_sentence
-    )
+    # "The placebo's verdict reads passed": verdict rows read no learner, so the placebo row
+    # covers this boosted fit. No row covers the other two, which stay descriptive at L0.
+    assert (tests["placebo"].verdict, tests["placebo"].passed) == ("passed", True)
+    for name in ("random_common_cause", "subset"):
+        assert (tests[name].rung, tests[name].verdict, tests[name].passed) == (
+            "L0",
+            "descriptive",
+            None,
+        )
 
     # Placebo: the exact null is 0, and the mean placebo estimate sits far below the effect.
     placebo = tests["placebo"]
@@ -276,13 +278,11 @@ def _check_odds_bounds(namespace: dict[str, Any]) -> None:
     assert bounds.rows[2].lower_limit > 0.0 > bounds.rows[3].lower_limit
     assert bounds.limit_breakdown == 4.0
     assert bounds.breakdown is None
-    # "no simulation study backs these limits for this fit. The study behind them used linear
-    # models and at least 8,000 patients, while this fit uses boosted models and 3,000".
+    # "no simulation study backs these limits for this fit. The study behind them used at least
+    # 8,000 patients, while this fit uses 3,000".
     assert bounds.limit_descriptive
     sentence = bounds.limit_reading.sentence
-    assert "This fit differs on learner HistGradientBoostingRegressor(" in sentence
-    assert "n = 3000 (below 8000)" in sentence
-    assert "'LinearRegression()'" in sentence
+    assert "This fit differs on n = 3000 (below 8000)." in sentence
 
 
 def _check_surface(namespace: dict[str, Any]) -> None:
