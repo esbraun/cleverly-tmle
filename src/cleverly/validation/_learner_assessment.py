@@ -37,6 +37,7 @@ from scipy.stats import t as student_t
 from .._summary import Cell, Detail, Summary, SummaryTable, check_detail, note, vocabulary
 from ..exceptions import CapabilityError
 from ..learners._training_share import _TrainingShare
+from ..utils.random import resolve_assessment_seed
 from .simulation import ReplicationFailure
 
 __all__ = [
@@ -152,6 +153,9 @@ class LearnerAssessment:
     log_scale : bool
         Whether the standard error and every reading in SE units are on the log scale, as
         for a ratio.
+    random_state : int or None
+        The root seed the checks drew from: the one passed, else the fit's own, else one
+        drawn and recorded here. Passing it again repeats the readings.
     """
 
     estimand: str
@@ -161,6 +165,7 @@ class LearnerAssessment:
     planned_refits: int
     plan_only: bool = False
     log_scale: bool = False
+    random_state: int | None = None
 
     def __getitem__(self, name: str) -> LearnerCheck:
         """The check of this name.
@@ -965,7 +970,9 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
         + ", ".join(f"{p:.2f} at Delta(1/2) = {t:.2f} SE" for t, p in power.items())
         + ". Over data sets the flag rate averages this power at each data set's own drift."
     )
-    if hw > 0 and hw_quarter > 0 and abs(delta_half) > hw and abs(delta_quarter) > hw_quarter:
+    # A drift differs from zero when its interval excludes 0; a zero-width interval (the share
+    # draws did not vary) excludes it whenever the drift is nonzero.
+    if abs(delta_half) > hw and abs(delta_quarter) > hw_quarter:
         rate, sentence = implied_rate(delta_quarter / delta_half)
         if rate is not None:
             values["implied_rate_b"] = rate
@@ -1150,7 +1157,15 @@ def _opt_in_reading(test: Any) -> str:
             if key.startswith("rho at") and "," not in key and key + ", 95% lower" in extras
         ]
         for position, key in enumerate(rungs):
-            label = f"{key} (small rung, nearer b/n -> 0)" if position else key
+            label = key
+            if position:
+                # The regime label follows the ladder's own scope sentence, which names a rung
+                # nearer b/n -> 0 only when it holds at most a tenth of the units.
+                label += (
+                    " (small rung, nearer b/n -> 0)"
+                    if "nearer the b/n -> 0" in test.scope_sentence
+                    else " (small rung)"
+                )
             pvalue = extras.get(key + ", p-value")
             parts.append(
                 f"{label}: {extras[key]:.3f} (95% interval {extras[key + ', 95% lower']:.3f} to "
@@ -1229,7 +1244,8 @@ def learner_assessment(
         Name to learner (or role to learner mapping) for the swaps. ``None`` swaps to the
         library default and to ``GLM`` where they differ from the fit's.
     random_state : int or None
-        Seed of the share and swap draws.
+        Root seed of the checks' draws. ``None`` uses the fit's own seed, or draws one for an
+        unseeded fit; the assessment records it either way.
     plan_only : bool
         Return the planned refits without fitting.
 
@@ -1257,7 +1273,9 @@ def learner_assessment(
         estimand = aliases[0]
     elif estimand not in result.estimates:
         raise KeyError(f"the fit reports no estimand {estimand!r}; it reports {aliases}")
-    seed = int(np.random.default_rng(random_state).integers(0, 2**31 - 1))
+    # An explicit seed wins, ``None`` inherits the fit's own, and an unseeded fit draws one
+    # that the assessment records, as ``refute`` does.
+    seed = resolve_assessment_seed(result, random_state)
     seeds = np.random.default_rng(seed).integers(0, 2**31 - 1, size=len(ALL_CHECKS))
     seed_of = {name: int(value) for name, value in zip(ALL_CHECKS, seeds, strict=True)}
     found: list[LearnerCheck] = []
@@ -1305,6 +1323,7 @@ def learner_assessment(
         planned_refits=sum(check.refits for check in found),
         plan_only=plan_only,
         log_scale=getattr(original, "scale", "difference") == "ratio",
+        random_state=seed,
     )
 
 

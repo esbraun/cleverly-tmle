@@ -700,6 +700,25 @@ def test_the_effect_knob_keeps_the_noise_of_the_pre_knob_mean(continuous: Any) -
     assert np.max(np.abs(moved - before)) > 0.1
 
 
+def test_user_residuals_reach_only_a_callable_outcome(continuous: Any) -> None:
+    # A learner generator's pool is indexed by its own fitted mean, so it keeps its own
+    # out-of-fold residuals and says so; the callable generator takes the user's.
+    zeros = np.zeros(300)
+    weak = (Generator.weak(),)
+    plain = LearnedLaw(generators=weak, covariates="empirical").fit(continuous)
+    given = LearnedLaw(generators=weak, covariates="empirical", residuals=zeros).fit(continuous)
+    assert any("residuals= applies to a callable outcome only" in note for note in given.notes)
+    assert np.array_equal(plain.draw(200, 3).outcome, given.draw(200, 3).outcome)
+    # Control: the callable generator does take them, so its draws lose their noise.
+    known = _known(covariates="empirical", residuals=zeros).fit(continuous)
+    drawn = known.draw(200, 3)
+    w = np.asarray(drawn.covariates, dtype=float)
+    a = np.asarray(drawn.treatment, dtype=float)
+    assert np.allclose(
+        np.asarray(drawn.outcome, dtype=float), _linear(1.0, w) * a + _linear(0.0, w) * (1 - a)
+    )
+
+
 # ---------------------------------------------------------------------- 11. callable and export
 
 

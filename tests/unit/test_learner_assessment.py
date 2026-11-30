@@ -60,6 +60,7 @@ def _fit(
     if method is not None:
         options["method"] = method
     options.setdefault("cross_fit", False)
+    options.setdefault("random_state", 1)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return (
@@ -68,7 +69,6 @@ def _fit(
             .estimate(
                 outcome_learner=LinearRegression() if outcome is None else outcome,
                 treatment_learner=LogisticRegression(),
-                random_state=1,
                 **options,
             )
         )
@@ -341,31 +341,32 @@ def test_a_slow_pipeline_drifts_by_its_closed_form() -> None:
 def test_the_implied_rate_needs_both_drifts_to_differ_from_zero(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The slow pipeline's share draws do not vary, so its intervals have width 0 and the rate
-    # is never read. Widths are set by hand: with both drifts outside their intervals the rate
-    # line appears (the control), and with Delta(1/4) inside its interval it does not.
+    # The slow pipeline's share draws do not vary, so both intervals have width 0 and exclude
+    # the nonzero drifts: the rate is read. Widths set by hand then put one drift at a time
+    # inside its interval, and the rate line goes.
     import cleverly.validation._learner_assessment as module
 
     fit = _shrinking_fit(1.0)
     plain = learner_assessment(fit, checks=("drift",), random_state=0)["drift"]
     half, quarter = abs(plain.values["delta_0.5"]), abs(plain.values["delta_0.25"])
     assert quarter > 1.5 * half > 0
+    assert plain.values["halfwidth_0.5"] < 1e-9 and "implied_rate_b" in plain.values
     original = module._interval
+    cut = (half + quarter) / 2
 
-    def widths(cut: float) -> Any:
+    def widths(wide_above: bool) -> Any:
         def interval(draws: Any, reference: float) -> tuple[float, float, float]:
             delta, _, sd = original(draws, reference)
-            return delta, (0.05 if abs(delta) < cut else 10.0 * abs(delta)), sd
+            wide = (abs(delta) > cut) == wide_above
+            return delta, (10.0 * abs(delta) if wide else 0.05), sd
 
         return interval
 
-    monkeypatch.setattr(module, "_interval", widths(np.inf))
-    both = learner_assessment(fit, checks=("drift",), random_state=0)["drift"]
-    assert "implied_rate_b" in both.values
-    monkeypatch.setattr(module, "_interval", widths((half + quarter) / 2))
-    one = learner_assessment(fit, checks=("drift",), random_state=0)["drift"]
-    assert "implied_rate_b" not in one.values
-    assert not any("rate b" in line for line in one.detail)
+    for wide_above in (True, False):  # Delta(1/4) inside, then Delta(1/2) inside
+        monkeypatch.setattr(module, "_interval", widths(wide_above))
+        drift = learner_assessment(fit, checks=("drift",), random_state=0)["drift"]
+        assert "implied_rate_b" not in drift.values
+        assert not any("rate b" in line for line in drift.detail)
 
 
 def test_drift_stops_at_the_declared_width() -> None:
@@ -812,10 +813,42 @@ def test_the_subsample_check_prints_each_rung_and_no_verdict() -> None:
     assert check.status == "ran" and check.flagged is None
     assert check.reading.startswith("No verdict: no registered study")
     assert "rho at fraction 0.7 (630 units)" in check.reading
-    assert "rho at fraction 0.223 (200 units) (small rung, nearer b/n -> 0)" in check.reading
+    # 200 of 900 units is more than a tenth, so the small rung makes no claim about the regime.
+    assert "rho at fraction 0.223 (200 units) (small rung):" in check.reading
+    assert "nearer b/n -> 0" not in check.reading
     assert "95% interval" in check.reading and ", p = " in check.reading
     assert "It cannot indicate bias." in check.reading
     assert "too few units" not in check.reading
+
+
+def test_the_small_rung_is_labelled_nearer_b_over_n_only_below_the_share(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The label follows refute's own share rule, so moving the share moves both together.
+    import importlib
+
+    monkeypatch.setattr(
+        importlib.import_module("cleverly.validation.refute"), "_SMALL_RUNG_SHARE", 0.3
+    )
+    fit = _fit(_frame(900), q_bounds=(-30.0, 30.0))
+    check = learner_assessment(fit, checks=("subsample",), random_state=0)["subsample"]
+    assert "(200 units) (small rung, nearer b/n -> 0):" in check.reading
+    assert "is nearer the b/n -> 0 regime" in check.reading
+
+
+def test_an_unset_seed_inherits_the_fit_and_is_recorded() -> None:
+    # A seeded fit repeats its readings without a seed; an unseeded fit records the seed it
+    # drew, and passing that seed back repeats them.
+    seeded = _fit(_frame(300), cross_fit=True, q_bounds=(-30.0, 30.0))
+    first = learner_assessment(seeded, checks=("drift",))
+    second = learner_assessment(seeded, checks=("drift",))
+    assert first.random_state == second.random_state == _fit_seed(seeded)
+    assert first["drift"].values == second["drift"].values
+    unseeded = _fit(_frame(300), cross_fit=True, q_bounds=(-30.0, 30.0), random_state=None)
+    drawn = learner_assessment(unseeded, checks=("drift",))
+    assert drawn.random_state is not None
+    again = learner_assessment(unseeded, checks=("drift",), random_state=drawn.random_state)
+    assert again["drift"].values == drawn["drift"].values
 
 
 def test_the_subsample_check_says_when_the_data_are_too_small_for_a_small_rung() -> None:

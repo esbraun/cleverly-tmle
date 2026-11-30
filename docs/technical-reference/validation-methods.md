@@ -716,6 +716,7 @@ status.
 | `stability` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared |
 | `modifier_stability` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared |
 | `targeting_curve` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared |
+| `learners` | runs with `checks=` | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable |
 
 The methods row lists the `method=` values of each family; in the `longitudinal` column `tmle` is
 `LTMLE`. A curve (`effect_modification`) rewrites three of its rows by the method that produced it
@@ -3668,10 +3669,13 @@ and `tests/unit/test_learner_assessment.py` hold the witnesses, with a mutation 
 **The subsample ladder.** A tuple `subset_fraction` refits at each fraction and reads the largest.
 `learners(checks=("subsample",))` uses `(0.7, (b + 0.5) / n)` with `b = max(200, ceil(n^(2/3)))`
 when `4b <= n`, and 0.7 alone otherwise (`_subsample_ladder.py`). The small rung reads the reported
-SE at `m = b`, where the subsample estimator is consistent whenever the estimator has a limit law
-and `b / n -> 0` (Politis and Romano, 1994); at 0.7 the reference also needs the variance to scale
-as `1 / m` between `m` and `n`. Each rung prints `rho` with the interval
-`rho * sqrt((R - 1) / chi^2_{R-1})` at its two quantiles.
+SE at `m = b`. The subsample estimator is consistent there whenever the estimator has a limit law
+and `b / n -> 0` (Politis and Romano, 1994), so the reading labels the rung nearer that regime only
+when `b <= 0.1 n`, from about `n = 2000`; below that the small rung is only a smaller fraction. At
+0.7 the reference also needs the variance to scale as `1 / m` between `m` and `n`. Each rung prints
+`rho` with the interval `rho * sqrt((R - 1) / chi^2_{R-1})` at its two quantiles and its p-value.
+Without a `random_state`, `learners()` uses the fit's own seed, or draws one for an unseeded fit,
+and records it on the assessment.
 
 #### Refuting a sample of the units
 

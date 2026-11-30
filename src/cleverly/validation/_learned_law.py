@@ -564,7 +564,9 @@ class LearnedLaw:
         Replaces the contrast of a binary arm: ``m(1, w) = m(0, w) + f(w)``, on the logit scale
         for a binary outcome. ``None`` keeps the fitted contrast.
     residuals : array-like or None, default=None
-        A user's own out-of-sample residual of each fitted row, for a callable outcome.
+        A user's own out-of-sample residual of each fitted row, for a callable outcome. A
+        generator that fits a learner ignores it and notes so, because its pool is indexed by
+        that learner's own fitted mean.
     epsilon : float, default=0.10
         The sibling share the bandwidth is chosen to reach.
     bandwidth : float or None, default=None
@@ -916,6 +918,14 @@ class FrozenLearnedLaw:
             else None
         )
         user_residuals = None if law.residuals is None else np.asarray(law.residuals, dtype=float)
+        if user_residuals is not None and not (
+            callable(outcome_learner) and not hasattr(outcome_learner, "fit")
+        ):
+            notes.append(
+                f"Generator {generator.name!r} fits a learner, so its residual pool holds that "
+                "learner's own out-of-fold residuals; residuals= applies to a callable outcome "
+                "only."
+            )
         for code in codes:
             members = np.flatnonzero(treatment == code)
             if callable(outcome_learner) and not hasattr(outcome_learner, "fit"):
@@ -929,12 +939,10 @@ class FrozenLearnedLaw:
                 model = _fit_learner(outcome_learner, covariates[members], outcome[members], task)
                 models[code] = model
                 fitted_mean = _predict(model, covariates[members], task)
-                residuals = (
-                    user_residuals[members]
-                    if user_residuals is not None
-                    else _out_of_fold_residuals(
-                        outcome_learner, covariates[members], outcome[members], task, rng
-                    )
+                # A pool is indexed by this model's own fitted mean, so it carries this model's
+                # own out-of-fold residuals; ``residuals=`` belongs to a callable outcome only.
+                residuals = _out_of_fold_residuals(
+                    outcome_learner, covariates[members], outcome[members], task, rng
                 )
             if pools is not None:
                 pools[code] = _Pool.build(fitted_mean, residuals, members)
