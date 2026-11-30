@@ -187,6 +187,8 @@ ep-assessment
 ep-cate
 ep-crr
 learned-regimen-ltmle
+learned-regimen-ltmle-three-node
+learned-regimen-ltmle-three-node-adaptive
 learned-rule-arms
 learned-rule-compositions
 learned-rule-contrast

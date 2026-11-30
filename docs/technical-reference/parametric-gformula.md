@@ -319,7 +319,7 @@ caveat. `TestOrderAndNodeOne` checks that the simulation uses the order of the f
 | `hazard_learner=` | the template of every hazard model of a survival outcome |
 | `treatment_learner=` | the natural-treatment models and the diagnostic mechanism |
 | `random_state=` | seeds the simulation. A fit repeats exactly |
-| `reference=`, `horizons=`, `alpha_sig=`, `simultaneous=`, `n_multiplier=`, `multiplier_kind=`, `band_scale=`, `band_reference=`, `n_bootstrap=`, `bootstrap_resampling=`, `learner_folds=`, `n_jobs=`, `run_id=` | as for the [sequential baselines](sequential-baselines.md#settings) |
+| `reference=`, `horizons=`, `alpha_sig=`, `simultaneous=`, `n_multiplier=`, `multiplier_kind=`, `band_scale=`, `band_reference=`, `n_bootstrap=`, `bootstrap_resampling=`, `learner_folds=`, `n_jobs=`, `run_id=`, `keep_learners=` | as for the [sequential baselines](sequential-baselines.md#settings) |
 
 The default learner library is a `GLM`. A `GLM` family other than `"auto"` is refused, because the
 fit chooses the family of each model from its response.

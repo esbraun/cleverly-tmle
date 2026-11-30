@@ -44,12 +44,14 @@ class LearnerKey:
         The intermediate level of a nuisance fit per level.
     regimen : str or None, default=None
         The regimen of a nuisance fit per regimen.
-    cause : int or None, default=None
-        The cause of a competing-risks hazard.
+    cause : str or None, default=None
+        The cause label of a competing-risks regression or hazard.
     horizon : int or None, default=None
         The horizon of a nuisance fit per horizon.
     component : str or None, default=None
-        The dose component of a vector treatment, or ``"cells"`` for its cell classifier.
+        The dose component of a vector treatment, ``"cells"`` for its cell classifier, the
+        tuned component of a joint policy, a structural nested mean's factor, or the
+        covariate a g-formula model draws.
     stratum : str or None, default=None
         The baseline stratum of a nuisance fit per stratum, such as a tuned cap's tuner.
     round : int or None, default=None
@@ -58,7 +60,8 @@ class LearnerKey:
     term : int or None, default=None
         The basis term of a reduced regression weighted by each term of a projection.
     scope : str or None, default=None
-        Tells apart two fits of one nuisance on the same rows, such as ``"training-fold"``.
+        Tells apart two fits of one nuisance on the same rows: ``"training-fold"`` for an
+        outer fold's own mechanism, ``"g-formula"`` for a parametric g-formula's models.
     """
 
     nuisance: str
@@ -66,7 +69,7 @@ class LearnerKey:
     arm: float | None = None
     level: float | None = None
     regimen: str | None = None
-    cause: int | None = None
+    cause: str | None = None
     horizon: int | None = None
     component: str | None = None
     stratum: str | None = None

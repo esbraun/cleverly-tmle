@@ -6665,8 +6665,9 @@ def _long_horizon_rows() -> tuple[SupportRow, ...]:
 #: the sequential baselines (``G28``), the parametric g-formula (``G29``), repeated-outcome
 #: ``IPSI`` (``G37``), the continuous-dose price and tuned-cap rows (``G39`` to ``G41``), the
 #: structural nested mean model (``G42``), the categorical tilt (``G43``) and the long-horizon
-#: studies of ``LTMLE`` and ``SDR`` at three to five decisions (``G46``) and the learned two-node
-#: regimen (``G47``), the eliminated competing event (``G48``), separable effects (``G49``),
+#: studies of ``LTMLE`` and ``SDR`` at three to five decisions (``G46``) and the learned regimens
+#: at two and three nodes (``G47``, ``G66``), the eliminated competing event (``G48``), separable
+#: effects (``G49``),
 #: collaborative TMLE of a risk curve (``G50``), the drift-corrected survival TMLE (``G51``),
 #: the working model over the hazard curve (``G60``), a modified treatment policy on the
 #: hazard path (``G61``), hazards with a treatment at several nodes (``G62``) and hazards with
@@ -6674,14 +6675,21 @@ def _long_horizon_rows() -> tuple[SupportRow, ...]:
 #: (``G63``).
 #:
 def _learned_regimen_rows() -> tuple[SupportRow, ...]:
-    """The learned two-node regimen of ``learned-regimen-ltmle`` (X11 (b), X11 PR K): ``G47``.
+    """The learned regimens of ``learned-regimen-ltmle`` (X11 (b), X11 PR K): ``G47`` at two nodes,
+    and of ``learned-regimen-ltmle-three-node`` (X11 (b2)(1)): ``G66`` at three.
 
     The row keys the regimen kind ``learned`` on the cross-fitted censored two-node fit with
     every option at its default. It was added because every declared verdict passed: the
     primary tests (bias leg, coverage floor, SE sanity), ``interval_calibration`` (the positive
     and both controls), ``conservative_coverage`` (the positive and its control),
     ``targeting_necessity`` (both labels) and ``fold_locality``. The numbers are the committed
-    results (``tests/canonical/learned_regimen_ltmle``).
+    results (``tests/canonical/learned_regimen_ltmle``). ``G66`` was added on the same rule, every
+    declared verdict of the three-node study passing, and its numbers are that study's committed
+    results (``tests/canonical/learned_regimen_ltmle_three_node``). Its evidence also holds
+    ``learned-regimen-ltmle-three-node-adaptive``, the same fit with every nuisance a data-adaptive
+    sieve, added on the same rule (its primary tests and ``interval_calibration``, the positive and
+    both controls, passing); its numbers are that study's committed results
+    (``tests/canonical/learned_regimen_ltmle_three_node_adaptive``).
     """
     return (
         long_row(
@@ -6721,8 +6729,77 @@ def _learned_regimen_rows() -> tuple[SupportRow, ...]:
                 "A continuous outcome with q_bounds=, declared node bounds, ratio_trim=, an "
                 "uncensored panel and a known mechanism are keyed apart and read experimental; a "
                 "stopping rule is keyed apart and reads experimental. More than two "
-                "nodes, repeats above 1, n_folds=1, weights and clusters refuse. No comparator: "
+                "nodes are keyed apart (G66 at three); repeats above 1, n_folds=1, weights and "
+                "clusters refuse. "
+                "No comparator: "
                 "no maintained package fits a learned two-node regimen by cross-validated TMLE.",
+            ],
+        ),
+        long_row(
+            "G66",
+            ["learned-regimen-ltmle-three-node", "learned-regimen-ltmle-three-node-adaptive"],
+            regimens=("learned",),
+            splitting=("cross_fitted",),
+            treatment=("2", "2", "2"),
+            cells=["three_node", "squared_w1_three_node", "adaptive_three_node"],
+            # Roadmap: X11 (b2)(1).
+            limits=[
+                "The interval targets the stacked value of the fit's own learned rule "
+                "sequences, sum_v (n_v / n) Psi_{d_nv}(P_0), not the value of the optimal "
+                "sequence.",
+                "The study measures one law at n = 3,200 with ten folds, three binary treatment "
+                "nodes, censoring at each node and an end-of-study binary outcome. Neither n nor "
+                "the fold count is in the key, so another n, another fold count or another "
+                "three-node law reads supported and rests on the theory alone. Four or more "
+                "nodes match no row and read experimental.",
+                "In the parent study's cells the treatment and censoring models are correct "
+                "main-terms logistic models, and coverage rests on them: the curve omits the "
+                "treatment mechanism's term and is conservative when they are correct. A "
+                "misspecified treatment or censoring model is not measured. The rules were "
+                "learned with a cubic basis at nodes 1 and 2 and a logistic regression at node "
+                "3; these are the learners the pass was measured with, not a claim about any "
+                "other learner.",
+                "The adaptive study fits every nuisance with a sieve whose basis grows with the "
+                "fitting rows: a logistic sieve (splines in W1, binary main terms and pairwise "
+                "products) for the node-3 regression and the treatment and censoring models, a "
+                "ridge sieve (splines in W1 crossed with the binary products) at nodes 1 and 2. "
+                "The logistic sieve's class contains the law's treatment and censoring "
+                "mechanisms, so its error is near-parametric with a larger constant: the median "
+                "log error of the cumulative treatment-and-censoring weight is 0.040, 0.089 and "
+                "0.142 at nodes 1 to 3, against 0.024, 0.052 and 0.077 for the correct "
+                "parametric models. The estimator's own outcome regressions are approximations "
+                "there, since their targets jump where the fold rules switch. Its calibration "
+                "positive reads SE ratio 0.966 (99% interval 0.947 to 0.986) and coverage 0.946 "
+                "(8,400 draws); the reported interval holds the truth above it on 3.3% of draws "
+                "and below it on 2.1%, and the identity-scale Wald interval would cover 0.940 "
+                "(2.1% above, 3.9% below). Its primary cell reads coverage 0.953 and SE ratio "
+                "1.026 (1,200 draws), and the calibration controls read SE ratios 0.773 and "
+                "0.734. These are the learners the pass was measured with: the interval is not "
+                "shown calibrated for adaptive learners in general, and a treatment or censoring "
+                "learner that is not a likelihood sieve over a class holding the truth (a forest "
+                "or a booster) was not measured.",
+                "The primary cell reads coverage 0.943 and SE ratio 0.997 (1,200 draws). The "
+                "calibration positive reads SE ratio 1.000 (99% interval 0.978 to 1.022) and "
+                "coverage 0.954 (7,200 draws), and its controls read SE ratios 0.800 and 0.734.",
+                "Every fit raises SparseInfluenceWarning (Kish size about 25 to 60 at n = "
+                "3,200; influence-curve kurtosis about 90 and skewness about -8). The validated "
+                "interval is the reported range-logit one; an identity-scale or one-sided use "
+                "of the SE is not covered. The calibration positive misses below on 2.6% and "
+                "above on 2.0% of draws; the identity-scale Wald interval would miss on 1.4% and "
+                "4.0%. The SE x 0.80 controls read the symmetric Wald interval.",
+                "A misspecified pseudo-outcome learner on (W1^2, W2) at nodes 1 and 2, with g "
+                "correct, claims coverage only: coverage 0.943 over 4,800 draws, against a "
+                "control at 0.871.",
+                "Targeting removes the plug-in's bias for that misspecified learner (a limit "
+                "bias, untargeted bias 0.114) and for the declared learners (a finite-sample "
+                "bias at n = 3,200, untargeted bias 0.017).",
+                "A learner whose limit rule has no margin gives a non-regular target, and its "
+                "interval under-covers; no cell measures that regime. The fold-locality control "
+                "(rules learned on the rows that evaluate them) reads bias 0.120, so the "
+                "instrument resolves in-sample rule learning.",
+                "The compositions keyed apart at two nodes are keyed apart here too and read "
+                "experimental or refuse alike. No comparator: no maintained package fits a "
+                "learned multi-node regimen by cross-validated TMLE.",
             ],
         ),
     )
@@ -7631,10 +7708,12 @@ def _x76_markov_rows() -> tuple[SupportRow, ...]:
     )
 
 
-#: A learned two-node regimen (``LearnedRegimen``, X11 (b)) keys the regimen kind ``learned``.
-#: The row ``G47`` of the ``learned-regimen-ltmle`` study covers the cross-fitted censored
-#: two-node fit with every option at its default; every other composition of that kind matches
-#: no row and reads experimental.
+#: A learned regimen (``LearnedRegimen``, X11 (b) and (b2)) keys the regimen kind ``learned``,
+#: and its node count is the length of the treatment axis. The row ``G47`` of the
+#: ``learned-regimen-ltmle`` study covers the cross-fitted censored two-node fit with every
+#: option at its default, and ``G66`` of ``learned-regimen-ltmle-three-node`` the same fit at
+#: three nodes; every other composition of that kind, four or more nodes included, matches no
+#: row and reads experimental.
 LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
     (
         *_long_rows(),
@@ -8072,14 +8151,16 @@ FAMILY_THEORY: Final[Mapping[str, TheoryAnchor]] = {
         "tests/discrete_law_point_survival.py",
         "tests/unit/test_separable_effects_law.py",
     ),
-    # X11 (b): with each fold's rule pair held fixed the learned fit is the known
-    # ``DynamicRegimen`` fit bit for bit, so the dynamic-rule oracle covers it fold by fold.
+    # X11 (b), (b2): with each fold's rules held fixed the learned fit is the known
+    # ``DynamicRegimen`` fit bit for bit, so the dynamic-rule oracle covers it fold by fold at
+    # two nodes; at three the K-node witnesses tie it to the known fit and a longhand.
     "learned": _anchor(
-        "a learned two-node regimen (`LearnedRegimen`), the stacked value "
+        "a learned regimen (`LearnedRegimen`) at two or more nodes, the stacked value "
         "$\\sum_v (n_v/n)\\Psi_{d_{nv}}$",
         "tests/discrete_law_longitudinal.py",
         "tests/unit/test_influence_gateaux_longitudinal.py",
         "tests/unit/test_longitudinal_learned_regimen.py",
+        "tests/unit/test_longitudinal_learned_regimen_k.py",
     ),
 }
 
