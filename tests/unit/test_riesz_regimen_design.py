@@ -411,8 +411,8 @@ def test_the_declared_r_is_the_sized_one() -> None:
 
 
 #: The calibration family's probability on the empirical leg (plan 5.1): below 0.95 up to the
-#: 40,000 ceiling, as for the freeze-1 studies, so a decline of the control-variate leg cannot
-#: be re-sized.
+#: 40,000 ceiling, as for the freeze-1 studies. The owner adopted the control-variate leg
+#: (2026-11-30); the empirical leg is reported beside it.
 EMPIRICAL_FAMILY = {3_200: 0.055, 12_000: 0.284, 40_000: 0.463}
 
 
