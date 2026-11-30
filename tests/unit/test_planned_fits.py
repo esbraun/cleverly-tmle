@@ -786,6 +786,7 @@ VARIANT_ROUTES: dict[
     "iptw_cross_fit": (AdaptiveIPTW, _iptw(), _linear_frame, COLUMNS, {}),
     "iptw_at_max_iter": (AdaptiveIPTW, _iptw(tol=0.0, max_iter=2), _linear_frame, COLUMNS, {}),
     "iptw_in_sample": (AdaptiveIPTW, _iptw(cross_fit=False), _linear_frame, COLUMNS, {}),
+    "iptw_repeats": (AdaptiveIPTW, _iptw(repeats=2), _linear_frame, COLUMNS, {}),
     "iptw_reduced_learner": (
         AdaptiveIPTW,
         lambda: {
@@ -819,6 +820,13 @@ VARIANT_ROUTES: dict[
     "iptw_known_mechanism": (
         AdaptiveIPTW,
         _iptw(),
+        lambda: _known_weighted()[0],
+        {**_known_weighted()[1], "mechanism_law": "target"},
+        {},
+    ),
+    "iptw_known_mechanism_repeats": (
+        AdaptiveIPTW,
+        _iptw(repeats=2),
         lambda: _known_weighted()[0],
         {**_known_weighted()[1], "mechanism_law": "target"},
         {},
@@ -888,6 +896,13 @@ def test_the_reduced_learners_fall_back_to_the_primary_fields() -> None:
         "reduced_treatment_learner",
         "reduced_mechanism_residual_learner",
     } <= roles
+
+
+def test_a_repeated_adaptive_iptw_preview_counts_every_draw() -> None:
+    """Each draw refits the leave-two-folds-out mechanisms and the reduced regressions."""
+    single, repeated = _variant("iptw_cross_fit").plan, _variant("iptw_repeats").plan
+    assert dict(repeated.multipliers)["repeats"] == 2
+    assert repeated.total_fits == 2 * single.total_fits
 
 
 def test_the_adaptive_iptw_update_cap_is_reached() -> None:

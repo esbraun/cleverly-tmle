@@ -671,6 +671,18 @@ def targeting_displacement(record: StudyRecord) -> float:
     return float(necessity.threshold)
 
 
+def repeat_stability_gated(record: StudyRecord) -> bool:
+    """Whether a study's ``repeat_stability`` cells carry a verdict, by their declared roles.
+
+    The X79 studies gate the family against a declared boundary.  ``adaptive-iptw-repeats``
+    declares every cell of it a diagnostic, which reports the spread ratio and declares no
+    boundary.
+    """
+    cells = record.properties().declared_cells()
+    roles = {cell.role for cell in cells if cell.property == "repeat_stability"}
+    return bool(roles - {property_verdicts.DIAGNOSTIC_ROLE})
+
+
 def thresholds(record: StudyRecord) -> dict[str, float]:
     """Every *declared* number a study's prose may quote, under the name it is declared as.
 
@@ -741,7 +753,7 @@ def thresholds(record: StudyRecord) -> dict[str, float]:
         # and genuinely live in one module.  ``test_method_evidence`` reads it the same way,
         # so the two cannot come to disagree about which module owns it.
         declared["margin:selector_rmse_ratio"] = record.properties().SELECTOR_RMSE_RATIO
-    if "repeat_stability" in record.property_cells:
+    if "repeat_stability" in record.property_cells and repeat_stability_gated(record):
         declared["margin:repeat_spread_ratio"] = record.properties().MAX_REPEAT_SPREAD_RATIO
     # Off the declared cells, like the three blocks above, rather than off ``hasattr`` on the
     # module.  A duck-typed guard publishes a threshold because a constant happens to be
