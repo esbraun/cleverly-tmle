@@ -202,6 +202,10 @@ CURRENT: dict[str, str] = {
     # Regenerated in full at 0.2.9 with the sanity phase at 1,000 replications (Fix-7 part D).
     "refuter-calibration-longitudinal": "regenerated under the shipped intervals (Fix-7 part D)",
     "refuter-calibration-point": "regenerated under the shipped intervals (Fix-7 part D)",
+    # R1: each row reads the ``riesz_tmle`` estimate's reported interval at its run.
+    "riesz-point": "run under the shipped intervals (R1 declared run at 1c9b0202)",
+    "riesz-regimen": "run under the shipped intervals (R1 declared run at a6f56b3a)",
+    "riesz-weak-overlap": "run under the shipped intervals (R1 declared run at 8a03c449)",
 }
 
 #: Why a study holds no verdict the shipped intervals move, for each study whose screen row
