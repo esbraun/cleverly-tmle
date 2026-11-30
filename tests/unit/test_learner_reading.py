@@ -40,6 +40,8 @@ from cleverly._support import (
     donsker,
     learner_family,
     nuisance_class,
+    nuisance_family,
+    registered_rows,
 )
 from cleverly.learners import GLM, SuperLearner
 from cleverly.survival import CoxHazard
@@ -78,11 +80,21 @@ class _SubclassedLinear(LinearRegression):
         (make_pipeline(PolynomialFeatures(2), LogisticRegression()), "donsker"),
         (make_pipeline(StandardScaler(), SplineTransformer(), RidgeCV()), "donsker"),
         (SuperLearner(library=[LinearRegression(), LassoCV()]), "donsker"),
+        (
+            SuperLearner(library=[LinearRegression(), SuperLearner(library=[RidgeCV()])]),
+            "donsker",
+        ),
         ((CoxHazard("main"), StratifiedNelsonAalen()), "donsker"),
         (_KnownDensity(), "known"),
         (None, "adaptive"),
         (SuperLearner(), "adaptive"),
         (SuperLearner(library=[LinearRegression(), RandomForestRegressor()]), "adaptive"),
+        (
+            SuperLearner(
+                library=[LinearRegression(), SuperLearner(library=[RandomForestRegressor()])]
+            ),
+            "adaptive",
+        ),
         (RandomForestRegressor(), "adaptive"),
         (GradientBoostingRegressor(), "adaptive"),
         (HistGradientBoostingClassifier(), "adaptive"),
@@ -143,3 +155,23 @@ def test_the_bin_reading() -> None:
     assert density_bins_reading(SimpleNamespace(density_bins=None)) == "rule"
     assert density_bins_reading(SimpleNamespace(density_bins=40)) == 40
     assert density_bins_reading(SimpleNamespace()) == "rule"
+
+
+def test_the_few_cluster_reading_stays_frozen() -> None:
+    """The ``t``-tier reader keeps its own list: widening the Donsker reading does not move it."""
+    for learner in (
+        LassoCV(),
+        make_pipeline(StandardScaler(), SplineTransformer(), LinearRegression()),
+    ):
+        assert donsker(learner)
+        assert nuisance_family(learner) == "adaptive"
+    assert nuisance_family(make_pipeline(PolynomialFeatures(2), LinearRegression())) == (
+        "parametric"
+    )
+
+
+def test_only_the_g29_rows_stack_a_learner_score() -> None:
+    """No other row names a learner (X129): ``stacked_score_learners`` is the G29 jackknife's."""
+    stacked = {row.id for row in registered_rows() if row.stacked_score_learners}
+    assert stacked
+    assert all(row_id.startswith("G29.") for row_id in stacked), sorted(stacked)

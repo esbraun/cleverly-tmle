@@ -265,13 +265,15 @@ The package reads one property of a learner, whether its class is Donsker
 | value | the learner |
 | --- | --- |
 | `parametric` | exactly `LogisticRegression`, `LinearRegression` or `GLM`, or a class that declares `cleverly_learner_family = "parametric"`: a fit that solves a regular score equation |
-| `donsker` | a penalized or penalty-selecting generalized linear model on a fixed design (`LassoCV`, `RidgeCV`, `LogisticRegressionCV`, `ElasticNetCV` and their kin, `L1Logistic`, `ParametricMechanism`, `ParametricOutcome`), a `Pipeline` of fixed-basis transforms (`SplineTransformer` among them) before a parametric or Donsker step, a `SuperLearner` or tuple whose members all read `parametric` or `donsker`, or a class that declares `cleverly_learner_family = "donsker"` |
+| `donsker` | a penalized or penalty-selecting generalized linear model on a fixed design (`LassoCV`, `RidgeCV`, `LogisticRegressionCV`, `ElasticNetCV` and their kin, `L1Logistic`, `ParametricMechanism`, `ParametricOutcome`), a `Pipeline` of fixed-basis transforms (`SplineTransformer` among them) before a parametric or Donsker step, a `SuperLearner` or tuple whose members all read `parametric`, `donsker` or `known`, or a class that declares `cleverly_learner_family = "donsker"` |
 | `known` | a class that declares `cleverly_learner_family = "known"` or `cleverly_density = "known"`, so it returns the law's exact function |
 | `adaptive` | every other learner, the default library included |
 
-A fixed-dimension linear class with bounded coefficients is Donsker, and so is a finite union or
-convex hull of Donsker classes (van der Vaart and Wellner 1996, Sections 2.6 and 2.10). Selection
-among finitely many such candidates keeps the class. The value is read from the class or a declared
+A fixed-dimension linear class with bounded coefficients is Donsker, and so is a finite union of
+Donsker classes, or a Lipschitz map of finitely many with bounded weights: the Super Learner's
+convex, non-negative least-squares and logit-scale combinations are each one (van der Vaart and
+Wellner 1996, Sections 2.6 and 2.10). Selection among finitely many such candidates keeps the
+class. The value is read from the class or a declared
 marker, never from a measurement of the learner. The library does not certify nuisance learners:
 the analyst judges the rate condition on their own data. Two readers use the value. A theory gate
 reads whether the class is `donsker` (`donsker()`), and the stacked-score sites read only whether

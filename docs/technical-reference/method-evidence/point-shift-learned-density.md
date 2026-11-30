@@ -94,13 +94,13 @@ published under `reporting` with the owner `X121-learned-density-finite-sample`.
 Every primary verdict and every `interval_calibration` verdict of the cross-fitted arm passed, and
 all six controls failed as designed, so the reading added the support row
 `T-point-shift-learned-density`. A cross-fitted density-route fit on a bounded continuous outcome
-whose density learner has exactly the measured booster's settings, on 40 bins, now reads
-`supported`. The declaration pinned only the booster class; the row was narrowed before
-registration to the settings and bin count measured, because a cross-fitted default booster
-matched the class and its SE is several times its spread in the probe of the
+with any learned density on 40 bins now reads `supported`. The row names no learner (X129): the
+analyst brings the density learner and checks it. Its limits name the regularized booster the
+study measured, and state that the cross-fitted default booster's mean SE ran 3.91 times its
+empirical SD in the probe of the
 [modified treatment policies](../point-treatment-tmle.md#modified-treatment-policies) reference.
-Narrowing licenses less and moves no verdict. One primary cell of the in-sample learned arm is
-red: the `+1.0` contrast covers 0.8967 with an SE ratio of 0.8025. No fit failed.
+One primary cell of the in-sample learned arm is red: the `+1.0` contrast covers 0.8967 with an
+SE ratio of 0.8025. No fit failed.
 
 | reading | value | source |
 | --- | --- | --- |
@@ -144,9 +144,10 @@ quarter too short on each contrast.
 The readings do not show the items in this list.
 
 - An in-sample learned density. It adds no row and reads `experimental`.
-- Another law, sample size, outcome learner or policy kind. The row pins the density learner, its
-  settings and the bin count, and reads none of these, so such a fit can read `supported` on the
-  strength of this one law; the study's outcome model was correct for the law.
+- Another law, sample size, density learner, outcome learner or policy kind. The row reads only
+  that the density is learned on 40 bins, so such a fit can read `supported` on the strength of
+  this one law. The study's outcome model was correct for the law, and its default booster's mean
+  SE ran 3.91 times its empirical SD.
 - A cross-fitted fit without a declared outcome range. The study declared it from the law, which
   real data do not supply.
 - Other policy kinds than additive shifts, with or without a cap.
@@ -255,7 +256,7 @@ module, which the design test recomputes.
 | --- | --- |
 | There is no cross-implementation evidence | No external package fits this estimator with this density learner. The row rests on accuracy against the known truth and on the calibration cells |
 | One law and one sample size | The study fits `shift_dgp()` at n = 3,000 only. The support key holds neither, so a cross-fitted fit of another law or size with the same booster settings also reads `supported` |
-| One booster setting and one bin count | The row pins the regularized `HistGradientBoostingClassifier`, every setting but its seed, and 40 bins, so another learner, setting or bin count reads `experimental`. The default booster, cross-fitted with a `HistGradientBoostingRegressor` outcome learner, gave an SE about four times the empirical SD in the probe of the [modified treatment policies](../point-treatment-tmle.md#modified-treatment-policies) reference |
+| One booster and one bin count | The study measures one regularized `HistGradientBoostingClassifier` on 40 bins. The row reads only a learned density on 40 bins, so another learner on 40 bins also reads `supported`, and the analyst checks it. The default booster, cross-fitted with a `HistGradientBoostingRegressor` outcome learner, gave a mean SE 3.91 times the empirical SD in the probe of the [modified treatment policies](../point-treatment-tmle.md#modified-treatment-policies) reference |
 | One outcome learner and one policy kind | The study's degree-2 least-squares outcome model is correct for the law, and its policies are additive shifts. The row reads neither the outcome learner nor the policy kind, so a fit with a flexible outcome learner or a multiplicative or piecewise policy matches it on this evidence alone |
 | The outcome range was declared from the law | A cross-fitted fit of a continuous outcome needs `q_bounds`. On real data the range is the analyst's declaration, and an outcome outside it refuses the fit |
 | An in-sample learned density is not covered | Its interval is narrow on every contrast and covers 0.8967 for the `+1.0` shift. Such a fit reads `experimental`, and the red cell stays published under `reporting` |

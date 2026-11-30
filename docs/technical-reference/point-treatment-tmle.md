@@ -2131,19 +2131,22 @@ need not converge there, so C3a can fail. A misspecified outcome model whose lim
 nonzero almost everywhere can restore it. No data check confirms C5a, so the support label
 carries it.
 
-Under the in-sample scheme only, the support key
-reads the family of each learner the fit uses (`outcome_learner_family`,
-`treatment_learner_family`, which is `known` under `treatment_probabilities=`, and
-`rule_learner_family` for a rule learner). Each reads `donsker` when the learner's class is
-Donsker by `nuisance_class` (a parametric or penalized generalized linear model on a fixed
-design, a fixed-basis `Pipeline` before one, a fixed library of them, or a class that declares
-`cleverly_learner_family = "donsker"`), and it meets C5a. Every other learner reads `adaptive`
-([nuisance learners](nuisance-learners.md) lists the classes). A fixed or scheduled EP sieve
-reads `donsker`; a sieve whose size is chosen by cross-validation grows with n and reads
-`adaptive`. An adaptive in-sample fit reads experimental with
-a condition that names its adaptive learners, and it warns (`InSampleLearnerWarning`) that the
-interval needs a Donsker class and that cross-fitting removes that condition. Cross-fitted learned-rule keys hold no
-family, so the rows of the cross-fitted studies keep matching their fits.
+Under the in-sample scheme only, the support key reads the family of each learner the fit uses
+(`outcome_learner_family`, `treatment_learner_family`, which is `known` under
+`treatment_probabilities=`, and `rule_learner_family` for a rule learner). Each reads `donsker`
+when the learner's class is Donsker by `nuisance_class` (a parametric or penalized generalized
+linear model on a fixed design, a fixed-basis `Pipeline` before one, a fixed library of them, or a
+class that declares `cleverly_learner_family = "donsker"`), and it meets C5a. Every other learner
+reads `adaptive` ([nuisance learners](nuisance-learners.md) lists the classes).
+
+An EP sieve of fixed size is a fixed-dimension class and reads `donsker`. A size scheduled before
+the fit is a non-random sieve that meets C5a when its dimension $k_n$ grows slowly enough (roughly
+$\delta_n \sqrt{k_n \log n} \to 0$, with $\delta_n$ the fit's $L^2$ rate), and reads `donsker`
+too. A size chosen by cross-validation is selected from the outcome and reads `adaptive`. An
+adaptive in-sample fit reads experimental with a condition that names its adaptive learners, and
+it warns (`InSampleLearnerWarning`) that the interval needs a Donsker class and that
+cross-fitting removes that condition. Cross-fitted learned-rule keys hold no family, so the rows
+of the cross-fitted studies keep matching their fits.
 
 The [in-sample study](method-evidence/learned-rule-in-sample.md) calibrates the plug-in rule with
 a parametric outcome learner and a parametric treatment learner at n = 2,000, on a correctly

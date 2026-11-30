@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 import numpy as np
 
 from .._refusal import NO_ALTERNATIVE, RefusalReason
-from .._support import Support
+from .._support import Support, donsker
 from .._typing import FloatArray, IntArray
 from .._warnings import suppressed as _suppressed
 from .._warnings import warn as _warn
@@ -1782,6 +1782,8 @@ class ContinuousSurvivalTMLE:
         J = len(initial.causes)
         restricted = self.restricted_horizons
 
+        nuisances_donsker = donsker((*self.hazard_library, *self.censoring_library))
+
         def support(scale: str, q: int, relative_sd: float) -> Support:
             return continuous_survival_support(
                 scale=scale,
@@ -1795,6 +1797,7 @@ class ContinuousSurvivalTMLE:
                 variance_rel_sd=relative_sd,
                 past_last_time=bool(restricted) and max(restricted) > max(self.horizons),
                 jump_bound_pairs=bounded_pairs,
+                donsker_nuisances=nuisances_donsker,
             )
 
         estimates, covariance = build_estimates(

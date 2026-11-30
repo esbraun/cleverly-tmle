@@ -129,6 +129,12 @@ LONGITUDINAL_LIMITS: Final[tuple[str, ...]] = (
     "causes and censoring that depend on both, in continuous time and on whole days, n = "
     "1,000, the default libraries cross-fitted, always and never treat and one rule (treat "
     "when the covariate is 1), with three target times fitted jointly.",
+    "The label does not read the hazard, intensity, censoring or treatment learners. The risk "
+    "is consistent when the cause hazards, visit intensity and continuation are consistent, or "
+    "when the treatment and censoring models together are, and the interval needs the product "
+    "of their errors to be o(n^-1/2). With the outcome side wrong the study's 12 rows passed; "
+    "with both sides wrong it measured a standardized bias of up to 0.84 SD and coverage down "
+    "to 0.849 (reported, not gated).",
 )
 
 #: The support of a smooth function and a band: no study measures them.

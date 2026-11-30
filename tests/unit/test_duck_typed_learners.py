@@ -21,7 +21,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 from cleverly.estimators import DRTMLE, TMLE, AdaptiveIPTW
 from cleverly.exceptions import CapabilityError
 from cleverly.interventions import LearnedRule
-from cleverly.learners import SuperLearner
+from cleverly.learners import GLM, SuperLearner
 from cleverly.learners._fitting import estimator_type
 
 pytestmark = pytest.mark.xdist_group("duck_typed_learners")
@@ -92,6 +92,12 @@ def test_sklearn_cannot_read_the_duck_learners_and_cleverly_can() -> None:
     assert estimator_type(LinearRegression()) == "regressor"
 
 
+def test_a_learner_of_either_task_reads_neither() -> None:
+    """``GLM`` and ``SuperLearner`` have ``predict_proba`` and serve either task."""
+    assert estimator_type(GLM()) is None
+    assert estimator_type(SuperLearner()) is None
+
+
 @pytest.mark.parametrize("cross_fit", [True, False])
 @pytest.mark.parametrize("outcome", [DuckRegressor, DuckClassifier])
 def test_tmle_fits_with_duck_learners(cross_fit: bool, outcome: type) -> None:
@@ -109,6 +115,27 @@ def test_tmle_fits_with_duck_learners(cross_fit: bool, outcome: type) -> None:
             outcome_learner=reference,
             treatment_learner=LogisticRegression(),
             cross_fit=cross_fit,
+            random_state=1,
+        )
+    )
+    assert duck.estimates["ate"].psi == pytest.approx(plain.estimates["ate"].psi, abs=1e-6)
+
+
+def test_a_screened_duck_treatment_learner_fits() -> None:
+    """Screening puts the learner behind a mask in a pipeline, which reads its fitted state."""
+    duck = _fit(
+        TMLE(
+            outcome_learner=DuckRegressor(),
+            treatment_learner=DuckClassifier(),
+            screen_treatment=True,
+            random_state=1,
+        )
+    )
+    plain = _fit(
+        TMLE(
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            screen_treatment=True,
             random_state=1,
         )
     )

@@ -45,7 +45,10 @@ def estimator_type(learner: Any) -> Literal["classifier", "regressor"] | None:
     from :class:`sklearn.base.BaseEstimator` define; on any other learner that implements the
     estimator protocol (``fit``, ``predict`` or ``predict_proba``, ``get_params`` and
     ``set_params``) it raises. Such a learner is read from its ``_estimator_type`` attribute
-    when it sets one, and otherwise as a classifier exactly when it has ``predict_proba``.
+    when it sets one, and otherwise as a classifier exactly when it has ``predict_proba``. A
+    :class:`~sklearn.base.BaseEstimator` subclass whose tags declare neither type reads as
+    neither, ``predict_proba`` or not, because a learner that serves either task (``GLM``,
+    ``SuperLearner``) is one.
 
     Parameters
     ----------
@@ -71,6 +74,8 @@ def estimator_type(learner: Any) -> Literal["classifier", "regressor"] | None:
             return "classifier"
         if is_regressor(learner):
             return "regressor"
+        # A tagged learner that declares neither type stays neither: cleverly's own GLM and
+        # SuperLearner have predict_proba and serve either task.
         return None
     except AttributeError:
         declared = getattr(learner, "_estimator_type", None)

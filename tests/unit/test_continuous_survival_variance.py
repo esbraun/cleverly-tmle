@@ -32,6 +32,7 @@ from cleverly.survival._targeting import (
     predictable_covariance,
     restricted_weights,
 )
+from cleverly.survival.cox import StratifiedNelsonAalen
 from cleverly.survival.result import continuous_survival_support
 from tests.unit.test_continuous_survival import _arrays, _problem, _sample
 
@@ -402,6 +403,52 @@ def test_an_in_sample_fit_reads_supported_only_in_the_variance_studys_cell() -> 
     assert "targets a restricted horizon" in horizon.reason
     assert support(scale="ratio").label == "experimental"
     assert support(event_share=0.3).label == "experimental"
+
+
+def test_an_in_sample_fit_with_an_adaptive_hazard_library_reads_experimental() -> None:
+    """X129: in sample, the remainder vanishes only for a Donsker class; out of fold it is free."""
+    values: dict[str, Any] = {
+        "scale": "level",
+        "event_share": 0.6,
+        "n": result_module.IN_SAMPLE_N,
+        "causes": 2,
+        "settings": result_module.MEASURED_DEFAULTS,
+        "variance_rel_sd": 0.1,
+    }
+    assert continuous_survival_support(cross_fitted=False, **values).label == "supported"
+    adaptive = continuous_survival_support(cross_fitted=False, donsker_nuisances=False, **values)
+    assert adaptive.label == "experimental"
+    assert adaptive.reason == result_module.IN_SAMPLE_ADAPTIVE_REASON
+    crossed = continuous_survival_support(cross_fitted=True, donsker_nuisances=False, **values)
+    assert crossed.label == "supported"
+
+
+class _AdaptiveNelsonAalen(StratifiedNelsonAalen):
+    """The same fit, declared outside the Donsker classes: the witness the engine reads it."""
+
+    cleverly_learner_family = "adaptive"
+
+
+@pytest.mark.parametrize("library", ["hazard_library", "censoring_library"])
+def test_the_engine_reads_the_class_of_each_library_in_sample(library: str) -> None:
+    frame = _sample(300, seed=0)
+
+    def fit(learner: type) -> Any:
+        libraries = {
+            "hazard_library": [StratifiedNelsonAalen((0,))],
+            "censoring_library": [StratifiedNelsonAalen((0,))],
+        }
+        libraries[library] = [learner((0,))]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return ContinuousSurvivalTMLE(
+                [0.5, 1.0], cross_fit=False, random_state=0, simultaneous=False, **libraries
+            ).fit(frame, time="time", event="event", treatment="Z", baseline=["X3"])
+
+    reasons = [estimate.support.reason for _, estimate in fit(_AdaptiveNelsonAalen).items()]
+    assert reasons and all(result_module.IN_SAMPLE_ADAPTIVE_REASON in r for r in reasons)
+    plain = [estimate.support.reason for _, estimate in fit(StratifiedNelsonAalen).items()]
+    assert not any(result_module.IN_SAMPLE_ADAPTIVE_REASON in r for r in plain)
 
 
 def test_the_in_sample_floor_is_the_variance_studys_passed_cell() -> None:
