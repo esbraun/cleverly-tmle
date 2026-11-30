@@ -583,6 +583,42 @@ def test_the_summary_reads_the_gated_rows_and_the_readings() -> None:
     assert bool(gated["passed"])
 
 
+def test_the_summary_reads_a_gated_row_at_its_least_favourable_split() -> None:
+    """Review 6, m1: the summary passes each row's stamped lost draws to the reading.
+
+    Two gated rows, each 7,920 survivors with 7,350 covered and an SE ratio near 1.06: with
+    no lost draw the row reads conservative, and with 80 stamped it reads a defect suspect.
+    """
+    frames = []
+    for cell, seed, lost in (("S_theta11", 6, 80), ("S_theta10", 7, 0)):
+        rows = pd.DataFrame(
+            _calibration_rows(
+                "interval_calibration", f"{cell}__correctly_specified", "positive", 1.06, seed
+            )
+            * 2
+        ).iloc[:7_920]
+        rows = rows.assign(
+            replicate=range(len(rows)),
+            requested_replicates=7_920 + lost,
+            failed_replicates=lost,
+            covered=[1] * 7_350 + [0] * (len(rows) - 7_350),
+        )
+        frames.append(rows)
+    rows = pd.concat(frames, ignore_index=True)
+    summary, _ = property_verdicts.apply_shared_verdicts(
+        rows, study.STUDY, rate_labels=(), efficiency_bounds=study.EFFICIENCY_BOUNDS
+    )
+    property_verdicts.calibration_reading_verdicts(
+        summary, rows, study.STUDY, positive_suffix=study.POSITIVE, families=()
+    )
+    reading = dict(zip(summary["cell"], summary["calibration_reading"], strict=True))
+    lost = summary.loc[summary["cell"] == "S_theta11__correctly_specified"].iloc[0]
+    assert int(lost["failed_replicates"]) == 80 and int(lost["replicates"]) == 7_920
+    assert 1.0 < lost["se_ratio_ci_lower"] <= 1.07
+    assert reading["S_theta11__correctly_specified"] == "defect_suspect"
+    assert reading["S_theta10__correctly_specified"] == "conservative"
+
+
 def test_a_lost_draw_cannot_move_a_row_to_a_more_convenient_reading() -> None:
     """Review 5, m3: the reading is the later one over the extreme splits of the lost draws.
 

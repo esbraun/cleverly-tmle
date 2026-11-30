@@ -1354,7 +1354,12 @@ def least_favourable_reading(
 ) -> str:
     """The later reading of a gated row over the two extreme splits of its lost draws.
 
-    The reading is monotone in the covered count, so the two extremes bound every split.
+    The reading is not monotone in the covered count: as coverage rises, a row whose SE-ratio
+    interval is inside its band reads defect suspect, then calibrated, then finite-sample or
+    conservative.  But each reading's region is an interval of the count (conservative and
+    finite-sample are closed upward, calibrated is a middle interval), so the largest
+    :data:`CALIBRATION_READINGS` index over the splits falls at one end, and the two extremes
+    bound every split.
 
     Parameters
     ----------

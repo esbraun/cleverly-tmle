@@ -401,10 +401,10 @@ EFFICIENCY_READING = "root_n_and_efficiency_reading"
 S_READING_LABELS = labels("S")
 S_READING_ARMS = {law.CORRECT_HR: "n_8000_correct", law.SPLINE_HR: "n_8000_spline"}
 #: Each ``calibration_reading`` cell's prediction, ``(SE ratio, coverage)``, declared before the
-#: run (plan 5.1, 5.6), from the plan's review-9 state (``rows/X5/scripts/review9/
-#: review9_state.json``): a ``__spline`` row from the spline ("study") arm at n = 2000 (3,500
-#: draws of ``S``, 2,000 of each other law); an ``S`` row at n = 8000 from the pooled n = 8000
-#: draws, 2,000 under the spline arm and 1,000 under the correctly specified ``h`` and ``r``.
+#: run (plan 5.1, 5.6).  A ``__spline`` row is the spline ("study") arm at n = 2000 of the plan's
+#: review-9 state (``rows/X5/scripts/review9/review9_state.json``: 3,500 draws of ``S``, 2,000 of
+#: each other law).  An ``S`` row at n = 8000 is the paired draws that plan 5.1 names
+#: (``rows/X5/scripts/review9/paired_read.txt``, 600 draws fitted under both arms).
 READING_PREDICTIONS: dict[str, tuple[float, float]] = {
     "S_theta11__spline": (1.009, 0.953),
     "S_theta10__spline": (1.013, 0.948),
@@ -433,24 +433,24 @@ READING_PREDICTIONS: dict[str, tuple[float, float]] = {
     "S_cont_ide__spline": (0.986, 0.946),
     "S_cont_iie__spline": (1.007, 0.951),
     "S_cont_ite__spline": (0.982, 0.938),
-    "S_theta11__n_8000_correct": (1.033, 0.966),
-    "S_theta11__n_8000_spline": (1.024, 0.962),
-    "S_theta10__n_8000_correct": (1.006, 0.951),
-    "S_theta10__n_8000_spline": (0.981, 0.948),
-    "S_theta00__n_8000_correct": (1.003, 0.953),
-    "S_theta00__n_8000_spline": (1.019, 0.955),
-    "S_ide__n_8000_correct": (1.012, 0.953),
-    "S_ide__n_8000_spline": (0.994, 0.953),
-    "S_iie__n_8000_correct": (0.978, 0.943),
-    "S_iie__n_8000_spline": (0.955, 0.938),
-    "S_ite__n_8000_correct": (1.036, 0.956),
-    "S_ite__n_8000_spline": (1.028, 0.961),
-    "S_ide_rr__n_8000_correct": (1.012, 0.961),
-    "S_ide_rr__n_8000_spline": (0.999, 0.954),
-    "S_iie_rr__n_8000_correct": (0.982, 0.949),
-    "S_iie_rr__n_8000_spline": (0.957, 0.938),
-    "S_ite_rr__n_8000_correct": (1.027, 0.959),
-    "S_ite_rr__n_8000_spline": (1.026, 0.962),
+    "S_theta11__n_8000_correct": (0.985, 0.943),
+    "S_theta11__n_8000_spline": (0.988, 0.943),
+    "S_theta10__n_8000_correct": (1.004, 0.935),
+    "S_theta10__n_8000_spline": (1.009, 0.945),
+    "S_theta00__n_8000_correct": (1.068, 0.958),
+    "S_theta00__n_8000_spline": (1.068, 0.962),
+    "S_ide__n_8000_correct": (1.067, 0.960),
+    "S_ide__n_8000_spline": (1.074, 0.953),
+    "S_iie__n_8000_correct": (1.020, 0.953),
+    "S_iie__n_8000_spline": (1.024, 0.952),
+    "S_ite__n_8000_correct": (1.062, 0.963),
+    "S_ite__n_8000_spline": (1.062, 0.958),
+    "S_ide_rr__n_8000_correct": (1.080, 0.950),
+    "S_ide_rr__n_8000_spline": (1.086, 0.962),
+    "S_iie_rr__n_8000_correct": (1.017, 0.947),
+    "S_iie_rr__n_8000_spline": (1.022, 0.952),
+    "S_ite_rr__n_8000_correct": (1.074, 0.962),
+    "S_ite_rr__n_8000_spline": (1.074, 0.960),
 }
 
 
