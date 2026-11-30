@@ -91,6 +91,7 @@ known-treatment-mechanism,neutral,4,0,4,0.003,,binary_q_correct/atc;binary_q_cor
 known-treatment-mechanism-drtmle,neutral,6,0,6,0.002,,known_mechanism_accuracy/ate__drtmle_known__Q;known_mechanism_accuracy/ate__drtmle_known__Qg;known_mechanism_accuracy/ate__drtmle_known__g;known_mechanism_accuracy/ate__drtmle_known__none,11,,ok,4,,0,R_a bound: no verdict moves at either end of either side
 learned-regimen-ltmle,neutral,0,0,0,0.0,,,6,interval_calibration/two_node__declared@1.25,ok,0,,0,scope refit: no unsettled group takes MOVER or the skew-widened t
 learned-regimen-ltmle-three-node,neutral,0,0,0,0.0,,,0,,,0,,0,
+learned-regimen-ltmle-three-node-adaptive,neutral,0,0,0,0.0,,,0,,,0,,0,
 learned-rule-arms,neutral,0,0,0,0.0,,,0,,,0,,0,
 learned-rule-compositions,neutral,0,0,0,0.0,,,5,interval_calibration/fold_targeted__declared@1.25;interval_calibration/weighted__declared@1.25,ok,0,,0,scope refit: no unsettled group takes MOVER or the skew-widened t
 learned-rule-contrast,neutral,12,0,11,0.001071,,,14,interval_calibration/non_exceptional_fold_evaluated_known_1__declared@1.25;interval_calibration/non_exceptional_fold_evaluated_value__declared@1.25;interval_calibration/non_exceptional_stacked_known_1__declared@1.25;interval_calibration/non_exceptional_stacked_value__declared@1.25,ok,0,,0,scope refit: no unsettled group takes MOVER or the skew-widened t

@@ -6564,7 +6564,11 @@ def _learned_regimen_rows() -> tuple[SupportRow, ...]:
     ``targeting_necessity`` (both labels) and ``fold_locality``. The numbers are the committed
     results (``tests/canonical/learned_regimen_ltmle``). ``G66`` was added on the same rule, every
     declared verdict of the three-node study passing, and its numbers are that study's committed
-    results (``tests/canonical/learned_regimen_ltmle_three_node``).
+    results (``tests/canonical/learned_regimen_ltmle_three_node``). Its evidence also holds
+    ``learned-regimen-ltmle-three-node-adaptive``, the same fit with every nuisance a data-adaptive
+    sieve, added on the same rule (its primary tests and ``interval_calibration``, the positive and
+    both controls, passing); its numbers are that study's committed results
+    (``tests/canonical/learned_regimen_ltmle_three_node_adaptive``).
     """
     return (
         long_row(
@@ -6612,11 +6616,11 @@ def _learned_regimen_rows() -> tuple[SupportRow, ...]:
         ),
         long_row(
             "G66",
-            ["learned-regimen-ltmle-three-node"],
+            ["learned-regimen-ltmle-three-node", "learned-regimen-ltmle-three-node-adaptive"],
             regimens=("learned",),
             splitting=("cross_fitted",),
             treatment=("2", "2", "2"),
-            cells=["three_node", "squared_w1_three_node"],
+            cells=["three_node", "squared_w1_three_node", "adaptive_three_node"],
             # Roadmap: X11 (b2)(1).
             limits=[
                 "The interval targets the stacked value of the fit's own learned rule "
@@ -6627,14 +6631,32 @@ def _learned_regimen_rows() -> tuple[SupportRow, ...]:
                 "the fold count is in the key, so another n, another fold count or another "
                 "three-node law reads supported and rests on the theory alone. Four or more "
                 "nodes match no row and read experimental.",
-                "The treatment and censoring models are correct main-terms logistic models in "
-                "every cell, and coverage rests on them: the curve omits the treatment "
-                "mechanism's term and is conservative when they are correct. A misspecified "
-                "treatment or censoring model is not measured. The rules were learned with a "
-                "cubic basis at nodes 1 and 2 and a logistic regression at node 3; these are "
-                "the learners the pass was measured with, not a claim about any other learner. "
-                "No adaptive learner was fitted, so the rate regime of an adaptive learner was "
-                "not measured.",
+                "In the parent study's cells the treatment and censoring models are correct "
+                "main-terms logistic models, and coverage rests on them: the curve omits the "
+                "treatment mechanism's term and is conservative when they are correct. A "
+                "misspecified treatment or censoring model is not measured. The rules were "
+                "learned with a cubic basis at nodes 1 and 2 and a logistic regression at node "
+                "3; these are the learners the pass was measured with, not a claim about any "
+                "other learner.",
+                "The adaptive study fits every nuisance with a sieve whose basis grows with the "
+                "fitting rows: a logistic sieve (splines in W1, binary main terms and pairwise "
+                "products) for the node-3 regression and the treatment and censoring models, a "
+                "ridge sieve (splines in W1 crossed with the binary products) at nodes 1 and 2. "
+                "The logistic sieve's class contains the law's treatment and censoring "
+                "mechanisms, so its error is near-parametric with a larger constant: the median "
+                "log error of the cumulative treatment-and-censoring weight is 0.040, 0.089 and "
+                "0.142 at nodes 1 to 3, against 0.024, 0.052 and 0.077 for the correct "
+                "parametric models. The estimator's own outcome regressions are approximations "
+                "there, since their targets jump where the fold rules switch. Its calibration "
+                "positive reads SE ratio 0.966 (99% interval 0.947 to 0.986) and coverage 0.946 "
+                "(8,400 draws); the reported interval holds the truth above it on 3.3% of draws "
+                "and below it on 2.1%, and the identity-scale Wald interval would cover 0.940 "
+                "(2.1% above, 3.9% below). Its primary cell reads coverage 0.953 and SE ratio "
+                "1.026 (1,200 draws), and the calibration controls read SE ratios 0.773 and "
+                "0.734. These are the learners the pass was measured with: the interval is not "
+                "shown calibrated for adaptive learners in general, and a treatment or censoring "
+                "learner that is not a likelihood sieve over a class holding the truth (a forest "
+                "or a booster) was not measured.",
                 "The primary cell reads coverage 0.943 and SE ratio 0.997 (1,200 draws). The "
                 "calibration positive reads SE ratio 1.000 (99% interval 0.978 to 1.022) and "
                 "coverage 0.954 (7,200 draws), and its controls read SE ratios 0.800 and 0.734.",

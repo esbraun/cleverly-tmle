@@ -824,6 +824,10 @@ learned-regimen-ltmle-three-node,interval_calibration,se ratio in calibration ba
 learned-regimen-ltmle-three-node,targeting_necessity,bias discriminated,pair_collapse
 learned-regimen-ltmle-three-node,targeting_necessity,bias equivalent,bias
 learned-regimen-ltmle-three-node,targeting_necessity,least displacement over labels,control_concentrated
+learned-regimen-ltmle-three-node-adaptive,interval_calibration,coverage in calibration band,bias
+learned-regimen-ltmle-three-node-adaptive,interval_calibration,noise se ratio below band,se_high
+learned-regimen-ltmle-three-node-adaptive,interval_calibration,se ratio below band,se_high
+learned-regimen-ltmle-three-node-adaptive,interval_calibration,se ratio in calibration band,se/0.05
 learned-rule-arms,conservative_coverage,bias equivalent,bias+coverage_role/positive/0.94
 learned-rule-arms,conservative_coverage,coverage at or above the calibration floor,se_low
 learned-rule-arms,conservative_coverage,shrunken coverage below the calibration floor,se_high

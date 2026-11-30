@@ -2853,10 +2853,19 @@ def _learned_regimen_cases() -> tuple[RowCase, ...]:
             "G66",
             "learned-regimen-ltmle-three-node",
             "three_node",
-            "_learned_regimen_k3_law.py:370",
+            "_learned_regimen_k3_law.py:532",
             "_learned_regimen_k3_law",
             lambda study: study.draw(3_200, 0),
             lambda study, frame: study.fit(frame, "declared", 0),
+        ),
+        _observed(
+            "G66",
+            "learned-regimen-ltmle-three-node-adaptive",
+            "adaptive_three_node",
+            "_learned_regimen_k3_law.py:532",
+            "_learned_regimen_k3_law",
+            lambda study: study.draw(3_200, 0),
+            lambda study, frame: study.fit(frame, "adaptive", 0),
         ),
     )
 

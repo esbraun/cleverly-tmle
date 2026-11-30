@@ -1256,6 +1256,13 @@ ARMS.update(
             "regressions that read W1 only through W1^2, correct logistic treatment and "
             "censoring models, n = 3,200"
         ),
+        # ``learned-regimen-ltmle-three-node-adaptive``: the same law with every nuisance a sieve.
+        "adaptive_three_node": (
+            "the censored three-node learned-regimen law with every nuisance a sieve whose basis "
+            "grows with the fitting rows: an additive spline-and-binary logistic sieve for the "
+            "node-3 regression and the treatment and censoring models, a tensor spline-by-binary "
+            "ridge sieve at nodes 1 and 2, n = 3,200"
+        ),
     }
 )
 
@@ -8688,6 +8695,28 @@ STUDY_ARM_CELLS.update(
             "bias interval must fall entirely outside the margin",
         ),
     }
+)
+
+
+#: ``learned-regimen-ltmle-three-node-adaptive`` (X11 (b2)(1)): the same fit and law as
+#: ``learned-regimen-ltmle-three-node`` with every nuisance learned by a data-adaptive sieve. The
+#: learners are those of ``tests/studies/_learned_regimen_k3_law.py`` (cell ``adaptive``); the
+#: cell names are those of ``tests/studies/learned_regimen_ltmle_three_node_adaptive.py``.
+_REGIMEN_K3A_SLUG = "learned-regimen-ltmle-three-node-adaptive"
+IMPLEMENTATIONS["cleverly-learned-regimen-ltmle-three-node-adaptive"] = (
+    "`cleverly` cross-validated longitudinal TMLE of a learned three-node regimen, as in "
+    "`learned-regimen-ltmle-three-node`, with every nuisance fitted by a data-adaptive sieve"
+)
+STUDY_ESTIMANDS[_REGIMEN_K3A_SLUG, "ey_regimen[learned regimen]"] = STUDY_ESTIMANDS[
+    _REGIMEN_K3_SLUG, "ey_regimen[learned regimen]"
+]
+STUDY_SCENARIOS[(_REGIMEN_K3A_SLUG, "adaptive_three_node")] = (
+    "censored three-node panel with binary treatments and an end-of-study binary outcome, every "
+    "nuisance a data-adaptive sieve, ten folds"
+)
+STUDY_ARM_CELLS[(_REGIMEN_K3A_SLUG, "interval_calibration", "adaptive_three_node", "adaptive")] = (
+    "the declared fit with the sieve learners",
+    "SE ratio and coverage intervals both inside their calibration bands",
 )
 
 
