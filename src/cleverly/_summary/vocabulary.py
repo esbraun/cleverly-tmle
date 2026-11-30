@@ -483,6 +483,9 @@ SUPPORT_QUALIFIERS: Final[Mapping[str, str]] = MappingProxyType(
         "known_mechanism": "a known treatment mechanism",
         "tilted_mechanism": "a known treatment mechanism read in the weighted sample",
         "unequal_clusters": "clusters of unequal size",
+        "unbalanced_psu_folds": (
+            "cross-fitting folds that do not spread the PSUs evenly within the design strata"
+        ),
         "unmeasured_truncation": "fixed treatment bounds narrower than the measured ones",
         "in_sample_adaptive": "a flexible learner fitted and evaluated on the same rows",
         "adaptive_nuisance": "a flexible learner below 40 clusters",
@@ -4531,6 +4534,11 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "No one-sided limits or limit robustness value: the fit reports the "
             "delete-one-cluster jackknife variance, and the limits would read the influence "
             "curves, which do not carry it. {alternative}"
+        ),
+        "limits_withheld_replicate_refit": (
+            "No one-sided limits or limit robustness value: the fit reports the refitted "
+            "replicate variance, and the limits would read the influence curves, which do not "
+            "carry it. {alternative}"
         ),
         "limits_withheld_zero": (
             "No one-sided limits or limit robustness value: the bias scale is zero on this "

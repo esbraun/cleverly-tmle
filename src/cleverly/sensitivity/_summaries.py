@@ -257,6 +257,8 @@ def _limits_withheld(refusal: MechanismRefusal | None) -> Note:
         key = "limits_withheld_consistent"
     elif refusal.key == "jackknife":
         key = "limits_withheld_jackknife"
+    elif refusal.key == "replicate_refit":
+        key = "limits_withheld_replicate_refit"
     elif refusal.key == "fold_norm":
         key = "limits_withheld_fold_norm"
     elif refusal.key == "fold_norm_mechanism":

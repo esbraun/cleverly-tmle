@@ -64,6 +64,7 @@ ordinary-missing-outcome-natural-course-tmle
 ordinary-missing-outcome-tmle
 ordinary-multi-arm-tmle
 point-treatment-msm-projection
+replicate-weight-tmle
 stratified-msm-identity
 stratified-point-treatment-tmle
 two-phase-tmle

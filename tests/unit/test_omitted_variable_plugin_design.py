@@ -892,13 +892,22 @@ def test_the_reported_variance_is_the_plain_influence_variance() -> None:
             ),
             rel=1e-12,
         )
-    original = omitted_variable_module.influence_variance
+    original = omitted_variable_module.variance_operator
 
-    def corrected(curve: Any, cluster: Any) -> float:
-        return 0.99 * float(original(curve, cluster))
+    class Corrected:
+        """The data's variance operator with its variance shrunk by 1 percent."""
+
+        def __init__(self, data: Any) -> None:
+            self.operator = original(data)
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self.operator, name)
+
+        def variance(self, curve: Any) -> float:
+            return 0.99 * float(self.operator.variance(curve))
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(omitted_variable_module, "influence_variance", corrected)
+        patch.setattr(omitted_variable_module, "variance_operator", Corrected)
         with pytest.raises(RuntimeError, match="standard error"):
             study.parameter_rows(result, "binary_logistic", "att")
 

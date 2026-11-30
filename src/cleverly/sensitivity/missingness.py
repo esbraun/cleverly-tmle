@@ -168,6 +168,13 @@ def _refuse_adaptive_iptw(result: Any) -> Refusal | None:
     return None
 
 
+def _refuse_replicate_refit(result: Any) -> Refusal | None:
+    """Refuse a ``replicate_variance="refit"`` fit, whose tilted points have no refit."""
+    from ..inference.replicate import REFIT_LIMIT_REFUSAL, refit_fit
+
+    return REFIT_LIMIT_REFUSAL if refit_fit(result) else None
+
+
 def _refuse_learned_rule(result: Any) -> Refusal | None:
     """Refuse a learned-rule fit, for which no tilt was derived.
 
@@ -421,6 +428,7 @@ def _refuse_untiltable_parameters(result: Any) -> Refusal | None:
 _FIT_WIDE_TILT_RULES: tuple[tuple[str, Callable[[Any], Refusal | None]], ...] = (
     ("longitudinal", _refuse_longitudinal),
     ("adaptive_iptw", _refuse_adaptive_iptw),
+    ("replicate_refit", _refuse_replicate_refit),
     ("learned_rule", _refuse_learned_rule),
     ("missing_outcome", _refuse_complete_outcome),
     ("continuous", _refuse_continuous),

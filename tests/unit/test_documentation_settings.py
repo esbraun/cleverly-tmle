@@ -153,6 +153,7 @@ SAMPLE: dict[str, dict[str, Any]] = {
         "bootstrap_interval": "bca",
         "variance": "policy_weighted",
         "cluster_variance": "jackknife",
+        "replicate_variance": "refit",
     },
     "runtime": {
         "random_state": 3,

@@ -1125,6 +1125,17 @@ draw, fit, seed, cell or verdict reads a docstring.
 | `tests/studies/canonical_option_ratio_trim_hazard.py` | the module docstring says the study is registered |
 | `tests/studies/option_ratio_trim_hazard_pilot.py` | the module docstring says the pilot ran |
 
+## Registration edits of `replicate-weight-tmle` (X2 S1)
+
+The X2 S1 registration edited one Python module that the study's manifest records in
+`study_module_sha256`, after the declared run. The edit is result-neutral, and no recorded hash
+is rewritten. The run computed every verdict from the committed replicate rows against
+`study.TRUTHS`, and no draw, fit, seed, cell or verdict reads the declared cell's law object.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/replicate_weight_tmle_properties.py` | `declared_cells` passes `dgp=CellLaw(cell.name)`, whose `truth()` returns `study.TRUTHS`, in place of `dgp=None`, so the shared truth and law-reuse checks can read each cell's truth |
+
 ## The K-node port of `learned-regimen-ltmle`'s study code (X11 (b2)(1))
 
 X11 (b2)(1) generalised the learned regimen's Q-learning to K nodes, and two Python modules that

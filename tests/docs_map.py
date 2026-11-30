@@ -246,8 +246,13 @@ AREAS: tuple[Area, ...] = (
     ),
     _area(
         "observation weights and their variance",
-        (S + "data/weighting.py", S + "data/_weight_summary.py"),
-        (TR + "inference.md",),
+        (
+            S + "data/weighting.py",
+            S + "data/_weight_summary.py",
+            S + "data/replicates.py",
+            S + "inference/replicate.py",
+        ),
+        (TR + "inference.md", TR + "replicate-weights.md"),
         see=(UG + "assessment.md", EX + "sampling-weights.ipynb"),
     ),
     _area(

@@ -463,7 +463,9 @@ column repeats the spread and is not a reference.
 
 The note under the report points to `subset`, which reads the spread against the standard error's
 own sampling reference. The test
-needs at least 2 draws, and a fit given its own fold assignment (`split_plan=`) refuses it.
+needs at least 2 draws, and a fit given its own fold assignment (`split_plan=`) refuses it. A fit
+on a survey with replicate weights (`replicates=`) refuses it too, because a row drawn twice would
+carry its replicate weights twice.
 
 ### More on measurement error
 

@@ -623,6 +623,13 @@ counts, so each arm must appear in two distinct clusters. See
 [how every method reports uncertainty](inference.md#clusters) and the
 [fold and outcome-scale rules](cv-tmle.md#fold-and-outcome-scale-rules).
 
+A replicate-weight design (`replicates=`) keeps the full-sample weight as the tilt, so every
+estimate is the weighted fit's. Its PSU groups become the clusters, and a cross-fitted fit with
+design `strata=` draws its folds of whole PSUs, dealt evenly within each stratum, with
+$V=\min(\texttt{n\_folds},\min_h n_h)$. The variance of every estimate is the replicate
+variance of its curve, or of its refits under `replicate_variance="refit"`. See
+[replicate weights](replicate-weights.md) and its [operator](inference.md#replicate-weights).
+
 ### Two-phase and case-control samples
 
 Two designs measure the analysis variables on a sample chosen by design, and the point `TMLE`

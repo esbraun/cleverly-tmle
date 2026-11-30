@@ -112,6 +112,17 @@ CLUSTER_REFUSAL: Final = _gap(
     "Two-phase sampling of rows inside clusters is a different design: the sampling unit "
     "would be the cluster, with C constant within it and V a cluster-level record."
 )
+#: A replicate-weight design (``replicates=``) beside a sampling design.
+REPLICATES_REFUSAL: Final = _gap(
+    "A replicate-weight design beside a two-phase or case-control design is not covered: the "
+    "replicate columns replicate the survey's full-sample weight, which the sampling design "
+    "replaces with its own design weight, and no result read here gives the replicate "
+    "variance of the augmented two-phase or case-control curve.",
+    alternative=(
+        "Fit the survey with replicates= and no sampling design, or the sampling design "
+        "without replicates=."
+    ),
+)
 #: An estimator other than the point TMLE.
 ESTIMATOR_REFUSAL: Final = _gap(
     "The two-phase and case-control corrections need the estimator's full-data influence "
@@ -237,6 +248,7 @@ BOUND_REFUSAL: Final = _gap(
 DESIGN_REFUSALS: Final[Mapping[str, Refusal]] = {
     "classifier_route": CLASSIFIER_REFUSAL,
     "cluster": CLUSTER_REFUSAL,
+    "replicates": REPLICATES_REFUSAL,
     "estimator": ESTIMATOR_REFUSAL,
     "regime": REGIME_REFUSAL,
     "vector": VECTOR_REFUSAL,
@@ -990,6 +1002,10 @@ def design_refusal(
 
     if type(estimator) is not TMLE:
         return ESTIMATOR_REFUSAL
+    if data.replicates is not None:
+        # The replicate PSU groups are the data's clusters, so this comes before the cluster
+        # refusal, which would misname the declaration (X2).
+        return REPLICATES_REFUSAL
     matched = data.case_control is not None and data.case_control.design == "matched"
     if data.cluster is not None and not matched:
         return CLUSTER_REFUSAL

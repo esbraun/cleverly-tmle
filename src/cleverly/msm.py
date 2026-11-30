@@ -1604,7 +1604,7 @@ class WorkingModelMeans:
         predictor.
     alpha : float
         The interval holds at ``1 - alpha``.
-    reference_df : int or None
+    reference_df : float or None
         Degrees of freedom of the t reference, the smallest over the coefficients (a
         clustered fit with few clusters), or ``None`` for the normal reference.
     inference : str
@@ -1619,7 +1619,7 @@ class WorkingModelMeans:
     upper: FloatArray | None
     link_std_error: FloatArray
     alpha: float
-    reference_df: int | None
+    reference_df: float | None
     inference: str
 
     def to_frame(self, backend: str | None = None) -> Any:

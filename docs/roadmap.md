@@ -151,7 +151,7 @@ different pages and run in parallel.
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
 | [X5](#x5-natural-and-interventional-mediation-effects) Natural and interventional mediation effects | 5 | the static and natural effects ship; published support for the incremental effects | the shipped `MediationTMLE` |
-| [X2](#x2-replicate-weight-designs) Replicate-weight designs | 5 | source audit | weighted-law variance construction |
+| [X2](#x2-replicate-weight-designs) Replicate-weight designs | 5 | [natural extension](technical-reference/natural-extension-verdicts.md); point-treatment part delivered and its study registered (rows `T59`); open: longitudinal designs | the shipped observation weights and cluster variance |
 | [X7](#x7-two-phase-and-outcome-dependent-sampling) Two-phase and outcome-dependent sampling | 5 | published support for the shipped designs; each remaining part needs its own identity test or adapter | the shipped two-phase and case-control designs |
 | [X63](#x63-missing-data-intermediates-and-designs) Missing data, intermediates and designs | 6 | natural extension for parts (a), (b) and (e); no new theory for parts (c) and (d) | the shipped controlled direct effect and known treatment mechanism |
 
@@ -725,9 +725,14 @@ removed, and a registered repeated-sampling study declared before its run.
 
 ### X2. Replicate-weight designs
 
-Rust and Rao (1996) govern replication variance for complex surveys. Add BRR, jackknife, or
-another replicate design only after a source audit matches its construction to this package's
-weighted-law estimands and inference conventions.
+Delivered for point treatments: `replicates=` (`ReplicateDesign`) declares BRR, Fay, JK1, JKn,
+bootstrap or `"other"` replicate columns, and `Inference(replicate_variance=)` reads them
+linearized or by refit ([replicate weights](technical-reference/replicate-weights.md)). The
+registered [replicate-weight study](technical-reference/method-evidence/replicate-weight-tmle.md)
+supports the point `TMLE` arm means and ATE in the configurations of rows `T59`
+([validation](technical-reference/replicate-weights.md#validation)), and kept the df floor at 15.
+Open: replicate weights on the longitudinal designs, which refuse with `implementation_gap` (X2),
+a registered study for each, and the R `survey` comparison of the variance arithmetic.
 
 ### X36. Projected variance for AdaptiveIPTW with a declared parametric mechanism
 

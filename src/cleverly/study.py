@@ -39,6 +39,7 @@ from .data.known_mechanism import (
     probability_columns,
 )
 from .data.mediation_data import MediationData
+from .data.replicates import ReplicateDesign
 from .data.treatment_covariates import (
     check_treatment_covariates,
     known_and_restricted,
@@ -87,6 +88,7 @@ from .inference.multiplier import (
     median_bands,
     simultaneous_bands,
 )
+from .inference.replicate import INTERIM_LONGITUDINAL_REFUSAL
 from .interventions import Incremental, IPSISet, Policy, PolicySet, RegimeSet, Stochastic
 from .interventions.base import (
     InterventionKind,
@@ -575,7 +577,8 @@ class PointTreatment:
     weights_estimated : bool
         Whether the supplied weights were estimated from these data.
     cluster : str or None
-        Independent-cluster identifier used for variance estimation.
+        Independent-cluster identifier used for variance estimation. Beside ``replicates``,
+        the PSU or variance pseudo-PSU the replicate weights were built on.
     strata : sequence of str
         Baseline strata columns, each also an adjustment column.  They define
         stratum-specific parameters, such as ``ate[S=1]``, reported beside the marginal
@@ -634,6 +637,11 @@ class PointTreatment:
         The doses of a continuous treatment with a recorded point mass, as
         :meth:`cleverly.TMLE.fit` takes them.  A vector treatment maps each continuous
         component to its atoms.
+    replicates : ReplicateDesign or None
+        The survey's replicate weight columns, which carry its design.  The weight column
+        is the full-sample weight, and the variance comes from the replicate columns
+        applied to the influence curve.  ``cluster`` then names the PSU the replicates
+        were built on; without it the PSUs are read from the replicate pattern.
     phase_two : str or None
         The 0/1 phase-two indicator of a two-phase cohort, as :meth:`cleverly.TMLE.fit`
         takes it.  The point TMLE then fits the augmented two-phase TMLE of
@@ -714,6 +722,7 @@ class PointTreatment:
     continuous_treatment: Sequence[str] = field(default_factory=tuple)
     treatment_support: Any = None
     dose_atoms: Sequence[float] | Mapping[str, Sequence[float]] = field(default_factory=tuple)
+    replicates: ReplicateDesign | None = None
     phase_two: str | None = None
     phase_one: Sequence[str] = field(default_factory=tuple)
     sampling_probability: str | None = None
@@ -889,6 +898,7 @@ class PointTreatment:
             ),
             mechanism_law=self.mechanism_law,
             treatment_covariates=self.treatment_adjustment,
+            replicates=self.replicates,
         ).with_dose_declarations(self.treatment_support, _declared_atoms(self.dose_atoms))
 
     def _prepare_sampling_design(self, data: Any, covariates: Sequence[str]) -> CausalData:
@@ -987,6 +997,15 @@ class PointTreatment:
             # disagreement here is as consequential as a mis-named column.
             ("weights_type", self.weights_type, data.weight_spec.kind),
             ("weights_estimated", self.weights_estimated, data.weight_spec.estimated),
+            (
+                "replicates",
+                None
+                if self.replicates is None
+                else (self.replicates.columns, self.replicates.type),
+                None
+                if data.replicates is None
+                else (data.replicates.columns, data.replicates.type),
+            ),
         )
         for role, declared, held in expected:
             if declared != held:
@@ -1305,6 +1324,14 @@ TRIAL_ROLE_REFUSALS: Final[tuple[tuple[str, Refusal], ...]] = (
         ),
     ),
     (
+        "replicates",
+        _trial_role_refusal(
+            "replicates",
+            "treats the pooled rows as independent draws; its interval reads no survey "
+            "replicate weights, and no replicate form is derived here.",
+        ),
+    ),
+    (
         "treatment_probabilities",
         Refusal(
             RefusalReason.IMPLEMENTATION_GAP,
@@ -1375,6 +1402,8 @@ class TrialWithExternalData:
         trial-membership mechanisms, which a known trial probability does not fix. To use
         the probability, fit the trial rows alone with
         ``PointTreatment(treatment_probabilities=...)``.
+    replicates : ReplicateDesign or None, default=None
+        Refused when set: the adaptive TMLE treats the pooled rows as independent draws.
 
     Raises
     ------
@@ -1413,6 +1442,7 @@ class TrialWithExternalData:
     intermediate: str | None = field(default=None, kw_only=True)
     treatment_missingness: str | None = field(default=None, kw_only=True)
     treatment_probabilities: Any = field(default=None, kw_only=True)
+    replicates: ReplicateDesign | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         # Every refused role has a plain default; a default_factory would read MISSING here.
@@ -1727,6 +1757,9 @@ class LongitudinalTreatment:
         A statistical-model restriction of order ``k``.  Every nuisance model at node ``t``
         reads the baseline covariates and the last ``k + 1`` nodes only.  The estimand does
         not change.  ``None`` uses the full history.
+    replicates : ReplicateDesign or None
+        The survey's replicate weight columns.  Refused until the sequential estimators
+        read them (roadmap X2); :class:`PointTreatment` takes them now.
 
     See Also
     --------
@@ -1775,9 +1808,12 @@ class LongitudinalTreatment:
     markov_order: int | None = None
     dose_atoms: Mapping[str, Sequence[float]] | None = None
     eliminate: Sequence[str] = ()
+    replicates: ReplicateDesign | None = None
 
     def __post_init__(self) -> None:
         _check_node_law(self)
+        if self.replicates is not None:
+            raise CapabilityError.from_refusal(INTERIM_LONGITUDINAL_REFUSAL)
         object.__setattr__(self, "eliminate", tuple(str(cause) for cause in self.eliminate))
         check_markov_order(self.markov_order)
         continuous = self.continuous_treatment
@@ -2061,6 +2097,10 @@ class TimeToEvent:
         probabilities from them with the node's learner and counts the node as estimated.
         :meth:`cleverly.longitudinal.LTMLE.fit` states the condition its interval then
         needs.  It needs ``treatment_probabilities`` or ``censoring_probabilities``.
+    replicates : ReplicateDesign or None
+        The survey's replicate weight columns.  Refused until the binned survival
+        estimators read them (roadmap X2), and refused under ``grid="continuous"``
+        (roadmap X6); :class:`PointTreatment` takes them now.
 
     Attributes
     ----------
@@ -2100,6 +2140,7 @@ class TimeToEvent:
     eliminate: Sequence[str] = ()
     censoring_probabilities: Mapping[float, str] | None = None
     mechanism_law: MechanismLaw | None = None
+    replicates: ReplicateDesign | None = None
 
     def __post_init__(self) -> None:
         _check_node_law(self)
@@ -2159,6 +2200,7 @@ class TimeToEvent:
                     ("dose_atoms", self.dose_atoms, ()),
                     ("eliminate", self.eliminate, ()),
                     ("censoring_probabilities", self.censoring_probabilities, None),
+                    ("replicates", self.replicates, None),
                 )
                 if value != default
             ]
@@ -2173,6 +2215,8 @@ class TimeToEvent:
                     ),
                     roadmap="X6",
                 )
+        elif self.replicates is not None:
+            raise CapabilityError.from_refusal(INTERIM_LONGITUDINAL_REFUSAL)
         elif self.grid is not None:
             object.__setattr__(self, "grid", tuple(float(g) for g in self.grid))
         if self.causes is not None:
@@ -2370,6 +2414,9 @@ class LongPanel:
         remaining cause had the named causes been prevented (Young et al. 2020): their events
         are treated as censoring, and the fit models them beside the censoring.  Needs the
         mapping form of ``event=``.
+    replicates : ReplicateDesign or None
+        The survey's replicate weight columns.  Refused until the sequential estimators
+        read them (roadmap X2); :class:`PointTreatment` takes them now.
 
     See Also
     --------
@@ -2414,9 +2461,12 @@ class LongPanel:
     treatment_support: Any = None
     dose_atoms: Sequence[float] = ()
     eliminate: Sequence[str] = ()
+    replicates: ReplicateDesign | None = None
 
     def __post_init__(self) -> None:
         _check_node_law(self)
+        if self.replicates is not None:
+            raise CapabilityError.from_refusal(INTERIM_LONGITUDINAL_REFUSAL)
         object.__setattr__(self, "dose_atoms", tuple(float(atom) for atom in self.dose_atoms))
         object.__setattr__(self, "eliminate", tuple(str(cause) for cause in self.eliminate))
         if (self.outcome is None) == (self.event is None):
@@ -7356,6 +7406,11 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             scores[compare] = self._external_score(compare, compare_computed_from, score_kind)
         data = self._study.data
         assert isinstance(data, CausalData)
+        if data.replicates is not None:
+            # Before the ATE fit: the half-sample draws cannot read the design (X2).
+            from .inference.replicate import TARGETING_CURVE_REFUSAL
+
+            raise CapabilityError(refusal=TARGETING_CURVE_REFUSAL)
         pair = _resolve_pair(
             EffectModification(
                 Constant(),

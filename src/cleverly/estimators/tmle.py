@@ -98,6 +98,7 @@ from .._inference_status import (
     MEASURED_POINT_ESTIMAND,
     MINIMUM_FOLD_TRAINING_CLUSTERS,
     OUT_OF_RANGE_STATUS,
+    REPLICATE_DF_FLOOR,
     InferenceStatus,
     cluster_interval_floor,
     estimand_interval_floor,
@@ -218,6 +219,7 @@ from ..inference.cluster import (
 from ..inference.cluster_jackknife import (
     CLUSTER_VARIANCES,
     ClusterVariance,
+    RefitRoute,
     jackknife_count_refusal,
     jackknife_estimates,
     jackknife_family_refusal,
@@ -262,6 +264,21 @@ from ..inference.multiplier import (
     out_of_range,
     simultaneous_bands,
 )
+from ..inference.replicate import BOOTSTRAP_REFUSAL as REPLICATE_BOOTSTRAP_REFUSAL
+from ..inference.replicate import (
+    CROSS_FIT_REFIT_REFUSAL,
+    REFIT_WITHOUT_REPLICATES_REFUSAL,
+    REPLICATE_VARIANCES,
+    ReplicateRoute,
+    baseline_refusal,
+    estimate_df,
+    jackknife_beside_replicates,
+    refit_estimates,
+    refit_floor_refusal,
+    replicate_centring_warning,
+    replicate_estimates,
+)
+from ..inference.replicate import FOLD_EVALUATION_REFUSAL as REPLICATE_FOLD_EVALUATION_REFUSAL
 from ..inference.results import attach_bootstrap
 from ..interventions import (
     FittedPolicy,
@@ -336,6 +353,7 @@ from ..learners.crossfit import (
     _fresh_seed,
     make_folds,
     missing_training_support,
+    psu_balanced_folds,
     random_partition,
 )
 from ..learners.library import _validate_learner
@@ -1341,9 +1359,18 @@ class TMLE:
         cross-fitted fit takes it from 10 positive-mass clusters, the count from which its floor
         study admits it, and refuses fewer. Its intervals stay experimental. ``LTMLE`` offers
         the option too.
+    replicate_variance:
+        The variance of a fit on data with ``replicates=`` (:mod:`cleverly.data.replicates`).
+        ``"linearized"`` (default) replicates each estimate's influence curve under every
+        replicate weight column. ``"refit"`` refits the whole estimator once per column and
+        reads the replicate variance of the refits (:mod:`cleverly.inference.replicate`). It
+        needs ``cross_fit=False``, GLM nuisances or a declared mechanism, and a design df of at
+        least :data:`~cleverly._inference_status.REPLICATE_DF_FLOOR` on the design and on every
+        declared baseline stratum, and it is refused otherwise. A fit without ``replicates=``
+        ignores it.
     random_state, n_jobs:
-        Reproducibility and parallelism. ``n_jobs`` also runs the jackknife refits in
-        parallel.
+        Reproducibility and parallelism. ``n_jobs`` also runs the jackknife and replicate
+        refits in parallel.
     sampling_learner, phase_one_learner:
         The learners of a two-phase design (``phase_two=`` in :meth:`fit`): the classifier of
         the phase-two indicator on the phase-one columns, fitted on the cohort when no
@@ -1601,6 +1628,7 @@ class TMLE:
         run_id: str | None = None,
         n_jobs: int = 1,
         cluster_variance: ClusterVariance = "influence_curve",
+        replicate_variance: ReplicateRoute = "linearized",
         sampling_learner: Learner | None = None,
         phase_one_learner: Learner | None = None,
         sampling_bounds: float | None = None,
@@ -1703,6 +1731,7 @@ class TMLE:
         self.n_jobs = n_jobs
         self.keep_learners = check_keep_learners(keep_learners)
         self.cluster_variance = cluster_variance
+        self.replicate_variance = replicate_variance
         self._validate_settings()
 
     def _uses_corrections(self) -> bool:
@@ -1719,18 +1748,40 @@ class TMLE:
         ),
     }
 
-    def _jackknife_configuration_refusal(self) -> Refusal | None:
-        """The R5 refusal ``cluster_variance="jackknife"`` meets in the configuration alone.
+    def _refit_route(self) -> RefitRoute | None:
+        """The refit variance this configuration asks for, which the route checks speak for.
 
-        Asked at construction and again by the preflight, before any learner. ``None`` under
-        the default variance and for a configuration the jackknife covers.
+        ``"jackknife"`` under ``cluster_variance="jackknife"``, ``"refit"`` under
+        ``replicate_variance="refit"``, and ``None`` otherwise.
+        """
+        if getattr(self, "cluster_variance", "influence_curve") == "jackknife":
+            return "jackknife"
+        if getattr(self, "replicate_variance", "linearized") == "refit":
+            return "refit"
+        return None
+
+    def _jackknife_configuration_refusal(self, route: RefitRoute | None) -> Refusal | None:
+        """The R5 refusal a refit variance meets in the configuration alone.
+
+        Asked at construction and again by the preflight, before any learner. ``None`` when
+        ``route`` is ``None`` and for a configuration the refit covers. Both routes read the
+        same construction checks, each text naming its own keyword. The jackknife route also
+        reads the measured family refusal and its ``n_bootstrap`` check. The refit route
+        reads neither: its own floor replaces the family refusal
+        (:meth:`_refit_floor_refusal`), and ``n_bootstrap`` and ``cross_fit=True`` are refused
+        before the route at construction.
+
+        Parameters
+        ----------
+        route : {"jackknife", "refit"} or None
+            The refit variance asked for (:meth:`_refit_route`).
 
         Returns
         -------
         Refusal or None
-            The refusal naming the first construction the jackknife has no argument for.
+            The refusal naming the first construction the refit has no argument for.
         """
-        if getattr(self, "cluster_variance", "influence_curve") != "jackknife":
+        if route is None:
             return None
         method = self._assessment_method
         what: str | None = None
@@ -1752,7 +1803,9 @@ class TMLE:
         elif self.effect_modification is not None:
             what = "an effect-modification projection"
         if what is not None:
-            return jackknife_learner_refusal(what)
+            return jackknife_learner_refusal(what, route)
+        if route == "refit":
+            return None
         # The registered measurement refuses the in-sample family (few-cluster-floor-tmle, X54
         # part (c)); the stacked one takes the option from 10 clusters (_jackknife_data_refusal).
         measured = jackknife_family_refusal("tmle_stacked" if self.cross_fit else "tmle_in_sample")
@@ -1769,36 +1822,41 @@ class TMLE:
             )
         return None
 
-    def _jackknife_data_refusal(self, data: CausalData) -> Refusal | None:
-        """The R5 refusal ``cluster_variance="jackknife"`` meets on ``data``, before any learner.
+    def _jackknife_data_refusal(self, data: CausalData, route: RefitRoute | None) -> Refusal | None:
+        """The R5 refusal a refit variance meets on ``data``, before any learner.
 
-        It needs clusters, a discrete treatment, and every nuisance the fit uses to be a GLM:
-        the outcome learner always, the treatment learner unless the data declare the
-        mechanism, the missingness learner with a missing outcome or treatment, and the
-        intermediate learner with an intermediate.
+        It needs clusters (the replicate design's PSU groups under ``"refit"``), a discrete
+        treatment, and every nuisance the fit uses to be a GLM: the outcome learner always,
+        the treatment learner unless the data declare the mechanism, the missingness learner
+        with a missing outcome or treatment, and the intermediate learner with an
+        intermediate.
 
         Parameters
         ----------
         data : CausalData
             The prepared data.
+        route : {"jackknife", "refit"} or None
+            The refit variance asked for (:meth:`_refit_route`).
 
         Returns
         -------
         Refusal or None
-            The refusal, or ``None`` when the jackknife covers the fit.
+            The refusal, or ``None`` when the refit covers the fit.
         """
-        if getattr(self, "cluster_variance", "influence_curve") != "jackknife":
+        if route is None:
             return None
-        if data.cluster is None:
+        if route == "jackknife" and data.cluster is None:
             return Refusal(
                 RefusalReason.INVALID_DECLARATION,
                 "cluster_variance='jackknife' leaves out one cluster at a time, and the data "
                 "declare no clusters.",
                 alternative="Pass id= to CausalData, or use the default cluster variance.",
             )
+        if route == "refit" and data.replicates is None:
+            return None
         if data.treatment_kind == "vector" or data.is_continuous_treatment:
             return jackknife_learner_refusal(
-                "a continuous-treatment fit, whose density-ratio nuisance is not a GLM"
+                "a continuous-treatment fit, whose density-ratio nuisance is not a GLM", route
             )
         roles: list[tuple[str, Any]] = [("outcome", self.outcome_learner)]
         if data.known_treatment is None:
@@ -1810,7 +1868,98 @@ class TMLE:
         for role, learner in roles:
             if not jackknife_learner(learner):
                 name = "the default library" if learner is None else type(learner).__name__
-                return jackknife_learner_refusal(f"the {role} learner {name}")
+                return jackknife_learner_refusal(f"the {role} learner {name}", route)
+        return None
+
+    def _replicate_configuration_refusal(self, replicates: bool = False) -> Refusal | None:
+        """The refusals ``replicate_variance="refit"`` meets at construction, before the route.
+
+        ``cross_fit=True``, ``n_bootstrap`` and a second refit variance each own a row of the
+        replicate refusal table, so they run before the route checks, and the route's own
+        ``n_bootstrap`` and split checks are not reached. On data with a replicate design the
+        jackknife meets its two-variance refusal here too, ahead of its own checks.
+
+        Parameters
+        ----------
+        replicates : bool, default=False
+            Whether the data declare a replicate design; at construction they are unknown.
+
+        Returns
+        -------
+        Refusal or None
+            The refusal, or ``None``.
+        """
+        refit = getattr(self, "replicate_variance", "linearized") == "refit"
+        if (replicates or refit) and self.cluster_variance == "jackknife":
+            return jackknife_beside_replicates()
+        if not refit:
+            return None
+        if self.n_bootstrap:
+            return REPLICATE_BOOTSTRAP_REFUSAL
+        if self.cross_fit:
+            return CROSS_FIT_REFIT_REFUSAL
+        return None
+
+    def _replicate_data_refusal(self, data: CausalData) -> Refusal | None:
+        """The refusals a replicate design meets on ``data``, before any learner.
+
+        Parameters
+        ----------
+        data : CausalData
+            The prepared data.
+
+        Returns
+        -------
+        Refusal or None
+            The redirection of ``AdaptiveIPTW``, which is no TMLE estimator, the jackknife
+            beside a replicate design, ``n_bootstrap`` beside it, the fold-evaluated estimate,
+            or, under ``replicate_variance="refit"`` on an in-sample ``TMLE``, a design df
+            below the floor; ``None`` otherwise.
+        """
+        if data.replicates is None:
+            return None
+        if self._assessment_method == "adaptive_iptw":
+            return baseline_refusal("AdaptiveIPTW")
+        if self.cluster_variance == "jackknife":
+            return jackknife_beside_replicates()
+        if self.n_bootstrap:
+            return REPLICATE_BOOTSTRAP_REFUSAL
+        if self.cv_evaluation:
+            return REPLICATE_FOLD_EVALUATION_REFUSAL
+        if self.replicate_variance == "refit":
+            return self._refit_floor_refusal(data)
+        return None
+
+    def _refit_floor_refusal(self, data: CausalData) -> Refusal | None:
+        """The df floor of ``replicate_variance="refit"`` on an in-sample ``TMLE``.
+
+        Reads :func:`~cleverly.inference.replicate.estimate_df` over the whole design and over
+        each declared baseline stratum's rows, before any learner. Below
+        :data:`~cleverly._inference_status.REPLICATE_DF_FLOOR` the refit of JK1 deletions is
+        the in-sample jackknife the registered measurement refuses.
+
+        Parameters
+        ----------
+        data : CausalData
+            The prepared data, with ``replicates``.
+
+        Returns
+        -------
+        Refusal or None
+            The floor refusal naming the design or the stratum, or ``None``.
+        """
+        rw = data.replicates
+        assert rw is not None
+        if self._assessment_method != "tmle" or self.cross_fit:
+            return None
+        df = estimate_df(rw)
+        if df < REPLICATE_DF_FLOOR:
+            return refit_floor_refusal("a design", df)
+        if data.strata is not None:
+            for code in range(data.n_strata):
+                df = estimate_df(rw, (data.strata == code).astype(float))
+                if df < REPLICATE_DF_FLOOR:
+                    return refit_floor_refusal(f"baseline stratum {data.stratum_label(code)}", df)
         return None
 
     def _validate_settings(self) -> None:
@@ -1882,9 +2031,17 @@ class TMLE:
                 f"cluster_variance must be one of {list(CLUSTER_VARIANCES)}; got "
                 f"{self.cluster_variance!r}"
             )
-        refusal = self._jackknife_configuration_refusal()
-        if refusal is not None:
-            raise CapabilityError.from_refusal(refusal)
+        if self.replicate_variance not in REPLICATE_VARIANCES:
+            raise ValueError(
+                f"replicate_variance must be one of {list(REPLICATE_VARIANCES)}; got "
+                f"{self.replicate_variance!r}"
+            )
+        for refusal in (
+            self._replicate_configuration_refusal(),
+            self._jackknife_configuration_refusal(self._refit_route()),
+        ):
+            if refusal is not None:
+                raise CapabilityError.from_refusal(refusal)
         declared = [
             name
             for name, value in (
@@ -2422,6 +2579,7 @@ class TMLE:
             flags = self._plan_flags(data, config.estimands)
             if self.n_bootstrap:
                 self._plan_bootstrap(data, draws, flags, builder, config=config, level=level)
+            self._plan_replicate_refit(data, draws, flags, builder, config=config, level=level)
             self._plan_jackknife(data, draws, flags, builder, config=config, level=level)
         return builder.build(state)
 
@@ -2459,6 +2617,9 @@ class TMLE:
             self._plan_bootstrap(
                 data, draws, flags, builder, config=config, level=intermediate_value
             )
+        self._plan_replicate_refit(
+            data, draws, flags, builder, config=config, level=intermediate_value
+        )
         self._plan_jackknife(data, draws, flags, builder, config=config, level=intermediate_value)
 
     def _plan_flags(self, data: CausalData, estimands: Sequence[str]) -> dict[str, bool]:
@@ -2875,6 +3036,36 @@ class TMLE:
                 )
             curve(rows.n, sizes)
         curve(inner.n, 1)
+
+    def _plan_replicate_refit(
+        self,
+        data: CausalData,
+        draws: Sequence[tuple[Folds, int]],
+        flags: dict[str, bool],
+        builder: PlanBuilder,
+        *,
+        config: TMLEConfig,
+        level: float | None,
+    ) -> None:
+        """The fits of :meth:`_replicate_refit`, one refit per replicate column, as an upper bound.
+
+        Each refit reruns the first draw on every row under one replicate weight column, so it
+        is counted as :meth:`_plan_bootstrap` counts a replicate, once per column.
+        """
+        if data.replicates is None or getattr(self, "replicate_variance", None) != "refit":
+            return
+        replicates = int(data.replicates.n_replicates)
+        builder.multiply("replicate columns", replicates)
+        self._plan_bootstrap(
+            data,
+            draws[:1],
+            flags,
+            builder,
+            config=config,
+            level=level,
+            label="replicate refit",
+            per_draw=replicates,
+        )
 
     def _plan_jackknife(
         self,
@@ -3706,9 +3897,17 @@ class TMLE:
         :meth:`_refuse_known_compositions` first, and the bound check of
         :meth:`_refuse_moved_known_values` once the targets are resolved.
         """
+        route = self._refit_route()
+        if route == "refit" and data.replicates is None:
+            # The refit route reads a replicate design; without one the setting would be idle.
+            raise CapabilityError.from_refusal(REFIT_WITHOUT_REPLICATES_REFUSAL)
         for jackknife_refusal in (
-            self._jackknife_configuration_refusal(),
-            self._jackknife_data_refusal(data),
+            self._replicate_configuration_refusal(replicates=True)
+            if data.replicates is not None
+            else None,
+            self._jackknife_configuration_refusal(route),
+            self._jackknife_data_refusal(data, route),
+            self._replicate_data_refusal(data),
         ):
             if jackknife_refusal is not None:
                 raise CapabilityError.from_refusal(jackknife_refusal)
@@ -4126,6 +4325,14 @@ class TMLE:
             # targeting step that refits a nuisance (a reduced regression) files into the draw.
             with reopened(handles[index] if handles else None):
                 estimates, fluctuations, detail, draw_record = self._targeted_draw(data, retarget)
+            if data.replicates is not None and self.replicate_variance == "linearized":
+                # Each split's estimates read the replicate variance, so the median over
+                # splits reads each split's own (X2).
+                estimates = replicate_estimates(
+                    estimates,
+                    data.replicates,
+                    support_of=lambda status, df: support_for(classification, status, df),
+                )
             per_repeat.append(estimates)
             repeats.append(
                 RepeatFit(
@@ -4140,6 +4347,15 @@ class TMLE:
             details.append(detail)
 
         estimates = self._combine_repeats(per_repeat)
+        if data.replicates is not None and self.replicate_variance == "refit":
+            estimates = self._replicate_refit(
+                data,
+                estimates,
+                fold_draws[0],
+                draw_seeds[0],
+                intermediate_value=intermediate_value,
+                classification=classification,
+            )
         if self.cluster_variance == "jackknife":
             estimates = self._jackknife(
                 data,
@@ -4227,6 +4443,9 @@ class TMLE:
             intermediate_value=intermediate_value,
             extra=extra if cv_detail is None else {**extra, "cv_tmle": cv_detail},
         )
+        centring = replicate_centring_warning(result)
+        if centring is not None:
+            _warn(centring, UserWarning, stacklevel=3)
 
         result = self._with_simultaneous(result, repeats, classification)
 
@@ -4443,6 +4662,95 @@ class TMLE:
                 "or withheld an estimate, so the estimates that read it withhold their "
                 "interval (status 'jackknife_refit_plugin'). result.estimates[name].jackknife"
                 ".failures says what happened.",
+                DataWarning,
+                stacklevel=3,
+            )
+        return out
+
+    def _replicate_refit(
+        self,
+        data: CausalData,
+        estimates: dict[str, ParameterEstimate],
+        folds: Folds,
+        seed: int,
+        *,
+        intermediate_value: float | None,
+        classification: Any,
+    ) -> dict[str, ParameterEstimate]:
+        """The estimates with the refitted replicate variance (``replicate_variance="refit"``).
+
+        Refits the whole estimator once per replicate weight column, on every row under that
+        column's weights (:meth:`CausalData.with_replicate_weights
+        <cleverly.data.CausalData.with_replicate_weights>`), on the full fit's split and seed.
+        A refit that raises is recorded with its error, never ignored, and a
+        :class:`~cleverly.exceptions.DataWarning` names the columns whose refit failed. No
+        replicate is dropped.
+
+        Parameters
+        ----------
+        data : CausalData
+            The prepared data of the full fit, with ``replicates``.
+        estimates : dict of str to ParameterEstimate
+            The full fit's estimates.
+        folds : Folds
+            The full fit's split, the single in-sample fold.
+        seed : int
+            The full fit's seed.
+        intermediate_value : float or None
+            The level of the intermediate the fit targets.
+        classification : Classification or None
+            The fit's support classification.
+
+        Returns
+        -------
+        dict of str to ParameterEstimate
+            :func:`~cleverly.inference.replicate.refit_estimates` of the refits, with the floor
+            backstop on an in-sample ``TMLE``.
+        """
+        rw = data.replicates
+        assert rw is not None
+        refitter = copy.copy(self)
+        refitter.keep_learners = False
+        refitter.replicate_variance = "linearized"
+        refitter.simultaneous = False
+        refitter.n_jobs = 1
+
+        def one(r: int) -> tuple[int, dict[str, ParameterEstimate] | None, str]:
+            try:
+                with _suppressed():
+                    result = refitter.refit(
+                        data.with_replicate_weights(r),
+                        intermediate_value=intermediate_value,
+                        frozen_folds=(folds,),
+                        frozen_seeds=(seed,),
+                    )
+            except Exception as error:  # recorded on the estimate, never ignored
+                return r, None, f"{type(error).__name__}: {str(error)[:80]}"
+            return r, dict(result.estimates), ""
+
+        refits = map_parallel(one, list(range(rw.n_replicates)), n_jobs=self.n_jobs)
+        out = refit_estimates(
+            estimates,
+            refits,
+            rw,
+            support_of=lambda status, df: support_for(classification, status, df),
+            floor=REPLICATE_DF_FLOOR if self._assessment_method == "tmle" else None,
+        )
+        failed = sorted(
+            {
+                code
+                for item in out.values()
+                if item.replicate is not None
+                for code in item.replicate.failed_replicates
+            }
+        )
+        if failed:
+            _warn(
+                "replicate_variance='refit': the refit under replicate column(s) "
+                f"{[rw.columns[code] for code in failed]} raised or withheld an estimate, so the "
+                "estimates that read it withhold their interval (status "
+                "'replicate_refit_plugin'). result.estimates[name].replicate.failures says what "
+                "happened.",
                 DataWarning,
                 stacklevel=3,
             )
@@ -6192,6 +6500,19 @@ class TMLE:
         plan = self.crossfit_plan(data)
         if not plan.cross_fit:
             return Folds.single(data.n)
+        rw = data.replicates
+        if rw is not None and rw.strata is not None:
+            # Whole PSU groups dealt within design strata, V = min(n_folds, min_h n_h), which
+            # meets Karim's (C2) balance (X2).
+            assert data.cluster is not None
+            drawn = plan.random_state if seed is None else seed
+            return psu_balanced_folds(
+                data.cluster,
+                rw.strata,
+                plan.n_folds,
+                _fresh_seed() if drawn is None else int(drawn),
+                positive=rw.positive,
+            )
         return make_folds(
             data.n,
             plan.n_folds,
@@ -6951,6 +7272,8 @@ class TMLE:
         ``result.config.support_conditions``. A retarget preflights nothing, so a caller that
         retargets a fitted result passes them and the estimates keep the experimental label
         of the fit. The default, no condition, gives the plain classification.
+
+        On data with ``replicates`` every estimate reads its linearized replicate variance.
         """
         classification = classify_point_fit(
             self, data, tuple(estimands), source="TMLE.retarget", conditions=conditions
@@ -6967,6 +7290,14 @@ class TMLE:
             alpha_sig=alpha_sig,
             classification=classification,
         )
+        if data.replicates is not None:
+            # Every retargeted point reads the linearized replicate variance of its curve; a
+            # caller that needs the refit one is refused before it retargets.
+            estimates = replicate_estimates(
+                estimates,
+                data.replicates,
+                support_of=lambda status, df: support_for(classification, status, df),
+            )
         record_fit(classification, estimates=estimates, source="TMLE.retarget")
         return estimates, fluctuations
 

@@ -411,6 +411,12 @@ sensitivity rows. The other point-treatment methods are `elements()`, the inputs
 `contour()`, the bound over a grid of strengths, and `missingness()` and `tipping_gamma()`, below.
 The overlap check and the weight-cap curve live under `result.diagnostics`.
 
+On a survey fit with replicate weights (`replicates=`), the bounds' limits read the same
+replicate standard error as the estimate. A fit that refits once per replicate column
+(`replicate_variance="refit"`) keeps the point bounds but has no limits, weight-cap curve or
+tilt, because each point would need its own refit per column
+([scope and refusals](../technical-reference/scope-and-refusals.md)).
+
 The unmeasured-confounding row says "at the default strengths" when you omit both strength
 arguments. It names the omitted strength when you supply only one. The arguments the row keeps hold
 both numbers.

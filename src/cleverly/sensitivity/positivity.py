@@ -1470,9 +1470,12 @@ def truncation_refusal(result: TMLEResult, mechanism: bool | None = None) -> Ref
     """
     from ..estimators.drtmle import DRTMLE
     from ..inference.cluster_jackknife import JACKKNIFE_TRUNCATION_REFUSAL, jackknife_fit
+    from ..inference.replicate import REFIT_LIMIT_REFUSAL, refit_fit
 
     if jackknife_fit(result):
         return JACKKNIFE_TRUNCATION_REFUSAL
+    if refit_fit(result):
+        return REFIT_LIMIT_REFUSAL
     if refits_reduced_regressions(result) and isinstance(result.estimator, DRTMLE):
         settings = result.estimator._reduction_configuration_refusal(
             result.extra.get("drtmle"), result.nuisance
