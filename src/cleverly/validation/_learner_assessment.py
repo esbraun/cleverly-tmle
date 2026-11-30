@@ -513,9 +513,15 @@ def _refit(
     return refitted
 
 
+def _point(estimate: Any) -> float:
+    """The estimate on its inference scale, where ``plugin_std_error`` lives (log for a ratio)."""
+    return float(estimate.inference_value)
+
+
 def _value(refitted: Any, estimand: str) -> tuple[float, float] | None:
+    """The refit's estimate and SE, both on the inference scale."""
     estimate = refitted[estimand]
-    psi, se = float(estimate.psi), float(estimate.plugin_std_error)
+    psi, se = _point(estimate), float(estimate.plugin_std_error)
     if not (np.isfinite(psi) and np.isfinite(se)):
         return None
     return psi, se
@@ -695,7 +701,12 @@ def _overfit_gap_check(result: Any, estimand: str, seed: int) -> LearnerCheck:
     psi_in, psi_cf = (
         (float(original.psi), other_value) if in_sample else (other_value, float(original.psi))
     )
-    gap = (psi_in - psi_cf) / se
+    # The gap in SE units reads both estimates on the SE's own scale (log for a ratio).
+    point_other = _point(refitted[estimand])
+    point_in, point_cf = (
+        (_point(original), point_other) if in_sample else (point_other, _point(original))
+    )
+    gap = (point_in - point_cf) / se
     first, second = nuisance_diagnostics(result), nuisance_diagnostics(refitted)
     risk_first, risk_second = _risk(first), _risk(second)
     risk_in, risk_cf = (risk_first, risk_second) if in_sample else (risk_second, risk_first)
@@ -783,10 +794,11 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
             ),
             would_show=would_show,
             cannot_show=DRIFT_BLIND_SPOT,
-            refits=2 * DRIFT_MAX_DRAWS,
+            # An unseeded fit adds one full-share reference refit.
+            refits=2 * DRIFT_MAX_DRAWS + (_fit_seed(result) is None),
         )
     original = result[estimand]
-    psi1, se = float(original.psi), float(original.plugin_std_error)
+    psi1, se = _point(original), float(original.plugin_std_error)
     options = _frozen_options(result)
     rng = np.random.default_rng(seed)
     # Every share refit repeats the fit's own draws, so only the share draw varies. An unseeded
@@ -914,12 +926,18 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
     )
     if hw > 0 and hw_quarter > 0 and abs(delta_half) > hw and abs(delta_quarter) > hw_quarter:
         ratio = delta_quarter / delta_half
-        if ratio > 1.0:
-            rate = math.log2(ratio - 1.0) if ratio > 1.0 + 1e-12 else float("-inf")
+        # Under V(m) ~ m^-b the ratio is 2^b + 1, so a rate b > 0 needs a ratio above 2.
+        if ratio > 2.0:
+            rate = math.log2(ratio - 1.0)
             values["implied_rate_b"] = rate
             detail.append(
                 f"Both drifts differ from zero; Delta(1/4)/Delta(1/2) = {ratio:.2f} implies a "
                 f"remainder rate b of about {rate:.2f} (V(m) ~ m^-b)."
+            )
+        else:
+            detail.append(
+                f"Both drifts differ from zero; Delta(1/4)/Delta(1/2) = {ratio:.2f} is at most 2, "
+                "which no vanishing power-law remainder gives, so no rate is implied."
             )
     for share in DRIFT_SHARES:
         moved = ", ".join(

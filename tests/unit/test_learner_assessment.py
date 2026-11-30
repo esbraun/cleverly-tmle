@@ -779,3 +779,40 @@ def test_the_overfit_gap_of_a_repeated_fit_refits_once_in_sample() -> None:
     check = learner_assessment(fit, checks=("overfit_gap",))["overfit_gap"]
     assert check.status == "ran", check.reading
     assert abs(check.values["gap_se"]) < 1.0
+
+
+def test_ratio_readings_use_the_log_scale_of_their_standard_error() -> None:
+    # A risk ratio's SE is on the log scale, so a shift in SE units must read log estimates;
+    # the natural-scale shift is about psi times larger.
+    from cleverly import RiskRatio
+
+    rng = np.random.default_rng(6)
+    frame = _frame(600, seed=6)
+    risk = 1.0 / (1.0 + np.exp(-(-1.0 + 1.2 * frame["A"] + 0.6 * frame["W1"])))
+    frame["Y"] = (rng.random(600) < risk).astype(float)
+    design = PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = (
+            CausalStudy(frame, design=design)
+            .identify(RiskRatio())
+            .estimate(
+                outcome_learner=LogisticRegression(),
+                treatment_learner=LogisticRegression(),
+                cross_fit=False,
+                random_state=1,
+            )
+        )
+    alias = next(iter(fit.estimates))
+    estimate = fit[alias]
+    assert estimate.psi > 1.5
+    check = learner_assessment(fit, checks=("overfit_gap",), estimand=alias)["overfit_gap"]
+    assert check.status == "ran", check.reading
+    in_sample = check.values["estimate_in_sample"]
+    cross_fitted = check.values["estimate_cross_fitted"]
+    se = estimate.plugin_std_error
+    expected = (np.log(in_sample) - np.log(cross_fitted)) / se
+    assert check.values["gap_se"] == pytest.approx(expected, rel=1e-9)
+    # Mutation control: the natural-scale gap differs by about the ratio itself.
+    natural = (in_sample - cross_fitted) / se
+    assert abs(natural - expected) > 0.2 * abs(expected)

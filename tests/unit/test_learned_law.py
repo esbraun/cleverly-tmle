@@ -766,6 +766,10 @@ def test_declarations_the_law_cannot_honour_are_refused(binary: Any) -> None:
     assert "treatment learner" in str(_refused(LearnedLaw(generators=(regressor,)), binary))
     outcome = Generator("bad", outcome=LinearRegression(), treatment=LogisticRegression())
     assert "outcome learner" in str(_refused(LearnedLaw(generators=(outcome,)), binary))
+    # A residual vector must hold one finite residual per row.
+    assert "one finite out-of-sample residual per row" in str(
+        _refused(_known(residuals=np.zeros(301)), binary)
+    )
     # A user's sampler cannot carry a stratum with its drawn point.
     stratified = _frame(300)
     stratified["V"] = (stratified["W1"] > 0).astype(float)
@@ -852,13 +856,27 @@ def test_a_target_that_closes_over_the_rows_is_refused_before_any_refit(
         raise AssertionError("a refit ran before the refusal")
 
     monkeypatch.setattr(refute_module, "_run_empirical_refits", no_refit)
-    with pytest.raises(CapabilityError) as caught:
-        refute(
-            fit,
-            estimand=next(iter(fit.estimates)),
-            tests=("learned_plasmode",),
-            n_replicates=10,
-            learned_law=_known(),
-        )
-    assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
-    assert "drawn from the learned law" in str(caught.value)
+    # The empirical law's truth is exact on the fit's rows, yet every bootstrap draw would
+    # read the array by position, not by source row: refused there too.
+    for law in (_known(), _known(covariates="empirical")):
+        with pytest.raises(CapabilityError) as caught:
+            refute(
+                fit,
+                estimand=next(iter(fit.estimates)),
+                tests=("learned_plasmode",),
+                n_replicates=10,
+                learned_law=law,
+            )
+        assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+        assert "different estimand on every draw" in str(caught.value)
+    # Control: the same policy written as a function of the covariate frame follows its rows.
+    from cleverly.validation._learned_law import row_order_refusal
+
+    framed = Stochastic(
+        name="framed",
+        density_kind="known",
+        density_fn=lambda frame: np.column_stack([1.0 - _expit(frame["W1"]), _expit(frame["W1"])]),
+    )
+    follows = _fit(_frame(300), RegimeMean((framed,)))
+    frozen = _known(covariates="empirical").fit(follows)
+    assert row_order_refusal(frozen, next(iter(follows.estimates))) is None

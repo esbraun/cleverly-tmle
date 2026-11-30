@@ -653,6 +653,15 @@ def learned_law_refusal(result: Any, law: LearnedLaw) -> CapabilityError | None:
             alternative="Run tests=('plasmode',) with a declared outcome process.",
             roadmap="X130",
         )
+    if law.residuals is not None:
+        residuals = np.asarray(law.residuals, dtype=float).reshape(-1)
+        if residuals.size != data.n or not np.all(np.isfinite(residuals)):
+            return CapabilityError(
+                f"residuals= must hold one finite out-of-sample residual per row of the fit "
+                f"({data.n}); it holds {residuals.size}"
+                + ("" if np.all(np.isfinite(residuals)) else ", not all finite"),
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
     if callable(law.covariates) and data.strata is not None:
         return CapabilityError(
             "a stratum is recorded per row of the data, and a user's covariate sampler draws "
@@ -1407,6 +1416,68 @@ def _per_row(target: Any) -> bool:
     laws = (target.value_law, target.reference_law)
     return target.kind == "msm" or any(
         law is not None and (law.values is not None or law.transition is not None) for law in laws
+    )
+
+
+def _row_arrays(target: Any) -> list[np.ndarray]:
+    """The target's arrays with one entry per row, in a fixed order."""
+    arrays: list[Any] = []
+    for law in (target.value_law, target.reference_law):
+        if law is not None:
+            arrays.extend([law.values, law.transition])
+    if target.kind == "msm" and target.projection is not None:
+        arrays.extend([target.projection.design, target.projection.weights])
+    return [np.asarray(item, dtype=float) for item in arrays if item is not None]
+
+
+def row_order_refusal(law: FrozenLearnedLaw, estimand: str) -> CapabilityError | None:
+    """The refusal of a target whose per-row arrays do not follow the rows they are built on.
+
+    Every draw refits the target on new rows. A target built as a function of the covariate
+    frame moves with its rows; one that closes over arrays of the fit's own rows keeps them in
+    place, so a refit's target would be a different estimand from the truth's. Building the
+    target on the fitted rows in reverse order tells the two apart.
+
+    Parameters
+    ----------
+    law : FrozenLearnedLaw
+        The fitted law.
+    estimand : str
+        The alias.
+
+    Returns
+    -------
+    CapabilityError or None
+        The error, or ``None`` when the target follows its rows.
+    """
+    target = law.target(estimand)
+    if not _per_row(target):
+        return None
+    data = law.result.data
+    order = np.arange(data.n)[::-1]
+    try:
+        moved = _row_arrays(law.target(estimand, data.subset(order)))
+    except Exception as error:  # a target that cannot be built on other rows
+        moved = None
+        reason = f"{type(error).__name__}: {error}"
+    else:
+        reason = "its per-row values stay in place when the rows are reordered"
+    original = _row_arrays(target)
+    if (
+        moved is not None
+        and len(moved) == len(original)
+        and all(
+            a.shape == b[order].shape and np.allclose(a, b[order], rtol=1e-9, atol=1e-12)
+            for a, b in zip(moved, original, strict=True)
+        )
+    ):
+        return None
+    return CapabilityError(
+        f"learned_plasmode cannot refit {estimand!r} on drawn rows ({reason}). A target "
+        "defined row by row on the fitted data, such as an intervention that closes over the "
+        "fit's own arrays, would be a different estimand on every draw",
+        reason=RefusalReason.INVALID_DECLARATION,
+        alternative="Write the intervention as a function of the covariate frame.",
     )
 
 

@@ -31,6 +31,7 @@ from ._learned_law import (
     RealismTest,
     ideal_pass_rate,
     learned_law_refusal,
+    row_order_refusal,
     smoothed_target_refusal,
 )
 from ._readings import BandReading, band_readings
@@ -275,8 +276,12 @@ def learned_plasmode_test(
         law_seed, seeds = _seeds(root_seed, index, n_replicates)
         frozen = chosen.fit(result, generator, seed=law_seed)
         if index == 0:
-            # One chunk of the truth before any refit: a target that cannot be valued on drawn
-            # points (a user intervention that closes over the fit's own rows) stops here.
+            # Before any refit: a target that does not follow its rows (a user intervention that
+            # closes over the fit's own arrays) is refused on every covariate law, and one chunk
+            # of the truth checks that the target can be valued on drawn points.
+            moved = row_order_refusal(frozen, estimand)
+            if moved is not None:
+                raise moved
             try:
                 frozen.truth(estimand, variance_target=math.inf, seed=law_seed + 1)
             except CapabilityError:
