@@ -50,6 +50,16 @@ def test_the_share_laws_reproduce_the_confirmation_truths(law):
         assert truth[key] == pytest.approx(value, abs=1e-12), key
 
 
+@pytest.mark.parametrize("law", ["equal10", "unequal_informative", "equal10_arms", "unequal_arms"])
+def test_part_k_laws_reproduce_their_registered_truths(law):
+    from tests.studies import few_cluster_arm_means as arm_means
+
+    truth = laws.binary_truth(laws.LAWS[law])
+    for key in ("ey0", "ey1", "ate"):
+        assert truth[key] == pytest.approx(arm_means.law_truth(law)[key], abs=1e-12), key
+    assert laws.LAWS[law].covariates == ("W1", "W2")
+
+
 @pytest.mark.parametrize("law", BINARY)
 def test_the_binary_truths_match_a_monte_carlo(law):
     spec = laws.LAWS[law]
@@ -72,7 +82,7 @@ def test_the_regime_ipsi_and_tilt_truths_match_a_monte_carlo(law):
     spec = laws.LAWS[law]
     covariates, u, size = _rows(spec, 2)
     h0, h1 = _h(spec, 0.0, covariates, u, size), _h(spec, 1.0, covariates, u, size)
-    w1, index = covariates[:, 0], covariates @ np.array(laws.PROPENSITY)
+    w1, index = covariates[:, 0], covariates @ spec.propensity
     regimes = laws.regime_truth(spec)
     treat = {
         **{f"w1 > {t:.4f}": (w1 > t).astype(float) for t in laws.RULE_THRESHOLDS},

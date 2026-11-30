@@ -116,6 +116,9 @@ class PointLaw:
         ``"three"`` or ``"dose"``.
     strata : bool
         ``True`` for the strata laws' ``S_row`` and ``S_cluster`` columns.
+    shared : bool
+        ``True`` when :math:`V` enters the law (0.5 in the outcome logit, 0.8 in the
+        propensity); ``False`` for part (k)'s laws, which the fit reads without :math:`V`.
     """
 
     name: str
@@ -126,6 +129,27 @@ class PointLaw:
     arm_slopes: tuple[tuple[float, float, float], ...]
     treatment: str = "binary"
     strata: bool = False
+    shared: bool = True
+
+    @property
+    def outcome(self) -> np.ndarray:
+        """The outcome logit's coefficients on (W1, W2, V) common to every arm."""
+        return np.array(OUTCOME) * np.array([1.0, 1.0, float(self.shared)])
+
+    @property
+    def propensity(self) -> np.ndarray:
+        """The propensity logit's coefficients on (W1, W2, V)."""
+        return np.array(PROPENSITY) * np.array([1.0, 1.0, float(self.shared)])
+
+    @property
+    def propensity_index(self) -> tuple[float, ...]:
+        """The propensity index :math:`(\\ell_0, \\lambda)` on (W1, W2, V, u)."""
+        return (0.0, *self.propensity.tolist(), 0.0)
+
+    @property
+    def covariates(self) -> tuple[str, ...]:
+        """The columns the fit reads."""
+        return ("W1", "W2", "V") if self.shared else ("W1", "W2")
 
     @property
     def arms(self) -> tuple[float, ...]:
@@ -153,10 +177,20 @@ def _rule(name: str, equal: bool, slope: float, latent: float, modifier: float) 
     return PointLaw(name, equal, latent, (0.0, 0.0), (0.0, modifier), slopes)
 
 
-#: Every S-l1 law beyond part (k)'s, by name (plan 5.1).
+def _part_k(name: str, equal: bool, latent: float, modifier: float) -> PointLaw:
+    slopes = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+    return PointLaw(name, equal, latent, (0.0, 0.8), (0.0, modifier), slopes, shared=False)
+
+
+#: Every S-l1 law by name (plan 5.1): part (k)'s ATE and arm-mean laws, whose truths these
+#: reproduce (``few_cluster_arm_means.law_truth``), and the new ones.
 LAWS: Final[dict[str, PointLaw]] = {
     law.name: law
     for law in (
+        _part_k("equal10", True, laws.LATENT, 8.0),
+        _part_k("unequal_informative", False, laws.LATENT, laws.EFFECT_MODIFIER),
+        _part_k("equal10_arms", True, -4.0, 8.0),
+        _part_k("unequal_arms", False, 3.0, laws.EFFECT_MODIFIER),
         _share("equal10_share", True),
         _share("unequal_share", False),
         _share("equal10_crd", True, treatment="crd"),
@@ -193,7 +227,8 @@ LAWS: Final[dict[str, PointLaw]] = {
 def draw(law: str, clusters: int, seed: int) -> pd.DataFrame:
     """One draw of ``clusters`` clusters of ``law``.
 
-    The frame holds ``Y``, ``A``, ``W1``, ``W2``, ``V``, ``cluster`` and ``size``; the exact
+    The frame holds ``Y``, ``A``, ``W1``, ``W2``, ``V`` (unread on part (k)'s laws),
+    ``cluster`` and ``size``; the exact
     propensity columns (``g0`` and ``g1``, ``g2`` on the three-arm laws; none on the dose laws);
     and ``S_row`` and ``S_cluster`` on the strata laws.
     """
@@ -256,7 +291,7 @@ def propensities(spec: PointLaw, covariates: np.ndarray) -> np.ndarray:
         logits = covariates @ np.array(THREE_ARM_PROPENSITY).T
         weights = np.exp(logits - logits.max(axis=1, keepdims=True))
         return np.asarray(weights / weights.sum(axis=1, keepdims=True))
-    g = expit(covariates @ np.array(PROPENSITY))
+    g = expit(covariates @ spec.propensity)
     return np.column_stack([1.0 - g, g])
 
 
@@ -266,7 +301,7 @@ def arm_logit(
     """:math:`x_a` at rows ``covariates`` (W1, W2, V), latent ``u`` and cluster size ``size``."""
     a = int(arm)
     delta, gamma = spec.size_terms
-    slopes = np.array(OUTCOME) + np.array(spec.arm_slopes[a])
+    slopes = spec.outcome + np.array(spec.arm_slopes[a])
     return np.asarray(
         INTERCEPT
         + spec.arm_terms[a]
@@ -285,7 +320,7 @@ def dose_logit(
     return np.asarray(
         INTERCEPT
         + delta * laws.size_score(size)
-        + covariates @ np.array(OUTCOME)
+        + covariates @ spec.outcome
         + DOSE_MAIN * dose
         + DOSE_BY_V * dose * v
         + (spec.latent + DOSE_LATENT * dose / DOSE_SD) * u
@@ -449,17 +484,13 @@ def outcome_index(spec: PointLaw, arm: float, size: float) -> tuple[float, ...]:
     """:math:`(\\alpha, \\beta)` of :math:`x_a` at ``size``, :math:`\\beta` on (W1, W2, V, u)."""
     a = int(arm)
     delta, gamma = spec.size_terms
-    slopes = np.array(OUTCOME) + np.array(spec.arm_slopes[a])
+    slopes = spec.outcome + np.array(spec.arm_slopes[a])
     alpha = (
         INTERCEPT
         + spec.arm_terms[a]
         + (delta + gamma * float(a > 0)) * float(laws.size_score(np.array(size)))
     )
     return (alpha, *slopes.tolist(), spec.latent + spec.arm_latent[a])
-
-
-#: The propensity index :math:`(\ell_0, \lambda)` on (W1, W2, V, u).
-PROPENSITY_INDEX: Final[tuple[float, ...]] = (0.0, *PROPENSITY, 0.0)
 
 
 def _rows(spec: PointLaw, rows: Population | None) -> Population:
@@ -493,7 +524,7 @@ def arm_mean(
     spec: PointLaw, arm: float, rows: Population | None = None, nodes: int = NODES
 ) -> float:
     """The row-weighted :math:`E[Y^a]`."""
-    return arm_term(spec, arm, None, PROPENSITY_INDEX, rows, nodes=nodes)
+    return arm_term(spec, arm, None, spec.propensity_index, rows, nodes=nodes)
 
 
 def regime_mean(
@@ -553,10 +584,10 @@ def tilt_weight(delta: float) -> Callable[[np.ndarray], np.ndarray]:
 W1_INDEX: Final[tuple[float, ...]] = (0.0, 1.0, 0.0, 0.0, 0.0)
 
 
-def treated_share(rows: Population, nodes: int = NODES) -> float:
+def treated_share(spec: PointLaw, rows: Population, nodes: int = NODES) -> float:
     """:math:`E[g]` over the covariate law (the size does not enter the propensity)."""
     mean, sd = np.array(rows.law.mean), np.array(rows.law.sd)
-    lam = np.array(PROPENSITY_INDEX[1:])
+    lam = np.array(spec.propensity_index[1:])
     return float(
         logistic_normal(np.array(lam @ mean), float(np.sqrt(np.sum((lam * sd) ** 2))), nodes)
     )
@@ -571,9 +602,9 @@ def binary_truth(
     if spec.treatment == "crd":
         treated, control, share = 0.5 * ey1, 0.5 * ey0, 0.5
     else:
-        treated = arm_term(spec, 1.0, _propensity, PROPENSITY_INDEX, rows, nodes=nodes)
-        control = arm_term(spec, 0.0, _propensity, PROPENSITY_INDEX, rows, nodes=nodes)
-        share = treated_share(rows, nodes)
+        treated = arm_term(spec, 1.0, _propensity, spec.propensity_index, rows, nodes=nodes)
+        control = arm_term(spec, 0.0, _propensity, spec.propensity_index, rows, nodes=nodes)
+        share = treated_share(spec, rows, nodes)
     observed = ey0 + treated - control
     att = (treated - control) / share
     atc = ((ey1 - ey0) - (treated - control)) / (1.0 - share)
@@ -598,8 +629,6 @@ def binary_truth(
 RULE_THRESHOLDS: Final[tuple[float, ...]] = (0.8416212335729143, 0.0, -0.8416212335729143)
 #: The stochastic regimes' intercepts :math:`b` (treated shares 0.2, 0.5, 0.8).
 STOCHASTIC_INTERCEPTS: Final[tuple[float, ...]] = (-1.45, 0.0, 1.45)
-#: The adverse propensity-index rule's index on the share laws: treat when it is below 0.
-ADVERSE_INDEX: Final[tuple[float, ...]] = (0.0, *PROPENSITY, 0.0)
 
 
 def rule_mean(
@@ -620,7 +649,9 @@ def regime_truth(
     for b in STOCHASTIC_INTERCEPTS:
         out[f"q {b:g}"] = regime_mean(spec, stochastic_weight(b), W1_INDEX, rows, nodes=nodes)
     out["w1 < 0"] = rule_mean(spec, (0.0, -1.0, 0.0, 0.0, 0.0), rows, nodes)
-    out["index < 0"] = rule_mean(spec, tuple(-c for c in ADVERSE_INDEX), rows, nodes)
+    # The adverse rule treats where the propensity index is below 0: 0.3 W1 + 0.6 W2 + 0.8 V
+    # on the share laws, 0.3 W1 + 0.6 W2 on part (k)'s, so it reads only the fit's covariates.
+    out["index < 0"] = rule_mean(spec, tuple(-c for c in spec.propensity_index), rows, nodes)
     return out
 
 
@@ -628,14 +659,18 @@ def ipsi_truth(
     spec: PointLaw, deltas: Sequence[float] = (1.0, 2.0, 0.5), nodes: int = NODES
 ) -> dict[float, float]:
     """The IPSI means by :math:`\\delta`."""
-    return {d: regime_mean(spec, ipsi_weight(d), PROPENSITY_INDEX, nodes=nodes) for d in deltas}
+    return {
+        d: regime_mean(spec, ipsi_weight(d), spec.propensity_index, nodes=nodes) for d in deltas
+    }
 
 
 def tilt_truth(
     spec: PointLaw, deltas: Sequence[float] = (1.0, 2.0, 0.5), nodes: int = NODES
 ) -> dict[float, float]:
     """The risk-ratio tilt means by :math:`\\delta`."""
-    return {d: regime_mean(spec, tilt_weight(d), PROPENSITY_INDEX, nodes=nodes) for d in deltas}
+    return {
+        d: regime_mean(spec, tilt_weight(d), spec.propensity_index, nodes=nodes) for d in deltas
+    }
 
 
 # ------------------------------------------------------------- conditional on W1: MSM, projections
@@ -757,12 +792,12 @@ def shift_truth(spec: PointLaw, delta: float, nodes: int = SHIFT_NODES) -> float
         center = (
             INTERCEPT
             + delta_size * float(laws.size_score(np.array(n)))
-            + OUTCOME[2] * v
+            + spec.outcome[2] * v
             + spec.latent * u
             + dose_coef * (DOSE_MEAN[2] * v + delta)
         )
-        b1 = OUTCOME[0] + dose_coef * DOSE_MEAN[0]
-        b2 = OUTCOME[1] + dose_coef * DOSE_MEAN[1]
+        b1 = spec.outcome[0] + dose_coef * DOSE_MEAN[0]
+        b2 = spec.outcome[1] + dose_coef * DOSE_MEAN[1]
         scale = np.sqrt(b1**2 + b2**2 + dose_coef**2)
         inner = logistic_normal(center, scale)
         total += p * float(np.sum(weight * inner))
