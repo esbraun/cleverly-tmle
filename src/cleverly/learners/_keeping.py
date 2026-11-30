@@ -497,8 +497,9 @@ def kept_as(**fields: Any) -> Iterator[None]:
 def _split_kind(folds: Folds, outer: Folds | None, label: Label) -> str:
     if outer is None:
         raise KeepingError("a fold loop ran in a draw with no folds: this is a defect in cleverly")
-    if folds.is_single and folds.n % outer.n == 0:
-        # One fold of every row, or of every row of a stack of person-period blocks.
+    if folds.is_single:
+        # One fold of any rows (every row, a subset, or a stack of person-period blocks)
+        # holds nothing out, so it adds no label.
         return "label" if outer.is_single and label == () else "single"
     if folds.n_folds != outer.n_folds:
         raise KeepingError(
@@ -531,9 +532,10 @@ def held_out(fold: int, folds: Folds) -> Iterator[None]:
     """Label the fits in the block as trained without ``fold`` of ``folds``.
 
     Three splits are accepted: the draw's own; the draw's tiled over stacked person-period
-    rows, whose fold ``k`` is the draw's fold ``k``; and one fold of every row, or of every
-    row of stacked person-period blocks, which adds no label, so its fit takes the label of
-    the loop around it (in a draw of one fold, with no loop around it, it is fold ``0``).
+    rows, whose fold ``k`` is the draw's fold ``k``; and one fold of any rows (every row, a
+    subset of them, or stacked person-period blocks), which holds nothing out and adds no
+    label, so its fit takes the label of the loop around it (in a draw of one fold, with no
+    loop around it, it is fold ``0``).
 
     Parameters
     ----------
@@ -700,6 +702,33 @@ def file_fit(model: Any) -> None:
     from .kept import LearnerKey
 
     _file(frame.sink, LearnerKey(**fields), _public_label(frame.label), role, model)
+
+
+def file_constant(model: Any, folds: Folds) -> None:
+    """File one constant fit under every fold label of a loop that fitted no learner.
+
+    A regression whose target holds one value on every row it is fitted on fits nothing and
+    predicts that value; the constant then stands in for the learner of each fold, so a
+    reader who stitches the out-of-fold predictions finds every label.
+
+    Parameters
+    ----------
+    model : object
+        The constant fit, such as a ``ConstantFit``.
+    folds : Folds
+        The split the skipped loop would have run over.
+
+    Raises
+    ------
+    KeepingError
+        As :func:`file_fit` and :func:`held_out` do.
+    """
+    frame = _FRAME.get()
+    if frame is None or frame.mode != "keep":
+        return
+    for fold in range(folds.n_folds):
+        with held_out(fold, folds):
+            file_fit(model)
 
 
 def _public_label(label: Label) -> Any:

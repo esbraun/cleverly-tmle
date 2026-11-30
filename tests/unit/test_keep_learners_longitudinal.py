@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import importlib
 import sys
 from collections import Counter
 from collections.abc import Callable
@@ -471,6 +472,131 @@ def test_a_hazard_backward_pass_keeps_its_continuations() -> None:
     assert all(set(store[key]) == {0, 1, 2} for key in continuations)
 
 
+# ------------------------------------------------------------------ constant targets
+
+
+def _one_event(data: Any) -> Any:
+    """Keep the first observed event and set every other observed outcome to 0.
+
+    An outer fold that holds that unit out trains each regression on zeros, and a regimen the
+    unit does not follow sees zeros in every fold: both take the constant shortcut.
+    """
+    y = np.array(data.outcome, dtype=float, copy=True)
+    observed = np.isfinite(y)
+    first = int(np.flatnonzero(observed & (y == 1.0))[0])
+    out = np.where(observed, 0.0, y)
+    out[first] = 1.0
+    return dataclasses.replace(data, outcome=out)
+
+
+def _constant_labels(store: FittedLearners) -> dict[LearnerKey, set[Any]]:
+    return {
+        key: {label for label, model in fits.items() if isinstance(model, ConstantFit)}
+        for key, fits in store.items()
+    }
+
+
+def test_a_fold_whose_regression_target_is_constant_keeps_a_constant_fit() -> None:
+    """S1's witness: a constant fold, and a constant node, keep a ``ConstantFit`` per label."""
+    fit = _route("ltmle_cross_fitted", _one_event)
+    store = fit(True, 1).fitted_learners
+    assert store is not None
+    labels = set(range(next(iter(store.values())).folds.n_folds))
+    assert all(set(fits) == labels for fits in store.values())
+    constant = _constant_labels(store)
+    regressions = [key for key in store if key.nuisance in ("outcome", "pseudo_outcome")]
+    # One fold of a regimen the unit follows, and every fold of one it does not.
+    partial = [key for key in regressions if 0 < len(constant[key]) < len(labels)]
+    whole = [key for key in regressions if constant[key] == labels]
+    assert partial and whole
+    for key in regressions:
+        for label in constant[key]:
+            assert store[key][label].value == 0.0
+    # The control: without the filing, the constant fold's label and the constant node's
+    # key are gone.
+    from cleverly.longitudinal import sequential
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sequential, "file_constant", lambda model, folds: None)
+        bare = fit(True, 1).fitted_learners
+    assert bare is not None
+    for key in partial:
+        assert set(bare[key]) == labels - constant[key]
+    assert not any(key in bare for key in whole)
+
+
+def test_a_constant_continuation_keeps_a_constant_fit() -> None:
+    """A backward-pass continuation whose fractions are all zero keeps a ``ConstantFit``."""
+    from cleverly.longitudinal import hazard_backward
+
+    fit = _route("hazard_time_varying")
+    original = hazard_backward.fit_continuation
+
+    def zero_pseudo(data: Any, node: Any, pseudo: Any, *args: Any, **kwargs: Any) -> Any:
+        return original(data, node, np.zeros_like(pseudo), *args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(hazard_backward, "fit_continuation", zero_pseudo)
+        store = fit(True, 1).fitted_learners
+        assert store is not None
+        continuations = [key for key in store if key.nuisance == "continuation"]
+        assert continuations
+        for key in continuations:
+            assert set(store[key]) == {0, 1, 2}
+            assert all(isinstance(model, ConstantFit) for model in store[key].values())
+        # The control: without the filing the continuations keep nothing.
+        patch.setattr(hazard_backward, "file_constant", lambda model, folds: None)
+        bare = fit(True, 1).fitted_learners
+    assert bare is not None
+    assert not any(key.nuisance == "continuation" for key in bare)
+
+
+def test_a_one_class_categorical_g_formula_model_keeps_its_class() -> None:
+    """A g-formula model of a categorical response with one class present keeps that class."""
+    from cleverly.estimators._nuisance import ConstantClassFit
+
+    # The package exports a ``gformula`` function, so the module is imported by its path.
+    gformula = importlib.import_module("cleverly.longitudinal.gformula")
+
+    n = 12
+    owner = point._Owner()
+
+    def fit_one_class() -> FittedLearners:
+        with (
+            _keeping.keeping(owner, True) as store,
+            _keeping.draw(Folds.single(n), owner),
+            _keeping.in_sample(),
+        ):
+            gformula._fit_response(
+                key="covariate:2:L2",
+                label="L2",
+                role="covariate_learner",
+                response="multi",
+                template=None,
+                x=np.arange(2.0 * n).reshape(n, 2),
+                y=np.full(n, 2.0),
+                weights=np.ones(n),
+                rows=np.ones(n, dtype=bool),
+                n_classes=3,
+                task="classification",
+            )
+        assert store is not None
+        learners = store.draws[0].learners
+        assert learners is not None
+        return learners
+
+    store = fit_one_class()
+    key = LearnerKey("covariate", node=2, component="L2", scope="g-formula")
+    model = store[key][0]
+    assert isinstance(model, ConstantClassFit)
+    assert model.predict_proba(np.zeros((3, 2))).tolist() == [[0.0, 0.0, 1.0]] * 3
+    assert model.predict(np.zeros((2, 2))).tolist() == [2, 2]
+    # The control: without the filing the model has no key.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(gformula, "file_fit", lambda model: None)
+        assert key not in fit_one_class()
+
+
 # -------------------------------------------------------------------------- nesting
 
 
@@ -520,7 +646,7 @@ def test_a_site_without_its_frame_fails_the_fit(module: str, frame: str, case: s
 
 
 def test_a_stacked_single_fold_takes_the_outer_label() -> None:
-    """The fold of every stacked person-period row adds no label; any other stack raises."""
+    """One fold of any rows adds no label; a split that is not the draw's raises."""
     owner = point._Owner()
     outer = Folds(np.array([0, 1, 0, 1]), 2)
     with _keeping.keeping(owner, True), _keeping.draw(outer, owner):
@@ -530,6 +656,12 @@ def test_a_stacked_single_fold_takes_the_outer_label() -> None:
             _keeping.held_out(0, Folds.single(12)),
         ):
             assert _keeping._FRAME.get().label == (1,)  # type: ignore[union-attr]
+        with (
+            _keeping.kept_as(nuisance="hazard", role="r"),
+            _keeping.held_out(0, outer),
+            _keeping.held_out(0, Folds.single(7)),
+        ):
+            assert _keeping._FRAME.get().label == (0,)  # type: ignore[union-attr]
         with (
             pytest.raises(KeepingError),
             _keeping.held_out(0, Folds(np.array([0, 1, 1, 0, 0, 1]), 2)),

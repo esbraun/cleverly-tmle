@@ -228,8 +228,9 @@ every estimate, standard error and influence curve is bitwise equal with the opt
 at `n_jobs=1` and `n_jobs=2`.
 
 `result.fitted_learners` holds the reported draw's learners, and
-`result.repeats[r].nuisance.fitted_learners` each draw's (`result.repeats[r].fitted_learners`
-on a longitudinal result), as a
+`result.repeats[r].nuisance.fitted_learners` each draw's. A longitudinal result, whose estimate
+combines its draws, holds the first draw's in `result.fitted_learners`, as its `fits` does, and
+each draw's in `result.repeats[r].fitted_learners`. Each is a
 `cleverly.learners.kept.FittedLearners`: a mapping from a `LearnerKey` to a `FoldFits`, which
 maps a fold label to the fitted learner. A result that keeps nothing returns `None`.
 
@@ -251,8 +252,11 @@ DR-TMLE, the leave-two-folds-out mechanisms of adaptive IPTW and A-TMLE's fold p
 every row, EP's final learner and the parametric g-formula's models. A fit with one fold has the
 only label `0`.
 
-A fold whose binary target took one value keeps a `ConstantFit`, whose `predict_proba` returns
-that value. `fits.role` names the method field the learner came from, such as
+A fold whose binary target took one value keeps a `ConstantFit`, whose `predict` returns that
+value. So does each fold label of a longitudinal regression or backward-pass continuation whose
+target is 0 on every row it is fitted on, or 1 on every row, which fits no learner. A one-class
+categorical model of the parametric g-formula keeps a `ConstantClassFit` of its class
+probabilities. `fits.role` names the method field the learner came from, such as
 `"outcome_learner"`. A string looks up the one key with that `nuisance`, `select(**fields)`
 filters the keys, and `candidates(key, fold)` returns a kept Super Learner's refitted library
 members by name, per class for a one-vs-rest ensemble.
@@ -278,12 +282,13 @@ such as in a notebook, comes back from a worker process as an instance of that s
 learners. A load that cannot import a module raises `ImportError` naming it, and says when the
 result keeps its fold learners, which then need the learner's library.
 
-No memory guard counts kept learners. They cost about draws × folds × kept nuisances fitted
-learners. Over time the kept nuisances count each node, and the sequential regressions also each
-regimen, horizon and cause: at most $T \times (r \times h \times c + m)$ kept nuisances for
-$T$ nodes, $r$ regimens, $h$ horizons, $c$ causes and $m$ mechanisms per node, with $m$ doubled
-for SDR, which also keeps each training fold's mechanism. An iterated reduced regression of DR-TMLE or adaptive IPTW multiplies its own count by
-its rounds, up to the fit's iteration cap. A kept Super Learner holds its library and its
+No memory guard counts kept learners, which cost about draws × folds × kept nuisances fitted
+learners. Over time the kept nuisances number about $T \times (r \times h \times c + m)$ for
+$T$ nodes, $r$ regimens, $h$ horizons, $c$ causes and $m$ mechanisms per node. To that, a node
+that regresses each treatment level apart adds one regression per level, a tuned cap adds its
+tuner on every row and per fold, and SDR doubles $m$, since it also keeps each training fold's
+mechanism. An iterated reduced regression of DR-TMLE or adaptive IPTW multiplies its own count
+by its rounds, up to the fit's iteration cap. A kept Super Learner holds its library and its
 out-of-fold predictions. `fitted_learners.pickled_size()` gives the uncompressed pickled size
 in bytes.
 

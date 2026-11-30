@@ -138,7 +138,7 @@ from ..data.known_mechanism import (
 )
 from ..data.validate import arm_indicators, component_dose_layout
 from ..data.weighting import effective_sample_size
-from ..estimators._nuisance import cross_fit_predictions, fit_mixed_density
+from ..estimators._nuisance import ConstantFit, cross_fit_predictions, fit_mixed_density
 from ..exceptions import (
     CapabilityError,
     ConvergenceWarning,
@@ -188,7 +188,7 @@ from ..interventions.policy import (
     policy_moves_dose,
     refuse_component_atoms,
 )
-from ..learners._keeping import held_out, kept_as
+from ..learners._keeping import file_constant, held_out, kept_as
 from ..learners.crossfit import Folds
 from ..learners.density import (
     ConditionalDensity,
@@ -3679,24 +3679,25 @@ def _fit_node_regression(
     fitted_target = next_outcome if bound is None else bound.scale(next_outcome)
     constant = constant_target(fitted_target, fitted_on)
     models: list[Any] | None = [] if keep_model else None
+    keyed = kept_as(
+        nuisance="outcome" if time == horizon else "pseudo_outcome",
+        role="outcome_learner" if learner is outcome_learner else "pseudo_learner",
+        node=time,
+        horizon=horizon,
+        regimen=plan.label,
+        cause=cause,
+    )
     if constant is not None:
         # Every row the regression is fitted on holds 0, such as a grid node at which no
         # follower had the event, or every row holds 1.  The maximum-likelihood regression is
-        # that value, so the node fits no learner, and the node's score is zero there.
+        # that value, so the node fits no learner, and the node's score is zero there.  The
+        # constant is kept under each fold label in the learner's place.
+        with keyed:
+            file_constant(ConstantFit(constant), folds)
         predictions = {name: np.full(data.n, constant) for name in predict_designs}
         diagnostics: list[SuperLearnerDiagnostics] = []
     else:
-        with (
-            phase("outcome_learner_fit"),
-            kept_as(
-                nuisance="outcome" if time == horizon else "pseudo_outcome",
-                role="outcome_learner" if learner is outcome_learner else "pseudo_learner",
-                node=time,
-                horizon=horizon,
-                regimen=plan.label,
-                cause=cause,
-            ),
-        ):
+        with phase("outcome_learner_fit"), keyed:
             predictions, diagnostics = cross_fit_predictions(
                 learner,
                 design,

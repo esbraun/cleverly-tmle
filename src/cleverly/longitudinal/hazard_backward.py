@@ -89,10 +89,10 @@ import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
-from ..estimators._nuisance import cross_fit_predictions
+from ..estimators._nuisance import ConstantFit, cross_fit_predictions
 from ..exceptions import ConvergenceWarning, Refusal, RefusalReason
 from ..fluctuation._score import relative_score
-from ..learners._keeping import held_out, kept_as
+from ..learners._keeping import file_constant, held_out, kept_as
 from ..learners.crossfit import Folds
 from ._fit_cache import frozen
 from .data import LongitudinalData, RegimenMasks
@@ -839,12 +839,16 @@ def fit_continuation(
         target = np.where(positive, pseudo[:, :, cause] / np.where(positive, remaining, 1.0), 0.0)
         weight = np.where(positive, weights[:, None] * remaining, 0.0)
         fitted = positive & (weight > 0.0)
-        if not np.any(target[fitted] > 0.0):
-            fraction = np.zeros((n, n_later, slots.n_slots))
-        elif np.all(target[fitted] >= 1.0):
-            fraction = np.ones((n, n_later, slots.n_slots))
+        label = (data.cause_labels or (None,))[cause]
+        if not np.any(target[fitted] > 0.0) or np.all(target[fitted] >= 1.0):
+            # Every fitted row holds 0, or every one holds 1: the regression is that value,
+            # fits no learner, and keeps the constant under each fold label in its place.
+            value = 0.0 if not np.any(target[fitted] > 0.0) else 1.0
+            with kept_as(cause=label):
+                file_constant(ConstantFit(value), stacked_folds)
+            fraction = np.full((n, n_later, slots.n_slots), value)
         else:
-            with kept_as(cause=(data.cause_labels or (None,))[cause]):
+            with kept_as(cause=label):
                 predictions, _ = cross_fit_predictions(
                     learner,
                     design,

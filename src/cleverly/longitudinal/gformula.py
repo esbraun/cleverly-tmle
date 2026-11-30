@@ -70,7 +70,7 @@ from .._summary import Detail, Summary, check_detail
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from ..data.known_mechanism import divided_treatment_at, tilted_treatment_at
 from ..data.validate import arm_indicators
-from ..estimators._nuisance import ConstantFit
+from ..estimators._nuisance import ConstantClassFit, ConstantFit
 from ..exceptions import CapabilityError, DataError, RefusalReason
 from ..interventions.base import Stochastic, _as_array, check_regime_density
 from ..interventions.incremental import Incremental
@@ -961,9 +961,11 @@ def _fitted_response(
         if len(present) == 1:
             constant = np.zeros(n_classes)
             constant[present[0]] = 1.0
+            # A one-class response keeps the constant it predicts.
             if n_classes == 2:
-                # A one-class binary response keeps the constant it predicts.
                 file_fit(ConstantFit(float(present[0])))
+            else:
+                file_fit(ConstantClassFit(tuple(float(value) for value in constant)))
             return FittedModel(
                 **common,
                 learner=None,
