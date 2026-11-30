@@ -140,6 +140,14 @@ def test_unread_method_settings_refuse_by_name(
     assert _raises(lambda: effect.planned_fits(**overrides), CleverlyError) == code
 
 
+def test_repeated_splits_are_refused() -> None:
+    effect = _study().identify(InterventionalMediation())
+    with pytest.raises(CleverlyError) as caught:
+        effect.planned_fits(repeats=3)
+    assert _code(caught.value) == ("implementation_gap", "X5")
+    assert "cross_fitting.repeats" in str(caught.value)
+
+
 def test_only_tmle_is_available() -> None:
     methods = _study().identify(InterventionalMediation()).available_methods()
     available = {record.name for record in methods if record.available}
