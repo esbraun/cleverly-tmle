@@ -3627,6 +3627,55 @@ def _x35_known_score_cases() -> tuple[RowCase, ...]:
     )
 
 
+def _two_phase_cases() -> tuple[RowCase, ...]:
+    """The cases of ``two-phase-tmle`` (X7 S1): ``T-two-phase-tmle``.
+
+    Each runs the study's own augmented fit of one family and route on a draw of its law.
+    """
+    module, slug = "_two_phase_tmle_law", "two-phase-tmle"
+
+    def case(family: str, route: str, arm: str) -> RowCase:
+        return _observed(
+            f"T-two-phase-tmle.{family.replace('_', '-')}.{route}",
+            slug,
+            f"augmented_{arm}_{family}",
+            f"{module}.py:466",
+            module,
+            lambda law: law.draw(family, 400, 0),
+            lambda law, frame: law.fit(f"augmented_{arm}", family, frame, 0),
+        )
+
+    return tuple(
+        case(family, route, arm)
+        for family in ("shift", "case_cohort")
+        for route, arm in (("declared", "declared"), ("fitted", "parametric"))
+    )
+
+
+def _case_control_cases() -> tuple[RowCase, ...]:
+    """The cases of ``case-control-known-prevalence`` (X7 S2): ``T-case-control``.
+
+    Each runs the study's primary fit of one design on a draw of its law.
+    """
+    module, slug = "_case_control_known_prevalence_law", "case-control-known-prevalence"
+
+    def case(row: str, design: str) -> RowCase:
+        return _observed(
+            row,
+            slug,
+            f"case_control_{design}_ate",
+            f"{module}.py:290",
+            module,
+            lambda law: law.draw(design, 300, 0),
+            lambda law, frame: law.fit("case_control", design, frame, 0),
+        )
+
+    return (
+        case("T-case-control.design-i", "design_i_j1"),
+        case("T-case-control.design-ii", "design_ii_j2"),
+    )
+
+
 def _x76_adjustment_cases() -> tuple[RowCase, ...]:
     """The cases of ``option-treatment-adjustment`` (X76 part (d)): ``T54``.
 
@@ -3822,6 +3871,8 @@ CASES: tuple[RowCase, ...] = (
     *_x76_stopping_long_cases(),
     *_x76_trim_cases(),
     *_x80_trim_hazard_cases(),
+    *_two_phase_cases(),
+    *_case_control_cases(),
     *_x76_markov_cases(),
     *_x76_isotonic_cases(),
 )

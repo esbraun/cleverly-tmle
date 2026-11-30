@@ -208,6 +208,24 @@ def test_the_complete_case_outcome_model_is_correct_for_phase_two() -> None:
         np.testing.assert_allclose(logit(q2) - logit(q), shift, atol=1e-10)
 
 
+def test_the_registered_rows_are_the_declared_rows() -> None:
+    """``cleverly._support_rows`` holds the rows the study declared before its run, unchanged."""
+    from cleverly._support_rows import POINT_ROWS
+
+    held = {row.id: row for row in POINT_ROWS if study.SLUG in row.evidence}
+    declared = {row.id: row for row in study.support_rows()}
+    assert set(held) == set(declared)
+    for row_id, row in declared.items():
+        assert (
+            held[row_id].key,
+            held[row_id].kinds,
+            held[row_id].evidence,
+            held[row_id].cells,
+            held[row_id].learners,
+        ) == (row.key, row.kinds, row.evidence, row.cells, row.learners), row_id
+        assert set(row.limits) <= set(held[row_id].limits), row_id
+
+
 def test_the_support_rows_match_each_augmented_route_alone() -> None:
     rows = study.support_rows()
     assert len(rows) == len(law.FAMILIES) * len(study.ROW_ROUTES) == 4

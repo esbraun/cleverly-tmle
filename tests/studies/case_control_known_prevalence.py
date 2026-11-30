@@ -1,4 +1,10 @@
-r"""Declared evidence for the case-control TMLE with a known prevalence (X7 study S2).
+r"""Registered evidence for the case-control TMLE with a known prevalence (X7 study S2).
+
+Registered. The design, the sizing rule and the reading below were fixed before the pilot, and the
+declared run is committed under ``tests/canonical/case_control_known_prevalence``: every primary,
+``interval_calibration`` and ``design_bias`` verdict passes and every control fails as designed,
+so :func:`support_rows` are the rows ``T-case-control`` of ``cleverly._support_rows``
+(``test_the_registered_rows_are_the_declared_rows``).
 
 The question is whether the case-control TMLE's interval is calibrated in design I (independent
 case and control samples, known prevalence :math:`q_0`, the variance centred within each outcome

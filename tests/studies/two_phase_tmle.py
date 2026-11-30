@@ -1,4 +1,10 @@
-r"""Declared evidence for the augmented two-phase TMLE (X7 study S1).
+r"""Registered evidence for the augmented two-phase TMLE (X7 study S1).
+
+Registered. The design, the sizing rule and the reading below were fixed before the pilot, and the
+declared run is committed under ``tests/canonical/two_phase_tmle``: every primary,
+``interval_calibration`` and ``design_bias`` verdict passes and every control fails as designed,
+so :func:`support_rows` are the rows ``T-two-phase-tmle`` of ``cleverly._support_rows``
+(``test_the_registered_rows_are_the_declared_rows``).
 
 The question is whether the augmented two-phase TMLE's interval is calibrated when phase two is
 an outcome-dependent subsample of the cohort, with the sampling probability declared, fitted by

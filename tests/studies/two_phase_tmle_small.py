@@ -46,8 +46,9 @@ STUDY = replace(
     gated.STUDY,
     name="The augmented two-phase TMLE at n = 1,000",
     slug=SLUG,
+    document="docs/technical-reference/method-evidence/two-phase-tmle-small.md",
     artifacts=ROOT / "tests" / "canonical" / "two_phase_tmle_small",
-    anchor="the-augmented-two-phase-tmle-at-n-1000",
+    anchor="the-augmented-two-phase-tmle-at-n--1000",
     n=PRIMARY_N,
     seed=SEED,
     resampling_seed=RESAMPLING_SEED,
@@ -71,9 +72,14 @@ STUDY = replace(
 CONFIGURATION = dict(gated.CONFIGURATION)
 
 
+def draw_from_seed(scenario: str, n: int, seed: int) -> tuple[pd.DataFrame, dict[str, float]]:
+    """One primary sample from an explicit seed, through the gated record's sampler."""
+    return gated.draw_from_seed(scenario, n, seed)
+
+
 def draw_scenario(scenario: str, n: int, replicate: int) -> tuple[pd.DataFrame, dict[str, float]]:
     """Replication ``replicate`` of ``scenario``, from this record's declared seed."""
-    return draw_replicate(STUDY, gated.draw_from_seed, scenario, n, replicate)
+    return draw_replicate(STUDY, draw_from_seed, scenario, n, replicate)
 
 
 def draw_and_fit(

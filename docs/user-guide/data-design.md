@@ -499,8 +499,9 @@ interval.
 
 Both designs run on the point `TMLE` alone, for the arm means, their contrasts, the effect on the
 treated or the untreated, and shifts of a continuous dose. Many other options refuse before any
-model is fit, and the fits read experimental until the validation studies of the two designs are
-registered.
+model is fit. Validation studies cover an in-sample fit of a binary outcome: the arm means and
+their contrasts of a binary treatment in both designs, and a shift of a dose whose density is known in a two-phase
+cohort. Those fits read supported, and the others the designs admit read experimental.
 [Two-phase and case-control samples](../technical-reference/point-treatment-tmle.md#two-phase-and-case-control-samples)
 gives the estimator, its conditions and every refusal.
 

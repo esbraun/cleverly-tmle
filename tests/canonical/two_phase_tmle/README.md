@@ -1,7 +1,9 @@
 # The augmented two-phase TMLE
 
-This directory will hold the gated study `two-phase-tmle` (X7 study S1). It is declared and not
-yet run or registered. The design, the sizing rule and the reading declared in advance are in
+This directory holds the gated study `two-phase-tmle` (X7 study S1). It is registered: the
+declared run is committed here, every primary row and property cell passes, and the study backs
+the support rows `T-two-phase-tmle`;
+`docs/technical-reference/method-evidence/two-phase-tmle.md` publishes it. The design, the sizing rule and the reading declared in advance are in
 `tests/studies/two_phase_tmle.py`; the laws and the exact-law constants are in
 `tests/studies/_two_phase_tmle_law.py`.
 

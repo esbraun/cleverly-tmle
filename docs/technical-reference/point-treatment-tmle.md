@@ -714,8 +714,16 @@ and `atc` of a discrete treatment, and the modified treatment policies of a cont
 simultaneous bands rebuilt from the reported curves. A declared treatment mechanism is admitted
 under `mechanism_law="target"`, and a two-phase design admits user `weights=`, whose pass weights
 are $w/\pi$. The support key records `weighting="two_phase"` or `"case_control"`, and a two-phase
-key records whether $\pi$ was declared or fitted. It records no learner. No support row covers
-either design yet, so every such fit reads experimental.
+key records whether $\pi$ was declared or fitted. It records no learner.
+
+**Support.** The support rows
+`T-two-phase-tmle` cover an in-sample fit of a binary outcome for the arm means and their
+contrasts of a binary treatment, and for a shift of a continuous dose on the density route with
+a known density, each with $\pi$ declared or fitted. The rows `T-case-control.design-i` and
+`.design-ii` cover an in-sample fit of the arm means and their contrasts of a binary treatment in
+each design. The key does not read `prevalence_se`, so a design-I fit with an estimated prevalence
+matches its row, whose limit states that the study declared the prevalence exactly. Every other
+admitted fit reads experimental.
 
 **Refusals.** Each composition below raises `CapabilityError` before any learner, with the text of
 `two_phase.DESIGN_REFUSALS`. An `implementation_gap` names
@@ -749,9 +757,14 @@ law with mutation controls on the augmentation and on $G$, every equation solved
 the complete-case and the ordinary fit, the certainty stratum, fill invariance, one fold partition
 and the refits. `tests/unit/test_case_control.py` checks the weights of both designs, the stratified
 variance in expectation, the prevalence term against a Monte Carlo over the prevalence, and the
-cluster variance over matched sets. The two validation studies, `two-phase-tmle` and
-`case-control-known-prevalence`, are declared in `tests/unit/test_two_phase_tmle_design.py` and
-`tests/unit/test_case_control_known_prevalence_design.py`; their results are pending.
+cluster variance over matched sets. The gated [two-phase study](method-evidence/two-phase-tmle.md)
+passes its 8 primary rows and 28 gated property cells on a shift family and a case-cohort family
+at n = 4,000, with every control failing as designed; R `txshift` 0.3.8, its comparator on the
+shift family, is a pairing study not yet run. The gated
+[case-control study](method-evidence/case-control-known-prevalence.md) passes its 12 primary rows
+and 52 gated property cells in both designs at 2,000 cases. Reporting records publish the primary
+reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
+[500 cases](method-evidence/case-control-known-prevalence-small.md).
 
 ## Variations
 

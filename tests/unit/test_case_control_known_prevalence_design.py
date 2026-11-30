@@ -214,6 +214,24 @@ def test_the_own_weights_are_the_library_weights() -> None:
         assert weight == pytest.approx(law.matched_control_weight(m), rel=1e-8)
 
 
+def test_the_registered_rows_are_the_declared_rows() -> None:
+    """``cleverly._support_rows`` holds the rows the study declared before its run, unchanged."""
+    from cleverly._support_rows import POINT_ROWS
+
+    held = {row.id: row for row in POINT_ROWS if study.SLUG in row.evidence}
+    declared = {row.id: row for row in study.support_rows()}
+    assert set(held) == set(declared)
+    for row_id, row in declared.items():
+        assert (
+            held[row_id].key,
+            held[row_id].kinds,
+            held[row_id].evidence,
+            held[row_id].cells,
+            held[row_id].learners,
+        ) == (row.key, row.kinds, row.evidence, row.cells, row.learners), row_id
+        assert set(row.limits) <= set(held[row_id].limits), row_id
+
+
 def test_the_support_rows_match_the_primary_arms_alone() -> None:
     rows = dict(zip(("I", "II"), study.support_rows(), strict=True))
     for design, (kind, _) in law.DESIGNS.items():

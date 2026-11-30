@@ -2191,6 +2191,9 @@ BIAS_GATED_PROPERTIES = frozenset(
         "tilt_misspecified",
         "target_reading_control",
         "both_misspecified",
+        # X7 (``two-phase-tmle``, ``case-control-known-prevalence``): an arm that ignores or
+        # misreads the sampling design, its bias interval outside the margin.
+        "design_bias",
     }
 )
 

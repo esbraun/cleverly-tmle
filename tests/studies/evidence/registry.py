@@ -758,6 +758,10 @@ def registered() -> tuple[StudyRecord, ...]:
         STUDY as CANONICAL_WEIGHTED_LTMLE_CROSSFIT,
     )
     from tests.studies.canonical_weighted_tmle import STUDY as CANONICAL_WEIGHTED_TMLE
+    from tests.studies.case_control_known_prevalence import STUDY as CASE_CONTROL_KNOWN_PREVALENCE
+    from tests.studies.case_control_known_prevalence_small import (
+        STUDY as CASE_CONTROL_KNOWN_PREVALENCE_SMALL,
+    )
     from tests.studies.clustered_crossfit_ltmle import STUDY as CLUSTERED_CROSSFIT_LTMLE
     from tests.studies.clustered_few_cluster_tmle import STUDY as CLUSTERED_FEW_CLUSTER_TMLE
     from tests.studies.clustered_unequal_cvtmle import STUDY as CLUSTERED_UNEQUAL_CVTMLE
@@ -844,6 +848,8 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.survival_ctmle import STUDY as SURVIVAL_CTMLE
     from tests.studies.survival_dr_tmle import STUDY as SURVIVAL_DR_TMLE
     from tests.studies.targeting_curves import STUDY as TARGETING_CURVES
+    from tests.studies.two_phase_tmle import STUDY as TWO_PHASE_TMLE
+    from tests.studies.two_phase_tmle_small import STUDY as TWO_PHASE_TMLE_SMALL
     from tests.studies.variable_importance import STUDY as VARIABLE_IMPORTANCE
 
     return (
@@ -1027,4 +1033,8 @@ def registered() -> tuple[StudyRecord, ...]:
         FULL_REFIT_BOOTSTRAP,
         VARIABLE_IMPORTANCE,
         OPTION_RATIO_TRIM_HAZARD,
+        TWO_PHASE_TMLE,
+        TWO_PHASE_TMLE_SMALL,
+        CASE_CONTROL_KNOWN_PREVALENCE,
+        CASE_CONTROL_KNOWN_PREVALENCE_SMALL,
     )
