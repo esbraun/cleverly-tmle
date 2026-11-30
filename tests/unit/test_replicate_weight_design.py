@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 import warnings
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -797,6 +798,28 @@ def test_the_red_reading_reads_the_oracle_and_its_declared_allowance() -> None:
     # Before the pilot the reference's oracle is not known; the allowance is.
     ratio, _, declared = study.reference_of("A15", "linearized_brr", {})
     assert math.isnan(ratio) and declared == 0.025
+
+
+def test_a_stopped_pilot_resumes_from_its_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rerun into the same ``--output`` reuses its oracle chunks and refuses other arguments."""
+    keep = tmp_path / pilot.ORACLE_CHUNKS
+    first = pilot.oracle_monte_carlo(200, 1, "resume-smoke", chunk=100, keep=keep)
+    assert len(list(keep.glob("*.pkl"))) == len(study.LAYOUTS) * 2
+
+    def redrawn(*_: Any) -> pd.DataFrame:
+        raise AssertionError("a kept oracle chunk was drawn again")
+
+    monkeypatch.setattr(study, "oracle_draws", redrawn)
+    again = pilot.oracle_monte_carlo(200, 1, "resume-smoke", chunk=100, keep=keep)
+    pd.testing.assert_frame_equal(first, again)
+
+    arguments = {"mode": "pilot", "draws": 2, "cells": ["A15"], "stream": "s", "oracle_draws": 0}
+    pilot.resume_guard(tmp_path, arguments)
+    pilot.resume_guard(tmp_path, arguments)
+    with pytest.raises(SystemExit, match="refused"):
+        pilot.resume_guard(tmp_path, {**arguments, "stream": "pilot"})
 
 
 def test_the_df_floor_reads_only_a_red_calibration_failure() -> None:

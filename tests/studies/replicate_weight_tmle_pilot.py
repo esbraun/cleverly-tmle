@@ -13,6 +13,10 @@ oracle Monte Carlo (:data:`~tests.studies.replicate_weight_tmle.ORACLE_DRAWS` dr
 no fits, on ``"<stream>-oracle"``; ``--oracle-draws`` narrows it). ``--extend DIR --cells C``
 continues the pilot in ``DIR`` for cells ``C`` (:func:`extend_pilot`, the declared
 :data:`~tests.studies.replicate_weight_tmle.PILOT_ROUTE`) into a new ``--output``.
+A pilot stopped by a restart resumes when run again with the same arguments, at the same
+commit, into the same ``--output``: it keeps each finished key under ``checkpoints/`` and each
+oracle chunk under ``oracle-chunks/`` there, and ``pilot-run.json`` pins the arguments
+(:func:`resume_guard`).
 It writes:
 
 ============================  ================================================================
@@ -58,7 +62,10 @@ decision from the committed files.
 from __future__ import annotations
 
 import argparse
+import json
 import math
+import pickle
+import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Final
@@ -266,9 +273,22 @@ def plan_table(rows: pd.DataFrame, base: int) -> pd.DataFrame:
 # ------------------------------------------------------------------------------ oracle
 
 
-def _oracle_chunk(layout: str, start: int, stop: int, stream: str) -> dict[str, Any]:
+def _oracle_chunk(
+    layout: str, start: int, stop: int, stream: str, keep: Path | None = None
+) -> dict[str, Any]:
+    path = None if keep is None else keep / f"{layout}-{start}-{stop}.pkl"
+    if path is not None and path.exists():
+        with path.open("rb") as handle:
+            kept: dict[str, Any] = pickle.load(handle)
+        return kept
     np.seterr(all="ignore")
-    return study.oracle_moments(study.oracle_draws(layout, start, stop, stream), layout, start)
+    moments = study.oracle_moments(study.oracle_draws(layout, start, stop, stream), layout, start)
+    if path is not None:
+        partial = path.with_suffix(".partial")
+        with partial.open("wb") as handle:
+            pickle.dump(moments, handle)
+        partial.replace(path)
+    return moments
 
 
 def oracle_monte_carlo(
@@ -276,9 +296,18 @@ def oracle_monte_carlo(
     n_jobs: int = 1,
     stream: str = "pilot-oracle",
     chunk: int = study.ORACLE_CHUNK,
+    keep: Path | None = None,
 ) -> pd.DataFrame:
-    """Every layout's oracle Monte Carlo (no fits), one row of raw moments per chunk."""
+    """Every layout's oracle Monte Carlo (no fits), one row of raw moments per chunk.
+
+    With ``keep``, each finished chunk's moments are kept there and reused on a rerun, so a
+    stopped pilot resumes without redrawing them; a chunk's draws are a function of its
+    layout, start, stop and stream, so a reused chunk equals a redrawn one.
+    """
     from joblib import Parallel, delayed
+
+    if keep is not None:
+        keep.mkdir(parents=True, exist_ok=True)
 
     tasks = [
         (layout, start, min(start + chunk, draws))
@@ -286,7 +315,7 @@ def oracle_monte_carlo(
         for start in range(0, draws, chunk)
     ]
     parts = Parallel(n_jobs=n_jobs)(
-        delayed(_oracle_chunk)(layout, start, stop, stream) for layout, start, stop in tasks
+        delayed(_oracle_chunk)(layout, start, stop, stream, keep) for layout, start, stop in tasks
     )
     return pd.DataFrame(parts)
 
@@ -718,10 +747,52 @@ def timing(rows: pd.DataFrame, sized: dict[str, int] | None = None) -> pd.DataFr
     return pd.DataFrame(out)
 
 
+#: Where a pilot keeps its finished keys and oracle chunks inside its ``--output``, so a pilot
+#: stopped by a restart resumes when run again with the same arguments into the same
+#: ``--output``. Neither is a pilot file; the commit that reads the pilot copies only
+#: :data:`PILOT_FILES`.
+CHECKPOINTS: Final[str] = "checkpoints"
+ORACLE_CHUNKS: Final[str] = "oracle-chunks"
+#: The arguments and commit a pilot's ``--output`` was started with.
+RUN_FILE: Final[str] = "pilot-run.json"
+
+
+def _commit() -> str | None:
+    try:
+        found = subprocess.run(
+            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return found.stdout.strip()
+
+
+def resume_guard(output: Path, arguments: dict[str, Any]) -> None:
+    """Pin ``output`` to its first run's arguments and commit; refuse a rerun that differs.
+
+    A checkpoint is keyed by cell and replicate, not by stream or plan, so a resume into an
+    ``--output`` started with other arguments, or at another commit, would mix two pilots.
+    """
+    pinned = {**arguments, "commit": _commit()}
+    path = output / RUN_FILE
+    if path.exists():
+        started = json.loads(path.read_text(encoding="utf-8"))
+        if started != pinned:
+            raise SystemExit(
+                f"refused: {output} was started with {started}, not {pinned}; resume with the "
+                "same arguments at the same commit, or use a new --output"
+            )
+        return
+    path.write_text(json.dumps(pinned, sort_keys=True) + "\n", encoding="utf-8")
+
+
 def _fit(plan: Plan, n_jobs: int, stream: str, output: Path) -> pd.DataFrame:
-    with replication.recording(
-        study.IMPLEMENTATION, witness=properties.PROPERTY_WITNESS
-    ) as recorded:
+    with (
+        replication.checkpoints(output / CHECKPOINTS),
+        replication.recording(
+            study.IMPLEMENTATION, witness=properties.PROPERTY_WITNESS
+        ) as recorded,
+    ):
         rows = properties.generate_property_rows(
             n_jobs=n_jobs, stream=stream, timed=True, plan=plan
         )
@@ -769,10 +840,26 @@ def run_pilot(
     stream: str = "pilot",
     oracle_draws: int = study.ORACLE_DRAWS,
 ) -> dict[str, pd.DataFrame]:
-    """Fit the pilot plan, run the oracle Monte Carlo, and write the pilot's files."""
+    """Fit the pilot plan, run the oracle Monte Carlo, and write the pilot's files.
+
+    Run again with the same arguments into the same ``output``, it reuses every finished key
+    and oracle chunk (:func:`resume_guard`).
+    """
     output.mkdir(parents=True, exist_ok=True)
+    resume_guard(
+        output,
+        {
+            "mode": "pilot",
+            "draws": draws,
+            "cells": None if cells is None else list(cells),
+            "stream": stream,
+            "oracle_draws": oracle_draws,
+        },
+    )
     rows = with_oracle(_fit(pilot_plan(draws, cells), n_jobs, stream, output), stream)
-    moments = oracle_monte_carlo(oracle_draws, n_jobs, f"{stream}-oracle")
+    moments = oracle_monte_carlo(
+        oracle_draws, n_jobs, f"{stream}-oracle", keep=output / ORACLE_CHUNKS
+    )
     return analyse(output, rows, moments, draws)
 
 
@@ -791,6 +878,16 @@ def extend_pilot(
     oracle moments; the merged rows are analysed as one pilot.
     """
     output.mkdir(parents=True, exist_ok=True)
+    resume_guard(
+        output,
+        {
+            "mode": "extend",
+            "source": str(source.resolve()),
+            "cells": list(cells),
+            "factor": factor,
+            "stream": stream,
+        },
+    )
     rows = pd.read_csv(source / "pilot-rows.csv.gz")
     moments = pd.read_csv(source / "pilot-oracle-moments.csv")
     base = int(pd.read_csv(source / "pilot-plan.csv")["base"].iloc[0])
