@@ -15,10 +15,15 @@ then targeted with its Riesz representer (:mod:`cleverly.riesz.longitudinal`).
   lie within a tenth of a standard error (plan D15).
 - T-CENS and T-CAT on the exact law ``NESTED3``: the treatment and censoring factors multiply;
   dropping the censoring factor, or reading the three-level node's arm 1 for its arm 2, breaks
-  the Gateaux derivative and the remainder.
+  the Gateaux derivative and the bias with every regression wrong. The storage-order remainder
+  identity holds for any representer, so it is no witness here.
 - The direct representer learns each node's factor on its rows at risk and fits no treatment or
-  censoring model; its products are formed innermost first.
-- T-REPEATS, T-FOLDS and T-UNEQUAL on point and longitudinal fits.
+  censoring model; its products are formed innermost first. Its population solve through the
+  adapter's own node history returns every node's true factor on ``NESTED3``.
+- A regimen fit's summary names the Riesz method, and a direct fit's names no treatment model,
+  censoring model or probability limit.
+- T-REPEATS on point and longitudinal fits; T-FOLDS and T-UNEQUAL on point fits, as a regimen
+  fit refuses a supplied split plan.
 """
 
 from __future__ import annotations
@@ -44,15 +49,25 @@ from cleverly import (
     RegimeContrast,
     RegimeMean,
 )
+from cleverly.bases import Indicators, Tensor
 from cleverly.datasets import make_longitudinal
-from cleverly.exceptions import CapabilityError, DataError, MethodConfigurationError
+from cleverly.exceptions import (
+    CapabilityError,
+    DataError,
+    LongitudinalError,
+    MethodConfigurationError,
+    RefusalReason,
+)
 from cleverly.inference.influence import _median_adjusted_variance
 from cleverly.learners.crossfit import Folds, SplitPlan, random_partition
 from cleverly.longitudinal import DynamicRegimen
 from cleverly.longitudinal import estimator as estimator_module
 from cleverly.riesz import AnalyticRepresenter, DirectRiesz
+from cleverly.riesz import longitudinal as riesz_longitudinal
 from cleverly.riesz.adapters import BUILT
-from cleverly.riesz.longitudinal import RieszRegimenFit
+from cleverly.riesz.dictionary import fit_dictionary
+from cleverly.riesz.longitudinal import RieszLTMLE, RieszRegimenFit
+from cleverly.riesz.min_distance import DirectFit, moments
 from cleverly.riesz.representers import Component, ComposedRepresenter
 from cleverly.riesz.result import stack_curve
 from tests.unit import test_riesz_nested as nested
@@ -433,6 +448,173 @@ def test_a_direct_longitudinal_fit_reads_experimental() -> None:
         assert estimate.inference == "influence_curve"
 
 
+#: The levels of ``NESTED3``'s covariates, from which each node's saturated dictionary is built.
+NESTED_LEVELS = {"W": (0, 1, 2), "L2": (0, 1), "L3": (0, 1)}
+
+
+class _Prepared(Exception):
+    """Raised with the prepared panel and resolved regimens, before any recursion runs."""
+
+
+def _nested_population(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any, int]:
+    """``NESTED3`` as two copies of its support weighted by mass, prepared by the engine.
+
+    Fold ``k`` holds copy ``k``, so each outer fold trains on the whole law exactly.
+    """
+    points = law._POINTS.astype(float)
+    frame = pd.DataFrame(np.where(points == law.ABSENT, np.nan, points), columns=list(law.NAMES))
+    frame = frame.assign(O1=1.0, O2=1.0 - frame.C2, O3=1.0 - frame.C3, mass=law.NESTED_PROBS)
+    frame = pd.concat([frame, frame], ignore_index=True)
+    study = CausalStudy(
+        frame,
+        design=LongitudinalTreatment(
+            outcome="Y",
+            treatment=["A1", "A2", "A3"],
+            baseline=["W"],
+            time_varying=[[], ["L2"], ["L3"]],
+            censoring=["O1", "O2", "O3"],
+            weights="mass",
+        ),
+    )
+
+    def prepared(self: Any, data: Any, plans: Any, mechanism: Any, **settings: Any) -> Any:
+        raise _Prepared(data, plans)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(RieszLTMLE, "_recursion", prepared)
+        with pytest.raises(_Prepared) as raised:
+            _fit(study, RegimeMean({"d": DYNAMIC}), "riesz_tmle")
+    data, (plan,) = raised.value.args
+    return data, plan, len(law.NESTED_SUPPORT)
+
+
+def _saturated(
+    history: Any, moment_rows: Any, folds: Any, strategy: Any, stage: Any, label: str
+) -> Any:
+    """Each fold's saturated indicator dictionary over the node's covariate history."""
+    parts = [Indicators(name, NESTED_LEVELS[name]) for name in history.names]
+    basis = parts[0]
+    for part in parts[1:]:
+        basis = Tensor(basis, part)
+    dictionary = fit_dictionary(
+        basis,
+        history.observed,
+        moment_rows,
+        names=history.names,
+        declared_continuous=(False,) * len(history.names),
+        n_max=int(moment_rows.sum()),
+    )
+    return (dictionary, dictionary)
+
+
+def _unpenalized(observed: Any, intervened: Any, weights: Any, units: Any, **_: Any) -> DirectFit:
+    """The population minimum-distance solve: ``G rho = M`` with no penalty."""
+    gram, moment = moments(observed, intervened, weights)
+    rho = np.linalg.lstsq(gram, moment, rcond=None)[0]
+    p = observed.shape[1]
+    return DirectFit(
+        np.ones(p), rho, 0.0, 0.0, 1.0, len(weights), "theorem", 0, True, 1, (0.0,), (), None, ()
+    )
+
+
+def _follows(time: int, point: Any) -> float:
+    """``P(follow the regimen at node t | H_t, at risk at t)`` of ``NESTED3``, longhand."""
+    w, _, l2, _, _, l3, *_ = (int(v) for v in point)
+    if time == 1:
+        return law._g1(w)
+    if time == 2:
+        return law._bern(law._g2(w, law.D1, l2), l2) * (1.0 - law._c2(w, law.D1, l2, l2))
+    return law._g3(w, l2, l2, l3)[law.D3] * (1.0 - law._c3(w, l2, l2, l3, law.D3))
+
+
+def test_the_population_direct_solve_returns_each_true_node_factor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    data, plan, size = _nested_population(monkeypatch)
+    monkeypatch.setattr(riesz_longitudinal, "_stage_dictionaries", _saturated)
+    folds = Folds(np.repeat([0, 1], size), 2)
+    masks = plan.masks(data)
+
+    def solve(fit: Any) -> ComposedRepresenter:
+        monkeypatch.setattr(riesz_longitudinal, "fit_direct", fit)
+        composed, _ = riesz_longitudinal.direct_regimen_representer(
+            data, plan, folds, DirectRiesz(), horizon=3, seed=0
+        )
+        return composed
+
+    composed = solve(_unpenalized)
+    observed_state = solve(
+        lambda observed, intervened, weights, units, **_: _unpenalized(
+            observed, observed, weights, units
+        )
+    )
+    for j, time in enumerate((3, 2, 1)):
+        at_risk, following = masks.at_risk(time), masks.following(time)
+        p = np.array(
+            [_follows(time, law._POINTS[i % size]) if at_risk[i] else 1.0 for i in range(data.n)]
+        )
+        alpha = np.where(at_risk, following / p, 0.0)
+        alpha_star = np.where(at_risk, 1.0 / p, 0.0)
+        ((component,),) = (composed.components[j],)
+        assert component.name == "direct"
+        np.testing.assert_allclose(component.observed, alpha, rtol=0, atol=1e-12)
+        np.testing.assert_allclose(component.intervention[:, 0], alpha_star, rtol=0, atol=1e-12)
+        # Control: the moment read at the observed state returns another factor.
+        ((wrong,),) = (observed_state.components[j],)
+        assert np.max(np.abs(wrong.observed - alpha)) > 1e-3
+
+
+def _analytic_contrast() -> Any:
+    settings = {"n_folds": 2, "random_state": 5, "simultaneous": False} | PANEL_LEARNERS
+    return _quiet(
+        _panel_study(1500, 12).identify(CONTRAST).estimate,
+        "riesz_tmle",
+        representer=AnalyticRepresenter(),
+        **settings,
+        **MECHANISMS,
+    )
+
+
+def test_the_direct_contrast_lies_near_the_analytic_one() -> None:
+    (name,) = _direct().estimates
+    direct, analytic = _direct().estimates[name], _analytic_contrast().estimates[name]
+    assert abs(direct.psi - analytic.psi) <= 2.0 * analytic.std_error
+
+
+# ------------------------------------------------------------------ the summary
+
+
+def _summary_text(result: Any) -> str:
+    return " ".join(str(result.summary(detail="full")).split())
+
+
+def test_a_direct_regimen_summary_names_no_mechanism_or_limit() -> None:
+    text = _summary_text(_direct())
+    assert "Longitudinal estimate (Riesz LTMLE)" in text
+    assert (
+        "longitudinal Riesz-representer TMLE, weights learned directly, with no treatment or "
+        "censoring model" in text
+    )
+    for absent in (
+        "(LTMLE)",
+        "Treatment model",
+        "Censoring model",
+        "Probability limits",
+        "limited the estimated probability",
+        "truncation_curve",
+    ):
+        assert absent not in text
+
+
+def test_an_analytic_regimen_summary_names_its_models_and_limits() -> None:
+    text = _summary_text(_analytic_contrast())
+    assert "Longitudinal estimate (Riesz LTMLE)" in text
+    assert "weights from the treatment and censoring models" in text
+    assert "(LTMLE)" not in text
+    for present in ("Treatment model", "Censoring model", "Probability limits"):
+        assert present in text
+
+
 def test_a_direct_fit_refuses_a_mechanism_learner_and_an_in_sample_fit() -> None:
     effect = _panel_study(200, 1).identify(CONTRAST)
     with pytest.raises(MethodConfigurationError):
@@ -496,8 +678,11 @@ def test_a_repeated_point_ate_reports_the_median_rule(strategy: str) -> None:
     variances = [repeat.inference["ate"].se ** 2 for repeat in result.repeats]
     # The contrast is the median of the draws' contrasts (``points``), each formed in its draw.
     _assert_median(estimate, points, variances)
-    with pytest.raises(Exception, match="draw"):
+    with pytest.raises(CapabilityError, match="no established joint aggregation rule") as raised:
         result.covariance()
+    # The record of ``refuse_after_repeats``, which the point result raises over median draws.
+    assert raised.value.refusal.reason == RefusalReason.INFERENCE_GAP
+    assert "covariance()" in str(raised.value)
 
 
 @pytest.mark.parametrize("strategy", ["analytic", "direct"])
@@ -553,21 +738,21 @@ def test_a_supplied_plan_is_checked_before_any_learner() -> None:
     frame = _point_frame(120, 5)
     good = SplitPlan.from_folds([random_partition(120, 3, seed=0)])
     # A missing row.
-    with pytest.raises((DataError, CapabilityError, MethodConfigurationError)):
+    with pytest.raises(DataError, match="split plan has 119 rows but the data have 120 rows"):
         _supplied(frame, SplitPlan.from_folds([random_partition(119, 3, seed=0)]))
     # A wrong data fingerprint.
-    with pytest.raises((DataError, CapabilityError, MethodConfigurationError)):
+    with pytest.raises(DataError, match="fingerprinting 0000000000000000"):
         _supplied(frame, replace(good, source_fingerprint="0" * 16))
     # A plan of labels with no generator record.
-    with pytest.raises((DataError, CapabilityError, MethodConfigurationError)):
+    with pytest.raises(MethodConfigurationError, match="carries no generator record"):
         _supplied(frame, SplitPlan([[int(i % 3) for i in range(120)]]))
     # A split cluster: rows dealt one by one, clusters of four rows declared.
     clustered = frame.assign(C=np.arange(120) // 4)
-    with pytest.raises((DataError, CapabilityError, MethodConfigurationError)):
+    with pytest.raises(DataError, match="records a 'vfold' draw, and these data declare clusters"):
         _supplied(clustered, good, {"cluster": "C"})
     # Overlap cannot be written: a fold record holds one label per row, and refuses a row
     # given two.
-    with pytest.raises((DataError, ValueError)):
+    with pytest.raises(DataError, match="one index per row"):
         Folds(np.stack([np.arange(120) % 3, (np.arange(120) + 1) % 3]), 3)
 
 
@@ -582,8 +767,46 @@ def test_a_fold_with_no_training_support_on_the_moment_rows_is_refused() -> None
     treated[:2] = 1.0
     frame = frame.assign(A=treated)
     plan = SplitPlan.from_folds([random_partition(120, 2, seed=seed)])
-    with pytest.raises((DataError, CapabilityError)):
+    with pytest.raises(DataError, match=r"has no treatment arm\(s\) \[1.0\] in its training"):
         _supplied(frame, plan)
+
+
+class _NoRegression(LinearRegression):
+    """A regression that fails the test if any fit runs."""
+
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Any:
+        raise AssertionError("a learner ran before the folds were checked")
+
+
+def test_a_regimen_fold_with_no_follower_in_training_is_refused_before_any_learner() -> None:
+    # One unit follows plan always through time 2, so one outer fold trains on none.
+    frame, _ = make_longitudinal(n=400, seed=3)
+    at_risk = ((frame.A1 == 1) & (frame.C1 == 1)).to_numpy()
+    keep = int(np.flatnonzero(at_risk & (frame.C2 == 1).to_numpy())[0])
+    a2 = np.where(at_risk, 0.0, frame.A2.to_numpy())
+    a2[keep] = 1.0
+    study = CausalStudy(
+        frame.assign(A2=a2),
+        design=LongitudinalTreatment(
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=["W1", "W2"],
+            time_varying=[[], ["L2"]],
+            censoring=["C1", "C2"],
+        ),
+    )
+    with pytest.raises(
+        LongitudinalError,
+        match="no unit followed regimen 'always' through time 2 in outer training fold",
+    ):
+        study.identify(CONTRAST).estimate(
+            "riesz_tmle",
+            n_folds=2,
+            random_state=5,
+            simultaneous=False,
+            outcome_learner=_NoRegression(),
+            pseudo_learner=_NoRegression(),
+        )
 
 
 # ------------------------------------------------------------------ T-UNEQUAL

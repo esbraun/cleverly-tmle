@@ -3089,6 +3089,15 @@ LONGITUDINAL_METHOD_NAMES: Final[Mapping[str, str]] = MappingProxyType(
         "gcomp": "sequential g-computation",
         "ipw": "inverse probability weighting (IPW)",
         "parametric_gformula": "parametric g-formula (forward simulation)",
+        "riesz_tmle": "longitudinal Riesz-representer TMLE",
+    }
+)
+
+#: Where a longitudinal Riesz fit's weights came from, keyed by its representer strategy.
+RIESZ_WEIGHT_SOURCES: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "analytic": "weights from the treatment and censoring models",
+        "direct": "weights learned directly, with no treatment or censoring model",
     }
 )
 
@@ -3104,6 +3113,7 @@ LONGITUDINAL_SHORT_NAMES: Final[Mapping[str, str]] = MappingProxyType(
         "gcomp": "g-computation",
         "ipw": "IPW",
         "parametric_gformula": "parametric g-formula",
+        "riesz_tmle": "Riesz LTMLE",
     }
 )
 
