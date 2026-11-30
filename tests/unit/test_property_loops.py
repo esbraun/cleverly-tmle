@@ -212,6 +212,9 @@ def test_every_registered_study_declares_a_failure_bound_inside_its_range() -> N
 #: ``fit_properties`` or ``fit_property_rows`` call in ``tests/studies`` draws its sample outside
 #: the classifier (F5).
 UNSPLIT_LOOPS = {
+    ("adaptive_iptw_repeats_properties", "_stability_trial"): (
+        "the trial's one sample is drawn before the loop; a key varies only the base fold seed"
+    ),
     ("repeated_crossfit_properties", "_stability_trial"): (
         "the trial's one sample is drawn before the loop; a key varies only the fold seed"
     ),
