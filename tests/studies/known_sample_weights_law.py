@@ -332,6 +332,9 @@ class OutcomeGLM(BaseEstimator, ClassifierMixin):
         ``"correct"`` or ``"main"`` (:func:`outcome_features`).
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(self, kind: str = "correct") -> None:
         self.kind = kind
 
@@ -355,6 +358,9 @@ class MainTermsLogistic(BaseEstimator, ClassifierMixin):
     the ``"sample"`` route sets to ``v = w / g0(A | W)`` (normalized to mean one per fold).
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> MainTermsLogistic:
         y = np.asarray(target, dtype=float)
         w = np.ones(len(y)) if sample_weight is None else np.asarray(sample_weight, dtype=float)
@@ -371,6 +377,9 @@ class MainTermsLogistic(BaseEstimator, ClassifierMixin):
 class DeclaredOnly(BaseEstimator, ClassifierMixin):
     """A treatment learner that must never run: the ``"target"`` fit divides by the declaration."""
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> DeclaredOnly:
         raise AssertionError("a target fit on a declared mechanism fitted a treatment learner")
 
@@ -380,6 +389,9 @@ class DeclaredOnly(BaseEstimator, ClassifierMixin):
 
 class LinearOLS(BaseEstimator, RegressorMixin):
     """Weighted least squares with an intercept on every design column (LW's regressions)."""
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> LinearOLS:
         x = np.column_stack([np.ones(len(target)), np.asarray(design, dtype=float)])
@@ -401,6 +413,9 @@ class W2OnlyLogistic(MainTermsLogistic):
     term, so its population fit is the constant ``P_v(A = 1)`` (:func:`w2_only_tilt`).
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> W2OnlyLogistic:
         super().fit(np.asarray(design, dtype=float)[:, -1:], target, sample_weight)
         return self
@@ -411,6 +426,9 @@ class W2OnlyLogistic(MainTermsLogistic):
 
 class InterceptOnly(BaseEstimator, RegressorMixin):
     """The misspecified LW node-one regression: the weighted mean of its target."""
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> InterceptOnly:
         y = np.asarray(target, dtype=float)

@@ -1036,6 +1036,9 @@ class OracleDoseHazard(BaseEstimator):
         Whether to ignore the design.
     """
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     bin_design = "index"
 
     def __init__(
@@ -1096,6 +1099,9 @@ class OracleFlag(BaseEstimator):
     marginal : bool
         Whether to ignore the design.
     """
+
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
 
     def __init__(self, law: str = "point", marginal: bool = False) -> None:
         self.law = law
@@ -1204,6 +1210,9 @@ class OracleLogOdds(BaseEstimator):
         The plan whose node ratio is the feature.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(self, law: str = "point", label: str = "flag scaled") -> None:
         self.law = law
         self.label = label
@@ -1264,6 +1273,9 @@ class SquaredLogistic(BaseEstimator):
         Two design columns whose product is appended, or ``()``.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(self, squared: tuple[int, ...] = (), product: tuple[int, ...] = ()) -> None:
         self.squared = squared
         self.product = product
@@ -1297,6 +1309,9 @@ class RichPseudo(BaseEstimator):
     caps of the plans, fitted by least squares, approximates it to well below the sampling error
     at the study's sizes (``tests/unit/test_vector_mtp_design.py`` measures the gap).
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> RichPseudo:
         self.model_ = LinearRegression().fit(self._design(X), y, sample_weight=sample_weight)

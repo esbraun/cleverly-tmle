@@ -251,6 +251,9 @@ class OracleHazardWithoutW1(law.OracleHazard):
 class WrongOutcome(LinearRegression):
     """OLS on ``[1, A, W1, W2]``: the wrong outcome regression of the double-robustness cells."""
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
 
 class WithoutW1(BaseEstimator):
     """A classifier that never sees ``W1``: the design's ``W1`` column is dropped.
@@ -318,6 +321,9 @@ class PerBinLogistic(BaseEstimator):
     ``bin_design = "index"`` makes the package pass ``[W1, W2, bin]``.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     bin_design = "index"
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> PerBinLogistic:
@@ -352,6 +358,9 @@ class PerBinLogistic(BaseEstimator):
 
 class PooledLogistic(LogisticRegression):
     """A pooled logistic hazard on ``[W1, W2, bin]``: one slope on the bin index."""
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     bin_design = "index"
 

@@ -30,8 +30,7 @@ from ._support import (
 from .learners.glm import GLM
 
 __all__ = [
-    "ADAPTIVE_LEARNER_CELLS",
-    "ADAPTIVE_LEARNER_STUDY",
+    "ADAPTIVE_LEARNER_NOTES",
     "BAND_CELLS",
     "BAND_OPTION_DRAWS",
     "DEFAULT_BAND_DRAWS",
@@ -113,7 +112,7 @@ def default_options(engine: str) -> dict[str, Any]:
     if engine == "adaptive_iptw":
         options |= {
             "form": "targeted",
-            "mechanism_learner": "adaptive",
+            "mechanism_learner": "estimated",
             "reduced_learner": "selecting",
         }
     return options
@@ -3118,21 +3117,23 @@ TAIL_NOTES: Final[Mapping[str, tuple[str, ...]]] = {
 }
 
 
-#: The study that measures the clustered interval with the default learner library (X54 part
-#: (h)), and the ``t``-tier rows whose fits its gated cells reach: stacked ``TMLE`` below 40
-#: clusters and cross-fitted ``LTMLE`` at 20. At 40 clusters a fit is on the clustered tier,
-#: whose row ``T10.unweighted`` rests on its own unequal-size evidence and never reads the
-#: qualifier, so the study's equal-size cells at 40 are not cited there. Every gated row
-#: passes, so a fit with
-#: ``adaptive_nuisance`` on these rows keeps the row's label when its key also carries
-#: ``adaptive_nuisance_measured``: every adaptive learner is the default library and the fit
-#: reads at least 10 clusters (stacked ``TMLE``) or 20 (``LTMLE``)
-#: (:func:`cleverly._support.adaptive_nuisance_shortfall`). The in-sample cells are reported
-#: only, so no in-sample row names the study.
-ADAPTIVE_LEARNER_STUDY: Final[str] = "few-cluster-adaptive-learners"
-ADAPTIVE_LEARNER_CELLS: Final[Mapping[str, tuple[str, ...]]] = {
-    "T11.stacked": ("adaptive_learners",),
-    "G07": ("adaptive_learners",),
+#: The measured readings of ``few-cluster-adaptive-learners`` (X54 part (h)), stated on the
+#: ``t``-tier rows its gated cells reach as information only. Below 40 clusters a fit with an
+#: adaptive learner reads experimental (:func:`cleverly._support.adaptive_nuisance_shortfall`):
+#: the study licenses no row (:data:`EXEMPT_STUDIES`), because no row certifies a learner (X129).
+ADAPTIVE_LEARNER_NOTES: Final[Mapping[str, tuple[str, ...]]] = {
+    "T11.stacked": (
+        "For information, few-cluster-adaptive-learners measured stacked TMLE with the default "
+        "learner library at 10, 20 and 40 clusters on two laws: coverage 0.937 to 0.953, SE "
+        "ratio 1.009 to 1.034, and every gated cell passed. Below 40 clusters the label does "
+        "not cover an adaptive learner.",
+    ),
+    "G07": (
+        "For information, few-cluster-adaptive-learners measured cross-fitted LTMLE with the "
+        "default learner library at 20 clusters: coverage 0.941, SE ratio 0.972, and "
+        "every gated cell passed. Below 40 clusters the label does not cover an adaptive "
+        "learner.",
+    ),
 }
 
 
@@ -3141,7 +3142,7 @@ def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
 
     The tables are :data:`SHORTFALLS`, :data:`MEASURED_LIMITS`, :data:`T_BAND_CELLS`,
     :data:`BAND_OPTION_DRAWS`, :data:`POLICY_CELLS`, :data:`POLICY_NOTES`,
-    :data:`TAIL_NOTES` and :data:`ADAPTIVE_LEARNER_CELLS`. A ``t`` band cell measured the band at
+    :data:`TAIL_NOTES` and :data:`ADAPTIVE_LEARNER_NOTES`. A ``t`` band cell measured the band at
     :data:`DEFAULT_BAND_DRAWS` draws.
     """
     out = []
@@ -3156,6 +3157,7 @@ def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
                     *row.limits,
                     *MEASURED_LIMITS.get(row.id, ()),
                     *POLICY_NOTES.get(row.id, ()),
+                    *ADAPTIVE_LEARNER_NOTES.get(row.id, ()),
                 )
             )
         )
@@ -3165,12 +3167,6 @@ def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
                 kinds=row.kinds | {"wald_policy"},
                 evidence=tuple(dict.fromkeys((*row.evidence, POLICY_STUDY))),
                 cells=tuple(dict.fromkeys((*row.cells, *POLICY_CELLS[row.id]))),
-            )
-        if ADAPTIVE_LEARNER_CELLS.get(row.id):
-            row = replace(
-                row,
-                evidence=tuple(dict.fromkeys((*row.evidence, ADAPTIVE_LEARNER_STUDY))),
-                cells=tuple(dict.fromkeys((*row.cells, *ADAPTIVE_LEARNER_CELLS[row.id]))),
             )
         if T_BAND_CELLS.get(row.id):
             options = (*row.band_options, T_BAND_OPTION) if "band" in row.kinds else ()
@@ -3269,9 +3265,14 @@ _AI_REPEATS: Final[str] = (
     "experimental."
 )
 _AI_LEARNERS: Final[str] = (
-    "The key reads the learner families. The row covers a fixed-basis reduced regression and, "
-    "under an estimated mechanism, a parametric mechanism learner. A default super learner, a "
-    "tree or a boosted learner in either role matches no row."
+    "The row covers a fixed-basis reduced regression, whose score the interval stacks, and "
+    "any estimated mechanism learner: the key reads only whether the mechanism is known. The "
+    "study fitted parametric mechanism learners on laws where they are correct. The "
+    "estimator's remainder is linear in the mechanism's error, so the point estimate is only "
+    "as accurate as the mechanism fit, which the analyst checks: with a cross-fitted "
+    "gradient-boosting mechanism on law P the study measured standardized biases of -0.73, "
+    "0.81 and 1.17 (cells bias/*__flexible). An estimated-mechanism row licenses the point "
+    "estimate only, which keeps the row with any mechanism learner."
 )
 _AI_PLUGIN: Final[str] = (
     "Under an estimated mechanism the row licenses the point estimate only. The plug-in "
@@ -3305,10 +3306,10 @@ def _adaptive_iptw_rows() -> tuple[SupportRow, ...]:
 
     A known mechanism, declared for the whole fit, licenses the Wald interval where the
     calibration cells pass. An estimated mechanism licenses the point only, because the
-    estimator withholds the interval there. The key reads the learner families
-    (:func:`cleverly._support.learner_family`). A known row needs a fixed-basis reduced
-    regression, and an estimated row also needs a parametric mechanism learner, as every cell
-    fitted. A default, tree or boosted learner matches no row.
+    estimator withholds the interval there. The key reads whether the mechanism is known or
+    estimated, and whether the reduced regression has a fixed basis
+    (:func:`cleverly._support.learner_family`), because its score is stacked. No row names a
+    mechanism learner (X129): each estimated row's limits state the learner its cells fitted.
     """
     engine = ("adaptive_iptw",)
     arms = ("ey0", "ey1", "ate")
@@ -3321,7 +3322,7 @@ def _adaptive_iptw_rows() -> tuple[SupportRow, ...]:
     points: dict[str, Any] = {
         "engine": engine,
         "kinds": _POINT,
-        "options": {"mechanism_learner": "parametric", "reduced_learner": "fixed_basis"},
+        "options": {"mechanism_learner": "estimated", "reduced_learner": "fixed_basis"},
         "limits": [_AI_COMPARATOR, _AI_LEARNERS, _AI_PLUGIN],
     }
     cross: dict[str, Any] = points | {
@@ -7544,6 +7545,13 @@ LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
 #: estimate cannot license a configuration, so it is not the evidence of a row. A study of an
 #: engine that no support key reads is the other case: its reason names what a row would need.
 EXEMPT_STUDIES: Final[Mapping[str, str]] = {
+    "few-cluster-adaptive-learners": (
+        "It measures the clustered interval of stacked TMLE and cross-fitted LTMLE with the "
+        "default learner library below 40 clusters, and every gated cell passes. No support "
+        "row certifies a nuisance learner (X129), so below 40 clusters a fit with an adaptive "
+        "learner reads experimental, and the study's readings are stated in the limits of "
+        "T11.stacked and G07 as information. It licenses no row."
+    ),
     "omitted-variable-bound-plugin-se": (
         "It measures the interval of the plug-in omitted-variable limits, for a treatment "
         "mechanism that is a LogisticRegression or is declared known, and never the Wald "

@@ -814,6 +814,11 @@ _STUDY_SET = {
 }
 
 
+#: Engine arguments the translation passes only when the method sets them, so a default
+#: translation, and every default cache key and provenance record, stays as it was.
+_SET_WHEN_ON = {"keep_learners"}
+
+
 @pytest.mark.parametrize(
     ("engine", "translated"),
     [
@@ -839,5 +844,8 @@ def test_every_engine_parameter_is_reached_set_by_the_study_or_listed(
         if engine is ContinuousSurvivalTMLE
         else set(translated())
     )
-    unreached = sorted(parameters - reached - _STUDY_SET - set(ENGINE_ONLY))
+    unreached = sorted(parameters - reached - _STUDY_SET - set(ENGINE_ONLY) - _SET_WHEN_ON)
     assert unreached == []
+    for name in _SET_WHEN_ON & parameters:
+        on = TMLEMethod(runtime=Runtime(**{name: True})).estimator_kwargs()
+        assert on[name] is True, name

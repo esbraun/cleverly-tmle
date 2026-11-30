@@ -797,6 +797,20 @@ settings stand, such as the in-sample point-TMLE cluster jackknife and the polic
 | `restricted_horizons=` in `with_overrides` or `estimate()` | method configuration | `MethodConfigurationError`, `api_redirection` | restricted means are targets of the estimand, not a method setting. The alternative declares them on the estimand, `RegimeMean(regimens, horizons=..., restricted_horizons=(tau,))` or `RegimeContrast(..., restricted_horizons=(tau,))`, then reads `result.rmst(arm, tau)` or `result.rmtl(arm, tau, cause)` |
 | `tilt=` in `with_overrides` or `estimate()` | method configuration | `MethodConfigurationError`, `invalid_declaration` | `tilt="factual"` is a mutation control that loses double robustness |
 
+### Kept fold learners
+
+`keep_learners=True` ([fitted learners on the result](nuisance-learners.md#fitted-learners-on-the-result))
+is refused where a fit cannot yet keep every learner, before any learner fits. A fit never keeps
+some of its learners. `tests/unit/test_keep_learners.py` asserts each row.
+
+| refused | where | type and code | why |
+| --- | --- | --- | --- |
+| `CTMLE(keep_learners=True)`, and `Runtime(keep_learners=True)` on `CollaborativeTMLEMethod` | construction | `MethodConfigurationError`, `implementation_gap` | the collaborative search fits a treatment mechanism per candidate covariate set on selection splits of its own, which the kept keys and fold labels cannot name |
+| `LTMLE`, `SDR`, `IPSI`, `SurvivalDRTMLE`, `SurvivalCTMLE`, `SequentialGComputation`, `SequentialIPW` and `ParametricGFormula`, on either route | construction, or translation on the method route | `MethodConfigurationError`, `implementation_gap` | "keep_learners is not yet available for {cls}; it ships in a later release" |
+| `Runtime(keep_learners=True)` on a `TimeToEvent(grid="continuous")` fit | translation | `MethodConfigurationError`, `implementation_gap` | the continuous-time survival engine fits its nuisances outside the shared fold loops |
+| `rank_exposures` with an estimator that sets `keep_learners=True` | before the first fit | `MethodConfigurationError`, `implementation_gap` | a ranking keeps no fold learners yet |
+| a fitted learner that cannot be pickled, fitted in a worker process | the fold's worker | `MethodConfigurationError`, `invalid_declaration` | the learner travels back to the parent by pickle. It keeps at `n_jobs=1` or under the threading backend |
+
 ### Restricted means on the study route
 
 `RegimeMean(..., restricted_horizons=(tau,))` and `RegimeContrast(..., restricted_horizons=(tau,))`

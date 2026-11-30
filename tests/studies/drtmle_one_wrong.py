@@ -270,6 +270,9 @@ class OffsetLogistic(BaseEstimator, ClassifierMixin):
     GLM.  A non-empty offset is a deliberate constructed error, not a fitted learner.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(
         self, columns: tuple[int, ...] = (), offset: tuple[tuple[int, float], ...] = ()
     ) -> None:
@@ -299,6 +302,9 @@ def _cubic(design: Any) -> np.ndarray:
 class CubicLeastSquares(BaseEstimator, RegressorMixin):
     """Weighted least squares on ``(1, x, x^2, x^3)`` of the scalar design."""
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> CubicLeastSquares:
         basis = _cubic(design)
         y = np.asarray(target, dtype=float)
@@ -313,6 +319,9 @@ class CubicLeastSquares(BaseEstimator, RegressorMixin):
 
 class CubicLogistic(BaseEstimator, ClassifierMixin):
     """Logistic regression on ``(1, x, x^2, x^3)`` of the scalar design, ridge ``1e-8``."""
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> CubicLogistic:
         basis = _cubic(design)
@@ -340,6 +349,9 @@ class CubicLogistic(BaseEstimator, ClassifierMixin):
 
 class DeclaredOnly(BaseEstimator, ClassifierMixin):
     """A treatment learner that must never run: the declared mechanism replaces it."""
+
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
 
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> DeclaredOnly:
         raise AssertionError("a fit on a declared mechanism fitted a treatment learner")

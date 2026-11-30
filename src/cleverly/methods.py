@@ -39,6 +39,7 @@ from .inference.multiplier import (
     BandScale,
     MultiplierKind,
 )
+from .learners._keeping import LATER_RELEASE_REFUSAL, check_keep_learners, refuse_keeping
 from .learners.crossfit import SplitPlan, _cross_fit_policy_refusal
 from .learners.library import _validate_learner
 from .longitudinal.pooled_hazards import check_hazard_pooling
@@ -1021,6 +1022,11 @@ class Runtime:
         :class:`~cleverly.survival.ContinuousSurvivalTMLE`. Every other fit runs no memory
         guard and refuses a value. The ``max_memory_bytes=`` keyword of
         :meth:`cleverly.IdentifiedEffect.targeting_curve` is a separate budget, for the curve.
+    keep_learners : bool, default=False
+        Keep each fold's fitted learner of every nuisance on the result, as
+        ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`). Keeping
+        changes no reported number. CTMLE, the longitudinal estimators, the continuous-time
+        survival engine and :func:`cleverly.rank_exposures` refuse it.
 
     See Also
     --------
@@ -1040,9 +1046,11 @@ class Runtime:
     run_id: str | None = None
     n_jobs: int = 1
     max_memory_bytes: int | None = None
+    keep_learners: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "max_memory_bytes", check_max_memory_bytes(self.max_memory_bytes))
+        object.__setattr__(self, "keep_learners", check_keep_learners(self.keep_learners))
 
 
 @runtime_checkable
@@ -1188,6 +1196,7 @@ SHORTCUTS: dict[str, dict[str, str]] = {
         "run_id": "run_id",
         "n_jobs": "n_jobs",
         "max_memory_bytes": "max_memory_bytes",
+        "keep_learners": "keep_learners",
     },
 }
 
@@ -1685,6 +1694,13 @@ class TMLEMethod:
             "run_id": runtime.run_id,
             "n_jobs": runtime.n_jobs,
         }
+        if runtime.keep_learners:
+            if longitudinal:
+                # The longitudinal sites keep no learners yet (K2); refused before construction.
+                refuse_keeping(
+                    LATER_RELEASE_REFUSAL.format(cls=f"the longitudinal {self.name!r} fit")
+                )
+            common["keep_learners"] = True
         if longitudinal:
             defaults = TMLEMethod()
             refused = [
@@ -2485,6 +2501,7 @@ ATMLE_FIELDS: frozenset[tuple[str, str]] = frozenset(
         ("inference", "alpha"),
         ("runtime", "random_state"),
         ("runtime", "run_id"),
+        ("runtime", "keep_learners"),
     }
 )
 
@@ -2724,6 +2741,7 @@ class AdaptiveTMLEMethod(TMLEMethod):
             "split_plan": cross.split_plan,
             "inner_folds": cross.learner_folds,
             "random_state": self.runtime.random_state,
+            "keep_learners": self.runtime.keep_learners,
         }
 
 
@@ -2747,6 +2765,7 @@ DOSE_RESPONSE_FIELDS: frozenset[tuple[str, str]] = frozenset(
         ("runtime", "random_state"),
         ("runtime", "run_id"),
         ("runtime", "n_jobs"),
+        ("runtime", "keep_learners"),
     }
 )
 
@@ -2893,6 +2912,7 @@ def dose_response_estimator_kwargs(method: Any) -> dict[str, Any]:
         "random_state": method.runtime.random_state,
         "run_id": method.runtime.run_id,
         "n_jobs": method.runtime.n_jobs,
+        **({"keep_learners": True} if method.runtime.keep_learners else {}),
     }
 
 

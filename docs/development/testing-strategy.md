@@ -54,17 +54,21 @@ locally after installing the CPU wheel:
 
 ## Studies verified on a subset
 
-One study's property rows are too large for the fast tier to recompute whole. The declared run of
-`few-cluster-arm-means` holds about 29 million rows, and one summary of them takes about 9 GB and
-40 minutes. `VERIFICATION_BUDGETS` in `tests/studies/evidence/verification.py` lists such studies.
-For each one, the fast tier reads and recomputes a fixed set of whole cell groups, chosen from the
-committed `properties.csv`:
+Some studies' property checks are too large for the fast tier to run on every cell. The declared
+run of `few-cluster-arm-means` holds about 29 million rows, and one summary of them takes about
+9 GB and 40 minutes. The failure accounting of `omitted-variable-bound-plugin-se` took eight
+minutes of a CI shard. `VERIFICATION_BUDGETS` in `tests/studies/evidence/verification.py` lists
+such studies. For each one, the fast tier reads and recomputes a fixed set of whole cell groups,
+chosen from the committed `properties.csv`:
 
 | part | reason |
 | --- | --- |
 | every gated cell at its family's floor and one ladder count under it | these cells decide the published floor |
 | every red cell at or above its family's floor | a red cell there is owned, accounted and reported, so a wrong one changes a claim; a red cell further under the floor is sampled by the stride |
 | every seventh remaining group, in the grid's order | a defect in shared code also reaches cells far from the floor; the module docstring explains why seven |
+
+A study without a published floor, such as `omitted-variable-bound-plugin-se`, has no window. Its
+subset is every red cell and the stride.
 
 The tests that recompute the property summary read only those cells. These are the verdict
 recomputation, the mutation controls, the failure accounting, the SE-ratio and S7 pair checks, the

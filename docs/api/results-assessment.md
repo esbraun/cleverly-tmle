@@ -56,6 +56,13 @@ rows as a dataframe.
 `estimate()` returns one of them. The adaptive fit's diagnostics return the four
 `cleverly.estimators.atmle_result` reports listed above.
 
+Every result has `fitted_learners`: under `keep_learners=True` a
+`cleverly.learners.kept.FittedLearners` of the reported draw's fold learners, and `None`
+otherwise or on a result that keeps none
+([fitted learners on the result](../technical-reference/nuisance-learners.md#fitted-learners-on-the-result)).
+`cleverly.load()` raises `ImportError` naming a module the saved result needs and this
+environment cannot import.
+
 `TMLEResult.fluctuations` returns one `Fluctuation` for each target group. A fold-targeted
 cross-validated fit fills that record's `folds` field with one `FoldFluctuation` for each
 validation fold.

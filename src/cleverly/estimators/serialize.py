@@ -11,7 +11,9 @@ class by reference, as pickle does, and a lambda, a closure or an object defined
 ``__main__`` by value. So a result keeps the rules, policy densities and maps it was fitted
 with, including those written inline or in a notebook, and a loaded result can evaluate
 them again. A value pickled by value loads only under the Python minor version that saved
-it. The loader is :func:`joblib.load`, which reads both pickles. Both pickles stream
+it. :func:`joblib.load` reads the header, and an unpickler that leaves a class the session
+already holds unchanged reads the result: loading in the session that saved it does not
+rebuild a class defined there. Both pickles stream
 through the compressor, so an artifact never holds a second uncompressed copy of the
 result in memory. :func:`load` reads the header
 first. On a different version it emits
@@ -42,6 +44,7 @@ import joblib
 
 from .._saved_version import warn_on_version_mismatch
 from .._version import __version__
+from ..learners._keeping import load_kept
 
 __all__ = ["dumps", "load", "loads", "save"]
 
@@ -75,7 +78,11 @@ def _check_result(result: Any, *, operation: str) -> None:
 
 def _write(result: Any, destination: IO[bytes]) -> None:
     """Stream the version header and then ``result`` into one gzip stream."""
-    header = {"format": _FORMAT, "cleverly_version": __version__}
+    header: dict[str, Any] = {"format": _FORMAT, "cleverly_version": __version__}
+    if getattr(result, "fitted_learners", None):
+        # Only a result that keeps its learners writes the key, so a default artifact's
+        # header is unchanged; a failed load reads it to say what needs the module.
+        header["fitted_learners"] = True
     # ``filename=""`` and ``mtime=0`` keep the path and the clock out of the gzip header.
     with gzip.GzipFile(
         filename="", mode="wb", fileobj=destination, compresslevel=_COMPRESSION, mtime=0
@@ -118,6 +125,34 @@ def _payload_note(saved: Any) -> str:
     return f"saved by cleverly {saved}; this is cleverly {__version__}"
 
 
+def _missing_module(error: ModuleNotFoundError, *, kept: bool) -> ImportError:
+    """The error of a load whose payload imports a module this environment lacks.
+
+    Parameters
+    ----------
+    error : ModuleNotFoundError
+        The unpickler's error.
+    kept : bool
+        Whether the artifact's header records kept fold learners.
+
+    Returns
+    -------
+    ImportError
+        The error that names the module and what needs it.
+    """
+    name = error.name or str(error)
+    text = (
+        f"loading this result needs the module {name!r}, which this environment cannot "
+        "import: a learner the result holds, or an object it was fitted with, needs it."
+    )
+    if kept:
+        text += (
+            " The result keeps its fitted fold learners (keep_learners=True), and each of "
+            "them needs the learner's library."
+        )
+    return ImportError(text + " Install the module, then load the result again.", name=name)
+
+
 def _read(source: IO[bytes], *, operation: str) -> Any:
     """Read the header, warn on a version mismatch, and only then unpickle the result.
 
@@ -153,8 +188,14 @@ def _read(source: IO[bytes], *, operation: str) -> Any:
         saved = first.get("cleverly_version")
         warn_on_version_mismatch(saved, stacklevel=4)
         try:
-            result = joblib.load(stream)
+            # cloudpickle wrote the result, so a plain unpickler reads it. This one leaves a
+            # class the session already holds unchanged (:func:`load_kept`).
+            result = load_kept(stream)
             _drain(stream)
+        except ModuleNotFoundError as error:
+            missing = _missing_module(error, kept=bool(first.get("fitted_learners")))
+            missing.add_note(_payload_note(saved))
+            raise missing from error
         except Exception as error:
             error.add_note(_payload_note(saved))
             raise
