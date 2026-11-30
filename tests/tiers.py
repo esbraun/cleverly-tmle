@@ -322,6 +322,7 @@ ONCE: frozenset[str] = frozenset(
 #: on every interpreter.
 EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
     {
+        "torch_support_labels",
         "refusal_codes",
         "structural_econml_parity",
         "shared_oat_replay",
